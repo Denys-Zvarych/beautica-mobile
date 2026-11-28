@@ -160,7 +160,12 @@ Booking _booking({
   double price = 1250,
   double? priceMax,
 }) {
-  final DateTime start = DateTime.utc(2026, 11, 28, 15);
+  // Must stay in the FUTURE: `BookingDisplayX.isPast` reads `DateTime.now()`,
+  // and a past booking hides the confirmed-detail reminder subline and the
+  // add-to-calendar row. 2099-11-28 is a Saturday in November, same as the
+  // original 2026-11-28 → identical date-text width for the overflow worst case.
+  // future-date-ok: fixed Saturday-in-November instant keeps the date-text width as the overflow worst case
+  final DateTime start = DateTime.utc(2099, 11, 28, 15);
   return Booking(
     id: id,
     masterId: 'master-$id',
@@ -287,6 +292,22 @@ double _bodyRightEdge(WidgetTester tester) =>
     tester.getRect(find.byType(BookingCard)).right - _kBodyRightInset;
 
 void main() {
+  // Fixture-expiry tripwire (2026-11-28 incident): `_booking`'s fixed start is
+  // read against the REAL clock by `isPast`. If it ever elapses, this fails
+  // with a clear reason instead of nine overflow cells failing on missing text.
+  test('the shared fixture booking is still in the future', () {
+    final Booking booking = _booking(
+      id: 'expiry-tripwire',
+      status: BookingStatus.confirmed,
+    );
+
+    expect(
+      booking.isPast,
+      isFalse,
+      reason: 'fixture expired — move the date forward',
+    );
+  });
+
   // =========================================================================
   // SURFACE 1 — «МОЇ ЗАПИСИ» list: MyBookingsScreen + BookingCard.
   // =========================================================================

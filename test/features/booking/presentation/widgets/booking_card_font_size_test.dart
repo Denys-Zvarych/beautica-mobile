@@ -55,6 +55,7 @@ const double _subtleCeiling = 10; // VelvetText.bookingCardSubtle
 /// A CONFIRMED booking so the price line renders (`price-` key exists), with a
 /// salon + professional title so every body line is present.
 Booking _booking() {
+  // future-date-ok: BookingCard renders the fixed start verbatim and never reads the clock.
   final DateTime start = DateTime.utc(2026, 11, 28, 15);
   return Booking(
     id: _cardId,
