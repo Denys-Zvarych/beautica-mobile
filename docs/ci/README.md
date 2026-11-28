@@ -24,7 +24,7 @@ points here with `# why: docs/ci/<topic>.md#<anchor>`.
 | `plan` | Plan (mode + diff) | none | every non-noop event | [plan](#job-plan) |
 | `gates-fast` | Static guards (no Flutter) | none | every non-noop event | [gates-fast](#job-gates-fast) |
 | `gates` | Analyze & Gates | none | every non-noop event | [gates](#job-gates) |
-| `selector-tests` | Selector tests (leg) | plan | non-noop event; `fast` always, `e2e-a`/`e2e-b` unless `selector_needed == 'false'` | [selector-tests](#job-selector-tests), [selector-needed](#selector-needed) |
+| `selector-tests` | Selector tests (leg) | plan | non-noop event; `fast` always, `e2e` (both tag halves) unless `selector_needed == 'false'` | [selector-tests](#job-selector-tests), [selector-needed](#selector-needed) |
 | `unit` | Unit tests (shard N) | plan | full, or selective with units | [unit](#job-unit) |
 | `tz-sweeps` | TZ sweep (zone) | plan | full, or selective with tz files | [tz-sweeps.md](tz-sweeps.md#job-tz-sweeps) |
 | `goldens` | Golden regression tests | plan | full, or selective with goldens | [goldens](#goldens-step) |
@@ -305,13 +305,16 @@ setup-dart, the same pinned SDK, no actions/cache, no PUB_* overrides.
 ci-gate needs this job; a failure is `result=failure` => RED (gate.sh).
 
 Audit F6: the job sits on ci-gate's path (it is required), and one serial
-`dart test` was its longest pole (~10 min on 4 cores). Now THREE parallel
+`dart test` was its longest pole (~10 min on 4 cores). Now TWO parallel
 legs of the SAME job id, split by test tag (dart_test.yaml): `fast` runs
-everything not tagged `e2e` (-x e2e), `e2e-a` / `e2e-b` run the four
+everything not tagged `e2e` (-x e2e), `e2e` runs the four
 pipeline_e2e_*_test.dart files (the CPU-bound scenarios that execute the real
-workflow steps), two files each (-t e2e-a / -t e2e-b). A test file lands in
-exactly one leg by construction (new files are `fast` unless tagged), and
-every leg runs `--concurrency=$(nproc)`.
+workflow steps) as two halves one after the other (-t e2e-a, then -t e2e-b;
+both always run, a failure in either fails the leg). Phase 575 D2 merged the
+former `e2e-a` / `e2e-b` legs to save a job against the 20-job cap; the test
+set is unchanged and the leg is off the critical path (the integration shards
+take longer). A test file lands in exactly one half by construction (new files
+are `fast` unless tagged), and every run uses `--concurrency=$(nproc)`.
 
 <a id="selector-tests-pre400-fetch"></a>
 
@@ -602,7 +605,7 @@ success and, in a FULL run, so must unit / tz-sweeps / goldens / apk (phase
 402). `coverage` is non-blocking (audit F2): a failed one is a warning. The
 `test` aggregator exists only for an old base gate.sh and is not consulted
 by the new one. Phase 566 L7: `selector-tests` is ALWAYS required (its fast
-leg runs on every event; `selector_needed` only trims the e2e legs from its
+leg runs on every event; `selector_needed` only trims the e2e leg from its
 matrix, see [selector-needed](#selector-needed)). Verdict logic lives in tool/ci/gate.sh
 (table-tested). Every new job MUST be added to `needs:`.
 
@@ -692,13 +695,13 @@ diff; the main nightly stays full. No dev nightly (owner OD-2).
 
 <a id="selector-needed"></a>
 
-### L7: `selector_needed` — the e2e selector-test legs only when CI machinery changed
+### L7: `selector_needed` — the e2e selector-test leg only when CI machinery changed
 
 The `fast` leg of `selector-tests` runs on EVERY event (it reads real `lib/`,
 `test/`, `integration_test/` files, so it can be affected by almost any PR).
-Plan output `selector_needed` gates ONLY the two e2e legs (`e2e-a`, `e2e-b`):
-the job matrix is `["fast"]` on the literal `false` and
-`["fast","e2e-a","e2e-b"]` otherwise (empty = all legs). It is `false` ONLY on
+Plan output `selector_needed` gates ONLY the `e2e` leg (phase 575 D2: formerly
+`e2e-a` + `e2e-b`): the job matrix is `["fast"]` on the literal `false` and
+`["fast","e2e"]` otherwise (empty = both legs). It is `false` ONLY on
 a selective pull_request whose diff touches no e2e-leg input (`plan.sh`
 `is_e2e_leg_input`: `.github/*`, `tool/ci/*`). It is `true` on push / dispatch
 / nightly / any other event, on any FULL plan (`full-ci`, fail-safe, diff
@@ -719,6 +722,7 @@ promotion PR (base `main`) and has no `full-ci` label; ready PRs, push and
 dispatch build `["debug","release"]` as before (Q2; the mode is untouched). The
 single `apk` job result still satisfies the full-mode gate. The debug compile is
 proven by the integration pre-build whenever flows run, and by push / nightly.
+Phase 575 kept the debug leg: it is the only pre-merge build of the staging flavor with `staging.json` (the shards' pre-build has no defines).
 
 <a id="apk-gradle-cache"></a>
 

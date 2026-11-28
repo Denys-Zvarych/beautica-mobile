@@ -230,7 +230,7 @@ for part in gates-fast selector-tests gates unit tz-sweeps goldens apk tests-ran
   done
   case_gate "EXPECT_TESTS full, $part missing -> red" 1 full unknown "$(jq -c "del(.\"$part\")" <<<"$f_ok")"
 done
-# Audit cycle 2 N-L4: `selector-tests` (a 3-leg matrix: its single result is
+# Audit cycle 2 N-L4: `selector-tests` (a 2-leg matrix: its single result is
 # success only if EVERY leg succeeded) must be `success` whenever tests are
 # expected, in full AND selective mode; "not failed" (skipped, missing) is RED.
 for res in skipped failure cancelled; do

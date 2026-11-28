@@ -33,7 +33,7 @@
 # native mirrors the retired dorny/paths-filter `changes` job globs exactly; it
 # is only meaningful for PRs (other events never gate patrol on a diff).
 # it_fanout (L3): false on push and on a draft PR without `full-ci`; never
-# changes mode. selector_needed (L7): gates ONLY the two e2e selector-test legs
+# changes mode. selector_needed (L7): gates ONLY the single e2e selector-test leg
 # (the fast leg always runs); false ONLY on a selective PR whose diff touches no
 # e2e-leg input (is_e2e_leg_input: .github/** + tool/ci/**, pinned by TC-9 in
 # workflow_wiring_test.dart); true otherwise (full, push, dispatch, fail-safe).
@@ -111,8 +111,9 @@ if ! . "$(dirname "${BASH_SOURCE[0]}")/pubspec_version_only.sh" 2>/dev/null ||
   pubspec_version_only() { return 1; }
 fi
 
-# is_e2e_leg_input <path> (566 L7/Q2): every repo path the e2e selector-test legs
-# (e2e-a, e2e-b) read or import: CI machinery only (their Dart deps are pinned by
+# is_e2e_leg_input <path> (566 L7/Q2): every repo path the single e2e
+# selector-test leg (`e2e`: tags e2e-a then e2e-b) reads or imports: CI
+# machinery only (its Dart deps are pinned by
 # tool/ci/affected_tests/pubspec.lock, the SDK by .github). TC-9 parses this list
 # and fails if an e2e-leg read appears outside it.
 is_e2e_leg_input() {
