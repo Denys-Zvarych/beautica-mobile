@@ -318,22 +318,79 @@ imports every flow on disk). Each matrix leg runs
 `gen_integration_entry.dart --shard K/8` (PR tree, `--packages=<empty>`),
 which writes the gitignored `integration_test/ci_shard_tests.dart`:
 
-- partition: deterministic greedy LPT by `testWidgets(` count per flow
-  (heaviest first, ties by name; into the least-loaded shard). Every flow is
-  in exactly one shard. 2026-11-06: 149 flows, 588 testWidgets, shards of
-  73-74 testWidgets (18-19 flows);
+- partition: deterministic greedy LPT by per-flow weight (heaviest first,
+  ties by name; into the least-loaded shard). Every flow is in exactly one
+  shard. 2026-11-06: 149 flows, 588 testWidgets, shards of 73-74 testWidgets
+  (18-19 flows);
+- weight (phase 576): the flow's measured seconds from the committed
+  `tool/ci/affected_tests/it_timings.json`
+  (`{"version": 1, "source_runs": [<run ids>], "flows": {"<path>": <seconds>}}`).
+  A flow without a timing (new or renamed) weighs `testWidgets count x
+  median(seconds per testWidgets of the timed flows)`; with no file, or no key
+  naming a current flow, the weight is the `testWidgets(` count (the behaviour
+  before 576). A key naming no flow is ignored with a stderr warning. The
+  shard header and the step log say which weighting ran and print the
+  seconds per shard;
 - fail closed: bad K/N, unreadable `all_tests.dart`, a missing or symlinked
-  flow, or an empty shard prints `entry=error` and exits 1, so the leg fails;
+  flow, an empty shard, or a malformed timings file (bad JSON, another
+  `version`, an unknown key, a non-flow key, a value that is not a positive
+  int, a non-file at the path) prints `entry=error` and exits 1, so the leg
+  fails;
 - `integrationShards` (= 8) in the generator and the YAML matrix `[1..8]` /
   `IT_SHARDS` are pinned equal by `workflow_wiring_test.dart`.
+
+<a id="integration-shards-timings-refresh"></a>
+
+Filtered events in `it-diag` (phase 576 D5): each shard attempt step sets
+`IT_EVENTS_KEEP: ${{ runner.temp }}/it-diag/attempt-<n>/events.json` (n =
+its `IT_ATTEMPT`). `run_it_attempt.sh`'s EXIT trap then writes a copy of the
+attempt's `--file-reporter json:` stream there, keeping only the `group`,
+`testStart` and `testDone` lines, projected to the fields the refresh tool
+reads (`print`/`error` payloads and every `url`/`root_url` -- absolute runner
+paths in a public artifact -- dropped, well under 1 MB per shard). It writes a
+temp file and renames it, so a failed `jq` leaves no empty or partial
+`events.json`. It runs on pass, failure and timeout, keeps the script's exit
+code and can never fail the attempt. The existing `it-diag-shard-K` upload
+(`!cancelled()`, retention 7 days) carries it; no new artifact. Unset (the
+selected attempts, base-owned `trusted/` copy) nothing is written.
+
+Refreshing `it_timings.json` (manual, no CI auto-commit; do it when the shard
+wall times drift apart, within the 7-day retention): for each of 2-3 recent
+green full runs, from `beautica-mobile/`. Take timings only from `push` runs
+on `dev`/`main` or from same-repo PR runs -- never from a fork PR's run, whose
+artifacts the fork controls and could skew the committed weights:
+
+```bash
+gh run download <run id> -p 'it-diag-shard-*' -D timings/<run id>
+dart tool/ci/affected_tests/bin/refresh_it_timings.dart timings/*
+```
+
+It reads every `*.json` under each run dir (so
+`it-diag-shard-K/attempt-N/events.json`; the other diagnostics are ignored)
+and writes the file with sorted keys: per flow the last testDone minus the
+first testStart of its top-level group, only for complete flows (all tests
+`success`, all of the group's `testCount` seen, so a failed or timed-out
+attempt never under-reports), median over the streams of a run, then median
+over the runs. Commit it; `tool/ci/*` forces FULL, so the PR re-runs every
+shard with the new weights. The offline replay in
+`test/gen_integration_entry_test.dart` (phase 576b acceptance) partitions the
+real flows by the committed file and fails if the predicted max-min shard
+spread is above 240 s. 2026-11-28: no timings file is committed yet (576b
+follows 2-3 green full `dev` runs carrying the filtered events), so the weight
+is still the `testWidgets(` count.
 
 Each leg: fresh emulator per attempt, `-gpu guest`, `bash tool/ci/run_it_attempt.sh
 integration_test/ci_shard_tests.dart shard.log 1500 "$RUNNER_TEMP/it-shard"
 "SHARD $IT_SHARD"`, 3 attempts with the deterministic skip (same real failing
 set twice, or two timeouts in a row), after the one pre-build
 ([prebuild-apk](#prebuild-apk)). Bound: tests only, ~74 tests x ~13 s ≈
-16 min + install ≈ 17 min healthy; 1500 s ≈ 1.5x (a self-test pins bound
->= 1.2 x the largest real shard's testWidgets x 12 s). Margin policy: every
+16 min + install ≈ 17 min healthy; 1500 s ≈ 1.5x. Bound rule (phase 576
+D6, pinned by `workflow_wiring_test.dart`, partition rebuilt with the
+generator's own weights): without `it_timings.json`, bound >= 1.2 x the
+largest shard's testWidgets x 12 s; with it, bound >= ceil(1.2 x the largest
+shard's seconds) + 180 s (the warm incremental build inside the bound), and
+the count rule is not applied (a fast shard may hold more than 104
+testWidgets). Both keep 8 + 15 + 3 x (5 + bound/60) <= 120 min. Margin policy: every
 bound (shard and selected) sits at 1.2-1.5x the healthy time, the selected
 one capped at the shard bound 1500 s; these are estimates
 until the first green full run, when the bounds are re-measured from the

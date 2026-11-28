@@ -34,9 +34,11 @@
 // Shard mode (2026-11-06): `--shard K/N` writes shard K of N of the FULL
 // suite to integration_test/ci_shard_tests.dart (or --out). The flows are the
 // imports of all_tests.dart (the single source of flows), partitioned by
-// [partitionShards]: deterministic, balanced by `testWidgets(` count. Prints
-// `entry=shard`, `count=<flows>`, `tests=<testWidgets>`; anything wrong
-// (bad K/N, unreadable all_tests.dart, a missing flow, an empty shard) prints
+// [partitionShards]: deterministic, balanced by measured seconds per flow
+// (phase 576, [timingsFile], see [shardWeights]; without that file by
+// `testWidgets(` count). Prints `entry=shard`, `count=<flows>`,
+// `tests=<testWidgets>`; anything wrong (bad K/N, unreadable all_tests.dart,
+// a missing flow, an empty shard, a malformed timings file) prints
 // `entry=error` and exits 1 -- a shard never silently runs less.
 //
 // Dependency-free on purpose (dart:io + dart:convert only): CI runs it with
@@ -168,7 +170,111 @@ Set<String> partFlows(String partSource) => {
 int testWidgetsCount(String src) =>
     _testWidgets.allMatches(src.replaceAll(RegExp(r'//[^\n]*'), '')).length;
 
-/// Deterministic greedy (LPT) partition of [weights] (flow -> testWidgets)
+/// Phase 576 D1: measured seconds per flow, committed and base-owned (it sits
+/// under tool/ci/, which forces FULL). Written by bin/refresh_it_timings.dart.
+const timingsFile = 'tool/ci/affected_tests/it_timings.json';
+
+/// The only [timingsFile] schema version this generator reads.
+const timingsVersion = 1;
+
+/// D1/D3: parses a [timingsFile] source to flow path -> seconds. Throws a
+/// [FormatException] on anything malformed (bad JSON, another `version`, a
+/// missing or extra top-level key, a key that is not a flat
+/// integration_test/<x>_test.dart, a value that is not a positive int): the
+/// file is committed, tested data, so it is never silently ignored.
+Map<String, int> parseTimings(String source) {
+  final Object? j = jsonDecode(source); // FormatException on bad JSON
+  if (j is! Map<String, Object?>) {
+    throw const FormatException('top level is not an object');
+  }
+  final extra = j.keys.toSet().difference({'version', 'source_runs', 'flows'});
+  if (extra.isNotEmpty) {
+    throw FormatException('unknown key(s) ${(extra.toList()..sort())}');
+  }
+  if (j['version'] != timingsVersion) {
+    throw FormatException('version is ${j['version']}, want $timingsVersion');
+  }
+  final runs = j['source_runs'];
+  if (runs is! List || runs.any((r) => r is! int && r is! String)) {
+    throw const FormatException('source_runs is not a list of run ids');
+  }
+  final flows = j['flows'];
+  if (flows is! Map<String, Object?>) {
+    throw const FormatException('flows is not an object');
+  }
+  final out = <String, int>{};
+  for (final MapEntry(:key, :value) in flows.entries) {
+    if (!_flowPath.hasMatch(key)) {
+      throw FormatException('"$key" is not a flat integration_test flow path');
+    }
+    if (value is! int || value <= 0) {
+      throw FormatException('"$key": $value is not a positive int of seconds');
+    }
+    out[key] = value;
+  }
+  return out;
+}
+
+/// Reads `<repo>/[timingsFile]`: null when absent (count-only weights).
+/// Throws [FormatException] when it is malformed or not a regular file.
+Map<String, int>? loadTimings(String repo) {
+  final path = '$repo/$timingsFile';
+  switch (FileSystemEntity.typeSync(path, followLinks: false)) {
+    case FileSystemEntityType.notFound:
+      return null;
+    case FileSystemEntityType.file:
+      final String src;
+      try {
+        src = File(path).readAsStringSync();
+      } on FileSystemException catch (e) {
+        throw FormatException('unreadable (${e.message})');
+      }
+      return parseTimings(src);
+    default:
+      throw const FormatException('not a regular file');
+  }
+}
+
+/// Median of [xs] (non-empty); the mean of the two middle values when even.
+double _median(List<double> xs) {
+  final s = [...xs]..sort();
+  final m = s.length ~/ 2;
+  return s.length.isOdd ? s[m] : (s[m - 1] + s[m]) / 2;
+}
+
+/// D2: the shard weight per flow. [counts] is flow -> testWidgets count.
+/// A flow with a timing weighs its measured seconds; one without weighs
+/// `count x median(seconds per testWidgets over the timed flows)`, rounded.
+/// No timings (null, or none naming a flow of [counts]) => [counts] itself,
+/// the behaviour before phase 576. Timing keys naming no flow are reported to
+/// [warn] (a renamed or removed flow) and otherwise ignored.
+Map<String, int> shardWeights(
+  Map<String, int> counts,
+  Map<String, int>? timings, {
+  void Function(String message)? warn,
+}) {
+  if (timings == null) return {...counts};
+  for (final k in timings.keys.toList()..sort()) {
+    if (!counts.containsKey(k)) {
+      warn?.call('timing for $k ignored: no such flow in $allTestsFile');
+    }
+  }
+  final timed = [
+    for (final f in counts.keys)
+      if (timings.containsKey(f)) f,
+  ];
+  if (timed.isEmpty) return {...counts};
+  final rates = [
+    for (final f in timed)
+      if (counts[f]! > 0) timings[f]! / counts[f]!,
+  ];
+  final rate = rates.isEmpty ? 0.0 : _median(rates);
+  return {
+    for (final f in counts.keys) f: timings[f] ?? (counts[f]! * rate).round(),
+  };
+}
+
+/// Deterministic greedy (LPT) partition of [weights] (flow -> weight)
 /// into [n] shards: heaviest flow first (ties by name), each into the shard
 /// with the least load (ties: fewer flows, then lowest index). Every flow lands
 /// in exactly one shard.
@@ -225,7 +331,7 @@ int runShard(String spec, String repo, String? out) {
   }
   final names = partFlows(src).toList()..sort();
   if (names.isEmpty) return refuse('$allTestsFile imports no flow');
-  final weights = <String, int>{};
+  final counts = <String, int>{};
   for (final name in names) {
     final path = 'integration_test/$name';
     if (!_flowPath.hasMatch(path) ||
@@ -233,12 +339,30 @@ int runShard(String spec, String repo, String? out) {
             FileSystemEntityType.file) {
       return refuse('$path is not a regular flow file');
     }
-    weights[path] = testWidgetsCount(File('$repo/$path').readAsStringSync());
+    counts[path] = testWidgetsCount(File('$repo/$path').readAsStringSync());
   }
+  final Map<String, int>? timings;
+  try {
+    timings = loadTimings(repo);
+  } on FormatException catch (e) {
+    return refuse('$timingsFile is malformed (${e.message})');
+  }
+  final weights = shardWeights(
+    counts,
+    timings,
+    warn: (m) => stderr.writeln('gen_integration_entry: warning: $m'),
+  );
+  final timed = timings == null
+      ? 0
+      : counts.keys.where(timings.containsKey).length;
   final bins = partitionShards(weights, n);
   final mine = bins[k - 1];
   if (mine.isEmpty) return refuse('shard $k/$n would be empty');
-  int tests(List<String> b) => b.fold(0, (s, f) => s + weights[f]!);
+  int tests(List<String> b) => b.fold(0, (s, f) => s + counts[f]!);
+  int load(List<String> b) => b.fold(0, (s, f) => s + weights[f]!);
+  final by = timed == 0
+      ? 'balanced by testWidgets count'
+      : 'balanced by measured seconds ($timed/${counts.length} flows timed)';
   try {
     _writeAtomically(
       out,
@@ -246,8 +370,7 @@ int runShard(String spec, String repo, String? out) {
         mine,
         header: [
           'Shard $k of $n of the FULL integration suite (all_tests.dart),',
-          'balanced by testWidgets count; ${mine.length} flows, ${tests(mine)} '
-              'testWidgets.',
+          '$by; ${mine.length} flows, ${tests(mine)} testWidgets.',
         ],
       ),
     );
@@ -255,8 +378,9 @@ int runShard(String spec, String repo, String? out) {
     return refuse('cannot write the entry (${e.message})');
   }
   stderr.writeln(
-    'gen_integration_entry: shard $k/$n; testWidgets per shard: '
-    '${bins.map(tests).join(' ')}',
+    'gen_integration_entry: shard $k/$n; $by; testWidgets per shard: '
+    '${bins.map(tests).join(' ')}'
+    '${timed == 0 ? '' : '; seconds per shard: ${bins.map(load).join(' ')}'}',
   );
   stdout
     ..writeln('entry=shard')

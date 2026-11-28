@@ -33,7 +33,7 @@ points here with `# why: docs/ci/<topic>.md#<anchor>`.
 | `test` | Test & Build (aggregate) | unit, tz-sweeps, goldens, apk | always (bootstrap bridge) | [test](#job-test-aggregate) |
 | `tests-ran` | Tests actually ran | plan, unit, tz-sweeps, goldens | plan ok, mode != none | [tests-ran](#job-tests-ran) |
 | `integration` | Integration entry + selected flows (emulator) | plan | full (entry only), or selected flows | [emulator-integration.md](emulator-integration.md#job-integration) |
-| `integration-shard` | Integration shard K/8 (emulator) | plan, integration | entry = parts (full suite); `deferred` skips | [emulator-integration.md](emulator-integration.md#integration-shards), [it-fanout](#it-fanout) |
+| `integration-shard` | Integration shard K/8 (emulator) | plan, integration | entry = parts (full suite); `deferred` skips; shards balanced by measured seconds when `it_timings.json` exists, else by `testWidgets` count; each attempt keeps its filtered events in `it-diag-shard-K` (`IT_EVENTS_KEEP`) for the [refresh](emulator-integration.md#integration-shards-timings-refresh); bound rule per [D6](emulator-integration.md#integration-shards) | [emulator-integration.md](emulator-integration.md#integration-shards), [it-fanout](#it-fanout) |
 | `integration-verify` | Integration tests (emulator) | plan, integration, integration-shard | integration ran | [emulator-integration.md](emulator-integration.md#integration-verdict) |
 | `integration-profile` | Integration profile drive (emulator) | none | dispatch, or `run-patrol` | [emulator-integration.md](emulator-integration.md#job-integration-profile) |
 | `patrol` | Patrol native E2E (emulator) (API N) | plan | dispatch, `run-patrol`, native PR | [patrol.md](patrol.md#job-patrol) |

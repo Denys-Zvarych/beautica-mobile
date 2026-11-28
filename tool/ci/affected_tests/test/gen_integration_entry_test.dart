@@ -469,6 +469,390 @@ void main() {
     });
   });
 
+  // Phase 576: shard weights = measured seconds per flow (it_timings.json).
+  group('phase 576 duration-balanced shards', () {
+    String f(String n) => 'integration_test/${n}_test.dart';
+    String timingsJson(Map<String, Object?> flows, {Object? version = 1}) =>
+        jsonEncode({
+          'version': version,
+          'source_runs': [46145907843],
+          'flows': flows,
+        });
+
+    // 10 flows: testWidgets count vs measured seconds deliberately disagree
+    // (`slow` has 1 testWidgets but runs 600 s; `many` has 12 but runs 60 s).
+    final counts = {
+      f('slow'): 1, f('many'): 12, f('a'): 4, f('b'): 4, f('c'): 3, //
+      f('d'): 3, f('e'): 2, f('g'): 2, f('h'): 1, f('new'): 5,
+    };
+    final seconds = {
+      f('slow'): 600, f('many'): 60, f('a'): 200, f('b'): 180, f('c'): 150,
+      f('d'): 90, f('e'): 100, f('g'): 40, f('h'): 30, // `new` untimed
+    };
+
+    group('shardWeights (D2)', () {
+      test('timed flows weigh their seconds; an untimed one weighs count x '
+          'median(seconds per testWidgets)', () {
+        final w = gen.shardWeights(counts, seconds);
+        for (final e in seconds.entries) {
+          expect(w[e.key], e.value, reason: e.key);
+        }
+        // s/testWidgets: 600 5 50 45 50 30 50 20 30 -> median 45; 5 x 45.
+        expect(w[f('new')], 225);
+        expect(w.keys.toSet(), counts.keys.toSet());
+      });
+
+      test('no timings -> testWidgets counts (the behaviour before 576)', () {
+        expect(gen.shardWeights(counts, null), counts);
+      });
+
+      test('stale keys are ignored with a warning; all stale = count-only', () {
+        final warnings = <String>[];
+        final w = gen.shardWeights(counts, {
+          f('renamed_away'): 300,
+        }, warn: warnings.add);
+        expect(w, counts);
+        expect(warnings, [contains('integration_test/renamed_away_test.dart')]);
+        warnings.clear();
+        gen.shardWeights(counts, {
+          ...seconds,
+          f('gone'): 5,
+        }, warn: warnings.add);
+        expect(warnings, hasLength(1));
+      });
+
+      test('even number of rates: median = mean of the two middle', () {
+        final w = gen.shardWeights(
+          {f('x'): 1, f('y'): 1, f('z'): 2},
+          {f('x'): 10, f('y'): 21},
+        );
+        expect(w[f('z')], 31); // 2 x 15.5
+      });
+    });
+
+    test('golden partition of the 10-flow fixture: LPT by SECONDS into 8 '
+        'shards', () {
+      final bins = gen.partitionShards(gen.shardWeights(counts, seconds), 8);
+      expect(bins, [
+        [f('slow')],
+        [f('new')],
+        [f('a')],
+        [f('b')],
+        [f('c')],
+        [f('e')],
+        [f('d'), f('h')],
+        [f('g'), f('many')],
+      ]);
+    });
+
+    test('determinism: the partition does not depend on map insertion order, '
+        'ties included, and the same input twice is the same partition', () {
+      // Every weight tied in pairs, so only the name tie-break orders them.
+      final tied = {
+        for (final n in ['k', 'b', 'q', 'a', 'z', 'm', 'c', 'y', 'd', 'x'])
+          f(n): n.compareTo('m') < 0 ? 7 : 3,
+      };
+      final reversed = Map.fromEntries(tied.entries.toList().reversed);
+      final once = gen.partitionShards(tied, 8);
+      expect(gen.partitionShards(tied, 8), once);
+      expect(gen.partitionShards(reversed, 8), once);
+      expect(once, [
+        [f('a')],
+        [f('b')],
+        [f('c')],
+        [f('d')],
+        [f('k')],
+        [f('m'), f('y')],
+        [f('q'), f('z')],
+        [f('x')],
+      ]);
+    });
+
+    test('golden partition with NO timings is the count partition (today)', () {
+      final bins = gen.partitionShards(gen.shardWeights(counts, null), 8);
+      expect(bins, [
+        [f('many')],
+        [f('new')],
+        [f('a')],
+        [f('b')],
+        [f('c')],
+        [f('d')],
+        [f('e'), f('h')],
+        [f('g'), f('slow')],
+      ]);
+    });
+
+    group('parseTimings (D1/D3)', () {
+      test('a valid file parses to path -> seconds', () {
+        expect(gen.parseTimings(timingsJson({f('a'): 3})), {f('a'): 3});
+        expect(gen.parseTimings(timingsJson({})), isEmpty);
+      });
+      final bad = <String, String>{
+        'bad JSON': '{"version": 1,',
+        'not an object': '[]',
+        'wrong version': timingsJson({f('a'): 3}, version: 2),
+        'version as string': timingsJson({f('a'): 3}, version: '1'),
+        'zero seconds': timingsJson({f('a'): 0}),
+        'negative seconds': timingsJson({f('a'): -4}),
+        'fractional seconds': timingsJson({f('a'): 1.5}),
+        'string seconds': timingsJson({f('a'): '3'}),
+        'nested path key': timingsJson({'integration_test/x/a_test.dart': 3}),
+        'non-flow key': timingsJson({'lib/a.dart': 3}),
+        'flows not a map': jsonEncode({
+          'version': 1,
+          'source_runs': <int>[],
+          'flows': <int>[],
+        }),
+        'missing source_runs': jsonEncode({
+          'version': 1,
+          'flows': <String, int>{},
+        }),
+        'unknown key': jsonEncode({
+          'version': 1,
+          'source_runs': <int>[],
+          'flows': <String, int>{},
+          'extra': 1,
+        }),
+      };
+      for (final e in bad.entries) {
+        test('malformed: ${e.key} -> FormatException', () {
+          expect(() => gen.parseTimings(e.value), throwsFormatException);
+        });
+      }
+    });
+
+    group('CLI --shard K/8', () {
+      late Directory r;
+      setUp(() {
+        r = Directory.systemTemp.createTempSync('gen_576_');
+        final b = StringBuffer();
+        for (final path in counts.keys) {
+          final n = p.basenameWithoutExtension(path);
+          b.writeln("import '$n.dart' as ${n.replaceFirst('_test', '')};");
+          File(p.join(r.path, path))
+            ..createSync(recursive: true)
+            ..writeAsStringSync(
+              "void main() {\n${"  testWidgets('t', (t) async {});\n" * counts[path]!}}\n",
+            );
+        }
+        File(p.join(r.path, gen.allTestsFile)).writeAsStringSync('$b');
+      });
+      tearDown(() => r.deleteSync(recursive: true));
+
+      File timings() => File(p.join(r.path, gen.timingsFile));
+      File out() =>
+          File(p.join(r.path, 'integration_test', 'ci_shard_tests.dart'));
+
+      ProcessResult shard(int k) =>
+          Process.runSync(Platform.resolvedExecutable, [
+            p.join(pkg, 'bin', 'gen_integration_entry.dart'),
+            '--shard',
+            '$k/8',
+            '--repo',
+            r.path,
+          ]);
+
+      List<String> groupsOf(String src) => [
+        for (final m in RegExp(r"group\('([a-z0-9_]+)'").allMatches(src))
+          'integration_test/${m.group(1)}_test.dart',
+      ];
+
+      /// Runs all 8 shards; each must succeed. Returns the shards' flows.
+      List<List<String>> all() => [
+        for (var k = 1; k <= 8; k++)
+          () {
+            final g = shard(k);
+            expect(g.exitCode, 0, reason: '${g.stdout}${g.stderr}');
+            expect('${g.stdout}'.split('\n').first, 'entry=shard');
+            return groupsOf(out().readAsStringSync());
+          }(),
+      ];
+
+      test('timings present: the 8 shards are the seconds golden, every flow '
+          'exactly once; header + stderr name the seconds', () {
+        timings()
+          ..createSync(recursive: true)
+          ..writeAsStringSync(timingsJson(seconds));
+        final bins = all();
+        final flat = [for (final b in bins) ...b];
+        expect(flat.length, counts.length, reason: 'a flow twice or missing');
+        expect(flat.toSet(), counts.keys.toSet());
+        expect(bins, gen.partitionShards(gen.shardWeights(counts, seconds), 8));
+        expect(bins.first, [f('slow')]);
+        expect(
+          out().readAsStringSync(),
+          contains('balanced by measured seconds (9/10 flows timed)'),
+        );
+        final g = shard(1);
+        expect('${g.stderr}', contains('seconds per shard: 600 225 200 180'));
+        expect('${g.stdout}', contains('tests=1'));
+      });
+
+      test('no timings file: the count partition, header unchanged', () {
+        final bins = all();
+        expect(bins, gen.partitionShards(counts, 8));
+        expect(
+          out().readAsStringSync(),
+          contains('balanced by testWidgets count'),
+        );
+      });
+
+      test('a stale timing key: exit 0 with a stderr warning', () {
+        timings()
+          ..createSync(recursive: true)
+          ..writeAsStringSync(timingsJson({...seconds, f('renamed'): 70}));
+        final g = shard(1);
+        expect(g.exitCode, 0, reason: '${g.stderr}');
+        expect(
+          '${g.stderr}',
+          contains('warning: timing for integration_test/renamed_test.dart'),
+        );
+      });
+
+      final malformed = {
+        'bad JSON': 'not json',
+        'wrong version': timingsJson(seconds, version: 2),
+        'a 0 value': timingsJson({...seconds, f('a'): 0}),
+      };
+      for (final e in malformed.entries) {
+        test('malformed timings (${e.key}): entry=error, exit 1, no entry '
+            'file, even over a stale one', () {
+          timings()
+            ..createSync(recursive: true)
+            ..writeAsStringSync(e.value);
+          out().writeAsStringSync('stale');
+          final g = shard(3);
+          expect(g.exitCode, 1);
+          expect('${g.stdout}'.trim(), 'entry=error');
+          expect('${g.stderr}', contains('it_timings.json is malformed'));
+          expect(out().existsSync(), isFalse);
+        });
+      }
+
+      test('a directory at the timings path fails closed too', () {
+        Directory(timings().path).createSync(recursive: true);
+        final g = shard(1);
+        expect(g.exitCode, 1);
+        expect('${g.stdout}'.trim(), 'entry=error');
+      });
+    });
+
+    // Acceptance (576): replay the committed timings over the REAL flows.
+    test('offline replay: committed it_timings.json predicts a max-min shard '
+        'spread <= 4 min', () {
+      final timingsPath = p.join(appRoot, gen.timingsFile);
+      if (!File(timingsPath).existsSync()) {
+        markTestSkipped('$timingsPath not committed yet');
+        return;
+      }
+      final real = <String, int>{
+        for (final n in gen.partFlows(
+          File(p.join(appRoot, gen.allTestsFile)).readAsStringSync(),
+        ))
+          'integration_test/$n': gen.testWidgetsCount(
+            File(p.join(appRoot, 'integration_test', n)).readAsStringSync(),
+          ),
+      };
+      final w = gen.shardWeights(real, gen.loadTimings(appRoot));
+      final loads = [
+        for (final b in gen.partitionShards(w, gen.integrationShards))
+          b.fold<int>(0, (s, x) => s + w[x]!),
+      ]..sort();
+      expect(
+        loads.last - loads.first,
+        lessThanOrEqualTo(240),
+        reason: 'seconds per shard: $loads',
+      );
+    }, skip: haveApp ? false : 'not inside the beautica-mobile tree');
+
+    test('REAL all_tests.dart + a timings file naming EVERY flow: the 8 CLI '
+        'shards hold every flow exactly once, by seconds, and a second run '
+        'writes byte-identical entries', () {
+      // A copy of the real flow set (the CLI reads <repo>/all_tests.dart, the
+      // flow files and <repo>/it_timings.json; symlinks are refused).
+      final r = Directory.systemTemp.createTempSync('gen_576_real_');
+      addTearDown(() => r.deleteSync(recursive: true));
+      final allSrc = File(p.join(appRoot, gen.allTestsFile)).readAsStringSync();
+      final names = gen.partFlows(allSrc).toList()..sort();
+      expect(names.length, greaterThan(gen.integrationShards * 10));
+      File(p.join(r.path, gen.allTestsFile))
+        ..createSync(recursive: true)
+        ..writeAsStringSync(allSrc);
+      final counts = <String, int>{};
+      for (final n in names) {
+        final src = File(
+          p.join(appRoot, 'integration_test', n),
+        ).readAsStringSync();
+        File(p.join(r.path, 'integration_test', n)).writeAsStringSync(src);
+        counts['integration_test/$n'] = gen.testWidgetsCount(src);
+      }
+      // Deterministic, varied, tie-heavy seconds unrelated to the counts.
+      final seconds = {
+        for (final (i, n) in names.indexed)
+          'integration_test/$n': 20 + (i * 37) % 300,
+      };
+      File(p.join(r.path, gen.timingsFile))
+        ..createSync(recursive: true)
+        ..writeAsStringSync(
+          jsonEncode({
+            'version': 1,
+            'source_runs': [1],
+            'flows': seconds,
+          }),
+        );
+      final out = File(
+        p.join(r.path, 'integration_test', 'ci_shard_tests.dart'),
+      );
+      List<String> pass() => [
+        for (var k = 1; k <= gen.integrationShards; k++)
+          () {
+            final g = Process.runSync(Platform.resolvedExecutable, [
+              p.join(pkg, 'bin', 'gen_integration_entry.dart'),
+              '--shard',
+              '$k/${gen.integrationShards}',
+              '--repo',
+              r.path,
+            ]);
+            expect(g.exitCode, 0, reason: '${g.stdout}${g.stderr}');
+            expect('${g.stderr}', isNot(contains('warning')));
+            return out.readAsStringSync();
+          }(),
+      ];
+      final first = pass();
+      final bins = [
+        for (final src in first)
+          [
+            for (final m in RegExp(r"group\('([A-Za-z0-9_]+)'").allMatches(src))
+              'integration_test/${m.group(1)}_test.dart',
+          ],
+      ];
+      final flat = [for (final b in bins) ...b];
+      expect(flat.length, names.length, reason: 'a flow twice or missing');
+      expect(flat.toSet(), counts.keys.toSet());
+      expect(bins.every((b) => b.isNotEmpty), isTrue);
+      for (final src in first) {
+        expect(
+          src,
+          contains(
+            'balanced by measured seconds '
+            '(${names.length}/${names.length} flows timed)',
+          ),
+        );
+      }
+      expect(bins, gen.partitionShards(seconds, gen.integrationShards));
+      final loads = [
+        for (final b in bins) b.fold<int>(0, (s, x) => s + seconds[x]!),
+      ]..sort();
+      // LPT bound: the spread never exceeds the heaviest single flow.
+      expect(
+        loads.last - loads.first,
+        lessThanOrEqualTo(seconds.values.reduce((a, b) => a > b ? a : b)),
+        reason: 'seconds per shard: $loads',
+      );
+      expect(pass(), first, reason: 'same input -> same entries');
+    }, skip: haveApp ? false : 'not inside the beautica-mobile tree');
+  });
+
   group('ledger guard', () {
     test(
       '--all entry == flows of all_tests_part1 U all_tests_part2',

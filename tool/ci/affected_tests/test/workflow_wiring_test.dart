@@ -1574,9 +1574,13 @@ void main() {
       expect(job['name'], contains('/$n'));
     });
 
-    test('QA INFO (perf cycle 3): the shard bound covers the LARGEST real '
-        'shard (>= 1.2 x its testWidgets x 12 s) and equals the selected '
-        'upper clamp; 3 attempts fit the 120-min leg', () {
+    // Phase 576 D6: without it_timings.json the bound covers the largest
+    // COUNT shard (1.2 x testWidgets x 12 s); with it, the largest SECONDS
+    // shard of the generator's own weights (1.2 x seconds + 180 s warm build),
+    // and the count rule is NOT applied (a fast shard may hold > 104 tests).
+    test('QA INFO (perf cycle 3) + phase 576 D6: the shard bound covers the '
+        'LARGEST real shard (count rule, or seconds rule with timings) and '
+        'equals the selected upper clamp; 3 attempts fit the 120-min leg', () {
       final repo = p.normalize(
         p.join(Directory.current.path, '..', '..', '..'),
       );
@@ -1584,34 +1588,106 @@ void main() {
         File(p.join(repo, entrygen.allTestsFile)).readAsStringSync(),
       );
       expect(names, isNotEmpty);
-      final weights = <String, int>{
+      // Keyed like the generator's shard mode (and it_timings.json flows).
+      final counts = <String, int>{
         for (final f in names)
-          f: entrygen.testWidgetsCount(
+          'integration_test/$f': entrygen.testWidgetsCount(
             File(p.join(repo, 'integration_test', f)).readAsStringSync(),
           ),
       };
-      final bins = entrygen.partitionShards(
-        weights,
-        entrygen.integrationShards,
-      );
-      final maxShardTests = bins
-          .map((b) => b.fold<int>(0, (t, f) => t + weights[f]!))
-          .reduce((a, b) => a > b ? a : b);
+      final need = requiredShardBound(counts, entrygen.loadTimings(repo));
       final script =
           (shardById('it-shard-attempt-1')['with'] as YamlMap)['script']
               .toString();
       final bound = int.parse(
         RegExp(r'shard\.log (\d+) ').firstMatch(script)!.group(1)!,
       );
-      expect(
-        bound,
-        greaterThanOrEqualTo((1.2 * maxShardTests * 12).ceil()),
-        reason: 'largest shard: $maxShardTests testWidgets',
-      );
+      expect(bound, greaterThanOrEqualTo(need.seconds), reason: need.why);
       final sel = byId('entry')['run'].toString();
       expect(sel, contains('[ "\$bound" -gt $bound ] && bound=$bound'));
       // setup ~8 + pre-build <= 15 + 3 x (boot <= 5 + bound).
       expect(8 + 15 + 3 * (5 + bound / 60), lessThanOrEqualTo(120));
+    });
+
+    test('phase 576 D6 (fixture): with timings a seconds-fast shard holding '
+        '> 104 testWidgets fits the real bound; a 1.2x seconds overrun does '
+        'not; without timings the count rule decides', () {
+      final script =
+          (shardById('it-shard-attempt-1')['with'] as YamlMap)['script']
+              .toString();
+      final bound = int.parse(
+        RegExp(r'shard\.log (\d+) ').firstMatch(script)!.group(1)!,
+      );
+      // 8 flows (one per shard), each 120 testWidgets: the count rule wants
+      // 1.2 x 120 x 12 = 1728 s > bound.
+      final counts = <String, int>{
+        for (var i = 0; i < entrygen.integrationShards; i++)
+          'integration_test/f${i}_test.dart': 120,
+      };
+      final countOnly = requiredShardBound(counts, null);
+      expect(countOnly.seconds, greaterThan(bound), reason: countOnly.why);
+      // Measured fast: 900 s per flow -> 1.2 x 900 + 180 = 1260 s <= bound.
+      final fast = requiredShardBound(counts, {
+        for (final f in counts.keys) f: 900,
+      });
+      expect(fast.seconds, 1260);
+      expect(bound, greaterThanOrEqualTo(fast.seconds), reason: fast.why);
+      // A seconds shard whose 1.2x (+ build) overruns the bound is red.
+      final slow = requiredShardBound(counts, {
+        for (final f in counts.keys) f: 1200,
+      });
+      expect(slow.seconds, (1.2 * 1200).ceil() + 180);
+      expect(slow.seconds, greaterThan(bound), reason: slow.why);
+      // Timings naming no flow fall back to the count rule.
+      expect(
+        requiredShardBound(counts, {'integration_test/gone_test.dart': 1}),
+        countOnly,
+      );
+    });
+
+    test('phase 576 D5: each shard attempt keeps its filtered events under '
+        'runner.temp/it-diag/attempt-<n>/ (n = its IT_ATTEMPT); no other step '
+        'or job sets IT_EVENTS_KEEP', () {
+      for (var k = 1; k <= 3; k++) {
+        final env = shardById('it-shard-attempt-$k')['env'] as YamlMap;
+        expect(env['IT_ATTEMPT'], k, reason: 'attempt $k');
+        expect(
+          env['IT_EVENTS_KEEP'],
+          '\${{ runner.temp }}/it-diag/attempt-$k/events.json',
+          reason: 'attempt $k',
+        );
+      }
+      final keepers = <String>[];
+      for (final MapEntry(:key, :value) in jobs.entries) {
+        final job = value as YamlMap;
+        if ((job['env'] as YamlMap?)?.containsKey('IT_EVENTS_KEEP') ?? false) {
+          keepers.add('$key (job env)');
+        }
+        for (final s
+            in ((job['steps'] as YamlList?) ?? YamlList()).cast<YamlMap>()) {
+          final env = s['env'] as YamlMap?;
+          final body = '${s['run'] ?? ''}${(s['with'] as YamlMap?) ?? ''}';
+          if ((env?.containsKey('IT_EVENTS_KEEP') ?? false) ||
+              body.contains('IT_EVENTS_KEEP')) {
+            keepers.add('$key/${s['id'] ?? s['name']}');
+          }
+        }
+      }
+      expect(keepers, [
+        for (var k = 1; k <= 3; k++) 'integration-shard/it-shard-attempt-$k',
+      ]);
+      expect(
+        (wf['env'] as YamlMap?)?.containsKey('IT_EVENTS_KEEP'),
+        isNot(true),
+      );
+      for (var k = 1; k <= 3; k++) {
+        final env = byId('it-sel-attempt-$k')['env'] as YamlMap?;
+        expect(
+          env?.containsKey('IT_EVENTS_KEEP'),
+          isNot(true),
+          reason: 'sel $k',
+        );
+      }
     });
 
     test('shard entry step: the generator in --shard K/N mode with an EMPTY '
@@ -3255,6 +3331,36 @@ void main() {
 
 /// 1-based `start-end (length)` of every run of consecutive comment lines
 /// (first non-blank char `#`) in [src] longer than [max].
+/// Phase 576 D6: the minimum per-attempt shard bound (seconds) for flow ->
+/// testWidgets [counts] and the committed [timings] (null = no
+/// it_timings.json). The partition is rebuilt exactly as the generator's
+/// shard mode builds it ([entrygen.shardWeights] + [entrygen.partitionShards]).
+/// No timing naming a flow: `ceil(1.2 x maxShardTestWidgets x 12)`. Timings:
+/// `ceil(1.2 x maxShardSeconds) + 180` (the warm incremental build inside the
+/// bound, pr-validate.yml `Pre-build the integration APK`, ~1-2 min), and
+/// the count rule is NOT applied.
+({int seconds, String why}) requiredShardBound(
+  Map<String, int> counts,
+  Map<String, int>? timings,
+) {
+  int heaviest(Map<String, int> w) => entrygen
+      .partitionShards(w, entrygen.integrationShards)
+      .map((b) => b.fold<int>(0, (t, f) => t + w[f]!))
+      .reduce((a, b) => a > b ? a : b);
+  if (timings == null || !counts.keys.any(timings.containsKey)) {
+    final n = heaviest(counts);
+    return (
+      seconds: (1.2 * n * 12).ceil(),
+      why: 'count rule: largest shard $n testWidgets',
+    );
+  }
+  final secs = heaviest(entrygen.shardWeights(counts, timings));
+  return (
+    seconds: (1.2 * secs).ceil() + 180,
+    why: 'seconds rule: largest shard ${secs}s',
+  );
+}
+
 List<String> longCommentRuns(String src, int max) {
   final out = <String>[];
   final lines = src.split('\n');
