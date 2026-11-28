@@ -623,6 +623,20 @@ leg (~140 min), plus runner QUEUE time, which
 the job timeout does not cover) + verdict. Must stay
 ABOVE both, or the gate dies before the thing it is mirroring.
 
+<a id="it-shard-attempt-reading"></a>
+
+### integration-shard: reading a green attempt step (phase 574)
+
+Each shard attempt step (`it-shard-attempt-1..3` in `pr-validate.yml`) has
+`continue-on-error: true`.
+The UI shows the step's *conclusion*, which is always success, not its
+*outcome*. So a green attempt step followed by another attempt step means the
+earlier attempt FAILED: attempts 2/3 run only on the previous `outcome == 'failure'`.
+Check that step's log for the cause, e.g. `Failed to download package!` from the
+emulator action's sdkmanager (a 6 s attempt; run 46145907843) or a boot timeout.
+This is fail-closed: "Verify the shard passed on some attempt" reads
+`steps.*.outcome` only and exits 1 unless some attempt's outcome is `success`.
+
 <a id="phase-566"></a>
 
 ## Phase 566: CI-minutes levers (on top of the planner)
