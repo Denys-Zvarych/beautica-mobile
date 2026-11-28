@@ -60,6 +60,7 @@ import 'package:beautica_mobile/features/schedule/data/schedule_repository.dart'
 import 'package:beautica_mobile/features/schedule/data/schedule_repository_provider.dart';
 import 'package:beautica_mobile/features/schedule/domain/schedule_model.dart';
 import 'package:beautica_mobile/features/schedule/domain/schedule_scope.dart';
+import 'package:beautica_mobile/features/schedule/domain/weekly_schedule.dart';
 import 'package:beautica_mobile/features/schedule/presentation/day_hours_sheet.dart';
 import 'package:beautica_mobile/features/schedule/presentation/overrides_notifier.dart';
 import 'package:beautica_mobile/features/schedule/presentation/schedule_range.dart';
@@ -305,6 +306,7 @@ _MockScheduleRepository _happyRepo() {
 }
 
 void main() {
+  addHoursSheetTests();
   setUpAll(() {
     registerFallbackValue(
       ScheduleOverride.dayOff(
@@ -2411,4 +2413,181 @@ Future<void> _pumpSheetWithSink(
   );
   await tester.tap(find.byKey(const Key('open-sheet')));
   await tester.pumpAndSettle();
+}
+
+// ───────────────────────────────────────────────────────────────────────────
+// M559 — add-hours target (`DayHoursTarget.extraHours`).
+// ───────────────────────────────────────────────────────────────────────────
+
+Future<void> _pumpAddHoursSheet(
+  WidgetTester tester, {
+  required ScheduleRepository repo,
+  WeekdayMode? lockedMode,
+  String? masterName,
+}) async {
+  await tester.pumpWidget(
+    ProviderScope(
+      retry: beauticaProviderRetry,
+      overrides: <Object>[
+        scheduleRepositoryProvider.overrideWith((ref, scope) => repo),
+        authProvider.overrideWith(_StubAuthNotifier.new),
+      ].cast(),
+      child: MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        locale: const Locale('uk'),
+        home: Scaffold(
+          body: Builder(
+            builder: (BuildContext context) => ElevatedButton(
+              key: const Key('open-sheet'),
+              onPressed: () => DayHoursSheet.show(
+                context,
+                scope: _scope,
+                date: _date,
+                weekdayFull: 'Неділя',
+                dateLabel: '21 червня',
+                range: _range,
+                initialIntervals: <WorkInterval>[_interval(10, 0, 11, 30)],
+                hasExistingOverride: false,
+                initialDayOff: false,
+                clock: _testToday,
+                target: DayHoursTarget.extraHours,
+                lockedMode: lockedMode,
+                masterName: masterName,
+              ),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.tap(find.byKey(const Key('open-sheet')));
+  await tester.pumpAndSettle();
+}
+
+EffectiveDay _addedDay() => EffectiveDay(
+  date: _date,
+  source: EffectiveSource.noSchedule,
+  intervals: const <WorkInterval>[],
+);
+
+void addHoursSheetTests() {
+  group('DayHoursSheet — M559 add-hours target', () {
+    testWidgets(
+      'no «Вихідний» chip; mode toggle only on a non-working day; note shown',
+      (WidgetTester tester) async {
+        final _MockScheduleRepository repo = _MockScheduleRepository();
+        await _pumpAddHoursSheet(tester, repo: repo);
+        expect(find.byKey(const Key('override-mode-dayoff')), findsNothing);
+        expect(find.byKey(const Key('override-mode-toggle')), findsNothing);
+        expect(
+          find.byKey(const Key('override-work-mode-toggle')),
+          findsOneWidget,
+        );
+        expect(find.byKey(const Key('override-booking-note')), findsOneWidget);
+        expect(find.byKey(const Key('override-delete')), findsNothing);
+        await _drainKeepAliveTimers(tester);
+      },
+    );
+
+    testWidgets('a locked mode hides the work-mode toggle', (
+      WidgetTester tester,
+    ) async {
+      final _MockScheduleRepository repo = _MockScheduleRepository();
+      await _pumpAddHoursSheet(
+        tester,
+        repo: repo,
+        lockedMode: WeekdayMode.interval,
+      );
+      expect(find.byKey(const Key('override-work-mode-toggle')), findsNothing);
+      expect(find.byKey(const Key('override-work-start')), findsOneWidget);
+    });
+
+    testWidgets(
+      '«Зберегти» posts the window via addExtraHours, never an override',
+      (WidgetTester tester) async {
+        final _MockScheduleRepository repo = _MockScheduleRepository();
+        when(
+          () => repo.addExtraHours(
+            any(),
+            explicitTimes: any(named: 'explicitTimes'),
+            intervals: any(named: 'intervals'),
+            times: any(named: 'times'),
+          ),
+        ).thenAnswer((_) async => _addedDay());
+        await _pumpAddHoursSheet(tester, repo: repo);
+
+        await tester.tap(find.byKey(const Key('override-save')));
+        await tester.pumpAndSettle();
+
+        final List<dynamic> args = verify(
+          () => repo.addExtraHours(
+            captureAny(),
+            explicitTimes: captureAny(named: 'explicitTimes'),
+            intervals: captureAny(named: 'intervals'),
+            times: any(named: 'times'),
+          ),
+        ).captured;
+        expect(args[0], DateTime(2026, 6, 21));
+        expect(args[1], isFalse);
+        final List<WorkInterval> sent = args[2] as List<WorkInterval>;
+        expect(sent, hasLength(1));
+        expect(sent.single.startMinutes, 10 * 60);
+        expect(sent.single.endMinutes, 11 * 60 + 30);
+        verifyNever(() => repo.previewConflicts(any()));
+        verifyNever(
+          () => repo.putOverride(
+            any(),
+            cancelOverlapping: any(named: 'cancelOverlapping'),
+          ),
+        );
+        expect(find.byKey(const Key('override-save')), findsNothing);
+        await _drainKeepAliveTimers(tester);
+      },
+    );
+
+    testWidgets('mode-mismatch 400 shows an inline error and keeps the sheet', (
+      WidgetTester tester,
+    ) async {
+      final _MockScheduleRepository repo = _MockScheduleRepository();
+      when(
+        () => repo.addExtraHours(
+          any(),
+          explicitTimes: any(named: 'explicitTimes'),
+          intervals: any(named: 'intervals'),
+          times: any(named: 'times'),
+        ),
+      ).thenThrow(
+        const ValidationFailure(
+          fieldErrors: <String, String>{
+            kExtraModeMismatchField: kExtraModeMismatchCode,
+          },
+        ),
+      );
+      await _pumpAddHoursSheet(tester, repo: repo);
+      await tester.tap(find.byKey(const Key('override-save')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('override-inline-error')), findsOneWidget);
+      expect(find.byKey(const Key('override-save')), findsOneWidget);
+    });
+
+    testWidgets('a code-less 400 shows the generic inline error', (
+      WidgetTester tester,
+    ) async {
+      final _MockScheduleRepository repo = _MockScheduleRepository();
+      when(
+        () => repo.addExtraHours(
+          any(),
+          explicitTimes: any(named: 'explicitTimes'),
+          intervals: any(named: 'intervals'),
+          times: any(named: 'times'),
+        ),
+      ).thenThrow(const ValidationFailure(fieldErrors: <String, String>{}));
+      await _pumpAddHoursSheet(tester, repo: repo);
+      await tester.tap(find.byKey(const Key('override-save')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('override-inline-error')), findsOneWidget);
+    });
+  });
 }

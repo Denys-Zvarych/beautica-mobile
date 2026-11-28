@@ -491,7 +491,47 @@ abstract final class ScheduleMapper {
       // day, an EXPLICIT_TIMES day, any row saved without a stored window, and
       // any row whose window does not contain its own intervals.
       window: _windowFromWire(dto.windowStart, dto.windowEnd, intervals),
+      // B562 merged view. `intervals` / `times` above stay BASE; the merged
+      // lists are nullable so a wire without them falls back to the base.
+      extra: _extraFromDto(dto.extra),
+      availableIntervals: dto.availableIntervals == null
+          ? null
+          : _intervalsFromDtos(dto.availableIntervals),
+      availableTimes: dto.availableTimes == null
+          ? null
+          : _timesFromWire(dto.availableTimes),
     );
+  }
+
+  static EffectiveExtraHours? _extraFromDto(ExtraHoursDto? dto) {
+    if (dto == null || (dto.empty ?? false)) return null;
+    return EffectiveExtraHours(
+      isExplicitTimes: dto.mode == ExtraHoursDtoModeEnum.EXPLICIT_TIMES,
+      intervals: _intervalsFromDtos(dto.intervals),
+      times: _timesFromWire(dto.times),
+    );
+  }
+
+  // ── Extra hours write (B561 `POST /extra-hours/{date}/add`) ───────────────────
+
+  /// Builds the `/add` body carrying ONLY the list matching the mode — the
+  /// other list is left unset so it is absent from the JSON.
+  static AddExtraHoursRequest addExtraHoursRequest({
+    required bool explicitTimes,
+    List<WorkInterval> intervals = const <WorkInterval>[],
+    List<TimeOfDay> times = const <TimeOfDay>[],
+  }) {
+    return AddExtraHoursRequest((b) {
+      if (explicitTimes) {
+        b
+          ..mode = AddExtraHoursRequestModeEnum.EXPLICIT_TIMES
+          ..times = _timesToWire(times).toBuilder();
+      } else {
+        b
+          ..mode = AddExtraHoursRequestModeEnum.INTERVAL
+          ..intervals = _intervalsToDtos(intervals).toBuilder();
+      }
+    });
   }
 
   // ── Enum translation (DTO *_Enum ⇄ domain) ────────────────────────────────────

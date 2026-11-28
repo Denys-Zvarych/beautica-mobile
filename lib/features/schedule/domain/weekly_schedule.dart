@@ -90,12 +90,42 @@ abstract class EffectiveDay with _$EffectiveDay {
     required List<WorkInterval> intervals,
     @Default(<TimeOfDay>[]) List<TimeOfDay> times,
     WorkInterval? window,
+    EffectiveExtraHours? extra,
+    List<WorkInterval>? availableIntervals,
+    List<TimeOfDay>? availableTimes,
   }) = _EffectiveDay;
 
   const EffectiveDay._();
+
+  /// Intervals customers can actually book: the base [intervals] merged with
+  /// the day's [extra] hours (B562). Falls back to the BASE [intervals] when
+  /// the wire omitted `availableIntervals` (older server / hand-built day), so
+  /// a day without extras reads identically to before. [intervals] itself
+  /// keeps its BASE meaning.
+  List<WorkInterval> get mergedIntervals => availableIntervals ?? intervals;
+
+  /// Discrete start times customers can book (base + extras); falls back to
+  /// the base [times] exactly like [mergedIntervals].
+  List<TimeOfDay> get mergedTimes => availableTimes ?? times;
+
+  /// True when the merged day offers no bookable hours at all — a day off, a
+  /// no-schedule day or a template weekday off, with no extras.
+  bool get isMergedNonWorking => mergedIntervals.isEmpty && mergedTimes.isEmpty;
 
   /// True when this resolved day is expressed as discrete start times rather
   /// than continuous intervals — i.e. the wire response returned a non-empty
   /// `times` list (the response has no `mode` field to read directly).
   bool get isExplicitTimes => times.isNotEmpty;
+}
+
+/// The "додаткові години" (B561) a provider added on top of a day's base
+/// schedule. The server allows ONE mode per date, so [isExplicitTimes] decides
+/// which of [intervals] / [times] is populated.
+@freezed
+abstract class EffectiveExtraHours with _$EffectiveExtraHours {
+  const factory EffectiveExtraHours({
+    required bool isExplicitTimes,
+    @Default(<WorkInterval>[]) List<WorkInterval> intervals,
+    @Default(<TimeOfDay>[]) List<TimeOfDay> times,
+  }) = _EffectiveExtraHours;
 }

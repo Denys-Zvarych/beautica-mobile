@@ -13,11 +13,16 @@ import 'package:built_collection/built_collection.dart';
 import 'package:beautica_mobile/core/errors/failures.dart';
 import 'package:beautica_mobile/features/schedule/data/schedule_repository.dart';
 import 'package:beautica_mobile/features/schedule/domain/schedule_model.dart';
+import 'package:beautica_mobile/features/schedule/domain/weekly_schedule.dart';
+import 'package:flutter/material.dart' show TimeOfDay;
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
 class _MockMasterControllerApi extends Mock implements MasterControllerApi {}
+
+class _MockExtraHoursApi extends Mock
+    implements MasterExtraHoursControllerApi {}
 
 const _masterId = 'master-1';
 const _path = '/api/v1/masters/$_masterId/effective-schedule';
@@ -863,6 +868,240 @@ void main() {
         repository.putOverride(override, cancelOverlapping: true),
         throwsA(isA<ServerFailure>()),
       );
+    });
+  });
+
+  group('addExtraHours — M559 POST /extra-hours/{date}/add', () {
+    late _MockExtraHoursApi extraApi;
+    late HttpScheduleRepository repo;
+    const addPath = '/api/v1/masters/$_masterId/extra-hours/2026-12-05/add';
+
+    setUpAll(() {
+      registerFallbackValue(
+        AddExtraHoursRequest(
+          (b) => b..mode = AddExtraHoursRequestModeEnum.INTERVAL,
+        ),
+      );
+    });
+
+    setUp(() {
+      extraApi = _MockExtraHoursApi();
+      repo = HttpScheduleRepository(
+        masterApi: _MockMasterControllerApi(),
+        masterId: _masterId,
+        extraHoursApi: extraApi,
+      );
+    });
+
+    Response<ApiResponseEffectiveDayResponse> ok() {
+      final EffectiveDayResponse day = EffectiveDayResponse(
+        (b) => b
+          ..date = Date(2026, 12, 5)
+          ..source_ = EffectiveDayResponseSource_Enum.NO_SCHEDULE
+          ..extra = ExtraHoursDto(
+            (e) => e
+              ..mode = ExtraHoursDtoModeEnum.INTERVAL
+              ..intervals = ListBuilder<WorkIntervalDto>(<WorkIntervalDto>[
+                WorkIntervalDto(
+                  (i) => i
+                    ..startTime = '10:00:00'
+                    ..endTime = '11:30:00',
+                ),
+              ]),
+          ).toBuilder()
+          ..availableIntervals = ListBuilder<WorkIntervalDto>(<WorkIntervalDto>[
+            WorkIntervalDto(
+              (i) => i
+                ..startTime = '10:00:00'
+                ..endTime = '11:30:00',
+            ),
+          ]),
+      );
+      return Response<ApiResponseEffectiveDayResponse>(
+        data: ApiResponseEffectiveDayResponse(
+          (b) => b
+            ..success = true
+            ..data = day.toBuilder(),
+        ),
+        requestOptions: RequestOptions(path: addPath),
+        statusCode: 200,
+      );
+    }
+
+    DioException badRequest(Object? body) => DioException(
+      requestOptions: RequestOptions(path: addPath),
+      type: DioExceptionType.badResponse,
+      response: Response<dynamic>(
+        requestOptions: RequestOptions(path: addPath),
+        statusCode: 400,
+        data: body,
+      ),
+    );
+
+    test('INTERVAL sends only `intervals` and maps the merged day', () async {
+      AddExtraHoursRequest? sent;
+      when(
+        () => extraApi.addExtraHours(
+          masterId: any(named: 'masterId'),
+          date: any(named: 'date'),
+          addExtraHoursRequest: any(named: 'addExtraHoursRequest'),
+        ),
+      ).thenAnswer((Invocation i) async {
+        sent = i.namedArguments[#addExtraHoursRequest] as AddExtraHoursRequest;
+        return ok();
+      });
+
+      final EffectiveDay day = await repo.addExtraHours(
+        DateTime(2026, 12, 5),
+        explicitTimes: false,
+        intervals: <WorkInterval>[
+          WorkInterval(
+            start: const TimeOfDay(hour: 10, minute: 0),
+            end: const TimeOfDay(hour: 11, minute: 30),
+          ),
+        ],
+      );
+
+      final Object? json = standardSerializers.serializeWith(
+        AddExtraHoursRequest.serializer,
+        sent,
+      );
+      expect(json, isA<Map<String, Object?>>());
+      final Map<String, Object?> map = json! as Map<String, Object?>;
+      expect(map['mode'], 'INTERVAL');
+      expect(map.containsKey('intervals'), isTrue);
+      expect(map.containsKey('times'), isFalse);
+      expect(day.extra, isNotNull);
+      expect(
+        day.intervals,
+        isEmpty,
+        reason: 'base `intervals` keep BASE meaning',
+      );
+      expect(day.mergedIntervals, hasLength(1));
+      verify(
+        () => extraApi.addExtraHours(
+          masterId: _masterId,
+          date: Date(2026, 12, 5),
+          addExtraHoursRequest: any(named: 'addExtraHoursRequest'),
+        ),
+      ).called(1);
+    });
+
+    test('EXPLICIT_TIMES sends only `times`', () async {
+      AddExtraHoursRequest? sent;
+      when(
+        () => extraApi.addExtraHours(
+          masterId: any(named: 'masterId'),
+          date: any(named: 'date'),
+          addExtraHoursRequest: any(named: 'addExtraHoursRequest'),
+        ),
+      ).thenAnswer((Invocation i) async {
+        sent = i.namedArguments[#addExtraHoursRequest] as AddExtraHoursRequest;
+        return ok();
+      });
+      await repo.addExtraHours(
+        DateTime(2026, 12, 5),
+        explicitTimes: true,
+        times: <TimeOfDay>[const TimeOfDay(hour: 10, minute: 0)],
+      );
+      final Map<String, Object?> map =
+          standardSerializers.serializeWith(
+                AddExtraHoursRequest.serializer,
+                sent,
+              )!
+              as Map<String, Object?>;
+      expect(map['mode'], 'EXPLICIT_TIMES');
+      expect(map.containsKey('times'), isTrue);
+      expect(map.containsKey('intervals'), isFalse);
+    });
+
+    test(
+      '400 data.code EXTRA_MODE_MISMATCH is distinct from a code-less 400',
+      () async {
+        when(
+          () => extraApi.addExtraHours(
+            masterId: any(named: 'masterId'),
+            date: any(named: 'date'),
+            addExtraHoursRequest: any(named: 'addExtraHoursRequest'),
+          ),
+        ).thenThrow(
+          badRequest(<String, Object?>{
+            'success': false,
+            'data': <String, Object?>{'code': 'EXTRA_MODE_MISMATCH'},
+          }),
+        );
+        Object? mismatch;
+        try {
+          await repo.addExtraHours(DateTime(2026, 12, 5), explicitTimes: false);
+        } on Object catch (e) {
+          mismatch = e;
+        }
+        expect(mismatch, isA<ValidationFailure>());
+        expect(isExtraModeMismatch(mismatch! as ValidationFailure), isTrue);
+
+        when(
+          () => extraApi.addExtraHours(
+            masterId: any(named: 'masterId'),
+            date: any(named: 'date'),
+            addExtraHoursRequest: any(named: 'addExtraHoursRequest'),
+          ),
+        ).thenThrow(badRequest(<String, Object?>{'success': false}));
+        Object? plain;
+        try {
+          await repo.addExtraHours(DateTime(2026, 12, 5), explicitTimes: false);
+        } on Object catch (e) {
+          plain = e;
+        }
+        expect(
+          plain,
+          isNot(
+            isA<ValidationFailure>().having(
+              (ValidationFailure f) => isExtraModeMismatch(f),
+              'isExtraModeMismatch',
+              isTrue,
+            ),
+          ),
+        );
+      },
+    );
+
+    test(
+      '429 → ScheduleOverrideRateLimitedFailure (shared write bucket)',
+      () async {
+        when(
+          () => extraApi.addExtraHours(
+            masterId: any(named: 'masterId'),
+            date: any(named: 'date'),
+            addExtraHoursRequest: any(named: 'addExtraHoursRequest'),
+          ),
+        ).thenThrow(
+          DioException(
+            requestOptions: RequestOptions(path: addPath),
+            type: DioExceptionType.badResponse,
+            response: Response<dynamic>(
+              requestOptions: RequestOptions(path: addPath),
+              statusCode: 429,
+            ),
+          ),
+        );
+        await expectLater(
+          repo.addExtraHours(DateTime(2026, 12, 5), explicitTimes: false),
+          throwsA(isA<ScheduleOverrideRateLimitedFailure>()),
+        );
+      },
+    );
+
+    test('empty masterId → UnauthorizedFailure, no call', () async {
+      final HttpScheduleRepository unauth = HttpScheduleRepository(
+        masterApi: _MockMasterControllerApi(),
+        masterId: '',
+        extraHoursApi: extraApi,
+      );
+      await expectLater(
+        unauth.addExtraHours(DateTime(2026, 12, 5), explicitTimes: false),
+        throwsA(isA<UnauthorizedFailure>()),
+      );
+      verifyZeroInteractions(extraApi);
     });
   });
 }

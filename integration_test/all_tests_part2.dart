@@ -38,6 +38,7 @@ import 'master_bookings_week_seeded_create_flow_test.dart'
 import 'master_bookings_working_hours_window_flow_test.dart'
     as master_bookings_working_hours_window;
 import 'master_create_booking_test.dart' as master_create_booking;
+import 'master_walk_in_add_hours_flow_test.dart' as master_walk_in_add_hours;
 import 'walk_in_pick_client_flow_test.dart' as walk_in_pick_client;
 import 'book_client_from_card_flow_test.dart' as book_client_from_card;
 import 'client_card_next_visit_flow_test.dart' as client_card_next_visit;
@@ -158,6 +159,9 @@ void main() {
   // M553 (BOOK-79) — walk-in client step: pick an existing client (IM own
   // list, owner salon list), prefill, submit; SALON_MASTER gets no picker.
   group('walk_in_pick_client_flow', walk_in_pick_client.main);
+  // M559 — provider walk-in on a NO_SCHEDULE day: popup → add hours (10:00
+  // prefill) → save → time step with the first slot selected → book → done.
+  group('master_walk_in_add_hours_flow', master_walk_in_add_hours.main);
   // M543 (CLI-80) — «Записати» on the client card → prefilled walk-in.
   group('book_client_from_card_flow', book_client_from_card.main);
   group('client_card_next_visit_flow', client_card_next_visit.main);

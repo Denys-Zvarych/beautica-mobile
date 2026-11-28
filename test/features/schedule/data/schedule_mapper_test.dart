@@ -2007,4 +2007,66 @@ void main() {
       expect(redrawn.breaks.single.end, const TimeOfDay(hour: 10, minute: 0));
     });
   });
+
+  group('EffectiveDayResponse extra / available* (B562)', () {
+    WorkIntervalDto dto(String a, String b) => WorkIntervalDto(
+      (i) => i
+        ..startTime = a
+        ..endTime = b,
+    );
+
+    test('extra + merged lists map; base intervals keep BASE meaning', () {
+      final EffectiveDay day = ScheduleMapper.effectiveDayFromResponse(
+        EffectiveDayResponse(
+          (b) => b
+            ..date = Date(2026, 12, 5)
+            ..source_ = EffectiveDayResponseSource_Enum.NO_SCHEDULE
+            ..extra = ExtraHoursDto(
+              (e) => e
+                ..mode = ExtraHoursDtoModeEnum.INTERVAL
+                ..intervals = ListBuilder<WorkIntervalDto>(<WorkIntervalDto>[
+                  dto('10:00:00', '11:30:00'),
+                ]),
+            ).toBuilder()
+            ..availableIntervals = ListBuilder<WorkIntervalDto>(
+              <WorkIntervalDto>[dto('10:00:00', '11:30:00')],
+            ),
+        ),
+      );
+      expect(day.intervals, isEmpty);
+      expect(day.extra?.isExplicitTimes, isFalse);
+      expect(day.extra?.intervals, hasLength(1));
+      expect(day.mergedIntervals.single.endMinutes, 11 * 60 + 30);
+      expect(day.isMergedNonWorking, isFalse);
+    });
+
+    test('a wire without the new fields falls back to the base hours', () {
+      final EffectiveDay day = ScheduleMapper.effectiveDayFromResponse(
+        EffectiveDayResponse(
+          (b) => b
+            ..date = Date(2026, 12, 5)
+            ..source_ = EffectiveDayResponseSource_Enum.TEMPLATE
+            ..intervals = ListBuilder<WorkIntervalDto>(<WorkIntervalDto>[
+              dto('09:00:00', '18:00:00'),
+            ]),
+        ),
+      );
+      expect(day.extra, isNull);
+      expect(day.availableIntervals, isNull);
+      expect(day.mergedIntervals, day.intervals);
+    });
+
+    test('a day with no hours and no extras is merged non-working', () {
+      final EffectiveDay day = ScheduleMapper.effectiveDayFromResponse(
+        EffectiveDayResponse(
+          (b) => b
+            ..date = Date(2026, 12, 6)
+            ..source_ = EffectiveDayResponseSource_Enum.OVERRIDE_DAY_OFF
+            ..availableIntervals = ListBuilder<WorkIntervalDto>()
+            ..availableTimes = ListBuilder<String>(),
+        ),
+      );
+      expect(day.isMergedNonWorking, isTrue);
+    });
+  });
 }

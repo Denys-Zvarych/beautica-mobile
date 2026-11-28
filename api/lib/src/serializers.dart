@@ -14,6 +14,7 @@ import 'package:built_value/iso_8601_date_time_serializer.dart';
 import 'package:beautica_api/src/date_serializer.dart';
 import 'package:beautica_api/src/model/date.dart';
 
+import 'package:beautica_api/src/model/add_extra_hours_request.dart';
 import 'package:beautica_api/src/model/add_favorite_request.dart';
 import 'package:beautica_api/src/model/android_app_config.dart';
 import 'package:beautica_api/src/model/api_response_app_config_response.dart';
@@ -29,6 +30,8 @@ import 'package:beautica_api/src/model/api_response_category_request_response.da
 import 'package:beautica_api/src/model/api_response_client_card_response.dart';
 import 'package:beautica_api/src/model/api_response_client_review_response.dart';
 import 'package:beautica_api/src/model/api_response_contact_support_response.dart';
+import 'package:beautica_api/src/model/api_response_effective_day_response.dart';
+import 'package:beautica_api/src/model/api_response_extra_hours_response.dart';
 import 'package:beautica_api/src/model/api_response_favorite_response.dart';
 import 'package:beautica_api/src/model/api_response_guest_token_response.dart';
 import 'package:beautica_api/src/model/api_response_invite_preview_response.dart';
@@ -40,6 +43,7 @@ import 'package:beautica_api/src/model/api_response_list_catalog_category_respon
 import 'package:beautica_api/src/model/api_response_list_city_district_response.dart';
 import 'package:beautica_api/src/model/api_response_list_city_response.dart';
 import 'package:beautica_api/src/model/api_response_list_effective_day_response.dart';
+import 'package:beautica_api/src/model/api_response_list_extra_hours_response.dart';
 import 'package:beautica_api/src/model/api_response_list_local_date.dart';
 import 'package:beautica_api/src/model/api_response_list_master_service_response.dart';
 import 'package:beautica_api/src/model/api_response_list_master_working_day_response.dart';
@@ -156,6 +160,10 @@ import 'package:beautica_api/src/model/create_staff_booking_request.dart';
 import 'package:beautica_api/src/model/duplicate_service_error_response.dart';
 import 'package:beautica_api/src/model/duplicate_service_response.dart';
 import 'package:beautica_api/src/model/effective_day_response.dart';
+import 'package:beautica_api/src/model/extra_hours_conflict_query_request.dart';
+import 'package:beautica_api/src/model/extra_hours_dto.dart';
+import 'package:beautica_api/src/model/extra_hours_request.dart';
+import 'package:beautica_api/src/model/extra_hours_response.dart';
 import 'package:beautica_api/src/model/favorite_category_view.dart';
 import 'package:beautica_api/src/model/favorite_master_response.dart';
 import 'package:beautica_api/src/model/favorite_response.dart';
@@ -309,6 +317,7 @@ import 'package:beautica_api/src/model/working_hours_response.dart';
 part 'serializers.g.dart';
 
 @SerializersFor([
+  AddExtraHoursRequest,
   AddFavoriteRequest,
   AndroidAppConfig,
   ApiResponseAppConfigResponse,
@@ -324,6 +333,8 @@ part 'serializers.g.dart';
   ApiResponseClientCardResponse,
   ApiResponseClientReviewResponse,
   ApiResponseContactSupportResponse,
+  ApiResponseEffectiveDayResponse,
+  ApiResponseExtraHoursResponse,
   ApiResponseFavoriteResponse,
   ApiResponseGuestTokenResponse,
   ApiResponseInvitePreviewResponse,
@@ -335,6 +346,7 @@ part 'serializers.g.dart';
   ApiResponseListCityDistrictResponse,
   ApiResponseListCityResponse,
   ApiResponseListEffectiveDayResponse,
+  ApiResponseListExtraHoursResponse,
   ApiResponseListLocalDate,
   ApiResponseListMasterServiceResponse,
   ApiResponseListMasterWorkingDayResponse,
@@ -451,6 +463,10 @@ part 'serializers.g.dart';
   DuplicateServiceErrorResponse,
   DuplicateServiceResponse,
   EffectiveDayResponse,
+  ExtraHoursConflictQueryRequest,
+  ExtraHoursDto,
+  ExtraHoursRequest,
+  ExtraHoursResponse,
   FavoriteCategoryView,
   FavoriteMasterResponse,
   FavoriteResponse,

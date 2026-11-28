@@ -78,8 +78,10 @@ import 'package:beautica_mobile/core/network/app_check_interceptor.dart';
 import 'package:beautica_mobile/core/network/error_mapper_interceptor.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/shared/time/kyiv_day.dart';
+import 'package:beautica_mobile/shared/time/time_zones.dart';
 import 'package:dio/dio.dart';
 import 'package:http_mock_adapter/http_mock_adapter.dart';
+import 'package:timezone/timezone.dart' as tz;
 
 // ---------------------------------------------------------------------------
 // Fixed clock instant used by all E2E tests (Phase 17.1 seed)
@@ -4008,6 +4010,109 @@ final class FakeBackend {
     _wireRemoveFavorite();
   }
 
+  // ── M559 extra hours (B561 `POST /masters/{id}/extra-hours/{date}/add`) ───
+  /// Kyiv dates (`YYYY-MM-DD`) the PROVIDER's `effective-schedule` answers
+  /// `NO_SCHEDULE` (empty merged day) for, and the PUBLIC `working-days` /
+  /// `slots` answer non-working / empty for, until extra hours are added to
+  /// them. Empty (the default) leaves every pre-existing route byte-identical.
+  /// Seed with [seedNoScheduleDays].
+  final Set<String> noScheduleDates = <String>{};
+
+  /// Seeds [noScheduleDates] from [days] (calendar-day tokens).
+  void seedNoScheduleDays(Iterable<DateTime> days) {
+    for (final DateTime d in days) {
+      noScheduleDates.add(_isoDate(d));
+    }
+  }
+
+  /// `POST …/extra-hours/{date}/add` call count.
+  int extraHoursAddCalls = 0;
+
+  /// The most recent `/add` request body — `{ mode, intervals?, times? }`.
+  Map<String, dynamic>? lastExtraHoursAddBody;
+
+  /// The `{date}` path segment of the most recent `/add` call.
+  String? lastExtraHoursAddDate;
+
+  /// Extras added per date (INTERVAL windows only) — what the effective
+  /// schedule, working-days and slots answers merge in afterwards.
+  final Map<String, List<(String start, String end)>> _extraHoursByDate =
+      <String, List<(String, String)>>{};
+
+  static String _isoDate(DateTime d) =>
+      '${d.year.toString().padLeft(4, '0')}-'
+      '${d.month.toString().padLeft(2, '0')}-'
+      '${d.day.toString().padLeft(2, '0')}';
+
+  /// One `EffectiveDayResponse` for a [noScheduleDates] day: `NO_SCHEDULE`
+  /// base, plus the added extras (merged into `availableIntervals`).
+  Map<String, dynamic> _noScheduleDayJson(String iso) {
+    final List<(String, String)>? extras = _extraHoursByDate[iso];
+    List<Map<String, dynamic>> ivs(List<(String, String)> l) =>
+        <Map<String, dynamic>>[
+          for (final (String a, String b) in l)
+            <String, dynamic>{'startTime': a, 'endTime': b},
+        ];
+    return <String, dynamic>{
+      'date': iso,
+      'source': 'NO_SCHEDULE',
+      'intervals': const <dynamic>[],
+      'times': const <dynamic>[],
+      'windowStart': null,
+      'windowEnd': null,
+      'extra': extras == null
+          ? null
+          : <String, dynamic>{
+              'mode': 'INTERVAL',
+              'intervals': ivs(extras),
+              'times': const <dynamic>[],
+              'empty': false,
+            },
+      'availableIntervals': ivs(extras ?? const <(String, String)>[]),
+      'availableTimes': const <dynamic>[],
+    };
+  }
+
+  /// [base] with every [noScheduleDates] entry replaced by its
+  /// [_noScheduleDayJson]; [base] itself when none are seeded.
+  List<dynamic> _withNoScheduleDays(List<dynamic> base) {
+    if (noScheduleDates.isEmpty) return base;
+    return <dynamic>[
+      for (final dynamic d in base)
+        if (!noScheduleDates.contains((d as Map<String, dynamic>)['date'])) d,
+      for (final String iso in noScheduleDates) _noScheduleDayJson(iso),
+    ];
+  }
+
+  /// `GET …/slots` for a [noScheduleDates] day: none until extras exist, then
+  /// one slot per 30 minutes while a 60-minute service still fits the window.
+  Map<String, dynamic> _noScheduleSlotsEnvelope(String iso) {
+    final DateTime day = DateTime.parse(iso);
+    DateTime at(int minutes) => tz.TZDateTime(
+      beauticaZone,
+      day.year,
+      day.month,
+      day.day,
+      minutes ~/ 60,
+      minutes % 60,
+    ).toUtc();
+    int mins(String hhmmss) =>
+        int.parse(hhmmss.substring(0, 2)) * 60 +
+        int.parse(hhmmss.substring(3, 5));
+    return _ok(<String, dynamic>{
+      'date': iso,
+      'slots': <Map<String, dynamic>>[
+        for (final (String a, String b)
+            in _extraHoursByDate[iso] ?? const <(String, String)>[])
+          for (int t = mins(a); t + 60 <= mins(b); t += 30)
+            <String, dynamic>{
+              'startsAt': at(t).toIso8601String(),
+              'endsAt': at(t + 30).toIso8601String(),
+            },
+      ],
+    });
+  }
+
   // ── Override telemetry (Phase 15.8) ───────────────────────────────────────
   int putOverrideCalls = 0;
 
@@ -4622,8 +4727,12 @@ final class FakeBackend {
       !d.isAfter(to);
       d = d.add(const Duration(days: 1))
     ) {
+      final String iso = _isoDate(d);
       final bool isForcedNonWorking =
-          matches(nonWorking, d) || matches(nonWorkingWhenScoped, d);
+          matches(nonWorking, d) ||
+          matches(nonWorkingWhenScoped, d) ||
+          (noScheduleDates.contains(iso) &&
+              !_extraHoursByDate.containsKey(iso));
       days.add(<String, dynamic>{
         'date':
             '${d.year.toString().padLeft(4, '0')}-'
@@ -9784,6 +9893,9 @@ final class FakeBackend {
         // Phase 487 — the request log + the opt-in requested-day dating.
         final String date = '${req.queryParameters['date']}';
         masterOwnSlotsDates.add(date);
+        if (noScheduleDates.contains(date)) {
+          return _noScheduleSlotsEnvelope(date);
+        }
         return _availableSlotsEnvelope(
           requestedDay: masterOwnSlotsOnRequestedDate
               ? DateTime.parse(date)
@@ -10665,6 +10777,39 @@ final class FakeBackend {
       );
     }
 
+    // POST /api/v1/masters/{masterId}/extra-hours/{date}/add (B561, M559) —
+    // adds extra hours on top of the day's base schedule and answers the
+    // updated `EffectiveDayResponse`. INTERVAL mode only (all the walk-in flow
+    // sends for a non-working day); a [noScheduleDates] day stays NO_SCHEDULE
+    // with the window merged into `availableIntervals`.
+    for (final masterId in <String>['me', 'user-master-1']) {
+      _adapter.onRoute(
+        RegExp(
+          '/api/v1/masters/$masterId/extra-hours/'
+          r'\d{4}-\d{2}-\d{2}/add$',
+        ),
+        (server) => server.replyCallback(200, (req) {
+          extraHoursAddCalls++;
+          final Map<String, dynamic> body = _decodeBody(req.data);
+          lastExtraHoursAddBody = body;
+          final RegExpMatch? m = RegExp(
+            r'(\d{4}-\d{2}-\d{2})/add$',
+          ).firstMatch(req.path);
+          final String iso = m!.group(1)!;
+          lastExtraHoursAddDate = iso;
+          _extraHoursByDate[iso] = <(String, String)>[
+            for (final dynamic i in body['intervals'] as List<dynamic>? ?? [])
+              (
+                (i as Map<String, dynamic>)['startTime'] as String,
+                i['endTime'] as String,
+              ),
+          ];
+          return _ok(_noScheduleDayJson(iso));
+        }),
+        request: const Request(method: RequestMethods.post, data: Matchers.any),
+      );
+    }
+
     // POST /api/v1/masters/{masterId}/overrides/conflicts (2026-07-26
     // booking-conflict design) — read-only preview of every CONFIRMED booking
     // the pending override would leave without availability. Reports whatever
@@ -10889,10 +11034,12 @@ final class FakeBackend {
             Map<String, dynamic>.from(req.queryParameters),
           );
           return _okList(
-            _effectiveScheduleOverride ??
-                (deriveEffectiveScheduleFromWeekly
-                    ? _weeklyEffectiveDays(req.queryParameters)
-                    : const <dynamic>[]),
+            _withNoScheduleDays(
+              _effectiveScheduleOverride ??
+                  (deriveEffectiveScheduleFromWeekly
+                      ? _weeklyEffectiveDays(req.queryParameters)
+                      : const <dynamic>[]),
+            ),
           );
         }),
         request: const Request(method: RequestMethods.get),

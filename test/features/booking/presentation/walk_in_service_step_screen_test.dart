@@ -336,6 +336,8 @@ void main() {
         services: args.services,
         guest: _kGuest,
         hideMasterIdentity: true,
+        // M559 — the provider walk-in chain opts into the add-hours flow.
+        allowAddHours: true,
       ),
     );
   });

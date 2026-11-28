@@ -5,6 +5,7 @@
 // ignore_for_file: unused_element
 import 'package:built_collection/built_collection.dart';
 import 'package:beautica_api/src/model/date.dart';
+import 'package:beautica_api/src/model/extra_hours_dto.dart';
 import 'package:beautica_api/src/model/work_interval_dto.dart';
 import 'package:built_value/built_value.dart';
 import 'package:built_value/serializer.dart';
@@ -20,6 +21,9 @@ part 'effective_day_response.g.dart';
 /// * [times]
 /// * [windowStart]
 /// * [windowEnd]
+/// * [extra]
+/// * [availableIntervals]
+/// * [availableTimes]
 @BuiltValue()
 abstract class EffectiveDayResponse
     implements Built<EffectiveDayResponse, EffectiveDayResponseBuilder> {
@@ -41,6 +45,15 @@ abstract class EffectiveDayResponse
 
   @BuiltValueField(wireName: r'windowEnd')
   String? get windowEnd;
+
+  @BuiltValueField(wireName: r'extra')
+  ExtraHoursDto? get extra;
+
+  @BuiltValueField(wireName: r'availableIntervals')
+  BuiltList<WorkIntervalDto>? get availableIntervals;
+
+  @BuiltValueField(wireName: r'availableTimes')
+  BuiltList<String>? get availableTimes;
 
   EffectiveDayResponse._();
 
@@ -113,6 +126,27 @@ class _$EffectiveDayResponseSerializer
         specifiedType: const FullType(String),
       );
     }
+    if (object.extra != null) {
+      yield r'extra';
+      yield serializers.serialize(
+        object.extra,
+        specifiedType: const FullType(ExtraHoursDto),
+      );
+    }
+    if (object.availableIntervals != null) {
+      yield r'availableIntervals';
+      yield serializers.serialize(
+        object.availableIntervals,
+        specifiedType: const FullType(BuiltList, [FullType(WorkIntervalDto)]),
+      );
+    }
+    if (object.availableTimes != null) {
+      yield r'availableTimes';
+      yield serializers.serialize(
+        object.availableTimes,
+        specifiedType: const FullType(BuiltList, [FullType(String)]),
+      );
+    }
   }
 
   @override
@@ -180,6 +214,28 @@ class _$EffectiveDayResponseSerializer
             specifiedType: const FullType(String),
           ) as String;
           result.windowEnd = valueDes;
+          break;
+        case r'extra':
+          final valueDes = serializers.deserialize(
+            value,
+            specifiedType: const FullType(ExtraHoursDto),
+          ) as ExtraHoursDto;
+          result.extra.replace(valueDes);
+          break;
+        case r'availableIntervals':
+          final valueDes = serializers.deserialize(
+            value,
+            specifiedType:
+                const FullType(BuiltList, [FullType(WorkIntervalDto)]),
+          ) as BuiltList<WorkIntervalDto>;
+          result.availableIntervals.replace(valueDes);
+          break;
+        case r'availableTimes':
+          final valueDes = serializers.deserialize(
+            value,
+            specifiedType: const FullType(BuiltList, [FullType(String)]),
+          ) as BuiltList<String>;
+          result.availableTimes.replace(valueDes);
           break;
         default:
           unhandled.add(key);

@@ -408,6 +408,15 @@ class _MonthAwareSchedule extends EffectiveScheduleNotifier {
 // exact condition the stale `_lastDays` snapshot used to mask.
 // ───────────────────────────────────────────────────────────────────────────
 class _StatefulFakeScheduleRepository implements ScheduleRepository {
+  // M559 — the add-hours write is never exercised by this fake.
+  @override
+  Future<EffectiveDay> addExtraHours(
+    DateTime date, {
+    required bool explicitTimes,
+    List<WorkInterval> intervals = const <WorkInterval>[],
+    List<TimeOfDay> times = const <TimeOfDay>[],
+  }) => throw UnimplementedError('addExtraHours');
+
   _StatefulFakeScheduleRepository(this._effective);
 
   /// date-only → the effective day the calendar reads. Mutated by [putOverride]
@@ -507,6 +516,15 @@ class _StatefulFakeScheduleRepository implements ScheduleRepository {
 // wiring under test.
 // ───────────────────────────────────────────────────────────────────────────
 class _CountingRangeScheduleRepository implements ScheduleRepository {
+  // M559 — the add-hours write is never exercised by this fake.
+  @override
+  Future<EffectiveDay> addExtraHours(
+    DateTime date, {
+    required bool explicitTimes,
+    List<WorkInterval> intervals = const <WorkInterval>[],
+    List<TimeOfDay> times = const <TimeOfDay>[],
+  }) => throw UnimplementedError('addExtraHours');
+
   /// effective-schedule fetch count keyed by the range's `from` (date-only).
   final Map<DateTime, int> effectiveFetchByFrom = <DateTime, int>{};
 
@@ -602,6 +620,15 @@ class _CountingRangeScheduleRepository implements ScheduleRepository {
 // override list's contents directly).
 // ───────────────────────────────────────────────────────────────────────────
 class _CompleterScheduleRepository implements ScheduleRepository {
+  // M559 — the add-hours write is never exercised by this fake.
+  @override
+  Future<EffectiveDay> addExtraHours(
+    DateTime date, {
+    required bool explicitTimes,
+    List<WorkInterval> intervals = const <WorkInterval>[],
+    List<TimeOfDay> times = const <TimeOfDay>[],
+  }) => throw UnimplementedError('addExtraHours');
+
   _CompleterScheduleRepository({
     required this.targetDate,
     required this.preSave,
@@ -1322,6 +1349,15 @@ Color? _dotColorForDay(WidgetTester tester, int dayNumber) {
 // keepAlive TTL) runs end-to-end.
 // ───────────────────────────────────────────────────────────────────────────
 class _MutableDiscreteRepository implements ScheduleRepository {
+  // M559 — the add-hours write is never exercised by this fake.
+  @override
+  Future<EffectiveDay> addExtraHours(
+    DateTime date, {
+    required bool explicitTimes,
+    List<WorkInterval> intervals = const <WorkInterval>[],
+    List<TimeOfDay> times = const <TimeOfDay>[],
+  }) => throw UnimplementedError('addExtraHours');
+
   _MutableDiscreteRepository(this.target, this.discreteTimes);
 
   /// The date whose composition flips from interval → discrete on refresh.

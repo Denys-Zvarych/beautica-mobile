@@ -103,6 +103,12 @@ class _$EffectiveDayResponse extends EffectiveDayResponse {
   final String? windowStart;
   @override
   final String? windowEnd;
+  @override
+  final ExtraHoursDto? extra;
+  @override
+  final BuiltList<WorkIntervalDto>? availableIntervals;
+  @override
+  final BuiltList<String>? availableTimes;
 
   factory _$EffectiveDayResponse(
           [void Function(EffectiveDayResponseBuilder)? updates]) =>
@@ -114,7 +120,10 @@ class _$EffectiveDayResponse extends EffectiveDayResponse {
       this.intervals,
       this.times,
       this.windowStart,
-      this.windowEnd})
+      this.windowEnd,
+      this.extra,
+      this.availableIntervals,
+      this.availableTimes})
       : super._();
   @override
   EffectiveDayResponse rebuild(
@@ -134,7 +143,10 @@ class _$EffectiveDayResponse extends EffectiveDayResponse {
         intervals == other.intervals &&
         times == other.times &&
         windowStart == other.windowStart &&
-        windowEnd == other.windowEnd;
+        windowEnd == other.windowEnd &&
+        extra == other.extra &&
+        availableIntervals == other.availableIntervals &&
+        availableTimes == other.availableTimes;
   }
 
   @override
@@ -146,6 +158,9 @@ class _$EffectiveDayResponse extends EffectiveDayResponse {
     _$hash = $jc(_$hash, times.hashCode);
     _$hash = $jc(_$hash, windowStart.hashCode);
     _$hash = $jc(_$hash, windowEnd.hashCode);
+    _$hash = $jc(_$hash, extra.hashCode);
+    _$hash = $jc(_$hash, availableIntervals.hashCode);
+    _$hash = $jc(_$hash, availableTimes.hashCode);
     _$hash = $jf(_$hash);
     return _$hash;
   }
@@ -158,7 +173,10 @@ class _$EffectiveDayResponse extends EffectiveDayResponse {
           ..add('intervals', intervals)
           ..add('times', times)
           ..add('windowStart', windowStart)
-          ..add('windowEnd', windowEnd))
+          ..add('windowEnd', windowEnd)
+          ..add('extra', extra)
+          ..add('availableIntervals', availableIntervals)
+          ..add('availableTimes', availableTimes))
         .toString();
   }
 }
@@ -194,6 +212,22 @@ class EffectiveDayResponseBuilder
   String? get windowEnd => _$this._windowEnd;
   set windowEnd(String? windowEnd) => _$this._windowEnd = windowEnd;
 
+  ExtraHoursDtoBuilder? _extra;
+  ExtraHoursDtoBuilder get extra => _$this._extra ??= ExtraHoursDtoBuilder();
+  set extra(ExtraHoursDtoBuilder? extra) => _$this._extra = extra;
+
+  ListBuilder<WorkIntervalDto>? _availableIntervals;
+  ListBuilder<WorkIntervalDto> get availableIntervals =>
+      _$this._availableIntervals ??= ListBuilder<WorkIntervalDto>();
+  set availableIntervals(ListBuilder<WorkIntervalDto>? availableIntervals) =>
+      _$this._availableIntervals = availableIntervals;
+
+  ListBuilder<String>? _availableTimes;
+  ListBuilder<String> get availableTimes =>
+      _$this._availableTimes ??= ListBuilder<String>();
+  set availableTimes(ListBuilder<String>? availableTimes) =>
+      _$this._availableTimes = availableTimes;
+
   EffectiveDayResponseBuilder() {
     EffectiveDayResponse._defaults(this);
   }
@@ -207,6 +241,9 @@ class EffectiveDayResponseBuilder
       _times = $v.times?.toBuilder();
       _windowStart = $v.windowStart;
       _windowEnd = $v.windowEnd;
+      _extra = $v.extra?.toBuilder();
+      _availableIntervals = $v.availableIntervals?.toBuilder();
+      _availableTimes = $v.availableTimes?.toBuilder();
       _$v = null;
     }
     return this;
@@ -236,6 +273,9 @@ class EffectiveDayResponseBuilder
             times: _times?.build(),
             windowStart: windowStart,
             windowEnd: windowEnd,
+            extra: _extra?.build(),
+            availableIntervals: _availableIntervals?.build(),
+            availableTimes: _availableTimes?.build(),
           );
     } catch (_) {
       late String _$failedField;
@@ -244,6 +284,13 @@ class EffectiveDayResponseBuilder
         _intervals?.build();
         _$failedField = 'times';
         _times?.build();
+
+        _$failedField = 'extra';
+        _extra?.build();
+        _$failedField = 'availableIntervals';
+        _availableIntervals?.build();
+        _$failedField = 'availableTimes';
+        _availableTimes?.build();
       } catch (e) {
         throw BuiltValueNestedFieldError(
             r'EffectiveDayResponse', _$failedField, e.toString());

@@ -696,4 +696,67 @@ void main() {
       },
     );
   });
+
+  group('M559 tappableWhenUnavailable', () {
+    Future<List<DateTime>> pumpCal(
+      WidgetTester tester, {
+      bool Function(DateTime)? tappable,
+    }) async {
+      final List<DateTime> taps = <DateTime>[];
+      await tester.pumpApp(
+        Scaffold(
+          body: MonthCalendar(
+            visibleMonth: visibleMonth,
+            today: today,
+            selected: null,
+            isAvailable: (DateTime day) => day.day == 15,
+            tappableWhenUnavailable: tappable,
+            onSelectDay: taps.add,
+            onPrevMonth: null,
+            onNextMonth: null,
+          ),
+        ),
+      );
+      return taps;
+    }
+
+    testWidgets('null (default) keeps an unavailable day inert', (
+      tester,
+    ) async {
+      final List<DateTime> taps = await pumpCal(tester);
+      // Inert cell: the tap deliberately hits a non-hit-testable day.
+      await tester.tap(
+        find.byKey(const Key('booking-calendar-day-10')),
+        warnIfMissed: false,
+      );
+      await tester.pump();
+      expect(taps, isEmpty);
+    });
+
+    testWidgets('true routes the tap and keeps the faint face', (tester) async {
+      final List<DateTime> taps = await pumpCal(
+        tester,
+        tappable: (DateTime d) => d.day == 10,
+      );
+      await tester.tapCalendarDay(10);
+      await tester.pump();
+      expect(taps, <DateTime>[DateTime(2026, 7, 10)]);
+
+      final Text number = tester.widget<Text>(
+        find.descendant(
+          of: find.byKey(const Key('booking-calendar-day-10')),
+          matching: find.text('10'),
+        ),
+      );
+      expect(number.style?.color, BrandColors.faint);
+
+      // A day the predicate rejects stays inert.
+      await tester.tap(
+        find.byKey(const Key('booking-calendar-day-11')),
+        warnIfMissed: false,
+      );
+      await tester.pump();
+      expect(taps, hasLength(1));
+    });
+  });
 }

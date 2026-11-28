@@ -130,6 +130,7 @@ class MonthCalendar extends StatelessWidget {
     this.allowTapOnUnavailable = false,
     this.stateLabelResolver,
     this.compactRows = false,
+    this.tappableWhenUnavailable,
   }) : assert(
          showHeader || (onPrevMonth == null && onNextMonth == null),
          'onPrevMonth/onNextMonth are the ‹ › chevrons _MonthHeader renders — '
@@ -239,6 +240,15 @@ class MonthCalendar extends StatelessWidget {
   /// scale), so the bottom row stays on screen.
   final bool compactRows;
 
+  /// M559 (additive, default `null`) — a day for which [isAvailable] is `false`
+  /// but this returns `true` keeps the EXACT unavailable face (faint number,
+  /// same semantics state) while its tap reaches [onSelectDay]. The provider
+  /// walk-in flow passes "day off / no schedule, not past, within 180 days"
+  /// so such a day can open the add-hours popup. `null` (every other caller)
+  /// leaves behaviour unchanged. Unlike [allowTapOnUnavailable] it does not
+  /// switch the number to `textSecondary`: the approved design keeps it faint.
+  final bool Function(DateTime day)? tappableWhenUnavailable;
+
   @override
   Widget build(BuildContext context) {
     final Widget weekdayBarAndGrid = Column(
@@ -262,6 +272,7 @@ class MonthCalendar extends StatelessWidget {
           allowTapOnUnavailable: allowTapOnUnavailable,
           stateLabelResolver: stateLabelResolver,
           compactRows: compactRows,
+          tappableWhenUnavailable: tappableWhenUnavailable,
         ),
       ],
     );
@@ -413,6 +424,7 @@ class _MonthGrid extends StatelessWidget {
     required this.allowTapOnUnavailable,
     required this.stateLabelResolver,
     required this.compactRows,
+    required this.tappableWhenUnavailable,
   });
 
   final DateTime month;
@@ -426,6 +438,7 @@ class _MonthGrid extends StatelessWidget {
   final String Function({required bool available, required bool selected})?
   stateLabelResolver;
   final bool compactRows;
+  final bool Function(DateTime day)? tappableWhenUnavailable;
 
   bool _sameDay(DateTime a, DateTime b) =>
       a.year == b.year && a.month == b.month && a.day == b.day;
@@ -491,6 +504,8 @@ class _MonthGrid extends StatelessWidget {
     final bool available = isAvailable(d);
     final bool isSel = selected != null && _sameDay(d, selected!);
     final int? count = bookingCount?.call(d);
+    final bool extraTappable =
+        !available && (tappableWhenUnavailable?.call(d) ?? false);
     return _DayInfo(
       day: d.day,
       available: available,
@@ -504,7 +519,12 @@ class _MonthGrid extends StatelessWidget {
       // exactly as before this adaptation existed.
       showDots: bookingCount != null,
       // ADAPTATION — see [MonthCalendar.allowTapOnUnavailable].
-      onTap: (available || allowTapOnUnavailable) ? () => onSelectDay(d) : null,
+      onTap: (available || allowTapOnUnavailable || extraTappable)
+          ? () => onSelectDay(d)
+          : null,
+      // M559 — the extra tap keeps the faint face (see
+      // [MonthCalendar.tappableWhenUnavailable]).
+      keepFaint: extraTappable,
     );
   }
 
@@ -566,7 +586,7 @@ class _MonthGrid extends StatelessWidget {
       // (viewing history) — that makes them an ACTIVE component, so the
       // exemption does NOT apply there: those read `textSecondary` (5.03:1,
       // WCAG AA) instead.
-      numberColor = info.onTap != null
+      numberColor = info.onTap != null && !info.keepFaint
           ? BrandColors.textSecondary
           : BrandColors.faint;
     } else if (info.isWeekend) {
@@ -640,6 +660,7 @@ class _DayInfo {
     required this.bookings,
     required this.showDots,
     required this.onTap,
+    this.keepFaint = false,
   }) : blank = false;
 
   const _DayInfo.blank()
@@ -651,6 +672,7 @@ class _DayInfo {
       bookings = 0,
       showDots = false,
       onTap = null,
+      keepFaint = false,
       blank = true;
 
   final int day;
@@ -670,4 +692,8 @@ class _DayInfo {
   final bool showDots;
   final bool blank;
   final VoidCallback? onTap;
+
+  /// M559 — tappable only via [MonthCalendar.tappableWhenUnavailable]; the
+  /// number stays on the faint unavailable colour.
+  final bool keepFaint;
 }
