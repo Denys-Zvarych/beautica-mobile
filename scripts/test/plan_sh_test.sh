@@ -42,6 +42,8 @@ case_plan "PR android/ -> native"                 pull_request      ""          
 case_plan "PR nested AndroidManifest -> native"   pull_request      ""            selective true  0 foo/src/AndroidManifest.xml
 case_plan "PR patrol test -> native"              pull_request      ""            selective true  0 integration_test/patrol/x_test.dart
 case_plan "PR lib/routing -> native"              pull_request      ""            selective true  0 lib/routing/app_router.dart
+case_plan "577 PR lib/routing/route_names.dart -> native (glob)" pull_request "" selective true 0 lib/routing/route_names.dart
+case_plan "577 PR added lib/routing/new_file.dart -> native"   pull_request "" selective true 0 lib/routing/new_file.dart
 case_plan "PR lib/main.dart -> native"            pull_request      ""            selective true  0 lib/main.dart
 case_plan "PR workflow file -> native"            pull_request      ""            selective true  0 .github/workflows/pr-validate.yml
 case_plan "PR other workflow -> not native"       pull_request      ""            selective false 0 .github/workflows/gitleaks.yml
@@ -99,12 +101,25 @@ case566 "PR (not promotion) dev->other base, release label -> selective" "select
 # any labels; near-miss refs stay ordinary PRs.
 for d in true false; do
   for l in "" bug full-ci run-patrol,release; do
-    case566 "promotion PR draft=$d labels=[$l] -> full, fan-out, selector" "full true true false" \
-      EVENT_NAME=pull_request PR_DRAFT="$d" LABELS="$l" PR_BASE_REF=main PR_HEAD_REF=dev
+    case566 "promotion PR draft=$d labels=[$l] -> full, fan-out, selector, native (577)" "full true true true" \
+      EVENT_NAME=pull_request PR_DRAFT="$d" LABELS="$l" PR_BASE_REF=main PR_HEAD_REF=dev PR_HEAD_REPO=o/r REPO=o/r
   done
 done
+# Phase 577: a promotion PR is native whatever its diff (one patrol run per release).
+C566_PATH=lib/features/x.dart case566 "577 promotion PR, non-native diff lib/features/x.dart, ready -> native" "full true true true" \
+  EVENT_NAME=pull_request PR_DRAFT=false PR_BASE_REF=main PR_HEAD_REF=dev PR_HEAD_REPO=o/r REPO=o/r
 case566 "promotion PR + merge-base failure -> full, fan-out, selector" "full true true true" \
-  EVENT_NAME=pull_request PR_DRAFT=true PR_BASE_REF=main PR_HEAD_REF=dev PLAN_FORCE_MERGE_BASE_FAIL=1
+  EVENT_NAME=pull_request PR_DRAFT=true PR_BASE_REF=main PR_HEAD_REF=dev PR_HEAD_REPO=o/r REPO=o/r PLAN_FORCE_MERGE_BASE_FAIL=1
+# Phase 577: promotion needs head repo == this repo; a fork's `dev` (or an empty
+# head repo / REPO) is an ordinary PR (selective on its diff, no forced patrol).
+case566 "577 same-repo dev->main -> promotion" "full true true true" \
+  EVENT_NAME=pull_request PR_DRAFT=false PR_BASE_REF=main PR_HEAD_REF=dev PR_HEAD_REPO=o/r REPO=o/r
+case566 "577 fork dev->main -> not promotion" "selective true false false" \
+  EVENT_NAME=pull_request PR_DRAFT=false PR_BASE_REF=main PR_HEAD_REF=dev PR_HEAD_REPO=fork/r REPO=o/r
+case566 "577 dev->main, head repo empty -> not promotion" "selective true false false" \
+  EVENT_NAME=pull_request PR_DRAFT=false PR_BASE_REF=main PR_HEAD_REF=dev PR_HEAD_REPO= REPO=o/r
+case566 "577 dev->main, REPO and head repo both empty -> not promotion" "selective true false false" \
+  EVENT_NAME=pull_request PR_DRAFT=false PR_BASE_REF=main PR_HEAD_REF=dev
 case566 "base main, head feat (not promotion) draft -> deferred as usual" "selective false false false" \
   EVENT_NAME=pull_request PR_DRAFT=true PR_BASE_REF=main PR_HEAD_REF=feat
 case566 "base dev, head dev-x (not promotion) draft -> deferred as usual" "selective false false false" \
@@ -373,6 +388,11 @@ for pj in integration-shard integration-verify selector-tests; do
     case_gate_d "promotion PR, $pj $pr_ -> RED" 1 "promotion PR: $pj must be success" none "$pjson" EVENT_NAME=pull_request PR_BASE_REF=main PR_HEAD_REF=dev
   done
 done
+# 577: a fork dev->main PR is planned selective (not promotion) but gate.sh judges
+# promotion by branch names only => RED at ci-gate, by design (release PRs only from
+# this repo; gate takes no head-repo input, PR_HEAD_REPO/REPO here are inert).
+case_gate_d "577 fork dev->main, plan selective, shards skipped -> RED (blocked by design)" 1 "promotion PR must run mode=full" none \
+  "$(jq -c '.["integration-shard"].result = "skipped"' <<<"$p_ok")" EVENT_NAME=pull_request PR_BASE_REF=main PR_HEAD_REF=dev PR_HEAD_REPO=fork/r REPO=o/r PLAN_MODE=selective
 case_gate_d "non-promotion (main<-feat), shards skipped, selective -> not judged as promotion" 0 "" none \
   "$(jq -c '.["integration-shard"].result = "skipped"' <<<"$p_ok")" EVENT_NAME=pull_request PR_BASE_REF=main PR_HEAD_REF=feat PLAN_MODE=selective
 case_gate_sn "full, apk (release leg only) success -> green" 0 true full "$f_ok"

@@ -135,7 +135,8 @@ Plan (phase 397) — the ONE place that owns the diff and the run mode.
                     integration), consumed by the unit / tz-sweeps / goldens jobs (phases 400, 402)
          none       nothing selectable changed (docs-only): gates only (D5)
   native true|false PR touches a native surface (patrol gate; the globs of
-                    the retired `changes` job)
+                    the retired `changes` job); always true on a promotion
+                    PR (phase 577)
   *_count           list sizes, so consumers decide with `if:` (D1)
 
 Only THIS job does a full-history checkout (fetch-depth: 0, pull_request
@@ -754,10 +755,15 @@ literal GitHub-hosted labels, never a variable (pinned in
 ### L11: the promotion PR (dev -> main) is always full
 
 `plan.sh`: `PR_BASE_REF=main` + `PR_HEAD_REF=dev` => `mode=full`,
-`it_fanout=true`, `selector_needed=true`, whatever the draft flag or labels
-(any head repo: stricter is safe). `apk` builds both legs, all 3 TZ zones run.
+`it_fanout=true`, `selector_needed=true`, `native=true`, whatever the draft flag
+or labels, and only when `PR_HEAD_REPO` == `REPO` (phase 577). `apk` builds both
+legs, all 3 TZ zones run.
 `gate.sh` fails a promotion PR whose mode is not full or whose
 `integration-shard`, `integration-verify` or `selector-tests` is not success.
+A fork `dev` -> `main` PR is not a promotion in `plan.sh` (normal PR path), and is
+blocked at ci-gate on purpose: `gate.sh` decides promotion by branch names alone,
+so it requires `mode=full` + patrol, which the fork run does not produce (release
+PRs come only from this repo).
 
 <a id="phase-573"></a>
 

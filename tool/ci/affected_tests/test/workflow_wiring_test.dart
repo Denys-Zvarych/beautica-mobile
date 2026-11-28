@@ -2815,6 +2815,11 @@ void main() {
       expect(env['PR_BASE_REF'], r'${{ github.event.pull_request.base.ref }}');
       expect(env['PR_HEAD_REF'], r'${{ github.event.pull_request.head.ref }}');
       expect(
+        env['PR_HEAD_REPO'],
+        r'${{ github.event.pull_request.head.repo.full_name }}',
+      );
+      expect(env['REPO'], r'${{ github.repository }}');
+      expect(
         env['HEAD_SHA'],
         r"${{ (github.event.pull_request.number || github.event_name == "
         r"'push') && steps.tree.outputs.sha || '' }}",
@@ -3327,6 +3332,92 @@ void main() {
       expect(bad, isEmpty);
     });
   }, skip: skip);
+
+  group(
+    '577 promotion PR forces patrol (plan native=true -> patrol `if:`)',
+    () {
+      final mobile = wfFile.parent.parent.parent.path;
+      String ifOf(String job) => ((jobs[job] as YamlMap)['if'] as String)
+          .replaceAll(RegExp(r'\s+'), ' ')
+          .trim();
+      const patrolIf =
+          "github.event_name == 'workflow_dispatch' || "
+          "(github.event_name == 'pull_request' && "
+          "(contains(github.event.pull_request.labels.*.name, 'run-patrol') || "
+          "needs.plan.outputs.native == 'true'))";
+      // Models exactly `patrolIf` (pinned below before it is used).
+      bool patrolRuns(String event, List<String> labels, String native) =>
+          event == 'workflow_dispatch' ||
+          (event == 'pull_request' &&
+              (labels.contains('run-patrol') || native == 'true'));
+      Map<String, String> plan(Map<String, String> env) {
+        final d = Directory.systemTemp.createTempSync('qa577_');
+        addTearDown(() => d.deleteSync(recursive: true));
+        final changes = File(p.join(d.path, 'c.txt'))
+          ..writeAsStringSync('M\tlib/features/x.dart\n');
+        final r = Process.runSync(
+          'bash',
+          [p.join(mobile, 'tool', 'ci', 'plan.sh')],
+          environment: {
+            'PATH': Platform.environment['PATH'] ?? '/usr/bin:/bin',
+            'PLAN_CHANGES_FILE': changes.path,
+            'PLAN_OUT_DIR': p.join(d.path, 'o'),
+            'HEAD_SHA': 'h',
+            'EVENT_NAME': 'pull_request',
+            'PR_DRAFT': 'false',
+            'SELECTIVE_ENABLED': 'true',
+            ...env,
+          },
+          includeParentEnvironment: false,
+        );
+        expect(r.exitCode, 0, reason: '${r.stdout}${r.stderr}');
+        return {
+          for (final l in LineSplitter.split(r.stdout as String))
+            if (RegExp(r'^[a-z_]+=').hasMatch(l))
+              l.substring(0, l.indexOf('=')): l.substring(l.indexOf('=') + 1),
+        };
+      }
+
+      test(
+        'end to end: same-repo dev->main with a non-native diff -> plan '
+        'native=true -> the patrol `if:` is true; a fork dev->main is not',
+        () {
+          expect(ifOf('patrol'), patrolIf);
+          const promo = {'PR_BASE_REF': 'main', 'PR_HEAD_REF': 'dev'};
+          final same = plan({...promo, 'PR_HEAD_REPO': 'o/r', 'REPO': 'o/r'});
+          expect(same['native'], 'true');
+          expect(same['mode'], 'full');
+          expect(patrolRuns('pull_request', const [], same['native']!), isTrue);
+          final fork = plan({
+            ...promo,
+            'PR_HEAD_REPO': 'fork/r',
+            'REPO': 'o/r',
+          });
+          expect(fork['native'], 'false');
+          expect(
+            patrolRuns('pull_request', const [], fork['native']!),
+            isFalse,
+          );
+          // The same non-native diff on an ordinary PR stays native=false.
+          final feat = plan({'PR_BASE_REF': 'dev', 'PR_HEAD_REF': 'feat/x'});
+          expect(feat['native'], 'false');
+        },
+      );
+
+      test('`native` is read only by the apk + patrol jobs, so forcing it on a '
+          'promotion PR cannot change any other job', () {
+        final readers = <String>{
+          for (final j in jobs.entries)
+            if (json.encode(j.value).contains('needs.plan.outputs.native'))
+              j.key as String,
+        };
+        expect(readers, {'apk', 'patrol'});
+        // apk already runs on a promotion PR (mode=full); native only adds patrol.
+        expect(ifOf('apk'), contains("needs.plan.outputs.mode == 'full'"));
+      });
+    },
+    skip: skip,
+  );
 }
 
 /// 1-based `start-end (length)` of every run of consecutive comment lines

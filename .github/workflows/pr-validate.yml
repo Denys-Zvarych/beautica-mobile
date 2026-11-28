@@ -136,6 +136,9 @@ jobs:
           # why: docs/ci/README.md#promotion-full
           PR_BASE_REF: ${{ github.event.pull_request.base.ref }}
           PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          # 577: promotion also needs the head repo to be this repo (a fork's dev is not).
+          PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          REPO: ${{ github.repository }}
           # Phase 400: selection is live (a selective PR gets run_all=false).
           SELECTIVE_ENABLED: 'true'
           # Outside the PR tree: the PR controls every path (and symlink) under pr/.
