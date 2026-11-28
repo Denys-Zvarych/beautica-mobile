@@ -11,7 +11,8 @@ import 'support.dart';
 /// The `plan` job's `is_forced` shell guard (`tool/ci/ci_paths_guard.sh`, run
 /// by the workflow's `Guard - CI machinery changes force full` step) forces FULL independently of the selector. For the replay to predict what
 /// CI actually does, every path the guard forces must also classify as FULL
-/// in rules.yaml (and `scripts/perf/*`, which the guard exempts, must not).
+/// in rules.yaml (and `scripts/perf/*` plus top-level `scripts/.*_allow`,
+/// which the guard exempts, must not — phase 573).
 /// The direction is one-way: rules.yaml may force FULL for more paths than
 /// the guard (fail-safe), never fewer.
 
@@ -100,12 +101,20 @@ void main() {
     });
 
     test('the guard parses into arms (extraction cannot silently shrink)', () {
-      // 5 forcing arms + the scripts/perf exemption today.
-      expect(arms.length, greaterThanOrEqualTo(6));
-      expect(arms.where((a) => !a.forced), isNotEmpty);
+      // 7 forcing arms (incl. the explicit `scripts/*/*`, phase 573) + 2
+      // exemptions (`scripts/perf/*`, `scripts/.*_allow`) today.
+      expect(arms.length, greaterThanOrEqualTo(9));
+      expect(arms.where((a) => a.forced).length, greaterThanOrEqualTo(7));
+      expect(arms.where((a) => !a.forced).length, greaterThanOrEqualTo(2));
       expect(
         arms.expand((a) => a.patterns),
-        containsAll(['scripts/perf/*', 'test/ci/*', '.github/*']),
+        containsAll([
+          'scripts/perf/*',
+          'scripts/*/*',
+          'scripts/.*_allow',
+          'test/ci/*',
+          '.github/*',
+        ]),
       );
     }, skip: skip);
 
@@ -122,7 +131,10 @@ void main() {
                 '${classify(s, rules).rule}',
               );
             }
-            if (!forced && full && s.startsWith('scripts/perf/')) {
+            // Phase 573 D6: every guard exemption under scripts/ (perf and
+            // the top-level allow-list files) must not be FULL in rules.yaml
+            // either, or rules could drift back to forcing FULL unseen.
+            if (!forced && full && s.startsWith('scripts/')) {
               mismatches.add('$s: guard exempts it, rules force FULL');
             }
           }
@@ -162,6 +174,16 @@ void main() {
       for (final f in perf) {
         expect(guardForces(arms, f), isFalse, reason: f);
         expect(classify(f, rules).kind, isNot(PathKind.full), reason: f);
+      }
+      // Phase 573: the top-level guard allow-list data files are exempt on
+      // both sides.
+      final allow = files.where(
+        (f) => RegExp(r'^scripts/\.[^/]*_allow$').hasMatch(f),
+      );
+      expect(allow, isNotEmpty);
+      for (final f in allow) {
+        expect(guardForces(arms, f), isFalse, reason: f);
+        expect(classify(f, rules).kind, PathKind.none, reason: f);
       }
     }, skip: skip);
   });
@@ -234,6 +256,37 @@ void main() {
       expect(guardForces(arms, 'scripts/x.sh'), isTrue);
       expect(guardForces(arms, 'lib/x.dart'), isFalse);
     });
+
+    test('573 arm order: nested scripts/ paths are forced before the '
+        'top-level allow-list exemption', () {
+      final arms = parseIsForced('''
+          is_forced() {
+            case "\$1" in
+              scripts/perf/*) return 1 ;;
+              scripts/*/*) return 0 ;;
+              scripts/.*_allow) return 1 ;;
+              .github/* | tool/ci/* | scripts/*) return 0 ;;
+            esac
+            return 1
+          }
+''');
+      expect(arms, hasLength(4));
+      expect(guardForces(arms, 'scripts/.raw_push_allow'), isFalse);
+      expect(guardForces(arms, 'scripts/.d/e_allow'), isTrue);
+      expect(guardForces(arms, 'scripts/ci/.y_allow'), isTrue);
+      expect(guardForces(arms, 'scripts/.raw_push_allowx'), isTrue);
+      expect(guardForces(arms, 'scripts/forbid_raw_push.sh'), isTrue);
+      expect(guardForces(arms, 'scripts/perf/.z_allow'), isFalse);
+    });
+
+    test('573 the real guard keeps that arm order', () {
+      final real = parseIsForced(guardFile.readAsStringSync());
+      expect(guardForces(real, 'scripts/.raw_push_allow'), isFalse);
+      expect(guardForces(real, 'scripts/.d/e_allow'), isTrue);
+      expect(guardForces(real, 'scripts/ci/.y_allow'), isTrue);
+      expect(guardForces(real, 'scripts/.raw_push_allowx'), isTrue);
+      expect(guardForces(real, 'scripts/forbid_raw_push.sh'), isTrue);
+    }, skip: skip);
 
     test('an unparseable arm fails loudly, never silently drops', () {
       expect(

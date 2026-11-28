@@ -22,10 +22,11 @@ WHY THIS JOB IS GATED (not per-PR):
   The native compile builds the androidTest variant + AndroidX Test
   Orchestrator and boots a full emulator — materially slower than the fast
   jobs. Running it on every PR is not justified, so it runs only on:
-    • the nightly (nightly.yml -> workflow_dispatch on dev),
+    • the nightly (nightly.yml -> workflow_dispatch on main),
     • manual `workflow_dispatch`,
     • PRs explicitly labelled `run-patrol`,
     • PRs that touch a native surface (see the `plan` job / tool/ci/plan.sh).
+    • the promotion PR (`dev`→`main`): plan forces `native=true` (phase 577).
   It is a SEPARATE job, so it never blocks or merges into the fast
   `gates` / `integration` jobs.
 
@@ -36,9 +37,16 @@ WHY THIS JOB IS GATED (not per-PR):
 EXPECTED OUTCOME PER TRIGGER (all four cases the `if:` must get right):
   1. workflow_dispatch   -> RUNS (manual or nightly; never gated on a diff)
   2. PR + `run-patrol`   -> RUNS (clause 3, label branch)
+  3. promotion PR       -> RUNS (clause 3, native forced by plan)
   4. PR touching native  -> RUNS (clause 3, changed-paths branch)
   5. any other PR / push -> SKIPPED (no clause matches; `push` is
                             deliberately absent — its PR already covered it)
+
+  Routing map: `lib/routing/*` stays one native glob. The per-file native map
+  (which routing files the patrol flows really exercise) and the future lever,
+  splitting `app_router.dart` into a pure route table and the native
+  boot/redirect/app-link wiring, are recorded in
+  the root repo's `docs/mobile-phases/phase-577-ci-narrow-patrol-routing-trigger.md` (D1, D2).
 
 <a id="patrol-timeout"></a>
 

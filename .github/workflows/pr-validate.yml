@@ -136,6 +136,9 @@ jobs:
           # why: docs/ci/README.md#promotion-full
           PR_BASE_REF: ${{ github.event.pull_request.base.ref }}
           PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          # 577: promotion also needs the head repo to be this repo (a fork's dev is not).
+          PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          REPO: ${{ github.repository }}
           # Phase 400: selection is live (a selective PR gets run_all=false).
           SELECTIVE_ENABLED: 'true'
           # Outside the PR tree: the PR controls every path (and symlink) under pr/.
@@ -671,9 +674,9 @@ jobs:
         run: ./scripts/verify_guards.sh --self-test
 
 
-  # Selector tests (phase 400 L1, audit F6): required, uncached (D8); 3 tag legs.
+  # Selector tests (phase 400 L1, audit F6): required, uncached (D8); 2 legs (phase 575 D2).
   # why: docs/ci/README.md#job-selector-tests
-  # Phase 566 L7: fast leg ALWAYS runs; e2e legs drop only on selector_needed=false.
+  # Phase 566 L7: fast leg ALWAYS runs; the e2e leg drops only on selector_needed=false.
   # why: docs/ci/README.md#selector-needed
   selector-tests:
     name: Selector tests (${{ matrix.leg }})
@@ -685,7 +688,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        leg: ${{ fromJSON(needs.plan.outputs.selector_needed == 'false' && '["fast"]' || '["fast","e2e-a","e2e-b"]') }}
+        leg: ${{ fromJSON(needs.plan.outputs.selector_needed == 'false' && '["fast"]' || '["fast","e2e"]') }}
     permissions:
       contents: read
     steps:
@@ -715,7 +718,11 @@ jobs:
           dart pub get --enforce-lockfile
           case "$LEG" in
             fast) dart test --concurrency="$(nproc)" -x e2e ;;
-            e2e-a | e2e-b) dart test --concurrency="$(nproc)" -t "$LEG" ;;
+            e2e)
+              rc=0
+              dart test --concurrency="$(nproc)" -t e2e-a || rc=1
+              dart test --concurrency="$(nproc)" -t e2e-b || rc=1
+              exit "$rc" ;;
             *) echo "unknown selector-tests leg '$LEG'"; exit 1 ;;
           esac
 
@@ -1741,6 +1748,9 @@ jobs:
         env:
           IT_SHARD: ${{ matrix.shard }}
           IT_ATTEMPT: 1
+          # Filtered per-attempt events kept in it-diag for the timings refresh (phase 576 D5).
+          # why: docs/ci/emulator-integration.md#integration-shards
+          IT_EVENTS_KEEP: ${{ runner.temp }}/it-diag/attempt-1/events.json
         uses: reactivecircus/android-emulator-runner@0a638108440efd5c7f980e6ba145dbcdd8f32009  # v2.37.0
         with:
           api-level: 34
@@ -1774,6 +1784,9 @@ jobs:
         env:
           IT_SHARD: ${{ matrix.shard }}
           IT_ATTEMPT: 2
+          # Filtered per-attempt events kept in it-diag for the timings refresh (phase 576 D5).
+          # why: docs/ci/emulator-integration.md#integration-shards
+          IT_EVENTS_KEEP: ${{ runner.temp }}/it-diag/attempt-2/events.json
         uses: reactivecircus/android-emulator-runner@0a638108440efd5c7f980e6ba145dbcdd8f32009  # v2.37.0
         with:
           api-level: 34
@@ -1807,6 +1820,9 @@ jobs:
         env:
           IT_SHARD: ${{ matrix.shard }}
           IT_ATTEMPT: 3
+          # Filtered per-attempt events kept in it-diag for the timings refresh (phase 576 D5).
+          # why: docs/ci/emulator-integration.md#integration-shards
+          IT_EVENTS_KEEP: ${{ runner.temp }}/it-diag/attempt-3/events.json
         uses: reactivecircus/android-emulator-runner@0a638108440efd5c7f980e6ba145dbcdd8f32009  # v2.37.0
         with:
           api-level: 34

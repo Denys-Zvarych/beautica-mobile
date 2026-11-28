@@ -24,7 +24,7 @@ points here with `# why: docs/ci/<topic>.md#<anchor>`.
 | `plan` | Plan (mode + diff) | none | every non-noop event | [plan](#job-plan) |
 | `gates-fast` | Static guards (no Flutter) | none | every non-noop event | [gates-fast](#job-gates-fast) |
 | `gates` | Analyze & Gates | none | every non-noop event | [gates](#job-gates) |
-| `selector-tests` | Selector tests (leg) | plan | non-noop event; `fast` always, `e2e-a`/`e2e-b` unless `selector_needed == 'false'` | [selector-tests](#job-selector-tests), [selector-needed](#selector-needed) |
+| `selector-tests` | Selector tests (leg) | plan | non-noop event; `fast` always, `e2e` (both tag halves) unless `selector_needed == 'false'` | [selector-tests](#job-selector-tests), [selector-needed](#selector-needed) |
 | `unit` | Unit tests (shard N) | plan | full, or selective with units | [unit](#job-unit) |
 | `tz-sweeps` | TZ sweep (zone) | plan | full, or selective with tz files | [tz-sweeps.md](tz-sweeps.md#job-tz-sweeps) |
 | `goldens` | Golden regression tests | plan | full, or selective with goldens | [goldens](#goldens-step) |
@@ -33,7 +33,7 @@ points here with `# why: docs/ci/<topic>.md#<anchor>`.
 | `test` | Test & Build (aggregate) | unit, tz-sweeps, goldens, apk | always (bootstrap bridge) | [test](#job-test-aggregate) |
 | `tests-ran` | Tests actually ran | plan, unit, tz-sweeps, goldens | plan ok, mode != none | [tests-ran](#job-tests-ran) |
 | `integration` | Integration entry + selected flows (emulator) | plan | full (entry only), or selected flows | [emulator-integration.md](emulator-integration.md#job-integration) |
-| `integration-shard` | Integration shard K/8 (emulator) | plan, integration | entry = parts (full suite); `deferred` skips | [emulator-integration.md](emulator-integration.md#integration-shards), [it-fanout](#it-fanout) |
+| `integration-shard` | Integration shard K/8 (emulator) | plan, integration | entry = parts (full suite); `deferred` skips; shards balanced by measured seconds when `it_timings.json` exists, else by `testWidgets` count; each attempt keeps its filtered events in `it-diag-shard-K` (`IT_EVENTS_KEEP`) for the [refresh](emulator-integration.md#integration-shards-timings-refresh); bound rule per [D6](emulator-integration.md#integration-shards) | [emulator-integration.md](emulator-integration.md#integration-shards), [it-fanout](#it-fanout) |
 | `integration-verify` | Integration tests (emulator) | plan, integration, integration-shard | integration ran | [emulator-integration.md](emulator-integration.md#integration-verdict) |
 | `integration-profile` | Integration profile drive (emulator) | none | dispatch, or `run-patrol` | [emulator-integration.md](emulator-integration.md#job-integration-profile) |
 | `patrol` | Patrol native E2E (emulator) (API N) | plan | dispatch, `run-patrol`, native PR | [patrol.md](patrol.md#job-patrol) |
@@ -135,7 +135,8 @@ Plan (phase 397) — the ONE place that owns the diff and the run mode.
                     integration), consumed by the unit / tz-sweeps / goldens jobs (phases 400, 402)
          none       nothing selectable changed (docs-only): gates only (D5)
   native true|false PR touches a native surface (patrol gate; the globs of
-                    the retired `changes` job)
+                    the retired `changes` job); always true on a promotion
+                    PR (phase 577)
   *_count           list sizes, so consumers decide with `if:` (D1)
 
 Only THIS job does a full-history checkout (fetch-depth: 0, pull_request
@@ -305,13 +306,16 @@ setup-dart, the same pinned SDK, no actions/cache, no PUB_* overrides.
 ci-gate needs this job; a failure is `result=failure` => RED (gate.sh).
 
 Audit F6: the job sits on ci-gate's path (it is required), and one serial
-`dart test` was its longest pole (~10 min on 4 cores). Now THREE parallel
+`dart test` was its longest pole (~10 min on 4 cores). Now TWO parallel
 legs of the SAME job id, split by test tag (dart_test.yaml): `fast` runs
-everything not tagged `e2e` (-x e2e), `e2e-a` / `e2e-b` run the four
+everything not tagged `e2e` (-x e2e), `e2e` runs the four
 pipeline_e2e_*_test.dart files (the CPU-bound scenarios that execute the real
-workflow steps), two files each (-t e2e-a / -t e2e-b). A test file lands in
-exactly one leg by construction (new files are `fast` unless tagged), and
-every leg runs `--concurrency=$(nproc)`.
+workflow steps) as two halves one after the other (-t e2e-a, then -t e2e-b;
+both always run, a failure in either fails the leg). Phase 575 D2 merged the
+former `e2e-a` / `e2e-b` legs to save a job against the 20-job cap; the test
+set is unchanged and the leg is off the critical path (the integration shards
+take longer). A test file lands in exactly one half by construction (new files
+are `fast` unless tagged), and every run uses `--concurrency=$(nproc)`.
 
 <a id="selector-tests-pre400-fetch"></a>
 
@@ -602,7 +606,7 @@ success and, in a FULL run, so must unit / tz-sweeps / goldens / apk (phase
 402). `coverage` is non-blocking (audit F2): a failed one is a warning. The
 `test` aggregator exists only for an old base gate.sh and is not consulted
 by the new one. Phase 566 L7: `selector-tests` is ALWAYS required (its fast
-leg runs on every event; `selector_needed` only trims the e2e legs from its
+leg runs on every event; `selector_needed` only trims the e2e leg from its
 matrix, see [selector-needed](#selector-needed)). Verdict logic lives in tool/ci/gate.sh
 (table-tested). Every new job MUST be added to `needs:`.
 
@@ -622,6 +626,20 @@ the slowest real path, `integration` entry + one 120-min `integration-shard`
 leg (~140 min), plus runner QUEUE time, which
 the job timeout does not cover) + verdict. Must stay
 ABOVE both, or the gate dies before the thing it is mirroring.
+
+<a id="it-shard-attempt-reading"></a>
+
+### integration-shard: reading a green attempt step (phase 574)
+
+Each shard attempt step (`it-shard-attempt-1..3` in `pr-validate.yml`) has
+`continue-on-error: true`.
+The UI shows the step's *conclusion*, which is always success, not its
+*outcome*. So a green attempt step followed by another attempt step means the
+earlier attempt FAILED: attempts 2/3 run only on the previous `outcome == 'failure'`.
+Check that step's log for the cause, e.g. `Failed to download package!` from the
+emulator action's sdkmanager (a 6 s attempt; run 46145907843) or a boot timeout.
+This is fail-closed: "Verify the shard passed on some attempt" reads
+`steps.*.outcome` only and exits 1 unless some attempt's outcome is `success`.
 
 <a id="phase-566"></a>
 
@@ -678,13 +696,13 @@ diff; the main nightly stays full. No dev nightly (owner OD-2).
 
 <a id="selector-needed"></a>
 
-### L7: `selector_needed` — the e2e selector-test legs only when CI machinery changed
+### L7: `selector_needed` — the e2e selector-test leg only when CI machinery changed
 
 The `fast` leg of `selector-tests` runs on EVERY event (it reads real `lib/`,
 `test/`, `integration_test/` files, so it can be affected by almost any PR).
-Plan output `selector_needed` gates ONLY the two e2e legs (`e2e-a`, `e2e-b`):
-the job matrix is `["fast"]` on the literal `false` and
-`["fast","e2e-a","e2e-b"]` otherwise (empty = all legs). It is `false` ONLY on
+Plan output `selector_needed` gates ONLY the `e2e` leg (phase 575 D2: formerly
+`e2e-a` + `e2e-b`): the job matrix is `["fast"]` on the literal `false` and
+`["fast","e2e"]` otherwise (empty = both legs). It is `false` ONLY on
 a selective pull_request whose diff touches no e2e-leg input (`plan.sh`
 `is_e2e_leg_input`: `.github/*`, `tool/ci/*`). It is `true` on push / dispatch
 / nightly / any other event, on any FULL plan (`full-ci`, fail-safe, diff
@@ -705,6 +723,7 @@ promotion PR (base `main`) and has no `full-ci` label; ready PRs, push and
 dispatch build `["debug","release"]` as before (Q2; the mode is untouched). The
 single `apk` job result still satisfies the full-mode gate. The debug compile is
 proven by the integration pre-build whenever flows run, and by push / nightly.
+Phase 575 kept the debug leg: it is the only pre-merge build of the staging flavor with `staging.json` (the shards' pre-build has no defines).
 
 <a id="apk-gradle-cache"></a>
 
@@ -736,7 +755,40 @@ literal GitHub-hosted labels, never a variable (pinned in
 ### L11: the promotion PR (dev -> main) is always full
 
 `plan.sh`: `PR_BASE_REF=main` + `PR_HEAD_REF=dev` => `mode=full`,
-`it_fanout=true`, `selector_needed=true`, whatever the draft flag or labels
-(any head repo: stricter is safe). `apk` builds both legs, all 3 TZ zones run.
+`it_fanout=true`, `selector_needed=true`, `native=true`, whatever the draft flag
+or labels, and only when `PR_HEAD_REPO` == `REPO` (phase 577). `apk` builds both
+legs, all 3 TZ zones run.
 `gate.sh` fails a promotion PR whose mode is not full or whose
 `integration-shard`, `integration-verify` or `selector-tests` is not success.
+A fork `dev` -> `main` PR is not a promotion in `plan.sh` (normal PR path), and is
+blocked at ci-gate on purpose: `gate.sh` decides promotion by branch names alone,
+so it requires `mode=full` + patrol, which the fork run does not produce (release
+PRs come only from this repo).
+
+<a id="phase-573"></a>
+
+### Phase 573: guard allow-list edits do not force full
+
+`ci_paths_guard.sh` `is_forced` exempts top-level guard allow-list data files
+(`scripts/.<name>_allow`, e.g. `scripts/.raw_push_allow`): such a change no
+longer forces `mode=full`. Arm order matters, because bash `case` `*` also
+matches `/`: `scripts/perf/*` (exempt) first, then `scripts/*/*` (forced: every
+nested path, incl. `scripts/.x/y_allow` and `scripts/ci/.y_allow`), then
+`scripts/.*_allow` (exempt). Every other `scripts/*` file (`forbid_*.sh`,
+`verify_guards.sh`, ...) stays forced, so an allow file changed together with
+its guard script is still full. Safe because the guards run in every mode; the
+mode only sets test fan-out. Never widen the exemption to `scripts/.*` or to a
+`*_allow` match elsewhere. Base-owned: takes effect on PRs after merge to `dev`.
+
+The selector mirrors this: `rules.yaml` `none_globs` has `'scripts/.*_allow'`
+(checked before `full_globs` `'scripts/**'`; `package:glob` `*` never crosses
+`/`, so it matches top-level files only). **An allow-only PR resolves
+`mode=none`** (reason `none: scripts/.*_allow`): unit, golden and integration
+are skipped, while `gates-fast` and `gates` still run every `forbid_*.sh` guard,
+since those jobs have no mode condition. An allow file plus `lib/` changes
+resolves `selective`, narrowed to the `lib/` seeds; plus its guard script it is
+`full`. `guard_parity_test.dart` pins both sides: every guard exemption under
+`scripts/` must also be non-FULL in `rules.yaml`.
+
+`forbid_host_local_instant_anchor.sh` deliberately has NO allow-list (its
+"NO LEGACY BASELINE" block): never create `scripts/.host_local_instant_allow`.
