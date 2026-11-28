@@ -112,6 +112,25 @@
 # code. Putting `future-date-ok:` on the first line of a multi-line rationale
 # block does NOT unblock it — end the block with the marker.
 #
+#   (a2) IMMINENT constructor form, BOTH roots, allow-listed files INCLUDED.
+#       No `DateTime.utc(Y, M, D` / `DateTime(Y, M, D` literal whose DATE lies
+#       between TODAY and TODAY+45 days (inclusive). Silenced ONLY by
+#       `// future-date-ok:` — the allow-list below does NOT reach it.
+#
+# WHY (a2) EXISTS (2026-11-28)
+# ----------------------------
+# `booking_surfaces_overflow_test.dart` was grandfathered for rule (a) and
+# carried `DateTime.utc(2026, 11, 28, 15)`. On 2026-11-28 it elapsed, `isPast`
+# flipped, and nine overflow cells failed on missing text. The allow-list let
+# the gate watch that literal count down to zero and say nothing. (a2) is the
+# alarm the baseline never had: a grandfathered literal gets ~45 days' warning
+# before it can expire, instead of none. It parses Y/M/D (unlike (a), which is
+# year-only) because a year-granular rule cannot tell "expires next week" from
+# "expires in eleven months". Rule (a) itself is unchanged.
+#
+# TODAY is the system UTC date; `STALE_DATE_TODAY=YYYY-MM-DD` overrides it (for
+# self-tests and for rehearsing a future date — it drives (a), (a2) and (b)).
+#
 # LEGACY BASELINE (ratchet, not a big-bang rewrite)
 # -------------------------------------------------
 # `test/features/booking/` predates this gate and carries a large body of
@@ -126,6 +145,9 @@
 # allow-list and convert its literal(s) to `futureBookingStart()` (or
 # annotate a genuinely-deliberate fixed instant with `future-date-ok`). New
 # files are gated from line one; the baseline only ever shrinks.
+#
+# Every allow-list entry must name an EXISTING file — a dead entry fails the
+# gate (it is a stale exemption waiting for a new file to land on its path).
 #
 # The allow-list covers rule (a) ONLY. Rule (b) has NO baseline and is enforced
 # on every file in both roots — when it was added the corpus was already clean
@@ -145,6 +167,16 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/.." && pwd)"
 allow_file="$here/.stale_future_date_allow"
+
+# TODAY (UTC). `STALE_DATE_TODAY=YYYY-MM-DD` overrides the system date.
+today="${STALE_DATE_TODAY:-$(date -u +%F)}"
+if ! [[ "$today" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || ! date -u -d "$today" +%F >/dev/null 2>&1; then
+  echo "forbid_stale_future_date_fixture.sh: invalid STALE_DATE_TODAY '$today' (want YYYY-MM-DD)" >&2
+  exit 2
+fi
+# Rule (a2)'s window: [today, today + imminent_days].
+imminent_days=45
+horizon="$(date -u -d "$today +$imminent_days days" +%F)"
 
 # Repo-relative directories scanned. Both tiers render booking affordances off
 # `BookingDisplayX.isPast`, so both can carry the time bomb; `integration_test/`
@@ -370,6 +402,96 @@ scan_file_past() {
 }
 
 # ---------------------------------------------------------------------------
+# scan_file_imminent <path> <today-yyyy-mm-dd> <horizon-yyyy-mm-dd>
+#   Rule (a2). Emits "<path>:<line>:<text>" for each un-annotated
+#   `DateTime.utc(Y, M, D` / `DateTime(Y, M, D` literal whose date is in
+#   [<today>, <horizon>]. Same `strip_strings` masking, comment handling and
+#   this-line-or-line-above `future-date-ok:` lookup as [scan_file]. Y/M/D are
+#   zero-padded into YYYY-MM-DD so the window test is a plain string compare.
+# ---------------------------------------------------------------------------
+scan_file_imminent() {
+  awk -v file="$1" -v lo="$2" -v hi="$3" -v ann="$annotation" '
+    function strip_strings(s,   out, c, i, q, esc) {
+      out = ""; q = ""; esc = 0
+      for (i = 1; i <= length(s); i++) {
+        c = substr(s, i, 1)
+        if (q != "") {
+          if (esc) { esc = 0; continue }
+          if (c == "\\") { esc = 1; continue }
+          if (c == q) { q = "" }
+          continue
+        }
+        if (c == "\"" || c == "'"'"'") { q = c; continue }
+        out = out c
+      }
+      return out
+    }
+    {
+      firsttok = $0
+      sub(/^[[:space:]]+/, "", firsttok)
+      if (firsttok ~ /^[/][/]/) { prev = $0; next }
+
+      codeonly = strip_strings($0)
+      rest = codeonly; consumed = 0; hit = 0
+      while (match(rest, /DateTime([.]utc)?[(][[:space:]]*[0-9][0-9][0-9][0-9][[:space:]]*,[[:space:]]*[0-9][0-9]?[[:space:]]*,[[:space:]]*[0-9][0-9]?/) > 0) {
+        pos = consumed + RSTART
+        m = substr(rest, RSTART, RLENGTH)
+        consumed += RSTART + RLENGTH - 1
+        rest = substr(rest, RSTART + RLENGTH)
+        # Everything from a `//` on is a trailing comment.
+        if (substr(codeonly, 1, pos - 1) ~ /[/][/]/) { break }
+        # `TZDateTime(`, `MyDateTime(` … are not this constructor.
+        if (pos > 1 && substr(codeonly, pos - 1, 1) ~ /[A-Za-z0-9_$]/) { continue }
+        sub(/^DateTime([.]utc)?[(]/, "", m)
+        gsub(/[[:space:]]/, "", m)
+        split(m, part, ",")
+        d = sprintf("%04d-%02d-%02d", part[1] + 0, part[2] + 0, part[3] + 0)
+        if ((d "") >= (lo "") && (d "") <= (hi "")) { hit = 1; break }
+      }
+      if (hit) {
+        if ($0 ~ ann)   { prev = $0; next }
+        if (prev ~ ann) { prev = $0; next }
+        printf "%s:%d:%s\n", file, NR, $0
+      }
+      prev = $0
+    }
+  ' "$1"
+}
+
+# ---------------------------------------------------------------------------
+# run_scan_imminent <tree_root> <today> <horizon>
+#   Rule (a2)'s walk over ${scan_dirs[@]}. TAKES NO GRANDFATHERED PATHS, ON
+#   PURPOSE: the allow-listed files are exactly the ones whose literals were
+#   left to count down unwatched — that is the gap (a2) closes.
+# ---------------------------------------------------------------------------
+run_scan_imminent() {
+  local tree_root="$1"
+  local lo="$2"
+  local hi="$3"
+  local d f
+  for d in "${scan_dirs[@]}"; do
+    while IFS= read -r f; do
+      [ -z "$f" ] && continue
+      scan_file_imminent "$f" "$lo" "$hi"
+    done < <(find "$tree_root/$d" -type f -name '*.dart' 2>/dev/null | sort)
+  done
+}
+
+# ---------------------------------------------------------------------------
+# check_allow_entries <tree_root> [repo-relative-path ...]
+#   Emits one line per allow-list entry that does not name an existing file.
+# ---------------------------------------------------------------------------
+check_allow_entries() {
+  local tree_root="$1"
+  shift
+  local g
+  for g in "$@"; do
+    [ -z "$g" ] && continue
+    [ -f "$tree_root/$g" ] || printf '%s\n' "$g"
+  done
+}
+
+# ---------------------------------------------------------------------------
 # run_scan_past <tree_root> <current_year>
 #   Rule (c)'s walk, over ${past_scan_dirs[@]} only.
 #
@@ -476,8 +598,7 @@ run_scan_strings() {
 if [ "${1:-}" = "--self-test" ]; then
   tmp="$(mktemp -d)"
   trap 'rm -rf "$tmp"' EXIT
-  cy="$(date -u +%Y)"
-  today="$(date -u +%F)"
+  cy="${today%%-*}"
   future_yr=$((cy + 1))
 
   # One probe file per scan root, at a realistic depth inside each.
@@ -638,6 +759,64 @@ EOF
     exit 1
   fi
 
+  # (4) Rule (a2) — IMMINENT literals, allow-listing NOT honoured. A fresh
+  #     tree, one probe file that IS allow-listed for rule (a). Dates are
+  #     derived from TODAY so the rows hold on every day of the year.
+  a2="$tmp/a2"
+  a2_probe="test/features/booking/presentation/imminent_test.dart"
+  mkdir -p "$a2/$(dirname "$a2_probe")"
+  ymd_args() { date -u -d "$today $1 days" '+%-Y, %-m, %-d'; }
+  soon="$(ymd_args +10)"
+  edge="$(ymd_args +$imminent_days)"
+  far="$(ymd_args +400)"
+  past="$(ymd_args -1)"
+  cat > "$a2/$a2_probe" <<EOF
+// today+10d, allow-listed file — MUST be flagged by (a2).
+final DateTime soonUtc = DateTime.utc($soon, 15);
+// today+10d, local DateTime form — MUST be flagged by (a2).
+final DateTime soonLocal = DateTime($soon);
+// today+${imminent_days}d — the window's inclusive edge, MUST be flagged.
+final DateTime edge = DateTime.utc($edge);
+// today+400d — far outside the window, must NOT be flagged.
+final DateTime far = DateTime.utc($far, 15);
+// today-1d — already past, must NOT be flagged by (a2).
+final DateTime past = DateTime.utc($past);
+// future-date-ok: deliberately pinned, today+10d, must NOT be flagged
+final DateTime pinned = DateTime.utc($soon, 15);
+// final DateTime commented = DateTime.utc($soon);
+final DateTime trailing = far; // DateTime.utc($soon)
+final DateTime tz = TZDateTime($soon);
+EOF
+  a2_expected_lines=(2 4 6)
+  out_a2="$(run_scan "$a2" "$cy" "$a2_probe"; run_scan_imminent "$a2" "$today" "$horizon")"
+  flagged_a2="$(printf '%s\n' "$out_a2" | grep -c . || true)"
+  if [ "$flagged_a2" -ne "${#a2_expected_lines[@]}" ]; then
+    echo "SELF-TEST FAIL: rule (a2) on an ALLOW-LISTED probe: expected exactly"
+    echo "                ${#a2_expected_lines[@]} offenders (today+10d utc, today+10d local,"
+    echo "                today+${imminent_days}d edge), got $flagged_a2. today+400d, today-1d,"
+    echo "                // future-date-ok:, commented and TZDateTime must stay clean:"
+    printf '%s\n' "$out_a2"
+    exit 1
+  fi
+  for ln in "${a2_expected_lines[@]}"; do
+    if ! grep -q -- "^$a2/$a2_probe:$ln:" <<< "$out_a2"; then
+      echo "SELF-TEST FAIL: rule (a2) did not flag line $ln of the allow-listed"
+      echo "                probe — an imminent literal in a grandfathered file is"
+      echo "                exactly the 2026-11-28 expiry (overflow suite)."
+      printf '%s\n' "$out_a2"
+      exit 1
+    fi
+  done
+
+  # (5) A dead allow-list entry (missing file) is reported; a live one is not.
+  dead="$(check_allow_entries "$a2" "$a2_probe" "test/features/booking/gone_test.dart")"
+  if [ "$dead" != "test/features/booking/gone_test.dart" ]; then
+    echo "SELF-TEST FAIL: check_allow_entries must report exactly the missing"
+    echo "                allow-list path, got:"
+    printf '%s\n' "$dead"
+    exit 1
+  fi
+
   echo "SELF-TEST PASS: annotated / commented / string-quoted literals are clean"
   echo "                under ALL THREE rules;"
   echo "                the un-annotated current-year DateTime.utc literal AND"
@@ -649,7 +828,11 @@ EOF
   echo "                allow-listed paths are skipped by the future DateTime.utc"
   echo "                rule ONLY (neither the string rule nor the far-past rule"
   echo "                has a baseline), and skipping one path does not silence"
-  echo "                the other root."
+  echo "                the other root;"
+  echo "                rule (a2) flags DateTime.utc / DateTime literals dated"
+  echo "                today..today+${imminent_days}d even in ALLOW-LISTED files, passes"
+  echo "                today+400d / past / // future-date-ok: clean, and a"
+  echo "                missing allow-list path is reported."
   echo "SELF-TEST OK: forbid_stale_future_date_fixture.sh"
   exit 0
 fi
@@ -668,11 +851,36 @@ fi
 # ---------------------------------------------------------------------------
 # Real run over the working tree.
 # ---------------------------------------------------------------------------
-current_year="$(date -u +%Y)"
-today="$(date -u +%F)"
+current_year="${today%%-*}"
 offenders="$(run_scan "$root" "$current_year" "${grandfathered[@]:-}")"
 str_offenders="$(run_scan_strings "$root" "$today")"
 past_offenders="$(run_scan_past "$root" "$current_year")"
+imminent_offenders="$(run_scan_imminent "$root" "$today" "$horizon")"
+dead_entries="$(check_allow_entries "$root" "${grandfathered[@]:-}")"
+
+if [ -n "$dead_entries" ]; then
+  echo "scripts/.stale_future_date_allow lists file(s) that do not exist:"
+  echo "$dead_entries"
+  echo
+  echo "Delete those lines. A dead entry is a standing exemption for whatever"
+  echo "file lands on that path next."
+  echo
+fi
+
+if [ -n "$imminent_offenders" ]; then
+  echo "DateTime literal dated within the next $imminent_days days ($today..$horizon)"
+  echo "under ${scan_dirs[*]} — rule (a2), allow-listed files INCLUDED:"
+  echo "$imminent_offenders"
+  echo
+  echo "This fixture is about to elapse. If anything reads it against the real"
+  echo "clock (isPast, DateTime.now, relative day labels, reminders, cancellation"
+  echo "windows) it WILL break on that date — exactly the 2026-11-28 overflow-suite"
+  echo "expiry. Move it to a now-relative offset (futureBookingStart()) or far"
+  echo "forward. If it is a pure formatting/parsing input independent of now,"
+  echo "annotate it:"
+  echo "    // future-date-ok: <why a fixed date is correct here>"
+  echo
+fi
 
 if [ -n "$str_offenders" ]; then
   echo "Future-dated ISO-8601 STRING literal found under ${scan_dirs[*]}:"
@@ -751,7 +959,8 @@ if [ -n "$past_offenders" ]; then
   echo
 fi
 
-if [ -n "$offenders" ] || [ -n "$str_offenders" ] || [ -n "$past_offenders" ]; then
+if [ -n "$offenders" ] || [ -n "$str_offenders" ] || [ -n "$past_offenders" ] \
+  || [ -n "$imminent_offenders" ] || [ -n "$dead_entries" ]; then
   exit 1
 fi
 

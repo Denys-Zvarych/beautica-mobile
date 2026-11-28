@@ -27,6 +27,7 @@ const String _cardId = 'wrap';
 const Key _nameKey = ValueKey<String>('master-name-$_cardId');
 
 Booking _booking() {
+  // future-date-ok: BookingCard renders the fixed start verbatim and never reads the clock.
   final DateTime start = DateTime.utc(2026, 11, 28, 15);
   return Booking(
     id: _cardId,

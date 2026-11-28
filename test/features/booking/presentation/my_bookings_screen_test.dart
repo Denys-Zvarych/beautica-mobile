@@ -351,7 +351,7 @@ void main() {
         final futureConfirmed = _booking(
           id: 'future1',
           status: BookingStatus.confirmed,
-          startAt: DateTime.utc(2027, 1, 1, 10),
+          startAt: DateTime.utc(2100, 1, 1, 10),
         );
         final elapsedConfirmed = _booking(
           id: 'elapsed1',
@@ -422,7 +422,7 @@ void main() {
     testWidgets('a 9-row fixture (one per status, both sides of "now" where '
         'meaningful) distributes across the three tabs with every row '
         'rendering EXACTLY once — no duplicates, no drops', (tester) async {
-      final DateTime future = DateTime.utc(2027, 1, 1, 10);
+      final DateTime future = DateTime.utc(2100, 1, 1, 10);
       final DateTime past = DateTime.utc(2000, 1, 1, 10);
 
       // Майбутні (1 row) — only a genuinely-future CONFIRMED belongs here
@@ -774,7 +774,7 @@ void main() {
 
     testWidgets('every tab renders its APP, LINK and STAFF rows exactly once, '
         'with no source label', (tester) async {
-      final DateTime future = DateTime.utc(2027, 1, 1, 10);
+      final DateTime future = DateTime.utc(2100, 1, 1, 10);
       final DateTime past = DateTime.utc(2000, 1, 1, 10);
       const List<(String, String?)> sources = <(String, String?)>[
         ('app', null),
