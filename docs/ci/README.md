@@ -740,3 +740,31 @@ literal GitHub-hosted labels, never a variable (pinned in
 (any head repo: stricter is safe). `apk` builds both legs, all 3 TZ zones run.
 `gate.sh` fails a promotion PR whose mode is not full or whose
 `integration-shard`, `integration-verify` or `selector-tests` is not success.
+
+<a id="phase-573"></a>
+
+### Phase 573: guard allow-list edits do not force full
+
+`ci_paths_guard.sh` `is_forced` exempts top-level guard allow-list data files
+(`scripts/.<name>_allow`, e.g. `scripts/.raw_push_allow`): such a change no
+longer forces `mode=full`. Arm order matters, because bash `case` `*` also
+matches `/`: `scripts/perf/*` (exempt) first, then `scripts/*/*` (forced: every
+nested path, incl. `scripts/.x/y_allow` and `scripts/ci/.y_allow`), then
+`scripts/.*_allow` (exempt). Every other `scripts/*` file (`forbid_*.sh`,
+`verify_guards.sh`, ...) stays forced, so an allow file changed together with
+its guard script is still full. Safe because the guards run in every mode; the
+mode only sets test fan-out. Never widen the exemption to `scripts/.*` or to a
+`*_allow` match elsewhere. Base-owned: takes effect on PRs after merge to `dev`.
+
+The selector mirrors this: `rules.yaml` `none_globs` has `'scripts/.*_allow'`
+(checked before `full_globs` `'scripts/**'`; `package:glob` `*` never crosses
+`/`, so it matches top-level files only). **An allow-only PR resolves
+`mode=none`** (reason `none: scripts/.*_allow`): unit, golden and integration
+are skipped, while `gates-fast` and `gates` still run every `forbid_*.sh` guard,
+since those jobs have no mode condition. An allow file plus `lib/` changes
+resolves `selective`, narrowed to the `lib/` seeds; plus its guard script it is
+`full`. `guard_parity_test.dart` pins both sides: every guard exemption under
+`scripts/` must also be non-FULL in `rules.yaml`.
+
+`forbid_host_local_instant_anchor.sh` deliberately has NO allow-list (its
+"NO LEGACY BASELINE" block): never create `scripts/.host_local_instant_allow`.

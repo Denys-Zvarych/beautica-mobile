@@ -456,6 +456,39 @@ if extract_fn is_forced; then
   case_forced "plain lib file does not"    1 lib/features/a.dart
   case_forced "plain test file does not"   1 test/features/a_test.dart
   case_forced "docs do not"                1 docs/x.md
+  # Phase 573: top-level guard allow-lists (scripts/.<name>_allow) are data, not
+  # machinery; every nested scripts/ path and every other scripts/ file stays forced.
+  case_forced "573 top-level allow-list does not force" 1 scripts/.raw_push_allow
+  case_forced "573 new top-level allow-list does not force" 1 scripts/.new_allow
+  case_forced "573 nested dot-dir allow file forces (arm order)" 0 scripts/.d/e_allow
+  case_forced "573 allow file under scripts/ci forces" 0 scripts/ci/.y_allow
+  case_forced "573 scripts/ci file forces"  0 scripts/ci/x
+  case_forced "573 _allow suffix only (allowx) forces" 0 scripts/.raw_push_allowx
+  case_forced "573 non-dot _allow name forces" 0 scripts/raw_push_allow
+  case_forced "573 verify_guards.sh forces" 0 scripts/verify_guards.sh
+  case_forced "573 scripts/perf allow file stays exempt" 1 scripts/perf/.z_allow
+  # Phase 573 end to end: the guard's main() over a real merge-base diff.
+  guard_diff() { # guard_diff <name> <want full|selective> <changed paths...>
+    local name="$1" want="$2" gr="$tmp/g573-$RANDOM" got f; shift 2
+    git init -q "$gr"
+    gd() { git -C "$gr" -c user.email=t@t -c user.name=t -c commit.gpgsign=false "$@"; }
+    echo a >"$gr/README.md"; gd add -A; gd commit -qm base; local b; b="$(gd rev-parse HEAD)"
+    for f in "$@"; do mkdir -p "$gr/$(dirname "$f")"; echo x >"$gr/$f"; done
+    gd add -A; gd commit -qm change; local h; h="$(gd rev-parse HEAD)"
+    : >"$tmp/g573-out.txt"
+    (cd "$gr" && BASE_SHA="$b" HEAD_SHA="$h" RUNNER_TEMP="$tmp" GITHUB_OUTPUT="$tmp/g573-out.txt" \
+      bash "$guard" >/dev/null 2>&1) || { printf '  FAIL  573 guard diff: %s (guard rc!=0)\n' "$name"; rc=1; return 0; }
+    got=selective; grep -qx 'mode=full' "$tmp/g573-out.txt" && got=full
+    if [ "$got" = "$want" ]; then printf '  PASS  573 guard diff: %s\n' "$name"
+    else printf '  FAIL  573 guard diff: %s (want %s got %s)\n' "$name" "$want" "$got"; rc=1; fi
+  }
+  guard_diff "allow file only -> selective"              selective scripts/.raw_push_allow
+  guard_diff "allow file + lib/x.dart -> selective"      selective scripts/.raw_push_allow lib/x.dart
+  guard_diff "allow file + its forbid_*.sh -> full"      full      scripts/.raw_push_allow scripts/forbid_raw_push.sh
+  guard_diff "scripts/ci/.y_allow -> full"               full      scripts/ci/.y_allow
+  guard_diff "scripts/.d/e_allow -> full"                full      scripts/.d/e_allow
+  guard_diff "scripts/.raw_push_allowx -> full"          full      scripts/.raw_push_allowx
+  guard_diff "scripts/forbid_x.sh -> full (regression)"  full      scripts/forbid_x.sh
   # is_forbidden: committed build output / tool cache fails the plan (fail closed).
   if extract_fn is_forbidden; then
     case_forbidden() { # <name> <want 0|1> <path>

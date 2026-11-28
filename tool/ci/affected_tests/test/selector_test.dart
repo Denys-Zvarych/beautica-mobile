@@ -163,6 +163,12 @@ void main() {
       'test_driver/integration_test.dart': 'test_driver/**',
       'tool/ci/plan.sh': 'tool/ci/**',
       'scripts/forbid_x.sh': 'scripts/**',
+      // Phase 573: only TOP-LEVEL scripts/.<name>_allow is carved out; nested
+      // or look-alike paths and the guard scripts themselves stay FULL.
+      'scripts/.d/e_allow': 'scripts/**',
+      'scripts/ci/.y_allow': 'scripts/**',
+      'scripts/.raw_push_allowx': 'scripts/**',
+      'scripts/forbid_raw_push.sh': 'scripts/**',
       '.github/workflows/pr-validate.yml': '.github/workflows/**',
       // 400 / 398 R1: no longer ignored, the workflow guard forces FULL.
       '.github/workflows/gitleaks.yml': '.github/workflows/**',
@@ -215,6 +221,9 @@ void main() {
       'ios/Runner/Info.plist': 'ios/**',
       'windows/runner/main.cpp': 'windows/**',
       'scripts/perf/measure_startup.sh': 'scripts/perf/**',
+      // Phase 573: guard allow-list data files (guards run on every PR).
+      'scripts/.raw_push_allow': 'scripts/.*_allow',
+      'scripts/.cyrillic_finder_allow': 'scripts/.*_allow',
       'api/doc/Foo.txt': 'api/doc/**',
       '.gitleaksignore': '.gitleaksignore',
       '.metadata': '.metadata',
@@ -253,6 +262,53 @@ void main() {
         {'test/**/goldens/*.png'},
       );
       expect({for (final g in rules.arbGlobs) g.source}, {'lib/l10n/*.arb'});
+    });
+
+    group('573 allow-list edits are not forced full', () {
+      late FixtureRepo repo;
+      setUp(
+        () => repo = FixtureRepo({
+          'lib/x.dart': 'int x = 1;\n',
+          'test/x_test.dart': pkg('x.dart'),
+          'scripts/.raw_push_allow': 'lib/x.dart\n',
+          'scripts/forbid_raw_push.sh': '#!/bin/bash\n',
+          ...filler(40),
+        }),
+      );
+      tearDown(() => repo.dispose());
+
+      test('allow file alone -> mode none, nothing selected', () {
+        final s = repo.run(m('scripts/.raw_push_allow'));
+        expect(s.mode, Mode.none);
+        expect(s.unit, isEmpty);
+        expect(s.golden, isEmpty);
+        expect(s.tzSweep, isEmpty);
+        expect(s.integration, isEmpty);
+        expect(s.reasons, isNotEmpty);
+        for (final r in s.reasons) {
+          expect(r.rule, startsWith('none:'), reason: r.path);
+        }
+        expect(s.reasons.single.rule, 'none: scripts/.*_allow');
+      });
+
+      test('allow file + lib file -> selective, only the lib seeds', () {
+        final s = repo.run(m('scripts/.raw_push_allow') + m('lib/x.dart'));
+        expect(s.mode, Mode.selective);
+        expect(s.unit, ['test/x_test.dart']);
+      });
+
+      test('allow file + its guard script -> full', () {
+        final s = repo.run(
+          m('scripts/.raw_push_allow') + m('scripts/forbid_raw_push.sh'),
+        );
+        expect(s.mode, Mode.full);
+      });
+
+      test('removed allow file -> not full', () {
+        final s = repo.run('D\tscripts/.raw_push_allow\n');
+        expect(s.mode, isNot(Mode.full));
+        expect(s.reasons.single.rule, 'none: scripts/.*_allow [removed]');
+      });
     });
 
     test('mapped kinds carry their rule names', () {

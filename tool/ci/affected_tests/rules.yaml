@@ -54,6 +54,13 @@ none_globs:
   - 'api/.openapi-generator-ignore'
   # Perf measurement scripts have their own tests (scripts/perf/tests, CI-only).
   - 'scripts/perf/**'
+  # Phase 573: top-level guard allow-list data files (scripts/.<name>_allow).
+  # The guards themselves run on every PR (gates-fast / gates) whatever the
+  # mode, and the code an entry excuses is in the same diff, so an allow-only
+  # change resolves mode=none. `*` never crosses `/` here, so nested paths
+  # (scripts/.x/y_allow, scripts/ci/.y_allow) stay FULL via scripts/**.
+  # Mirrors ci_paths_guard.sh `scripts/.*_allow) return 1`. Never widen.
+  - 'scripts/.*_allow'
   # OpenAPI snapshot: read only by `scripts/regenerate_api.sh --check`, the
   # drift gate in the `gates` job (was `validate`), which runs on EVERY PR regardless of
   # mode. No test reads it; the regenerated api/lib Dart files seed on their own.
@@ -116,7 +123,7 @@ full_globs:
   - 'integration_test/fixtures/**'
   - 'test_driver/**'
   - 'tool/ci/**'
-  - 'scripts/**'             # (scripts/perf/** is carved out via none_globs)
+  - 'scripts/**'             # (scripts/perf/** and top-level scripts/.*_allow are carved out via none_globs, phase 573)
   - '.github/workflows/**'
   - 'trusted'                # the integration job checks the base commit out here (401 S2)
   - 'trusted/**'
