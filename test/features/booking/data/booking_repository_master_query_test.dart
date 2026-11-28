@@ -489,6 +489,7 @@ void main() {
         _bookedDaysPath,
         () => repository.getMyBookedDays(
           from: DateTime(2026, 1, 20),
+          // future-date-ok: pinned INPUT of a serialisation assertion, no wall-clock read.
           to: DateTime(2026, 12, 5),
         ),
         responseData: daysEnvelope(const <String>[]),

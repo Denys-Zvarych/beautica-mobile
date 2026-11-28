@@ -212,6 +212,7 @@ void main() {
         // Month and year boundaries normalise, which is the whole reason the
         // out-of-range day component is safe to pass.
         expect(railDayAt(DateTime(2026, 1, 1), -1), DateTime(2025, 12, 31));
+        // future-date-ok: pure calendar arithmetic, never compared to now.
         expect(railDayAt(DateTime(2026, 12, 31), 1), DateTime(2027, 1, 1));
       },
     );
