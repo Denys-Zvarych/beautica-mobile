@@ -143,44 +143,69 @@ Future<bool?> showAddHoursPopup(
   );
 }
 
-/// Opens the add-hours editor for [day], prefilled around the chain duration;
-/// on save invalidates the public working days, reloads [day]'s slots and
-/// selects the first slot at or after the prefilled booking start.
+/// M559 — the one sentence of the walk-in empty state, per day kind (an
+/// unknown day reads as the fully-booked case).
+String addHoursEmptyMessage(AppLocalizations l10n, EffectiveDay? day) =>
+    switch (day == null ? AddHoursDayKind.working : addHoursDayKindOf(day)) {
+      AddHoursDayKind.dayOff => l10n.bookingNoSlotsDayOffMessage,
+      AddHoursDayKind.noSchedule => l10n.bookingNoSlotsNoScheduleMessage,
+      AddHoursDayKind.working => l10n.bookingNoSlotsFullyBookedMessage,
+    };
+
+/// M560 — the salon masters-step one-line state of a master with no free time
+/// («вихідний» / «графік не налаштовано» / «усі години зайняті»). An unknown
+/// roster day reads as the generic «Немає вільного часу».
+String addHoursStateLabel(AppLocalizations l10n, EffectiveDay? day) {
+  if (day == null) return l10n.bookingNoSlotsTitle;
+  return switch (addHoursDayKindOf(day)) {
+    AddHoursDayKind.dayOff => l10n.salonMasterStateDayOff,
+    AddHoursDayKind.noSchedule => l10n.salonMasterStateNoSchedule,
+    AddHoursDayKind.working => l10n.salonMasterStateFullyBooked,
+  };
+}
+
+/// Opens the add-hours editor for [day] under [scope], prefilled around
+/// [chainMinutes]; shared by the single-master picker ([runAddHoursFlow]) and
+/// the salon wizard's masters step (M560, `scope: salonMaster`, [masterName]
+/// as the editor subtitle). [knownDay] (the caller's already-loaded effective
+/// day) skips the extra effective-day read.
 ///
-/// Returns `true` when hours were saved. Never throws: a failed effective-day
-/// read shows the standard error snack.
-Future<bool> runAddHoursFlow({
+/// Returns the prefilled booking start (minutes of day) when hours were saved,
+/// `null` otherwise. Never throws: a failed effective-day read shows the
+/// standard error snack.
+Future<int?> showAddHoursEditor({
   required BuildContext context,
   required WidgetRef ref,
-  required BookingSlotPickerArgs args,
+  required ScheduleScope scope,
   required DateTime day,
+  required int chainMinutes,
+  String? masterName,
+  EffectiveDay? knownDay,
 }) async {
   final AppLocalizations l10n = AppLocalizations.of(context);
-  final ScheduleScope scope = addHoursScopeFor(
-    args,
-    role: ref.read(authProvider.select(authUserRoleSettledOrNull)),
-  );
   final ScheduleRange range = addHoursMonthRange(day);
 
-  final EffectiveDay? effective;
-  try {
-    final List<EffectiveDay> days = await ref.read(
-      effectiveScheduleProvider(scope, range).future,
-    );
-    effective = effectiveDayFor(days, day);
-  } on Object catch (e) {
-    if (!context.mounted) return false;
-    showErrorSnack(
-      context,
-      e is Failure ? e.userMessage(context) : l10n.errUnknown,
-    );
-    return false;
+  EffectiveDay? effective = knownDay;
+  if (effective == null) {
+    try {
+      final List<EffectiveDay> days = await ref.read(
+        effectiveScheduleProvider(scope, range).future,
+      );
+      effective = effectiveDayFor(days, day);
+    } on Object catch (e) {
+      if (!context.mounted) return null;
+      showErrorSnack(
+        context,
+        e is Failure ? e.userMessage(context) : l10n.errUnknown,
+      );
+      return null;
+    }
   }
-  if (!context.mounted) return false;
+  if (!context.mounted) return null;
 
   final AddHoursPrefill prefill = addHoursPrefill(
     day: effective,
-    durationMinutes: addHoursChainMinutes(args),
+    durationMinutes: chainMinutes,
   );
   final bool explicit = prefill.lockedMode == WeekdayMode.explicitTimes;
 
@@ -198,12 +223,39 @@ Future<bool> runAddHoursFlow({
     initialTimes: explicit ? prefill.times : const <TimeOfDay>[],
     target: DayHoursTarget.extraHours,
     lockedMode: prefill.lockedMode,
+    masterName: masterName,
     // Same injected clock as the picker, so the sheet's past-day guard agrees.
     clock: ref.read(clockProvider),
   );
-  if (saved == null || !context.mounted) return false;
+  if (saved == null || !context.mounted) return null;
 
   if (kDebugMode) log('extra hours saved', name: _tag, level: 800);
+  return prefill.bookingStartMinute;
+}
+
+/// Opens the add-hours editor for [day], prefilled around the chain duration;
+/// on save invalidates the public working days, reloads [day]'s slots and
+/// selects the first slot at or after the prefilled booking start.
+///
+/// Returns `true` when hours were saved. Never throws: a failed effective-day
+/// read shows the standard error snack.
+Future<bool> runAddHoursFlow({
+  required BuildContext context,
+  required WidgetRef ref,
+  required BookingSlotPickerArgs args,
+  required DateTime day,
+}) async {
+  final int? startMinute = await showAddHoursEditor(
+    context: context,
+    ref: ref,
+    scope: addHoursScopeFor(
+      args,
+      role: ref.read(authProvider.select(authUserRoleSettledOrNull)),
+    ),
+    day: day,
+    chainMinutes: addHoursChainMinutes(args),
+  );
+  if (startMinute == null) return false;
 
   // The public availability (calendar flag + slots) changed server-side.
   // keepalive-safe: `workingDaysQueryFor` always sets `serviceIds`
@@ -222,8 +274,7 @@ Future<bool> runAddHoursFlow({
   if (slots == null) return true;
   for (final BookingSlot s in slots) {
     final DateTime local = toBeauticaTime(s.startAt);
-    if (s.available &&
-        local.hour * 60 + local.minute >= prefill.bookingStartMinute) {
+    if (s.available && local.hour * 60 + local.minute >= startMinute) {
       ref.read(slotPickerProvider.notifier).selectSlot(s);
       break;
     }

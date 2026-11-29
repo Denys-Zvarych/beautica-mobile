@@ -155,6 +155,8 @@ import 'package:go_router/go_router.dart';
 import 'package:beautica_mobile/core/errors/failures.dart';
 import 'package:beautica_mobile/core/security/screen_protection.dart';
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
+import 'package:beautica_mobile/features/auth/domain/user_role.dart';
+import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
 import 'package:beautica_mobile/features/clients/domain/client_prefill.dart';
 import 'package:beautica_mobile/features/salon/application/salon_service_catalog_notifier.dart';
 import 'package:beautica_mobile/features/salon/domain/salon_master_summary.dart';
@@ -498,6 +500,16 @@ class _SalonCreateBookingScreenState
     _BookingStep.done => '',
   };
 
+  /// M560 — extra hours are an owner/admin affordance. Derived from the
+  /// SETTLED role (never a bare `authProvider` watch) so the gate does not
+  /// rest on the route guard alone; fails closed while unsettled.
+  bool _canAddHours(WidgetRef ref) {
+    final UserRole? role = ref.watch(
+      authProvider.select(authUserRoleSettledOrNull),
+    );
+    return role == UserRole.salonOwner || role == UserRole.salonAdmin;
+  }
+
   /// The salon's aggregate catalogue, mapped to [MasterService] for
   /// [ServiceStep]'s `servicesOverride` — see that param's own doc.
   AsyncValue<List<MasterService>> _salonServicesAsync(WidgetRef ref) {
@@ -544,6 +556,8 @@ class _SalonCreateBookingScreenState
           services: _selectedServices,
           selected: _date,
           onSelect: (DateTime d) => setState(() => _date = d),
+          // M560 — owner/admin wizard: a day no master works stays tappable.
+          allowAddHours: _canAddHours(ref),
         );
       case _BookingStep.masters:
         return SalonMastersStep(
@@ -551,6 +565,9 @@ class _SalonCreateBookingScreenState
           salonId: widget.salonId,
           services: _selectedServices,
           date: _date!,
+          // M560 — a master with no free time can be given extra hours.
+          allowAddHours: _canAddHours(ref),
+          onChangeDate: () => _goTo(_BookingStep.dateTime),
           onPick:
               (
                 SalonMasterSummary master,

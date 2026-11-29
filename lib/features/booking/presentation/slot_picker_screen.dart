@@ -57,8 +57,6 @@ import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/formatters/booking_date_labels.dart';
 import 'package:beautica_mobile/shared/time/kyiv_day.dart';
 import 'package:beautica_mobile/shared/time/time_zones.dart';
-import 'package:beautica_mobile/shared/widgets/destructive_action.dart'
-    show QuietAction;
 
 import '../../auth/presentation/auth_notifier.dart';
 import '../application/slot_picker_notifier.dart';
@@ -71,11 +69,13 @@ import '../domain/booking_slot_picker_args.dart';
 import '../domain/time_window_overlap.dart';
 import '../domain/working_day.dart';
 import '../domain/working_days_query.dart';
+import 'widgets/add_more_hours_link.dart';
 import 'widgets/booking_summary_bar.dart';
 import 'widgets/booking_top_bar.dart';
 import 'widgets/master_profile_tap.dart';
 import 'widgets/master_strip.dart';
 import 'widgets/month_calendar.dart';
+import 'widgets/no_slots_empty_state.dart';
 import 'widgets/slot_chip.dart';
 
 // ---------------------------------------------------------------------------
@@ -877,17 +877,6 @@ class SlotTimeScreen extends ConsumerWidget {
     );
   }
 
-  /// M559 — the one sentence of the walk-in empty state, per day kind (an
-  /// unknown day reads as the fully-booked case).
-  static String _addHoursEmptyMessage(
-    AppLocalizations l10n,
-    EffectiveDay? day,
-  ) => switch (day == null ? AddHoursDayKind.working : addHoursDayKindOf(day)) {
-    AddHoursDayKind.dayOff => l10n.bookingNoSlotsDayOffMessage,
-    AddHoursDayKind.noSchedule => l10n.bookingNoSlotsNoScheduleMessage,
-    AddHoursDayKind.working => l10n.bookingNoSlotsFullyBookedMessage,
-  };
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
@@ -1074,7 +1063,7 @@ class SlotTimeScreen extends ConsumerWidget {
                             )
                           : null,
                       addHoursEmptyMessage: args.allowAddHours
-                          ? _addHoursEmptyMessage(l10n, effectiveDay)
+                          ? addHoursEmptyMessage(l10n, effectiveDay)
                           : null,
                     ),
                   ],
@@ -1310,7 +1299,7 @@ class _SlotsSectionState extends State<_SlotsSection> {
               // here) that happens to be fully booked — distinct from the
               // `error` branch above (a genuine fetch failure), which keeps
               // the older generic "unavailable" copy.
-              return _NoSlotsEmptyState(
+              return NoSlotsEmptyState(
                 onChangeDate: widget.onChangeDate,
                 onAddHours: widget.onAddHours,
                 message: widget.addHoursEmptyMessage,
@@ -1351,7 +1340,7 @@ class _SlotsSectionState extends State<_SlotsSection> {
                   _group(l10n.bookingEveningLabel, evening),
                 if (widget.onAddHours != null) ...<Widget>[
                   const SizedBox(height: VelvetSpacing.lg),
-                  _AddMoreHoursLink(onTap: widget.onAddHours!),
+                  AddMoreHoursLink(onTap: widget.onAddHours!),
                 ],
               ],
             );
@@ -1381,113 +1370,10 @@ class _SlotsSectionState extends State<_SlotsSection> {
 }
 
 // ---------------------------------------------------------------------------
-// Phase 14.15 — _NoSlotsEmptyState: the fully-booked-day empty state.
-//
-// Renders when [SlotPickerNotifier.loadSlots] resolves SUCCESSFULLY to an
-// empty list — i.e. the chosen day passed the Phase 14.14 calendar gate (it
-// IS a working day), but every slot on it is already booked out. Mirrors the
-// icon + centered-text composition of
-// `MasterScheduleScreen`'s `_DayOffEmptyState`, plus a "Обрати іншу дату" CTA
-// (the same back-to-`SlotDateScreen` affordance `BookingTopBar`'s back
-// button already exposes above) so the client isn't left at a dead end.
-// ---------------------------------------------------------------------------
-class _NoSlotsEmptyState extends StatelessWidget {
-  const _NoSlotsEmptyState({
-    required this.onChangeDate,
-    this.onAddHours,
-    this.message,
-  });
-
-  final VoidCallback onChangeDate;
-
-  /// M559 (additive) — walk-in only. Non-null renders ONE [message] sentence,
-  /// the primary «Додати години на цей день» and a quiet «Обрати іншу дату»;
-  /// `null` (every other caller) keeps the original title/body/«Змінити».
-  final VoidCallback? onAddHours;
-  final String? message;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context);
-    final VoidCallback? addHours = onAddHours;
-    if (addHours != null) {
-      return Padding(
-        key: const Key('booking-no-slots-empty-state'),
-        padding: const EdgeInsets.symmetric(vertical: VelvetSpacing.xl),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            const Icon(
-              Icons.event_busy_rounded,
-              size: 32,
-              color: BrandColors.faint,
-            ),
-            const SizedBox(height: VelvetSpacing.md),
-            Text(
-              message ?? l10n.bookingNoSlotsFullyBookedMessage,
-              textAlign: TextAlign.center,
-              style: VelvetText.body().copyWith(
-                color: BrandColors.textSecondary,
-              ),
-            ),
-            const SizedBox(height: VelvetSpacing.lg),
-            NeumorphicButton(
-              key: const Key('booking-no-slots-add-hours'),
-              label: l10n.bookingAddHoursToDayCta,
-              icon: Icons.more_time_rounded,
-              onPressed: addHours,
-            ),
-            const SizedBox(height: VelvetSpacing.xs),
-            QuietAction(
-              key: const Key('booking-no-slots-pick-other-date'),
-              label: l10n.bookingPickOtherDateCta,
-              onPressed: onChangeDate,
-            ),
-          ],
-        ),
-      );
-    }
-    return Padding(
-      key: const Key('booking-no-slots-empty-state'),
-      padding: const EdgeInsets.symmetric(vertical: VelvetSpacing.xl),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: <Widget>[
-          const Icon(
-            Icons.event_busy_rounded,
-            size: 32,
-            color: BrandColors.faint,
-          ),
-          const SizedBox(height: VelvetSpacing.md),
-          Text(
-            l10n.bookingNoSlotsTitle,
-            textAlign: TextAlign.center,
-            style: VelvetText.bodyStrong(),
-          ),
-          const SizedBox(height: VelvetSpacing.xs),
-          Text(
-            l10n.bookingNoSlotsMessage,
-            textAlign: TextAlign.center,
-            style: VelvetText.body().copyWith(color: BrandColors.textSecondary),
-          ),
-          const SizedBox(height: VelvetSpacing.lg),
-          NeumorphicButton(
-            key: const Key('booking-no-slots-change-date'),
-            label: l10n.bookingChangeDateCta,
-            icon: Icons.edit_calendar_outlined,
-            onPressed: onChangeDate,
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// ---------------------------------------------------------------------------
 // Phase 274 D5 — _AllSlotsExcludedEmptyState: every slot on a genuinely
 // bookable day is hidden by the client's OWN other picks.
 //
-// Distinct from [_NoSlotsEmptyState] above: that state means the MASTER has
+// Distinct from [NoSlotsEmptyState] above: that state means the MASTER has
 // nothing left on this day (a genuine fetch of zero slots). This one means
 // the master DOES have free slots here — `SlotPickerNotifier.loadSlots`
 // resolved a non-empty list — but every one of them overlaps a window the
@@ -1540,60 +1426,6 @@ class _AllSlotsExcludedEmptyState extends StatelessWidget {
             onPressed: onChangeDate,
           ),
         ],
-      ),
-    );
-  }
-}
-
-// ---------------------------------------------------------------------------
-// M559 — «+ Додати ще години на цей день»: a quiet link row (no surface, no
-// pill) under the slot chips, so it never reads as one more slot. 48dp target;
-// look = `IntervalEditor`'s «Додати перерву» label (`VelvetText.link13`).
-// Walk-in only (`_SlotsSection.onAddHours`).
-// ---------------------------------------------------------------------------
-class _AddMoreHoursLink extends StatelessWidget {
-  const _AddMoreHoursLink({required this.onTap});
-
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final String label = AppLocalizations.of(context).bookingAddMoreHoursLink;
-    return Semantics(
-      button: true,
-      label: label,
-      excludeSemantics: true,
-      child: InkWell(
-        key: const Key('booking-add-more-hours'),
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(VelvetRadii.field),
-        splashColor: BrandColors.accent.withValues(alpha: 0.14),
-        highlightColor: BrandColors.accent.withValues(alpha: 0.07),
-        child: SizedBox(
-          height: 48,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: VelvetSpacing.xs),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                const Icon(
-                  Icons.add_rounded,
-                  size: 18,
-                  color: BrandColors.accentDeep,
-                ),
-                const SizedBox(width: VelvetSpacing.xs + 2),
-                Flexible(
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: VelvetText.link13,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
       ),
     );
   }

@@ -32,6 +32,7 @@ class SlotChip extends StatefulWidget {
     required this.selected,
     required this.available,
     required this.onTap,
+    this.tappableWhenSelected = false,
   });
 
   /// Start time as "HH:mm" — pre-formatted by the caller (see
@@ -44,6 +45,10 @@ class SlotChip extends StatefulWidget {
   /// [available] is false (the [GestureDetector] handlers are `null`).
   final VoidCallback onTap;
 
+  /// When true a selected chip stays tappable (re-tapping the highlighted slot
+  /// calls [onTap]). Default false: a selected chip is inert, as before.
+  final bool tappableWhenSelected;
+
   @override
   State<SlotChip> createState() => _SlotChipState();
 }
@@ -54,7 +59,8 @@ class _SlotChipState extends State<SlotChip> {
   static const double _height = 40;
   static const double _radius = VelvetRadii.pill;
 
-  bool get _enabled => widget.available && !widget.selected;
+  bool get _enabled =>
+      widget.available && (!widget.selected || widget.tappableWhenSelected);
 
   @override
   Widget build(BuildContext context) {

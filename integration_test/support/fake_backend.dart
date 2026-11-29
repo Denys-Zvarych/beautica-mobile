@@ -4086,7 +4086,20 @@ final class FakeBackend {
 
   /// `GET …/slots` for a [noScheduleDates] day: none until extras exist, then
   /// one slot per 30 minutes while a 60-minute service still fits the window.
-  Map<String, dynamic> _noScheduleSlotsEnvelope(String iso) {
+  Map<String, dynamic> _noScheduleSlotsEnvelope(String iso) =>
+      _windowSlotsEnvelope(
+        iso,
+        _extraHoursByDate[iso] ?? const <(String, String)>[],
+      );
+
+  /// `GET …/slots` for [iso] built from the working [windows] alone: one slot
+  /// per 30 minutes while a 60-minute service still fits a window (none for no
+  /// windows). Shared by the provider's [noScheduleDates] days and the salon
+  /// roster masters' add-hours days (M560).
+  Map<String, dynamic> _windowSlotsEnvelope(
+    String iso,
+    List<(String start, String end)> windows,
+  ) {
     final DateTime day = DateTime.parse(iso);
     DateTime at(int minutes) => tz.TZDateTime(
       beauticaZone,
@@ -4102,8 +4115,7 @@ final class FakeBackend {
     return _ok(<String, dynamic>{
       'date': iso,
       'slots': <Map<String, dynamic>>[
-        for (final (String a, String b)
-            in _extraHoursByDate[iso] ?? const <(String, String)>[])
+        for (final (String a, String b) in windows)
           for (int t = mins(a); t + 60 <= mins(b); t += 30)
             <String, dynamic>{
               'startsAt': at(t).toIso8601String(),
@@ -4111,6 +4123,114 @@ final class FakeBackend {
             },
       ],
     });
+  }
+
+  // ── M560 salon roster add-hours (owner/admin wizard) ──────────────────────
+  /// Roster masters' seeded per-date BASE state, answered by
+  /// `GET /salons/{id}/masters/effective-schedule`: masterId -> Kyiv date
+  /// (`YYYY-MM-DD`) -> `NO_SCHEDULE` | `OVERRIDE_DAY_OFF`. Empty (the default)
+  /// leaves the roster route serving [salonRosterEffectiveSchedule] alone,
+  /// byte-identical for every pre-existing flow. Seed with
+  /// [seedSalonRosterDayState].
+  final Map<String, Map<String, String>> _rosterDayKinds =
+      <String, Map<String, String>>{};
+
+  /// Extra windows added per roster master and date by
+  /// `POST /masters/{id}/extra-hours/{date}/add` for [kSalonWizardMasterFull]
+  /// and [kSalonWizardMasterSlotless]; merged into the roster answer and into
+  /// those masters' `/slots`.
+  final Map<String, Map<String, List<(String start, String end)>>>
+  _rosterExtraHours = <String, Map<String, List<(String, String)>>>{};
+
+  /// Kyiv dates (`YYYY-MM-DD`) on which [kSalonWizardMasterFull]'s `/slots`
+  /// answers EMPTY until extra hours are added to that date — models "no master
+  /// is free" on a day (the other wizard masters already have none). Empty
+  /// (default) = `master-aaa` always has its two public slots, as before.
+  final Set<String> salonWizardNoFreeDates = <String>{};
+
+  /// Seeds [masterId]'s roster base state on [days]: a day off
+  /// (`OVERRIDE_DAY_OFF`) when [dayOff], else `NO_SCHEDULE`.
+  void seedSalonRosterDayState(
+    String masterId,
+    Iterable<DateTime> days, {
+    bool dayOff = false,
+  }) {
+    final Map<String, String> byDate = _rosterDayKinds.putIfAbsent(
+      masterId,
+      () => <String, String>{},
+    );
+    for (final DateTime d in days) {
+      byDate[_isoDate(d)] = dayOff ? 'OVERRIDE_DAY_OFF' : 'NO_SCHEDULE';
+    }
+  }
+
+  /// Roster `…/extra-hours/{date}/add` call count (both wizard masters).
+  int salonMasterExtraHoursAddCalls = 0;
+
+  /// The `{masterId}` path segment of the most recent roster `/add` call.
+  String? lastSalonMasterExtraHoursAddMasterId;
+
+  /// One roster `EffectiveDayResponse`: [kind] base, no base hours, the
+  /// master's added extras merged into `availableIntervals`.
+  Map<String, dynamic> _rosterDayJson(
+    String masterId,
+    String iso,
+    String kind,
+  ) {
+    final List<(String, String)>? extras = _rosterExtraHours[masterId]?[iso];
+    List<Map<String, dynamic>> ivs(List<(String, String)> l) =>
+        <Map<String, dynamic>>[
+          for (final (String a, String b) in l)
+            <String, dynamic>{'startTime': a, 'endTime': b},
+        ];
+    return <String, dynamic>{
+      'date': iso,
+      'source': kind,
+      'intervals': const <dynamic>[],
+      'times': const <dynamic>[],
+      'windowStart': null,
+      'windowEnd': null,
+      'extra': extras == null
+          ? null
+          : <String, dynamic>{
+              'mode': 'INTERVAL',
+              'intervals': ivs(extras),
+              'times': const <dynamic>[],
+              'empty': false,
+            },
+      'availableIntervals': ivs(extras ?? const <(String, String)>[]),
+      'availableTimes': const <dynamic>[],
+    };
+  }
+
+  /// The roster effective-schedule body: [salonRosterEffectiveSchedule] with
+  /// the [_rosterDayKinds] days (and their added extras) merged in. The base
+  /// list itself when nothing is seeded.
+  List<Map<String, dynamic>> _salonRosterSchedulePayload() {
+    if (_rosterDayKinds.isEmpty) return salonRosterEffectiveSchedule;
+    final List<Map<String, dynamic>> out = <Map<String, dynamic>>[
+      for (final Map<String, dynamic> e in salonRosterEffectiveSchedule)
+        if (!_rosterDayKinds.containsKey(e['masterId'])) e,
+    ];
+    _rosterDayKinds.forEach((String masterId, Map<String, String> byDate) {
+      final Map<String, dynamic> base = salonRosterEffectiveSchedule.firstWhere(
+        (Map<String, dynamic> e) => e['masterId'] == masterId,
+        orElse: () => <String, dynamic>{
+          'masterId': masterId,
+          'days': <dynamic>[],
+        },
+      );
+      out.add(<String, dynamic>{
+        'masterId': masterId,
+        'days': <dynamic>[
+          for (final dynamic d in base['days'] as List<dynamic>)
+            if (!byDate.containsKey((d as Map<String, dynamic>)['date'])) d,
+          for (final MapEntry<String, String> e in byDate.entries)
+            _rosterDayJson(masterId, e.key, e.value),
+        ],
+      });
+    });
+    return out;
   }
 
   // ── Override telemetry (Phase 15.8) ───────────────────────────────────────
@@ -9779,6 +9899,15 @@ final class FakeBackend {
           req.queryParameters,
           'serviceId',
         );
+        // M560 — opt-in "no free time" day: empty until hours are added.
+        final String aaaDate = '${req.queryParameters['date']}';
+        if (salonWizardNoFreeDates.contains(aaaDate)) {
+          return _windowSlotsEnvelope(
+            aaaDate,
+            _rosterExtraHours[kSalonWizardMasterFull]?[aaaDate] ??
+                const <(String, String)>[],
+          );
+        }
         return _availableSlotsEnvelope();
       }),
       request: const Request(method: RequestMethods.get),
@@ -10805,6 +10934,52 @@ final class FakeBackend {
               ),
           ];
           return _ok(_noScheduleDayJson(iso));
+        }),
+        request: const Request(method: RequestMethods.post, data: Matchers.any),
+      );
+    }
+
+    // POST /api/v1/masters/{masterId}/extra-hours/{date}/add for the SALON
+    // wizard's roster masters (M560) — the owner/admin adds hours to a master
+    // on a day with no free time. Same wire as the M559 route above; the added
+    // window lands in the per-master [_rosterExtraHours] the roster answer and
+    // that master's `/slots` read back.
+    for (final masterId in <String>[
+      kSalonWizardMasterFull,
+      kSalonWizardMasterSlotless,
+    ]) {
+      _adapter.onRoute(
+        RegExp(
+          '/api/v1/masters/$masterId/extra-hours/'
+          r'\d{4}-\d{2}-\d{2}/add$',
+        ),
+        (server) => server.replyCallback(200, (req) {
+          extraHoursAddCalls++;
+          salonMasterExtraHoursAddCalls++;
+          lastSalonMasterExtraHoursAddMasterId = masterId;
+          final Map<String, dynamic> body = _decodeBody(req.data);
+          lastExtraHoursAddBody = body;
+          final String iso = RegExp(
+            r'(\d{4}-\d{2}-\d{2})/add$',
+          ).firstMatch(req.path)!.group(1)!;
+          lastExtraHoursAddDate = iso;
+          _rosterExtraHours.putIfAbsent(
+            masterId,
+            () => <String, List<(String, String)>>{},
+          )[iso] = <(String, String)>[
+            for (final dynamic i in body['intervals'] as List<dynamic>? ?? [])
+              (
+                (i as Map<String, dynamic>)['startTime'] as String,
+                i['endTime'] as String,
+              ),
+          ];
+          return _ok(
+            _rosterDayJson(
+              masterId,
+              iso,
+              _rosterDayKinds[masterId]?[iso] ?? 'NO_SCHEDULE',
+            ),
+          );
         }),
         request: const Request(method: RequestMethods.post, data: Matchers.any),
       );
@@ -12370,7 +12545,7 @@ final class FakeBackend {
       '/api/v1/salons/$kOwnerSalonId/masters/effective-schedule',
       (server) => server.replyCallback(200, (_) {
         getSalonRosterEffectiveScheduleCalls++;
-        return _okList(salonRosterEffectiveSchedule);
+        return _okList(_salonRosterSchedulePayload());
       }),
       request: const Request(method: RequestMethods.get),
     );
@@ -12503,7 +12678,7 @@ final class FakeBackend {
       '/api/v1/salons/$kAdminSalonId/masters/effective-schedule',
       (server) => server.replyCallback(200, (_) {
         getSalonRosterEffectiveScheduleCalls++;
-        return _okList(salonRosterEffectiveSchedule);
+        return _okList(_salonRosterSchedulePayload());
       }),
       request: const Request(method: RequestMethods.get),
     );
@@ -12567,6 +12742,10 @@ final class FakeBackend {
   static const String kSalonWizardMasterPartial = 'master-eee';
   static const String kSalonWizardMasterNone = 'master-fff';
   static const String kSalonWizardMasterSlotless = 'master-ggg';
+
+  /// `master-aaa`'s display name in the roster fixture (`_salonMasters`) — the
+  /// add-hours editor's «Графік майстра: <ім'я>» subtitle argument (M560).
+  static const String kSalonWizardMasterFullName = 'Софія Бондар';
 
   static const String kSalonWizSvcA = 'wiz-svc-a';
   static const String kSalonWizSvcB = 'wiz-svc-b';
