@@ -106,6 +106,15 @@ DateTime _dateOnly(DateTime d) => DateTime(d.year, d.month, d.day);
 /// (Mon-Fri) so the screen reaches its full content state (never the empty
 /// no-schedule body), and every write resolves instantly.
 class _FakeScheduleRepository implements ScheduleRepository {
+  // M559 — the add-hours write is never exercised by this fake.
+  @override
+  Future<EffectiveDay> addExtraHours(
+    DateTime date, {
+    required bool explicitTimes,
+    List<WorkInterval> intervals = const <WorkInterval>[],
+    List<TimeOfDay> times = const <TimeOfDay>[],
+  }) => throw UnimplementedError('addExtraHours');
+
   @override
   Future<List<EffectiveDay>> effectiveSchedule(
     DateTime from,

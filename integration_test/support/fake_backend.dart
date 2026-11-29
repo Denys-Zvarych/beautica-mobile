@@ -78,8 +78,10 @@ import 'package:beautica_mobile/core/network/app_check_interceptor.dart';
 import 'package:beautica_mobile/core/network/error_mapper_interceptor.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/shared/time/kyiv_day.dart';
+import 'package:beautica_mobile/shared/time/time_zones.dart';
 import 'package:dio/dio.dart';
 import 'package:http_mock_adapter/http_mock_adapter.dart';
+import 'package:timezone/timezone.dart' as tz;
 
 // ---------------------------------------------------------------------------
 // Fixed clock instant used by all E2E tests (Phase 17.1 seed)
@@ -1604,6 +1606,177 @@ final class FakeBackend {
     'windowStart': null,
     'windowEnd': null,
   };
+
+  /// M563 rev. 2 — one `EffectiveDayResponse` for an EXPLICIT_TIMES date that
+  /// carries BASE [baseTimes] plus EXTRA explicit [extraTimes], shaped exactly
+  /// like the real backend: `intervals` / `availableIntervals` hold the derived
+  /// `[min..max]` display window of the times (NOT empty) AND `times` /
+  /// `availableTimes` hold the declared starts; `extra` is the separate extras
+  /// block. With no [baseTimes] the base is `NO_SCHEDULE` (`intervals: []`).
+  /// Feed it to [seedEffectiveSchedule].
+  static Map<String, dynamic> seedEffectiveScheduleDayWithExtraTimes(
+    DateTime date, {
+    List<String> baseTimes = const <String>[],
+    List<String> extraTimes = const <String>[],
+  }) {
+    final List<String> merged = <String>{...baseTimes, ...extraTimes}.toList()
+      ..sort();
+    return <String, dynamic>{
+      'date': _isoDate(date),
+      'source': baseTimes.isEmpty ? 'NO_SCHEDULE' : 'TEMPLATE',
+      'intervals': _derivedWindow(baseTimes),
+      'times': baseTimes,
+      'windowStart': null,
+      'windowEnd': null,
+      'extra': extraTimes.isEmpty
+          ? null
+          : <String, dynamic>{
+              'mode': 'EXPLICIT_TIMES',
+              'intervals': const <dynamic>[],
+              'times': extraTimes,
+              'empty': false,
+            },
+      'availableIntervals': _derivedWindow(merged),
+      'availableTimes': merged,
+    };
+  }
+
+  /// The derived `[min..max]` window the backend projects for declared [times]
+  /// (sorted `HH:MM:SS`); empty for no times.
+  static List<Map<String, dynamic>> _derivedWindow(List<String> times) {
+    if (times.isEmpty) return const <Map<String, dynamic>>[];
+    final List<String> sorted = List<String>.of(times)..sort();
+    return <Map<String, dynamic>>[
+      <String, dynamic>{'startTime': sorted.first, 'endTime': sorted.last},
+    ];
+  }
+
+  /// M563 rev. 2 — what the real server does for `PUT /overrides/{date}` with
+  /// `replaceExtraHours: true`: the date becomes the CUSTOM_HOURS override of
+  /// the request alone and the date's extras are gone. Rewrites the seeded
+  /// [seedEffectiveSchedule] entry of [iso] so the next effective read shows it.
+  void _applyReplacedDay(String iso, Map<String, dynamic> body) {
+    final List<Map<String, dynamic>>? seeded = _effectiveScheduleOverride;
+    if (seeded == null) return;
+    String hms(Object? t) {
+      final String v = '$t';
+      return v.length == 5 ? '$v:00' : v;
+    }
+
+    final bool explicit = body['mode'] == 'EXPLICIT_TIMES';
+    final List<String> times = <String>[
+      if (explicit)
+        for (final dynamic t in body['times'] as List<dynamic>? ?? <dynamic>[])
+          hms(t),
+    ]..sort();
+    final List<Map<String, dynamic>> intervals = explicit
+        ? _derivedWindow(times)
+        : <Map<String, dynamic>>[
+            for (final dynamic i
+                in body['intervals'] as List<dynamic>? ?? <dynamic>[])
+              <String, dynamic>{
+                'startTime': hms((i as Map<String, dynamic>)['startTime']),
+                'endTime': hms(i['endTime']),
+              },
+          ];
+    final Map<String, dynamic> replaced = <String, dynamic>{
+      'date': iso,
+      'source': 'OVERRIDE_CUSTOM',
+      'intervals': intervals,
+      'times': times,
+      'windowStart': null,
+      'windowEnd': null,
+      'extra': null,
+      'availableIntervals': intervals,
+      'availableTimes': times,
+    };
+    _effectiveScheduleOverride = <Map<String, dynamic>>[
+      for (final Map<String, dynamic> d in seeded)
+        if (d['date'] == iso) replaced else d,
+    ];
+  }
+
+  /// M563 rev. 2 — what the real server does for an UNFLAGGED
+  /// `PUT /overrides/{date}` on a date that has seeded extras: SCH-47 — a
+  /// CUSTOM_HOURS write keeps the extras (the new base is merged with them); a
+  /// DAY_OFF write removes them. Dates without seeded extras are untouched.
+  void _applyUnflaggedOverride(String iso, Map<String, dynamic> body) {
+    final List<Map<String, dynamic>>? seeded = _effectiveScheduleOverride;
+    if (seeded == null) return;
+    Map<String, dynamic>? current;
+    for (final Map<String, dynamic> d in seeded) {
+      if (d['date'] == iso) current = d;
+    }
+    final Map<String, dynamic>? extra =
+        current?['extra'] as Map<String, dynamic>?;
+    if (current == null || extra == null) return;
+    String hms(Object? t) {
+      final String v = '$t';
+      return v.length == 5 ? '$v:00' : v;
+    }
+
+    List<Map<String, dynamic>> ivs(Object? raw) => <Map<String, dynamic>>[
+      for (final dynamic i in raw as List<dynamic>? ?? <dynamic>[])
+        <String, dynamic>{
+          'startTime': hms((i as Map<String, dynamic>)['startTime']),
+          'endTime': hms(i['endTime']),
+        },
+    ];
+    List<String> tms(Object? raw) => <String>[
+      for (final dynamic t in raw as List<dynamic>? ?? <dynamic>[]) hms(t),
+    ];
+
+    final Map<String, dynamic> next;
+    if (body['kind'] == 'DAY_OFF') {
+      next = <String, dynamic>{
+        'date': iso,
+        'source': 'OVERRIDE_DAY_OFF',
+        'intervals': const <dynamic>[],
+        'times': const <dynamic>[],
+        'windowStart': null,
+        'windowEnd': null,
+        'extra': null,
+        'availableIntervals': const <dynamic>[],
+        'availableTimes': const <dynamic>[],
+      };
+    } else {
+      final bool explicit = body['mode'] == 'EXPLICIT_TIMES';
+      final List<String> baseTimes = explicit
+          ? (tms(body['times'])..sort())
+          : <String>[];
+      final List<Map<String, dynamic>> baseIvs = explicit
+          ? _derivedWindow(baseTimes)
+          : ivs(body['intervals']);
+      final List<String> extraTimes = tms(extra['times']);
+      final List<String> mergedTimes = <String>{
+        ...baseTimes,
+        ...extraTimes,
+      }.toList()..sort();
+      final List<Map<String, dynamic>> mergedIvs = mergedTimes.isNotEmpty
+          ? _derivedWindow(mergedTimes)
+          : (<Map<String, dynamic>>[...baseIvs, ...ivs(extra['intervals'])]
+              ..sort(
+                (a, b) => (a['startTime'] as String).compareTo(
+                  b['startTime'] as String,
+                ),
+              ));
+      next = <String, dynamic>{
+        'date': iso,
+        'source': 'OVERRIDE_CUSTOM',
+        'intervals': baseIvs,
+        'times': baseTimes,
+        'windowStart': null,
+        'windowEnd': null,
+        'extra': extra,
+        'availableIntervals': mergedIvs,
+        'availableTimes': mergedTimes,
+      };
+    }
+    _effectiveScheduleOverride = <Map<String, dynamic>>[
+      for (final Map<String, dynamic> d in seeded)
+        if (d['date'] == iso) next else d,
+    ];
+  }
 
   /// Reseeds the weekly schedule so MONDAY carries a STORED WORKING WINDOW
   /// (`windowStart`/`windowEnd`, added to the contract 2026-07-27).
@@ -4008,12 +4181,243 @@ final class FakeBackend {
     _wireRemoveFavorite();
   }
 
+  // ── M559 extra hours (B561 `POST /masters/{id}/extra-hours/{date}/add`) ───
+  /// Kyiv dates (`YYYY-MM-DD`) the PROVIDER's `effective-schedule` answers
+  /// `NO_SCHEDULE` (empty merged day) for, and the PUBLIC `working-days` /
+  /// `slots` answer non-working / empty for, until extra hours are added to
+  /// them. Empty (the default) leaves every pre-existing route byte-identical.
+  /// Seed with [seedNoScheduleDays].
+  final Set<String> noScheduleDates = <String>{};
+
+  /// Seeds [noScheduleDates] from [days] (calendar-day tokens).
+  void seedNoScheduleDays(Iterable<DateTime> days) {
+    for (final DateTime d in days) {
+      noScheduleDates.add(_isoDate(d));
+    }
+  }
+
+  /// `POST …/extra-hours/{date}/add` call count.
+  int extraHoursAddCalls = 0;
+
+  /// The most recent `/add` request body — `{ mode, intervals?, times? }`.
+  Map<String, dynamic>? lastExtraHoursAddBody;
+
+  /// The `{date}` path segment of the most recent `/add` call.
+  String? lastExtraHoursAddDate;
+
+  /// Extras added per date (INTERVAL windows only) — what the effective
+  /// schedule, working-days and slots answers merge in afterwards.
+  final Map<String, List<(String start, String end)>> _extraHoursByDate =
+      <String, List<(String, String)>>{};
+
+  static String _isoDate(DateTime d) =>
+      '${d.year.toString().padLeft(4, '0')}-'
+      '${d.month.toString().padLeft(2, '0')}-'
+      '${d.day.toString().padLeft(2, '0')}';
+
+  /// One `EffectiveDayResponse` for a [noScheduleDates] day: `NO_SCHEDULE`
+  /// base, plus the added extras (merged into `availableIntervals`).
+  Map<String, dynamic> _noScheduleDayJson(String iso) {
+    final List<(String, String)>? extras = _extraHoursByDate[iso];
+    List<Map<String, dynamic>> ivs(List<(String, String)> l) =>
+        <Map<String, dynamic>>[
+          for (final (String a, String b) in l)
+            <String, dynamic>{'startTime': a, 'endTime': b},
+        ];
+    return <String, dynamic>{
+      'date': iso,
+      'source': 'NO_SCHEDULE',
+      'intervals': const <dynamic>[],
+      'times': const <dynamic>[],
+      'windowStart': null,
+      'windowEnd': null,
+      'extra': extras == null
+          ? null
+          : <String, dynamic>{
+              'mode': 'INTERVAL',
+              'intervals': ivs(extras),
+              'times': const <dynamic>[],
+              'empty': false,
+            },
+      'availableIntervals': ivs(extras ?? const <(String, String)>[]),
+      'availableTimes': const <dynamic>[],
+    };
+  }
+
+  /// [base] with every [noScheduleDates] entry replaced by its
+  /// [_noScheduleDayJson]; [base] itself when none are seeded.
+  List<dynamic> _withNoScheduleDays(List<dynamic> base) {
+    if (noScheduleDates.isEmpty) return base;
+    return <dynamic>[
+      for (final dynamic d in base)
+        if (!noScheduleDates.contains((d as Map<String, dynamic>)['date'])) d,
+      for (final String iso in noScheduleDates) _noScheduleDayJson(iso),
+    ];
+  }
+
+  /// `GET …/slots` for a [noScheduleDates] day: none until extras exist, then
+  /// one slot per 30 minutes while a 60-minute service still fits the window.
+  Map<String, dynamic> _noScheduleSlotsEnvelope(String iso) =>
+      _windowSlotsEnvelope(
+        iso,
+        _extraHoursByDate[iso] ?? const <(String, String)>[],
+      );
+
+  /// `GET …/slots` for [iso] built from the working [windows] alone: one slot
+  /// per 30 minutes while a 60-minute service still fits a window (none for no
+  /// windows). Shared by the provider's [noScheduleDates] days and the salon
+  /// roster masters' add-hours days (M560).
+  Map<String, dynamic> _windowSlotsEnvelope(
+    String iso,
+    List<(String start, String end)> windows,
+  ) {
+    final DateTime day = DateTime.parse(iso);
+    DateTime at(int minutes) => tz.TZDateTime(
+      beauticaZone,
+      day.year,
+      day.month,
+      day.day,
+      minutes ~/ 60,
+      minutes % 60,
+    ).toUtc();
+    int mins(String hhmmss) =>
+        int.parse(hhmmss.substring(0, 2)) * 60 +
+        int.parse(hhmmss.substring(3, 5));
+    return _ok(<String, dynamic>{
+      'date': iso,
+      'slots': <Map<String, dynamic>>[
+        for (final (String a, String b) in windows)
+          for (int t = mins(a); t + 60 <= mins(b); t += 30)
+            <String, dynamic>{
+              'startsAt': at(t).toIso8601String(),
+              'endsAt': at(t + 30).toIso8601String(),
+            },
+      ],
+    });
+  }
+
+  // ── M560 salon roster add-hours (owner/admin wizard) ──────────────────────
+  /// Roster masters' seeded per-date BASE state, answered by
+  /// `GET /salons/{id}/masters/effective-schedule`: masterId -> Kyiv date
+  /// (`YYYY-MM-DD`) -> `NO_SCHEDULE` | `OVERRIDE_DAY_OFF`. Empty (the default)
+  /// leaves the roster route serving [salonRosterEffectiveSchedule] alone,
+  /// byte-identical for every pre-existing flow. Seed with
+  /// [seedSalonRosterDayState].
+  final Map<String, Map<String, String>> _rosterDayKinds =
+      <String, Map<String, String>>{};
+
+  /// Extra windows added per roster master and date by
+  /// `POST /masters/{id}/extra-hours/{date}/add` for [kSalonWizardMasterFull]
+  /// and [kSalonWizardMasterSlotless]; merged into the roster answer and into
+  /// those masters' `/slots`.
+  final Map<String, Map<String, List<(String start, String end)>>>
+  _rosterExtraHours = <String, Map<String, List<(String, String)>>>{};
+
+  /// Kyiv dates (`YYYY-MM-DD`) on which [kSalonWizardMasterFull]'s `/slots`
+  /// answers EMPTY until extra hours are added to that date — models "no master
+  /// is free" on a day (the other wizard masters already have none). Empty
+  /// (default) = `master-aaa` always has its two public slots, as before.
+  final Set<String> salonWizardNoFreeDates = <String>{};
+
+  /// Seeds [masterId]'s roster base state on [days]: a day off
+  /// (`OVERRIDE_DAY_OFF`) when [dayOff], else `NO_SCHEDULE`.
+  void seedSalonRosterDayState(
+    String masterId,
+    Iterable<DateTime> days, {
+    bool dayOff = false,
+  }) {
+    final Map<String, String> byDate = _rosterDayKinds.putIfAbsent(
+      masterId,
+      () => <String, String>{},
+    );
+    for (final DateTime d in days) {
+      byDate[_isoDate(d)] = dayOff ? 'OVERRIDE_DAY_OFF' : 'NO_SCHEDULE';
+    }
+  }
+
+  /// Roster `…/extra-hours/{date}/add` call count (both wizard masters).
+  int salonMasterExtraHoursAddCalls = 0;
+
+  /// The `{masterId}` path segment of the most recent roster `/add` call.
+  String? lastSalonMasterExtraHoursAddMasterId;
+
+  /// One roster `EffectiveDayResponse`: [kind] base, no base hours, the
+  /// master's added extras merged into `availableIntervals`.
+  Map<String, dynamic> _rosterDayJson(
+    String masterId,
+    String iso,
+    String kind,
+  ) {
+    final List<(String, String)>? extras = _rosterExtraHours[masterId]?[iso];
+    List<Map<String, dynamic>> ivs(List<(String, String)> l) =>
+        <Map<String, dynamic>>[
+          for (final (String a, String b) in l)
+            <String, dynamic>{'startTime': a, 'endTime': b},
+        ];
+    return <String, dynamic>{
+      'date': iso,
+      'source': kind,
+      'intervals': const <dynamic>[],
+      'times': const <dynamic>[],
+      'windowStart': null,
+      'windowEnd': null,
+      'extra': extras == null
+          ? null
+          : <String, dynamic>{
+              'mode': 'INTERVAL',
+              'intervals': ivs(extras),
+              'times': const <dynamic>[],
+              'empty': false,
+            },
+      'availableIntervals': ivs(extras ?? const <(String, String)>[]),
+      'availableTimes': const <dynamic>[],
+    };
+  }
+
+  /// The roster effective-schedule body: [salonRosterEffectiveSchedule] with
+  /// the [_rosterDayKinds] days (and their added extras) merged in. The base
+  /// list itself when nothing is seeded.
+  List<Map<String, dynamic>> _salonRosterSchedulePayload() {
+    if (_rosterDayKinds.isEmpty) return salonRosterEffectiveSchedule;
+    final List<Map<String, dynamic>> out = <Map<String, dynamic>>[
+      for (final Map<String, dynamic> e in salonRosterEffectiveSchedule)
+        if (!_rosterDayKinds.containsKey(e['masterId'])) e,
+    ];
+    _rosterDayKinds.forEach((String masterId, Map<String, String> byDate) {
+      final Map<String, dynamic> base = salonRosterEffectiveSchedule.firstWhere(
+        (Map<String, dynamic> e) => e['masterId'] == masterId,
+        orElse: () => <String, dynamic>{
+          'masterId': masterId,
+          'days': <dynamic>[],
+        },
+      );
+      out.add(<String, dynamic>{
+        'masterId': masterId,
+        'days': <dynamic>[
+          for (final dynamic d in base['days'] as List<dynamic>)
+            if (!byDate.containsKey((d as Map<String, dynamic>)['date'])) d,
+          for (final MapEntry<String, String> e in byDate.entries)
+            _rosterDayJson(masterId, e.key, e.value),
+        ],
+      });
+    });
+    return out;
+  }
+
   // ── Override telemetry (Phase 15.8) ───────────────────────────────────────
   int putOverrideCalls = 0;
 
   /// The most recent override PUT body — `{ date, kind, mode?, intervals?,
   /// times? }`. Lets a test assert the override the editor serialised.
   Map<String, dynamic>? lastOverrideBody;
+
+  /// Every override PUT body in call order (M563 rev. 2 — lets a flow assert
+  /// the presence / absence of `replaceExtraHours` per write).
+  final List<Map<String, dynamic>> overrideBodies = <Map<String, dynamic>>[];
+
+  /// Every `POST …/overrides/conflicts` body in call order (M563 rev. 2).
+  final List<Map<String, dynamic>> conflictQueryBodies =
+      <Map<String, dynamic>>[];
 
   // ── Override booking-conflict preview telemetry (2026-07-26 design) ────────
   /// `POST /api/v1/masters/{masterId}/overrides/conflicts` call count.
@@ -4622,8 +5026,12 @@ final class FakeBackend {
       !d.isAfter(to);
       d = d.add(const Duration(days: 1))
     ) {
+      final String iso = _isoDate(d);
       final bool isForcedNonWorking =
-          matches(nonWorking, d) || matches(nonWorkingWhenScoped, d);
+          matches(nonWorking, d) ||
+          matches(nonWorkingWhenScoped, d) ||
+          (noScheduleDates.contains(iso) &&
+              !_extraHoursByDate.containsKey(iso));
       days.add(<String, dynamic>{
         'date':
             '${d.year.toString().padLeft(4, '0')}-'
@@ -9670,6 +10078,15 @@ final class FakeBackend {
           req.queryParameters,
           'serviceId',
         );
+        // M560 — opt-in "no free time" day: empty until hours are added.
+        final String aaaDate = '${req.queryParameters['date']}';
+        if (salonWizardNoFreeDates.contains(aaaDate)) {
+          return _windowSlotsEnvelope(
+            aaaDate,
+            _rosterExtraHours[kSalonWizardMasterFull]?[aaaDate] ??
+                const <(String, String)>[],
+          );
+        }
         return _availableSlotsEnvelope();
       }),
       request: const Request(method: RequestMethods.get),
@@ -9784,6 +10201,9 @@ final class FakeBackend {
         // Phase 487 — the request log + the opt-in requested-day dating.
         final String date = '${req.queryParameters['date']}';
         masterOwnSlotsDates.add(date);
+        if (noScheduleDates.contains(date)) {
+          return _noScheduleSlotsEnvelope(date);
+        }
         return _availableSlotsEnvelope(
           requestedDay: masterOwnSlotsOnRequestedDate
               ? DateTime.parse(date)
@@ -10640,6 +11060,18 @@ final class FakeBackend {
           putOverrideCalls++;
           final body = _decodeBody(req.data);
           lastOverrideBody = body;
+          overrideBodies.add(body);
+          if (body['replaceExtraHours'] == true) {
+            final RegExpMatch? dm = RegExp(
+              r'(\d{4}-\d{2}-\d{2})$',
+            ).firstMatch(req.path);
+            if (dm != null) _applyReplacedDay(dm.group(1)!, body);
+          } else {
+            final RegExpMatch? dm = RegExp(
+              r'(\d{4}-\d{2}-\d{2})$',
+            ).firstMatch(req.path);
+            if (dm != null) _applyUnflaggedOverride(dm.group(1)!, body);
+          }
           // 2026-07-26 booking-conflict design: a confirmed write carries
           // `cancelOverlapping: true` — the real backend then atomically
           // declines every conflicting CONFIRMED booking with the write. The
@@ -10665,6 +11097,85 @@ final class FakeBackend {
       );
     }
 
+    // POST /api/v1/masters/{masterId}/extra-hours/{date}/add (B561, M559) —
+    // adds extra hours on top of the day's base schedule and answers the
+    // updated `EffectiveDayResponse`. INTERVAL mode only (all the walk-in flow
+    // sends for a non-working day); a [noScheduleDates] day stays NO_SCHEDULE
+    // with the window merged into `availableIntervals`.
+    for (final masterId in <String>['me', 'user-master-1']) {
+      _adapter.onRoute(
+        RegExp(
+          '/api/v1/masters/$masterId/extra-hours/'
+          r'\d{4}-\d{2}-\d{2}/add$',
+        ),
+        (server) => server.replyCallback(200, (req) {
+          extraHoursAddCalls++;
+          final Map<String, dynamic> body = _decodeBody(req.data);
+          lastExtraHoursAddBody = body;
+          final RegExpMatch? m = RegExp(
+            r'(\d{4}-\d{2}-\d{2})/add$',
+          ).firstMatch(req.path);
+          final String iso = m!.group(1)!;
+          lastExtraHoursAddDate = iso;
+          _extraHoursByDate[iso] = <(String, String)>[
+            for (final dynamic i in body['intervals'] as List<dynamic>? ?? [])
+              (
+                (i as Map<String, dynamic>)['startTime'] as String,
+                i['endTime'] as String,
+              ),
+          ];
+          return _ok(_noScheduleDayJson(iso));
+        }),
+        request: const Request(method: RequestMethods.post, data: Matchers.any),
+      );
+    }
+
+    // POST /api/v1/masters/{masterId}/extra-hours/{date}/add for the SALON
+    // wizard's roster masters (M560) — the owner/admin adds hours to a master
+    // on a day with no free time. Same wire as the M559 route above; the added
+    // window lands in the per-master [_rosterExtraHours] the roster answer and
+    // that master's `/slots` read back.
+    for (final masterId in <String>[
+      kSalonWizardMasterFull,
+      kSalonWizardMasterSlotless,
+    ]) {
+      _adapter.onRoute(
+        RegExp(
+          '/api/v1/masters/$masterId/extra-hours/'
+          r'\d{4}-\d{2}-\d{2}/add$',
+        ),
+        (server) => server.replyCallback(200, (req) {
+          extraHoursAddCalls++;
+          salonMasterExtraHoursAddCalls++;
+          lastSalonMasterExtraHoursAddMasterId = masterId;
+          final Map<String, dynamic> body = _decodeBody(req.data);
+          lastExtraHoursAddBody = body;
+          final String iso = RegExp(
+            r'(\d{4}-\d{2}-\d{2})/add$',
+          ).firstMatch(req.path)!.group(1)!;
+          lastExtraHoursAddDate = iso;
+          _rosterExtraHours.putIfAbsent(
+            masterId,
+            () => <String, List<(String, String)>>{},
+          )[iso] = <(String, String)>[
+            for (final dynamic i in body['intervals'] as List<dynamic>? ?? [])
+              (
+                (i as Map<String, dynamic>)['startTime'] as String,
+                i['endTime'] as String,
+              ),
+          ];
+          return _ok(
+            _rosterDayJson(
+              masterId,
+              iso,
+              _rosterDayKinds[masterId]?[iso] ?? 'NO_SCHEDULE',
+            ),
+          );
+        }),
+        request: const Request(method: RequestMethods.post, data: Matchers.any),
+      );
+    }
+
     // POST /api/v1/masters/{masterId}/overrides/conflicts (2026-07-26
     // booking-conflict design) — read-only preview of every CONFIRMED booking
     // the pending override would leave without availability. Reports whatever
@@ -10683,6 +11194,7 @@ final class FakeBackend {
         (server) => server.replyCallback(200, (req) {
           previewConflictsCalls++;
           lastConflictQueryBody = _decodeBody(req.data);
+          conflictQueryBodies.add(lastConflictQueryBody!);
           return _ok(<String, dynamic>{
             'conflicts': conflictPreviewRows,
             'totalCount': conflictPreviewRows.length,
@@ -10889,10 +11401,12 @@ final class FakeBackend {
             Map<String, dynamic>.from(req.queryParameters),
           );
           return _okList(
-            _effectiveScheduleOverride ??
-                (deriveEffectiveScheduleFromWeekly
-                    ? _weeklyEffectiveDays(req.queryParameters)
-                    : const <dynamic>[]),
+            _withNoScheduleDays(
+              _effectiveScheduleOverride ??
+                  (deriveEffectiveScheduleFromWeekly
+                      ? _weeklyEffectiveDays(req.queryParameters)
+                      : const <dynamic>[]),
+            ),
           );
         }),
         request: const Request(method: RequestMethods.get),
@@ -12223,7 +12737,7 @@ final class FakeBackend {
       '/api/v1/salons/$kOwnerSalonId/masters/effective-schedule',
       (server) => server.replyCallback(200, (_) {
         getSalonRosterEffectiveScheduleCalls++;
-        return _okList(salonRosterEffectiveSchedule);
+        return _okList(_salonRosterSchedulePayload());
       }),
       request: const Request(method: RequestMethods.get),
     );
@@ -12356,7 +12870,7 @@ final class FakeBackend {
       '/api/v1/salons/$kAdminSalonId/masters/effective-schedule',
       (server) => server.replyCallback(200, (_) {
         getSalonRosterEffectiveScheduleCalls++;
-        return _okList(salonRosterEffectiveSchedule);
+        return _okList(_salonRosterSchedulePayload());
       }),
       request: const Request(method: RequestMethods.get),
     );
@@ -12420,6 +12934,10 @@ final class FakeBackend {
   static const String kSalonWizardMasterPartial = 'master-eee';
   static const String kSalonWizardMasterNone = 'master-fff';
   static const String kSalonWizardMasterSlotless = 'master-ggg';
+
+  /// `master-aaa`'s display name in the roster fixture (`_salonMasters`) — the
+  /// add-hours editor's «Графік майстра: <ім'я>» subtitle argument (M560).
+  static const String kSalonWizardMasterFullName = 'Софія Бондар';
 
   static const String kSalonWizSvcA = 'wiz-svc-a';
   static const String kSalonWizSvcB = 'wiz-svc-b';

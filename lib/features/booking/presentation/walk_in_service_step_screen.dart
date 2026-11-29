@@ -157,6 +157,8 @@ class _WalkInServiceStepScreenState
         // Phase 487 — `null` on the unseeded path, so the args stay equal to
         // today's.
         seed: widget.seed,
+        // M559 — the provider's own walk-in chain may add hours to a day.
+        allowAddHours: true,
       ),
     );
   }

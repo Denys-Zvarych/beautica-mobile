@@ -73,12 +73,17 @@ import '../../services/domain/master_service.dart';
 import 'booking_create_seed.dart';
 import '../../clients/domain/client_summary.dart';
 import 'create_master_booking_request.dart';
+import 'working_days_query.dart';
 
 part 'booking_slot_picker_args.freezed.dart';
 
 /// Navigation extra for `RouteNames.bookingSlots` / `RouteNames.bookingSlotsTime`.
 @freezed
 abstract class BookingSlotPickerArgs with _$BookingSlotPickerArgs {
+  @Assert(
+    '!allowAddHours || guest != null',
+    'allowAddHours is provider walk-in only: it requires a walk-in guest seed',
+  )
   const factory BookingSlotPickerArgs({
     required String masterId,
     required Master master,
@@ -248,5 +253,38 @@ abstract class BookingSlotPickerArgs with _$BookingSlotPickerArgs {
     /// nearest offered) slot. `null` (the default, every other caller and the
     /// (+) path) keeps the picker's unseeded behaviour exactly.
     BookingCreateSeed? seed,
+
+    /// M559 — provider walk-in only: lets the picker open the add-hours flow
+    /// (a tappable day off / no-schedule day, the time-step empty state and the
+    /// «+ Додати ще години» link). `false` (the default; the client, public-link
+    /// and guest flows) keeps both steps exactly as before.
+    @Default(false) bool allowAddHours,
   }) = _BookingSlotPickerArgs;
 }
+
+/// The ordered service ids of the whole visit — the SINGLE derivation shared by
+/// the working-days key, the slot loads and the add-hours flow.
+List<String> serviceIdsFor(BookingSlotPickerArgs args) => <String>[
+  for (final MasterService s in args.services) s.id,
+];
+
+/// The month `working-days` query key for [args] — the SINGLE builder shared
+/// by the date screen's watch/retry and the add-hours flow's post-save
+/// invalidate, so both address the exact same family member.
+///
+/// MO-3: carries the WHOLE visit's ordered service ids (never null), so the
+/// backend's availability-aware `working` flag matches `getMasterSlots`.
+///
+/// [serviceIds] is an optional pre-built id list (a caller that already holds
+/// the memoised list avoids a fresh allocation per build); when omitted it is
+/// derived from [args]. Either way the query is value-equal (freezed), so both
+/// spellings address the same family member.
+WorkingDaysQuery workingDaysQueryFor(
+  BookingSlotPickerArgs args,
+  DateTime anyDayInMonth, {
+  List<String>? serviceIds,
+}) => WorkingDaysQuery.month(
+  masterId: args.masterId,
+  anyDayInMonth: anyDayInMonth,
+  serviceIds: serviceIds ?? serviceIdsFor(args),
+);

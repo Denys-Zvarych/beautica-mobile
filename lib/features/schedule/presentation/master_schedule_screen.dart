@@ -322,8 +322,7 @@ class _MasterScheduleScreenState extends ConsumerState<MasterScheduleScreen> {
   /// `times` but NO `intervals`, so the legacy `intervals.isNotEmpty` test alone
   /// would render it (incorrectly) as closed. A day works iff it has continuous
   /// intervals OR ≥1 discrete time.
-  static bool _isWorkingDay(EffectiveDay day) =>
-      day.intervals.isNotEmpty || day.isExplicitTimes;
+  static bool _isWorkingDay(EffectiveDay day) => !day.isMergedNonWorking;
 
   // ── Range that backs the visible month UNION the displayed week ────────────
   // The week strip can straddle a month boundary (e.g. Mon 29 Jun → Sun 5 Jul):
@@ -467,7 +466,7 @@ class _MasterScheduleScreenState extends ConsumerState<MasterScheduleScreen> {
     final bool hasOverride =
         day.source == EffectiveSource.overrideCustom ||
         day.source == EffectiveSource.overrideDayOff;
-    final bool dayOff = day.source == EffectiveSource.overrideDayOff;
+    final DayHoursSeed seed = DayHoursSeed.of(day);
     // Capture the range the edit targets BEFORE awaiting — a month step while
     // the sheet is open would change `_range` out from under us.
     final ScheduleRange editedRange = _range;
@@ -482,18 +481,17 @@ class _MasterScheduleScreenState extends ConsumerState<MasterScheduleScreen> {
       weekdayFull: _weekdayFull(day.date),
       dateLabel: formatDay(day.date),
       range: editedRange,
-      initialIntervals: day.intervals,
+      initialIntervals: seed.intervals,
       // Stored display-only window (may be null on a legacy row) — lets the
       // sheet re-render a break flush against a window edge instead of losing it
       // to gap reconstruction.
-      initialWindow: day.window,
+      initialWindow: seed.window,
       hasExistingOverride: hasOverride,
-      initialDayOff: dayOff,
+      initialDayOff: seed.dayOff,
       // Phase 15.8: seed the work-mode sub-toggle from the resolved effective day.
-      initialMode: day.isExplicitTimes
-          ? WeekdayMode.explicitTimes
-          : WeekdayMode.interval,
-      initialTimes: day.times,
+      initialMode: seed.mode,
+      initialTimes: seed.times,
+      hasExtraHours: seed.hasExtraHours,
       // Thread the LIVE clock so the sheet's submit-time past-date guard sees a
       // midnight rollover that happens while the sheet is open.
       clock: _clockFn,
@@ -1075,8 +1073,7 @@ class _MasterScheduleScreenState extends ConsumerState<MasterScheduleScreen> {
               // hidden for it (the day-off empty state already communicates "no
               // hours"; the swatch legend is redundant noise).
               final bool dayOff =
-                  day.intervals.isEmpty &&
-                  !day.isExplicitTimes &&
+                  day.isMergedNonWorking &&
                   day.source != EffectiveSource.noSchedule;
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -1589,7 +1586,9 @@ class _SelectedDayView extends StatelessWidget {
     // NO_SCHEDULE keeps its own banner; `dayOff` (a settled day off → friendly
     // empty state instead of the hour grid) is computed once by the caller and
     // passed in, so it can never diverge from the legend-hide predicate.
-    final bool dayUnscheduled = day.source == EffectiveSource.noSchedule;
+    // A NO_SCHEDULE date that carries extras is a working date (SCH-47).
+    final bool dayUnscheduled =
+        day.source == EffectiveSource.noSchedule && day.extra == null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
@@ -1623,12 +1622,12 @@ class _SelectedDayView extends StatelessWidget {
         // times as read-only chips (no continuous-availability grid; the day is
         // a discrete set of bookable starts, not a span). The derived window is
         // already shown as the secondary summary in [_dayPanel] above.
-        else if (day.isExplicitTimes)
+        else if (day.isMergedExplicitTimes)
           // Perf: isolate the chip block's raster layer, matching the interval
           // grid below.
           RepaintBoundary(
             child: _DiscreteTimesView(
-              times: day.times,
+              times: day.mergedTimes,
               date: day.date,
               bookingsQuery: bookingsQuery,
             ),
@@ -1646,15 +1645,20 @@ class _SelectedDayView extends StatelessWidget {
     // of bookable starts, not a continuous span. Enumerate the hours instead of
     // deriving a misleading min–max window.
     final String summary = switch (day.source) {
-      EffectiveSource.overrideDayOff => l10n.workingHoursClosedLabel,
-      EffectiveSource.noSchedule => l10n.scheduleDaySummaryUnset,
-      _ when day.isExplicitTimes => l10n.scheduleDiscreteTimesWindowSummary(
-        day.times.map(formatTime).join(', '),
-      ),
+      EffectiveSource.overrideDayOff when day.extra == null =>
+        l10n.workingHoursClosedLabel,
+      EffectiveSource.noSchedule when day.extra == null =>
+        l10n.scheduleDaySummaryUnset,
+      _ when day.isMergedExplicitTimes =>
+        l10n.scheduleDiscreteTimesWindowSummary(
+          day.mergedTimes.map(formatTime).join(', '),
+        ),
       _ =>
-        day.intervals.isEmpty
+        day.mergedIntervals.isEmpty
             ? l10n.workingHoursClosedLabel
-            : l10n.scheduleDaySummaryWorking(summariseSpan(day.intervals)),
+            : l10n.scheduleDaySummaryWorking(
+                summariseSpan(day.mergedIntervals),
+              ),
     };
     // The pencil shows only for editable viewers on today/future days. Read-only
     // viewers (OQ-2) and past days (read-only history) get the muted hint.

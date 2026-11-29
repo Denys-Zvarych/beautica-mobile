@@ -114,6 +114,15 @@ WorkInterval _interval(int sh, int sm, int eh, int em) => WorkInterval(
 ///   • Counts how many times `effectiveSchedule` was called so the test can
 ///     assert that a pull-to-refresh issues a re-fetch beyond the initial load.
 class _CountingFakeScheduleRepository implements ScheduleRepository {
+  // M559 — the add-hours write is never exercised by this fake.
+  @override
+  Future<EffectiveDay> addExtraHours(
+    DateTime date, {
+    required bool explicitTimes,
+    List<WorkInterval> intervals = const <WorkInterval>[],
+    List<TimeOfDay> times = const <TimeOfDay>[],
+  }) => throw UnimplementedError('addExtraHours');
+
   int effectiveScheduleCallCount = 0;
 
   @override

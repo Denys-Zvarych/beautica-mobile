@@ -14,6 +14,9 @@ Name | Type | Description | Notes
 **times** | **BuiltList&lt;String&gt;** |  | [optional] 
 **windowStart** | **String** |  | [optional] 
 **windowEnd** | **String** |  | [optional] 
+**extra** | [**ExtraHoursDto**](ExtraHoursDto.md) |  | [optional] 
+**availableIntervals** | [**BuiltList&lt;WorkIntervalDto&gt;**](WorkIntervalDto.md) |  | [optional] 
+**availableTimes** | **BuiltList&lt;String&gt;** |  | [optional] 
 
 [[Back to Model list]](../README.md#documentation-for-models) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to README]](../README.md)
 

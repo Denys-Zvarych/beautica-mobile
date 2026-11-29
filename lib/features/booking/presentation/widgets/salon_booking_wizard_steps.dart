@@ -97,9 +97,14 @@ import 'package:beautica_mobile/core/theme/velvet_text.dart';
 import 'package:beautica_mobile/core/time/clock_provider.dart';
 import 'package:beautica_mobile/features/salon/application/salon_staff_masters_roster.dart';
 import 'package:beautica_mobile/features/salon/domain/salon_master_summary.dart';
+import 'package:beautica_mobile/features/schedule/domain/schedule_scope.dart';
+import 'package:beautica_mobile/features/schedule/domain/weekly_schedule.dart';
+import 'package:beautica_mobile/features/schedule/presentation/salon_effective_schedule_notifier.dart';
+import 'package:beautica_mobile/features/schedule/presentation/schedule_range.dart';
 import 'package:beautica_mobile/features/services/domain/master_service.dart';
 import 'package:beautica_mobile/features/master/presentation/master_role_label.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
+import 'package:beautica_mobile/shared/feedback/show_velvet_snack.dart';
 import 'package:beautica_mobile/shared/formatters/booking_date_labels.dart';
 import 'package:beautica_mobile/shared/formatters/duration_minutes.dart';
 import 'package:beautica_mobile/shared/formatters/service_price_display.dart';
@@ -107,6 +112,7 @@ import 'package:beautica_mobile/shared/time/kyiv_day.dart';
 import 'package:beautica_mobile/shared/time/time_zones.dart';
 import 'package:beautica_mobile/shared/widgets/error_state.dart';
 
+import '../add_hours_flow.dart';
 import '../../application/salon_master_coverage_notifier.dart';
 import '../../application/salon_booking_schedule_notifier.dart'
     show salonMasterDaySlotsProvider;
@@ -116,8 +122,10 @@ import '../../domain/salon_booking_args.dart';
 import '../../domain/salon_master_day_slots_query.dart';
 import '../../domain/working_day.dart';
 import '../../domain/working_days_query.dart';
+import 'add_more_hours_link.dart';
 import 'master_strip.dart' show MasterRatingReadout;
 import 'month_calendar.dart';
+import 'no_slots_empty_state.dart';
 import 'salon_avatar_gradients.dart';
 import 'slot_chip.dart';
 
@@ -174,6 +182,9 @@ Widget _slotGroups(
             time: formatSlotTime(s.startAt),
             available: s.available,
             selected: selected == s,
+            // The salon masters step has no confirm button: the slot an
+            // add-hours save pre-selects must still advance when tapped.
+            tappableWhenSelected: true,
             onTap: () => onPick(s),
           ),
         ),
@@ -195,6 +206,123 @@ Widget _slotGroups(
       if (evening.isNotEmpty) group(l10n.bookingEveningLabel, evening),
     ],
   );
+}
+
+// ---------------------------------------------------------------------------
+// M560 — add extra hours for a master on the picked date (salon owner / admin
+// only; the wizard route is `SALON_OWNER`/`SALON_ADMIN`-guarded). Reuses the
+// M559 popup + add-hours editor (`add_hours_flow.dart`) with the
+// `salonMaster` scope; everything below is inert unless `allowAddHours`.
+// ---------------------------------------------------------------------------
+
+/// The roster month the masters step reads each master's day from.
+ScheduleRange _rosterRange(DateTime date) => addHoursMonthRange(date);
+
+/// [date]'s effective day for [masterId] from the roster map, or `null`.
+EffectiveDay? _rosterDayOf(
+  Map<String, List<EffectiveDay>>? byMaster,
+  String masterId,
+  DateTime date,
+) => effectiveDayFor(byMaster?[masterId], date);
+
+/// The first available slot starting at or after [startMinute] (Kyiv minutes
+/// of day), or `null`.
+BookingSlot? _firstSlotFrom(List<BookingSlot>? slots, int startMinute) {
+  if (slots == null) return null;
+  for (final BookingSlot s in slots) {
+    final DateTime local = toBeauticaTime(s.startAt);
+    if (s.available && local.hour * 60 + local.minute >= startMinute) return s;
+  }
+  return null;
+}
+
+/// Popup (when [confirmFirst] and the day has no hours) → add-hours editor →
+/// refresh. Returns the first new slot to select, or `null` (cancelled /
+/// failed / nothing opened). A day off / no-schedule day asks first; a working
+/// day (or an unknown one) goes straight to the editor.
+Future<BookingSlot?> _runSalonAddHours({
+  required BuildContext context,
+  required WidgetRef ref,
+  required String salonId,
+  required SalonMasterSummary master,
+  required List<MasterService> services,
+  required List<String> assignmentIds,
+  required DateTime date,
+  required bool confirmFirst,
+}) async {
+  final ScheduleRange range = _rosterRange(date);
+  EffectiveDay? day;
+  try {
+    day = _rosterDayOf(
+      await ref.read(salonEffectiveScheduleProvider(salonId, range).future),
+      master.masterId,
+      date,
+    );
+  } on Object {
+    day = null; // unknown -> the editor reads the master's own day itself
+  }
+  if (!context.mounted) return null;
+  if (confirmFirst && day != null) {
+    final AddHoursDayKind kind = addHoursDayKindOf(day);
+    if (kind != AddHoursDayKind.working) {
+      final bool? add = await showAddHoursPopup(
+        context,
+        noSchedule: kind == AddHoursDayKind.noSchedule,
+      );
+      if (add != true || !context.mounted) return null;
+    }
+  }
+  final int? startMinute = await showAddHoursEditor(
+    context: context,
+    ref: ref,
+    scope: ScheduleScope.salonMaster(
+      salonId: salonId,
+      masterId: master.masterId,
+    ),
+    day: date,
+    chainMinutes: services.fold<int>(
+      0,
+      (int sum, MasterService s) => sum + s.durationMinutes,
+    ),
+    masterName: '${master.firstName} ${master.lastName}'.trim(),
+    knownDay: day,
+  );
+  if (startMinute == null) return null;
+  // The roster day changed server-side (a later «+ Додати ще години» prefill
+  // must not read the stale day). Keyed invalidate only: the next read (or a
+  // live watcher) rebuilds it — no eager read-back is needed, so the
+  // whole-month roster is not refetched here (pinned by the collapsed-body
+  // fresh-roster test in salon_create_booking_screen_test.dart).
+  final rosterProvider = salonEffectiveScheduleProvider(salonId, range);
+  if (ref.exists(rosterProvider)) {
+    // keepalive-safe: gated on ref.exists; a TTL-pinned element is simply
+    // recomputed on its next read.
+    ref.invalidate(rosterProvider);
+  }
+  final SalonMasterDaySlotsQuery query = SalonMasterDaySlotsQuery(
+    masterId: master.masterId,
+    serviceIds: assignmentIds,
+    date: date,
+  );
+  ref.invalidate(salonMasterDaySlotsProvider(query));
+  try {
+    return _firstSlotFrom(
+      await ref.read(salonMasterDaySlotsProvider(query).future),
+      startMinute,
+    );
+  } on Object catch (e) {
+    // Hours saved but the read-back failed: nothing to highlight, so tell the
+    // user (the slots list itself shows its own retry state).
+    if (context.mounted) {
+      showErrorSnack(
+        context,
+        e is Failure
+            ? e.userMessage(context)
+            : AppLocalizations.of(context).errUnknown,
+      );
+    }
+    return null;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -263,6 +391,7 @@ class SalonDateStep extends ConsumerStatefulWidget {
     required this.services,
     required this.selected,
     required this.onSelect,
+    this.allowAddHours = false,
   });
 
   final String salonId;
@@ -275,6 +404,12 @@ class SalonDateStep extends ConsumerStatefulWidget {
 
   final DateTime? selected;
   final ValueChanged<DateTime> onSelect;
+
+  /// M560 — `true` (salon owner / admin wizard) keeps a day where no covering
+  /// master works faint but TAPPABLE (not past, within the
+  /// calendar horizon): the tap just selects and moves on — the add-hours
+  /// decision is per master, on the next step. `false` (default) = today.
+  final bool allowAddHours;
 
   @override
   ConsumerState<SalonDateStep> createState() => _SalonDateStepState();
@@ -400,6 +535,13 @@ class _SalonDateStepState extends ConsumerState<SalonDateStep> {
       // every one of them has actually resolved — otherwise fail open.
       return !allResolved;
     };
+  }
+
+  /// M560 — the horizon is computed once per build, not per cell.
+  bool Function(DateTime) _addHoursTappable(DateTime today) {
+    // No upper bound here: the calendar horizon (`_horizonMonths`) is the
+    // single source of truth for how far out a day can be picked.
+    return (DateTime day) => !day.isBefore(today);
   }
 
   DateTime _firstMonth(DateTime today) => DateTime(today.year, today.month, 1);
@@ -542,6 +684,9 @@ class _SalonDateStepState extends ConsumerState<SalonDateStep> {
             selected: widget.selected,
             isAvailable: isAvailable,
             onSelectDay: widget.onSelect,
+            tappableWhenUnavailable: widget.allowAddHours
+                ? _addHoursTappable(today)
+                : null,
             onPrevMonth: visibleMonth.isAfter(_firstMonth(today))
                 ? () => _prevMonth(today)
                 : null,
@@ -584,10 +729,16 @@ class SalonMastersStep extends ConsumerStatefulWidget {
     this.services,
     required this.date,
     required this.onPick,
+    this.allowAddHours = false,
+    this.onChangeDate,
   }) : assert(
          (service == null) != (services == null),
          'SalonMastersStep needs exactly one of service (legacy single) or '
          'services (Phase 335 ordered multi) — never both, never neither.',
+       ),
+       assert(
+         !allowAddHours || onChangeDate != null,
+         'allowAddHours needs onChangeDate for the sole-master empty state.',
        );
 
   final String salonId;
@@ -620,6 +771,15 @@ class SalonMastersStep extends ConsumerStatefulWidget {
     BookingSlot slot,
   )
   onPick;
+
+  /// M560 — `true` (salon owner / admin wizard): a covering master with no free
+  /// time on [date] stays listed with its roster state and is tappable → the
+  /// M559 popup + add-hours editor; slot lists get «+ Додати ще години».
+  /// `false` (default) = today, byte-identical.
+  final bool allowAddHours;
+
+  /// «Обрати іншу дату» of the sole-master empty state (add-hours mode only).
+  final VoidCallback? onChangeDate;
 
   @override
   ConsumerState<SalonMastersStep> createState() => _SalonMastersStepState();
@@ -791,6 +951,14 @@ class _SalonMastersStepState extends ConsumerState<SalonMastersStep> {
         date: widget.date,
         onPick: (BookingSlot slot) =>
             widget.onPick(soleMaster, assignmentIds, slot),
+        addHours: widget.allowAddHours
+            ? _AddHoursCtx(
+                salonId: widget.salonId,
+                master: soleMaster,
+                services: ordered,
+                onChangeDate: widget.onChangeDate!,
+              )
+            : null,
       );
     }
 
@@ -821,6 +989,7 @@ class _SalonMastersStepState extends ConsumerState<SalonMastersStep> {
           services: ordered,
           assignmentIds: assignmentIds,
           date: widget.date,
+          addHoursSalonId: widget.allowAddHours ? widget.salonId : null,
           onSlotPick: assignmentIds == null
               ? null
               : (BookingSlot slot) => widget.onPick(m, assignmentIds, slot),
@@ -888,15 +1057,31 @@ class _SalonMastersEmptyState extends StatelessWidget {
   }
 }
 
+/// M560 — what the sole-master body needs to run the add-hours flow.
+class _AddHoursCtx {
+  const _AddHoursCtx({
+    required this.salonId,
+    required this.master,
+    required this.services,
+    required this.onChangeDate,
+  });
+
+  final String salonId;
+  final SalonMasterSummary master;
+  final List<MasterService> services;
+  final VoidCallback onChangeDate;
+}
+
 /// The one-active-master collapsed body — just the slot grid, no tile chrome
 /// (the collapse rule's whole point).
-class _SalonCollapsedSlots extends ConsumerWidget {
+class _SalonCollapsedSlots extends ConsumerStatefulWidget {
   const _SalonCollapsedSlots({
     super.key,
     required this.masterId,
     required this.assignmentIds,
     required this.date,
     required this.onPick,
+    this.addHours,
   });
 
   final String masterId;
@@ -907,18 +1092,60 @@ class _SalonCollapsedSlots extends ConsumerWidget {
   final DateTime date;
   final ValueChanged<BookingSlot> onPick;
 
+  /// M560 — non-null only in the salon owner / admin wizard.
+  final _AddHoursCtx? addHours;
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final l10n = AppLocalizations.of(context);
-    final AsyncValue<List<BookingSlot>> slotsAsync = ref.watch(
-      salonMasterDaySlotsProvider(
-        SalonMasterDaySlotsQuery(
-          masterId: masterId,
-          serviceIds: assignmentIds,
-          date: date,
-        ),
-      ),
+  ConsumerState<_SalonCollapsedSlots> createState() =>
+      _SalonCollapsedSlotsState();
+}
+
+class _SalonCollapsedSlotsState extends ConsumerState<_SalonCollapsedSlots> {
+  /// The slot the add-hours save just opened (highlighted until tapped).
+  BookingSlot? _selected;
+
+  Future<void> _addHours() async {
+    final _AddHoursCtx? ctx = widget.addHours;
+    if (ctx == null) return;
+    final BookingSlot? slot = await _runSalonAddHours(
+      context: context,
+      ref: ref,
+      salonId: ctx.salonId,
+      master: ctx.master,
+      services: ctx.services,
+      assignmentIds: widget.assignmentIds,
+      date: widget.date,
+      confirmFirst: false,
     );
+    if (slot == null || !mounted) return;
+    setState(() => _selected = slot);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final _AddHoursCtx? addHours = widget.addHours;
+    final SalonMasterDaySlotsQuery query = SalonMasterDaySlotsQuery(
+      masterId: widget.masterId,
+      serviceIds: widget.assignmentIds,
+      date: widget.date,
+    );
+    final AsyncValue<List<BookingSlot>> slotsAsync = ref.watch(
+      salonMasterDaySlotsProvider(query),
+    );
+    // Watch the roster only when the empty state needs it (like the tile).
+    final EffectiveDay? rosterDay =
+        addHours != null && (slotsAsync.value?.isEmpty ?? false)
+        ? ref.watch(
+            salonEffectiveScheduleProvider(
+              addHours.salonId,
+              _rosterRange(widget.date),
+            ).select(
+              (AsyncValue<Map<String, List<EffectiveDay>>> v) =>
+                  _rosterDayOf(v.value, widget.masterId, widget.date),
+            ),
+          )
+        : null;
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(
@@ -938,18 +1165,20 @@ class _SalonCollapsedSlots extends ConsumerWidget {
         error: (Object e, StackTrace _) => ErrorState(
           key: const Key('salon-create-booking-collapsed-error'),
           failure: e is Failure ? e : UnknownFailure(cause: e),
-          onRetry: () => ref.invalidate(
-            salonMasterDaySlotsProvider(
-              SalonMasterDaySlotsQuery(
-                masterId: masterId,
-                serviceIds: assignmentIds,
-                date: date,
-              ),
-            ),
-          ),
+          onRetry: () => ref.invalidate(salonMasterDaySlotsProvider(query)),
         ),
         data: (List<BookingSlot> slots) {
           if (slots.isEmpty) {
+            if (addHours != null) {
+              return SingleChildScrollView(
+                child: NoSlotsEmptyState(
+                  key: const Key('salon-create-booking-collapsed-add-hours'),
+                  onChangeDate: addHours.onChangeDate,
+                  onAddHours: _addHours,
+                  message: addHoursEmptyMessage(l10n, rosterDay),
+                ),
+              );
+            }
             return Center(
               key: const ValueKey<String>(
                 'salon-create-booking-collapsed-empty',
@@ -964,12 +1193,25 @@ class _SalonCollapsedSlots extends ConsumerWidget {
               ),
             );
           }
-          return _slotGroups(
+          final Widget groups = _slotGroups(
             l10n,
             slots,
-            null,
-            onPick,
+            _selected,
+            widget.onPick,
             'salon-collapsed-slot-chip',
+          );
+          if (addHours == null) return groups;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              groups,
+              const SizedBox(height: VelvetSpacing.lg),
+              AddMoreHoursLink(
+                key: const Key('salon-create-booking-collapsed-add-more'),
+                onTap: _addHours,
+              ),
+            ],
           );
         },
       ),
@@ -990,6 +1232,7 @@ class _SalonMasterTile extends ConsumerStatefulWidget {
     required this.assignmentIds,
     required this.date,
     required this.onSlotPick,
+    this.addHoursSalonId,
   });
 
   final int index;
@@ -1008,6 +1251,11 @@ class _SalonMasterTile extends ConsumerStatefulWidget {
   final DateTime date;
   final ValueChanged<BookingSlot>? onSlotPick;
 
+  /// M560 — non-null only in the salon owner / admin wizard: a no-free-time
+  /// master then carries its roster state, is tappable (popup → add-hours
+  /// editor) and an expanded slot list ends with «+ Додати ще години».
+  final String? addHoursSalonId;
+
   @override
   ConsumerState<_SalonMasterTile> createState() => _SalonMasterTileState();
 }
@@ -1020,6 +1268,32 @@ class _SalonMasterTileState extends ConsumerState<_SalonMasterTile> {
   bool _hasNoFreeTime = false;
 
   bool get _offers => widget.assignmentIds != null;
+
+  /// M560 — the slot the add-hours save just opened (highlighted until tapped).
+  BookingSlot? _selected;
+
+  bool get _addHours => widget.addHoursSalonId != null;
+
+  Future<void> _runAddHours({required bool confirmFirst}) async {
+    final String? salonId = widget.addHoursSalonId;
+    final List<String>? ids = widget.assignmentIds;
+    if (salonId == null || ids == null) return;
+    final BookingSlot? slot = await _runSalonAddHours(
+      context: context,
+      ref: ref,
+      salonId: salonId,
+      master: widget.master,
+      services: widget.services,
+      assignmentIds: ids,
+      date: widget.date,
+      confirmFirst: confirmFirst,
+    );
+    if (slot == null || !mounted) return;
+    setState(() {
+      _selected = slot;
+      _expanded = true;
+    });
+  }
 
   /// Alpha multiplier for a disabled tile's whole face — same value the
   /// tile previously wrapped in `Opacity(opacity: 0.42, ...)` (mobile-perf
@@ -1056,6 +1330,10 @@ class _SalonMasterTileState extends ConsumerState<_SalonMasterTile> {
   ];
 
   void _toggle() {
+    if (_addHours && _offers && _hasNoFreeTime) {
+      _runAddHours(confirmFirst: true);
+      return;
+    }
     if (!_offers || _hasNoFreeTime) return;
     setState(() => _expanded = !_expanded);
   }
@@ -1094,6 +1372,20 @@ class _SalonMasterTileState extends ConsumerState<_SalonMasterTile> {
               .value
         : null;
     _hasNoFreeTime = _offers && loadedSlots != null && loadedSlots.isEmpty;
+    // M560 — single-day select (never the whole month map) so a roster
+    // refresh for another master's day does not rebuild this tile.
+    final EffectiveDay? rosterDay = _addHours && _hasNoFreeTime
+        ? ref.watch(
+            salonEffectiveScheduleProvider(
+              widget.addHoursSalonId!,
+              _rosterRange(widget.date),
+            ).select(
+              (AsyncValue<Map<String, List<EffectiveDay>>> v) =>
+                  _rosterDayOf(v.value, m.masterId, widget.date),
+            ),
+          )
+        : null;
+    final bool addHoursTappable = _addHours && _hasNoFreeTime;
 
     return AnimatedContainer(
       duration: const Duration(milliseconds: 150),
@@ -1116,8 +1408,8 @@ class _SalonMasterTileState extends ConsumerState<_SalonMasterTile> {
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
           Semantics(
-            button: _offers && !_hasNoFreeTime,
-            enabled: _offers && !_hasNoFreeTime,
+            button: _offers && (!_hasNoFreeTime || addHoursTappable),
+            enabled: _offers && (!_hasNoFreeTime || addHoursTappable),
             label: l10n.salonMasterCardSemanticLabel(name, role, ratingLabel),
             child: ExcludeSemantics(
               child: GestureDetector(
@@ -1226,7 +1518,9 @@ class _SalonMasterTileState extends ConsumerState<_SalonMasterTile> {
                           if (_hasNoFreeTime) ...<Widget>[
                             if (m.reviewCount > 0) const SizedBox(height: 5),
                             _SalonMasterStatusPill(
-                              label: l10n.bookingNoSlotsTitle,
+                              label: _addHours
+                                  ? addHoursStateLabel(l10n, rosterDay)
+                                  : l10n.bookingNoSlotsTitle,
                               color: BrandColors.textSecondary,
                               opacity: _kDisabledDim,
                             ),
@@ -1264,6 +1558,10 @@ class _SalonMasterTileState extends ConsumerState<_SalonMasterTile> {
                       assignmentIds: widget.assignmentIds!,
                       date: widget.date,
                       onPick: widget.onSlotPick!,
+                      selected: _selected,
+                      onAddHours: _addHours
+                          ? () => _runAddHours(confirmFirst: false)
+                          : null,
                     )
                   : const SizedBox(width: double.infinity, height: 0),
             ),
@@ -1314,6 +1612,8 @@ class _SalonTileSlotSection extends ConsumerWidget {
     required this.assignmentIds,
     required this.date,
     required this.onPick,
+    this.selected,
+    this.onAddHours,
   });
 
   final String masterId;
@@ -1323,6 +1623,11 @@ class _SalonTileSlotSection extends ConsumerWidget {
   final List<String> assignmentIds;
   final DateTime date;
   final ValueChanged<BookingSlot> onPick;
+
+  /// M560 — the highlighted slot / the «+ Додати ще години» link; both
+  /// `null` (default) = today.
+  final BookingSlot? selected;
+  final VoidCallback? onAddHours;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -1372,12 +1677,26 @@ class _SalonTileSlotSection extends ConsumerWidget {
                 ),
               );
             }
-            return _slotGroups(
+            final Widget groups = _slotGroups(
               l10n,
               slots,
-              null,
+              selected,
               onPick,
               'salon-tile-slot-chip-$masterId',
+            );
+            final VoidCallback? addHours = onAddHours;
+            if (addHours == null) return groups;
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                groups,
+                const SizedBox(height: VelvetSpacing.sm),
+                AddMoreHoursLink(
+                  key: Key('salon-master-tile-add-more-$masterId'),
+                  onTap: addHours,
+                ),
+              ],
             );
           },
         ),

@@ -35,6 +35,8 @@
 // dedicated empty state for that case, distinct from the calendar's
 // day-level greying above and from a genuine fetch error.
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -47,14 +49,18 @@ import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/core/theme/velvet_text.dart';
 import 'package:beautica_mobile/core/time/clock_provider.dart';
 import 'package:beautica_mobile/core/widgets/neumorphic.dart';
-import 'package:beautica_mobile/features/services/domain/master_service.dart';
+import 'package:beautica_mobile/features/schedule/domain/schedule_scope.dart';
+import 'package:beautica_mobile/features/schedule/domain/weekly_schedule.dart';
+import 'package:beautica_mobile/features/schedule/presentation/effective_schedule_notifier.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/formatters/booking_date_labels.dart';
 import 'package:beautica_mobile/shared/time/kyiv_day.dart';
 import 'package:beautica_mobile/shared/time/time_zones.dart';
 
+import '../../auth/presentation/auth_notifier.dart';
 import '../application/slot_picker_notifier.dart';
+import 'add_hours_flow.dart';
 import '../application/working_days_notifier.dart';
 import '../domain/booking_confirm_args.dart';
 import '../domain/booking_create_seed.dart';
@@ -63,11 +69,13 @@ import '../domain/booking_slot_picker_args.dart';
 import '../domain/time_window_overlap.dart';
 import '../domain/working_day.dart';
 import '../domain/working_days_query.dart';
+import 'widgets/add_more_hours_link.dart';
 import 'widgets/booking_summary_bar.dart';
 import 'widgets/booking_top_bar.dart';
 import 'widgets/master_profile_tap.dart';
 import 'widgets/master_strip.dart';
 import 'widgets/month_calendar.dart';
+import 'widgets/no_slots_empty_state.dart';
 import 'widgets/slot_chip.dart';
 
 // ---------------------------------------------------------------------------
@@ -92,6 +100,39 @@ VoidCallback? _slotMasterTap(
 ) {
   if (args.hideMasterIdentity) return null;
   return clientMasterProfileTap(context, ref, args.master.id);
+}
+
+/// M559 — which unavailable days stay tappable (faint face kept) on the date
+/// step. Returns `null` unless [BookingSlotPickerArgs.allowAddHours] (client
+/// mode never gets the add-hours affordance, even if an effective-schedule map
+/// were somehow present). For the provider walk-in chain a day is tappable when
+/// it is in the future, within [kAddHoursHorizonDays], and the provider's
+/// effective schedule for it is LOADED and knows the day. While the month is
+/// still loading the predicate is false (no dead tap). Past / beyond-horizon
+/// days stay untappable.
+///
+/// The horizon and the day lookup map are built ONCE per build, not per cell.
+@visibleForTesting
+bool Function(DateTime)? addHoursTappablePredicate(
+  BookingSlotPickerArgs args,
+  DateTime today,
+  List<EffectiveDay>? effectiveDays,
+) {
+  if (!args.allowAddHours) return null;
+  final DateTime horizon = DateTime(
+    today.year,
+    today.month,
+    today.day + kAddHoursHorizonDays,
+  );
+  int key(DateTime d) => d.year * 10000 + d.month * 100 + d.day;
+  final Map<int, EffectiveDay> byDay = <int, EffectiveDay>{
+    if (effectiveDays != null)
+      for (final EffectiveDay d in effectiveDays) key(d.date): d,
+  };
+  return (DateTime day) {
+    if (day.isBefore(today) || day.isAfter(horizon)) return false;
+    return byDay.containsKey(key(day));
+  };
 }
 
 class SlotDateScreen extends ConsumerStatefulWidget {
@@ -268,8 +309,64 @@ class _SlotDateScreenState extends ConsumerState<SlotDateScreen> {
   /// A user day tap — cancels any pending seed before selecting.
   void _onUserSelectDay(DateTime day) {
     _userActed = true;
+    if (widget.args.allowAddHours) {
+      _onWalkInSelectDay(day);
+      return;
+    }
     _selectDay(day);
   }
+
+  /// M559 — the provider walk-in day tap. The day is selected exactly like any
+  /// other (so a faint day gets the same selected trough, and keeps it after
+  /// «Скасувати»); a day that is NOT publicly bookable and has no hours at all
+  /// (day off / no schedule) additionally opens the add-hours popup. A fully
+  /// booked working day just selects — its time step offers the add-hours CTA.
+  Future<void> _onWalkInSelectDay(DateTime day) async {
+    final List<WorkingDay>? known = _lastWorkingDays;
+    final bool bookable =
+        known != null && _availabilityFrom(known, _today)(day);
+    unawaited(_selectDay(day));
+    if (bookable) return;
+    // The day cell is only tappable once the effective month has loaded (see
+    // [addHoursTappablePredicate]); awaiting the future keeps a racing tap from being
+    // silently dropped.
+    EffectiveDay? effective;
+    try {
+      effective = effectiveDayFor(
+        await ref.read(
+          effectiveScheduleProvider(
+            _addHoursScope(),
+            addHoursMonthRange(day),
+          ).future,
+        ),
+        day,
+      );
+    } on Object {
+      return;
+    }
+    if (!mounted) return;
+    if (effective == null) return;
+    final AddHoursDayKind kind = addHoursDayKindOf(effective);
+    if (kind == AddHoursDayKind.working) return;
+    final bool? add = await showAddHoursPopup(
+      context,
+      noSchedule: kind == AddHoursDayKind.noSchedule,
+    );
+    if (add != true || !mounted) return;
+    final bool saved = await runAddHoursFlow(
+      context: context,
+      ref: ref,
+      args: widget.args,
+      day: day,
+    );
+    if (saved && mounted) await _goToTime();
+  }
+
+  /// The add-hours schedule scope for this viewer's session role.
+  ScheduleScope _addHoursScope() => addHoursScopeFor(
+    widget.args,
+    role: ref.read(authProvider.select(authUserRoleSettledOrNull)),
+  );
 
   /// Loading-flash fix (mirrors `MasterScheduleScreen`'s `_lastDays` visual
   /// pattern, NOT its keepAlive cache lifetime — see
@@ -300,26 +397,14 @@ class _SlotDateScreenState extends ConsumerState<SlotDateScreen> {
   /// creation in [SlotTimeScreen._confirm] both key off it), so gating the
   /// calendar on the same id keeps all three consistent.
   WorkingDaysQuery _workingDaysQuery(DateTime visibleMonth) =>
-      WorkingDaysQuery.month(
-        masterId: widget.args.masterId,
-        anyDayInMonth: visibleMonth,
-        // MO-3: the WHOLE visit's ordered service selection — the backend's
-        // availability-aware `working` flag is then "the summed duration of
-        // ALL these services fits a free range", the SAME computation
-        // `getMasterSlots` runs below, so the calendar day-gate agrees with
-        // the time grid. Order is preserved (it is the back-to-back running
-        // order).
-        serviceIds: _serviceIds,
-      );
+      workingDaysQueryFor(widget.args, visibleMonth, serviceIds: _serviceIds);
 
   /// The visit's ordered service ids — the single availability request and the
   /// eventual `POST /appointments` both key off this exact ordered list.
   /// `widget.args.services` is immutable for this screen's life, so the list is
   /// built once (the freezed value-equal query key already absorbs identity —
   /// this just avoids re-allocating a fresh `List<String>` on each access).
-  late final List<String> _serviceIds = <String>[
-    for (final MasterService s in widget.args.services) s.id,
-  ];
+  late final List<String> _serviceIds = serviceIdsFor(widget.args);
 
   static int _dayKey(DateTime d) => d.year * 10000 + d.month * 100 + d.day;
 
@@ -442,6 +527,23 @@ class _SlotDateScreenState extends ConsumerState<SlotDateScreen> {
     final AsyncValue<List<WorkingDay>> workingDaysAsync = ref.watch(
       workingDaysProvider(_workingDaysQuery(visibleMonth)),
     );
+    // M559 — only the provider walk-in chain watches the effective schedule
+    // (day kind for the add-hours popup); every other picker skips it.
+    final List<EffectiveDay>? effectiveDays = widget.args.allowAddHours
+        ? ref
+              .watch(
+                effectiveScheduleProvider(
+                  addHoursScopeFor(
+                    widget.args,
+                    role: ref.watch(
+                      authProvider.select(authUserRoleSettledOrNull),
+                    ),
+                  ),
+                  addHoursMonthRange(visibleMonth),
+                ),
+              )
+              .value
+        : null;
 
     return Scaffold(
       backgroundColor: BrandColors.base,
@@ -523,6 +625,7 @@ class _SlotDateScreenState extends ConsumerState<SlotDateScreen> {
                 workingDaysAsync,
                 today,
                 visibleMonth,
+                effectiveDays,
               ),
             ),
           ],
@@ -550,6 +653,7 @@ class _SlotDateScreenState extends ConsumerState<SlotDateScreen> {
     AsyncValue<List<WorkingDay>> workingDaysAsync,
     DateTime today,
     DateTime visibleMonth,
+    List<EffectiveDay>? effectiveDays,
   ) {
     if (workingDaysAsync.hasError) {
       return _WorkingDaysErrorBody(
@@ -591,6 +695,11 @@ class _SlotDateScreenState extends ConsumerState<SlotDateScreen> {
         today: today,
         selected: selectedDate,
         isAvailable: _availabilityFrom(daysToRender, today),
+        tappableWhenUnavailable: addHoursTappablePredicate(
+          widget.args,
+          today,
+          effectiveDays,
+        ),
         onSelectDay: _onUserSelectDay,
         onPrevMonth: visibleMonth.isAfter(_firstMonth(today))
             ? _prevMonth
@@ -792,6 +901,25 @@ class SlotTimeScreen extends ConsumerWidget {
     final AsyncValue<List<BookingSlot>> slotsAsync = ref.watch(
       slotPickerProvider.select((SlotPickerState s) => s.slots),
     );
+    // M559 — the walk-in chain's effective day (empty-state sentence); `null`
+    // everywhere else, where the effective schedule is never watched.
+    // `.select` on the selected day only — another day's change in the month
+    // never rebuilds this screen.
+    final EffectiveDay? effectiveDay =
+        args.allowAddHours && selectedDate != null
+        ? ref.watch(
+            effectiveScheduleProvider(
+              addHoursScopeFor(
+                args,
+                role: ref.watch(authProvider.select(authUserRoleSettledOrNull)),
+              ),
+              addHoursMonthRange(selectedDate),
+            ).select(
+              (AsyncValue<List<EffectiveDay>> a) =>
+                  effectiveDayFor(a.value, selectedDate),
+            ),
+          )
+        : null;
 
     if (selectedDate == null) {
       // Defensive: this route is only reachable via SlotDateScreen's "Далі",
@@ -924,6 +1052,19 @@ class SlotTimeScreen extends ConsumerWidget {
                       // Phase 487 — a seeded picker scrolls its preselected
                       // chip into view; unseeded pickers are untouched.
                       scrollSelectedIntoView: args.seed != null,
+                      // M559 — null (every non-walk-in picker) keeps the
+                      // empty state and the chips exactly as before.
+                      onAddHours: args.allowAddHours
+                          ? () => runAddHoursFlow(
+                              context: context,
+                              ref: ref,
+                              args: args,
+                              day: selectedDate,
+                            )
+                          : null,
+                      addHoursEmptyMessage: args.allowAddHours
+                          ? addHoursEmptyMessage(l10n, effectiveDay)
+                          : null,
                     ),
                   ],
                 ),
@@ -949,6 +1090,8 @@ class _SlotsSection extends StatefulWidget {
     required this.conflictServiceName,
     this.excludeWindows = const <DateTimeRange>[],
     this.scrollSelectedIntoView = false,
+    this.onAddHours,
+    this.addHoursEmptyMessage,
   });
 
   final AsyncValue<List<BookingSlot>> slotsAsync;
@@ -974,6 +1117,14 @@ class _SlotsSection extends StatefulWidget {
   /// scrolled into view ONCE, on the first build that shows it. `false` (the
   /// default, every unseeded picker) builds exactly today's tree.
   final bool scrollSelectedIntoView;
+
+  /// M559 — walk-in only. Non-null swaps the empty state for its add-hours
+  /// variant and adds the «+ Додати ще години» link under the chips; `null`
+  /// (default) keeps today's look.
+  final VoidCallback? onAddHours;
+
+  /// M559 — the empty-state sentence for the add-hours variant.
+  final String? addHoursEmptyMessage;
 
   @override
   State<_SlotsSection> createState() => _SlotsSectionState();
@@ -1148,7 +1299,11 @@ class _SlotsSectionState extends State<_SlotsSection> {
               // here) that happens to be fully booked — distinct from the
               // `error` branch above (a genuine fetch failure), which keeps
               // the older generic "unavailable" copy.
-              return _NoSlotsEmptyState(onChangeDate: widget.onChangeDate);
+              return NoSlotsEmptyState(
+                onChangeDate: widget.onChangeDate,
+                onAddHours: widget.onAddHours,
+                message: widget.addHoursEmptyMessage,
+              );
             }
             final List<BookingSlot> slots = _excludeConflicts(rawSlots);
             if (slots.isEmpty) {
@@ -1183,6 +1338,10 @@ class _SlotsSectionState extends State<_SlotsSection> {
                 ],
                 if (evening.isNotEmpty)
                   _group(l10n.bookingEveningLabel, evening),
+                if (widget.onAddHours != null) ...<Widget>[
+                  const SizedBox(height: VelvetSpacing.lg),
+                  AddMoreHoursLink(onTap: widget.onAddHours!),
+                ],
               ],
             );
           },
@@ -1211,65 +1370,10 @@ class _SlotsSectionState extends State<_SlotsSection> {
 }
 
 // ---------------------------------------------------------------------------
-// Phase 14.15 — _NoSlotsEmptyState: the fully-booked-day empty state.
-//
-// Renders when [SlotPickerNotifier.loadSlots] resolves SUCCESSFULLY to an
-// empty list — i.e. the chosen day passed the Phase 14.14 calendar gate (it
-// IS a working day), but every slot on it is already booked out. Mirrors the
-// icon + centered-text composition of
-// `MasterScheduleScreen`'s `_DayOffEmptyState`, plus a "Обрати іншу дату" CTA
-// (the same back-to-`SlotDateScreen` affordance `BookingTopBar`'s back
-// button already exposes above) so the client isn't left at a dead end.
-// ---------------------------------------------------------------------------
-class _NoSlotsEmptyState extends StatelessWidget {
-  const _NoSlotsEmptyState({required this.onChangeDate});
-
-  final VoidCallback onChangeDate;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context);
-    return Padding(
-      key: const Key('booking-no-slots-empty-state'),
-      padding: const EdgeInsets.symmetric(vertical: VelvetSpacing.xl),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: <Widget>[
-          const Icon(
-            Icons.event_busy_rounded,
-            size: 32,
-            color: BrandColors.faint,
-          ),
-          const SizedBox(height: VelvetSpacing.md),
-          Text(
-            l10n.bookingNoSlotsTitle,
-            textAlign: TextAlign.center,
-            style: VelvetText.bodyStrong(),
-          ),
-          const SizedBox(height: VelvetSpacing.xs),
-          Text(
-            l10n.bookingNoSlotsMessage,
-            textAlign: TextAlign.center,
-            style: VelvetText.body().copyWith(color: BrandColors.textSecondary),
-          ),
-          const SizedBox(height: VelvetSpacing.lg),
-          NeumorphicButton(
-            key: const Key('booking-no-slots-change-date'),
-            label: l10n.bookingChangeDateCta,
-            icon: Icons.edit_calendar_outlined,
-            onPressed: onChangeDate,
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// ---------------------------------------------------------------------------
 // Phase 274 D5 — _AllSlotsExcludedEmptyState: every slot on a genuinely
 // bookable day is hidden by the client's OWN other picks.
 //
-// Distinct from [_NoSlotsEmptyState] above: that state means the MASTER has
+// Distinct from [NoSlotsEmptyState] above: that state means the MASTER has
 // nothing left on this day (a genuine fetch of zero slots). This one means
 // the master DOES have free slots here — `SlotPickerNotifier.loadSlots`
 // resolved a non-empty list — but every one of them overlaps a window the

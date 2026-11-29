@@ -38,6 +38,10 @@ import 'package:beautica_mobile/features/master/presentation/master_role_label.d
 import 'package:beautica_mobile/features/booking/presentation/widgets/month_calendar.dart';
 import 'package:beautica_mobile/features/booking/presentation/widgets/slot_chip.dart';
 import 'package:beautica_mobile/features/master/domain/master.dart';
+import 'package:beautica_mobile/features/schedule/data/schedule_repository.dart';
+import 'package:beautica_mobile/features/schedule/data/schedule_repository_provider.dart';
+import 'package:beautica_mobile/features/schedule/domain/schedule_model.dart';
+import 'package:beautica_mobile/features/schedule/domain/weekly_schedule.dart';
 import 'package:beautica_mobile/features/services/domain/master_service.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
@@ -2994,4 +2998,152 @@ void main() {
       );
     });
   });
+
+  // M559 — provider walk-in: a day off stays faint but tappable and opens the
+  // add-hours popup; the client picker (allowAddHours=false) is unchanged.
+  group('SlotDateScreen — M559 add-hours day-off popup', () {
+    // Fixed fake clock instant (Kyiv Aug 10 2026), not a now-relative offset.
+    // future-date-ok: clockProvider is pinned to this instant
+    final DateTime clockInstant = DateTime.utc(2026, 8, 10, 9);
+
+    BookingSlotPickerArgs walkInArgs({required bool allowAddHours}) =>
+        BookingSlotPickerArgs(
+          masterId: _kMaster.id,
+          master: _kMaster,
+          services: const <MasterService>[_kService],
+          guest: _kGuest,
+          hideMasterIdentity: true,
+          allowAddHours: allowAddHours,
+        );
+
+    Future<ProviderContainer> pumpPicker(
+      WidgetTester tester, {
+      required bool allowAddHours,
+      EffectiveSource source = EffectiveSource.overrideDayOff,
+    }) async {
+      final fake = _FakeSlotRepository(const <BookingSlot>[])
+        ..workingDaysOverride = (DateTime day, String? _) => day.day != 12;
+      final router = _router(
+        dateScreen: SlotDateScreen(
+          args: walkInArgs(allowAddHours: allowAddHours),
+        ),
+      );
+      await tester.pumpRoutedApp(
+        router,
+        overrides: <Object>[
+          slotRepositoryProvider.overrideWith((_) => fake),
+          clockProvider.overrideWithValue(() => clockInstant),
+          scheduleRepositoryProvider.overrideWith(
+            (ref, scope) => _EffectiveOnlyScheduleRepo(<EffectiveDay>[
+              for (int d = 1; d <= 31; d++)
+                EffectiveDay(
+                  date: DateTime(2026, 8, d),
+                  source: d == 12 ? source : EffectiveSource.template,
+                  intervals: d == 12
+                      ? <WorkInterval>[]
+                      : <WorkInterval>[
+                          WorkInterval(
+                            start: const TimeOfDay(hour: 9, minute: 0),
+                            end: const TimeOfDay(hour: 18, minute: 0),
+                          ),
+                        ],
+                ),
+            ]),
+          ),
+        ],
+      );
+      await tester.pumpAndSettle();
+      return ProviderScope.containerOf(
+        tester.element(find.byType(SlotDateScreen)),
+      );
+    }
+
+    testWidgets('walk-in: a day off opens the popup; «Скасувати» keeps the '
+        'selection', (tester) async {
+      final ProviderContainer container = await pumpPicker(
+        tester,
+        allowAddHours: true,
+      );
+      await tester.tapCalendarDay(12);
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('day-popup-add-hours')), findsOneWidget);
+      final l10n = AppLocalizations.of(
+        tester.element(find.byType(SlotDateScreen)),
+      );
+      expect(find.text(l10n.bookingDayOffPopupTitle), findsOneWidget);
+      expect(find.text(l10n.bookingAddHoursPopupBody), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('day-popup-cancel')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('day-popup-add-hours')), findsNothing);
+      expect(
+        container.read(slotPickerProvider).selectedDate,
+        DateTime(2026, 8, 12),
+      );
+    });
+
+    testWidgets('walk-in: a no-schedule day uses the no-schedule title', (
+      tester,
+    ) async {
+      await pumpPicker(
+        tester,
+        allowAddHours: true,
+        source: EffectiveSource.noSchedule,
+      );
+      await tester.tapCalendarDay(12);
+      await tester.pumpAndSettle();
+      final l10n = AppLocalizations.of(
+        tester.element(find.byType(SlotDateScreen)),
+      );
+      expect(find.text(l10n.bookingNoSchedulePopupTitle), findsOneWidget);
+    });
+
+    testWidgets('walk-in: a past day stays inert', (tester) async {
+      await pumpPicker(tester, allowAddHours: true);
+      // Inert cell: the tap deliberately hits a non-hit-testable day.
+      await tester.tap(
+        find.byKey(const Key('booking-calendar-day-5')),
+        warnIfMissed: false,
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('day-popup-add-hours')), findsNothing);
+    });
+
+    testWidgets(
+      'client picker (allowAddHours=false): same data, tap is inert',
+      (tester) async {
+        final ProviderContainer container = await pumpPicker(
+          tester,
+          allowAddHours: false,
+        );
+        // Inert cell: the tap deliberately hits a non-hit-testable day.
+        await tester.tap(
+          find.byKey(const Key('booking-calendar-day-12')),
+          warnIfMissed: false,
+        );
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('day-popup-add-hours')), findsNothing);
+        expect(container.read(slotPickerProvider).selectedDate, isNull);
+      },
+    );
+  });
+}
+
+class _EffectiveOnlyScheduleRepo extends Fake implements ScheduleRepository {
+  _EffectiveOnlyScheduleRepo(this.days);
+
+  final List<EffectiveDay> days;
+
+  @override
+  Future<List<ScheduleOverride>> listOverrides(
+    DateTime from,
+    DateTime to,
+  ) async => const <ScheduleOverride>[];
+
+  @override
+  Future<List<EffectiveDay>> effectiveSchedule(
+    DateTime from,
+    DateTime to,
+  ) async => days;
 }

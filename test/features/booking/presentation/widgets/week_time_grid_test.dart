@@ -15,10 +15,15 @@ import 'package:beautica_mobile/features/booking/domain/bookings_day_state.dart'
     show stableBookingList;
 import 'package:beautica_mobile/features/booking/domain/bookings_week_state.dart';
 import 'package:beautica_mobile/features/booking/domain/week_day_model.dart';
+import 'package:beautica_mobile/features/booking/presentation/widgets/schedule_timeline_window.dart'
+    show scheduleWindowFor;
 import 'package:beautica_mobile/features/booking/presentation/widgets/timeline_hour_ruler.dart';
+import 'package:beautica_mobile/features/booking/presentation/widgets/week_column_painter.dart'
+    show isWeekDayOff, weekOffBands;
 import 'package:beautica_mobile/features/booking/presentation/widgets/week_time_grid.dart';
 import 'package:beautica_mobile/features/schedule/domain/schedule_model.dart';
 import 'package:beautica_mobile/features/schedule/domain/weekly_schedule.dart';
+import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/shared/time/kyiv_day.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -177,6 +182,7 @@ Future<void> _settle(WidgetTester tester) async {
 }
 
 void main() {
+  _m563Tests();
   group('visible columns', () {
     for (final double width in <double>[360, 412]) {
       testWidgets('3 дні: three columns fill the pager at $width dp', (
@@ -1075,4 +1081,201 @@ class _CountingAnimation extends Animation<double>
     statusListeners--;
     super.removeStatusListener(listener);
   }
+}
+
+EffectiveDay _extrasOnlyDay() => EffectiveDay(
+  date: _monday,
+  source: EffectiveSource.noSchedule,
+  intervals: const <WorkInterval>[],
+  extra: EffectiveExtraHours(
+    isExplicitTimes: false,
+    intervals: <WorkInterval>[
+      WorkInterval(
+        start: const TimeOfDay(hour: 18, minute: 0),
+        end: const TimeOfDay(hour: 19, minute: 30),
+      ),
+    ],
+  ),
+  availableIntervals: <WorkInterval>[
+    WorkInterval(
+      start: const TimeOfDay(hour: 18, minute: 0),
+      end: const TimeOfDay(hour: 19, minute: 30),
+    ),
+  ],
+);
+
+void _m563Tests() {
+  group('M563 merged day (extras)', () {
+    test('an extras-only day is a working column with merged shading', () {
+      final EffectiveDay d = _extrasOnlyDay();
+      expect(isWeekDayOff(d), isFalse);
+      final bands = weekOffBands(d, 17 * 60, 20 * 60);
+      expect(bands, hasLength(2));
+      expect(bands.first.end, 18 * 60, reason: 'off before the extras');
+      expect(bands.last.start, 19 * 60 + 30, reason: 'off after the extras');
+    });
+
+    test('the timeline window spans the extras even on a NO_SCHEDULE day', () {
+      final window = scheduleWindowFor(_extrasOnlyDay());
+      expect(window?.firstMinute, 18 * 60);
+      expect(window?.windowEndMinute, 19 * 60 + 30);
+    });
+
+    test('a day without extras is unchanged: still a day off, no window', () {
+      final EffectiveDay d = EffectiveDay(
+        date: _monday,
+        source: EffectiveSource.overrideDayOff,
+        intervals: const <WorkInterval>[],
+      );
+      expect(isWeekDayOff(d), isTrue);
+      expect(scheduleWindowFor(d), isNull);
+    });
+
+    test('the header hour range widens over the extras', () {
+      final EffectiveDay base = EffectiveDay(
+        date: _monday,
+        source: EffectiveSource.template,
+        intervals: <WorkInterval>[
+          WorkInterval(
+            start: const TimeOfDay(hour: 9, minute: 0),
+            end: const TimeOfDay(hour: 18, minute: 0),
+          ),
+        ],
+        extra: _extrasOnlyDay().extra,
+        availableIntervals: <WorkInterval>[
+          WorkInterval(
+            start: const TimeOfDay(hour: 9, minute: 0),
+            end: const TimeOfDay(hour: 18, minute: 0),
+          ),
+          WorkInterval(
+            start: const TimeOfDay(hour: 18, minute: 0),
+            end: const TimeOfDay(hour: 19, minute: 30),
+          ),
+        ],
+      );
+      expect(scheduleWindowFor(base)?.windowEndMinute, 19 * 60 + 30);
+      expect(base.intervals, hasLength(1), reason: 'base keeps BASE meaning');
+    });
+
+    // Rev. 2 regression (user-found): the REAL wire carries a derived
+    // `[min..max]` window in `availableIntervals` on an explicit-times day, so
+    // the day must still render as declared times (header + markers).
+    group('explicit-times day with the wire\'s derived window', () {
+      final AppLocalizations l10n = lookupAppLocalizations(const Locale('uk'));
+
+      WorkInterval win(int a, int b) => WorkInterval(
+        start: TimeOfDay(hour: a ~/ 60, minute: a % 60),
+        end: TimeOfDay(hour: b ~/ 60, minute: b % 60),
+      );
+
+      Future<void> pumpMonday(WidgetTester tester, EffectiveDay monday) async {
+        final PageController controller = WeekTimeGrid.controllerFor(
+          visibleColumns: 3,
+        );
+        addTearDown(controller.dispose);
+        final List<WeekDayModel> base = _days();
+        final List<WeekDayModel> days = <WeekDayModel>[
+          WeekDayModel(
+            day: base.first.day,
+            schedule: monday,
+            bookings: base.first.bookings,
+            startMinutes: base.first.startMinutes,
+          ),
+          ...base.skip(1),
+        ];
+        await tester.pumpApp(
+          Scaffold(
+            body: WeekTimeGrid(
+              weekStart: _monday,
+              days: days,
+              today: kyivAddDays(_monday, 2),
+              now: _kyiv(2, 13, 40),
+              pageController: controller,
+              visibleColumns: 3,
+              onBookingTap: (_) {},
+              onTapHeader: (_) {},
+              showsAllOccupancy: true,
+            ),
+          ),
+          width: 360,
+          height: 800,
+        );
+        await tester.pumpAndSettle();
+      }
+
+      String hoursText(WidgetTester tester) =>
+          tester.widget<Text>(find.byKey(WeekTimeGrid.hoursKey(0))).data!;
+
+      testWidgets('day off + EXPLICIT extra 09:00: «Свій час · 1» + marker', (
+        WidgetTester tester,
+      ) async {
+        await pumpMonday(
+          tester,
+          EffectiveDay(
+            date: _monday,
+            source: EffectiveSource.noSchedule,
+            intervals: const <WorkInterval>[],
+            extra: const EffectiveExtraHours(
+              isExplicitTimes: true,
+              times: <TimeOfDay>[TimeOfDay(hour: 9, minute: 0)],
+            ),
+            availableIntervals: <WorkInterval>[win(9 * 60, 9 * 60)],
+            availableTimes: const <TimeOfDay>[TimeOfDay(hour: 9, minute: 0)],
+          ),
+        );
+
+        expect(hoursText(tester), l10n.masterWeekCustomTimes(1));
+        expect(
+          find.byKey(WeekTimeGrid.freeMarkerKey(0, 9 * 60)),
+          findsOneWidget,
+          reason: 'the declared 09:00 renders as a free-time marker',
+        );
+        expect(find.byKey(WeekTimeGrid.dayOffLabelKey(0)), findsNothing);
+      });
+
+      testWidgets('base explicit day (no extras) with derived window', (
+        WidgetTester tester,
+      ) async {
+        await pumpMonday(
+          tester,
+          EffectiveDay(
+            date: _monday,
+            source: EffectiveSource.overrideCustom,
+            intervals: <WorkInterval>[win(10 * 60, 14 * 60)],
+            times: const <TimeOfDay>[
+              TimeOfDay(hour: 10, minute: 0),
+              TimeOfDay(hour: 14, minute: 0),
+            ],
+            availableIntervals: <WorkInterval>[win(10 * 60, 14 * 60)],
+            availableTimes: const <TimeOfDay>[
+              TimeOfDay(hour: 10, minute: 0),
+              TimeOfDay(hour: 14, minute: 0),
+            ],
+          ),
+        );
+
+        expect(hoursText(tester), l10n.masterWeekCustomTimes(2));
+        expect(find.byKey(WeekTimeGrid.freeMarkerKey(0, 10 * 60)), findsOne);
+        expect(find.byKey(WeekTimeGrid.freeMarkerKey(0, 14 * 60)), findsOne);
+      });
+
+      testWidgets('control: a window day keeps «9:00–18:00», no markers', (
+        WidgetTester tester,
+      ) async {
+        await pumpMonday(
+          tester,
+          EffectiveDay(
+            date: _monday,
+            source: EffectiveSource.template,
+            intervals: <WorkInterval>[win(9 * 60, 18 * 60)],
+            availableIntervals: <WorkInterval>[win(9 * 60, 18 * 60)],
+            availableTimes: const <TimeOfDay>[],
+          ),
+        );
+
+        expect(hoursText(tester), l10n.masterWeekHours('9:00', '18:00'));
+        expect(find.byKey(WeekTimeGrid.freeMarkerKey(0, 9 * 60)), findsNothing);
+      });
+    });
+  });
 }

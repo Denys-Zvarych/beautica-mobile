@@ -159,6 +159,8 @@ class _$OverrideConflictQueryRequest extends OverrideConflictQueryRequest {
   @override
   final BuiltList<String>? times;
   @override
+  final bool? replaceExtraHours;
+  @override
   final bool? kindConsistent;
 
   factory _$OverrideConflictQueryRequest(
@@ -172,6 +174,7 @@ class _$OverrideConflictQueryRequest extends OverrideConflictQueryRequest {
       this.mode,
       this.intervals,
       this.times,
+      this.replaceExtraHours,
       this.kindConsistent})
       : super._();
   @override
@@ -193,6 +196,7 @@ class _$OverrideConflictQueryRequest extends OverrideConflictQueryRequest {
         mode == other.mode &&
         intervals == other.intervals &&
         times == other.times &&
+        replaceExtraHours == other.replaceExtraHours &&
         kindConsistent == other.kindConsistent;
   }
 
@@ -205,6 +209,7 @@ class _$OverrideConflictQueryRequest extends OverrideConflictQueryRequest {
     _$hash = $jc(_$hash, mode.hashCode);
     _$hash = $jc(_$hash, intervals.hashCode);
     _$hash = $jc(_$hash, times.hashCode);
+    _$hash = $jc(_$hash, replaceExtraHours.hashCode);
     _$hash = $jc(_$hash, kindConsistent.hashCode);
     _$hash = $jf(_$hash);
     return _$hash;
@@ -219,6 +224,7 @@ class _$OverrideConflictQueryRequest extends OverrideConflictQueryRequest {
           ..add('mode', mode)
           ..add('intervals', intervals)
           ..add('times', times)
+          ..add('replaceExtraHours', replaceExtraHours)
           ..add('kindConsistent', kindConsistent))
         .toString();
   }
@@ -256,6 +262,11 @@ class OverrideConflictQueryRequestBuilder
   ListBuilder<String> get times => _$this._times ??= ListBuilder<String>();
   set times(ListBuilder<String>? times) => _$this._times = times;
 
+  bool? _replaceExtraHours;
+  bool? get replaceExtraHours => _$this._replaceExtraHours;
+  set replaceExtraHours(bool? replaceExtraHours) =>
+      _$this._replaceExtraHours = replaceExtraHours;
+
   bool? _kindConsistent;
   bool? get kindConsistent => _$this._kindConsistent;
   set kindConsistent(bool? kindConsistent) =>
@@ -274,6 +285,7 @@ class OverrideConflictQueryRequestBuilder
       _mode = $v.mode;
       _intervals = $v.intervals?.toBuilder();
       _times = $v.times?.toBuilder();
+      _replaceExtraHours = $v.replaceExtraHours;
       _kindConsistent = $v.kindConsistent;
       _$v = null;
     }
@@ -307,6 +319,7 @@ class OverrideConflictQueryRequestBuilder
             mode: mode,
             intervals: _intervals?.build(),
             times: _times?.build(),
+            replaceExtraHours: replaceExtraHours,
             kindConsistent: kindConsistent,
           );
     } catch (_) {

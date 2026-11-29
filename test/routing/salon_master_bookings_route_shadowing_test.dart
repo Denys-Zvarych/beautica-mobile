@@ -285,6 +285,15 @@ class _FakeBookingRepository implements BookingRepository {
 /// request whose connection-timeout `Timer` outlives the tree — same flake
 /// class as the role-landing fetch above.
 class _EmptyScheduleRepository implements ScheduleRepository {
+  // M559 — the add-hours write is never exercised by this fake.
+  @override
+  Future<EffectiveDay> addExtraHours(
+    DateTime date, {
+    required bool explicitTimes,
+    List<WorkInterval> intervals = const <WorkInterval>[],
+    List<TimeOfDay> times = const <TimeOfDay>[],
+  }) => throw UnimplementedError('addExtraHours');
+
   @override
   Future<List<EffectiveDay>> effectiveSchedule(DateTime from, DateTime to) =>
       Future<List<EffectiveDay>>.value(const <EffectiveDay>[]);

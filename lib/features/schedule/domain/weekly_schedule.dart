@@ -70,7 +70,8 @@ abstract class WeeklySchedule with _$WeeklySchedule {
 /// source.
 ///
 /// [intervals] are the working intervals in effect for [date] (empty for a
-/// day-off, a no-schedule day, OR an EXPLICIT_TIMES day). [times] (Phase 15.7)
+/// day-off or a no-schedule day; on an EXPLICIT_TIMES day the wire carries one
+/// derived `[min..max]` display window of the declared times here). [times] (Phase 15.7)
 /// are the resolved discrete start times — non-empty ONLY for an EXPLICIT_TIMES
 /// day. The wire `EffectiveDayResponse` carries no `mode`, so [isExplicitTimes]
 /// is derived from a non-empty [times] list. [source] tags how the day was
@@ -90,12 +91,53 @@ abstract class EffectiveDay with _$EffectiveDay {
     required List<WorkInterval> intervals,
     @Default(<TimeOfDay>[]) List<TimeOfDay> times,
     WorkInterval? window,
+    EffectiveExtraHours? extra,
+    List<WorkInterval>? availableIntervals,
+    List<TimeOfDay>? availableTimes,
   }) = _EffectiveDay;
 
   const EffectiveDay._();
+
+  /// Intervals customers can actually book: the base [intervals] merged with
+  /// the day's [extra] hours (B562). Falls back to the BASE [intervals] when
+  /// the wire omitted `availableIntervals` (older server / hand-built day), so
+  /// a day without extras reads identically to before. [intervals] itself
+  /// keeps its BASE meaning.
+  List<WorkInterval> get mergedIntervals => availableIntervals ?? intervals;
+
+  /// Discrete start times customers can book (base + extras); falls back to
+  /// the base [times] exactly like [mergedIntervals].
+  List<TimeOfDay> get mergedTimes => availableTimes ?? times;
+
+  /// True when the merged day offers no bookable hours at all — a day off, a
+  /// no-schedule day or a template weekday off, with no extras.
+  bool get isMergedNonWorking => mergedIntervals.isEmpty && mergedTimes.isEmpty;
 
   /// True when this resolved day is expressed as discrete start times rather
   /// than continuous intervals — i.e. the wire response returned a non-empty
   /// `times` list (the response has no `mode` field to read directly).
   bool get isExplicitTimes => times.isNotEmpty;
+
+  /// [isExplicitTimes] over the MERGED day (base + extras): the merged day
+  /// declares discrete start times. The wire's `availableIntervals` is NOT empty
+  /// on such a day (it carries a derived `[min..max]` display window, exactly
+  /// like the base `intervals` of an EXPLICIT_TIMES day), so the test is on
+  /// [mergedTimes] alone. Identical to [isExplicitTimes] for a day without
+  /// extras. On a mixed day (real windows + declared times, reachable only
+  /// after a later base change, SCH-46) `availableTimes` holds the declared
+  /// times only and the real windows are not separable from the derived window,
+  /// so the day reads as explicit-times.
+  bool get isMergedExplicitTimes => mergedTimes.isNotEmpty;
+}
+
+/// The "додаткові години" (B561) a provider added on top of a day's base
+/// schedule. The server allows ONE mode per date, so [isExplicitTimes] decides
+/// which of [intervals] / [times] is populated.
+@freezed
+abstract class EffectiveExtraHours with _$EffectiveExtraHours {
+  const factory EffectiveExtraHours({
+    required bool isExplicitTimes,
+    @Default(<WorkInterval>[]) List<WorkInterval> intervals,
+    @Default(<TimeOfDay>[]) List<TimeOfDay> times,
+  }) = _EffectiveExtraHours;
 }

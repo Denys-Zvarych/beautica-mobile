@@ -47,6 +47,10 @@ ScheduleRepository scheduleRepository(Ref ref, ScheduleScope scope) {
   return HttpScheduleRepository(
     masterApi: ref.watch(masterApiProvider),
     masterId: scope.masterId,
+    extraHoursApi: MasterExtraHoursControllerApi(
+      ref.watch(dioProvider),
+      standardSerializers,
+    ),
   );
 }
 

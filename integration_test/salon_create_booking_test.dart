@@ -44,13 +44,26 @@
 //   • a master who does not cover EVERY selected service is ABSENT from the
 //     masters list, not merely dimmed (`_expectPartialCoverageMasterIsAbsent`);
 //   • a covering master with zero free time on the picked day renders
-//     PRESENT, DISABLED, and labelled «Немає вільного часу»
-//     (`_expectSlotlessMasterIsDisabled` — the new fixture master
-//     `FakeBackend.kSalonWizardMasterSlotless`);
-//   • the date step greys a day no covering master works, and leaves
-//     tappable a day at least one does (`_expectDayGating` — unions
-//     `master-aaa` and `kSalonWizardMasterSlotless`'s real working-days
-//     responses via `FakeBackend.forceNonWorkingDate`).
+//     PRESENT and labelled «Немає вільного часу» with no tap needed
+//     (`_expectSlotlessMasterIsAddHoursEntry` — the fixture master
+//     `FakeBackend.kSalonWizardMasterSlotless`); since M560 the owner/admin
+//     wizard makes that tile the add-hours ENTRY POINT (an enabled button),
+//     no longer a dead disabled tile;
+//   • the date step fades a day no covering master works but, since M560,
+//     keeps it TAPPABLE for the owner/admin (the add-hours decision is per
+//     master, on the next step); a PAST day stays inert (`_expectDayGating`
+//     — unions `master-aaa` and `kSalonWizardMasterSlotless`'s real
+//     working-days responses via `FakeBackend.forceNonWorkingDate`).
+//
+// M560 EXTENSION — `runAddHoursJourney` below drives the REAL add-hours path
+// for SALON_OWNER on a day NO master is free: date tappable -> masters step
+// shows each master's state pill (roster `effective-schedule`) -> pick
+// `master-aaa` -> popup -> editor with the «Графік майстра: <ім'я>» subtitle
+// -> «Зберегти» (`POST /masters/master-aaa/extra-hours/{date}/add`) -> the
+// tile expands with the new slot highlighted -> pick a slot -> confirm -> done.
+// It lives in THIS file (already wired into `all_tests.dart` and
+// `all_tests_part2.dart`) because it reuses the wizard's fixture, harness
+// helpers and clock derivations verbatim; a new file would only copy them.
 //
 // NO PATROL FLOW: this journey touches no OS permission dialog, no deep
 // link / app link, no FCM or local notification, no WebView and no
@@ -120,6 +133,8 @@ import 'package:beautica_mobile/features/salon/presentation/salon_shell_screen.d
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/shared/time/kyiv_day.dart';
 import 'package:flutter/material.dart';
+import 'package:beautica_mobile/shared/time/time_zones.dart'
+    show initBeauticaTimeZones;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:network_image_mock/network_image_mock.dart';
@@ -245,14 +260,13 @@ Future<void> _expectDayGating(WidgetTester tester) async {
   expect(greyCell, findsOneWidget);
   expect(
     find.descendant(of: greyCell, matching: find.byType(GestureDetector)),
-    findsNothing,
+    findsOneWidget,
     reason:
-        'no covering master works ${_kGreyDay.toIso8601String()} (forced '
-        'via FakeBackend.forceNonWorkingDate on BOTH master-aaa and '
-        'kSalonWizardMasterSlotless) — the union must grey it out: no '
-        'GestureDetector under the cell (month_calendar.dart / '
-        'calendar_grid.dart\'s CalendarDayCell renders a bare Semantics '
-        'when onTap is null)',
+        'M560 — no covering master works ${_kGreyDay.toIso8601String()} '
+        '(forced via FakeBackend.forceNonWorkingDate on BOTH master-aaa and '
+        'kSalonWizardMasterSlotless): the cell keeps its faint face but is '
+        'TAPPABLE in the salon wizard (add-hours is decided per master on '
+        'the next step)',
   );
 
   final Finder todayCell = find.byKey(
@@ -268,12 +282,25 @@ Future<void> _expectDayGating(WidgetTester tester) async {
         'master works it, so the union must leave it tappable',
   );
 
-  // The grey cell is genuinely inert, not merely unfound: a raw tap must not
-  // select it. `warnIfMissed: false` — the tap lands cleanly on the
-  // scroll view behind the cell (no GestureDetector to catch it), which is
-  // the documented safe no-op (`tapCalendarDay`'s own doc in
-  // `test/helpers/pump_app.dart`), not a genuine hit-test miss.
-  await tester.tap(greyCell, warnIfMissed: false);
+  // The gating is still pinned: a PAST day stays inert (no handler) and a
+  // raw tap on it selects nothing. `warnIfMissed: false` — the tap lands on
+  // the scroll view behind the cell, the documented safe no-op
+  // (`tapCalendarDay`'s own doc in `test/helpers/pump_app.dart`). The
+  // 180-day upper bound needs month navigation the fixture does not do, so
+  // it is pinned by the widget test only.
+  final Finder pastCell = find.byKey(
+    Key(
+      'booking-calendar-day-${_kyivToday.subtract(const Duration(days: 1)).day}',
+    ),
+  );
+  await tester.ensureVisible(pastCell);
+  await AppHarness.settle(tester);
+  expect(
+    find.descendant(of: pastCell, matching: find.byType(GestureDetector)),
+    findsNothing,
+    reason: 'a past day is never bookable — no tap handler under the cell',
+  );
+  await tester.tap(pastCell, warnIfMissed: false);
   await AppHarness.settle(tester);
   final NeumorphicButton dateNextButton = tester.widget<NeumorphicButton>(
     find.byKey(const Key('salon-create-booking-date-next')),
@@ -282,7 +309,7 @@ Future<void> _expectDayGating(WidgetTester tester) async {
     dateNextButton.onPressed,
     isNull,
     reason:
-        'the grey-day tap must not have selected a date — the CTA stays '
+        'the past-day tap must not have selected a date — the CTA stays '
         'disabled exactly as it was before any pick',
   );
 }
@@ -321,7 +348,7 @@ Future<void> _expectPartialCoverageMasterIsAbsent(WidgetTester tester) async {
 /// always answers empty) renders PRESENT, DISABLED, and labelled «Немає
 /// вільного часу» — known EAGERLY (no tap needed), and tapping it is a
 /// no-op (it can never expand into a slot section).
-Future<void> _expectSlotlessMasterIsDisabled(WidgetTester tester) async {
+Future<void> _expectSlotlessMasterIsAddHoursEntry(WidgetTester tester) async {
   final Finder slotlessTile = find.byKey(
     const Key('salon-master-tile-${FakeBackend.kSalonWizardMasterSlotless}'),
   );
@@ -361,14 +388,28 @@ Future<void> _expectSlotlessMasterIsDisabled(WidgetTester tester) async {
         '(eager fetch, 2026-09-18 device-pass fix)',
   );
 
-  await tester.tap(slotlessTile);
-  await tester.pumpAndSettle();
+  // M560 — the slotless tile is the add-hours entry point for the owner/admin:
+  // it reports itself as an enabled button (the real tap path is
+  // `runAddHoursJourney` below, which seeds the roster day it needs).
+  final SemanticsHandle semantics = tester.ensureSemantics();
+  expect(
+    tester
+        .getSemantics(
+          find
+              .descendant(of: slotlessTile, matching: find.byType(Semantics))
+              .first,
+        )
+        .getSemanticsData()
+        .flagsCollection
+        .isButton,
+    isTrue,
+    reason: 'M560 — a covering-but-slotless tile is the add-hours entry point',
+  );
+  semantics.dispose();
   expect(
     find.byKey(const Key('salon-master-tile-slots-empty')),
     findsNothing,
-    reason:
-        'a disabled tile must never expand — its own slot section must '
-        'never mount',
+    reason: 'no tile is expanded before the add-hours flow runs',
   );
   expect(find.byType(SlotChip), findsNothing);
 }
@@ -380,7 +421,7 @@ Future<void> _expandAndPickSlot(WidgetTester tester) async {
   final Finder fullTile = find.byKey(
     const Key('salon-master-tile-${FakeBackend.kSalonWizardMasterFull}'),
   );
-  // `_expectSlotlessMasterIsDisabled` (run just above) scrolls the SAME
+  // `_expectSlotlessMasterIsAddHoursEntry` (run just above) scrolls the SAME
   // `ListView` DOWN to `master-ggg`'s tile (roster order puts the full-
   // covering `master-aaa` FIRST, above it), so it must be scrolled back
   // into view — a bare `find.byKey` defaults `skipOffstage: true` and finds
@@ -464,7 +505,7 @@ void main() {
 
       // The zero-free-time case (2026-09-18 device-pass extension) — same
       // ordering rationale as the coverage case just above.
-      await _expectSlotlessMasterIsDisabled(tester);
+      await _expectSlotlessMasterIsAddHoursEntry(tester);
 
       await _expandAndPickSlot(tester);
 
@@ -636,5 +677,159 @@ void main() {
       role: UserRole.salonAdmin,
       salonId: FakeBackend.kAdminSalonId,
     ),
+  );
+
+  /// M560 — the real add-hours path for SALON_OWNER on a day NO master is free.
+  /// `master-aaa` and `master-ggg` are both day-off on [_kGreyDay] (roster
+  /// `effective-schedule`), `master-aaa`'s `/slots` is empty until hours are
+  /// added, and the public working-days report the day non-working for both.
+  testWidgets(
+    'M560: SALON_OWNER books a master on a day no master is free — add hours '
+    '-> slot highlighted -> confirm -> done',
+    (tester) async {
+      await mockNetworkImagesFor(() async {
+        final FakeBackend fb = FakeBackend()
+          ..currentRole = UserRole.salonOwner
+          ..salonBoardBookings = <Map<String, dynamic>>[];
+        // The roster `effective-schedule` is fetched when the board mounts and
+        // then pinned (5-min TTL keepAlive), so the seeds MUST precede login —
+        // which needs the tz database for [_kGreyDay] (idempotent, same
+        // precedent as `salon_owner_bookings_board_flow_test.dart`).
+        initBeauticaTimeZones();
+        final String iso =
+            '${_kGreyDay.year.toString().padLeft(4, '0')}-'
+            '${_kGreyDay.month.toString().padLeft(2, '0')}-'
+            '${_kGreyDay.day.toString().padLeft(2, '0')}';
+        fb.forceNonWorkingDate = _kGreyDay;
+        fb.salonWizardNoFreeDates.add(iso);
+        for (final String id in <String>[
+          FakeBackend.kSalonWizardMasterFull,
+          FakeBackend.kSalonWizardMasterSlotless,
+        ]) {
+          fb.seedSalonRosterDayState(id, <DateTime>[_kGreyDay], dayOff: true);
+        }
+        await _loginAndOpenWizard(tester, fb, UserRole.salonOwner);
+        await _selectThreeServices(tester);
+
+        // Date step: the all-off day is tappable (M560), picked, advance.
+        await AppHarness.pumpUntilFound(
+          tester,
+          find.byKey(const Key('salon-create-booking-date-calendar')),
+        );
+        await tester.tapCalendarDay(_kGreyDay.day);
+        await AppHarness.settle(tester);
+        await tester.tap(
+          find.byKey(const Key('salon-create-booking-date-next')),
+        );
+        await AppHarness.settle(tester);
+
+        // Masters step: both covering masters carry the day-off state pill.
+        final AppLocalizations l10n = AppLocalizations.of(
+          tester.element(find.byType(SalonCreateBookingScreen)),
+        );
+        final Finder tileAaa = find.byKey(
+          const Key('salon-master-tile-${FakeBackend.kSalonWizardMasterFull}'),
+        );
+        await AppHarness.pumpUntilFound(tester, tileAaa);
+        await AppHarness.pumpUntilFound(
+          tester,
+          find.descendant(
+            of: tileAaa,
+            matching: find.text(l10n.salonMasterStateDayOff),
+          ),
+        );
+        expect(
+          find.descendant(
+            of: find.byKey(
+              const Key(
+                'salon-master-tile-${FakeBackend.kSalonWizardMasterSlotless}',
+              ),
+            ),
+            matching: find.text(l10n.salonMasterStateDayOff),
+          ),
+          findsOneWidget,
+          reason: 'master-ggg carries its own roster state',
+        );
+
+        // Pick master-aaa -> popup -> editor (salon subtitle) -> save.
+        await tester.ensureVisible(tileAaa);
+        await tester.tap(tileAaa);
+        await AppHarness.settle(tester);
+        await AppHarness.pumpUntilFound(
+          tester,
+          find.byKey(const Key('day-popup-add-hours')),
+        );
+        await tester.tap(find.byKey(const Key('day-popup-add-hours')));
+        await AppHarness.settle(tester);
+        expect(
+          find.text(
+            l10n.scheduleOverrideMasterSubtitle(
+              FakeBackend.kSalonWizardMasterFullName,
+            ),
+          ),
+          findsOneWidget,
+          reason: 'the salon variant of the editor names the master',
+        );
+        expect(
+          fb.salonMasterExtraHoursAddCalls,
+          0,
+          reason: 'nothing is written before «Зберегти»',
+        );
+        await tester.tap(find.byKey(const Key('override-save')));
+        await AppHarness.settle(tester);
+
+        expect(fb.salonMasterExtraHoursAddCalls, 1);
+        expect(
+          fb.lastSalonMasterExtraHoursAddMasterId,
+          FakeBackend.kSalonWizardMasterFull,
+          reason: 'the write targets the PICKED master, not the caller',
+        );
+        expect(fb.lastExtraHoursAddDate, iso);
+        expect(fb.lastExtraHoursAddBody?['mode'], 'INTERVAL');
+
+        // The tile expanded with the added slots, exactly one highlighted.
+        final Finder selectedChip = find.descendant(
+          of: tileAaa,
+          matching: find.byWidgetPredicate(
+            (Widget w) => w is SlotChip && w.selected,
+          ),
+        );
+        await AppHarness.pumpUntilFound(tester, selectedChip);
+        expect(selectedChip, findsOneWidget);
+        final Finder otherChip = find.descendant(
+          of: tileAaa,
+          matching: find.byWidgetPredicate(
+            (Widget w) => w is SlotChip && w.available && !w.selected,
+          ),
+        );
+        expect(
+          otherChip,
+          findsWidgets,
+          reason: 'the added window yields more slots than the highlighted one',
+        );
+
+        // Book into the new hours: tap the HIGHLIGHTED slot -> confirm ->
+        // submit -> done.
+        await tester.ensureVisible(selectedChip);
+        await AppHarness.settle(tester);
+        await tester.tap(selectedChip);
+        await AppHarness.settle(tester);
+        await AppHarness.pumpUntilFound(
+          tester,
+          find.byKey(const Key('salon-create-booking-submit-cta')),
+        );
+        await tester.tap(
+          find.byKey(const Key('salon-create-booking-submit-cta')),
+        );
+        await AppHarness.settle(tester);
+
+        expect(fb.createSalonWizardBookingCalls, 1);
+        await AppHarness.pumpUntilFound(
+          tester,
+          find.byKey(const Key('salon-create-booking-done-card')),
+        );
+        expect(tester.takeException(), isNull);
+      });
+    },
   );
 }

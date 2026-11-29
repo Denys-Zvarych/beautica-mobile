@@ -1,7 +1,7 @@
 // Phase 17.3 — Aggregating E2E entrypoint, PART 2 of 2 (2026-07-01 split).
 //
 // See `all_tests_part1.dart` for the full rationale. This file carries the
-// remaining 92 of 162 flows (part 1 carries 70) so each `flutter test`
+// remaining 98 of 177 flows (part 1 carries 79) so each `flutter test`
 // process reports a bounded number of tests instead of aggregating all of
 // them into one long-lived run.
 
@@ -38,6 +38,7 @@ import 'master_bookings_week_seeded_create_flow_test.dart'
 import 'master_bookings_working_hours_window_flow_test.dart'
     as master_bookings_working_hours_window;
 import 'master_create_booking_test.dart' as master_create_booking;
+import 'master_walk_in_add_hours_flow_test.dart' as master_walk_in_add_hours;
 import 'walk_in_pick_client_flow_test.dart' as walk_in_pick_client;
 import 'book_client_from_card_flow_test.dart' as book_client_from_card;
 import 'client_card_next_visit_flow_test.dart' as client_card_next_visit;
@@ -74,6 +75,7 @@ import 'schedule_edit_flow_test.dart' as schedule_edit;
 import 'schedule_first_create_flow_test.dart' as schedule_first_create;
 import 'schedule_override_conflict_flow_test.dart'
     as schedule_override_conflict;
+import 'schedule_extra_hours_edit_flow_test.dart' as schedule_extra_hours_edit;
 import 'salon_master_bookings_nav_flow_test.dart' as salon_master_bookings_nav;
 import 'salon_owner_bookings_board_flow_test.dart'
     as salon_owner_bookings_board;
@@ -158,6 +160,9 @@ void main() {
   // M553 (BOOK-79) — walk-in client step: pick an existing client (IM own
   // list, owner salon list), prefill, submit; SALON_MASTER gets no picker.
   group('walk_in_pick_client_flow', walk_in_pick_client.main);
+  // M559 — provider walk-in on a NO_SCHEDULE day: popup → add hours (10:00
+  // prefill) → save → time step with the first slot selected → book → done.
+  group('master_walk_in_add_hours_flow', master_walk_in_add_hours.main);
   // M543 (CLI-80) — «Записати» on the client card → prefilled walk-in.
   group('book_client_from_card_flow', book_client_from_card.main);
   group('client_card_next_visit_flow', client_card_next_visit.main);
@@ -358,6 +363,7 @@ void main() {
   // DayOffConflictDialog, confirming declines the conflicting booking,
   // backing out persists nothing at all.
   group('schedule_override_conflict_flow', schedule_override_conflict.main);
+  group('schedule_extra_hours_edit_flow', schedule_extra_hours_edit.main);
   // Phase 309-311 (Step 2.7 Rule 3b) — the SALON_MASTER's real «Графік»
   // journey: real post-login landing dispatch onto `/staff/profile`, a real
   // `VelvetBottomNavBar` tap, the real `auth_redirect.dart` gate admitting
