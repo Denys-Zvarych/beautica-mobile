@@ -22,6 +22,7 @@ part 'schedule_override_request.g.dart';
 /// * [cancelOverlapping]
 /// * [windowStart]
 /// * [windowEnd]
+/// * [replaceExtraHours]
 /// * [kindConsistent]
 /// * [windowConsistent]
 @BuiltValue()
@@ -52,6 +53,9 @@ abstract class ScheduleOverrideRequest
 
   @BuiltValueField(wireName: r'windowEnd')
   String? get windowEnd;
+
+  @BuiltValueField(wireName: r'replaceExtraHours')
+  bool? get replaceExtraHours;
 
   @BuiltValueField(wireName: r'kindConsistent')
   bool? get kindConsistent;
@@ -139,6 +143,13 @@ class _$ScheduleOverrideRequestSerializer
       yield serializers.serialize(
         object.windowEnd,
         specifiedType: const FullType(String),
+      );
+    }
+    if (object.replaceExtraHours != null) {
+      yield r'replaceExtraHours';
+      yield serializers.serialize(
+        object.replaceExtraHours,
+        specifiedType: const FullType(bool),
       );
     }
     if (object.kindConsistent != null) {
@@ -236,6 +247,13 @@ class _$ScheduleOverrideRequestSerializer
             specifiedType: const FullType(String),
           ) as String;
           result.windowEnd = valueDes;
+          break;
+        case r'replaceExtraHours':
+          final valueDes = serializers.deserialize(
+            value,
+            specifiedType: const FullType(bool),
+          ) as bool;
+          result.replaceExtraHours = valueDes;
           break;
         case r'kindConsistent':
           final valueDes = serializers.deserialize(

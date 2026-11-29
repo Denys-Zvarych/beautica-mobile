@@ -690,13 +690,15 @@ class ScheduleOverride {
       mode = WeekdayMode.interval,
       intervals = const <WorkInterval>[],
       times = const <TimeOfDay>[],
-      window = null;
+      window = null,
+      replaceExtraHours = false;
 
   ScheduleOverride.custom({
     required this.start,
     required this.end,
     required this.intervals,
     this.window,
+    this.replaceExtraHours = false,
   }) : kind = OverrideKind.custom,
        mode = WeekdayMode.interval,
        times = const <TimeOfDay>[];
@@ -707,6 +709,7 @@ class ScheduleOverride {
     required this.start,
     required this.end,
     required List<TimeOfDay> times,
+    this.replaceExtraHours = false,
   }) : kind = OverrideKind.custom,
        mode = WeekdayMode.explicitTimes,
        intervals = const <WorkInterval>[],
@@ -734,6 +737,13 @@ class ScheduleOverride {
   /// the same date can never coexist, so the window would only churn list
   /// identity without disambiguating anything.
   final WorkInterval? window;
+
+  /// B587 / SCH-50 — write-time request flag: this single-date CUSTOM_HOURS
+  /// write replaces the date's WHOLE day, extra hours included (the server
+  /// removes the date's extras with it and judges conflicts against this
+  /// override alone). `false` (default, every existing caller) leaves the
+  /// field off the wire. Never read back from a response and not part of [key].
+  final bool replaceExtraHours;
 
   bool get isSingleDay =>
       start.year == end.year &&
@@ -816,10 +826,6 @@ enum DayOffChangeKind {
   /// The date(s) stay a working day, but the hours were narrowed and some
   /// bookings now fall outside them.
   narrowedHours,
-
-  /// M563 — the date's "додаткові години" are being removed; bookings inside
-  /// them would be left without availability.
-  removedExtraHours,
 }
 
 /// One CONFIRMED booking that a pending override would leave without

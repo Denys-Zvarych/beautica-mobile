@@ -727,6 +727,100 @@ void main() {
     });
   });
 
+  group('replaceExtraHours — B587 wire key on PUT + preview', () {
+    // built_value's default structured form is `{'': [k1, v1, k2, v2, ...]}`.
+    Map<String, dynamic> wireMap(Object serialized) {
+      final List<Object?> flat =
+          (serialized as Map<Object?, Object?>)[''] as List<Object?>;
+      return <String, dynamic>{
+        for (int i = 0; i < flat.length; i += 2)
+          flat[i]! as String: flat[i + 1],
+      };
+    }
+
+    ScheduleOverride custom({required bool replace}) => ScheduleOverride.custom(
+      start: DateTime(2026, 6, 10),
+      end: DateTime(2026, 6, 10),
+      intervals: <WorkInterval>[
+        WorkInterval(
+          start: const TimeOfDay(hour: 9, minute: 0),
+          end: const TimeOfDay(hour: 12, minute: 0),
+        ),
+      ],
+      replaceExtraHours: replace,
+    );
+
+    Future<Map<String, dynamic>> putBody(ScheduleOverride o) async {
+      ScheduleOverrideRequest? sent;
+      when(
+        () => masterApi.upsertOverride(
+          masterId: any(named: 'masterId'),
+          date: any(named: 'date'),
+          scheduleOverrideRequest: any(named: 'scheduleOverrideRequest'),
+        ),
+      ).thenAnswer((inv) async {
+        sent =
+            inv.namedArguments[#scheduleOverrideRequest]
+                as ScheduleOverrideRequest;
+        throw const ServerFailure();
+      });
+      await repository.putOverride(o).then((_) {}, onError: (_) {});
+      return wireMap(standardSerializers.serialize(sent!)!);
+    }
+
+    Future<Map<String, dynamic>> previewBody(ScheduleOverride o) async {
+      OverrideConflictQueryRequest? sent;
+      when(
+        () => masterApi.previewOverrideConflicts(
+          masterId: any(named: 'masterId'),
+          overrideConflictQueryRequest: any(
+            named: 'overrideConflictQueryRequest',
+          ),
+        ),
+      ).thenAnswer((inv) async {
+        sent =
+            inv.namedArguments[#overrideConflictQueryRequest]
+                as OverrideConflictQueryRequest;
+        throw const ServerFailure();
+      });
+      await repository.previewConflicts(o).then((_) {}, onError: (_) {});
+      return wireMap(standardSerializers.serialize(sent!)!);
+    }
+
+    test('PUT carries replaceExtraHours: true only when asked', () async {
+      expect((await putBody(custom(replace: true)))['replaceExtraHours'], true);
+      expect(
+        (await putBody(
+          custom(replace: false),
+        )).containsKey('replaceExtraHours'),
+        isFalse,
+      );
+    });
+
+    test('preview carries replaceExtraHours: true only when asked', () async {
+      expect(
+        (await previewBody(custom(replace: true)))['replaceExtraHours'],
+        true,
+      );
+      expect(
+        (await previewBody(
+          custom(replace: false),
+        )).containsKey('replaceExtraHours'),
+        isFalse,
+      );
+    });
+
+    test('a DAY_OFF write never carries the flag', () async {
+      final body = await putBody(
+        ScheduleOverride.dayOff(
+          start: DateTime(2026, 6, 10),
+          end: DateTime(2026, 6, 10),
+        ),
+      );
+      expect(body.containsKey('replaceExtraHours'), isFalse);
+    });
+  });
+
   group('putOverride — 2026-07-26 conflict-write status mapping', () {
     test(
       '409 (conflict set changed since preview) → ConflictFailure',
@@ -1103,127 +1197,5 @@ void main() {
       );
       verifyZeroInteractions(extraApi);
     });
-  });
-
-  group('extra-hours removal — M563', () {
-    late _MockExtraHoursApi extraApi;
-    late HttpScheduleRepository repo;
-    const path = '/api/v1/masters/$_masterId/extra-hours/2026-12-05';
-
-    setUpAll(() {
-      registerFallbackValue(
-        ExtraHoursConflictQueryRequest((b) => b..date = Date(2026, 12, 5)),
-      );
-    });
-
-    setUp(() {
-      extraApi = _MockExtraHoursApi();
-      repo = HttpScheduleRepository(
-        masterApi: _MockMasterControllerApi(),
-        masterId: _masterId,
-        extraHoursApi: extraApi,
-      );
-    });
-
-    test('preview posts an EMPTY set and maps the conflict shape', () async {
-      ExtraHoursConflictQueryRequest? sent;
-      when(
-        () => extraApi.previewExtraHoursConflicts(
-          masterId: any(named: 'masterId'),
-          extraHoursConflictQueryRequest: any(
-            named: 'extraHoursConflictQueryRequest',
-          ),
-        ),
-      ).thenAnswer((Invocation i) async {
-        sent =
-            i.namedArguments[#extraHoursConflictQueryRequest]
-                as ExtraHoursConflictQueryRequest;
-        return Response<ApiResponseOverrideConflictPreviewResponse>(
-          data: ApiResponseOverrideConflictPreviewResponse(
-            (b) => b
-              ..success = true
-              ..data = OverrideConflictPreviewResponse(
-                (r) => r
-                  ..conflicts = ListBuilder<OverrideConflictResponse>()
-                  ..totalCount = 0
-                  ..truncated = false
-                  ..scanTruncated = false,
-              ).toBuilder(),
-          ),
-          requestOptions: RequestOptions(path: path),
-          statusCode: 200,
-        );
-      });
-
-      final OverrideConflictCheck check = await repo.previewExtraHoursConflicts(
-        DateTime(2026, 12, 5),
-        explicitTimes: false,
-      );
-
-      expect(check.isNotEmpty, isFalse);
-      expect(sent?.date, Date(2026, 12, 5));
-      expect(sent?.mode, ExtraHoursConflictQueryRequestModeEnum.INTERVAL);
-      expect(sent?.intervals?.isEmpty ?? true, isTrue);
-      expect(sent?.times?.isEmpty ?? true, isTrue);
-    });
-
-    test('remove sends cancelOverlapping and succeeds on 204', () async {
-      when(
-        () => extraApi.deleteExtraHours(
-          masterId: any(named: 'masterId'),
-          date: any(named: 'date'),
-          cancelOverlapping: any(named: 'cancelOverlapping'),
-        ),
-      ).thenAnswer(
-        (_) async => Response<ApiResponseVoid>(
-          requestOptions: RequestOptions(path: path),
-          statusCode: 204,
-        ),
-      );
-
-      await repo.removeExtraHours(
-        DateTime(2026, 12, 5),
-        cancelOverlapping: true,
-      );
-
-      verify(
-        () => extraApi.deleteExtraHours(
-          masterId: _masterId,
-          date: Date(2026, 12, 5),
-          cancelOverlapping: true,
-        ),
-      ).called(1);
-    });
-
-    test(
-      'remove maps 409 to ConflictFailure and 429 to rate-limited',
-      () async {
-        for (final (int code, Matcher m) in <(int, Matcher)>[
-          (409, isA<ConflictFailure>()),
-          (429, isA<ScheduleOverrideRateLimitedFailure>()),
-        ]) {
-          when(
-            () => extraApi.deleteExtraHours(
-              masterId: any(named: 'masterId'),
-              date: any(named: 'date'),
-              cancelOverlapping: any(named: 'cancelOverlapping'),
-            ),
-          ).thenThrow(
-            DioException(
-              requestOptions: RequestOptions(path: path),
-              type: DioExceptionType.badResponse,
-              response: Response<dynamic>(
-                requestOptions: RequestOptions(path: path),
-                statusCode: code,
-              ),
-            ),
-          );
-          await expectLater(
-            repo.removeExtraHours(DateTime(2026, 12, 5)),
-            throwsA(m),
-          );
-        }
-      },
-    );
   });
 }

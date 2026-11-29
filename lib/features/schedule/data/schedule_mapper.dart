@@ -379,6 +379,11 @@ abstract final class ScheduleMapper {
         ..kind = shape.isDayOff
             ? ScheduleOverrideRequestKindEnum.DAY_OFF
             : ScheduleOverrideRequestKindEnum.CUSTOM_HOURS;
+      // B587: only a CUSTOM_HOURS write that asked to replace the whole day
+      // carries the flag; every other body stays byte-identical (key absent).
+      if (!shape.isDayOff && override.replaceExtraHours) {
+        b.replaceExtraHours = true;
+      }
       // DAY_OFF carries only its kind (no intervals/times, no reason/note — the
       // backend dropped those fields). CUSTOM_HOURS carries either the discrete
       // times (EXPLICIT_TIMES) or the intervals (INTERVAL), never both.
@@ -423,6 +428,7 @@ abstract final class ScheduleMapper {
             ? OverrideConflictQueryRequestKindEnum.DAY_OFF
             : OverrideConflictQueryRequestKindEnum.CUSTOM_HOURS;
       if (shape.isDayOff) return;
+      if (span.replaceExtraHours) b.replaceExtraHours = true;
       if (shape.isExplicit) {
         b
           ..mode = OverrideConflictQueryRequestModeEnum.EXPLICIT_TIMES
@@ -492,7 +498,10 @@ abstract final class ScheduleMapper {
       // any row whose window does not contain its own intervals.
       window: _windowFromWire(dto.windowStart, dto.windowEnd, intervals),
       // B562 merged view. `intervals` / `times` above stay BASE; the merged
-      // lists are nullable so a wire without them falls back to the base.
+      // lists are nullable so a wire without them falls back to the base. On a
+      // day that declares times, `availableIntervals` carries the derived
+      // `[min..max]` display window of those times (plus any real windows);
+      // `availableTimes` holds the declared times only.
       extra: _extraFromDto(dto.extra),
       availableIntervals: dto.availableIntervals == null
           ? null
@@ -531,25 +540,6 @@ abstract final class ScheduleMapper {
           ..mode = AddExtraHoursRequestModeEnum.INTERVAL
           ..intervals = _intervalsToDtos(intervals).toBuilder();
       }
-    });
-  }
-
-  /// Builds the `POST /extra-hours/conflicts` body for REMOVING [date]'s extra
-  /// hours: an empty set (`intervals` and `times` both empty), which the server
-  /// previews as "everything the extras offered goes away". [explicitTimes]
-  /// mirrors the stored extras' mode so the body stays mode-consistent.
-  static ExtraHoursConflictQueryRequest extraHoursRemovalQueryRequest(
-    DateTime date, {
-    required bool explicitTimes,
-  }) {
-    return ExtraHoursConflictQueryRequest((b) {
-      b
-        ..date = dateToWire(date)
-        ..mode = explicitTimes
-            ? ExtraHoursConflictQueryRequestModeEnum.EXPLICIT_TIMES
-            : ExtraHoursConflictQueryRequestModeEnum.INTERVAL
-        ..intervals = ListBuilder<WorkIntervalDto>()
-        ..times = ListBuilder<String>();
     });
   }
 

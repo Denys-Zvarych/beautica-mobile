@@ -93,4 +93,26 @@ void main() {
     expect(d.mergedIntervals, d.intervals);
     expect(d.isMergedNonWorking, isFalse);
   });
+
+  test('explicit-times day with a derived [min..max] window is merged-explicit '
+      'and prefills times, never the derived window', () {
+    final EffectiveDay d = EffectiveDay(
+      date: date,
+      source: EffectiveSource.template,
+      intervals: <WorkInterval>[_iv(10, 12)],
+      times: const <TimeOfDay>[
+        TimeOfDay(hour: 10, minute: 0),
+        TimeOfDay(hour: 12, minute: 0),
+      ],
+      availableIntervals: <WorkInterval>[_iv(10, 12)],
+      availableTimes: const <TimeOfDay>[
+        TimeOfDay(hour: 10, minute: 0),
+        TimeOfDay(hour: 12, minute: 0),
+      ],
+    );
+    expect(d.isMergedExplicitTimes, isTrue);
+    final AddHoursPrefill p = addHoursPrefill(day: d, durationMinutes: 30);
+    expect(p.times, hasLength(3));
+    expect(p.lockedMode, WeekdayMode.explicitTimes);
+  });
 }

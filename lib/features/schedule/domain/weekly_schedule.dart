@@ -70,7 +70,8 @@ abstract class WeeklySchedule with _$WeeklySchedule {
 /// source.
 ///
 /// [intervals] are the working intervals in effect for [date] (empty for a
-/// day-off, a no-schedule day, OR an EXPLICIT_TIMES day). [times] (Phase 15.7)
+/// day-off or a no-schedule day; on an EXPLICIT_TIMES day the wire carries one
+/// derived `[min..max]` display window of the declared times here). [times] (Phase 15.7)
 /// are the resolved discrete start times — non-empty ONLY for an EXPLICIT_TIMES
 /// day. The wire `EffectiveDayResponse` carries no `mode`, so [isExplicitTimes]
 /// is derived from a non-empty [times] list. [source] tags how the day was
@@ -117,12 +118,16 @@ abstract class EffectiveDay with _$EffectiveDay {
   /// `times` list (the response has no `mode` field to read directly).
   bool get isExplicitTimes => times.isNotEmpty;
 
-  /// [isExplicitTimes] over the MERGED day (base + extras): discrete start
-  /// times with no continuous interval. A day whose only extras are discrete
-  /// times is explicit too; a mixed base-interval + extra-times day stays an
-  /// interval day. Identical to [isExplicitTimes] for a day without extras.
-  bool get isMergedExplicitTimes =>
-      mergedTimes.isNotEmpty && mergedIntervals.isEmpty;
+  /// [isExplicitTimes] over the MERGED day (base + extras): the merged day
+  /// declares discrete start times. The wire's `availableIntervals` is NOT empty
+  /// on such a day (it carries a derived `[min..max]` display window, exactly
+  /// like the base `intervals` of an EXPLICIT_TIMES day), so the test is on
+  /// [mergedTimes] alone. Identical to [isExplicitTimes] for a day without
+  /// extras. On a mixed day (real windows + declared times, reachable only
+  /// after a later base change, SCH-46) `availableTimes` holds the declared
+  /// times only and the real windows are not separable from the derived window,
+  /// so the day reads as explicit-times.
+  bool get isMergedExplicitTimes => mergedTimes.isNotEmpty;
 }
 
 /// The "додаткові години" (B561) a provider added on top of a day's base
@@ -135,14 +140,4 @@ abstract class EffectiveExtraHours with _$EffectiveExtraHours {
     @Default(<WorkInterval>[]) List<WorkInterval> intervals,
     @Default(<TimeOfDay>[]) List<TimeOfDay> times,
   }) = _EffectiveExtraHours;
-}
-
-/// Display summary of a date's extra hours — «18:00–19:30» (interval mode,
-/// pauses between intervals kept as «·» separated spans) or «18:00, 19:00»
-/// (explicit times). Shared by the per-date editor row and the day-detail
-/// marker line so both read identically.
-extension EffectiveExtraHoursSummary on EffectiveExtraHours {
-  String get summary => isExplicitTimes
-      ? times.map(formatTime).join(', ')
-      : summariseIntervals(intervals);
 }

@@ -772,13 +772,7 @@ class WeekDayHeader extends StatelessWidget {
     final AppLocalizations l10n = AppLocalizations.of(context);
     final EffectiveDay? s = schedule;
     final bool dayOff = s != null && isWeekDayOff(s);
-    final bool hasExtra = s?.extra != null;
-    final String? baseHours = weekDayHoursLabel(l10n, s);
-    // «9:00–18:00 +» — the extra-hours micro-label lives on the existing hours
-    // line, so the fixed header height never grows (SCH-50).
-    final String? hours = baseHours == null || !hasExtra
-        ? baseHours
-        : l10n.masterWeekHoursWithExtra(baseHours);
+    final String? hours = weekDayHoursLabel(l10n, s);
     final String spoken = semanticsLabel ?? label;
     final Color labelColor = isToday
         ? BrandColors.accentDeep
@@ -787,11 +781,7 @@ class WeekDayHeader extends StatelessWidget {
         : BrandColors.textSecondary;
     return Semantics(
       button: true,
-      label: hours == null
-          ? spoken
-          : hasExtra
-          ? '$spoken, $baseHours, ${l10n.scheduleExtraHoursMarker}'
-          : '$spoken, $hours',
+      label: hours == null ? spoken : '$spoken, $hours',
       excludeSemantics: true,
       child: InkWell(
         onTap: onTap,

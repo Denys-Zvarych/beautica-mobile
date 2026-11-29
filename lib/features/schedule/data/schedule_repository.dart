@@ -143,24 +143,6 @@ abstract interface class ScheduleRepository {
     List<WorkInterval> intervals = const <WorkInterval>[],
     List<TimeOfDay> times = const <TimeOfDay>[],
   });
-
-  /// Read-only preview (`POST /extra-hours/conflicts`, empty set) of every
-  /// CONFIRMED booking that removing [date]'s extra hours would strand — the
-  /// same [OverrideConflictCheck] shape as [previewConflicts]. [explicitTimes]
-  /// is the stored extras' mode.
-  Future<OverrideConflictCheck> previewExtraHoursConflicts(
-    DateTime date, {
-    required bool explicitTimes,
-  });
-
-  /// Removes [date]'s extra hours (`DELETE /extra-hours/{date}`, 204). Pass
-  /// [cancelOverlapping] `true` only after the master confirmed the conflict
-  /// dialog for this date. 409 → [ConflictFailure]; 429 →
-  /// [ScheduleOverrideRateLimitedFailure]; 400 (past date) → validation.
-  Future<void> removeExtraHours(
-    DateTime date, {
-    bool cancelOverlapping = false,
-  });
 }
 
 /// HTTP implementation of [ScheduleRepository].
@@ -430,54 +412,6 @@ final class HttpScheduleRepository implements ScheduleRepository {
         );
       }
       throw _logAndMapOverrideWrite('addExtraHours', e, st);
-    }
-  }
-
-  @override
-  Future<OverrideConflictCheck> previewExtraHoursConflicts(
-    DateTime date, {
-    required bool explicitTimes,
-  }) async {
-    _assertAuthenticated();
-    final api = _extraHoursApi;
-    if (api == null) throw const ServerFailure();
-    try {
-      final res = await api.previewExtraHoursConflicts(
-        masterId: _masterId,
-        extraHoursConflictQueryRequest:
-            ScheduleMapper.extraHoursRemovalQueryRequest(
-              date,
-              explicitTimes: explicitTimes,
-            ),
-      );
-      final data = res.data?.data;
-      if (data == null) throw const ServerFailure();
-      return ScheduleMapper.overrideConflictCheckFromResponse(data);
-    } on Failure {
-      rethrow;
-    } on DioException catch (e, st) {
-      throw _logAndMap('previewExtraHoursConflicts', e, st);
-    }
-  }
-
-  @override
-  Future<void> removeExtraHours(
-    DateTime date, {
-    bool cancelOverlapping = false,
-  }) async {
-    _assertAuthenticated();
-    final api = _extraHoursApi;
-    if (api == null) throw const ServerFailure();
-    try {
-      await api.deleteExtraHours(
-        masterId: _masterId,
-        date: ScheduleMapper.dateToWire(date),
-        cancelOverlapping: cancelOverlapping,
-      );
-    } on Failure {
-      rethrow;
-    } on DioException catch (e, st) {
-      throw _logAndMapOverrideWrite('removeExtraHours', e, st);
     }
   }
 

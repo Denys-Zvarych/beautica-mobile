@@ -448,6 +448,50 @@ void main() {
       expect(req.intervals!.single.endTime, '15:30:00');
       expect(req.date, Date(2026, 7, 2));
     });
+
+    test(
+      'replaceExtraHours is set on a CUSTOM_HOURS write only when asked',
+      () {
+        ScheduleOverride custom(bool replace) => ScheduleOverride.custom(
+          start: DateTime(2026, 7, 2),
+          end: DateTime(2026, 7, 2),
+          intervals: <WorkInterval>[
+            WorkInterval(
+              start: const TimeOfDay(hour: 11, minute: 0),
+              end: const TimeOfDay(hour: 15, minute: 0),
+            ),
+          ],
+          replaceExtraHours: replace,
+        );
+        final d = DateTime(2026, 7, 2);
+        expect(
+          ScheduleMapper.overrideToRequestForDate(
+            custom(true),
+            d,
+          ).replaceExtraHours,
+          isTrue,
+        );
+        expect(
+          ScheduleMapper.overrideToRequestForDate(
+            custom(false),
+            d,
+          ).replaceExtraHours,
+          isNull,
+        );
+        expect(
+          ScheduleMapper.conflictQueryRequestForSpan(
+            custom(true),
+          ).replaceExtraHours,
+          isTrue,
+        );
+        expect(
+          ScheduleMapper.conflictQueryRequestForSpan(
+            custom(false),
+          ).replaceExtraHours,
+          isNull,
+        );
+      },
+    );
   });
 
   group('effectiveDayFromResponse — source mapping', () {
@@ -2103,6 +2147,77 @@ void main() {
         ),
       );
       expect(day.isMergedNonWorking, isTrue);
+    });
+  });
+  // M563 rev. 2 regression (user-found): on an explicit-times day the REAL wire
+  // carries the derived `[min..max]` window in `intervals` / `availableIntervals`
+  // AND the declared `times` / `availableTimes`. The old getter
+  // (`mergedTimes.isNotEmpty && mergedIntervals.isEmpty`) read such a day as
+  // windows. Fixtures are real JSON through the serializer, never builders.
+  group('isMergedExplicitTimes on the REAL wire shape (M563 rev. 2)', () {
+    EffectiveDay mapWire(Map<String, Object?> json) =>
+        ScheduleMapper.effectiveDayFromResponse(
+          beauticaSerializers.deserializeWith(
+                EffectiveDayResponse.serializer,
+                json,
+              )
+              as EffectiveDayResponse,
+        );
+
+    Map<String, String> iv(String a, String b) => <String, String>{
+      'startTime': a,
+      'endTime': b,
+    };
+
+    test('day off + EXPLICIT extra 09:00 -> merged explicit times', () {
+      final EffectiveDay day = mapWire(<String, Object?>{
+        'date': '2026-12-05',
+        'source': 'NO_SCHEDULE',
+        'intervals': <Object?>[],
+        'times': <Object?>[],
+        'extra': <String, Object?>{
+          'mode': 'EXPLICIT_TIMES',
+          'intervals': <Object?>[],
+          'times': <Object?>['09:00:00'],
+          'empty': false,
+        },
+        'availableIntervals': <Object?>[iv('09:00:00', '09:00:00')],
+        'availableTimes': <Object?>['09:00:00'],
+      });
+
+      expect(day.mergedIntervals, isNotEmpty, reason: 'derived window on wire');
+      expect(day.mergedTimes, const <TimeOfDay>[TimeOfDay(hour: 9, minute: 0)]);
+      expect(day.isMergedExplicitTimes, isTrue);
+      expect(day.isMergedNonWorking, isFalse);
+      expect(day.isExplicitTimes, isFalse, reason: 'BASE has no times');
+    });
+
+    test('a base explicit-times day (no extras) with its derived window', () {
+      final EffectiveDay day = mapWire(<String, Object?>{
+        'date': '2026-12-07',
+        'source': 'OVERRIDE_CUSTOM',
+        'intervals': <Object?>[iv('10:00:00', '14:00:00')],
+        'times': <Object?>['10:00:00', '14:00:00'],
+        'availableIntervals': <Object?>[iv('10:00:00', '14:00:00')],
+        'availableTimes': <Object?>['10:00:00', '14:00:00'],
+      });
+
+      expect(day.extra, isNull);
+      expect(day.isExplicitTimes, isTrue);
+      expect(day.isMergedExplicitTimes, isTrue);
+    });
+
+    test('a plain interval day stays windows, not explicit', () {
+      final EffectiveDay day = mapWire(<String, Object?>{
+        'date': '2026-12-08',
+        'source': 'TEMPLATE',
+        'intervals': <Object?>[iv('09:00:00', '18:00:00')],
+        'times': <Object?>[],
+        'availableIntervals': <Object?>[iv('09:00:00', '18:00:00')],
+        'availableTimes': <Object?>[],
+      });
+
+      expect(day.isMergedExplicitTimes, isFalse);
     });
   });
 }

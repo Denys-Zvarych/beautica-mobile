@@ -466,7 +466,7 @@ class _MasterScheduleScreenState extends ConsumerState<MasterScheduleScreen> {
     final bool hasOverride =
         day.source == EffectiveSource.overrideCustom ||
         day.source == EffectiveSource.overrideDayOff;
-    final bool dayOff = day.source == EffectiveSource.overrideDayOff;
+    final DayHoursSeed seed = DayHoursSeed.of(day);
     // Capture the range the edit targets BEFORE awaiting — a month step while
     // the sheet is open would change `_range` out from under us.
     final ScheduleRange editedRange = _range;
@@ -481,21 +481,17 @@ class _MasterScheduleScreenState extends ConsumerState<MasterScheduleScreen> {
       weekdayFull: _weekdayFull(day.date),
       dateLabel: formatDay(day.date),
       range: editedRange,
-      initialIntervals: day.intervals,
+      initialIntervals: seed.intervals,
       // Stored display-only window (may be null on a legacy row) — lets the
       // sheet re-render a break flush against a window edge instead of losing it
       // to gap reconstruction.
-      initialWindow: day.window,
+      initialWindow: seed.window,
       hasExistingOverride: hasOverride,
-      initialDayOff: dayOff,
+      initialDayOff: seed.dayOff,
       // Phase 15.8: seed the work-mode sub-toggle from the resolved effective day.
-      initialMode: day.isExplicitTimes
-          ? WeekdayMode.explicitTimes
-          : WeekdayMode.interval,
-      initialTimes: day.times,
-      // M563 — the date's extras (read-only row + «Прибрати»); editor prefill
-      // above keeps the BASE intervals/times.
-      extra: day.extra,
+      initialMode: seed.mode,
+      initialTimes: seed.times,
+      hasExtraHours: seed.hasExtraHours,
       // Thread the LIVE clock so the sheet's submit-time past-date guard sees a
       // midnight rollover that happens while the sheet is open.
       clock: _clockFn,
@@ -1216,40 +1212,29 @@ class _MasterScheduleScreenState extends ConsumerState<MasterScheduleScreen> {
                         // EXPLICIT_TIMES day (Phase 15.9) carries no intervals
                         // but is a working day — count it via [_isWorkingDay].
                         final bool working = _isWorkingDay(index.lookup(d));
-                        final bool hasExtra = index.lookup(d).extra != null;
                         return ValueListenableBuilder<DateTime>(
                           valueListenable: _selected,
                           builder:
-                              (
-                                BuildContext context,
-                                DateTime selected,
-                                _,
-                              ) => WeekStripDay(
-                                key: Key(
-                                  'week-strip-day-${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}',
-                                ),
-                                weekdayLabel: _weekdayCaptions[i],
-                                day: d.day,
-                                selected: _sameDate(d, selected),
-                                working: working,
-                                inMonth: d.month == _visibleMonth.month,
-                                hasOverride: index.hasOverride(d),
-                                hasExtra: hasExtra,
-                                past: _isPast(d),
-                                plainSemanticLabel: hasExtra
-                                    ? '${l10n.scheduleStripDay(_weekdayCaptions[i], d.day)}, ${l10n.scheduleExtraHoursMarker}'
-                                    : l10n.scheduleStripDay(
-                                        _weekdayCaptions[i],
-                                        d.day,
-                                      ),
-                                pastSemanticLabel: hasExtra
-                                    ? '${l10n.scheduleStripDayPast(_weekdayCaptions[i], d.day)}, ${l10n.scheduleExtraHoursMarker}'
-                                    : l10n.scheduleStripDayPast(
-                                        _weekdayCaptions[i],
-                                        d.day,
-                                      ),
-                                onTap: () => _selectDate(d),
-                              ),
+                              (BuildContext context, DateTime selected, _) =>
+                                  WeekStripDay(
+                                    weekdayLabel: _weekdayCaptions[i],
+                                    day: d.day,
+                                    selected: _sameDate(d, selected),
+                                    working: working,
+                                    inMonth: d.month == _visibleMonth.month,
+                                    hasOverride: index.hasOverride(d),
+                                    past: _isPast(d),
+                                    plainSemanticLabel: l10n.scheduleStripDay(
+                                      _weekdayCaptions[i],
+                                      d.day,
+                                    ),
+                                    pastSemanticLabel: l10n
+                                        .scheduleStripDayPast(
+                                          _weekdayCaptions[i],
+                                          d.day,
+                                        ),
+                                    onTap: () => _selectDate(d),
+                                  ),
                         );
                       },
                     ),
@@ -1722,22 +1707,6 @@ class _SelectedDayView extends StatelessWidget {
             ),
           ),
         ),
-        // M563 / SCH-50 — the date carries «додаткові години»; shown to every
-        // viewer, including the read-only SALON_MASTER.
-        if (day.extra case final EffectiveExtraHours extra) ...<Widget>[
-          const SizedBox(height: VelvetSpacing.xs),
-          Align(
-            alignment: Alignment.centerRight,
-            child: Text(
-              '${l10n.scheduleExtraHoursMarker} · ${extra.summary}',
-              key: const Key('schedule-day-extra-marker'),
-              textAlign: TextAlign.right,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: VelvetText.label().copyWith(color: BrandColors.accentDeep),
-            ),
-          ),
-        ],
       ],
     );
   }

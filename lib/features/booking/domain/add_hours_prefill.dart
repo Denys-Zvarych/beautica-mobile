@@ -74,25 +74,8 @@ AddHoursPrefill addHoursPrefill({
       ? (day.isExplicitTimes ? WeekdayMode.explicitTimes : WeekdayMode.interval)
       : null;
 
-  if (intervals.isNotEmpty) {
-    final int start = intervals
-        .map((WorkInterval i) => i.startMinutes)
-        .reduce((int a, int b) => a < b ? a : b);
-    final int end = intervals
-        .map((WorkInterval i) => i.endMinutes)
-        .reduce((int a, int b) => a > b ? a : b);
-    final int newEnd = _clampEnd(_roundUpToStep(end + step));
-    return AddHoursPrefill(
-      window: WorkInterval(
-        start: _minuteToTime(start),
-        end: _minuteToTime(newEnd),
-      ),
-      times: const <TimeOfDay>[],
-      bookingStartMinute: end,
-      lockedMode: locked,
-    );
-  }
-
+  // Declared times first: on a times day the wire's `availableIntervals` holds
+  // a derived [min..max] window that must never seed the interval editor.
   if (times.isNotEmpty) {
     final List<TimeOfDay> sorted = List<TimeOfDay>.of(times)
       ..sort(
@@ -110,6 +93,25 @@ AddHoursPrefill addHoursPrefill({
       times: <TimeOfDay>[...sorted, _minuteToTime(next)],
       bookingStartMinute: next,
       lockedMode: locked ?? WeekdayMode.explicitTimes,
+    );
+  }
+
+  if (intervals.isNotEmpty) {
+    final int start = intervals
+        .map((WorkInterval i) => i.startMinutes)
+        .reduce((int a, int b) => a < b ? a : b);
+    final int end = intervals
+        .map((WorkInterval i) => i.endMinutes)
+        .reduce((int a, int b) => a > b ? a : b);
+    final int newEnd = _clampEnd(_roundUpToStep(end + step));
+    return AddHoursPrefill(
+      window: WorkInterval(
+        start: _minuteToTime(start),
+        end: _minuteToTime(newEnd),
+      ),
+      times: const <TimeOfDay>[],
+      bookingStartMinute: end,
+      lockedMode: locked,
     );
   }
 

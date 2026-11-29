@@ -86,21 +86,6 @@ class _MockBookingRepository extends Mock implements BookingRepository {}
 /// so `bookingsDayProvider` can be read directly in the invalidation test
 /// below without booting the real `AuthNotifier` (which needs a live
 /// SecureStorage/AuthRepository).
-/// SALON_MASTER session — a read-only schedule viewer (Phase 311).
-class _SalonMasterAuthNotifier extends AuthNotifier {
-  @override
-  Future<AuthSession> build() async => const AuthSession.authenticated(
-    user: User(
-      id: 'staff-1',
-      email: 'staff1@beautica.ua',
-      role: UserRole.salonMaster,
-      firstName: 'Іван',
-      lastName: 'Петров',
-    ),
-    accessToken: 'token-2',
-  );
-}
-
 class _StubAuthNotifier extends AuthNotifier {
   @override
   Future<AuthSession> build() async => const AuthSession.authenticated(
@@ -174,9 +159,7 @@ Future<void> _pumpSheet(
   WorkInterval? initialWindow,
   bool hasExistingOverride = false,
   bool initialDayOff = false,
-  EffectiveExtraHours? extra,
-  DateTime Function()? clock,
-  AuthNotifier Function()? authNotifier,
+  DayHoursSeed? seed,
 }) async {
   await tester.pumpWidget(
     ProviderScope(
@@ -188,7 +171,7 @@ Future<void> _pumpSheet(
         // scheduleEditableProvider self-check would resolve `false` (no
         // Authenticated session) and hide every control this suite asserts
         // on. The role-gating cases live in day_hours_sheet_read_only_test.dart.
-        authProvider.overrideWith(authNotifier ?? _StubAuthNotifier.new),
+        authProvider.overrideWith(_StubAuthNotifier.new),
       ].cast(),
       child: MaterialApp(
         localizationsDelegates: AppLocalizations.localizationsDelegates,
@@ -206,12 +189,17 @@ Future<void> _pumpSheet(
                   weekdayFull: 'Неділя',
                   dateLabel: '21 червня',
                   range: _range,
-                  initialIntervals: initialIntervals ?? _currentIntervals(),
-                  initialWindow: initialWindow,
+                  initialIntervals:
+                      seed?.intervals ??
+                      initialIntervals ??
+                      _currentIntervals(),
+                  initialWindow: seed == null ? initialWindow : seed.window,
                   hasExistingOverride: hasExistingOverride,
-                  initialDayOff: initialDayOff,
-                  extra: extra,
-                  clock: clock ?? _testToday,
+                  initialDayOff: seed?.dayOff ?? initialDayOff,
+                  initialMode: seed?.mode ?? WeekdayMode.interval,
+                  initialTimes: seed?.times ?? const <TimeOfDay>[],
+                  hasExtraHours: seed?.hasExtraHours ?? false,
+                  clock: _testToday,
                 ),
                 child: const Text('open'),
               ),
@@ -326,6 +314,7 @@ _MockScheduleRepository _happyRepo() {
 
 void main() {
   addHoursSheetTests();
+  extraHoursReplaceTests();
   setUpAll(() {
     registerFallbackValue(
       ScheduleOverride.dayOff(
@@ -2609,242 +2598,246 @@ void addHoursSheetTests() {
       expect(find.byKey(const Key('override-inline-error')), findsOneWidget);
     });
   });
+}
 
-  group('M563 — extra-hours row + «Прибрати»', () {
-    final EffectiveExtraHours extra = EffectiveExtraHours(
-      isExplicitTimes: false,
-      intervals: <WorkInterval>[_interval(18, 0, 19, 30)],
-    );
+// ───────────────────────────────────────────────────────────────────────────
+// M563 rev. 2 — a date WITH extras opens on the merged day and saves it as the
+// whole day (`replaceExtraHours`); a date without extras is unchanged.
+// ───────────────────────────────────────────────────────────────────────────
 
-    testWidgets('shows the read-only row; no row without extras', (
-      WidgetTester tester,
-    ) async {
-      final _MockScheduleRepository repo = _MockScheduleRepository();
-      await _pumpSheet(tester, repo: repo, extra: extra);
-      expect(find.byKey(const Key('override-extra-hours-row')), findsOneWidget);
-      expect(
-        find.text(
-          AppLocalizations.of(
-            tester.element(find.byKey(const Key('override-extra-hours-row'))),
-          ).scheduleExtraHoursRowLabel('18:00–19:30'),
+EffectiveDay _extrasDay({
+  EffectiveSource source = EffectiveSource.template,
+  List<WorkInterval> base = const <WorkInterval>[],
+  List<TimeOfDay> baseTimes = const <TimeOfDay>[],
+  List<WorkInterval>? merged,
+  List<TimeOfDay>? mergedTimes,
+  bool withExtra = true,
+}) => EffectiveDay(
+  date: _date,
+  source: source,
+  intervals: base,
+  times: baseTimes,
+  // Mirrors the wire: the extras mode follows the merged day (explicit when
+  // the merged day declares times).
+  extra: withExtra
+      ? EffectiveExtraHours(
+          isExplicitTimes: (mergedTimes ?? const []).isNotEmpty,
+        )
+      : null,
+  availableIntervals: merged,
+  availableTimes: mergedTimes,
+);
+
+TimeOfDay _t(int h, int m) => TimeOfDay(hour: h, minute: m);
+
+Future<void> _tapSave(WidgetTester tester) async {
+  await tester.ensureVisible(find.byKey(const Key('override-save')));
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(const Key('override-save')));
+  await tester.pumpAndSettle();
+}
+
+void extraHoursReplaceTests() {
+  group('DayHoursSheet — M563 rev. 2 extras date (replaceExtraHours)', () {
+    test('seed: merged INTERVAL day (base 09-13 + extra 18-20)', () {
+      final DayHoursSeed seed = DayHoursSeed.of(
+        _extrasDay(
+          base: <WorkInterval>[_interval(9, 0, 13, 0)],
+          merged: <WorkInterval>[
+            _interval(9, 0, 13, 0),
+            _interval(18, 0, 20, 0),
+          ],
         ),
-        findsOneWidget,
       );
+      expect(seed.hasExtraHours, isTrue);
+      expect(seed.dayOff, isFalse);
+      expect(seed.mode, WeekdayMode.interval);
       expect(
-        find.byKey(const Key('override-extra-hours-remove')),
-        findsOneWidget,
+        seed.intervals.map((WorkInterval i) => (i.startMinutes, i.endMinutes)),
+        <(int, int)>[(540, 780), (1080, 1200)],
       );
+      expect(seed.window, isNull);
     });
 
-    testWidgets('no row when the date has no extras', (
-      WidgetTester tester,
-    ) async {
-      await _pumpSheet(tester, repo: _MockScheduleRepository());
-      expect(find.byKey(const Key('override-extra-hours-row')), findsNothing);
+    test('seed: base DAY_OFF + explicit extras → working EXPLICIT merged', () {
+      final DayHoursSeed seed = DayHoursSeed.of(
+        _extrasDay(
+          source: EffectiveSource.overrideDayOff,
+          merged: <WorkInterval>[_interval(18, 0, 19, 0)],
+          mergedTimes: <TimeOfDay>[_t(18, 0), _t(19, 0)],
+        ),
+      );
+      expect(seed.dayOff, isFalse);
+      expect(seed.mode, WeekdayMode.explicitTimes);
+      expect(seed.times, <TimeOfDay>[_t(18, 0), _t(19, 0)]);
+      expect(seed.intervals, isEmpty, reason: 'derived window skipped');
     });
 
-    testWidgets('«Прибрати» is absent on a past date', (
-      WidgetTester tester,
+    test('seed: no-extras date seeds from the base day, unchanged', () {
+      final EffectiveDay day = _extrasDay(
+        source: EffectiveSource.overrideDayOff,
+        withExtra: false,
+      );
+      final DayHoursSeed seed = DayHoursSeed.of(day);
+      expect(seed.hasExtraHours, isFalse);
+      expect(seed.dayOff, isTrue);
+      expect(seed.mode, WeekdayMode.interval);
+    });
+
+    testWidgets('merged INTERVAL prefill renders the interval editor', (
+      tester,
     ) async {
+      final repo = _happyRepo();
       await _pumpSheet(
         tester,
-        repo: _MockScheduleRepository(),
-        extra: extra,
-        clock: () => asClockInstant(DateTime(2026, 6, 22)),
+        repo: repo,
+        seed: DayHoursSeed.of(
+          _extrasDay(
+            base: <WorkInterval>[_interval(9, 0, 13, 0)],
+            merged: <WorkInterval>[_interval(9, 0, 20, 0)],
+          ),
+        ),
       );
-      expect(find.byKey(const Key('override-extra-hours-row')), findsOneWidget);
-      expect(
-        find.byKey(const Key('override-extra-hours-remove')),
-        findsNothing,
-      );
+      expect(find.byType(IntervalEditor), findsOneWidget);
+      expect(find.byType(DiscreteTimesEditor), findsNothing);
+      expect(find.byKey(const Key('override-extra-hours-row')), findsNothing);
+      await _drainKeepAliveTimers(tester);
     });
 
-    testWidgets('no bookings → previews (empty set) then DELETEs directly', (
-      WidgetTester tester,
+    testWidgets('merged EXPLICIT prefill renders the times editor', (
+      tester,
     ) async {
-      final _MockScheduleRepository repo = _MockScheduleRepository();
-      when(
-        () => repo.previewExtraHoursConflicts(
-          any(),
-          explicitTimes: any(named: 'explicitTimes'),
+      final repo = _happyRepo();
+      await _pumpSheet(
+        tester,
+        repo: repo,
+        seed: DayHoursSeed.of(
+          _extrasDay(
+            source: EffectiveSource.overrideDayOff,
+            merged: <WorkInterval>[_interval(18, 0, 19, 0)],
+            mergedTimes: <TimeOfDay>[_t(18, 0), _t(19, 0)],
+          ),
         ),
-      ).thenAnswer((_) async => _noConflicts);
+      );
+      expect(find.byType(DiscreteTimesEditor), findsOneWidget);
+      expect(find.byKey(const Key('override-chip-18:00')), findsOneWidget);
+      expect(find.byKey(const Key('override-chip-19:00')), findsOneWidget);
+      await _drainKeepAliveTimers(tester);
+    });
+
+    testWidgets(
+      'save: preview + PUT both carry replaceExtraHours; no conflict → '
+      'cancelOverlapping false, one write',
+      (tester) async {
+        final repo = _happyRepo();
+        await _pumpSheet(
+          tester,
+          repo: repo,
+          seed: DayHoursSeed.of(
+            _extrasDay(
+              base: <WorkInterval>[_interval(9, 0, 13, 0)],
+              merged: <WorkInterval>[_interval(9, 0, 20, 0)],
+            ),
+          ),
+        );
+        await _tapSave(tester);
+
+        final ScheduleOverride preview =
+            verify(() => repo.previewConflicts(captureAny())).captured.single
+                as ScheduleOverride;
+        expect(preview.replaceExtraHours, isTrue);
+        final List<dynamic> put = verify(
+          () => repo.putOverride(
+            captureAny(),
+            cancelOverlapping: captureAny(named: 'cancelOverlapping'),
+          ),
+        ).captured;
+        expect((put[0] as ScheduleOverride).replaceExtraHours, isTrue);
+        expect(put[1], isFalse);
+        await _drainKeepAliveTimers(tester);
+      },
+    );
+
+    testWidgets('conflict → dialog → confirm → PUT with cancelOverlapping', (
+      tester,
+    ) async {
+      final repo = _happyRepo();
       when(
-        () => repo.removeExtraHours(
-          any(),
-          cancelOverlapping: any(named: 'cancelOverlapping'),
+        () => repo.previewConflicts(any()),
+      ).thenAnswer((_) async => _oneConflict());
+      await _pumpSheet(
+        tester,
+        repo: repo,
+        seed: DayHoursSeed.of(
+          _extrasDay(merged: <WorkInterval>[_interval(9, 0, 12, 0)]),
         ),
-      ).thenAnswer((_) async {});
-      await _pumpSheet(tester, repo: repo, extra: extra);
-      await tester.tap(find.byKey(const Key('override-extra-hours-remove')));
-      await tester.pumpAndSettle();
-      verify(
-        () => repo.previewExtraHoursConflicts(_date, explicitTimes: false),
-      ).called(1);
-      verify(() => repo.removeExtraHours(_date)).called(1);
-      expect(find.byKey(const Key('day-off-conflict-dialog')), findsNothing);
+      );
+      await _tapSave(tester);
+      expect(find.byKey(const Key('day-off-conflict-dialog')), findsOneWidget);
       verifyNever(
         () => repo.putOverride(
           any(),
           cancelOverlapping: any(named: 'cancelOverlapping'),
         ),
       );
-    });
-
-    testWidgets('bookings inside → dialog → DELETE with cancelOverlapping', (
-      WidgetTester tester,
-    ) async {
-      final _MockScheduleRepository repo = _MockScheduleRepository();
-      when(
-        () => repo.previewExtraHoursConflicts(
-          any(),
-          explicitTimes: any(named: 'explicitTimes'),
-        ),
-      ).thenAnswer((_) async => _oneConflict());
-      when(
-        () => repo.removeExtraHours(
-          any(),
-          cancelOverlapping: any(named: 'cancelOverlapping'),
-        ),
-      ).thenAnswer((_) async {});
-      await _pumpSheet(tester, repo: repo, extra: extra);
-      await tester.tap(find.byKey(const Key('override-extra-hours-remove')));
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('day-off-conflict-dialog')), findsOneWidget);
-      verifyNever(
-        () => repo.removeExtraHours(
-          any(),
-          cancelOverlapping: any(named: 'cancelOverlapping'),
-        ),
-      );
       await tester.tap(find.byKey(const Key('day-off-conflict-confirm')));
       await tester.pumpAndSettle();
-      verify(
-        () => repo.removeExtraHours(_date, cancelOverlapping: true),
-      ).called(1);
+      final List<dynamic> put = verify(
+        () => repo.putOverride(
+          captureAny(),
+          cancelOverlapping: captureAny(named: 'cancelOverlapping'),
+        ),
+      ).captured;
+      expect((put[0] as ScheduleOverride).replaceExtraHours, isTrue);
+      expect(put[1], isTrue);
+      await _drainKeepAliveTimers(tester);
     });
 
-    testWidgets('keeping the extras at the dialog writes nothing', (
-      WidgetTester tester,
+    testWidgets('date without extras: no replaceExtraHours on preview or PUT', (
+      tester,
     ) async {
-      final _MockScheduleRepository repo = _MockScheduleRepository();
-      when(
-        () => repo.previewExtraHoursConflicts(
-          any(),
-          explicitTimes: any(named: 'explicitTimes'),
+      final repo = _happyRepo();
+      await _pumpSheet(tester, repo: repo);
+      await _tapSave(tester);
+      final ScheduleOverride preview =
+          verify(() => repo.previewConflicts(captureAny())).captured.single
+              as ScheduleOverride;
+      expect(preview.replaceExtraHours, isFalse);
+      final List<dynamic> put = verify(
+        () => repo.putOverride(
+          captureAny(),
+          cancelOverlapping: captureAny(named: 'cancelOverlapping'),
         ),
-      ).thenAnswer((_) async => _oneConflict());
-      await _pumpSheet(tester, repo: repo, extra: extra);
-      await tester.tap(find.byKey(const Key('override-extra-hours-remove')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('day-off-conflict-keep')));
-      await tester.pumpAndSettle();
-      verifyNever(
-        () => repo.removeExtraHours(
-          any(),
-          cancelOverlapping: any(named: 'cancelOverlapping'),
-        ),
-      );
-      expect(find.byKey(const Key('override-extra-hours-row')), findsOneWidget);
+      ).captured;
+      expect((put[0] as ScheduleOverride).replaceExtraHours, isFalse);
+      await _drainKeepAliveTimers(tester);
     });
 
-    testWidgets(
-      'read-only viewer (SALON_MASTER) sees the row, NOT «Прибрати»',
-      (WidgetTester tester) async {
-        await _pumpSheet(
-          tester,
-          repo: _MockScheduleRepository(),
-          extra: extra,
-          authNotifier: _SalonMasterAuthNotifier.new,
-        );
-        expect(
-          find.byKey(const Key('day-hours-sheet-read-only-notice')),
-          findsOneWidget,
-        );
-        expect(
-          find.byKey(const Key('override-extra-hours-row')),
-          findsOneWidget,
-        );
-        expect(
-          find.byKey(const Key('override-extra-hours-remove')),
-          findsNothing,
-        );
-      },
-    );
-
-    testWidgets('409 on the confirmed DELETE re-previews + re-confirms first', (
-      WidgetTester tester,
+    testWidgets('«Вихідний» on an extras date → DAY_OFF without the flag', (
+      tester,
     ) async {
-      final _MockScheduleRepository repo = _MockScheduleRepository();
-      int previewCalls = 0;
-      when(
-        () => repo.previewExtraHoursConflicts(
-          any(),
-          explicitTimes: any(named: 'explicitTimes'),
+      final repo = _happyRepo();
+      await _pumpSheet(
+        tester,
+        repo: repo,
+        seed: DayHoursSeed.of(
+          _extrasDay(merged: <WorkInterval>[_interval(9, 0, 12, 0)]),
         ),
-      ).thenAnswer((_) async {
-        previewCalls++;
-        return _oneConflict();
-      });
-      int deleteCalls = 0;
-      when(
-        () => repo.removeExtraHours(
-          any(),
-          cancelOverlapping: any(named: 'cancelOverlapping'),
-        ),
-      ).thenAnswer((_) async {
-        deleteCalls++;
-        if (deleteCalls == 1) throw const ConflictFailure();
-      });
-      await _pumpSheet(tester, repo: repo, extra: extra);
-      await tester.tap(find.byKey(const Key('override-extra-hours-remove')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('day-off-conflict-confirm')));
-      await tester.pumpAndSettle();
-
-      // First DELETE 409'd: fresh preview + dialog, no silent re-send.
-      expect(find.byKey(const Key('day-off-conflict-dialog')), findsOneWidget);
-      expect(previewCalls, 2);
-      expect(deleteCalls, 1);
-
-      await tester.tap(find.byKey(const Key('day-off-conflict-confirm')));
-      await tester.pumpAndSettle();
-      expect(deleteCalls, 2);
-      verify(
-        () => repo.removeExtraHours(_date, cancelOverlapping: true),
-      ).called(2);
-    });
-
-    testWidgets('429 on DELETE shows the Retry-After snack, sheet stays', (
-      WidgetTester tester,
-    ) async {
-      final _MockScheduleRepository repo = _MockScheduleRepository();
-      when(
-        () => repo.previewExtraHoursConflicts(
-          any(),
-          explicitTimes: any(named: 'explicitTimes'),
-        ),
-      ).thenAnswer((_) async => _noConflicts);
-      when(
-        () => repo.removeExtraHours(
-          any(),
-          cancelOverlapping: any(named: 'cancelOverlapping'),
-        ),
-      ).thenThrow(
-        const ScheduleOverrideRateLimitedFailure(retryAfterSeconds: 42),
       );
-      await _pumpSheet(tester, repo: repo, extra: extra);
-      await tester.tap(find.byKey(const Key('override-extra-hours-remove')));
+      await tester.tap(find.byKey(const Key('override-mode-dayoff')));
       await tester.pumpAndSettle();
-      final AppLocalizations l10n = AppLocalizations.of(
-        tester.element(find.byKey(const Key('override-extra-hours-row'))),
-      );
-      expect(
-        find.text(l10n.scheduleOverrideErrRateLimited(42)),
-        findsOneWidget,
-      );
-      expect(find.byKey(const Key('override-extra-hours-row')), findsOneWidget);
-      verify(() => repo.removeExtraHours(_date)).called(1);
+      await _tapSave(tester);
+      final ScheduleOverride put =
+          verify(
+                () => repo.putOverride(
+                  captureAny(),
+                  cancelOverlapping: any(named: 'cancelOverlapping'),
+                ),
+              ).captured.single
+              as ScheduleOverride;
+      expect(put.kind, OverrideKind.dayOff);
+      expect(put.replaceExtraHours, isFalse);
+      await _drainKeepAliveTimers(tester);
     });
   });
 }

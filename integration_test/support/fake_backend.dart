@@ -1607,6 +1607,177 @@ final class FakeBackend {
     'windowEnd': null,
   };
 
+  /// M563 rev. 2 — one `EffectiveDayResponse` for an EXPLICIT_TIMES date that
+  /// carries BASE [baseTimes] plus EXTRA explicit [extraTimes], shaped exactly
+  /// like the real backend: `intervals` / `availableIntervals` hold the derived
+  /// `[min..max]` display window of the times (NOT empty) AND `times` /
+  /// `availableTimes` hold the declared starts; `extra` is the separate extras
+  /// block. With no [baseTimes] the base is `NO_SCHEDULE` (`intervals: []`).
+  /// Feed it to [seedEffectiveSchedule].
+  static Map<String, dynamic> seedEffectiveScheduleDayWithExtraTimes(
+    DateTime date, {
+    List<String> baseTimes = const <String>[],
+    List<String> extraTimes = const <String>[],
+  }) {
+    final List<String> merged = <String>{...baseTimes, ...extraTimes}.toList()
+      ..sort();
+    return <String, dynamic>{
+      'date': _isoDate(date),
+      'source': baseTimes.isEmpty ? 'NO_SCHEDULE' : 'TEMPLATE',
+      'intervals': _derivedWindow(baseTimes),
+      'times': baseTimes,
+      'windowStart': null,
+      'windowEnd': null,
+      'extra': extraTimes.isEmpty
+          ? null
+          : <String, dynamic>{
+              'mode': 'EXPLICIT_TIMES',
+              'intervals': const <dynamic>[],
+              'times': extraTimes,
+              'empty': false,
+            },
+      'availableIntervals': _derivedWindow(merged),
+      'availableTimes': merged,
+    };
+  }
+
+  /// The derived `[min..max]` window the backend projects for declared [times]
+  /// (sorted `HH:MM:SS`); empty for no times.
+  static List<Map<String, dynamic>> _derivedWindow(List<String> times) {
+    if (times.isEmpty) return const <Map<String, dynamic>>[];
+    final List<String> sorted = List<String>.of(times)..sort();
+    return <Map<String, dynamic>>[
+      <String, dynamic>{'startTime': sorted.first, 'endTime': sorted.last},
+    ];
+  }
+
+  /// M563 rev. 2 — what the real server does for `PUT /overrides/{date}` with
+  /// `replaceExtraHours: true`: the date becomes the CUSTOM_HOURS override of
+  /// the request alone and the date's extras are gone. Rewrites the seeded
+  /// [seedEffectiveSchedule] entry of [iso] so the next effective read shows it.
+  void _applyReplacedDay(String iso, Map<String, dynamic> body) {
+    final List<Map<String, dynamic>>? seeded = _effectiveScheduleOverride;
+    if (seeded == null) return;
+    String hms(Object? t) {
+      final String v = '$t';
+      return v.length == 5 ? '$v:00' : v;
+    }
+
+    final bool explicit = body['mode'] == 'EXPLICIT_TIMES';
+    final List<String> times = <String>[
+      if (explicit)
+        for (final dynamic t in body['times'] as List<dynamic>? ?? <dynamic>[])
+          hms(t),
+    ]..sort();
+    final List<Map<String, dynamic>> intervals = explicit
+        ? _derivedWindow(times)
+        : <Map<String, dynamic>>[
+            for (final dynamic i
+                in body['intervals'] as List<dynamic>? ?? <dynamic>[])
+              <String, dynamic>{
+                'startTime': hms((i as Map<String, dynamic>)['startTime']),
+                'endTime': hms(i['endTime']),
+              },
+          ];
+    final Map<String, dynamic> replaced = <String, dynamic>{
+      'date': iso,
+      'source': 'OVERRIDE_CUSTOM',
+      'intervals': intervals,
+      'times': times,
+      'windowStart': null,
+      'windowEnd': null,
+      'extra': null,
+      'availableIntervals': intervals,
+      'availableTimes': times,
+    };
+    _effectiveScheduleOverride = <Map<String, dynamic>>[
+      for (final Map<String, dynamic> d in seeded)
+        if (d['date'] == iso) replaced else d,
+    ];
+  }
+
+  /// M563 rev. 2 — what the real server does for an UNFLAGGED
+  /// `PUT /overrides/{date}` on a date that has seeded extras: SCH-47 — a
+  /// CUSTOM_HOURS write keeps the extras (the new base is merged with them); a
+  /// DAY_OFF write removes them. Dates without seeded extras are untouched.
+  void _applyUnflaggedOverride(String iso, Map<String, dynamic> body) {
+    final List<Map<String, dynamic>>? seeded = _effectiveScheduleOverride;
+    if (seeded == null) return;
+    Map<String, dynamic>? current;
+    for (final Map<String, dynamic> d in seeded) {
+      if (d['date'] == iso) current = d;
+    }
+    final Map<String, dynamic>? extra =
+        current?['extra'] as Map<String, dynamic>?;
+    if (current == null || extra == null) return;
+    String hms(Object? t) {
+      final String v = '$t';
+      return v.length == 5 ? '$v:00' : v;
+    }
+
+    List<Map<String, dynamic>> ivs(Object? raw) => <Map<String, dynamic>>[
+      for (final dynamic i in raw as List<dynamic>? ?? <dynamic>[])
+        <String, dynamic>{
+          'startTime': hms((i as Map<String, dynamic>)['startTime']),
+          'endTime': hms(i['endTime']),
+        },
+    ];
+    List<String> tms(Object? raw) => <String>[
+      for (final dynamic t in raw as List<dynamic>? ?? <dynamic>[]) hms(t),
+    ];
+
+    final Map<String, dynamic> next;
+    if (body['kind'] == 'DAY_OFF') {
+      next = <String, dynamic>{
+        'date': iso,
+        'source': 'OVERRIDE_DAY_OFF',
+        'intervals': const <dynamic>[],
+        'times': const <dynamic>[],
+        'windowStart': null,
+        'windowEnd': null,
+        'extra': null,
+        'availableIntervals': const <dynamic>[],
+        'availableTimes': const <dynamic>[],
+      };
+    } else {
+      final bool explicit = body['mode'] == 'EXPLICIT_TIMES';
+      final List<String> baseTimes = explicit
+          ? (tms(body['times'])..sort())
+          : <String>[];
+      final List<Map<String, dynamic>> baseIvs = explicit
+          ? _derivedWindow(baseTimes)
+          : ivs(body['intervals']);
+      final List<String> extraTimes = tms(extra['times']);
+      final List<String> mergedTimes = <String>{
+        ...baseTimes,
+        ...extraTimes,
+      }.toList()..sort();
+      final List<Map<String, dynamic>> mergedIvs = mergedTimes.isNotEmpty
+          ? _derivedWindow(mergedTimes)
+          : (<Map<String, dynamic>>[...baseIvs, ...ivs(extra['intervals'])]
+              ..sort(
+                (a, b) => (a['startTime'] as String).compareTo(
+                  b['startTime'] as String,
+                ),
+              ));
+      next = <String, dynamic>{
+        'date': iso,
+        'source': 'OVERRIDE_CUSTOM',
+        'intervals': baseIvs,
+        'times': baseTimes,
+        'windowStart': null,
+        'windowEnd': null,
+        'extra': extra,
+        'availableIntervals': mergedIvs,
+        'availableTimes': mergedTimes,
+      };
+    }
+    _effectiveScheduleOverride = <Map<String, dynamic>>[
+      for (final Map<String, dynamic> d in seeded)
+        if (d['date'] == iso) next else d,
+    ];
+  }
+
   /// Reseeds the weekly schedule so MONDAY carries a STORED WORKING WINDOW
   /// (`windowStart`/`windowEnd`, added to the contract 2026-07-27).
   ///
@@ -4034,27 +4205,6 @@ final class FakeBackend {
   /// The `{date}` path segment of the most recent `/add` call.
   String? lastExtraHoursAddDate;
 
-  /// M563 — seeds extra hours on a [noScheduleDates] [day] (INTERVAL windows),
-  /// so the provider's effective schedule answers `NO_SCHEDULE` base + `extra`
-  /// from the first read. Call [seedNoScheduleDays] for the same day too.
-  void seedExtraHours(DateTime day, List<(String start, String end)> windows) =>
-      _extraHoursByDate[_isoDate(day)] = windows;
-
-  /// M563 — rows `POST …/extra-hours/conflicts` answers (bookings inside the
-  /// extras). Empty (default) = no conflicts. Wire shape = `conflictPreviewRows`.
-  List<Map<String, dynamic>> extraHoursConflictRows = <Map<String, dynamic>>[];
-
-  /// M563 — `POST …/extra-hours/conflicts` call count + last body
-  /// (`{date, mode, intervals, times}`).
-  int extraHoursPreviewCalls = 0;
-  Map<String, dynamic>? lastExtraHoursPreviewBody;
-
-  /// M563 — `DELETE …/extra-hours/{date}` call count, the `cancelOverlapping`
-  /// query of EACH call in order, and the last `{date}` segment.
-  int extraHoursDeleteCalls = 0;
-  final List<String?> extraHoursDeleteCancelOverlapping = <String?>[];
-  String? lastExtraHoursDeleteDate;
-
   /// Extras added per date (INTERVAL windows only) — what the effective
   /// schedule, working-days and slots answers merge in afterwards.
   final Map<String, List<(String start, String end)>> _extraHoursByDate =
@@ -4260,6 +4410,14 @@ final class FakeBackend {
   /// The most recent override PUT body — `{ date, kind, mode?, intervals?,
   /// times? }`. Lets a test assert the override the editor serialised.
   Map<String, dynamic>? lastOverrideBody;
+
+  /// Every override PUT body in call order (M563 rev. 2 — lets a flow assert
+  /// the presence / absence of `replaceExtraHours` per write).
+  final List<Map<String, dynamic>> overrideBodies = <Map<String, dynamic>>[];
+
+  /// Every `POST …/overrides/conflicts` body in call order (M563 rev. 2).
+  final List<Map<String, dynamic>> conflictQueryBodies =
+      <Map<String, dynamic>>[];
 
   // ── Override booking-conflict preview telemetry (2026-07-26 design) ────────
   /// `POST /api/v1/masters/{masterId}/overrides/conflicts` call count.
@@ -10902,6 +11060,18 @@ final class FakeBackend {
           putOverrideCalls++;
           final body = _decodeBody(req.data);
           lastOverrideBody = body;
+          overrideBodies.add(body);
+          if (body['replaceExtraHours'] == true) {
+            final RegExpMatch? dm = RegExp(
+              r'(\d{4}-\d{2}-\d{2})$',
+            ).firstMatch(req.path);
+            if (dm != null) _applyReplacedDay(dm.group(1)!, body);
+          } else {
+            final RegExpMatch? dm = RegExp(
+              r'(\d{4}-\d{2}-\d{2})$',
+            ).firstMatch(req.path);
+            if (dm != null) _applyUnflaggedOverride(dm.group(1)!, body);
+          }
           // 2026-07-26 booking-conflict design: a confirmed write carries
           // `cancelOverlapping: true` — the real backend then atomically
           // declines every conflicting CONFIRMED booking with the write. The
@@ -10957,49 +11127,6 @@ final class FakeBackend {
           return _ok(_noScheduleDayJson(iso));
         }),
         request: const Request(method: RequestMethods.post, data: Matchers.any),
-      );
-    }
-
-    // POST /api/v1/masters/{masterId}/extra-hours/conflicts (B561, M563) —
-    // read-only preview of the bookings an extras REMOVAL would strand; always
-    // the full-body shape `OverrideConflictPreviewResponse`.
-    for (final masterId in <String>['me', 'user-master-1']) {
-      _adapter.onRoute(
-        '/api/v1/masters/$masterId/extra-hours/conflicts',
-        (server) => server.replyCallback(200, (req) {
-          extraHoursPreviewCalls++;
-          lastExtraHoursPreviewBody = _decodeBody(req.data);
-          return _ok(<String, dynamic>{
-            'conflicts': extraHoursConflictRows,
-            'totalCount': extraHoursConflictRows.length,
-            'truncated': false,
-            'scanTruncated': false,
-          });
-        }),
-        request: const Request(method: RequestMethods.post, data: Matchers.any),
-      );
-
-      // DELETE /api/v1/masters/{masterId}/extra-hours/{date}?cancelOverlapping=
-      // → 204; the date's extras are gone from every later effective read.
-      _adapter.onRoute(
-        RegExp(
-          '/api/v1/masters/$masterId/extra-hours/'
-          r'\d{4}-\d{2}-\d{2}$',
-        ),
-        (server) => server.replyCallback(204, (req) {
-          extraHoursDeleteCalls++;
-          extraHoursDeleteCancelOverlapping.add(
-            req.queryParameters['cancelOverlapping']?.toString(),
-          );
-          final RegExpMatch? m = RegExp(
-            r'(\d{4}-\d{2}-\d{2})$',
-          ).firstMatch(req.path);
-          final String iso = m!.group(1)!;
-          lastExtraHoursDeleteDate = iso;
-          _extraHoursByDate.remove(iso);
-          return null;
-        }),
-        request: const Request(method: RequestMethods.delete),
       );
     }
 
@@ -11067,6 +11194,7 @@ final class FakeBackend {
         (server) => server.replyCallback(200, (req) {
           previewConflictsCalls++;
           lastConflictQueryBody = _decodeBody(req.data);
+          conflictQueryBodies.add(lastConflictQueryBody!);
           return _ok(<String, dynamic>{
             'conflicts': conflictPreviewRows,
             'totalCount': conflictPreviewRows.length,

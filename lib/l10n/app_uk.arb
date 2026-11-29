@@ -7956,23 +7956,5 @@
   "@scheduleOverrideMasterSubtitle": {
     "description": "M559 — add-hours editor subtitle on a salon master: whose schedule is edited.",
     "placeholders": {"masterName": {"type": "String", "example": "Олена Кравець"}}
-  },
-  "scheduleExtraHoursMarker": "+ додаткові години",
-  "@scheduleExtraHoursMarker": {"description": "M563 — marker on a date that carries extra hours (calendar day detail, week header semantics)."},
-  "masterWeekHoursWithExtra": "{hours} +",
-  "@masterWeekHoursWithExtra": {
-    "description": "M563 — week column header hours line on a date with extra hours: the hours text plus a trailing «+».",
-    "placeholders": {"hours": {"type": "String", "example": "9:00–18:00"}}
-  },
-  "scheduleExtraHoursRowLabel": "Додаткові години: {hours}",
-  "@scheduleExtraHoursRowLabel": {
-    "description": "M563 — read-only row in the per-date editor listing the date's extra hours.",
-    "placeholders": {"hours": {"type": "String", "example": "18:00–19:30"}}
-  },
-  "scheduleExtraHoursRemove": "Прибрати",
-  "@scheduleExtraHoursRemove": {"description": "M563 — quiet action on the extra-hours row of the per-date editor."},
-  "scheduleExtraHoursRemoveFailed": "Не вдалося прибрати додаткові години. Спробуйте ще раз.",
-  "@scheduleExtraHoursRemoveFailed": {"description": "M563 — inline error when removing extra hours fails."},
-  "dayOffConflictSublineExtraHours": "Додаткові години · {date}",
-  "@dayOffConflictSublineExtraHours": {"description": "M563 — day-off-conflict dialog subline when a date's extra hours are removed.", "placeholders": {"date": {"type": "String"}}}
+  }
 }

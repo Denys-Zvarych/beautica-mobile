@@ -294,19 +294,6 @@ class _EmptyScheduleRepository implements ScheduleRepository {
     List<TimeOfDay> times = const <TimeOfDay>[],
   }) => throw UnimplementedError('addExtraHours');
 
-  // M563 — the extra-hours removal is never exercised by this fake.
-  @override
-  Future<OverrideConflictCheck> previewExtraHoursConflicts(
-    DateTime date, {
-    required bool explicitTimes,
-  }) => throw UnimplementedError('previewExtraHoursConflicts');
-
-  @override
-  Future<void> removeExtraHours(
-    DateTime date, {
-    bool cancelOverlapping = false,
-  }) => throw UnimplementedError('removeExtraHours');
-
   @override
   Future<List<EffectiveDay>> effectiveSchedule(DateTime from, DateTime to) =>
       Future<List<EffectiveDay>>.value(const <EffectiveDay>[]);

@@ -689,12 +689,3 @@ lib/src/model/working_hours_request.dart
 lib/src/model/working_hours_response.dart
 lib/src/serializers.dart
 pubspec.yaml
-test/add_extra_hours_request_test.dart
-test/api_response_effective_day_response_test.dart
-test/api_response_extra_hours_response_test.dart
-test/api_response_list_extra_hours_response_test.dart
-test/extra_hours_conflict_query_request_test.dart
-test/extra_hours_dto_test.dart
-test/extra_hours_request_test.dart
-test/extra_hours_response_test.dart
-test/master_extra_hours_controller_api_test.dart

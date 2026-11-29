@@ -417,19 +417,6 @@ class _StatefulFakeScheduleRepository implements ScheduleRepository {
     List<TimeOfDay> times = const <TimeOfDay>[],
   }) => throw UnimplementedError('addExtraHours');
 
-  // M563 — the extra-hours removal is never exercised by this fake.
-  @override
-  Future<OverrideConflictCheck> previewExtraHoursConflicts(
-    DateTime date, {
-    required bool explicitTimes,
-  }) => throw UnimplementedError('previewExtraHoursConflicts');
-
-  @override
-  Future<void> removeExtraHours(
-    DateTime date, {
-    bool cancelOverlapping = false,
-  }) => throw UnimplementedError('removeExtraHours');
-
   _StatefulFakeScheduleRepository(this._effective);
 
   /// date-only → the effective day the calendar reads. Mutated by [putOverride]
@@ -538,19 +525,6 @@ class _CountingRangeScheduleRepository implements ScheduleRepository {
     List<TimeOfDay> times = const <TimeOfDay>[],
   }) => throw UnimplementedError('addExtraHours');
 
-  // M563 — the extra-hours removal is never exercised by this fake.
-  @override
-  Future<OverrideConflictCheck> previewExtraHoursConflicts(
-    DateTime date, {
-    required bool explicitTimes,
-  }) => throw UnimplementedError('previewExtraHoursConflicts');
-
-  @override
-  Future<void> removeExtraHours(
-    DateTime date, {
-    bool cancelOverlapping = false,
-  }) => throw UnimplementedError('removeExtraHours');
-
   /// effective-schedule fetch count keyed by the range's `from` (date-only).
   final Map<DateTime, int> effectiveFetchByFrom = <DateTime, int>{};
 
@@ -654,19 +628,6 @@ class _CompleterScheduleRepository implements ScheduleRepository {
     List<WorkInterval> intervals = const <WorkInterval>[],
     List<TimeOfDay> times = const <TimeOfDay>[],
   }) => throw UnimplementedError('addExtraHours');
-
-  // M563 — the extra-hours removal is never exercised by this fake.
-  @override
-  Future<OverrideConflictCheck> previewExtraHoursConflicts(
-    DateTime date, {
-    required bool explicitTimes,
-  }) => throw UnimplementedError('previewExtraHoursConflicts');
-
-  @override
-  Future<void> removeExtraHours(
-    DateTime date, {
-    bool cancelOverlapping = false,
-  }) => throw UnimplementedError('removeExtraHours');
 
   _CompleterScheduleRepository({
     required this.targetDate,
@@ -1396,19 +1357,6 @@ class _MutableDiscreteRepository implements ScheduleRepository {
     List<WorkInterval> intervals = const <WorkInterval>[],
     List<TimeOfDay> times = const <TimeOfDay>[],
   }) => throw UnimplementedError('addExtraHours');
-
-  // M563 — the extra-hours removal is never exercised by this fake.
-  @override
-  Future<OverrideConflictCheck> previewExtraHoursConflicts(
-    DateTime date, {
-    required bool explicitTimes,
-  }) => throw UnimplementedError('previewExtraHoursConflicts');
-
-  @override
-  Future<void> removeExtraHours(
-    DateTime date, {
-    bool cancelOverlapping = false,
-  }) => throw UnimplementedError('removeExtraHours');
 
   _MutableDiscreteRepository(this.target, this.discreteTimes);
 
@@ -2366,83 +2314,191 @@ void main() {
     );
   });
 
-  // ── M563 / SCH-50 — day-detail extra-hours marker ─────────────────────────
+  // ── M563 rev. 2 / SCH-50 — extras render as ordinary hours ────────────────
+  // Fixtures mirror the REAL wire: on an explicit-times day `intervals` /
+  // `availableIntervals` carry the derived [min..max] window AND
+  // `times` / `availableTimes` the declared starts.
 
-  group('MasterScheduleScreen — extra-hours marker (M563)', () {
-    EffectiveDay withExtra(EffectiveDay base) => base.copyWith(
+  group('MasterScheduleScreen — extras look like ordinary hours (M563 r2)', () {
+    // Day off + EXPLICIT extra 09:00 (the user-found bug).
+    EffectiveDay explicitExtra(DateTime d) => EffectiveDay(
+      date: _dateOnly(d),
+      source: EffectiveSource.noSchedule,
+      intervals: const <WorkInterval>[],
+      extra: const EffectiveExtraHours(
+        isExplicitTimes: true,
+        times: <TimeOfDay>[TimeOfDay(hour: 9, minute: 0)],
+      ),
+      availableIntervals: <WorkInterval>[_interval(9, 0, 9, 0)],
+      availableTimes: const <TimeOfDay>[TimeOfDay(hour: 9, minute: 0)],
+    );
+
+    // Base explicit-times day (no extras) with its derived window.
+    EffectiveDay baseExplicit(DateTime d) => EffectiveDay(
+      date: _dateOnly(d),
+      source: EffectiveSource.overrideCustom,
+      intervals: <WorkInterval>[_interval(10, 0, 14, 0)],
+      times: const <TimeOfDay>[
+        TimeOfDay(hour: 10, minute: 0),
+        TimeOfDay(hour: 14, minute: 0),
+      ],
+      availableIntervals: <WorkInterval>[_interval(10, 0, 14, 0)],
+      availableTimes: const <TimeOfDay>[
+        TimeOfDay(hour: 10, minute: 0),
+        TimeOfDay(hour: 14, minute: 0),
+      ],
+    );
+
+    // Interval day: base 09-18 + extra 18-19:30, merged on the wire.
+    EffectiveDay intervalExtra(DateTime d) => EffectiveDay(
+      date: _dateOnly(d),
+      source: EffectiveSource.template,
+      intervals: <WorkInterval>[_interval(9, 0, 18, 0)],
       extra: EffectiveExtraHours(
         isExplicitTimes: false,
         intervals: <WorkInterval>[_interval(18, 0, 19, 30)],
       ),
+      availableIntervals: <WorkInterval>[
+        _interval(9, 0, 18, 0),
+        _interval(18, 0, 19, 30),
+      ],
+      availableTimes: const <TimeOfDay>[],
     );
 
-    testWidgets(
-      'a date with extras shows the marker line; one without does not',
-      (tester) async {
-        final days = _weekWith(
-          todayDay: (d) => withExtra(_working(d)),
-          filler: _working,
-        );
-        await _pump(tester, overrides: _editableData(days));
-        final l10n = _l10n(tester);
-
-        expect(
-          find.byKey(const Key('schedule-day-extra-marker')),
-          findsOneWidget,
-        );
-        expect(
-          find.textContaining(l10n.scheduleExtraHoursMarker),
-          findsWidgets,
-          reason: 'the marker carries the localised «+ extra hours» prefix',
-        );
-        expect(
-          find.byKey(const Key('week-strip-day-extra-dot')),
-          findsOneWidget,
-          reason: 'the strip dot marks the same date',
-        );
-
-        // A neighbouring date WITHOUT extras: marker gone.
-        final DateTime other = _weekStart;
-        await _selectStripDay(tester, other.day);
-        expect(
-          find.byKey(const Key('schedule-day-extra-marker')),
-          findsNothing,
-        );
-      },
-    );
-
-    testWidgets('no extras anywhere: no marker, no strip dot', (tester) async {
-      final days = _weekWith(todayDay: _working, filler: _working);
-      await _pump(tester, overrides: _editableData(days));
-      expect(find.byKey(const Key('schedule-day-extra-marker')), findsNothing);
+    void expectNoExtraAffordance() {
       expect(find.byKey(const Key('week-strip-day-extra-dot')), findsNothing);
+      expect(find.byKey(const Key('schedule-day-extra-marker')), findsNothing);
+      expect(find.byKey(const Key('override-extra-hours-row')), findsNothing);
+      expect(find.textContaining('+'), findsNothing);
+    }
+
+    testWidgets('day off + EXPLICIT extra 09:00: day detail is the discrete '
+        'view with 09:00', (tester) async {
+      await _pump(
+        tester,
+        overrides: _editableData(
+          _weekWith(todayDay: explicitExtra, filler: _working),
+        ),
+      );
+      final AppLocalizations l10n = _l10n(tester);
+
+      expect(
+        find.byKey(const Key('schedule-discrete-chip-09:00')),
+        findsOneWidget,
+        reason: 'THE BUG: an interval grid / day-off banner here',
+      );
+      expect(
+        find.text(l10n.scheduleDiscreteTimesWindowSummary('09:00')),
+        findsOneWidget,
+      );
+      expect(
+        find.text(l10n.scheduleDaySummaryWorking('09:00–09:00')),
+        findsNothing,
+      );
+      expect(find.text(l10n.scheduleDaySummaryUnset), findsNothing);
+      expectNoExtraAffordance();
     });
 
-    testWidgets(
-      'SALON_MASTER (read-only) still sees the marker, with no remove affordance',
-      (tester) async {
-        final days = _weekWith(
-          todayDay: (d) => withExtra(_working(d)),
-          filler: _working,
-        );
-        await _pump(
-          tester,
-          overrides: _withWeekly(UserRole.salonMaster, days, <WeeklySchedule>[
-            _template(),
-          ]),
-        );
-        expect(
-          find.byKey(const Key('schedule-day-extra-marker')),
-          findsOneWidget,
-        );
-        expect(find.byKey(const Key('schedule-day-pencil')), findsNothing);
-        expect(find.byKey(const Key('override-extra-hours-row')), findsNothing);
-        expect(
-          find.byKey(const Key('override-extra-hours-remove')),
-          findsNothing,
-        );
-      },
-    );
+    testWidgets('base explicit-times day with a derived window renders as '
+        'discrete times', (tester) async {
+      await _pump(
+        tester,
+        overrides: _editableData(
+          _weekWith(todayDay: baseExplicit, filler: _working),
+        ),
+      );
+      final AppLocalizations l10n = _l10n(tester);
+
+      expect(
+        find.byKey(const Key('schedule-discrete-chip-10:00')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('schedule-discrete-chip-14:00')),
+        findsOneWidget,
+      );
+      expect(
+        find.text(l10n.scheduleDiscreteTimesWindowSummary('10:00, 14:00')),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('interval extras: the merged hours render as ordinary hours, '
+        'with no marker, dot, «+» or row', (tester) async {
+      await _pump(
+        tester,
+        overrides: _editableData(
+          _weekWith(todayDay: intervalExtra, filler: _working),
+        ),
+      );
+      final AppLocalizations l10n = _l10n(tester);
+
+      // Non-vacuity: the extras' hours ARE on screen (ordinary summary).
+      expect(
+        find.textContaining('19:30'),
+        findsWidgets,
+        reason: 'extras hours must render as ordinary working hours',
+      );
+      expect(
+        find.textContaining(l10n.scheduleDaySummaryWorking('').trim()),
+        findsWidgets,
+      );
+      expectNoExtraAffordance();
+    });
+
+    testWidgets('control: without extras the 19:30 end is absent (the '
+        'finder above is not vacuous)', (tester) async {
+      await _pump(
+        tester,
+        overrides: _editableData(
+          _weekWith(todayDay: _templateWorking, filler: _working),
+        ),
+      );
+      expect(find.textContaining('19:30'), findsNothing);
+    });
+
+    testWidgets('pencil on an interval-extras date: ordinary editor, no extras '
+        'row', (tester) async {
+      final Map<DateTime, EffectiveDay> eff = <DateTime, EffectiveDay>{
+        for (int i = 0; i < 7; i++)
+          _dateOnly(_weekStart.add(Duration(days: i))): intervalExtra(
+            _weekStart.add(Duration(days: i)),
+          ),
+      };
+      await _pumpWithStatefulRepo(tester, eff);
+
+      await tester.tap(find.byKey(const Key('schedule-day-pencil')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('override-save')), findsOneWidget);
+      expect(find.byKey(const Key('override-extra-hours-row')), findsNothing);
+      expect(
+        find.byKey(const Key('override-extra-hours-remove')),
+        findsNothing,
+      );
+      await _drainKeepAliveTimers(tester);
+    });
+
+    testWidgets('pencil on a day-off + EXPLICIT-extra date: opens the times '
+        'editor with 09:00 (the user-found bug)', (tester) async {
+      final Map<DateTime, EffectiveDay> eff = <DateTime, EffectiveDay>{
+        for (int i = 0; i < 7; i++)
+          _dateOnly(_weekStart.add(Duration(days: i))): explicitExtra(
+            _weekStart.add(Duration(days: i)),
+          ),
+      };
+      await _pumpWithStatefulRepo(tester, eff);
+
+      await tester.tap(find.byKey(const Key('schedule-day-pencil')));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const Key('override-chip-09:00')),
+        findsOneWidget,
+        reason: 'merged explicit extras must open the declared-times editor',
+      );
+      await _drainKeepAliveTimers(tester);
+    });
   });
 
   // ── Role-based read-only gating (OQ-2) ────────────────────────────────────
@@ -5685,6 +5741,39 @@ Future<ProviderContainer> _pumpOverrideFlow(
 /// any frame the disposal scheduled. Add this at the END of any test that pumps
 /// the screen over the real notifiers; it does NOT touch the screen's content,
 /// so it cannot weaken the behavioural assertions made before it.
+/// Pumps the screen over a stateful fake repository serving [effective]
+/// (so the day-override sheet can open through the real pencil).
+Future<void> _pumpWithStatefulRepo(
+  WidgetTester tester,
+  Map<DateTime, EffectiveDay> effective,
+) async {
+  final ProviderContainer container = ProviderContainer(
+    retry: beauticaProviderRetry,
+    overrides: <Object>[
+      authProvider.overrideWith(() => _FixedAuth(UserRole.independentMaster)),
+      ownScheduleScopeProvider.overrideWithValue(
+        const ScheduleScope.own(masterId: 'msst-test-master'),
+      ),
+      scheduleRepositoryProvider.overrideWith(
+        (ref, scope) => _StatefulFakeScheduleRepository(effective),
+      ),
+    ].cast(),
+  );
+  addTearDown(container.dispose);
+  await tester.pumpWidget(
+    UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp.router(
+        routerConfig: _router(),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        locale: const Locale('uk'),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
 Future<void> _drainKeepAliveTimers(WidgetTester tester) async {
   await tester.pump(const Duration(minutes: 6)); // > _kRangeCacheTtl (5 min)
   await tester.pumpAndSettle();

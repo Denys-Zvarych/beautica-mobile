@@ -72,13 +72,11 @@ import 'package:beautica_mobile/shared/time/kyiv_day.dart';
 import 'package:beautica_mobile/shared/widgets/salon_notice_card.dart';
 
 import '../application/own_schedule_scope.dart';
-import '../data/schedule_repository.dart'
-    show ScheduleRepository, isExtraModeMismatch;
+import '../data/schedule_repository.dart' show isExtraModeMismatch;
 import '../data/schedule_repository_provider.dart';
 import '../domain/schedule_model.dart';
 import '../domain/schedule_scope.dart';
-import '../domain/weekly_schedule.dart'
-    show EffectiveExtraHours, EffectiveExtraHoursSummary;
+import '../domain/weekly_schedule.dart';
 import 'overrides_notifier.dart';
 import 'overrides_revision_provider.dart';
 import 'schedule_capability.dart';
@@ -98,6 +96,37 @@ enum DayHoursTarget {
   /// cannot make a day off), shows the online-booking note and never runs the
   /// booking-conflict gate (it only adds availability).
   extraHours,
+}
+
+/// What [DayHoursSheet] opens with for one [EffectiveDay] (the screen's
+/// per-date pencil). A date WITH extras (SCH-50) opens on the MERGED day — a
+/// working day (never «Вихідний»), declared-times mode when the merged day has
+/// times, else windows, with no stored base window; a date without extras seeds
+/// from the base day exactly as before.
+class DayHoursSeed {
+  DayHoursSeed.of(EffectiveDay day)
+    : hasExtraHours = day.extra != null,
+      dayOff = day.extra != null
+          ? day.isMergedNonWorking
+          : day.source == EffectiveSource.overrideDayOff,
+      mode =
+          (day.extra != null ? day.isMergedExplicitTimes : day.isExplicitTimes)
+          ? WeekdayMode.explicitTimes
+          : WeekdayMode.interval,
+      intervals = day.extra == null
+          ? day.intervals
+          : (day.isMergedExplicitTimes
+                ? const <WorkInterval>[]
+                : day.mergedIntervals),
+      window = day.extra == null ? day.window : null,
+      times = day.extra == null ? day.times : day.mergedTimes;
+
+  final bool hasExtraHours;
+  final bool dayOff;
+  final WeekdayMode mode;
+  final List<WorkInterval> intervals;
+  final WorkInterval? window;
+  final List<TimeOfDay> times;
 }
 
 /// The per-date override modal bottom sheet.
@@ -125,13 +154,15 @@ class DayHoursSheet extends ConsumerStatefulWidget {
     this.target = DayHoursTarget.override,
     this.masterName,
     this.lockedMode,
-    this.extra,
+    this.hasExtraHours = false,
   });
 
-  /// M563 (additive) — the date's «додаткові години», when it has any. Non-null
-  /// (normal mode only) renders the read-only «Додаткові години: …» row with a
-  /// «Прибрати» action (hidden for a read-only viewer and a past date).
-  final EffectiveExtraHours? extra;
+  /// SCH-50 / B587 (additive) — `true` when the date carries extra hours. The
+  /// caller then seeds the sheet from the MERGED day (base + extras) and a
+  /// CUSTOM_HOURS save asks the server to replace the whole day
+  /// (`replaceExtraHours`), so a removed extra time never comes back. `false`
+  /// (every other caller, every date without extras) changes nothing.
+  final bool hasExtraHours;
 
   /// M559 (additive) — what «Зберегти» writes; default keeps today's override.
   final DayHoursTarget target;
@@ -226,7 +257,7 @@ class DayHoursSheet extends ConsumerStatefulWidget {
     DayHoursTarget target = DayHoursTarget.override,
     String? masterName,
     WeekdayMode? lockedMode,
-    EffectiveExtraHours? extra,
+    bool hasExtraHours = false,
   }) {
     return showModalBottomSheetOnce<DateTime>(
       context: context,
@@ -249,7 +280,7 @@ class DayHoursSheet extends ConsumerStatefulWidget {
         target: target,
         masterName: masterName,
         lockedMode: lockedMode,
-        extra: extra,
+        hasExtraHours: hasExtraHours,
       ),
     );
   }
@@ -420,6 +451,7 @@ class _DayHoursSheetState extends ConsumerState<DayHoursSheet> {
         start: widget.date,
         end: widget.date,
         times: _times,
+        replaceExtraHours: widget.hasExtraHours,
       );
     } else {
       override = ScheduleOverride.custom(
@@ -437,6 +469,7 @@ class _DayHoursSheetState extends ConsumerState<DayHoursSheet> {
         // rule; that rule binds the READ path only. See the EXCEPTION note in
         // `data/schedule_mapper.dart`'s header before restoring `null` here.
         window: _day.window.clone(),
+        replaceExtraHours: widget.hasExtraHours,
       );
     }
 
@@ -643,178 +676,6 @@ class _DayHoursSheetState extends ConsumerState<DayHoursSheet> {
     }
   }
 
-  /// M563 — remove the date's extra hours. Gate (SCH-44): preview via
-  /// `POST /extra-hours/conflicts` (empty set) → [showDayOffConflictDialog]
-  /// when bookings sit inside → `DELETE …?cancelOverlapping=true`; no bookings
-  /// → plain DELETE. Never touches the base override.
-  bool _removeInFlight = false;
-
-  Future<void> _removeExtras() async {
-    final EffectiveExtraHours? extra = widget.extra;
-    if (extra == null || _removeInFlight) return;
-    _removeInFlight = true;
-    try {
-      await _runRemoveExtras(extra);
-    } finally {
-      _removeInFlight = false;
-      if (mounted) _saving = false;
-    }
-  }
-
-  Future<void> _runRemoveExtras(EffectiveExtraHours extra) async {
-    final ScheduleScope scope = _readScope();
-    if (!ref.read(scheduleEditableProvider(scope))) {
-      log('remove extras: blocked — viewer is read-only', name: _tag);
-      return;
-    }
-    final AppLocalizations l10n = AppLocalizations.of(context);
-    // instant-ok: feeds kyivDayOf below, not used as a bare device-day anchor
-    final DateTime now = widget.clock?.call() ?? DateTime.now();
-    if (_isPastDate(now)) {
-      showErrorSnack(context, l10n.schedulePastDayBlocked);
-      return;
-    }
-    final ScheduleRepository repo = ref.read(scheduleRepositoryProvider(scope));
-    int attempt = 0;
-    while (true) {
-      if (mounted) _saving = true;
-      final OverrideConflictCheck check;
-      try {
-        check = await repo.previewExtraHoursConflicts(
-          widget.date,
-          explicitTimes: extra.isExplicitTimes,
-        );
-      } on Failure {
-        if (mounted) _saving = false;
-        if (!mounted) return;
-        final bool? retry = await showDayOffCheckErrorDialog(context);
-        if (retry != true || !mounted) return;
-        continue;
-      }
-      if (mounted) _saving = false;
-      if (!mounted) return;
-
-      bool cancelOverlapping = false;
-      if (check.isNotEmpty) {
-        // The dialog lists client names (PII) — same scoped screen protection
-        // as the override conflict dialog.
-        final ScreenProtectionManager screenProtection = ref.read(
-          screenProtectionProvider,
-        );
-        screenProtection.acquire();
-        final bool? confirmed;
-        try {
-          confirmed = await showDayOffConflictDialog(
-            context,
-            DayOffConflictPreview(
-              kind: DayOffChangeKind.removedExtraHours,
-              from: widget.date,
-              to: widget.date,
-              check: check,
-            ),
-          );
-        } finally {
-          screenProtection.release();
-        }
-        if (confirmed != true || !mounted) return;
-        cancelOverlapping = true;
-      }
-
-      if (mounted) _saving = true;
-      try {
-        await repo.removeExtraHours(
-          widget.date,
-          cancelOverlapping: cancelOverlapping,
-        );
-      } on Failure catch (f) {
-        if (!mounted) return;
-        _saving = false;
-        attempt++;
-        if (f is ConflictFailure && attempt < _kMaxConflictCheckAttempts) {
-          continue;
-        }
-        showErrorSnack(context, f.userMessage(context));
-        return;
-      }
-      if (!mounted) return;
-      ref
-          .read(overridesRevisionProvider(scope).notifier)
-          .bump(ScheduleRange(from: widget.date, to: widget.date));
-      if (cancelOverlapping) {
-        invalidateBookingViewsAfterExternalDecline(
-          ref,
-          check.conflicts.map((OverrideConflict c) => c.bookingId),
-          affectedDates: check.conflicts.map((OverrideConflict c) => c.date),
-        );
-      }
-      dismissOverlay<DateTime>(context, widget.date);
-      return;
-    }
-  }
-
-  /// True when [widget.date] is before Kyiv's today as of [now].
-  bool _isPastDate(DateTime now) {
-    final DateTime today = kyivDayOf(now);
-    final DateTime target = DateTime(
-      widget.date.year,
-      widget.date.month,
-      widget.date.day,
-    );
-    return target.isBefore(today);
-  }
-
-  /// M563 — the read-only «Додаткові години: 18:00–19:30» row with a quiet
-  /// «Прибрати» action (omitted when [canRemove] is false).
-  Widget _extraHoursRow(
-    AppLocalizations l10n,
-    EffectiveExtraHours extra, {
-    required bool canRemove,
-  }) {
-    return Row(
-      key: const Key('override-extra-hours-row'),
-      children: <Widget>[
-        const Icon(
-          Icons.add_alarm_rounded,
-          size: 17,
-          color: BrandColors.accentDeep,
-        ),
-        const SizedBox(width: VelvetSpacing.sm),
-        Expanded(
-          child: Text(
-            l10n.scheduleExtraHoursRowLabel(extra.summary),
-            style: VelvetText.bodyStrong13,
-          ),
-        ),
-        if (canRemove)
-          ValueListenableBuilder<bool>(
-            valueListenable: _savingNotifier,
-            builder: (BuildContext _, bool saving, Widget? _) => Semantics(
-              button: true,
-              label: l10n.scheduleExtraHoursRemove,
-              child: GestureDetector(
-                key: const Key('override-extra-hours-remove'),
-                onTap: saving ? null : _removeExtras,
-                behavior: HitTestBehavior.opaque,
-                child: SizedBox(
-                  height: 44,
-                  child: Center(
-                    child: Text(
-                      l10n.scheduleExtraHoursRemove,
-                      style: VelvetText.link13.copyWith(
-                        color: BrandColors.accentDeep.withValues(
-                          alpha: saving ? 0.4 : 1.0,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-      ],
-    );
-  }
-
   /// Clears the existing override → reverts [date] to the weekly template.
   /// Always allowed (OQ-1) — never gated on bookings.
   Future<void> _clear() async {
@@ -901,7 +762,7 @@ class _DayHoursSheetState extends ConsumerState<DayHoursSheet> {
                 const SizedBox(height: VelvetSpacing.md),
                 _headerRow(l10n),
                 const SizedBox(height: VelvetSpacing.xs),
-                if (!editable) ...<Widget>[
+                if (!editable)
                   // D1 — normal chrome (grabber, header, close button) stays
                   // above; the mode toggle, day editors and save/delete
                   // actions below are omitted entirely for a non-editable
@@ -911,13 +772,8 @@ class _DayHoursSheetState extends ConsumerState<DayHoursSheet> {
                     icon: Icons.lock_outline,
                     title: l10n.scheduleViewOnly,
                     body: l10n.scheduleReadOnlyEditorBody,
-                  ),
-                  if (widget.extra
-                      case final EffectiveExtraHours extra) ...<Widget>[
-                    const SizedBox(height: VelvetSpacing.md),
-                    _extraHoursRow(l10n, extra, canRemove: false),
-                  ],
-                ] else ...<Widget>[
+                  )
+                else ...<Widget>[
                   Text(
                     _isExtra && widget.masterName != null
                         ? l10n.scheduleOverrideMasterSubtitle(
@@ -927,18 +783,6 @@ class _DayHoursSheetState extends ConsumerState<DayHoursSheet> {
                     style: VelvetText.body13,
                   ),
                   const SizedBox(height: VelvetSpacing.lg),
-                  if (widget.extra case final EffectiveExtraHours extra
-                      when !_isExtra) ...<Widget>[
-                    _extraHoursRow(
-                      l10n,
-                      extra,
-                      canRemove: !_isPastDate(
-                        // instant-ok: Kyiv past-date visibility, not a day anchor
-                        widget.clock?.call() ?? DateTime.now(),
-                      ),
-                    ),
-                    const SizedBox(height: VelvetSpacing.lg),
-                  ],
                   // M559 D4 — adding hours cannot make a day off, so the
                   // «Робочі години / Вихідний» toggle is not built at all.
                   if (!_isExtra) ...<Widget>[
