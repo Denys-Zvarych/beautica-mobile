@@ -417,6 +417,19 @@ class _StatefulFakeScheduleRepository implements ScheduleRepository {
     List<TimeOfDay> times = const <TimeOfDay>[],
   }) => throw UnimplementedError('addExtraHours');
 
+  // M563 — the extra-hours removal is never exercised by this fake.
+  @override
+  Future<OverrideConflictCheck> previewExtraHoursConflicts(
+    DateTime date, {
+    required bool explicitTimes,
+  }) => throw UnimplementedError('previewExtraHoursConflicts');
+
+  @override
+  Future<void> removeExtraHours(
+    DateTime date, {
+    bool cancelOverlapping = false,
+  }) => throw UnimplementedError('removeExtraHours');
+
   _StatefulFakeScheduleRepository(this._effective);
 
   /// date-only → the effective day the calendar reads. Mutated by [putOverride]
@@ -525,6 +538,19 @@ class _CountingRangeScheduleRepository implements ScheduleRepository {
     List<TimeOfDay> times = const <TimeOfDay>[],
   }) => throw UnimplementedError('addExtraHours');
 
+  // M563 — the extra-hours removal is never exercised by this fake.
+  @override
+  Future<OverrideConflictCheck> previewExtraHoursConflicts(
+    DateTime date, {
+    required bool explicitTimes,
+  }) => throw UnimplementedError('previewExtraHoursConflicts');
+
+  @override
+  Future<void> removeExtraHours(
+    DateTime date, {
+    bool cancelOverlapping = false,
+  }) => throw UnimplementedError('removeExtraHours');
+
   /// effective-schedule fetch count keyed by the range's `from` (date-only).
   final Map<DateTime, int> effectiveFetchByFrom = <DateTime, int>{};
 
@@ -628,6 +654,19 @@ class _CompleterScheduleRepository implements ScheduleRepository {
     List<WorkInterval> intervals = const <WorkInterval>[],
     List<TimeOfDay> times = const <TimeOfDay>[],
   }) => throw UnimplementedError('addExtraHours');
+
+  // M563 — the extra-hours removal is never exercised by this fake.
+  @override
+  Future<OverrideConflictCheck> previewExtraHoursConflicts(
+    DateTime date, {
+    required bool explicitTimes,
+  }) => throw UnimplementedError('previewExtraHoursConflicts');
+
+  @override
+  Future<void> removeExtraHours(
+    DateTime date, {
+    bool cancelOverlapping = false,
+  }) => throw UnimplementedError('removeExtraHours');
 
   _CompleterScheduleRepository({
     required this.targetDate,
@@ -1357,6 +1396,19 @@ class _MutableDiscreteRepository implements ScheduleRepository {
     List<WorkInterval> intervals = const <WorkInterval>[],
     List<TimeOfDay> times = const <TimeOfDay>[],
   }) => throw UnimplementedError('addExtraHours');
+
+  // M563 — the extra-hours removal is never exercised by this fake.
+  @override
+  Future<OverrideConflictCheck> previewExtraHoursConflicts(
+    DateTime date, {
+    required bool explicitTimes,
+  }) => throw UnimplementedError('previewExtraHoursConflicts');
+
+  @override
+  Future<void> removeExtraHours(
+    DateTime date, {
+    bool cancelOverlapping = false,
+  }) => throw UnimplementedError('removeExtraHours');
 
   _MutableDiscreteRepository(this.target, this.discreteTimes);
 
@@ -2309,6 +2361,85 @@ void main() {
           find.descendant(of: cta, matching: find.byType(InkWell)),
           findsOneWidget,
           reason: 'CTA must use InkWell so its tap wins the arena on device',
+        );
+      },
+    );
+  });
+
+  // ── M563 / SCH-50 — day-detail extra-hours marker ─────────────────────────
+
+  group('MasterScheduleScreen — extra-hours marker (M563)', () {
+    EffectiveDay withExtra(EffectiveDay base) => base.copyWith(
+      extra: EffectiveExtraHours(
+        isExplicitTimes: false,
+        intervals: <WorkInterval>[_interval(18, 0, 19, 30)],
+      ),
+    );
+
+    testWidgets(
+      'a date with extras shows the marker line; one without does not',
+      (tester) async {
+        final days = _weekWith(
+          todayDay: (d) => withExtra(_working(d)),
+          filler: _working,
+        );
+        await _pump(tester, overrides: _editableData(days));
+        final l10n = _l10n(tester);
+
+        expect(
+          find.byKey(const Key('schedule-day-extra-marker')),
+          findsOneWidget,
+        );
+        expect(
+          find.textContaining(l10n.scheduleExtraHoursMarker),
+          findsWidgets,
+          reason: 'the marker carries the localised «+ extra hours» prefix',
+        );
+        expect(
+          find.byKey(const Key('week-strip-day-extra-dot')),
+          findsOneWidget,
+          reason: 'the strip dot marks the same date',
+        );
+
+        // A neighbouring date WITHOUT extras: marker gone.
+        final DateTime other = _weekStart;
+        await _selectStripDay(tester, other.day);
+        expect(
+          find.byKey(const Key('schedule-day-extra-marker')),
+          findsNothing,
+        );
+      },
+    );
+
+    testWidgets('no extras anywhere: no marker, no strip dot', (tester) async {
+      final days = _weekWith(todayDay: _working, filler: _working);
+      await _pump(tester, overrides: _editableData(days));
+      expect(find.byKey(const Key('schedule-day-extra-marker')), findsNothing);
+      expect(find.byKey(const Key('week-strip-day-extra-dot')), findsNothing);
+    });
+
+    testWidgets(
+      'SALON_MASTER (read-only) still sees the marker, with no remove affordance',
+      (tester) async {
+        final days = _weekWith(
+          todayDay: (d) => withExtra(_working(d)),
+          filler: _working,
+        );
+        await _pump(
+          tester,
+          overrides: _withWeekly(UserRole.salonMaster, days, <WeeklySchedule>[
+            _template(),
+          ]),
+        );
+        expect(
+          find.byKey(const Key('schedule-day-extra-marker')),
+          findsOneWidget,
+        );
+        expect(find.byKey(const Key('schedule-day-pencil')), findsNothing);
+        expect(find.byKey(const Key('override-extra-hours-row')), findsNothing);
+        expect(
+          find.byKey(const Key('override-extra-hours-remove')),
+          findsNothing,
         );
       },
     );

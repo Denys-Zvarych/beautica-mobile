@@ -1104,4 +1104,126 @@ void main() {
       verifyZeroInteractions(extraApi);
     });
   });
+
+  group('extra-hours removal — M563', () {
+    late _MockExtraHoursApi extraApi;
+    late HttpScheduleRepository repo;
+    const path = '/api/v1/masters/$_masterId/extra-hours/2026-12-05';
+
+    setUpAll(() {
+      registerFallbackValue(
+        ExtraHoursConflictQueryRequest((b) => b..date = Date(2026, 12, 5)),
+      );
+    });
+
+    setUp(() {
+      extraApi = _MockExtraHoursApi();
+      repo = HttpScheduleRepository(
+        masterApi: _MockMasterControllerApi(),
+        masterId: _masterId,
+        extraHoursApi: extraApi,
+      );
+    });
+
+    test('preview posts an EMPTY set and maps the conflict shape', () async {
+      ExtraHoursConflictQueryRequest? sent;
+      when(
+        () => extraApi.previewExtraHoursConflicts(
+          masterId: any(named: 'masterId'),
+          extraHoursConflictQueryRequest: any(
+            named: 'extraHoursConflictQueryRequest',
+          ),
+        ),
+      ).thenAnswer((Invocation i) async {
+        sent =
+            i.namedArguments[#extraHoursConflictQueryRequest]
+                as ExtraHoursConflictQueryRequest;
+        return Response<ApiResponseOverrideConflictPreviewResponse>(
+          data: ApiResponseOverrideConflictPreviewResponse(
+            (b) => b
+              ..success = true
+              ..data = OverrideConflictPreviewResponse(
+                (r) => r
+                  ..conflicts = ListBuilder<OverrideConflictResponse>()
+                  ..totalCount = 0
+                  ..truncated = false
+                  ..scanTruncated = false,
+              ).toBuilder(),
+          ),
+          requestOptions: RequestOptions(path: path),
+          statusCode: 200,
+        );
+      });
+
+      final OverrideConflictCheck check = await repo.previewExtraHoursConflicts(
+        DateTime(2026, 12, 5),
+        explicitTimes: false,
+      );
+
+      expect(check.isNotEmpty, isFalse);
+      expect(sent?.date, Date(2026, 12, 5));
+      expect(sent?.mode, ExtraHoursConflictQueryRequestModeEnum.INTERVAL);
+      expect(sent?.intervals?.isEmpty ?? true, isTrue);
+      expect(sent?.times?.isEmpty ?? true, isTrue);
+    });
+
+    test('remove sends cancelOverlapping and succeeds on 204', () async {
+      when(
+        () => extraApi.deleteExtraHours(
+          masterId: any(named: 'masterId'),
+          date: any(named: 'date'),
+          cancelOverlapping: any(named: 'cancelOverlapping'),
+        ),
+      ).thenAnswer(
+        (_) async => Response<ApiResponseVoid>(
+          requestOptions: RequestOptions(path: path),
+          statusCode: 204,
+        ),
+      );
+
+      await repo.removeExtraHours(
+        DateTime(2026, 12, 5),
+        cancelOverlapping: true,
+      );
+
+      verify(
+        () => extraApi.deleteExtraHours(
+          masterId: _masterId,
+          date: Date(2026, 12, 5),
+          cancelOverlapping: true,
+        ),
+      ).called(1);
+    });
+
+    test(
+      'remove maps 409 to ConflictFailure and 429 to rate-limited',
+      () async {
+        for (final (int code, Matcher m) in <(int, Matcher)>[
+          (409, isA<ConflictFailure>()),
+          (429, isA<ScheduleOverrideRateLimitedFailure>()),
+        ]) {
+          when(
+            () => extraApi.deleteExtraHours(
+              masterId: any(named: 'masterId'),
+              date: any(named: 'date'),
+              cancelOverlapping: any(named: 'cancelOverlapping'),
+            ),
+          ).thenThrow(
+            DioException(
+              requestOptions: RequestOptions(path: path),
+              type: DioExceptionType.badResponse,
+              response: Response<dynamic>(
+                requestOptions: RequestOptions(path: path),
+                statusCode: code,
+              ),
+            ),
+          );
+          await expectLater(
+            repo.removeExtraHours(DateTime(2026, 12, 5)),
+            throwsA(m),
+          );
+        }
+      },
+    );
+  });
 }

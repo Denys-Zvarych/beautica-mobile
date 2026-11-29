@@ -25,21 +25,28 @@ import 'timeline_hour_ruler.dart';
 /// A minute range `[start, end)` since the column day's Kyiv midnight.
 typedef MinuteRange = ({int start, int end});
 
+/// Sorted-interval cache, one entry per (immutable) [EffectiveDay] instance —
+/// `weekBreaks` (build) and `weekOffBands` (paint) share one sort per day.
+final Expando<List<MinuteRange>> _sortedCache = Expando<List<MinuteRange>>(
+  'weekSortedIntervals',
+);
+
 /// The [schedule]'s intervals, start-sorted (the editors keep them sorted;
-/// this does not trust it).
-List<MinuteRange> _sortedIntervals(EffectiveDay schedule) => <MinuteRange>[
-  for (final WorkInterval w in schedule.intervals)
-    (start: w.startMinutes, end: w.endMinutes),
-]..sort((MinuteRange a, MinuteRange b) => a.start.compareTo(b.start));
+/// this does not trust it). Computed once per [EffectiveDay]; the returned
+/// list is shared and must not be mutated.
+List<MinuteRange> _sortedIntervals(EffectiveDay schedule) =>
+    _sortedCache[schedule] ??= (<MinuteRange>[
+      for (final WorkInterval w in schedule.mergedIntervals)
+        (start: w.startMinutes, end: w.endMinutes),
+    ]..sort((MinuteRange a, MinuteRange b) => a.start.compareTo(b.start)));
 
 /// Whether [schedule] has no working time at all — a day off.
-bool isWeekDayOff(EffectiveDay schedule) =>
-    schedule.intervals.isEmpty && schedule.times.isEmpty;
+bool isWeekDayOff(EffectiveDay schedule) => schedule.isMergedNonWorking;
 
 /// The breaks of an INTERVAL day — the gaps between consecutive intervals.
 /// Empty for a day off and for an EXPLICIT_TIMES day.
 List<MinuteRange> weekBreaks(EffectiveDay schedule) {
-  if (schedule.isExplicitTimes) return const <MinuteRange>[];
+  if (schedule.isMergedExplicitTimes) return const <MinuteRange>[];
   final List<MinuteRange> sorted = _sortedIntervals(schedule);
   final List<MinuteRange> out = <MinuteRange>[];
   int cursor = sorted.isEmpty ? 0 : sorted.first.end;
@@ -63,7 +70,7 @@ List<MinuteRange> weekOffBands(
   int windowEnd,
 ) {
   if (schedule == null) return const <MinuteRange>[];
-  if (schedule.isExplicitTimes || isWeekDayOff(schedule)) {
+  if (schedule.isMergedExplicitTimes || isWeekDayOff(schedule)) {
     return <MinuteRange>[(start: windowStart, end: windowEnd)];
   }
   final List<MinuteRange> out = <MinuteRange>[];
@@ -195,7 +202,7 @@ class WeekColumnPainter extends CustomPainter {
     final double bottom = _y(lastHour * 60);
     final EffectiveDay? s = schedule;
 
-    if (isToday && s != null && !s.isExplicitTimes && !isWeekDayOff(s)) {
+    if (isToday && s != null && !s.isMergedExplicitTimes && !isWeekDayOff(s)) {
       canvas.drawRect(Rect.fromLTRB(0, top, size.width, bottom), _todayWash);
     }
 

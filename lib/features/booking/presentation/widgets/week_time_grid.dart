@@ -479,8 +479,8 @@ class _WeekTimeGridState extends State<WeekTimeGrid> {
     int n = 0;
     for (final WeekDayModel d in widget.days) {
       final EffectiveDay? s = d.schedule;
-      if (s == null || !s.isExplicitTimes) continue;
-      n = math.max(n, d.bookings.length + s.times.length);
+      if (s == null || !s.isMergedExplicitTimes) continue;
+      n = math.max(n, d.bookings.length + s.mergedTimes.length);
     }
     if (n == 0) return 0;
     return WeekTimeGrid.topPad +
@@ -724,13 +724,14 @@ String _shortClock(int minute) =>
 /// `null` when the schedule is not loaded (the line stays empty).
 String? weekDayHoursLabel(AppLocalizations l10n, EffectiveDay? schedule) {
   if (schedule == null) return null;
-  if (schedule.isExplicitTimes) {
-    return l10n.masterWeekCustomTimes(schedule.times.length);
+  if (schedule.isMergedExplicitTimes) {
+    return l10n.masterWeekCustomTimes(schedule.mergedTimes.length);
   }
   if (isWeekDayOff(schedule)) return l10n.salonBookingsColumnDayOff;
-  int start = schedule.intervals.first.startMinutes;
-  int end = schedule.intervals.first.endMinutes;
-  for (final WorkInterval w in schedule.intervals) {
+  final List<WorkInterval> merged = schedule.mergedIntervals;
+  int start = merged.first.startMinutes;
+  int end = merged.first.endMinutes;
+  for (final WorkInterval w in merged) {
     start = math.min(start, w.startMinutes);
     end = math.max(end, w.endMinutes);
   }
@@ -771,7 +772,13 @@ class WeekDayHeader extends StatelessWidget {
     final AppLocalizations l10n = AppLocalizations.of(context);
     final EffectiveDay? s = schedule;
     final bool dayOff = s != null && isWeekDayOff(s);
-    final String? hours = weekDayHoursLabel(l10n, s);
+    final bool hasExtra = s?.extra != null;
+    final String? baseHours = weekDayHoursLabel(l10n, s);
+    // «9:00–18:00 +» — the extra-hours micro-label lives on the existing hours
+    // line, so the fixed header height never grows (SCH-50).
+    final String? hours = baseHours == null || !hasExtra
+        ? baseHours
+        : l10n.masterWeekHoursWithExtra(baseHours);
     final String spoken = semanticsLabel ?? label;
     final Color labelColor = isToday
         ? BrandColors.accentDeep
@@ -780,7 +787,11 @@ class WeekDayHeader extends StatelessWidget {
         : BrandColors.textSecondary;
     return Semantics(
       button: true,
-      label: hours == null ? spoken : '$spoken, $hours',
+      label: hours == null
+          ? spoken
+          : hasExtra
+          ? '$spoken, $baseHours, ${l10n.scheduleExtraHoursMarker}'
+          : '$spoken, $hours',
       excludeSemantics: true,
       child: InkWell(
         onTap: onTap,
@@ -1071,7 +1082,7 @@ class _DayColumn extends StatelessWidget {
         ? null
         : nowListenable;
     final EffectiveDay? schedule = model.schedule;
-    final bool explicit = schedule != null && schedule.isExplicitTimes;
+    final bool explicit = schedule != null && schedule.isMergedExplicitTimes;
     final bool dayOff = schedule != null && isWeekDayOff(schedule);
     // «День» on an EXPLICIT_TIMES day: the shipped declared-time list, not
     // hour-mapped cards (decision D2 — no second layout).
@@ -1142,7 +1153,7 @@ class _DayColumn extends StatelessWidget {
                 right: _sidePad + VelvetSpacing.xs,
                 child: DeclaredTimeCards(
                   key: WeekTimeGrid.declaredListKey(index),
-                  declaredTimes: schedule.times,
+                  declaredTimes: schedule.mergedTimes,
                   bookings: model.bookings,
                   day: model.day,
                   showsAllOccupancy: showsAllOccupancy,
@@ -1155,7 +1166,7 @@ class _DayColumn extends StatelessWidget {
             // is the shipped list's own merge (SCH-18) — never re-derived.
             if (explicit && exactHeight)
               for (final TimeOfDay t in freeTimes.of(
-                schedule.times,
+                schedule.mergedTimes,
                 model.bookings,
                 model.day,
                 showsAllOccupancy: showsAllOccupancy,

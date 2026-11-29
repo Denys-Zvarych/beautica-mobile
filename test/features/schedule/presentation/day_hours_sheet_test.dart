@@ -86,6 +86,21 @@ class _MockBookingRepository extends Mock implements BookingRepository {}
 /// so `bookingsDayProvider` can be read directly in the invalidation test
 /// below without booting the real `AuthNotifier` (which needs a live
 /// SecureStorage/AuthRepository).
+/// SALON_MASTER session — a read-only schedule viewer (Phase 311).
+class _SalonMasterAuthNotifier extends AuthNotifier {
+  @override
+  Future<AuthSession> build() async => const AuthSession.authenticated(
+    user: User(
+      id: 'staff-1',
+      email: 'staff1@beautica.ua',
+      role: UserRole.salonMaster,
+      firstName: 'Іван',
+      lastName: 'Петров',
+    ),
+    accessToken: 'token-2',
+  );
+}
+
 class _StubAuthNotifier extends AuthNotifier {
   @override
   Future<AuthSession> build() async => const AuthSession.authenticated(
@@ -159,6 +174,9 @@ Future<void> _pumpSheet(
   WorkInterval? initialWindow,
   bool hasExistingOverride = false,
   bool initialDayOff = false,
+  EffectiveExtraHours? extra,
+  DateTime Function()? clock,
+  AuthNotifier Function()? authNotifier,
 }) async {
   await tester.pumpWidget(
     ProviderScope(
@@ -170,7 +188,7 @@ Future<void> _pumpSheet(
         // scheduleEditableProvider self-check would resolve `false` (no
         // Authenticated session) and hide every control this suite asserts
         // on. The role-gating cases live in day_hours_sheet_read_only_test.dart.
-        authProvider.overrideWith(_StubAuthNotifier.new),
+        authProvider.overrideWith(authNotifier ?? _StubAuthNotifier.new),
       ].cast(),
       child: MaterialApp(
         localizationsDelegates: AppLocalizations.localizationsDelegates,
@@ -192,7 +210,8 @@ Future<void> _pumpSheet(
                   initialWindow: initialWindow,
                   hasExistingOverride: hasExistingOverride,
                   initialDayOff: initialDayOff,
-                  clock: _testToday,
+                  extra: extra,
+                  clock: clock ?? _testToday,
                 ),
                 child: const Text('open'),
               ),
@@ -2588,6 +2607,244 @@ void addHoursSheetTests() {
       await tester.tap(find.byKey(const Key('override-save')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('override-inline-error')), findsOneWidget);
+    });
+  });
+
+  group('M563 — extra-hours row + «Прибрати»', () {
+    final EffectiveExtraHours extra = EffectiveExtraHours(
+      isExplicitTimes: false,
+      intervals: <WorkInterval>[_interval(18, 0, 19, 30)],
+    );
+
+    testWidgets('shows the read-only row; no row without extras', (
+      WidgetTester tester,
+    ) async {
+      final _MockScheduleRepository repo = _MockScheduleRepository();
+      await _pumpSheet(tester, repo: repo, extra: extra);
+      expect(find.byKey(const Key('override-extra-hours-row')), findsOneWidget);
+      expect(
+        find.text(
+          AppLocalizations.of(
+            tester.element(find.byKey(const Key('override-extra-hours-row'))),
+          ).scheduleExtraHoursRowLabel('18:00–19:30'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('override-extra-hours-remove')),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('no row when the date has no extras', (
+      WidgetTester tester,
+    ) async {
+      await _pumpSheet(tester, repo: _MockScheduleRepository());
+      expect(find.byKey(const Key('override-extra-hours-row')), findsNothing);
+    });
+
+    testWidgets('«Прибрати» is absent on a past date', (
+      WidgetTester tester,
+    ) async {
+      await _pumpSheet(
+        tester,
+        repo: _MockScheduleRepository(),
+        extra: extra,
+        clock: () => asClockInstant(DateTime(2026, 6, 22)),
+      );
+      expect(find.byKey(const Key('override-extra-hours-row')), findsOneWidget);
+      expect(
+        find.byKey(const Key('override-extra-hours-remove')),
+        findsNothing,
+      );
+    });
+
+    testWidgets('no bookings → previews (empty set) then DELETEs directly', (
+      WidgetTester tester,
+    ) async {
+      final _MockScheduleRepository repo = _MockScheduleRepository();
+      when(
+        () => repo.previewExtraHoursConflicts(
+          any(),
+          explicitTimes: any(named: 'explicitTimes'),
+        ),
+      ).thenAnswer((_) async => _noConflicts);
+      when(
+        () => repo.removeExtraHours(
+          any(),
+          cancelOverlapping: any(named: 'cancelOverlapping'),
+        ),
+      ).thenAnswer((_) async {});
+      await _pumpSheet(tester, repo: repo, extra: extra);
+      await tester.tap(find.byKey(const Key('override-extra-hours-remove')));
+      await tester.pumpAndSettle();
+      verify(
+        () => repo.previewExtraHoursConflicts(_date, explicitTimes: false),
+      ).called(1);
+      verify(() => repo.removeExtraHours(_date)).called(1);
+      expect(find.byKey(const Key('day-off-conflict-dialog')), findsNothing);
+      verifyNever(
+        () => repo.putOverride(
+          any(),
+          cancelOverlapping: any(named: 'cancelOverlapping'),
+        ),
+      );
+    });
+
+    testWidgets('bookings inside → dialog → DELETE with cancelOverlapping', (
+      WidgetTester tester,
+    ) async {
+      final _MockScheduleRepository repo = _MockScheduleRepository();
+      when(
+        () => repo.previewExtraHoursConflicts(
+          any(),
+          explicitTimes: any(named: 'explicitTimes'),
+        ),
+      ).thenAnswer((_) async => _oneConflict());
+      when(
+        () => repo.removeExtraHours(
+          any(),
+          cancelOverlapping: any(named: 'cancelOverlapping'),
+        ),
+      ).thenAnswer((_) async {});
+      await _pumpSheet(tester, repo: repo, extra: extra);
+      await tester.tap(find.byKey(const Key('override-extra-hours-remove')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('day-off-conflict-dialog')), findsOneWidget);
+      verifyNever(
+        () => repo.removeExtraHours(
+          any(),
+          cancelOverlapping: any(named: 'cancelOverlapping'),
+        ),
+      );
+      await tester.tap(find.byKey(const Key('day-off-conflict-confirm')));
+      await tester.pumpAndSettle();
+      verify(
+        () => repo.removeExtraHours(_date, cancelOverlapping: true),
+      ).called(1);
+    });
+
+    testWidgets('keeping the extras at the dialog writes nothing', (
+      WidgetTester tester,
+    ) async {
+      final _MockScheduleRepository repo = _MockScheduleRepository();
+      when(
+        () => repo.previewExtraHoursConflicts(
+          any(),
+          explicitTimes: any(named: 'explicitTimes'),
+        ),
+      ).thenAnswer((_) async => _oneConflict());
+      await _pumpSheet(tester, repo: repo, extra: extra);
+      await tester.tap(find.byKey(const Key('override-extra-hours-remove')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('day-off-conflict-keep')));
+      await tester.pumpAndSettle();
+      verifyNever(
+        () => repo.removeExtraHours(
+          any(),
+          cancelOverlapping: any(named: 'cancelOverlapping'),
+        ),
+      );
+      expect(find.byKey(const Key('override-extra-hours-row')), findsOneWidget);
+    });
+
+    testWidgets(
+      'read-only viewer (SALON_MASTER) sees the row, NOT «Прибрати»',
+      (WidgetTester tester) async {
+        await _pumpSheet(
+          tester,
+          repo: _MockScheduleRepository(),
+          extra: extra,
+          authNotifier: _SalonMasterAuthNotifier.new,
+        );
+        expect(
+          find.byKey(const Key('day-hours-sheet-read-only-notice')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('override-extra-hours-row')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('override-extra-hours-remove')),
+          findsNothing,
+        );
+      },
+    );
+
+    testWidgets('409 on the confirmed DELETE re-previews + re-confirms first', (
+      WidgetTester tester,
+    ) async {
+      final _MockScheduleRepository repo = _MockScheduleRepository();
+      int previewCalls = 0;
+      when(
+        () => repo.previewExtraHoursConflicts(
+          any(),
+          explicitTimes: any(named: 'explicitTimes'),
+        ),
+      ).thenAnswer((_) async {
+        previewCalls++;
+        return _oneConflict();
+      });
+      int deleteCalls = 0;
+      when(
+        () => repo.removeExtraHours(
+          any(),
+          cancelOverlapping: any(named: 'cancelOverlapping'),
+        ),
+      ).thenAnswer((_) async {
+        deleteCalls++;
+        if (deleteCalls == 1) throw const ConflictFailure();
+      });
+      await _pumpSheet(tester, repo: repo, extra: extra);
+      await tester.tap(find.byKey(const Key('override-extra-hours-remove')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('day-off-conflict-confirm')));
+      await tester.pumpAndSettle();
+
+      // First DELETE 409'd: fresh preview + dialog, no silent re-send.
+      expect(find.byKey(const Key('day-off-conflict-dialog')), findsOneWidget);
+      expect(previewCalls, 2);
+      expect(deleteCalls, 1);
+
+      await tester.tap(find.byKey(const Key('day-off-conflict-confirm')));
+      await tester.pumpAndSettle();
+      expect(deleteCalls, 2);
+      verify(
+        () => repo.removeExtraHours(_date, cancelOverlapping: true),
+      ).called(2);
+    });
+
+    testWidgets('429 on DELETE shows the Retry-After snack, sheet stays', (
+      WidgetTester tester,
+    ) async {
+      final _MockScheduleRepository repo = _MockScheduleRepository();
+      when(
+        () => repo.previewExtraHoursConflicts(
+          any(),
+          explicitTimes: any(named: 'explicitTimes'),
+        ),
+      ).thenAnswer((_) async => _noConflicts);
+      when(
+        () => repo.removeExtraHours(
+          any(),
+          cancelOverlapping: any(named: 'cancelOverlapping'),
+        ),
+      ).thenThrow(
+        const ScheduleOverrideRateLimitedFailure(retryAfterSeconds: 42),
+      );
+      await _pumpSheet(tester, repo: repo, extra: extra);
+      await tester.tap(find.byKey(const Key('override-extra-hours-remove')));
+      await tester.pumpAndSettle();
+      final AppLocalizations l10n = AppLocalizations.of(
+        tester.element(find.byKey(const Key('override-extra-hours-row'))),
+      );
+      expect(
+        find.text(l10n.scheduleOverrideErrRateLimited(42)),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('override-extra-hours-row')), findsOneWidget);
+      verify(() => repo.removeExtraHours(_date)).called(1);
     });
   });
 }

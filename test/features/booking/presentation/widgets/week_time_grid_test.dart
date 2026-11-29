@@ -15,10 +15,15 @@ import 'package:beautica_mobile/features/booking/domain/bookings_day_state.dart'
     show stableBookingList;
 import 'package:beautica_mobile/features/booking/domain/bookings_week_state.dart';
 import 'package:beautica_mobile/features/booking/domain/week_day_model.dart';
+import 'package:beautica_mobile/features/booking/presentation/widgets/schedule_timeline_window.dart'
+    show scheduleWindowFor;
 import 'package:beautica_mobile/features/booking/presentation/widgets/timeline_hour_ruler.dart';
+import 'package:beautica_mobile/features/booking/presentation/widgets/week_column_painter.dart'
+    show isWeekDayOff, weekOffBands;
 import 'package:beautica_mobile/features/booking/presentation/widgets/week_time_grid.dart';
 import 'package:beautica_mobile/features/schedule/domain/schedule_model.dart';
 import 'package:beautica_mobile/features/schedule/domain/weekly_schedule.dart';
+import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/shared/time/kyiv_day.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -177,6 +182,7 @@ Future<void> _settle(WidgetTester tester) async {
 }
 
 void main() {
+  _m563Tests();
   group('visible columns', () {
     for (final double width in <double>[360, 412]) {
       testWidgets('3 дні: three columns fill the pager at $width dp', (
@@ -1075,4 +1081,162 @@ class _CountingAnimation extends Animation<double>
     statusListeners--;
     super.removeStatusListener(listener);
   }
+}
+
+EffectiveDay _extrasOnlyDay() => EffectiveDay(
+  date: _monday,
+  source: EffectiveSource.noSchedule,
+  intervals: const <WorkInterval>[],
+  extra: EffectiveExtraHours(
+    isExplicitTimes: false,
+    intervals: <WorkInterval>[
+      WorkInterval(
+        start: const TimeOfDay(hour: 18, minute: 0),
+        end: const TimeOfDay(hour: 19, minute: 30),
+      ),
+    ],
+  ),
+  availableIntervals: <WorkInterval>[
+    WorkInterval(
+      start: const TimeOfDay(hour: 18, minute: 0),
+      end: const TimeOfDay(hour: 19, minute: 30),
+    ),
+  ],
+);
+
+void _m563Tests() {
+  group('M563 merged day (extras)', () {
+    test('an extras-only day is a working column with merged shading', () {
+      final EffectiveDay d = _extrasOnlyDay();
+      expect(isWeekDayOff(d), isFalse);
+      final bands = weekOffBands(d, 17 * 60, 20 * 60);
+      expect(bands, hasLength(2));
+      expect(bands.first.end, 18 * 60, reason: 'off before the extras');
+      expect(bands.last.start, 19 * 60 + 30, reason: 'off after the extras');
+    });
+
+    test('the timeline window spans the extras even on a NO_SCHEDULE day', () {
+      final window = scheduleWindowFor(_extrasOnlyDay());
+      expect(window?.firstMinute, 18 * 60);
+      expect(window?.windowEndMinute, 19 * 60 + 30);
+    });
+
+    test('a day without extras is unchanged: still a day off, no window', () {
+      final EffectiveDay d = EffectiveDay(
+        date: _monday,
+        source: EffectiveSource.overrideDayOff,
+        intervals: const <WorkInterval>[],
+      );
+      expect(isWeekDayOff(d), isTrue);
+      expect(scheduleWindowFor(d), isNull);
+    });
+
+    test('the header hour range widens over the extras', () {
+      final EffectiveDay base = EffectiveDay(
+        date: _monday,
+        source: EffectiveSource.template,
+        intervals: <WorkInterval>[
+          WorkInterval(
+            start: const TimeOfDay(hour: 9, minute: 0),
+            end: const TimeOfDay(hour: 18, minute: 0),
+          ),
+        ],
+        extra: _extrasOnlyDay().extra,
+        availableIntervals: <WorkInterval>[
+          WorkInterval(
+            start: const TimeOfDay(hour: 9, minute: 0),
+            end: const TimeOfDay(hour: 18, minute: 0),
+          ),
+          WorkInterval(
+            start: const TimeOfDay(hour: 18, minute: 0),
+            end: const TimeOfDay(hour: 19, minute: 30),
+          ),
+        ],
+      );
+      expect(scheduleWindowFor(base)?.windowEndMinute, 19 * 60 + 30);
+      expect(base.intervals, hasLength(1), reason: 'base keeps BASE meaning');
+    });
+
+    testWidgets('the week header shows the «+» hours label only on a day with '
+        'extras', (WidgetTester tester) async {
+      final EffectiveDay plain = EffectiveDay(
+        date: kyivAddDays(_monday, 1),
+        source: EffectiveSource.template,
+        intervals: <WorkInterval>[
+          WorkInterval(
+            start: const TimeOfDay(hour: 9, minute: 0),
+            end: const TimeOfDay(hour: 18, minute: 0),
+          ),
+        ],
+      );
+      final EffectiveDay withExtra = EffectiveDay(
+        date: _monday,
+        source: EffectiveSource.template,
+        intervals: plain.intervals,
+        extra: _extrasOnlyDay().extra,
+        availableIntervals: <WorkInterval>[
+          ...plain.intervals,
+          WorkInterval(
+            start: const TimeOfDay(hour: 18, minute: 0),
+            end: const TimeOfDay(hour: 19, minute: 30),
+          ),
+        ],
+      );
+      await tester.pumpApp(
+        Scaffold(
+          body: Row(
+            children: <Widget>[
+              Expanded(
+                child: WeekDayHeader(
+                  key: const Key('hdr-extra'),
+                  label: 'A',
+                  semanticsLabel: null,
+                  schedule: withExtra,
+                  isToday: false,
+                  onTap: () {},
+                ),
+              ),
+              Expanded(
+                child: WeekDayHeader(
+                  key: const Key('hdr-plain'),
+                  label: 'B',
+                  semanticsLabel: null,
+                  schedule: plain,
+                  isToday: false,
+                  onTap: () {},
+                ),
+              ),
+            ],
+          ),
+        ),
+        width: 360,
+        height: 400,
+      );
+      final AppLocalizations l10n = AppLocalizations.of(
+        tester.element(find.byKey(const Key('hdr-extra'))),
+      );
+      final String extraBase = weekDayHoursLabel(l10n, withExtra)!;
+      final String plainBase = weekDayHoursLabel(l10n, plain)!;
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('hdr-extra')),
+          matching: find.text(l10n.masterWeekHoursWithExtra(extraBase)),
+        ),
+        findsOneWidget,
+        reason: 'a day with extras reads «<hours> +»',
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('hdr-plain')),
+          matching: find.text(plainBase),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.text(l10n.masterWeekHoursWithExtra(plainBase)),
+        findsNothing,
+        reason: 'a day without extras carries no «+»',
+      );
+    });
+  });
 }

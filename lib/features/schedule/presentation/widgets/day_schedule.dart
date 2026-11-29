@@ -107,7 +107,7 @@ List<SlotCell> buildDayCells(
 }) {
   final List<(int, int)> spans = bookedSpans(day.date, bookings);
   final (int gridStartMin, int gridEndMin) = _widenForBookings(
-    _gridBounds(day.intervals),
+    _gridBounds(day.mergedIntervals),
     spans,
   );
 
@@ -236,7 +236,7 @@ class _DayCellsKey {
     List<(int, int)> bookedSpans,
   ) : date = day.date,
       source = day.source,
-      intervalSig = _intervalSignature(day.intervals),
+      intervalSig = _intervalSignature(day.mergedIntervals),
       bookedSig = _spanSignature(bookedSpans);
 
   final DateTime date;
@@ -256,7 +256,7 @@ class _DayCellsKey {
       this.endMin == endMin &&
       date == day.date &&
       source == day.source &&
-      intervalSig == _intervalSignature(day.intervals) &&
+      intervalSig == _intervalSignature(day.mergedIntervals) &&
       bookedSig == _spanSignature(bookedSpans);
 
   static String _spanSignature(List<(int, int)> spans) {
@@ -296,8 +296,9 @@ List<SlotCell> _computeDayCells(
   // every cell — resolve it once and skip the per-cell interval scan. (Since
   // 2026-10-30 a whole-day OVERRIDE_DAY_OFF reads «Неробочий час», not pink.)
   final SlotState? uniform = switch (day.source) {
-    EffectiveSource.overrideDayOff => SlotState.unavailable,
-    _ when day.intervals.isEmpty => SlotState.unavailable,
+    EffectiveSource.overrideDayOff when day.extra == null =>
+      SlotState.unavailable,
+    _ when day.mergedIntervals.isEmpty => SlotState.unavailable,
     _ => null,
   };
 
@@ -305,7 +306,7 @@ List<SlotCell> _computeDayCells(
   // malformed payload must not break the early-exit interval scan).
   final List<WorkInterval> sorted = uniform != null
       ? const <WorkInterval>[]
-      : (List<WorkInterval>.of(day.intervals)..sort(
+      : (List<WorkInterval>.of(day.mergedIntervals)..sort(
           (WorkInterval a, WorkInterval b) =>
               a.startMinutes.compareTo(b.startMinutes),
         ));

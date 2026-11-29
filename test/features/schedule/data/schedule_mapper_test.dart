@@ -2040,6 +2040,42 @@ void main() {
       expect(day.isMergedNonWorking, isFalse);
     });
 
+    test(
+      'one fixture: available* feed shading, base intervals feed prefill',
+      () {
+        final EffectiveDay day = ScheduleMapper.effectiveDayFromResponse(
+          EffectiveDayResponse(
+            (b) => b
+              ..date = Date(2026, 12, 7)
+              ..source_ = EffectiveDayResponseSource_Enum.TEMPLATE
+              ..intervals = ListBuilder<WorkIntervalDto>(<WorkIntervalDto>[
+                dto('09:00:00', '18:00:00'),
+              ])
+              ..extra = ExtraHoursDto(
+                (e) => e
+                  ..mode = ExtraHoursDtoModeEnum.INTERVAL
+                  ..intervals = ListBuilder<WorkIntervalDto>(<WorkIntervalDto>[
+                    dto('18:00:00', '19:30:00'),
+                  ]),
+              ).toBuilder()
+              ..availableIntervals = ListBuilder<WorkIntervalDto>(
+                <WorkIntervalDto>[
+                  dto('09:00:00', '18:00:00'),
+                  dto('18:00:00', '19:30:00'),
+                ],
+              ),
+          ),
+        );
+        // Editor prefill reads the BASE list only (never the merged one).
+        expect(day.intervals.map((w) => w.endMinutes), <int>[18 * 60]);
+        // Shading / bounds read the MERGED list.
+        expect(day.mergedIntervals.map((w) => w.endMinutes), <int>[
+          18 * 60,
+          19 * 60 + 30,
+        ]);
+      },
+    );
+
     test('a wire without the new fields falls back to the base hours', () {
       final EffectiveDay day = ScheduleMapper.effectiveDayFromResponse(
         EffectiveDayResponse(

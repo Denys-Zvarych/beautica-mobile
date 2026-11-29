@@ -215,6 +215,7 @@ class _DayOffConflictDialogState extends State<DayOffConflictDialog>
     final String countPhrase = _countPhrase(l10n, p);
     switch (p.kind) {
       case DayOffChangeKind.singleDay:
+      case DayOffChangeKind.removedExtraHours:
         return l10n.dayOffConflictTitleSingleDay(countPhrase);
       case DayOffChangeKind.dateRange:
         return l10n.dayOffConflictTitleRange(countPhrase);
@@ -233,6 +234,8 @@ class _DayOffConflictDialogState extends State<DayOffConflictDialog>
             '${formatFullDate(p.from)} – ${formatFullDate(p.to)}';
         return '${l10n.dayOffConflictSublineDayOff(range)} · '
             '${l10n.dayOffConflictSublineDayCount(days)}';
+      case DayOffChangeKind.removedExtraHours:
+        return l10n.dayOffConflictSublineExtraHours(formatFullDate(p.from));
       case DayOffChangeKind.narrowedHours:
         return l10n.dayOffConflictSublineNarrowedHours(
           formatFullDate(p.from),

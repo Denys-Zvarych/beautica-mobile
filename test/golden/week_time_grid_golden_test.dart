@@ -211,6 +211,47 @@ List<WeekDayModel> _exactHoursWeek() => _week(
   ],
 );
 
+WorkInterval _iv(int sh, int sm, int eh, int em) => WorkInterval(
+  start: TimeOfDay(hour: sh, minute: sm),
+  end: TimeOfDay(hour: eh, minute: em),
+);
+
+/// M563 — a day whose BASE hours are [base] plus one extras window; the merged
+/// `availableIntervals` is exactly what B562 serves (base ∪ extras).
+EffectiveDay _withExtra(
+  int day,
+  List<WorkInterval> base,
+  WorkInterval extra, {
+  EffectiveSource source = EffectiveSource.template,
+}) => EffectiveDay(
+  date: kyivAddDays(_monday, day),
+  source: source,
+  intervals: base,
+  extra: EffectiveExtraHours(
+    isExplicitTimes: false,
+    intervals: <WorkInterval>[extra],
+  ),
+  availableIntervals: <WorkInterval>[...base, extra],
+);
+
+/// M563 — Ср 10–18 + extras 18:00–19:30 («10:00–19:30 +» header), Чт today
+/// 9–19, Пт NO_SCHEDULE carrying ONLY extras 18:00–19:30 → a WORKING column
+/// (no «Вихідний» label / hatch) with the «+» header marker.
+List<WeekDayModel> _extrasWeek() => _week(<EffectiveDay>[
+  _hours(0, <(int, int, int, int)>[(10, 0, 19, 0)]),
+  _hours(1, <(int, int, int, int)>[(9, 0, 18, 0)]),
+  _withExtra(2, <WorkInterval>[_iv(10, 0, 18, 0)], _iv(18, 0, 19, 30)),
+  _hours(3, <(int, int, int, int)>[(9, 0, 19, 0)]),
+  _withExtra(
+    4,
+    const <WorkInterval>[],
+    _iv(18, 0, 19, 30),
+    source: EffectiveSource.noSchedule,
+  ),
+  _hours(5, <(int, int, int, int)>[(10, 0, 15, 0)]),
+  _off(6),
+], <Booking>[]);
+
 Widget _scene(
   List<WeekDayModel> days,
   int firstVisibleDay, {
@@ -244,6 +285,8 @@ void main() {
     'custom_times': () => _scene(_dayOffWeek(), 0),
     // Today = next Monday → this week has no today → opens at the top.
     'exact_hours': () => _scene(_exactHoursWeek(), 0, todayDay: 7),
+    // M563 — merged day: an extras-only working column + «+» header marker.
+    'extras': () => _scene(_extrasWeek(), 2),
   };
   for (final double scale in kGoldenTextScales) {
     final String suffix = widthScaleSuffix(_kWidth, scale);

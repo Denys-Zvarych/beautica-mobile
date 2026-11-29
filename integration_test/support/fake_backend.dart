@@ -4034,6 +4034,27 @@ final class FakeBackend {
   /// The `{date}` path segment of the most recent `/add` call.
   String? lastExtraHoursAddDate;
 
+  /// M563 — seeds extra hours on a [noScheduleDates] [day] (INTERVAL windows),
+  /// so the provider's effective schedule answers `NO_SCHEDULE` base + `extra`
+  /// from the first read. Call [seedNoScheduleDays] for the same day too.
+  void seedExtraHours(DateTime day, List<(String start, String end)> windows) =>
+      _extraHoursByDate[_isoDate(day)] = windows;
+
+  /// M563 — rows `POST …/extra-hours/conflicts` answers (bookings inside the
+  /// extras). Empty (default) = no conflicts. Wire shape = `conflictPreviewRows`.
+  List<Map<String, dynamic>> extraHoursConflictRows = <Map<String, dynamic>>[];
+
+  /// M563 — `POST …/extra-hours/conflicts` call count + last body
+  /// (`{date, mode, intervals, times}`).
+  int extraHoursPreviewCalls = 0;
+  Map<String, dynamic>? lastExtraHoursPreviewBody;
+
+  /// M563 — `DELETE …/extra-hours/{date}` call count, the `cancelOverlapping`
+  /// query of EACH call in order, and the last `{date}` segment.
+  int extraHoursDeleteCalls = 0;
+  final List<String?> extraHoursDeleteCancelOverlapping = <String?>[];
+  String? lastExtraHoursDeleteDate;
+
   /// Extras added per date (INTERVAL windows only) — what the effective
   /// schedule, working-days and slots answers merge in afterwards.
   final Map<String, List<(String start, String end)>> _extraHoursByDate =
@@ -10936,6 +10957,49 @@ final class FakeBackend {
           return _ok(_noScheduleDayJson(iso));
         }),
         request: const Request(method: RequestMethods.post, data: Matchers.any),
+      );
+    }
+
+    // POST /api/v1/masters/{masterId}/extra-hours/conflicts (B561, M563) —
+    // read-only preview of the bookings an extras REMOVAL would strand; always
+    // the full-body shape `OverrideConflictPreviewResponse`.
+    for (final masterId in <String>['me', 'user-master-1']) {
+      _adapter.onRoute(
+        '/api/v1/masters/$masterId/extra-hours/conflicts',
+        (server) => server.replyCallback(200, (req) {
+          extraHoursPreviewCalls++;
+          lastExtraHoursPreviewBody = _decodeBody(req.data);
+          return _ok(<String, dynamic>{
+            'conflicts': extraHoursConflictRows,
+            'totalCount': extraHoursConflictRows.length,
+            'truncated': false,
+            'scanTruncated': false,
+          });
+        }),
+        request: const Request(method: RequestMethods.post, data: Matchers.any),
+      );
+
+      // DELETE /api/v1/masters/{masterId}/extra-hours/{date}?cancelOverlapping=
+      // → 204; the date's extras are gone from every later effective read.
+      _adapter.onRoute(
+        RegExp(
+          '/api/v1/masters/$masterId/extra-hours/'
+          r'\d{4}-\d{2}-\d{2}$',
+        ),
+        (server) => server.replyCallback(204, (req) {
+          extraHoursDeleteCalls++;
+          extraHoursDeleteCancelOverlapping.add(
+            req.queryParameters['cancelOverlapping']?.toString(),
+          );
+          final RegExpMatch? m = RegExp(
+            r'(\d{4}-\d{2}-\d{2})$',
+          ).firstMatch(req.path);
+          final String iso = m!.group(1)!;
+          lastExtraHoursDeleteDate = iso;
+          _extraHoursByDate.remove(iso);
+          return null;
+        }),
+        request: const Request(method: RequestMethods.delete),
       );
     }
 

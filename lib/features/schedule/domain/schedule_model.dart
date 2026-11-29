@@ -816,6 +816,10 @@ enum DayOffChangeKind {
   /// The date(s) stay a working day, but the hours were narrowed and some
   /// bookings now fall outside them.
   narrowedHours,
+
+  /// M563 — the date's "додаткові години" are being removed; bookings inside
+  /// them would be left without availability.
+  removedExtraHours,
 }
 
 /// One CONFIRMED booking that a pending override would leave without

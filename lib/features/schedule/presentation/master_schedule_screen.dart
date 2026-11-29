@@ -322,8 +322,7 @@ class _MasterScheduleScreenState extends ConsumerState<MasterScheduleScreen> {
   /// `times` but NO `intervals`, so the legacy `intervals.isNotEmpty` test alone
   /// would render it (incorrectly) as closed. A day works iff it has continuous
   /// intervals OR ≥1 discrete time.
-  static bool _isWorkingDay(EffectiveDay day) =>
-      day.intervals.isNotEmpty || day.isExplicitTimes;
+  static bool _isWorkingDay(EffectiveDay day) => !day.isMergedNonWorking;
 
   // ── Range that backs the visible month UNION the displayed week ────────────
   // The week strip can straddle a month boundary (e.g. Mon 29 Jun → Sun 5 Jul):
@@ -494,6 +493,9 @@ class _MasterScheduleScreenState extends ConsumerState<MasterScheduleScreen> {
           ? WeekdayMode.explicitTimes
           : WeekdayMode.interval,
       initialTimes: day.times,
+      // M563 — the date's extras (read-only row + «Прибрати»); editor prefill
+      // above keeps the BASE intervals/times.
+      extra: day.extra,
       // Thread the LIVE clock so the sheet's submit-time past-date guard sees a
       // midnight rollover that happens while the sheet is open.
       clock: _clockFn,
@@ -1075,8 +1077,7 @@ class _MasterScheduleScreenState extends ConsumerState<MasterScheduleScreen> {
               // hidden for it (the day-off empty state already communicates "no
               // hours"; the swatch legend is redundant noise).
               final bool dayOff =
-                  day.intervals.isEmpty &&
-                  !day.isExplicitTimes &&
+                  day.isMergedNonWorking &&
                   day.source != EffectiveSource.noSchedule;
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -1215,29 +1216,40 @@ class _MasterScheduleScreenState extends ConsumerState<MasterScheduleScreen> {
                         // EXPLICIT_TIMES day (Phase 15.9) carries no intervals
                         // but is a working day — count it via [_isWorkingDay].
                         final bool working = _isWorkingDay(index.lookup(d));
+                        final bool hasExtra = index.lookup(d).extra != null;
                         return ValueListenableBuilder<DateTime>(
                           valueListenable: _selected,
                           builder:
-                              (BuildContext context, DateTime selected, _) =>
-                                  WeekStripDay(
-                                    weekdayLabel: _weekdayCaptions[i],
-                                    day: d.day,
-                                    selected: _sameDate(d, selected),
-                                    working: working,
-                                    inMonth: d.month == _visibleMonth.month,
-                                    hasOverride: index.hasOverride(d),
-                                    past: _isPast(d),
-                                    plainSemanticLabel: l10n.scheduleStripDay(
-                                      _weekdayCaptions[i],
-                                      d.day,
-                                    ),
-                                    pastSemanticLabel: l10n
-                                        .scheduleStripDayPast(
-                                          _weekdayCaptions[i],
-                                          d.day,
-                                        ),
-                                    onTap: () => _selectDate(d),
-                                  ),
+                              (
+                                BuildContext context,
+                                DateTime selected,
+                                _,
+                              ) => WeekStripDay(
+                                key: Key(
+                                  'week-strip-day-${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}',
+                                ),
+                                weekdayLabel: _weekdayCaptions[i],
+                                day: d.day,
+                                selected: _sameDate(d, selected),
+                                working: working,
+                                inMonth: d.month == _visibleMonth.month,
+                                hasOverride: index.hasOverride(d),
+                                hasExtra: hasExtra,
+                                past: _isPast(d),
+                                plainSemanticLabel: hasExtra
+                                    ? '${l10n.scheduleStripDay(_weekdayCaptions[i], d.day)}, ${l10n.scheduleExtraHoursMarker}'
+                                    : l10n.scheduleStripDay(
+                                        _weekdayCaptions[i],
+                                        d.day,
+                                      ),
+                                pastSemanticLabel: hasExtra
+                                    ? '${l10n.scheduleStripDayPast(_weekdayCaptions[i], d.day)}, ${l10n.scheduleExtraHoursMarker}'
+                                    : l10n.scheduleStripDayPast(
+                                        _weekdayCaptions[i],
+                                        d.day,
+                                      ),
+                                onTap: () => _selectDate(d),
+                              ),
                         );
                       },
                     ),
@@ -1589,7 +1601,9 @@ class _SelectedDayView extends StatelessWidget {
     // NO_SCHEDULE keeps its own banner; `dayOff` (a settled day off → friendly
     // empty state instead of the hour grid) is computed once by the caller and
     // passed in, so it can never diverge from the legend-hide predicate.
-    final bool dayUnscheduled = day.source == EffectiveSource.noSchedule;
+    // A NO_SCHEDULE date that carries extras is a working date (SCH-47).
+    final bool dayUnscheduled =
+        day.source == EffectiveSource.noSchedule && day.extra == null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
@@ -1623,12 +1637,12 @@ class _SelectedDayView extends StatelessWidget {
         // times as read-only chips (no continuous-availability grid; the day is
         // a discrete set of bookable starts, not a span). The derived window is
         // already shown as the secondary summary in [_dayPanel] above.
-        else if (day.isExplicitTimes)
+        else if (day.isMergedExplicitTimes)
           // Perf: isolate the chip block's raster layer, matching the interval
           // grid below.
           RepaintBoundary(
             child: _DiscreteTimesView(
-              times: day.times,
+              times: day.mergedTimes,
               date: day.date,
               bookingsQuery: bookingsQuery,
             ),
@@ -1646,15 +1660,20 @@ class _SelectedDayView extends StatelessWidget {
     // of bookable starts, not a continuous span. Enumerate the hours instead of
     // deriving a misleading min–max window.
     final String summary = switch (day.source) {
-      EffectiveSource.overrideDayOff => l10n.workingHoursClosedLabel,
-      EffectiveSource.noSchedule => l10n.scheduleDaySummaryUnset,
-      _ when day.isExplicitTimes => l10n.scheduleDiscreteTimesWindowSummary(
-        day.times.map(formatTime).join(', '),
-      ),
+      EffectiveSource.overrideDayOff when day.extra == null =>
+        l10n.workingHoursClosedLabel,
+      EffectiveSource.noSchedule when day.extra == null =>
+        l10n.scheduleDaySummaryUnset,
+      _ when day.isMergedExplicitTimes =>
+        l10n.scheduleDiscreteTimesWindowSummary(
+          day.mergedTimes.map(formatTime).join(', '),
+        ),
       _ =>
-        day.intervals.isEmpty
+        day.mergedIntervals.isEmpty
             ? l10n.workingHoursClosedLabel
-            : l10n.scheduleDaySummaryWorking(summariseSpan(day.intervals)),
+            : l10n.scheduleDaySummaryWorking(
+                summariseSpan(day.mergedIntervals),
+              ),
     };
     // The pencil shows only for editable viewers on today/future days. Read-only
     // viewers (OQ-2) and past days (read-only history) get the muted hint.
@@ -1703,6 +1722,22 @@ class _SelectedDayView extends StatelessWidget {
             ),
           ),
         ),
+        // M563 / SCH-50 — the date carries «додаткові години»; shown to every
+        // viewer, including the read-only SALON_MASTER.
+        if (day.extra case final EffectiveExtraHours extra) ...<Widget>[
+          const SizedBox(height: VelvetSpacing.xs),
+          Align(
+            alignment: Alignment.centerRight,
+            child: Text(
+              '${l10n.scheduleExtraHoursMarker} · ${extra.summary}',
+              key: const Key('schedule-day-extra-marker'),
+              textAlign: TextAlign.right,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: VelvetText.label().copyWith(color: BrandColors.accentDeep),
+            ),
+          ),
+        ],
       ],
     );
   }

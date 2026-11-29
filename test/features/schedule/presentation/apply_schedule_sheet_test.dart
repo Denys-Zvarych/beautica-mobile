@@ -13,6 +13,10 @@
 // Finders use `Key`s, not Ukrainian `find.text` (M2); waits use `pumpAndSettle`
 // (M6). `today` is injected so the presets/cap are deterministic (no wall-clock).
 
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:beautica_api/beautica_api.dart';
 import 'package:beautica_mobile/core/errors/failures.dart';
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
 import 'package:beautica_mobile/features/auth/domain/auth_session.dart';
@@ -25,6 +29,7 @@ import 'package:beautica_mobile/features/schedule/domain/schedule_model.dart';
 import 'package:beautica_mobile/features/schedule/domain/weekly_schedule.dart';
 import 'package:beautica_mobile/features/schedule/presentation/apply_schedule_sheet.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -35,6 +40,41 @@ import 'package:beautica_mobile/core/errors/failure_retry_policy.dart';
 import '../../../helpers/dim_probe.dart';
 
 class _MockScheduleRepository extends Mock implements ScheduleRepository {}
+
+/// Records every request that reaches the wire and answers a minimal weekly
+/// template envelope — proves WHICH endpoints a flow touches (M563).
+final class _RecordingAdapter implements HttpClientAdapter {
+  final List<RequestOptions> requests = <RequestOptions>[];
+
+  static const Map<String, Object?> _row = <String, Object?>{
+    'id': 's1',
+    'validFrom': '2024-05-22',
+    'days': <Object?>[],
+  };
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    requests.add(options);
+    final bool list = options.method == 'GET';
+    return ResponseBody.fromString(
+      jsonEncode(<String, Object?>{
+        'success': true,
+        'data': list ? <Object?>[_row] : _row,
+      }),
+      200,
+      headers: <String, List<String>>{
+        Headers.contentTypeHeader: <String>['application/json'],
+      },
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
 
 /// Phase 311 — settled INDEPENDENT_MASTER session so `scheduleEditableProvider`
 /// resolves `true`. This whole file exercises the EDITABLE path (the sheet
@@ -96,6 +136,7 @@ void main() {
     List<Object> extraOverrides = const <Object>[],
     DateTime? today,
     WeeklySchedule? baseSchedule,
+    ScheduleRepository? repository,
   }) async {
     final DateTime sheetToday = today ?? _today;
     final router = GoRouter(
@@ -125,7 +166,9 @@ void main() {
       ProviderScope(
         retry: beauticaProviderRetry,
         overrides: <Object>[
-          scheduleRepositoryProvider.overrideWith((ref, scope) => repo),
+          scheduleRepositoryProvider.overrideWith(
+            (ref, scope) => repository ?? repo,
+          ),
           authProvider.overrideWith(_StubAuthNotifier.new),
           ...extraOverrides,
         ].cast(),
@@ -184,6 +227,41 @@ void main() {
 
     // The window-set contract forbids per-date override materialisation.
     verifyNever(() => repo.putOverride(any()));
+  });
+
+  testWidgets('M563: applying a template window never hits /extra-hours* '
+      '(overrides-only; extras merge, SCH-47)', (tester) async {
+    final _RecordingAdapter adapter = _RecordingAdapter();
+    final Dio dio = Dio(BaseOptions(baseUrl: 'http://fake.test'))
+      ..httpClientAdapter = adapter;
+    final HttpScheduleRepository real = HttpScheduleRepository(
+      masterApi: MasterControllerApi(dio, standardSerializers),
+      extraHoursApi: MasterExtraHoursControllerApi(dio, standardSerializers),
+      masterId: 'master-1',
+    );
+
+    await pumpHost(tester, repository: real);
+    await openSheet(tester);
+    await tester.tap(find.byKey(const Key('preset-this-month')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('btn-apply-schedule')));
+    await tester.pumpAndSettle();
+
+    final Iterable<String> writes = adapter.requests
+        .where((RequestOptions r) => r.method != 'GET')
+        .map((RequestOptions r) => '${r.method} ${r.path}');
+    expect(
+      writes,
+      isNotEmpty,
+      reason: 'the apply really reached the wire (else the assert is vacuous)',
+    );
+    expect(
+      adapter.requests.where(
+        (RequestOptions r) => r.path.contains('extra-hours'),
+      ),
+      isEmpty,
+      reason: 'template apply must never call the extras endpoints',
+    );
   });
 
   testWidgets('successful apply closes the sheet (pop true)', (tester) async {

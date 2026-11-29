@@ -116,6 +116,13 @@ abstract class EffectiveDay with _$EffectiveDay {
   /// than continuous intervals — i.e. the wire response returned a non-empty
   /// `times` list (the response has no `mode` field to read directly).
   bool get isExplicitTimes => times.isNotEmpty;
+
+  /// [isExplicitTimes] over the MERGED day (base + extras): discrete start
+  /// times with no continuous interval. A day whose only extras are discrete
+  /// times is explicit too; a mixed base-interval + extra-times day stays an
+  /// interval day. Identical to [isExplicitTimes] for a day without extras.
+  bool get isMergedExplicitTimes =>
+      mergedTimes.isNotEmpty && mergedIntervals.isEmpty;
 }
 
 /// The "додаткові години" (B561) a provider added on top of a day's base
@@ -128,4 +135,14 @@ abstract class EffectiveExtraHours with _$EffectiveExtraHours {
     @Default(<WorkInterval>[]) List<WorkInterval> intervals,
     @Default(<TimeOfDay>[]) List<TimeOfDay> times,
   }) = _EffectiveExtraHours;
+}
+
+/// Display summary of a date's extra hours — «18:00–19:30» (interval mode,
+/// pauses between intervals kept as «·» separated spans) or «18:00, 19:00»
+/// (explicit times). Shared by the per-date editor row and the day-detail
+/// marker line so both read identically.
+extension EffectiveExtraHoursSummary on EffectiveExtraHours {
+  String get summary => isExplicitTimes
+      ? times.map(formatTime).join(', ')
+      : summariseIntervals(intervals);
 }

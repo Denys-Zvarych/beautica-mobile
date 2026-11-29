@@ -1,7 +1,7 @@
 // Phase 17.3 — Aggregating E2E entrypoint, PART 2 of 2 (2026-07-01 split).
 //
 // See `all_tests_part1.dart` for the full rationale. This file carries the
-// remaining 92 of 162 flows (part 1 carries 70) so each `flutter test`
+// remaining 98 of 177 flows (part 1 carries 79) so each `flutter test`
 // process reports a bounded number of tests instead of aggregating all of
 // them into one long-lived run.
 
@@ -75,6 +75,8 @@ import 'schedule_edit_flow_test.dart' as schedule_edit;
 import 'schedule_first_create_flow_test.dart' as schedule_first_create;
 import 'schedule_override_conflict_flow_test.dart'
     as schedule_override_conflict;
+import 'schedule_extra_hours_remove_flow_test.dart'
+    as schedule_extra_hours_remove;
 import 'salon_master_bookings_nav_flow_test.dart' as salon_master_bookings_nav;
 import 'salon_owner_bookings_board_flow_test.dart'
     as salon_owner_bookings_board;
@@ -362,6 +364,7 @@ void main() {
   // DayOffConflictDialog, confirming declines the conflicting booking,
   // backing out persists nothing at all.
   group('schedule_override_conflict_flow', schedule_override_conflict.main);
+  group('schedule_extra_hours_remove_flow', schedule_extra_hours_remove.main);
   // Phase 309-311 (Step 2.7 Rule 3b) — the SALON_MASTER's real «Графік»
   // journey: real post-login landing dispatch onto `/staff/profile`, a real
   // `VelvetBottomNavBar` tap, the real `auth_redirect.dart` gate admitting

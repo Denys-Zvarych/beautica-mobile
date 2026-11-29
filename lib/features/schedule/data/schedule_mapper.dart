@@ -534,6 +534,25 @@ abstract final class ScheduleMapper {
     });
   }
 
+  /// Builds the `POST /extra-hours/conflicts` body for REMOVING [date]'s extra
+  /// hours: an empty set (`intervals` and `times` both empty), which the server
+  /// previews as "everything the extras offered goes away". [explicitTimes]
+  /// mirrors the stored extras' mode so the body stays mode-consistent.
+  static ExtraHoursConflictQueryRequest extraHoursRemovalQueryRequest(
+    DateTime date, {
+    required bool explicitTimes,
+  }) {
+    return ExtraHoursConflictQueryRequest((b) {
+      b
+        ..date = dateToWire(date)
+        ..mode = explicitTimes
+            ? ExtraHoursConflictQueryRequestModeEnum.EXPLICIT_TIMES
+            : ExtraHoursConflictQueryRequestModeEnum.INTERVAL
+        ..intervals = ListBuilder<WorkIntervalDto>()
+        ..times = ListBuilder<String>();
+    });
+  }
+
   // ── Enum translation (DTO *_Enum ⇄ domain) ────────────────────────────────────
 
   static EffectiveSource _sourceFromResponse(

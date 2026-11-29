@@ -245,11 +245,17 @@ class WeekStripDay extends StatelessWidget {
     required this.pastSemanticLabel,
     required this.plainSemanticLabel,
     this.past = false,
+    this.hasExtra = false,
   });
 
   final String weekdayLabel;
   final int day;
   final bool selected;
+
+  /// M563 (additive) — the date carries «додаткові години»: a small camel dot
+  /// sits in the reserved row under the number (the selected day keeps its
+  /// mocha dot). Default `false` renders exactly as before.
+  final bool hasExtra;
 
   /// Whether this date resolves to a working day (at least one interval) — the
   /// same signal the top "working week" card uses for its active [WeekdayPill]s.
@@ -341,11 +347,16 @@ class WeekStripDay extends StatelessWidget {
         // reserved on every day (visible or not) so the number's baseline
         // never shifts as the selection moves across the strip.
         Container(
+          key: hasExtra ? const Key('week-strip-day-extra-dot') : null,
           height: 5,
           width: 5,
           decoration: BoxDecoration(
             shape: BoxShape.circle,
-            color: selected ? BrandColors.accentDeep : Colors.transparent,
+            color: selected
+                ? BrandColors.accentDeep
+                : hasExtra
+                ? BrandColors.accent
+                : Colors.transparent,
           ),
         ),
       ],
