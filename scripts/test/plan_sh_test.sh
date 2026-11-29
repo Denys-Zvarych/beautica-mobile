@@ -42,6 +42,8 @@ case_plan "PR android/ -> native"                 pull_request      ""          
 case_plan "PR nested AndroidManifest -> native"   pull_request      ""            selective true  0 foo/src/AndroidManifest.xml
 case_plan "PR patrol test -> native"              pull_request      ""            selective true  0 integration_test/patrol/x_test.dart
 case_plan "PR lib/routing -> native"              pull_request      ""            selective true  0 lib/routing/app_router.dart
+case_plan "577 PR lib/routing/route_names.dart -> native (glob)" pull_request "" selective true 0 lib/routing/route_names.dart
+case_plan "577 PR added lib/routing/new_file.dart -> native"   pull_request "" selective true 0 lib/routing/new_file.dart
 case_plan "PR lib/main.dart -> native"            pull_request      ""            selective true  0 lib/main.dart
 case_plan "PR workflow file -> native"            pull_request      ""            selective true  0 .github/workflows/pr-validate.yml
 case_plan "PR other workflow -> not native"       pull_request      ""            selective false 0 .github/workflows/gitleaks.yml
@@ -99,12 +101,25 @@ case566 "PR (not promotion) dev->other base, release label -> selective" "select
 # any labels; near-miss refs stay ordinary PRs.
 for d in true false; do
   for l in "" bug full-ci run-patrol,release; do
-    case566 "promotion PR draft=$d labels=[$l] -> full, fan-out, selector" "full true true false" \
-      EVENT_NAME=pull_request PR_DRAFT="$d" LABELS="$l" PR_BASE_REF=main PR_HEAD_REF=dev
+    case566 "promotion PR draft=$d labels=[$l] -> full, fan-out, selector, native (577)" "full true true true" \
+      EVENT_NAME=pull_request PR_DRAFT="$d" LABELS="$l" PR_BASE_REF=main PR_HEAD_REF=dev PR_HEAD_REPO=o/r REPO=o/r
   done
 done
+# Phase 577: a promotion PR is native whatever its diff (one patrol run per release).
+C566_PATH=lib/features/x.dart case566 "577 promotion PR, non-native diff lib/features/x.dart, ready -> native" "full true true true" \
+  EVENT_NAME=pull_request PR_DRAFT=false PR_BASE_REF=main PR_HEAD_REF=dev PR_HEAD_REPO=o/r REPO=o/r
 case566 "promotion PR + merge-base failure -> full, fan-out, selector" "full true true true" \
-  EVENT_NAME=pull_request PR_DRAFT=true PR_BASE_REF=main PR_HEAD_REF=dev PLAN_FORCE_MERGE_BASE_FAIL=1
+  EVENT_NAME=pull_request PR_DRAFT=true PR_BASE_REF=main PR_HEAD_REF=dev PR_HEAD_REPO=o/r REPO=o/r PLAN_FORCE_MERGE_BASE_FAIL=1
+# Phase 577: promotion needs head repo == this repo; a fork's `dev` (or an empty
+# head repo / REPO) is an ordinary PR (selective on its diff, no forced patrol).
+case566 "577 same-repo dev->main -> promotion" "full true true true" \
+  EVENT_NAME=pull_request PR_DRAFT=false PR_BASE_REF=main PR_HEAD_REF=dev PR_HEAD_REPO=o/r REPO=o/r
+case566 "577 fork dev->main -> not promotion" "selective true false false" \
+  EVENT_NAME=pull_request PR_DRAFT=false PR_BASE_REF=main PR_HEAD_REF=dev PR_HEAD_REPO=fork/r REPO=o/r
+case566 "577 dev->main, head repo empty -> not promotion" "selective true false false" \
+  EVENT_NAME=pull_request PR_DRAFT=false PR_BASE_REF=main PR_HEAD_REF=dev PR_HEAD_REPO= REPO=o/r
+case566 "577 dev->main, REPO and head repo both empty -> not promotion" "selective true false false" \
+  EVENT_NAME=pull_request PR_DRAFT=false PR_BASE_REF=main PR_HEAD_REF=dev
 case566 "base main, head feat (not promotion) draft -> deferred as usual" "selective false false false" \
   EVENT_NAME=pull_request PR_DRAFT=true PR_BASE_REF=main PR_HEAD_REF=feat
 case566 "base dev, head dev-x (not promotion) draft -> deferred as usual" "selective false false false" \
@@ -230,7 +245,7 @@ for part in gates-fast selector-tests gates unit tz-sweeps goldens apk tests-ran
   done
   case_gate "EXPECT_TESTS full, $part missing -> red" 1 full unknown "$(jq -c "del(.\"$part\")" <<<"$f_ok")"
 done
-# Audit cycle 2 N-L4: `selector-tests` (a 3-leg matrix: its single result is
+# Audit cycle 2 N-L4: `selector-tests` (a 2-leg matrix: its single result is
 # success only if EVERY leg succeeded) must be `success` whenever tests are
 # expected, in full AND selective mode; "not failed" (skipped, missing) is RED.
 for res in skipped failure cancelled; do
@@ -373,6 +388,11 @@ for pj in integration-shard integration-verify selector-tests; do
     case_gate_d "promotion PR, $pj $pr_ -> RED" 1 "promotion PR: $pj must be success" none "$pjson" EVENT_NAME=pull_request PR_BASE_REF=main PR_HEAD_REF=dev
   done
 done
+# 577: a fork dev->main PR is planned selective (not promotion) but gate.sh judges
+# promotion by branch names only => RED at ci-gate, by design (release PRs only from
+# this repo; gate takes no head-repo input, PR_HEAD_REPO/REPO here are inert).
+case_gate_d "577 fork dev->main, plan selective, shards skipped -> RED (blocked by design)" 1 "promotion PR must run mode=full" none \
+  "$(jq -c '.["integration-shard"].result = "skipped"' <<<"$p_ok")" EVENT_NAME=pull_request PR_BASE_REF=main PR_HEAD_REF=dev PR_HEAD_REPO=fork/r REPO=o/r PLAN_MODE=selective
 case_gate_d "non-promotion (main<-feat), shards skipped, selective -> not judged as promotion" 0 "" none \
   "$(jq -c '.["integration-shard"].result = "skipped"' <<<"$p_ok")" EVENT_NAME=pull_request PR_BASE_REF=main PR_HEAD_REF=feat PLAN_MODE=selective
 case_gate_sn "full, apk (release leg only) success -> green" 0 true full "$f_ok"
@@ -456,6 +476,39 @@ if extract_fn is_forced; then
   case_forced "plain lib file does not"    1 lib/features/a.dart
   case_forced "plain test file does not"   1 test/features/a_test.dart
   case_forced "docs do not"                1 docs/x.md
+  # Phase 573: top-level guard allow-lists (scripts/.<name>_allow) are data, not
+  # machinery; every nested scripts/ path and every other scripts/ file stays forced.
+  case_forced "573 top-level allow-list does not force" 1 scripts/.raw_push_allow
+  case_forced "573 new top-level allow-list does not force" 1 scripts/.new_allow
+  case_forced "573 nested dot-dir allow file forces (arm order)" 0 scripts/.d/e_allow
+  case_forced "573 allow file under scripts/ci forces" 0 scripts/ci/.y_allow
+  case_forced "573 scripts/ci file forces"  0 scripts/ci/x
+  case_forced "573 _allow suffix only (allowx) forces" 0 scripts/.raw_push_allowx
+  case_forced "573 non-dot _allow name forces" 0 scripts/raw_push_allow
+  case_forced "573 verify_guards.sh forces" 0 scripts/verify_guards.sh
+  case_forced "573 scripts/perf allow file stays exempt" 1 scripts/perf/.z_allow
+  # Phase 573 end to end: the guard's main() over a real merge-base diff.
+  guard_diff() { # guard_diff <name> <want full|selective> <changed paths...>
+    local name="$1" want="$2" gr="$tmp/g573-$RANDOM" got f; shift 2
+    git init -q "$gr"
+    gd() { git -C "$gr" -c user.email=t@t -c user.name=t -c commit.gpgsign=false "$@"; }
+    echo a >"$gr/README.md"; gd add -A; gd commit -qm base; local b; b="$(gd rev-parse HEAD)"
+    for f in "$@"; do mkdir -p "$gr/$(dirname "$f")"; echo x >"$gr/$f"; done
+    gd add -A; gd commit -qm change; local h; h="$(gd rev-parse HEAD)"
+    : >"$tmp/g573-out.txt"
+    (cd "$gr" && BASE_SHA="$b" HEAD_SHA="$h" RUNNER_TEMP="$tmp" GITHUB_OUTPUT="$tmp/g573-out.txt" \
+      bash "$guard" >/dev/null 2>&1) || { printf '  FAIL  573 guard diff: %s (guard rc!=0)\n' "$name"; rc=1; return 0; }
+    got=selective; grep -qx 'mode=full' "$tmp/g573-out.txt" && got=full
+    if [ "$got" = "$want" ]; then printf '  PASS  573 guard diff: %s\n' "$name"
+    else printf '  FAIL  573 guard diff: %s (want %s got %s)\n' "$name" "$want" "$got"; rc=1; fi
+  }
+  guard_diff "allow file only -> selective"              selective scripts/.raw_push_allow
+  guard_diff "allow file + lib/x.dart -> selective"      selective scripts/.raw_push_allow lib/x.dart
+  guard_diff "allow file + its forbid_*.sh -> full"      full      scripts/.raw_push_allow scripts/forbid_raw_push.sh
+  guard_diff "scripts/ci/.y_allow -> full"               full      scripts/ci/.y_allow
+  guard_diff "scripts/.d/e_allow -> full"                full      scripts/.d/e_allow
+  guard_diff "scripts/.raw_push_allowx -> full"          full      scripts/.raw_push_allowx
+  guard_diff "scripts/forbid_x.sh -> full (regression)"  full      scripts/forbid_x.sh
   # is_forbidden: committed build output / tool cache fails the plan (fail closed).
   if extract_fn is_forbidden; then
     case_forbidden() { # <name> <want 0|1> <path>

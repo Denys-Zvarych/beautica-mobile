@@ -211,6 +211,75 @@ List<WeekDayModel> _exactHoursWeek() => _week(
   ],
 );
 
+/// M563 rev. 2 — the REAL wire for days carrying extras: an interval base day
+/// plus INTERVAL extras widening it (Пн 10–19 + 19–21 → merged 10–21), a day
+/// off + an EXPLICIT extra 09:00 (derived window 09–09), and an interval day
+/// with an extra window (Ср 09–13 + 14–20 base, extra 20–21). All must render
+/// as ordinary hours: no «+», no dot.
+EffectiveDay _ivDay(
+  int day,
+  List<(int, int, int, int)> base,
+  List<(int, int, int, int)> extra,
+) {
+  WorkInterval w((int, int, int, int) s) => WorkInterval(
+    start: TimeOfDay(hour: s.$1, minute: s.$2),
+    end: TimeOfDay(hour: s.$3, minute: s.$4),
+  );
+  return EffectiveDay(
+    date: kyivAddDays(_monday, day),
+    source: EffectiveSource.template,
+    intervals: <WorkInterval>[for (final s in base) w(s)],
+    extra: EffectiveExtraHours(
+      isExplicitTimes: false,
+      intervals: <WorkInterval>[for (final s in extra) w(s)],
+    ),
+    availableIntervals: <WorkInterval>[
+      for (final s in <(int, int, int, int)>[...base, ...extra]) w(s),
+    ],
+  );
+}
+
+EffectiveDay _offWithExplicitExtra(int day, int h, int m) => EffectiveDay(
+  date: kyivAddDays(_monday, day),
+  source: EffectiveSource.noSchedule,
+  intervals: const <WorkInterval>[],
+  extra: EffectiveExtraHours(
+    isExplicitTimes: true,
+    times: <TimeOfDay>[TimeOfDay(hour: h, minute: m)],
+  ),
+  availableIntervals: <WorkInterval>[
+    WorkInterval(
+      start: TimeOfDay(hour: h, minute: m),
+      end: TimeOfDay(hour: h, minute: m),
+    ),
+  ],
+  availableTimes: <TimeOfDay>[TimeOfDay(hour: h, minute: m)],
+);
+
+List<WeekDayModel> _extrasWeek() => _week(
+  <EffectiveDay>[
+    _ivDay(
+      0,
+      <(int, int, int, int)>[(10, 0, 19, 0)],
+      <(int, int, int, int)>[(19, 0, 21, 0)],
+    ),
+    _offWithExplicitExtra(1, 9, 0),
+    _ivDay(
+      2,
+      <(int, int, int, int)>[(9, 0, 13, 0), (14, 0, 20, 0)],
+      <(int, int, int, int)>[(20, 0, 21, 0)],
+    ),
+    _off(3),
+    _hours(4, <(int, int, int, int)>[(10, 0, 19, 0)]),
+    _hours(5, <(int, int, int, int)>[(10, 0, 15, 0)]),
+    _off(6),
+  ],
+  <Booking>[
+    _b(0, 10, 0, 60, 'Олена', 'Манікюр', status: BookingStatus.confirmed),
+    _b(2, 9, 0, 90, 'Софія', 'Педикюр', status: BookingStatus.confirmed),
+  ],
+);
+
 Widget _scene(
   List<WeekDayModel> days,
   int firstVisibleDay, {
@@ -244,6 +313,8 @@ void main() {
     'custom_times': () => _scene(_dayOffWeek(), 0),
     // Today = next Monday → this week has no today → opens at the top.
     'exact_hours': () => _scene(_exactHoursWeek(), 0, todayDay: 7),
+    // M563 rev. 2 — extras on the real wire read as ordinary hours.
+    'extras_as_ordinary_hours': () => _scene(_extrasWeek(), 0, todayDay: 7),
   };
   for (final double scale in kGoldenTextScales) {
     final String suffix = widthScaleSuffix(_kWidth, scale);

@@ -23,7 +23,11 @@ import 'package:beautica_mobile/features/booking/domain/booking_confirm_args.dar
 import 'package:beautica_mobile/features/booking/domain/booking_slot_picker_args.dart';
 import 'package:beautica_mobile/features/booking/domain/booking_success_args.dart';
 import 'package:beautica_mobile/features/booking/domain/create_master_booking_request.dart';
+import 'package:beautica_mobile/features/auth/domain/user_role.dart';
+import 'package:beautica_mobile/features/booking/domain/working_days_query.dart';
+import 'package:beautica_mobile/features/booking/presentation/add_hours_flow.dart';
 import 'package:beautica_mobile/features/master/domain/master.dart';
+import 'package:beautica_mobile/features/schedule/domain/schedule_scope.dart';
 import 'package:beautica_mobile/features/services/domain/master_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -56,6 +60,94 @@ const WalkInGuest _kGuest = WalkInGuest(
 );
 
 void main() {
+  group('BookingSlotPickerArgs — allowAddHours invariant (M559)', () {
+    test('should_throw_when_allowAddHoursWithoutGuest', () {
+      expect(
+        () => BookingSlotPickerArgs(
+          masterId: 'master-1',
+          master: _kMaster,
+          services: const <MasterService>[_kService],
+          allowAddHours: true,
+        ),
+        throwsA(isA<AssertionError>()),
+      );
+    });
+
+    test('should_build_when_allowAddHoursWithGuest', () {
+      const BookingSlotPickerArgs args = BookingSlotPickerArgs(
+        masterId: 'master-1',
+        master: _kMaster,
+        services: <MasterService>[_kService],
+        guest: _kGuest,
+        allowAddHours: true,
+      );
+      expect(args.allowAddHours, isTrue);
+    });
+  });
+
+  group('workingDaysQueryFor — optional serviceIds', () {
+    test('should_beValueEqual_when_prebuiltIdsPassedOrDerived', () {
+      const BookingSlotPickerArgs args = BookingSlotPickerArgs(
+        masterId: 'master-1',
+        master: _kMaster,
+        services: <MasterService>[_kService],
+      );
+      final DateTime day = DateTime(2026, 8, 10);
+      final WorkingDaysQuery derived = workingDaysQueryFor(args, day);
+      final WorkingDaysQuery passed = workingDaysQueryFor(
+        args,
+        day,
+        serviceIds: <String>[_kService.id],
+      );
+      expect(passed, derived);
+      expect(passed.hashCode, derived.hashCode);
+    });
+  });
+
+  group('addHoursScopeFor — role-driven scope (M559)', () {
+    BookingSlotPickerArgs argsFor(String? salonId) => BookingSlotPickerArgs(
+      masterId: 'master-1',
+      master: _kMaster.copyWith(salonId: salonId),
+      services: const <MasterService>[_kService],
+      guest: _kGuest,
+      allowAddHours: true,
+    );
+
+    test('should_useSalonMasterScope_when_ownerWithSalonId', () {
+      expect(
+        addHoursScopeFor(argsFor('salon-1'), role: UserRole.salonOwner),
+        const ScheduleScope.salonMaster(
+          salonId: 'salon-1',
+          masterId: 'master-1',
+        ),
+      );
+    });
+
+    test('should_useOwnScope_when_independentMasterEvenWithSalonId', () {
+      expect(
+        addHoursScopeFor(argsFor('salon-1'), role: UserRole.independentMaster),
+        const ScheduleScope.own(masterId: 'master-1'),
+      );
+    });
+
+    test('should_useOwnScope_when_noSalonId', () {
+      expect(
+        addHoursScopeFor(argsFor(null), role: UserRole.salonOwner),
+        const ScheduleScope.own(masterId: 'master-1'),
+      );
+    });
+
+    test('should_fallBackToSalonId_when_roleUnsettled', () {
+      expect(
+        addHoursScopeFor(argsFor('salon-1')),
+        const ScheduleScope.salonMaster(
+          salonId: 'salon-1',
+          masterId: 'master-1',
+        ),
+      );
+    });
+  });
+
   group('BookingSlotPickerArgs — walk-in seed defaults', () {
     test('should_defaultGuestToNull_when_slotPickerArgsBuiltWithoutIt', () {
       const BookingSlotPickerArgs args = BookingSlotPickerArgs(

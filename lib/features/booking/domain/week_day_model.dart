@@ -116,10 +116,10 @@ WeekGridWindow weekGridWindow(List<WeekDayModel> days) {
   for (final WeekDayModel d in days) {
     final EffectiveDay? s = d.schedule;
     if (s != null) {
-      for (final WorkInterval w in s.intervals) {
+      for (final WorkInterval w in s.mergedIntervals) {
         cover(w.startMinutes, w.endMinutes);
       }
-      for (final TimeOfDay t in s.times) {
+      for (final TimeOfDay t in s.mergedTimes) {
         final int m = t.hour * 60 + t.minute;
         cover(m, m + 30);
       }

@@ -149,6 +149,11 @@ Class | Method | HTTP request | Description
 [*MasterControllerApi*](doc/MasterControllerApi.md) | [**updateWeeklySchedule**](doc/MasterControllerApi.md#updateweeklyschedule) | **PUT** /api/v1/masters/{masterId}/weekly-schedules/{scheduleId} | 
 [*MasterControllerApi*](doc/MasterControllerApi.md) | [**upsertOverride**](doc/MasterControllerApi.md#upsertoverride) | **PUT** /api/v1/masters/{masterId}/overrides/{date} | 
 [*MasterControllerApi*](doc/MasterControllerApi.md) | [**upsertWorkingHours**](doc/MasterControllerApi.md#upsertworkinghours) | **PATCH** /api/v1/masters/{masterId}/working-hours | 
+[*MasterExtraHoursControllerApi*](doc/MasterExtraHoursControllerApi.md) | [**addExtraHours**](doc/MasterExtraHoursControllerApi.md#addextrahours) | **POST** /api/v1/masters/{masterId}/extra-hours/{date}/add | 
+[*MasterExtraHoursControllerApi*](doc/MasterExtraHoursControllerApi.md) | [**deleteExtraHours**](doc/MasterExtraHoursControllerApi.md#deleteextrahours) | **DELETE** /api/v1/masters/{masterId}/extra-hours/{date} | 
+[*MasterExtraHoursControllerApi*](doc/MasterExtraHoursControllerApi.md) | [**getExtraHours**](doc/MasterExtraHoursControllerApi.md#getextrahours) | **GET** /api/v1/masters/{masterId}/extra-hours | 
+[*MasterExtraHoursControllerApi*](doc/MasterExtraHoursControllerApi.md) | [**previewExtraHoursConflicts**](doc/MasterExtraHoursControllerApi.md#previewextrahoursconflicts) | **POST** /api/v1/masters/{masterId}/extra-hours/conflicts | 
+[*MasterExtraHoursControllerApi*](doc/MasterExtraHoursControllerApi.md) | [**replaceExtraHours**](doc/MasterExtraHoursControllerApi.md#replaceextrahours) | **PUT** /api/v1/masters/{masterId}/extra-hours/{date} | 
 [*MediaControllerApi*](doc/MediaControllerApi.md) | [**deleteAvatar**](doc/MediaControllerApi.md#deleteavatar) | **DELETE** /api/v1/media/avatar | 
 [*MediaControllerApi*](doc/MediaControllerApi.md) | [**deletePortfolioPhoto**](doc/MediaControllerApi.md#deleteportfoliophoto) | **DELETE** /api/v1/media/portfolio/{mediaId} | Remove a photo from the caller&#39;s own master portfolio (INDEPENDENT_MASTER only)
 [*MediaControllerApi*](doc/MediaControllerApi.md) | [**getMasterPortfolio**](doc/MediaControllerApi.md#getmasterportfolio) | **GET** /api/v1/masters/{masterId}/portfolio | 
@@ -263,6 +268,7 @@ Class | Method | HTTP request | Description
 
 ## Documentation For Models
 
+ - [AddExtraHoursRequest](doc/AddExtraHoursRequest.md)
  - [AddFavoriteRequest](doc/AddFavoriteRequest.md)
  - [AndroidAppConfig](doc/AndroidAppConfig.md)
  - [ApiResponseAppConfigResponse](doc/ApiResponseAppConfigResponse.md)
@@ -278,6 +284,8 @@ Class | Method | HTTP request | Description
  - [ApiResponseClientCardResponse](doc/ApiResponseClientCardResponse.md)
  - [ApiResponseClientReviewResponse](doc/ApiResponseClientReviewResponse.md)
  - [ApiResponseContactSupportResponse](doc/ApiResponseContactSupportResponse.md)
+ - [ApiResponseEffectiveDayResponse](doc/ApiResponseEffectiveDayResponse.md)
+ - [ApiResponseExtraHoursResponse](doc/ApiResponseExtraHoursResponse.md)
  - [ApiResponseFavoriteResponse](doc/ApiResponseFavoriteResponse.md)
  - [ApiResponseGuestTokenResponse](doc/ApiResponseGuestTokenResponse.md)
  - [ApiResponseInvitePreviewResponse](doc/ApiResponseInvitePreviewResponse.md)
@@ -289,6 +297,7 @@ Class | Method | HTTP request | Description
  - [ApiResponseListCityDistrictResponse](doc/ApiResponseListCityDistrictResponse.md)
  - [ApiResponseListCityResponse](doc/ApiResponseListCityResponse.md)
  - [ApiResponseListEffectiveDayResponse](doc/ApiResponseListEffectiveDayResponse.md)
+ - [ApiResponseListExtraHoursResponse](doc/ApiResponseListExtraHoursResponse.md)
  - [ApiResponseListLocalDate](doc/ApiResponseListLocalDate.md)
  - [ApiResponseListMasterServiceResponse](doc/ApiResponseListMasterServiceResponse.md)
  - [ApiResponseListMasterWorkingDayResponse](doc/ApiResponseListMasterWorkingDayResponse.md)
@@ -405,6 +414,10 @@ Class | Method | HTTP request | Description
  - [DuplicateServiceErrorResponse](doc/DuplicateServiceErrorResponse.md)
  - [DuplicateServiceResponse](doc/DuplicateServiceResponse.md)
  - [EffectiveDayResponse](doc/EffectiveDayResponse.md)
+ - [ExtraHoursConflictQueryRequest](doc/ExtraHoursConflictQueryRequest.md)
+ - [ExtraHoursDto](doc/ExtraHoursDto.md)
+ - [ExtraHoursRequest](doc/ExtraHoursRequest.md)
+ - [ExtraHoursResponse](doc/ExtraHoursResponse.md)
  - [FavoriteCategoryView](doc/FavoriteCategoryView.md)
  - [FavoriteMasterResponse](doc/FavoriteMasterResponse.md)
  - [FavoriteResponse](doc/FavoriteResponse.md)

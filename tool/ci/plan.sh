@@ -10,7 +10,10 @@
 #   EVENT_BEFORE github.event.before (push only; phase 566 L1 push diff base)
 #   PR_DRAFT     github.event.pull_request.draft (phase 566 L3 it_fanout)
 #   PR_BASE_REF / PR_HEAD_REF  pull_request base.ref / head.ref (566 L11:
-#                main <- dev = promotion PR, always full; any repo, stricter is safe)
+#                main <- dev = promotion PR, always full)
+#   PR_HEAD_REPO / REPO  pull_request head.repo.full_name / github.repository:
+#                a promotion PR also needs head repo == this repo (577); a fork's
+#                `dev`, or either value empty, is an ordinary PR.
 #   SELECTIVE_ENABLED  'true' once phase 400 wires selection; until then a
 #                selective PR still runs EVERYTHING (run_all=true). Default false.
 #   PLAN_CHANGES_FILE  test hook: use this name-status list instead of git.
@@ -30,14 +33,15 @@
 # anything unrecognised, or a failed merge-base. Otherwise selective: a PR on
 # its merge-base diff, a push (phase 566 L1) on EVENT_BEFORE..HEAD_SHA; an
 # empty / all-zero / unreachable `before` is the same fail-safe full.
-# native mirrors the retired dorny/paths-filter `changes` job globs exactly; it
-# is only meaningful for PRs (other events never gate patrol on a diff).
+# native mirrors the retired dorny/paths-filter `changes` job globs exactly,
+# except that a promotion PR is always native (phase 577); it is only meaningful
+# for PRs (other events never gate patrol on a diff).
 # it_fanout (L3): false on push and on a draft PR without `full-ci`; never
-# changes mode. selector_needed (L7): gates ONLY the two e2e selector-test legs
+# changes mode. selector_needed (L7): gates ONLY the single e2e selector-test leg
 # (the fast leg always runs); false ONLY on a selective PR whose diff touches no
 # e2e-leg input (is_e2e_leg_input: .github/** + tool/ci/**, pinned by TC-9 in
 # workflow_wiring_test.dart); true otherwise (full, push, dispatch, fail-safe).
-# Promotion PR (L11): mode=full, it_fanout=true, selector_needed=true, always.
+# Promotion PR (L11): mode=full, it_fanout=true, selector_needed=true, native=true, always.
 
 set -euo pipefail
 
@@ -49,6 +53,8 @@ EVENT_BEFORE="${EVENT_BEFORE:-}"
 PR_DRAFT="${PR_DRAFT:-false}"
 PR_BASE_REF="${PR_BASE_REF:-}"
 PR_HEAD_REF="${PR_HEAD_REF:-}"
+PR_HEAD_REPO="${PR_HEAD_REPO:-}"
+REPO="${REPO:-}"
 SELECTIVE_ENABLED="${SELECTIVE_ENABLED:-false}"
 OUT_DIR="${PLAN_OUT_DIR:-}"
 
@@ -111,8 +117,9 @@ if ! . "$(dirname "${BASH_SOURCE[0]}")/pubspec_version_only.sh" 2>/dev/null ||
   pubspec_version_only() { return 1; }
 fi
 
-# is_e2e_leg_input <path> (566 L7/Q2): every repo path the e2e selector-test legs
-# (e2e-a, e2e-b) read or import: CI machinery only (their Dart deps are pinned by
+# is_e2e_leg_input <path> (566 L7/Q2): every repo path the single e2e
+# selector-test leg (`e2e`: tags e2e-a then e2e-b) reads or imports: CI
+# machinery only (its Dart deps are pinned by
 # tool/ci/affected_tests/pubspec.lock, the SDK by .github). TC-9 parses this list
 # and fails if an e2e-leg read appears outside it.
 is_e2e_leg_input() {
@@ -142,7 +149,8 @@ case "$EVENT_NAME" in
     ;;
   workflow_dispatch) reason="workflow_dispatch (manual or nightly)" ;;
   pull_request)
-    if [ "$PR_BASE_REF" = main ] && [ "$PR_HEAD_REF" = dev ]; then
+    if [ "$PR_BASE_REF" = main ] && [ "$PR_HEAD_REF" = dev ] \
+      && [ -n "$REPO" ] && [ "$PR_HEAD_REPO" = "$REPO" ]; then
       promotion=1
       reason="promotion PR dev->main (566 L11: always full)"
     elif [[ ",$LABELS," == *",full-ci,"* ]]; then
@@ -217,8 +225,8 @@ if [ "$EVENT_NAME" = "pull_request" ] && [ "$mode" = selective ] && [ "$fail_saf
    [ "$e2e_input" -eq 0 ]; then
   selector_needed="false"
 fi
-# L11 last word: nothing above may defer or skip work on a promotion PR.
-if [ "$promotion" -eq 1 ]; then mode="full"; it_fanout="true"; selector_needed="true"; fi
+# L11 last word: nothing above may defer or skip work on a promotion PR; it also forces native (phase 577: one patrol run per release).
+if [ "$promotion" -eq 1 ]; then mode="full"; it_fanout="true"; selector_needed="true"; native="true"; fi
 
 run_all="true"
 if [ "$mode" = "selective" ] && [ "$SELECTIVE_ENABLED" = "true" ]; then

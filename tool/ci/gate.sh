@@ -9,12 +9,12 @@
 #                         `success` (skipped / missing is RED), so must the two
 #                         static-check jobs `gates-fast` and `gates` (they run
 #                         on every non-noop event; audit F1 split the old
-#                         `gates`) and `selector-tests` (a 3-leg matrix whose
+#                         `gates`) and `selector-tests` (a 2-leg matrix whose
 #                         single result is success only if EVERY leg passed;
 #                         audit cycle 2 N-L4: skipped / missing is RED, not
 #                         merely "not failed"; phase 566 L7: ALWAYS required —
-#                         the fast leg runs on every event, only the e2e legs
-#                         drop out of the matrix on selector_needed=false, so a
+#                         the fast leg runs on every event, only the e2e leg
+#                         drops out of the matrix on selector_needed=false, so a
 #                         skipped / missing job is still RED), and in mode FULL so must each of unit,
 #                         tz-sweeps, goldens and apk (phase 402: the old single
 #                         `test` job is split; a skipped one is RED, not a

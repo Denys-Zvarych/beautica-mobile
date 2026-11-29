@@ -171,6 +171,7 @@ import 'master_bookings_declared_time_cards_flow_test.dart'
 import 'master_bookings_working_hours_window_flow_test.dart'
     as master_bookings_working_hours_window;
 import 'master_create_booking_test.dart' as master_create_booking;
+import 'master_walk_in_add_hours_flow_test.dart' as master_walk_in_add_hours;
 import 'walk_in_pick_client_flow_test.dart' as walk_in_pick_client;
 import 'book_client_from_card_flow_test.dart' as book_client_from_card;
 import 'client_card_next_visit_flow_test.dart' as client_card_next_visit;
@@ -217,6 +218,7 @@ import 'schedule_edit_flow_test.dart' as schedule_edit;
 import 'schedule_first_create_flow_test.dart' as schedule_first_create;
 import 'schedule_override_conflict_flow_test.dart'
     as schedule_override_conflict;
+import 'schedule_extra_hours_edit_flow_test.dart' as schedule_extra_hours_edit;
 import 'salon_admin_edit_master_schedule_flow_test.dart'
     as salon_admin_edit_master_schedule;
 import 'salon_master_services_target_flow_test.dart'
@@ -549,6 +551,9 @@ void main() {
   // M553 (BOOK-79) — walk-in client step: pick an existing client (IM own
   // list, owner salon list), prefill, submit; SALON_MASTER gets no picker.
   group('walk_in_pick_client_flow', walk_in_pick_client.main);
+  // M559 — provider walk-in on a NO_SCHEDULE day: popup → add hours (10:00
+  // prefill) → save → time step with the first slot selected → book → done.
+  group('master_walk_in_add_hours_flow', master_walk_in_add_hours.main);
   // M543 (CLI-80) — «Записати» on the client card → prefilled walk-in.
   group('book_client_from_card_flow', book_client_from_card.main);
   group('client_card_next_visit_flow', client_card_next_visit.main);
@@ -779,6 +784,7 @@ void main() {
   // DayOffConflictDialog, confirming declines the conflicting booking,
   // backing out persists nothing at all.
   group('schedule_override_conflict_flow', schedule_override_conflict.main);
+  group('schedule_extra_hours_edit_flow', schedule_extra_hours_edit.main);
   // Phase 312 (Step 2.7 Rule 3b) — a SALON_ADMIN opens a chosen master's
   // schedule from the roster («Команда» tab) and edits it, pinned to NEVER
   // reach `GET /masters/me` (an admin has no master row of their own). The

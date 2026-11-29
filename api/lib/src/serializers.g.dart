@@ -7,6 +7,8 @@ part of 'serializers.dart';
 // **************************************************************************
 
 Serializers _$serializers = (Serializers().toBuilder()
+      ..add(AddExtraHoursRequest.serializer)
+      ..add(AddExtraHoursRequestModeEnum.serializer)
       ..add(AddFavoriteRequest.serializer)
       ..add(AddFavoriteRequestTargetTypeEnum.serializer)
       ..add(AndroidAppConfig.serializer)
@@ -23,6 +25,8 @@ Serializers _$serializers = (Serializers().toBuilder()
       ..add(ApiResponseClientCardResponse.serializer)
       ..add(ApiResponseClientReviewResponse.serializer)
       ..add(ApiResponseContactSupportResponse.serializer)
+      ..add(ApiResponseEffectiveDayResponse.serializer)
+      ..add(ApiResponseExtraHoursResponse.serializer)
       ..add(ApiResponseFavoriteResponse.serializer)
       ..add(ApiResponseGuestTokenResponse.serializer)
       ..add(ApiResponseInvitePreviewResponse.serializer)
@@ -34,6 +38,7 @@ Serializers _$serializers = (Serializers().toBuilder()
       ..add(ApiResponseListCityDistrictResponse.serializer)
       ..add(ApiResponseListCityResponse.serializer)
       ..add(ApiResponseListEffectiveDayResponse.serializer)
+      ..add(ApiResponseListExtraHoursResponse.serializer)
       ..add(ApiResponseListLocalDate.serializer)
       ..add(ApiResponseListMasterServiceResponse.serializer)
       ..add(ApiResponseListMasterWorkingDayResponse.serializer)
@@ -173,6 +178,14 @@ Serializers _$serializers = (Serializers().toBuilder()
       ..add(DuplicateServiceResponse.serializer)
       ..add(EffectiveDayResponse.serializer)
       ..add(EffectiveDayResponseSource_Enum.serializer)
+      ..add(ExtraHoursConflictQueryRequest.serializer)
+      ..add(ExtraHoursConflictQueryRequestModeEnum.serializer)
+      ..add(ExtraHoursDto.serializer)
+      ..add(ExtraHoursDtoModeEnum.serializer)
+      ..add(ExtraHoursRequest.serializer)
+      ..add(ExtraHoursRequestModeEnum.serializer)
+      ..add(ExtraHoursResponse.serializer)
+      ..add(ExtraHoursResponseModeEnum.serializer)
       ..add(FavoriteCategoryView.serializer)
       ..add(FavoriteMasterResponse.serializer)
       ..add(FavoriteResponse.serializer)
@@ -469,6 +482,13 @@ Serializers _$serializers = (Serializers().toBuilder()
           const FullType(
               BuiltList, const [const FullType(EffectiveDayResponse)]),
           () => ListBuilder<EffectiveDayResponse>())
+      ..addBuilderFactory(
+          const FullType(
+              BuiltMap, const [const FullType(String), const FullType(String)]),
+          () => MapBuilder<String, String>())
+      ..addBuilderFactory(
+          const FullType(BuiltList, const [const FullType(ExtraHoursResponse)]),
+          () => ListBuilder<ExtraHoursResponse>())
       ..addBuilderFactory(
           const FullType(
               BuiltMap, const [const FullType(String), const FullType(String)]),
@@ -802,6 +822,42 @@ Serializers _$serializers = (Serializers().toBuilder()
           const FullType(BuiltList, const [const FullType(String)]),
           () => ListBuilder<String>())
       ..addBuilderFactory(
+          const FullType(BuiltList, const [const FullType(WorkIntervalDto)]),
+          () => ListBuilder<WorkIntervalDto>())
+      ..addBuilderFactory(
+          const FullType(BuiltList, const [const FullType(String)]),
+          () => ListBuilder<String>())
+      ..addBuilderFactory(
+          const FullType(BuiltList, const [const FullType(WorkIntervalDto)]),
+          () => ListBuilder<WorkIntervalDto>())
+      ..addBuilderFactory(
+          const FullType(BuiltList, const [const FullType(String)]),
+          () => ListBuilder<String>())
+      ..addBuilderFactory(
+          const FullType(BuiltList, const [const FullType(WorkIntervalDto)]),
+          () => ListBuilder<WorkIntervalDto>())
+      ..addBuilderFactory(
+          const FullType(BuiltList, const [const FullType(String)]),
+          () => ListBuilder<String>())
+      ..addBuilderFactory(
+          const FullType(BuiltList, const [const FullType(WorkIntervalDto)]),
+          () => ListBuilder<WorkIntervalDto>())
+      ..addBuilderFactory(
+          const FullType(BuiltList, const [const FullType(String)]),
+          () => ListBuilder<String>())
+      ..addBuilderFactory(
+          const FullType(BuiltList, const [const FullType(WorkIntervalDto)]),
+          () => ListBuilder<WorkIntervalDto>())
+      ..addBuilderFactory(
+          const FullType(BuiltList, const [const FullType(String)]),
+          () => ListBuilder<String>())
+      ..addBuilderFactory(
+          const FullType(BuiltList, const [const FullType(WorkIntervalDto)]),
+          () => ListBuilder<WorkIntervalDto>())
+      ..addBuilderFactory(
+          const FullType(BuiltList, const [const FullType(String)]),
+          () => ListBuilder<String>())
+      ..addBuilderFactory(
           const FullType(
               BuiltList, const [const FullType(WorkingHoursResponse)]),
           () => ListBuilder<WorkingHoursResponse>())
@@ -809,6 +865,14 @@ Serializers _$serializers = (Serializers().toBuilder()
           const FullType(
               BuiltList, const [const FullType(WorkingHoursResponse)]),
           () => ListBuilder<WorkingHoursResponse>())
+      ..addBuilderFactory(
+          const FullType(
+              BuiltMap, const [const FullType(String), const FullType(String)]),
+          () => MapBuilder<String, String>())
+      ..addBuilderFactory(
+          const FullType(
+              BuiltMap, const [const FullType(String), const FullType(String)]),
+          () => MapBuilder<String, String>())
       ..addBuilderFactory(
           const FullType(
               BuiltMap, const [const FullType(String), const FullType(String)]),

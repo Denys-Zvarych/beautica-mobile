@@ -47,6 +47,11 @@ import 'package:beautica_mobile/features/clients/domain/client_prefill.dart';
 import 'package:beautica_mobile/features/clients/domain/client_summary.dart';
 import 'package:beautica_mobile/features/booking/presentation/widgets/master_strip_shell.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
+import 'package:beautica_mobile/features/schedule/data/schedule_repository.dart';
+import 'package:beautica_mobile/features/schedule/data/schedule_repository_provider.dart';
+import 'package:beautica_mobile/features/schedule/domain/schedule_model.dart';
+import 'package:beautica_mobile/features/schedule/domain/weekly_schedule.dart';
+import 'package:beautica_mobile/features/schedule/presentation/schedule_capability.dart';
 import 'package:beautica_mobile/features/master/domain/master.dart';
 import 'package:beautica_mobile/features/salon/application/salon_service_catalog_notifier.dart';
 import 'package:beautica_mobile/features/auth/domain/auth_session.dart';
@@ -277,11 +282,15 @@ final BookingSlot _kSlot2 = BookingSlot(
 
 class _FakeSlotRepository implements SlotRepository {
   _FakeSlotRepository({
-    this.slotsByMaster = const <String, List<BookingSlot>>{},
+    Map<String, List<BookingSlot>>? slotsByMaster,
     this.workingDaysByMaster,
     this.workingDaysHold,
     this.workingDaysErrorMasterIds = const <String>{},
-  });
+  }) : slotsByMaster = slotsByMaster ?? <String, List<BookingSlot>>{};
+
+  /// ADDITIVE (M560) — from this 1-based `getMasterSlots` call on, the read
+  /// throws (the add-hours read-back after a save). `null` = never.
+  int? failSlotsFromCall;
 
   /// Keyed by masterId — different masters can return different slot lists.
   Map<String, List<BookingSlot>> slotsByMaster;
@@ -345,6 +354,12 @@ class _FakeSlotRepository implements SlotRepository {
     CancelToken? cancelToken,
   }) async {
     getMasterSlotsCalls.add(masterId);
+    final int? failFrom = failSlotsFromCall;
+    if (failFrom != null && getMasterSlotsCalls.length >= failFrom) {
+      throw DioException(
+        requestOptions: RequestOptions(path: '/masters/$masterId/slots'),
+      );
+    }
     return slotsByMaster[masterId] ?? const <BookingSlot>[];
   }
 }
@@ -590,6 +605,10 @@ Future<GoRouter> _pump(
   /// ADDITIVE (M543) — the client-card launch's prefill; `null` (every
   /// pre-M543 call site) pumps the step exactly as before.
   ClientPrefill? initialPrefill,
+
+  /// ADDITIVE (M560) — `false` drops the default settled SALON_OWNER session
+  /// so the caller's [extraOverrides] supplies its own auth.
+  bool ownerAuth = true,
 }) async {
   final GoRouter router = _router(
     onPickClient: onPickClient,
@@ -617,6 +636,9 @@ Future<GoRouter> _pump(
         (_) => bookingRepository ?? _FakeBookingRepository(),
       ),
       clockProvider.overrideWithValue(() => _kNow),
+      // M560 — the wizard derives its add-hours gate from the settled role;
+      // the default caller is the owner (extraOverrides may replace it).
+      if (ownerAuth) authProvider.overrideWith(_OwnerAuth.new),
       ...extraOverrides,
     ],
   );
@@ -1088,10 +1110,11 @@ void main() {
               of: find.byKey(const Key('booking-calendar-day-21')),
               matching: find.byType(GestureDetector),
             ),
-            findsNothing,
+            findsOneWidget,
             reason:
-                'both covering masters are confirmed off Aug 21 — the '
-                'cell must render with NO tap handler at all',
+                'M560 — both covering masters are confirmed off Aug 21: the '
+                'cell keeps its faint face but is TAPPABLE (the add-hours '
+                'decision is per master, on the next step)',
           );
         },
       );
@@ -1155,8 +1178,8 @@ void main() {
               of: find.byKey(const Key('booking-calendar-day-21')),
               matching: find.byType(GestureDetector),
             ),
-            findsNothing,
-            reason: 'now resolved all-off — the day may grey out',
+            findsOneWidget,
+            reason: 'M560 — resolved all-off: the day stays faint but tappable',
           );
         },
       );
@@ -1554,6 +1577,7 @@ void main() {
             _kMasterB.masterId: <BookingSlot>[_kSlot],
           },
         ),
+        ownerAuth: false,
         extraOverrides: <Object>[
           salonRepositoryProvider.overrideWithValue(salonRepo),
           authProvider.overrideWith(_SettledOwnerAuth.new),
@@ -1699,17 +1723,16 @@ void main() {
             matching: find.byWidgetPredicate(
               (Widget w) =>
                   w is Semantics &&
-                  w.properties.button == false &&
-                  w.properties.enabled == false,
+                  w.properties.button == true &&
+                  w.properties.enabled == true,
             ),
           );
           expect(
             disabledSemantics,
             findsOneWidget,
             reason:
-                'a covering-but-slotless tile must report itself as a '
-                'disabled non-button to assistive tech, not just render '
-                'faded',
+                'M560 — a covering-but-slotless tile is the add-hours entry '
+                'point: it reports itself as an enabled button',
           );
 
           await tester.tap(tile);
@@ -1794,8 +1817,9 @@ void main() {
       );
       await _driveToMasters(tester);
 
+      // M560 — the owner/admin wizard's empty state carries the add-hours CTA.
       expect(
-        find.byKey(const Key('salon-create-booking-collapsed-empty')),
+        find.byKey(const Key('salon-create-booking-collapsed-add-hours')),
         findsOneWidget,
       );
       expect(find.byType(CircularProgressIndicator), findsNothing);
@@ -3021,6 +3045,640 @@ void _passAGroup() {
     });
   });
 
+  group('M560 add extra hours for a master on a day with no free time', () {
+    // future-date-ok: Aug 10 is the pinned clock's own Kyiv "today" (_kNow).
+    final DateTime day = DateTime(2026, 8, 10);
+
+    EffectiveDay offDay() => EffectiveDay(
+      date: day,
+      source: EffectiveSource.overrideDayOff,
+      intervals: const <WorkInterval>[],
+    );
+
+    testWidgets('a date no covering master works is tappable and advances to '
+        'the masters step (no popup on the date step)', (tester) async {
+      await _pump(
+        tester,
+        coverage: _coverageBoth(),
+        slotRepository: _FakeSlotRepository(
+          workingDaysByMaster: <String, bool Function(DateTime)>{
+            _kMasterA.masterId: (DateTime d) => false,
+            _kMasterB.masterId: (DateTime d) => false,
+          },
+        ),
+      );
+      await _fillClientStepAndAdvance(tester);
+      await _pickService(tester);
+      await tester.pumpAndSettle();
+      await tester.tapCalendarDay(21);
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('salon-create-booking-date-next')));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const Key('salon-create-booking-masters-list')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('day-popup-add-hours')), findsNothing);
+    });
+
+    testWidgets('mixed day: the off master carries its roster state, picking '
+        'it opens popup -> editor (salonMaster subtitle) -> save selects the '
+        'new slot; the working master is unchanged', (tester) async {
+      final _FakeSlotRepository slots = _FakeSlotRepository(
+        slotsByMaster: <String, List<BookingSlot>>{
+          _kMasterA.masterId: <BookingSlot>[_kSlot],
+        },
+      );
+      final _FakeMasterSchedule schedule = _FakeMasterSchedule(offDay())
+        ..onAdded = () =>
+            slots.slotsByMaster[_kMasterB.masterId] = <BookingSlot>[_kSlot];
+      await _pump(
+        tester,
+        coverage: _coverageBoth(),
+        slotRepository: slots,
+        extraOverrides: <Object>[
+          scheduleEditableProvider.overrideWith((ref, scope) => true),
+          scheduleRepositoryProvider.overrideWith((ref, scope) => schedule),
+          salonRosterScheduleRepositoryProvider.overrideWith(
+            (ref) => _FakeRosterSchedule(<String, List<EffectiveDay>>{
+              _kMasterB.masterId: <EffectiveDay>[offDay()],
+            }),
+          ),
+        ],
+      );
+      await _driveToMasters(tester);
+      final AppLocalizations l10n = AppLocalizations.of(
+        tester.element(find.byKey(const Key('salon-master-tile-master-b'))),
+      );
+      final Finder tileB = find.byKey(const Key('salon-master-tile-master-b'));
+
+      expect(
+        find.descendant(
+          of: tileB,
+          matching: find.text(l10n.salonMasterStateDayOff),
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(tileB);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('day-popup-add-hours')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('day-popup-add-hours')));
+      await tester.pumpAndSettle();
+      expect(
+        find.text(
+          l10n.scheduleOverrideMasterSubtitle(
+            '${_kMasterB.firstName} ${_kMasterB.lastName}',
+          ),
+        ),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(const Key('override-save')));
+      await tester.pumpAndSettle();
+
+      expect(schedule.adds, hasLength(1));
+      expect(
+        find.byKey(
+          Key(
+            'salon-tile-slot-chip-master-b-${_kSlot.startAt.toIso8601String()}',
+          ),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('salon-master-tile-add-more-master-b')),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('SALON_MASTER role (forced): no add-hours affordance — the '
+        'slotless tile is not tappable and no popup opens', (tester) async {
+      await _pump(
+        tester,
+        coverage: _coverageBoth(),
+        ownerAuth: false,
+        extraOverrides: <Object>[authProvider.overrideWith(_MasterAuth.new)],
+      );
+      await _driveToMasters(tester);
+      final Finder tileB = find.byKey(const Key('salon-master-tile-master-b'));
+      await tester.tap(tileB);
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('day-popup-add-hours')), findsNothing);
+      expect(find.byKey(const Key('override-save')), findsNothing);
+      expect(
+        find.byKey(const Key('salon-master-tile-add-more-master-b')),
+        findsNothing,
+      );
+    });
+
+    testWidgets('hours saved but the slot read-back fails: the user is told '
+        '(error snack), nothing is highlighted', (tester) async {
+      final _FakeSlotRepository slots = _FakeSlotRepository(
+        slotsByMaster: <String, List<BookingSlot>>{},
+      );
+      final _FakeMasterSchedule schedule = _FakeMasterSchedule(offDay())
+        ..onAdded = () => slots.failSlotsFromCall = 1;
+      await _pump(
+        tester,
+        roster: const <SalonMasterSummary>[_kMasterA],
+        coverage: _coverageAOnly(),
+        slotRepository: slots,
+        extraOverrides: <Object>[
+          scheduleEditableProvider.overrideWith((ref, scope) => true),
+          scheduleRepositoryProvider.overrideWith((ref, scope) => schedule),
+          salonRosterScheduleRepositoryProvider.overrideWith(
+            (ref) => _FakeRosterSchedule(<String, List<EffectiveDay>>{
+              _kMasterA.masterId: <EffectiveDay>[offDay()],
+            }),
+          ),
+        ],
+      );
+      await _driveToMasters(tester);
+      await tester.tap(find.byKey(const Key('booking-no-slots-add-hours')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('override-save')));
+      await tester.pumpAndSettle();
+
+      expect(schedule.adds, hasLength(1));
+      expect(find.byType(VelvetSnack), findsOneWidget);
+    });
+
+    testWidgets('collapsed body with free slots never fetches the roster', (
+      tester,
+    ) async {
+      final _CountingRosterSchedule roster = _CountingRosterSchedule(
+        <String, List<EffectiveDay>>{},
+      );
+      await _pump(
+        tester,
+        roster: const <SalonMasterSummary>[_kMasterA],
+        coverage: _coverageAOnly(),
+        slotRepository: _FakeSlotRepository(
+          slotsByMaster: <String, List<BookingSlot>>{
+            _kMasterA.masterId: <BookingSlot>[_kSlot],
+          },
+        ),
+        extraOverrides: <Object>[
+          salonRosterScheduleRepositoryProvider.overrideWith((ref) => roster),
+        ],
+      );
+      await _driveToMasters(tester);
+
+      expect(
+        find.byKey(const Key('salon-create-booking-collapsed-add-more')),
+        findsOneWidget,
+      );
+      expect(roster.fetches, 0);
+    });
+
+    testWidgets('collapsed body: after a save the NEXT add-hours tap reads '
+        'the FRESH roster day (pins the invalidate in _runSalonAddHours; the '
+        'body no longer watches the roster once slots exist)', (tester) async {
+      final _FakeSlotRepository slots = _FakeSlotRepository(
+        slotsByMaster: <String, List<BookingSlot>>{},
+      );
+      final _CountingRosterSchedule roster = _CountingRosterSchedule(
+        <String, List<EffectiveDay>>{
+          _kMasterA.masterId: <EffectiveDay>[offDay()],
+        },
+      );
+      final _FakeMasterSchedule schedule = _FakeMasterSchedule(offDay())
+        ..onAdded = () {
+          slots.slotsByMaster[_kMasterA.masterId] = <BookingSlot>[_kSlot];
+          roster.byMaster = <String, List<EffectiveDay>>{
+            _kMasterA.masterId: <EffectiveDay>[
+              EffectiveDay(
+                date: day,
+                source: EffectiveSource.overrideCustom,
+                intervals: <WorkInterval>[
+                  WorkInterval(
+                    start: const TimeOfDay(hour: 13, minute: 0),
+                    end: const TimeOfDay(hour: 14, minute: 0),
+                  ),
+                ],
+              ),
+            ],
+          };
+        };
+      await _pump(
+        tester,
+        roster: const <SalonMasterSummary>[_kMasterA],
+        coverage: _coverageAOnly(),
+        slotRepository: slots,
+        extraOverrides: <Object>[
+          scheduleEditableProvider.overrideWith((ref, scope) => true),
+          scheduleRepositoryProvider.overrideWith((ref, scope) => schedule),
+          salonRosterScheduleRepositoryProvider.overrideWith((ref) => roster),
+        ],
+      );
+      await _driveToMasters(tester);
+      await tester.tap(find.byKey(const Key('booking-no-slots-add-hours')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('override-save')));
+      await tester.pumpAndSettle();
+      expect(schedule.adds, hasLength(1));
+
+      await tester.tap(
+        find.byKey(const Key('salon-create-booking-collapsed-add-more')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('13:00'),
+        findsWidgets,
+        reason: 'the editor prefilled from the FRESH day (window starts 13:00)',
+      );
+    });
+
+    testWidgets(
+      '«Додати ще години» link shows on an expanded tile with slots',
+      (tester) async {
+        await _pump(
+          tester,
+          coverage: _coverageBoth(),
+          slotRepository: _FakeSlotRepository(
+            slotsByMaster: <String, List<BookingSlot>>{
+              _kMasterA.masterId: <BookingSlot>[_kSlot],
+            },
+          ),
+        );
+        await _driveToMasters(tester);
+        await tester.tap(find.byKey(const Key('salon-master-tile-master-a')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('salon-master-tile-add-more-master-a')),
+          findsOneWidget,
+        );
+      },
+    );
+  });
+
+  group('M560 QA gap-fill — roles, fully-booked, sole master, date gating', () {
+    // future-date-ok: Aug 10 is the pinned clock's own Kyiv "today" (_kNow).
+    final DateTime day = DateTime(2026, 8, 10);
+
+    EffectiveDay offDay() => EffectiveDay(
+      date: day,
+      source: EffectiveSource.overrideDayOff,
+      intervals: const <WorkInterval>[],
+    );
+
+    // A working day (10:00-14:00) whose slots the fixture serves as empty.
+    EffectiveDay workingDay() => EffectiveDay(
+      date: day,
+      source: EffectiveSource.overrideCustom,
+      intervals: <WorkInterval>[
+        WorkInterval(
+          start: const TimeOfDay(hour: 10, minute: 0),
+          end: const TimeOfDay(hour: 14, minute: 0),
+        ),
+      ],
+    );
+
+    List<Object> scheduleOverrides(
+      _FakeMasterSchedule schedule,
+      Map<String, List<EffectiveDay>> roster,
+    ) => <Object>[
+      scheduleEditableProvider.overrideWith((ref, scope) => true),
+      scheduleRepositoryProvider.overrideWith((ref, scope) => schedule),
+      salonRosterScheduleRepositoryProvider.overrideWith(
+        (ref) => _FakeRosterSchedule(roster),
+      ),
+    ];
+
+    testWidgets('SALON_ADMIN: an off master is tappable, the popup opens and '
+        'the editor saves', (tester) async {
+      final _FakeMasterSchedule schedule = _FakeMasterSchedule(offDay());
+      await _pump(
+        tester,
+        coverage: _coverageBoth(),
+        slotRepository: _FakeSlotRepository(
+          slotsByMaster: <String, List<BookingSlot>>{
+            _kMasterA.masterId: <BookingSlot>[_kSlot],
+          },
+        ),
+        ownerAuth: false,
+        extraOverrides: <Object>[
+          authProvider.overrideWith(_AdminAuth.new),
+          ...scheduleOverrides(schedule, <String, List<EffectiveDay>>{
+            _kMasterB.masterId: <EffectiveDay>[offDay()],
+          }),
+        ],
+      );
+      await _driveToMasters(tester);
+
+      await tester.tap(find.byKey(const Key('salon-master-tile-master-b')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('day-popup-add-hours')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('day-popup-add-hours')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('override-save')));
+      await tester.pumpAndSettle();
+
+      expect(schedule.adds, hasLength(1));
+    });
+
+    testWidgets('a working master with every slot booked goes straight to the '
+        'editor (no popup), prefilled with the merged hours pushed by the '
+        'duration', (tester) async {
+      final _FakeMasterSchedule schedule = _FakeMasterSchedule(workingDay());
+      await _pump(
+        tester,
+        coverage: _coverageBoth(),
+        slotRepository: _FakeSlotRepository(
+          slotsByMaster: <String, List<BookingSlot>>{
+            _kMasterA.masterId: <BookingSlot>[_kSlot],
+          },
+        ),
+        extraOverrides: scheduleOverrides(
+          schedule,
+          <String, List<EffectiveDay>>{
+            _kMasterB.masterId: <EffectiveDay>[workingDay()],
+          },
+        ),
+      );
+      await _driveToMasters(tester);
+      final Finder tileB = find.byKey(const Key('salon-master-tile-master-b'));
+      final AppLocalizations l10n = AppLocalizations.of(tester.element(tileB));
+
+      expect(
+        find.descendant(
+          of: tileB,
+          matching: find.text(l10n.salonMasterStateFullyBooked),
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(tileB);
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('day-popup-add-hours')), findsNothing);
+      expect(find.byKey(const Key('override-save')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('override-save')));
+      await tester.pumpAndSettle();
+      final WorkInterval sent = schedule.adds.single.single;
+      expect(
+        sent.startMinutes,
+        10 * 60,
+        reason: 'window starts at the merged start',
+      );
+      expect(
+        sent.endMinutes,
+        14 * 60 + _kCatalogService.durationMinutes!,
+        reason: 'merged end 14:00 pushed by the 60-min service duration',
+      );
+    });
+
+    testWidgets('mixed day: the working master expands its slots with no '
+        'popup while the off master carries its state pill', (tester) async {
+      final _FakeMasterSchedule schedule = _FakeMasterSchedule(offDay());
+      await _pump(
+        tester,
+        coverage: _coverageBoth(),
+        slotRepository: _FakeSlotRepository(
+          slotsByMaster: <String, List<BookingSlot>>{
+            _kMasterA.masterId: <BookingSlot>[_kSlot],
+          },
+        ),
+        extraOverrides: scheduleOverrides(
+          schedule,
+          <String, List<EffectiveDay>>{
+            _kMasterB.masterId: <EffectiveDay>[offDay()],
+          },
+        ),
+      );
+      await _driveToMasters(tester);
+      final Finder tileA = find.byKey(const Key('salon-master-tile-master-a'));
+      final Finder tileB = find.byKey(const Key('salon-master-tile-master-b'));
+      final AppLocalizations l10n = AppLocalizations.of(tester.element(tileA));
+
+      expect(
+        find.descendant(
+          of: tileA,
+          matching: find.text(l10n.salonMasterStateDayOff),
+        ),
+        findsNothing,
+        reason: 'the working master carries no state pill',
+      );
+      expect(
+        find.descendant(
+          of: tileB,
+          matching: find.text(l10n.salonMasterStateDayOff),
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(tileA);
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('day-popup-add-hours')), findsNothing);
+      expect(
+        find.byKey(
+          Key(
+            'salon-tile-slot-chip-master-a-${_kSlot.startAt.toIso8601String()}',
+          ),
+        ),
+        findsOneWidget,
+      );
+      expect(schedule.adds, isEmpty);
+    });
+
+    testWidgets(
+      'sole master with no free time: the day-off sentence, add-hours '
+      'CTA and «Обрати іншу дату» return to the date step',
+      (tester) async {
+        final _FakeMasterSchedule schedule = _FakeMasterSchedule(offDay());
+        await _pump(
+          tester,
+          roster: const <SalonMasterSummary>[_kMasterA],
+          coverage: _coverageAOnly(),
+          extraOverrides: scheduleOverrides(
+            schedule,
+            <String, List<EffectiveDay>>{
+              _kMasterA.masterId: <EffectiveDay>[offDay()],
+            },
+          ),
+        );
+        await _driveToMasters(tester);
+        final AppLocalizations l10n = AppLocalizations.of(
+          tester.element(
+            find.byKey(const Key('salon-create-booking-collapsed-add-hours')),
+          ),
+        );
+
+        expect(find.text(l10n.bookingNoSlotsDayOffMessage), findsOneWidget);
+        expect(
+          find.byKey(const Key('booking-no-slots-add-hours')),
+          findsOneWidget,
+        );
+        await tester.tap(
+          find.byKey(const Key('booking-no-slots-pick-other-date')),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const Key('salon-create-booking-date-next')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('salon-create-booking-masters-list')),
+          findsNothing,
+        );
+        expect(schedule.adds, isEmpty);
+      },
+    );
+
+    testWidgets('date step: a past day is inert and the last horizon month '
+        'still offers a tappable all-off day (owner)', (tester) async {
+      await _pump(
+        tester,
+        coverage: _coverageBoth(),
+        slotRepository: _FakeSlotRepository(
+          workingDaysByMaster: <String, bool Function(DateTime)>{
+            _kMasterA.masterId: (DateTime d) => false,
+            _kMasterB.masterId: (DateTime d) => false,
+          },
+        ),
+      );
+      await _fillClientStepAndAdvance(tester);
+      await _pickService(tester);
+      await tester.pumpAndSettle();
+
+      Finder handler(int d) => find.descendant(
+        of: find.byKey(Key('booking-calendar-day-$d')),
+        matching: find.byType(GestureDetector),
+      );
+      expect(handler(9), findsNothing, reason: 'Aug 9 is past');
+      expect(handler(21), findsOneWidget);
+
+      for (int i = 0; i < 3; i++) {
+        await tester.ensureVisible(
+          find.byKey(const Key('booking-calendar-next-month')),
+        );
+        await tester.tap(find.byKey(const Key('booking-calendar-next-month')));
+        await tester.pumpAndSettle();
+      }
+      expect(handler(28), findsOneWidget, reason: 'Nov 28, all-off, in range');
+    });
+
+    testWidgets('SALON_MASTER with a fully wired roster + editor: no state '
+        'pill, no popup, no editor (the role gate, not missing fakes, blocks '
+        'it)', (tester) async {
+      final _FakeMasterSchedule schedule = _FakeMasterSchedule(offDay());
+      await _pump(
+        tester,
+        coverage: _coverageBoth(),
+        slotRepository: _FakeSlotRepository(
+          slotsByMaster: <String, List<BookingSlot>>{
+            _kMasterA.masterId: <BookingSlot>[_kSlot],
+          },
+        ),
+        ownerAuth: false,
+        extraOverrides: <Object>[
+          authProvider.overrideWith(_MasterAuth.new),
+          ...scheduleOverrides(schedule, <String, List<EffectiveDay>>{
+            _kMasterB.masterId: <EffectiveDay>[offDay()],
+          }),
+        ],
+      );
+      await _driveToMasters(tester);
+      final Finder tileB = find.byKey(const Key('salon-master-tile-master-b'));
+      final AppLocalizations l10n = AppLocalizations.of(tester.element(tileB));
+
+      expect(
+        find.descendant(
+          of: tileB,
+          matching: find.text(l10n.salonMasterStateDayOff),
+        ),
+        findsNothing,
+        reason: 'the roster state pill is owner/admin only',
+      );
+      expect(
+        find.descendant(
+          of: tileB,
+          matching: find.text(l10n.bookingNoSlotsTitle),
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(tileB);
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('day-popup-add-hours')), findsNothing);
+      expect(find.byKey(const Key('override-save')), findsNothing);
+      expect(schedule.adds, isEmpty);
+    });
+
+    testWidgets(
+      'tapping the slot highlighted after add-hours advances to confirm',
+      (tester) async {
+        final _FakeSlotRepository slots = _FakeSlotRepository();
+        final _FakeMasterSchedule schedule = _FakeMasterSchedule(offDay())
+          ..onAdded = () =>
+              slots.slotsByMaster[_kMasterB.masterId] = <BookingSlot>[_kSlot];
+        await _pump(
+          tester,
+          coverage: _coverageBoth(),
+          slotRepository: slots,
+          extraOverrides: scheduleOverrides(
+            schedule,
+            <String, List<EffectiveDay>>{
+              _kMasterB.masterId: <EffectiveDay>[offDay()],
+            },
+          ),
+        );
+        await _driveToMasters(tester);
+        await tester.tap(find.byKey(const Key('salon-master-tile-master-b')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('day-popup-add-hours')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('override-save')));
+        await tester.pumpAndSettle();
+
+        await tester.tap(
+          find.byKey(
+            Key(
+              'salon-tile-slot-chip-master-b-${_kSlot.startAt.toIso8601String()}',
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const Key('salon-create-booking-submit-cta')),
+          findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets('date step: SALON_MASTER role keeps an all-off day inert', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        coverage: _coverageBoth(),
+        slotRepository: _FakeSlotRepository(
+          workingDaysByMaster: <String, bool Function(DateTime)>{
+            _kMasterA.masterId: (DateTime d) => false,
+            _kMasterB.masterId: (DateTime d) => false,
+          },
+        ),
+        ownerAuth: false,
+        extraOverrides: <Object>[authProvider.overrideWith(_MasterAuth.new)],
+      );
+      await _fillClientStepAndAdvance(tester);
+      await _pickService(tester);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('booking-calendar-day-21')),
+          matching: find.byType(GestureDetector),
+        ),
+        findsNothing,
+      );
+    });
+  });
+
   // M569 (CLI-101 / CLI-D20) — the review (confirm) step's client strip opens
   // the salon client card ON the step itself, but only for a client picked
   // from «Мої клієнти» whose name, surname and phone are unchanged; a typed
@@ -3136,3 +3794,105 @@ const String _kPickFirst = 'Oksana';
 const String _kPickLast = 'Melnyk';
 const String _kPickPhone = '+380671234567';
 const String _kTypedFirst = 'Olena';
+
+// M560 fakes -----------------------------------------------------------------
+
+class _OwnerAuth extends AuthNotifier {
+  @override
+  Future<AuthSession> build() async => const AuthSession.authenticated(
+    user: User(
+      id: 'owner-1',
+      email: 'owner@beautica.ua',
+      role: UserRole.salonOwner,
+      firstName: 'Оля',
+      lastName: 'Коваль',
+    ),
+    accessToken: 'token-1',
+  );
+}
+
+class _CountingRosterSchedule implements SalonRosterScheduleRepository {
+  _CountingRosterSchedule(this.byMaster);
+
+  Map<String, List<EffectiveDay>> byMaster;
+  int fetches = 0;
+
+  @override
+  Future<Map<String, List<EffectiveDay>>> salonRosterEffectiveSchedule(
+    String salonId,
+    DateTime from,
+    DateTime to,
+  ) async {
+    fetches++;
+    return byMaster;
+  }
+}
+
+class _AdminAuth extends AuthNotifier {
+  @override
+  Future<AuthSession> build() async => const AuthSession.authenticated(
+    user: User(
+      id: 'admin-1',
+      email: 'admin@beautica.ua',
+      role: UserRole.salonAdmin,
+    ),
+    accessToken: 'token-a',
+  );
+}
+
+class _MasterAuth extends AuthNotifier {
+  @override
+  Future<AuthSession> build() async => const AuthSession.authenticated(
+    user: User(
+      id: 'master-1',
+      email: 'master@beautica.ua',
+      role: UserRole.salonMaster,
+    ),
+    accessToken: 'token-m',
+  );
+}
+
+class _FakeRosterSchedule implements SalonRosterScheduleRepository {
+  _FakeRosterSchedule(this.byMaster);
+
+  final Map<String, List<EffectiveDay>> byMaster;
+
+  @override
+  Future<Map<String, List<EffectiveDay>>> salonRosterEffectiveSchedule(
+    String salonId,
+    DateTime from,
+    DateTime to,
+  ) async => byMaster;
+}
+
+class _FakeMasterSchedule extends Fake implements ScheduleRepository {
+  _FakeMasterSchedule(this.day);
+
+  final EffectiveDay day;
+  void Function()? onAdded;
+  final List<List<WorkInterval>> adds = <List<WorkInterval>>[];
+
+  @override
+  Future<List<ScheduleOverride>> listOverrides(
+    DateTime from,
+    DateTime to,
+  ) async => const <ScheduleOverride>[];
+
+  @override
+  Future<List<EffectiveDay>> effectiveSchedule(
+    DateTime from,
+    DateTime to,
+  ) async => <EffectiveDay>[day];
+
+  @override
+  Future<EffectiveDay> addExtraHours(
+    DateTime date, {
+    required bool explicitTimes,
+    List<WorkInterval> intervals = const <WorkInterval>[],
+    List<TimeOfDay> times = const <TimeOfDay>[],
+  }) async {
+    adds.add(intervals);
+    onAdded?.call();
+    return day;
+  }
+}

@@ -33,10 +33,16 @@ fi
 force() { { echo "mode=full"; echo "run_all=true"; echo "selector_needed=true"; } >> "$GITHUB_OUTPUT"; echo "::notice::mode forced to full: $1"; }
 
 # CI machinery AND test-execution config. Keep one `<globs>) return N ;;` arm
-# per line: guard_parity_test.dart parses them.
+# per line: guard_parity_test.dart parses them. Arm order matters (first match
+# wins, and `*` also matches `/`). Phase 573: top-level guard allow-list data
+# files (`scripts/.<name>_allow`) do not force full; `scripts/*/*` comes first
+# so nested paths (scripts/.x/y_allow, scripts/ci/.y_allow) stay forced. Never
+# widen this to `scripts/.*` or a `*_allow` match elsewhere.
 is_forced() {
   case "$1" in
     scripts/perf/*) return 1 ;;
+    scripts/*/*) return 0 ;;
+    scripts/.*_allow) return 1 ;;
     .github/* | tool/ci/* | scripts/*) return 0 ;;
     trusted | trusted/*) return 0 ;;
     analysis_options.yaml | pubspec.yaml | pubspec.lock | dart_test.yaml | build.yaml) return 0 ;;

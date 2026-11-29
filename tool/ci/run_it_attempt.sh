@@ -119,6 +119,27 @@ last_finished_group() {
 events="$state/events.json"
 rm -f "$events"
 
+# Phase 576 D5: opt-in copy of this attempt's events for the timings refresh
+# (tool/ci/affected_tests/bin/refresh_it_timings.dart). With IT_EVENTS_KEEP set
+# (shard attempts only; it lands in the existing it-diag artifact), the EXIT
+# trap writes only the group/testStart/testDone lines there, projected to the
+# fields the refresh tool reads -- print/error payloads and every url/root_url
+# (absolute runner paths; it-diag is a PUBLIC artifact) are dropped, so the
+# file stays small. Written to a temp file and renamed: a jq failure mid-write
+# leaves no events.json at all; a stream with no group/testStart/testDone line
+# yields an empty events.json, which the refresh tool skips. It runs on every
+# exit path (pass, fail, timeout), keeps the script's exit code and can never
+# fail the attempt. Unset (selected mode): no file, behaviour unchanged.
+keep_events() {
+  [ -n "${IT_EVENTS_KEEP:-}" ] && [ -s "$events" ] || return 0
+  local tmp="$IT_EVENTS_KEEP.tmp.$$"
+  { mkdir -p "$(dirname "$IT_EVENTS_KEEP")" &&
+    jq -R -c 'fromjson? | objects | select(.type=="group" or .type=="testStart" or .type=="testDone") | {type, time, group: (.group | if type == "object" then {id, name, parentID, testCount} else null end), test: (.test | if type == "object" then {id, groupIDs} else null end), testID, result, hidden} | with_entries(select(.value != null))' <"$events" >"$tmp" 2>/dev/null &&
+    mv -f "$tmp" "$IT_EVENTS_KEEP"; } 2>/dev/null || rm -f "$tmp" 2>/dev/null
+  return 0
+}
+trap 'rc=$?; keep_events; exit $rc' EXIT
+
 started=$SECONDS
 timeout --signal=TERM --kill-after=60 "$bound" "$flutter_bin" test --no-enable-impeller --reporter=github --file-reporter="json:$events" "$entry" >"$log" 2>&1
 rc=$?

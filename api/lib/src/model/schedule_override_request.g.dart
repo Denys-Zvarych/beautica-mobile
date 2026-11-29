@@ -159,6 +159,8 @@ class _$ScheduleOverrideRequest extends ScheduleOverrideRequest {
   @override
   final String? windowEnd;
   @override
+  final bool? replaceExtraHours;
+  @override
   final bool? kindConsistent;
   @override
   final bool? windowConsistent;
@@ -176,6 +178,7 @@ class _$ScheduleOverrideRequest extends ScheduleOverrideRequest {
       this.cancelOverlapping,
       this.windowStart,
       this.windowEnd,
+      this.replaceExtraHours,
       this.kindConsistent,
       this.windowConsistent})
       : super._();
@@ -200,6 +203,7 @@ class _$ScheduleOverrideRequest extends ScheduleOverrideRequest {
         cancelOverlapping == other.cancelOverlapping &&
         windowStart == other.windowStart &&
         windowEnd == other.windowEnd &&
+        replaceExtraHours == other.replaceExtraHours &&
         kindConsistent == other.kindConsistent &&
         windowConsistent == other.windowConsistent;
   }
@@ -215,6 +219,7 @@ class _$ScheduleOverrideRequest extends ScheduleOverrideRequest {
     _$hash = $jc(_$hash, cancelOverlapping.hashCode);
     _$hash = $jc(_$hash, windowStart.hashCode);
     _$hash = $jc(_$hash, windowEnd.hashCode);
+    _$hash = $jc(_$hash, replaceExtraHours.hashCode);
     _$hash = $jc(_$hash, kindConsistent.hashCode);
     _$hash = $jc(_$hash, windowConsistent.hashCode);
     _$hash = $jf(_$hash);
@@ -232,6 +237,7 @@ class _$ScheduleOverrideRequest extends ScheduleOverrideRequest {
           ..add('cancelOverlapping', cancelOverlapping)
           ..add('windowStart', windowStart)
           ..add('windowEnd', windowEnd)
+          ..add('replaceExtraHours', replaceExtraHours)
           ..add('kindConsistent', kindConsistent)
           ..add('windowConsistent', windowConsistent))
         .toString();
@@ -278,6 +284,11 @@ class ScheduleOverrideRequestBuilder
   String? get windowEnd => _$this._windowEnd;
   set windowEnd(String? windowEnd) => _$this._windowEnd = windowEnd;
 
+  bool? _replaceExtraHours;
+  bool? get replaceExtraHours => _$this._replaceExtraHours;
+  set replaceExtraHours(bool? replaceExtraHours) =>
+      _$this._replaceExtraHours = replaceExtraHours;
+
   bool? _kindConsistent;
   bool? get kindConsistent => _$this._kindConsistent;
   set kindConsistent(bool? kindConsistent) =>
@@ -303,6 +314,7 @@ class ScheduleOverrideRequestBuilder
       _cancelOverlapping = $v.cancelOverlapping;
       _windowStart = $v.windowStart;
       _windowEnd = $v.windowEnd;
+      _replaceExtraHours = $v.replaceExtraHours;
       _kindConsistent = $v.kindConsistent;
       _windowConsistent = $v.windowConsistent;
       _$v = null;
@@ -338,6 +350,7 @@ class ScheduleOverrideRequestBuilder
             cancelOverlapping: cancelOverlapping,
             windowStart: windowStart,
             windowEnd: windowEnd,
+            replaceExtraHours: replaceExtraHours,
             kindConsistent: kindConsistent,
             windowConsistent: windowConsistent,
           );

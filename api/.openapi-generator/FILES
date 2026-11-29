@@ -1,6 +1,7 @@
 .gitignore
 README.md
 analysis_options.yaml
+doc/AddExtraHoursRequest.md
 doc/AddFavoriteRequest.md
 doc/AndroidAppConfig.md
 doc/ApiResponseAppConfigResponse.md
@@ -16,6 +17,8 @@ doc/ApiResponseCategoryRequestResponse.md
 doc/ApiResponseClientCardResponse.md
 doc/ApiResponseClientReviewResponse.md
 doc/ApiResponseContactSupportResponse.md
+doc/ApiResponseEffectiveDayResponse.md
+doc/ApiResponseExtraHoursResponse.md
 doc/ApiResponseFavoriteResponse.md
 doc/ApiResponseGuestTokenResponse.md
 doc/ApiResponseInvitePreviewResponse.md
@@ -27,6 +30,7 @@ doc/ApiResponseListCatalogCategoryResponse.md
 doc/ApiResponseListCityDistrictResponse.md
 doc/ApiResponseListCityResponse.md
 doc/ApiResponseListEffectiveDayResponse.md
+doc/ApiResponseListExtraHoursResponse.md
 doc/ApiResponseListLocalDate.md
 doc/ApiResponseListMasterServiceResponse.md
 doc/ApiResponseListMasterWorkingDayResponse.md
@@ -154,6 +158,10 @@ doc/DeviceControllerApi.md
 doc/DuplicateServiceErrorResponse.md
 doc/DuplicateServiceResponse.md
 doc/EffectiveDayResponse.md
+doc/ExtraHoursConflictQueryRequest.md
+doc/ExtraHoursDto.md
+doc/ExtraHoursRequest.md
+doc/ExtraHoursResponse.md
 doc/FavoriteCategoryView.md
 doc/FavoriteControllerApi.md
 doc/FavoriteMasterResponse.md
@@ -189,6 +197,7 @@ doc/MarkAllReadRequest.md
 doc/MarkAllReadResponse.md
 doc/MasterControllerApi.md
 doc/MasterDetailResponse.md
+doc/MasterExtraHoursControllerApi.md
 doc/MasterProfileUpdateRequest.md
 doc/MasterPublicProfileResponse.md
 doc/MasterReviewSummaryResponse.md
@@ -349,6 +358,7 @@ lib/src/api/guest_telegram_link_controller_api.dart
 lib/src/api/independent_master_controller_api.dart
 lib/src/api/location_controller_api.dart
 lib/src/api/master_controller_api.dart
+lib/src/api/master_extra_hours_controller_api.dart
 lib/src/api/media_controller_api.dart
 lib/src/api/notifications_api.dart
 lib/src/api/phone_otp_controller_api.dart
@@ -377,6 +387,7 @@ lib/src/auth/basic_auth.dart
 lib/src/auth/bearer_auth.dart
 lib/src/auth/oauth.dart
 lib/src/date_serializer.dart
+lib/src/model/add_extra_hours_request.dart
 lib/src/model/add_favorite_request.dart
 lib/src/model/android_app_config.dart
 lib/src/model/api_response_app_config_response.dart
@@ -392,6 +403,8 @@ lib/src/model/api_response_category_request_response.dart
 lib/src/model/api_response_client_card_response.dart
 lib/src/model/api_response_client_review_response.dart
 lib/src/model/api_response_contact_support_response.dart
+lib/src/model/api_response_effective_day_response.dart
+lib/src/model/api_response_extra_hours_response.dart
 lib/src/model/api_response_favorite_response.dart
 lib/src/model/api_response_guest_token_response.dart
 lib/src/model/api_response_invite_preview_response.dart
@@ -403,6 +416,7 @@ lib/src/model/api_response_list_catalog_category_response.dart
 lib/src/model/api_response_list_city_district_response.dart
 lib/src/model/api_response_list_city_response.dart
 lib/src/model/api_response_list_effective_day_response.dart
+lib/src/model/api_response_list_extra_hours_response.dart
 lib/src/model/api_response_list_local_date.dart
 lib/src/model/api_response_list_master_service_response.dart
 lib/src/model/api_response_list_master_working_day_response.dart
@@ -520,6 +534,10 @@ lib/src/model/date.dart
 lib/src/model/duplicate_service_error_response.dart
 lib/src/model/duplicate_service_response.dart
 lib/src/model/effective_day_response.dart
+lib/src/model/extra_hours_conflict_query_request.dart
+lib/src/model/extra_hours_dto.dart
+lib/src/model/extra_hours_request.dart
+lib/src/model/extra_hours_response.dart
 lib/src/model/favorite_category_view.dart
 lib/src/model/favorite_master_response.dart
 lib/src/model/favorite_response.dart

@@ -30,7 +30,8 @@
 //      /verification. This is exactly the bug's starting state.
 //   4. Taps the FIRST visible code cell (not the row centre, which is the 1x1
 //      hidden TextField).
-//   5. Asserts the real IME is up again.
+//   5. Asserts the real IME is up again (one bounded re-tap if the OS dropped
+//      the first show request — see step 5 below).
 //
 // HOW "THE IME IS UP" IS OBSERVED — AND THE LIMITATION
 // ----------------------------------------------------
@@ -168,9 +169,34 @@ void main() {
       await $.tester.tap(firstCell);
       await $.tester.pump();
 
-      // 5. Real IME back.
+      // 5. Real IME back. ONE bounded re-tap if the first show was dropped:
+      // on a slow Android 16 emulator the back's hide request can still be in
+      // flight, and the WM then aborts the tap's show
+      // (`onCancelled at PHASE_WM_ABORT_SHOW_IME_POST_LAYOUT`, CI job
+      // 140982039620, phase 574 F6). A user would simply tap again. This keeps
+      // the mutation property: with `_onTap` reverted to plain
+      // `requestFocus()` on the already-focused node NEITHER tap asks the OS
+      // to show, so the inset stays 0 and the expect below stays red. Focus
+      // is asserted BEFORE the re-tap, so a "needs two taps" regression (tap
+      // 1 drops focus, tap 2 regains it) still fails; the re-tap is logged so
+      // the flake stays visible in CI logs.
+      double reshownInset = await _awaitImeInset($, visible: true);
+      if (reshownInset == 0) {
+        expect(
+          otpFocus.hasFocus,
+          isTrue,
+          reason: 'first tap must not drop focus',
+        );
+        debugPrint(
+          'otp_keyboard_reshow: IME show dropped on first tap, re-tapping '
+          '(phase 574)',
+        );
+        await $.tester.tap(firstCell);
+        await $.tester.pump();
+        reshownInset = await _awaitImeInset($, visible: true);
+      }
       expect(
-        await _awaitImeInset($, visible: true),
+        reshownInset,
         greaterThan(0),
         reason: 'tapping a code cell must re-show the real soft keyboard',
       );

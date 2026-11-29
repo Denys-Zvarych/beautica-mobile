@@ -16,6 +16,7 @@ Name | Type | Description | Notes
 **cancelOverlapping** | **bool** |  | [optional] 
 **windowStart** | **String** |  | [optional] 
 **windowEnd** | **String** |  | [optional] 
+**replaceExtraHours** | **bool** |  | [optional] 
 **kindConsistent** | **bool** |  | [optional] 
 **windowConsistent** | **bool** |  | [optional] 
 

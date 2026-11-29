@@ -91,15 +91,19 @@ class ScheduleTimelineWindow {
 /// working hours at all — see this file's header for the three cases that
 /// return `null`.
 ScheduleTimelineWindow? scheduleWindowFor(EffectiveDay day) {
-  if (day.source == EffectiveSource.overrideDayOff ||
-      day.source == EffectiveSource.noSchedule) {
+  // A day with extras is working even when its BASE source is a day off / no
+  // schedule (SCH-47), so the source gate only applies to extra-less days.
+  if (day.extra == null &&
+      (day.source == EffectiveSource.overrideDayOff ||
+          day.source == EffectiveSource.noSchedule)) {
     return null;
   }
-  if (day.isExplicitTimes) {
-    if (day.times.isEmpty) return null;
-    int first = day.times.first.hour * 60 + day.times.first.minute;
+  if (day.isMergedNonWorking) return null;
+  if (day.isMergedExplicitTimes) {
+    final times = day.mergedTimes;
+    int first = times.first.hour * 60 + times.first.minute;
     int last = first;
-    for (final time in day.times) {
+    for (final time in times) {
       final int minute = time.hour * 60 + time.minute;
       if (minute < first) first = minute;
       if (minute > last) last = minute;
@@ -110,10 +114,10 @@ ScheduleTimelineWindow? scheduleWindowFor(EffectiveDay day) {
       isExplicitTimes: true,
     );
   }
-  if (day.intervals.isEmpty) return null;
-  int first = day.intervals.first.startMinutes;
-  int lastEnd = day.intervals.first.endMinutes;
-  for (final interval in day.intervals) {
+  final intervals = day.mergedIntervals;
+  int first = intervals.first.startMinutes;
+  int lastEnd = intervals.first.endMinutes;
+  for (final interval in intervals) {
     if (interval.startMinutes < first) first = interval.startMinutes;
     if (interval.endMinutes > lastEnd) lastEnd = interval.endMinutes;
   }

@@ -45,6 +45,7 @@ import 'package:beautica_mobile/core/errors/failures.dart';
 import 'package:beautica_mobile/shared/time/kyiv_day.dart' show kyivDaysBetween;
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart' show TimeOfDay;
 
 import '../domain/schedule_model.dart';
 import '../domain/weekly_schedule.dart';
@@ -54,6 +55,18 @@ import 'schedule_mapper.dart';
 /// range query may cover. Mirrors the backend guard. A calendar never needs
 /// more than a year in one paint; anything larger is a caller bug.
 const int kMaxScheduleRangeDays = 366;
+
+/// `fieldErrors` key [ScheduleRepository.addExtraHours] sets on the
+/// [ValidationFailure] it throws for a 400 `data.code == EXTRA_MODE_MISMATCH`.
+const String kExtraModeMismatchField = 'mode';
+
+/// The backend `data.code` of that 400.
+const String kExtraModeMismatchCode = 'EXTRA_MODE_MISMATCH';
+
+/// True for the [ValidationFailure] that [ScheduleRepository.addExtraHours]
+/// raised for an `EXTRA_MODE_MISMATCH` 400 (distinct from a code-less 400).
+bool isExtraModeMismatch(ValidationFailure f) =>
+    f.fieldErrors[kExtraModeMismatchField] == kExtraModeMismatchCode;
 
 /// Contract for the master-schedule data layer.
 ///
@@ -114,6 +127,22 @@ abstract interface class ScheduleRepository {
   /// — the calendar's data source. Range MUST be bounded
   /// (≤ [kMaxScheduleRangeDays]).
   Future<List<EffectiveDay>> effectiveSchedule(DateTime from, DateTime to);
+
+  /// Adds "додаткові години" on top of [date]'s base schedule
+  /// (`POST /masters/{masterId}/extra-hours/{date}/add`, B561) and returns the
+  /// updated [EffectiveDay]. Only the list matching [explicitTimes] is sent.
+  ///
+  /// A 400 whose `data.code` is `EXTRA_MODE_MISMATCH` throws a
+  /// [ValidationFailure] whose `fieldErrors` carries [kExtraModeMismatchField]
+  /// (see [isExtraModeMismatch]); every other 400 stays a code-less
+  /// [ValidationFailure] without it; 429 → [ScheduleOverrideRateLimitedFailure] (the
+  /// endpoint shares the override write bucket).
+  Future<EffectiveDay> addExtraHours(
+    DateTime date, {
+    required bool explicitTimes,
+    List<WorkInterval> intervals = const <WorkInterval>[],
+    List<TimeOfDay> times = const <TimeOfDay>[],
+  });
 }
 
 /// HTTP implementation of [ScheduleRepository].
@@ -124,10 +153,13 @@ final class HttpScheduleRepository implements ScheduleRepository {
   HttpScheduleRepository({
     required MasterControllerApi masterApi,
     required String masterId,
+    MasterExtraHoursControllerApi? extraHoursApi,
   }) : _masterApi = masterApi,
+       _extraHoursApi = extraHoursApi,
        _masterId = masterId;
 
   final MasterControllerApi _masterApi;
+  final MasterExtraHoursControllerApi? _extraHoursApi;
   final String _masterId;
 
   /// Aliases the library-level [_kScheduleRepoTag] so this class and the
@@ -330,6 +362,70 @@ final class HttpScheduleRepository implements ScheduleRepository {
     } on DioException catch (e, st) {
       throw _logAndMap('effectiveSchedule', e, st);
     }
+  }
+
+  @override
+  Future<EffectiveDay> addExtraHours(
+    DateTime date, {
+    required bool explicitTimes,
+    List<WorkInterval> intervals = const <WorkInterval>[],
+    List<TimeOfDay> times = const <TimeOfDay>[],
+  }) async {
+    _assertAuthenticated();
+    final api = _extraHoursApi;
+    if (api == null) {
+      // Wiring bug (provider omitted the API) — fail closed, never a null deref.
+      throw const ServerFailure();
+    }
+    try {
+      final res = await api.addExtraHours(
+        masterId: _masterId,
+        date: ScheduleMapper.dateToWire(date),
+        addExtraHoursRequest: ScheduleMapper.addExtraHoursRequest(
+          explicitTimes: explicitTimes,
+          intervals: intervals,
+          times: times,
+        ),
+      );
+      final data = res.data?.data;
+      if (data == null) {
+        throw const ServerFailure();
+      }
+      return ScheduleMapper.effectiveDayFromResponse(data);
+    } on Failure {
+      rethrow;
+    } on DioException catch (e, st) {
+      if (_isExtraModeMismatch(e)) {
+        if (kDebugMode) {
+          log(
+            'addExtraHours failed: mode mismatch',
+            name: _tag,
+            level: 900,
+            stackTrace: st,
+          );
+        }
+        throw ValidationFailure(
+          fieldErrors: const <String, String>{
+            kExtraModeMismatchField: kExtraModeMismatchCode,
+          },
+          cause: e,
+        );
+      }
+      throw _logAndMapOverrideWrite('addExtraHours', e, st);
+    }
+  }
+
+  /// True for a 400 whose `{ "data": { "code": "EXTRA_MODE_MISMATCH" } }`
+  /// envelope says the date already stores extras in the other mode. The
+  /// code is hand-decoded from the raw body (a typed [Failure] attached by the
+  /// error interceptor would otherwise swallow it as a plain validation 400).
+  bool _isExtraModeMismatch(DioException e) {
+    if (e.response?.statusCode != 400) return false;
+    final body = e.response?.data;
+    if (body is! Map<String, dynamic>) return false;
+    final data = body['data'];
+    if (data is! Map<String, dynamic>) return false;
+    return data['code'] == kExtraModeMismatchCode;
   }
 
   /// Re-runs a create/update response through the gap-filler so callers always

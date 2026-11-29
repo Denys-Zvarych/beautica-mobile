@@ -852,6 +852,144 @@ exec "\$@"
         expect(bad, declared, reason: 'shard $k');
       }
     });
+
+    // Phase 576 D5: opt-in filtered copy of the attempt's events (the
+    // integration-shard attempts set IT_EVENTS_KEEP; it-diag uploads it).
+    group('phase 576 D5 IT_EVENTS_KEEP', () {
+      String keepPath() =>
+          p.join(w.path, 'it-diag', 'attempt-2', 'events.json');
+      Set<Object?> typesOf(File f) => {
+        for (final l in const LineSplitter().convert(f.readAsStringSync()))
+          (jsonDecode(l) as Map<String, Object?>)['type'],
+      };
+      final failing = _Stream(
+        {
+          'master_archive_flow': [_T.ok, _T.fail, _T.err],
+          'notification_bell_flow': [_T.ok, _T.ok],
+        },
+        prints: const ['kept print payload'],
+      ).build();
+      final passing = _Stream(
+        flows,
+        prints: const ['kept print payload'],
+      ).build();
+
+      for (final (name, events, rc, want) in [
+        ('pass', passing, 0, 0),
+        ('pass with the teardown-flake rc', passing, 1, 0),
+        ('real failure', failing, 1, 1),
+        ('timeout rc 124', passing, 124, 1),
+        ('timeout rc 137', failing, 137, 1),
+      ]) {
+        test('$name: a filtered copy (group/testStart/testDone only, no '
+            'print/error/done) is left, exit code $want unchanged', () {
+          final base = run(events, rc: rc);
+          expect(base.exitCode, want, reason: text(base));
+          expect(Directory(p.join(w.path, 'it-diag')).existsSync(), isFalse);
+          // Same start state for the second run (no P1/P5 memory carried).
+          Directory(p.join(w.path, 'state')).deleteSync(recursive: true);
+          File(out).writeAsStringSync('');
+          final r = run(events, rc: rc, env: {'IT_EVENTS_KEEP': keepPath()});
+          expect(r.exitCode, want, reason: text(r));
+          expect(r.stdout, base.stdout);
+          final kept = File(keepPath());
+          expect(kept.existsSync(), isTrue, reason: text(r));
+          expect(typesOf(kept), {'group', 'testStart', 'testDone'});
+          expect(kept.readAsStringSync(), isNot(contains('kept print')));
+          // it-diag is PUBLIC: no url/root_url, no absolute runner path.
+          final keptText = kept.readAsStringSync();
+          for (final leak in ['url', 'file://', '/work/', _Stream._path]) {
+            expect(keptText, isNot(contains(leak)), reason: leak);
+          }
+          final src = File(p.join(w.path, 'state', 'events.json'));
+          expect(src.readAsStringSync(), contains('"url":"file://'));
+          // Only the fields refresh_it_timings.dart reads survive.
+          Map<String, Object?> pick(Object? m, List<String> keys) => {
+            for (final k in keys)
+              if (m is Map && m.containsKey(k)) k: m[k],
+          };
+          final wantLines = [
+            for (final l in const LineSplitter().convert(
+              src.readAsStringSync(),
+            ))
+              if (jsonDecode(l) case final Map<String, Object?> ev
+                  when const {
+                    'group',
+                    'testStart',
+                    'testDone',
+                  }.contains(ev['type']))
+                jsonEncode({
+                  ...pick(ev, ['type', 'time']),
+                  if (ev['group'] is Map)
+                    'group': pick(ev['group'], [
+                      'id',
+                      'name',
+                      'parentID',
+                      'testCount',
+                    ]),
+                  if (ev['test'] is Map)
+                    'test': pick(ev['test'], ['id', 'groupIDs']),
+                  ...pick(ev, ['testID', 'result', 'hidden']),
+                }),
+          ];
+          expect(const LineSplitter().convert(kept.readAsStringSync()), [
+            for (final l in wantLines) l,
+          ]);
+        });
+      }
+
+      test('unset (selected mode): no copy anywhere, output identical', () {
+        final r = run(passing);
+        expect(r.exitCode, 0, reason: text(r));
+        final jsons = w
+            .listSync(recursive: true)
+            .whereType<File>()
+            .map((f) => p.relative(f.path, from: w.path))
+            .where((f) => f.endsWith('.json'))
+            .toList();
+        expect(jsons..sort(), ['fake_events.json', 'state/events.json']);
+      });
+
+      test('no events written (flutter crashed): no copy, exit 1 kept', () {
+        final r = run(null, env: {'IT_EVENTS_KEEP': keepPath()});
+        expect(r.exitCode, 1, reason: text(r));
+        expect(File(keepPath()).existsSync(), isFalse);
+      });
+
+      test('the copy can never fail the attempt: a failing jq or an '
+          'uncreatable dir keeps the verdict (pass 0, fail 1)', () {
+        final jq = Process.runSync('bash', [
+          '-c',
+          'command -v jq',
+        ]).stdout.toString().trim();
+        expect(jq, isNotEmpty);
+        // Stand-in jq: fails ONLY for the keep filter, after a partial
+        // (truncated) line, real jq otherwise.
+        _exe(p.join(w.path, 'tbin', 'jq'), '''#!/bin/bash
+for a in "\$@"; do
+  case "\$a" in *'select(.type=="group"'*) printf '{"type":"gro'; echo boom >&2; exit 3 ;; esac
+done
+exec "$jq" "\$@"
+''');
+        final blocker = File(p.join(w.path, 'blocker'))..writeAsStringSync('');
+        for (final keep in [
+          keepPath(),
+          p.join(blocker.path, 'attempt-1', 'events.json'),
+        ]) {
+          for (final (events, want) in [(passing, 0), (failing, 1)]) {
+            final r = run(events, rc: want, env: {'IT_EVENTS_KEEP': keep});
+            expect(r.exitCode, want, reason: '$keep: ${text(r)}');
+            expect(text(r), isNot(contains('boom')));
+            // Temp file + rename: no empty/partial events.json, no leftover.
+            final dir = Directory(p.dirname(keep));
+            final left = dir.existsSync()
+                ? [for (final f in dir.listSync()) p.basename(f.path)]
+                : const <String>[];
+            expect(left, isEmpty, reason: keep);
+          }
+        }
+      });
+    });
   }, skip: skip);
 
   // mobile-perf P0 (2026-11-06): the FULL suite runs as generated shards of

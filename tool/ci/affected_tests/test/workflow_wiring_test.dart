@@ -165,8 +165,9 @@ void main() {
       final run = s['run'].toString();
       expect(run, contains('dart pub get --enforce-lockfile'));
       expect(_bareGet.hasMatch(run), isFalse, reason: 'every pub get pinned');
-      // F6: three legs split by tag, cores-wide, no `|| true`; an unknown leg
-      // is an error, never a silent no-op.
+      // F6 / phase 575 D2: two legs, cores-wide, no `|| true`; the e2e leg
+      // runs BOTH former halves (each tag once, a failure in either is red);
+      // an unknown leg is an error, never a silent no-op.
       expect(
         run,
         contains(r'fast) dart test --concurrency="$(nproc)" -x e2e ;;'),
@@ -174,14 +175,120 @@ void main() {
       expect(
         run,
         contains(
-          r'e2e-a | e2e-b) dart test --concurrency="$(nproc)" -t "$LEG" ;;',
+          '  e2e)\n'
+          '    rc=0\n'
+          r'    dart test --concurrency="$(nproc)" -t e2e-a || rc=1'
+          '\n'
+          r'    dart test --concurrency="$(nproc)" -t e2e-b || rc=1'
+          '\n'
+          r'    exit "$rc" ;;',
         ),
       );
+      expect(run, isNot(contains('e2e-a | e2e-b)')));
+      expect(run, isNot(contains(r'-t "$LEG"')));
       expect(run, contains('exit 1'));
       expect(run, isNot(contains('|| true')));
       expect(s.containsKey('if'), isFalse);
       expect(s.containsKey('continue-on-error'), isFalse);
       expect(job!.containsKey('continue-on-error'), isFalse);
+    });
+
+    // QA 575 D2: the merged e2e leg EXECUTED (stand-in `dart`): both halves
+    // always run, and the leg is red iff either half is red.
+    test('575 D2 Selector dart test (real bash): e2e runs -t e2e-a then '
+        '-t e2e-b even when the first fails; rc 0/0,0/1,1/0,1/1 -> '
+        '0,1,1,1; fast = -x e2e; an unknown leg is red', () {
+      final run = step(
+        'selector-tests',
+        'Selector dart test',
+      )['run'].toString();
+      final w = Directory.systemTemp.createTempSync('selector_step_');
+      addTearDown(() => w.deleteSync(recursive: true));
+      Directory(p.join(w.path, 'bin')).createSync();
+      final log = File(p.join(w.path, 'dart_args'));
+      final dart = File(p.join(w.path, 'bin', 'dart'))
+        ..writeAsStringSync(
+          '#!/bin/bash\necho "\$*" >> "${log.path}"\n'
+          'case "\$*" in\n'
+          '  *"-t e2e-a"*) exit "\${RC_A:-0}" ;;\n'
+          '  *"-t e2e-b"*) exit "\${RC_B:-0}" ;;\n'
+          'esac\nexit 0\n',
+        );
+      Process.runSync('chmod', ['+x', dart.path]);
+      (int, List<String>) go(String leg, {int a = 0, int b = 0}) {
+        if (log.existsSync()) log.deleteSync();
+        final r = Process.runSync(
+          'bash',
+          ['-c', run],
+          workingDirectory: w.path,
+          environment: {
+            'PATH': '${p.join(w.path, 'bin')}:${Platform.environment['PATH']}',
+            'LEG': leg,
+            'RC_A': '$a',
+            'RC_B': '$b',
+          },
+        );
+        final calls = log.existsSync()
+            ? log
+                  .readAsLinesSync()
+                  .where((l) => l.startsWith('test '))
+                  .map((l) => l.replaceFirst(RegExp(r'--concurrency=\d+ '), ''))
+                  .toList()
+            : <String>[];
+        return (r.exitCode, calls);
+      }
+
+      const both = ['test -t e2e-a', 'test -t e2e-b'];
+      for (final (a, b, want) in [(0, 0, 0), (0, 1, 1), (1, 0, 1), (1, 1, 1)]) {
+        final (rc, calls) = go('e2e', a: a, b: b);
+        expect(rc, want, reason: 'e2e-a=$a e2e-b=$b');
+        expect(calls, both, reason: 'both halves, in order ($a/$b)');
+      }
+      final (fastRc, fastCalls) = go('fast');
+      expect(fastRc, 0);
+      expect(fastCalls, ['test -x e2e']);
+      final (bad, badCalls) = go('e2e-a');
+      expect(bad, isNot(0), reason: 'old leg name is unknown now');
+      expect(badCalls, isEmpty);
+    });
+
+    // QA 575 D2: no declared tag silently dropped by the merge. The e2e leg
+    // selects exactly the declared leg tags (every tag except `e2e`), and the
+    // fast leg excludes exactly `e2e` -- so fast + e2e cover every tag.
+    test('575 D2: tags selected by the e2e leg == tags declared in '
+        'dart_test.yaml minus e2e; fast excludes only e2e', () {
+      final run = step(
+        'selector-tests',
+        'Selector dart test',
+      )['run'].toString();
+      final declared =
+          ((loadYaml(
+                        File(
+                          p.join(Directory.current.path, 'dart_test.yaml'),
+                        ).readAsStringSync(),
+                      )
+                      as YamlMap)['tags']
+                  as YamlMap)
+              .keys
+              .cast<String>()
+              .toSet();
+      final e2eBranch = RegExp(
+        r'^\s*e2e\)\n(.*?);;',
+        multiLine: true,
+        dotAll: true,
+      ).firstMatch(run)!.group(1)!;
+      final fastBranch = RegExp(
+        r'^\s*fast\)(.*?);;',
+        multiLine: true,
+      ).firstMatch(run)!.group(1)!;
+      Set<String> flags(String s, String f) => {
+        for (final m in RegExp('$f ([\\w-]+)').allMatches(s)) m.group(1)!,
+      };
+      expect(declared, contains('e2e'));
+      expect(flags(e2eBranch, '-t'), declared.difference({'e2e'}));
+      expect(flags(e2eBranch, '-x'), isEmpty);
+      expect(flags(fastBranch, '-x'), {'e2e'});
+      expect(flags(fastBranch, '-t'), isEmpty);
     });
 
     test('fetches the pre-400 parity commit before dart test (no cache, '
@@ -927,14 +1034,7 @@ void main() {
       expect(strat['fail-fast'], isFalse);
       // Phase 566 L5 (Q2): only a draft non-promotion PR without full-ci
       // drops the debug leg; ready PRs, push and dispatch build both.
-      expect(
-        (strat['matrix'] as YamlMap)['variant'],
-        r'''${{ fromJSON(github.event_name == 'pull_request' && '''
-        r'''github.event.pull_request.draft && '''
-        r'''github.event.pull_request.base.ref != 'main' && '''
-        r'''!contains(github.event.pull_request.labels.*.name, 'full-ci') && '''
-        "'[\"release\"]' || '[\"debug\",\"release\"]') }}",
-      );
+      expect((strat['matrix'] as YamlMap)['variant'], _apkVariantExpr);
       expect(needsOfJob(job), ['plan', 'gates-fast']); // N2
       var secretSteps = 0;
       for (final st in steps('apk')) {
@@ -970,13 +1070,16 @@ void main() {
     });
 
     // F6 ---------------------------------------------------------------------
-    test('F6: selector-tests = three parallel legs split by tag; every '
-        'pipeline_e2e file carries e2e + exactly one of e2e-a / e2e-b', () {
+    test('F6 / 575 D2: selector-tests = two legs (fast, e2e); the e2e leg runs '
+        'both tag halves; every pipeline_e2e file carries e2e + exactly one '
+        'of e2e-a / e2e-b', () {
       final strat = (jobs['selector-tests'] as YamlMap)['strategy'] as YamlMap;
       expect(strat['fail-fast'], isFalse);
-      // 566 L7: all three legs unless selector_needed=false (then fast only).
+      // 566 L7: both legs unless selector_needed=false (then fast only).
       expect((strat['matrix'] as YamlMap)['leg'], _tc9LegExpr);
-      expect(_tc9LegExpr, contains("""'["fast","e2e-a","e2e-b"]'"""));
+      expect(_tc9LegExpr, contains("""'["fast","e2e"]'"""));
+      expect(_tc9LegExpr, isNot(contains('e2e-a')));
+      expect(_tc9LegExpr, isNot(contains('e2e-b')));
       expect(
         (step('selector-tests', 'Selector dart test')['env'] as YamlMap)['LEG'],
         r'${{ matrix.leg }}',
@@ -1471,9 +1574,13 @@ void main() {
       expect(job['name'], contains('/$n'));
     });
 
-    test('QA INFO (perf cycle 3): the shard bound covers the LARGEST real '
-        'shard (>= 1.2 x its testWidgets x 12 s) and equals the selected '
-        'upper clamp; 3 attempts fit the 120-min leg', () {
+    // Phase 576 D6: without it_timings.json the bound covers the largest
+    // COUNT shard (1.2 x testWidgets x 12 s); with it, the largest SECONDS
+    // shard of the generator's own weights (1.2 x seconds + 180 s warm build),
+    // and the count rule is NOT applied (a fast shard may hold > 104 tests).
+    test('QA INFO (perf cycle 3) + phase 576 D6: the shard bound covers the '
+        'LARGEST real shard (count rule, or seconds rule with timings) and '
+        'equals the selected upper clamp; 3 attempts fit the 120-min leg', () {
       final repo = p.normalize(
         p.join(Directory.current.path, '..', '..', '..'),
       );
@@ -1481,34 +1588,106 @@ void main() {
         File(p.join(repo, entrygen.allTestsFile)).readAsStringSync(),
       );
       expect(names, isNotEmpty);
-      final weights = <String, int>{
+      // Keyed like the generator's shard mode (and it_timings.json flows).
+      final counts = <String, int>{
         for (final f in names)
-          f: entrygen.testWidgetsCount(
+          'integration_test/$f': entrygen.testWidgetsCount(
             File(p.join(repo, 'integration_test', f)).readAsStringSync(),
           ),
       };
-      final bins = entrygen.partitionShards(
-        weights,
-        entrygen.integrationShards,
-      );
-      final maxShardTests = bins
-          .map((b) => b.fold<int>(0, (t, f) => t + weights[f]!))
-          .reduce((a, b) => a > b ? a : b);
+      final need = requiredShardBound(counts, entrygen.loadTimings(repo));
       final script =
           (shardById('it-shard-attempt-1')['with'] as YamlMap)['script']
               .toString();
       final bound = int.parse(
         RegExp(r'shard\.log (\d+) ').firstMatch(script)!.group(1)!,
       );
-      expect(
-        bound,
-        greaterThanOrEqualTo((1.2 * maxShardTests * 12).ceil()),
-        reason: 'largest shard: $maxShardTests testWidgets',
-      );
+      expect(bound, greaterThanOrEqualTo(need.seconds), reason: need.why);
       final sel = byId('entry')['run'].toString();
       expect(sel, contains('[ "\$bound" -gt $bound ] && bound=$bound'));
       // setup ~8 + pre-build <= 15 + 3 x (boot <= 5 + bound).
       expect(8 + 15 + 3 * (5 + bound / 60), lessThanOrEqualTo(120));
+    });
+
+    test('phase 576 D6 (fixture): with timings a seconds-fast shard holding '
+        '> 104 testWidgets fits the real bound; a 1.2x seconds overrun does '
+        'not; without timings the count rule decides', () {
+      final script =
+          (shardById('it-shard-attempt-1')['with'] as YamlMap)['script']
+              .toString();
+      final bound = int.parse(
+        RegExp(r'shard\.log (\d+) ').firstMatch(script)!.group(1)!,
+      );
+      // 8 flows (one per shard), each 120 testWidgets: the count rule wants
+      // 1.2 x 120 x 12 = 1728 s > bound.
+      final counts = <String, int>{
+        for (var i = 0; i < entrygen.integrationShards; i++)
+          'integration_test/f${i}_test.dart': 120,
+      };
+      final countOnly = requiredShardBound(counts, null);
+      expect(countOnly.seconds, greaterThan(bound), reason: countOnly.why);
+      // Measured fast: 900 s per flow -> 1.2 x 900 + 180 = 1260 s <= bound.
+      final fast = requiredShardBound(counts, {
+        for (final f in counts.keys) f: 900,
+      });
+      expect(fast.seconds, 1260);
+      expect(bound, greaterThanOrEqualTo(fast.seconds), reason: fast.why);
+      // A seconds shard whose 1.2x (+ build) overruns the bound is red.
+      final slow = requiredShardBound(counts, {
+        for (final f in counts.keys) f: 1200,
+      });
+      expect(slow.seconds, (1.2 * 1200).ceil() + 180);
+      expect(slow.seconds, greaterThan(bound), reason: slow.why);
+      // Timings naming no flow fall back to the count rule.
+      expect(
+        requiredShardBound(counts, {'integration_test/gone_test.dart': 1}),
+        countOnly,
+      );
+    });
+
+    test('phase 576 D5: each shard attempt keeps its filtered events under '
+        'runner.temp/it-diag/attempt-<n>/ (n = its IT_ATTEMPT); no other step '
+        'or job sets IT_EVENTS_KEEP', () {
+      for (var k = 1; k <= 3; k++) {
+        final env = shardById('it-shard-attempt-$k')['env'] as YamlMap;
+        expect(env['IT_ATTEMPT'], k, reason: 'attempt $k');
+        expect(
+          env['IT_EVENTS_KEEP'],
+          '\${{ runner.temp }}/it-diag/attempt-$k/events.json',
+          reason: 'attempt $k',
+        );
+      }
+      final keepers = <String>[];
+      for (final MapEntry(:key, :value) in jobs.entries) {
+        final job = value as YamlMap;
+        if ((job['env'] as YamlMap?)?.containsKey('IT_EVENTS_KEEP') ?? false) {
+          keepers.add('$key (job env)');
+        }
+        for (final s
+            in ((job['steps'] as YamlList?) ?? YamlList()).cast<YamlMap>()) {
+          final env = s['env'] as YamlMap?;
+          final body = '${s['run'] ?? ''}${(s['with'] as YamlMap?) ?? ''}';
+          if ((env?.containsKey('IT_EVENTS_KEEP') ?? false) ||
+              body.contains('IT_EVENTS_KEEP')) {
+            keepers.add('$key/${s['id'] ?? s['name']}');
+          }
+        }
+      }
+      expect(keepers, [
+        for (var k = 1; k <= 3; k++) 'integration-shard/it-shard-attempt-$k',
+      ]);
+      expect(
+        (wf['env'] as YamlMap?)?.containsKey('IT_EVENTS_KEEP'),
+        isNot(true),
+      );
+      for (var k = 1; k <= 3; k++) {
+        final env = byId('it-sel-attempt-$k')['env'] as YamlMap?;
+        expect(
+          env?.containsKey('IT_EVENTS_KEEP'),
+          isNot(true),
+          reason: 'sel $k',
+        );
+      }
     });
 
     test('shard entry step: the generator in --shard K/N mode with an EMPTY '
@@ -2636,6 +2815,11 @@ void main() {
       expect(env['PR_BASE_REF'], r'${{ github.event.pull_request.base.ref }}');
       expect(env['PR_HEAD_REF'], r'${{ github.event.pull_request.head.ref }}');
       expect(
+        env['PR_HEAD_REPO'],
+        r'${{ github.event.pull_request.head.repo.full_name }}',
+      );
+      expect(env['REPO'], r'${{ github.repository }}');
+      expect(
         env['HEAD_SHA'],
         r"${{ (github.event.pull_request.number || github.event_name == "
         r"'push') && steps.tree.outputs.sha || '' }}",
@@ -2696,6 +2880,11 @@ void main() {
       expect(legs(draft: true, labels: ['full-ci']), ['debug', 'release']);
       expect(legs(event: 'push'), ['debug', 'release']);
       expect(legs(event: 'workflow_dispatch'), ['debug', 'release']);
+      // Phase 575 (D1 dropped): the mode / fan-out never drops the debug leg
+      // (the only pre-merge build of the staging flavor + staging.json), so a
+      // full ready PR, dispatch or push is `legs()` above: both legs.
+      expect(expr, isNot(contains('it_fanout')));
+      expect(expr, isNot(contains('needs.plan.outputs.mode')));
     });
 
     test('apk: Gradle cache RESTORE (integration key, same pin) before the '
@@ -3048,7 +3237,7 @@ void main() {
     );
 
     test('(2) empty plan outputs (old/bootstrap planner) keep today: entry '
-        'fans out, all 3 selector legs run (gate side: plan_sh_test.sh)', () {
+        'fans out, both selector legs run (gate side: plan_sh_test.sh)', () {
       final st = jobs['selector-tests'] as YamlMap;
       final leg = ((st['strategy'] as YamlMap)['matrix'] as YamlMap)['leg'];
       expect(leg, contains("selector_needed == 'false' && '[\"fast\"]'"));
@@ -3143,10 +3332,126 @@ void main() {
       expect(bad, isEmpty);
     });
   }, skip: skip);
+
+  group(
+    '577 promotion PR forces patrol (plan native=true -> patrol `if:`)',
+    () {
+      final mobile = wfFile.parent.parent.parent.path;
+      String ifOf(String job) => ((jobs[job] as YamlMap)['if'] as String)
+          .replaceAll(RegExp(r'\s+'), ' ')
+          .trim();
+      const patrolIf =
+          "github.event_name == 'workflow_dispatch' || "
+          "(github.event_name == 'pull_request' && "
+          "(contains(github.event.pull_request.labels.*.name, 'run-patrol') || "
+          "needs.plan.outputs.native == 'true'))";
+      // Models exactly `patrolIf` (pinned below before it is used).
+      bool patrolRuns(String event, List<String> labels, String native) =>
+          event == 'workflow_dispatch' ||
+          (event == 'pull_request' &&
+              (labels.contains('run-patrol') || native == 'true'));
+      Map<String, String> plan(Map<String, String> env) {
+        final d = Directory.systemTemp.createTempSync('qa577_');
+        addTearDown(() => d.deleteSync(recursive: true));
+        final changes = File(p.join(d.path, 'c.txt'))
+          ..writeAsStringSync('M\tlib/features/x.dart\n');
+        final r = Process.runSync(
+          'bash',
+          [p.join(mobile, 'tool', 'ci', 'plan.sh')],
+          environment: {
+            'PATH': Platform.environment['PATH'] ?? '/usr/bin:/bin',
+            'PLAN_CHANGES_FILE': changes.path,
+            'PLAN_OUT_DIR': p.join(d.path, 'o'),
+            'HEAD_SHA': 'h',
+            'EVENT_NAME': 'pull_request',
+            'PR_DRAFT': 'false',
+            'SELECTIVE_ENABLED': 'true',
+            ...env,
+          },
+          includeParentEnvironment: false,
+        );
+        expect(r.exitCode, 0, reason: '${r.stdout}${r.stderr}');
+        return {
+          for (final l in LineSplitter.split(r.stdout as String))
+            if (RegExp(r'^[a-z_]+=').hasMatch(l))
+              l.substring(0, l.indexOf('=')): l.substring(l.indexOf('=') + 1),
+        };
+      }
+
+      test(
+        'end to end: same-repo dev->main with a non-native diff -> plan '
+        'native=true -> the patrol `if:` is true; a fork dev->main is not',
+        () {
+          expect(ifOf('patrol'), patrolIf);
+          const promo = {'PR_BASE_REF': 'main', 'PR_HEAD_REF': 'dev'};
+          final same = plan({...promo, 'PR_HEAD_REPO': 'o/r', 'REPO': 'o/r'});
+          expect(same['native'], 'true');
+          expect(same['mode'], 'full');
+          expect(patrolRuns('pull_request', const [], same['native']!), isTrue);
+          final fork = plan({
+            ...promo,
+            'PR_HEAD_REPO': 'fork/r',
+            'REPO': 'o/r',
+          });
+          expect(fork['native'], 'false');
+          expect(
+            patrolRuns('pull_request', const [], fork['native']!),
+            isFalse,
+          );
+          // The same non-native diff on an ordinary PR stays native=false.
+          final feat = plan({'PR_BASE_REF': 'dev', 'PR_HEAD_REF': 'feat/x'});
+          expect(feat['native'], 'false');
+        },
+      );
+
+      test('`native` is read only by the apk + patrol jobs, so forcing it on a '
+          'promotion PR cannot change any other job', () {
+        final readers = <String>{
+          for (final j in jobs.entries)
+            if (json.encode(j.value).contains('needs.plan.outputs.native'))
+              j.key as String,
+        };
+        expect(readers, {'apk', 'patrol'});
+        // apk already runs on a promotion PR (mode=full); native only adds patrol.
+        expect(ifOf('apk'), contains("needs.plan.outputs.mode == 'full'"));
+      });
+    },
+    skip: skip,
+  );
 }
 
 /// 1-based `start-end (length)` of every run of consecutive comment lines
 /// (first non-blank char `#`) in [src] longer than [max].
+/// Phase 576 D6: the minimum per-attempt shard bound (seconds) for flow ->
+/// testWidgets [counts] and the committed [timings] (null = no
+/// it_timings.json). The partition is rebuilt exactly as the generator's
+/// shard mode builds it ([entrygen.shardWeights] + [entrygen.partitionShards]).
+/// No timing naming a flow: `ceil(1.2 x maxShardTestWidgets x 12)`. Timings:
+/// `ceil(1.2 x maxShardSeconds) + 180` (the warm incremental build inside the
+/// bound, pr-validate.yml `Pre-build the integration APK`, ~1-2 min), and
+/// the count rule is NOT applied.
+({int seconds, String why}) requiredShardBound(
+  Map<String, int> counts,
+  Map<String, int>? timings,
+) {
+  int heaviest(Map<String, int> w) => entrygen
+      .partitionShards(w, entrygen.integrationShards)
+      .map((b) => b.fold<int>(0, (t, f) => t + w[f]!))
+      .reduce((a, b) => a > b ? a : b);
+  if (timings == null || !counts.keys.any(timings.containsKey)) {
+    final n = heaviest(counts);
+    return (
+      seconds: (1.2 * n * 12).ceil(),
+      why: 'count rule: largest shard $n testWidgets',
+    );
+  }
+  final secs = heaviest(entrygen.shardWeights(counts, timings));
+  return (
+    seconds: (1.2 * secs).ceil() + 180,
+    why: 'seconds rule: largest shard ${secs}s',
+  );
+}
+
 List<String> longCommentRuns(String src, int max) {
   final out = <String>[];
   final lines = src.split('\n');
@@ -3180,7 +3485,7 @@ const pre400Sha = '7b85cb18c809319fa1fd8519349e307dc9498cf4';
 
 /// N-L3: why [src] (a file under test/) breaks the selector-tests leg split, or
 /// null. A file tagged `e2e` must carry exactly one of `e2e-a` / `e2e-b` (the
-/// `fast` leg is `-x e2e`, the others `-t e2e-a` / `-t e2e-b`: an `e2e` file
+/// `fast` leg is `-x e2e`, the e2e leg runs `-t e2e-a` then `-t e2e-b`: an `e2e` file
 /// with neither leg tag would run in NO leg, one with both in two); the leg
 /// tags without `e2e` would run the file in `fast` AND a leg.
 String? tagViolation(String src) {
@@ -3215,12 +3520,20 @@ Iterable<String> _quoted(String s) =>
     RegExp(r"""['"]([^'"]*)['"]""").allMatches(s).map((m) => m.group(1)!);
 
 // Phase 566 TC-9 (L7, Q2): the selector-tests FAST leg runs on every event;
-// only the two e2e legs (e2e-a, e2e-b) are conditional, on selector_needed.
+// only the e2e leg (phase 575 D2: was e2e-a + e2e-b) is conditional, on selector_needed.
 // Red if the fast leg becomes conditional, or if any e2e-leg file (or a file
 // it imports) reads a repo path outside `.github/**` + `tool/ci/**`.
 const _tc9LegExpr =
-    r'''${{ fromJSON(needs.plan.outputs.selector_needed == 'false' && '["fast"]' || '["fast","e2e-a","e2e-b"]') }}''';
+    r'''${{ fromJSON(needs.plan.outputs.selector_needed == 'false' && '["fast"]' || '["fast","e2e"]') }}''';
 const _tc9Allowed = ['.github/*', 'tool/ci/*'];
+
+// The apk leg matrix (phase 566 L5 draft rule only; phase 575 D1 dropped).
+const _apkVariantExpr =
+    r'''${{ fromJSON(github.event_name == 'pull_request' && '''
+    r'''github.event.pull_request.draft && '''
+    r'''github.event.pull_request.base.ref != 'main' && '''
+    r'''!contains(github.event.pull_request.labels.*.name, 'full-ci') && '''
+    "'[\"release\"]' || '[\"debug\",\"release\"]') }}";
 
 void _tc9() {
   final here = Directory.current.path; // tool/ci/affected_tests
@@ -3271,8 +3584,12 @@ void _tc9() {
       final on = (jsonDecode(m.group(2)!) as List).cast<String>();
       if (!off.contains('fast')) bad.add('fast missing when not needed');
       if (!on.contains('fast')) bad.add('fast missing when needed');
-      if (!on.toSet().containsAll(['fast', 'e2e-a', 'e2e-b'])) {
+      if (!on.toSet().containsAll(['fast', 'e2e'])) {
         bad.add('needed branch lacks a leg: $on');
+      }
+      // Phase 575 D2: the two halves run in ONE e2e leg; a split leg is red.
+      if (on.any((l) => l != 'fast' && l != 'e2e') || on.length != 2) {
+        bad.add('needed branch is not exactly fast + e2e: $on');
       }
       if (off.any((l) => l != 'fast')) bad.add('e2e leg ran unconditionally');
     }
@@ -3439,9 +3756,12 @@ void _tc9() {
       const offBranch = """selector_needed == 'false' && '["fast"]'""";
       for (final m in [
         mutate(offBranch, """selector_needed == 'false' && '[]'"""),
+        mutate(offBranch, """selector_needed == 'false' && '["fast","e2e"]'"""),
+        // 575 D2 mutation: restoring the split legs (e2e-b) is red.
+        mutate("""'["fast","e2e"]') }}""", """'["fast","e2e","e2e-b"]') }}"""),
         mutate(
-          offBranch,
-          """selector_needed == 'false' && '["fast","e2e-a"]'""",
+          """'["fast","e2e"]') }}""",
+          """'["fast","e2e-a","e2e-b"]') }}""",
         ),
         mutate(
           "github.event.label.name == 'run-patrol')\n    timeout",

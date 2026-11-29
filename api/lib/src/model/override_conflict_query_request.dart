@@ -20,6 +20,7 @@ part 'override_conflict_query_request.g.dart';
 /// * [mode]
 /// * [intervals]
 /// * [times]
+/// * [replaceExtraHours]
 /// * [kindConsistent]
 @BuiltValue()
 abstract class OverrideConflictQueryRequest
@@ -45,6 +46,9 @@ abstract class OverrideConflictQueryRequest
 
   @BuiltValueField(wireName: r'times')
   BuiltList<String>? get times;
+
+  @BuiltValueField(wireName: r'replaceExtraHours')
+  bool? get replaceExtraHours;
 
   @BuiltValueField(wireName: r'kindConsistent')
   bool? get kindConsistent;
@@ -113,6 +117,13 @@ class _$OverrideConflictQueryRequestSerializer
       yield serializers.serialize(
         object.times,
         specifiedType: const FullType(BuiltList, [FullType(String)]),
+      );
+    }
+    if (object.replaceExtraHours != null) {
+      yield r'replaceExtraHours';
+      yield serializers.serialize(
+        object.replaceExtraHours,
+        specifiedType: const FullType(bool),
       );
     }
     if (object.kindConsistent != null) {
@@ -189,6 +200,13 @@ class _$OverrideConflictQueryRequestSerializer
             specifiedType: const FullType(BuiltList, [FullType(String)]),
           ) as BuiltList<String>;
           result.times.replace(valueDes);
+          break;
+        case r'replaceExtraHours':
+          final valueDes = serializers.deserialize(
+            value,
+            specifiedType: const FullType(bool),
+          ) as bool;
+          result.replaceExtraHours = valueDes;
           break;
         case r'kindConsistent':
           final valueDes = serializers.deserialize(
