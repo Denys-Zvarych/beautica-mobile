@@ -24,6 +24,9 @@ import '../domain/schedule_model.dart';
 import '../domain/schedule_scope.dart';
 import '../domain/weekly_schedule.dart';
 import 'effective_schedule_notifier.dart';
+import 'overrides_revision_provider.dart';
+import 'salon_effective_schedule_notifier.dart';
+import 'salon_schedule_keep_alive_lru.dart';
 import 'schedule_range.dart';
 
 part 'weekly_schedule_notifier.g.dart';
@@ -74,10 +77,20 @@ class WeeklyScheduleNotifier extends _$WeeklyScheduleNotifier {
     });
     state = result;
     if (result.hasValue) {
+      // M584 / B581 — the server now silently replaces the overrides from
+      // max(validFrom, today) to validTo; the sweep below also bumps the
+      // overrides revision over that whole window (open-ended → far future) so
+      // every live window of this scope refetches. Silent: no snack/dialog.
       // The template changed — every resolved effective-schedule window is
       // now stale. See [_invalidateEffectiveScheduleWindows]'s doc for why
       // this is no longer a bare family invalidate.
-      _invalidateEffectiveScheduleWindows();
+      _invalidateEffectiveScheduleWindows(
+        bumpRevision: ScheduleRange(
+          from: schedule.validFrom,
+          to: schedule.validTo ?? DateTime(9999, 12, 31),
+        ),
+      );
+      _invalidateSalonRosterWindows();
     }
   }
 
@@ -87,6 +100,9 @@ class WeeklyScheduleNotifier extends _$WeeklyScheduleNotifier {
     if (kDebugMode) {
       log('delete: scheduleId=$scheduleId', name: _tag, level: 800);
     }
+    // M584 perf — the deleted template's range, read from the CURRENT list
+    // before the delete, so the overrides revision can be bumped for it.
+    final WeeklySchedule? deleted = _findTemplate(scheduleId);
     state = const AsyncLoading<List<WeeklySchedule>>();
     final result = await AsyncValue.guard(() async {
       final repo = ref.read(scheduleRepositoryProvider(scope));
@@ -95,7 +111,51 @@ class WeeklyScheduleNotifier extends _$WeeklyScheduleNotifier {
     });
     state = result;
     if (result.hasValue) {
-      _invalidateEffectiveScheduleWindows();
+      // A template delete changes server-side effective days; bump the
+      // revision (same path as save) so a surviving EffectiveScheduleNotifier
+      // does not short-circuit to stale `_lastDays`. Unknown template → no
+      // range to bump, fall back to the bare sweep.
+      _invalidateEffectiveScheduleWindows(
+        bumpRevision: deleted == null
+            ? null
+            : ScheduleRange(
+                from: deleted.validFrom,
+                to: deleted.validTo ?? DateTime(9999, 12, 31),
+              ),
+      );
+      _invalidateSalonRosterWindows();
+    }
+  }
+
+  /// The currently-loaded template with [scheduleId], or null when the list is
+  /// not loaded / has no such row.
+  WeeklySchedule? _findTemplate(String scheduleId) {
+    final List<WeeklySchedule>? list = state.value;
+    if (list == null) return null;
+    for (final WeeklySchedule t in list) {
+      if (t.id == scheduleId) return t;
+    }
+    return null;
+  }
+
+  /// M584 / SCH-56 — an open OWNER salon roster view
+  /// (`salonEffectiveScheduleProvider(salonId, range)`) is salon-wide and has no
+  /// per-master key to watch the revision on, so the template write refreshes it
+  /// here. NARROW: only the live windows of THIS scope's salon (read from the
+  /// bounded [SalonScheduleKeepAliveLru]) — never another salon, and never a
+  /// window nothing has fetched. Only [SalonMasterScheduleScope] has a salon;
+  /// an own-master scope touches nothing.
+  void _invalidateSalonRosterWindows() {
+    final ScheduleScope s = scope;
+    if (s is! SalonMasterScheduleScope) return;
+    final SalonScheduleKeepAliveLru lru = ref.read(
+      salonScheduleKeepAliveLruProvider,
+    );
+    for (final SalonScheduleKey key in lru.pinnedKeys) {
+      if (key.$1 != s.salonId) continue;
+      // cycle-safe: salonEffectiveScheduleProvider watches only the roster repository — no back-edge into this notifier.
+      // keepalive-safe: _invalidateSalonRosterWindows — enumerates the LRU's live pinned keys of this salon only; invalidate on a pinned window re-fetches while it is listened to, else on next mount
+      ref.invalidate(salonEffectiveScheduleProvider(key.$1, key.$2));
     }
   }
 
@@ -135,15 +195,33 @@ class WeeklyScheduleNotifier extends _$WeeklyScheduleNotifier {
   /// ever touch that same master's pinned windows — never eager-read a
   /// DIFFERENT viewed master's calendar just because it happens to share a
   /// [ScheduleRange].
-  void _invalidateEffectiveScheduleWindows() {
+  ///
+  /// M584 perf P1 — [bumpRevision] (save only) folds the overrides-revision
+  /// bump INTO this sweep so each live window is fetched exactly ONCE: the
+  /// `wasPinned` snapshot is taken BEFORE the bump (a bump marks pinned-but-
+  /// unwatched windows dirty, after which `ref.exists` can no longer tell), the
+  /// bump then schedules the rebuild, and the invalidate + eager read below
+  /// coalesce with it instead of rebuilding the in-flight instance a second
+  /// time. Bump-after-sweep (the original order) double-fetched.
+  void _invalidateEffectiveScheduleWindows({ScheduleRange? bumpRevision}) {
     final EffectiveScheduleRangeTracker tracker = ref.read(
       effectiveScheduleRangeTrackerProvider,
     );
-    for (final (ScheduleScope, ScheduleRange) key in tracker.liveKeys) {
-      if (key.$1 != scope) continue;
-      final bool wasPinned = ref.exists(
-        effectiveScheduleProvider(key.$1, key.$2),
-      );
+    final List<(ScheduleScope, ScheduleRange)> keys =
+        <(ScheduleScope, ScheduleRange)>[
+          for (final key in tracker.liveKeys)
+            if (key.$1 == scope) key,
+        ];
+    final List<bool> pinned = <bool>[
+      for (final key in keys)
+        ref.exists(effectiveScheduleProvider(key.$1, key.$2)),
+    ];
+    if (bumpRevision != null) {
+      ref.read(overridesRevisionProvider(scope).notifier).bump(bumpRevision);
+    }
+    for (int i = 0; i < keys.length; i++) {
+      final (ScheduleScope, ScheduleRange) key = keys[i];
+      final bool wasPinned = pinned[i];
       // cycle-safe: effectiveScheduleProvider watches overridesProvider + scheduleRepositoryProvider, NOT weeklyScheduleProvider — no back-edge into this notifier, no cycle.
       // Scope-filtered above (phase 312) — only THIS notifier's own `scope`'s
       // pinned windows are ever reached here.

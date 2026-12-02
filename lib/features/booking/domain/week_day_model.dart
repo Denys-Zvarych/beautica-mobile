@@ -16,6 +16,7 @@ import 'package:timezone/timezone.dart' as tz;
 import 'package:beautica_mobile/features/schedule/domain/schedule_model.dart'
     show WorkInterval;
 import 'package:beautica_mobile/features/schedule/domain/weekly_schedule.dart';
+import 'package:beautica_mobile/features/schedule/domain/widen_for_bookings.dart';
 import 'package:beautica_mobile/shared/time/kyiv_day.dart';
 
 import 'booking.dart';
@@ -108,6 +109,7 @@ WeekGridWindow weekGridWindow(List<WeekDayModel> days) {
   const int none = -1;
   int lo = none;
   int hi = none;
+  final List<(int, int)> spans = <(int, int)>[];
   void cover(int start, int end) {
     lo = lo == none ? start : math.min(lo, start);
     hi = hi == none ? end : math.max(hi, end);
@@ -125,8 +127,21 @@ WeekGridWindow weekGridWindow(List<WeekDayModel> days) {
       }
     }
     for (int i = 0; i < d.bookings.length; i++) {
-      cover(d.startMinutes[i], d.endMinuteOf(i));
+      // No status gate: the week grid DRAWS every status (cancelled /
+      // declined struck through, BOOK-71), so any booking outside the hours
+      // widens the window (SCH-39).
+      spans.add((d.startMinutes[i], d.endMinuteOf(i)));
     }
+  }
+  // M584 — a booking kept outside the hours (a template apply never cancels
+  // one) widens the shared window by the SAME rule as the day view
+  // ([widenForBookings]); with no hours at all the bookings seed the window.
+  if (lo == none && spans.isNotEmpty) {
+    lo = spans.first.$1;
+    hi = spans.first.$2;
+  }
+  if (lo != none && hi != none) {
+    (lo, hi) = widenForBookings((lo, hi), spans);
   }
   if (lo == none || hi == none) return kEmptyWeekGridWindow;
   final int firstHour = lo.clamp(0, 48 * 60) ~/ 60;

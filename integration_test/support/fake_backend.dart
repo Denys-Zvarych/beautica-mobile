@@ -1568,6 +1568,91 @@ final class FakeBackend {
   // that independent-master flows render the «Графік» setup dot (harmless).
   bool deriveEffectiveScheduleFromWeekly = false;
 
+  /// M584 / B581 — opt-in override STORE. Off (default) every override route
+  /// behaves exactly as before: the `PUT /overrides/{date}` echo is not kept and
+  /// `GET …/overrides` answers `[]`. On, the master/own-row override routes keep
+  /// what a flow PUT or [seedOverrideCustomHours] seeded, `GET …/overrides`
+  /// returns it, [_weeklyEffectiveDays] resolves an overridden date as
+  /// `OVERRIDE_CUSTOM`, and a weekly-template POST/PUT deletes the overrides in
+  /// `[max(validFrom, today), validTo]` like the real backend (B581, SCH-D12).
+  /// Needs [deriveEffectiveScheduleFromWeekly] to reach the effective read.
+  bool modelOverrideStore = false;
+
+  /// `YYYY-MM-DD` -> `ScheduleOverrideResponse`-shaped row (see
+  /// [modelOverrideStore]).
+  final Map<String, Map<String, dynamic>> _overridesByDate =
+      <String, Map<String, dynamic>>{};
+
+  /// The dates a weekly-template write deleted an override for (B581), in
+  /// order — lets a flow prove the replacement happened at the wire boundary.
+  final List<String> overridesReplacedByTemplate = <String>[];
+
+  /// The dates that currently hold a stored override ([modelOverrideStore]).
+  List<String> get storedOverrideDates =>
+      (_overridesByDate.keys.toList()..sort());
+
+  /// Seeds one CUSTOM_HOURS (INTERVAL) override on [date] and switches
+  /// [modelOverrideStore] on.
+  void seedOverrideCustomHours(
+    DateTime date, {
+    required String start,
+    required String end,
+  }) {
+    modelOverrideStore = true;
+    final String iso = _isoDate(date);
+    _overridesByDate[iso] = <String, dynamic>{
+      'date': iso,
+      'kind': 'CUSTOM_HOURS',
+      'mode': 'INTERVAL',
+      'intervals': <Map<String, dynamic>>[
+        <String, dynamic>{'startTime': start, 'endTime': end},
+      ],
+      'times': const <dynamic>[],
+    };
+  }
+
+  /// Reseeds the weekly schedule as ONE open-ended template (`validFrom`
+  /// 2026-06-14) working [start]–[end] (`HH:mm:ss`) on EVERY weekday, and turns
+  /// [deriveEffectiveScheduleFromWeekly] on so the effective read reflects it.
+  void seedUniformWeeklyTemplate({required String start, required String end}) {
+    deriveEffectiveScheduleFromWeekly = true;
+    _weeklySchedule = <Map<String, dynamic>>[
+      <String, dynamic>{
+        'id': 'schedule-1',
+        'validFrom': '2026-06-14',
+        'validTo': null,
+        'days': <Map<String, dynamic>>[
+          for (int day = 1; day <= 7; day++)
+            <String, dynamic>{
+              'dayOfWeek': day,
+              'intervals': <Map<String, dynamic>>[
+                <String, dynamic>{'startTime': start, 'endTime': end},
+              ],
+            },
+        ],
+      },
+    ];
+  }
+
+  /// B581 — what the real server does on a weekly-template write: delete the
+  /// overrides from `max(validFrom, today)` to `validTo` (open-ended = all).
+  /// "Today" is [kFixedNow]'s date (noon UTC — the same Kyiv day). No-op unless
+  /// [modelOverrideStore].
+  void _replaceOverridesForTemplate(Object? validFrom, Object? validTo) {
+    if (!modelOverrideStore) return;
+    final String today = _isoDate(kFixedNow);
+    final String from = validFrom == null || '$validFrom'.compareTo(today) < 0
+        ? today
+        : '$validFrom';
+    final String? to = validTo == null ? null : '$validTo';
+    for (final String iso in storedOverrideDates) {
+      if (iso.compareTo(from) < 0) continue;
+      if (to != null && iso.compareTo(to) > 0) continue;
+      _overridesByDate.remove(iso);
+      overridesReplacedByTemplate.add(iso);
+    }
+  }
+
   /// TEMPLATE days over the request's `from`..`to` from [_weeklySchedule]:
   /// for each date, the LAST template whose `validFrom`..`validTo` (inclusive,
   /// `validTo` null = open-ended) covers it, and a day only when that
@@ -1588,6 +1673,25 @@ final class FakeBackend {
       !d.isAfter(to);
       d = DateTime(d.year, d.month, d.day + 1)
     ) {
+      if (modelOverrideStore) {
+        final Map<String, dynamic>? ov = _overridesByDate[_isoDate(d)];
+        if (ov != null) {
+          out.add(<String, dynamic>{
+            ...seedEffectiveScheduleDay(
+              d,
+              intervals: <(String, String)>[
+                for (final dynamic i in ov['intervals'] as List<dynamic>)
+                  (
+                    (i as Map<String, dynamic>)['startTime'] as String,
+                    i['endTime'] as String,
+                  ),
+              ],
+            ),
+            'source': 'OVERRIDE_CUSTOM',
+          });
+          continue;
+        }
+      }
       Map<String, dynamic>? template;
       for (final Map<String, dynamic> t in _weeklySchedule) {
         final DateTime? vf = DateTime.tryParse('${t['validFrom']}');
@@ -11081,6 +11185,7 @@ final class FakeBackend {
           lastWeeklyDays = body['days'] as List<dynamic>?;
           lastWeeklyValidFrom = body['validFrom'] as String?;
           lastWeeklyValidTo = body['validTo'] as String?;
+          _replaceOverridesForTemplate(body['validFrom'], body['validTo']);
           // Build a WeeklyScheduleResponse-shaped envelope from the request.
           // Use a deterministic counter ID — never wall-clock (MEDIUM-1 fix).
           final newEntry = <String, dynamic>{
@@ -11132,6 +11237,7 @@ final class FakeBackend {
           // actually carried. Mirrors the POST handler exactly.
           lastWeeklyValidFrom = body['validFrom'] as String?;
           lastWeeklyValidTo = body['validTo'] as String?;
+          _replaceOverridesForTemplate(body['validFrom'], body['validTo']);
           final updatedEntry = <String, dynamic>{
             'id': 'schedule-1',
             'validFrom': body['validFrom'] ?? '2026-06-14',
@@ -11196,13 +11302,17 @@ final class FakeBackend {
           }
           // Echo the request back as a response-shaped override so the read
           // mapper round-trips it (date/kind/mode/intervals/times).
-          return _ok(<String, dynamic>{
+          final Map<String, dynamic> echoed = <String, dynamic>{
             'date': body['date'],
             'kind': body['kind'] ?? 'CUSTOM_HOURS',
             'mode': body['mode'],
             'intervals': body['intervals'] ?? <dynamic>[],
             'times': body['times'] ?? <dynamic>[],
-          });
+          };
+          if (modelOverrideStore && echoed['date'] != null) {
+            _overridesByDate['${echoed['date']}'] = echoed;
+          }
+          return _ok(echoed);
         }),
         request: const Request(method: RequestMethods.put, data: Matchers.any),
       );
@@ -11592,7 +11702,14 @@ final class FakeBackend {
     ]) {
       _adapter.onRoute(
         path,
-        (server) => server.reply(200, _okList(const <dynamic>[])),
+        (server) => server.replyCallback(
+          200,
+          (_) => _okList(
+            modelOverrideStore
+                ? <Map<String, dynamic>>[..._overridesByDate.values]
+                : const <dynamic>[],
+          ),
+        ),
         request: const Request(method: RequestMethods.get),
       );
     }

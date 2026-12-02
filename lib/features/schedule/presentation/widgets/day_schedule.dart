@@ -39,6 +39,7 @@ import 'package:beautica_mobile/features/booking/domain/booking.dart';
 import 'package:beautica_mobile/features/booking/domain/booking_status.dart';
 import 'package:beautica_mobile/features/schedule/domain/schedule_model.dart';
 import 'package:beautica_mobile/features/schedule/domain/weekly_schedule.dart';
+import 'package:beautica_mobile/features/schedule/domain/widen_for_bookings.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/shared/time/time_zones.dart';
 
@@ -106,7 +107,7 @@ List<SlotCell> buildDayCells(
   List<Booking> bookings = const <Booking>[],
 }) {
   final List<(int, int)> spans = bookedSpans(day.date, bookings);
-  final (int gridStartMin, int gridEndMin) = _widenForBookings(
+  final (int gridStartMin, int gridEndMin) = widenForBookings(
     _gridBounds(day.mergedIntervals),
     spans,
   );
@@ -153,10 +154,7 @@ List<(int, int)> bookedSpans(DateTime date, List<Booking> bookings) {
   );
   final List<(int, int)> spans = <(int, int)>[];
   for (final Booking b in bookings) {
-    if (b.status != BookingStatus.confirmed &&
-        b.status != BookingStatus.completed) {
-      continue;
-    }
+    if (!widensGridWindow(b.status)) continue;
     final int start = toBeauticaTime(
       b.startAt,
     ).difference(midnight).inMinutes.clamp(0, 1440);
@@ -198,24 +196,6 @@ List<(int, int)> bookedSpans(DateTime date, List<Booking> bookings) {
   final int startMin = ((firstStart ~/ cellLen) * cellLen).clamp(0, 1440);
   final int endMin = lastEnd.clamp(0, 1440);
   return (startMin, endMin);
-}
-
-/// Widens [bounds] to also cover every booked span that falls OUTSIDE it (a
-/// booking outside the day's — e.g. custom — working hours must still get a
-/// cell instead of vanishing). The start floors to the enclosing 30-min cell,
-/// the end stays exact (same rules as [_gridBounds]). When no span falls
-/// outside, [bounds] is returned unchanged, so every booking-free / in-window
-/// grid keeps exactly the bounds it always had.
-(int, int) _widenForBookings((int, int) bounds, List<(int, int)> spans) {
-  final (int startMin, int endMin) = bounds;
-  int start = startMin;
-  int end = endMin;
-  const int cellLen = 30;
-  for (final (int s, int e) in spans) {
-    if (s < start) start = (s ~/ cellLen) * cellLen;
-    if (e > end) end = e;
-  }
-  return (start, end);
 }
 
 // Single-entry memo for [buildDayCells] (the calendar shows one day at a time).

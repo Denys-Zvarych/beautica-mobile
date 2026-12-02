@@ -18,6 +18,7 @@ import 'package:beautica_mobile/features/booking/domain/booking.dart';
 import 'package:beautica_mobile/features/booking/domain/booking_status.dart';
 import 'package:beautica_mobile/features/schedule/domain/schedule_model.dart';
 import 'package:beautica_mobile/features/schedule/domain/weekly_schedule.dart';
+import 'package:beautica_mobile/features/schedule/domain/widen_for_bookings.dart';
 import 'package:beautica_mobile/features/schedule/presentation/widgets/day_schedule.dart';
 import 'package:beautica_mobile/features/schedule/presentation/widgets/slot_colors.dart';
 
@@ -671,6 +672,30 @@ void main() {
         reason: 'a CANCELLED outside booking must not widen the bounds',
       );
       expect(_timesIn(cancelledOnly, SlotState.booked), isEmpty);
+    });
+  });
+
+  // M584 — the day view's private `_widenForBookings`, promoted to a shared
+  // helper (also used by the week grid's `weekGridWindow`): same rules.
+  group('widenForBookings (promoted helper)', () {
+    test('no span outside the bounds → bounds returned unchanged', () {
+      expect(widenForBookings((540, 780), <(int, int)>[(600, 660)]), (
+        540,
+        780,
+      ));
+      expect(widenForBookings((540, 780), const <(int, int)>[]), (540, 780));
+    });
+
+    test('an earlier span floors the start to the 30-min cell, a later one '
+        'sets the end exactly', () {
+      expect(widenForBookings((870, 1260), <(int, int)>[(615, 675)]), (
+        600,
+        1260,
+      ));
+      expect(widenForBookings((540, 780), <(int, int)>[(780, 845)]), (
+        540,
+        845,
+      ));
     });
   });
 }
