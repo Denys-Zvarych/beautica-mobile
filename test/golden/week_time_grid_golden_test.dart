@@ -280,6 +280,25 @@ List<WeekDayModel> _extrasWeek() => _week(
   ],
 );
 
+/// M584 — after a template apply (SCH-D12) Пн is 14:30–21:00 but a CONFIRMED
+/// 10:00 booking is kept (BOOK-E12): the shared window widens up to 10:00 and
+/// the card sits over Пн's «Неробочий час» hatching; other days are normal.
+List<WeekDayModel> _keptBookingWeek() => _week(
+  <EffectiveDay>[
+    _hours(0, <(int, int, int, int)>[(14, 30, 21, 0)]),
+    _hours(1, <(int, int, int, int)>[(14, 30, 21, 0)]),
+    _hours(2, <(int, int, int, int)>[(14, 30, 21, 0)]),
+    _off(3),
+    _off(4),
+    _off(5),
+    _off(6),
+  ],
+  <Booking>[
+    _b(0, 10, 0, 60, 'Олена', 'Манікюр', status: BookingStatus.confirmed),
+    _b(1, 15, 0, 60, 'Софія', 'Педикюр', status: BookingStatus.confirmed),
+  ],
+);
+
 Widget _scene(
   List<WeekDayModel> days,
   int firstVisibleDay, {
@@ -315,6 +334,8 @@ void main() {
     'exact_hours': () => _scene(_exactHoursWeek(), 0, todayDay: 7),
     // M563 rev. 2 — extras on the real wire read as ordinary hours.
     'extras_as_ordinary_hours': () => _scene(_extrasWeek(), 0, todayDay: 7),
+    // M584 — a confirmed booking kept outside the new hours stays visible.
+    'kept_booking': () => _scene(_keptBookingWeek(), 0, todayDay: 7),
   };
   for (final double scale in kGoldenTextScales) {
     final String suffix = widthScaleSuffix(_kWidth, scale);

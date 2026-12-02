@@ -28,6 +28,10 @@ import 'package:beautica_mobile/features/schedule/data/schedule_repository_provi
 import 'package:beautica_mobile/features/schedule/domain/schedule_model.dart';
 import 'package:beautica_mobile/features/schedule/domain/weekly_schedule.dart';
 import 'package:beautica_mobile/features/schedule/presentation/apply_schedule_sheet.dart';
+import 'package:beautica_mobile/features/schedule/application/own_schedule_scope.dart';
+import 'package:beautica_mobile/features/schedule/domain/schedule_scope.dart';
+import 'package:beautica_mobile/features/schedule/presentation/overrides_revision_provider.dart';
+import 'package:beautica_mobile/features/schedule/presentation/schedule_range.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
@@ -286,6 +290,50 @@ void main() {
     expect(find.byKey(const Key('open-apply-sheet')), findsOneWidget);
     // No inline error surfaced on the happy path.
     expect(find.byKey(const Key('apply-schedule-error')), findsNothing);
+  });
+
+  testWidgets('M584: successful apply bumps the overrides revision over the '
+      'applied window and shows no dialog (silent, SCH-D12)', (tester) async {
+    when(
+      () => repo.upsertWeeklySchedule(
+        any(),
+        scheduleId: any(named: 'scheduleId'),
+      ),
+    ).thenAnswer((_) async => _baseSchedule());
+
+    await pumpHost(tester);
+    final ProviderContainer container = ProviderScope.containerOf(
+      tester.element(find.byKey(const Key('open-apply-sheet'))),
+    );
+    final List<OverridesRevisionEvent> events = <OverridesRevisionEvent>[];
+    // Own scope = the one the sheet resolves (`ownScheduleScopeProvider`).
+    final ScheduleScope scope = container.read(ownScheduleScopeProvider);
+    container.listen<OverridesRevisionEvent>(
+      overridesRevisionProvider(scope),
+      (OverridesRevisionEvent? _, OverridesRevisionEvent next) =>
+          events.add(next),
+    );
+
+    await openSheet(tester);
+    await tester.tap(find.byKey(const Key('preset-whole-year')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('btn-apply-schedule')));
+    await tester.pumpAndSettle();
+
+    expect(events, hasLength(1));
+    final ScheduleRange? written = events.single.writtenRange;
+    final WeeklySchedule sent =
+        verify(
+              () => repo.upsertWeeklySchedule(
+                captureAny(),
+                scheduleId: any(named: 'scheduleId'),
+              ),
+            ).captured.single
+            as WeeklySchedule;
+    expect(written?.from, sent.validFrom);
+    expect(written?.to, sent.validTo);
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.byType(Dialog), findsNothing);
   });
 
   testWidgets('successful apply invalidates effectiveScheduleProvider so the '

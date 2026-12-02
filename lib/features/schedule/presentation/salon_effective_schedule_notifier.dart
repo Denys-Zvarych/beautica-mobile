@@ -18,7 +18,10 @@
 //     salon-wide and has no such key (see [SalonRosterScheduleRepository]'s doc
 //     for why bending `ScheduleScope` to carry a salon-only shape was rejected).
 //     The consequence is honest and small: an override written from the salon
-//     schedule editor does not push into a board that is already open. The board
+//     schedule editor does not push into a board that is already open. (A
+//     WEEKLY-TEMPLATE save/delete DOES: M584 / SCH-56 —
+//     `WeeklyScheduleNotifier._invalidateSalonRosterWindows` invalidates this
+//     salon's pinned windows.) The board
 //     re-fetches on its next mount or once the TTL below lapses, and the data it
 //     is stale about is ADORNMENT (the timeline's top and bottom), never a
 //     booking. Contrast the master calendar, where the same staleness would

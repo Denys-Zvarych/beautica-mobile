@@ -36,10 +36,13 @@ import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
 import 'package:beautica_mobile/features/master/domain/master.dart';
 import 'package:beautica_mobile/features/master/presentation/master_profile_notifier.dart';
+import 'package:beautica_mobile/features/schedule/data/schedule_repository.dart';
+import 'package:beautica_mobile/features/schedule/data/schedule_repository_provider.dart';
 import 'package:beautica_mobile/features/schedule/domain/schedule_model.dart';
 import 'package:beautica_mobile/features/schedule/domain/schedule_scope.dart';
 import 'package:beautica_mobile/features/schedule/domain/weekly_schedule.dart';
 import 'package:beautica_mobile/features/schedule/presentation/effective_schedule_notifier.dart';
+import 'package:beautica_mobile/features/schedule/presentation/overrides_revision_provider.dart';
 import 'package:beautica_mobile/features/schedule/presentation/schedule_range.dart';
 import 'package:beautica_mobile/features/schedule/presentation/weekly_schedule_notifier.dart';
 import 'package:beautica_mobile/features/schedule/presentation/weekly_template_editor_screen.dart';
@@ -54,10 +57,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:mocktail/mocktail.dart';
 import 'package:beautica_mobile/core/errors/failure_retry_policy.dart';
 
 import '../../../helpers/clock_instant.dart';
 import '../../../helpers/velvet_snack_matchers.dart';
+
+class _MockScheduleRepository extends Mock implements ScheduleRepository {}
 
 // ───────────────────────────────────────────────────────────────────────────
 // Fixtures.
@@ -1034,6 +1040,63 @@ void main() {
         expect(_saveButton(tester).onPressedAsync, isNotNull);
       },
     );
+
+    testWidgets('M584: a successful Save bumps the overrides revision over the '
+        'template window and shows NO dialog (silent apply, SCH-D12)', (
+      tester,
+    ) async {
+      registerFallbackValue(_template());
+      final _MockScheduleRepository repo = _MockScheduleRepository();
+      when(
+        () => repo.listWeeklySchedules(),
+      ).thenAnswer((_) async => <WeeklySchedule>[_template()]);
+      when(
+        () => repo.upsertWeeklySchedule(
+          any(),
+          scheduleId: any(named: 'scheduleId'),
+        ),
+      ).thenAnswer((_) async => _template());
+      when(
+        () => repo.effectiveSchedule(any(), any()),
+      ).thenAnswer((_) async => <EffectiveDay>[]);
+
+      final ProviderContainer c = await _pump(
+        tester,
+        overrides: <Object>[
+          scheduleRepositoryProvider.overrideWith((ref, scope) => repo),
+        ],
+      );
+      addTearDown(c.dispose);
+
+      final List<OverridesRevisionEvent> events = <OverridesRevisionEvent>[];
+      c.listen<OverridesRevisionEvent>(
+        overridesRevisionProvider(_kOwnScope),
+        (OverridesRevisionEvent? _, OverridesRevisionEvent next) =>
+            events.add(next),
+      );
+
+      await tester.tap(find.byKey(const Key('weekly-toggle-1')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('btn-save-weekly-template')));
+      await tester.pumpAndSettle();
+
+      verify(
+        () => repo.upsertWeeklySchedule(
+          any(),
+          scheduleId: any(named: 'scheduleId'),
+        ),
+      ).called(1);
+      expect(events, hasLength(1), reason: 'one bump per successful save');
+      final ScheduleRange? written = events.single.writtenRange;
+      expect(written?.from, _clock);
+      expect(
+        written?.to,
+        DateTime(9999, 12, 31),
+        reason: 'open-ended template → far-future upper bound',
+      );
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.byType(Dialog), findsNothing);
+    });
 
     testWidgets('first-create Save AFTER picking a validity window persists '
         'the chosen range (validFrom = pick.start, validTo = pick.end) with no '
