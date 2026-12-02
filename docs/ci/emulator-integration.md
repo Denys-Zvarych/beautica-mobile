@@ -93,7 +93,7 @@ redirect the write). S3: `--packages=<empty config>` makes the generator
 ignore the PR's .dart_tool/package_config.json (it has no imports;
 `/dev/null` itself is rejected by dart as an empty packages file).
 P4 cap (mobile-perf cycle 2, P1): at most ONE shard's size, 19 flows AND
-74 testWidgets (`maxSelectedFlows` / `maxSelectedTests` in the generator,
+97 testWidgets (`maxSelectedFlows` / `maxSelectedTests` in the generator,
 the same numbers in the YAML, pinned by workflow_wiring_test.dart). Above
 it the 8 parallel shards finish sooner than one serial selected run, so
 the generator answers `parts`.
