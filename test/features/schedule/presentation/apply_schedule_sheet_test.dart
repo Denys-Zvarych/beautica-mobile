@@ -379,34 +379,50 @@ void main() {
     verify(() => repo.listWeeklySchedules()).called(greaterThanOrEqualTo(2));
   });
 
-  testWidgets('backend overlap (400 → ValidationFailure) renders the inline '
-      'overlap error and KEEPS the sheet open (no silent overwrite)', (
-    tester,
-  ) async {
-    when(
-      () => repo.upsertWeeklySchedule(
-        any(),
-        scheduleId: any(named: 'scheduleId'),
-      ),
-    ).thenThrow(const ValidationFailure(fieldErrors: <String, String>{}));
+  // M586 — each 400 shows ITS OWN copy keyed on `data.code`; the overlap copy
+  // appears only for SCHEDULE_WINDOW_OVERLAP. Unknown / missing → errUnknown.
+  final List<(String?, String Function(AppLocalizations))> rejectionCases =
+      <(String?, String Function(AppLocalizations))>[
+        ('SCHEDULE_WINDOW_OVERLAP', (l) => l.applyScheduleOverlapError),
+        ('SCHEDULE_RANGE_START_PAST', (l) => l.scheduleRangeStartPastError),
+        ('SCHEDULE_RANGE_END_TOO_FAR', (l) => l.scheduleRangeEndTooFarError),
+        ('SCHEDULE_RANGE_INVERTED', (l) => l.scheduleRangeInvertedError),
+        ('SCHEDULE_DAY_INVALID', (l) => l.scheduleDayInvalidError),
+        ('SOMETHING_NEW', (l) => l.errUnknown),
+        (null, (l) => l.errUnknown),
+      ];
+  for (final (String? code, String Function(AppLocalizations) copy)
+      in rejectionCases) {
+    testWidgets('backend 400 with code $code renders its own inline error and '
+        'KEEPS the sheet open (no silent overwrite)', (tester) async {
+      when(
+        () => repo.upsertWeeklySchedule(
+          any(),
+          scheduleId: any(named: 'scheduleId'),
+        ),
+      ).thenThrow(
+        ValidationFailure(fieldErrors: const <String, String>{}, code: code),
+      );
 
-    await pumpHost(tester);
-    await openSheet(tester);
-    await tester.tap(find.byKey(const Key('preset-next-3-months')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('btn-apply-schedule')));
-    await tester.pumpAndSettle();
+      await pumpHost(tester);
+      await openSheet(tester);
+      await tester.tap(find.byKey(const Key('preset-next-3-months')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('btn-apply-schedule')));
+      await tester.pumpAndSettle();
 
-    // Inline error card present with the LOCALIZED overlap copy.
-    final l10n = await AppLocalizations.delegate.load(const Locale('uk'));
-    expect(find.byKey(const Key('apply-schedule-error')), findsOneWidget);
-    expect(find.text(l10n.applyScheduleOverlapError), findsOneWidget);
+      final l10n = await AppLocalizations.delegate.load(const Locale('uk'));
+      expect(find.byKey(const Key('apply-schedule-error')), findsOneWidget);
+      expect(find.text(copy(l10n)), findsOneWidget);
+      if (code != 'SCHEDULE_WINDOW_OVERLAP') {
+        expect(find.text(l10n.applyScheduleOverlapError), findsNothing);
+      }
 
-    // Sheet STILL open (no silent overwrite / no pop): its CTA and the sheet
-    // title remain mounted in the overlay above the host.
-    expect(find.byKey(const Key('btn-apply-schedule')), findsOneWidget);
-    expect(find.text(l10n.applyScheduleTitle), findsOneWidget);
-  });
+      // Sheet STILL open (no pop): its CTA and title remain mounted.
+      expect(find.byKey(const Key('btn-apply-schedule')), findsOneWidget);
+      expect(find.text(l10n.applyScheduleTitle), findsOneWidget);
+    });
+  }
 
   testWidgets('with no range selected the CTA is inert (IgnorePointer) AND '
       'shows the range placeholder — no dead-button trap', (tester) async {

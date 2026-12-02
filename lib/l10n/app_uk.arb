@@ -2687,6 +2687,22 @@
   "@applyScheduleOverlapError": {
     "description": "Inline error shown when the backend rejects a validity window because it overlaps an existing one (Phase 15.4/15.5)."
   },
+  "scheduleRangeStartPastError": "Початок не може бути в минулому",
+  "@scheduleRangeStartPastError": {
+    "description": "Schedule save rejected: SCHEDULE_RANGE_START_PAST (M586)."
+  },
+  "scheduleRangeEndTooFarError": "Не далі ніж на 2 роки",
+  "@scheduleRangeEndTooFarError": {
+    "description": "Schedule save rejected: SCHEDULE_RANGE_END_TOO_FAR (M586)."
+  },
+  "scheduleRangeInvertedError": "Початок пізніше кінця",
+  "@scheduleRangeInvertedError": {
+    "description": "Schedule save rejected: SCHEDULE_RANGE_INVERTED (M586)."
+  },
+  "scheduleDayInvalidError": "Перевірте години днів",
+  "@scheduleDayInvalidError": {
+    "description": "Schedule save rejected: SCHEDULE_DAY_INVALID (M586)."
+  },
   "rangePickerTitle": "Виберіть період",
   "@rangePickerTitle": {
     "description": "Title of the VelvetTouch scrolling-months range picker (Phase 15.5)."

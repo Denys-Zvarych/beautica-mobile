@@ -4146,6 +4146,29 @@ final class FakeBackend {
   int postScheduleCalls = 0;
   int putScheduleCalls = 0;
 
+  /// Number of weekly-schedule POST/PUT attempts answered with the forced 400
+  /// (see [forceWeeklyScheduleSaveRejection]).
+  int rejectedWeeklySaveCalls = 0;
+  bool _weeklySaveRejected = false;
+  String? _weeklySaveRejectionCode;
+
+  /// From now on every weekly-schedule POST / PUT answers 400
+  /// `{success:false, data:{code: [code]}}` (`data: null` when [code] is null)
+  /// and persists NOTHING — the B582 / SCH-54 rejection envelope. Stays
+  /// active until [clearWeeklyScheduleSaveRejection].
+  void forceWeeklyScheduleSaveRejection(String? code) {
+    _weeklySaveRejected = true;
+    _weeklySaveRejectionCode = code;
+    _wireWeeklyScheduleWrites();
+  }
+
+  /// Restores the default 200 behaviour of the weekly-schedule writes.
+  void clearWeeklyScheduleSaveRejection() {
+    _weeklySaveRejected = false;
+    _weeklySaveRejectionCode = null;
+    _wireWeeklyScheduleWrites();
+  }
+
   /// The `days` list from the most recent weekly-schedule POST/PUT body —
   /// each entry is `{ dayOfWeek, mode?, intervals?, times? }`. Lets a test
   /// assert the EXACT mode + discrete times the editor serialised (Phase 15.8).
@@ -8536,6 +8559,117 @@ final class FakeBackend {
     );
   }
 
+  /// (Re-)registers `POST …/weekly-schedules` (create) and
+  /// `PUT …/weekly-schedules/schedule-1` (update). Default: 200 + the saved
+  /// template. While [forceWeeklyScheduleSaveRejection] is active both answer
+  /// 400 `{success:false, data:{code}}` instead — WITHOUT touching the stored
+  /// schedule or the success counters (a rejected save persists nothing); each
+  /// rejected attempt is counted in [rejectedWeeklySaveCalls].
+  void _wireWeeklyScheduleWrites() {
+    final int? rejectStatus = _weeklySaveRejected ? 400 : null;
+    Map<String, dynamic> rejection() {
+      rejectedWeeklySaveCalls++;
+      final String? code = _weeklySaveRejectionCode;
+      return <String, dynamic>{
+        'success': false,
+        'data': code == null ? null : <String, dynamic>{'code': code},
+        'message': 'FAKE-400',
+      };
+    }
+
+    // POST /api/v1/masters/{masterId}/weekly-schedules (create template)
+    // Returns a valid WeeklyScheduleResponse so the mapper can deserialize it.
+    for (final path in <String>[
+      '/api/v1/masters/me/weekly-schedules',
+      '/api/v1/masters/user-master-1/weekly-schedules',
+      // Phase 312 (mobile-qa) — the two viewed-master ids the owner/admin
+      // "edit a chosen master's schedule" E2E journeys drive: `master-aaa`
+      // (salon-xyz roster) and `master-admin-target` (salon-admin-1 roster).
+      '/api/v1/masters/master-aaa/weekly-schedules',
+      '/api/v1/masters/master-admin-target/weekly-schedules',
+    ]) {
+      _adapter.onRoute(
+        path,
+        (server) => server.replyCallback(rejectStatus ?? 200, (req) {
+          if (rejectStatus != null) return rejection();
+          postScheduleCalls++;
+          final body = _decodeBody(req.data);
+          lastWeeklyDays = body['days'] as List<dynamic>?;
+          lastWeeklyValidFrom = body['validFrom'] as String?;
+          lastWeeklyValidTo = body['validTo'] as String?;
+          _replaceOverridesForTemplate(body['validFrom'], body['validTo']);
+          // Build a WeeklyScheduleResponse-shaped envelope from the request.
+          // Use a deterministic counter ID — never wall-clock (MEDIUM-1 fix).
+          final newEntry = <String, dynamic>{
+            'id': 'schedule-${_scheduleSeq++}',
+            'validFrom': body['validFrom'] ?? '2026-06-14',
+            'validTo': body['validTo'],
+            'days': body['days'] ?? <dynamic>[],
+          };
+          // Upsert into in-memory state (keyed by the new entry's own id).
+          final idx = _weeklySchedule.indexWhere(
+            (s) => s['id'] == newEntry['id'],
+          );
+          if (idx >= 0) {
+            _weeklySchedule[idx] = newEntry;
+          } else {
+            _weeklySchedule = <Map<String, dynamic>>[
+              ..._weeklySchedule,
+              newEntry,
+            ];
+          }
+          return _ok(newEntry);
+        }),
+        request: const Request(method: RequestMethods.post, data: Matchers.any),
+      );
+    }
+
+    // PUT /api/v1/masters/{masterId}/weekly-schedules/{scheduleId} (update template)
+    // Called by upsertWeeklySchedule when scheduleId is non-null (UPDATE path).
+    // The seeded schedule has id='schedule-1', so the editor calls PUT, not POST.
+    for (final path in <String>[
+      '/api/v1/masters/me/weekly-schedules/schedule-1',
+      '/api/v1/masters/user-master-1/weekly-schedules/schedule-1',
+      // Phase 312 (mobile-qa) — see the GET loop above for why these two.
+      '/api/v1/masters/master-aaa/weekly-schedules/schedule-1',
+      '/api/v1/masters/master-admin-target/weekly-schedules/schedule-1',
+    ]) {
+      _adapter.onRoute(
+        path,
+        (server) => server.replyCallback(rejectStatus ?? 200, (req) {
+          if (rejectStatus != null) return rejection();
+          putScheduleCalls++;
+          final body = _decodeBody(req.data);
+          lastWeeklyDays = body['days'] as List<dynamic>?;
+          // mobile-qa (calendar-consolidation, Rule 3b integration coverage):
+          // the POST handler above has captured these two fields since they
+          // were added, but the PUT (UPDATE) handler never did — despite the
+          // field doc above claiming "POST/PUT" — so no test exercising the
+          // UPDATE path (the seeded schedule-1 default, i.e. every existing-
+          // template flow) could ever assert the validFrom/validTo a PUT
+          // actually carried. Mirrors the POST handler exactly.
+          lastWeeklyValidFrom = body['validFrom'] as String?;
+          lastWeeklyValidTo = body['validTo'] as String?;
+          _replaceOverridesForTemplate(body['validFrom'], body['validTo']);
+          final updatedEntry = <String, dynamic>{
+            'id': 'schedule-1',
+            'validFrom': body['validFrom'] ?? '2026-06-14',
+            'validTo': body['validTo'],
+            'days': body['days'] ?? <dynamic>[],
+          };
+          final idx = _weeklySchedule.indexWhere(
+            (s) => s['id'] == 'schedule-1',
+          );
+          if (idx >= 0) {
+            _weeklySchedule[idx] = updatedEntry;
+          }
+          return _ok(updatedEntry);
+        }),
+        request: const Request(method: RequestMethods.put, data: Matchers.any),
+      );
+    }
+  }
+
   /// (Re-)registers `POST /api/v1/service-types/suggest` (the «Запропонувати
   /// тип послуги» dialog submit). Default: 200 `data: null` (`ApiResponseVoid`).
   /// A forced failure answers once with `{success:false, data:{code}}` and then
@@ -11166,95 +11300,8 @@ final class FakeBackend {
       );
     }
 
-    // POST /api/v1/masters/{masterId}/weekly-schedules (create template)
-    // Returns a valid WeeklyScheduleResponse so the mapper can deserialize it.
-    for (final path in <String>[
-      '/api/v1/masters/me/weekly-schedules',
-      '/api/v1/masters/user-master-1/weekly-schedules',
-      // Phase 312 (mobile-qa) — the two viewed-master ids the owner/admin
-      // "edit a chosen master's schedule" E2E journeys drive: `master-aaa`
-      // (salon-xyz roster) and `master-admin-target` (salon-admin-1 roster).
-      '/api/v1/masters/master-aaa/weekly-schedules',
-      '/api/v1/masters/master-admin-target/weekly-schedules',
-    ]) {
-      _adapter.onRoute(
-        path,
-        (server) => server.replyCallback(200, (req) {
-          postScheduleCalls++;
-          final body = _decodeBody(req.data);
-          lastWeeklyDays = body['days'] as List<dynamic>?;
-          lastWeeklyValidFrom = body['validFrom'] as String?;
-          lastWeeklyValidTo = body['validTo'] as String?;
-          _replaceOverridesForTemplate(body['validFrom'], body['validTo']);
-          // Build a WeeklyScheduleResponse-shaped envelope from the request.
-          // Use a deterministic counter ID — never wall-clock (MEDIUM-1 fix).
-          final newEntry = <String, dynamic>{
-            'id': 'schedule-${_scheduleSeq++}',
-            'validFrom': body['validFrom'] ?? '2026-06-14',
-            'validTo': body['validTo'],
-            'days': body['days'] ?? <dynamic>[],
-          };
-          // Upsert into in-memory state (keyed by the new entry's own id).
-          final idx = _weeklySchedule.indexWhere(
-            (s) => s['id'] == newEntry['id'],
-          );
-          if (idx >= 0) {
-            _weeklySchedule[idx] = newEntry;
-          } else {
-            _weeklySchedule = <Map<String, dynamic>>[
-              ..._weeklySchedule,
-              newEntry,
-            ];
-          }
-          return _ok(newEntry);
-        }),
-        request: const Request(method: RequestMethods.post, data: Matchers.any),
-      );
-    }
-
-    // PUT /api/v1/masters/{masterId}/weekly-schedules/{scheduleId} (update template)
-    // Called by upsertWeeklySchedule when scheduleId is non-null (UPDATE path).
-    // The seeded schedule has id='schedule-1', so the editor calls PUT, not POST.
-    for (final path in <String>[
-      '/api/v1/masters/me/weekly-schedules/schedule-1',
-      '/api/v1/masters/user-master-1/weekly-schedules/schedule-1',
-      // Phase 312 (mobile-qa) — see the GET loop above for why these two.
-      '/api/v1/masters/master-aaa/weekly-schedules/schedule-1',
-      '/api/v1/masters/master-admin-target/weekly-schedules/schedule-1',
-    ]) {
-      _adapter.onRoute(
-        path,
-        (server) => server.replyCallback(200, (req) {
-          putScheduleCalls++;
-          final body = _decodeBody(req.data);
-          lastWeeklyDays = body['days'] as List<dynamic>?;
-          // mobile-qa (calendar-consolidation, Rule 3b integration coverage):
-          // the POST handler above has captured these two fields since they
-          // were added, but the PUT (UPDATE) handler never did — despite the
-          // field doc above claiming "POST/PUT" — so no test exercising the
-          // UPDATE path (the seeded schedule-1 default, i.e. every existing-
-          // template flow) could ever assert the validFrom/validTo a PUT
-          // actually carried. Mirrors the POST handler exactly.
-          lastWeeklyValidFrom = body['validFrom'] as String?;
-          lastWeeklyValidTo = body['validTo'] as String?;
-          _replaceOverridesForTemplate(body['validFrom'], body['validTo']);
-          final updatedEntry = <String, dynamic>{
-            'id': 'schedule-1',
-            'validFrom': body['validFrom'] ?? '2026-06-14',
-            'validTo': body['validTo'],
-            'days': body['days'] ?? <dynamic>[],
-          };
-          final idx = _weeklySchedule.indexWhere(
-            (s) => s['id'] == 'schedule-1',
-          );
-          if (idx >= 0) {
-            _weeklySchedule[idx] = updatedEntry;
-          }
-          return _ok(updatedEntry);
-        }),
-        request: const Request(method: RequestMethods.put, data: Matchers.any),
-      );
-    }
+    // POST + PUT weekly-schedules — see [_wireWeeklyScheduleWrites].
+    _wireWeeklyScheduleWrites();
 
     // PUT /api/v1/masters/{masterId}/overrides/{date} (Phase 15.8 — upsert a
     // per-date override). The date segment is a `YYYY-MM-DD` path param, so a

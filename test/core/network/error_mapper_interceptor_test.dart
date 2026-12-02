@@ -120,6 +120,27 @@ void main() {
       },
     );
 
+    test('HTTP 400 carries the envelope data.code onto ValidationFailure', () {
+      final rejected = _captureRejected(
+        _httpError(
+          400,
+          body: {
+            'success': false,
+            'data': {'code': 'SCHEDULE_RANGE_END_TOO_FAR'},
+          },
+        ),
+      );
+      final failure = rejected.error as ValidationFailure;
+      expect(failure.code, 'SCHEDULE_RANGE_END_TOO_FAR');
+    });
+
+    test('HTTP 400 without a data.code leaves ValidationFailure.code null', () {
+      final rejected = _captureRejected(
+        _httpError(400, body: {'message': 'Bad request'}),
+      );
+      expect((rejected.error as ValidationFailure).code, isNull);
+    });
+
     test(
       'HTTP 400 with missing errors key → ValidationFailure with empty map',
       () {

@@ -369,6 +369,7 @@ final class ErrorMapperInterceptor extends Interceptor {
         return ValidationFailure(
           fieldErrors: _extractFieldErrors(err),
           serverMessage: _extractServerMessage(err),
+          code: _dataCode(err),
           cause: err,
         );
       }

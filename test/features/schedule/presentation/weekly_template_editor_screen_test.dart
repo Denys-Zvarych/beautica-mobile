@@ -50,6 +50,7 @@ import 'package:beautica_mobile/features/schedule/presentation/widgets/discrete_
 import 'package:beautica_mobile/features/schedule/presentation/widgets/interval_editor.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
+import 'package:beautica_mobile/shared/feedback/velvet_snack.dart';
 import 'package:beautica_mobile/shared/widgets/calendar_grid.dart';
 import 'package:beautica_mobile/shared/widgets/period_range_picker.dart';
 import 'package:beautica_mobile/shared/widgets/velvet_top_bar.dart';
@@ -271,9 +272,15 @@ class _RecordingWeeklyNotifier extends WeeklyScheduleNotifier {
 /// Split into a holder + per-element wrapper for the SAME reason
 /// `_RecordingWeekly`/`_RecordingWeeklyNotifier` are — see that pair's doc.
 class _FailingWeekly {
-  _FailingWeekly(this._initial);
+  _FailingWeekly(
+    this._initial, {
+    this.failure = const ServerFailure(statusCode: 500),
+  });
 
   final List<WeeklySchedule> _initial;
+
+  /// The failure a rejected save/delete lands as (M586: a 400 with a code).
+  final Failure failure;
 
   bool saveCalled = false;
   bool deleteCalled = false;
@@ -294,7 +301,7 @@ class _FailingWeeklyNotifier extends WeeklyScheduleNotifier {
     // Mirror AsyncValue.guard swallowing the Failure into AsyncError; on
     // failure the effective cache is left intact (no invalidate).
     state = AsyncError<List<WeeklySchedule>>(
-      const ServerFailure(statusCode: 500),
+      _delegate.failure,
       StackTrace.current,
     );
   }
@@ -303,7 +310,7 @@ class _FailingWeeklyNotifier extends WeeklyScheduleNotifier {
   Future<void> delete(String scheduleId) async {
     _delegate.deleteCalled = true;
     state = AsyncError<List<WeeklySchedule>>(
-      const ServerFailure(statusCode: 500),
+      _delegate.failure,
       StackTrace.current,
     );
   }
@@ -1484,6 +1491,52 @@ void main() {
   // pop / navigate and does NOT show the saved snackbar. The all-off-with-no-
   // template no-op (`mutated == false`) must NOT be misread as a failure — it
   // still pops + reports success.
+
+  group('WeeklyTemplateEditorScreen — M586 save rejection copy by code', () {
+    // (code, expected copy resolver). `null` code = a 400 with no code.
+    final List<(String?, String Function(AppLocalizations))> cases =
+        <(String?, String Function(AppLocalizations))>[
+          ('SCHEDULE_WINDOW_OVERLAP', (l) => l.applyScheduleOverlapError),
+          ('SCHEDULE_RANGE_END_TOO_FAR', (l) => l.scheduleRangeEndTooFarError),
+          ('SCHEDULE_DAY_INVALID', (l) => l.scheduleDayInvalidError),
+          ('SOMETHING_NEW', (l) => l.errUnknown),
+          (null, (l) => l.errUnknown),
+        ];
+    for (final (String? code, String Function(AppLocalizations) copy)
+        in cases) {
+      testWidgets('400 with code $code shows its own copy, stays open', (
+        tester,
+      ) async {
+        final _FailingWeekly weekly = _FailingWeekly(
+          <WeeklySchedule>[_template(id: 'sched-1')],
+          failure: ValidationFailure(
+            fieldErrors: const <String, String>{},
+            code: code,
+          ),
+        );
+        final ProviderContainer c = await _pump(
+          tester,
+          overrides: _failingOverridesFor(weekly),
+        );
+        addTearDown(c.dispose);
+        final AppLocalizations l10n = _l10n(tester);
+
+        await tester.tap(find.byKey(const Key('weekly-toggle-1')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('btn-save-weekly-template')));
+        await pumpVelvetSnackIn(tester);
+
+        expect(weekly.saveCalled, isTrue);
+        expect(find.byType(WeeklyTemplateEditorScreen), findsOneWidget);
+        expectVelvetSnack(copy(l10n), variant: VelvetSnackVariant.error);
+        // The overlap copy appears ONLY for the overlap code.
+        if (code != 'SCHEDULE_WINDOW_OVERLAP') {
+          expect(find.text(l10n.applyScheduleOverlapError), findsNothing);
+        }
+        await pumpPastVelvetSnack(tester);
+      });
+    }
+  });
 
   group('WeeklyTemplateEditorScreen — save/delete failure (false-success '
       'guard)', () {

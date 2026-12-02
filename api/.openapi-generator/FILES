@@ -296,6 +296,8 @@ doc/SalonServiceCategoryGroup.md
 doc/SalonServiceCoverage.md
 doc/SalonServiceMasterRef.md
 doc/SalonStaffMemberResponse.md
+doc/ScheduleErrorEnvelope.md
+doc/ScheduleErrorResponse.md
 doc/ScheduleOverrideRequest.md
 doc/ScheduleOverrideResponse.md
 doc/SearchControllerApi.md
@@ -653,6 +655,8 @@ lib/src/model/salon_service_category_group.dart
 lib/src/model/salon_service_coverage.dart
 lib/src/model/salon_service_master_ref.dart
 lib/src/model/salon_staff_member_response.dart
+lib/src/model/schedule_error_envelope.dart
+lib/src/model/schedule_error_response.dart
 lib/src/model/schedule_override_request.dart
 lib/src/model/schedule_override_response.dart
 lib/src/model/search_suggestion_request.dart
@@ -689,3 +693,5 @@ lib/src/model/working_hours_request.dart
 lib/src/model/working_hours_response.dart
 lib/src/serializers.dart
 pubspec.yaml
+test/schedule_error_envelope_test.dart
+test/schedule_error_response_test.dart
