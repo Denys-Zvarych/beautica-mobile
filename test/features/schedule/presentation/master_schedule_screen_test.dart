@@ -5481,8 +5481,9 @@ void main() {
       BookingStatus.completed,
     ]) {
       testWidgets('DAY_OFF + a $status 10:00-11:00 booking: no empty state; '
-          '10:00/10:30 «Заброньовано», the rest «Неробочий час»; legend '
-          'shown', (tester) async {
+          '10:00/10:30 «Заброньовано», no other cell; legend shown', (
+        tester,
+      ) async {
         await pumpOff(
           tester,
           rows: <Booking>[
@@ -5502,7 +5503,8 @@ void main() {
           TimeOfDay(hour: 10, minute: 30),
         ]);
         expect(chipTimes(tester, SlotState.available), isEmpty);
-        expect(chipTimes(tester, SlotState.unavailable), isNotEmpty);
+        expect(chipTimes(tester, SlotState.unavailable), isEmpty);
+        expect(find.byType(SlotChip), findsNWidgets(2));
         expect(legend, findsOneWidget);
       });
     }
@@ -5573,12 +5575,56 @@ void main() {
         TimeOfDay(hour: 20, minute: 0),
         TimeOfDay(hour: 20, minute: 30),
       ]);
-      final TimeOfDay last = tester
-          .widgetList<SlotChip>(find.byType(SlotChip))
-          .last
-          .cell
-          .time;
-      expect(last, const TimeOfDay(hour: 20, minute: 30));
+      expect(find.byType(SlotChip), findsNWidgets(2));
+      expect(chipTimes(tester, SlotState.unavailable), isEmpty);
+    });
+
+    testWidgets('two bookings with a gap: the gap cells read «Неробочий час», '
+        'nothing outside the span (rev. 3)', (tester) async {
+      await pumpOff(
+        tester,
+        rows: <Booking>[
+          _dayBooking('b1', masterId: 'msst-test-master', kyivHour: 10),
+          _dayBooking('b2', masterId: 'msst-test-master', kyivHour: 12),
+        ],
+      );
+
+      expect(chipTimes(tester, SlotState.booked), const <TimeOfDay>[
+        TimeOfDay(hour: 10, minute: 0),
+        TimeOfDay(hour: 12, minute: 0),
+      ]);
+      expect(chipTimes(tester, SlotState.unavailable), const <TimeOfDay>[
+        TimeOfDay(hour: 10, minute: 30),
+        TimeOfDay(hour: 11, minute: 0),
+        TimeOfDay(hour: 11, minute: 30),
+      ]);
+      expect(find.byType(SlotChip), findsNWidgets(5));
+    });
+
+    testWidgets('working day + an out-of-hours booking keeps the full '
+        'widened grid (D9 guard)', (tester) async {
+      await pumpOff(
+        tester,
+        todayDay: (DateTime d) => EffectiveDay(
+          date: _dateOnly(d),
+          source: EffectiveSource.template,
+          intervals: <WorkInterval>[
+            WorkInterval(
+              start: const TimeOfDay(hour: 10, minute: 0),
+              end: const TimeOfDay(hour: 14, minute: 0),
+            ),
+          ],
+        ),
+        rows: <Booking>[
+          _dayBooking('b1', masterId: 'msst-test-master', kyivHour: 16),
+        ],
+      );
+
+      expect(chipTimes(tester, SlotState.available), isNotEmpty);
+      expect(chipTimes(tester, SlotState.unavailable), isNotEmpty);
+      expect(chipTimes(tester, SlotState.booked), const <TimeOfDay>[
+        TimeOfDay(hour: 16, minute: 0),
+      ]);
     });
 
     testWidgets('NO_SCHEDULE + a booking: the banner AND the grid; without a '
@@ -5596,6 +5642,7 @@ void main() {
       expect(chipTimes(tester, SlotState.booked), const <TimeOfDay>[
         TimeOfDay(hour: 11, minute: 0),
       ]);
+      expect(find.byType(SlotChip), findsOneWidget);
       expect(legend, findsOneWidget);
     });
 

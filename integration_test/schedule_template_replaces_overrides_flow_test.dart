@@ -458,6 +458,10 @@ void main() {
       expect(find.byKey(const Key('schedule-day-off-empty')), findsNothing);
       expect(_bookedChips(), findsWidgets);
       expect(find.byType(SlotLegend), findsOneWidget);
+      // M584 rev. 3 (SCH-56): only the booked span (15:00-16:00 → 2 cells);
+      // no cell before the booking and none after it.
+      expect(find.byType(SlotChip), findsNWidgets(2));
+      expect(_bookedChips(), findsNWidgets(2));
 
       // Select another day: today's strip cell now carries the booked dot.
       expect(_stripDotColor(tester, d.day), BrandColors.accentDeep);

@@ -675,6 +675,129 @@ void main() {
     });
   });
 
+  group('M584 rev. 3 no-interval day shows booked span only', () {
+    List<TimeOfDay> times(List<SlotCell> c) =>
+        c.map((SlotCell x) => x.time).toList();
+
+    for (final EffectiveSource src in <EffectiveSource>[
+      EffectiveSource.overrideDayOff,
+      EffectiveSource.noSchedule,
+    ]) {
+      test(
+        '${src.name} + CONFIRMED 09:00–10:00 → exactly 09:00, 09:30 booked',
+        () {
+          final List<SlotCell> cells = buildDayCells(
+            _day(source: src),
+            bookings: <Booking>[_booking(sh: 9, sm: 0, minutes: 60)],
+          );
+          expect(times(cells), <TimeOfDay>[
+            const TimeOfDay(hour: 9, minute: 0),
+            const TimeOfDay(hour: 9, minute: 30),
+          ]);
+          expect(_timesIn(cells, SlotState.booked), hasLength(2));
+        },
+      );
+    }
+
+    test('COMPLETED booking on a day off → same two booked cells', () {
+      final List<SlotCell> cells = buildDayCells(
+        _day(source: EffectiveSource.overrideDayOff),
+        bookings: <Booking>[
+          _booking(sh: 9, sm: 0, minutes: 60, status: BookingStatus.completed),
+        ],
+      );
+      expect(times(cells), hasLength(2));
+      expect(_timesIn(cells, SlotState.booked), hasLength(2));
+    });
+
+    test('gap between bookings reads unavailable; nothing before/after', () {
+      final List<SlotCell> cells = buildDayCells(
+        _day(source: EffectiveSource.overrideDayOff),
+        bookings: <Booking>[
+          _booking(sh: 9, sm: 0, minutes: 60, id: 'a'),
+          _booking(sh: 12, sm: 0, minutes: 60, id: 'b'),
+        ],
+      );
+      expect(cells.first.time, const TimeOfDay(hour: 9, minute: 0));
+      expect(cells.last.time, const TimeOfDay(hour: 12, minute: 30));
+      expect(cells, hasLength(8));
+      expect(_timesIn(cells, SlotState.unavailable), <TimeOfDay>[
+        const TimeOfDay(hour: 10, minute: 0),
+        const TimeOfDay(hour: 10, minute: 30),
+        const TimeOfDay(hour: 11, minute: 0),
+        const TimeOfDay(hour: 11, minute: 30),
+      ]);
+      expect(_hasCellAt(cells, const TimeOfDay(hour: 13, minute: 0)), isFalse);
+    });
+
+    test('09:15 start floors to the 09:00 cell', () {
+      final List<SlotCell> cells = buildDayCells(
+        _day(source: EffectiveSource.overrideDayOff),
+        bookings: <Booking>[_booking(sh: 9, sm: 15, minutes: 45)],
+      );
+      expect(cells.first.time, const TimeOfDay(hour: 9, minute: 0));
+      expect(cells.last.time, const TimeOfDay(hour: 9, minute: 30));
+    });
+
+    test('20:00–21:00 → only 20:00, 20:30 (no 09:00–19:00 reference)', () {
+      final List<SlotCell> cells = buildDayCells(
+        _day(source: EffectiveSource.overrideDayOff),
+        bookings: <Booking>[_booking(sh: 20, sm: 0, minutes: 60)],
+      );
+      expect(times(cells), <TimeOfDay>[
+        const TimeOfDay(hour: 20, minute: 0),
+        const TimeOfDay(hour: 20, minute: 30),
+      ]);
+    });
+
+    // Pins the `spans.isNotEmpty` guard: without it an empty span list seeds
+    // the inverted (1440, 0) window and the grid collapses to zero cells.
+    for (final EffectiveSource src in <EffectiveSource>[
+      EffectiveSource.overrideDayOff,
+      EffectiveSource.noSchedule,
+    ]) {
+      test(
+        '${src.name} + no bookings → default 09:00–19:00, all unavailable',
+        () {
+          final List<SlotCell> cells = buildDayCells(
+            _day(source: src),
+            bookings: const <Booking>[],
+          );
+          expect(cells, hasLength(20));
+          expect(cells.first.time, const TimeOfDay(hour: 9, minute: 0));
+          expect(cells.last.time, const TimeOfDay(hour: 18, minute: 30));
+          expect(_timesIn(cells, SlotState.unavailable), hasLength(20));
+        },
+      );
+
+      test('${src.name} + only a CANCELLED booking → default 09:00–19:00', () {
+        final List<SlotCell> cells = buildDayCells(
+          _day(source: src),
+          bookings: <Booking>[
+            _booking(sh: 12, sm: 0, status: BookingStatus.cancelled, id: 'x'),
+          ],
+        );
+        expect(cells, hasLength(20));
+        expect(cells.first.time, const TimeOfDay(hour: 9, minute: 0));
+        expect(cells.last.time, const TimeOfDay(hour: 18, minute: 30));
+        expect(_timesIn(cells, SlotState.booked), isEmpty);
+      });
+    }
+
+    test('only CANCELLED/DECLINED → default 09:00–19:00 reference', () {
+      final List<SlotCell> cells = buildDayCells(
+        _day(source: EffectiveSource.overrideDayOff),
+        bookings: <Booking>[
+          _booking(sh: 12, sm: 0, status: BookingStatus.cancelled, id: 'c'),
+          _booking(sh: 14, sm: 0, status: BookingStatus.declined, id: 'd'),
+        ],
+      );
+      expect(cells.first.time, const TimeOfDay(hour: 9, minute: 0));
+      expect(cells.last.time, const TimeOfDay(hour: 18, minute: 30));
+      expect(cells, hasLength(20));
+    });
+  });
+
   // M584 — the day view's private `_widenForBookings`, promoted to a shared
   // helper (also used by the week grid's `weekGridWindow`): same rules.
   group('widenForBookings (promoted helper)', () {

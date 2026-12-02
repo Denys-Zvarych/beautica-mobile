@@ -107,10 +107,15 @@ List<SlotCell> buildDayCells(
   List<Booking> bookings = const <Booking>[],
 }) {
   final List<(int, int)> spans = bookedSpans(day.date, bookings);
-  final (int gridStartMin, int gridEndMin) = widenForBookings(
-    _gridBounds(day.mergedIntervals),
-    spans,
-  );
+  // A day off / no-schedule day with booked spans shows ONLY the booked span
+  // (SCH-56, M584 rev. 3): seed an empty window so widenForBookings floors the
+  // first start and sets the last end. Zero spans keep the 09:00-19:00 default.
+  final (
+    int gridStartMin,
+    int gridEndMin,
+  ) = day.mergedIntervals.isEmpty && spans.isNotEmpty
+      ? widenForBookings((1440, 0), spans)
+      : widenForBookings(_gridBounds(day.mergedIntervals), spans);
 
   // Perf (HIGH-2): the projection is a pure function of the day's
   // (date, source, intervals) — recomputing + reallocating the list on every
@@ -144,15 +149,55 @@ List<SlotCell> buildDayCells(
 /// Shared by the interval grid ([buildDayCells]) and the EXPLICIT_TIMES chip
 /// view (`_DiscreteTimesView` in `master_schedule_screen.dart`) — one booked-
 /// span projection for both day kinds.
+///
+/// Memoised (single most-recent entry, keyed by Kyiv calendar day + the
+/// identical [bookings] list + its length) so repeated calls on the same
+/// inputs skip the per-booking timezone work. Hits come mainly on grid
+/// rebuilds; the selected-day [hasGridBookings] call usually misses. The
+/// result must be treated as read-only.
 List<(int, int)> bookedSpans(DateTime date, List<Booking> bookings) {
   if (bookings.isEmpty) return const <(int, int)>[];
+  final List<(int, int)>? hit = _memoSpans(date, bookings);
+  if (hit != null) return hit;
   final tz.TZDateTime midnight = _kyivMidnight(date);
   final List<(int, int)> spans = <(int, int)>[];
   for (final Booking b in bookings) {
     final (int, int)? span = _gridSpan(midnight, b);
     if (span != null) spans.add(span);
   }
+  _spansMemo = (
+    year: date.year,
+    month: date.month,
+    day: date.day,
+    bookings: bookings,
+    length: bookings.length,
+    spans: spans,
+  );
   return spans;
+}
+
+/// Single memo entry (key + value) so one assignment replaces it atomically.
+({
+  int year,
+  int month,
+  int day,
+  List<Booking> bookings,
+  int length,
+  List<(int, int)> spans,
+})?
+_spansMemo;
+
+List<(int, int)>? _memoSpans(DateTime date, List<Booking> bookings) {
+  final m = _spansMemo;
+  if (m != null &&
+      m.year == date.year &&
+      m.month == date.month &&
+      m.day == date.day &&
+      identical(m.bookings, bookings) &&
+      m.length == bookings.length) {
+    return m.spans;
+  }
+  return null;
 }
 
 tz.TZDateTime _kyivMidnight(DateTime date) =>
@@ -177,6 +222,10 @@ tz.TZDateTime _kyivMidnight(DateTime date) =>
 /// decides whether a day off / no-schedule day shows the hour grid.
 bool hasGridBookings(DateTime date, List<Booking> bookings) {
   if (bookings.isEmpty) return false;
+  // Reuse spans already computed for this (day, list) by [bookedSpans];
+  // otherwise short-circuit on the first grid-drawn booking.
+  final List<(int, int)>? memo = _memoSpans(date, bookings);
+  if (memo != null) return memo.isNotEmpty;
   final tz.TZDateTime midnight = _kyivMidnight(date);
   return bookings.any((Booking b) => _gridSpan(midnight, b) != null);
 }
