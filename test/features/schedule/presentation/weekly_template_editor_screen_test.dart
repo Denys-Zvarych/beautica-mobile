@@ -263,24 +263,6 @@ class _RecordingWeeklyNotifier extends WeeklyScheduleNotifier {
   }
 }
 
-/// Persists every save with `validTo = null` (an OPEN-ENDED range), whatever
-/// end the apply sheet sent — drives the «no changes» fallback copy.
-class _OpenEndedOnSaveNotifier extends _RecordingWeeklyNotifier {
-  _OpenEndedOnSaveNotifier(super.delegate);
-
-  @override
-  Future<void> save(WeeklySchedule schedule, {String? scheduleId}) =>
-      super.save(
-        WeeklySchedule(
-          id: schedule.id,
-          validFrom: schedule.validFrom,
-          validTo: null,
-          days: schedule.days,
-        ),
-        scheduleId: scheduleId,
-      );
-}
-
 /// A weekly notifier whose mutations FAIL: it mirrors production
 /// ([WeeklyScheduleNotifier.save]/`.delete`) by setting an [AsyncError] state
 /// (the swallowed `Failure`) and performing NO `effectiveScheduleProvider`
@@ -1512,47 +1494,68 @@ void main() {
 
   group('WeeklyTemplateEditorScreen — M586 save rejection copy by code', () {
     // (code, expected copy resolver). `null` code = a 400 with no code.
+    // M585 rev. 2 (D4): the range is staged in the sheet (no network) and
+    // written by the editor Save, so ALL range codes surface here.
     final List<(String?, String Function(AppLocalizations))> cases =
         <(String?, String Function(AppLocalizations))>[
           ('SCHEDULE_WINDOW_OVERLAP', (l) => l.applyScheduleOverlapError),
+          ('SCHEDULE_RANGE_START_PAST', (l) => l.scheduleRangeStartPastError),
           ('SCHEDULE_RANGE_END_TOO_FAR', (l) => l.scheduleRangeEndTooFarError),
+          ('SCHEDULE_RANGE_INVERTED', (l) => l.scheduleRangeInvertedError),
           ('SCHEDULE_DAY_INVALID', (l) => l.scheduleDayInvalidError),
           ('SOMETHING_NEW', (l) => l.errUnknown),
           (null, (l) => l.errUnknown),
         ];
     for (final (String? code, String Function(AppLocalizations) copy)
         in cases) {
-      testWidgets('400 with code $code shows its own copy, stays open', (
-        tester,
-      ) async {
-        final _FailingWeekly weekly = _FailingWeekly(
-          <WeeklySchedule>[_template(id: 'sched-1')],
-          failure: ValidationFailure(
-            fieldErrors: const <String, String>{},
-            code: code,
-          ),
-        );
-        final ProviderContainer c = await _pump(
-          tester,
-          overrides: _failingOverridesFor(weekly),
-        );
-        addTearDown(c.dispose);
-        final AppLocalizations l10n = _l10n(tester);
+      testWidgets(
+        '400 with code $code on a STAGED range shows its own copy, stays open, '
+        'keeps the staged range (still dirty)',
+        (tester) async {
+          final _FailingWeekly weekly = _FailingWeekly(
+            <WeeklySchedule>[_template(id: 'sched-1')],
+            failure: ValidationFailure(
+              fieldErrors: const <String, String>{},
+              code: code,
+            ),
+          );
+          final ProviderContainer c = await _pump(
+            tester,
+            overrides: _failingOverridesFor(weekly),
+          );
+          addTearDown(c.dispose);
+          final AppLocalizations l10n = _l10n(tester);
 
-        await tester.tap(find.byKey(const Key('weekly-toggle-1')));
-        await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const Key('btn-save-weekly-template')));
-        await pumpVelvetSnackIn(tester);
+          await _pickCustomWindowViaCard(tester, startDay: 15, endDay: 20);
+          expect(weekly.saveCalled, isFalse, reason: 'staging never writes');
+          await tester.tap(find.byKey(const Key('btn-save-weekly-template')));
+          await pumpVelvetSnackIn(tester);
 
-        expect(weekly.saveCalled, isTrue);
-        expect(find.byType(WeeklyTemplateEditorScreen), findsOneWidget);
-        expectVelvetSnack(copy(l10n), variant: VelvetSnackVariant.error);
-        // The overlap copy appears ONLY for the overlap code.
-        if (code != 'SCHEDULE_WINDOW_OVERLAP') {
-          expect(find.text(l10n.applyScheduleOverlapError), findsNothing);
-        }
-        await pumpPastVelvetSnack(tester);
-      });
+          expect(weekly.saveCalled, isTrue);
+          expect(find.byType(WeeklyTemplateEditorScreen), findsOneWidget);
+          expect(find.byKey(const Key('schedule-stub')), findsNothing);
+          expectVelvetSnack(copy(l10n), variant: VelvetSnackVariant.error);
+          // The overlap copy appears ONLY for the overlap code.
+          if (code != 'SCHEDULE_WINDOW_OVERLAP') {
+            expect(find.text(l10n.applyScheduleOverlapError), findsNothing);
+          }
+          await pumpPastVelvetSnack(tester);
+
+          // SCH-57: the editor stays rendered after a rejected write — the
+          // staged range is kept, still dirty, Save enabled (no retry tap).
+          expect(find.byKey(const Key('weekly-editor-retry')), findsNothing);
+          expect(_saveButton(tester).onPressedAsync, isNotNull);
+          expect(
+            find.descendant(
+              of: find.byKey(const Key('weekly-active-window-card')),
+              matching: find.text(
+                l10n.weeklyEditorActiveWindowRange('15.06', '20.06'),
+              ),
+            ),
+            findsOneWidget,
+          );
+        },
+      );
     }
   });
 
@@ -3362,8 +3365,20 @@ void main() {
     },
   );
 
-  // ── SCH-57 — applied-range hint (M585; range is NOT a Save-dirty leg, D1) ─────────
-  group('WeeklyTemplateEditorScreen — M585 applied-range Save hint', () {
+  // ── SCH-57 rev. 2 — «Застосувати» only STAGES the range (M585) ──────────────
+  group('WeeklyTemplateEditorScreen — M585 staged range (Save writes it)', () {
+    final Finder card = find.byKey(const Key('weekly-active-window-card'));
+
+    /// (startMinutes, endMinutes) per interval per weekday — the days a PUT
+    /// carries, comparable across `TemplateDay`s regardless of label/window.
+    List<List<(int, int)>> daysOf(WeeklySchedule t) => <List<(int, int)>>[
+      for (final TemplateDay d in t.days)
+        <(int, int)>[
+          for (final WorkInterval i in d.intervals)
+            (i.startMinutes, i.endMinutes),
+        ],
+    ];
+
     testWidgets('first-create: a staged range keeps Save enabled and shows no '
         'hint of either kind', (tester) async {
       final ProviderContainer c = await _pumpEmpty(tester);
@@ -3389,68 +3404,410 @@ void main() {
       expect(find.byKey(const Key('weekly-no-changes-hint')), findsOneWidget);
     });
 
-    testWidgets('applied range on an existing template shows the '
-        '"already applied" hint INSTEAD of "no changes"', (tester) async {
-      final ProviderContainer c = await _pumpLoaded(tester, _template());
-      addTearDown(c.dispose);
-
-      await _pickCustomWindowViaCard(tester, startDay: 15, endDay: 20);
-
-      final AppLocalizations l10n = _l10n(tester);
-      expect(_saveButton(tester).onPressedAsync, isNull);
-      expect(find.byKey(const Key('weekly-no-changes-hint')), findsNothing);
-      expect(
-        tester
-            .widget<Text>(find.byKey(const Key('weekly-range-applied-hint')))
-            .data,
-        l10n.weeklyEditorRangeAppliedHint('15.06', '20.06'),
-      );
-    });
-
-    testWidgets('applied OPEN-ENDED range on an existing template falls back '
-        'to the "no changes" copy', (tester) async {
+    testWidgets('existing template: staging a bounded range enables Save with '
+        'no hint and NO request; Save sends exactly one PUT with the new '
+        'range and the unchanged days', (tester) async {
+      final _RecordingWeekly weekly = _RecordingWeekly(<WeeklySchedule>[
+        _rangedTemplate(),
+      ]);
       final ProviderContainer c = await _pump(
         tester,
-        overrides: <Object>[
-          weeklyScheduleProvider.overrideWith2(
-            (_) => _OpenEndedOnSaveNotifier(
-              _RecordingWeekly(<WeeklySchedule>[_template()]),
-            ),
-          ),
-          effectiveScheduleProvider.overrideWith2((_) => _CountingEffective()),
-        ],
+        overrides: _overridesFor(weekly),
       );
       addTearDown(c.dispose);
 
       await _pickCustomWindowViaCard(tester, startDay: 15, endDay: 20);
 
-      final AppLocalizations l10n = _l10n(tester);
-      expect(_saveButton(tester).onPressedAsync, isNull);
-      // The applied-hint slot renders the plain «no changes» copy.
-      expect(
-        tester
-            .widget<Text>(find.byKey(const Key('weekly-range-applied-hint')))
-            .data,
-        l10n.weeklyEditorNoChangesHint,
-      );
+      expect(weekly.saveCalled, isFalse, reason: 'staging writes nothing');
+      expect(_saveButton(tester).onPressedAsync, isNotNull);
+      expect(find.byKey(const Key('weekly-no-changes-hint')), findsNothing);
+      expect(find.byKey(const Key('weekly-range-applied-hint')), findsNothing);
+
+      await tester.tap(find.byKey(const Key('btn-save-weekly-template')));
+      await tester.pumpAndSettle();
+
+      expect(weekly.saveCalled, isTrue);
+      expect(weekly.savedScheduleId, 'sched-1');
+      final WeeklySchedule sent = weekly.savedSchedule!;
+      expect(sent.validFrom, DateTime(2026, 6, 15));
+      expect(sent.validTo, DateTime(2026, 6, 20));
+      expect(daysOf(sent), daysOf(_rangedTemplate()));
     });
 
-    testWidgets('days-only edit after an applied range enables Save and hides '
-        'the applied hint', (tester) async {
-      final ProviderContainer c = await _pumpLoaded(tester, _template());
+    testWidgets('open-ended existing template + staged bounded range enables '
+        'Save; the PUT carries the new validTo', (tester) async {
+      final _RecordingWeekly weekly = _RecordingWeekly(<WeeklySchedule>[
+        _template(),
+      ]);
+      final ProviderContainer c = await _pump(
+        tester,
+        overrides: _overridesFor(weekly),
+      );
+      addTearDown(c.dispose);
+
+      await _pickCustomWindowViaCard(tester, startDay: 15, endDay: 20);
+      expect(_saveButton(tester).onPressedAsync, isNotNull);
+
+      await tester.tap(find.byKey(const Key('btn-save-weekly-template')));
+      await tester.pumpAndSettle();
+
+      expect(weekly.savedSchedule!.validTo, DateTime(2026, 6, 20));
+      expect(weekly.savedSchedule!.validFrom, DateTime(2026, 6, 15));
+    });
+
+    testWidgets('staged range + a day edit → ONE PUT carrying both', (
+      tester,
+    ) async {
+      final _RecordingWeekly weekly = _RecordingWeekly(<WeeklySchedule>[
+        _template(),
+      ]);
+      final ProviderContainer c = await _pump(
+        tester,
+        overrides: _overridesFor(weekly),
+      );
       addTearDown(c.dispose);
 
       await _pickCustomWindowViaCard(tester, startDay: 15, endDay: 20);
       await tester.tap(find.byKey(const Key('weekly-toggle-1')));
       await tester.pumpAndSettle();
-
       expect(_saveButton(tester).onPressedAsync, isNotNull);
-      expect(find.byKey(const Key('weekly-range-applied-hint')), findsNothing);
       expect(find.byKey(const Key('weekly-no-changes-hint')), findsNothing);
+
+      await tester.tap(find.byKey(const Key('btn-save-weekly-template')));
+      await tester.pumpAndSettle();
+
+      final WeeklySchedule sent = weekly.savedSchedule!;
+      expect(sent.validFrom, DateTime(2026, 6, 15));
+      expect(sent.validTo, DateTime(2026, 6, 20));
+      expect(sent.days[0].intervals, isEmpty, reason: 'Monday switched off');
+      expect(weekly.deleteCalled, isFalse);
     });
 
-    testWidgets('nothing applied: pristine existing template still shows '
-        '"no changes" and no applied hint', (tester) async {
+    // Re-staging the saved range is NOT a change. A past `validFrom` counts as
+    // today (what Save would send without staging).
+    for (final DateTime savedFrom in <DateTime>[DateTime(2026, 6, 1), _clock]) {
+      testWidgets('re-staging the saved range (validFrom $savedFrom, today '
+          '09.06) keeps Save disabled with the no-changes hint', (
+        tester,
+      ) async {
+        final WeeklySchedule saved = WeeklySchedule(
+          id: 'sched-1',
+          validFrom: savedFrom,
+          validTo: DateTime(2026, 6, 30),
+          days: _template().days,
+        );
+        final ProviderContainer c = await _pumpLoaded(tester, saved);
+        addTearDown(c.dispose);
+
+        await _pickCustomWindowViaCard(tester, startDay: 9, endDay: 30);
+
+        expect(_saveButton(tester).onPressedAsync, isNull);
+        expect(find.byKey(const Key('weekly-no-changes-hint')), findsOneWidget);
+        expect(
+          find.byKey(const Key('weekly-range-applied-hint')),
+          findsNothing,
+        );
+      });
+    }
+
+    testWidgets(
+      'an unsaved day edit followed by «Застосувати» sends no request '
+      '(the sheet no longer persists draft days)',
+      (tester) async {
+        final _RecordingWeekly weekly = _RecordingWeekly(<WeeklySchedule>[
+          _template(),
+        ]);
+        final ProviderContainer c = await _pump(
+          tester,
+          overrides: _overridesFor(weekly),
+        );
+        addTearDown(c.dispose);
+
+        await tester.tap(find.byKey(const Key('weekly-toggle-1')));
+        await tester.pumpAndSettle();
+        await _pickCustomWindowViaCard(tester, startDay: 15, endDay: 20);
+
+        expect(weekly.saveCalled, isFalse);
+        expect(weekly.deleteCalled, isFalse);
+        expect(_saveButton(tester).onPressedAsync, isNotNull);
+      },
+    );
+
+    testWidgets('Save with a staged range bumps the overrides revision over '
+        'the staged window and invalidates the effective windows', (
+      tester,
+    ) async {
+      registerFallbackValue(_template());
+      final _MockScheduleRepository repo = _MockScheduleRepository();
+      when(
+        () => repo.listWeeklySchedules(),
+      ).thenAnswer((_) async => <WeeklySchedule>[_template()]);
+      when(
+        () => repo.upsertWeeklySchedule(
+          any(),
+          scheduleId: any(named: 'scheduleId'),
+        ),
+      ).thenAnswer((_) async => _template());
+      when(
+        () => repo.listOverrides(any(), any()),
+      ).thenAnswer((_) async => <ScheduleOverride>[]);
+      when(
+        () => repo.effectiveSchedule(any(), any()),
+      ).thenAnswer((_) async => <EffectiveDay>[]);
+
+      final ProviderContainer c = await _pump(
+        tester,
+        overrides: <Object>[
+          scheduleRepositoryProvider.overrideWith((ref, scope) => repo),
+        ],
+      );
+
+      final List<OverridesRevisionEvent> events = <OverridesRevisionEvent>[];
+      c.listen<OverridesRevisionEvent>(
+        overridesRevisionProvider(_kOwnScope),
+        (OverridesRevisionEvent? _, OverridesRevisionEvent next) =>
+            events.add(next),
+      );
+      // A live effective window the Save must refetch.
+      final ScheduleRange live = ScheduleRange(
+        from: DateTime(2026, 6, 1),
+        to: DateTime(2026, 6, 30),
+      );
+      c.listen(effectiveScheduleProvider(_kOwnScope, live), (_, _) {});
+      await c.read(effectiveScheduleProvider(_kOwnScope, live).future);
+      clearInteractions(repo);
+
+      await _pickCustomWindowViaCard(tester, startDay: 15, endDay: 20);
+      verifyNever(
+        () => repo.upsertWeeklySchedule(
+          any(),
+          scheduleId: any(named: 'scheduleId'),
+        ),
+      );
+      expect(events, isEmpty, reason: 'staging bumps nothing');
+
+      await tester.tap(find.byKey(const Key('btn-save-weekly-template')));
+      await tester.pumpAndSettle();
+
+      verify(
+        () => repo.upsertWeeklySchedule(
+          any(),
+          scheduleId: any(named: 'scheduleId'),
+        ),
+      ).called(1);
+      expect(events, hasLength(1));
+      expect(events.single.writtenRange?.from, DateTime(2026, 6, 15));
+      expect(events.single.writtenRange?.to, DateTime(2026, 6, 20));
+      verify(() => repo.effectiveSchedule(any(), any())).called(1);
+      // Unmount + dispose inside the test so the TTL pin timers of the live
+      // effective window are cancelled before the binding's timer check.
+      await tester.pumpWidget(const SizedBox.shrink());
+      c.dispose();
+    });
+
+    testWidgets('the active-window card shows the staged range for an existing '
+        'template', (tester) async {
+      final ProviderContainer c = await _pumpLoaded(tester, _rangedTemplate());
+      addTearDown(c.dispose);
+      final AppLocalizations l10n = _l10n(tester);
+      expect(
+        find.descendant(
+          of: card,
+          matching: find.text(
+            l10n.weeklyEditorActiveWindowRange('09.06', '31.12'),
+          ),
+        ),
+        findsOneWidget,
+      );
+
+      await _pickCustomWindowViaCard(tester, startDay: 15, endDay: 20);
+
+      expect(
+        find.descendant(
+          of: card,
+          matching: find.text(
+            l10n.weeklyEditorActiveWindowRange('15.06', '20.06'),
+          ),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a staged range left via back sends no request and shows no '
+        'prompt (discarded)', (tester) async {
+      final _RecordingWeekly weekly = _RecordingWeekly(<WeeklySchedule>[
+        _template(),
+      ]);
+      final ProviderContainer c = await _pump(
+        tester,
+        overrides: _overridesFor(weekly),
+      );
+      addTearDown(c.dispose);
+
+      await _pickCustomWindowViaCard(tester, startDay: 15, endDay: 20);
+      await tester.tap(
+        find.descendant(
+          of: find.byType(VelvetTopBar),
+          matching: find.byType(NeumorphicIconButton),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('schedule-stub')), findsOneWidget);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.byType(Dialog), findsNothing);
+      expect(weekly.saveCalled, isFalse);
+      expect(weekly.deleteCalled, isFalse);
+    });
+
+    testWidgets('the retired «range already applied» hint never renders (key '
+        'and copy) in any state', (tester) async {
+      final _RecordingWeekly weekly = _RecordingWeekly(<WeeklySchedule>[
+        _template(),
+      ]);
+      final ProviderContainer c = await _pump(
+        tester,
+        overrides: _overridesFor(weekly),
+      );
+      addTearDown(c.dispose);
+
+      void expectAbsent() {
+        expect(
+          find.byKey(const Key('weekly-range-applied-hint')),
+          findsNothing,
+        );
+        expect(find.textContaining('Діапазон уже застосовано'), findsNothing);
+      }
+
+      expectAbsent(); // pristine
+      await _pickCustomWindowViaCard(tester, startDay: 15, endDay: 20);
+      expectAbsent(); // staged, dirty
+      await tester.tap(find.byKey(const Key('weekly-toggle-1')));
+      await tester.pumpAndSettle();
+      expectAbsent(); // staged + day edit
+      await tester.tap(find.byKey(const Key('btn-save-weekly-template')));
+      await tester.pump();
+      expectAbsent(); // saving / saved
+    });
+
+    // ── M585 rev. 3 (SCH-65) — «Постійно» ─────────────────────────────────
+
+    testWidgets('open-ended existing template + staging «Постійно»: Save stays '
+        'disabled with the no-changes hint (not an always-dirty range leg)', (
+      tester,
+    ) async {
+      final _RecordingWeekly weekly = _RecordingWeekly(<WeeklySchedule>[
+        _template(),
+      ]);
+      final ProviderContainer c = await _pump(
+        tester,
+        overrides: _overridesFor(weekly),
+      );
+      addTearDown(c.dispose);
+
+      await _pickOpenEndedViaCard(tester);
+
+      expect(_saveButton(tester).onPressedAsync, isNull);
+      expect(find.byKey(const Key('weekly-no-changes-hint')), findsOneWidget);
+      expect(weekly.saveCalled, isFalse);
+    });
+
+    testWidgets('bounded existing template + staging «Постійно»: Save enabled; '
+        'the PUT carries validTo null; the card reads «Графік діє з …»', (
+      tester,
+    ) async {
+      final _RecordingWeekly weekly = _RecordingWeekly(<WeeklySchedule>[
+        _rangedTemplate(),
+      ]);
+      final ProviderContainer c = await _pump(
+        tester,
+        overrides: _overridesFor(weekly),
+      );
+      addTearDown(c.dispose);
+      final AppLocalizations l10n = _l10n(tester);
+
+      await _pickOpenEndedViaCard(tester);
+
+      expect(_saveButton(tester).onPressedAsync, isNotNull);
+      expect(
+        find.descendant(
+          of: card,
+          matching: find.text(l10n.weeklyEditorActiveWindowOpenEnded('09.06')),
+        ),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(const Key('btn-save-weekly-template')));
+      await tester.pumpAndSettle();
+
+      expect(weekly.savedScheduleId, 'sched-1');
+      expect(weekly.savedSchedule!.validTo, isNull);
+      expect(weekly.savedSchedule!.validFrom, DateTime(2026, 6, 9));
+    });
+
+    testWidgets('first create + «Постійно» + a working day: one POST with '
+        'validTo null', (tester) async {
+      final _RecordingWeekly weekly = _RecordingWeekly(
+        const <WeeklySchedule>[],
+      );
+      final ProviderContainer c = await _pump(
+        tester,
+        overrides: _overridesFor(weekly),
+      );
+      addTearDown(c.dispose);
+
+      await tester.tap(find.byKey(const Key('weekly-toggle-1')));
+      await tester.pumpAndSettle();
+      await _pickOpenEndedViaCard(tester);
+      await tester.tap(find.byKey(const Key('btn-save-weekly-template')));
+      await tester.pumpAndSettle();
+
+      expect(weekly.saveCalled, isTrue);
+      expect(weekly.savedScheduleId, isNull);
+      expect(weekly.savedSchedule!.validTo, isNull);
+      expect(weekly.savedSchedule!.validFrom, DateTime(2026, 6, 9));
+    });
+
+    testWidgets('midnight re-anchor keeps a null end: the first Save moves the '
+        'start to the new today and the second POSTs validTo null', (
+      tester,
+    ) async {
+      DateTime now = DateTime.utc(2026, 6, 9, 12);
+      final _RecordingWeekly weekly = _RecordingWeekly(
+        const <WeeklySchedule>[],
+      );
+      final ProviderContainer c = await _pumpWithClock(
+        tester,
+        overrides: _overridesFor(weekly),
+        clock: () => now,
+      );
+      addTearDown(c.dispose);
+      final AppLocalizations l10n = _l10n(tester);
+
+      await tester.tap(find.byKey(const Key('weekly-toggle-1')));
+      await tester.pumpAndSettle();
+      await _pickOpenEndedViaCard(tester);
+
+      now = DateTime.utc(2026, 6, 10, 12);
+      await tester.tap(find.byKey(const Key('btn-save-weekly-template')));
+      await tester.pumpAndSettle();
+      expect(weekly.saveCalled, isFalse);
+      expect(
+        find.text(l10n.weeklyEditorActiveWindowOpenEnded('10.06')),
+        findsOneWidget,
+      );
+
+      await pumpPastVelvetSnack(tester);
+      await tester.tap(find.byKey(const Key('btn-save-weekly-template')));
+      await tester.pumpAndSettle();
+
+      expect(weekly.saveCalled, isTrue);
+      expect(weekly.savedSchedule!.validFrom, DateTime(2026, 6, 10));
+      expect(weekly.savedSchedule!.validTo, isNull);
+    });
+
+    testWidgets('nothing staged: pristine existing template still shows '
+        '"no changes"', (tester) async {
       final ProviderContainer c = await _pumpLoaded(tester, _template());
       addTearDown(c.dispose);
 
@@ -3485,10 +3842,9 @@ Future<void> _addWeeklyDiscreteTime(WidgetTester tester) async {
 /// [startDay]→[endDay] (both in the first rendered month — June 2026 under the
 /// fixed clock, so no scrolling), saves the range, then taps «Застосувати».
 ///
-/// On a FIRST-CREATE the «Застосувати» tap STAGES the window (returns a
-/// [DateTimeRange] to the editor) WITHOUT persisting — the editor's own Save is
-/// the single commit point. Lets a test pick a `validFrom` that differs from the
-/// injected today, proving the staged window flows to the editor Save.
+/// «Застосувати» STAGES the window (returns a [StagedScheduleWindow] to the editor)
+/// WITHOUT persisting, for an existing template and first create alike — the
+/// editor's own Save is the single commit point (M585 rev. 2, SCH-57).
 Future<void> _pickCustomWindowViaCard(
   WidgetTester tester, {
   required int startDay,
@@ -3658,6 +4014,18 @@ Future<void> _pickThisMonthWindowViaCard(WidgetTester tester) async {
   await tester.tap(find.byKey(const Key('weekly-active-window-card')));
   await tester.pumpAndSettle();
   await tester.tap(find.byKey(const Key('preset-this-month')));
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(const Key('btn-apply-schedule')));
+  await tester.pumpAndSettle();
+}
+
+/// Opens the «Період дії графіка» sheet via the active-window card, picks
+/// «Постійно» (no end date) and applies it — stages an open-ended window
+/// (M585 rev. 3, SCH-65).
+Future<void> _pickOpenEndedViaCard(WidgetTester tester) async {
+  await tester.tap(find.byKey(const Key('weekly-active-window-card')));
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(const Key('preset-open-ended')));
   await tester.pumpAndSettle();
   await tester.tap(find.byKey(const Key('btn-apply-schedule')));
   await tester.pumpAndSettle();

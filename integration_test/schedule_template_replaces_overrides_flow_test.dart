@@ -20,18 +20,33 @@
 // «Повернути до графіка» present), so a fake that never modelled the override
 // cannot make the post-apply assertions pass vacuously.
 //
-// Two journeys: (1) «Застосувати» in the window sheet, (2) the weekly
-// template editor's Save.
+// B581 rev. 2 / SCH-D12 option (f): a template save replaces an override ONLY on
+// a date whose weekday changed or that newly entered the range; the fake models
+// exactly that. So the two REPLACE journeys each change what the date sees:
+// (1) «Застосувати» in the window sheet only STAGES the range (M585 rev. 2,
+// SCH-57) — the template starts AFTER today, so staging «Цей місяць» makes
+// today newly covered and the editor's Save replaces the override; (2) the
+// weekly template editor's Save of an edit to today's weekday (a break added on
+// Sunday), which changes that weekday.
+//
+// Two more journeys (M584 rev. 2, SCH-56; a 3b twin runs on a genuine TEMPLATE
+// day off via FakeBackend.emitTemplateDayOff): (3) a kept booking on a weekday the
+// editor turns off → «Графік» shows the grid + legend + the strip dot, and
+// (4) the SCH-D12 regression: a range-only save over an overridden date whose
+// weekday is unchanged KEEPS the override («Повернути до графіка» stays).
 //
 // KEY POLICY: keys everywhere; hour labels / times are fixture data.
 
+import 'package:beautica_mobile/core/theme/brand_colors.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/features/booking/application/master_bookings_view_mode.dart';
 import 'package:beautica_mobile/features/booking/presentation/widgets/week_time_grid.dart';
 import 'package:beautica_mobile/features/schedule/presentation/widgets/schedule_widgets.dart'
-    show SlotChip;
+    show SlotChip, SlotLegend, WeekStripDay;
 import 'package:beautica_mobile/features/schedule/presentation/widgets/slot_colors.dart'
     show SlotState;
+import 'package:beautica_mobile/features/schedule/presentation/weekly_template_editor_screen.dart'
+    show WeeklyTemplateEditorScreen;
 import 'package:beautica_mobile/l10n/app_localizations_uk.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/time/kyiv_day.dart';
@@ -56,7 +71,7 @@ const String _newSummary = '14:30–21:00';
 
 /// Seeds (after boot) a template 14:30–21:00 every weekday + a 09:00–20:00 override and a CONFIRMED
 /// 10:00–11:00 booking, both on today.
-void _seedProdScenario(FakeBackend fb) {
+void _seedProdScenario(FakeBackend fb, {String? templateValidFrom}) {
   final DateTime d = _today;
   final tz.TZDateTime start = tz.TZDateTime(
     beauticaZone,
@@ -66,7 +81,11 @@ void _seedProdScenario(FakeBackend fb) {
     10,
   );
   fb
-    ..seedUniformWeeklyTemplate(start: '14:30:00', end: '21:00:00')
+    ..seedUniformWeeklyTemplate(
+      start: '14:30:00',
+      end: '21:00:00',
+      validFrom: templateValidFrom ?? '2026-06-14',
+    )
     ..seedOverrideCustomHours(d, start: '09:00:00', end: '20:00:00')
     ..bookingStatus = 'CONFIRMED'
     ..bookingStartsAt = start.toUtc().toIso8601String()
@@ -210,6 +229,37 @@ Future<void> _expectTemplateShownAndBookingKept(
   );
 }
 
+/// The under-number dot colour of the week-strip cell for [dayNumber] (the lone
+/// 5x5 circular [Container] inside that cell).
+Color? _stripDotColor(WidgetTester tester, int dayNumber) {
+  final WeekStripDay cell = tester
+      .widgetList<WeekStripDay>(find.byType(WeekStripDay))
+      .singleWhere((WeekStripDay c) => c.day == dayNumber);
+  final Finder dot = find.descendant(
+    of: find.byWidget(cell),
+    matching: find.byWidgetPredicate((Widget w) {
+      if (w is! Container) return false;
+      final Decoration? deco = w.decoration;
+      if (deco is! BoxDecoration || deco.shape != BoxShape.circle) return false;
+      final BoxConstraints? c = w.constraints;
+      return c != null && c.maxWidth == 5 && c.maxHeight == 5;
+    }),
+  );
+  expect(dot, findsOneWidget);
+  return (tester.widget<Container>(dot).decoration! as BoxDecoration).color;
+}
+
+/// The weekly editor's list scrollable (its day cards are built lazily).
+Finder _editorScrollable() => find
+    .descendant(
+      of: find.descendant(
+        of: find.byType(WeeklyTemplateEditorScreen),
+        matching: find.byType(ListView),
+      ),
+      matching: find.byType(Scrollable),
+    )
+    .first;
+
 void _expectSilent(WidgetTester tester) {
   expect(find.byType(Dialog), findsNothing);
   expect(find.byType(AlertDialog), findsNothing);
@@ -223,14 +273,22 @@ void main() {
   tearDown(AppHarness.tearDownHarness);
 
   testWidgets(
-    'applying a template over a date with an override + a CONFIRMED booking: '
-    'silent, the template hours win, the booking stays visible, no «Повернути '
+    'staging a range then saving the template over a date with an override + a '
+    'CONFIRMED booking: silent, the template hours win, the booking stays visible, no «Повернути '
     'до графіка»',
     (WidgetTester tester) async {
       final FakeBackend fb = FakeBackend();
       final GoRouter router = await AppHarness.boot(tester, fb);
-      // After boot: the Kyiv zone is initialised there (`kyivToday`).
-      _seedProdScenario(fb);
+      // After boot: the Kyiv zone is initialised there (`kyivToday`). The
+      // template starts tomorrow, so today is OUTSIDE its range until the apply
+      // — only then does it newly enter the range (SCH-D12 (ii)).
+      final DateTime tomorrow = kyivAddDays(_today, 1);
+      _seedProdScenario(
+        fb,
+        templateValidFrom:
+            '${tomorrow.year}-${tomorrow.month.toString().padLeft(2, '0')}-'
+            '${tomorrow.day.toString().padLeft(2, '0')}',
+      );
       await AppHarness.loginAs(tester, fb, UserRole.independentMaster);
 
       await _primeAndAssertOverrideState(tester, router);
@@ -249,18 +307,35 @@ void main() {
       await tester.pumpAndSettle();
 
       final int putsBefore = fb.putScheduleCalls;
+      final String? validToBefore = fb.lastWeeklyValidTo;
       await tester.tap(find.byKey(const Key('btn-apply-schedule')));
       await tester.pump();
       _expectSilent(tester);
       await tester.pumpAndSettle();
       _expectSilent(tester);
 
-      expect(fb.putScheduleCalls, putsBefore + 1);
+      // «Застосувати» only stages: the sheet closed, nothing was written.
       expect(
         find.byKey(const Key('btn-apply-schedule')),
         findsNothing,
         reason: 'the sheet closed itself with no confirm step (D1)',
       );
+      expect(fb.putScheduleCalls, putsBefore);
+      expect(fb.lastWeeklyValidTo, validToBefore);
+
+      // The editor's Save commits the staged range (one PUT) and the override
+      // is replaced silently.
+      final Finder save = find.byKey(const Key('btn-save-weekly-template'));
+      await tester.ensureVisible(save);
+      await tester.pumpAndSettle();
+      await tester.tap(save);
+      await tester.pump();
+      _expectSilent(tester);
+      await tester.pumpAndSettle();
+      _expectSilent(tester);
+
+      expect(fb.putScheduleCalls, putsBefore + 1);
+      expect(fb.lastWeeklyValidTo, isNotNull);
 
       await _expectTemplateShownAndBookingKept(tester, router, fb);
     },
@@ -268,7 +343,7 @@ void main() {
   );
 
   testWidgets(
-    'saving the weekly template editor over a date with an override + a '
+    'saving a change to the override date\'s weekday over an override + a '
     'CONFIRMED booking: silent, the template hours win, the booking stays '
     'visible, no «Повернути до графіка»',
     (WidgetTester tester) async {
@@ -281,14 +356,22 @@ void main() {
       await _primeAndAssertOverrideState(tester, router);
 
       router.go(RouteNames.scheduleWeeklyEditor);
-      final Finder tuesday = find.byKey(const Key('weekly-toggle-2'));
-      await AppHarness.pumpUntilFound(tester, tuesday);
-      await tester.ensureVisible(tuesday);
+      final Finder addBreak = find.byKey(const Key('weekly-day-7-add-break'));
+      await AppHarness.pumpUntilFound(
+        tester,
+        find.byKey(const Key('weekly-day-1')),
+      );
+      // The day cards are lazily built: scroll Sunday (the last card) in.
+      await tester.scrollUntilVisible(
+        addBreak,
+        120,
+        scrollable: _editorScrollable(),
+      );
       await tester.pumpAndSettle();
-      // Close Tuesday: a real edit that leaves today's (Sunday) hours alone,
-      // so Save is enabled and the override date's template hours stay
-      // 14:30–21:00.
-      await tester.tap(tuesday);
+      // Carve a break out of Sunday (today's weekday): a real change to that
+      // weekday's intervals (SCH-D12 (i)) that leaves the day's span — and so
+      // its «14:30–21:00» summary — alone.
+      await tester.tap(addBreak);
       await tester.pumpAndSettle();
 
       final Finder save = find.byKey(const Key('btn-save-weekly-template'));
@@ -304,6 +387,226 @@ void main() {
       expect(fb.putScheduleCalls, putsBefore + 1);
 
       await _expectTemplateShownAndBookingKept(tester, router, fb);
+    },
+    timeout: const Timeout(Duration(seconds: 90)),
+  );
+
+  // ── M584 rev. 2 (SCH-56) ──────────────────────────────────────────────────
+
+  testWidgets(
+    'a CONFIRMED booking on a weekday the editor turns off: «Графік» shows the '
+    'hour grid with the booking and the legend (not the day-off empty state), '
+    'and the strip marks that day with the «Заброньовано» dot while another '
+    'day is selected',
+    (WidgetTester tester) async {
+      final FakeBackend fb = FakeBackend();
+      final GoRouter router = await AppHarness.boot(tester, fb);
+      final DateTime d = _today;
+      final tz.TZDateTime start = tz.TZDateTime(
+        beauticaZone,
+        d.year,
+        d.month,
+        d.day,
+        15,
+      );
+      fb
+        ..seedUniformWeeklyTemplate(start: '14:30:00', end: '21:00:00')
+        ..bookingStatus = 'CONFIRMED'
+        ..bookingStartsAt = start.toUtc().toIso8601String()
+        ..bookingEndsAt = start
+            .add(const Duration(minutes: 60))
+            .toUtc()
+            .toIso8601String();
+      await AppHarness.loginAs(tester, fb, UserRole.independentMaster);
+
+      // Visit «Графік» first so its window is cached: the post-save assertions
+      // prove the REFRESH. Today is a working day: the working summary shows.
+      await _openSchedule(tester, router);
+      expect(
+        find.text(_l10n.scheduleDaySummaryWorking(_newSummary)),
+        findsOneWidget,
+      );
+
+      // Turn today's weekday (Sunday) off and Save.
+      router.go(RouteNames.scheduleWeeklyEditor);
+      final Finder sunday = find.byKey(const Key('weekly-toggle-7'));
+      await AppHarness.pumpUntilFound(
+        tester,
+        find.byKey(const Key('weekly-day-1')),
+      );
+      await tester.scrollUntilVisible(
+        sunday,
+        120,
+        scrollable: _editorScrollable(),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(sunday);
+      await tester.pumpAndSettle();
+      final Finder save = find.byKey(const Key('btn-save-weekly-template'));
+      await tester.ensureVisible(save);
+      await tester.pumpAndSettle();
+      final int putsBefore = fb.putScheduleCalls;
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+      expect(fb.putScheduleCalls, putsBefore + 1);
+
+      // «Графік»: no day-off empty state; the booking is a booked cell; the
+      // legend shows.
+      router.go(RouteNames.masterSchedule);
+      await AppHarness.pumpUntilFound(tester, _bookedChips());
+      await AppHarness.settle(tester);
+      expect(find.byKey(const Key('schedule-day-off-empty')), findsNothing);
+      expect(_bookedChips(), findsWidgets);
+      expect(find.byType(SlotLegend), findsOneWidget);
+
+      // Select another day: today's strip cell now carries the booked dot.
+      expect(_stripDotColor(tester, d.day), BrandColors.accentDeep);
+      final Finder other = find.descendant(
+        of: find.byType(WeekStripDay),
+        matching: find.text('${d.day - 1}'),
+      );
+      await tester.tap(other.first);
+      await tester.pumpAndSettle();
+      expect(_stripDotColor(tester, d.day), SlotState.booked.accent);
+    },
+    timeout: const Timeout(Duration(seconds: 90)),
+  );
+
+  testWidgets(
+    'a CONFIRMED booking on a TEMPLATE day off (the server answers source '
+    'TEMPLATE, not NO_SCHEDULE): «Графік» shows the hour grid with the booking '
+    'and the legend, the strip dot shows, and the day sheet has no «Повернути '
+    'до графіка»',
+    (WidgetTester tester) async {
+      final FakeBackend fb = FakeBackend();
+      final GoRouter router = await AppHarness.boot(tester, fb);
+      final DateTime d = _today;
+      final tz.TZDateTime start = tz.TZDateTime(
+        beauticaZone,
+        d.year,
+        d.month,
+        d.day,
+        15,
+      );
+      fb
+        ..seedUniformWeeklyTemplate(start: '14:30:00', end: '21:00:00')
+        ..emitTemplateDayOff = true
+        ..bookingStatus = 'CONFIRMED'
+        ..bookingStartsAt = start.toUtc().toIso8601String()
+        ..bookingEndsAt = start
+            .add(const Duration(minutes: 60))
+            .toUtc()
+            .toIso8601String();
+      await AppHarness.loginAs(tester, fb, UserRole.independentMaster);
+
+      // Baseline: today is a working day with the working summary.
+      await _openSchedule(tester, router);
+      expect(
+        find.text(_l10n.scheduleDaySummaryWorking(_newSummary)),
+        findsOneWidget,
+      );
+
+      // Turn today's weekday (Sunday) off and Save.
+      router.go(RouteNames.scheduleWeeklyEditor);
+      final Finder sunday = find.byKey(const Key('weekly-toggle-7'));
+      await AppHarness.pumpUntilFound(
+        tester,
+        find.byKey(const Key('weekly-day-1')),
+      );
+      await tester.scrollUntilVisible(
+        sunday,
+        120,
+        scrollable: _editorScrollable(),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(sunday);
+      await tester.pumpAndSettle();
+      final Finder save = find.byKey(const Key('btn-save-weekly-template'));
+      await tester.ensureVisible(save);
+      await tester.pumpAndSettle();
+      final int putsBefore = fb.putScheduleCalls;
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+      expect(fb.putScheduleCalls, putsBefore + 1);
+
+      router.go(RouteNames.masterSchedule);
+      await AppHarness.pumpUntilFound(tester, _bookedChips());
+      await AppHarness.settle(tester);
+      expect(find.byKey(const Key('schedule-day-off-empty')), findsNothing);
+      expect(_bookedChips(), findsWidgets);
+      expect(find.byType(SlotLegend), findsOneWidget);
+
+      // Another day selected: today's strip cell carries the booked dot.
+      final Finder other = find.descendant(
+        of: find.byType(WeekStripDay),
+        matching: find.text('${d.day - 1}'),
+      );
+      await tester.tap(other.first);
+      await tester.pumpAndSettle();
+      expect(_stripDotColor(tester, d.day), SlotState.booked.accent);
+
+      // Back on today: a template day off has nothing to revert.
+      final Finder today = find.descendant(
+        of: find.byType(WeekStripDay),
+        matching: find.text('${d.day}'),
+      );
+      await tester.tap(today.first);
+      await tester.pumpAndSettle();
+      await _openDaySheet(tester);
+      expect(find.byKey(const Key('override-delete')), findsNothing);
+    },
+    timeout: const Timeout(Duration(seconds: 90)),
+  );
+
+  testWidgets(
+    'SCH-D12 regression: a range-only save over an overridden date whose '
+    'weekday is unchanged KEEPS the override — «Повернути до графіка» stays',
+    (WidgetTester tester) async {
+      final FakeBackend fb = FakeBackend();
+      final GoRouter router = await AppHarness.boot(tester, fb);
+      // Template already covers today (validFrom == today) and today's weekday
+      // is not touched by the apply below.
+      _seedProdScenario(fb);
+      await AppHarness.loginAs(tester, fb, UserRole.independentMaster);
+
+      await _primeAndAssertOverrideState(tester, router);
+
+      router.go(RouteNames.scheduleWeeklyEditor);
+      final Finder windowCard = find.byKey(
+        const Key('weekly-active-window-card'),
+      );
+      await AppHarness.pumpUntilFound(tester, windowCard);
+      await tester.ensureVisible(windowCard);
+      await tester.pumpAndSettle();
+      await tester.tap(windowCard);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('preset-this-month')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('btn-apply-schedule')));
+      await tester.pumpAndSettle();
+
+      final int putsBefore = fb.putScheduleCalls;
+      final Finder save = find.byKey(const Key('btn-save-weekly-template'));
+      await tester.ensureVisible(save);
+      await tester.pumpAndSettle();
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+      expect(fb.putScheduleCalls, putsBefore + 1, reason: 'the range saved');
+      expect(fb.lastWeeklyValidTo, isNotNull);
+
+      // The server kept the override …
+      expect(fb.overridesReplacedByTemplate, isEmpty);
+      expect(fb.storedOverrideDates, hasLength(1));
+
+      // … so «Графік» still shows the override hours and the day sheet still
+      // offers «Повернути до графіка».
+      await _openSchedule(tester, router);
+      expect(
+        find.text(_l10n.scheduleDaySummaryWorking(_oldSummary)),
+        findsOneWidget,
+      );
+      await _openDaySheet(tester);
+      expect(find.byKey(const Key('override-delete')), findsOneWidget);
     },
     timeout: const Timeout(Duration(seconds: 90)),
   );

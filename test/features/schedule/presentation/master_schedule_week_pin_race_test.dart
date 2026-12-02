@@ -288,6 +288,7 @@ void main() {
             (ref, scope) => _FakeScheduleRepository(),
           ),
           stubBookingsDayOverride(),
+          stubBookedDaysOverride(),
         ].cast(),
         child: MaterialApp.router(
           localizationsDelegates: AppLocalizations.localizationsDelegates,

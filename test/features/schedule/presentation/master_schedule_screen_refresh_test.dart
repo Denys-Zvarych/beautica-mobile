@@ -60,6 +60,12 @@ import 'package:beautica_mobile/shared/time/kyiv_day.dart' show kyivAddDays;
 import 'package:beautica_mobile/features/booking_links/presentation/booking_link_setup_hints_provider.dart';
 import 'package:beautica_mobile/features/booking_links/presentation/master_nav_setup_hints_provider.dart';
 
+import 'package:beautica_mobile/core/time/clock_provider.dart';
+import 'package:beautica_mobile/features/booking/application/booked_days_notifier.dart';
+import 'package:beautica_mobile/features/booking/domain/booking.dart';
+import 'package:beautica_mobile/features/booking/domain/booking_status.dart';
+import 'package:beautica_mobile/features/schedule/presentation/widgets/schedule_widgets.dart';
+
 import '../../../helpers/stub_bookings_day.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -214,7 +220,12 @@ class _CountingFakeScheduleRepository implements ScheduleRepository {
 /// Pumps [MasterScheduleScreen] inside a [ProviderScope] with overrides for
 /// auth, master profile, and the schedule repository. Returns the fake
 /// repository so callers can inspect call counts.
-Future<_CountingFakeScheduleRepository> _pumpScreen(WidgetTester tester) async {
+Future<_CountingFakeScheduleRepository> _pumpScreen(
+  WidgetTester tester, {
+  Set<DateTime>? bookedDaysSource,
+  List<Booking> dayBookings = const <Booking>[],
+  DateTime Function()? clock,
+}) async {
   final fakeRepo = _CountingFakeScheduleRepository();
 
   await tester.pumpWidget(
@@ -230,7 +241,17 @@ Future<_CountingFakeScheduleRepository> _pumpScreen(WidgetTester tester) async {
         authProvider.overrideWith(_StubAuthNotifier.new),
         masterProfileProvider.overrideWith(_StubMasterProfile.new),
         scheduleRepositoryProvider.overrideWith((ref, scope) => fakeRepo),
-        stubBookingsDayOverride(),
+        stubBookingsDayOverride(dayBookings),
+        // `bookedDaysProvider` gates the week-strip dot; unstubbed it would
+        // reach the real Dio. A [bookedDaysSource] is re-read on every
+        // (re)build, so a later mutation shows after an invalidate.
+        if (bookedDaysSource == null)
+          stubBookedDaysOverride()
+        else
+          bookedDaysProvider.overrideWith(
+            (Ref ref) async => Set<DateTime>.of(bookedDaysSource),
+          ),
+        if (clock != null) clockProvider.overrideWithValue(clock),
       ].cast(),
       child: const MaterialApp(
         localizationsDelegates: AppLocalizations.localizationsDelegates,
@@ -369,6 +390,70 @@ void main() {
         reason:
             'AppRefreshIndicator (wrapping Material RefreshIndicator) must '
             'be wired in the MasterScheduleScreen content state',
+      );
+    });
+  });
+
+  group('MasterScheduleScreen — booked-days strip dot refresh', () {
+    testWidgets('a booking added to the booked-days source after the first '
+        'load shows its dot after pull-to-refresh', (tester) async {
+      // Mon 2026-03-02 (working); Tue 03-03 is a non-working, non-past,
+      // non-selected strip day.
+      DateTime clock() => DateTime.utc(2026, 3, 2, 10);
+      final DateTime tuesday = DateTime(2026, 3, 3);
+      final DateTime start = DateTime.utc(2026, 3, 3, 7);
+      final Booking booking = Booking(
+        id: 'b-late',
+        masterId: 'master-1',
+        masterFirstName: 'Тест',
+        masterLastName: 'Майстер',
+        masterType: 'INDEPENDENT_MASTER',
+        serviceId: 'svc-1',
+        serviceName: 'Манікюр',
+        durationMinutes: 30,
+        price: 500,
+        startAt: start,
+        endAt: start.add(const Duration(minutes: 30)),
+        status: BookingStatus.confirmed,
+        canReview: false,
+      );
+      final Set<DateTime> source = <DateTime>{};
+      await _pumpScreen(
+        tester,
+        bookedDaysSource: source,
+        dayBookings: <Booking>[booking],
+        clock: clock,
+      );
+      await tester.pump();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      bool tuesdayDot() => tester
+          .widgetList<WeekStripDay>(find.byType(WeekStripDay))
+          .singleWhere((WeekStripDay c) => c.day == 3)
+          .hasKeptBookings;
+
+      expect(tuesdayDot(), isFalse, reason: 'no booking yet — no dot');
+
+      // A booking created elsewhere: the keepAlive set is now stale.
+      source.add(tuesday);
+      await tester.fling(
+        find.byType(Scrollable).first,
+        const Offset(0, 400),
+        800,
+      );
+      await tester.pump();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.pump(const Duration(milliseconds: 300));
+      for (int i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+
+      expect(
+        tuesdayDot(),
+        isTrue,
+        reason: 'pull-to-refresh must re-pull the booked-days set',
       );
     });
   });

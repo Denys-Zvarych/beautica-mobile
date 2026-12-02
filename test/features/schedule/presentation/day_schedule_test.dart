@@ -698,4 +698,43 @@ void main() {
       ));
     });
   });
+
+  // M584 rev. 2 (SCH-56) — the predicate that swaps «день без графіка» for the
+  // booked grid.
+  group('hasGridBookings', () {
+    final DateTime date = DateTime(2026, 6, 8);
+
+    test('true for a CONFIRMED or COMPLETED booking on the date', () {
+      expect(hasGridBookings(date, <Booking>[_booking(sh: 10, sm: 0)]), isTrue);
+      expect(
+        hasGridBookings(date, <Booking>[
+          _booking(sh: 10, sm: 0, status: BookingStatus.completed),
+        ]),
+        isTrue,
+      );
+    });
+
+    test('false for statuses the grid does not draw', () {
+      for (final BookingStatus st in BookingStatus.values) {
+        if (st == BookingStatus.confirmed || st == BookingStatus.completed) {
+          continue;
+        }
+        expect(
+          hasGridBookings(date, <Booking>[_booking(sh: 10, sm: 0, status: st)]),
+          isFalse,
+          reason: '$st is not drawn on the day grid',
+        );
+      }
+    });
+
+    test('false for another date and for an empty list', () {
+      expect(
+        hasGridBookings(DateTime(2026, 6, 9), <Booking>[
+          _booking(sh: 10, sm: 0),
+        ]),
+        isFalse,
+      );
+      expect(hasGridBookings(date, const <Booking>[]), isFalse);
+    });
+  });
 }

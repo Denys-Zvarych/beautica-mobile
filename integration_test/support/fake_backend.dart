@@ -1578,7 +1578,15 @@ final class FakeBackend {
   /// Needs [deriveEffectiveScheduleFromWeekly] to reach the effective read.
   bool modelOverrideStore = false;
 
-  /// `YYYY-MM-DD` -> `ScheduleOverrideResponse`-shaped row (see
+  /// M584 rev. 2 — opt-in, default `false` (every existing flow keeps today's
+  /// answer: a covered weekday with no intervals is OMITTED, so the client sees
+  /// `NO_SCHEDULE`). When `true`, a date covered by a template whose weekday is
+  /// off (empty / missing intervals) is answered as a `TEMPLATE` day with empty
+  /// intervals — a genuine template day off, as the real backend sends it.
+  /// Needs [deriveEffectiveScheduleFromWeekly] to reach the effective read.
+  bool emitTemplateDayOff = false;
+
+  /// `YYYY-MM-DD` ->`ScheduleOverrideResponse`-shaped row (see
   /// [modelOverrideStore]).
   final Map<String, Map<String, dynamic>> _overridesByDate =
       <String, Map<String, dynamic>>{};
@@ -1614,13 +1622,18 @@ final class FakeBackend {
   /// Reseeds the weekly schedule as ONE open-ended template (`validFrom`
   /// 2026-06-14) working [start]–[end] (`HH:mm:ss`) on EVERY weekday, and turns
   /// [deriveEffectiveScheduleFromWeekly] on so the effective read reflects it.
-  void seedUniformWeeklyTemplate({required String start, required String end}) {
+  void seedUniformWeeklyTemplate({
+    required String start,
+    required String end,
+    String validFrom = '2026-06-14',
+    String? validTo,
+  }) {
     deriveEffectiveScheduleFromWeekly = true;
     _weeklySchedule = <Map<String, dynamic>>[
       <String, dynamic>{
         'id': 'schedule-1',
-        'validFrom': '2026-06-14',
-        'validTo': null,
+        'validFrom': validFrom,
+        'validTo': validTo,
         'days': <Map<String, dynamic>>[
           for (int day = 1; day <= 7; day++)
             <String, dynamic>{
@@ -1634,23 +1647,78 @@ final class FakeBackend {
     ];
   }
 
-  /// B581 — what the real server does on a weekly-template write: delete the
-  /// overrides from `max(validFrom, today)` to `validTo` (open-ended = all).
-  /// "Today" is [kFixedNow]'s date (noon UTC — the same Kyiv day). No-op unless
-  /// [modelOverrideStore].
-  void _replaceOverridesForTemplate(Object? validFrom, Object? validTo) {
+  /// B581 rev. 2 (SCH-D12 option f) — what the real server does on a weekly-
+  /// template write: delete an override dated `[max(validFrom, today), validTo]`
+  /// (open-ended = all) only when (i) its weekday's intervals / discrete times /
+  /// working state differ between [oldTemplate] and the new [body] (window
+  /// bounds and labels ignored) or (ii) the date was outside the old template's
+  /// range. A POST has no [oldTemplate], so every in-range date is new; a save
+  /// changing neither days nor range deletes nothing. "Today" is [kFixedNow]'s
+  /// date (noon UTC — the same Kyiv day). No-op unless [modelOverrideStore].
+  void _replaceOverridesForTemplate(
+    Map<String, dynamic>? oldTemplate,
+    Map<String, dynamic> body,
+  ) {
     if (!modelOverrideStore) return;
+    final Object? validFrom = body['validFrom'];
+    final Object? validTo = body['validTo'];
     final String today = _isoDate(kFixedNow);
     final String from = validFrom == null || '$validFrom'.compareTo(today) < 0
         ? today
         : '$validFrom';
     final String? to = validTo == null ? null : '$validTo';
+    final String? oldFrom = oldTemplate == null
+        ? null
+        : '${oldTemplate['validFrom']}';
+    final String? oldTo = oldTemplate == null || oldTemplate['validTo'] == null
+        ? null
+        : '${oldTemplate['validTo']}';
     for (final String iso in storedOverrideDates) {
       if (iso.compareTo(from) < 0) continue;
       if (to != null && iso.compareTo(to) > 0) continue;
+      final bool wasInOldRange =
+          oldFrom != null &&
+          iso.compareTo(oldFrom) >= 0 &&
+          (oldTo == null || iso.compareTo(oldTo) <= 0);
+      final int weekday = DateTime.parse(iso).weekday;
+      final bool weekdayChanged =
+          _templateDaySignature(oldTemplate, weekday) !=
+          _templateDaySignature(body, weekday);
+      if (wasInOldRange && !weekdayChanged) continue;
       _overridesByDate.remove(iso);
       overridesReplacedByTemplate.add(iso);
     }
+  }
+
+  /// Canonical "what this weekday does" of a template map: its intervals and
+  /// discrete times (seconds ignored), `''` for an off / missing day.
+  static String _templateDaySignature(
+    Map<String, dynamic>? template,
+    int weekday,
+  ) {
+    if (template == null) return '';
+    String hhmm(Object? t) {
+      final String v = '$t';
+      return v.length >= 5 ? v.substring(0, 5) : v;
+    }
+
+    for (final dynamic d
+        in (template['days'] as List<dynamic>? ?? <dynamic>[])) {
+      final Map<String, dynamic> day = d as Map<String, dynamic>;
+      if (day['dayOfWeek'] != weekday) continue;
+      final String intervals = <String>[
+        for (final dynamic i
+            in (day['intervals'] as List<dynamic>? ?? <dynamic>[]))
+          '${hhmm((i as Map<String, dynamic>)['startTime'])}-'
+              '${hhmm(i['endTime'])}',
+      ].join(',');
+      final String times = <String>[
+        for (final dynamic t in (day['times'] as List<dynamic>? ?? <dynamic>[]))
+          hhmm(t),
+      ].join(',');
+      return intervals.isEmpty && times.isEmpty ? '' : '$intervals|$times';
+    }
+    return '';
   }
 
   /// TEMPLATE days over the request's `from`..`to` from [_weeklySchedule]:
@@ -1703,12 +1771,27 @@ final class FakeBackend {
         template = t;
       }
       if (template == null) continue;
+      bool emittedForDate = false;
       for (final dynamic raw
           in template['days'] as List<dynamic>? ?? <dynamic>[]) {
         final Map<String, dynamic> day = raw as Map<String, dynamic>;
         final List<dynamic> intervals =
             day['intervals'] as List<dynamic>? ?? <dynamic>[];
-        if (day['dayOfWeek'] != d.weekday || intervals.isEmpty) continue;
+        if (day['dayOfWeek'] != d.weekday) continue;
+        if (intervals.isEmpty) {
+          if (emitTemplateDayOff) {
+            emittedForDate = true;
+            out.add(<String, dynamic>{
+              ...seedEffectiveScheduleDay(
+                d,
+                intervals: const <(String, String)>[],
+              ),
+              'source': 'TEMPLATE',
+            });
+          }
+          continue;
+        }
+        emittedForDate = true;
         out.add(
           seedEffectiveScheduleDay(
             d,
@@ -1721,6 +1804,13 @@ final class FakeBackend {
             ],
           ),
         );
+      }
+      if (emitTemplateDayOff && !emittedForDate) {
+        // The editor may drop an off weekday from the body altogether.
+        out.add(<String, dynamic>{
+          ...seedEffectiveScheduleDay(d, intervals: const <(String, String)>[]),
+          'source': 'TEMPLATE',
+        });
       }
     }
     return out;
@@ -8597,7 +8687,7 @@ final class FakeBackend {
           lastWeeklyDays = body['days'] as List<dynamic>?;
           lastWeeklyValidFrom = body['validFrom'] as String?;
           lastWeeklyValidTo = body['validTo'] as String?;
-          _replaceOverridesForTemplate(body['validFrom'], body['validTo']);
+          _replaceOverridesForTemplate(null, body);
           // Build a WeeklyScheduleResponse-shaped envelope from the request.
           // Use a deterministic counter ID — never wall-clock (MEDIUM-1 fix).
           final newEntry = <String, dynamic>{
@@ -8650,7 +8740,12 @@ final class FakeBackend {
           // actually carried. Mirrors the POST handler exactly.
           lastWeeklyValidFrom = body['validFrom'] as String?;
           lastWeeklyValidTo = body['validTo'] as String?;
-          _replaceOverridesForTemplate(body['validFrom'], body['validTo']);
+          _replaceOverridesForTemplate(
+            _weeklySchedule
+                .where((Map<String, dynamic> t) => t['id'] == 'schedule-1')
+                .firstOrNull,
+            body,
+          );
           final updatedEntry = <String, dynamic>{
             'id': 'schedule-1',
             'validFrom': body['validFrom'] ?? '2026-06-14',

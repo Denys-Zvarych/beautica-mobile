@@ -2237,6 +2237,22 @@
       "day": { "type": "int", "example": "13" }
     }
   },
+  "scheduleStripDayHasBookings": "{weekday} {day}, has bookings",
+  "@scheduleStripDayHasBookings": {
+    "description": "Accessibility label for a non-selected non-working day cell in the week strip that still has CONFIRMED/COMPLETED bookings (M584 rev. 2, SCH-56). Same placeholders as scheduleStripDay.",
+    "placeholders": {
+      "weekday": { "type": "String", "example": "Пн" },
+      "day": { "type": "int", "example": "13" }
+    }
+  },
+  "scheduleStripDayPastHasBookings": "{weekday} {day}, past day, has bookings",
+  "@scheduleStripDayPastHasBookings": {
+    "description": "Past-day variant of scheduleStripDayHasBookings (M584 rev. 2, SCH-56).",
+    "placeholders": {
+      "weekday": { "type": "String", "example": "Пн" },
+      "day": { "type": "int", "example": "13" }
+    }
+  },
   "scheduleEditDaySemantic": "Edit day hours",
   "@scheduleEditDaySemantic": {
     "description": "Accessibility label for the day edit pencil in the selected-day panel (Phase 15.2)."
@@ -2373,14 +2389,6 @@
   "weeklyEditorNoChangesHint": "No changes to save",
   "@weeklyEditorNoChangesHint": {
     "description": "Hint shown above the Save button on the weekly-template editor when the draft matches the saved schedule (a clean no-op), explaining why Save is disabled. Covers the all-days-off, no-existing-template case so a day-off selection never looks broken."
-  },
-  "weeklyEditorRangeAppliedHint": "Range already applied: {from}–{to}",
-  "@weeklyEditorRangeAppliedHint": {
-    "description": "Hint under the disabled Save button on the weekly-template editor after the validity range was applied through the period sheet (it persists the range itself, so there is nothing left to save). Replaces the no-changes hint. {from} and {to} are DD.MM dates.",
-    "placeholders": {
-      "from": { "type": "String" },
-      "to": { "type": "String" }
-    }
   },
   "weeklyEditorWindowUnsetHint": "First choose the «Schedule starts…» period",
   "@weeklyEditorWindowUnsetHint": {
@@ -2685,6 +2693,24 @@
     "description": "Live inclusive day-count readout for the chosen validity window in the apply-schedule sheet (Phase 15.5).",
     "placeholders": {
       "count": { "type": "int" }
+    }
+  },
+  "applySchedulePresetOpenEnded": "No end date",
+  "@applySchedulePresetOpenEnded": {
+    "description": "Preset chip: the schedule repeats with no end date (M585 rev. 3, SCH-65)."
+  },
+  "applySchedulePeriodOpenEnded": "From {from}, no end date",
+  "@applySchedulePeriodOpenEnded": {
+    "description": "Readout in the apply-schedule date well for an open-ended window (M585 rev. 3, SCH-65). {from} is the start day, e.g. '12 December'.",
+    "placeholders": {
+      "from": { "type": "String", "example": "12 December" }
+    }
+  },
+  "applyScheduleEndWarning": "After {date} clients won't be able to book. Extend the schedule in advance.",
+  "@applyScheduleEndWarning": {
+    "description": "Informational line under a bounded period in the apply-schedule sheet (M585 rev. 3, SCH-65). {date} is dd.MM.yyyy.",
+    "placeholders": {
+      "date": { "type": "String", "example": "31.12.2026" }
     }
   },
   "applyScheduleCta": "Apply",

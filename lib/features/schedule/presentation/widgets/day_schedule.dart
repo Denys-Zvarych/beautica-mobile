@@ -146,24 +146,39 @@ List<SlotCell> buildDayCells(
 /// span projection for both day kinds.
 List<(int, int)> bookedSpans(DateTime date, List<Booking> bookings) {
   if (bookings.isEmpty) return const <(int, int)>[];
-  final tz.TZDateTime midnight = tz.TZDateTime(
-    beauticaZone,
-    date.year,
-    date.month,
-    date.day,
-  );
+  final tz.TZDateTime midnight = _kyivMidnight(date);
   final List<(int, int)> spans = <(int, int)>[];
   for (final Booking b in bookings) {
-    if (!widensGridWindow(b.status)) continue;
-    final int start = toBeauticaTime(
-      b.startAt,
-    ).difference(midnight).inMinutes.clamp(0, 1440);
-    final int end = toBeauticaTime(
-      b.endAt,
-    ).difference(midnight).inMinutes.clamp(0, 1440);
-    if (end > start) spans.add((start, end));
+    final (int, int)? span = _gridSpan(midnight, b);
+    if (span != null) spans.add(span);
   }
   return spans;
+}
+
+tz.TZDateTime _kyivMidnight(DateTime date) =>
+    tz.TZDateTime(beauticaZone, date.year, date.month, date.day);
+
+/// The one grid-span rule: [b]'s clamped Kyiv-minute `[start, end)` on the day
+/// starting at [midnight], or null when it is not grid-drawn (status filter)
+/// or does not cover any minute of that day.
+(int, int)? _gridSpan(tz.TZDateTime midnight, Booking b) {
+  if (!widensGridWindow(b.status)) return null;
+  final int start = toBeauticaTime(
+    b.startAt,
+  ).difference(midnight).inMinutes.clamp(0, 1440);
+  final int end = toBeauticaTime(
+    b.endAt,
+  ).difference(midnight).inMinutes.clamp(0, 1440);
+  return end > start ? (start, end) : null;
+}
+
+/// Whether [bookings] hold at least one grid-drawn booking (CONFIRMED /
+/// COMPLETED, same filter as [bookedSpans]) on [date]. M584 rev. 2 (SCH-56):
+/// decides whether a day off / no-schedule day shows the hour grid.
+bool hasGridBookings(DateTime date, List<Booking> bookings) {
+  if (bookings.isEmpty) return false;
+  final tz.TZDateTime midnight = _kyivMidnight(date);
+  return bookings.any((Booking b) => _gridSpan(midnight, b) != null);
 }
 
 /// The grid's `[gridStartMin, gridEndMin)` cell-start window, in minutes from

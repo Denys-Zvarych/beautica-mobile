@@ -6,14 +6,14 @@
 // POST/PUT can be forced to answer 400 `{success:false, data:{code}}`
 // (`forceWeeklyScheduleSaveRejection`) while persisting nothing.
 //
-// File name: the phase doc says "extend `schedule_template_range_save_flow_test`
-// (M585)" — M585 is not built yet (own future branch), so this is a standalone
-// file; M585 may fold it in later.
+// M585 rev. 2 (SCH-57): «Застосувати» only STAGES the range (no request), so a
+// range rejection surfaces on the EDITOR Save, never in the sheet.
 //
 // Journeys:
-//   1. «Застосувати» (apply-range sheet, existing template) + 400
-//      SCHEDULE_RANGE_END_TOO_FAR → its copy inline, the overlap copy NOT
-//      shown, sheet stays open, nothing saved.
+//   1. Stage a range («Застосувати» → sheet closes, zero requests), Save + 400
+//      SCHEDULE_RANGE_END_TOO_FAR → its copy snack on the editor, the overlap
+//      copy NOT shown, editor stays, nothing saved, staged range kept (Save
+//      enabled again after the error body's retry).
 //   2. Editor Save + 400 SCHEDULE_WINDOW_OVERLAP → the overlap copy snack.
 //   3. Editor Save + 400 with an UNKNOWN code → generic `errUnknown` (never the
 //      overlap copy).
@@ -21,6 +21,7 @@
 // KEY POLICY: widgets are found by Key; the expected copy comes from l10n
 // lookups, never re-typed literals.
 
+import 'package:beautica_mobile/core/widgets/neumorphic.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/l10n/app_localizations_uk.dart';
@@ -80,11 +81,12 @@ void main() {
   }
 
   testWidgets(
-    '«Застосувати» + 400 SCHEDULE_RANGE_END_TOO_FAR shows the too-far copy, '
-    'NOT the overlap copy, keeps the sheet open and saves nothing',
+    'staged range + Save + 400 SCHEDULE_RANGE_END_TOO_FAR shows the too-far '
+    'copy on the editor, NOT the overlap copy, keeps the editor open and '
+    'saves nothing',
     (tester) async {
       final fb = FakeBackend();
-      await bootIntoEditor(
+      final GoRouter router = await bootIntoEditor(
         tester,
         fb,
         rejectionCode: 'SCHEDULE_RANGE_END_TOO_FAR',
@@ -106,25 +108,50 @@ void main() {
       await tester.tap(find.byKey(const Key('btn-apply-schedule')));
       await tester.pumpAndSettle();
 
+      // Staging only: the sheet closed and nothing reached the wire.
+      expect(find.byKey(const Key('btn-apply-schedule')), findsNothing);
+      expect(fb.rejectedWeeklySaveCalls, 0);
+      expect(fb.putScheduleCalls + fb.postScheduleCalls, 0);
+
+      final Finder save = find.byKey(const Key('btn-save-weekly-template'));
+      await tester.ensureVisible(save);
+      await tester.pumpAndSettle();
+      await tester.tap(save);
+      await pumpVelvetSnackIn(tester);
+
       expect(
         fb.rejectedWeeklySaveCalls,
         1,
-        reason: 'the apply must have reached the wire and been rejected',
+        reason: 'Save must have reached the wire and been rejected',
       );
-      expect(find.byKey(const Key('apply-schedule-error')), findsOneWidget);
-      expect(find.text(l10n.scheduleRangeEndTooFarError), findsOneWidget);
+      expectVelvetSnack(
+        l10n.scheduleRangeEndTooFarError,
+        variant: VelvetSnackVariant.error,
+      );
       expect(
         find.text(l10n.applyScheduleOverlapError),
         findsNothing,
         reason: 'the overlap copy is reserved for SCHEDULE_WINDOW_OVERLAP',
       );
-      // Sheet still open (CTA mounted) and nothing persisted.
-      expect(find.byKey(const Key('btn-apply-schedule')), findsOneWidget);
+      AppHarness.expectLocation(router, RouteNames.scheduleWeeklyEditor);
       expect(fb.putScheduleCalls + fb.postScheduleCalls, 0);
       expect(
         fb.lastWeeklyValidTo,
         isNull,
         reason: 'a rejected window must not be recorded as saved',
+      );
+      await pumpPastVelvetSnack(tester);
+
+      // SCH-57: the editor stays open with the staged range kept — no retry
+      // needed; Save is still enabled.
+      expect(
+        tester
+            .widget<NeumorphicButton>(
+              find.byKey(const Key('btn-save-weekly-template')),
+            )
+            .onPressedAsync,
+        isNotNull,
+        reason: 'the staged range is kept → still dirty → Save enabled',
       );
     },
     timeout: const Timeout(Duration(seconds: 40)),

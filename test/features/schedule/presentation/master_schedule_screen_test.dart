@@ -1043,6 +1043,7 @@ Future<void> _pump(
         kNoPendingBookingActionsOverride,
         _fakeWorkingHours(),
         _noBookings(bookings),
+        stubBookedDaysOverride(bookings),
       ].cast(),
       child: MaterialApp.router(
         routerConfig: _router(),
@@ -1177,6 +1178,40 @@ Booking _dayBooking(
   );
 }
 
+/// M584 rev. 2 — a `/bookings/me` double that holds the fetch pending
+/// ([gate]) or fails it ([error]) so the loading / error renders can be pinned.
+class _HeldBookingRepository extends _CountingBookingRepository {
+  _HeldBookingRepository({this.gate, this.error});
+
+  final Completer<void>? gate;
+  final Object? error;
+
+  @override
+  Future<PageResponse<Booking>> getMyBookings({
+    required Iterable<BookingStatus> statuses,
+    required int page,
+    int size = kBookingsPageSize,
+    BookingSort? sort,
+    Iterable<String>? serviceIds,
+    DateTime? from,
+    DateTime? to,
+    BookingPartition? partition,
+    CancelToken? cancelToken,
+    bool asMaster = false,
+  }) async {
+    myFetches++;
+    final Object? failure = error;
+    if (failure != null) throw failure;
+    await gate?.future;
+    return const PageResponse<Booking>(
+      items: <Booking>[],
+      page: 0,
+      totalPages: 0,
+      totalElements: 0,
+    );
+  }
+}
+
 /// The start times of every booked [SlotChip] on screen, in grid order.
 List<TimeOfDay> _bookedChipTimes(WidgetTester tester) => tester
     .widgetList<SlotChip>(find.byType(SlotChip))
@@ -1194,8 +1229,14 @@ Future<void> _pumpWithBookingRepo(
   required UserRole role,
   ScheduleScope? scope,
   EffectiveDay Function(DateTime) todayDay = _working,
+  // Additive (M584 rev. 2): day-of-month numbers of OTHER days in the visible
+  // week that resolve to a day off instead of the working filler.
+  Set<int> offDays = const <int>{},
 }) async {
-  final days = _weekWith(todayDay: todayDay, filler: _working);
+  final days = _weekWith(
+    todayDay: todayDay,
+    filler: (DateTime d) => offDays.contains(d.day) ? _dayOff(d) : _working(d),
+  );
   final GoRouter router = GoRouter(
     initialLocation: '/s',
     routes: <RouteBase>[
@@ -1261,6 +1302,7 @@ Future<ProviderContainer> _pumpGuarded(
       masterNavSetupHintsProvider.overrideWithValue(BookingLinkSetupHints.none),
       _fakeWorkingHours(),
       _noBookings(),
+      stubBookedDaysOverride(),
     ].cast(),
   );
   await tester.pumpWidget(
@@ -2604,6 +2646,7 @@ void main() {
               ]),
               _fakeWorkingHours(),
               _noBookings(),
+              stubBookedDaysOverride(),
             ].cast(),
             child: MaterialApp.router(
               routerConfig: router,
@@ -4689,6 +4732,7 @@ void main() {
               const ScheduleScope.own(masterId: 'msst-test-master'),
             ),
             scheduleRepositoryProvider.overrideWith((ref, scope) => repo),
+            stubBookedDaysOverride(),
           ].cast(),
         );
         addTearDown(container.dispose);
@@ -5399,6 +5443,315 @@ void main() {
 
       expect(repo.myFetches, 2, reason: 'refresh refetches the own day');
       expect(repo.salonFetches, 0);
+    });
+  });
+
+  // ── M584 rev. 2 (SCH-56) — a day off / no-schedule day that keeps bookings ──
+  group('MasterScheduleScreen — M584 rev. 2 day off with bookings', () {
+    final Finder emptyState = find.byKey(const Key('schedule-day-off-empty'));
+    final Finder banner = find.byKey(const Key('no-schedule-banner'));
+    final Finder legend = find.byType(SlotLegend);
+
+    List<TimeOfDay> chipTimes(WidgetTester tester, SlotState state) => tester
+        .widgetList<SlotChip>(find.byType(SlotChip))
+        .where((SlotChip c) => c.cell.state == state)
+        .map((SlotChip c) => c.cell.time)
+        .toList();
+
+    Future<_CountingBookingRepository> pumpOff(
+      WidgetTester tester, {
+      required List<Booking> rows,
+      EffectiveDay Function(DateTime) todayDay = _dayOff,
+      UserRole role = UserRole.independentMaster,
+      ScheduleScope? scope,
+    }) async {
+      final _CountingBookingRepository repo = _CountingBookingRepository(rows);
+      await _pumpWithBookingRepo(
+        tester,
+        repo: repo,
+        role: role,
+        scope: scope,
+        todayDay: todayDay,
+      );
+      return repo;
+    }
+
+    for (final BookingStatus status in <BookingStatus>[
+      BookingStatus.confirmed,
+      BookingStatus.completed,
+    ]) {
+      testWidgets('DAY_OFF + a $status 10:00-11:00 booking: no empty state; '
+          '10:00/10:30 «Заброньовано», the rest «Неробочий час»; legend '
+          'shown', (tester) async {
+        await pumpOff(
+          tester,
+          rows: <Booking>[
+            _dayBooking(
+              'b1',
+              masterId: 'msst-test-master',
+              kyivHour: 10,
+              durationMinutes: 60,
+              status: status,
+            ),
+          ],
+        );
+
+        expect(emptyState, findsNothing);
+        expect(chipTimes(tester, SlotState.booked), const <TimeOfDay>[
+          TimeOfDay(hour: 10, minute: 0),
+          TimeOfDay(hour: 10, minute: 30),
+        ]);
+        expect(chipTimes(tester, SlotState.available), isEmpty);
+        expect(chipTimes(tester, SlotState.unavailable), isNotEmpty);
+        expect(legend, findsOneWidget);
+      });
+    }
+
+    testWidgets('DAY_OFF + only CANCELLED / DECLINED bookings: the empty state '
+        'stays, no grid, no legend (unchanged)', (tester) async {
+      await pumpOff(
+        tester,
+        rows: <Booking>[
+          _dayBooking(
+            'b1',
+            masterId: 'msst-test-master',
+            kyivHour: 10,
+            status: BookingStatus.cancelled,
+          ),
+          _dayBooking(
+            'b2',
+            masterId: 'msst-test-master',
+            kyivHour: 12,
+            status: BookingStatus.declined,
+          ),
+        ],
+      );
+
+      expect(emptyState, findsOneWidget);
+      expect(find.byType(SlotChip), findsNothing);
+      expect(legend, findsNothing);
+    });
+
+    testWidgets('a weekday switched off in the template (TEMPLATE source, no '
+        'intervals) + a booking shows the grid (B581 rev. 2 case)', (
+      tester,
+    ) async {
+      await pumpOff(
+        tester,
+        todayDay: (DateTime d) => EffectiveDay(
+          date: _dateOnly(d),
+          source: EffectiveSource.template,
+          intervals: const <WorkInterval>[],
+        ),
+        rows: <Booking>[
+          _dayBooking('b1', masterId: 'msst-test-master', kyivHour: 14),
+        ],
+      );
+
+      expect(emptyState, findsNothing);
+      expect(chipTimes(tester, SlotState.booked), const <TimeOfDay>[
+        TimeOfDay(hour: 14, minute: 0),
+      ]);
+      expect(legend, findsOneWidget);
+    });
+
+    testWidgets('a 20:00-21:00 booking on a day off widens the grid past '
+        '19:00', (tester) async {
+      await pumpOff(
+        tester,
+        rows: <Booking>[
+          _dayBooking(
+            'b1',
+            masterId: 'msst-test-master',
+            kyivHour: 20,
+            durationMinutes: 60,
+          ),
+        ],
+      );
+
+      expect(chipTimes(tester, SlotState.booked), const <TimeOfDay>[
+        TimeOfDay(hour: 20, minute: 0),
+        TimeOfDay(hour: 20, minute: 30),
+      ]);
+      final TimeOfDay last = tester
+          .widgetList<SlotChip>(find.byType(SlotChip))
+          .last
+          .cell
+          .time;
+      expect(last, const TimeOfDay(hour: 20, minute: 30));
+    });
+
+    testWidgets('NO_SCHEDULE + a booking: the banner AND the grid; without a '
+        'booking the banner alone (unchanged)', (tester) async {
+      await pumpOff(
+        tester,
+        todayDay: _noSchedule,
+        rows: <Booking>[
+          _dayBooking('b1', masterId: 'msst-test-master', kyivHour: 11),
+        ],
+      );
+
+      expect(banner, findsOneWidget);
+      expect(emptyState, findsNothing);
+      expect(chipTimes(tester, SlotState.booked), const <TimeOfDay>[
+        TimeOfDay(hour: 11, minute: 0),
+      ]);
+      expect(legend, findsOneWidget);
+    });
+
+    testWidgets('NO_SCHEDULE without a booking: the banner only', (
+      tester,
+    ) async {
+      await pumpOff(tester, todayDay: _noSchedule, rows: const <Booking>[]);
+
+      expect(banner, findsOneWidget);
+      expect(find.byType(SlotChip), findsNothing);
+    });
+
+    testWidgets('bookings still loading: the empty state (no flash of the '
+        'grid)', (tester) async {
+      final Completer<void> gate = Completer<void>();
+      addTearDown(() {
+        if (!gate.isCompleted) gate.complete();
+      });
+      final _HeldBookingRepository repo = _HeldBookingRepository(gate: gate);
+      await _pumpWithBookingRepo(
+        tester,
+        repo: repo,
+        role: UserRole.independentMaster,
+        todayDay: _dayOff,
+      );
+
+      expect(repo.myFetches, 1, reason: 'the fetch really is in flight');
+      expect(emptyState, findsOneWidget);
+      expect(find.byType(SlotChip), findsNothing);
+      expect(legend, findsNothing);
+    });
+
+    testWidgets('bookings failed: the empty state', (tester) async {
+      final _HeldBookingRepository repo = _HeldBookingRepository(
+        error: StateError('boom'),
+      );
+      await _pumpWithBookingRepo(
+        tester,
+        repo: repo,
+        role: UserRole.independentMaster,
+        todayDay: _dayOff,
+      );
+
+      expect(repo.myFetches, greaterThanOrEqualTo(1));
+      expect(emptyState, findsOneWidget);
+      expect(find.byType(SlotChip), findsNothing);
+      expect(legend, findsNothing);
+    });
+
+    testWidgets('unresolved scope (null bookings query): the empty state, no '
+        'bookings read', (tester) async {
+      final _CountingBookingRepository repo = await pumpOff(
+        tester,
+        scope: const ScheduleScope.own(masterId: ''),
+        rows: <Booking>[
+          _dayBooking('b1', masterId: 'msst-test-master', kyivHour: 10),
+        ],
+      );
+
+      expect(emptyState, findsOneWidget);
+      expect(find.byType(SlotChip), findsNothing);
+      expect(repo.myFetches, 0);
+    });
+
+    testWidgets('SALON_MASTER read-only view: the grid shows, no pencil', (
+      tester,
+    ) async {
+      await pumpOff(
+        tester,
+        role: UserRole.salonMaster,
+        rows: <Booking>[
+          _dayBooking('b1', masterId: 'msst-test-master', kyivHour: 10),
+        ],
+      );
+
+      expect(emptyState, findsNothing);
+      expect(chipTimes(tester, SlotState.booked), isNotEmpty);
+      expect(find.byKey(const Key('schedule-day-pencil')), findsNothing);
+    });
+
+    testWidgets('strip: a non-selected off day with a booking shows the '
+        '«Заброньовано» dot and its semantics label; selected → accentDeep; '
+        'working days neither dot nor fetch', (tester) async {
+      // Today (Sat 13) is the off day with the booking; the rest of the week
+      // is working. Select Fri 12 so today is the non-selected cell.
+      final _CountingBookingRepository repo = await pumpOff(
+        tester,
+        rows: <Booking>[
+          _dayBooking('b1', masterId: 'msst-test-master', kyivHour: 10),
+        ],
+      );
+      final int offDay = _today.day;
+
+      // Selected (today) → accentDeep, unchanged.
+      expect(_dotColorForDay(tester, offDay), BrandColors.accentDeep);
+
+      await _selectStripDay(tester, offDay - 1);
+
+      expect(_dotColorForDay(tester, offDay), SlotState.booked.accent);
+      final AppLocalizations l10n = AppLocalizations.of(
+        tester.element(find.byType(MasterScheduleScreen)),
+      );
+      final WeekStripDay cell = _stripCellForDay(tester, offDay);
+      expect(
+        cell.plainSemanticLabel,
+        l10n.scheduleStripDayHasBookings(cell.weekdayLabel, offDay),
+      );
+      expect(
+        cell.pastSemanticLabel,
+        l10n.scheduleStripDayPastHasBookings(cell.weekdayLabel, offDay),
+      );
+      // A working day, even with the same fetch available: no dot.
+      expect(_dotColorForDay(tester, offDay - 2), Colors.transparent);
+      expect(
+        _stripCellForDay(tester, offDay - 2).plainSemanticLabel,
+        l10n.scheduleStripDay(
+          _stripCellForDay(tester, offDay - 2).weekdayLabel,
+          offDay - 2,
+        ),
+      );
+      // Fetches: today (shared by the strip and the day view) + the selected
+      // working day 12 — never one per working day of the week.
+      expect(repo.myFetches, 2);
+    });
+
+    testWidgets('strip: a PAST off day with a booking uses the past semantics '
+        'variant and the booked dot', (tester) async {
+      final DateTime past = _today.subtract(const Duration(days: 2));
+      final Booking onPast = _dayBooking(
+        'b-past',
+        masterId: 'msst-test-master',
+        kyivHour: 10,
+      );
+      final DateTime start = DateTime.utc(past.year, past.month, past.day, 7);
+      await _pumpWithBookingRepo(
+        tester,
+        repo: _CountingBookingRepository(<Booking>[
+          onPast.copyWith(
+            startAt: start,
+            endAt: start.add(const Duration(minutes: 30)),
+          ),
+        ]),
+        role: UserRole.independentMaster,
+        offDays: <int>{past.day},
+      );
+
+      expect(_dotColorForDay(tester, past.day), SlotState.booked.accent);
+      final AppLocalizations l10n = AppLocalizations.of(
+        tester.element(find.byType(MasterScheduleScreen)),
+      );
+      final WeekStripDay cell = _stripCellForDay(tester, past.day);
+      expect(cell.past, isTrue);
+      expect(
+        cell.pastSemanticLabel,
+        l10n.scheduleStripDayPastHasBookings(cell.weekdayLabel, past.day),
+      );
     });
   });
 
