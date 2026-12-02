@@ -580,14 +580,26 @@ void main() {
       expect(w['pub-cache-key'], contains('build.yaml'));
       expect(
         [for (final x in st) x['name']],
-        ['Set up Flutter', 'Pub get', 'Codegen (build_runner)'],
+        [
+          'Set up Flutter',
+          'Flutter version output',
+          'Pub get',
+          'Codegen (build_runner)',
+        ],
       );
       for (final x in st.skip(1)) {
         expect(x['shell'], 'bash');
       }
-      expect(st[1]['run'], 'flutter pub get');
+      // The resolved SDK version feeds the integration Gradle-cache key.
+      expect(st[1]['id'], 'flutter-version');
+      expect(st[1]['run'], contains('frameworkVersion'));
       expect(
-        st[2]['run'],
+        ((y['outputs'] as YamlMap)['flutter-version'] as YamlMap)['value'],
+        r'${{ steps.flutter-version.outputs.version }}',
+      );
+      expect(st[2]['run'], 'flutter pub get');
+      expect(
+        st[3]['run'],
         'dart run build_runner build --delete-conflicting-outputs',
       );
       expect(actionFile.readAsStringSync(), isNot(contains('actions/cache')));
@@ -2306,6 +2318,12 @@ void main() {
       expect(sw['key'].toString(), isNot(contains('hashFiles')));
       expect(sw['path'], rw['path']);
       expect(rw['key'], contains("hashFiles('android/**/*.gradle*'"));
+      // The Flutter SDK's own Gradle plugin classpath (Kotlin stdlib / KGP)
+      // changes with the floating 3.41.x patch: it must be part of the key.
+      expect(
+        rw['key'],
+        contains(r'flutter${{ steps.flutter-setup.outputs.flutter-version }}'),
+      );
       expect(rw['key'], contains('gradle-wrapper.properties'));
       expect(rw['key'], contains("'android/gradle.properties'"));
       expect(rw['key'], contains("'pubspec.lock'"));

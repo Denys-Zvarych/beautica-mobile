@@ -79,6 +79,24 @@ cold for as long as the suite was red. This feeds the APK build,
 which is PR-controlled code anyway, never the selector (400 D8, see the
 phase 401 doc D6). The key hashes the files that decide Gradle inputs.
 
+The key also carries the resolved Flutter SDK version
+(`gradle-it-<os>-flutter<3.41.x>-<hash>`, from the `flutter-setup` output
+`flutter-version`). Why: the workflow pins the floating `3.41.x`, so a new
+patch changes the SDK's own `flutter_tools` Gradle plugin loader and its
+Kotlin classpath (`kotlin-stdlib` / `kotlin-gradle-plugin`) with no change to
+any hashed file. The old key stayed an exact hit on a cache saved under the
+previous patch, and because the save runs only when `cache-hit != 'true'`, it
+was never refreshed: every shard then re-downloaded those artifacts from
+Maven Central (run 46939896238: HTTP 429 in `assembleStagingDebug`). A new SDK
+patch is now a new key; the `gradle-it-<os>-` restore-key still seeds it from
+the previous cache, and the next push/dispatch run saves the refreshed one.
+
+A Gradle dependency download that still fails (429/5xx, resolve, reset,
+timeout) is classified by `run_it_attempt.sh` as `CRASHED ... retryable`, never
+`FAILED`, and never counts toward `deterministic=true`: the hidden
+`loading <file>` error it causes is judged real only when the flutter log has
+no such Gradle network line (a Dart compile error stays FAILED).
+
 <a id="choose-entry"></a>
 
 ### integration: choose entry (phase 401)
