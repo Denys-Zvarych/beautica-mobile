@@ -24,7 +24,7 @@ String weeklyScheduleSummary(
   String notSetLabel, {
   String? variedHoursLabel,
 }) {
-  final WeeklySchedule? active = _activeTemplate(schedules, today);
+  final WeeklySchedule? active = activeWeeklyTemplate(schedules, today);
   if (active == null) return notSetLabel;
 
   final List<TemplateDay> working = active.days
@@ -83,10 +83,17 @@ String _hoursSignature(TemplateDay day) {
 /// defensively, should none match (a gap between windows) — the first
 /// template in [schedules]. `schedules` is small (a master rarely has more
 /// than a couple of windows), so a linear scan is fine.
-WeeklySchedule? _activeTemplate(
+///
+/// [fallbackToFirst] (additive, default `true` = the historical behaviour):
+/// `false` returns `null` when no window covers [today], for callers that must
+/// not present a template that does not actually govern that date (the day
+/// sheet's «за шаблоном» comparison). Promoted from the private
+/// `_activeTemplate` (REUSE-FIRST) — [today] is any date, not only "today".
+WeeklySchedule? activeWeeklyTemplate(
   List<WeeklySchedule> schedules,
-  DateTime today,
-) {
+  DateTime today, {
+  bool fallbackToFirst = true,
+}) {
   if (schedules.isEmpty) return null;
   final DateTime day = DateTime(today.year, today.month, today.day);
   for (final WeeklySchedule s in schedules) {
@@ -101,7 +108,7 @@ WeeklySchedule? _activeTemplate(
         to == null || !day.isAfter(DateTime(to.year, to.month, to.day));
     if (afterFrom && beforeTo) return s;
   }
-  return schedules.first;
+  return fallbackToFirst ? schedules.first : null;
 }
 
 /// «Пн–Пт» for a contiguous run of working ISO weekdays, «Пн» for a single
@@ -145,3 +152,19 @@ String _hoursLabel(List<TemplateDay> working) {
 }
 
 int _minutes(TimeOfDay t) => t.hour * 60 + t.minute;
+
+/// The template day (ISO weekday of [date]) that governs [date], or `null` when
+/// no template window covers it. The «за шаблоном» comparison in the per-date
+/// sheet and the reset's conflict dialog both read it.
+TemplateDay? templateDayFor(List<WeeklySchedule> schedules, DateTime date) {
+  final WeeklySchedule? active = activeWeeklyTemplate(
+    schedules,
+    date,
+    fallbackToFirst: false,
+  );
+  if (active == null) return null;
+  for (final TemplateDay d in active.days) {
+    if (d.dayOfWeek == date.weekday) return d;
+  }
+  return null;
+}

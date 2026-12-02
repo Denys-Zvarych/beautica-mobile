@@ -329,6 +329,7 @@ void main() {
           () => masterApi.clearOverride(
             masterId: any(named: 'masterId'),
             date: any(named: 'date'),
+            cancelOverlapping: any(named: 'cancelOverlapping'),
           ),
         ).thenAnswer(
           (_) async => Response<ApiResponseVoid>(
@@ -351,6 +352,7 @@ void main() {
           () => masterApi.clearOverride(
             masterId: _masterId,
             date: Date(2026, 6, 10),
+            cancelOverlapping: false,
           ),
         ).called(1);
       },
@@ -361,6 +363,7 @@ void main() {
         () => masterApi.clearOverride(
           masterId: any(named: 'masterId'),
           date: any(named: 'date'),
+          cancelOverlapping: any(named: 'cancelOverlapping'),
         ),
       ).thenThrow(
         DioException(
@@ -392,6 +395,7 @@ void main() {
         () => masterApi.clearOverride(
           masterId: any(named: 'masterId'),
           date: any(named: 'date'),
+          cancelOverlapping: any(named: 'cancelOverlapping'),
         ),
       );
     });
@@ -630,6 +634,162 @@ void main() {
   // mapping before this audit (mobile-qa, 2026-07-26). Both are wire-boundary
   // behaviour no widget test (which mocks `ScheduleRepository`, never
   // `MasterControllerApi`) can reach.
+  group('M583 / SCH-51 — reset-to-template gate (CLEAR)', () {
+    test('previewClearConflicts POSTs kind CLEAR for [date, date] only — no '
+        'mode / intervals / times', () async {
+      OverrideConflictQueryRequest? sent;
+      when(
+        () => masterApi.previewOverrideConflicts(
+          masterId: any(named: 'masterId'),
+          overrideConflictQueryRequest: any(
+            named: 'overrideConflictQueryRequest',
+          ),
+        ),
+      ).thenAnswer((inv) async {
+        sent =
+            inv.namedArguments[#overrideConflictQueryRequest]
+                as OverrideConflictQueryRequest;
+        return Response<ApiResponseOverrideConflictPreviewResponse>(
+          data: ApiResponseOverrideConflictPreviewResponse(
+            (b) => b
+              ..success = true
+              ..data.replace(
+                OverrideConflictPreviewResponse(
+                  (d) => d
+                    ..totalCount = 0
+                    ..truncated = false
+                    ..scanTruncated = false,
+                ),
+              ),
+          ),
+          requestOptions: RequestOptions(path: _path),
+          statusCode: 200,
+        );
+      });
+
+      final check = await repository.previewClearConflicts(
+        DateTime(2026, 6, 10),
+      );
+
+      expect(check.isNotEmpty, isFalse);
+      expect(sent!.kind, OverrideConflictQueryRequestKindEnum.CLEAR);
+      expect(sent!.from, Date(2026, 6, 10));
+      expect(sent!.to, Date(2026, 6, 10));
+      expect(sent!.mode, isNull);
+      expect(sent!.intervals, isNull);
+      expect(sent!.times, isNull);
+    });
+
+    test('clearOverride forwards the consent flag to the DELETE', () async {
+      when(
+        () => masterApi.clearOverride(
+          masterId: any(named: 'masterId'),
+          date: any(named: 'date'),
+          cancelOverlapping: any(named: 'cancelOverlapping'),
+        ),
+      ).thenAnswer(
+        (_) async => Response<ApiResponseVoid>(
+          data: ApiResponseVoid((b) => b..success = true),
+          requestOptions: RequestOptions(path: _path),
+          statusCode: 200,
+        ),
+      );
+
+      await repository.clearOverride(
+        DateTime(2026, 6, 10),
+        cancelOverlapping: true,
+      );
+
+      verify(
+        () => masterApi.clearOverride(
+          masterId: _masterId,
+          date: Date(2026, 6, 10),
+          cancelOverlapping: true,
+        ),
+      ).called(1);
+    });
+
+    DioException dio(int status, {Map<String, List<String>>? headers}) =>
+        DioException(
+          requestOptions: RequestOptions(path: _path),
+          type: DioExceptionType.badResponse,
+          response: Response<Object>(
+            requestOptions: RequestOptions(path: _path),
+            statusCode: status,
+            headers: Headers.fromMap(headers ?? const {}),
+          ),
+        );
+
+    void stubDelete(DioException e) => when(
+      () => masterApi.clearOverride(
+        masterId: any(named: 'masterId'),
+        date: any(named: 'date'),
+        cancelOverlapping: any(named: 'cancelOverlapping'),
+      ),
+    ).thenThrow(e);
+
+    void stubPreview(DioException e) => when(
+      () => masterApi.previewOverrideConflicts(
+        masterId: any(named: 'masterId'),
+        overrideConflictQueryRequest: any(
+          named: 'overrideConflictQueryRequest',
+        ),
+      ),
+    ).thenThrow(e);
+
+    test('clearOverride maps 409 → ConflictFailure', () async {
+      stubDelete(dio(409));
+      await expectLater(
+        repository.clearOverride(DateTime(2026, 6, 10)),
+        throwsA(isA<ConflictFailure>()),
+      );
+    });
+
+    test('clearOverride maps 429 + Retry-After → '
+        'ScheduleOverrideRateLimitedFailure(retryAfterSeconds: 42)', () async {
+      stubDelete(
+        dio(
+          429,
+          headers: {
+            'retry-after': ['42'],
+          },
+        ),
+      );
+      await expectLater(
+        repository.clearOverride(DateTime(2026, 6, 10)),
+        throwsA(
+          isA<ScheduleOverrideRateLimitedFailure>().having(
+            (f) => f.retryAfterSeconds,
+            'retryAfterSeconds',
+            42,
+          ),
+        ),
+      );
+    });
+
+    test('previewClearConflicts maps 429 + Retry-After → '
+        'ScheduleOverrideRateLimitedFailure(retryAfterSeconds: 17)', () async {
+      stubPreview(
+        dio(
+          429,
+          headers: {
+            'retry-after': ['17'],
+          },
+        ),
+      );
+      await expectLater(
+        repository.previewClearConflicts(DateTime(2026, 6, 10)),
+        throwsA(
+          isA<ScheduleOverrideRateLimitedFailure>().having(
+            (f) => f.retryAfterSeconds,
+            'retryAfterSeconds',
+            17,
+          ),
+        ),
+      );
+    });
+  });
+
   group('previewConflicts — happy path', () {
     test('maps the response envelope to OverrideConflictCheck', () async {
       final row = OverrideConflictResponse(

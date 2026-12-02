@@ -323,7 +323,17 @@ class _EmptyScheduleRepository implements ScheduleRepository {
   }) => throw UnimplementedError();
 
   @override
-  Future<void> clearOverride(DateTime date) => throw UnimplementedError();
+  Future<void> clearOverride(DateTime date, {bool cancelOverlapping = false}) =>
+      throw UnimplementedError();
+
+  @override
+  Future<OverrideConflictCheck> previewClearConflicts(DateTime date) async =>
+      const OverrideConflictCheck(
+        conflicts: <OverrideConflict>[],
+        totalCount: 0,
+        truncated: false,
+        scanTruncated: false,
+      );
 
   @override
   Future<OverrideConflictCheck> previewConflicts(ScheduleOverride span) =>

@@ -35,7 +35,7 @@ abstract class OverrideConflictQueryRequest
 
   @BuiltValueField(wireName: r'kind')
   OverrideConflictQueryRequestKindEnum get kind;
-  // enum kindEnum {  DAY_OFF,  CUSTOM_HOURS,  };
+  // enum kindEnum {  DAY_OFF,  CUSTOM_HOURS,  CLEAR,  };
 
   @BuiltValueField(wireName: r'mode')
   OverrideConflictQueryRequestModeEnum? get mode;
@@ -251,6 +251,9 @@ class OverrideConflictQueryRequestKindEnum extends EnumClass {
   @BuiltValueEnumConst(wireName: r'CUSTOM_HOURS')
   static const OverrideConflictQueryRequestKindEnum CUSTOM_HOURS =
       _$overrideConflictQueryRequestKindEnum_CUSTOM_HOURS;
+  @BuiltValueEnumConst(wireName: r'CLEAR')
+  static const OverrideConflictQueryRequestKindEnum CLEAR =
+      _$overrideConflictQueryRequestKindEnum_CLEAR;
   @BuiltValueEnumConst(wireName: r'unknown_default_open_api', fallback: true)
   static const OverrideConflictQueryRequestKindEnum unknownDefaultOpenApi =
       _$overrideConflictQueryRequestKindEnum_unknownDefaultOpenApi;
