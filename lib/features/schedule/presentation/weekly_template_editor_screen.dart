@@ -62,6 +62,7 @@ import '../domain/schedule_scope.dart';
 import '../domain/weekly_schedule.dart';
 import 'apply_schedule_sheet.dart';
 import 'schedule_capability.dart';
+import 'schedule_save_error_message.dart';
 import 'weekly_schedule_notifier.dart';
 import 'widgets/discrete_times_editor.dart';
 import 'widgets/interval_editor.dart';
@@ -680,10 +681,7 @@ class _WeeklyTemplateEditorScreenState
         );
         if (result.hasError) {
           final Object? error = result.error;
-          showErrorSnack(
-            context,
-            error is Failure ? error.userMessage(context) : l10n.errUnknown,
-          );
+          showErrorSnack(context, scheduleSaveErrorMessage(error, context));
           return;
         }
       }

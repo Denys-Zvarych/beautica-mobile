@@ -40,7 +40,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import 'package:beautica_mobile/core/errors/failures.dart';
 import 'package:beautica_mobile/core/navigation/single_flight.dart';
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
@@ -59,6 +58,7 @@ import '../domain/schedule_model.dart' show formatDay;
 import '../domain/schedule_scope.dart';
 import '../domain/weekly_schedule.dart';
 import 'schedule_capability.dart';
+import 'schedule_save_error_message.dart';
 import 'weekly_schedule_notifier.dart';
 
 /// Opens the «Період дії графіка» sheet. The result depends on whether the
@@ -281,8 +281,6 @@ class _ApplyScheduleSheetState extends ConsumerState<ApplyScheduleSheet> {
       return;
     }
 
-    final AppLocalizations l10n = AppLocalizations.of(context);
-
     setState(() {
       _saving = true;
       _inlineError = null;
@@ -318,7 +316,7 @@ class _ApplyScheduleSheetState extends ConsumerState<ApplyScheduleSheet> {
     if (result.hasError) {
       setState(() {
         _saving = false;
-        _inlineError = _errorMessage(result.error, l10n);
+        _inlineError = scheduleSaveErrorMessage(result.error, context);
       });
       return;
     }
@@ -326,15 +324,6 @@ class _ApplyScheduleSheetState extends ConsumerState<ApplyScheduleSheet> {
     // Applied — the notifier already invalidated `effectiveScheduleProvider`,
     // so the calendar repaints. Close with `true`.
     context.pop<bool>(true);
-  }
-
-  /// A localized inline message for a save rejection. A [ValidationFailure]
-  /// (the backend's 400 window-overlap) maps to the dedicated overlap copy —
-  /// the backend masks its detailed message, so the client owns the wording.
-  String _errorMessage(Object? error, AppLocalizations l10n) {
-    if (error is ValidationFailure) return l10n.applyScheduleOverlapError;
-    if (error is Failure) return error.userMessage(context);
-    return l10n.errUnknown;
   }
 
   @override

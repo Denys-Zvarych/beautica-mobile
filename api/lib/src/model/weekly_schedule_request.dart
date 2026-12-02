@@ -17,7 +17,6 @@ part 'weekly_schedule_request.g.dart';
 /// * [validFrom]
 /// * [validTo]
 /// * [days]
-/// * [windowOrdered]
 /// * [daysUnique]
 @BuiltValue()
 abstract class WeeklyScheduleRequest
@@ -30,9 +29,6 @@ abstract class WeeklyScheduleRequest
 
   @BuiltValueField(wireName: r'days')
   BuiltList<WeeklyScheduleDayRequest>? get days;
-
-  @BuiltValueField(wireName: r'windowOrdered')
-  bool? get windowOrdered;
 
   @BuiltValueField(wireName: r'daysUnique')
   bool? get daysUnique;
@@ -84,13 +80,6 @@ class _$WeeklyScheduleRequestSerializer
         object.days,
         specifiedType:
             const FullType(BuiltList, [FullType(WeeklyScheduleDayRequest)]),
-      );
-    }
-    if (object.windowOrdered != null) {
-      yield r'windowOrdered';
-      yield serializers.serialize(
-        object.windowOrdered,
-        specifiedType: const FullType(bool),
       );
     }
     if (object.daysUnique != null) {
@@ -146,13 +135,6 @@ class _$WeeklyScheduleRequestSerializer
                 const FullType(BuiltList, [FullType(WeeklyScheduleDayRequest)]),
           ) as BuiltList<WeeklyScheduleDayRequest>;
           result.days.replace(valueDes);
-          break;
-        case r'windowOrdered':
-          final valueDes = serializers.deserialize(
-            value,
-            specifiedType: const FullType(bool),
-          ) as bool;
-          result.windowOrdered = valueDes;
           break;
         case r'daysUnique':
           final valueDes = serializers.deserialize(

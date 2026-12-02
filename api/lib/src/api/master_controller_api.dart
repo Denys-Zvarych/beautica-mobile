@@ -29,6 +29,7 @@ import 'package:beautica_api/src/model/master_profile_update_request.dart';
 import 'package:beautica_api/src/model/override_conflict_query_request.dart';
 import 'package:beautica_api/src/model/pageable.dart';
 import 'package:beautica_api/src/model/rotate_master_request.dart';
+import 'package:beautica_api/src/model/schedule_error_envelope.dart';
 import 'package:beautica_api/src/model/schedule_override_request.dart';
 import 'package:beautica_api/src/model/weekly_schedule_request.dart';
 import 'package:beautica_api/src/model/working_hours_request.dart';

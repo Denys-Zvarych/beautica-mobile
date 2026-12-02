@@ -315,6 +315,8 @@ export 'package:beautica_api/src/model/salon_service_category_group.dart';
 export 'package:beautica_api/src/model/salon_service_coverage.dart';
 export 'package:beautica_api/src/model/salon_service_master_ref.dart';
 export 'package:beautica_api/src/model/salon_staff_member_response.dart';
+export 'package:beautica_api/src/model/schedule_error_envelope.dart';
+export 'package:beautica_api/src/model/schedule_error_response.dart';
 export 'package:beautica_api/src/model/schedule_override_request.dart';
 export 'package:beautica_api/src/model/schedule_override_response.dart';
 export 'package:beautica_api/src/model/search_suggestion_request.dart';
