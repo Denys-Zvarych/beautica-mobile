@@ -2374,6 +2374,14 @@
   "@weeklyEditorNoChangesHint": {
     "description": "Hint shown above the Save button on the weekly-template editor when the draft matches the saved schedule (a clean no-op), explaining why Save is disabled. Covers the all-days-off, no-existing-template case so a day-off selection never looks broken."
   },
+  "weeklyEditorRangeAppliedHint": "Range already applied: {from}–{to}",
+  "@weeklyEditorRangeAppliedHint": {
+    "description": "Hint under the disabled Save button on the weekly-template editor after the validity range was applied through the period sheet (it persists the range itself, so there is nothing left to save). Replaces the no-changes hint. {from} and {to} are DD.MM dates.",
+    "placeholders": {
+      "from": { "type": "String" },
+      "to": { "type": "String" }
+    }
+  },
   "weeklyEditorWindowUnsetHint": "First choose the «Schedule starts…» period",
   "@weeklyEditorWindowUnsetHint": {
     "description": "Hint shown above the Save button on the weekly-template editor for a first-time create when the validity window («Schedule starts…») has not yet been explicitly chosen. Explains why Save is disabled and invites the user to tap the active-window card to pick the effective-from period before the first schedule can be saved."

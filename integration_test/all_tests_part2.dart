@@ -75,6 +75,8 @@ import 'schedule_edit_flow_test.dart' as schedule_edit;
 import 'schedule_first_create_flow_test.dart' as schedule_first_create;
 import 'schedule_override_conflict_flow_test.dart'
     as schedule_override_conflict;
+import 'schedule_template_range_save_flow_test.dart'
+    as schedule_template_range_save;
 import 'schedule_extra_hours_edit_flow_test.dart' as schedule_extra_hours_edit;
 import 'salon_master_bookings_nav_flow_test.dart' as salon_master_bookings_nav;
 import 'salon_owner_bookings_board_flow_test.dart'
@@ -363,6 +365,7 @@ void main() {
   // DayOffConflictDialog, confirming declines the conflicting booking,
   // backing out persists nothing at all.
   group('schedule_override_conflict_flow', schedule_override_conflict.main);
+  group('schedule_template_range_save_flow', schedule_template_range_save.main);
   group('schedule_extra_hours_edit_flow', schedule_extra_hours_edit.main);
   // Phase 309-311 (Step 2.7 Rule 3b) — the SALON_MASTER's real «Графік»
   // journey: real post-login landing dispatch onto `/staff/profile`, a real

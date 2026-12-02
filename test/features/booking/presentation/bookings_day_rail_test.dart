@@ -293,6 +293,7 @@ void main() {
       // spring case above — not this one — is the one that actually caught
       // production silently returning the wrong count).
       expect(
+        // future-date-ok: pins the real 2026-10-25 fall-back; a now-relative date would drop the transition.
         calendarDayCount(DateTime(2026, 7, 19), DateTime(2027, 1, 15)),
         180,
       );

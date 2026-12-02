@@ -218,6 +218,8 @@ import 'schedule_edit_flow_test.dart' as schedule_edit;
 import 'schedule_first_create_flow_test.dart' as schedule_first_create;
 import 'schedule_override_conflict_flow_test.dart'
     as schedule_override_conflict;
+import 'schedule_template_range_save_flow_test.dart'
+    as schedule_template_range_save;
 import 'schedule_extra_hours_edit_flow_test.dart' as schedule_extra_hours_edit;
 import 'salon_admin_edit_master_schedule_flow_test.dart'
     as salon_admin_edit_master_schedule;
@@ -784,6 +786,7 @@ void main() {
   // DayOffConflictDialog, confirming declines the conflicting booking,
   // backing out persists nothing at all.
   group('schedule_override_conflict_flow', schedule_override_conflict.main);
+  group('schedule_template_range_save_flow', schedule_template_range_save.main);
   group('schedule_extra_hours_edit_flow', schedule_extra_hours_edit.main);
   // Phase 312 (Step 2.7 Rule 3b) — a SALON_ADMIN opens a chosen master's
   // schedule from the roster («Команда» tab) and edits it, pinned to NEVER
