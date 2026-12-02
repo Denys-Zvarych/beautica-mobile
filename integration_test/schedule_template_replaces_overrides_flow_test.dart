@@ -17,7 +17,7 @@
 // Every view is VISITED BEFORE the apply, so its provider window is cached
 // (5-min keepAlive) — the post-apply assertions then prove the REFRESH, not a
 // first load. Each journey also asserts the pre-apply state (09:00–20:00 and
-// «Повернути до графіка» present), so a fake that never modelled the override
+// «Скинути до основного графіка» present), so a fake that never modelled the override
 // cannot make the post-apply assertions pass vacuously.
 //
 // B581 rev. 2 / SCH-D12 option (f): a template save replaces an override ONLY on
@@ -33,7 +33,7 @@
 // day off via FakeBackend.emitTemplateDayOff): (3) a kept booking on a weekday the
 // editor turns off → «Графік» shows the grid + legend + the strip dot, and
 // (4) the SCH-D12 regression: a range-only save over an overridden date whose
-// weekday is unchanged KEEPS the override («Повернути до графіка» stays).
+// weekday is unchanged KEEPS the override («Скинути до основного графіка» stays).
 //
 // KEY POLICY: keys everywhere; hour labels / times are fixture data.
 
@@ -157,7 +157,7 @@ Future<void> _primeAndAssertOverrideState(
   expect(
     find.byKey(const Key('override-delete')),
     findsOneWidget,
-    reason: 'baseline: a custom day offers «Повернути до графіка»',
+    reason: 'baseline: a custom day offers «Скинути до основного графіка»',
   );
   await _closeDaySheet(tester);
 }
@@ -225,7 +225,8 @@ Future<void> _expectTemplateShownAndBookingKept(
   expect(
     find.byKey(const Key('override-delete')),
     findsNothing,
-    reason: 'the override is gone: no «Повернути до графіка», no custom state',
+    reason:
+        'the override is gone: no «Скинути до основного графіка», no custom state',
   );
 }
 
@@ -345,7 +346,7 @@ void main() {
   testWidgets(
     'saving a change to the override date\'s weekday over an override + a '
     'CONFIRMED booking: silent, the template hours win, the booking stays '
-    'visible, no «Повернути до графіка»',
+    'visible, no «Скинути до основного графіка»',
     (WidgetTester tester) async {
       final FakeBackend fb = FakeBackend();
       final GoRouter router = await AppHarness.boot(tester, fb);
@@ -564,7 +565,7 @@ void main() {
 
   testWidgets(
     'SCH-D12 regression: a range-only save over an overridden date whose '
-    'weekday is unchanged KEEPS the override — «Повернути до графіка» stays',
+    'weekday is unchanged KEEPS the override — «Скинути до основного графіка» stays',
     (WidgetTester tester) async {
       final FakeBackend fb = FakeBackend();
       final GoRouter router = await AppHarness.boot(tester, fb);
@@ -603,7 +604,7 @@ void main() {
       expect(fb.storedOverrideDates, hasLength(1));
 
       // … so «Графік» still shows the override hours and the day sheet still
-      // offers «Повернути до графіка».
+      // offers «Скинути до основного графіка».
       await _openSchedule(tester, router);
       expect(
         find.text(_l10n.scheduleDaySummaryWorking(_oldSummary)),

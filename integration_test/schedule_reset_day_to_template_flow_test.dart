@@ -1,4 +1,4 @@
-// M583 / SCH-51 / SCH-55 — E2E: «Повернути до графіка» on a custom-hours day,
+// M583 / SCH-51 / SCH-55 — E2E: «Скинути до основного графіка» on a custom-hours day,
 // through the REAL `DayHoursSheet` + Dio boundary against `FakeBackend`.
 //
 // A date can carry its own hours (override 09:00–20:00) that differ from the
@@ -174,6 +174,16 @@ void main() {
         find.text(l10n.scheduleOverrideTemplateHours(_templateSpan)),
         findsOneWidget,
         reason: 'the notice must show the TEMPLATE hours for comparison',
+      );
+      expect(
+        find.descendant(
+          of: deleteBtn,
+          matching: find.text(
+            l10n.scheduleOverrideResetWithHours(_templateSpan),
+          ),
+        ),
+        findsOneWidget,
+        reason: 'the reset button names the template hours it restores',
       );
 
       await tapReset(tester);

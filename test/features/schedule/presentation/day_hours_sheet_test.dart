@@ -18,7 +18,7 @@
 // overrides. Day-off mode now renders ONLY a clean rest card (keyed
 // `override-dayoff-rest`) — no reason grid, no `override-note-field`. Saving a
 // day-off requires no reason selection. The clear/revert button keeps Key
-// `override-delete` but is now a non-destructive «Повернути до графіка» action.
+// `override-delete` but is now a non-destructive «Скинути до основного графіка» action.
 //   • Goldens use the framework's `matchesGoldenFile` (golden_toolkit is not in
 //     the project; the schedule goldens already use this). A fixed device size +
 //     the test font keep them deterministic; the sheet is wall-clock free, so
@@ -68,6 +68,7 @@ import 'package:beautica_mobile/features/schedule/presentation/widgets/day_off_c
 import 'package:beautica_mobile/features/schedule/presentation/widgets/discrete_times_editor.dart';
 import 'package:beautica_mobile/features/schedule/presentation/widgets/interval_editor.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -603,30 +604,173 @@ void main() {
       },
     );
 
-    // REGRESSION (Phase 15.4 rename): the clear/revert button is now the
-    // non-destructive «Повернути до графіка» action — its label changed from
-    // «Видалити перевизначення». We assert the new label via the keyed widget's
-    // text resolving to `l10n.scheduleOverrideDelete` (M2/M11: keyed finder +
-    // localised value, never a raw-string finder).
-    testWidgets('the revert button (keyed override-delete) shows the new '
-        '«Повернути до графіка» label', (tester) async {
-      final repo = _happyRepo();
-      await _pumpSheet(tester, repo: repo, hasExistingOverride: true);
+    // M583 rev. 2 / SCH-55: the reset button names what the day becomes. Keyed
+    // finder + localised lookups only (M2/M11), never a raw-string finder.
+    group('reset button label (keyed override-delete)', () {
+      Future<AppLocalizations> pump(
+        WidgetTester tester,
+        List<WeeklySchedule> weekly,
+      ) async {
+        await _pumpSheet(
+          tester,
+          repo: _resetRepo(weekly: weekly),
+          hasExistingOverride: true,
+        );
+        return AppLocalizations.of(tester.element(find.byType(DayHoursSheet)));
+      }
+
+      Finder labelIn(Finder button, String text) =>
+          find.descendant(of: button, matching: find.text(text));
 
       final Finder button = find.byKey(const Key('override-delete'));
-      expect(button, findsOneWidget);
 
-      final AppLocalizations l10n = AppLocalizations.of(
-        tester.element(find.byType(DayHoursSheet)),
-      );
-      // The label inside the keyed button resolves to the renamed l10n value.
-      expect(
-        find.descendant(
-          of: button,
-          matching: find.text(l10n.scheduleOverrideDelete),
-        ),
-        findsOneWidget,
-      );
+      testWidgets('interval template → hours in brackets, equal to the '
+          '«За шаблоном» hours', (tester) async {
+        final AppLocalizations l10n = await pump(
+          tester,
+          _templateWeek(<WorkInterval>[_interval(14, 30, 21, 0)]),
+        );
+        expect(
+          labelIn(button, l10n.scheduleOverrideResetWithHours('14:30–21:00')),
+          findsOneWidget,
+        );
+        // Parity: bracket text == the notice line minus its prefix.
+        final String notice = tester
+            .widget<Text>(find.byKey(const Key('override-template-hours')))
+            .data!;
+        final String prefix = l10n
+            .scheduleOverrideTemplateHours('')
+            .replaceAll(RegExp(r'\s+$'), '');
+        final String hours = notice.substring(prefix.length).trim();
+        expect(hours, '14:30–21:00');
+        expect(
+          labelIn(button, l10n.scheduleOverrideResetWithHours(hours)),
+          findsOneWidget,
+        );
+        await _drainKeepAliveTimers(tester);
+      });
+
+      testWidgets('two intervals → joined exactly as the notice joins them', (
+        tester,
+      ) async {
+        final AppLocalizations l10n = await pump(
+          tester,
+          _templateWeek(<WorkInterval>[
+            _interval(9, 0, 13, 0),
+            _interval(14, 0, 18, 0),
+          ]),
+        );
+        final String notice = tester
+            .widget<Text>(find.byKey(const Key('override-template-hours')))
+            .data!;
+        final String hours = notice.substring(
+          l10n.scheduleOverrideTemplateHours('').length,
+        );
+        expect(hours, isNotEmpty);
+        expect(
+          labelIn(button, l10n.scheduleOverrideResetWithHours(hours)),
+          findsOneWidget,
+        );
+        await _drainKeepAliveTimers(tester);
+      });
+
+      testWidgets('discrete times → the comma list the notice shows', (
+        tester,
+      ) async {
+        final AppLocalizations l10n = await pump(tester, <WeeklySchedule>[
+          WeeklySchedule(
+            validFrom: DateTime(2026, 1, 1),
+            validTo: null,
+            days: <TemplateDay>[
+              for (int d = 1; d <= 7; d++)
+                TemplateDay(
+                  dayOfWeek: d,
+                  label: '',
+                  intervals: <WorkInterval>[],
+                  mode: WeekdayMode.explicitTimes,
+                  times: const <TimeOfDay>[
+                    TimeOfDay(hour: 10, minute: 0),
+                    TimeOfDay(hour: 12, minute: 0),
+                    TimeOfDay(hour: 15, minute: 0),
+                  ],
+                ),
+            ],
+          ),
+        ]);
+        expect(
+          labelIn(
+            button,
+            l10n.scheduleOverrideResetWithHours('10:00, 12:00, 15:00'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.text(l10n.scheduleOverrideTemplateHours('10:00, 12:00, 15:00')),
+          findsOneWidget,
+        );
+        await _drainKeepAliveTimers(tester);
+      });
+
+      testWidgets('template day off → «(вихідний)», never «Вихідний» in '
+          'brackets', (tester) async {
+        final AppLocalizations l10n = await pump(
+          tester,
+          _templateWeek(<WorkInterval>[
+            _interval(10, 0, 18, 0),
+          ], closedWeekday: _date.weekday),
+        );
+        expect(
+          labelIn(button, l10n.scheduleOverrideResetDayOff),
+          findsOneWidget,
+        );
+        await _drainKeepAliveTimers(tester);
+      });
+
+      testWidgets('no template covers the date → plain label, no brackets', (
+        tester,
+      ) async {
+        final AppLocalizations l10n = await pump(
+          tester,
+          const <WeeklySchedule>[],
+        );
+        expect(labelIn(button, l10n.scheduleOverrideDelete), findsOneWidget);
+        await _drainKeepAliveTimers(tester);
+      });
+
+      testWidgets('360 px, 1.3x text: wraps to <= 2 lines, hours fully '
+          'visible, no overflow', (tester) async {
+        tester.view.physicalSize = const Size(360, 800);
+        tester.view.devicePixelRatio = 1.0;
+        tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+
+        final AppLocalizations l10n = await pump(
+          tester,
+          _templateWeek(<WorkInterval>[_interval(14, 30, 21, 0)]),
+        );
+        final Finder label = labelIn(
+          button,
+          l10n.scheduleOverrideResetWithHours('14:30–21:00'),
+        );
+        expect(label, findsOneWidget); // full hours string, not truncated
+        await tester.ensureVisible(button);
+        await tester.pumpAndSettle();
+        final RenderParagraph para = tester.renderObject<RenderParagraph>(
+          label,
+        );
+        final TextPainter oneLine = TextPainter(
+          text: para.text,
+          textDirection: TextDirection.ltr,
+          textScaler: para.textScaler,
+        )..layout();
+        final int lines = (para.size.height / oneLine.height).round();
+        expect(lines, inInclusiveRange(1, 2));
+        expect(tester.getSize(button).height, greaterThanOrEqualTo(44));
+        expect(tester.takeException(), isNull);
+        await _drainKeepAliveTimers(tester);
+      });
     });
 
     testWidgets('the clear action is absent when no override exists', (
@@ -2995,6 +3139,53 @@ void resetToTemplateTests() {
       );
       await _drainKeepAliveTimers(tester);
     });
+
+    for (final (String name, TemplateDay Function(int) make)
+        in <(String, TemplateDay Function(int))>[
+          (
+            'discrete-times day with EMPTY times',
+            (int d) => TemplateDay(
+              dayOfWeek: d,
+              label: '',
+              intervals: <WorkInterval>[],
+              mode: WeekdayMode.explicitTimes,
+              times: <TimeOfDay>[],
+            ),
+          ),
+          (
+            'working-mode day with NO intervals',
+            (int d) => TemplateDay(dayOfWeek: d, label: '', intervals: []),
+          ),
+        ]) {
+      testWidgets('$name → notice shows workingHoursClosedLabel (pinned)', (
+        tester,
+      ) async {
+        await _pumpSheet(
+          tester,
+          repo: _resetRepo(
+            weekly: <WeeklySchedule>[
+              WeeklySchedule(
+                validFrom: DateTime(2026, 1, 1),
+                validTo: null,
+                days: <TemplateDay>[for (int d = 1; d <= 7; d++) make(d)],
+              ),
+            ],
+          ),
+          hasExistingOverride: true,
+        );
+        final AppLocalizations l10n = AppLocalizations.of(
+          tester.element(find.byType(DayHoursSheet)),
+        );
+        final Text line = tester.widget<Text>(
+          find.byKey(const Key('override-template-hours')),
+        );
+        expect(
+          line.data,
+          l10n.scheduleOverrideTemplateHours(l10n.workingHoursClosedLabel),
+        );
+        await _drainKeepAliveTimers(tester);
+      });
+    }
 
     testWidgets('no template covers the date → header only, no comparison '
         'line', (tester) async {

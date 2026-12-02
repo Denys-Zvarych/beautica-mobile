@@ -41,7 +41,7 @@
 // rather than surfacing a raw error, bounded to `_kMaxConflictCheckAttempts`
 // rounds. See `_saveWithConflictCheck`.
 //
-// RESET GATE (M583 / SCH-51): «Повернути до графіка» (`_clear`) runs the SAME
+// RESET GATE (M583 / SCH-51): «Скинути до основного графіка» (`_clear`) runs the SAME
 // gate as save — `checkClearConflicts` (`POST /overrides/conflicts`,
 // `kind: CLEAR`) → none: plain DELETE; some: [showDayOffConflictDialog] →
 // confirm → `DELETE …?cancelOverlapping=true`; backing out writes nothing;
@@ -718,7 +718,7 @@ class _DayHoursSheetState extends ConsumerState<DayHoursSheet> {
     return (DayOffChangeKind.narrowedHours, summariseSpan(day.intervals));
   }
 
-  /// «Повернути до графіка» — clears the existing override → reverts the date
+  /// «Скинути до основного графіка» — clears the existing override → reverts the date
   /// to the weekly template, GATED on bookings (SCH-51 supersedes the former
   /// OQ-1 "never gated"): preview (`kind: CLEAR`) → none: DELETE; some →
   /// [showDayOffConflictDialog] → confirm → DELETE `?cancelOverlapping=true`;
@@ -912,7 +912,7 @@ class _DayHoursSheetState extends ConsumerState<DayHoursSheet> {
                   const SizedBox(height: VelvetSpacing.lg),
                   // M583 / SCH-55 — the date carries its OWN hours: say so and
                   // show what the template would give, so the master can see
-                  // why «Повернути до графіка» is offered.
+                  // why «Скинути до основного графіка» is offered.
                   if (widget.hasExistingOverride) ...<Widget>[
                     _CustomDayNotice(date: widget.date, scope: scope),
                     const SizedBox(height: VelvetSpacing.lg),
@@ -1012,7 +1012,7 @@ class _DayHoursSheetState extends ConsumerState<DayHoursSheet> {
                         ),
                         if (widget.hasExistingOverride) ...<Widget>[
                           const SizedBox(height: VelvetSpacing.sm + 2),
-                          _deleteAction(l10n),
+                          _deleteAction(l10n, scope),
                         ],
                       ],
                     ),
@@ -1218,36 +1218,13 @@ class _DayHoursSheetState extends ConsumerState<DayHoursSheet> {
   /// Clears the per-date customization and returns the date to the recurring
   /// weekly template. Non-destructive (no data the user typed is lost), so it
   /// reads as the calm camel accent rather than the error red.
-  Widget _deleteAction(AppLocalizations l10n) {
-    final Color tint = BrandColors.accentDeep.withValues(
-      alpha: _saving ? 0.4 : 1.0,
-    );
-    return Semantics(
-      button: true,
-      label: l10n.scheduleOverrideDelete,
-      child: GestureDetector(
-        key: const Key('override-delete'),
+  Widget _deleteAction(AppLocalizations l10n, ScheduleScope scope) =>
+      _ResetLabel(
+        date: widget.date,
+        scope: scope,
+        saving: _saving,
         onTap: _saving ? null : _clear,
-        behavior: HitTestBehavior.opaque,
-        child: SizedBox(
-          height: 44,
-          child: Center(
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                Icon(Icons.restore_rounded, size: 17, color: tint),
-                const SizedBox(width: VelvetSpacing.sm - 2),
-                Text(
-                  l10n.scheduleOverrideDelete,
-                  style: VelvetText.link13.copyWith(color: tint),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
+      );
 
   /// All localised copy the shared [IntervalEditor] needs (same mapping the
   /// weekly editor uses, so the two editors speak identical strings).
@@ -1330,34 +1307,26 @@ class _CustomDayNotice extends ConsumerWidget {
   final DateTime date;
   final ScheduleScope scope;
 
-  /// The template day's hours as plain text — closed label, discrete start
-  /// times, or every interval (pause shown as « · »).
-  static String _hoursText(AppLocalizations l10n, TemplateDay day) {
-    if (day.isDayOff) return l10n.workingHoursClosedLabel;
-    if (day.mode == WeekdayMode.explicitTimes) {
-      return sortDedupeTimes(day.times).map(formatTime).join(', ');
-    }
-    return summariseIntervals(day.intervals);
-  }
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final AppLocalizations l10n = AppLocalizations.of(context);
-    // `.select` to a plain String? (TemplateDay has no value equality, so
-    // selecting it would rebuild on every template emission): only a change to
-    // THIS date's hours text rebuilds the notice.
-    final String? templateHours = ref.watch(
+    // `.select` to a record label (value equality; TemplateDay has none, so
+    // selecting it would rebuild on every template emission).
+    final TemplateDayLabel label = ref.watch(
       weeklyScheduleProvider(scope).select(
         (AsyncValue<List<WeeklySchedule>> v) => switch (v) {
-          AsyncData<List<WeeklySchedule>>(:final value) =>
-            switch (templateDayFor(value, date)) {
-              final TemplateDay day => _hoursText(l10n, day),
-              null => null,
-            },
-          _ => null,
+          AsyncData<List<WeeklySchedule>>(:final value) => templateDayLabel(
+            templateDayFor(value, date),
+          ),
+          _ => templateDayLabel(null),
         },
       ),
     );
+    final String? templateHours = switch (label.kind) {
+      TemplateDayKind.hours => label.text,
+      TemplateDayKind.dayOff => l10n.workingHoursClosedLabel,
+      TemplateDayKind.unknown => null,
+    };
     return _InfoNote(
       key: const Key('override-custom-day-notice'),
       children: <Widget>[
@@ -1375,6 +1344,81 @@ class _CustomDayNotice extends ConsumerWidget {
           ),
         ],
       ],
+    );
+  }
+}
+
+/// The «reset to template» row (key `override-delete`). Its own
+/// [ConsumerWidget] so the weekly template resolving rebuilds only this row,
+/// never the whole sheet. Clears the per-date customization; non-destructive,
+/// so it reads as the calm accent rather than the error red. The label never
+/// clips: no `maxLines`, so the full hours stay visible at any text scale.
+class _ResetLabel extends ConsumerWidget {
+  const _ResetLabel({
+    required this.date,
+    required this.scope,
+    required this.saving,
+    required this.onTap,
+  });
+
+  final DateTime date;
+  final ScheduleScope scope;
+  final bool saving;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    final Color tint = BrandColors.accentDeep.withValues(
+      alpha: saving ? 0.4 : 1.0,
+    );
+    final TemplateDayLabel day = ref.watch(
+      weeklyScheduleProvider(scope).select(
+        (AsyncValue<List<WeeklySchedule>> v) => switch (v) {
+          AsyncData<List<WeeklySchedule>>(:final value) => templateDayLabel(
+            templateDayFor(value, date),
+          ),
+          _ => templateDayLabel(null),
+        },
+      ),
+    );
+    final String label = switch (day.kind) {
+      TemplateDayKind.unknown => l10n.scheduleOverrideDelete,
+      TemplateDayKind.dayOff => l10n.scheduleOverrideResetDayOff,
+      TemplateDayKind.hours => l10n.scheduleOverrideResetWithHours(day.text),
+    };
+    return Semantics(
+      button: true,
+      label: label,
+      child: GestureDetector(
+        key: const Key('override-delete'),
+        onTap: onTap,
+        behavior: HitTestBehavior.opaque,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 44),
+          child: Center(
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Padding(
+                  padding: const EdgeInsets.only(top: VelvetSpacing.xs),
+                  child: Icon(Icons.restore_rounded, size: 17, color: tint),
+                ),
+                const SizedBox(width: VelvetSpacing.sm - 2),
+                Flexible(
+                  child: Text(
+                    label,
+                    softWrap: true,
+                    textAlign: TextAlign.center,
+                    style: VelvetText.link13.copyWith(color: tint),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

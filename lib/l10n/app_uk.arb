@@ -2521,9 +2521,23 @@
   "@scheduleOverrideSave": {
     "description": "Primary save action in the per-date override sheet (Phase 15.4)."
   },
-  "scheduleOverrideDelete": "Повернути до графіка",
+  "scheduleOverrideDelete": "Скинути до основного графіка",
   "@scheduleOverrideDelete": {
-    "description": "Action to clear an existing per-date override and revert the date to the recurring weekly template (Phase 15.4)."
+    "description": "Action to clear an existing per-date override and revert the date to the recurring weekly template (Phase 15.4). M583 rev. 2 / SCH-55: the no-brackets fallback label (no template covers the date, or it is loading / failed)."
+  },
+  "scheduleOverrideResetWithHours": "Скинути до основного графіка ({hours})",
+  "@scheduleOverrideResetWithHours": {
+    "description": "Reset-to-template button label naming the template hours the date gets (M583 rev. 2 / SCH-55).",
+    "placeholders": {
+      "hours": {
+        "type": "String",
+        "example": "14:30–21:00"
+      }
+    }
+  },
+  "scheduleOverrideResetDayOff": "Скинути до основного графіка (вихідний)",
+  "@scheduleOverrideResetDayOff": {
+    "description": "Reset-to-template button label when the template day is a day off (M583 rev. 2 / SCH-55)."
   },
   "scheduleOverrideIsCustom": "Окремі години на цей день (не за шаблоном)",
   "@scheduleOverrideIsCustom": {

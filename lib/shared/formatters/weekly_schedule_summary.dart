@@ -168,3 +168,45 @@ TemplateDay? templateDayFor(List<WeeklySchedule> schedules, DateTime date) {
   }
   return null;
 }
+
+/// The template [day]'s hours as plain text, or `null` for a day off (`isDayOff`,
+/// or a working day with no intervals): discrete start times joined by «, », or
+/// every interval joined by [summariseIntervals]. ONE formatter for the per-date
+/// sheet's «За шаблоном» line and its reset button (M583 rev. 2 / SCH-55) —
+/// `summariseIntervals([])` returns a hardcoded «Вихідний», so the day-off case
+/// is decided here, never left to it.
+String? templateDayHoursText(TemplateDay day) {
+  if (day.isDayOff) return null;
+  if (day.mode == WeekdayMode.explicitTimes) {
+    final String text = sortDedupeTimes(day.times).map(formatTime).join(', ');
+    return text.isEmpty ? null : text;
+  }
+  if (day.intervals.isEmpty) return null;
+  return summariseIntervals(day.intervals);
+}
+
+/// What a template day looks like to the per-date sheet.
+enum TemplateDayKind {
+  /// A working day; [TemplateDayLabel.text] carries the hours.
+  hours,
+
+  /// The template marks the day off (or a working day with nothing to show).
+  dayOff,
+
+  /// No template window covers the date, or the template is not loaded.
+  unknown,
+}
+
+/// A [TemplateDayKind] plus the hours text (`''` unless [TemplateDayKind.hours]).
+/// A record, so it has value equality and is safe as a Riverpod `.select` result.
+typedef TemplateDayLabel = ({TemplateDayKind kind, String text});
+
+/// ONE classification of [day] shared by the «За шаблоном» notice and the
+/// reset button (M583 rev. 2): `null` -> unknown, no hours text -> day off,
+/// otherwise the hours from [templateDayHoursText].
+TemplateDayLabel templateDayLabel(TemplateDay? day) {
+  if (day == null) return (kind: TemplateDayKind.unknown, text: '');
+  final String? hours = templateDayHoursText(day);
+  if (hours == null) return (kind: TemplateDayKind.dayOff, text: '');
+  return (kind: TemplateDayKind.hours, text: hours);
+}

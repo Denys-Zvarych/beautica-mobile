@@ -523,7 +523,10 @@ final class FakeBackend {
     // WITHOUT `cancelOverlapping=true` answers 409 when a CONFIRMED booking
     // would be left stranded (the conflict set changed since the preview). The
     // route's status code is baked in at registration, so the 409 is rejected
-    // here, request-time. Inert unless [conflictPreviewRows] is non-empty and
+    // here, request-time. A request interceptor, so it keys on the CURRENT
+    // fixture state: a future flow that DELETEs an override while
+    // [conflictPreviewRows] is non-empty and the booking is still CONFIRMED,
+    // without the consent flag, gets this 409 by design. Inert unless [conflictPreviewRows] is non-empty and
     // the booking is still CONFIRMED — every other flow is byte-identical.
     dio.interceptors.insert(
       0,
@@ -4739,7 +4742,7 @@ final class FakeBackend {
   /// the app re-reads after the invalidation the sheet issues on confirm.
   int overrideCancelOverlappingWrites = 0;
 
-  // ── Override reset («Повернути до графіка») telemetry (M583 / SCH-51) ──────
+  // ── Override reset («Скинути до основного графіка») telemetry (M583 / SCH-51) ──────
   /// `DELETE /overrides/{date}` call count.
   int clearOverrideCalls = 0;
 
@@ -11461,7 +11464,7 @@ final class FakeBackend {
     }
 
     // DELETE /api/v1/masters/{masterId}/overrides/{date}[?cancelOverlapping=]
-    // (M583 / SCH-51 — «Повернути до графіка»). Reverts the date to the weekly
+    // (M583 / SCH-51 — «Скинути до основного графіка»). Reverts the date to the weekly
     // template ([_applyClearedDay]); with `cancelOverlapping=true` and a
     // non-empty [conflictPreviewRows] it also declines the conflicting booking
     // (same single-fixture model as the PUT above).
