@@ -263,6 +263,24 @@ class _RecordingWeeklyNotifier extends WeeklyScheduleNotifier {
   }
 }
 
+/// Persists every save with `validTo = null` (an OPEN-ENDED range), whatever
+/// end the apply sheet sent — drives the «no changes» fallback copy.
+class _OpenEndedOnSaveNotifier extends _RecordingWeeklyNotifier {
+  _OpenEndedOnSaveNotifier(super.delegate);
+
+  @override
+  Future<void> save(WeeklySchedule schedule, {String? scheduleId}) =>
+      super.save(
+        WeeklySchedule(
+          id: schedule.id,
+          validFrom: schedule.validFrom,
+          validTo: null,
+          days: schedule.days,
+        ),
+        scheduleId: scheduleId,
+      );
+}
+
 /// A weekly notifier whose mutations FAIL: it mirrors production
 /// ([WeeklyScheduleNotifier.save]/`.delete`) by setting an [AsyncError] state
 /// (the swallowed `Failure`) and performing NO `effectiveScheduleProvider`
@@ -3343,6 +3361,104 @@ void main() {
       );
     },
   );
+
+  // ── SCH-57 — applied-range hint (M585; range is NOT a Save-dirty leg, D1) ─────────
+  group('WeeklyTemplateEditorScreen — M585 applied-range Save hint', () {
+    testWidgets('first-create: a staged range keeps Save enabled and shows no '
+        'hint of either kind', (tester) async {
+      final ProviderContainer c = await _pumpEmpty(tester);
+      addTearDown(c.dispose);
+
+      await tester.tap(find.byKey(const Key('weekly-toggle-1')));
+      await tester.pumpAndSettle();
+      await _pickCustomWindowViaCard(tester, startDay: 15, endDay: 20);
+
+      expect(_saveButton(tester).onPressedAsync, isNotNull);
+      expect(find.byKey(const Key('weekly-no-changes-hint')), findsNothing);
+      expect(find.byKey(const Key('weekly-range-applied-hint')), findsNothing);
+    });
+
+    testWidgets('first-create: a staged range on an all-off draft is a no-op '
+        '(Save stays disabled, no-changes hint)', (tester) async {
+      final ProviderContainer c = await _pumpEmpty(tester);
+      addTearDown(c.dispose);
+
+      await _pickCustomWindowViaCard(tester, startDay: 15, endDay: 20);
+
+      expect(_saveButton(tester).onPressedAsync, isNull);
+      expect(find.byKey(const Key('weekly-no-changes-hint')), findsOneWidget);
+    });
+
+    testWidgets('applied range on an existing template shows the '
+        '"already applied" hint INSTEAD of "no changes"', (tester) async {
+      final ProviderContainer c = await _pumpLoaded(tester, _template());
+      addTearDown(c.dispose);
+
+      await _pickCustomWindowViaCard(tester, startDay: 15, endDay: 20);
+
+      final AppLocalizations l10n = _l10n(tester);
+      expect(_saveButton(tester).onPressedAsync, isNull);
+      expect(find.byKey(const Key('weekly-no-changes-hint')), findsNothing);
+      expect(
+        tester
+            .widget<Text>(find.byKey(const Key('weekly-range-applied-hint')))
+            .data,
+        l10n.weeklyEditorRangeAppliedHint('15.06', '20.06'),
+      );
+    });
+
+    testWidgets('applied OPEN-ENDED range on an existing template falls back '
+        'to the "no changes" copy', (tester) async {
+      final ProviderContainer c = await _pump(
+        tester,
+        overrides: <Object>[
+          weeklyScheduleProvider.overrideWith2(
+            (_) => _OpenEndedOnSaveNotifier(
+              _RecordingWeekly(<WeeklySchedule>[_template()]),
+            ),
+          ),
+          effectiveScheduleProvider.overrideWith2((_) => _CountingEffective()),
+        ],
+      );
+      addTearDown(c.dispose);
+
+      await _pickCustomWindowViaCard(tester, startDay: 15, endDay: 20);
+
+      final AppLocalizations l10n = _l10n(tester);
+      expect(_saveButton(tester).onPressedAsync, isNull);
+      // The applied-hint slot renders the plain «no changes» copy.
+      expect(
+        tester
+            .widget<Text>(find.byKey(const Key('weekly-range-applied-hint')))
+            .data,
+        l10n.weeklyEditorNoChangesHint,
+      );
+    });
+
+    testWidgets('days-only edit after an applied range enables Save and hides '
+        'the applied hint', (tester) async {
+      final ProviderContainer c = await _pumpLoaded(tester, _template());
+      addTearDown(c.dispose);
+
+      await _pickCustomWindowViaCard(tester, startDay: 15, endDay: 20);
+      await tester.tap(find.byKey(const Key('weekly-toggle-1')));
+      await tester.pumpAndSettle();
+
+      expect(_saveButton(tester).onPressedAsync, isNotNull);
+      expect(find.byKey(const Key('weekly-range-applied-hint')), findsNothing);
+      expect(find.byKey(const Key('weekly-no-changes-hint')), findsNothing);
+    });
+
+    testWidgets('nothing applied: pristine existing template still shows '
+        '"no changes" and no applied hint', (tester) async {
+      final ProviderContainer c = await _pumpLoaded(tester, _template());
+      addTearDown(c.dispose);
+
+      expect(_saveButton(tester).onPressedAsync, isNull);
+      expect(find.byKey(const Key('weekly-no-changes-hint')), findsOneWidget);
+      expect(find.byKey(const Key('weekly-range-applied-hint')), findsNothing);
+    });
+  });
 }
 
 // ───────────────────────────────────────────────────────────────────────────

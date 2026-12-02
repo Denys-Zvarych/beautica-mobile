@@ -94,6 +94,12 @@ enum _SaveGate {
   /// persisting a `validFrom = today` the master never picked.
   windowUnset,
 
+  /// The draft matches the persisted schedule AND the validity range was just
+  /// applied through the «Період дії графіка» sheet (which persists it itself)
+  /// → Save is disabled and the «range already applied» hint replaces the
+  /// «no changes» one, so a successful apply never reads as a dead Save.
+  rangeApplied,
+
   /// A save/delete is in flight → Save shows its loading state.
   saving,
 }
@@ -215,6 +221,14 @@ class _WeeklyTemplateEditorScreenState
   bool _windowRequiredError = false;
 
   bool _saving = false;
+
+  /// True once the «Період дії графіка» sheet persisted a range for an EXISTING
+  /// template during this editor session. The sheet writes the range itself
+  /// (the editor then re-seeds, so the draft equals the server and `_isDirty`
+  /// is false); this flag is the only memory that the range was applied, and
+  /// switches the clean-state hint from «no changes» to «range already
+  /// applied». Deliberately NOT reset by the re-seed.
+  bool _rangeApplied = false;
 
   /// Drives the Save button's enabled state AND the inline disabled-reason hint
   /// in isolation. A single-day edit recomputes the dirty-diff + validation and
@@ -468,7 +482,9 @@ class _WeeklyTemplateEditorScreenState
   _SaveGate get _saveGate {
     if (_saving) return _SaveGate.saving;
     if (_hasErrors) return _SaveGate.hasErrors;
-    if (!_isDirty) return _SaveGate.noChanges;
+    if (!_isDirty) {
+      return _rangeApplied ? _SaveGate.rangeApplied : _SaveGate.noChanges;
+    }
     // FIRST-CREATE: a dirty draft with ≥1 valid working day is saveable even
     // before the validity window is chosen — the editor's Save is the single
     // commit point. The «Період дії графіка» sheet now only STAGES the window
@@ -873,6 +889,7 @@ class _WeeklyTemplateEditorScreenState
                     saveGateListenable: _saveGateNotifier,
                     saving: _saving,
                     activeWindow: _activeWindowLabel(l10n),
+                    rangeAppliedHint: _rangeAppliedHint(l10n),
                     isWindowSet:
                         _serverTemplate != null || _draftWindow != null,
                     windowRequiredError: _windowRequiredError,
@@ -944,6 +961,7 @@ class _WeeklyTemplateEditorScreenState
     // re-runs.
     if (result != true) return;
     setState(() {
+      _rangeApplied = true;
       _days = null;
       _templateDays = null;
       _baseline = null;
@@ -955,6 +973,16 @@ class _WeeklyTemplateEditorScreenState
     if (kDebugMode) {
       log('apply-window: applied → re-seeding from server', name: _tag);
     }
+  }
+
+  /// «Діапазон уже застосовано: {from}–{to}» for the persisted range, or `null`
+  /// when the template has no end date (the caller then falls back to the plain
+  /// «no changes» copy).
+  String? _rangeAppliedHint(AppLocalizations l10n) {
+    final WeeklySchedule? t = _serverTemplate;
+    final DateTime? to = t?.validTo;
+    if (t == null || to == null) return null;
+    return l10n.weeklyEditorRangeAppliedHint(_ddmm(t.validFrom), _ddmm(to));
   }
 
   /// The informational active-window line for the card.
@@ -998,6 +1026,7 @@ class _LoadedBody extends StatelessWidget {
     required this.saveGateListenable,
     required this.saving,
     required this.activeWindow,
+    this.rangeAppliedHint,
     required this.isWindowSet,
     required this.windowRequiredError,
     required this.l10n,
@@ -1029,6 +1058,10 @@ class _LoadedBody extends StatelessWidget {
   final ValueListenable<_SaveGate> saveGateListenable;
   final bool saving;
   final String activeWindow;
+
+  /// «Range already applied» copy shown under Save when the gate is
+  /// [_SaveGate.rangeApplied]; `null` falls back to the «no changes» copy.
+  final String? rangeAppliedHint;
 
   /// Whether a validity window has been persisted. When `false`, [activeWindow]
   /// is the unset placeholder prompt and the card renders it as a placeholder
@@ -1217,6 +1250,15 @@ class _LoadedBody extends StatelessWidget {
                     Text(
                       key: const Key('weekly-no-changes-hint'),
                       l10n.weeklyEditorNoChangesHint,
+                      style: VelvetText.feedback(BrandColors.muted),
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: VelvetSpacing.xs),
+                  ],
+                  if (gate == _SaveGate.rangeApplied) ...<Widget>[
+                    Text(
+                      key: const Key('weekly-range-applied-hint'),
+                      rangeAppliedHint ?? l10n.weeklyEditorNoChangesHint,
                       style: VelvetText.feedback(BrandColors.muted),
                       textAlign: TextAlign.center,
                     ),

@@ -222,6 +222,8 @@ import 'schedule_override_conflict_flow_test.dart'
     as schedule_override_conflict;
 import 'schedule_reset_day_to_template_flow_test.dart'
     as schedule_reset_day_to_template;
+import 'schedule_template_range_save_flow_test.dart'
+    as schedule_template_range_save;
 import 'schedule_extra_hours_edit_flow_test.dart' as schedule_extra_hours_edit;
 import 'schedule_template_replaces_overrides_flow_test.dart'
     as schedule_template_replaces_overrides;
@@ -797,6 +799,7 @@ void main() {
     'schedule_reset_day_to_template_flow',
     schedule_reset_day_to_template.main,
   );
+  group('schedule_template_range_save_flow', schedule_template_range_save.main);
   group('schedule_extra_hours_edit_flow', schedule_extra_hours_edit.main);
   group(
     'schedule_template_replaces_overrides_flow',
