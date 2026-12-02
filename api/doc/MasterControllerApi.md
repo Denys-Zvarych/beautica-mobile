@@ -31,7 +31,7 @@ Method | HTTP request | Description
 
 
 # **clearOverride**
-> ApiResponseVoid clearOverride(masterId, date)
+> ApiResponseVoid clearOverride(masterId, date, cancelOverlapping)
 
 
 
@@ -42,9 +42,10 @@ import 'package:beautica_api/api.dart';
 final api = BeauticaApi().getMasterControllerApi();
 final String masterId = 38400000-8cf0-11bd-b23e-10b96e4ef00d; // String | 
 final Date date = 2013-10-20; // Date | 
+final bool cancelOverlapping = true; // bool | 
 
 try {
-    final response = api.clearOverride(masterId, date);
+    final response = api.clearOverride(masterId, date, cancelOverlapping);
     print(response);
 } catch on DioException (e) {
     print('Exception when calling MasterControllerApi->clearOverride: $e\n');
@@ -57,6 +58,7 @@ Name | Type | Description  | Notes
 ------------- | ------------- | ------------- | -------------
  **masterId** | **String**|  | 
  **date** | **Date**|  | 
+ **cancelOverlapping** | **bool**|  | [optional] [default to false]
 
 ### Return type
 

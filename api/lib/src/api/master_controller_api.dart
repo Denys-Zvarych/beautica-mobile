@@ -29,6 +29,7 @@ import 'package:beautica_api/src/model/master_profile_update_request.dart';
 import 'package:beautica_api/src/model/override_conflict_query_request.dart';
 import 'package:beautica_api/src/model/pageable.dart';
 import 'package:beautica_api/src/model/rotate_master_request.dart';
+import 'package:beautica_api/src/model/schedule_error_envelope.dart';
 import 'package:beautica_api/src/model/schedule_override_request.dart';
 import 'package:beautica_api/src/model/weekly_schedule_request.dart';
 import 'package:beautica_api/src/model/working_hours_request.dart';
@@ -47,6 +48,7 @@ class MasterControllerApi {
   /// Parameters:
   /// * [masterId]
   /// * [date]
+  /// * [cancelOverlapping]
   /// * [cancelToken] - A [CancelToken] that can be used to cancel the operation
   /// * [headers] - Can be used to add additional headers to the request
   /// * [extras] - Can be used to add flags to the request
@@ -59,6 +61,7 @@ class MasterControllerApi {
   Future<Response<ApiResponseVoid>> clearOverride({
     required String masterId,
     required Date date,
+    bool? cancelOverlapping = false,
     CancelToken? cancelToken,
     Map<String, dynamic>? headers,
     Map<String, dynamic>? extra,
@@ -87,9 +90,16 @@ class MasterControllerApi {
       validateStatus: validateStatus,
     );
 
+    final _queryParameters = <String, dynamic>{
+      if (cancelOverlapping != null)
+        r'cancelOverlapping': encodeQueryParameter(
+            _serializers, cancelOverlapping, const FullType(bool)),
+    };
+
     final _response = await _dio.request<Object>(
       _path,
       options: _options,
+      queryParameters: _queryParameters,
       cancelToken: cancelToken,
       onSendProgress: onSendProgress,
       onReceiveProgress: onReceiveProgress,

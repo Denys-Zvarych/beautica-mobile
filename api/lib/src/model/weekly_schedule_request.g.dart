@@ -14,8 +14,6 @@ class _$WeeklyScheduleRequest extends WeeklyScheduleRequest {
   @override
   final BuiltList<WeeklyScheduleDayRequest>? days;
   @override
-  final bool? windowOrdered;
-  @override
   final bool? daysUnique;
 
   factory _$WeeklyScheduleRequest(
@@ -23,11 +21,7 @@ class _$WeeklyScheduleRequest extends WeeklyScheduleRequest {
       (WeeklyScheduleRequestBuilder()..update(updates))._build();
 
   _$WeeklyScheduleRequest._(
-      {required this.validFrom,
-      this.validTo,
-      this.days,
-      this.windowOrdered,
-      this.daysUnique})
+      {required this.validFrom, this.validTo, this.days, this.daysUnique})
       : super._();
   @override
   WeeklyScheduleRequest rebuild(
@@ -45,7 +39,6 @@ class _$WeeklyScheduleRequest extends WeeklyScheduleRequest {
         validFrom == other.validFrom &&
         validTo == other.validTo &&
         days == other.days &&
-        windowOrdered == other.windowOrdered &&
         daysUnique == other.daysUnique;
   }
 
@@ -55,7 +48,6 @@ class _$WeeklyScheduleRequest extends WeeklyScheduleRequest {
     _$hash = $jc(_$hash, validFrom.hashCode);
     _$hash = $jc(_$hash, validTo.hashCode);
     _$hash = $jc(_$hash, days.hashCode);
-    _$hash = $jc(_$hash, windowOrdered.hashCode);
     _$hash = $jc(_$hash, daysUnique.hashCode);
     _$hash = $jf(_$hash);
     return _$hash;
@@ -67,7 +59,6 @@ class _$WeeklyScheduleRequest extends WeeklyScheduleRequest {
           ..add('validFrom', validFrom)
           ..add('validTo', validTo)
           ..add('days', days)
-          ..add('windowOrdered', windowOrdered)
           ..add('daysUnique', daysUnique))
         .toString();
   }
@@ -90,11 +81,6 @@ class WeeklyScheduleRequestBuilder
       _$this._days ??= ListBuilder<WeeklyScheduleDayRequest>();
   set days(ListBuilder<WeeklyScheduleDayRequest>? days) => _$this._days = days;
 
-  bool? _windowOrdered;
-  bool? get windowOrdered => _$this._windowOrdered;
-  set windowOrdered(bool? windowOrdered) =>
-      _$this._windowOrdered = windowOrdered;
-
   bool? _daysUnique;
   bool? get daysUnique => _$this._daysUnique;
   set daysUnique(bool? daysUnique) => _$this._daysUnique = daysUnique;
@@ -109,7 +95,6 @@ class WeeklyScheduleRequestBuilder
       _validFrom = $v.validFrom;
       _validTo = $v.validTo;
       _days = $v.days?.toBuilder();
-      _windowOrdered = $v.windowOrdered;
       _daysUnique = $v.daysUnique;
       _$v = null;
     }
@@ -138,7 +123,6 @@ class WeeklyScheduleRequestBuilder
                 validFrom, r'WeeklyScheduleRequest', 'validFrom'),
             validTo: validTo,
             days: _days?.build(),
-            windowOrdered: windowOrdered,
             daysUnique: daysUnique,
           );
     } catch (_) {

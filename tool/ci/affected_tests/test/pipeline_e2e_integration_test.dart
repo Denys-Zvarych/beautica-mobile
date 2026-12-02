@@ -333,6 +333,7 @@ void main() {
           66: '1500',
           74: '1500',
           85: '1500',
+          97: '1500',
         };
         // 566 perf P2: one selector run; only the Choose step varies per case.
         final sel = one();
@@ -354,13 +355,13 @@ void main() {
         });
       });
 
-      test('the caps are one shard: count=19 + tests=85 is the largest '
+      test('the caps are one shard: count=19 + tests=97 is the largest '
           'selected run', () {
         final r = pl.chooseEntry(
           one(),
           partFlows: parts,
           fakeGenerator: writes(
-            "  print('entry=selected'); print('count=19'); print('tests=85');",
+            "  print('entry=selected'); print('count=19'); print('tests=97');",
           ),
         );
         expect(r.outputs['entry'], 'selected', reason: r.log);

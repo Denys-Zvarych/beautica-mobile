@@ -157,6 +157,22 @@ if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
 fi
 replay "$log"
 
+# A Gradle dependency download that failed while building the APK (Maven Central
+# 429/5xx, resolve/connect/reset/timeout errors): the host runner, not the tests.
+# The build error surfaces as a hidden `loading <file>` testDone=error, which the
+# JSON rule below would otherwise count as a REAL failure (and two identical ones
+# set deterministic=true, skipping the retry). Judged from the flutter log, and
+# only when no real test failed (see only_load_failures); a Dart compile error
+# prints none of these Gradle lines and stays FAILED.
+net_build_failure() {
+  grep -qE "Gradle threw an error while downloading artifacts from the network|Could not (GET|HEAD) '|Received status code (429|5[0-9][0-9]) from server|Could not resolve [A-Za-z0-9_.-]+:[A-Za-z0-9_.-]+:[^ ]+\.|(Connection reset|Connect timed out|Read timed out|Remote host terminated the handshake|Unable to tunnel through proxy)" "$log" 2>/dev/null
+}
+net_retryable() {
+  clear_state
+  echo "$label: CRASHED during the APK build: a Gradle dependency download failed (network / Maven 429 or 5xx), not a test failure — retryable"
+  exit 1
+}
+
 # Group names the entry registers: `group('<name>', <alias>.main)`, on one
 # line or wrapped by dart format over several (the hand-written parts);
 # `//` comments are stripped first, so a commented-out group never counts.
@@ -168,6 +184,7 @@ done < <(sed 's://.*$::' "$entry" 2>/dev/null | tr '\n' ' ' |
   sed -E "s/^group\([[:space:]]*'([A-Za-z0-9_]+)'.*/\1/")
 
 if [ ! -s "$events" ]; then
+  net_build_failure && net_retryable
   clear_state
   echo "::error::JSON event stream '$events' is missing or empty -- the host runner wrote no --file-reporter output (flutter crashed before running, the report format changed, or the run died); a teardown flake is retried."
   exit 1
@@ -227,6 +244,10 @@ cur="$(field F | sort -u)"
 done_state="$(field D | head -n1)"
 cancelled="$(field C | head -n1)"
 last_ok="$(field L | head -n1)"
+
+if net_build_failure && ! grep -qv '^loading ' <<<"$cur"; then
+  net_retryable
+fi
 
 if [ -n "$cur" ]; then
   echo "$label: FAILED — a real test failure/error was reported by the JSON test protocol."

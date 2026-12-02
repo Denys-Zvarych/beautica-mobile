@@ -24,7 +24,7 @@ String weeklyScheduleSummary(
   String notSetLabel, {
   String? variedHoursLabel,
 }) {
-  final WeeklySchedule? active = _activeTemplate(schedules, today);
+  final WeeklySchedule? active = activeWeeklyTemplate(schedules, today);
   if (active == null) return notSetLabel;
 
   final List<TemplateDay> working = active.days
@@ -83,10 +83,17 @@ String _hoursSignature(TemplateDay day) {
 /// defensively, should none match (a gap between windows) — the first
 /// template in [schedules]. `schedules` is small (a master rarely has more
 /// than a couple of windows), so a linear scan is fine.
-WeeklySchedule? _activeTemplate(
+///
+/// [fallbackToFirst] (additive, default `true` = the historical behaviour):
+/// `false` returns `null` when no window covers [today], for callers that must
+/// not present a template that does not actually govern that date (the day
+/// sheet's «за шаблоном» comparison). Promoted from the private
+/// `_activeTemplate` (REUSE-FIRST) — [today] is any date, not only "today".
+WeeklySchedule? activeWeeklyTemplate(
   List<WeeklySchedule> schedules,
-  DateTime today,
-) {
+  DateTime today, {
+  bool fallbackToFirst = true,
+}) {
   if (schedules.isEmpty) return null;
   final DateTime day = DateTime(today.year, today.month, today.day);
   for (final WeeklySchedule s in schedules) {
@@ -101,7 +108,7 @@ WeeklySchedule? _activeTemplate(
         to == null || !day.isAfter(DateTime(to.year, to.month, to.day));
     if (afterFrom && beforeTo) return s;
   }
-  return schedules.first;
+  return fallbackToFirst ? schedules.first : null;
 }
 
 /// «Пн–Пт» for a contiguous run of working ISO weekdays, «Пн» for a single
@@ -145,3 +152,61 @@ String _hoursLabel(List<TemplateDay> working) {
 }
 
 int _minutes(TimeOfDay t) => t.hour * 60 + t.minute;
+
+/// The template day (ISO weekday of [date]) that governs [date], or `null` when
+/// no template window covers it. The «за шаблоном» comparison in the per-date
+/// sheet and the reset's conflict dialog both read it.
+TemplateDay? templateDayFor(List<WeeklySchedule> schedules, DateTime date) {
+  final WeeklySchedule? active = activeWeeklyTemplate(
+    schedules,
+    date,
+    fallbackToFirst: false,
+  );
+  if (active == null) return null;
+  for (final TemplateDay d in active.days) {
+    if (d.dayOfWeek == date.weekday) return d;
+  }
+  return null;
+}
+
+/// The template [day]'s hours as plain text, or `null` for a day off (`isDayOff`,
+/// or a working day with no intervals): discrete start times joined by «, », or
+/// every interval joined by [summariseIntervals]. ONE formatter for the per-date
+/// sheet's «За шаблоном» line and its reset button (M583 rev. 2 / SCH-55) —
+/// `summariseIntervals([])` returns a hardcoded «Вихідний», so the day-off case
+/// is decided here, never left to it.
+String? templateDayHoursText(TemplateDay day) {
+  if (day.isDayOff) return null;
+  if (day.mode == WeekdayMode.explicitTimes) {
+    final String text = sortDedupeTimes(day.times).map(formatTime).join(', ');
+    return text.isEmpty ? null : text;
+  }
+  if (day.intervals.isEmpty) return null;
+  return summariseIntervals(day.intervals);
+}
+
+/// What a template day looks like to the per-date sheet.
+enum TemplateDayKind {
+  /// A working day; [TemplateDayLabel.text] carries the hours.
+  hours,
+
+  /// The template marks the day off (or a working day with nothing to show).
+  dayOff,
+
+  /// No template window covers the date, or the template is not loaded.
+  unknown,
+}
+
+/// A [TemplateDayKind] plus the hours text (`''` unless [TemplateDayKind.hours]).
+/// A record, so it has value equality and is safe as a Riverpod `.select` result.
+typedef TemplateDayLabel = ({TemplateDayKind kind, String text});
+
+/// ONE classification of [day] shared by the «За шаблоном» notice and the
+/// reset button (M583 rev. 2): `null` -> unknown, no hours text -> day off,
+/// otherwise the hours from [templateDayHoursText].
+TemplateDayLabel templateDayLabel(TemplateDay? day) {
+  if (day == null) return (kind: TemplateDayKind.unknown, text: '');
+  final String? hours = templateDayHoursText(day);
+  if (hours == null) return (kind: TemplateDayKind.dayOff, text: '');
+  return (kind: TemplateDayKind.hours, text: hours);
+}

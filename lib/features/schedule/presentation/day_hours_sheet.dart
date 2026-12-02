@@ -26,7 +26,7 @@
 // repaints with no manual refresh (no explicit `ref.invalidate` needed).
 //
 // BOOKING-CONFLICT GATE (2026-07-26 design — REVERSES the former OQ-1 "always
-// allowed" rule for SAVE only; `_clear` is untouched, still always allowed).
+// allowed" rule; SCH-51 / M583 extends it to `_clear` too, see below).
 // `_save` no longer PUTs [override] directly: it first calls
 // `OverridesNotifier.checkConflicts` (ONE `POST /overrides/conflicts` call for
 // the single date this sheet edits). An empty result saves exactly as before
@@ -40,6 +40,12 @@
 // (a booking appeared between the preview and the confirm) re-runs the check
 // rather than surfacing a raw error, bounded to `_kMaxConflictCheckAttempts`
 // rounds. See `_saveWithConflictCheck`.
+//
+// RESET GATE (M583 / SCH-51): «Скинути до основного графіка» (`_clear`) runs the SAME
+// gate as save — `checkClearConflicts` (`POST /overrides/conflicts`,
+// `kind: CLEAR`) → none: plain DELETE; some: [showDayOffConflictDialog] →
+// confirm → `DELETE …?cancelOverlapping=true`; backing out writes nothing;
+// a 409 re-previews (bounded by `_kMaxConflictCheckAttempts`).
 //
 // SINGLE DATE ONLY: this sheet edits one date (`start == end`). A multi-day
 // Time-Off span (vacation week) is the Propagate/range surface (Phase 15.5),
@@ -68,6 +74,7 @@ import 'package:beautica_mobile/core/widgets/neumorphic.dart';
 import 'package:beautica_mobile/features/booking/application/booking_calendar_invalidation.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/shared/feedback/show_velvet_snack.dart';
+import 'package:beautica_mobile/shared/formatters/weekly_schedule_summary.dart';
 import 'package:beautica_mobile/shared/time/kyiv_day.dart';
 import 'package:beautica_mobile/shared/widgets/salon_notice_card.dart';
 
@@ -81,6 +88,7 @@ import 'overrides_notifier.dart';
 import 'overrides_revision_provider.dart';
 import 'schedule_capability.dart';
 import 'schedule_range.dart';
+import 'weekly_schedule_notifier.dart';
 import 'widgets/day_off_conflict_dialog.dart';
 import 'widgets/discrete_times_editor.dart';
 import 'widgets/interval_editor.dart';
@@ -603,38 +611,21 @@ class _DayHoursSheetState extends ConsumerState<DayHoursSheet> {
 
       bool cancelOverlapping = false;
       if (check.isNotEmpty) {
-        // The dialog renders every affected booking's `clientDisplayName` —
-        // PII — so it acquires screenshot/app-switcher-snapshot protection
-        // for exactly as long as it is on screen, same ref-counted contract
-        // every other PII-bearing screen uses (`core/security/
-        // screen_protection.dart`), just scoped to this one dialog instead
-        // of the sheet's whole lifetime (the sheet itself carries no PII
-        // outside this branch).
-        final ScreenProtectionManager screenProtection = ref.read(
-          screenProtectionProvider,
+        final bool confirmed = await _confirmConflicts(
+          DayOffConflictPreview(
+            kind: override.kind == OverrideKind.dayOff
+                ? DayOffChangeKind.singleDay
+                : DayOffChangeKind.narrowedHours,
+            from: override.start,
+            to: override.end,
+            hoursLabel: override.narrowedHoursLabel,
+            check: check,
+          ),
         );
-        screenProtection.acquire();
-        final bool? confirmed;
-        try {
-          confirmed = await showDayOffConflictDialog(
-            context,
-            DayOffConflictPreview(
-              kind: override.kind == OverrideKind.dayOff
-                  ? DayOffChangeKind.singleDay
-                  : DayOffChangeKind.narrowedHours,
-              from: override.start,
-              to: override.end,
-              hoursLabel: override.narrowedHoursLabel,
-              check: check,
-            ),
-          );
-        } finally {
-          screenProtection.release();
-        }
         // Backing out (any non-`true` resolution: the quiet action, the
         // scrim tap, the back gesture) means *do nothing* — the schedule
         // change itself is not saved either, per the locked design.
-        if (confirmed != true || !mounted) return false;
+        if (!confirmed || !mounted) return false;
         cancelOverlapping = true;
       }
 
@@ -676,8 +667,65 @@ class _DayHoursSheetState extends ConsumerState<DayHoursSheet> {
     }
   }
 
-  /// Clears the existing override → reverts [date] to the weekly template.
-  /// Always allowed (OQ-1) — never gated on bookings.
+  /// Shows the conflict confirmation for [preview] and resolves `true` only on
+  /// an explicit confirm. The dialog renders every affected booking's
+  /// `clientDisplayName` — PII — so it acquires screenshot/app-switcher-snapshot
+  /// protection for exactly as long as it is on screen, same ref-counted
+  /// contract every other PII-bearing screen uses (`core/security/
+  /// screen_protection.dart`), scoped to this one dialog instead of the sheet's
+  /// whole lifetime (the sheet itself carries no PII outside this branch).
+  /// Shared by save ([_saveWithConflictCheck]) and reset ([_clear]).
+  Future<bool> _confirmConflicts(DayOffConflictPreview preview) async {
+    final ScreenProtectionManager screenProtection = ref.read(
+      screenProtectionProvider,
+    );
+    screenProtection.acquire();
+    final bool? confirmed;
+    try {
+      confirmed = await showDayOffConflictDialog(context, preview);
+    } finally {
+      screenProtection.release();
+    }
+    return confirmed == true;
+  }
+
+  /// What the reset restores, for the conflict dialog's copy: the change kind
+  /// (a closed template day → «Вихідний», else narrowed hours) plus the
+  /// template's min–max hours label. Read from the weekly template (cached by
+  /// the screen) — when it is unknown the server's CLEAR preview stays
+  /// authoritative and the label is simply omitted.
+  Future<(DayOffChangeKind, String?)> _resetRestores(
+    ScheduleScope scope,
+  ) async {
+    TemplateDay? day;
+    try {
+      day = templateDayFor(
+        await ref.read(weeklyScheduleProvider(scope).future),
+        widget.date,
+      );
+    } on Object {
+      day = null;
+    }
+    if (day == null) return (DayOffChangeKind.narrowedHours, null);
+    if (day.isDayOff) return (DayOffChangeKind.singleDay, null);
+    if (day.mode == WeekdayMode.explicitTimes) {
+      final List<TimeOfDay> times = sortDedupeTimes(day.times);
+      return (
+        DayOffChangeKind.narrowedHours,
+        '${formatTime(times.first)}–${formatTime(times.last)}',
+      );
+    }
+    return (DayOffChangeKind.narrowedHours, summariseSpan(day.intervals));
+  }
+
+  /// «Скинути до основного графіка» — clears the existing override → reverts the date
+  /// to the weekly template, GATED on bookings (SCH-51 supersedes the former
+  /// OQ-1 "never gated"): preview (`kind: CLEAR`) → none: DELETE; some →
+  /// [showDayOffConflictDialog] → confirm → DELETE `?cancelOverlapping=true`;
+  /// back out → nothing written; 409 → re-preview (bounded by
+  /// [_kMaxConflictCheckAttempts]); a failed preview → the retryable
+  /// check-error dialog (never an unchecked reset). `_saving` is `true` only
+  /// while a network call is in flight, never under an open dialog.
   Future<void> _clear() async {
     // Phase 311 D2 — same belt-and-braces guard as [_save]: refuse the
     // `clearOverride` write itself, in addition to the delete action being
@@ -688,6 +736,23 @@ class _DayHoursSheetState extends ConsumerState<DayHoursSheet> {
       return;
     }
     final AppLocalizations l10n = AppLocalizations.of(context);
+
+    // SUBMIT-TIME PAST-DATE GUARD (as in [_runSave]): a midnight rollover while
+    // the sheet is open can turn [date] past; a reset for a past date must
+    // never send the preview or the DELETE. Kyiv-anchored, same as save.
+    // instant-ok: feeds kyivDayOf below, not used as a bare device-day anchor
+    final DateTime now = widget.clock?.call() ?? DateTime.now();
+    final DateTime today = kyivDayOf(now);
+    final DateTime targetDate = DateTime(
+      widget.date.year,
+      widget.date.month,
+      widget.date.day,
+    );
+    if (targetDate.isBefore(today)) {
+      showErrorSnack(context, l10n.schedulePastDayBlocked);
+      return;
+    }
+
     if (kDebugMode) {
       log(
         'clear override ${widget.date.toIso8601String()}',
@@ -695,30 +760,92 @@ class _DayHoursSheetState extends ConsumerState<DayHoursSheet> {
         level: 800,
       );
     }
-    _saving = true;
+    final OverridesNotifier notifier = ref.read(
+      overridesProvider(scope, widget.range).notifier,
+    );
+    int attempt = 0;
     try {
-      await ref
-          .read(overridesProvider(scope, widget.range).notifier)
-          .clearOverride(widget.date);
-      if (!mounted) return;
-      // As in [_save]: `clearOverride` swallows a [Failure] into the provider's
-      // [AsyncError] state rather than rethrowing, so inspect the resulting
-      // state and only pop + report success on a clean clear.
-      final AsyncValue<List<ScheduleOverride>> result = ref.read(
-        overridesProvider(scope, widget.range),
-      );
-      if (result.hasError) {
+      while (true) {
+        _saving = true;
+        final OverrideConflictCheck check;
+        try {
+          check = await notifier.checkClearConflicts(widget.date);
+        } on ScheduleOverrideRateLimitedFailure catch (failure) {
+          // 429 on the preview: the same countdown snack as a 429 on the
+          // DELETE, not the retry dialog (retrying instantly just re-429s).
+          if (mounted) {
+            _saving = false;
+            showErrorSnack(context, failure.userMessage(context));
+          }
+          return;
+        } on Failure {
+          if (mounted) _saving = false;
+          if (!mounted) return;
+          final bool? retry = await showDayOffCheckErrorDialog(context);
+          if (retry != true || !mounted) return;
+          continue;
+        }
+        if (mounted) _saving = false;
+        if (!mounted) return;
+
+        bool cancelOverlapping = false;
+        if (check.isNotEmpty) {
+          final (DayOffChangeKind kind, String? hoursLabel) =
+              await _resetRestores(scope);
+          if (!mounted) return;
+          final bool confirmed = await _confirmConflicts(
+            DayOffConflictPreview(
+              kind: kind,
+              from: widget.date,
+              to: widget.date,
+              hoursLabel: hoursLabel,
+              check: check,
+            ),
+          );
+          if (!confirmed || !mounted) return;
+          cancelOverlapping = true;
+        }
+
+        _saving = true;
+        await notifier.clearOverride(
+          widget.date,
+          cancelOverlapping: cancelOverlapping,
+        );
+        if (!mounted) return;
+        // As in [_save]: `clearOverride` swallows a [Failure] into the
+        // provider's [AsyncError] state rather than rethrowing, so inspect the
+        // resulting state and only pop + report success on a clean clear.
+        final AsyncValue<List<ScheduleOverride>> result = ref.read(
+          overridesProvider(scope, widget.range),
+        );
+        _saving = false;
+        if (!result.hasError) {
+          if (cancelOverlapping) {
+            invalidateBookingViewsAfterExternalDecline(
+              ref,
+              check.conflicts.map((OverrideConflict c) => c.bookingId),
+              affectedDates: check.conflicts.map(
+                (OverrideConflict c) => c.date,
+              ),
+            );
+          }
+          // Same as [_save]: resolve with the cleared date so the host focuses
+          // it and re-reads the reverted (template) day immediately.
+          dismissOverlay<DateTime>(context, widget.date);
+          showSuccessSnack(context, l10n.scheduleOverrideClearedSnack);
+          return;
+        }
         final Object? error = result.error;
+        attempt++;
+        if (error is ConflictFailure && attempt < _kMaxConflictCheckAttempts) {
+          continue; // a booking appeared between preview and confirm
+        }
         showErrorSnack(
           context,
           error is Failure ? error.userMessage(context) : l10n.errUnknown,
         );
         return;
       }
-      // Same as [_save]: resolve with the cleared date so the host focuses it
-      // and re-reads the reverted (template) day immediately.
-      dismissOverlay<DateTime>(context, widget.date);
-      showSuccessSnack(context, l10n.scheduleOverrideClearedSnack);
     } finally {
       if (mounted) _saving = false;
     }
@@ -783,6 +910,13 @@ class _DayHoursSheetState extends ConsumerState<DayHoursSheet> {
                     style: VelvetText.body13,
                   ),
                   const SizedBox(height: VelvetSpacing.lg),
+                  // M583 / SCH-55 — the date carries its OWN hours: say so and
+                  // show what the template would give, so the master can see
+                  // why «Скинути до основного графіка» is offered.
+                  if (widget.hasExistingOverride) ...<Widget>[
+                    _CustomDayNotice(date: widget.date, scope: scope),
+                    const SizedBox(height: VelvetSpacing.lg),
+                  ],
                   // M559 D4 — adding hours cannot make a day off, so the
                   // «Робочі години / Вихідний» toggle is not built at all.
                   if (!_isExtra) ...<Widget>[
@@ -878,7 +1012,7 @@ class _DayHoursSheetState extends ConsumerState<DayHoursSheet> {
                         ),
                         if (widget.hasExistingOverride) ...<Widget>[
                           const SizedBox(height: VelvetSpacing.sm + 2),
-                          _deleteAction(l10n),
+                          _deleteAction(l10n, scope),
                         ],
                       ],
                     ),
@@ -894,22 +1028,10 @@ class _DayHoursSheetState extends ConsumerState<DayHoursSheet> {
 
   /// M559 — the one-line note that added hours also open online booking.
   Widget _bookingNote(AppLocalizations l10n) {
-    return Row(
+    return _InfoNote(
       key: const Key('override-booking-note'),
-      crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        const Icon(
-          Icons.info_outline_rounded,
-          size: 16,
-          color: BrandColors.accentDeep,
-        ),
-        const SizedBox(width: VelvetSpacing.sm),
-        Expanded(
-          child: Text(
-            l10n.scheduleOverrideBookingNote,
-            style: VelvetText.body13,
-          ),
-        ),
+        Text(l10n.scheduleOverrideBookingNote, style: VelvetText.body13),
       ],
     );
   }
@@ -1096,36 +1218,13 @@ class _DayHoursSheetState extends ConsumerState<DayHoursSheet> {
   /// Clears the per-date customization and returns the date to the recurring
   /// weekly template. Non-destructive (no data the user typed is lost), so it
   /// reads as the calm camel accent rather than the error red.
-  Widget _deleteAction(AppLocalizations l10n) {
-    final Color tint = BrandColors.accentDeep.withValues(
-      alpha: _saving ? 0.4 : 1.0,
-    );
-    return Semantics(
-      button: true,
-      label: l10n.scheduleOverrideDelete,
-      child: GestureDetector(
-        key: const Key('override-delete'),
+  Widget _deleteAction(AppLocalizations l10n, ScheduleScope scope) =>
+      _ResetLabel(
+        date: widget.date,
+        scope: scope,
+        saving: _saving,
         onTap: _saving ? null : _clear,
-        behavior: HitTestBehavior.opaque,
-        child: SizedBox(
-          height: 44,
-          child: Center(
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                Icon(Icons.restore_rounded, size: 17, color: tint),
-                const SizedBox(width: VelvetSpacing.sm - 2),
-                Text(
-                  l10n.scheduleOverrideDelete,
-                  style: VelvetText.link13.copyWith(color: tint),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
+      );
 
   /// All localised copy the shared [IntervalEditor] needs (same mapping the
   /// weekly editor uses, so the two editors speak identical strings).
@@ -1165,4 +1264,161 @@ class _DayHoursSheetState extends ConsumerState<DayHoursSheet> {
         errEmpty: l10n.discreteTimesErrEmpty,
         duplicateMessage: l10n.discreteTimesDuplicateMessage,
       );
+}
+
+/// The sheet's quiet info row: the accent info icon + a column of text lines.
+/// Shared by the M559 online-booking note and the M583 custom-day notice
+/// (one row look, one fix).
+class _InfoNote extends StatelessWidget {
+  const _InfoNote({super.key, required this.children});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        const Icon(
+          Icons.info_outline_rounded,
+          size: 16,
+          color: BrandColors.accentDeep,
+        ),
+        const SizedBox(width: VelvetSpacing.sm),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: children,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// M583 / SCH-55 — «Окремі години на цей день (не за шаблоном)» plus the weekly
+/// template's hours for that weekday for comparison. Its own
+/// [ConsumerWidget] so the weekly template resolving rebuilds only this row,
+/// never the whole sheet. While the template loads / fails / does not cover
+/// the date, the header stays and the comparison line is simply omitted.
+class _CustomDayNotice extends ConsumerWidget {
+  const _CustomDayNotice({required this.date, required this.scope});
+
+  final DateTime date;
+  final ScheduleScope scope;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    // `.select` to a record label (value equality; TemplateDay has none, so
+    // selecting it would rebuild on every template emission).
+    final TemplateDayLabel label = ref.watch(
+      weeklyScheduleProvider(scope).select(
+        (AsyncValue<List<WeeklySchedule>> v) => switch (v) {
+          AsyncData<List<WeeklySchedule>>(:final value) => templateDayLabel(
+            templateDayFor(value, date),
+          ),
+          _ => templateDayLabel(null),
+        },
+      ),
+    );
+    final String? templateHours = switch (label.kind) {
+      TemplateDayKind.hours => label.text,
+      TemplateDayKind.dayOff => l10n.workingHoursClosedLabel,
+      TemplateDayKind.unknown => null,
+    };
+    return _InfoNote(
+      key: const Key('override-custom-day-notice'),
+      children: <Widget>[
+        Text(
+          l10n.scheduleOverrideIsCustom,
+          key: const Key('override-custom-day-header'),
+          style: VelvetText.bodyStrong13,
+        ),
+        if (templateHours != null) ...<Widget>[
+          const SizedBox(height: VelvetSpacing.xs),
+          Text(
+            l10n.scheduleOverrideTemplateHours(templateHours),
+            key: const Key('override-template-hours'),
+            style: VelvetText.body13,
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// The «reset to template» row (key `override-delete`). Its own
+/// [ConsumerWidget] so the weekly template resolving rebuilds only this row,
+/// never the whole sheet. Clears the per-date customization; non-destructive,
+/// so it reads as the calm accent rather than the error red. The label never
+/// clips: no `maxLines`, so the full hours stay visible at any text scale.
+class _ResetLabel extends ConsumerWidget {
+  const _ResetLabel({
+    required this.date,
+    required this.scope,
+    required this.saving,
+    required this.onTap,
+  });
+
+  final DateTime date;
+  final ScheduleScope scope;
+  final bool saving;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    final Color tint = BrandColors.accentDeep.withValues(
+      alpha: saving ? 0.4 : 1.0,
+    );
+    final TemplateDayLabel day = ref.watch(
+      weeklyScheduleProvider(scope).select(
+        (AsyncValue<List<WeeklySchedule>> v) => switch (v) {
+          AsyncData<List<WeeklySchedule>>(:final value) => templateDayLabel(
+            templateDayFor(value, date),
+          ),
+          _ => templateDayLabel(null),
+        },
+      ),
+    );
+    final String label = switch (day.kind) {
+      TemplateDayKind.unknown => l10n.scheduleOverrideDelete,
+      TemplateDayKind.dayOff => l10n.scheduleOverrideResetDayOff,
+      TemplateDayKind.hours => l10n.scheduleOverrideResetWithHours(day.text),
+    };
+    return Semantics(
+      button: true,
+      label: label,
+      child: GestureDetector(
+        key: const Key('override-delete'),
+        onTap: onTap,
+        behavior: HitTestBehavior.opaque,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 44),
+          child: Center(
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Padding(
+                  padding: const EdgeInsets.only(top: VelvetSpacing.xs),
+                  child: Icon(Icons.restore_rounded, size: 17, color: tint),
+                ),
+                const SizedBox(width: VelvetSpacing.sm - 2),
+                Flexible(
+                  child: Text(
+                    label,
+                    softWrap: true,
+                    textAlign: TextAlign.center,
+                    style: VelvetText.link13.copyWith(color: tint),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }

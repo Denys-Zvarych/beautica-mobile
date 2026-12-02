@@ -2,36 +2,25 @@
 //
 // The Propagate / active-window surface: the master sets the weekly template's
 // VALIDITY WINDOW (`validFrom` / `validTo`) for a chosen period — via a quick
-// preset («Весь поточний місяць / Наступні 3 місяці / Весь рік») or a custom
-// range from the [PeriodRangePicker] — and «Застосувати» persists it.
+// preset («Весь поточний місяць / Наступні 3 місяці / Весь рік / Постійно») or a
+// custom range from the [PeriodRangePicker] — and «Застосувати» stages it.
 //
-// LOCKED CONTRACT (phase doc line 4): applying a range SETS the schedule's
-// window via `upsertWeeklySchedule`; it does NOT materialise per-date
-// `ScheduleException` override rows. So the sheet rebuilds the active
-// [WeeklySchedule] with the chosen `validFrom`/`validTo` (preserving its seven
-// `days`) and calls `WeeklyScheduleNotifier.save(scheduleId: ...)` → which hits
-// `POST/PUT /masters/{id}/weekly-schedules`. That notifier already invalidates
-// the whole `effectiveScheduleProvider` family on success, so the
-// Master-Schedule calendar repaints against the new window with no manual
-// refresh (Phase 15.5 cache-invalidation requirement).
+// M585 rev. 2 (SCH-57): «Застосувати» only STAGES the chosen window — it pops a
+// [StagedScheduleWindow] (M585 rev. 3, SCH-65: its end is optional — «Постійно»
+// = no end date) and never writes. The weekly template editor stores it as a
+// draft and its Save sends days + range in one `POST/PUT .../weekly-schedules`
+// (override replace SCH-52, view refresh SCH-56 and range rejections SCH-54 all
+// happen there).
 //
 // DATE MATH mirrors the backend `ScheduleDateMath` (Phase 15.3) via the Dart
 // [ScheduleDateMath] util: clamped preset ranges, a `today + 2 years` cap, and
 // leap-year Feb-29 clamping — so the client never sends a range the backend
 // would reject for being too far out.
 //
-// OVERLAP REJECTION (Phase 15.4): the backend rejects a window that overlaps an
-// existing one with a 400 `BusinessException` (mapped client-side to a
-// `ValidationFailure`). The backend `GlobalExceptionHandler` masks the detailed
-// message to a generic "Invalid request", so the sheet surfaces a LOCALIZED
-// inline overlap error card above the CTA — never a silent overwrite, never a
-// raw server string.
-//
 // Ported from the approved preview app at
 // `docs/signup-designs/MasterSchedule/lib/screens/weekly_template_editor.dart`
 // (`_ActivePeriodSheet` + `_PresetChip`), adapted to Riverpod + the project's
-// tokens; the preview's placeholder SnackBar confirm is replaced by the real
-// notifier save + inline error handling.
+// tokens.
 
 import 'dart:developer';
 
@@ -39,8 +28,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart';
 
-import 'package:beautica_mobile/core/errors/failures.dart';
 import 'package:beautica_mobile/core/navigation/single_flight.dart';
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
@@ -57,24 +46,17 @@ import '../application/own_schedule_scope.dart';
 import '../domain/schedule_date_math.dart';
 import '../domain/schedule_model.dart' show formatDay;
 import '../domain/schedule_scope.dart';
+import '../domain/staged_schedule_window.dart';
 import '../domain/weekly_schedule.dart';
 import 'schedule_capability.dart';
-import 'weekly_schedule_notifier.dart';
 
-/// Opens the «Період дії графіка» sheet. The result depends on whether the
-/// [baseSchedule] is already persisted:
+/// Opens the «Період дії графіка» sheet. Nothing is persisted here: the chosen
+/// window is returned as a [StagedScheduleWindow] for the editor to stage as a local
+/// draft (its Save button is the single commit point); resolves to `null` when
+/// dismissed without choosing.
 ///
-///   • EXISTING template (`baseSchedule.id != null`) — the live window-change
-///     path: applying PERSISTS the new window immediately and resolves to
-///     `true` on success, `false`/`null` when dismissed without saving.
-///   • FIRST CREATE (`baseSchedule.id == null`) — nothing is persisted here.
-///     The chosen window is returned as a [DateTimeRange] for the editor to
-///     stage as a local draft (its Save button is the single commit point);
-///     resolves to `null` when dismissed without choosing.
-///
-/// [baseSchedule] is the active weekly template whose window is being set; its
-/// `days` are preserved verbatim — only `validFrom`/`validTo` change. [today]
-/// is the injectable wall-clock anchor for the presets / cap.
+/// [baseSchedule] only seeds the current window (and the past-start clamp).
+/// [today] is the injectable wall-clock anchor for the presets / cap.
 Future<Object?> showApplyScheduleSheet(
   BuildContext context, {
   required WeeklySchedule baseSchedule,
@@ -130,15 +112,9 @@ class _ApplyScheduleSheetState extends ConsumerState<ApplyScheduleSheet> {
 
   late final ScheduleDateMath _math = ScheduleDateMath(today: widget.today);
 
-  /// The currently-chosen window (preset or custom), or null until picked.
-  DateTimeRange? _range;
-
-  bool _saving = false;
-
-  /// Set when the last apply was rejected for overlapping an existing window
-  /// (or any validation error) — surfaced inline above the CTA. Cleared the
-  /// moment the user picks a new range.
-  String? _inlineError;
+  /// The currently-chosen window (preset, custom or «Постійно»), or null until
+  /// picked. `end == null` = open-ended.
+  StagedScheduleWindow? _range;
 
   @override
   void initState() {
@@ -147,27 +123,37 @@ class _ApplyScheduleSheetState extends ConsumerState<ApplyScheduleSheet> {
   }
 
   /// Seed the sheet from the template's existing window so re-opening shows it
-  /// pre-selected. A null `validTo` (open-ended) is clamped to the far-future
-  /// cap so the readout/picker always shows a concrete end.
-  DateTimeRange? _seedRangeFromSchedule() {
+  /// pre-selected. A null `validTo` (open-ended template, and first create)
+  /// seeds «Постійно» (D5): no far-future-cap clamp, so staging it again never
+  /// invents an end date.
+  StagedScheduleWindow? _seedRangeFromSchedule() {
     final WeeklySchedule s = widget.baseSchedule;
     final DateTime from = _dateOnly(s.validFrom);
     // A past `validFrom` (legacy window) is clamped to today so the picker —
     // whose first selectable day is today — can render it.
     final DateTime start = from.isBefore(_math.today) ? _math.today : from;
-    final DateTime end = s.validTo == null
-        ? _math.cap()
-        : _dateOnly(s.validTo!);
+    final DateTime? validTo = s.validTo;
+    if (validTo == null) return StagedScheduleWindow(start: start);
+    final DateTime end = _dateOnly(validTo);
     if (end.isBefore(start)) return null;
-    return DateTimeRange(start: start, end: end);
+    return StagedScheduleWindow(start: start, end: end);
   }
 
   static DateTime _dateOnly(DateTime d) => DateTime(d.year, d.month, d.day);
 
-  int? get _dayCount =>
-      _range?.let((DateTimeRange r) => kyivDaysBetween(r.start, r.end) + 1);
+  /// The staged end, or null when nothing is staged or it is open-ended.
+  DateTime? get _end => _range?.end;
+
+  int? get _dayCount {
+    final StagedScheduleWindow? r = _range;
+    final DateTime? end = r?.end;
+    if (r == null || end == null) return null;
+    return kyivDaysBetween(r.start, end) + 1;
+  }
 
   bool get _hasRange => _range != null;
+
+  bool get _isOpenEnded => _range?.isOpenEnded ?? false;
 
   // ── Preset ranges (mirror backend ScheduleDateMath) ──────────────────────
   DateTimeRange get _thisMonth {
@@ -185,16 +171,25 @@ class _ApplyScheduleSheetState extends ConsumerState<ApplyScheduleSheet> {
     return DateTimeRange(start: r.start, end: r.end);
   }
 
-  bool _sameRange(DateTimeRange a, DateTimeRange? b) =>
-      b != null && _sameDay(a.start, b.start) && _sameDay(a.end, b.end);
+  bool _sameRange(DateTimeRange a, StagedScheduleWindow? b) =>
+      b != null &&
+      b.end != null &&
+      _sameDay(a.start, b.start) &&
+      _sameDay(a.end, b.end!);
 
   static bool _sameDay(DateTime a, DateTime b) =>
       a.year == b.year && a.month == b.month && a.day == b.day;
 
   void _applyPreset(DateTimeRange range) {
     setState(() {
-      _range = range;
-      _inlineError = null;
+      _range = StagedScheduleWindow(start: range.start, end: range.end);
+    });
+  }
+
+  /// «Постійно» (SCH-65): keeps the start already shown, else today; no end.
+  void _applyOpenEnded() {
+    setState(() {
+      _range = StagedScheduleWindow(start: _range?.start ?? _math.today);
     });
   }
 
@@ -204,7 +199,10 @@ class _ApplyScheduleSheetState extends ConsumerState<ApplyScheduleSheet> {
       context,
       firstMonth: DateTime(widget.today.year, widget.today.month),
       firstSelectableDay: _math.today,
-      initialRange: _range,
+      // An open-ended stage has no range to show → the picker opens empty.
+      initialRange: _range?.end == null
+          ? null
+          : DateTimeRange(start: _range!.start, end: _range!.end!),
       // NOT `() => widget.today`: `widget.today` is a Kyiv date TOKEN (host-
       // local midnight — see `kyiv_day.dart`'s file header), while
       // `PeriodRangePicker.clock` feeds `kyivDayOf` internally, which expects
@@ -236,21 +234,15 @@ class _ApplyScheduleSheetState extends ConsumerState<ApplyScheduleSheet> {
     setState(() {
       // Clamp the custom end to the far-future cap so an over-long selection
       // never reaches the backend as a guaranteed 400.
-      _range = DateTimeRange(
+      _range = StagedScheduleWindow(
         start: _dateOnly(picked.start),
         end: _math.clampToCap(picked.end),
       );
-      _inlineError = null;
     });
   }
 
-  /// Builds the active template with the chosen window and saves it, surfacing
-  /// an overlap/validation rejection inline (never a silent overwrite).
-  ///
-  /// FIRST CREATE (`baseSchedule.id == null`): does NOT persist. The chosen
-  /// window is returned to the editor as a [DateTimeRange] draft — the editor's
-  /// Save button is the single commit point on first create, so applying a
-  /// window here must not write to the provider or invalidate the calendar.
+  /// Returns the chosen window to the editor as a [StagedScheduleWindow]; it
+  /// never writes (M585 rev. 2).
   Future<void> _apply() async {
     // Phase 311 D2 — belt-and-braces: the control that reaches this handler
     // is already hidden for a non-editable viewer (see `build`), but refuse
@@ -262,79 +254,26 @@ class _ApplyScheduleSheetState extends ConsumerState<ApplyScheduleSheet> {
       log('apply: blocked — viewer is read-only', name: _tag);
       return;
     }
-    final DateTimeRange? range = _range;
+    final StagedScheduleWindow? range = _range;
     if (range == null) return;
 
-    // First-create: stage the window as a draft, no persist.
-    if (widget.baseSchedule.id == null) {
-      if (kDebugMode) {
-        log(
-          'apply: first-create → return draft window '
-          '${range.start} → ${range.end} (no persist)',
-          name: _tag,
-          level: 800,
-        );
-      }
-      context.pop<DateTimeRange>(
-        DateTimeRange(start: _dateOnly(range.start), end: _dateOnly(range.end)),
-      );
-      return;
-    }
-
-    final AppLocalizations l10n = AppLocalizations.of(context);
-
-    setState(() {
-      _saving = true;
-      _inlineError = null;
-    });
-
-    final WeeklySchedule updated = widget.baseSchedule.copyWith(
-      validFrom: _dateOnly(range.start),
-      validTo: _dateOnly(range.end),
-    );
-
+    // M585 rev. 2 (SCH-57): «Застосувати» only STAGES the window for every
+    // template — the editor's Save is the single commit point.
     if (kDebugMode) {
       log(
-        'apply: set window ${range.start} → ${range.end} '
-        'scheduleId=${widget.baseSchedule.id}',
+        'apply: stage window ${range.start} → ${range.end ?? 'open'} '
+        '(no persist)',
         name: _tag,
         level: 800,
       );
     }
-
-    final WeeklyScheduleNotifier notifier = ref.read(
-      weeklyScheduleProvider(scope).notifier,
+    final DateTime? end = range.end;
+    context.pop<StagedScheduleWindow>(
+      StagedScheduleWindow(
+        start: _dateOnly(range.start),
+        end: end == null ? null : _dateOnly(end),
+      ),
     );
-    await notifier.save(updated, scheduleId: widget.baseSchedule.id);
-
-    if (!mounted) return;
-
-    // `save` wraps its work in `AsyncValue.guard`, so a rejected window does NOT
-    // throw — it lands as an [AsyncError] on the provider state. Branch on it:
-    // surface the overlap/validation error inline and DO NOT close the sheet.
-    final AsyncValue<List<WeeklySchedule>> result = ref.read(
-      weeklyScheduleProvider(scope),
-    );
-    if (result.hasError) {
-      setState(() {
-        _saving = false;
-        _inlineError = _errorMessage(result.error, l10n);
-      });
-      return;
-    }
-
-    // Applied — the notifier already invalidated `effectiveScheduleProvider`,
-    // so the calendar repaints. Close with `true`.
-    context.pop<bool>(true);
-  }
-
-  /// A localized inline message for a save rejection. A [ValidationFailure]
-  /// (the backend's 400 window-overlap) maps to the dedicated overlap copy —
-  /// the backend masks its detailed message, so the client owns the wording.
-  String _errorMessage(Object? error, AppLocalizations l10n) {
-    if (error is ValidationFailure) return l10n.applyScheduleOverlapError;
-    if (error is Failure) return error.userMessage(context);
-    return l10n.errUnknown;
   }
 
   @override
@@ -430,6 +369,12 @@ class _ApplyScheduleSheetState extends ConsumerState<ApplyScheduleSheet> {
                       selected: _sameRange(_wholeYear, _range),
                       onTap: () => _applyPreset(_wholeYear),
                     ),
+                    _PresetChip(
+                      key: const Key('preset-open-ended'),
+                      label: l10n.applySchedulePresetOpenEnded,
+                      selected: _isOpenEnded,
+                      onTap: _applyOpenEnded,
+                    ),
                   ],
                 ),
                 const SizedBox(height: VelvetSpacing.lg),
@@ -439,7 +384,7 @@ class _ApplyScheduleSheetState extends ConsumerState<ApplyScheduleSheet> {
                 const SizedBox(height: VelvetSpacing.sm),
                 GestureDetector(
                   key: const Key('apply-schedule-date-well'),
-                  onTap: _saving ? null : _pickRange,
+                  onTap: _pickRange,
                   child: NeumorphicInset(
                     child: SizedBox(
                       height: VelvetSizes.field,
@@ -454,9 +399,13 @@ class _ApplyScheduleSheetState extends ConsumerState<ApplyScheduleSheet> {
                           const SizedBox(width: VelvetSpacing.sm),
                           Expanded(
                             child: Text(
-                              _hasRange
+                              _isOpenEnded
+                                  ? l10n.applySchedulePeriodOpenEnded(
+                                      formatDay(_range!.start),
+                                    )
+                                  : _hasRange
                                   ? '${formatDay(_range!.start)} — '
-                                        '${formatDay(_range!.end)}'
+                                        '${formatDay(_range!.end!)}'
                                   : l10n.applyScheduleRangePlaceholder,
                               style: _hasRange
                                   ? VelvetText.input()
@@ -479,7 +428,7 @@ class _ApplyScheduleSheetState extends ConsumerState<ApplyScheduleSheet> {
                 ),
 
                 // ── Live day-count readout ─────────────────────────────────────
-                if (_hasRange) ...<Widget>[
+                if (_dayCount != null) ...<Widget>[
                   const SizedBox(height: VelvetSpacing.md),
                   Center(
                     child: NeumorphicCard(
@@ -507,12 +456,17 @@ class _ApplyScheduleSheetState extends ConsumerState<ApplyScheduleSheet> {
                   ),
                 ],
 
-                // ── Inline overlap / validation error ──────────────────────────
-                if (_inlineError != null) ...<Widget>[
+                // ── End-date warning (SCH-65) — informational, not an error ──
+                if (_end != null) ...<Widget>[
                   const SizedBox(height: VelvetSpacing.md),
-                  _InlineErrorCard(
-                    key: const Key('apply-schedule-error'),
-                    message: _inlineError!,
+                  Text(
+                    key: const Key('apply-schedule-end-warning'),
+                    l10n.applyScheduleEndWarning(
+                      DateFormat('dd.MM.yyyy').format(_end!),
+                    ),
+                    style: VelvetText.label().copyWith(
+                      color: BrandColors.textSecondary,
+                    ),
                   ),
                 ],
 
@@ -526,9 +480,8 @@ class _ApplyScheduleSheetState extends ConsumerState<ApplyScheduleSheet> {
                       key: const Key('btn-apply-schedule'),
                       label: l10n.applyScheduleCta,
                       icon: Icons.check_rounded,
-                      loading: _saving,
                       onPressed: null,
-                      onPressedAsync: _saving ? null : _apply,
+                      onPressedAsync: _apply,
                     ),
                   ),
                 ),
@@ -593,47 +546,4 @@ class _PresetChip extends StatelessWidget {
       ),
     );
   }
-}
-
-/// An inline, neumorphic error card surfaced above the CTA when a window apply
-/// is rejected (e.g. the backend overlap guard). Error-tinted, never a silent
-/// overwrite.
-class _InlineErrorCard extends StatelessWidget {
-  const _InlineErrorCard({super.key, required this.message});
-
-  final String message;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: VelvetSpacing.md,
-        vertical: VelvetSpacing.sm + 2,
-      ),
-      decoration: BoxDecoration(
-        color: BrandColors.error.withValues(alpha: 0.10),
-        borderRadius: BorderRadius.circular(VelvetRadii.field),
-        border: Border.all(color: BrandColors.error.withValues(alpha: 0.55)),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          const Icon(
-            Icons.error_outline_rounded,
-            size: 18,
-            color: BrandColors.error,
-          ),
-          const SizedBox(width: VelvetSpacing.sm),
-          Expanded(
-            child: Text(message, style: VelvetText.feedback(BrandColors.error)),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// Small null-safe `let` helper (Kotlin-style) for the optional day-count.
-extension _LetExtension<T> on T {
-  R let<R>(R Function(T) op) => op(this);
 }

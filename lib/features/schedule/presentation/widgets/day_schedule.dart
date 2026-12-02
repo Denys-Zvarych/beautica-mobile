@@ -39,6 +39,7 @@ import 'package:beautica_mobile/features/booking/domain/booking.dart';
 import 'package:beautica_mobile/features/booking/domain/booking_status.dart';
 import 'package:beautica_mobile/features/schedule/domain/schedule_model.dart';
 import 'package:beautica_mobile/features/schedule/domain/weekly_schedule.dart';
+import 'package:beautica_mobile/features/schedule/domain/widen_for_bookings.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/shared/time/time_zones.dart';
 
@@ -106,10 +107,15 @@ List<SlotCell> buildDayCells(
   List<Booking> bookings = const <Booking>[],
 }) {
   final List<(int, int)> spans = bookedSpans(day.date, bookings);
-  final (int gridStartMin, int gridEndMin) = _widenForBookings(
-    _gridBounds(day.mergedIntervals),
-    spans,
-  );
+  // A day off / no-schedule day with booked spans shows ONLY the booked span
+  // (SCH-56, M584 rev. 3): seed an empty window so widenForBookings floors the
+  // first start and sets the last end. Zero spans keep the 09:00-19:00 default.
+  final (
+    int gridStartMin,
+    int gridEndMin,
+  ) = day.mergedIntervals.isEmpty && spans.isNotEmpty
+      ? widenForBookings((1440, 0), spans)
+      : widenForBookings(_gridBounds(day.mergedIntervals), spans);
 
   // Perf (HIGH-2): the projection is a pure function of the day's
   // (date, source, intervals) — recomputing + reallocating the list on every
@@ -143,29 +149,85 @@ List<SlotCell> buildDayCells(
 /// Shared by the interval grid ([buildDayCells]) and the EXPLICIT_TIMES chip
 /// view (`_DiscreteTimesView` in `master_schedule_screen.dart`) — one booked-
 /// span projection for both day kinds.
+///
+/// Memoised (single most-recent entry, keyed by Kyiv calendar day + the
+/// identical [bookings] list + its length) so repeated calls on the same
+/// inputs skip the per-booking timezone work. Hits come mainly on grid
+/// rebuilds; the selected-day [hasGridBookings] call usually misses. The
+/// result must be treated as read-only.
 List<(int, int)> bookedSpans(DateTime date, List<Booking> bookings) {
   if (bookings.isEmpty) return const <(int, int)>[];
-  final tz.TZDateTime midnight = tz.TZDateTime(
-    beauticaZone,
-    date.year,
-    date.month,
-    date.day,
-  );
+  final List<(int, int)>? hit = _memoSpans(date, bookings);
+  if (hit != null) return hit;
+  final tz.TZDateTime midnight = _kyivMidnight(date);
   final List<(int, int)> spans = <(int, int)>[];
   for (final Booking b in bookings) {
-    if (b.status != BookingStatus.confirmed &&
-        b.status != BookingStatus.completed) {
-      continue;
-    }
-    final int start = toBeauticaTime(
-      b.startAt,
-    ).difference(midnight).inMinutes.clamp(0, 1440);
-    final int end = toBeauticaTime(
-      b.endAt,
-    ).difference(midnight).inMinutes.clamp(0, 1440);
-    if (end > start) spans.add((start, end));
+    final (int, int)? span = _gridSpan(midnight, b);
+    if (span != null) spans.add(span);
   }
+  _spansMemo = (
+    year: date.year,
+    month: date.month,
+    day: date.day,
+    bookings: bookings,
+    length: bookings.length,
+    spans: spans,
+  );
   return spans;
+}
+
+/// Single memo entry (key + value) so one assignment replaces it atomically.
+({
+  int year,
+  int month,
+  int day,
+  List<Booking> bookings,
+  int length,
+  List<(int, int)> spans,
+})?
+_spansMemo;
+
+List<(int, int)>? _memoSpans(DateTime date, List<Booking> bookings) {
+  final m = _spansMemo;
+  if (m != null &&
+      m.year == date.year &&
+      m.month == date.month &&
+      m.day == date.day &&
+      identical(m.bookings, bookings) &&
+      m.length == bookings.length) {
+    return m.spans;
+  }
+  return null;
+}
+
+tz.TZDateTime _kyivMidnight(DateTime date) =>
+    tz.TZDateTime(beauticaZone, date.year, date.month, date.day);
+
+/// The one grid-span rule: [b]'s clamped Kyiv-minute `[start, end)` on the day
+/// starting at [midnight], or null when it is not grid-drawn (status filter)
+/// or does not cover any minute of that day.
+(int, int)? _gridSpan(tz.TZDateTime midnight, Booking b) {
+  if (!widensGridWindow(b.status)) return null;
+  final int start = toBeauticaTime(
+    b.startAt,
+  ).difference(midnight).inMinutes.clamp(0, 1440);
+  final int end = toBeauticaTime(
+    b.endAt,
+  ).difference(midnight).inMinutes.clamp(0, 1440);
+  return end > start ? (start, end) : null;
+}
+
+/// Whether [bookings] hold at least one grid-drawn booking (CONFIRMED /
+/// COMPLETED, same filter as [bookedSpans]) on [date]. M584 rev. 2 (SCH-56):
+/// decides whether a day off / no-schedule day shows the hour grid.
+bool hasGridBookings(DateTime date, List<Booking> bookings) {
+  if (bookings.isEmpty) return false;
+  // Reuse spans already computed for this (day, list) by [bookedSpans];
+  // otherwise short-circuit on the first grid-drawn booking.
+  final List<(int, int)>? memo = _memoSpans(date, bookings);
+  if (memo != null) return memo.isNotEmpty;
+  final tz.TZDateTime midnight = _kyivMidnight(date);
+  return bookings.any((Booking b) => _gridSpan(midnight, b) != null);
 }
 
 /// The grid's `[gridStartMin, gridEndMin)` cell-start window, in minutes from
@@ -198,24 +260,6 @@ List<(int, int)> bookedSpans(DateTime date, List<Booking> bookings) {
   final int startMin = ((firstStart ~/ cellLen) * cellLen).clamp(0, 1440);
   final int endMin = lastEnd.clamp(0, 1440);
   return (startMin, endMin);
-}
-
-/// Widens [bounds] to also cover every booked span that falls OUTSIDE it (a
-/// booking outside the day's — e.g. custom — working hours must still get a
-/// cell instead of vanishing). The start floors to the enclosing 30-min cell,
-/// the end stays exact (same rules as [_gridBounds]). When no span falls
-/// outside, [bounds] is returned unchanged, so every booking-free / in-window
-/// grid keeps exactly the bounds it always had.
-(int, int) _widenForBookings((int, int) bounds, List<(int, int)> spans) {
-  final (int startMin, int endMin) = bounds;
-  int start = startMin;
-  int end = endMin;
-  const int cellLen = 30;
-  for (final (int s, int e) in spans) {
-    if (s < start) start = (s ~/ cellLen) * cellLen;
-    if (e > end) end = e;
-  }
-  return (start, end);
 }
 
 // Single-entry memo for [buildDayCells] (the calendar shows one day at a time).

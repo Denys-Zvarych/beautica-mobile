@@ -659,6 +659,63 @@ exec "\$@"
       expect(gh(), isNot(contains('deterministic')));
     });
 
+    const gradle429 =
+        'Running Gradle task \'assembleStagingDebug\'...\n'
+        'Gradle threw an error while downloading artifacts from the network.\n'
+        "> Could not GET 'https://repo.maven.apache.org/maven2/org/jetbrains/"
+        "kotlin/kotlin-stdlib/2.0.21/kotlin-stdlib-2.0.21.pom'. "
+        'Received status code 429 from server: Too Many Requests\n';
+    final loadFail = _Stream(flows, loadError: true, done: false);
+
+    test('P5 (build network): a loading error + Gradle 429 download failure '
+        'is retryable, not FAILED, and writes no failset', () {
+      final r = run(loadFail.build(), log: gradle429, rc: 1);
+      expect(r.exitCode, 1, reason: text(r));
+      expect(text(r), contains('retryable'));
+      expect(text(r), contains('Gradle dependency download failed'));
+      expect(text(r), isNot(contains('FAILED')));
+      expect(failset().existsSync(), isFalse);
+      expect(gh(), isNot(contains('deterministic')));
+    });
+
+    test('P5 (build network): two identical network build failures never '
+        'set deterministic (all attempts kept)', () {
+      run(loadFail.build(), log: gradle429, rc: 1);
+      final r2 = run(loadFail.build(), log: gradle429, rc: 1);
+      expect(text(r2), contains('retryable'));
+      expect(gh(), isNot(contains('deterministic')));
+      // a later real compile error is still a plain FAILED, not deterministic.
+      final r3 = run(loadFail.build(), log: 'Error: compile failed\n', rc: 1);
+      expect(text(r3), contains('FAILED'));
+      expect(gh(), isNot(contains('deterministic')));
+    });
+
+    test('P5 (build network): a network build failure with no JSON events is '
+        'retryable too', () {
+      final r = run(null, log: gradle429, rc: 1);
+      expect(r.exitCode, 1);
+      expect(text(r), contains('retryable'));
+    });
+
+    test('P5 (build network): a real compile `loading` error stays FAILED and '
+        'two of them are deterministic', () {
+      const compileLog =
+          "lib/foo.dart:3:7: Error: Undefined name 'x'.\n"
+          'Failed to build bundle.\n';
+      final r1 = run(loadFail.build(), log: compileLog, rc: 1);
+      expect(text(r1), contains('FAILED'));
+      expect(text(r1), isNot(contains('retryable')));
+      run(loadFail.build(), log: compileLog, rc: 1);
+      expect(gh(), contains('deterministic=true'));
+    });
+
+    test('P5 (build network): network text in the log never hides a REAL '
+        'test failure', () {
+      final r = run(failing.build(), log: gradle429, rc: 1);
+      expect(text(r), contains('FAILED'));
+      expect(text(r), isNot(contains('retryable')));
+    });
+
     final crashed = _Stream(
       {
         'master_archive_flow': [_T.ok, _T.ok, _T.cancel],

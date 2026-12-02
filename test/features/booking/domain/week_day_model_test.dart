@@ -186,6 +186,28 @@ void main() {
       expect(w, (firstHour: 9, lastHour: 22));
     });
 
+    test('M584: a booking outside the hours widens the week for EVERY status '
+        '(the week grid draws all of them — SCH-39, BOOK-71)', () {
+      final DateTime mon = monday;
+      // Wed 20:00–21:15 Kyiv, past the 10–19 working end.
+      final Booking evening = _booking(
+        'w',
+        _utc(2026, 11, 11, 18),
+        minutes: 75,
+      );
+      WeekGridWindow windowWith(BookingStatus status) => weekGridWindow(
+        buildWeekDays(
+          _week(monday, <int, List<Booking>>{
+            2: <Booking>[evening.copyWith(status: status)],
+          }),
+          schedule: <DateTime, EffectiveDay>{mon: _hours(mon, 10, 19)},
+        ),
+      );
+      for (final BookingStatus s in BookingStatus.values) {
+        expect(windowWith(s), (firstHour: 10, lastHour: 22), reason: '$s');
+      }
+    });
+
     test('half hours round out: 09:30–18:30 → 9–19', () {
       final DateTime tue = DateTime(2026, 11, 10);
       final WeekGridWindow w = weekGridWindow(

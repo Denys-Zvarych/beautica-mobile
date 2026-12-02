@@ -39,6 +39,7 @@ import 'package:beautica_mobile/features/booking_links/presentation/booking_link
 import 'package:beautica_mobile/features/booking_links/presentation/master_nav_setup_hints_provider.dart';
 
 import '../helpers/pump_app.dart';
+import '../helpers/stub_bookings_day.dart';
 
 /// Fixed independent-master session — [MasterScheduleScreen] gates its edit
 /// affordances on the real role resolver, so a settled session is required
@@ -105,6 +106,8 @@ List<Object> _overrides() => <Object>[
   authProvider.overrideWith(() => _FixedAuth()),
   effectiveScheduleProvider.overrideWith2((_) => _EmptySchedule()),
   weeklyScheduleProvider.overrideWith2((_) => _EmptyWeekly()),
+  stubBookingsDayOverride(),
+  stubBookedDaysOverride(),
 ];
 
 void main() {

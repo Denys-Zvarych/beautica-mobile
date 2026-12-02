@@ -279,6 +279,8 @@ import 'package:beautica_api/src/model/salon_service_category_group.dart';
 import 'package:beautica_api/src/model/salon_service_coverage.dart';
 import 'package:beautica_api/src/model/salon_service_master_ref.dart';
 import 'package:beautica_api/src/model/salon_staff_member_response.dart';
+import 'package:beautica_api/src/model/schedule_error_envelope.dart';
+import 'package:beautica_api/src/model/schedule_error_response.dart';
 import 'package:beautica_api/src/model/schedule_override_request.dart';
 import 'package:beautica_api/src/model/schedule_override_response.dart';
 import 'package:beautica_api/src/model/search_suggestion_request.dart';
@@ -582,6 +584,8 @@ part 'serializers.g.dart';
   SalonServiceCoverage,
   SalonServiceMasterRef,
   SalonStaffMemberResponse,
+  ScheduleErrorEnvelope,
+  ScheduleErrorResponse,
   ScheduleOverrideRequest,
   ScheduleOverrideResponse,
   SearchSuggestionRequest,
