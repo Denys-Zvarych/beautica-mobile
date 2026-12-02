@@ -160,6 +160,7 @@ Future<void> _pumpSheet(
   bool hasExistingOverride = false,
   bool initialDayOff = false,
   DayHoursSeed? seed,
+  DateTime Function()? clock,
 }) async {
   await tester.pumpWidget(
     ProviderScope(
@@ -199,7 +200,7 @@ Future<void> _pumpSheet(
                   initialMode: seed?.mode ?? WeekdayMode.interval,
                   initialTimes: seed?.times ?? const <TimeOfDay>[],
                   hasExtraHours: seed?.hasExtraHours ?? false,
-                  clock: _testToday,
+                  clock: clock ?? _testToday,
                 ),
                 child: const Text('open'),
               ),
@@ -308,13 +309,22 @@ _MockScheduleRepository _happyRepo() {
   ).thenAnswer(
     (inv) async => inv.positionalArguments.first as ScheduleOverride,
   );
-  when(() => repo.clearOverride(any())).thenAnswer((_) async {});
+  when(
+    () => repo.previewClearConflicts(any()),
+  ).thenAnswer((_) async => _noConflicts);
+  when(
+    () => repo.clearOverride(
+      any(),
+      cancelOverlapping: any(named: 'cancelOverlapping'),
+    ),
+  ).thenAnswer((_) async {});
   return repo;
 }
 
 void main() {
   addHoursSheetTests();
   extraHoursReplaceTests();
+  resetToTemplateTests();
   setUpAll(() {
     registerFallbackValue(
       ScheduleOverride.dayOff(
@@ -581,7 +591,10 @@ void main() {
         await tester.pumpAndSettle();
 
         final captured = verify(
-          () => repo.clearOverride(captureAny()),
+          () => repo.clearOverride(
+            captureAny(),
+            cancelOverlapping: any(named: 'cancelOverlapping'),
+          ),
         ).captured.cast<DateTime>();
         expect(captured, hasLength(1));
         expect(captured.single, _date);
@@ -698,7 +711,12 @@ void main() {
 
       expect(result, _date);
       // The clear ran (not a put).
-      verify(() => repo.clearOverride(any())).called(1);
+      verify(
+        () => repo.clearOverride(
+          any(),
+          cancelOverlapping: any(named: 'cancelOverlapping'),
+        ),
+      ).called(1);
       verifyNever(() => repo.putOverride(any()));
     });
 
@@ -718,7 +736,12 @@ void main() {
         expect(result, isNull);
         // A plain dismiss never persists anything.
         verifyNever(() => repo.putOverride(any()));
-        verifyNever(() => repo.clearOverride(any()));
+        verifyNever(
+          () => repo.clearOverride(
+            any(),
+            cancelOverlapping: any(named: 'cancelOverlapping'),
+          ),
+        );
       },
     );
 
@@ -1594,10 +1617,16 @@ void main() {
       (tester) async {
         final repo = _MockScheduleRepository();
         when(
+          () => repo.previewClearConflicts(any()),
+        ).thenAnswer((_) async => _noConflicts);
+        when(
           () => repo.listOverrides(any(), any()),
         ).thenAnswer((_) async => const <ScheduleOverride>[]);
         when(
-          () => repo.clearOverride(any()),
+          () => repo.clearOverride(
+            any(),
+            cancelOverlapping: any(named: 'cancelOverlapping'),
+          ),
         ).thenThrow(const ServerFailure(statusCode: 500));
 
         final container = ProviderContainer(
@@ -1629,7 +1658,12 @@ void main() {
         await tester.pumpAndSettle();
 
         // The clear was attempted exactly once; no put on a clear.
-        verify(() => repo.clearOverride(any())).called(1);
+        verify(
+          () => repo.clearOverride(
+            any(),
+            cancelOverlapping: any(named: 'cancelOverlapping'),
+          ),
+        ).called(1);
         verifyNever(() => repo.putOverride(any()));
         // The error landed in provider state.
         final state = container.read(overridesProvider(_scope, _range));
@@ -2837,6 +2871,426 @@ void extraHoursReplaceTests() {
               as ScheduleOverride;
       expect(put.kind, OverrideKind.dayOff);
       expect(put.replaceExtraHours, isFalse);
+      await _drainKeepAliveTimers(tester);
+    });
+  });
+}
+
+// ───────────────────────────────────────────────────────────────────────────
+// M583 / SCH-55 / SCH-51 — the custom-day notice + the gated «Повернути до
+// графіка». Keyed finders only (no localised find.text); the template is the
+// SAME hours on all seven ISO weekdays so no case depends on the weekday of
+// `_date`.
+// ───────────────────────────────────────────────────────────────────────────
+
+/// A weekly template open-ended since 2026-01-01 whose every weekday works
+/// [intervals]; [closedWeekday] (ISO 1..7) is turned into a day off.
+List<WeeklySchedule> _templateWeek(
+  List<WorkInterval> intervals, {
+  int? closedWeekday,
+}) => <WeeklySchedule>[
+  WeeklySchedule(
+    validFrom: DateTime(2026, 1, 1),
+    validTo: null,
+    days: <TemplateDay>[
+      for (int d = 1; d <= 7; d++)
+        TemplateDay(
+          dayOfWeek: d,
+          label: '',
+          intervals: d == closedWeekday
+              ? <WorkInterval>[]
+              : intervals.map((WorkInterval w) => w.clone()).toList(),
+        ),
+    ],
+  ),
+];
+
+_MockScheduleRepository _resetRepo({List<WeeklySchedule>? weekly}) {
+  final _MockScheduleRepository repo = _happyRepo();
+  when(
+    () => repo.listWeeklySchedules(),
+  ).thenAnswer((_) async => weekly ?? const <WeeklySchedule>[]);
+  return repo;
+}
+
+Future<void> _tapReset(WidgetTester tester) async {
+  await tester.ensureVisible(find.byKey(const Key('override-delete')));
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(const Key('override-delete')));
+  await tester.pumpAndSettle();
+}
+
+void resetToTemplateTests() {
+  group('DayHoursSheet — M583 reset to template', () {
+    testWidgets('the custom-day header shows ONLY when the date has an '
+        'override (and no add-hours caller shows it)', (tester) async {
+      await _pumpSheet(tester, repo: _resetRepo(), hasExistingOverride: true);
+      expect(
+        find.byKey(const Key('override-custom-day-notice')),
+        findsOneWidget,
+      );
+      final AppLocalizations l10n = AppLocalizations.of(
+        tester.element(find.byType(DayHoursSheet)),
+      );
+      final Text header = tester.widget<Text>(
+        find.byKey(const Key('override-custom-day-header')),
+      );
+      expect(header.data, l10n.scheduleOverrideIsCustom);
+      await _drainKeepAliveTimers(tester);
+    });
+
+    testWidgets('no override → no custom-day notice', (tester) async {
+      await _pumpSheet(tester, repo: _resetRepo());
+      // Sibling proves the sheet actually rendered (so the absences below are
+      // not vacuous), then both gated elements are absent.
+      expect(find.byKey(const Key('override-save')), findsOneWidget);
+      expect(find.byKey(const Key('override-custom-day-notice')), findsNothing);
+      expect(find.byKey(const Key('override-custom-day-header')), findsNothing);
+      expect(find.byKey(const Key('override-template-hours')), findsNothing);
+      expect(find.byKey(const Key('override-delete')), findsNothing);
+      await _drainKeepAliveTimers(tester);
+    });
+
+    testWidgets('shows the template hours of that weekday for comparison', (
+      tester,
+    ) async {
+      await _pumpSheet(
+        tester,
+        repo: _resetRepo(
+          weekly: _templateWeek(<WorkInterval>[_interval(10, 0, 18, 0)]),
+        ),
+        hasExistingOverride: true,
+      );
+      final AppLocalizations l10n = AppLocalizations.of(
+        tester.element(find.byType(DayHoursSheet)),
+      );
+      final Text line = tester.widget<Text>(
+        find.byKey(const Key('override-template-hours')),
+      );
+      expect(line.data, l10n.scheduleOverrideTemplateHours('10:00–18:00'));
+      await _drainKeepAliveTimers(tester);
+    });
+
+    testWidgets('a closed template weekday shows the closed label', (
+      tester,
+    ) async {
+      await _pumpSheet(
+        tester,
+        repo: _resetRepo(
+          weekly: _templateWeek(<WorkInterval>[
+            _interval(10, 0, 18, 0),
+          ], closedWeekday: _date.weekday),
+        ),
+        hasExistingOverride: true,
+      );
+      final AppLocalizations l10n = AppLocalizations.of(
+        tester.element(find.byType(DayHoursSheet)),
+      );
+      final Text line = tester.widget<Text>(
+        find.byKey(const Key('override-template-hours')),
+      );
+      expect(
+        line.data,
+        l10n.scheduleOverrideTemplateHours(l10n.workingHoursClosedLabel),
+      );
+      await _drainKeepAliveTimers(tester);
+    });
+
+    testWidgets('no template covers the date → header only, no comparison '
+        'line', (tester) async {
+      await _pumpSheet(
+        tester,
+        repo: _resetRepo(), // empty template list
+        hasExistingOverride: true,
+      );
+      expect(
+        find.byKey(const Key('override-custom-day-header')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('override-template-hours')), findsNothing);
+      await _drainKeepAliveTimers(tester);
+    });
+
+    testWidgets('reset, no conflicts → ONE CLEAR preview, no dialog, DELETE '
+        'with cancelOverlapping:false, sheet closes', (tester) async {
+      final _MockScheduleRepository repo = _resetRepo();
+      await _pumpSheet(tester, repo: repo, hasExistingOverride: true);
+
+      await _tapReset(tester);
+
+      expect(find.byKey(const Key('day-off-conflict-dialog')), findsNothing);
+      final List<Object?> preview = verify(
+        () => repo.previewClearConflicts(captureAny()),
+      ).captured;
+      expect(preview, <Object?>[_date]);
+      final List<Object?> cleared = verify(
+        () => repo.clearOverride(
+          captureAny(),
+          cancelOverlapping: captureAny(named: 'cancelOverlapping'),
+        ),
+      ).captured;
+      expect(cleared, <Object?>[_date, false]);
+      expect(find.byKey(const Key('override-save')), findsNothing);
+    });
+
+    testWidgets('reset with a conflict → dialog; confirm → DELETE with '
+        'cancelOverlapping:true (preview strictly before the write)', (
+      tester,
+    ) async {
+      final _MockScheduleRepository repo = _resetRepo();
+      when(
+        () => repo.previewClearConflicts(any()),
+      ).thenAnswer((_) async => _oneConflict());
+      await _pumpSheet(tester, repo: repo, hasExistingOverride: true);
+
+      await _tapReset(tester);
+
+      expect(find.byKey(const Key('day-off-conflict-dialog')), findsOneWidget);
+      verifyNever(
+        () => repo.clearOverride(
+          any(),
+          cancelOverlapping: any(named: 'cancelOverlapping'),
+        ),
+      );
+
+      await tester.tap(find.byKey(const Key('day-off-conflict-confirm')));
+      await tester.pumpAndSettle();
+
+      final List<Object?> cleared = verify(
+        () => repo.clearOverride(
+          captureAny(),
+          cancelOverlapping: captureAny(named: 'cancelOverlapping'),
+        ),
+      ).captured;
+      expect(cleared, <Object?>[_date, true]);
+      expect(find.byKey(const Key('override-save')), findsNothing);
+    });
+
+    testWidgets('reset with a conflict, «Залишити як є» → NO write at all, '
+        'sheet stays open', (tester) async {
+      final _MockScheduleRepository repo = _resetRepo();
+      when(
+        () => repo.previewClearConflicts(any()),
+      ).thenAnswer((_) async => _oneConflict());
+      await _pumpSheet(tester, repo: repo, hasExistingOverride: true);
+
+      await _tapReset(tester);
+      await tester.tap(find.byKey(const Key('day-off-conflict-keep')));
+      await tester.pumpAndSettle();
+
+      verifyNever(
+        () => repo.clearOverride(
+          any(),
+          cancelOverlapping: any(named: 'cancelOverlapping'),
+        ),
+      );
+      expect(find.byKey(const Key('override-save')), findsOneWidget);
+      expect(find.byKey(const Key('day-off-conflict-dialog')), findsNothing);
+      await _drainKeepAliveTimers(tester);
+    });
+
+    testWidgets('a 409 on the confirmed DELETE re-previews and asks again '
+        '(preview ×2, DELETE ×2)', (tester) async {
+      final _MockScheduleRepository repo = _resetRepo();
+      int previews = 0;
+      when(() => repo.previewClearConflicts(any())).thenAnswer((_) async {
+        previews++;
+        return _oneConflict();
+      });
+      int deletes = 0;
+      when(
+        () => repo.clearOverride(
+          any(),
+          cancelOverlapping: any(named: 'cancelOverlapping'),
+        ),
+      ).thenAnswer((_) async {
+        deletes++;
+        if (deletes == 1) throw const ConflictFailure();
+      });
+      await _pumpSheet(tester, repo: repo, hasExistingOverride: true);
+
+      await _tapReset(tester);
+      await tester.tap(find.byKey(const Key('day-off-conflict-confirm')));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const Key('day-off-conflict-dialog')),
+        findsOneWidget,
+        reason: 'a 409 must re-ask, never retry the DELETE silently',
+      );
+      expect(previews, 2);
+      expect(deletes, 1);
+
+      await tester.tap(find.byKey(const Key('day-off-conflict-confirm')));
+      await tester.pumpAndSettle();
+
+      expect(deletes, 2);
+      expect(find.byKey(const Key('override-save')), findsNothing);
+    });
+
+    testWidgets('a 429 on the DELETE keeps the sheet open and shows the '
+        'Retry-After countdown', (tester) async {
+      const ScheduleOverrideRateLimitedFailure failure =
+          ScheduleOverrideRateLimitedFailure(retryAfterSeconds: 37);
+      final _MockScheduleRepository repo = _resetRepo();
+      when(
+        () => repo.clearOverride(
+          any(),
+          cancelOverlapping: any(named: 'cancelOverlapping'),
+        ),
+      ).thenThrow(failure);
+      await _pumpSheet(tester, repo: repo, hasExistingOverride: true);
+
+      await _tapReset(tester);
+
+      final AppLocalizations l10n = AppLocalizations.of(
+        tester.element(find.byType(DayHoursSheet)),
+      );
+      // The parsed Retry-After value (37) must reach the UI as the countdown;
+      // a default mapping would show the static "try later" copy instead.
+      expect(
+        find.text(l10n.scheduleOverrideErrRateLimited(37)),
+        findsOneWidget,
+      );
+      expect(find.text(l10n.cooldownTryLater), findsNothing);
+      expect(find.byKey(const Key('override-save')), findsOneWidget);
+      await _drainKeepAliveTimers(tester);
+    });
+
+    testWidgets('a 429 on the PREVIEW shows the Retry-After countdown snack, '
+        'not the check-error dialog, and never DELETEs', (tester) async {
+      final _MockScheduleRepository repo = _resetRepo();
+      when(() => repo.previewClearConflicts(any())).thenThrow(
+        const ScheduleOverrideRateLimitedFailure(retryAfterSeconds: 41),
+      );
+      await _pumpSheet(tester, repo: repo, hasExistingOverride: true);
+
+      await _tapReset(tester);
+
+      final AppLocalizations l10n = AppLocalizations.of(
+        tester.element(find.byType(DayHoursSheet)),
+      );
+      expect(
+        find.text(l10n.scheduleOverrideErrRateLimited(41)),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('day-off-check-retry')), findsNothing);
+      verifyNever(
+        () => repo.clearOverride(
+          any(),
+          cancelOverlapping: any(named: 'cancelOverlapping'),
+        ),
+      );
+      expect(find.byKey(const Key('override-save')), findsOneWidget);
+      await _drainKeepAliveTimers(tester);
+    });
+
+    testWidgets('a failed CLEAR preview → retryable check-error dialog, NO '
+        'DELETE; retry re-previews', (tester) async {
+      final _MockScheduleRepository repo = _resetRepo();
+      int previews = 0;
+      when(() => repo.previewClearConflicts(any())).thenAnswer((_) async {
+        previews++;
+        if (previews == 1) throw const NetworkFailure();
+        return _noConflicts;
+      });
+      await _pumpSheet(tester, repo: repo, hasExistingOverride: true);
+
+      await _tapReset(tester);
+
+      expect(find.byKey(const Key('day-off-check-retry')), findsOneWidget);
+      expect(previews, 1);
+      verifyNever(
+        () => repo.clearOverride(
+          any(),
+          cancelOverlapping: any(named: 'cancelOverlapping'),
+        ),
+      );
+
+      await tester.tap(find.byKey(const Key('day-off-check-retry')));
+      await tester.pumpAndSettle();
+
+      expect(previews, 2, reason: 'retry must re-run the preview');
+      final List<Object?> cleared = verify(
+        () => repo.clearOverride(
+          captureAny(),
+          cancelOverlapping: captureAny(named: 'cancelOverlapping'),
+        ),
+      ).captured;
+      expect(cleared, <Object?>[_date, false]);
+    });
+
+    testWidgets('a 409 whose re-preview finds NO conflicts → DELETE goes '
+        'without a dialog, cancelOverlapping:false', (tester) async {
+      final _MockScheduleRepository repo = _resetRepo();
+      int previews = 0;
+      when(() => repo.previewClearConflicts(any())).thenAnswer((_) async {
+        previews++;
+        return previews == 1 ? _oneConflict() : _noConflicts;
+      });
+      int deletes = 0;
+      when(
+        () => repo.clearOverride(
+          any(),
+          cancelOverlapping: any(named: 'cancelOverlapping'),
+        ),
+      ).thenAnswer((_) async {
+        deletes++;
+        if (deletes == 1) throw const ConflictFailure();
+      });
+      await _pumpSheet(tester, repo: repo, hasExistingOverride: true);
+
+      await _tapReset(tester);
+      await tester.tap(find.byKey(const Key('day-off-conflict-confirm')));
+      await tester.pumpAndSettle();
+
+      expect(previews, 2);
+      expect(
+        find.byKey(const Key('day-off-conflict-dialog')),
+        findsNothing,
+        reason: 'the booking is gone — nothing to confirm',
+      );
+      final List<Object?> cleared = verify(
+        () => repo.clearOverride(
+          captureAny(),
+          cancelOverlapping: captureAny(named: 'cancelOverlapping'),
+        ),
+      ).captured;
+      expect(cleared, <Object?>[_date, true, _date, false]);
+      expect(find.byKey(const Key('override-save')), findsNothing);
+    });
+
+    testWidgets('a rollover that turns the date past while the sheet is open '
+        'BLOCKS the reset: no preview, no DELETE, past-day snack', (
+      tester,
+    ) async {
+      // `_date` equals the fixed test clock's today (not strictly past), so
+      // every other test here passes the guard; advance the clock by a day
+      // after open to trip it.
+      DateTime now = asClockInstant(_date);
+      final _MockScheduleRepository repo = _resetRepo();
+      await _pumpSheet(
+        tester,
+        repo: repo,
+        hasExistingOverride: true,
+        clock: () => now,
+      );
+      now = now.add(const Duration(days: 1));
+
+      await _tapReset(tester);
+
+      final AppLocalizations l10n = AppLocalizations.of(
+        tester.element(find.byType(DayHoursSheet)),
+      );
+      expect(find.text(l10n.schedulePastDayBlocked), findsOneWidget);
+      verifyNever(() => repo.previewClearConflicts(any()));
+      verifyNever(
+        () => repo.clearOverride(
+          any(),
+          cancelOverlapping: any(named: 'cancelOverlapping'),
+        ),
+      );
+      expect(find.byKey(const Key('override-save')), findsOneWidget);
       await _drainKeepAliveTimers(tester);
     });
   });

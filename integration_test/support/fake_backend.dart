@@ -519,6 +519,48 @@ final class FakeBackend {
         onPhoneNotVerified: () => onPhoneNotVerified?.call(),
       ),
     );
+    // M583 / SCH-51 — the real server's reset gate: `DELETE /overrides/{date}`
+    // WITHOUT `cancelOverlapping=true` answers 409 when a CONFIRMED booking
+    // would be left stranded (the conflict set changed since the preview). The
+    // route's status code is baked in at registration, so the 409 is rejected
+    // here, request-time. Inert unless [conflictPreviewRows] is non-empty and
+    // the booking is still CONFIRMED — every other flow is byte-identical.
+    dio.interceptors.insert(
+      0,
+      InterceptorsWrapper(
+        onRequest: (RequestOptions options, RequestInterceptorHandler h) {
+          final bool isClear =
+              options.method == 'DELETE' &&
+              RegExp(r'/overrides/\d{4}-\d{2}-\d{2}$').hasMatch(options.path);
+          final bool cancel =
+              _scalarQueryParam(options.queryParameters, 'cancelOverlapping') ==
+              'true';
+          if (isClear &&
+              !cancel &&
+              conflictPreviewRows.isNotEmpty &&
+              bookingStatus == 'CONFIRMED') {
+            clearOverrideConflictRejections++;
+            h.reject(
+              DioException(
+                requestOptions: options,
+                type: DioExceptionType.badResponse,
+                response: Response<Map<String, dynamic>>(
+                  requestOptions: options,
+                  statusCode: 409,
+                  data: <String, dynamic>{
+                    'success': false,
+                    'message': 'FAKE-409',
+                  },
+                ),
+              ),
+              true,
+            );
+            return;
+          }
+          h.next(options);
+        },
+      ),
+    );
     // M517 QA — opt-in: the AUTH-D19 current-password check on the phone
     // CHANGE / email verify steps, answered with the REAL 400
     // CURRENT_PASSWORD_INVALID envelope through the production mapper. Off by
@@ -1776,6 +1818,44 @@ final class FakeBackend {
       for (final Map<String, dynamic> d in seeded)
         if (d['date'] == iso) next else d,
     ];
+  }
+
+  /// M583 — reseeds the weekly template so EVERY ISO weekday works
+  /// [start]–[end] (one interval, `HH:MM:SS`), valid from 2026-01-01 with no
+  /// end. The day-sheet reset flow needs the template to cover the harness's
+  /// "today" whatever weekday that is, and to differ from the override it
+  /// seeds, so «За шаблоном: …» and the post-reset grid are both assertable.
+  void seedWeeklyTemplateEveryDay(String start, String end) =>
+      _weeklySchedule = <Map<String, dynamic>>[
+        <String, dynamic>{
+          'id': 'schedule-1',
+          'validFrom': '2026-01-01',
+          'validTo': null,
+          'days': <Map<String, dynamic>>[
+            for (int d = 1; d <= 7; d++)
+              <String, dynamic>{
+                'dayOfWeek': d,
+                'intervals': <Map<String, dynamic>>[
+                  <String, dynamic>{'startTime': start, 'endTime': end},
+                ],
+              },
+          ],
+        },
+      ];
+
+  /// M583 — what the real server does for `DELETE /overrides/{date}`: the
+  /// seeded [seedEffectiveSchedule] entry of [iso] is replaced by the day the
+  /// live weekly template yields for it (a closed template day leaves no
+  /// entry, i.e. NO_SCHEDULE), so the next effective read shows the template.
+  void _applyClearedDay(String iso) {
+    final List<Map<String, dynamic>>? seeded = _effectiveScheduleOverride;
+    if (seeded == null) return;
+    _effectiveScheduleOverride = <Map<String, dynamic>>[
+      for (final Map<String, dynamic> d in seeded)
+        if (d['date'] != iso) d,
+      ..._weeklyEffectiveDays(<String, dynamic>{'from': iso, 'to': iso}),
+    ];
+    clearedOverrideDates.add(iso);
   }
 
   /// Reseeds the weekly schedule so MONDAY carries a STORED WORKING WINDOW
@@ -4441,6 +4521,37 @@ final class FakeBackend {
   /// flow can assert the conflicting booking is gone from the source of truth
   /// the app re-reads after the invalidation the sheet issues on confirm.
   int overrideCancelOverlappingWrites = 0;
+
+  // ── Override reset («Повернути до графіка») telemetry (M583 / SCH-51) ──────
+  /// `DELETE /overrides/{date}` call count.
+  int clearOverrideCalls = 0;
+
+  /// `DELETE /overrides/{date}` calls (without `cancelOverlapping=true`) the
+  /// fake rejected with 409 because a CONFIRMED booking would be stranded
+  /// (SCH-51). Such a call never reaches the route, so [clearOverrideCalls]
+  /// counts only the DELETEs that were accepted.
+  int clearOverrideConflictRejections = 0;
+
+  /// When non-null, the NEXT `kind: CLEAR` preview answers clean (no
+  /// conflicts) and THEN this row becomes a live conflict — "a booking
+  /// appeared right after the clean preview". Consumed once.
+  List<Map<String, dynamic>>? conflictAppearsAfterNextClearPreview;
+
+  /// The `cancelOverlapping` query flag of EVERY `DELETE /overrides/{date}`
+  /// call, in order (`false` when the param was absent).
+  final List<bool> clearOverrideCancelFlags = <bool>[];
+
+  /// `DELETE /overrides/{date}?cancelOverlapping=true` calls made while
+  /// [conflictPreviewRows] was non-empty — the fake's stand-in for "the server
+  /// cleared the override AND declined every conflicting booking atomically"
+  /// (flips [bookingStatus] to `DECLINED`). Kept apart from
+  /// [overrideCancelOverlappingWrites] (the PUT counter) so each gate's
+  /// assertion stays about its own verb.
+  int clearCancelOverlappingWrites = 0;
+
+  /// Dates whose seeded effective-schedule entry the last DELETE rewrote back
+  /// to the weekly template (the model of "the reset restored the template").
+  final List<String> clearedOverrideDates = <String>[];
 
   // ── Internal helpers ───────────────────────────────────────────────────────
 
@@ -11097,6 +11208,45 @@ final class FakeBackend {
       );
     }
 
+    // DELETE /api/v1/masters/{masterId}/overrides/{date}[?cancelOverlapping=]
+    // (M583 / SCH-51 — «Повернути до графіка»). Reverts the date to the weekly
+    // template ([_applyClearedDay]); with `cancelOverlapping=true` and a
+    // non-empty [conflictPreviewRows] it also declines the conflicting booking
+    // (same single-fixture model as the PUT above).
+    for (final masterId in <String>[
+      'me',
+      'user-master-1',
+      'master-aaa',
+      'master-admin-target',
+    ]) {
+      _adapter.onRoute(
+        RegExp(
+          '/api/v1/masters/$masterId/overrides/'
+          r'\d{4}-\d{2}-\d{2}$',
+        ),
+        (server) => server.replyCallback(200, (req) {
+          clearOverrideCalls++;
+          final bool cancel =
+              _scalarQueryParam(req.queryParameters, 'cancelOverlapping') ==
+              'true';
+          clearOverrideCancelFlags.add(cancel);
+          if (cancel && conflictPreviewRows.isNotEmpty) {
+            clearCancelOverlappingWrites++;
+            bookingStatus = 'DECLINED';
+          }
+          final RegExpMatch? dm = RegExp(
+            r'(\d{4}-\d{2}-\d{2})$',
+          ).firstMatch(req.path);
+          if (dm != null) _applyClearedDay(dm.group(1)!);
+          return _okVoid;
+        }),
+        request: const Request(
+          method: RequestMethods.delete,
+          data: Matchers.any,
+        ),
+      );
+    }
+
     // POST /api/v1/masters/{masterId}/extra-hours/{date}/add (B561, M559) —
     // adds extra hours on top of the day's base schedule and answers the
     // updated `EffectiveDayResponse`. INTERVAL mode only (all the walk-in flow
@@ -11195,9 +11345,27 @@ final class FakeBackend {
           previewConflictsCalls++;
           lastConflictQueryBody = _decodeBody(req.data);
           conflictQueryBodies.add(lastConflictQueryBody!);
+          // M583: a `kind: CLEAR` preview (reset to template) re-asked after
+          // the booking was declined reports nothing — the server only lists
+          // CONFIRMED bookings. SAVE-kind previews keep the static rows.
+          final List<Map<String, dynamic>> rows =
+              lastConflictQueryBody?['kind'] == 'CLEAR' &&
+                  bookingStatus != 'CONFIRMED'
+              ? const <Map<String, dynamic>>[]
+              : conflictPreviewRows;
+          final List<Map<String, dynamic>>? late =
+              lastConflictQueryBody?['kind'] == 'CLEAR'
+              ? conflictAppearsAfterNextClearPreview
+              : null;
+          if (late != null) {
+            // This answer stays clean; the booking lands right after it.
+            conflictAppearsAfterNextClearPreview = null;
+            conflictPreviewRows = late;
+            bookingStatus = 'CONFIRMED';
+          }
           return _ok(<String, dynamic>{
-            'conflicts': conflictPreviewRows,
-            'totalCount': conflictPreviewRows.length,
+            'conflicts': rows,
+            'totalCount': rows.length,
             'truncated': false,
             'scanTruncated': false,
           });

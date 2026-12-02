@@ -160,7 +160,19 @@ class _FakeScheduleRepository implements ScheduleRepository {
   }) async => override;
 
   @override
-  Future<void> clearOverride(DateTime date) async {}
+  Future<void> clearOverride(
+    DateTime date, {
+    bool cancelOverlapping = false,
+  }) async {}
+
+  @override
+  Future<OverrideConflictCheck> previewClearConflicts(DateTime date) async =>
+      const OverrideConflictCheck(
+        conflicts: <OverrideConflict>[],
+        totalCount: 0,
+        truncated: false,
+        scanTruncated: false,
+      );
 
   @override
   Future<OverrideConflictCheck> previewConflicts(ScheduleOverride span) async =>

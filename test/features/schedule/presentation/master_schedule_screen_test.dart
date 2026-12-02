@@ -467,9 +467,21 @@ class _StatefulFakeScheduleRepository implements ScheduleRepository {
   }
 
   @override
-  Future<void> clearOverride(DateTime date) async {
+  Future<void> clearOverride(
+    DateTime date, {
+    bool cancelOverlapping = false,
+  }) async {
     _effective.remove(_dateOnly(date));
   }
+
+  @override
+  Future<OverrideConflictCheck> previewClearConflicts(DateTime date) async =>
+      const OverrideConflictCheck(
+        conflicts: <OverrideConflict>[],
+        totalCount: 0,
+        truncated: false,
+        scanTruncated: false,
+      );
 
   @override
   Future<OverrideConflictCheck> previewConflicts(ScheduleOverride span) async =>
@@ -568,7 +580,19 @@ class _CountingRangeScheduleRepository implements ScheduleRepository {
   }) async => override;
 
   @override
-  Future<void> clearOverride(DateTime date) async {}
+  Future<void> clearOverride(
+    DateTime date, {
+    bool cancelOverlapping = false,
+  }) async {}
+
+  @override
+  Future<OverrideConflictCheck> previewClearConflicts(DateTime date) async =>
+      const OverrideConflictCheck(
+        conflicts: <OverrideConflict>[],
+        totalCount: 0,
+        truncated: false,
+        scanTruncated: false,
+      );
 
   @override
   Future<OverrideConflictCheck> previewConflicts(ScheduleOverride span) async =>
@@ -725,9 +749,21 @@ class _CompleterScheduleRepository implements ScheduleRepository {
   }
 
   @override
-  Future<void> clearOverride(DateTime date) async {
+  Future<void> clearOverride(
+    DateTime date, {
+    bool cancelOverlapping = false,
+  }) async {
     _saved = false;
   }
+
+  @override
+  Future<OverrideConflictCheck> previewClearConflicts(DateTime date) async =>
+      const OverrideConflictCheck(
+        conflicts: <OverrideConflict>[],
+        totalCount: 0,
+        truncated: false,
+        scanTruncated: false,
+      );
 
   @override
   Future<OverrideConflictCheck> previewConflicts(ScheduleOverride span) async =>
@@ -1408,7 +1444,19 @@ class _MutableDiscreteRepository implements ScheduleRepository {
   }) async => override;
 
   @override
-  Future<void> clearOverride(DateTime date) async {}
+  Future<void> clearOverride(
+    DateTime date, {
+    bool cancelOverlapping = false,
+  }) async {}
+
+  @override
+  Future<OverrideConflictCheck> previewClearConflicts(DateTime date) async =>
+      const OverrideConflictCheck(
+        conflicts: <OverrideConflict>[],
+        totalCount: 0,
+        truncated: false,
+        scanTruncated: false,
+      );
 
   @override
   Future<OverrideConflictCheck> previewConflicts(ScheduleOverride span) async =>

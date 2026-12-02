@@ -13,6 +13,9 @@ const OverrideConflictQueryRequestKindEnum
     _$overrideConflictQueryRequestKindEnum_CUSTOM_HOURS =
     const OverrideConflictQueryRequestKindEnum._('CUSTOM_HOURS');
 const OverrideConflictQueryRequestKindEnum
+    _$overrideConflictQueryRequestKindEnum_CLEAR =
+    const OverrideConflictQueryRequestKindEnum._('CLEAR');
+const OverrideConflictQueryRequestKindEnum
     _$overrideConflictQueryRequestKindEnum_unknownDefaultOpenApi =
     const OverrideConflictQueryRequestKindEnum._('unknownDefaultOpenApi');
 
@@ -23,6 +26,8 @@ OverrideConflictQueryRequestKindEnum
       return _$overrideConflictQueryRequestKindEnum_DAY_OFF;
     case 'CUSTOM_HOURS':
       return _$overrideConflictQueryRequestKindEnum_CUSTOM_HOURS;
+    case 'CLEAR':
+      return _$overrideConflictQueryRequestKindEnum_CLEAR;
     case 'unknownDefaultOpenApi':
       return _$overrideConflictQueryRequestKindEnum_unknownDefaultOpenApi;
     default:
@@ -35,6 +40,7 @@ final BuiltSet<OverrideConflictQueryRequestKindEnum>
         OverrideConflictQueryRequestKindEnum>(const <OverrideConflictQueryRequestKindEnum>[
   _$overrideConflictQueryRequestKindEnum_DAY_OFF,
   _$overrideConflictQueryRequestKindEnum_CUSTOM_HOURS,
+  _$overrideConflictQueryRequestKindEnum_CLEAR,
   _$overrideConflictQueryRequestKindEnum_unknownDefaultOpenApi,
 ]);
 
@@ -82,11 +88,13 @@ class _$OverrideConflictQueryRequestKindEnumSerializer
   static const Map<String, Object> _toWire = const <String, Object>{
     'DAY_OFF': 'DAY_OFF',
     'CUSTOM_HOURS': 'CUSTOM_HOURS',
+    'CLEAR': 'CLEAR',
     'unknownDefaultOpenApi': 'unknown_default_open_api',
   };
   static const Map<Object, String> _fromWire = const <Object, String>{
     'DAY_OFF': 'DAY_OFF',
     'CUSTOM_HOURS': 'CUSTOM_HOURS',
+    'CLEAR': 'CLEAR',
     'unknown_default_open_api': 'unknownDefaultOpenApi',
   };
 

@@ -2509,6 +2509,17 @@
   "@scheduleOverrideDelete": {
     "description": "Action to clear an existing per-date override and revert the date to the recurring weekly template (Phase 15.4)."
   },
+  "scheduleOverrideIsCustom": "Окремі години на цей день (не за шаблоном)",
+  "@scheduleOverrideIsCustom": {
+    "description": "M583 / SCH-55 — header line in the per-date sheet when the date carries its own override (hours differ from the weekly template)."
+  },
+  "scheduleOverrideTemplateHours": "За шаблоном: {hours}",
+  "@scheduleOverrideTemplateHours": {
+    "description": "M583 / SCH-55 — comparison line under scheduleOverrideIsCustom: the weekly template's hours for that weekday. {hours} is e.g. '10:00–18:00', a list of start times, or the closed label.",
+    "placeholders": {
+      "hours": { "type": "String", "example": "10:00–18:00" }
+    }
+  },
   "scheduleOverrideClearedSnack": "Перевизначення видалено",
   "@scheduleOverrideClearedSnack": {
     "description": "Confirmation snackbar after clearing a per-date override (Phase 15.4)."

@@ -273,11 +273,29 @@ class OverridesNotifier extends _$OverridesNotifier {
     });
   }
 
+  /// Read-only preview (SCH-51, `kind: CLEAR`) of the CONFIRMED bookings that
+  /// resetting [date] to the weekly template would leave without availability.
+  /// Like [checkConflicts]: does not touch [state]; a thrown [Failure]
+  /// propagates directly so the caller can show a retryable check-error.
+  Future<OverrideConflictCheck> checkClearConflicts(DateTime date) {
+    if (kDebugMode) {
+      log('checkClearConflicts for date=$date', name: _tag, level: 800);
+    }
+    return _repo.previewClearConflicts(date);
+  }
+
   /// Clears the override on [date] and reloads this range. As with
   /// [putOverride], the effective-schedule notifier watches this provider, so
   /// the reload propagates to a fresh effective-schedule fetch automatically.
-  Future<void> clearOverride(DateTime date) =>
-      _mutate('clearOverride', () => _repo.clearOverride(date));
+  ///
+  /// [cancelOverlapping] forwards the SCH-51 consent flag — default `false`,
+  /// so a caller that never previews gets the pre-existing behaviour. Pass
+  /// `true` only after the master confirms the conflict dialog for THIS date.
+  Future<void> clearOverride(DateTime date, {bool cancelOverlapping = false}) =>
+      _mutate(
+        'clearOverride',
+        () => _repo.clearOverride(date, cancelOverlapping: cancelOverlapping),
+      );
 
   /// Throws [ValidationFailure] when [override] is an EXPLICIT_TIMES custom
   /// override whose discrete times are empty / misaligned — a working custom
