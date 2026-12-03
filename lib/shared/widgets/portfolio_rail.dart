@@ -548,7 +548,7 @@ class _TileRemoveBadge extends StatelessWidget {
               decoration: BoxDecoration(
                 color: BrandColors.white,
                 shape: BoxShape.circle,
-                boxShadow: _kTileLift,
+                boxShadow: VelvetShadows.borderedButton,
               ),
               child: const Icon(
                 Icons.close_rounded,
@@ -562,17 +562,6 @@ class _TileRemoveBadge extends StatelessWidget {
     );
   }
 }
-
-/// The gradient photo tile's lift (also the remove badge's). ONE non-offset,
-/// alpha-attenuated shadow: the former opaque `Offset(±2, ±2)` light/dark
-/// pair painted hard corner squares on Impeller-GLES (the background showed
-/// at the tile corners; Skia — hence goldens — cannot see it).
-final List<BoxShadow> _kTileLift = <BoxShadow>[
-  BoxShadow(
-    color: BrandColors.shadowDarkButton.withValues(alpha: 0.45),
-    blurRadius: 5,
-  ),
-];
 
 /// One square portfolio tile, radius 0, no shell or shadow.
 ///

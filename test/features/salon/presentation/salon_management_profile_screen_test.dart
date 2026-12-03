@@ -2065,15 +2065,15 @@ void main() {
 
         expect(repo.salonPortfolioReads, isNotEmpty);
         expect(repo.salonPortfolioReads, everyElement(_stubSalon.id));
+        // The rail is a lazy full-bleed row (3 tiles per width): tiles beyond
+        // the build window only exist once the row is dragged to them.
         expect(
-          tester
-              .widgetList<PortfolioTile>(find.byType(PortfolioTile))
-              .map((PortfolioTile t) => t.imageUrl),
+          await _collectPortfolioTileUrls(
+            tester,
+            until: find.byKey(Key('portfolio-photo-${salonPhotos.last.id}')),
+          ),
           salonPhotos.map((PortfolioPhoto p) => p.url),
         );
-        for (final PortfolioPhoto p in salonPhotos) {
-          expect(find.byKey(Key('portfolio-photo-${p.id}')), findsOneWidget);
-        }
       });
     }
 
@@ -2151,7 +2151,13 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byKey(const Key('portfolio-rail-error')), findsNothing);
-      expect(find.byType(PortfolioTile), findsNWidgets(3));
+      expect(
+        await _collectPortfolioTileUrls(
+          tester,
+          until: find.byKey(Key('portfolio-photo-${salonPhotos.last.id}')),
+        ),
+        salonPhotos.map((PortfolioPhoto p) => p.url),
+      );
     });
 
     testWidgets(
@@ -2938,4 +2944,40 @@ class _FlakyPortfolioSalonRepository extends FakeSalonRepository {
     }
     return super.getSalonPortfolio(salonId);
   }
+}
+
+/// Drags the portfolio rail's own horizontal [Scrollable] until [until] is
+/// built, returning every distinct tile image URL seen on the way, in
+/// first-seen order. The rail is a lazy row, so a bare `find.byType` only sees
+/// the tiles inside its build window.
+Future<List<String?>> _collectPortfolioTileUrls(
+  WidgetTester tester, {
+  required Finder until,
+}) async {
+  final Finder rail = find.byType(PortfolioRail);
+  await tester.ensureVisible(rail);
+  await tester.pumpAndSettle();
+  final Finder scrollable = find.descendant(
+    of: rail,
+    matching: find.byWidgetPredicate(
+      (Widget w) => w is Scrollable && w.axis == Axis.horizontal,
+    ),
+  );
+  final List<String?> urls = <String?>[];
+  void collect() {
+    for (final PortfolioTile t in tester.widgetList<PortfolioTile>(
+      find.descendant(of: rail, matching: find.byType(PortfolioTile)),
+    )) {
+      if (!urls.contains(t.imageUrl)) urls.add(t.imageUrl);
+    }
+  }
+
+  collect();
+  for (int i = 0; i < 20 && until.evaluate().isEmpty; i++) {
+    await tester.drag(scrollable, const Offset(-120, 0));
+    await tester.pumpAndSettle();
+    collect();
+  }
+  expect(until, findsOneWidget, reason: 'the rail scrolled to the target');
+  return urls;
 }
