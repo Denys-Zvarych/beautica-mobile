@@ -7,6 +7,8 @@
 // on success it invalidates the effective-schedule cache so a watched window
 // re-fetches; a failed save becomes AsyncError and performs NO invalidation.
 
+import 'dart:async';
+
 import 'package:beautica_mobile/core/errors/failures.dart';
 import 'package:beautica_mobile/features/schedule/data/schedule_repository.dart';
 import 'package:beautica_mobile/features/schedule/data/schedule_repository_provider.dart';
@@ -14,6 +16,7 @@ import 'package:beautica_mobile/features/schedule/domain/schedule_model.dart';
 import 'package:beautica_mobile/features/schedule/domain/schedule_scope.dart';
 import 'package:beautica_mobile/features/schedule/domain/weekly_schedule.dart';
 import 'package:beautica_mobile/features/schedule/presentation/effective_schedule_notifier.dart';
+import 'package:beautica_mobile/features/schedule/presentation/overrides_revision_provider.dart';
 import 'package:beautica_mobile/features/schedule/presentation/schedule_range.dart';
 import 'package:beautica_mobile/features/schedule/presentation/weekly_schedule_notifier.dart';
 import 'package:flutter/material.dart' show TimeOfDay;
@@ -183,6 +186,139 @@ void main() {
       verify(() => repo.effectiveSchedule(any(), any())).called(2);
     },
   );
+
+  // M584 perf — a template DELETE bumps the overrides revision for the deleted
+  // template's range (open-ended → 9999-12-31 sentinel), through the same path
+  // as save, so a surviving effective window refetches instead of short-
+  // circuiting to stale days.
+  test('delete bumps the overrides revision for the deleted range and a '
+      'cached effective window refetches', () async {
+    var loadCount = 0;
+    when(() => repo.listWeeklySchedules()).thenAnswer((_) async {
+      loadCount++;
+      return loadCount == 1
+          ? <WeeklySchedule>[_schedule(id: 's1')]
+          : <WeeklySchedule>[];
+    });
+    when(() => repo.deleteWeeklySchedule(any())).thenAnswer((_) async {});
+    when(
+      () => repo.effectiveSchedule(any(), any()),
+    ).thenAnswer((_) async => <EffectiveDay>[]);
+    when(
+      () => repo.listOverrides(any(), any()),
+    ).thenAnswer((_) async => const <ScheduleOverride>[]);
+
+    final container = makeContainer();
+    final range = ScheduleRange(
+      from: DateTime(2026, 6, 1),
+      to: DateTime(2026, 6, 30),
+    );
+    final sub = container.listen(
+      effectiveScheduleProvider(scope, range),
+      (_, _) {},
+      fireImmediately: true,
+    );
+    addTearDown(sub.close);
+    final revSub = container.listen(
+      overridesRevisionProvider(scope),
+      (_, _) {},
+    );
+    addTearDown(revSub.close);
+    await container.read(effectiveScheduleProvider(scope, range).future);
+    await container.read(weeklyScheduleProvider(scope).future);
+    expect(revSub.read().writtenRange, isNull);
+
+    await container.read(weeklyScheduleProvider(scope).notifier).delete('s1');
+    await container.read(effectiveScheduleProvider(scope, range).future);
+
+    final written = revSub.read().writtenRange;
+    expect(written?.from, DateTime(2026, 6, 1));
+    expect(written?.to, DateTime(9999, 12, 31));
+    verify(() => repo.effectiveSchedule(any(), any())).called(2);
+  });
+
+  // M584 perf P1 — a template save invalidates + re-reads every live window AND
+  // bumps the overrides revision; those two must coalesce so each live window
+  // is fetched exactly ONCE after the save (not once per mechanism).
+  // NOTE: mutation-probed — restoring the old bump-after-sweep order does NOT
+  // change the repo-call count (Riverpod drops the superseded build before its
+  // fetch), watched or pinned-but-unwatched, held in flight or not. This pins
+  // the observable contract (one post-save call per window, also mid-flight),
+  // not the ordering itself.
+  test('save refetches EACH live effective window exactly once (invalidate + '
+      'revision bump coalesce)', () async {
+    when(
+      () => repo.listWeeklySchedules(),
+    ).thenAnswer((_) async => <WeeklySchedule>[]);
+    when(
+      () => repo.upsertWeeklySchedule(
+        any(),
+        scheduleId: any(named: 'scheduleId'),
+      ),
+    ).thenAnswer((_) async => _schedule(id: 's1'));
+    final Map<DateTime, int> fetchesByFrom = <DateTime, int>{};
+    // After the save, every effective fetch is held IN FLIGHT on this gate, so
+    // a second (bump-triggered) rebuild lands while the first instance is still
+    // loading — the exact window in which bump-after-sweep double-fetched.
+    final Completer<void> gate = Completer<void>();
+    bool hold = false;
+    when(() => repo.effectiveSchedule(any(), any())).thenAnswer((inv) async {
+      final DateTime from = inv.positionalArguments[0] as DateTime;
+      fetchesByFrom[from] = (fetchesByFrom[from] ?? 0) + 1;
+      if (hold) await gate.future;
+      return <EffectiveDay>[];
+    });
+    // Real-world latency: overrides resolve AFTER the save's sync section, so
+    // an in-flight rebuild can reach the effective fetch before a second
+    // (bump-triggered) rebuild supersedes it.
+    when(() => repo.listOverrides(any(), any())).thenAnswer((_) async {
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+      return const <ScheduleOverride>[];
+    });
+
+    final container = makeContainer();
+    final ranges = <ScheduleRange>[
+      ScheduleRange(from: DateTime(2026, 6, 1), to: DateTime(2026, 6, 30)),
+      ScheduleRange(from: DateTime(2026, 7, 1), to: DateTime(2026, 7, 31)),
+    ];
+    for (final ScheduleRange r in ranges) {
+      final sub = container.listen(
+        effectiveScheduleProvider(scope, r),
+        (_, _) {},
+        fireImmediately: true,
+      );
+      addTearDown(sub.close);
+      await container.read(effectiveScheduleProvider(scope, r).future);
+    }
+    expect(fetchesByFrom.values, everyElement(1));
+
+    await container.read(weeklyScheduleProvider(scope).future);
+    hold = true;
+    // Open-ended template from 2026-06-01: overlaps both windows.
+    await container
+        .read(weeklyScheduleProvider(scope).notifier)
+        .save(_schedule());
+    // Let every rebuild (incl. a superseding one) run while the first
+    // post-save fetch is still in flight.
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    expect(
+      fetchesByFrom.values,
+      everyElement(2),
+      reason: 'while held in flight: initial + exactly ONE post-save call',
+    );
+    gate.complete();
+    for (final ScheduleRange r in ranges) {
+      await container.read(effectiveScheduleProvider(scope, r).future);
+    }
+    await Future<void>.delayed(Duration.zero);
+
+    expect(fetchesByFrom.length, 2);
+    expect(
+      fetchesByFrom.values,
+      everyElement(2),
+      reason: 'one initial fetch + exactly ONE post-save fetch per window',
+    );
+  });
 
   // ITEM 6 (this track) — pins `_invalidateEffectiveScheduleWindows`'s (FIX D)
   // candidate-set bound, the schedule-side counterpart to the booking/review

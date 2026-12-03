@@ -124,7 +124,12 @@ _MockScheduleRepository _happyRepo() {
   ).thenAnswer(
     (inv) async => inv.positionalArguments.first as ScheduleOverride,
   );
-  when(() => repo.clearOverride(any())).thenAnswer((_) async {});
+  when(
+    () => repo.clearOverride(
+      any(),
+      cancelOverlapping: any(named: 'cancelOverlapping'),
+    ),
+  ).thenAnswer((_) async {});
   return repo;
 }
 
@@ -229,6 +234,11 @@ void main() {
             'the revert-to-template action must be absent even though '
             'hasExistingOverride is true',
       );
+      expect(
+        find.byKey(const Key('override-custom-day-notice')),
+        findsNothing,
+        reason: 'M583: the custom-day notice is part of the editable body',
+      );
 
       verifyNever(
         () => repo.putOverride(
@@ -236,7 +246,12 @@ void main() {
           cancelOverlapping: any(named: 'cancelOverlapping'),
         ),
       );
-      verifyNever(() => repo.clearOverride(any()));
+      verifyNever(
+        () => repo.clearOverride(
+          any(),
+          cancelOverlapping: any(named: 'cancelOverlapping'),
+        ),
+      );
     });
   });
 
@@ -325,7 +340,12 @@ void main() {
         await tester.tap(find.byKey(const Key('override-delete')));
         await tester.pump();
 
-        verifyNever(() => repo.clearOverride(any()));
+        verifyNever(
+          () => repo.clearOverride(
+            any(),
+            cancelOverlapping: any(named: 'cancelOverlapping'),
+          ),
+        );
       },
     );
   });

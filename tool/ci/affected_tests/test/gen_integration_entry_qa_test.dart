@@ -110,7 +110,7 @@ void main() {
 
     test('exactly ${gen.maxSelectedTests} tests -> selected; one more -> '
         'parts (count/tests reset to 0)', () {
-      expect(gen.maxSelectedTests, 85);
+      expect(gen.maxSelectedTests, 97);
       const cap = gen.maxSelectedTests;
       expect(withTests({'x1': cap - 4, 'x2': 4}).entry, 'selected');
       expect(withTests({'x1': cap - 4, 'x2': 5}), (

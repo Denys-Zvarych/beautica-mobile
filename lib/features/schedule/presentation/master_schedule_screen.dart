@@ -37,6 +37,7 @@ import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
 import 'package:beautica_mobile/features/booking/application/booking_calendar_invalidation.dart'
     show invalidateBookingsWeekCovering;
+import 'package:beautica_mobile/features/booking/application/booked_days_notifier.dart';
 import 'package:beautica_mobile/features/booking/application/bookings_day_notifier.dart';
 import 'package:beautica_mobile/features/booking/domain/booking.dart';
 import 'package:beautica_mobile/features/booking/domain/booking_status.dart';
@@ -46,6 +47,7 @@ import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/role_home.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/formatters/uk_calendar.dart';
+import 'package:beautica_mobile/shared/formatters/api_date.dart' show dateOnly;
 import 'package:beautica_mobile/shared/time/kyiv_day.dart';
 import 'package:beautica_mobile/shared/widgets/velvet_bottom_nav_bar.dart';
 import 'package:beautica_mobile/shared/widgets/velvet_top_bar.dart';
@@ -186,7 +188,8 @@ BookingsDayQuery? scheduleBookingsQueryFor(ScheduleScope scope, DateTime day) =>
         ),
     };
 
-class _MasterScheduleScreenState extends ConsumerState<MasterScheduleScreen> {
+class _MasterScheduleScreenState extends ConsumerState<MasterScheduleScreen>
+    with WidgetsBindingObserver {
   static const _tag = 'feature.schedule.masterschedule';
 
   /// Capitalized weekday abbreviations for the week-strip / weekly-pill
@@ -237,6 +240,56 @@ class _MasterScheduleScreenState extends ConsumerState<MasterScheduleScreen> {
   void initState() {
     super.initState();
     _providerClock = ref.read(clockProvider);
+    WidgetsBinding.instance.addObserver(this);
+    // Re-entry: the booked-days set is keepAlive (30 min), so a set cached by
+    // another screen may predate a booking made elsewhere. Refresh it once
+    // after the first frame — only when it already exists, so a cold mount
+    // (whose first watch fetches fresh) never double-fetches.
+    final ScheduleScope entryScope =
+        widget.scope ?? ref.read(ownScheduleScopeProvider);
+    final bool cached = _bookedDaysExists(entryScope);
+    if (cached) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _invalidateBookedDays(entryScope);
+      });
+    }
+  }
+
+  /// Last scope [build] resolved — what the resume hook refreshes.
+  ScheduleScope? _lastScope;
+
+  bool _bookedDaysExists(ScheduleScope scope) => switch (scope) {
+    OwnScheduleScope() => ref.exists(bookedDaysProvider),
+    SalonMasterScheduleScope(:final String salonId) => ref.exists(
+      salonBookedDaysProvider(salonId),
+    ),
+  };
+
+  /// Existence-changing bookings elsewhere never reach the keepAlive
+  /// booked-days set on their own (see `booked_days_notifier.dart`), so this
+  /// screen re-pulls it on pull-to-refresh, re-entry and app resume.
+  void _invalidateBookedDays(ScheduleScope scope) {
+    switch (scope) {
+      case OwnScheduleScope():
+        ref.invalidate(bookedDaysProvider);
+      case SalonMasterScheduleScope(:final String salonId):
+        ref.invalidate(salonBookedDaysProvider(salonId));
+    }
+  }
+
+  Future<Set<DateTime>> _bookedDaysFuture(ScheduleScope scope) =>
+      switch (scope) {
+        OwnScheduleScope() => ref.read(bookedDaysProvider.future),
+        SalonMasterScheduleScope(:final String salonId) => ref.read(
+          salonBookedDaysProvider(salonId).future,
+        ),
+      };
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed || !mounted) return;
+    final ScheduleScope? scope = _lastScope;
+    if (scope != null) _invalidateBookedDays(scope);
   }
 
   /// The date the calendar opens on: [MasterScheduleScreen.initialDate] when
@@ -302,6 +355,7 @@ class _MasterScheduleScreenState extends ConsumerState<MasterScheduleScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _selected.dispose();
     super.dispose();
   }
@@ -594,6 +648,7 @@ class _MasterScheduleScreenState extends ConsumerState<MasterScheduleScreen> {
     // every provider below at the chosen salon master instead of "me".
     final ScheduleScope scope =
         widget.scope ?? ref.watch(ownScheduleScopeProvider);
+    _lastScope = scope;
     final editable = ref.watch(scheduleEditableProvider(scope));
     final asyncDays = ref.watch(effectiveScheduleProvider(scope, _range));
     // The global "has the master published ANY schedule?" signal. Watched
@@ -877,6 +932,9 @@ class _MasterScheduleScreenState extends ConsumerState<MasterScheduleScreen> {
         // keepalive-safe: AppRefreshIndicator.onRefresh — pre-existing invalidate-then-immediate-read idiom (self-key, invalidate followed by ref.read(...future) at line 686); predates this track, left alone per instruction. Line renumbered from 648 (Phase 309/310 D4/D2 inserted code earlier in build(), a net +34 lines, not +32); site and reasoning unchanged.
         ref.invalidate(effectiveScheduleProvider(scope, _range));
         ref.invalidate(weeklyScheduleProvider(scope));
+        // Week-strip dots: the keepAlive booked-days set (see
+        // [_invalidateBookedDays]).
+        _invalidateBookedDays(scope);
         // Booked-slots overlay (2026-10-30): refresh the selected day's
         // bookings too, so a booking made since the day was cached appears.
         // `.fetchKey`, not the overlay query itself (mobile-perf P1): on the
@@ -903,6 +961,7 @@ class _MasterScheduleScreenState extends ConsumerState<MasterScheduleScreen> {
           await Future.wait([
             ref.read(effectiveScheduleProvider(scope, _range).future),
             ref.read(weeklyScheduleProvider(scope).future),
+            _bookedDaysFuture(scope),
             if (bookingsQuery != null)
               ref.read(bookingsDayProvider(bookingsQuery).future),
           ]);
@@ -1038,7 +1097,7 @@ class _MasterScheduleScreenState extends ConsumerState<MasterScheduleScreen> {
         children: <Widget>[
           _monthNavigator(l10n),
           const SizedBox(height: VelvetSpacing.md + 2),
-          _weekStrip(l10n, index),
+          _weekStrip(l10n, index, scope),
           const SizedBox(height: VelvetSpacing.md),
           const Divider(height: 1, color: BrandColors.faint),
           const SizedBox(height: VelvetSpacing.md),
@@ -1075,6 +1134,10 @@ class _MasterScheduleScreenState extends ConsumerState<MasterScheduleScreen> {
               final bool dayOff =
                   day.isMergedNonWorking &&
                   day.source != EffectiveSource.noSchedule;
+              final BookingsDayQuery? keptQuery = scheduleBookingsQueryFor(
+                scope,
+                day.date,
+              );
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
@@ -1087,12 +1150,26 @@ class _MasterScheduleScreenState extends ConsumerState<MasterScheduleScreen> {
                     weekdayFull: _weekdayFull(day.date),
                     onAddHours: _openTemplateEditor,
                     onDayOverride: () => _openDayOverride(day),
-                    bookingsQuery: scheduleBookingsQueryFor(scope, day.date),
+                    bookingsQuery: keptQuery,
                   ),
                   if (!dayOff) ...<Widget>[
                     const SizedBox(height: VelvetSpacing.lg),
                     _legendCard(l10n),
-                  ],
+                  ] else if (keptQuery != null)
+                    // A day off that keeps bookings shows the grid, so the
+                    // legend too (M584 rev. 2) — same predicate as the grid.
+                    Consumer(
+                      builder: (BuildContext context, WidgetRef ref, _) =>
+                          _watchKeptBookings(ref, keptQuery, day.date)
+                          ? Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: <Widget>[
+                                const SizedBox(height: VelvetSpacing.lg),
+                                _legendCard(l10n),
+                              ],
+                            )
+                          : const SizedBox.shrink(),
+                    ),
                 ],
               );
             },
@@ -1180,7 +1257,11 @@ class _MasterScheduleScreenState extends ConsumerState<MasterScheduleScreen> {
   // repaints only the two pills whose `selected` flag flips, never the whole
   // strip or the grid. The strip's static content (labels, override dots,
   // past styling) is captured once and reused across selection changes.
-  Widget _weekStrip(AppLocalizations l10n, _DayIndex index) {
+  Widget _weekStrip(
+    AppLocalizations l10n,
+    _DayIndex index,
+    ScheduleScope scope,
+  ) {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onHorizontalDragEnd: (DragEndDetails details) {
@@ -1212,11 +1293,19 @@ class _MasterScheduleScreenState extends ConsumerState<MasterScheduleScreen> {
                         // EXPLICIT_TIMES day (Phase 15.9) carries no intervals
                         // but is a working day — count it via [_isWorkingDay].
                         final bool working = _isWorkingDay(index.lookup(d));
-                        return ValueListenableBuilder<DateTime>(
-                          valueListenable: _selected,
-                          builder:
-                              (BuildContext context, DateTime selected, _) =>
-                                  WeekStripDay(
+                        // The «Заброньовано» dot (M584 rev. 2, SCH-56) is
+                        // resolved per cell; the selection listener stays the
+                        // innermost builder so a day tap still repaints only the
+                        // two pills whose `selected` flips.
+                        Widget cell(bool kept) =>
+                            ValueListenableBuilder<DateTime>(
+                              valueListenable: _selected,
+                              builder:
+                                  (
+                                    BuildContext context,
+                                    DateTime selected,
+                                    _,
+                                  ) => WeekStripDay(
                                     weekdayLabel: _weekdayCaptions[i],
                                     day: d.day,
                                     selected: _sameDate(d, selected),
@@ -1224,17 +1313,40 @@ class _MasterScheduleScreenState extends ConsumerState<MasterScheduleScreen> {
                                     inMonth: d.month == _visibleMonth.month,
                                     hasOverride: index.hasOverride(d),
                                     past: _isPast(d),
-                                    plainSemanticLabel: l10n.scheduleStripDay(
-                                      _weekdayCaptions[i],
-                                      d.day,
-                                    ),
-                                    pastSemanticLabel: l10n
-                                        .scheduleStripDayPast(
-                                          _weekdayCaptions[i],
-                                          d.day,
-                                        ),
+                                    hasKeptBookings: kept,
+                                    plainSemanticLabel: kept
+                                        ? l10n.scheduleStripDayHasBookings(
+                                            _weekdayCaptions[i],
+                                            d.day,
+                                          )
+                                        : l10n.scheduleStripDay(
+                                            _weekdayCaptions[i],
+                                            d.day,
+                                          ),
+                                    pastSemanticLabel: kept
+                                        ? l10n.scheduleStripDayPastHasBookings(
+                                            _weekdayCaptions[i],
+                                            d.day,
+                                          )
+                                        : l10n.scheduleStripDayPast(
+                                            _weekdayCaptions[i],
+                                            d.day,
+                                          ),
                                     onTap: () => _selectDate(d),
                                   ),
+                            );
+                        // Only NON-working days read bookings for the
+                        // dot (same family key as the day view, so selecting the
+                        // day reuses the fetch); working days never fetch. The
+                        // one-call booked-days set gates the per-day fetch (see
+                        // [_watchStripKept]).
+                        final BookingsDayQuery? keptQuery = working
+                            ? null
+                            : scheduleBookingsQueryFor(scope, d);
+                        if (keptQuery == null) return cell(false);
+                        return Consumer(
+                          builder: (BuildContext context, WidgetRef ref, _) =>
+                              cell(_watchStripKept(ref, scope, keptQuery, d)),
                         );
                       },
                     ),
@@ -1589,15 +1701,35 @@ class _SelectedDayView extends StatelessWidget {
     // A NO_SCHEDULE date that carries extras is a working date (SCH-47).
     final bool dayUnscheduled =
         day.source == EffectiveSource.noSchedule && day.extra == null;
+    final BookingsDayQuery? query = bookingsQuery;
+    // M584 rev. 2 (SCH-56): a day off / no-schedule day that keeps a CONFIRMED
+    // or COMPLETED booking shows the hour grid instead of the empty state. The
+    // watch is scoped to this subtree and only exists for those two kinds.
+    if ((dayOff || dayUnscheduled) && query != null) {
+      return Consumer(
+        builder: (BuildContext context, WidgetRef ref, _) => _content(
+          l10n,
+          dayUnscheduled,
+          _watchKeptBookings(ref, query, day.date),
+        ),
+      );
+    }
+    return _content(l10n, dayUnscheduled, false);
+  }
+
+  Widget _content(
+    AppLocalizations l10n,
+    bool dayUnscheduled,
+    bool keptBookings,
+  ) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
         _dayPanel(l10n),
         const SizedBox(height: VelvetSpacing.md + 2),
-        // NO_SCHEDULE → banner ONLY (no grid, no day-off state). The banner +
-        // CTA already communicate the unset state; the all-grey grid below it is
-        // redundant noise.
-        if (dayUnscheduled)
+        // NO_SCHEDULE → banner ONLY (no day-off state); with a kept booking the
+        // grid follows below it (M584 rev. 2, D5).
+        if (dayUnscheduled) ...<Widget>[
           NoScheduleBanner(
             message: wholeWeekUnscheduled
                 ? l10n.scheduleNoSchedulePeriod
@@ -1614,9 +1746,15 @@ class _SelectedDayView extends StatelessWidget {
             ctaLabel: l10n.scheduleAddHoursCta,
             // OQ-2: read-only viewers get the banner WITHOUT the CTA.
             onAddHours: editable && !isPast ? onAddHours : null,
-          )
-        // Settled day off → friendly empty state instead of the hour grid.
-        else if (dayOff)
+          ),
+          if (keptBookings) ...<Widget>[
+            const SizedBox(height: VelvetSpacing.md + 2),
+            RepaintBoundary(child: _bookedTimeGrid(l10n)),
+          ],
+        ]
+        // Settled day off → friendly empty state instead of the hour grid
+        // (unless a booking is kept on it — then the grid below).
+        else if (dayOff && !keptBookings)
           const _DayOffEmptyState()
         // Phase 15.9 — EXPLICIT_TIMES working day → render the discrete start
         // times as read-only chips (no continuous-availability grid; the day is
@@ -1965,3 +2103,50 @@ class _DiscreteTimesView extends StatelessWidget {
     );
   }
 }
+
+/// The week-strip dot for a non-working, non-past [date]: the one-call
+/// booked-days set (`bookedDaysProvider` / `salonBookedDaysProvider`, a
+/// SUPERSET of the CONFIRMED / COMPLETED rule — it also dots NOT_COMPLETED)
+/// gates the per-day fetch, so only days that have any booking pay for
+/// [_watchKeptBookings], which still applies the exact status rule. A day
+/// outside the booked-days window, or a failed booked-days call, falls back to
+/// the per-day fetch so the dot is never lost; while it loads the dot is off.
+bool _watchStripKept(
+  WidgetRef ref,
+  ScheduleScope scope,
+  BookingsDayQuery query,
+  DateTime date,
+) {
+  final DateTime day = dateOnly(date);
+  final DateTime today = kyivToday(ref.read(clockProvider));
+  final bool inWindow =
+      day.difference(today).inDays.abs() <= kBookedDaysSpanDays - 1;
+  bool? has(AsyncValue<Set<DateTime>> a) => switch (a) {
+    AsyncError<Set<DateTime>>() => null,
+    // `value` also carries the previous set while a refresh reloads, so the
+    // dot does not flicker off on pull-to-refresh / resume.
+    _ => a.value?.contains(day) ?? false,
+  };
+  final bool? gate = !inWindow
+      ? null
+      : switch (scope) {
+          OwnScheduleScope() => ref.watch(bookedDaysProvider.select(has)),
+          SalonMasterScheduleScope(:final String salonId) => ref.watch(
+            salonBookedDaysProvider(salonId).select(has),
+          ),
+        };
+  if (gate == false) return false;
+  return _watchKeptBookings(ref, query, date);
+}
+
+/// Whether [date] holds a grid-drawn (CONFIRMED / COMPLETED) booking for
+/// [query] — the one `select` shared by the selected-day view, its legend and
+/// the week-strip dot (M584 rev. 2, SCH-56). Loading / error read as `false`
+/// (no flash of the grid).
+bool _watchKeptBookings(WidgetRef ref, BookingsDayQuery query, DateTime date) =>
+    ref.watch(
+      bookingsDayProvider(query).select(
+        (AsyncValue<BookingsDayState> s) =>
+            hasGridBookings(date, s.value?.items ?? const <Booking>[]),
+      ),
+    );

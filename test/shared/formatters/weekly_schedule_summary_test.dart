@@ -399,4 +399,60 @@ void main() {
       expect(result, 'Пн–Вт · 09:00–20:00');
     });
   });
+
+  group('templateDayHoursText / templateDayLabel', () {
+    TemplateDay interval(List<WorkInterval> ivs) =>
+        TemplateDay(dayOfWeek: 1, label: 'd', intervals: ivs);
+    WorkInterval iv(int sh, int eh) => WorkInterval(
+      start: TimeOfDay(hour: sh, minute: 0),
+      end: TimeOfDay(hour: eh, minute: 0),
+    );
+
+    test('one interval', () {
+      final TemplateDay d = interval(<WorkInterval>[iv(9, 18)]);
+      expect(templateDayHoursText(d), '09:00–18:00');
+      expect(templateDayLabel(d), (
+        kind: TemplateDayKind.hours,
+        text: '09:00–18:00',
+      ));
+    });
+
+    test('several intervals are all shown', () {
+      final String? text = templateDayHoursText(
+        interval(<WorkInterval>[iv(9, 12), iv(14, 18)]),
+      );
+      expect(text, contains('09:00'));
+      expect(text, contains('12:00'));
+      expect(text, contains('14:00'));
+      expect(text, contains('18:00'));
+    });
+
+    test('discrete times: sorted, deduped, comma-joined', () {
+      final TemplateDay d = _explicitTimesDay(1, const <TimeOfDay>[
+        TimeOfDay(hour: 14, minute: 0),
+        TimeOfDay(hour: 10, minute: 0),
+        TimeOfDay(hour: 10, minute: 0),
+      ]);
+      expect(templateDayHoursText(d), '10:00, 14:00');
+      expect(templateDayLabel(d).kind, TemplateDayKind.hours);
+    });
+
+    test('discrete times with an empty list → null / dayOff', () {
+      final TemplateDay d = _explicitTimesDay(1, const <TimeOfDay>[]);
+      expect(templateDayHoursText(d), isNull);
+      expect(templateDayLabel(d), (kind: TemplateDayKind.dayOff, text: ''));
+    });
+
+    test('interval-mode working day with no intervals → null / dayOff', () {
+      final TemplateDay d = interval(const <WorkInterval>[]);
+      expect(templateDayHoursText(d), isNull);
+      expect(templateDayLabel(d).kind, TemplateDayKind.dayOff);
+    });
+
+    test('day off → null / dayOff; no day → unknown', () {
+      expect(templateDayHoursText(_dayOff(3)), isNull);
+      expect(templateDayLabel(_dayOff(3)).kind, TemplateDayKind.dayOff);
+      expect(templateDayLabel(null), (kind: TemplateDayKind.unknown, text: ''));
+    });
+  });
 }

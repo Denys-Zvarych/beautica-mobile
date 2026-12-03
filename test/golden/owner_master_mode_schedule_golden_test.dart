@@ -128,6 +128,7 @@ List<Object> _overrides() => <Object>[
   authProvider.overrideWith(_OwnerAuth.new),
   // Booked-slots overlay: pinned empty so this golden never reaches real Dio.
   stubBookingsDayOverride(),
+  stubSalonBookedDaysOverride(),
   effectiveScheduleProvider.overrideWith2((_) => _Days()),
   weeklyScheduleProvider.overrideWith2((_) => _Weekly()),
   mySalonsProvider.overrideWith(_MySalons.new),

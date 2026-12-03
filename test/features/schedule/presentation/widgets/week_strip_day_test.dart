@@ -25,6 +25,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
 import 'package:beautica_mobile/features/schedule/presentation/widgets/schedule_widgets.dart';
+import 'package:beautica_mobile/features/schedule/presentation/widgets/slot_colors.dart';
 
 /// Fixed day number for the pumped cell; reused by [_numberColor] to locate
 /// the day-number [Text] by its `data`.
@@ -43,6 +44,7 @@ Future<void> _pumpDay(
   bool inMonth = true,
   bool past = false,
   bool hasOverride = false,
+  bool? hasKeptBookings,
 }) async {
   await tester.pumpWidget(
     MaterialApp(
@@ -56,6 +58,8 @@ Future<void> _pumpDay(
             inMonth: inMonth,
             past: past,
             hasOverride: hasOverride,
+            // `null` → the parameter is omitted, proving the additive default.
+            hasKeptBookings: hasKeptBookings ?? false,
             onTap: () {},
             pastSemanticLabel: 'Пн 13, минулий день',
             plainSemanticLabel: 'Пн 13',
@@ -119,6 +123,7 @@ Color? _dotColor(WidgetTester tester) {
 }
 
 void main() {
+  _keptBookingsTests();
   group('WeekStripDay disc decoration', () {
     testWidgets(
       'working & not selected → camel circle: fill accent α0.32 with a border',
@@ -285,5 +290,41 @@ void main() {
         expect(_dotColor(tester), BrandColors.accentDeep);
       },
     );
+  });
+}
+
+// M584 rev. 2 (SCH-56): `hasKeptBookings` (additive, default false) paints the
+// under-number dot in the «Заброньовано» colour on a NON-selected day.
+void _keptBookingsTests() {
+  group('WeekStripDay hasKeptBookings dot', () {
+    testWidgets('default (false) renders as before: transparent when not '
+        'selected', (tester) async {
+      await _pumpDay(tester, working: false, selected: false);
+      expect(_dotColor(tester), Colors.transparent);
+    });
+
+    testWidgets('true + not selected → SlotState.booked.accent dot', (
+      tester,
+    ) async {
+      await _pumpDay(
+        tester,
+        working: false,
+        selected: false,
+        hasKeptBookings: true,
+      );
+      expect(_dotColor(tester), SlotState.booked.accent);
+    });
+
+    testWidgets('true + selected → accentDeep (selection wins)', (
+      tester,
+    ) async {
+      await _pumpDay(
+        tester,
+        working: false,
+        selected: true,
+        hasKeptBookings: true,
+      );
+      expect(_dotColor(tester), BrandColors.accentDeep);
+    });
   });
 }

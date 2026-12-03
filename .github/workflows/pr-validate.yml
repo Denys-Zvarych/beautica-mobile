@@ -1015,6 +1015,7 @@ jobs:
           distribution: 'temurin'
 
       - name: Set up Flutter, pub get, codegen
+        id: flutter-setup
         uses: ./.github/actions/flutter-setup
 
       # Phase 566 L6a: RESTORE only (the integration key); the shard save stays non-PR.
@@ -1026,7 +1027,7 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: gradle-it-${{ runner.os }}-${{ hashFiles('android/**/*.gradle*', 'android/gradle.properties', 'android/gradle/wrapper/gradle-wrapper.properties', 'pubspec.lock') }}
+          key: gradle-it-${{ runner.os }}-flutter${{ steps.flutter-setup.outputs.flutter-version }}-${{ hashFiles('android/**/*.gradle*', 'android/gradle.properties', 'android/gradle/wrapper/gradle-wrapper.properties', 'pubspec.lock') }}
           restore-keys: |
             gradle-it-${{ runner.os }}-
 
@@ -1361,6 +1362,7 @@ jobs:
       # Audit S-L4: the ONE shared Flutter + pub get + build_runner setup.
       - name: Set up Flutter, pub get, codegen
         if: needs.plan.outputs.mode == 'selective'
+        id: flutter-setup
         uses: ./.github/actions/flutter-setup
 
       # Phase 401 (selective PRs only). The plan job's lists; the generator and
@@ -1410,7 +1412,7 @@ jobs:
           echo "trusted/ = $got"
 
       # entry=selected only after a clean trusted generator run; else `parts` = the shards (400 D7).
-      # S1/S3 hardening; cap = one shard (19 flows / 85 tests), else the shards;
+      # S1/S3 hardening; cap = one shard (19 flows / 97 tests), else the shards;
       # bound = clamp(480 + 20 * tests, 600, 1500) s (the APK is pre-built; 1500 = the shard bound).
       # why: docs/ci/emulator-integration.md#choose-entry
       - name: Choose integration entry (selected flows or the full suite)
@@ -1435,7 +1437,7 @@ jobs:
               c="$(printf '%s\n' "$out" | sed -n 's/^count=//p')"
               n="$(printf '%s\n' "$out" | sed -n 's/^tests=//p')"
               if [[ "$c" =~ ^[0-9]+$ ]] && [ "$c" -ge 1 ] && [ "$c" -le 19 ] &&
-                 [[ "$n" =~ ^[0-9]+$ ]] && [ "$n" -ge 1 ] && [ "$n" -le 85 ]; then
+                 [[ "$n" =~ ^[0-9]+$ ]] && [ "$n" -ge 1 ] && [ "$n" -le 97 ]; then
                 entry=selected; count="$c"; tests="$n"
               fi
             fi
@@ -1514,7 +1516,7 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: gradle-it-${{ runner.os }}-${{ hashFiles('android/**/*.gradle*', 'android/gradle.properties', 'android/gradle/wrapper/gradle-wrapper.properties', 'pubspec.lock') }}
+          key: gradle-it-${{ runner.os }}-flutter${{ steps.flutter-setup.outputs.flutter-version }}-${{ hashFiles('android/**/*.gradle*', 'android/gradle.properties', 'android/gradle/wrapper/gradle-wrapper.properties', 'pubspec.lock') }}
           restore-keys: |
             gradle-it-${{ runner.os }}-
 
@@ -1668,6 +1670,7 @@ jobs:
           distribution: 'temurin'
 
       - name: Set up Flutter, pub get, codegen
+        id: flutter-setup
         uses: ./.github/actions/flutter-setup
 
       # P2: RESTORE only on pull_request; shard 1 saves outside pull_request.
@@ -1679,7 +1682,7 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: gradle-it-${{ runner.os }}-${{ hashFiles('android/**/*.gradle*', 'android/gradle.properties', 'android/gradle/wrapper/gradle-wrapper.properties', 'pubspec.lock') }}
+          key: gradle-it-${{ runner.os }}-flutter${{ steps.flutter-setup.outputs.flutter-version }}-${{ hashFiles('android/**/*.gradle*', 'android/gradle.properties', 'android/gradle/wrapper/gradle-wrapper.properties', 'pubspec.lock') }}
           restore-keys: |
             gradle-it-${{ runner.os }}-
 

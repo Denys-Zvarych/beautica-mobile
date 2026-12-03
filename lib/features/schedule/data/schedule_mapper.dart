@@ -441,6 +441,22 @@ abstract final class ScheduleMapper {
     });
   }
 
+  /// Builds the `POST /overrides/conflicts` body for resetting [date] to the
+  /// weekly template (SCH-51, `kind: CLEAR`). Carries only the date range and
+  /// the kind — the server judges the CONFIRMED bookings against the template
+  /// hours the reset would restore, so no mode/intervals/times ride along.
+  static OverrideConflictQueryRequest clearConflictQueryRequestForDate(
+    DateTime date,
+  ) {
+    final wire = dateToWire(date);
+    return OverrideConflictQueryRequest((b) {
+      b
+        ..from = wire
+        ..to = wire
+        ..kind = OverrideConflictQueryRequestKindEnum.CLEAR;
+    });
+  }
+
   /// Maps one `OverrideConflictResponse` row to the domain [OverrideConflict].
   /// Every wire field is nullable (generic `built_value` codegen) even though
   /// the backend always populates them for a real row; defensive fallbacks

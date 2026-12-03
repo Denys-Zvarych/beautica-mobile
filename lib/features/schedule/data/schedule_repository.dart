@@ -114,7 +114,18 @@ abstract interface class ScheduleRepository {
   });
 
   /// Clears (deletes) the override on [date], reverting it to the template.
-  Future<void> clearOverride(DateTime date);
+  ///
+  /// [cancelOverlapping] is the SCH-51 consent flag (default `false`): when the
+  /// reset would leave CONFIRMED bookings outside the template's hours the
+  /// server rejects with 409 and writes nothing; `true` — sent only after the
+  /// master confirms the conflict dialog for the [previewClearConflicts]
+  /// result — clears the override AND declines those bookings, atomically.
+  Future<void> clearOverride(DateTime date, {bool cancelOverlapping = false});
+
+  /// Read-only preview (`POST /overrides/conflicts`, `kind: CLEAR`, SCH-51) of
+  /// every CONFIRMED booking that resetting [date] to the weekly template would
+  /// leave without availability. No writes, no side effects.
+  Future<OverrideConflictCheck> previewClearConflicts(DateTime date);
 
   /// Read-only preview (`POST /overrides/conflicts`) of every CONFIRMED
   /// booking that applying [span] (constant kind/mode/intervals/times across
@@ -325,17 +336,43 @@ final class HttpScheduleRepository implements ScheduleRepository {
   }
 
   @override
-  Future<void> clearOverride(DateTime date) async {
+  Future<OverrideConflictCheck> previewClearConflicts(DateTime date) async {
+    _assertAuthenticated();
+    try {
+      final res = await _masterApi.previewOverrideConflicts(
+        masterId: _masterId,
+        overrideConflictQueryRequest:
+            ScheduleMapper.clearConflictQueryRequestForDate(date),
+      );
+      final data = res.data?.data;
+      if (data == null) {
+        throw const ServerFailure();
+      }
+      return ScheduleMapper.overrideConflictCheckFromResponse(data);
+    } on Failure {
+      rethrow;
+    } on DioException catch (e, st) {
+      throw _logAndMapOverrideWrite('previewClearConflicts', e, st);
+    }
+  }
+
+  @override
+  Future<void> clearOverride(
+    DateTime date, {
+    bool cancelOverlapping = false,
+  }) async {
     _assertAuthenticated();
     try {
       await _masterApi.clearOverride(
         masterId: _masterId,
         date: ScheduleMapper.dateToWire(date),
+        cancelOverlapping: cancelOverlapping,
       );
     } on Failure {
       rethrow;
     } on DioException catch (e, st) {
-      throw _logAndMap('clearOverride', e, st);
+      // SCH-51: the gated DELETE can now 409 (conflict set changed) / 429.
+      throw _logAndMapOverrideWrite('clearOverride', e, st);
     }
   }
 

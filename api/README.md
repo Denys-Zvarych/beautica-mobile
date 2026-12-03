@@ -533,6 +533,8 @@ Class | Method | HTTP request | Description
  - [SalonServiceCoverage](doc/SalonServiceCoverage.md)
  - [SalonServiceMasterRef](doc/SalonServiceMasterRef.md)
  - [SalonStaffMemberResponse](doc/SalonStaffMemberResponse.md)
+ - [ScheduleErrorEnvelope](doc/ScheduleErrorEnvelope.md)
+ - [ScheduleErrorResponse](doc/ScheduleErrorResponse.md)
  - [ScheduleOverrideRequest](doc/ScheduleOverrideRequest.md)
  - [ScheduleOverrideResponse](doc/ScheduleOverrideResponse.md)
  - [SearchSuggestionRequest](doc/SearchSuggestionRequest.md)

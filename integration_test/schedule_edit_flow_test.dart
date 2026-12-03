@@ -736,8 +736,8 @@ void main() {
   //      cannot observe.
   testWidgets(
     'picking a CUSTOM window via the consolidated PeriodRangePicker and '
-    'applying it fires PUT …/weekly-schedules/schedule-1 with the exact '
-    'picked validFrom/validTo',
+    'applying it only stages it; Save then fires exactly one PUT '
+    '…/weekly-schedules/schedule-1 with the exact picked validFrom/validTo',
     (tester) async {
       final fb = FakeBackend();
       final GoRouter router = await AppHarness.boot(tester, fb);
@@ -788,8 +788,8 @@ void main() {
 
       // The seeded schedule-1's window (validFrom=2026-06-14, validTo=null —
       // a FIXTURE date, unrelated to this screen's own live "today") opens
-      // the «Період дії графіка» sheet — the EXISTING-template path, which
-      // persists immediately via PUT.
+      // the «Період дії графіка» sheet — the EXISTING-template path; the
+      // sheet only stages, Save persists via PUT (M585 R2).
       final Finder windowCard = find.byKey(
         const Key('weekly-active-window-card'),
       );
@@ -876,13 +876,40 @@ void main() {
       await tester.tap(find.byKey(const Key('btn-apply-schedule')));
       await tester.pumpAndSettle();
 
+      // M585 R2 / SCH-57 — «Застосувати» only STAGES the range: the sheet
+      // closes, nothing reaches the wire, the editor shows the staged range.
+      expect(find.byKey(const Key('btn-apply-schedule')), findsNothing);
       expect(
         fb.putScheduleCalls,
-        greaterThan(putsBefore),
+        putsBefore,
         reason:
-            'applying the picked custom window on an EXISTING template must '
-            'persist immediately via PUT — ApplyScheduleSheet._apply()\'s '
-            'baseSchedule.id != null path',
+            'applying the picked window must NOT write — Save is the '
+            'single commit point',
+      );
+      String ddmm(DateTime d) =>
+          '${d.day.toString().padLeft(2, '0')}.'
+          '${d.month.toString().padLeft(2, '0')}';
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('weekly-active-window-card')),
+          matching: find.textContaining('${ddmm(start)} – ${ddmm(end)}'),
+        ),
+        findsOneWidget,
+        reason: 'the editor must show the staged (unsaved) range',
+      );
+
+      final Finder save = find.byKey(const Key('btn-save-weekly-template'));
+      await tester.ensureVisible(save);
+      await tester.pumpAndSettle();
+      await tester.tap(save);
+      await tester.pump();
+      await tester.pump();
+      await tester.pumpAndSettle(const Duration(milliseconds: 300));
+
+      expect(
+        fb.putScheduleCalls,
+        putsBefore + 1,
+        reason: 'Save fires exactly one PUT carrying the staged range',
       );
       expect(
         fb.lastWeeklyValidFrom,

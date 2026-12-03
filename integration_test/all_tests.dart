@@ -214,11 +214,19 @@ import 'salon_booking_pager_flow_test.dart' as salon_booking_pager;
 import 'salon_create_booking_test.dart' as salon_create_booking;
 import 'salon_service_favourite_flow_test.dart' as salon_service_favourite;
 import 'salon_service_filter_flow_test.dart' as salon_service_filter;
+import 'schedule_apply_range_error_flow_test.dart'
+    as schedule_apply_range_error;
 import 'schedule_edit_flow_test.dart' as schedule_edit;
 import 'schedule_first_create_flow_test.dart' as schedule_first_create;
 import 'schedule_override_conflict_flow_test.dart'
     as schedule_override_conflict;
+import 'schedule_reset_day_to_template_flow_test.dart'
+    as schedule_reset_day_to_template;
+import 'schedule_template_range_save_flow_test.dart'
+    as schedule_template_range_save;
 import 'schedule_extra_hours_edit_flow_test.dart' as schedule_extra_hours_edit;
+import 'schedule_template_replaces_overrides_flow_test.dart'
+    as schedule_template_replaces_overrides;
 import 'salon_admin_edit_master_schedule_flow_test.dart'
     as salon_admin_edit_master_schedule;
 import 'salon_master_services_target_flow_test.dart'
@@ -778,13 +786,25 @@ void main() {
   group('salon_service_filter_flow', salon_service_filter.main);
   group('schedule_edit_flow', schedule_edit.main);
   group('schedule_first_create_flow', schedule_first_create.main);
+  // Phase M586 (Step 2.7 Rule 3b) — a rejected weekly-schedule save shows its
+  // own copy keyed on the 400 `data.code` (apply sheet + editor Save).
+  group('schedule_apply_range_error_flow', schedule_apply_range_error.main);
   // 2026-07-26 booking-conflict design (Step 2.7 Rule 3b) — save a day-off
   // through the REAL conflict-preview → confirm → write pipeline: no
   // conflicts saves straight through, a conflict gates behind
   // DayOffConflictDialog, confirming declines the conflicting booking,
   // backing out persists nothing at all.
   group('schedule_override_conflict_flow', schedule_override_conflict.main);
+  group(
+    'schedule_reset_day_to_template_flow',
+    schedule_reset_day_to_template.main,
+  );
+  group('schedule_template_range_save_flow', schedule_template_range_save.main);
   group('schedule_extra_hours_edit_flow', schedule_extra_hours_edit.main);
+  group(
+    'schedule_template_replaces_overrides_flow',
+    schedule_template_replaces_overrides.main,
+  );
   // Phase 312 (Step 2.7 Rule 3b) — a SALON_ADMIN opens a chosen master's
   // schedule from the roster («Команда» tab) and edits it, pinned to NEVER
   // reach `GET /masters/me` (an admin has no master row of their own). The

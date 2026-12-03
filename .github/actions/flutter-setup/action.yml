@@ -16,6 +16,13 @@ description: >-
 # incremental-cache incident, scripts/verify_builtvalue_codegen.sh): codegen runs
 # fresh on every job.
 
+outputs:
+  flutter-version:
+    description: >-
+      The resolved Flutter SDK version (e.g. 3.41.9), for keys of caches that
+      depend on the SDK's own Gradle plugin (the integration Gradle cache).
+    value: ${{ steps.flutter-version.outputs.version }}
+
 inputs:
   extra-pub-key-files:
     description: >-
@@ -34,6 +41,15 @@ runs:
         channel: 'stable'
         cache: true
         pub-cache-key: flutter-pub-:os:-:channel:-:version:-:arch:-${{ hashFiles('pubspec.lock', 'pubspec.yaml', 'api/pubspec.yaml', 'build.yaml') }}${{ inputs.extra-pub-key-files != '' && format('-{0}', hashFiles(inputs.extra-pub-key-files)) || '' }}
+
+    # The floating '3.41.x' resolves to a new patch without any repo change; the
+    # SDK's flutter_tools Gradle plugin (its Kotlin classpath) changes with it.
+    - name: Flutter version output
+      id: flutter-version
+      shell: bash
+      run: |
+        v="$(flutter --version --machine | jq -r '.frameworkVersion // empty')" || v=''
+        echo "version=${v:-unknown}" >>"$GITHUB_OUTPUT"
 
     - name: Pub get
       shell: bash

@@ -1,23 +1,21 @@
-// Phase 15.5 — Widget tests for [ApplyScheduleSheet] («Період дії графіка»).
+// Phase 15.5 / M585 rev. 2 (SCH-57) — Widget tests for [ApplyScheduleSheet]
+// («Період дії графіка»).
 //
-// LOCKED CONTRACT under test (phase doc line 4): tapping «Застосувати» SETS the
-// active weekly template's validity window via a SINGLE
-// `upsertWeeklySchedule(validFrom, validTo)` — the window-set contract — and
-// NEVER materialises N per-date override rows (`putOverride`). These tests pin
-// that contract, the success pop + cache-invalidation, the inline overlap
-// rejection (sheet stays open), and the no-range disabled CTA (no dead button).
+// LOCKED CONTRACT under test: tapping «Застосувати» only STAGES the window — it
+// pops the chosen `StagedScheduleWindow` for every template (existing and first
+// create) and makes NO repository / network call. Writing the range (and its
+// error copy) lives in the editor's Save (`weekly_template_editor_screen_test`).
+// Also pinned: the unclamped first-create range, the no-range disabled CTA.
 //
-// Isolation: the real [WeeklyScheduleNotifier] runs over a mocktail
-// [ScheduleRepository] mock; a fresh `ProviderScope` per `testWidgets` plus a
-// `ProviderContainer` (disposed via `addTearDown`) for the invalidation probe.
-// Finders use `Key`s, not Ukrainian `find.text` (M2); waits use `pumpAndSettle`
-// (M6). `today` is injected so the presets/cap are deterministic (no wall-clock).
+// Isolation: a fresh `ProviderScope` per `testWidgets` over a mocktail
+// [ScheduleRepository] mock. Finders use `Key`s, not Ukrainian `find.text`
+// (M2); waits use `pumpAndSettle` (M6). `today` is injected so the presets/cap
+// are deterministic (no wall-clock).
 
 import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:beautica_api/beautica_api.dart';
-import 'package:beautica_mobile/core/errors/failures.dart';
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
 import 'package:beautica_mobile/features/auth/domain/auth_session.dart';
 import 'package:beautica_mobile/features/auth/domain/user.dart';
@@ -26,6 +24,7 @@ import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
 import 'package:beautica_mobile/features/schedule/data/schedule_repository.dart';
 import 'package:beautica_mobile/features/schedule/data/schedule_repository_provider.dart';
 import 'package:beautica_mobile/features/schedule/domain/schedule_model.dart';
+import 'package:beautica_mobile/features/schedule/domain/staged_schedule_window.dart';
 import 'package:beautica_mobile/features/schedule/domain/weekly_schedule.dart';
 import 'package:beautica_mobile/features/schedule/presentation/apply_schedule_sheet.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
@@ -137,6 +136,7 @@ void main() {
     DateTime? today,
     WeeklySchedule? baseSchedule,
     ScheduleRepository? repository,
+    void Function(Object?)? onResult,
   }) async {
     final DateTime sheetToday = today ?? _today;
     final router = GoRouter(
@@ -148,12 +148,15 @@ void main() {
             body: Center(
               child: ElevatedButton(
                 key: const Key('open-apply-sheet'),
-                onPressed: () => showApplyScheduleSheet(
-                  context,
-                  baseSchedule:
-                      baseSchedule ?? _baseSchedule(validFrom: sheetToday),
-                  today: sheetToday,
-                ),
+                onPressed: () async {
+                  final Object? r = await showApplyScheduleSheet(
+                    context,
+                    baseSchedule:
+                        baseSchedule ?? _baseSchedule(validFrom: sheetToday),
+                    today: sheetToday,
+                  );
+                  onResult?.call(r);
+                },
                 child: const Text('open'),
               ),
             ),
@@ -189,48 +192,45 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('preset chip + Застосувати sets the window via a SINGLE '
-      'upsertWeeklySchedule (validFrom/validTo) — NOT per-date overrides', (
+  testWidgets(
+    'existing template: preset + Застосувати pops the StagedScheduleWindow '
+    'and makes NO repository call (stage only, SCH-57)',
+    (tester) async {
+      Object? result;
+      await pumpHost(tester, onResult: (Object? r) => result = r);
+      await openSheet(tester);
+
+      // «Весь поточний місяць» (today 2024-05-22 → 22..31 May).
+      await tester.tap(find.byKey(const Key('preset-this-month')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('btn-apply-schedule')));
+      await tester.pumpAndSettle();
+
+      expect(
+        result,
+        StagedScheduleWindow(
+          start: DateTime(2024, 5, 22),
+          end: DateTime(2024, 5, 31),
+        ),
+      );
+      // Sheet dismissed — its CTA is gone, host button is back.
+      expect(find.byKey(const Key('btn-apply-schedule')), findsNothing);
+      expect(find.byKey(const Key('open-apply-sheet')), findsOneWidget);
+      verifyNever(
+        () => repo.upsertWeeklySchedule(
+          any(),
+          scheduleId: any(named: 'scheduleId'),
+        ),
+      );
+      verifyNever(() => repo.putOverride(any()));
+      verifyNever(() => repo.deleteWeeklySchedule(any()));
+    },
+  );
+
+  testWidgets('M563: applying a template window sends NO request at all — '
+      'never /extra-hours* nor the weekly-schedules write (guard)', (
     tester,
   ) async {
-    when(
-      () => repo.upsertWeeklySchedule(
-        any(),
-        scheduleId: any(named: 'scheduleId'),
-      ),
-    ).thenAnswer((_) async => _baseSchedule());
-
-    await pumpHost(tester);
-    await openSheet(tester);
-
-    // Pick the «Весь поточний місяць» preset (today 2024-05-22 → 22..31 May).
-    await tester.tap(find.byKey(const Key('preset-this-month')));
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.byKey(const Key('btn-apply-schedule')));
-    await tester.pumpAndSettle();
-
-    // Exactly ONE window-set upsert with the preset's bounds…
-    final captured = verify(
-      () => repo.upsertWeeklySchedule(
-        captureAny(),
-        scheduleId: captureAny(named: 'scheduleId'),
-      ),
-    ).captured;
-    expect(captured, hasLength(2)); // [schedule, scheduleId] for one call
-    final saved = captured[0] as WeeklySchedule;
-    expect(saved.validFrom, DateTime(2024, 5, 22));
-    expect(saved.validTo, DateTime(2024, 5, 31));
-    expect(captured[1], 's1'); // updates the active template by id
-    // …and the seven template days are preserved verbatim (window-set only).
-    expect(saved.days, hasLength(7));
-
-    // The window-set contract forbids per-date override materialisation.
-    verifyNever(() => repo.putOverride(any()));
-  });
-
-  testWidgets('M563: applying a template window never hits /extra-hours* '
-      '(overrides-only; extras merge, SCH-47)', (tester) async {
     final _RecordingAdapter adapter = _RecordingAdapter();
     final Dio dio = Dio(BaseOptions(baseUrl: 'http://fake.test'))
       ..httpClientAdapter = adapter;
@@ -239,21 +239,27 @@ void main() {
       extraHoursApi: MasterExtraHoursControllerApi(dio, standardSerializers),
       masterId: 'master-1',
     );
-
-    await pumpHost(tester, repository: real);
+    Object? result;
+    await pumpHost(
+      tester,
+      repository: real,
+      onResult: (Object? r) => result = r,
+    );
     await openSheet(tester);
     await tester.tap(find.byKey(const Key('preset-this-month')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('btn-apply-schedule')));
     await tester.pumpAndSettle();
 
-    final Iterable<String> writes = adapter.requests
-        .where((RequestOptions r) => r.method != 'GET')
-        .map((RequestOptions r) => '${r.method} ${r.path}');
     expect(
-      writes,
-      isNotEmpty,
-      reason: 'the apply really reached the wire (else the assert is vacuous)',
+      result,
+      isA<StagedScheduleWindow>(),
+      reason: 'the apply really ran (else the no-request assert is vacuous)',
+    );
+    expect(
+      adapter.requests.where((RequestOptions r) => r.method != 'GET'),
+      isEmpty,
+      reason: 'the sheet never writes; Save in the editor does',
     );
     expect(
       adapter.requests.where(
@@ -262,102 +268,6 @@ void main() {
       isEmpty,
       reason: 'template apply must never call the extras endpoints',
     );
-  });
-
-  testWidgets('successful apply closes the sheet (pop true)', (tester) async {
-    when(
-      () => repo.upsertWeeklySchedule(
-        any(),
-        scheduleId: any(named: 'scheduleId'),
-      ),
-    ).thenAnswer((_) async => _baseSchedule());
-
-    await pumpHost(tester);
-    await openSheet(tester);
-    expect(find.byKey(const Key('btn-apply-schedule')), findsOneWidget);
-
-    await tester.tap(find.byKey(const Key('preset-whole-year')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('btn-apply-schedule')));
-    await tester.pumpAndSettle();
-
-    // Sheet dismissed on success — its CTA is gone, host button is back.
-    expect(find.byKey(const Key('btn-apply-schedule')), findsNothing);
-    expect(find.byKey(const Key('open-apply-sheet')), findsOneWidget);
-    // No inline error surfaced on the happy path.
-    expect(find.byKey(const Key('apply-schedule-error')), findsNothing);
-  });
-
-  testWidgets('successful apply invalidates effectiveScheduleProvider so the '
-      'calendar refetches', (tester) async {
-    when(
-      () => repo.upsertWeeklySchedule(
-        any(),
-        scheduleId: any(named: 'scheduleId'),
-      ),
-    ).thenAnswer((_) async => _baseSchedule());
-    when(
-      () => repo.effectiveSchedule(any(), any()),
-    ).thenAnswer((_) async => <EffectiveDay>[]);
-
-    // A standalone container watching an effective window proves invalidation:
-    // a successful save re-fetches it. The sheet drives the SAME notifier family
-    // through the widget tree's ProviderScope, so we assert the contract on the
-    // notifier here (the notifier's own invalidation is also unit-pinned).
-    final container = ProviderContainer(
-      retry: beauticaProviderRetry,
-      overrides: <Object>[
-        scheduleRepositoryProvider.overrideWith((ref, scope) => repo),
-      ].cast(),
-    );
-    addTearDown(container.dispose);
-
-    await pumpHost(tester);
-    await openSheet(tester);
-    await tester.tap(find.byKey(const Key('preset-this-month')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('btn-apply-schedule')));
-    await tester.pumpAndSettle();
-
-    // The upsert ran exactly once and the list was re-read (build + reload)
-    // — the observable signal that the success branch (which invalidates the
-    // effective cache) executed rather than the error branch.
-    verify(
-      () => repo.upsertWeeklySchedule(
-        any(),
-        scheduleId: any(named: 'scheduleId'),
-      ),
-    ).called(1);
-    verify(() => repo.listWeeklySchedules()).called(greaterThanOrEqualTo(2));
-  });
-
-  testWidgets('backend overlap (400 → ValidationFailure) renders the inline '
-      'overlap error and KEEPS the sheet open (no silent overwrite)', (
-    tester,
-  ) async {
-    when(
-      () => repo.upsertWeeklySchedule(
-        any(),
-        scheduleId: any(named: 'scheduleId'),
-      ),
-    ).thenThrow(const ValidationFailure(fieldErrors: <String, String>{}));
-
-    await pumpHost(tester);
-    await openSheet(tester);
-    await tester.tap(find.byKey(const Key('preset-next-3-months')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('btn-apply-schedule')));
-    await tester.pumpAndSettle();
-
-    // Inline error card present with the LOCALIZED overlap copy.
-    final l10n = await AppLocalizations.delegate.load(const Locale('uk'));
-    expect(find.byKey(const Key('apply-schedule-error')), findsOneWidget);
-    expect(find.text(l10n.applyScheduleOverlapError), findsOneWidget);
-
-    // Sheet STILL open (no silent overwrite / no pop): its CTA and the sheet
-    // title remain mounted in the overlay above the host.
-    expect(find.byKey(const Key('btn-apply-schedule')), findsOneWidget);
-    expect(find.text(l10n.applyScheduleTitle), findsOneWidget);
   });
 
   testWidgets('with no range selected the CTA is inert (IgnorePointer) AND '
@@ -476,105 +386,109 @@ void main() {
     );
   });
 
-  // ── M6 — first-create returns the chosen range UNCLAMPED (clamp lives in the
+  // ── M6 — both modes return the chosen range UNCLAMPED (clamp lives in the
   //         editor's submit, not here — guards against a future double-clamp) ──
   //
   // The stale-`validFrom` fix moved the validFrom→today re-anchor/clamp to the
   // WEEKLY EDITOR's submit (`_save` / `_buildSchedule`). On a FIRST-CREATE the
   // Apply-schedule sheet must therefore STAGE the picked window verbatim — it
-  // pops the chosen `DateTimeRange` to the editor WITHOUT pulling `validFrom`
+  // pops the chosen `StagedScheduleWindow` to the editor WITHOUT pulling `validFrom`
   // forward to today. If a well-meaning change re-introduced the editor's clamp
   // HERE too, a window picked to start in the future would come back clamped to
   // today (a double-clamp) and this test would fail: it pins the start returned
   // is exactly the picked future start, never `today`.
-  testWidgets(
-    'first-create (id == null): applying a custom FUTURE window pops the chosen '
-    'DateTimeRange UNCLAMPED — start is the picked day, not today',
-    (tester) async {
-      DateTimeRange? popped;
-      bool resolved = false;
-      final router = GoRouter(
-        initialLocation: '/',
-        routes: <RouteBase>[
-          GoRoute(
-            path: '/',
-            builder: (context, state) => Scaffold(
-              body: Center(
-                child: ElevatedButton(
-                  key: const Key('open-apply-sheet'),
-                  onPressed: () async {
-                    // id == null → first-create: the sheet returns the chosen
-                    // window as a draft rather than persisting it.
-                    final Object? r = await showApplyScheduleSheet(
-                      context,
-                      baseSchedule: _baseSchedule(id: null),
-                      today: _today,
-                    );
-                    resolved = true;
-                    popped = r is DateTimeRange ? r : null;
-                  },
-                  child: const Text('open'),
+  for (final String? templateId in <String?>[null, 's1']) {
+    testWidgets(
+      'id=$templateId (${templateId == null ? 'first-create' : 'existing'}): '
+      'applying a custom FUTURE window pops the chosen StagedScheduleWindow UNCLAMPED '
+      '— start is the picked day, not today',
+      (tester) async {
+        StagedScheduleWindow? popped;
+        bool resolved = false;
+        final router = GoRouter(
+          initialLocation: '/',
+          routes: <RouteBase>[
+            GoRoute(
+              path: '/',
+              builder: (context, state) => Scaffold(
+                body: Center(
+                  child: ElevatedButton(
+                    key: const Key('open-apply-sheet'),
+                    onPressed: () async {
+                      // Both modes: the sheet returns the chosen window as a
+                      // draft rather than persisting it.
+                      final Object? r = await showApplyScheduleSheet(
+                        context,
+                        baseSchedule: _baseSchedule(id: templateId),
+                        today: _today,
+                      );
+                      resolved = true;
+                      popped = r is StagedScheduleWindow ? r : null;
+                    },
+                    child: const Text('open'),
+                  ),
                 ),
               ),
             ),
+          ],
+        );
+        await tester.pumpWidget(
+          ProviderScope(
+            retry: beauticaProviderRetry,
+            overrides: <Object>[
+              scheduleRepositoryProvider.overrideWith((ref, scope) => repo),
+              authProvider.overrideWith(_StubAuthNotifier.new),
+            ].cast(),
+            child: MaterialApp.router(
+              routerConfig: router,
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              locale: const Locale('uk'),
+            ),
           ),
-        ],
-      );
-      await tester.pumpWidget(
-        ProviderScope(
-          retry: beauticaProviderRetry,
-          overrides: <Object>[
-            scheduleRepositoryProvider.overrideWith((ref, scope) => repo),
-            authProvider.overrideWith(_StubAuthNotifier.new),
-          ].cast(),
-          child: MaterialApp.router(
-            routerConfig: router,
-            localizationsDelegates: AppLocalizations.localizationsDelegates,
-            supportedLocales: AppLocalizations.supportedLocales,
-            locale: const Locale('uk'),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('open-apply-sheet')));
+        await tester.pumpAndSettle();
+
+        // Pick a custom FUTURE window 24→28 May 2024 (both after today 22 May, in
+        // the first rendered month → no scrolling).
+        await tester.tap(find.byKey(const Key('apply-schedule-date-well')));
+        await tester.pumpAndSettle();
+        await tester.tap(_dayCell(24).first);
+        await tester.pumpAndSettle();
+        await tester.tap(_dayCell(28).first);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('btn-range-picker-save')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('btn-apply-schedule')));
+        await tester.pumpAndSettle();
+
+        // The sheet popped the staged window …
+        expect(resolved, isTrue);
+        expect(popped, isNotNull);
+        // … with the start UNCLAMPED — the picked future day (24 May), NOT today
+        // (22 May). A double-clamp here would pull it back to today.
+        expect(
+          popped!.start,
+          DateTime(2024, 5, 24),
+          reason:
+              'the sheet must return the picked start verbatim — the '
+              'validFrom→today clamp lives in the editor submit, not here',
+        );
+        expect(popped!.end, DateTime(2024, 5, 28));
+        expect(popped!.isOpenEnded, isFalse);
+
+        // Staging never persists from the sheet.
+        verifyNever(
+          () => repo.upsertWeeklySchedule(
+            any(),
+            scheduleId: any(named: 'scheduleId'),
           ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('open-apply-sheet')));
-      await tester.pumpAndSettle();
-
-      // Pick a custom FUTURE window 24→28 May 2024 (both after today 22 May, in
-      // the first rendered month → no scrolling).
-      await tester.tap(find.byKey(const Key('apply-schedule-date-well')));
-      await tester.pumpAndSettle();
-      await tester.tap(_dayCell(24).first);
-      await tester.pumpAndSettle();
-      await tester.tap(_dayCell(28).first);
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('btn-range-picker-save')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('btn-apply-schedule')));
-      await tester.pumpAndSettle();
-
-      // The sheet popped the staged window …
-      expect(resolved, isTrue);
-      expect(popped, isNotNull);
-      // … with the start UNCLAMPED — the picked future day (24 May), NOT today
-      // (22 May). A double-clamp here would pull it back to today.
-      expect(
-        popped!.start,
-        DateTime(2024, 5, 24),
-        reason:
-            'the sheet must return the picked start verbatim — the '
-            'validFrom→today clamp lives in the editor submit, not here',
-      );
-      expect(popped!.end, DateTime(2024, 5, 28));
-
-      // First-create staging never persists from the sheet.
-      verifyNever(
-        () => repo.upsertWeeklySchedule(
-          any(),
-          scheduleId: any(named: 'scheduleId'),
-        ),
-      );
-    },
-  );
+        );
+      },
+    );
+  }
 
   // 2026-09-24 — the day-count readout used `DateTimeRange.duration.inDays`,
   // one LOW for any window crossing the Kyiv spring forward (23 h day).
@@ -592,6 +506,170 @@ void main() {
     // 2026-03-20 .. 2026-06-20 inclusive = 12 + 30 + 31 + 20 = 93.
     expect(find.text(l10n.applyScheduleDayCount(93)), findsOneWidget);
     expect(find.text(l10n.applyScheduleDayCount(92)), findsNothing);
+  });
+  // ── M585 rev. 3 (SCH-65) — «Постійно» + the end-date warning ──────────────
+  final Finder openEndedChip = find.byKey(const Key('preset-open-ended'));
+  final Finder endWarning = find.byKey(const Key('apply-schedule-end-warning'));
+  final Finder dayCount = find.byIcon(Icons.event_available_rounded);
+
+  bool chipSelected(WidgetTester tester, Key key) =>
+      tester
+          .widget<Semantics>(
+            find
+                .descendant(
+                  of: find.byKey(key),
+                  matching: find.byType(Semantics),
+                )
+                .first,
+          )
+          .properties
+          .selected ??
+      false;
+
+  Text wellText(WidgetTester tester) => tester.widget<Text>(
+    find.descendant(
+      of: find.byKey(const Key('apply-schedule-date-well')),
+      matching: find.byType(Text),
+    ),
+  );
+
+  testWidgets('open-ended base: «Постійно» is selected, readout reads '
+      '«З {from}, постійно», no day count, no end warning', (tester) async {
+    await pumpHost(tester);
+    await openSheet(tester);
+    final AppLocalizations l10n = AppLocalizations.of(
+      tester.element(find.byKey(const Key('btn-apply-schedule'))),
+    );
+
+    expect(chipSelected(tester, const Key('preset-open-ended')), isTrue);
+    expect(chipSelected(tester, const Key('preset-whole-year')), isFalse);
+    expect(
+      wellText(tester).data,
+      l10n.applySchedulePeriodOpenEnded(formatDay(_today)),
+    );
+    expect(dayCount, findsNothing);
+    expect(endWarning, findsNothing);
+  });
+
+  testWidgets('first create (validTo null, id null): «Постійно» is '
+      'pre-selected (D5)', (tester) async {
+    await pumpHost(tester, baseSchedule: _baseSchedule(id: null));
+    await openSheet(tester);
+
+    expect(chipSelected(tester, const Key('preset-open-ended')), isTrue);
+    expect(endWarning, findsNothing);
+  });
+
+  testWidgets('bounded base: «Постійно» is not selected and the warning shows '
+      'the saved end as dd.MM.yyyy', (tester) async {
+    await pumpHost(
+      tester,
+      baseSchedule: _baseSchedule().copyWith(validTo: DateTime(2024, 8, 31)),
+    );
+    await openSheet(tester);
+    final AppLocalizations l10n = AppLocalizations.of(
+      tester.element(find.byKey(const Key('btn-apply-schedule'))),
+    );
+
+    expect(chipSelected(tester, const Key('preset-open-ended')), isFalse);
+    expect(endWarning, findsOneWidget);
+    expect(
+      tester.widget<Text>(endWarning).data,
+      l10n.applyScheduleEndWarning('31.08.2024'),
+    );
+    expect(dayCount, findsOneWidget);
+  });
+
+  testWidgets('preset → «Постійно»: warning + day count hidden; Застосувати '
+      'pops (start, end: null) and writes nothing', (tester) async {
+    Object? result;
+    await pumpHost(tester, onResult: (Object? r) => result = r);
+    await openSheet(tester);
+
+    await tester.tap(find.byKey(const Key('preset-this-month')));
+    await tester.pumpAndSettle();
+    expect(endWarning, findsOneWidget);
+    await tester.tap(openEndedChip);
+    await tester.pumpAndSettle();
+
+    expect(endWarning, findsNothing);
+    expect(dayCount, findsNothing);
+    expect(chipSelected(tester, const Key('preset-open-ended')), isTrue);
+
+    await tester.tap(find.byKey(const Key('btn-apply-schedule')));
+    await tester.pumpAndSettle();
+
+    expect(result, StagedScheduleWindow(start: DateTime(2024, 5, 22)));
+    verifyNever(
+      () => repo.upsertWeeklySchedule(
+        any(),
+        scheduleId: any(named: 'scheduleId'),
+      ),
+    );
+    verifyNever(() => repo.putOverride(any()));
+    verifyNever(() => repo.deleteWeeklySchedule(any()));
+  });
+
+  testWidgets('«Постійно» → preset: the warning shows the preset end; a future '
+      'validFrom is kept by «Постійно»', (tester) async {
+    Object? result;
+    await pumpHost(
+      tester,
+      baseSchedule: _baseSchedule(validFrom: DateTime(2024, 6, 3)),
+      onResult: (Object? r) => result = r,
+    );
+    await openSheet(tester);
+    final AppLocalizations l10n = AppLocalizations.of(
+      tester.element(find.byKey(const Key('btn-apply-schedule'))),
+    );
+
+    // Seeded open-ended from the future start.
+    expect(
+      wellText(tester).data,
+      l10n.applySchedulePeriodOpenEnded(formatDay(DateTime(2024, 6, 3))),
+    );
+    await tester.tap(find.byKey(const Key('preset-this-month')));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<Text>(endWarning).data,
+      l10n.applyScheduleEndWarning('31.05.2024'),
+    );
+
+    // Back to «Постійно»: the start shown (22 May, from the preset) is kept.
+    await tester.tap(openEndedChip);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('btn-apply-schedule')));
+    await tester.pumpAndSettle();
+    expect(result, StagedScheduleWindow(start: DateTime(2024, 5, 22)));
+  });
+
+  testWidgets('future validFrom base: Застосувати with the seeded «Постійно» '
+      'pops that start with no end', (tester) async {
+    Object? result;
+    await pumpHost(
+      tester,
+      baseSchedule: _baseSchedule(validFrom: DateTime(2024, 6, 3)),
+      onResult: (Object? r) => result = r,
+    );
+    await openSheet(tester);
+    await tester.tap(find.byKey(const Key('btn-apply-schedule')));
+    await tester.pumpAndSettle();
+
+    expect(result, StagedScheduleWindow(start: DateTime(2024, 6, 3)));
+  });
+
+  testWidgets('custom picker opened from an open-ended stage has no initial '
+      'range (the empty hint shows)', (tester) async {
+    await pumpHost(tester);
+    await openSheet(tester);
+
+    await tester.tap(find.byKey(const Key('apply-schedule-date-well')));
+    await tester.pumpAndSettle();
+
+    final AppLocalizations l10n = AppLocalizations.of(
+      tester.element(find.byKey(const Key('btn-range-picker-save'))),
+    );
+    expect(find.text(l10n.rangePickerEmptyHint), findsOneWidget);
   });
 }
 

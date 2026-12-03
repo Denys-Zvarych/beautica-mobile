@@ -519,6 +519,51 @@ final class FakeBackend {
         onPhoneNotVerified: () => onPhoneNotVerified?.call(),
       ),
     );
+    // M583 / SCH-51 — the real server's reset gate: `DELETE /overrides/{date}`
+    // WITHOUT `cancelOverlapping=true` answers 409 when a CONFIRMED booking
+    // would be left stranded (the conflict set changed since the preview). The
+    // route's status code is baked in at registration, so the 409 is rejected
+    // here, request-time. A request interceptor, so it keys on the CURRENT
+    // fixture state: a future flow that DELETEs an override while
+    // [conflictPreviewRows] is non-empty and the booking is still CONFIRMED,
+    // without the consent flag, gets this 409 by design. Inert unless [conflictPreviewRows] is non-empty and
+    // the booking is still CONFIRMED — every other flow is byte-identical.
+    dio.interceptors.insert(
+      0,
+      InterceptorsWrapper(
+        onRequest: (RequestOptions options, RequestInterceptorHandler h) {
+          final bool isClear =
+              options.method == 'DELETE' &&
+              RegExp(r'/overrides/\d{4}-\d{2}-\d{2}$').hasMatch(options.path);
+          final bool cancel =
+              _scalarQueryParam(options.queryParameters, 'cancelOverlapping') ==
+              'true';
+          if (isClear &&
+              !cancel &&
+              conflictPreviewRows.isNotEmpty &&
+              bookingStatus == 'CONFIRMED') {
+            clearOverrideConflictRejections++;
+            h.reject(
+              DioException(
+                requestOptions: options,
+                type: DioExceptionType.badResponse,
+                response: Response<Map<String, dynamic>>(
+                  requestOptions: options,
+                  statusCode: 409,
+                  data: <String, dynamic>{
+                    'success': false,
+                    'message': 'FAKE-409',
+                  },
+                ),
+              ),
+              true,
+            );
+            return;
+          }
+          h.next(options);
+        },
+      ),
+    );
     // M517 QA — opt-in: the AUTH-D19 current-password check on the phone
     // CHANGE / email verify steps, answered with the REAL 400
     // CURRENT_PASSWORD_INVALID envelope through the production mapper. Off by
@@ -1526,6 +1571,159 @@ final class FakeBackend {
   // that independent-master flows render the «Графік» setup dot (harmless).
   bool deriveEffectiveScheduleFromWeekly = false;
 
+  /// M584 / B581 — opt-in override STORE. Off (default) every override route
+  /// behaves exactly as before: the `PUT /overrides/{date}` echo is not kept and
+  /// `GET …/overrides` answers `[]`. On, the master/own-row override routes keep
+  /// what a flow PUT or [seedOverrideCustomHours] seeded, `GET …/overrides`
+  /// returns it, [_weeklyEffectiveDays] resolves an overridden date as
+  /// `OVERRIDE_CUSTOM`, and a weekly-template POST/PUT deletes the overrides in
+  /// `[max(validFrom, today), validTo]` like the real backend (B581, SCH-D12).
+  /// Needs [deriveEffectiveScheduleFromWeekly] to reach the effective read.
+  bool modelOverrideStore = false;
+
+  /// M584 rev. 2 — opt-in, default `false` (every existing flow keeps today's
+  /// answer: a covered weekday with no intervals is OMITTED, so the client sees
+  /// `NO_SCHEDULE`). When `true`, a date covered by a template whose weekday is
+  /// off (empty / missing intervals) is answered as a `TEMPLATE` day with empty
+  /// intervals — a genuine template day off, as the real backend sends it.
+  /// Needs [deriveEffectiveScheduleFromWeekly] to reach the effective read.
+  bool emitTemplateDayOff = false;
+
+  /// `YYYY-MM-DD` ->`ScheduleOverrideResponse`-shaped row (see
+  /// [modelOverrideStore]).
+  final Map<String, Map<String, dynamic>> _overridesByDate =
+      <String, Map<String, dynamic>>{};
+
+  /// The dates a weekly-template write deleted an override for (B581), in
+  /// order — lets a flow prove the replacement happened at the wire boundary.
+  final List<String> overridesReplacedByTemplate = <String>[];
+
+  /// The dates that currently hold a stored override ([modelOverrideStore]).
+  List<String> get storedOverrideDates =>
+      (_overridesByDate.keys.toList()..sort());
+
+  /// Seeds one CUSTOM_HOURS (INTERVAL) override on [date] and switches
+  /// [modelOverrideStore] on.
+  void seedOverrideCustomHours(
+    DateTime date, {
+    required String start,
+    required String end,
+  }) {
+    modelOverrideStore = true;
+    final String iso = _isoDate(date);
+    _overridesByDate[iso] = <String, dynamic>{
+      'date': iso,
+      'kind': 'CUSTOM_HOURS',
+      'mode': 'INTERVAL',
+      'intervals': <Map<String, dynamic>>[
+        <String, dynamic>{'startTime': start, 'endTime': end},
+      ],
+      'times': const <dynamic>[],
+    };
+  }
+
+  /// Reseeds the weekly schedule as ONE open-ended template (`validFrom`
+  /// 2026-06-14) working [start]–[end] (`HH:mm:ss`) on EVERY weekday, and turns
+  /// [deriveEffectiveScheduleFromWeekly] on so the effective read reflects it.
+  void seedUniformWeeklyTemplate({
+    required String start,
+    required String end,
+    String validFrom = '2026-06-14',
+    String? validTo,
+  }) {
+    deriveEffectiveScheduleFromWeekly = true;
+    _weeklySchedule = <Map<String, dynamic>>[
+      <String, dynamic>{
+        'id': 'schedule-1',
+        'validFrom': validFrom,
+        'validTo': validTo,
+        'days': <Map<String, dynamic>>[
+          for (int day = 1; day <= 7; day++)
+            <String, dynamic>{
+              'dayOfWeek': day,
+              'intervals': <Map<String, dynamic>>[
+                <String, dynamic>{'startTime': start, 'endTime': end},
+              ],
+            },
+        ],
+      },
+    ];
+  }
+
+  /// B581 rev. 2 (SCH-D12 option f) — what the real server does on a weekly-
+  /// template write: delete an override dated `[max(validFrom, today), validTo]`
+  /// (open-ended = all) only when (i) its weekday's intervals / discrete times /
+  /// working state differ between [oldTemplate] and the new [body] (window
+  /// bounds and labels ignored) or (ii) the date was outside the old template's
+  /// range. A POST has no [oldTemplate], so every in-range date is new; a save
+  /// changing neither days nor range deletes nothing. "Today" is [kFixedNow]'s
+  /// date (noon UTC — the same Kyiv day). No-op unless [modelOverrideStore].
+  void _replaceOverridesForTemplate(
+    Map<String, dynamic>? oldTemplate,
+    Map<String, dynamic> body,
+  ) {
+    if (!modelOverrideStore) return;
+    final Object? validFrom = body['validFrom'];
+    final Object? validTo = body['validTo'];
+    final String today = _isoDate(kFixedNow);
+    final String from = validFrom == null || '$validFrom'.compareTo(today) < 0
+        ? today
+        : '$validFrom';
+    final String? to = validTo == null ? null : '$validTo';
+    final String? oldFrom = oldTemplate == null
+        ? null
+        : '${oldTemplate['validFrom']}';
+    final String? oldTo = oldTemplate == null || oldTemplate['validTo'] == null
+        ? null
+        : '${oldTemplate['validTo']}';
+    for (final String iso in storedOverrideDates) {
+      if (iso.compareTo(from) < 0) continue;
+      if (to != null && iso.compareTo(to) > 0) continue;
+      final bool wasInOldRange =
+          oldFrom != null &&
+          iso.compareTo(oldFrom) >= 0 &&
+          (oldTo == null || iso.compareTo(oldTo) <= 0);
+      final int weekday = DateTime.parse(iso).weekday;
+      final bool weekdayChanged =
+          _templateDaySignature(oldTemplate, weekday) !=
+          _templateDaySignature(body, weekday);
+      if (wasInOldRange && !weekdayChanged) continue;
+      _overridesByDate.remove(iso);
+      overridesReplacedByTemplate.add(iso);
+    }
+  }
+
+  /// Canonical "what this weekday does" of a template map: its intervals and
+  /// discrete times (seconds ignored), `''` for an off / missing day.
+  static String _templateDaySignature(
+    Map<String, dynamic>? template,
+    int weekday,
+  ) {
+    if (template == null) return '';
+    String hhmm(Object? t) {
+      final String v = '$t';
+      return v.length >= 5 ? v.substring(0, 5) : v;
+    }
+
+    for (final dynamic d
+        in (template['days'] as List<dynamic>? ?? <dynamic>[])) {
+      final Map<String, dynamic> day = d as Map<String, dynamic>;
+      if (day['dayOfWeek'] != weekday) continue;
+      final String intervals = <String>[
+        for (final dynamic i
+            in (day['intervals'] as List<dynamic>? ?? <dynamic>[]))
+          '${hhmm((i as Map<String, dynamic>)['startTime'])}-'
+              '${hhmm(i['endTime'])}',
+      ].join(',');
+      final String times = <String>[
+        for (final dynamic t in (day['times'] as List<dynamic>? ?? <dynamic>[]))
+          hhmm(t),
+      ].join(',');
+      return intervals.isEmpty && times.isEmpty ? '' : '$intervals|$times';
+    }
+    return '';
+  }
+
   /// TEMPLATE days over the request's `from`..`to` from [_weeklySchedule]:
   /// for each date, the LAST template whose `validFrom`..`validTo` (inclusive,
   /// `validTo` null = open-ended) covers it, and a day only when that
@@ -1546,6 +1744,25 @@ final class FakeBackend {
       !d.isAfter(to);
       d = DateTime(d.year, d.month, d.day + 1)
     ) {
+      if (modelOverrideStore) {
+        final Map<String, dynamic>? ov = _overridesByDate[_isoDate(d)];
+        if (ov != null) {
+          out.add(<String, dynamic>{
+            ...seedEffectiveScheduleDay(
+              d,
+              intervals: <(String, String)>[
+                for (final dynamic i in ov['intervals'] as List<dynamic>)
+                  (
+                    (i as Map<String, dynamic>)['startTime'] as String,
+                    i['endTime'] as String,
+                  ),
+              ],
+            ),
+            'source': 'OVERRIDE_CUSTOM',
+          });
+          continue;
+        }
+      }
       Map<String, dynamic>? template;
       for (final Map<String, dynamic> t in _weeklySchedule) {
         final DateTime? vf = DateTime.tryParse('${t['validFrom']}');
@@ -1557,12 +1774,27 @@ final class FakeBackend {
         template = t;
       }
       if (template == null) continue;
+      bool emittedForDate = false;
       for (final dynamic raw
           in template['days'] as List<dynamic>? ?? <dynamic>[]) {
         final Map<String, dynamic> day = raw as Map<String, dynamic>;
         final List<dynamic> intervals =
             day['intervals'] as List<dynamic>? ?? <dynamic>[];
-        if (day['dayOfWeek'] != d.weekday || intervals.isEmpty) continue;
+        if (day['dayOfWeek'] != d.weekday) continue;
+        if (intervals.isEmpty) {
+          if (emitTemplateDayOff) {
+            emittedForDate = true;
+            out.add(<String, dynamic>{
+              ...seedEffectiveScheduleDay(
+                d,
+                intervals: const <(String, String)>[],
+              ),
+              'source': 'TEMPLATE',
+            });
+          }
+          continue;
+        }
+        emittedForDate = true;
         out.add(
           seedEffectiveScheduleDay(
             d,
@@ -1575,6 +1807,13 @@ final class FakeBackend {
             ],
           ),
         );
+      }
+      if (emitTemplateDayOff && !emittedForDate) {
+        // The editor may drop an off weekday from the body altogether.
+        out.add(<String, dynamic>{
+          ...seedEffectiveScheduleDay(d, intervals: const <(String, String)>[]),
+          'source': 'TEMPLATE',
+        });
       }
     }
     return out;
@@ -1776,6 +2015,44 @@ final class FakeBackend {
       for (final Map<String, dynamic> d in seeded)
         if (d['date'] == iso) next else d,
     ];
+  }
+
+  /// M583 — reseeds the weekly template so EVERY ISO weekday works
+  /// [start]–[end] (one interval, `HH:MM:SS`), valid from 2026-01-01 with no
+  /// end. The day-sheet reset flow needs the template to cover the harness's
+  /// "today" whatever weekday that is, and to differ from the override it
+  /// seeds, so «За шаблоном: …» and the post-reset grid are both assertable.
+  void seedWeeklyTemplateEveryDay(String start, String end) =>
+      _weeklySchedule = <Map<String, dynamic>>[
+        <String, dynamic>{
+          'id': 'schedule-1',
+          'validFrom': '2026-01-01',
+          'validTo': null,
+          'days': <Map<String, dynamic>>[
+            for (int d = 1; d <= 7; d++)
+              <String, dynamic>{
+                'dayOfWeek': d,
+                'intervals': <Map<String, dynamic>>[
+                  <String, dynamic>{'startTime': start, 'endTime': end},
+                ],
+              },
+          ],
+        },
+      ];
+
+  /// M583 — what the real server does for `DELETE /overrides/{date}`: the
+  /// seeded [seedEffectiveSchedule] entry of [iso] is replaced by the day the
+  /// live weekly template yields for it (a closed template day leaves no
+  /// entry, i.e. NO_SCHEDULE), so the next effective read shows the template.
+  void _applyClearedDay(String iso) {
+    final List<Map<String, dynamic>>? seeded = _effectiveScheduleOverride;
+    if (seeded == null) return;
+    _effectiveScheduleOverride = <Map<String, dynamic>>[
+      for (final Map<String, dynamic> d in seeded)
+        if (d['date'] != iso) d,
+      ..._weeklyEffectiveDays(<String, dynamic>{'from': iso, 'to': iso}),
+    ];
+    clearedOverrideDates.add(iso);
   }
 
   /// Reseeds the weekly schedule so MONDAY carries a STORED WORKING WINDOW
@@ -3962,6 +4239,29 @@ final class FakeBackend {
   int postScheduleCalls = 0;
   int putScheduleCalls = 0;
 
+  /// Number of weekly-schedule POST/PUT attempts answered with the forced 400
+  /// (see [forceWeeklyScheduleSaveRejection]).
+  int rejectedWeeklySaveCalls = 0;
+  bool _weeklySaveRejected = false;
+  String? _weeklySaveRejectionCode;
+
+  /// From now on every weekly-schedule POST / PUT answers 400
+  /// `{success:false, data:{code: [code]}}` (`data: null` when [code] is null)
+  /// and persists NOTHING — the B582 / SCH-54 rejection envelope. Stays
+  /// active until [clearWeeklyScheduleSaveRejection].
+  void forceWeeklyScheduleSaveRejection(String? code) {
+    _weeklySaveRejected = true;
+    _weeklySaveRejectionCode = code;
+    _wireWeeklyScheduleWrites();
+  }
+
+  /// Restores the default 200 behaviour of the weekly-schedule writes.
+  void clearWeeklyScheduleSaveRejection() {
+    _weeklySaveRejected = false;
+    _weeklySaveRejectionCode = null;
+    _wireWeeklyScheduleWrites();
+  }
+
   /// The `days` list from the most recent weekly-schedule POST/PUT body —
   /// each entry is `{ dayOfWeek, mode?, intervals?, times? }`. Lets a test
   /// assert the EXACT mode + discrete times the editor serialised (Phase 15.8).
@@ -4441,6 +4741,37 @@ final class FakeBackend {
   /// flow can assert the conflicting booking is gone from the source of truth
   /// the app re-reads after the invalidation the sheet issues on confirm.
   int overrideCancelOverlappingWrites = 0;
+
+  // ── Override reset («Скинути до основного графіка») telemetry (M583 / SCH-51) ──────
+  /// `DELETE /overrides/{date}` call count.
+  int clearOverrideCalls = 0;
+
+  /// `DELETE /overrides/{date}` calls (without `cancelOverlapping=true`) the
+  /// fake rejected with 409 because a CONFIRMED booking would be stranded
+  /// (SCH-51). Such a call never reaches the route, so [clearOverrideCalls]
+  /// counts only the DELETEs that were accepted.
+  int clearOverrideConflictRejections = 0;
+
+  /// When non-null, the NEXT `kind: CLEAR` preview answers clean (no
+  /// conflicts) and THEN this row becomes a live conflict — "a booking
+  /// appeared right after the clean preview". Consumed once.
+  List<Map<String, dynamic>>? conflictAppearsAfterNextClearPreview;
+
+  /// The `cancelOverlapping` query flag of EVERY `DELETE /overrides/{date}`
+  /// call, in order (`false` when the param was absent).
+  final List<bool> clearOverrideCancelFlags = <bool>[];
+
+  /// `DELETE /overrides/{date}?cancelOverlapping=true` calls made while
+  /// [conflictPreviewRows] was non-empty — the fake's stand-in for "the server
+  /// cleared the override AND declined every conflicting booking atomically"
+  /// (flips [bookingStatus] to `DECLINED`). Kept apart from
+  /// [overrideCancelOverlappingWrites] (the PUT counter) so each gate's
+  /// assertion stays about its own verb.
+  int clearCancelOverlappingWrites = 0;
+
+  /// Dates whose seeded effective-schedule entry the last DELETE rewrote back
+  /// to the weekly template (the model of "the reset restored the template").
+  final List<String> clearedOverrideDates = <String>[];
 
   // ── Internal helpers ───────────────────────────────────────────────────────
 
@@ -8321,6 +8652,122 @@ final class FakeBackend {
     );
   }
 
+  /// (Re-)registers `POST …/weekly-schedules` (create) and
+  /// `PUT …/weekly-schedules/schedule-1` (update). Default: 200 + the saved
+  /// template. While [forceWeeklyScheduleSaveRejection] is active both answer
+  /// 400 `{success:false, data:{code}}` instead — WITHOUT touching the stored
+  /// schedule or the success counters (a rejected save persists nothing); each
+  /// rejected attempt is counted in [rejectedWeeklySaveCalls].
+  void _wireWeeklyScheduleWrites() {
+    final int? rejectStatus = _weeklySaveRejected ? 400 : null;
+    Map<String, dynamic> rejection() {
+      rejectedWeeklySaveCalls++;
+      final String? code = _weeklySaveRejectionCode;
+      return <String, dynamic>{
+        'success': false,
+        'data': code == null ? null : <String, dynamic>{'code': code},
+        'message': 'FAKE-400',
+      };
+    }
+
+    // POST /api/v1/masters/{masterId}/weekly-schedules (create template)
+    // Returns a valid WeeklyScheduleResponse so the mapper can deserialize it.
+    for (final path in <String>[
+      '/api/v1/masters/me/weekly-schedules',
+      '/api/v1/masters/user-master-1/weekly-schedules',
+      // Phase 312 (mobile-qa) — the two viewed-master ids the owner/admin
+      // "edit a chosen master's schedule" E2E journeys drive: `master-aaa`
+      // (salon-xyz roster) and `master-admin-target` (salon-admin-1 roster).
+      '/api/v1/masters/master-aaa/weekly-schedules',
+      '/api/v1/masters/master-admin-target/weekly-schedules',
+    ]) {
+      _adapter.onRoute(
+        path,
+        (server) => server.replyCallback(rejectStatus ?? 200, (req) {
+          if (rejectStatus != null) return rejection();
+          postScheduleCalls++;
+          final body = _decodeBody(req.data);
+          lastWeeklyDays = body['days'] as List<dynamic>?;
+          lastWeeklyValidFrom = body['validFrom'] as String?;
+          lastWeeklyValidTo = body['validTo'] as String?;
+          _replaceOverridesForTemplate(null, body);
+          // Build a WeeklyScheduleResponse-shaped envelope from the request.
+          // Use a deterministic counter ID — never wall-clock (MEDIUM-1 fix).
+          final newEntry = <String, dynamic>{
+            'id': 'schedule-${_scheduleSeq++}',
+            'validFrom': body['validFrom'] ?? '2026-06-14',
+            'validTo': body['validTo'],
+            'days': body['days'] ?? <dynamic>[],
+          };
+          // Upsert into in-memory state (keyed by the new entry's own id).
+          final idx = _weeklySchedule.indexWhere(
+            (s) => s['id'] == newEntry['id'],
+          );
+          if (idx >= 0) {
+            _weeklySchedule[idx] = newEntry;
+          } else {
+            _weeklySchedule = <Map<String, dynamic>>[
+              ..._weeklySchedule,
+              newEntry,
+            ];
+          }
+          return _ok(newEntry);
+        }),
+        request: const Request(method: RequestMethods.post, data: Matchers.any),
+      );
+    }
+
+    // PUT /api/v1/masters/{masterId}/weekly-schedules/{scheduleId} (update template)
+    // Called by upsertWeeklySchedule when scheduleId is non-null (UPDATE path).
+    // The seeded schedule has id='schedule-1', so the editor calls PUT, not POST.
+    for (final path in <String>[
+      '/api/v1/masters/me/weekly-schedules/schedule-1',
+      '/api/v1/masters/user-master-1/weekly-schedules/schedule-1',
+      // Phase 312 (mobile-qa) — see the GET loop above for why these two.
+      '/api/v1/masters/master-aaa/weekly-schedules/schedule-1',
+      '/api/v1/masters/master-admin-target/weekly-schedules/schedule-1',
+    ]) {
+      _adapter.onRoute(
+        path,
+        (server) => server.replyCallback(rejectStatus ?? 200, (req) {
+          if (rejectStatus != null) return rejection();
+          putScheduleCalls++;
+          final body = _decodeBody(req.data);
+          lastWeeklyDays = body['days'] as List<dynamic>?;
+          // mobile-qa (calendar-consolidation, Rule 3b integration coverage):
+          // the POST handler above has captured these two fields since they
+          // were added, but the PUT (UPDATE) handler never did — despite the
+          // field doc above claiming "POST/PUT" — so no test exercising the
+          // UPDATE path (the seeded schedule-1 default, i.e. every existing-
+          // template flow) could ever assert the validFrom/validTo a PUT
+          // actually carried. Mirrors the POST handler exactly.
+          lastWeeklyValidFrom = body['validFrom'] as String?;
+          lastWeeklyValidTo = body['validTo'] as String?;
+          _replaceOverridesForTemplate(
+            _weeklySchedule
+                .where((Map<String, dynamic> t) => t['id'] == 'schedule-1')
+                .firstOrNull,
+            body,
+          );
+          final updatedEntry = <String, dynamic>{
+            'id': 'schedule-1',
+            'validFrom': body['validFrom'] ?? '2026-06-14',
+            'validTo': body['validTo'],
+            'days': body['days'] ?? <dynamic>[],
+          };
+          final idx = _weeklySchedule.indexWhere(
+            (s) => s['id'] == 'schedule-1',
+          );
+          if (idx >= 0) {
+            _weeklySchedule[idx] = updatedEntry;
+          }
+          return _ok(updatedEntry);
+        }),
+        request: const Request(method: RequestMethods.put, data: Matchers.any),
+      );
+    }
+  }
+
   /// (Re-)registers `POST /api/v1/service-types/suggest` (the «Запропонувати
   /// тип послуги» dialog submit). Default: 200 `data: null` (`ApiResponseVoid`).
   /// A forced failure answers once with `{success:false, data:{code}}` and then
@@ -10951,93 +11398,8 @@ final class FakeBackend {
       );
     }
 
-    // POST /api/v1/masters/{masterId}/weekly-schedules (create template)
-    // Returns a valid WeeklyScheduleResponse so the mapper can deserialize it.
-    for (final path in <String>[
-      '/api/v1/masters/me/weekly-schedules',
-      '/api/v1/masters/user-master-1/weekly-schedules',
-      // Phase 312 (mobile-qa) — the two viewed-master ids the owner/admin
-      // "edit a chosen master's schedule" E2E journeys drive: `master-aaa`
-      // (salon-xyz roster) and `master-admin-target` (salon-admin-1 roster).
-      '/api/v1/masters/master-aaa/weekly-schedules',
-      '/api/v1/masters/master-admin-target/weekly-schedules',
-    ]) {
-      _adapter.onRoute(
-        path,
-        (server) => server.replyCallback(200, (req) {
-          postScheduleCalls++;
-          final body = _decodeBody(req.data);
-          lastWeeklyDays = body['days'] as List<dynamic>?;
-          lastWeeklyValidFrom = body['validFrom'] as String?;
-          lastWeeklyValidTo = body['validTo'] as String?;
-          // Build a WeeklyScheduleResponse-shaped envelope from the request.
-          // Use a deterministic counter ID — never wall-clock (MEDIUM-1 fix).
-          final newEntry = <String, dynamic>{
-            'id': 'schedule-${_scheduleSeq++}',
-            'validFrom': body['validFrom'] ?? '2026-06-14',
-            'validTo': body['validTo'],
-            'days': body['days'] ?? <dynamic>[],
-          };
-          // Upsert into in-memory state (keyed by the new entry's own id).
-          final idx = _weeklySchedule.indexWhere(
-            (s) => s['id'] == newEntry['id'],
-          );
-          if (idx >= 0) {
-            _weeklySchedule[idx] = newEntry;
-          } else {
-            _weeklySchedule = <Map<String, dynamic>>[
-              ..._weeklySchedule,
-              newEntry,
-            ];
-          }
-          return _ok(newEntry);
-        }),
-        request: const Request(method: RequestMethods.post, data: Matchers.any),
-      );
-    }
-
-    // PUT /api/v1/masters/{masterId}/weekly-schedules/{scheduleId} (update template)
-    // Called by upsertWeeklySchedule when scheduleId is non-null (UPDATE path).
-    // The seeded schedule has id='schedule-1', so the editor calls PUT, not POST.
-    for (final path in <String>[
-      '/api/v1/masters/me/weekly-schedules/schedule-1',
-      '/api/v1/masters/user-master-1/weekly-schedules/schedule-1',
-      // Phase 312 (mobile-qa) — see the GET loop above for why these two.
-      '/api/v1/masters/master-aaa/weekly-schedules/schedule-1',
-      '/api/v1/masters/master-admin-target/weekly-schedules/schedule-1',
-    ]) {
-      _adapter.onRoute(
-        path,
-        (server) => server.replyCallback(200, (req) {
-          putScheduleCalls++;
-          final body = _decodeBody(req.data);
-          lastWeeklyDays = body['days'] as List<dynamic>?;
-          // mobile-qa (calendar-consolidation, Rule 3b integration coverage):
-          // the POST handler above has captured these two fields since they
-          // were added, but the PUT (UPDATE) handler never did — despite the
-          // field doc above claiming "POST/PUT" — so no test exercising the
-          // UPDATE path (the seeded schedule-1 default, i.e. every existing-
-          // template flow) could ever assert the validFrom/validTo a PUT
-          // actually carried. Mirrors the POST handler exactly.
-          lastWeeklyValidFrom = body['validFrom'] as String?;
-          lastWeeklyValidTo = body['validTo'] as String?;
-          final updatedEntry = <String, dynamic>{
-            'id': 'schedule-1',
-            'validFrom': body['validFrom'] ?? '2026-06-14',
-            'validTo': body['validTo'],
-            'days': body['days'] ?? <dynamic>[],
-          };
-          final idx = _weeklySchedule.indexWhere(
-            (s) => s['id'] == 'schedule-1',
-          );
-          if (idx >= 0) {
-            _weeklySchedule[idx] = updatedEntry;
-          }
-          return _ok(updatedEntry);
-        }),
-        request: const Request(method: RequestMethods.put, data: Matchers.any),
-      );
-    }
+    // POST + PUT weekly-schedules — see [_wireWeeklyScheduleWrites].
+    _wireWeeklyScheduleWrites();
 
     // PUT /api/v1/masters/{masterId}/overrides/{date} (Phase 15.8 — upsert a
     // per-date override). The date segment is a `YYYY-MM-DD` path param, so a
@@ -11085,15 +11447,58 @@ final class FakeBackend {
           }
           // Echo the request back as a response-shaped override so the read
           // mapper round-trips it (date/kind/mode/intervals/times).
-          return _ok(<String, dynamic>{
+          final Map<String, dynamic> echoed = <String, dynamic>{
             'date': body['date'],
             'kind': body['kind'] ?? 'CUSTOM_HOURS',
             'mode': body['mode'],
             'intervals': body['intervals'] ?? <dynamic>[],
             'times': body['times'] ?? <dynamic>[],
-          });
+          };
+          if (modelOverrideStore && echoed['date'] != null) {
+            _overridesByDate['${echoed['date']}'] = echoed;
+          }
+          return _ok(echoed);
         }),
         request: const Request(method: RequestMethods.put, data: Matchers.any),
+      );
+    }
+
+    // DELETE /api/v1/masters/{masterId}/overrides/{date}[?cancelOverlapping=]
+    // (M583 / SCH-51 — «Скинути до основного графіка»). Reverts the date to the weekly
+    // template ([_applyClearedDay]); with `cancelOverlapping=true` and a
+    // non-empty [conflictPreviewRows] it also declines the conflicting booking
+    // (same single-fixture model as the PUT above).
+    for (final masterId in <String>[
+      'me',
+      'user-master-1',
+      'master-aaa',
+      'master-admin-target',
+    ]) {
+      _adapter.onRoute(
+        RegExp(
+          '/api/v1/masters/$masterId/overrides/'
+          r'\d{4}-\d{2}-\d{2}$',
+        ),
+        (server) => server.replyCallback(200, (req) {
+          clearOverrideCalls++;
+          final bool cancel =
+              _scalarQueryParam(req.queryParameters, 'cancelOverlapping') ==
+              'true';
+          clearOverrideCancelFlags.add(cancel);
+          if (cancel && conflictPreviewRows.isNotEmpty) {
+            clearCancelOverlappingWrites++;
+            bookingStatus = 'DECLINED';
+          }
+          final RegExpMatch? dm = RegExp(
+            r'(\d{4}-\d{2}-\d{2})$',
+          ).firstMatch(req.path);
+          if (dm != null) _applyClearedDay(dm.group(1)!);
+          return _okVoid;
+        }),
+        request: const Request(
+          method: RequestMethods.delete,
+          data: Matchers.any,
+        ),
       );
     }
 
@@ -11195,9 +11600,27 @@ final class FakeBackend {
           previewConflictsCalls++;
           lastConflictQueryBody = _decodeBody(req.data);
           conflictQueryBodies.add(lastConflictQueryBody!);
+          // M583: a `kind: CLEAR` preview (reset to template) re-asked after
+          // the booking was declined reports nothing — the server only lists
+          // CONFIRMED bookings. SAVE-kind previews keep the static rows.
+          final List<Map<String, dynamic>> rows =
+              lastConflictQueryBody?['kind'] == 'CLEAR' &&
+                  bookingStatus != 'CONFIRMED'
+              ? const <Map<String, dynamic>>[]
+              : conflictPreviewRows;
+          final List<Map<String, dynamic>>? late =
+              lastConflictQueryBody?['kind'] == 'CLEAR'
+              ? conflictAppearsAfterNextClearPreview
+              : null;
+          if (late != null) {
+            // This answer stays clean; the booking lands right after it.
+            conflictAppearsAfterNextClearPreview = null;
+            conflictPreviewRows = late;
+            bookingStatus = 'CONFIRMED';
+          }
           return _ok(<String, dynamic>{
-            'conflicts': conflictPreviewRows,
-            'totalCount': conflictPreviewRows.length,
+            'conflicts': rows,
+            'totalCount': rows.length,
             'truncated': false,
             'scanTruncated': false,
           });
@@ -11424,7 +11847,14 @@ final class FakeBackend {
     ]) {
       _adapter.onRoute(
         path,
-        (server) => server.reply(200, _okList(const <dynamic>[])),
+        (server) => server.replyCallback(
+          200,
+          (_) => _okList(
+            modelOverrideStore
+                ? <Map<String, dynamic>>[..._overridesByDate.values]
+                : const <dynamic>[],
+          ),
+        ),
         request: const Request(method: RequestMethods.get),
       );
     }

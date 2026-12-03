@@ -245,6 +245,7 @@ class WeekStripDay extends StatelessWidget {
     required this.pastSemanticLabel,
     required this.plainSemanticLabel,
     this.past = false,
+    this.hasKeptBookings = false,
   });
 
   final String weekdayLabel;
@@ -269,6 +270,12 @@ class WeekStripDay extends StatelessWidget {
   /// Past days (before "today"): still tappable for read-only viewing, but
   /// rendered with a subtle muted cue so they read as in-the-past.
   final bool past;
+
+  /// M584 rev. 2 (SCH-56): a NON-working day that still carries CONFIRMED /
+  /// COMPLETED bookings. When not selected, the dot beneath the number shows in
+  /// the «Заброньовано» colour. Additive — defaults to `false`, so every other
+  /// caller renders exactly as before.
+  final bool hasKeptBookings;
 
   @override
   Widget build(BuildContext context) {
@@ -337,7 +344,9 @@ class WeekStripDay extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 5),
-        // The dot marks the currently selected day. The 5px-high space is
+        // The dot marks the currently selected day (or, when not selected, a
+        // non-working day that keeps bookings — SlotState.booked colour). The
+        // 5px-high space is
         // reserved on every day (visible or not) so the number's baseline
         // never shifts as the selection moves across the strip.
         Container(
@@ -345,7 +354,11 @@ class WeekStripDay extends StatelessWidget {
           width: 5,
           decoration: BoxDecoration(
             shape: BoxShape.circle,
-            color: selected ? BrandColors.accentDeep : Colors.transparent,
+            color: selected
+                ? BrandColors.accentDeep
+                : hasKeptBookings
+                ? SlotState.booked.accent
+                : Colors.transparent,
           ),
         ),
       ],

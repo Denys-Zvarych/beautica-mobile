@@ -284,8 +284,15 @@ final class ValidationFailure extends Failure {
   const ValidationFailure({
     required this.fieldErrors,
     this.serverMessage,
+    this.code,
     super.cause,
   });
+
+  /// The backend's structured `data.code` discriminator (e.g.
+  /// `SCHEDULE_RANGE_END_TOO_FAR`) from the `{success:false, data:{code}}`
+  /// envelope; `null` when the response carried none. Only the stable machine
+  /// code — never the human message.
+  final String? code;
 
   /// Server-supplied field error messages keyed by field name / JSON path.
   ///

@@ -2237,6 +2237,22 @@
       "day": { "type": "int", "example": "13" }
     }
   },
+  "scheduleStripDayHasBookings": "{weekday} {day}, є записи",
+  "@scheduleStripDayHasBookings": {
+    "description": "Accessibility label for a non-selected non-working day cell in the week strip that still has CONFIRMED/COMPLETED bookings (M584 rev. 2, SCH-56). Same placeholders as scheduleStripDay.",
+    "placeholders": {
+      "weekday": { "type": "String", "example": "Пн" },
+      "day": { "type": "int", "example": "13" }
+    }
+  },
+  "scheduleStripDayPastHasBookings": "{weekday} {day}, минулий день, є записи",
+  "@scheduleStripDayPastHasBookings": {
+    "description": "Past-day variant of scheduleStripDayHasBookings (M584 rev. 2, SCH-56).",
+    "placeholders": {
+      "weekday": { "type": "String", "example": "Пн" },
+      "day": { "type": "int", "example": "13" }
+    }
+  },
   "scheduleEditDaySemantic": "Редагувати години дня",
   "@scheduleEditDaySemantic": {
     "description": "Accessibility label for the day edit pencil in the selected-day panel (Phase 15.2)."
@@ -2505,9 +2521,34 @@
   "@scheduleOverrideSave": {
     "description": "Primary save action in the per-date override sheet (Phase 15.4)."
   },
-  "scheduleOverrideDelete": "Повернути до графіка",
+  "scheduleOverrideDelete": "Скинути до основного графіка",
   "@scheduleOverrideDelete": {
-    "description": "Action to clear an existing per-date override and revert the date to the recurring weekly template (Phase 15.4)."
+    "description": "Action to clear an existing per-date override and revert the date to the recurring weekly template (Phase 15.4). M583 rev. 2 / SCH-55: the no-brackets fallback label (no template covers the date, or it is loading / failed)."
+  },
+  "scheduleOverrideResetWithHours": "Скинути до основного графіка ({hours})",
+  "@scheduleOverrideResetWithHours": {
+    "description": "Reset-to-template button label naming the template hours the date gets (M583 rev. 2 / SCH-55).",
+    "placeholders": {
+      "hours": {
+        "type": "String",
+        "example": "14:30–21:00"
+      }
+    }
+  },
+  "scheduleOverrideResetDayOff": "Скинути до основного графіка (вихідний)",
+  "@scheduleOverrideResetDayOff": {
+    "description": "Reset-to-template button label when the template day is a day off (M583 rev. 2 / SCH-55)."
+  },
+  "scheduleOverrideIsCustom": "Окремі години на цей день (не за шаблоном)",
+  "@scheduleOverrideIsCustom": {
+    "description": "M583 / SCH-55 — header line in the per-date sheet when the date carries its own override (hours differ from the weekly template)."
+  },
+  "scheduleOverrideTemplateHours": "За шаблоном: {hours}",
+  "@scheduleOverrideTemplateHours": {
+    "description": "M583 / SCH-55 — comparison line under scheduleOverrideIsCustom: the weekly template's hours for that weekday. {hours} is e.g. '10:00–18:00', a list of start times, or the closed label.",
+    "placeholders": {
+      "hours": { "type": "String", "example": "10:00–18:00" }
+    }
   },
   "scheduleOverrideClearedSnack": "Перевизначення видалено",
   "@scheduleOverrideClearedSnack": {
@@ -2668,6 +2709,24 @@
       "count": { "type": "int" }
     }
   },
+  "applySchedulePresetOpenEnded": "Постійно",
+  "@applySchedulePresetOpenEnded": {
+    "description": "Preset chip: the schedule repeats with no end date (M585 rev. 3, SCH-65)."
+  },
+  "applySchedulePeriodOpenEnded": "З {from}, постійно",
+  "@applySchedulePeriodOpenEnded": {
+    "description": "Readout in the apply-schedule date well for an open-ended window (M585 rev. 3, SCH-65). {from} is the start day, e.g. '12 грудня'.",
+    "placeholders": {
+      "from": { "type": "String", "example": "12 грудня" }
+    }
+  },
+  "applyScheduleEndWarning": "Після {date} клієнти не зможуть записатися. Продовжте графік заздалегідь.",
+  "@applyScheduleEndWarning": {
+    "description": "Informational line under a bounded period in the apply-schedule sheet (M585 rev. 3, SCH-65). {date} is dd.MM.yyyy.",
+    "placeholders": {
+      "date": { "type": "String", "example": "31.12.2026" }
+    }
+  },
   "applyScheduleCta": "Застосувати",
   "@applyScheduleCta": {
     "description": "Primary CTA that persists the chosen validity window in the apply-schedule sheet (Phase 15.5)."
@@ -2675,6 +2734,22 @@
   "applyScheduleOverlapError": "Цей період перетинається з уже наявним графіком. Оберіть інший період.",
   "@applyScheduleOverlapError": {
     "description": "Inline error shown when the backend rejects a validity window because it overlaps an existing one (Phase 15.4/15.5)."
+  },
+  "scheduleRangeStartPastError": "Початок не може бути в минулому",
+  "@scheduleRangeStartPastError": {
+    "description": "Schedule save rejected: SCHEDULE_RANGE_START_PAST (M586)."
+  },
+  "scheduleRangeEndTooFarError": "Не далі ніж на 2 роки",
+  "@scheduleRangeEndTooFarError": {
+    "description": "Schedule save rejected: SCHEDULE_RANGE_END_TOO_FAR (M586)."
+  },
+  "scheduleRangeInvertedError": "Початок пізніше кінця",
+  "@scheduleRangeInvertedError": {
+    "description": "Schedule save rejected: SCHEDULE_RANGE_INVERTED (M586)."
+  },
+  "scheduleDayInvalidError": "Перевірте години днів",
+  "@scheduleDayInvalidError": {
+    "description": "Schedule save rejected: SCHEDULE_DAY_INVALID (M586)."
   },
   "rangePickerTitle": "Виберіть період",
   "@rangePickerTitle": {

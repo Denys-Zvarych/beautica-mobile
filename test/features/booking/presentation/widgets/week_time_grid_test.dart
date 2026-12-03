@@ -19,12 +19,13 @@ import 'package:beautica_mobile/features/booking/presentation/widgets/schedule_t
     show scheduleWindowFor;
 import 'package:beautica_mobile/features/booking/presentation/widgets/timeline_hour_ruler.dart';
 import 'package:beautica_mobile/features/booking/presentation/widgets/week_column_painter.dart'
-    show isWeekDayOff, weekOffBands;
+    show WeekColumnPainter, isWeekDayOff, weekOffBands;
 import 'package:beautica_mobile/features/booking/presentation/widgets/week_time_grid.dart';
 import 'package:beautica_mobile/features/schedule/domain/schedule_model.dart';
 import 'package:beautica_mobile/features/schedule/domain/weekly_schedule.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/shared/time/kyiv_day.dart';
+import 'package:flutter/gestures.dart' show HitTestEntry, HitTestResult;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -59,7 +60,10 @@ Booking _booking(String id, DateTime startAt, {int minutes = 30}) => Booking(
   canReview: false,
 );
 
-List<WeekDayModel> _days({Map<int, List<Booking>> bookings = const {}}) {
+List<WeekDayModel> _days({
+  Map<int, List<Booking>> bookings = const {},
+  (int, int, int, int) hours = (9, 0, 18, 0),
+}) {
   final BookingsWeekState week = BookingsWeekState(
     weekStart: _monday,
     byDay: <DateTime, List<Booking>>{
@@ -78,8 +82,8 @@ List<WeekDayModel> _days({Map<int, List<Booking>> bookings = const {}}) {
           source: EffectiveSource.template,
           intervals: <WorkInterval>[
             WorkInterval(
-              start: const TimeOfDay(hour: 9, minute: 0),
-              end: const TimeOfDay(hour: 18, minute: 0),
+              start: TimeOfDay(hour: hours.$1, minute: hours.$2),
+              end: TimeOfDay(hour: hours.$3, minute: hours.$4),
             ),
           ],
         ),
@@ -94,6 +98,7 @@ Future<PageController> _pump(
   double scale = 1.0,
   int todayIndex = 2,
   Map<int, List<Booking>> bookings = const {},
+  (int, int, int, int) hours = (9, 0, 18, 0),
   DateTime? now,
   double? hourHeight,
   ValueChanged<int>? onTapHeader,
@@ -108,7 +113,7 @@ Future<PageController> _pump(
     Scaffold(
       body: WeekTimeGrid(
         weekStart: _monday,
-        days: _days(bookings: bookings),
+        days: _days(bookings: bookings, hours: hours),
         today: today,
         now: now ?? _kyiv(todayIndex, 13, 40),
         pageController: controller,
@@ -795,6 +800,93 @@ void main() {
         expect(ruler(tester).lastHour, 21);
       });
     }
+  });
+
+  // M584 (SCH-D12 / BOOK-E12) — a template apply keeps a CONFIRMED booking
+  // that now lies outside the new hours; the shared window widens to it and
+  // the card renders over the «Неробочий час» hatching. Days without such a
+  // booking keep the window they always had.
+  group('kept booking outside hours (M584)', () {
+    TimelineHourRuler ruler(WidgetTester tester) =>
+        tester.widget<TimelineHourRuler>(find.byType(TimelineHourRuler));
+
+    testWidgets('10:00 booking on a 14:30–21:00 week widens the window to '
+        '10:00 and sits above the working-hours start', (
+      WidgetTester tester,
+    ) async {
+      await _pump(
+        tester,
+        todayIndex: 9,
+        hours: (14, 30, 21, 0),
+        bookings: <int, List<Booking>>{
+          0: <Booking>[_booking('kept', _kyiv(0, 10, 0), minutes: 60)],
+        },
+      );
+      expect(ruler(tester).firstHour, 10);
+      expect(ruler(tester).lastHour, 21);
+
+      final Rect col = tester.getRect(find.byKey(WeekTimeGrid.columnKey(0)));
+      final Rect card = tester.getRect(
+        find.byKey(WeekTimeGrid.cardKey('kept')),
+      );
+      // 14:30 sits 4.5 h below the window top (10:00) at 72 dp per hour.
+      const double hoursStartY = WeekTimeGrid.topPad + 4.5 * 72;
+      expect(card.bottom - col.top, lessThanOrEqualTo(hoursStartY));
+
+      // The off-hours band exists for the kept booking's hours: the column's
+      // painter spans 10:00 up to a first working minute of 14:30, so 10:00–
+      // 14:30 is shaded — and the card lies wholly inside that band.
+      final Finder columnPaints = find.descendant(
+        of: find.byKey(WeekTimeGrid.columnKey(0)),
+        matching: find.byWidgetPredicate(
+          (Widget w) => w is CustomPaint && w.painter is WeekColumnPainter,
+        ),
+      );
+      expect(columnPaints, findsOneWidget);
+      final WeekColumnPainter painter =
+          tester.widget<CustomPaint>(columnPaints).painter!
+              as WeekColumnPainter;
+      expect(painter.firstHour, 10);
+      expect(
+        painter.schedule!.mergedIntervals.first.startMinutes,
+        14 * 60 + 30,
+      );
+      final Rect band = tester.getRect(columnPaints);
+      expect(
+        card.top,
+        greaterThanOrEqualTo(band.top + WeekTimeGrid.topPad),
+        reason: 'the card starts inside the shaded 10:00–14:30 band',
+      );
+      expect(card.bottom, lessThanOrEqualTo(band.top + hoursStartY));
+
+      // z-order: the shading painter is paint-ordered BEFORE the card (a
+      // later sibling in the column's Stack paints above it), and a hit at
+      // the card's centre lands on the card, not on the hatching.
+      final List<Widget> all = tester.allWidgets.toList();
+      expect(
+        all.indexOf(tester.widget(columnPaints)),
+        lessThan(
+          all.indexOf(tester.widget(find.byKey(WeekTimeGrid.cardKey('kept')))),
+        ),
+      );
+      final HitTestResult hit = tester.hitTestOnBinding(card.center);
+      expect(
+        hit.path.any(
+          (HitTestEntry e) =>
+              e.target ==
+              tester.renderObject(find.byKey(WeekTimeGrid.cardKey('kept'))),
+        ),
+        isTrue,
+      );
+    });
+
+    testWidgets('without the kept booking the window stays 14:00–21:00 and '
+        'a day without one is unchanged', (WidgetTester tester) async {
+      await _pump(tester, todayIndex: 9, hours: (14, 30, 21, 0));
+      expect(ruler(tester).firstHour, 14);
+      expect(ruler(tester).lastHour, 21);
+      expect(find.byKey(WeekTimeGrid.cardKey('kept')), findsNothing);
+    });
   });
 
   group('now-line position (mobile-qa)', () {

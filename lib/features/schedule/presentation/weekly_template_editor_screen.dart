@@ -59,9 +59,11 @@ import '../application/own_schedule_scope.dart';
 import '../domain/schedule_date_math.dart';
 import '../domain/schedule_model.dart';
 import '../domain/schedule_scope.dart';
+import '../domain/staged_schedule_window.dart';
 import '../domain/weekly_schedule.dart';
 import 'apply_schedule_sheet.dart';
 import 'schedule_capability.dart';
+import 'schedule_save_error_message.dart';
 import 'weekly_schedule_notifier.dart';
 import 'widgets/discrete_times_editor.dart';
 import 'widgets/interval_editor.dart';
@@ -197,13 +199,13 @@ class _WeeklyTemplateEditorScreenState
   /// rows the window feature exists to make persistable.
   List<WorkInterval?>? _baselineWindows;
 
-  /// FIRST-CREATE validity-window draft (`_serverTemplate == null` only). Holds
-  /// the window the master chose in the «Період дії графіка» sheet BEFORE the
-  /// editor's Save is pressed — the single commit point on first create. `null`
-  /// means "not chosen yet" → the create persists open-ended (`validFrom =
-  /// today`, `validTo = null`). Never read for an existing template, whose
-  /// window comes from `_serverTemplate`.
-  DateTimeRange? _draftWindow;
+  /// Staged validity-window draft (M585 rev. 2, SCH-57). Holds the window the
+  /// master chose in the «Період дії графіка» sheet BEFORE the editor's Save is
+  /// pressed — Save is the single commit point for first create AND for an
+  /// existing template. `null` means "not chosen": first create persists
+  /// open-ended (`validFrom = today`, `validTo = null`); an existing template
+  /// keeps its persisted window. Discarded with the editor (no prompt).
+  StagedScheduleWindow? _draftWindow;
 
   /// FIRST-CREATE submit-time error: set when Save is pressed on an otherwise
   /// saveable first-create draft but no validity window has been chosen
@@ -449,8 +451,37 @@ class _WeeklyTemplateEditorScreenState
         }
       }
     }
-    return false;
+    return _stagedRangeDiffers;
   }
+
+  /// Range leg of [_isDirty] (D2) — EXISTING template only. A staged window is
+  /// a change when it differs from what Save would send without staging: the
+  /// persisted `validTo` and `validFrom` with a past start counted as today.
+  /// First create never counts the range (its working day already dirties).
+  bool get _stagedRangeDiffers {
+    final WeeklySchedule? t = _serverTemplate;
+    final StagedScheduleWindow? draft = _draftWindow;
+    if (t == null || draft == null) return false;
+    final DateTime today = _today;
+    final DateTime from = DateTime(
+      t.validFrom.year,
+      t.validFrom.month,
+      t.validFrom.day,
+    );
+    final DateTime baseFrom = ScheduleDateMath(today: today).isPast(from)
+        ? today
+        : from;
+    // Both ends null = the same (SCH-65: re-staging «Постійно» on an open-ended
+    // template is not a change).
+    return !_sameDate(draft.start, baseFrom) ||
+        !_sameNullableDate(draft.end, t.validTo);
+  }
+
+  static bool _sameNullableDate(DateTime? a, DateTime? b) =>
+      a == null || b == null ? a == b : _sameDate(a, b);
+
+  static bool _sameDate(DateTime a, DateTime b) =>
+      a.year == b.year && a.month == b.month && a.day == b.day;
 
   static bool _sameTimes(List<TimeOfDay> a, List<TimeOfDay> b) {
     if (a.length != b.length) return false;
@@ -468,12 +499,10 @@ class _WeeklyTemplateEditorScreenState
     if (_saving) return _SaveGate.saving;
     if (_hasErrors) return _SaveGate.hasErrors;
     if (!_isDirty) return _SaveGate.noChanges;
-    // FIRST-CREATE: a dirty draft with ≥1 valid working day is saveable even
-    // before the validity window is chosen — the editor's Save is the single
-    // commit point. The «Період дії графіка» sheet now only STAGES the window
-    // into `_draftWindow` (it no longer eagerly persists), so there is nothing
-    // to gate on: an unchosen window defaults to open-ended (`validFrom =
-    // today`, `validTo = null`) at build time. `_SaveGate.windowUnset` is
+    // A dirty draft (days, or for an existing template a staged range) is
+    // saveable. The «Період дії графіка» sheet only STAGES the window into
+    // `_draftWindow`; Save is the single commit point. An unchosen first-create
+    // window defaults to open-ended at build time. `_SaveGate.windowUnset` is
     // retained for the informational hint only and is never returned here.
     return _SaveGate.saveable;
   }
@@ -615,12 +644,18 @@ class _WeeklyTemplateEditorScreenState
     // snackbar explains it — and bail this press rather than silently shifting
     // the window. The master confirms by pressing Save again, which now persists
     // a present-or-future `validFrom`.
-    final DateTimeRange? draft = _draftWindow;
+    final StagedScheduleWindow? draft = _draftWindow;
     if (existing == null && draft != null) {
       final DateTime today = _today;
       if (ScheduleDateMath(today: today).isPast(draft.start)) {
-        final DateTime end = draft.end.isBefore(today) ? today : draft.end;
-        setState(() => _draftWindow = DateTimeRange(start: today, end: end));
+        final DateTime? draftEnd = draft.end;
+        // A null end (open-ended) stays null.
+        final DateTime? end = draftEnd != null && draftEnd.isBefore(today)
+            ? today
+            : draftEnd;
+        setState(
+          () => _draftWindow = StagedScheduleWindow(start: today, end: end),
+        );
         _onDayMutated();
         showWarningSnack(
           context,
@@ -680,10 +715,7 @@ class _WeeklyTemplateEditorScreenState
         );
         if (result.hasError) {
           final Object? error = result.error;
-          showErrorSnack(
-            context,
-            error is Failure ? error.userMessage(context) : l10n.errUnknown,
-          );
+          showErrorSnack(context, scheduleSaveErrorMessage(error, context));
           return;
         }
       }
@@ -708,14 +740,14 @@ class _WeeklyTemplateEditorScreenState
   /// days carry the collapsed [DayHours.toIntervals()] list.
   ///
   /// Window sourcing:
-  ///   • EXISTING template — `validFrom`/`validTo` come from [existing],
-  ///     preserving the persisted window verbatim.
-  ///   • FIRST CREATE (`existing == null`) — the window is REQUIRED and comes
-  ///     from [_draftWindow] (`validFrom = start`, `validTo = end`). The
-  ///     submit-time guard in [_save] guarantees `_draftWindow != null` before
-  ///     this runs on the persist path, so the `_today` / `null` fallbacks here
-  ///     only ever apply to the throwaway `base` schedule built for the
-  ///     «Період дії графіка» sheet (where no window is chosen yet).
+  ///   • [_draftWindow] set (staged in the sheet) — it wins, for an existing
+  ///     template and first create alike (`validFrom = start`, `validTo = end`).
+  ///   • EXISTING template, nothing staged — `validFrom`/`validTo` come from
+  ///     [existing], preserving the persisted window verbatim.
+  ///   • FIRST CREATE, nothing staged — the submit-time guard in [_save]
+  ///     guarantees `_draftWindow != null` on the persist path, so the
+  ///     `_today` / `null` fallbacks only apply to the throwaway `base`
+  ///     schedule built for the «Період дії графіка» sheet.
   WeeklySchedule _buildSchedule(
     List<DayHours?> days,
     WeeklySchedule? existing,
@@ -770,11 +802,13 @@ class _WeeklyTemplateEditorScreenState
     // (a no-op for the current presets, but a guard against an inverted window).
     final ScheduleDateMath dateMath = ScheduleDateMath(today: _today);
     final DateTime candidateFrom =
-        existing?.validFrom ?? _draftWindow?.start ?? _today;
+        _draftWindow?.start ?? existing?.validFrom ?? _today;
     final DateTime validFrom = dateMath.isPast(candidateFrom)
         ? dateMath.today
         : candidateFrom;
-    DateTime? validTo = existing != null ? existing.validTo : _draftWindow?.end;
+    DateTime? validTo = _draftWindow != null
+        ? _draftWindow!.end
+        : existing?.validTo; // a staged null end passes through (SCH-65)
     if (validTo != null && validTo.isBefore(validFrom)) {
       validTo = validFrom;
     }
@@ -837,55 +871,22 @@ class _WeeklyTemplateEditorScreenState
                 loading: () => const Center(
                   child: CircularProgressIndicator(color: BrandColors.accent),
                 ),
-                error: (Object e, _) => _ErrorBody(
-                  failure: e,
-                  onRetry: () => ref.invalidate(weeklyScheduleProvider(scope)),
-                ),
+                error: (Object e, _) {
+                  // SCH-57 — a rejected SAVE keeps the editor (already seeded)
+                  // open with its staged range and day edits; only a failed
+                  // initial LOAD (nothing seeded) shows the retry body.
+                  if (_days != null) {
+                    return _buildLoaded(l10n, editable: editable);
+                  }
+                  return _ErrorBody(
+                    failure: e,
+                    onRetry: () =>
+                        ref.invalidate(weeklyScheduleProvider(scope)),
+                  );
+                },
                 data: (List<WeeklySchedule> serverList) {
                   _seed(serverList);
-                  final List<DayHours?>? days = _days;
-                  if (days == null) {
-                    // Post-frame seed hasn't landed yet — one frame of spinner.
-                    return const Center(
-                      child: CircularProgressIndicator(
-                        color: BrandColors.accent,
-                      ),
-                    );
-                  }
-                  if (!editable) {
-                    // D1 — normal chrome (VelvetTopBar above) stays; the day
-                    // rows' editors and the save/delete actions are omitted
-                    // entirely rather than rendered disabled.
-                    return Padding(
-                      padding: const EdgeInsets.all(VelvetSpacing.lg),
-                      child: SalonNoticeCard(
-                        key: const Key('weekly-editor-read-only-notice'),
-                        icon: Icons.lock_outline,
-                        title: l10n.scheduleViewOnly,
-                        body: l10n.scheduleReadOnlyEditorBody,
-                      ),
-                    );
-                  }
-                  return _LoadedBody(
-                    days: days,
-                    templateDays:
-                        _templateDays ??
-                        List<TemplateDay?>.filled(_kDaysInWeek, null),
-                    openCountListenable: _openCountNotifier,
-                    saveGateListenable: _saveGateNotifier,
-                    saving: _saving,
-                    activeWindow: _activeWindowLabel(l10n),
-                    isWindowSet:
-                        _serverTemplate != null || _draftWindow != null,
-                    windowRequiredError: _windowRequiredError,
-                    l10n: l10n,
-                    onToggle: _toggleDay,
-                    onMutated: _onDayMutated,
-                    onModeChanged: _onModeChanged,
-                    onTimesChanged: _onTimesChanged,
-                    onSave: _save,
-                    onTapWindow: _openApplyWindowSheet,
-                  );
+                  return _buildLoaded(l10n, editable: editable);
                 },
               ),
             ),
@@ -895,17 +896,55 @@ class _WeeklyTemplateEditorScreenState
     );
   }
 
-  /// Opens the «Період дії графіка» sheet to set the weekly template's
-  /// validity window (`validFrom`/`validTo`) for a chosen period. Builds the
-  /// active [WeeklySchedule] from the current draft (preserving the seven
-  /// `days`), so the window apply persists the master's in-editor day shape too.
-  ///
-  /// Per the locked Phase 15.5 contract the sheet sets the WINDOW via
-  /// `upsertWeeklySchedule` (it does NOT materialise per-date overrides). The
-  /// notifier invalidates `effectiveScheduleProvider` on success, so the
-  /// calendar repaints. On a successful apply the editor re-seeds from the
-  /// freshly-saved server list so the active-window card reflects the new
-  /// window.
+  /// The loaded editor body — also rendered when a SAVE is rejected (the
+  /// provider flips to [AsyncError] but the seeded draft must stay on screen).
+  Widget _buildLoaded(AppLocalizations l10n, {required bool editable}) {
+    final List<DayHours?>? days = _days;
+    if (days == null) {
+      // Post-frame seed hasn't landed yet — one frame of spinner.
+      return const Center(
+        child: CircularProgressIndicator(color: BrandColors.accent),
+      );
+    }
+    if (!editable) {
+      // D1 — normal chrome (VelvetTopBar above) stays; the day
+      // rows' editors and the save/delete actions are omitted
+      // entirely rather than rendered disabled.
+      return Padding(
+        padding: const EdgeInsets.all(VelvetSpacing.lg),
+        child: SalonNoticeCard(
+          key: const Key('weekly-editor-read-only-notice'),
+          icon: Icons.lock_outline,
+          title: l10n.scheduleViewOnly,
+          body: l10n.scheduleReadOnlyEditorBody,
+        ),
+      );
+    }
+    return _LoadedBody(
+      days: days,
+      templateDays:
+          _templateDays ?? List<TemplateDay?>.filled(_kDaysInWeek, null),
+      openCountListenable: _openCountNotifier,
+      saveGateListenable: _saveGateNotifier,
+      saving: _saving,
+      activeWindow: _activeWindowLabel(l10n),
+      isWindowSet: _serverTemplate != null || _draftWindow != null,
+      windowRequiredError: _windowRequiredError,
+      l10n: l10n,
+      onToggle: _toggleDay,
+      onMutated: _onDayMutated,
+      onModeChanged: _onModeChanged,
+      onTimesChanged: _onTimesChanged,
+      onSave: _save,
+      onTapWindow: _openApplyWindowSheet,
+    );
+  }
+
+  /// Opens the «Період дії графіка» sheet and STAGES the returned window in
+  /// [_draftWindow] (M585 rev. 2, SCH-57) — for an existing template and first
+  /// create alike. The sheet never writes, and the `base` it receives only seeds
+  /// its current range, so unsaved day edits are not persisted; Save sends days
+  /// + range in one request.
   Future<void> _openApplyWindowSheet() async {
     final List<DayHours?>? days = _days;
     if (days == null) return;
@@ -917,66 +956,41 @@ class _WeeklyTemplateEditorScreenState
       scope: _readScope(),
     );
     if (!mounted) return;
-
-    // FIRST CREATE: the sheet returns the chosen window as a draft — it did NOT
-    // persist. Stage it locally and recompute the Save gate / card label; the
-    // editor's Save remains the single commit point. Do NOT re-seed from the
-    // server (there is nothing saved to re-seed from).
-    if (_serverTemplate == null) {
-      if (result is! DateTimeRange) return; // dismissed without choosing
-      setState(() {
-        _draftWindow = result;
-        // A window is now chosen — clear the submit-time required error.
-        _windowRequiredError = false;
-      });
-      _onDayMutated();
-      if (kDebugMode) {
-        log(
-          'apply-window: first-create draft staged '
-          '${result.start} → ${result.end}',
-          name: _tag,
-        );
-      }
-      return;
-    }
-
-    // EXISTING template: the sheet persisted the new window itself (returns
-    // `true`). Re-seed from the now-saved server list so the card + dirty-diff
-    // track the persisted window/template. Clear the local seed so `_seed`
-    // re-runs.
-    if (result != true) return;
+    if (result is! StagedScheduleWindow) return; // dismissed without choosing
     setState(() {
-      _days = null;
-      _templateDays = null;
-      _baseline = null;
-      _baselineTimes = null;
-      _baselineModes = null;
-      _baselineWindows = null;
-      _serverTemplate = null;
+      _draftWindow = result;
+      // A window is now chosen — clear the submit-time required error.
+      _windowRequiredError = false;
     });
+    _onDayMutated();
     if (kDebugMode) {
-      log('apply-window: applied → re-seeding from server', name: _tag);
+      log(
+        'apply-window: staged ${result.start} → ${result.end ?? 'open'}',
+        name: _tag,
+      );
     }
   }
 
   /// The informational active-window line for the card.
   ///
-  /// EXISTING template: reflects the persisted `validFrom`/`validTo`.
-  /// FIRST CREATE (`_serverTemplate == null`): reflects the staged
-  /// [_draftWindow] (chosen-but-unsaved) when set; otherwise the placeholder
-  /// prompt, so the card reads as «not chosen yet» until the master picks one.
+  /// Reflects the staged [_draftWindow] (chosen-but-unsaved) when set, for an
+  /// existing template and first create alike. Otherwise an existing template
+  /// shows its persisted `validFrom`/`validTo`, and first create the placeholder
+  /// prompt («not chosen yet»).
   String _activeWindowLabel(AppLocalizations l10n) {
     final WeeklySchedule? t = _serverTemplate;
-    if (t == null) {
-      final DateTimeRange? draft = _draftWindow;
-      if (draft == null) {
-        return l10n.weeklyEditorActiveWindowUnset;
+    final StagedScheduleWindow? draft = _draftWindow;
+    if (draft != null) {
+      final DateTime? draftEnd = draft.end;
+      if (draftEnd == null) {
+        return l10n.weeklyEditorActiveWindowOpenEnded(_ddmm(draft.start));
       }
       return l10n.weeklyEditorActiveWindowRange(
         _ddmm(draft.start),
-        _ddmm(draft.end),
+        _ddmm(draftEnd),
       );
     }
+    if (t == null) return l10n.weeklyEditorActiveWindowUnset;
     final DateTime from = t.validFrom;
     final DateTime? to = t.validTo;
     if (to == null) {
