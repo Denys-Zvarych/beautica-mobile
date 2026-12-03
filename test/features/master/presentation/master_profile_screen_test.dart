@@ -535,19 +535,22 @@ void main() {
         expect(media.masterPortfolioReads, everyElement(_stubMaster.id));
         expect(find.byType(PortfolioRail), findsOneWidget);
         final List<PortfolioTile> tiles = tester
-            .widgetList<PortfolioTile>(find.byType(PortfolioTile))
+            .widgetList<PortfolioTile>(
+              find.byType(PortfolioTile, skipOffstage: false),
+            )
             .toList();
+        // Phase 591 — a lazy row of 3 squares per screen: tiles in the cache
+        // extent are built (possibly off-screen), the rest are one swipe away.
         expect(
           tiles.map((PortfolioTile t) => t.imageUrl),
           photos.map((PortfolioPhoto p) => p.url),
         );
         for (final PortfolioPhoto p in photos) {
-          expect(find.byKey(Key('portfolio-photo-${p.id}')), findsOneWidget);
+          expect(
+            find.byKey(Key('portfolio-photo-${p.id}'), skipOffstage: false),
+            findsOneWidget,
+          );
         }
-        final AppLocalizations l10n = AppLocalizations.of(
-          tester.element(find.byType(MasterProfileScreen)),
-        );
-        expect(find.text(l10n.masterAllPhotos), findsNothing);
       });
 
       testWidgets('empty: label + «Додайте перші фото робіт», no tiles (D3)', (
@@ -646,7 +649,10 @@ void main() {
           media.masterPortfolioReads.length,
           greaterThan(readsBeforeRetry),
         );
-        expect(find.byType(PortfolioTile), findsNWidgets(3));
+        expect(
+          find.byType(PortfolioTile, skipOffstage: false),
+          findsNWidgets(3),
+        );
       });
 
       testWidgets('loading: the existing placeholder tiles', (tester) async {
@@ -662,7 +668,19 @@ void main() {
         );
         await tester.pump();
 
-        expect(find.byType(PortfolioTile), findsNWidgets(6));
+        // Lazy row: the 6 placeholders are the list's items.
+        expect(
+          tester
+              .widget<ListView>(
+                find.descendant(
+                  of: find.byType(PortfolioRail),
+                  matching: find.byType(ListView),
+                ),
+              )
+              .childrenDelegate
+              .estimatedChildCount,
+          6 * 2 - 1,
+        );
         expect(
           tester
               .widgetList<PortfolioTile>(find.byType(PortfolioTile))

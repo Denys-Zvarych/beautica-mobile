@@ -831,7 +831,7 @@ void main() {
         expect(
           find.descendant(
             of: tileFinder,
-            matching: find.byIcon(Icons.broken_image_outlined),
+            matching: find.byIcon(Icons.photo_outlined),
           ),
           findsOneWidget,
           reason:
@@ -873,10 +873,10 @@ void main() {
         expect(
           find.descendant(
             of: tile,
-            matching: find.byIcon(Icons.broken_image_outlined),
+            matching: find.byIcon(Icons.photo_outlined),
           ),
           findsOneWidget,
-          reason: 'the raised-photo fallback tile renders instead',
+          reason: 'the gradient fallback tile renders instead',
         );
       },
     );
@@ -910,17 +910,12 @@ void main() {
       expect(find.byType(ErrorState), findsNothing);
     });
 
-    // Initial-batch cap (mirrors the masters-tab precedent above,
-    // `'more than 6 masters renders only the first 6 plus a show-all
-    // button...'`). Phase 406 — the rail is the shared lazy [PortfolioRail]
-    // with `initialVisibleCount: kSalonPortfolioInitialCount` (D1); with more
-    // fixture photos than `kSalonPortfolioInitialCount` (8) this pins that
-    // only the first 8 tiles build up front, a "show all" tile appears with
-    // the correct remaining count, and tapping it reveals the rest while the
-    // affordance itself disappears.
+    // Phase 591 — the portfolio is ONE full-bleed swipeable row (3 squares per
+    // screen); the former initial-batch cap + «+N» show-all tile are gone, so
+    // every photo is reachable by swiping.
     testWidgets(
-      'more than 8 photos renders only the first 8 plus a show-all tile, '
-      'which reveals the rest on tap',
+      'more than 8 photos is ONE lazy row, no show-all tile; swiping reaches '
+      'the last photo',
       (tester) async {
         final List<PortfolioPhoto> tenPhotos = List.generate(
           10,
@@ -940,68 +935,27 @@ void main() {
           );
           await tester.pumpAndSettle();
 
-          for (int i = 1; i <= 8; i++) {
-            expect(
-              find.byKey(Key('portfolio-photo-photo-$i')),
-              findsOneWidget,
-              reason: 'the first 8 photos must render up front',
-            );
-          }
-          for (int i = 9; i <= 10; i++) {
-            expect(
-              find.byKey(Key('portfolio-photo-photo-$i')),
-              findsNothing,
-              reason:
-                  'photos beyond the initial batch of 8 must NOT be built '
-                  'until the user explicitly reveals them',
-            );
-          }
-
-          final Finder showAll = find.byKey(const Key('portfolio-show-all'));
+          expect(find.byKey(const Key('portfolio-show-all')), findsNothing);
           expect(
-            showAll,
+            find.byKey(const Key('portfolio-photo-photo-1')),
             findsOneWidget,
-            reason:
-                'a show-all affordance must appear when the gallery '
-                'exceeds the initial batch',
           );
           expect(
-            find.descendant(of: showAll, matching: find.text('+2')),
-            findsOneWidget,
-            reason: 'the show-all tile must report the remaining count',
+            find.byKey(const Key('portfolio-photo-photo-10')),
+            findsNothing,
+            reason: 'the last photo is off-screen — the row is lazy',
           );
 
-          await tester.tap(showAll);
-          await tester.pumpAndSettle();
-
-          // The rail is LAZY (shared PortfolioRail, phase 406): the revealed
-          // tail builds as it scrolls into view — swipe the rail to its end.
           final Finder rail = find.descendant(
             of: find.byKey(const Key('salon-about-portfolio')),
             matching: find.byType(ListView),
           );
-          for (int i = 1; i <= 8; i++) {
-            expect(
-              find.byKey(Key('portfolio-photo-photo-$i')),
-              findsOneWidget,
-              reason: 'the first 8 photos stay after tapping show-all',
-            );
-          }
           await tester.drag(rail, const Offset(-20000, 0));
           await tester.pumpAndSettle();
-          for (int i = 9; i <= 10; i++) {
-            expect(
-              find.byKey(Key('portfolio-photo-photo-$i')),
-              findsOneWidget,
-              reason: 'the revealed photos render after tapping show-all',
-            );
-          }
           expect(
-            showAll,
-            findsNothing,
-            reason:
-                'the show-all tile must disappear once everything is '
-                'revealed',
+            find.byKey(const Key('portfolio-photo-photo-10')),
+            findsOneWidget,
+            reason: 'swiping to the end reaches every photo',
           );
         });
       },

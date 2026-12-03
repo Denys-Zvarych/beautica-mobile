@@ -6,6 +6,9 @@
 
 import 'package:beautica_mobile/core/widgets/neumorphic.dart';
 import 'package:beautica_mobile/features/master/presentation/widgets/profile_scaffold.dart';
+import 'package:beautica_mobile/core/media/portfolio/portfolio_photo.dart';
+import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
+import 'package:beautica_mobile/shared/widgets/portfolio_rail.dart';
 import 'package:beautica_mobile/shared/widgets/velvet_top_bar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -218,5 +221,70 @@ void main() {
       findsNothing,
       reason: 'the tail is lazy',
     );
+  });
+  group('full-bleed body (phase 591)', () {
+    const Key bio = Key('ps_test_bio');
+    const Key gutterBio = Key('ps_test_gutter_bio');
+    const List<PortfolioPhoto> photos = <PortfolioPhoto>[
+      PortfolioPhoto(id: 'a', url: 'https://media.test/a.webp'),
+      PortfolioPhoto(id: 'b', url: 'https://media.test/b.webp'),
+      PortfolioPhoto(id: 'c', url: 'https://media.test/c.webp'),
+    ];
+    const Widget rail = PortfolioRail(key: Key('ps_test_rail'), photos: photos);
+
+    testWidgets('bodyPadding: fullBleedBodyPadding lets the rail span the '
+        'whole screen while a ProfileGutter section stays inset', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await _open(
+        tester,
+        () => const ProfileScaffold(
+          title: 'Профіль',
+          bodyPadding: ProfileScaffold.fullBleedBodyPadding,
+          child: Column(
+            children: <Widget>[
+              ProfileGutter(
+                child: SizedBox(
+                  key: gutterBio,
+                  height: 20,
+                  width: double.infinity,
+                ),
+              ),
+              rail,
+            ],
+          ),
+        ),
+      );
+
+      final Rect railRect = tester.getRect(
+        find.byKey(const Key('ps_test_rail')),
+      );
+      expect(railRect.left, 0, reason: 'rail starts at the left screen edge');
+      expect(railRect.right, 360, reason: 'rail ends at the right screen edge');
+      final Rect bioRect = tester.getRect(find.byKey(gutterBio));
+      expect(bioRect.left, VelvetSpacing.lg);
+      expect(bioRect.right, 360 - VelvetSpacing.lg);
+    });
+
+    testWidgets('default bodyPadding (null): content stays inset by the page '
+        'gutter, exactly as before', (tester) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await _open(
+        tester,
+        () => const ProfileScaffold(
+          title: 'Профіль',
+          child: SizedBox(key: bio, height: 20, width: double.infinity),
+        ),
+      );
+
+      final Rect r = tester.getRect(find.byKey(bio));
+      expect(r.left, VelvetSpacing.lg);
+      expect(r.right, 360 - VelvetSpacing.lg);
+    });
   });
 }

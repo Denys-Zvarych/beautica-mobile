@@ -22,18 +22,16 @@ import 'package:beautica_mobile/core/media/portfolio/portfolio_edit_controller.d
     show PendingPortfolioUpload;
 import 'package:beautica_mobile/core/media/portfolio/portfolio_photo.dart';
 import 'package:beautica_mobile/core/media/upload/upload_failure.dart';
-import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/shared/widgets/portfolio_rail.dart';
 import 'package:flutter/widgets.dart';
 
 import 'helpers/photo_state_golden.dart';
 
-const Size _kSize = Size(360, 130);
+// Phase 591 — 3 squares of (360 - 3) / 3 ≈ 119 dp under the label.
+const Size _kSize = Size(360, 170);
 
-Widget _frame(Widget rail) => Padding(
-  padding: const EdgeInsets.symmetric(horizontal: VelvetSpacing.lg),
-  child: SizedBox(width: double.infinity, child: rail),
-);
+// Phase 591 — the rail is FULL-BLEED: hosted with no horizontal padding.
+Widget _frame(Widget rail) => SizedBox(width: double.infinity, child: rail);
 
 void main() {
   registerPhotoGoldenMedia();

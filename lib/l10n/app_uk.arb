@@ -2017,11 +2017,6 @@
     }
   },
 
-  "masterAllPhotos": "Усі фото",
-  "@masterAllPhotos": {
-    "description": "Link label in the master profile portfolio section header that navigates to the full portfolio gallery."
-  },
-
   "masterPhoneSemantics": "Телефон",
   "@masterPhoneSemantics": {
     "description": "Accessibility semantic label for the phone ContactTile on the master profile screen."
@@ -5333,10 +5328,6 @@
   "salonServiceFilterClearHint": "Скинути вибір послуги",
   "@salonServiceFilterClearHint": {
     "description": "Accessibility hint on the currently-selected service row — tapping it clears the service filter."
-  },
-  "salonPortfolioShowAll": "Показати всі фото",
-  "@salonPortfolioShowAll": {
-    "description": "Accessibility label for the trailing '+N' reveal tile appended to the salon portfolio photo rail on the \"Про салон\" tab when the gallery exceeds the initially-rendered batch (kSalonPortfolioInitialCount); tapping it expands the rail to show the rest."
   },
   "salonAboutEmpty": "Опис салону поки не додано",
   "@salonAboutEmpty": {

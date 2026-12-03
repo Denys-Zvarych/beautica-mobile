@@ -212,25 +212,10 @@ void main() {
       );
       expect(_tile(_big(3)).hitTestable(), findsOneWidget);
 
-      // «+4» expands inline — it is never a viewer entry point.
-      final Finder showAll = find.byKey(const Key('portfolio-show-all'));
-      // The rail is lazy at phone width — scroll IT until «+4» is built.
-      await tester.scrollUntilVisible(
-        showAll,
-        200,
-        scrollable: find.descendant(
-          of: find.byKey(const Key('salon-about-portfolio')),
-          matching: find.byType(Scrollable),
-        ),
-      );
-      await tester.ensureVisible(showAll);
-      await AppHarness.settle(tester);
-      await tester.tap(showAll.hitTestable());
-      await AppHarness.settle(tester);
-      expect(_viewer, findsNothing, reason: '«+4» expands, never opens');
-      expect(showAll, findsNothing);
-
-      // The revealed tail opens at ITS index of the full 12.
+      // No «+N» tile any more (phase 591): the row is one lazy horizontal
+      // strip, so the 12th photo is reached by dragging the rail itself.
+      expect(find.byKey(const Key('portfolio-show-all')), findsNothing);
+      // The far-off tile, dragged into view, opens at ITS index of the 12.
       await tester.scrollUntilVisible(
         _tile(_big(12)),
         200,
@@ -255,15 +240,15 @@ void main() {
   testWidgets(
     'CLIENT on a 12-photo salon taps photo 3: the viewer opens at '
     '«3 / 12» on photo 3; swiping moves counter + photo; close returns to '
-    'the profile; «+4» only expands and a revealed tile opens at its own '
-    'index',
+    'the profile; the 12th tile is reached by dragging the row and opens '
+    'at its own index',
     clientTwelvePhotoSalonBody,
     timeout: const Timeout(Duration(seconds: 120)),
   );
 
   // Same flow at a ~411x914 dp phone, where the PortfolioRail is lazy.
-  testWidgets('CLIENT on a 12-photo salon (phone viewport): «+4» is reached by '
-      'scrolling the rail', (tester) async {
+  testWidgets('CLIENT on a 12-photo salon (phone viewport): the 12th photo is '
+      'reached by dragging the rail', (tester) async {
     tester.view.physicalSize = const Size(1080, 2400);
     tester.view.devicePixelRatio = 2.625;
     addTearDown(tester.view.reset);
