@@ -915,6 +915,9 @@ exec "\$@"
     group('phase 576 D5 IT_EVENTS_KEEP', () {
       String keepPath() =>
           p.join(w.path, 'it-diag', 'attempt-2', 'events.json');
+      // `TIMED OUT after Ns` is a $SECONDS delta; it flips across a second.
+      String noElapsed(Object? out) =>
+          '$out'.replaceAll(RegExp(r'after \d+s \(bound'), 'after <N>s (bound');
       Set<Object?> typesOf(File f) => {
         for (final l in const LineSplitter().convert(f.readAsStringSync()))
           (jsonDecode(l) as Map<String, Object?>)['type'],
@@ -948,7 +951,7 @@ exec "\$@"
           File(out).writeAsStringSync('');
           final r = run(events, rc: rc, env: {'IT_EVENTS_KEEP': keepPath()});
           expect(r.exitCode, want, reason: text(r));
-          expect(r.stdout, base.stdout);
+          expect(noElapsed(r.stdout), noElapsed(base.stdout));
           final kept = File(keepPath());
           expect(kept.existsSync(), isTrue, reason: text(r));
           expect(typesOf(kept), {'group', 'testStart', 'testDone'});
