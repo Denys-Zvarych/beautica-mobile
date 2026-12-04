@@ -55,7 +55,7 @@
 # changes mode. selector_needed (L7): gates ONLY the single e2e selector-test leg
 # (the fast leg always runs); false ONLY on a selective PR whose diff touches no
 # e2e-leg input (is_e2e_leg_input: .github/** + tool/ci/**, pinned by TC-9 in
-# workflow_wiring_test.dart); true otherwise (full, push, dispatch, fail-safe).
+# workflow_wiring_566_test.dart); true otherwise (full, push, dispatch, fail-safe).
 # Promotion PR (L11): mode=full, it_fanout=true, selector_needed=true, native=true, always.
 
 set -euo pipefail

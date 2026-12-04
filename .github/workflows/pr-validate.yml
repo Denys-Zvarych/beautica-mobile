@@ -229,7 +229,7 @@ jobs:
           if-no-files-found: ignore
 
       # Phase 400 D1/D8 + 402 D10: uncached selector Dart from trusted/ on EVERY plan; a failure
-      # is tolerated in FULL mode only (degrades to ["whole"]). Pinned in workflow_wiring_test.
+      # is tolerated in FULL mode only (degrades to ["whole"]). Pinned in workflow_wiring_core_test.
       # why: docs/ci/README.md#plan-selector-setup
       - name: Set up Dart (selector)
         continue-on-error: ${{ (steps.guard.outputs.mode || steps.plan.outputs.mode) == 'full' }}

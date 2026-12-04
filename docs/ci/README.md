@@ -65,7 +65,7 @@ points here with `# why: docs/ci/<topic>.md#<anchor>`.
 
 - A comment in `pr-validate.yml` is at most 3 lines: what / why, then
   `# why: docs/ci/<topic>.md#<anchor>`.
-- `workflow_wiring_test.dart` fails on any run of more than 4 consecutive comment lines.
+- `workflow_wiring_hygiene_test.dart` fails on any run of more than 4 consecutive comment lines.
 - Longer narratives, incident notes and measurements go in this folder, verbatim, under a stable
   `<a id="…"></a>` anchor. Renaming an anchor means updating every pointer to it.
 - Do not edit the `run:` bodies of the pre-400-pinned steps (unit `Test`, goldens, DST, Tokyo,
@@ -123,7 +123,7 @@ Pushes to `dev` and both nightlies run FULL; PRs may be lighter, so these are wh
   * Runbook: fix forward or revert on `dev` the same day; the next green push to `dev` closes the issue, then
     re-run the promotion PR's `ci-gate`.
   * Proof: `bash scripts/test/report_dev_red_test.sh` (stubbed `gh`) and the 603 WP8 pins in
-    `tool/ci/affected_tests/test/workflow_wiring_test.dart`.
+    `tool/ci/affected_tests/test/workflow_wiring_603_safety_net_test.dart`.
 
 <a id="patrol-tiering"></a>
 
@@ -143,7 +143,7 @@ Pushes to `dev` and both nightlies run FULL; PRs may be lighter, so these are wh
     output yields 34 + 36 (the job carries the same fallback literal).
   * `ci-gate`: a skipped `patrol` is green (only `failure` / `cancelled` are red), so an API 34-only PR
     and a no-leg PR pass. A red leg on `dev` fails `ci-gate`, which `dev-red-report` turns into the issue.
-  * Proof: the 603 WP9 block in `scripts/test/plan_sh_test.sh` and the WP9 pins in `workflow_wiring_test.dart`.
+  * Proof: the 603 WP9 block in `scripts/test/plan_sh_test.sh` and the WP9 pins in `workflow_wiring_603_patrol_test.dart`.
 
 <a id="concurrency"></a>
 
@@ -278,7 +278,7 @@ under-select) with a ::warning::. In SELECTIVE (and none) mode the
 expression is false: a failed Dart setup stays a hard failure, because a
 selector that cannot run must never be papered over there. `guard` only
 exists on pull_request; elsewhere its output is empty and the plan's own
-mode decides. Both expressions are pinned in workflow_wiring_test.dart.
+mode decides. Both expressions are pinned in workflow_wiring_core_test.dart.
 
 <a id="plan-selector-pubget"></a>
 
@@ -353,7 +353,7 @@ pass nothing, so their key is unchanged. This cache is never in `plan` or `selec
 ### selector-tests (phase 400 L1, audit F6)
 
 Selector tests (phase 400 audit L1): `dart test` for the affected-test
-selector package, including the D8 wiring pins in workflow_wiring_test.dart
+selector package, including the D8 wiring pins in workflow_wiring_core_test.dart
 (no actions/cache in `plan`, exact selector-step conditions). Own job, off
 the `plan` critical path (needs nothing), so a red here never delays the
 selection. Runs on EVERY non-noop event like `gates` (no path gate:
@@ -482,7 +482,7 @@ happens only on push (dev/main) and workflow_dispatch. The keystore is
 decoded to `$RUNNER_TEMP/beautica-release.jks` (mode 600, never the
 workspace) and removed by the `if: always()` "Remove release keystore" step,
 so a persistent self-hosted runner never keeps it (mirrors `release-aab.yml`).
-Test: `workflow_wiring_test.dart` — every base64 decode in pr-validate writes
+Test: `workflow_wiring_566_test.dart` — every base64 decode in pr-validate writes
 under `$RUNNER_TEMP` and has a later `always()` `rm -f`.
 
 <a id="apk-build-debug"></a>
@@ -765,7 +765,7 @@ unreadable), on a promotion PR, when `ci_paths_guard.sh` forces full (incl. its
 bootstrap branch), and when the selector itself returns FULL (incl. a selector
 failure, D7). `gate.sh` always requires `selector-tests` = success; the single
 job result covers every leg the matrix scheduled. TC-9 in
-`workflow_wiring_test.dart` fails if the fast leg becomes conditional or if an
+`workflow_wiring_566_test.dart` fails if the fast leg becomes conditional or if an
 e2e-leg file (or anything it imports) reads a repo path outside `.github/**` +
 `tool/ci/**`.
 
@@ -803,7 +803,7 @@ Every expression is fork-guarded (Q9, security HIGH):
 PR always lands on GitHub-hosted runners. The guard keys on `pull_request`
 only, so a `pull_request_target` workflow (`promotion-source.yml`) must use
 literal GitHub-hosted labels, never a variable (pinned in
-`workflow_wiring_test.dart`).
+`workflow_wiring_566_test.dart`).
 
 <a id="promotion-full"></a>
 
@@ -852,7 +852,7 @@ resolves `selective`, narrowed to the `lib/` seeds; plus its guard script it is
 
 ### Host tier (phase 603 WP6, shadow)
 
-Job `integration-host`: 2 matrix shards (defined once as `matrix.shards`; the parity-check `--host-shards` literal is pinned equal by `workflow_wiring_test.dart`, because Actions cannot feed a matrix or a job name from `env`) of the FULL suite minus `tool/ci/host_exclude_flows.txt`, on the
+Job `integration-host`: 2 matrix shards (defined once as `matrix.shards`; the parity-check `--host-shards` literal is pinned equal by `workflow_wiring_603_host_tier_test.dart`, because Actions cannot feed a matrix or a job name from `env`) of the FULL suite minus `tool/ci/host_exclude_flows.txt`, on the
 fake-clock binding (`--dart-define=E2E_BINDING=fake`), plain `flutter test` (no `-d`, no emulator).
 `gen_integration_entry.dart --shard K/N --binding fake --exclude <list>` writes
 `test_host/host_shard_K_test.dart` (git-ignored; outside `integration_test/` because
@@ -893,7 +893,7 @@ Decisions: the shard count stays 8 (the 603 estimate assumes it; the smoke list 
 `parity-check` is skipped on `narrow` (no emulator rows to join).
 `gate.sh` (base-owned): with `host_tier=required` and entry `parts`, `integration-host` must be `success`
 (skipped / missing is RED); `emu_scope` `narrow` / `skip` is RED anywhere but a required-tier PR into `dev`;
-a promotion PR must be `full`. Pins: `workflow_wiring_test.dart` group `603 WP10`,
+a promotion PR must be `full`. Pins: `workflow_wiring_603_host_tier_test.dart` group `603 WP10`,
 `scripts/test/plan_sh_test.sh`.
 
 <a id="parity-check"></a>
@@ -925,7 +925,7 @@ Turning the host tier off is a repo-variable change, no PR and no revert.
   * **Already-running PRs:** the variable is read when `plan` runs, so re-run (or push to) an open PR to pick it up.
   * **After the switch:** fix the mismatch forward, re-prove with 3 clean `workflow_dispatch` runs on `dev`,
     then set the variable back to `required`.
-  * Pins: `workflow_wiring_test.dart` group `603 WP10`, `scripts/test/plan_sh_test.sh`.
+  * Pins: `workflow_wiring_603_host_tier_test.dart` group `603 WP10`, `scripts/test/plan_sh_test.sh`.
 
 <a id="device-flag"></a>
 

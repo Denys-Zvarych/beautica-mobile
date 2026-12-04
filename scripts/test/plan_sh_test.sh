@@ -129,7 +129,7 @@ case566 "push to main ignores stray PR refs -> push rules" "selective false true
 # TC-9 (L7/Q2): an e2e-leg input (.github/**, tool/ci/**) forces selector_needed=true
 # on a selective PR (draft or ready); every other path keeps it false (the fast leg
 # runs regardless). The glob list is pinned against what the e2e legs read in
-# workflow_wiring_test.dart (566 TC-9).
+# workflow_wiring_566_test.dart (566 TC-9).
 for ip in .github/workflows/pr-validate.yml .github/actions/flutter-setup/action.yml .github/x \
           tool/ci/x.sh tool/ci/affected_tests/pubspec.lock tool/ci/affected_tests/lib/a.dart; do
   for d in true false; do
