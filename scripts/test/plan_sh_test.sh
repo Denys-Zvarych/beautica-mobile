@@ -767,7 +767,7 @@ done
 tr_body="$(awk '$0=="  tests-ran:"{f=1;next} f&&/^  [a-z-]+:$/{exit} f' "$wf")"
 if [ -n "$tr_body" ] && [ "$(grep -c 'uses: actions/checkout@' <<<"$tr_body")" -eq 1 ] && grep -qF 'ref: ${{ github.event.pull_request.base.sha || github.sha }}' <<<"$tr_body" && grep -qF 'tool/ci/tests_ran.sh' <<<"$tr_body" && grep -qF 'needs: [plan, unit, tz-sweeps, goldens]' <<<"$tr_body" && grep -qF 'tool/ci/verify_shards.sh' <<<"$tr_body" && grep -qF 'contents: read' <<<"$tr_body"; then echo "  PASS  tests-ran job: base-only checkout, read-only"; else echo "  FAIL  tests-ran job shape (single base checkout / needs / perms)"; rc=1; fi
 # no expression interpolation inside any ci-gate run: block
-if [ -n "$(awk '/^        run: \|/{r=1;next} /^      - name:/{r=0} r&&/\$\{\{/' <<<"$cg_body")" ]; then echo "  FAIL  \${{ }} inside ci-gate run:"; rc=1; else echo "  PASS  no \${{ }} in ci-gate run:"; fi
+if [ -n "$(awk '/^        run: \|/{r=1;next} /^      - name:/{r=0} /^  [a-z-]+:$/{r=0} r&&/\$\{\{/' <<<"$cg_body")" ]; then echo "  FAIL  \${{ }} inside ci-gate run:"; rc=1; else echo "  PASS  no \${{ }} in ci-gate run:"; fi
 grep -qF "&& '-noop')" "$wf" && ! grep -qF "format('-noop-" "$wf" && echo "  PASS  noop label group is fixed per PR" || { echo "  FAIL  noop label group"; rc=1; }
 grep -qF "format('-{0}', github.run_id)" "$wf" && echo "  PASS  dispatch group is unique" || { echo "  FAIL  dispatch group"; rc=1; }
 # ci-gate must require every job (phase 402: the split jobs + the `test` bootstrap aggregator).
@@ -1010,6 +1010,24 @@ ok603 "(j) CI_HOST_TIER=required -> required" "$(o603 host_tier EVENT_NAME=pull_
 ok603 "(j) CI_HOST_TIER='required ' -> shadow" "$(o603 host_tier EVENT_NAME=pull_request "CI_HOST_TIER=required " BASE_SHA="$b603" HEAD_SHA="$c1603")" shadow
 ok603 "(j) CI_HOST_TIER=true -> shadow" "$(o603 host_tier EVENT_NAME=pull_request CI_HOST_TIER=true BASE_SHA="$b603" HEAD_SHA="$c1603")" shadow
 ok603 "(j) host_tier on push to dev follows the switch" "$(o603 host_tier EVENT_NAME=push REF_NAME=dev CI_HOST_TIER=required EVENT_BEFORE="$b603" BASE_SHA="$b603" HEAD_SHA="$c1603")" required
+
+# Phase 603 WP9 / 599: patrol_matrix per event row. Unset LABELS = unreadable label input.
+both603='[{"api-level":34,"target":"default"},{"api-level":36,"target":"google_apis"}]'
+only34603='[{"api-level":34,"target":"default"}]'
+pm603() { o603 patrol_matrix "$@"; }
+ok603 "(WP9) native PR, no label -> 34 only" "$(pm603 EVENT_NAME=pull_request LABELS= BASE_SHA="$b603" HEAD_SHA="$c1603" PLAN_CHANGES_FILE="$tmp/r603.native")" "$only34603"
+ok603 "(WP9) native PR, other label -> 34 only" "$(pm603 EVENT_NAME=pull_request LABELS=bug BASE_SHA="$b603" HEAD_SHA="$c1603" PLAN_CHANGES_FILE="$tmp/r603.native")" "$only34603"
+ok603 "(WP9) native PR + run-patrol -> 34+36" "$(pm603 EVENT_NAME=pull_request LABELS=x,run-patrol BASE_SHA="$b603" HEAD_SHA="$c1603" PLAN_CHANGES_FILE="$tmp/r603.native")" "$both603"
+ok603 "(WP9) non-native PR + run-patrol -> 34+36" "$(pm603 EVENT_NAME=pull_request LABELS=run-patrol BASE_SHA="$b603" HEAD_SHA="$c4603")" "$both603"
+ok603 "(WP9) label substring is not run-patrol" "$(pm603 EVENT_NAME=pull_request LABELS=not-run-patrol-x BASE_SHA="$b603" HEAD_SHA="$c4603")" "[]"
+ok603 "(WP9) non-native PR, no label -> []" "$(pm603 EVENT_NAME=pull_request LABELS= BASE_SHA="$b603" HEAD_SHA="$c4603")" "[]"
+ok603 "(WP9) promotion PR -> 34+36" "$(pm603 EVENT_NAME=pull_request LABELS= PR_BASE_REF=main PR_HEAD_REF=dev REPO=o/r PR_HEAD_REPO=o/r BASE_SHA="$b603" HEAD_SHA="$c4603")" "$both603"
+ok603 "(WP9) fork dev->main PR, non-native -> []" "$(pm603 EVENT_NAME=pull_request LABELS= PR_BASE_REF=main PR_HEAD_REF=dev REPO=o/r PR_HEAD_REPO=fork/r BASE_SHA="$b603" HEAD_SHA="$c4603")" "[]"
+ok603 "(WP9) unreadable (unset) label input -> 34+36" "$(pm603 EVENT_NAME=pull_request BASE_SHA="$b603" HEAD_SHA="$c4603")" "$both603"
+ok603 "(WP9) push to dev -> 34+36" "$(pm603 EVENT_NAME=push REF_NAME=dev EVENT_BEFORE="$b603" BASE_SHA="$b603" HEAD_SHA="$c4603")" "$both603"
+ok603 "(WP9) push to main -> []" "$(pm603 EVENT_NAME=push REF_NAME=main EVENT_BEFORE="$b603" BASE_SHA="$b603" HEAD_SHA="$c4603")" "[]"
+ok603 "(WP9) workflow_dispatch (nightly) -> 34+36" "$(pm603 EVENT_NAME=workflow_dispatch)" "$both603"
+ok603 "(WP9) unrecognised event -> 34+36 (fail closed)" "$(pm603 EVENT_NAME=schedule)" "$both603"
 ok603 "(k) switch does not change mode / native on a PR" "$(o603 mode EVENT_NAME=pull_request CI_HOST_TIER=required BASE_SHA="$b603" HEAD_SHA="$c1603")/$(o603 native EVENT_NAME=pull_request CI_HOST_TIER=required BASE_SHA="$b603" HEAD_SHA="$c1603")" selective/false
 
 # md_escape: PR-controlled text must not reach the summary raw.

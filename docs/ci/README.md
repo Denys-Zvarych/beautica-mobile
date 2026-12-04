@@ -125,6 +125,26 @@ Pushes to `dev` and both nightlies run FULL; PRs may be lighter, so these are wh
   * Proof: `bash scripts/test/report_dev_red_test.sh` (stubbed `gh`) and the 603 WP8 pins in
     `tool/ci/affected_tests/test/workflow_wiring_test.dart`.
 
+<a id="patrol-tiering"></a>
+
+### Patrol tiering (phase 603 WP9 / 599)
+
+`plan` emits `patrol_matrix` (JSON include list); the `patrol` job runs `matrix.include: fromJSON(...)`.
+
+| Event | `patrol_matrix` |
+|---|---|
+| PR, `native=true`, no `run-patrol` label | API 34 only |
+| PR with the `run-patrol` label | 34 + 36 |
+| Promotion PR `dev` -> `main` | 34 + 36 |
+| Push to `dev`, `workflow_dispatch` (nightly on `dev` and `main`) | 34 + 36 |
+| PR not native and no label; push to any other branch | `[]` (job skipped) |
+
+  * Fail closed: an unset label input (unreadable), an unrecognised event or an empty `patrol_matrix`
+    output yields 34 + 36 (the job carries the same fallback literal).
+  * `ci-gate`: a skipped `patrol` is green (only `failure` / `cancelled` are red), so an API 34-only PR
+    and a no-leg PR pass. A red leg on `dev` fails `ci-gate`, which `dev-red-report` turns into the issue.
+  * Proof: the 603 WP9 block in `scripts/test/plan_sh_test.sh` and the WP9 pins in `workflow_wiring_test.dart`.
+
 <a id="concurrency"></a>
 
 ### Concurrency groups (phase 396 D4, audit 2026-10-10)

@@ -33,6 +33,7 @@
 #          device (true|false; 598: native, OR a changed lib/** file mentions
 #          Platform.is / MethodChannel / EventChannel, OR the diff is unknown / not computed),
 #          host_tier (required|shadow; from CI_HOST_TIER).
+#          patrol_matrix (JSON include list for the patrol job; 603 WP9).
 #          Changed list: $PLAN_OUT_DIR/changes.txt
 #          ("STATUS<TAB>path[<TAB>newpath]", `git diff -z --name-status -M`, unquoted).
 #
@@ -53,6 +54,8 @@
 set -euo pipefail
 
 EVENT_NAME="${EVENT_NAME:-}"
+# 603 WP9: an UNSET LABELS (unreadable label input) is not an empty label list.
+labels_readable="false"; if [ "${LABELS+set}" = set ]; then labels_readable="true"; fi
 LABELS="${LABELS:-}"
 BASE_SHA="${BASE_SHA:-}"
 HEAD_SHA="${HEAD_SHA:-}"
@@ -269,6 +272,22 @@ fi
 host_tier="shadow"
 if [ "$CI_HOST_TIER" = "required" ]; then host_tier="required"; fi
 
+# 603 WP9 / 599 Patrol tiering: API 34 on PRs, 34 + 36 on promotion / run-patrol /
+# push to dev / dispatch; `[]` = no patrol leg. Unreadable label input or an
+# unrecognised event fails closed to both. why: docs/ci/README.md#patrol-tiering
+patrol_both='[{"api-level":34,"target":"default"},{"api-level":36,"target":"google_apis"}]'
+patrol_34='[{"api-level":34,"target":"default"}]'
+case "$EVENT_NAME" in
+  workflow_dispatch) patrol_matrix="$patrol_both" ;;
+  push) if [ "$REF_NAME" = dev ]; then patrol_matrix="$patrol_both"; else patrol_matrix="[]"; fi ;;
+  pull_request)
+    if [ "$promotion" -eq 1 ] || [ "$labels_readable" != "true" ] || [[ ",$LABELS," == *",run-patrol,"* ]]; then
+      patrol_matrix="$patrol_both"
+    elif [ "$native" = "true" ]; then patrol_matrix="$patrol_34"
+    else patrol_matrix="[]"; fi ;;
+  *) patrol_matrix="$patrol_both" ;;
+esac
+
 run_all="true"
 if [ "$mode" = "selective" ] && [ "$SELECTIVE_ENABLED" = "true" ]; then
   run_all="false"
@@ -297,6 +316,7 @@ emit it_fanout "$it_fanout"
 emit selector_needed "$selector_needed"
 emit device "$device"
 emit host_tier "$host_tier"
+emit patrol_matrix "$patrol_matrix"
 
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
   {
@@ -310,6 +330,7 @@ if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     echo "| it_fanout | \`$(md_escape "$it_fanout")\` |"
     echo "| device | \`$(md_escape "$device")\` |"
     echo "| host_tier | \`$(md_escape "$host_tier")\` |"
+    echo "| patrol_matrix | \`$(md_escape "$patrol_matrix")\` |"
     echo "| selector_needed | \`$(md_escape "$selector_needed")\` |"
     echo "| reason | $(md_escape "$reason") |"
     echo "| base (merge-base) | \`$(md_escape "${base:-n/a}")\` |"

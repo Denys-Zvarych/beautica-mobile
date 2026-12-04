@@ -91,6 +91,9 @@ jobs:
       # 603 WP4 / 598: empty (old base planner) = shadow / today's behaviour downstream.
       device: ${{ steps.plan.outputs.device }}
       host_tier: ${{ steps.plan.outputs.host_tier }}
+      # 603 WP9: the patrol job's matrix.include (JSON list, `[]` = no leg).
+      # why: docs/ci/README.md#patrol-tiering
+      patrol_matrix: ${{ steps.plan.outputs.patrol_matrix }}
     steps:
       # TRUST MODEL: planner + selector run from `trusted/` (BASE commit) against `pr/`.
       # why: docs/ci/README.md#plan-trust-model
@@ -2174,22 +2177,21 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - api-level: 34
-            target: default
-          - api-level: 36
-            target: google_apis
+        # 603 WP9: `plan` picks the legs; an empty output fails closed to 34 + 36.
+        # why: docs/ci/README.md#patrol-tiering
+        include: ${{ fromJSON(needs.plan.outputs.patrol_matrix || '[{"api-level":34,"target":"default"},{"api-level":36,"target":"google_apis"}]') }}
     # `plan` supplies the native-surface flag (it replaced the old `changes`
     # job). If plan fails, patrol is skipped and `ci-gate` goes red.
     needs: plan
-    # Skip on ordinary push/PR; run on dispatch (manual or nightly), the opt-in
-    # label, or a PR that touches a native surface. See the per-trigger table
-    # in the comment block above.
+    # Run on dispatch (manual or nightly), a push to dev, the opt-in label, or a
+    # PR that touches a native surface; `plan` says `[]` = no leg = skipped (ci-gate green).
     if: >-
-      github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'pull_request' &&
-       (contains(github.event.pull_request.labels.*.name, 'run-patrol') ||
-        needs.plan.outputs.native == 'true'))
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event_name == 'push' && github.ref == 'refs/heads/dev') ||
+       (github.event_name == 'pull_request' &&
+        (contains(github.event.pull_request.labels.*.name, 'run-patrol') ||
+         needs.plan.outputs.native == 'true'))) &&
+      needs.plan.outputs.patrol_matrix != '[]'
     steps:
       - name: Checkout
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4

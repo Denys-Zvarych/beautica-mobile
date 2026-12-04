@@ -2405,10 +2405,12 @@ void main() {
           .trim();
       expect(
         patrol,
-        "github.event_name == 'workflow_dispatch' || "
+        "(github.event_name == 'workflow_dispatch' || "
+        "(github.event_name == 'push' && github.ref == 'refs/heads/dev') || "
         "(github.event_name == 'pull_request' && "
         "(contains(github.event.pull_request.labels.*.name, 'run-patrol') || "
-        "needs.plan.outputs.native == 'true'))",
+        "needs.plan.outputs.native == 'true'))) && "
+        "needs.plan.outputs.patrol_matrix != '[]'",
       );
       final prof = (jobs['integration-profile'] as YamlMap)['if']
           .toString()
@@ -3462,15 +3464,24 @@ void main() {
           .replaceAll(RegExp(r'\s+'), ' ')
           .trim();
       const patrolIf =
-          "github.event_name == 'workflow_dispatch' || "
+          "(github.event_name == 'workflow_dispatch' || "
+          "(github.event_name == 'push' && github.ref == 'refs/heads/dev') || "
           "(github.event_name == 'pull_request' && "
           "(contains(github.event.pull_request.labels.*.name, 'run-patrol') || "
-          "needs.plan.outputs.native == 'true'))";
-      // Models exactly `patrolIf` (pinned below before it is used).
-      bool patrolRuns(String event, List<String> labels, String native) =>
-          event == 'workflow_dispatch' ||
-          (event == 'pull_request' &&
-              (labels.contains('run-patrol') || native == 'true'));
+          "needs.plan.outputs.native == 'true'))) && "
+          "needs.plan.outputs.patrol_matrix != '[]'";
+      // Models exactly `patrolIf` (pinned below before it is used); the
+      // matrix check is the extra `&& != '[]'` term.
+      bool patrolRuns(
+        String event,
+        List<String> labels,
+        String native, [
+        String matrix = 'x',
+      ]) =>
+          matrix != '[]' &&
+          (event == 'workflow_dispatch' ||
+              (event == 'pull_request' &&
+                  (labels.contains('run-patrol') || native == 'true')));
       Map<String, String> plan(Map<String, String> env) {
         final d = Directory.systemTemp.createTempSync('qa577_');
         addTearDown(() => d.deleteSync(recursive: true));
@@ -3563,6 +3574,132 @@ void main() {
     },
     skip: skip,
   );
+  group('603 WP9 Patrol tiering: plan picks the legs, the job runs them, a '
+      'skipped leg is not red', () {
+    const both =
+        '[{"api-level":34,"target":"default"},'
+        '{"api-level":36,"target":"google_apis"}]';
+    final mobile = wfFile.parent.parent.parent.path;
+    Map<String, String> plan(Map<String, String> env) {
+      final d = Directory.systemTemp.createTempSync('qa603wp9_');
+      addTearDown(() => d.deleteSync(recursive: true));
+      final changes = File(p.join(d.path, 'c.txt'))
+        ..writeAsStringSync('M\tpubspec.yaml\n');
+      final r = Process.runSync(
+        'bash',
+        [p.join(mobile, 'tool', 'ci', 'plan.sh')],
+        environment: {
+          'PATH': Platform.environment['PATH'] ?? '/usr/bin:/bin',
+          'PLAN_CHANGES_FILE': changes.path,
+          'PLAN_OUT_DIR': p.join(d.path, 'o'),
+          'HEAD_SHA': 'h',
+          'BASE_SHA': 'b',
+          'EVENT_NAME': 'pull_request',
+          'SELECTIVE_ENABLED': 'true',
+          ...env,
+        },
+        includeParentEnvironment: false,
+      );
+      expect(r.exitCode, 0, reason: '${r.stdout}${r.stderr}');
+      return {
+        for (final l in LineSplitter.split(r.stdout as String))
+          if (RegExp(r'^[a-z_]+=').hasMatch(l))
+            l.substring(0, l.indexOf('=')): l.substring(l.indexOf('=') + 1),
+      };
+    }
+
+    List<int> levels(String m) => [
+      for (final e in jsonDecode(m) as List) (e as Map)['api-level'] as int,
+    ];
+
+    test('patrol matrix.include is the plan fromJSON with the fail-closed '
+        '34+36 fallback; the matrix has no other axis; fail-fast off', () {
+      final strat = (jobs['patrol'] as YamlMap)['strategy'] as YamlMap;
+      expect(strat['fail-fast'], isFalse);
+      final matrix = strat['matrix'] as YamlMap;
+      expect(matrix.keys.toList(), ['include']);
+      expect(
+        matrix['include'],
+        "\${{ fromJSON(needs.plan.outputs.patrol_matrix || '$both') }}",
+      );
+    }, skip: skip);
+
+    test('no literal API 36 matrix entry remains in pr-validate.yml', () {
+      final txt = wfFile.readAsStringSync();
+      expect(RegExp(r'api-level:\s*36\b').hasMatch(txt), isFalse);
+      expect(RegExp(r'-\s*36\b').hasMatch(txt), isFalse);
+    }, skip: skip);
+
+    test('plan exposes patrol_matrix from its plan step; patrol needs '
+        'plan and the plan job itself is the only reader', () {
+      final outs = (jobs['plan'] as YamlMap)['outputs'] as YamlMap;
+      expect(outs['patrol_matrix'], r'${{ steps.plan.outputs.patrol_matrix }}');
+      expect((jobs['patrol'] as YamlMap)['needs'], 'plan');
+      final readers = <String>{
+        for (final j in jobs.entries)
+          if (json.encode(j.value).contains('outputs.patrol_matrix'))
+            j.key as String,
+      };
+      expect(readers, {'plan', 'patrol'});
+    }, skip: skip);
+
+    test('every table row, end to end through plan.sh', () {
+      const promo = {
+        'PR_BASE_REF': 'main',
+        'PR_HEAD_REF': 'dev',
+        'PR_HEAD_REPO': 'o/r',
+        'REPO': 'o/r',
+      };
+      String pm(Map<String, String> e) => plan(e)['patrol_matrix']!;
+      // native PR, no label: API 34 only.
+      expect(levels(pm({'LABELS': ''})), [34]);
+      expect(levels(pm({'LABELS': 'bug'})), [34]);
+      // run-patrol label, promotion PR, push to dev, dispatch: both.
+      expect(pm({'LABELS': 'x,run-patrol'}), both);
+      expect(pm({...promo, 'LABELS': ''}), both);
+      expect(pm({'EVENT_NAME': 'push', 'REF_NAME': 'dev'}), both);
+      expect(pm({'EVENT_NAME': 'workflow_dispatch'}), both);
+      // other pushes run no patrol; fail closed on an unreadable label input.
+      expect(pm({'EVENT_NAME': 'push', 'REF_NAME': 'main'}), '[]');
+      expect(pm({}), both);
+    }, skip: skip);
+
+    test('ci-gate keeps patrol as a need; a skipped leg is green, a failed '
+        'or cancelled one is red', () {
+      final needs = (jobs['ci-gate'] as YamlMap)['needs'] as YamlList;
+      expect(needs, contains('patrol'));
+      int gate(String patrol) => Process.runSync(
+        'bash',
+        [p.join(mobile, 'tool', 'ci', 'gate.sh')],
+        environment: {
+          'PATH': Platform.environment['PATH'] ?? '/usr/bin:/bin',
+          'NEEDS_JSON': jsonEncode({
+            'plan': {'result': 'success', 'outputs': <String, String>{}},
+            'patrol': {'result': patrol},
+          }),
+          'PLAN_MODE': 'selective',
+          'PLAN_SELECTION_COUNT': '0',
+          'EXPECT_TESTS': 'false',
+          'EVENT_NAME': 'push',
+        },
+        includeParentEnvironment: false,
+      ).exitCode;
+      expect(gate('skipped'), 0);
+      expect(gate('success'), 0);
+      expect(gate('failure'), isNot(0));
+      expect(gate('cancelled'), isNot(0));
+    }, skip: skip);
+
+    test('dev-red-report stays wired: after ci-gate, push to dev only', () {
+      final j = jobs['dev-red-report'] as YamlMap;
+      expect(j['needs'], ['ci-gate']);
+      expect(
+        j['if'],
+        r"${{ always() && github.event_name == 'push' && "
+        "github.ref == 'refs/heads/dev' }}",
+      );
+    }, skip: skip);
+  }, skip: skip);
   group(
     '603 WP6 host tier (shadow): never a ci-gate need, never a red run',
     () {
