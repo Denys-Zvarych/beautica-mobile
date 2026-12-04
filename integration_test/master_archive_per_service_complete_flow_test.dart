@@ -250,6 +250,7 @@ void main() {
 
     await tester.tap(find.byKey(const Key('master-bookings-open-archive')));
     await AppHarness.settle(tester);
+    await AppHarness.waitForArchiveFirstPage(tester);
     AppHarness.expectNestedPushLocation(
       router,
       RouteNames.masterBookingsArchive,

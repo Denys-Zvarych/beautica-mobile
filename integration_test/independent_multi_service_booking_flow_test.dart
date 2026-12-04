@@ -793,6 +793,11 @@ void main() {
     await AppHarness.settle(tester);
     AppHarness.expectLocation(router, RouteNames.clientBookings);
     expect(find.byType(MyBookingsScreen), findsOneWidget);
+    // settle only proves the screen mounted; wait for the re-fetched row.
+    await AppHarness.waitForFirstPage(
+      tester,
+      find.byKey(const ValueKey<String>('service-$newBookingId')),
+    );
 
     // ── 4. THE ASSERTION: the just-booked visit is visible on the mounted
     //       upcoming tab with NO manual refresh — only the confirm screen's

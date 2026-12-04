@@ -272,6 +272,8 @@ void main() {
       // ── Open «МОЇ ЗАПИСИ» (bottom-nav tile 3) and land on the detail. ──────
       await tester.tap(find.byKey(const Key('client-nav-tile-3')));
       await AppHarness.settle(tester);
+      // settle only proves the screen mounted; wait for the first fake page.
+      await AppHarness.waitForFirstPage(tester, find.byType(BookingCard));
       AppHarness.expectLocation(router, RouteNames.clientBookings);
       expect(find.byType(MyBookingsScreen), findsOneWidget);
       expect(find.byType(BookingCard), findsOneWidget);
@@ -540,6 +542,8 @@ void main() {
       //    single-`BookingCard` navigation Test 1 uses. ─────────────────────
       await tester.tap(find.byKey(const Key('client-nav-tile-3')));
       await AppHarness.settle(tester);
+      // settle only proves the screen mounted; wait for the first fake page.
+      await AppHarness.waitForFirstPage(tester, find.byType(BookingCard));
       expect(find.byType(BookingCard), findsOneWidget);
       await tester.tap(find.byType(BookingCard));
       await AppHarness.settle(tester);
@@ -661,6 +665,8 @@ void main() {
 
       await tester.tap(find.byKey(const Key('client-nav-tile-3')));
       await AppHarness.settle(tester);
+      // settle only proves the screen mounted; wait for the first fake page.
+      await AppHarness.waitForFirstPage(tester, find.byType(BookingCard));
       expect(find.byType(BookingCard), findsOneWidget);
       await tester.tap(find.byType(BookingCard));
       await AppHarness.settle(tester);

@@ -85,6 +85,11 @@ void main() {
       await AppHarness.settle(tester);
       AppHarness.expectLocation(router, RouteNames.clientBookings);
       expect(find.byType(MyBookingsScreen), findsOneWidget);
+      // settle only proves the screen mounted; wait for the first fake page.
+      await AppHarness.waitForFirstPage(
+        tester,
+        find.byKey(const ValueKey<String>('service-booking-1')),
+      );
 
       // The CONFIRMED booking is present in Майбутні (elapsed ≠ a status move).
       expect(find.byType(BookingCard), findsOneWidget);

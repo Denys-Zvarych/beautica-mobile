@@ -107,6 +107,11 @@ void main() {
       await AppHarness.settle(tester);
       AppHarness.expectLocation(router, RouteNames.clientBookings);
       expect(find.byType(MyBookingsScreen), findsOneWidget);
+      // settle only proves the screen mounted; wait for the first fake page.
+      await AppHarness.waitForFirstPage(
+        tester,
+        find.byKey(const ValueKey<String>('price-booking-1')),
+      );
       expect(
         fb.getMyBookingsCalls,
         greaterThan(0),

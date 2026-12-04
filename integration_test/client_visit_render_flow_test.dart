@@ -230,6 +230,11 @@ void main() {
     await tester.tap(find.byKey(const Key('client-nav-tile-3')));
     await AppHarness.settle(tester);
     expect(find.byType(MyBookingsScreen), findsOneWidget);
+    // settle only proves the screen mounted; wait for the first fake page.
+    await AppHarness.waitForFirstPage(
+      tester,
+      find.byKey(const ValueKey<String>('legacy-1')),
+    );
 
     // ── The visit's two legs render as ORDINARY, SEPARATE BookingCards —
     //    no grouping, no visit chrome — alongside the legacy row. ─────────

@@ -98,6 +98,7 @@
 
 import 'package:beautica_mobile/core/diagnostics/install_id.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
+import 'package:beautica_mobile/features/booking/presentation/widgets/master_booking_card.dart';
 import 'package:beautica_mobile/features/location/presentation/widgets/settlement_select_field.dart';
 import 'package:beautica_mobile/routing/app_router.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
@@ -304,6 +305,35 @@ abstract final class AppHarness {
     }
     await tester.pump();
   }
+
+  /// Waits for the FIRST `/bookings/me` page of `MasterArchiveScreen` to
+  /// render, after the archive tap + [settle].
+  ///
+  /// `settle` only proves the screen mounted: on a loaded CI emulator the fake
+  /// first page can land after `pumpAndSettle` returns, and an immediate card
+  /// assertion then reads an empty list (the roadmap-594 flake family). Waits
+  /// for [row] (default: any `MasterBookingCard`) for up to [timeout] (30 s —
+  /// longer than [pumpUntilFound]'s 10 s default, which is deliberately left
+  /// untouched). A scenario that seeds NO archive rows must pass [row] with
+  /// its empty-state finder, else this times out by design.
+  static Future<void> waitForArchiveFirstPage(
+    WidgetTester tester, {
+    Finder? row,
+    Duration timeout = const Duration(seconds: 30),
+  }) => waitForFirstPage(
+    tester,
+    row ?? find.byType(MasterBookingCard),
+    timeout: timeout,
+  );
+
+  /// Generic form of [waitForArchiveFirstPage]: after a tab/route tap +
+  /// [settle], waits (default 30 s) for the first fake page's [row] to render.
+  /// `settle` only proves the screen mounted, not that the page landed.
+  static Future<void> waitForFirstPage(
+    WidgetTester tester,
+    Finder row, {
+    Duration timeout = const Duration(seconds: 30),
+  }) => pumpUntilFound(tester, row, timeout: timeout);
 
   /// The counterpart to [pumpUntilFound]: pumps in small, bounded steps until
   /// [finder] resolves to NO widgets, or [timeout] elapses.

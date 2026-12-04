@@ -82,6 +82,8 @@ void main() {
     await tester.tap(find.byKey(const Key('client-nav-tile-3')));
     await AppHarness.settle(tester);
     expect(find.byType(MyBookingsScreen), findsOneWidget);
+    // settle only proves the screen mounted; wait for the first fake page.
+    await AppHarness.waitForFirstPage(tester, find.byType(BookingCard));
     expect(
       find.byType(BookingCard),
       findsOneWidget,

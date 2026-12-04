@@ -160,6 +160,7 @@ void main() {
       find.byKey(const Key('master-bookings-open-archive')),
     );
     await AppHarness.settle(tester);
+    await AppHarness.waitForArchiveFirstPage(tester);
     expect(find.byType(MasterArchiveScreen), findsOneWidget);
     AppHarness.expectNestedPushLocation(
       router,
