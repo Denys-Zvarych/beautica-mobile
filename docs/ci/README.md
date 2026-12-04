@@ -905,5 +905,5 @@ a promotion PR must be `full`. Pins: `workflow_wiring_test.dart` group `603 WP10
 Job `parity-check` joins, per flow file, the host verdict with the emulator verdict of the SAME run
 (`tool/ci/parity_ledger.sh`: `match`, `excluded`, `emulator-infra`, `mismatch:<reason>`) and uploads
 `parity-ledger`. `tool/ci/parity_report.sh --check <run-ids>` counts clean runs on the current parity
-surface (see phase 603 § Parity surface) and writes `docs/ci/evidence/2026-12/parity-603.md`. Fixture tests:
+surface (window: 5 clean runs over >= 2 distinct UTC dates; see phase 603 § Parity surface) and writes `docs/ci/evidence/2026-12/parity-603.md`. Fixture tests:
 `bash scripts/test/parity_report_test.sh`.

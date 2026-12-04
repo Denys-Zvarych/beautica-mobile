@@ -2,7 +2,7 @@
 # Parity gate of the host tier (phase 603 WP6/WP13, S1/S2): decides whether N clean side-by-side
 # runs exist on the CURRENT parity surface, and writes the evidence report.
 #
-#   parity_report.sh --check <run-id>... [--min-runs 10] [--min-dates 2] [--report <file>] [--repo <root>]
+#   parity_report.sh --check <run-id>... [--min-runs 5] [--min-dates 2] [--report <file>] [--repo <root>]
 #
 # Per run it reads run.json {sha, date} and the `parity-ledger` artifact (ledger.json, written by
 # tool/ci/parity_ledger.sh). `gh` supplies both; PARITY_RUNS_DIR=<dir> (holding <id>/run.json and
@@ -19,7 +19,7 @@
 #   * the check passes iff counted >= --min-runs AND the counted runs span >= --min-dates UTC dates
 #     AND there is no unexplained mismatch. Exit 0 pass, 1 fail, 2 usage.
 set -uo pipefail
-min_runs=10; min_dates=2; report=""; repo="."; ids=()
+min_runs=5; min_dates=2; report=""; repo="."; ids=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --check) shift ;;

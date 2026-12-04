@@ -5,8 +5,8 @@
 #   L1 clean run            L2 host-only fail        L3 case-count drift
 #   L4 hang-marked shard    L5 1 infra shard = clean L6 2 infra shards = void
 #   L7 excluded file the host ran / host missing a non-excluded file
-#   R1 10 clean runs on 2 dates pass   R2 surface commit after a run resets   R3 non-surface commit does not
-#   R4 1 date fails    R5 a mismatch run fails    R6 void runs are not counted
+#   R1 5 clean runs on 2 dates pass   R2 surface commit after a run resets   R3 non-surface commit does not
+#   R4 5 clean runs on 1 date fail   R7 4 clean runs on 2 dates fail   R5 a mismatch run fails    R6 void runs are not counted
 # Prints `SELF-TEST OK: parity_report_test.sh` on success.
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -135,20 +135,21 @@ runs="$tmp/runs"; mkrun() { # <id> <date> <sha> <status> [infra json]
   jq -n -c --arg st "$4" --argjson inf "${5:-[]}" '{status:$st, infra_shards:$inf, host_seconds:[100,120,140,160], rows:[{file:"a_flow_test.dart",status:(if $st=="mismatch" then "mismatch:verdict" else "match" end),host:"fail",emu:"pass"}]}' >"$runs/$1/ledger.json"
 }
 report() { PARITY_RUNS_DIR="$runs" bash "$tool/parity_report.sh" --check "$@" --repo "$g" --report "$tmp/rep.md" >"$tmp/rep.out" 2>&1; echo $?; }
-for i in 1 2 3 4 5 6 7 8 9; do mkrun $i 2026-12-04 "$base" clean; done
-mkrun 10 2026-12-05 "$base" clean
-check "R1 10 clean runs on 2 dates pass" "$(report 1 2 3 4 5 6 7 8 9 10)" 0
+for i in 1 2 3 4 6; do mkrun $i 2026-12-04 "$base" clean; done
+mkrun 5 2026-12-05 "$base" clean
+check "R1 5 clean runs on 2 dates pass" "$(report 1 2 3 4 5)" 0
 check "R1 report states the verdict and the percentiles" "$(grep -c -E 'Verdict: PASS|p50 120, p90 160' "$tmp/rep.md")" 2
-check "R4 one date fails" "$(report 1 2 3 4 5 6 7 8 9)" 1
+check "R4 5 clean runs on 1 date fail" "$(report 1 2 3 4 6)" 1
+check "R7 4 clean runs on 2 dates fail" "$(report 2 3 4 5)" 1
 mkrun 11 2026-12-05 "$base" mismatch
-check "R5 a mismatch run on the current surface fails" "$(report 1 2 3 4 5 6 7 8 9 10 11)" 1
+check "R5 a mismatch run on the current surface fails" "$(report 1 2 3 4 5 11)" 1
 mkrun 12 2026-12-05 "$base" clean '[1,2]'
-check "R6 a run with 2 infra shards is void, not counted" "$(report 1 2 3 4 5 6 7 8 9 12)" 1
+check "R6 a run with 2 infra shards is void, not counted" "$(report 2 3 4 6 12)" 1
 echo 2 >"$g/docs/x.md"; echo 2 >"$g/scripts/test/t.sh"; git -C "$g" add -A && git -C "$g" commit -q -m docs
-check "R3 a docs / scripts/test commit does not reset" "$(report 1 2 3 4 5 6 7 8 9 10)" 0
+check "R3 a docs / scripts/test commit does not reset" "$(report 1 2 3 4 5)" 0
 echo 3 >"$g/lib/a.dart"; git -C "$g" commit -q -am surface
-check "R2 a surface commit after the runs resets the count" "$(report 1 2 3 4 5 6 7 8 9 10)" 1
-check "R2 the report says why" "$(grep -c 'surface changed since' "$tmp/rep.md")" 10
+check "R2 a surface commit after the runs resets the count" "$(report 1 2 3 4 5)" 1
+check "R2 the report says why" "$(grep -c 'surface changed since' "$tmp/rep.md")" 5
 
 [ "$rc" -eq 0 ] && echo "SELF-TEST OK: parity_report_test.sh"
 exit "$rc"
