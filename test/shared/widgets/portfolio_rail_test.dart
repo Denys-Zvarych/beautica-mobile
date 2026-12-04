@@ -12,8 +12,8 @@
 // nothing tested the widget's OWN contract in isolation:
 //
 //   1. (phase 591) The full-bleed geometry — exactly three SQUARE tiles fill
-//      the row width at any screen width, a 1.5 dp hairline between them,
-//      radius 0, no per-tile shadow; the rest are one swipe away.
+//      the row width at any screen width, a 4 dp gap between them,
+//      one 12 dp rounded clip per tile (Rev 2), no per-tile shadow; the rest are one swipe away.
 //   2. The tile's Semantics contract — `image: true`, NOT `button: true`.
 //      This was a `mobile-security` fix in the same chain that produced this
 //      widget (the tile press-flash reads as a photo, not an actionable
@@ -39,6 +39,8 @@ import 'package:beautica_mobile/core/media/portfolio/portfolio_edit_controller.d
 import 'package:beautica_mobile/core/media/portfolio/portfolio_photo.dart';
 import 'package:beautica_mobile/core/media/upload/upload_failure.dart'
     show UploadNetworkFailure, kPortfolioMaxPhotos;
+import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
+import 'package:beautica_mobile/core/widgets/neumorphic.dart';
 import 'package:beautica_mobile/core/widgets/upload_state_overlay.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/shared/widgets/portfolio_photo_viewer.dart';
@@ -87,7 +89,7 @@ void main() {
 
     for (final double width in <double>[320, 360, 414, 800]) {
       testWidgets('width $width: exactly 3 squares fill the row edge to edge, '
-          'a hairline gap, the 4th starts at the right edge', (tester) async {
+          'a 4 dp gap, the 4th starts at the right edge', (tester) async {
         tester.view.physicalSize = Size(width, 900);
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.reset);
@@ -136,8 +138,16 @@ void main() {
       });
     }
 
-    testWidgets('tiles are square-cornered and shadowless: the only painted '
-        'decoration is the gradient fill', (tester) async {
+    test('the gap is 4 dp and the side is derived from it', () {
+      expect(PortfolioRail.gap, 4);
+      for (final double w in <double>[320, 360, 414, 800]) {
+        expect(PortfolioRail.tileSide(w), closeTo((w - 8) / 3, 1e-9));
+        expect(3 * PortfolioRail.tileSide(w) + 8, closeTo(w, 1e-9));
+      }
+    });
+
+    testWidgets('tiles are shadowless and the gradient has no radius of its '
+        'own: the clip owns the shape', (tester) async {
       await tester.pumpApp(const Scaffold(body: PortfolioRail()));
       await tester.pumpAndSettle();
       final Finder boxes = find.descendant(
@@ -148,8 +158,49 @@ void main() {
       for (final DecoratedBox b in tester.widgetList<DecoratedBox>(boxes)) {
         final BoxDecoration d = b.decoration as BoxDecoration;
         expect(d.boxShadow, isNull, reason: 'no per-tile shadow');
-        expect(d.borderRadius, isNull, reason: 'radius 0');
+        expect(d.borderRadius, isNull, reason: 'the ClipRRect owns the shape');
       }
+    });
+
+    testWidgets('a tile is ONE 12 dp ClipRRect around its whole body; the '
+        'remove badge sits outside it', (tester) async {
+      await tester.pumpApp(
+        Scaffold(
+          body: Center(
+            child: PortfolioTile(index: 0, size: 100, onRemove: () {}),
+          ),
+        ),
+      );
+      await tester.pump();
+      final Finder clips = find.descendant(
+        of: find.byType(PortfolioTile),
+        matching: find.byType(ClipRRect),
+      );
+      expect(clips, findsOneWidget);
+      expect(
+        tester.widget<ClipRRect>(clips).borderRadius,
+        BorderRadius.circular(VelvetRadii.snackIcon),
+      );
+      expect(
+        find.descendant(
+          of: clips,
+          matching: find.byKey(const Key('portfolio-tile-remove-0')),
+        ),
+        findsNothing,
+        reason: 'the badge must not be cut by the clip',
+      );
+      expect(find.byKey(const Key('portfolio-tile-remove-0')), findsOneWidget);
+    });
+
+    testWidgets('the add tile inset has the 12 dp radius', (tester) async {
+      await tester.pumpApp(
+        Scaffold(body: PortfolioAddTile(onTap: () {}, size: 100)),
+      );
+      await tester.pump();
+      expect(
+        tester.widget<NeumorphicInset>(find.byType(NeumorphicInset)).radius,
+        VelvetRadii.snackIcon,
+      );
     });
 
     testWidgets('photos decode at the cell size, not a fixed 72', (
@@ -1278,6 +1329,231 @@ void main() {
         1,
         reason: 'opened at the tapped index',
       );
+    });
+
+    // The viewer is a MaterialPageRoute: derive flight timing from the real
+    // route instead of hard-coded milliseconds.
+    Duration routeDuration(WidgetTester tester, {required bool reverse}) {
+      final ModalRoute<Object?> route = ModalRoute.of<Object?>(
+        tester.element(find.byType(PortfolioPhotoViewer, skipOffstage: false)),
+      )!;
+      return reverse
+          ? route.reverseTransitionDuration
+          : route.transitionDuration;
+    }
+
+    Duration fraction(Duration d, double f) =>
+        Duration(microseconds: (d.inMicroseconds * f).round());
+
+    // The in-flight Hero shuttle clips: strictly between 0 and 12 dp — the
+    // rail's own 12 dp tile clips under the same Overlay are excluded.
+    Iterable<ClipRRect> flyingShuttleClips(WidgetTester tester) => tester
+        .widgetList<ClipRRect>(
+          find.descendant(
+            of: find.byType(Overlay),
+            matching: find.byType(ClipRRect),
+            skipOffstage: false,
+          ),
+        )
+        .where(
+          (ClipRRect c) =>
+              c.borderRadius != BorderRadius.zero &&
+              c.borderRadius != BorderRadius.circular(VelvetRadii.snackIcon),
+        );
+
+    testWidgets('mid-flight the Hero shuttle is clipped to a radius strictly '
+        'between 0 and 12', (tester) async {
+      final List<PortfolioPhoto> photos = photosOf(3);
+      await tester.pumpApp(
+        Scaffold(
+          body: Builder(
+            builder: (BuildContext context) => PortfolioRail(
+              photos: photos,
+              onPhotoTap: (int i) => showPortfolioPhotoViewer(
+                context,
+                photos,
+                i,
+                heroTagOf: PortfolioRail.heroTag,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('portfolio-photo-h1')));
+      await tester.pump();
+      // fixed-wait-ok: deliberate mid-flight frame — pumpAndSettle would skip past the shuttle
+      await tester.pump(fraction(routeDuration(tester, reverse: false), 0.5));
+      final Iterable<ClipRRect> shuttles = flyingShuttleClips(tester);
+      expect(shuttles, isNotEmpty);
+      final double r = (shuttles.first.borderRadius as BorderRadius).topLeft.x;
+      expect(r, inInclusiveRange(0.0001, VelvetRadii.snackIcon - 0.0001));
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('the shuttle radius tracks the route direction: it shrinks '
+        'on open (12 -> 0) and grows back on close (0 -> 12)', (tester) async {
+      final List<PortfolioPhoto> photos = photosOf(3);
+      await tester.pumpApp(
+        Scaffold(
+          body: Builder(
+            builder: (BuildContext context) => PortfolioRail(
+              photos: photos,
+              onPhotoTap: (int i) => showPortfolioPhotoViewer(
+                context,
+                photos,
+                i,
+                heroTagOf: PortfolioRail.heroTag,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      double shuttleRadius() {
+        final Iterable<ClipRRect> flying = flyingShuttleClips(tester);
+        expect(flying, isNotEmpty, reason: 'a shuttle is mid-flight');
+        return (flying.first.borderRadius as BorderRadius).topLeft.x;
+      }
+
+      await tester.tap(find.byKey(const Key('portfolio-photo-h1')));
+      await tester.pump();
+      // fixed-wait-ok: deliberate mid-flight frames — pumpAndSettle would skip past the shuttle
+      final Duration open = routeDuration(tester, reverse: false);
+      await tester.pump(fraction(open, 0.2));
+      final double openEarly = shuttleRadius();
+      // fixed-wait-ok: deliberate mid-flight frames — pumpAndSettle would skip past the shuttle
+      await tester.pump(fraction(open, 0.35));
+      final double openLate = shuttleRadius();
+      expect(openLate, lessThan(openEarly), reason: 'squares off on open');
+
+      await tester.pumpAndSettle();
+      final Duration close = routeDuration(tester, reverse: true);
+      await tester.tap(find.byKey(PortfolioPhotoViewer.closeKey));
+      await tester.pump();
+      // fixed-wait-ok: deliberate mid-flight frames — pumpAndSettle would skip past the shuttle
+      await tester.pump(fraction(close, 0.2));
+      final double closeEarly = shuttleRadius();
+      // fixed-wait-ok: deliberate mid-flight frames — pumpAndSettle would skip past the shuttle
+      await tester.pump(fraction(close, 0.35));
+      final double closeLate = shuttleRadius();
+      expect(
+        closeLate,
+        greaterThan(closeEarly),
+        reason: 'rounds back on close',
+      );
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('once the flight completes the shuttle subtree holds no '
+        'active clip (no clip layer at radius 0)', (tester) async {
+      final List<PortfolioPhoto> photos = photosOf(3);
+      await tester.pumpApp(
+        Scaffold(
+          body: Builder(
+            builder: (BuildContext context) => PortfolioRail(
+              photos: photos,
+              onPhotoTap: (int i) => showPortfolioPhotoViewer(
+                context,
+                photos,
+                i,
+                heroTagOf: PortfolioRail.heroTag,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      Iterable<ClipRRect> activeShuttleClips() => tester
+          .widgetList<ClipRRect>(
+            find.descendant(
+              of: find.byType(Overlay),
+              matching: find.byType(ClipRRect),
+              skipOffstage: false,
+            ),
+          )
+          .where(
+            (ClipRRect c) =>
+                c.borderRadius == BorderRadius.zero &&
+                c.clipBehavior != Clip.none,
+          );
+
+      await tester.tap(find.byKey(const Key('portfolio-photo-h1')));
+      await tester.pump();
+      final Duration open = routeDuration(tester, reverse: false);
+      // fixed-wait-ok: deliberate frames at the end of the flight — pumpAndSettle would remove the shuttle
+      await tester.pump(fraction(open, 0.95));
+      expect(
+        flyingShuttleClips(tester),
+        isNotEmpty,
+        reason: 'the shuttle is still flying (and clipped) just before the end',
+      );
+      // fixed-wait-ok: deliberate final frame of the flight
+      await tester.pump(fraction(open, 0.05));
+      expect(
+        activeShuttleClips(),
+        isEmpty,
+        reason: 'radius 0 -> no clip layer over the screen-sized rect',
+      );
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('pending and failed tiles: the progress / retry veil sits '
+        'INSIDE the tile clip, so it follows the 12 dp corners', (
+      tester,
+    ) async {
+      await tester.pumpApp(
+        Scaffold(
+          body: PortfolioRail(
+            photos: photosOf(1),
+            pending: <PendingPortfolioUpload>[
+              PendingPortfolioUpload(id: 'u1', file: scratch, progress: 0.4),
+              PendingPortfolioUpload(
+                id: 'f1',
+                file: scratch,
+                failure: const UploadNetworkFailure(),
+              ),
+            ],
+            onRetryPending: (_) {},
+            onDiscardPending: (_) {},
+          ),
+        ),
+        width: 800,
+      );
+      await tester.pump();
+
+      for (final (String key, Type veil) in <(String, Type)>[
+        ('portfolio-pending-u1', UploadProgressOverlay),
+        ('portfolio-pending-f1', UploadFailedOverlay),
+      ]) {
+        final Finder clip = find.descendant(
+          of: find.byKey(Key(key)),
+          matching: find.byType(ClipRRect),
+        );
+        expect(clip, findsOneWidget, reason: '$key has one tile clip');
+        expect(
+          tester.widget<ClipRRect>(clip).borderRadius,
+          BorderRadius.circular(VelvetRadii.snackIcon),
+        );
+        expect(
+          find.descendant(of: clip, matching: find.byType(veil)),
+          findsOneWidget,
+          reason: '$key veil is clipped',
+        );
+        expect(
+          find.ancestor(
+            of: find.descendant(
+              of: find.byKey(Key(key)),
+              matching: find.byType(veil),
+            ),
+            matching: find.byType(ClipRRect),
+          ),
+          findsOneWidget,
+          reason: '$key veil sits under exactly the tile clip',
+        );
+      }
     });
 
     testWidgets('onPhotoTap null: the photo tiles have NO Hero (nothing opens '

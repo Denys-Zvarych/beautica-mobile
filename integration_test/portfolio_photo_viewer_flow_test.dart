@@ -33,6 +33,7 @@ import 'package:beautica_mobile/core/media/beautica_image.dart';
 import 'package:beautica_mobile/core/media/media_config.dart';
 import 'package:beautica_mobile/core/media/pick/image_pick_gateway.dart';
 import 'package:beautica_mobile/core/media/pick/media_pick_service.dart';
+import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
 import 'package:beautica_mobile/features/master/presentation/master_profile_screen.dart';
@@ -188,6 +189,28 @@ void main() {
       final GoRouter router = await openPublicSalon(tester, fb);
 
       await tester.tap(_tile(_big(3)));
+      await tester.pump();
+      // fixed-wait-ok: deliberate mid-flight frame — settle would skip past the Hero shuttle
+      final Duration flight = ModalRoute.of<Object?>(
+        tester.element(find.byType(PortfolioPhotoViewer, skipOffstage: false)),
+      )!.transitionDuration;
+      await tester.pump(flight ~/ 2);
+      // Phase 591 Rev 2: on the REAL route the photo flies under a corner
+      // radius between 0 and 12 (the tile's shuttle), not a snapped square.
+      final Iterable<BorderRadius> flying = tester
+          .widgetList<ClipRRect>(
+            find.descendant(
+              of: find.byType(Overlay),
+              matching: find.byType(ClipRRect),
+              skipOffstage: false,
+            ),
+          )
+          .map((ClipRRect c) => c.borderRadius as BorderRadius)
+          .where(
+            (BorderRadius r) =>
+                r.topLeft.x > 0 && r.topLeft.x < VelvetRadii.snackIcon,
+          );
+      expect(flying, isNotEmpty, reason: 'Hero shuttle is rounded mid-flight');
       await AppHarness.settle(tester);
       expect(_viewer, findsOneWidget);
       _expectCounter(3, 12);
