@@ -170,13 +170,27 @@ from `trusted/` = the BASE commit, against the PR tree in `pr/`.
 with CODEOWNERS / required review on .github/**.)
 For push / workflow_dispatch both checkouts are the same trusted ref.
 
+<a id="plan-diff-base"></a>
+
+### plan diff base (phase 593)
+
+On `pull_request` the tree under test is GitHub's merge commit `M`. The plan, the guard and the
+selector diff `M^1..M` (`M^1` = the CURRENT base tip), emitted as `base` by the `tree` step. They do
+NOT use `github.event.pull_request.base.sha`: it stays at the fork point after the base moves, so the
+base's later commits (e.g. `tool/ci/**`) were charged to the PR and forced FULL (PR #224).
+Fail closed: `base` is empty unless `M` has exactly 2 parents and parent 2 == `pull_request.head.sha`
+(plus 40-hex validation). Empty => planner `full` + native, guard `full`; there is deliberately no
+`|| base.sha` fallback. `trusted/` still checks out `base.sha` (open question Q1, phase 593).
+The selector's `--base-ref` is the plan's `base` output, i.e. the same `M^1`. Push is unchanged
+(`EVENT_BEFORE`).
+
 <a id="plan-guard"></a>
 
 ### plan guard: `tool/ci/ci_paths_guard.sh` (phase 402 D14)
 
 Independent of the planner/selector (which a PR could try to subvert):
 plain workflow shell, base-owned diff. Any change to CI machinery forces
-FULL regardless of what the planner decided.
+FULL regardless of what the planner decided. Diff base: see [plan diff base](#plan-diff-base).
 
 Phase 402 D14 moved the step body into `tool/ci/ci_paths_guard.sh`. The step keeps its name and
 `id: guard`. Like the planner and the selector in the same job, the guard is **base-owned**: the

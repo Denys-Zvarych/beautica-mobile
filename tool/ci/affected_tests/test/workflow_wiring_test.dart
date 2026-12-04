@@ -2439,7 +2439,7 @@ void main() {
       expect(
         (g['env'] as YamlMap)['BASE_SHA'],
         r"${{ github.event_name == 'pull_request' && "
-        r"github.event.pull_request.base.sha || steps.plan.outputs.base }}",
+        r"steps.tree.outputs.base || steps.plan.outputs.base }}",
       );
       final lines = [
         for (final l in g['run'].toString().split('\n'))
@@ -2847,6 +2847,67 @@ void main() {
       expect(
         cond(step('plan', 'Guard - CI machinery changes force full')),
         contains("github.event_name == 'push'"),
+      );
+    });
+
+    test('593: PR diff base = the merge commit first parent (tree step), '
+        'never the stale pull_request.base.sha', () {
+      final tree = step('plan', 'Resolve the checked-out commit');
+      expect(tree['id'], 'tree');
+      expect(
+        (tree['env'] as YamlMap)['EVENT_NAME'],
+        r'${{ github.event_name }}',
+      );
+      expect(
+        (tree['env'] as YamlMap)['PR_HEAD_SHA'],
+        r'${{ github.event.pull_request.head.sha }}',
+      );
+      final run = tree['run'].toString();
+      expect(run, contains('HEAD^1'));
+      expect(run, contains('--parents'));
+      expect(run, contains('PR_HEAD_SHA'));
+      expect(run, contains('base='));
+      // Plan: the tree base, with NO `|| base.sha` fallback (an empty base must fail closed).
+      final plan = step('plan', 'Compute plan (planner from the BASE commit)');
+      expect(
+        (plan['env'] as YamlMap)['BASE_SHA'],
+        r'${{ steps.tree.outputs.base }}',
+      );
+      // base.sha is only ever the trusted/ checkout ref (+ the integration job's EXPECTED_SHA
+      // pin of that same ref): never a diff base.
+      final code = [
+        for (final l in wfFile.readAsLinesSync())
+          if (!l.trimLeft().startsWith('#') &&
+              l.contains('github.event.pull_request.base.sha'))
+            l.trim(),
+      ];
+      expect(code, isNotEmpty);
+      for (final l in code) {
+        expect(
+          l,
+          anyOf(startsWith('ref: '), startsWith('EXPECTED_SHA: ')),
+          reason: 'base.sha must not feed a diff base: $l',
+        );
+      }
+      final trusted = step('plan', 'Checkout trusted tooling (base commit)');
+      expect(
+        (trusted['with'] as YamlMap)['ref'],
+        r'${{ github.event.pull_request.base.sha || github.sha }}',
+      );
+      for (final st
+          in ((jobs['plan'] as YamlMap)['steps'] as YamlList).cast<YamlMap>()) {
+        if (st['name'] == 'Checkout trusted tooling (base commit)') continue;
+        expect(
+          st.toString(),
+          isNot(contains('pull_request.base.sha')),
+          reason: 'plan step "${st['name']}" must not use the stale base.sha',
+        );
+      }
+      // The selector's --base-ref is the plan's merge-base output (= M^1 now).
+      expect(
+        (step('plan', 'Select tests (selector from the BASE commit)')['env']
+            as YamlMap)['MERGE_BASE'],
+        r'${{ steps.plan.outputs.base }}',
       );
     });
 

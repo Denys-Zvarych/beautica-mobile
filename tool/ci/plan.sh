@@ -5,7 +5,7 @@
 # Inputs (env):
 #   EVENT_NAME   github.event_name (push | pull_request | workflow_dispatch | ...)
 #   LABELS       comma-joined PR label names (pull_request only)
-#   BASE_SHA     github.event.pull_request.base.sha   (pull_request only)
+#   BASE_SHA     first parent of the PR merge commit (pull_request; phase 593); the plan base (push)
 #   HEAD_SHA     the checked-out commit (pull_request and push)
 #   EVENT_BEFORE github.event.before (push only; phase 566 L1 push diff base)
 #   PR_DRAFT     github.event.pull_request.draft (phase 566 L3 it_fanout)
