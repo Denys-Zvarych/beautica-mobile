@@ -1077,6 +1077,9 @@ jobs:
           restore-keys: |
             gradle-it-${{ runner.os }}-
 
+      - name: Gradle network retry
+        uses: ./.github/actions/gradle-network-retry
+
       # Decode the release keystore: NEVER on pull_request (security audit 2026-10-10).
       # why: docs/ci/README.md#apk-keystore
       - name: Decode keystore
@@ -1566,6 +1569,10 @@ jobs:
           restore-keys: |
             gradle-it-${{ runner.os }}-
 
+      - name: Gradle network retry
+        if: steps.entry.outputs.entry == 'selected'
+        uses: ./.github/actions/gradle-network-retry
+
       # KVM is required for hardware-accelerated emulator boot on the runner.
       - name: Enable KVM
         if: steps.entry.outputs.entry == 'selected'
@@ -1766,6 +1773,9 @@ jobs:
       - name: Install Android SDK platform
         uses: ./.github/actions/android-sdk-platform
 
+      - name: Gradle network retry
+        uses: ./.github/actions/gradle-network-retry
+
       # User-home gradle.properties wins over android/gradle.properties: every Gradle
       # run here (pre-build AND each attempt's `flutter test` build) uses a single-use
       # daemon that exits with the build, and compiles Kotlin in-process (no daemon).
@@ -1775,9 +1785,6 @@ jobs:
         run: |
           mkdir -p ~/.gradle
           printf '%s\n' 'org.gradle.daemon=false' 'kotlin.compiler.execution.strategy=in-process' >>~/.gradle/gradle.properties
-          # Dependency-download retry (Gradle 8.14 NetworkOperationBackOffAndRetry retries 429/5xx/timeouts;
-          # defaults 3 attempts, 1000 ms, doubling); phase 596 / 603 WP3.
-          printf '%s\n' 'systemProp.org.gradle.internal.network.retry.max.attempts=6' 'systemProp.org.gradle.internal.network.retry.initial.backOff=2000' >>~/.gradle/gradle.properties
 
       # The debug APK, built ONCE outside the attempt bound (no cold build inside it);
       # each attempt is a warm incremental build (~1 min, inside the bound).
@@ -2159,6 +2166,9 @@ jobs:
       - name: Set up Flutter, pub get, codegen
         uses: ./.github/actions/flutter-setup
 
+      - name: Gradle network retry
+        uses: ./.github/actions/gradle-network-retry
+
       # KVM is required for hardware-accelerated emulator boot on the runner.
       - name: Enable KVM
         uses: ./.github/actions/enable-kvm
@@ -2241,6 +2251,9 @@ jobs:
 
       - name: patrol doctor
         run: patrol doctor
+
+      - name: Gradle network retry
+        uses: ./.github/actions/gradle-network-retry
 
       # KVM is required for hardware-accelerated emulator boot on the runner.
       - name: Enable KVM
