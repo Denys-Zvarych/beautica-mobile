@@ -2017,11 +2017,6 @@
     }
   },
 
-  "masterAllPhotos": "All photos",
-  "@masterAllPhotos": {
-    "description": "Link label in the master profile portfolio section header that navigates to the full portfolio gallery."
-  },
-
   "masterPhoneSemantics": "Phone",
   "@masterPhoneSemantics": {
     "description": "Accessibility semantic label for the phone ContactTile on the master profile screen."
@@ -5327,10 +5322,6 @@
   "salonServiceFilterClearHint": "Clear the selected service",
   "@salonServiceFilterClearHint": {
     "description": "Accessibility hint on the currently-selected service row — tapping it clears the service filter."
-  },
-  "salonPortfolioShowAll": "Show all photos",
-  "@salonPortfolioShowAll": {
-    "description": "Accessibility label for the trailing '+N' reveal tile appended to the salon portfolio photo rail on the \"About\" tab when the gallery exceeds the initially-rendered batch (kSalonPortfolioInitialCount); tapping it expands the rail to show the rest."
   },
   "salonAboutEmpty": "No description added yet",
   "@salonAboutEmpty": {

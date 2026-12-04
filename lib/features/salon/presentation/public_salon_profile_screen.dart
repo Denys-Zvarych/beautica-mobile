@@ -1125,60 +1125,75 @@ class _AboutTab extends StatelessWidget {
     // [_CoverAndHero] for how the hero card now absorbs the note's height
     // without pushing into the cover photo).
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: VelvetSpacing.lg),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Text(
+    // Phase 591 — the portfolio rail is FULL-BLEED, so this tab pads its OTHER
+    // sections itself (same gutter as before) and leaves the rail unpadded.
+    const EdgeInsets gutter = EdgeInsets.symmetric(
+      horizontal: VelvetSpacing.lg,
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Padding(
+          padding: gutter,
+          child: Text(
             description ?? l10n.salonAboutEmpty,
             key: const Key('salon-about-text'),
             style: description == null
                 ? VelvetText.feedback(BrandColors.muted)
                 : VelvetText.bodyStrong(),
           ),
-          _SalonAboutPortfolio(salonId: salon.id),
-          // Each contact row is gated INDEPENDENTLY and the section heading on
-          // "either is present" — structure mirrored verbatim from
-          // `salon_management_profile_screen.dart`'s `_AboutReadView`, which
-          // already had it right. Before the `PublicSalonResponse.phone`
-          // gap-fix this whole block hung off `instagram != null` and had no
-          // phone row at all, so a phone-only salon showed no contacts.
-          if (phone != null || instagram != null) ...<Widget>[
-            const SizedBox(height: VelvetSpacing.xl),
-            Padding(
-              padding: const EdgeInsets.only(left: 4, bottom: VelvetSpacing.xs),
-              child: Text(
-                l10n.masterContactsLabel,
-                style: VelvetText.sectionLabel(),
-              ),
+        ),
+        _SalonAboutPortfolio(salonId: salon.id),
+        // Each contact row is gated INDEPENDENTLY and the section heading on
+        // "either is present" — structure mirrored verbatim from
+        // `salon_management_profile_screen.dart`'s `_AboutReadView`, which
+        // already had it right. Before the `PublicSalonResponse.phone`
+        // gap-fix this whole block hung off `instagram != null` and had no
+        // phone row at all, so a phone-only salon showed no contacts.
+        if (phone != null || instagram != null)
+          Padding(
+            padding: gutter,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                const SizedBox(height: VelvetSpacing.xl),
+                Padding(
+                  padding: const EdgeInsets.only(
+                    left: 4,
+                    bottom: VelvetSpacing.xs,
+                  ),
+                  child: Text(
+                    l10n.masterContactsLabel,
+                    style: VelvetText.sectionLabel(),
+                  ),
+                ),
+                if (phone != null)
+                  ContactTile(
+                    key: const Key('salon-contact-phone'),
+                    icon: Icons.phone_outlined,
+                    value: phone,
+                    semanticLabel: l10n.phoneLabel,
+                    // Dialing out is not wired on any Beautica profile screen
+                    // yet (the master public profile has no phone row at all)
+                    // — the tile stays a non-acting affordance, exactly as the
+                    // owner/admin screen's own phone row does.
+                    onTap: () {},
+                  ),
+                if (phone != null && instagram != null)
+                  const SizedBox(height: VelvetSpacing.sm + 2),
+                if (instagram != null)
+                  ContactTile(
+                    key: const Key('salon-contact-instagram'),
+                    icon: Icons.alternate_email,
+                    label: l10n.masterInstagramLabel,
+                    value: instagram,
+                    semanticLabel: l10n.masterInstagramLabel,
+                    onTap: () => _openInstagram(context, instagram),
+                  ),
+              ],
             ),
-            if (phone != null)
-              ContactTile(
-                key: const Key('salon-contact-phone'),
-                icon: Icons.phone_outlined,
-                value: phone,
-                semanticLabel: l10n.phoneLabel,
-                // Dialing out is not wired on any Beautica profile screen yet
-                // (the master public profile has no phone row at all) — the
-                // tile stays a non-acting affordance, exactly as the
-                // owner/admin screen's own phone row does.
-                onTap: () {},
-              ),
-            if (phone != null && instagram != null)
-              const SizedBox(height: VelvetSpacing.sm + 2),
-            if (instagram != null)
-              ContactTile(
-                key: const Key('salon-contact-instagram'),
-                icon: Icons.alternate_email,
-                label: l10n.masterInstagramLabel,
-                value: instagram,
-                semanticLabel: l10n.masterInstagramLabel,
-                onTap: () => _openInstagram(context, instagram),
-              ),
-          ],
-        ],
-      ),
+          ),
+      ],
     );
   }
 
@@ -1201,18 +1216,10 @@ class _AboutTab extends StatelessWidget {
 }
 
 // ---------------------------------------------------------------------------
-// «Про салон» portfolio — the shared [PortfolioRail] (phase 406 / 9.11; was
-// this screen's own private rail, tile and «+N» tile, promoted
-// pixel-identically — golden-pinned by
+// «Про салон» portfolio — the shared [PortfolioRail] (phase 406 / 9.11; since
+// phase 591 the full-bleed 3-square swipeable row — golden-pinned by
 // `test/golden/public_salon_profile_golden_test.dart`'s portfolio cells).
 // ---------------------------------------------------------------------------
-
-/// How many portfolio photos render up front before the «+N» show-all tile
-/// (mobile-perf MEDIUM fix, mirrors [kSalonMastersInitialCount]'s "show all"
-/// precedent). Since phase 406 the rail is the shared LAZY [PortfolioRail]
-/// (capped at `kPortfolioMaxPhotos`), so off-screen tiles no longer fetch on
-/// first paint anyway; the collapsed count is kept as the screen's look (D3).
-const int kSalonPortfolioInitialCount = 8;
 
 /// The salon's real portfolio — READ-ONLY (no editor params, pinned by
 /// `portfolio_owner_call_sites_test.dart`). Own independent [AsyncValue] so
@@ -1246,11 +1253,10 @@ class _SalonAboutPortfolio extends ConsumerWidget {
                     railKey: const Key('salon-about-portfolio'),
                     photos: photos,
                     hideWhenEmpty: true,
-                    initialVisibleCount: kSalonPortfolioInitialCount,
-                    tileLook: PortfolioTileLook.raisedPhoto,
                     // Phase 407 (D3/D5) — salon photos only.
                     onPhotoTap: (int i) => showPortfolioPhotoViewer(
                       context,
+                      heroTagOf: PortfolioRail.heroTag,
                       photos,
                       i,
                       onReport: reportPortfolioPhoto,

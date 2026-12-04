@@ -1128,6 +1128,7 @@ class _SalonManagePortfolioRailState
         // Phase 407 (D3) — the read-only rail opens the viewer too.
         onPhotoTap: (int i) => showPortfolioPhotoViewer(
           context,
+          heroTagOf: PortfolioRail.heroTag,
           async.value ?? const <PortfolioPhoto>[],
           i,
         ),
@@ -1172,6 +1173,7 @@ class _SalonManagePortfolioRailState
       // Phase 407 (D3/D5) — the viewer gets the list this rail SHOWS.
       onPhotoTap: (int i) => showPortfolioPhotoViewer(
         context,
+        heroTagOf: PortfolioRail.heroTag,
         shown.value ?? const <PortfolioPhoto>[],
         i,
       ),
@@ -1228,96 +1230,114 @@ class _AboutReadView extends StatelessWidget {
     // exact two-term behaviour — section hidden when both are empty.
     final bool showAddInstagram = canEdit && instagram == null;
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: VelvetSpacing.lg),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          if (description != null)
-            Text(
-              description,
-              key: const Key('salon-manage-about-text'),
-              style: VelvetText.bodyStrong(),
-            )
-          else if (canEdit)
-            // The muted «Опис салону поки не додано» placeholder was dead
-            // text on an editable screen — an empty state is an invitation to
-            // act, so the owner gets the action instead of the observation.
-            AddLink(
-              key: const Key('salon-manage-add-description'),
-              label: l10n.salonManageAddDescriptionLink,
-              onTap: onAddDescription,
-            )
-          else
-            Text(
-              l10n.salonAboutEmpty,
-              key: const Key('salon-manage-about-text'),
-              style: VelvetText.feedback(BrandColors.muted),
-            ),
-          // Phase 404 (9.9) — the SALON's real portfolio (locked rule: salon
-          // photos show only in salon contexts). Owner and bound admin alike.
-          // REUSE-FIRST — [PortfolioRail] (shared/widgets/portfolio_rail.dart);
-          // no «Всі фото» link (viewer = 407), no add tile yet (405).
-          const SizedBox(height: VelvetSpacing.xl),
-          _SalonManagePortfolioRail(
-            salonId: salon.id,
-            editable: canEditPortfolio,
+    // Phase 591 — the portfolio rail is FULL-BLEED, so this tab pads its OTHER
+    // sections itself (same gutter as before) and leaves the rail unpadded.
+    const EdgeInsets gutter = EdgeInsets.symmetric(
+      horizontal: VelvetSpacing.lg,
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Padding(
+          padding: gutter,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              if (description != null)
+                Text(
+                  description,
+                  key: const Key('salon-manage-about-text'),
+                  style: VelvetText.bodyStrong(),
+                )
+              else if (canEdit)
+                // The muted «Опис салону поки не додано» placeholder was dead
+                // text on an editable screen — an empty state is an invitation to
+                // act, so the owner gets the action instead of the observation.
+                AddLink(
+                  key: const Key('salon-manage-add-description'),
+                  label: l10n.salonManageAddDescriptionLink,
+                  onTap: onAddDescription,
+                )
+              else
+                Text(
+                  l10n.salonAboutEmpty,
+                  key: const Key('salon-manage-about-text'),
+                  style: VelvetText.feedback(BrandColors.muted),
+                ),
+            ],
           ),
-          if (phone != null ||
-              instagram != null ||
-              showAddInstagram) ...<Widget>[
-            const SizedBox(height: VelvetSpacing.xl),
-            Padding(
-              padding: const EdgeInsets.only(left: 4, bottom: VelvetSpacing.xs),
-              child: Text(
-                l10n.masterContactsLabel,
-                style: VelvetText.sectionLabel(),
-              ),
+        ),
+        // Phase 404 (9.9) — the SALON's real portfolio (locked rule: salon
+        // photos show only in salon contexts). Owner and bound admin alike.
+        // REUSE-FIRST — [PortfolioRail] (shared/widgets/portfolio_rail.dart);
+        // no «Всі фото» link (viewer = 407), no add tile yet (405).
+        const SizedBox(height: VelvetSpacing.xl),
+        _SalonManagePortfolioRail(
+          salonId: salon.id,
+          editable: canEditPortfolio,
+        ),
+        if (phone != null || instagram != null || showAddInstagram)
+          Padding(
+            padding: gutter,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                const SizedBox(height: VelvetSpacing.xl),
+                Padding(
+                  padding: const EdgeInsets.only(
+                    left: 4,
+                    bottom: VelvetSpacing.xs,
+                  ),
+                  child: Text(
+                    l10n.masterContactsLabel,
+                    style: VelvetText.sectionLabel(),
+                  ),
+                ),
+                if (phone != null)
+                  ContactTile(
+                    key: const Key('salon-manage-contact-phone'),
+                    icon: Icons.phone_outlined,
+                    value: phone,
+                    semanticLabel: l10n.phoneLabel,
+                    // Dialing out is not in this phase's Implementation Steps —
+                    // editing (not calling) is the affordance this tab offers.
+                    onTap: () {},
+                  ),
+                if (phone != null && (instagram != null || showAddInstagram))
+                  const SizedBox(height: VelvetSpacing.sm + 2),
+                if (instagram != null)
+                  ContactTile(
+                    key: const Key('salon-manage-contact-instagram'),
+                    icon: Icons.alternate_email,
+                    label: l10n.masterInstagramLabel,
+                    value: instagram,
+                    semanticLabel: l10n.masterInstagramLabel,
+                    onTap: () => _openInstagram(context, instagram),
+                  )
+                else if (showAddInstagram)
+                  // Renders as the SAME ContactTile row shape the populated
+                  // Instagram value uses (glyph well + «Instagram» caption +
+                  // chevron) so the empty state reads as "this field, unset"
+                  // rather than a disconnected inline link. `valueIsPlaceholder`
+                  // swaps the value slot to the link-weight mocha style so
+                  // «Додати посилання» still reads as an invitation, not as a
+                  // real handle.
+                  ContactTile(
+                    key: const Key('salon-manage-add-instagram'),
+                    icon: Icons.alternate_email,
+                    label: l10n.masterInstagramLabel,
+                    value: l10n.salonManageAddInstagramLink,
+                    valueIsPlaceholder: true,
+                    // Distinct from the populated tile's semantic label — a
+                    // screen-reader user must hear that this ADDS a link, not
+                    // that it opens an existing Instagram.
+                    semanticLabel: l10n.salonManageAddInstagramLink,
+                    onTap: onAddInstagram,
+                  ),
+              ],
             ),
-            if (phone != null)
-              ContactTile(
-                key: const Key('salon-manage-contact-phone'),
-                icon: Icons.phone_outlined,
-                value: phone,
-                semanticLabel: l10n.phoneLabel,
-                // Dialing out is not in this phase's Implementation Steps —
-                // editing (not calling) is the affordance this tab offers.
-                onTap: () {},
-              ),
-            if (phone != null && (instagram != null || showAddInstagram))
-              const SizedBox(height: VelvetSpacing.sm + 2),
-            if (instagram != null)
-              ContactTile(
-                key: const Key('salon-manage-contact-instagram'),
-                icon: Icons.alternate_email,
-                label: l10n.masterInstagramLabel,
-                value: instagram,
-                semanticLabel: l10n.masterInstagramLabel,
-                onTap: () => _openInstagram(context, instagram),
-              )
-            else if (showAddInstagram)
-              // Renders as the SAME ContactTile row shape the populated
-              // Instagram value uses (glyph well + «Instagram» caption +
-              // chevron) so the empty state reads as "this field, unset"
-              // rather than a disconnected inline link. `valueIsPlaceholder`
-              // swaps the value slot to the link-weight mocha style so
-              // «Додати посилання» still reads as an invitation, not as a
-              // real handle.
-              ContactTile(
-                key: const Key('salon-manage-add-instagram'),
-                icon: Icons.alternate_email,
-                label: l10n.masterInstagramLabel,
-                value: l10n.salonManageAddInstagramLink,
-                valueIsPlaceholder: true,
-                // Distinct from the populated tile's semantic label — a
-                // screen-reader user must hear that this ADDS a link, not
-                // that it opens an existing Instagram.
-                semanticLabel: l10n.salonManageAddInstagramLink,
-                onTap: onAddInstagram,
-              ),
-          ],
-        ],
-      ),
+          ),
+      ],
     );
   }
 

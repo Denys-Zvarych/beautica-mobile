@@ -1117,25 +1117,26 @@ void main() {
 
   // ── Phase 406 (9.11) QA — the collapsed rail end to end ──────────────────
   //
-  // The default `salon-xyz` fixture serves only 3 photos, so the «+N»
-  // collapse and inline expand of the shared `PortfolioRail` were proven only
-  // at the widget tier (fake repository). These two flows drive them through
-  // the REAL generated `MediaControllerApi.getSalonPortfolio` read: a salon
-  // with 12 photos (8 + «+4», expand to all 12, read-only — no add tile, no
+  // The default `salon-xyz` fixture serves only 3 photos, so the long single
+  // row of the shared `PortfolioRail` (phase 591: no «+N», every photo
+  // reachable by dragging) was proven only at the widget tier. These flows
+  // drive it through the REAL generated `MediaControllerApi.getSalonPortfolio`
+  // read: a salon with 12 photos (one lazy row, read-only — no add tile, no
   // delete badges) and a salon with none (no portfolio section at all).
   // `FakeBackend.salonPortfolioPhotoCount` is additive (null = the 3-photo
   // fixture every other flow sees).
   testWidgets(
-    'a CLIENT on a 12-photo salon sees 8 tiles plus «+4»; tapping it expands '
-    'the read-only rail inline to all 12',
+    'a CLIENT on a 12-photo salon sees ONE read-only row; dragging it brings '
+    'photo 12 into view, with no «+N» tile',
     _twelvePhotoSalonBody,
     timeout: const Timeout(Duration(seconds: 60)),
   );
 
   // Same flow at a ~411x914 dp phone: the rail is lazy there (only the first
-  // ~5 tiles are built), so every tile must be reached by scrolling the rail.
+  // few tiles are built), so every tile must be reached by dragging the rail.
   testWidgets(
-    'a CLIENT on a 12-photo salon sees 8 tiles plus «+4» (phone viewport)',
+    'a CLIENT on a 12-photo salon: dragging the row reaches photo 12 (phone '
+    'viewport)',
     (tester) async {
       tester.view.physicalSize = const Size(1080, 2400);
       tester.view.devicePixelRatio = 2.625;
@@ -1244,56 +1245,32 @@ Future<void> _twelvePhotoSalonBody(WidgetTester tester) async {
 
     final Finder rail = await _revealPortfolioRail(tester);
 
-    // Collapsed: exactly 8 photo tiles + the «+4» tile, real images.
-    // The rail is lazy — scroll it (collecting what each step builds) until
-    // «+4» is reached, so the check holds at any viewport width.
-    final Finder showAll = find.byKey(const Key('portfolio-show-all'));
+    // Phase 591: ONE lazy horizontal row — no «+N» tile, no expand. The
+    // 12th photo is far off-screen, so it is reached ONLY by dragging the
+    // row; collect every URL each drag step renders on the way.
+    expect(
+      find.byKey(const Key('portfolio-show-all'), skipOffstage: false),
+      findsNothing,
+      reason: 'the «+N» tile was removed',
+    );
+    expect(_railItemCount(tester, rail), 12, reason: 'all 12 photos, one row');
+    expect(
+      _bigPhoto(12),
+      findsNothing,
+      reason: 'photo 12 is lazy — not built until the row is dragged to it',
+    );
     final List<String> seen = await _collectRailUrls(
       tester,
       rail,
-      until: showAll,
-    );
-    for (int i = 9; i <= 12; i++) {
-      expect(
-        find.byKey(Key('portfolio-photo-media-big-$i'), skipOffstage: false),
-        findsNothing,
-        reason: 'photo $i is behind «+4» until the client taps it',
-      );
-    }
-    expect(_railItemCount(tester, rail), 9, reason: '8 photos + «+4»');
-    expect(
-      find.descendant(of: showAll, matching: find.text('+4')),
-      findsOneWidget,
-    );
-    // Real images (the fixture host is allow-listed in setUp; an
-    // off-allowlist URL would render the broken-image fallback instead).
-    // ...each fetching its OWN photo's wire URL, in order (unwrapped
-    // through the tile's cover decode) — a count alone passes with
-    // swapped or duplicated URLs.
-    expect(seen, <String>[for (int i = 1; i <= 8; i++) _bigPhotoUrl(i)]);
-    _expectReadOnly(rail);
-
-    // Expand inline.
-    await tester.ensureVisible(showAll);
-    await tester.pumpAndSettle();
-    await tester.tap(showAll.hitTestable());
-    await AppHarness.settle(tester);
-
-    expect(showAll, findsNothing, reason: '«+4» goes once expanded');
-    expect(_railItemCount(tester, rail), 12, reason: 'all 12 photos');
-    final List<String> tail = await _collectRailUrls(
-      tester,
-      rail,
       until: _bigPhoto(12),
-      seed: seen,
     );
-    for (int i = 9; i <= 12; i++) {
-      expect(tail, contains(_bigPhotoUrl(i)), reason: 'photo $i revealed');
-    }
+    // Real images, each fetching its OWN photo's wire URL, in order — a count
+    // alone passes with swapped or duplicated URLs.
+    expect(seen, <String>[for (int i = 1; i <= 12; i++) _bigPhotoUrl(i)]);
     expect(
       renderedImageUrls(tester, within: _bigPhoto(12)),
       <String>[_bigPhotoUrl(12)],
-      reason: 'the revealed tail renders its own real image too',
+      reason: 'the far tile renders its own real image',
     );
     _expectReadOnly(rail);
   });
@@ -1301,14 +1278,13 @@ Future<void> _twelvePhotoSalonBody(WidgetTester tester) async {
 
 /// Scrolls the rail's own horizontal [Scrollable] in steps until [until] is
 /// built, returning every distinct photo URL any step rendered (in first-seen
-/// order, appended to [seed]). Asserts no step shows the broken-image glyph.
+/// order). Asserts no step shows the broken-image glyph.
 Future<List<String>> _collectRailUrls(
   WidgetTester tester,
   Finder rail, {
   required Finder until,
-  List<String> seed = const <String>[],
 }) async {
-  final List<String> urls = <String>[...seed];
+  final List<String> urls = <String>[];
   final Finder scrollable = find.descendant(
     of: rail,
     matching: find.byType(Scrollable),

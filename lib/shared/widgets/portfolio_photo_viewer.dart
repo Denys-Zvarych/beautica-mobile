@@ -15,6 +15,10 @@ import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/core/theme/velvet_text.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 
+/// Phase 591 — the `Hero` tag of one photo (shared by the rail tile and the
+/// viewer page that show it).
+typedef PortfolioPhotoHeroTag = Object Function(PortfolioPhoto photo);
+
 /// Phase 407 (9.12, D2) — opens [PortfolioPhotoViewer] over everything (root
 /// navigator, so it also covers a shell's bottom nav) on [initialIndex] of
 /// [photos].
@@ -30,12 +34,17 @@ import 'package:beautica_mobile/l10n/app_localizations.dart';
 ///
 /// [onReport] (ADDITIVE, phase 424 D3) is forwarded to the viewer; `null`
 /// (the default — owner management screens) shows no report button.
+///
+/// [heroTagOf] (ADDITIVE, phase 591) — non-null → each page's photo is a
+/// `Hero` with this tag, so the photo flies from the tapped rail tile (which
+/// carries the same tag). `null` (the default) → no Hero, as before.
 Future<void> showPortfolioPhotoViewer(
   BuildContext context,
   List<PortfolioPhoto> photos,
   int initialIndex, {
   PortfolioPhotoReportCallback? onReport,
   PortfolioPhotoReportedCheck? isReported,
+  PortfolioPhotoHeroTag? heroTagOf,
 }) {
   final List<PortfolioPhoto> shown = List<PortfolioPhoto>.unmodifiable(
     photos.take(kPortfolioMaxPhotos),
@@ -47,6 +56,7 @@ Future<void> showPortfolioPhotoViewer(
       initialIndex: initialIndex,
       onReport: onReport,
       isReported: isReported,
+      heroTagOf: heroTagOf,
     ),
   );
   // Single-flight: a double-tapped tile opens ONE viewer. The probe lets a
@@ -188,6 +198,7 @@ class PortfolioPhotoViewer extends StatefulWidget {
     this.isReported,
     this.showIndicator = true,
     this.pageSemanticsLabel,
+    this.heroTagOf,
     this.onChangePhoto,
   }) : assert(
          onChangePhoto == null || onReport == null,
@@ -213,6 +224,10 @@ class PortfolioPhotoViewer extends StatefulWidget {
   /// counter (a single profile photo has nothing to count). `true` (the
   /// default) keeps the chrome unchanged.
   final bool showIndicator;
+
+  /// Phase 591 — non-null → each page's photo is a `Hero` tagged
+  /// `heroTagOf(photo)`. `null` (default) → no Hero.
+  final PortfolioPhotoHeroTag? heroTagOf;
 
   /// ADDITIVE (2026-11-21): the spoken label of every page. `null` (the
   /// default) keeps the portfolio's «Фото n» label.
@@ -422,6 +437,7 @@ class _PortfolioPhotoViewerState extends State<PortfolioPhotoViewer> {
                         key: PortfolioPhotoViewer.pageKey(photos[i].id),
                         url: photos[i].url,
                         box: box,
+                        heroTag: widget.heroTagOf?.call(photos[i]),
                         semanticLabel:
                             widget.pageSemanticsLabel ??
                             l10n.portfolioPhotoSemantics(i + 1),
@@ -624,10 +640,12 @@ class _ZoomablePhoto extends StatefulWidget {
     required this.box,
     required this.semanticLabel,
     required this.onZoomChanged,
+    this.heroTag,
   });
 
   final String url;
   final Size box;
+  final Object? heroTag;
   final String semanticLabel;
   final ValueChanged<bool> onZoomChanged;
 
@@ -692,23 +710,25 @@ class _ZoomablePhotoState extends State<_ZoomablePhoto> {
   Widget build(BuildContext context) {
     final Size box = widget.box;
     final MediaQueryData media = MediaQuery.of(context);
+    final Object? heroTag = widget.heroTag;
+    final Widget image = RemoteImage(
+      url: widget.url,
+      // Decode cap = the page box (the screen) × device pixel ratio,
+      // aspect preserved (RemoteImage's fit decode) — a 12 MP camera
+      // original never decodes at full resolution.
+      width: box.width,
+      height: box.height,
+      fit: BoxFit.contain,
+      borderRadius: BorderRadius.zero,
+      excludeFromSemantics: true,
+      fallback: _fallback,
+    );
     final Widget viewer = InteractiveViewer(
       transformationController: _transform,
       minScale: PortfolioPhotoViewer.minScale,
       maxScale: PortfolioPhotoViewer.maxScale,
       onInteractionEnd: _onInteractionEnd,
-      child: RemoteImage(
-        url: widget.url,
-        // Decode cap = the page box (the screen) × device pixel ratio,
-        // aspect preserved (RemoteImage's fit decode) — a 12 MP camera
-        // original never decodes at full resolution.
-        width: box.width,
-        height: box.height,
-        fit: BoxFit.contain,
-        borderRadius: BorderRadius.zero,
-        excludeFromSemantics: true,
-        fallback: _fallback,
-      ),
+      child: heroTag == null ? image : Hero(tag: heroTag, child: image),
     );
     return Semantics(
       image: true,

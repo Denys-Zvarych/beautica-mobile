@@ -330,7 +330,6 @@ List<PortfolioPhoto> _photos(int n, {String url = kGoldenAllowedUrl}) =>
 PumpWidget _pumpPortfolio({
   required List<PortfolioPhoto> portfolio,
   double width = _kPortfolioWideWidth,
-  bool expand = false,
 }) {
   final PumpWidget base = goldenPumpWidget(
     overrides: _overrides(portfolio: portfolio),
@@ -338,12 +337,6 @@ PumpWidget _pumpPortfolio({
   );
   return (WidgetTester tester, Widget alchemistWidget) async {
     await base(tester, alchemistWidget);
-    if (expand) {
-      // By the «+N» label, not by key — the key is not part of the pixels
-      // this baseline pins and may move with the promotion.
-      await tester.tap(find.text('+${portfolio.length - 8}'));
-      await tester.pumpAndSettle();
-    }
     // Let the fake-cache image decodes finish off the fake clock.
     await tester.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 150)),
@@ -353,24 +346,19 @@ PumpWidget _pumpPortfolio({
 }
 
 void _portfolioGoldens() {
-  group('public salon portfolio (phase 406 baseline)', () {
+  group('public salon portfolio (phase 591 full-bleed row)', () {
     registerPhotoGoldenMedia();
 
     void cell(
       String name,
       List<PortfolioPhoto> portfolio, {
       double width = _kPortfolioWideWidth,
-      bool expand = false,
     }) {
       goldenTest(
         'public_salon_portfolio $name',
         fileName: 'public_salon_portfolio_$name',
         constraints: BoxConstraints.tight(Size(width, kGoldenHeight)),
-        pumpWidget: _pumpPortfolio(
-          portfolio: portfolio,
-          width: width,
-          expand: expand,
-        ),
+        pumpWidget: _pumpPortfolio(portfolio: portfolio, width: width),
         builder: () => const PublicSalonProfileScreen(salonId: _kSalonId),
       );
     }
@@ -378,9 +366,10 @@ void _portfolioGoldens() {
     cell('0', _photos(0));
     cell('3', _photos(3));
     cell('8', _photos(8));
-    cell('12_collapsed', _photos(12));
-    cell('12_expanded', _photos(12), expand: true);
-    cell('12_collapsed_360', _photos(12), width: 360);
+    // Phase 591 — ONE full-bleed row (3 squares per screen); the «+N»
+    // collapse / expand cells are gone.
+    cell('12', _photos(12));
+    cell('12_360', _photos(12), width: 360);
     cell('3_fallback', _photos(3, url: kGoldenDisallowedUrl));
   });
 }
