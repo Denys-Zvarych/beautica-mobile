@@ -1196,7 +1196,7 @@ exec "$jq" "\$@"
     });
 
     test('REAL tree: 8 shards cover all_tests.dart exactly once, each '
-        'within one heaviest flow of the mean', () {
+        'balanced (seconds when timed, else count)', () {
       final repoRoot = p.normalize(
         p.join(Directory.current.path, '..', '..', '..'),
       );
@@ -1212,11 +1212,20 @@ exec "$jq" "\$@"
       };
       final seen = <String>[];
       final tests = <int>[];
+      List<int>? seconds;
       for (var k = 1; k <= 8; k++) {
         final o = p.join(r.path, 'real$k.dart');
         final g = _gen(['--shard', '$k/8', '--repo', repoRoot, '--out', o]);
         expect(g.exitCode, 0, reason: '${g.stdout}${g.stderr}');
         final src = File(o).readAsStringSync();
+        // Timed tree: the generator logs every shard's predicted seconds.
+        final sec = RegExp(
+          r'seconds per shard: ([\d ]+)$',
+          multiLine: true,
+        ).firstMatch('${g.stderr}');
+        if (sec != null) {
+          seconds = sec.group(1)!.trim().split(' ').map(int.parse).toList();
+        }
         seen.addAll(
           RegExp(
             r"^import '([a-z0-9_]+)_test\.dart'",
@@ -1235,7 +1244,28 @@ exec "$jq" "\$@"
       expect(seen.length, want.length, reason: 'no flow in two shards');
       expect(seen.toSet(), want);
       tests.sort();
-      expect(tests.last - tests.first, lessThanOrEqualTo(10), reason: '$tests');
+      if (File(
+        p.join(repoRoot, 'tool', 'ci', 'affected_tests', 'it_timings.json'),
+      ).existsSync()) {
+        // Phase 592: committed timings => shards balance by SECONDS, so the
+        // testWidgets counts are intentionally uneven. Same <= 240 s spread
+        // as gen_integration_entry_test.dart 'offline replay'.
+        expect(seconds, isNotNull, reason: 'timed tree must log seconds');
+        expect(seconds!.length, 8);
+        final sorted = [...seconds]..sort();
+        expect(
+          sorted.last - sorted.first,
+          lessThanOrEqualTo(240),
+          reason: 'seconds per shard: $seconds',
+        );
+      } else {
+        // No timings: the count partition (within one heaviest flow).
+        expect(
+          tests.last - tests.first,
+          lessThanOrEqualTo(10),
+          reason: '$tests',
+        );
+      }
       expect(tests.reduce((a, b) => a + b), greaterThan(400));
       // mobile-perf cycle 2 P1: the selected cap is at most ONE shard (above
       // it the 8 parallel shards finish sooner than one serial run).

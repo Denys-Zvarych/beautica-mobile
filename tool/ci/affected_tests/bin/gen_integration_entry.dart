@@ -65,6 +65,15 @@ const partFiles = [
 /// The full suite runs as this many parallel `integration-shard` matrix legs.
 const integrationShards = 8;
 
+/// One stderr warning line: on GitHub Actions ([ci]) it carries the
+/// `::warning::` workflow-command prefix so it shows as an annotation.
+String warningLine(String message, {required bool ci}) =>
+    '${ci ? '::warning::' : ''}gen_integration_entry: warning: $message';
+
+/// Phase 592 R3: warn (never fail) when the untimed flows weigh more than this
+/// share of the total shard weight.
+const untimedWarnShare = 0.05;
+
 /// The single source of flows the shards are cut from.
 const allTestsFile = 'integration_test/all_tests.dart';
 
@@ -269,9 +278,24 @@ Map<String, int> shardWeights(
       if (counts[f]! > 0) timings[f]! / counts[f]!,
   ];
   final rate = rates.isEmpty ? 0.0 : _median(rates);
-  return {
+  final result = {
     for (final f in counts.keys) f: timings[f] ?? (counts[f]! * rate).round(),
   };
+  final untimed = [
+    for (final f in counts.keys)
+      if (!timings.containsKey(f)) f,
+  ];
+  final total = result.values.fold<int>(0, (a, b) => a + b);
+  final u = untimed.fold<int>(0, (a, f) => a + result[f]!);
+  if (total > 0 && u / total > untimedWarnShare) {
+    final pct = (100 * u / total).toStringAsFixed(1);
+    warn?.call(
+      'IT timings stale: ${untimed.length}/${counts.length} flows untimed '
+      '($u s of $total s, $pct %) - refresh $timingsFile '
+      '(docs/ci/emulator-integration.md#integration-shards-timings-refresh)',
+    );
+  }
+  return result;
 }
 
 /// Deterministic greedy (LPT) partition of [weights] (flow -> weight)
@@ -350,7 +374,9 @@ int runShard(String spec, String repo, String? out) {
   final weights = shardWeights(
     counts,
     timings,
-    warn: (m) => stderr.writeln('gen_integration_entry: warning: $m'),
+    warn: (m) => stderr.writeln(
+      warningLine(m, ci: Platform.environment['GITHUB_ACTIONS'] == 'true'),
+    ),
   );
   final timed = timings == null
       ? 0

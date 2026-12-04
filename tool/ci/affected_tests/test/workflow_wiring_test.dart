@@ -1588,7 +1588,9 @@ void main() {
 
     // Phase 576 D6: without it_timings.json the bound covers the largest
     // COUNT shard (1.2 x testWidgets x 12 s); with it, the largest SECONDS
-    // shard of the generator's own weights (1.2 x seconds + 180 s warm build),
+    // shard of the generator's own weights (1.2 x seconds + 240 s (attempt
+    // overhead: install, launch, group start-up; measured mean 168 s, worst
+    // about 410 s, phase 592)),
     // and the count rule is NOT applied (a fast shard may hold > 104 tests).
     test('QA INFO (perf cycle 3) + phase 576 D6: the shard bound covers the '
         'LARGEST real shard (count rule, or seconds rule with timings) and '
@@ -1638,17 +1640,17 @@ void main() {
       };
       final countOnly = requiredShardBound(counts, null);
       expect(countOnly.seconds, greaterThan(bound), reason: countOnly.why);
-      // Measured fast: 900 s per flow -> 1.2 x 900 + 180 = 1260 s <= bound.
+      // Measured fast: 900 s per flow -> 1.2 x 900 + 240 = 1320 s <= bound.
       final fast = requiredShardBound(counts, {
         for (final f in counts.keys) f: 900,
       });
-      expect(fast.seconds, 1260);
+      expect(fast.seconds, 1320);
       expect(bound, greaterThanOrEqualTo(fast.seconds), reason: fast.why);
       // A seconds shard whose 1.2x (+ build) overruns the bound is red.
       final slow = requiredShardBound(counts, {
         for (final f in counts.keys) f: 1200,
       });
-      expect(slow.seconds, (1.2 * 1200).ceil() + 180);
+      expect(slow.seconds, (1.2 * 1200).ceil() + 240);
       expect(slow.seconds, greaterThan(bound), reason: slow.why);
       // Timings naming no flow fall back to the count rule.
       expect(
@@ -3445,9 +3447,9 @@ void main() {
 /// it_timings.json). The partition is rebuilt exactly as the generator's
 /// shard mode builds it ([entrygen.shardWeights] + [entrygen.partitionShards]).
 /// No timing naming a flow: `ceil(1.2 x maxShardTestWidgets x 12)`. Timings:
-/// `ceil(1.2 x maxShardSeconds) + 180` (the warm incremental build inside the
-/// bound, pr-validate.yml `Pre-build the integration APK`, ~1-2 min), and
-/// the count rule is NOT applied.
+/// `ceil(1.2 x maxShardSeconds) + 240` (attempt overhead inside the bound:
+/// install, launch, group start-up; measured mean 168 s, worst about 410 s,
+/// phase 592), and the count rule is NOT applied.
 ({int seconds, String why}) requiredShardBound(
   Map<String, int> counts,
   Map<String, int>? timings,
@@ -3465,7 +3467,7 @@ void main() {
   }
   final secs = heaviest(entrygen.shardWeights(counts, timings));
   return (
-    seconds: (1.2 * secs).ceil() + 180,
+    seconds: (1.2 * secs).ceil() + 240,
     why: 'seconds rule: largest shard ${secs}s',
   );
 }
