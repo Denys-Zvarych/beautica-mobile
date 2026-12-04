@@ -518,7 +518,57 @@ void main() {
           ...seconds,
           f('gone'): 5,
         }, warn: warnings.add);
-        expect(warnings, hasLength(1));
+        expect(warnings.where((m) => m.startsWith('timing for')), hasLength(1));
+      });
+
+      test('warningLine: ::warning:: prefix only on GitHub Actions', () {
+        expect(
+          gen.warningLine('x', ci: true),
+          '::warning::gen_integration_entry: warning: x',
+        );
+        expect(
+          gen.warningLine('x', ci: false),
+          'gen_integration_entry: warning: x',
+        );
+      });
+
+      group('untimed share warning (phase 592 R3)', () {
+        // One timed flow fixes the rate (s per testWidgets); `x` is untimed.
+        List<String> run(int timedCount, int timedSeconds, int xCount) {
+          final warnings = <String>[];
+          gen.shardWeights(
+            {f('a'): timedCount, f('x'): xCount},
+            {f('a'): timedSeconds},
+            warn: warnings.add,
+          );
+          return warnings;
+        }
+
+        test('4 % untimed -> no warning', () {
+          expect(run(24, 96, 1), isEmpty); // rate 4: 4 s of 100 s
+        });
+
+        test('exactly 5 % untimed -> no warning (> not >=)', () {
+          expect(run(19, 95, 1), isEmpty); // rate 5: 5 s of 100 s
+        });
+
+        test('6 % untimed -> exactly one warning with the exact text', () {
+          expect(run(47, 94, 3), [
+            'IT timings stale: 1/2 flows untimed (6 s of 100 s, 6.0 %) - '
+                'refresh tool/ci/affected_tests/it_timings.json '
+                '(docs/ci/emulator-integration.md#integration-shards-timings-refresh)',
+          ]);
+        });
+
+        test('all flows timed -> no warning', () {
+          final warnings = <String>[];
+          gen.shardWeights(
+            {f('a'): 2, f('b'): 3},
+            {f('a'): 10, f('b'): 20},
+            warn: warnings.add,
+          );
+          expect(warnings, isEmpty);
+        });
       });
 
       test('even number of rates: median = mean of the two middle', () {
@@ -851,6 +901,153 @@ void main() {
       );
       expect(pass(), first, reason: 'same input -> same entries');
     }, skip: haveApp ? false : 'not inside the beautica-mobile tree');
+  });
+
+  // Phase 592: the COMMITTED it_timings.json against the REAL flow set.
+  group('committed it_timings.json (phase 592)', () {
+    late Map<String, int> real;
+    late Map<String, int> committed;
+    // Fully timed set for the CLI cases: real seconds where present, a fixed
+    // 60 s for a flow missing from the file, so only the first test reports a
+    // stale committed file.
+    late Map<String, int> base;
+
+    setUp(() {
+      real = <String, int>{
+        for (final n in gen.partFlows(
+          File(p.join(appRoot, gen.allTestsFile)).readAsStringSync(),
+        ))
+          'integration_test/$n': gen.testWidgetsCount(
+            File(p.join(appRoot, 'integration_test', n)).readAsStringSync(),
+          ),
+      };
+      committed = gen.loadTimings(appRoot) ?? {};
+      // The 60 s fill also feeds the median rate of untimed weights; harmless:
+      // a missing key only occurs when test 1 is already red, and tests 2-3
+      // assert counts and warnings, not weights.
+      base = {for (final f in real.keys) f: committed[f] ?? 60};
+    });
+
+    test('every collected flow is timed (no stale warning, no orphan key) '
+        'and the real max shard is <= 1049 s', () {
+      final warnings = <String>[];
+      final w = gen.shardWeights(real, committed, warn: warnings.add);
+      final loads = [
+        for (final b in gen.partitionShards(w, gen.integrationShards))
+          b.fold<int>(0, (s, x) => s + w[x]!),
+      ];
+      expect(committed, isNotEmpty, reason: 'it_timings.json not committed');
+      expect(
+        real.keys.where((f) => !committed.containsKey(f)).toList()..sort(),
+        isEmpty,
+        reason: 'flow(s) with no timing: refresh it_timings.json',
+      );
+      expect(warnings, isEmpty);
+      expect(
+        loads.reduce((a, b) => a > b ? a : b),
+        lessThanOrEqualTo(1049),
+        reason: 'seconds per shard: $loads',
+      );
+    }, skip: haveApp ? false : 'not inside the beautica-mobile tree');
+
+    group('CLI on a temp copy', () {
+      late Directory r;
+
+      setUp(() {
+        r = Directory.systemTemp.createTempSync('gen_592_');
+        File(p.join(r.path, gen.allTestsFile))
+          ..createSync(recursive: true)
+          ..writeAsStringSync(
+            File(p.join(appRoot, gen.allTestsFile)).readAsStringSync(),
+          );
+        for (final f in real.keys) {
+          File(p.join(r.path, f))
+            ..createSync(recursive: true)
+            ..writeAsStringSync(File(p.join(appRoot, f)).readAsStringSync());
+        }
+      });
+      tearDown(() => r.deleteSync(recursive: true));
+
+      ProcessResult shard1(Map<String, int> timings) {
+        File(p.join(r.path, gen.timingsFile))
+          ..createSync(recursive: true)
+          ..writeAsStringSync(
+            jsonEncode({
+              'version': 1,
+              'source_runs': [1],
+              'flows': timings,
+            }),
+          );
+        return Process.runSync(Platform.resolvedExecutable, [
+          p.join(pkg, 'bin', 'gen_integration_entry.dart'),
+          '--shard',
+          '1/${gen.integrationShards}',
+          '--repo',
+          r.path,
+        ]);
+      }
+
+      test(
+        'deleting one flow key yields N-1/N timed and no stale warning',
+        () {
+          final n = real.length;
+          final smallest =
+              (base.keys.toList()..sort((a, b) => base[a]!.compareTo(base[b]!)))
+                  .first;
+          final g = shard1({...base}..remove(smallest));
+          expect(g.exitCode, 0, reason: '${g.stdout}${g.stderr}');
+          expect('${g.stderr}', contains('(${n - 1}/$n flows timed)'));
+          expect('${g.stderr}', isNot(contains('IT timings stale')));
+        },
+        skip: haveApp ? false : 'not inside the beautica-mobile tree',
+      );
+
+      test('deleting enough keys to pass 5 % of the weight yields exactly one '
+          'stale warning', () {
+        // Untimed flows weigh count x median rate: cut the biggest counts
+        // until the generator itself would warn.
+        final byCount = real.keys.toList()
+          ..sort((a, b) => real[b]!.compareTo(real[a]!));
+        final cut = <String>[];
+        List<String> warns() {
+          final w = <String>[];
+          gen.shardWeights(
+            real,
+            {...base}..removeWhere((k, _) => cut.contains(k)),
+            warn: w.add,
+          );
+          return w;
+        }
+
+        while (warns().isEmpty) {
+          if (cut.length == byCount.length) {
+            fail(
+              'generator never emitted the stale warning — untimedWarnShare '
+              'too high?',
+            );
+          }
+          cut.add(byCount[cut.length]);
+        }
+        // Pin the threshold independently of the generator's constant: the
+        // loop above adapts to it, so assert the untimed share it stopped at.
+        final cw = gen.shardWeights(
+          real,
+          {...base}..removeWhere((k, _) => cut.contains(k)),
+        );
+        final share =
+            cut.fold<int>(0, (a, f) => a + cw[f]!) /
+            cw.values.fold<int>(0, (a, b) => a + b);
+        expect(share, greaterThan(0.05), reason: 'cut share $share');
+        expect(share, lessThan(0.2), reason: 'cut share $share');
+        final g = shard1({...base}..removeWhere((k, _) => cut.contains(k)));
+        expect(g.exitCode, 0, reason: '${g.stdout}${g.stderr}');
+        expect(
+          RegExp('IT timings stale').allMatches('${g.stderr}'),
+          hasLength(1),
+        );
+        expect('${g.stderr}', contains('${cut.length}/${real.length} flows'));
+      }, skip: haveApp ? false : 'not inside the beautica-mobile tree');
+    });
   });
 
   group('ledger guard', () {
