@@ -33,7 +33,6 @@ import 'package:beautica_mobile/core/media/beautica_image.dart';
 import 'package:beautica_mobile/core/media/media_config.dart';
 import 'package:beautica_mobile/core/media/pick/image_pick_gateway.dart';
 import 'package:beautica_mobile/core/media/pick/media_pick_service.dart';
-import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
 import 'package:beautica_mobile/features/master/presentation/master_profile_screen.dart';
@@ -43,7 +42,6 @@ import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/widgets/portfolio_photo_viewer.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/scheduler.dart' show timeDilation;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -189,37 +187,10 @@ void main() {
         ..salonPortfolioPhotoCount = 12;
       final GoRouter router = await openPublicSalon(tester, fb);
 
-      // Phase 591 Rev 2: on the REAL route the photo flies under a corner
-      // radius between 0 and 12 (the tile's shuttle), not a snapped square.
-      // On a device the live binding stamps frames with REAL time, so one
-      // slow first route frame can carry a single timed pump past the whole
-      // 300 ms flight: slow the flight 5x and sample it frame by frame.
-      timeDilation = 5;
-      addTearDown(() => timeDilation = 1);
+      // The mid-flight rounded shuttle is pinned by the widget tests in
+      // test/shared/widgets/portfolio_rail_test.dart (fake clock); a device
+      // run cannot reliably catch a 300 ms flight frame.
       await tester.tap(_tile(_big(3)));
-      await tester.pump();
-      final List<BorderRadius> flying = <BorderRadius>[];
-      for (int i = 0; i < 60 && flying.isEmpty; i++) {
-        // fixed-wait-ok: frame-by-frame sampling of the Hero flight — settle would skip past the shuttle
-        await tester.pump(const Duration(milliseconds: 16));
-        flying.addAll(
-          tester
-              .widgetList<ClipRRect>(
-                find.descendant(
-                  of: find.byType(Overlay),
-                  matching: find.byType(ClipRRect),
-                  skipOffstage: false,
-                ),
-              )
-              .map((ClipRRect c) => c.borderRadius as BorderRadius)
-              .where(
-                (BorderRadius r) =>
-                    r.topLeft.x > 0 && r.topLeft.x < VelvetRadii.snackIcon,
-              ),
-        );
-      }
-      timeDilation = 1;
-      expect(flying, isNotEmpty, reason: 'Hero shuttle is rounded mid-flight');
       await AppHarness.settle(tester);
       expect(_viewer, findsOneWidget);
       _expectCounter(3, 12);
