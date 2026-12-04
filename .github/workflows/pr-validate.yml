@@ -88,6 +88,9 @@ jobs:
       it_fanout: ${{ steps.plan.outputs.it_fanout }}
       # A FULL selector verdict (incl. a selector failure, D7) always needs the selector tests.
       selector_needed: ${{ steps.sel.outputs.mode == 'full' && 'true' || steps.guard.outputs.selector_needed || steps.plan.outputs.selector_needed }}
+      # 603 WP4 / 598: empty (old base planner) = shadow / today's behaviour downstream.
+      device: ${{ steps.plan.outputs.device }}
+      host_tier: ${{ steps.plan.outputs.host_tier }}
     steps:
       # TRUST MODEL: planner + selector run from `trusted/` (BASE commit) against `pr/`.
       # why: docs/ci/README.md#plan-trust-model
@@ -163,6 +166,10 @@ jobs:
           # 577: promotion also needs the head repo to be this repo (a fork's dev is not).
           PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           REPO: ${{ github.repository }}
+          # 603 WP4: a push to dev is always FULL; CI_HOST_TIER: only the exact value `required` flips the host-tier switch.
+          # (phase 603 WP4 / 598)
+          REF_NAME: ${{ github.ref_name }}
+          CI_HOST_TIER: ${{ vars.CI_HOST_TIER }}
           # Phase 400: selection is live (a selective PR gets run_all=false).
           SELECTIVE_ENABLED: 'true'
           # Outside the PR tree: the PR controls every path (and symlink) under pr/.
@@ -1749,6 +1756,9 @@ jobs:
         run: |
           mkdir -p ~/.gradle
           printf '%s\n' 'org.gradle.daemon=false' 'kotlin.compiler.execution.strategy=in-process' >>~/.gradle/gradle.properties
+          # Dependency-download retry (Gradle 8.14 NetworkOperationBackOffAndRetry retries 429/5xx/timeouts;
+          # defaults 3 attempts, 1000 ms, doubling); phase 596 / 603 WP3.
+          printf '%s\n' 'systemProp.org.gradle.internal.network.retry.max.attempts=6' 'systemProp.org.gradle.internal.network.retry.initial.backOff=2000' >>~/.gradle/gradle.properties
 
       # The debug APK, built ONCE outside the attempt bound (no cold build inside it);
       # each attempt is a warm incremental build (~1 min, inside the bound).

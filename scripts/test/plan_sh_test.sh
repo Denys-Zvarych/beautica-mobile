@@ -964,6 +964,54 @@ if [ -f "$guard" ] && [ -f "$wf" ]; then
   fi
 fi
 
+# Phase 603 WP4 / 598: push to dev = FULL + native; `device` flag; `host_tier` switch (CI_HOST_TIER).
+# Real throwaway repo: base B (lib/plain.dart, lib/plat.dart with Platform.isAndroid);
+# commits: C1 touches lib/plain.dart; C2 touches lib/plat.dart; C3 drops the platform call.
+r603="$tmp/r603"; git init -q "$r603"
+g603() { git -C "$r603" -c user.email=t@t -c user.name=t -c commit.gpgsign=false "$@"; }
+mkdir -p "$r603/lib"; echo 'void a() {}' >"$r603/lib/plain.dart"; echo 'final x = Platform.isAndroid;' >"$r603/lib/plat.dart"; echo r >"$r603/README.md"
+g603 add -A; g603 commit -qm B; b603="$(g603 rev-parse HEAD)"
+echo 'void a2() {}' >"$r603/lib/plain.dart"; g603 commit -qam C1; c1603="$(g603 rev-parse HEAD)"
+echo 'final x = Platform.isIOS;' >"$r603/lib/plat.dart"; g603 commit -qam C2; c2603="$(g603 rev-parse HEAD)"
+echo 'final x = 1;' >"$r603/lib/plat.dart"; g603 commit -qam C3; c3603="$(g603 rev-parse HEAD)"
+echo doc >"$r603/README.md"; g603 commit -qam C4; c4603="$(g603 rev-parse HEAD)"
+o603() { # o603 <key> <env...> -> value of one plan output
+  local k="$1" out; shift
+  out="$(cd "$r603" && env -u GITHUB_OUTPUT -u GITHUB_STEP_SUMMARY PLAN_OUT_DIR="$tmp/o603" SELECTIVE_ENABLED=true "$@" bash "$plan" 2>/dev/null)" || { echo PLAN-ERROR; return 0; }
+  sed -n "s/^$k=//p" <<<"$out"
+}
+ok603() { if [ "$2" = "$3" ]; then printf '  PASS  603 %s\n' "$1"; else printf '  FAIL  603 %s (want [%s] got [%s])\n' "$1" "$3" "$2"; rc=1; fi; }
+rm -rf "$tmp/o603"; mkdir -p "$tmp/o603"; chmod 700 "$tmp/o603"
+printf 'M\tpubspec.yaml\n' >"$tmp/r603.native"
+ok603 "(a) push to dev, lib-only diff -> mode full" "$(o603 mode EVENT_NAME=push REF_NAME=dev EVENT_BEFORE="$b603" BASE_SHA="$b603" HEAD_SHA="$c1603")" full
+ok603 "(a) push to dev, lib-only diff -> native true" "$(o603 native EVENT_NAME=push REF_NAME=dev EVENT_BEFORE="$b603" BASE_SHA="$b603" HEAD_SHA="$c1603")" true
+ok603 "(a) push to dev -> run_all true" "$(o603 run_all EVENT_NAME=push REF_NAME=dev EVENT_BEFORE="$b603" BASE_SHA="$b603" HEAD_SHA="$c1603")" true
+ok603 "(a) push to dev, bad before -> full + native" "$(o603 mode EVENT_NAME=push REF_NAME=dev EVENT_BEFORE=)/$(o603 native EVENT_NAME=push REF_NAME=dev EVENT_BEFORE=)" full/true
+ok603 "(e) push to main, lib-only diff -> selective" "$(o603 mode EVENT_NAME=push REF_NAME=main EVENT_BEFORE="$b603" BASE_SHA="$b603" HEAD_SHA="$c1603")" selective
+ok603 "(e) push to main -> native false" "$(o603 native EVENT_NAME=push REF_NAME=main EVENT_BEFORE="$b603" BASE_SHA="$b603" HEAD_SHA="$c1603")" false
+ok603 "(e) push, REF_NAME unset -> selective (today)" "$(o603 mode EVENT_NAME=push EVENT_BEFORE="$b603" BASE_SHA="$b603" HEAD_SHA="$c1603")" selective
+ok603 "(e) PR to dev, REF_NAME=dev is ignored (not a push) -> selective" "$(o603 mode EVENT_NAME=pull_request REF_NAME=dev BASE_SHA="$b603" HEAD_SHA="$c1603")" selective
+ok603 "(b) PR adding Platform.isIOS in lib -> device true" "$(o603 device EVENT_NAME=pull_request BASE_SHA="$c1603" HEAD_SHA="$c2603")" true
+ok603 "(c) PR changing a platform-free lib file -> device false" "$(o603 device EVENT_NAME=pull_request BASE_SHA="$b603" HEAD_SHA="$c1603")" false
+ok603 "(c) PR changing a platform-free lib file -> native false" "$(o603 native EVENT_NAME=pull_request BASE_SHA="$b603" HEAD_SHA="$c1603")" false
+ok603 "(b2) PR REMOVING the platform call -> device true (base blob)" "$(o603 device EVENT_NAME=pull_request BASE_SHA="$c2603" HEAD_SHA="$c3603")" true
+ok603 "(c2) PR touching only README -> device false" "$(o603 device EVENT_NAME=pull_request BASE_SHA="$c3603" HEAD_SHA="$c4603")" false
+ok603 "(d) PR with an empty base -> device true (fail closed)" "$(o603 device EVENT_NAME=pull_request BASE_SHA= HEAD_SHA="$c1603")" true
+ok603 "(d) PR merge-base failure -> device true" "$(o603 device EVENT_NAME=pull_request BASE_SHA="$b603" HEAD_SHA="$c1603" PLAN_FORCE_MERGE_BASE_FAIL=1)" true
+ok603 "(f) native PR (pubspec change) -> device true" "$(o603 device EVENT_NAME=pull_request BASE_SHA="$b603" HEAD_SHA="$c1603" PLAN_CHANGES_FILE="$tmp/r603.native")" true
+ok603 "(d2) push to main with an unusable before (native false, diff unknown) -> device true (fail closed)" "$(o603 device EVENT_NAME=push REF_NAME=main EVENT_BEFORE=)" true
+ok603 "(g) workflow_dispatch -> device true (no diff)" "$(o603 device EVENT_NAME=workflow_dispatch)" true
+ok603 "(h) promotion PR -> device true" "$(o603 device EVENT_NAME=pull_request PR_BASE_REF=main PR_HEAD_REF=dev REPO=o/r PR_HEAD_REPO=o/r BASE_SHA="$b603" HEAD_SHA="$c1603")" true
+ok603 "(i) push to dev -> device true" "$(o603 device EVENT_NAME=push REF_NAME=dev EVENT_BEFORE="$b603" BASE_SHA="$b603" HEAD_SHA="$c1603")" true
+ok603 "(j) CI_HOST_TIER unset -> shadow" "$(o603 host_tier EVENT_NAME=pull_request BASE_SHA="$b603" HEAD_SHA="$c1603")" shadow
+ok603 "(j) CI_HOST_TIER empty -> shadow" "$(o603 host_tier EVENT_NAME=pull_request CI_HOST_TIER= BASE_SHA="$b603" HEAD_SHA="$c1603")" shadow
+ok603 "(j) CI_HOST_TIER=Required -> shadow" "$(o603 host_tier EVENT_NAME=pull_request CI_HOST_TIER=Required BASE_SHA="$b603" HEAD_SHA="$c1603")" shadow
+ok603 "(j) CI_HOST_TIER=required -> required" "$(o603 host_tier EVENT_NAME=pull_request CI_HOST_TIER=required BASE_SHA="$b603" HEAD_SHA="$c1603")" required
+ok603 "(j) CI_HOST_TIER='required ' -> shadow" "$(o603 host_tier EVENT_NAME=pull_request "CI_HOST_TIER=required " BASE_SHA="$b603" HEAD_SHA="$c1603")" shadow
+ok603 "(j) CI_HOST_TIER=true -> shadow" "$(o603 host_tier EVENT_NAME=pull_request CI_HOST_TIER=true BASE_SHA="$b603" HEAD_SHA="$c1603")" shadow
+ok603 "(j) host_tier on push to dev follows the switch" "$(o603 host_tier EVENT_NAME=push REF_NAME=dev CI_HOST_TIER=required EVENT_BEFORE="$b603" BASE_SHA="$b603" HEAD_SHA="$c1603")" required
+ok603 "(k) switch does not change mode / native on a PR" "$(o603 mode EVENT_NAME=pull_request CI_HOST_TIER=required BASE_SHA="$b603" HEAD_SHA="$c1603")/$(o603 native EVENT_NAME=pull_request CI_HOST_TIER=required BASE_SHA="$b603" HEAD_SHA="$c1603")" selective/false
+
 # md_escape: PR-controlled text must not reach the summary raw.
 out="$(env -u GITHUB_OUTPUT GITHUB_STEP_SUMMARY="$tmp/sum.md" EVENT_NAME=pull_request BASE_SHA='a`$(x)|<b>' HEAD_SHA=h PLAN_FORCE_MERGE_BASE_FAIL=1 PLAN_CHANGES_FILE="$tmp/r.txt" PLAN_OUT_DIR="$tmp/o5" bash "$plan")"
 val="$(grep 'base (merge-base)' "$tmp/sum.md" | sed 's/^[^`]*`//; s/`[^`]*$//')"

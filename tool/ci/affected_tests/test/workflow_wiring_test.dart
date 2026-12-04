@@ -2160,6 +2160,19 @@ void main() {
       expect(run, contains('>>~/.gradle/gradle.properties'));
       expect(run, contains("'org.gradle.daemon=false'"));
       expect(run, contains("'kotlin.compiler.execution.strategy=in-process'"));
+      // 603 WP3 / 596: Gradle's repository retry (it retries HTTP 429).
+      expect(
+        run,
+        contains(
+          "'systemProp.org.gradle.internal.network.retry.max.attempts=6'",
+        ),
+      );
+      expect(
+        run,
+        contains(
+          "'systemProp.org.gradle.internal.network.retry.initial.backOff=2000'",
+        ),
+      );
       final stop = shardSteps().singleWhere(
         (s) => s['name'] == 'Stop the build daemons',
       );
@@ -2850,6 +2863,18 @@ void main() {
       );
     });
 
+    test('603 WP4: plan wires REF_NAME and the exact CI_HOST_TIER variable; '
+        'device + host_tier are plan job outputs', () {
+      final outs = (jobs['plan'] as YamlMap)['outputs'] as YamlMap;
+      expect(outs['device'], r'${{ steps.plan.outputs.device }}');
+      expect(outs['host_tier'], r'${{ steps.plan.outputs.host_tier }}');
+      final env =
+          step('plan', 'Compute plan (planner from the BASE commit)')['env']
+              as YamlMap;
+      expect(env['REF_NAME'], r'${{ github.ref_name }}');
+      expect(env['CI_HOST_TIER'], r'${{ vars.CI_HOST_TIER }}');
+    });
+
     test('593: PR diff base = the merge commit first parent (tree step), '
         'never the stale pull_request.base.sha', () {
       final tree = step('plan', 'Resolve the checked-out commit');
@@ -3458,6 +3483,30 @@ void main() {
               l.substring(0, l.indexOf('=')): l.substring(l.indexOf('=') + 1),
         };
       }
+
+      test('603 WP4 end to end: push to dev is full + native + device; push to '
+          'main and a PR stay selective; only the exact `required` flips '
+          'host_tier', () {
+        const push = {
+          'EVENT_NAME': 'push',
+          'EVENT_BEFORE': 'abc1234',
+          'BASE_SHA': 'abc1234',
+        };
+        final dev = plan({...push, 'REF_NAME': 'dev'});
+        expect(dev['mode'], 'full');
+        expect(dev['native'], 'true');
+        expect(dev['device'], 'true');
+        final main = plan({...push, 'REF_NAME': 'main'});
+        expect(main['mode'], 'selective');
+        expect(main['native'], 'false');
+        final pr = plan({'PR_BASE_REF': 'dev', 'PR_HEAD_REF': 'feat/x'});
+        expect(pr['mode'], 'selective');
+        expect(pr['host_tier'], 'shadow');
+        for (final v in ['', 'Required', 'REQUIRED', 'required ', 'true']) {
+          expect(plan({'CI_HOST_TIER': v})['host_tier'], 'shadow', reason: v);
+        }
+        expect(plan({'CI_HOST_TIER': 'required'})['host_tier'], 'required');
+      });
 
       test(
         'end to end: same-repo dev->main with a non-native diff -> plan '

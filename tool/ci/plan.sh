@@ -14,6 +14,10 @@
 #   PR_HEAD_REPO / REPO  pull_request head.repo.full_name / github.repository:
 #                a promotion PR also needs head repo == this repo (577); a fork's
 #                `dev`, or either value empty, is an ordinary PR.
+#   REF_NAME     github.ref_name (push only is read): a push to `dev` is always FULL +
+#                native (phase 603 WP4 / 598). Push to `main` and every other ref: unchanged.
+#   CI_HOST_TIER  repo variable `vars.CI_HOST_TIER`: only the exact value `required`
+#                gives host_tier=required; unset / anything else = shadow (603 WP4).
 #   SELECTIVE_ENABLED  'true' once phase 400 wires selection; until then a
 #                selective PR still runs EVERYTHING (run_all=true). Default false.
 #   PLAN_CHANGES_FILE  test hook: use this name-status list instead of git.
@@ -25,7 +29,10 @@
 #   GITHUB_OUTPUT / GITHUB_STEP_SUMMARY  used when set, else stdout.
 #
 # Outputs: mode (full|selective), native (true|false), run_all (true|false),
-#          base, head, changed_count, changes_dir, it_fanout, selector_needed.
+#          base, head, changed_count, changes_dir, it_fanout, selector_needed,
+#          device (true|false; 598: native, OR a changed lib/** file mentions
+#          Platform.is / MethodChannel / EventChannel, OR the diff is unknown / not computed),
+#          host_tier (required|shadow; from CI_HOST_TIER).
 #          Changed list: $PLAN_OUT_DIR/changes.txt
 #          ("STATUS<TAB>path[<TAB>newpath]", `git diff -z --name-status -M`, unquoted).
 #
@@ -55,6 +62,8 @@ PR_BASE_REF="${PR_BASE_REF:-}"
 PR_HEAD_REF="${PR_HEAD_REF:-}"
 PR_HEAD_REPO="${PR_HEAD_REPO:-}"
 REPO="${REPO:-}"
+REF_NAME="${REF_NAME:-}"
+CI_HOST_TIER="${CI_HOST_TIER:-}"
 SELECTIVE_ENABLED="${SELECTIVE_ENABLED:-false}"
 OUT_DIR="${PLAN_OUT_DIR:-}"
 
@@ -141,11 +150,31 @@ is_native_path() {
   return 1
 }
 
+# 598 device flag helpers. platform_touch <path> <merge-base>: a lib/** file that
+# mentions a platform API in the checked-out tree OR at the diff base (so removing
+# a call still counts). Unreadable content is simply "no hit"; unknown diffs are
+# handled by device_unknown (fail closed).
+device_unknown=0
+device_hit=0
+platform_touch() {
+  case "$1" in lib/*) ;; *) return 1 ;; esac
+  local re='Platform\.is|MethodChannel|EventChannel'
+  if [ -f "$1" ] && grep -qE "$re" -- "$1" 2>/dev/null; then return 0; fi
+  if [ -n "${2:-}" ] && [ "$2" != fixture ] &&
+     git show "$2:$1" 2>/dev/null | grep -qE "$re"; then return 0; fi
+  return 1
+}
+
 case "$EVENT_NAME" in
   push)
     mode="selective"
     reason="push (selective on the push diff)"
     base="$EVENT_BEFORE"
+    # 603 WP4 / 598: push to dev is always FULL + native (Patrol both APIs).
+    if [ "$REF_NAME" = dev ]; then
+      mode="full"; native="true"
+      reason="push to dev (603 WP4: always full)"
+    fi
     ;;
   workflow_dispatch) reason="workflow_dispatch (manual or nightly)" ;;
   pull_request)
@@ -187,6 +216,7 @@ if [ "$EVENT_NAME" = "pull_request" ] || [ "$EVENT_NAME" = "push" ]; then
   fi
 
   if [ -z "$mb" ]; then
+    device_unknown=1
     mode="full"
     # unknown PR diff -> do not risk skipping the native tier (push: as before)
     if [ "$EVENT_NAME" = "pull_request" ]; then native="true"; fi
@@ -199,6 +229,7 @@ if [ "$EVENT_NAME" = "pull_request" ] || [ "$EVENT_NAME" = "push" ]; then
       for p in "$p1" "${p2:-}"; do
         [ -n "$p" ] || continue
         if is_e2e_leg_input "$p"; then e2e_input=1; fi
+        if [ "$device_hit" -eq 0 ] && platform_touch "$p" "$mb"; then device_hit=1; fi
         if is_native_path "$p"; then
           # Version-only bump of pubspec.yaml (real merge-base diff) is not native.
           if [ "$p" = pubspec.yaml ] && pubspec_version_only "$mb" "$HEAD_SHA"; then
@@ -228,6 +259,16 @@ fi
 # L11 last word: nothing above may defer or skip work on a promotion PR; it also forces native (phase 577: one patrol run per release).
 if [ "$promotion" -eq 1 ]; then mode="full"; it_fanout="true"; selector_needed="true"; native="true"; fi
 
+# 598: device flag. Events with no computed diff (dispatch, unrecognised) fail closed.
+device="false"
+if [ "$native" = "true" ] || [ "$device_unknown" -eq 1 ] || [ "$device_hit" -eq 1 ] ||
+   { [ "$EVENT_NAME" != pull_request ] && [ "$EVENT_NAME" != push ]; }; then
+  device="true"
+fi
+# 603 WP4: only the exact value `required` flips the switch.
+host_tier="shadow"
+if [ "$CI_HOST_TIER" = "required" ]; then host_tier="required"; fi
+
 run_all="true"
 if [ "$mode" = "selective" ] && [ "$SELECTIVE_ENABLED" = "true" ]; then
   run_all="false"
@@ -254,6 +295,8 @@ emit changes_dir "$OUT_DIR"
 emit selection_count "${SELECTION_COUNT:-unknown}"
 emit it_fanout "$it_fanout"
 emit selector_needed "$selector_needed"
+emit device "$device"
+emit host_tier "$host_tier"
 
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
   {
@@ -265,6 +308,8 @@ if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     echo "| run_all | \`$(md_escape "$run_all")\` |"
     echo "| native | \`$(md_escape "$native")\` |"
     echo "| it_fanout | \`$(md_escape "$it_fanout")\` |"
+    echo "| device | \`$(md_escape "$device")\` |"
+    echo "| host_tier | \`$(md_escape "$host_tier")\` |"
     echo "| selector_needed | \`$(md_escape "$selector_needed")\` |"
     echo "| reason | $(md_escape "$reason") |"
     echo "| base (merge-base) | \`$(md_escape "${base:-n/a}")\` |"
