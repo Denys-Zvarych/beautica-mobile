@@ -47,7 +47,10 @@
 // because `flutter test integration_test/...` force-inits the live binding).
 // `--exclude <list>` drops the files of tool/ci/host_exclude_flows.txt BEFORE
 // partitioning (K/N shards of the REMAINING flows; an entry naming no flow is
-// refused). `--only <flow>` renders just that one flow (the local repro,
+// refused). `--include <list>` (603 WP10, repeatable, any binding) keeps only the
+// union of the listed flows (smoke + exclude: the emulator lane of a
+// required-host-tier PR) before partitioning; unreadable list / unknown entry /
+// empty result = `entry=error`, exit 1. `--only <flow>` renders just that one flow (the local repro,
 // tool/ci/run_host_flow.sh); it ignores --exclude and needs no --shard.
 // Without these flags the output is byte-identical to before.
 //
@@ -410,6 +413,7 @@ int runShard(
   bool fake = false,
   String? excludeFile,
   String? only,
+  List<String> includeFiles = const [],
 }) {
   out ??= fake
       ? '$repo/test_host/${only != null ? 'host_flow' : 'host_shard_${spec?.split('/').first}'}_test.dart'
@@ -439,6 +443,9 @@ int runShard(
   }
   if (!fake && (excludeFile != null || only != null)) {
     return refuse('--exclude / --only need --binding fake');
+  }
+  if (only != null && includeFiles.isNotEmpty) {
+    return refuse('--only and --include are exclusive');
   }
   final String src;
   try {
@@ -498,6 +505,37 @@ int runShard(
     };
     excludedCount = excluded.length;
   }
+  // 603 WP10: `--include <list>` (repeatable, either binding) narrows the suite to the UNION of the
+  // listed flows BEFORE partitioning (the emulator lane of a required-host-tier PR: smoke + exclude).
+  // An unreadable / malformed list or an entry naming no flow is a refusal, never a smaller run.
+  var includedCount = 0;
+  if (includeFiles.isNotEmpty) {
+    final wanted = <String>{};
+    for (final file in includeFiles) {
+      final List<String> listed;
+      try {
+        listed = parseExcludeList(File(file).readAsStringSync());
+      } on FileSystemException catch (e) {
+        return refuse('include list unreadable (${e.message})');
+      } on FormatException catch (e) {
+        return refuse('include list is malformed (${e.message})');
+      }
+      for (final f in listed) {
+        if (!weights.containsKey(f)) {
+          return refuse(
+            'include list names $f, which is no flow of $allTestsFile',
+          );
+        }
+      }
+      wanted.addAll(listed);
+    }
+    kept = {
+      for (final e in kept.entries)
+        if (wanted.contains(e.key)) e.key: e.value,
+    };
+    includedCount = kept.length;
+    if (kept.isEmpty) return refuse('include lists select no flow');
+  }
   List<String> mine;
   List<List<String>> bins;
   if (only != null) {
@@ -535,7 +573,9 @@ int runShard(
                 if (fake)
                   'Host-tier shard $k of $n (fake-clock binding, $excludedCount excluded),'
                 else
-                  'Shard $k of $n of the FULL integration suite (all_tests.dart),',
+                  includeFiles.isNotEmpty
+                      ? 'Shard $k of $n of the NARROWED integration suite ($includedCount flows from the include lists),'
+                      : 'Shard $k of $n of the FULL integration suite (all_tests.dart),',
                 '$by; ${mine.length} flows, ${tests(mine)} testWidgets.',
               ],
       ),
@@ -652,6 +692,7 @@ bool coversPart(Set<String> flows, List<Set<String>> parts, double threshold) {
 
 int run(List<String> args) {
   String? selection, out, shard, binding, exclude, only;
+  final include = <String>[];
   var repo = Directory.current.path,
       force = false,
       fanout = true,
@@ -682,6 +723,8 @@ int run(List<String> args) {
           exclude = next();
         case '--only':
           only = next();
+        case '--include':
+          include.add(next());
         case '--fanout=true':
           fanout = true;
         case '--fanout=false':
@@ -701,11 +744,12 @@ int run(List<String> args) {
         fake: binding == 'fake',
         excludeFile: exclude,
         only: only,
+        includeFiles: include,
       );
     }
-    if (binding != null || exclude != null) {
+    if (binding != null || exclude != null || include.isNotEmpty) {
       throw const FormatException(
-        '--binding / --exclude need --shard or --only',
+        '--binding / --exclude / --include need --shard or --only',
       );
     }
     if (selection == null) {

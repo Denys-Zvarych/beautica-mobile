@@ -34,7 +34,7 @@ points here with `# why: docs/ci/<topic>.md#<anchor>`.
 | `tests-ran` | Tests actually ran | plan, unit, tz-sweeps, goldens | plan ok, mode != none | [tests-ran](#job-tests-ran) |
 | `integration` | Integration entry + selected flows (emulator) | plan | full (entry only), or selected flows | [emulator-integration.md](emulator-integration.md#job-integration) |
 | `integration-shard` | Integration shard K/8 (emulator) | plan, integration | entry = parts (full suite); `deferred` skips; shards balanced by measured seconds when `it_timings.json` exists, else by `testWidgets` count; each attempt keeps its filtered events in `it-diag-shard-K` (`IT_EVENTS_KEEP`) for the [refresh](emulator-integration.md#integration-shards-timings-refresh); bound rule per [D6](emulator-integration.md#integration-shards) | [emulator-integration.md](emulator-integration.md#integration-shards), [it-fanout](#it-fanout) |
-| `integration-host` | Integration host shard K/4 (fake clock, shadow) | plan, integration | entry = parts; **not** a `ci-gate` need while `host_tier=shadow`; `continue-on-error` unless `host_tier=required` | [host-tier](#host-tier) |
+| `integration-host` | Integration host shard K/4 (fake clock, shadow) | plan, integration | entry = parts; a `ci-gate` need: gate.sh ignores it in shadow, demands `success` when `host_tier=required` (603 WP10); `continue-on-error` unless `host_tier=required` | [host-tier](#host-tier) |
 | `parity-check` | Parity ledger (host vs emulator) | plan, integration, integration-shard, integration-host | both tiers ran; non-blocking (`continue-on-error`) unless `host_tier=required`; not a `ci-gate` need | [parity-check](#parity-check) |
 | `integration-verify` | Integration tests (emulator) | plan, integration, integration-shard | integration ran | [emulator-integration.md](emulator-integration.md#integration-verdict) |
 | `integration-profile` | Integration profile drive (emulator) | none | dispatch, or `run-patrol` | [emulator-integration.md](emulator-integration.md#job-integration-profile) |
@@ -868,10 +868,35 @@ fake-clock hang fails the hung test (watchdog, 60 s of wall time) and ends the p
 
 Local repro of one flow: `bash tool/ci/run_host_flow.sh <flow_file_test.dart>`.
 
-Shadow means: not in `ci-gate`'s `needs`, and `continue-on-error: needs.plan.outputs.host_tier != 'required'`,
-so a red shard changes neither the gate nor the run conclusion. The emulator suite runs exactly as before.
+Shadow means: `continue-on-error: needs.plan.outputs.host_tier != 'required'` and `gate.sh` ignores the job,
+so a red shard changes neither the gate nor the run conclusion (the job is in `ci-gate`'s `needs` since
+WP10, but its verdict counts only when `host_tier=required`). The emulator suite runs exactly as before.
 A flow that fails or hangs under the fake clock (or needs a device) is listed in `host_exclude_flows.txt`
 with a `# why:` line; it keeps running on the emulator.
+
+<a id="emulator-scope"></a>
+
+### Emulator scope (phase 603 WP10, the flip)
+
+`plan.sh` output `emu_scope` (`full` | `narrow` | `skip`) decides what the 8-shard `integration-shard` run
+executes. It is **`narrow` or `skip` only** for a `pull_request` into `dev` (not a promotion) with
+`vars.CI_HOST_TIER == 'required'` (exact match), readable labels, a computed diff, and no `.github/**` /
+`tool/ci/**` change. Everything else is `full`: shadow (var unset), promotion, push to `dev` / `main`,
+dispatch / nightly, other bases, merge-base failure, unreadable label input, unreadable or empty flow lists.
+
+| `emu_scope` | When | Emulator shards run |
+|---|---|---|
+| `narrow` | eligible PR, and (`host_exclude_flows.txt` non-empty OR `device=true`) | ONLY `device_smoke_flows.txt` + `host_exclude_flows.txt` (`gen_integration_entry.dart --shard K/8 --include <smoke> --include <exclude>`) |
+| `skip` | eligible PR, exclude list empty AND `device=false` | none (`integration-shard` skipped; `integration-verify` accepts it only for `skip`) |
+| `full` | all other cases; an empty value (old base planner) counts as `full` | the whole suite, as before |
+
+Decisions: the shard count stays 8 (the 603 estimate assumes it; the smoke list has >= 8 flows); the
+`full-ci` label does not widen the emulator lane (the host tier already runs every non-excluded flow);
+`parity-check` is skipped on `narrow` (no emulator rows to join).
+`gate.sh` (base-owned): with `host_tier=required` and entry `parts`, `integration-host` must be `success`
+(skipped / missing is RED); `emu_scope` `narrow` / `skip` is RED anywhere but a required-tier PR into `dev`;
+a promotion PR must be `full`. Pins: `workflow_wiring_test.dart` group `603 WP10`,
+`scripts/test/plan_sh_test.sh`.
 
 <a id="parity-check"></a>
 

@@ -461,19 +461,16 @@ void main() {
       },
     );
 
-    test(
-      'ci-gate needs EVERY other job (a job missing here is never judged)',
-      () {
-        // 603 WP6: the shadow host tier (integration-host, parity-check) is deliberately NOT judged
-        // (host_tier=shadow); WP10 adds integration-host back under `required`.
-        expect(
-          needsOf('ci-gate').toSet(),
-          jobs.keys.map((k) => k.toString()).toSet()
-            ..remove('ci-gate')
-            ..removeAll({'integration-host', 'parity-check', 'dev-red-report'}),
-        );
-      },
-    );
+    test('ci-gate needs EVERY other job (a job missing here is never judged)', () {
+      // 603 WP10: integration-host IS judged (gate.sh ignores it in shadow, demands success under
+      // host_tier=required); parity-check stays a self-blocking, non-gate job.
+      expect(
+        needsOf('ci-gate').toSet(),
+        jobs.keys.map((k) => k.toString()).toSet()
+          ..remove('ci-gate')
+          ..removeAll({'parity-check', 'dev-red-report'}),
+      );
+    });
 
     test('D1: unit matrix = fromJSON(plan.unit_shards), fail-fast off, no '
         'include/exclude; tz-sweeps matrix = fromJSON(plan.tz_zones)', () {
@@ -1552,7 +1549,12 @@ void main() {
         for (var i = 1; i <= n; i++) i,
       ]);
       expect(job['needs'], ['plan', 'integration']);
-      expect(job['if'], "needs.integration.outputs.entry == 'parts'");
+      // 603 WP10: + skipped only on emu_scope=skip (pinned in the WP10 group).
+      expect(
+        job['if'],
+        "needs.integration.outputs.entry == 'parts' && "
+        "needs.plan.outputs.emu_scope != 'skip'",
+      );
       expect(job['timeout-minutes'], 120);
       // mobile-perf cycle 3 P2: ONE wave (8 legs), so the critical path is
       // entry + one 120-min shard, under the 205-min ci-gate wait; 8 + the
@@ -1921,12 +1923,12 @@ void main() {
       expect(env['SHARDS'], r'${{ needs.integration-shard.result }}');
       final gate = (jobs['ci-gate'] as YamlMap)['needs'] as YamlList;
       // Every job is in ci-gate's needs (a job left out is never judged).
-      // 603 WP6: the shadow host tier (integration-host, parity-check) is deliberately NOT judged.
+      // 603 WP10: integration-host is judged (parity-check is not).
       expect(
         gate.toSet(),
         {...jobs.keys.cast<String>()}
           ..remove('ci-gate')
-          ..removeAll({'integration-host', 'parity-check', 'dev-red-report'}),
+          ..removeAll({'parity-check', 'dev-red-report'}),
       );
     });
 
@@ -3760,25 +3762,30 @@ void main() {
         },
       );
 
-      test(
-        'shadow cannot block ci-gate: neither host job is in its needs, and no '
-        'other job (or the gate script) reads either of them',
-        () {
-          final gate = needsOfJob('ci-gate');
-          expect(gate, isNot(contains('integration-host')));
-          expect(gate, isNot(contains('parity-check')));
-          for (final e in jobs.entries) {
-            final k = e.key.toString();
-            if (k == 'integration-host' || k == 'parity-check') continue;
-            final text = jsonEncode(e.value);
-            expect(text, isNot(contains('integration-host')), reason: k);
-            expect(text, isNot(contains('parity-check')), reason: k);
+      test('WP10: integration-host is a ci-gate need, parity-check is not; no '
+          'other job reads either; gate.sh names integration-host only under '
+          'host_tier=required', () {
+        final gate = needsOfJob('ci-gate');
+        expect(gate, contains('integration-host'));
+        expect(gate, isNot(contains('parity-check')));
+        for (final e in jobs.entries) {
+          final k = e.key.toString();
+          if (k == 'integration-host' ||
+              k == 'parity-check' ||
+              k == 'ci-gate') {
+            continue;
           }
-          final gateSh = File(p.join(tool, 'gate.sh')).readAsStringSync();
-          expect(gateSh, isNot(contains('integration-host')));
-          expect(gateSh, isNot(contains('parity-check')));
-        },
-      );
+          final text = jsonEncode(e.value);
+          expect(text, isNot(contains('integration-host')), reason: k);
+          expect(text, isNot(contains('parity-check')), reason: k);
+        }
+        final gateSh = File(p.join(tool, 'gate.sh')).readAsStringSync();
+        expect(gateSh, isNot(contains('parity-check')));
+        expect(
+          gateSh,
+          contains(r'if [ "$htier" = required ] && [ "$ient" = parts ]; then'),
+        );
+      });
 
       test(
         'parity-check: needs both tiers, non-blocking unless host_tier=required,'
@@ -3798,6 +3805,8 @@ void main() {
           final c = j['if'].toString();
           expect(c, contains("needs.integration.outputs.entry == 'parts'"));
           expect(c, contains("needs.integration-host.result != 'skipped'"));
+          // 603 WP10: a narrowed emulator lane has no row for host-run flows.
+          expect(c, contains("needs.plan.outputs.emu_scope != 'narrow'"));
           final run = step(
             'parity-check',
             'Join the verdicts',
@@ -3818,6 +3827,282 @@ void main() {
     },
     skip: skip,
   );
+
+  group('603 WP10 the flip: emulator scope, blocking host tier', () {
+    final tool = p.join(wfFile.parent.parent.parent.path, 'tool', 'ci');
+    const lib = 'M\tlib/features/x.dart\n';
+    ProcessResult planRun(
+      Map<String, String?> env, {
+      String changes = lib,
+      String? exclude = 'a_flow_test.dart\n',
+      String? smoke = 'b_flow_test.dart\n',
+    }) {
+      final d = Directory.systemTemp.createTempSync('qa603wp10_');
+      addTearDown(() => d.deleteSync(recursive: true));
+      File(p.join(d.path, 'c.txt')).writeAsStringSync(changes);
+      final ex = p.join(d.path, 'exclude.txt');
+      final sm = p.join(d.path, 'smoke.txt');
+      if (exclude != null) File(ex).writeAsStringSync(exclude);
+      if (smoke != null) File(sm).writeAsStringSync(smoke);
+      final merged = <String, String?>{
+        'PLAN_CHANGES_FILE': p.join(d.path, 'c.txt'),
+        'PLAN_OUT_DIR': p.join(d.path, 'o'),
+        'HOST_EXCLUDE_FILE': ex,
+        'DEVICE_SMOKE_FILE': sm,
+        'HEAD_SHA': 'h',
+        'BASE_SHA': 'b',
+        'EVENT_NAME': 'pull_request',
+        'PR_BASE_REF': 'dev',
+        'PR_HEAD_REF': 'feat/x',
+        'LABELS': '',
+        'SELECTIVE_ENABLED': 'true',
+        'CI_HOST_TIER': 'required',
+        ...env,
+      }..removeWhere((_, v) => v == null);
+      final r = Process.runSync(
+        'bash',
+        [p.join(tool, 'plan.sh')],
+        environment: {
+          'PATH': Platform.environment['PATH'] ?? '/usr/bin:/bin',
+          for (final e in merged.entries) e.key: e.value!,
+        },
+        includeParentEnvironment: false,
+      );
+      expect(r.exitCode, 0, reason: '${r.stdout}${r.stderr}');
+      return r;
+    }
+
+    String scope(
+      Map<String, String?> env, {
+      String changes = lib,
+      String? exclude = 'a_flow_test.dart\n',
+      String? smoke = 'b_flow_test.dart\n',
+    }) {
+      final out =
+          planRun(env, changes: changes, exclude: exclude, smoke: smoke).stdout
+              as String;
+      return LineSplitter.split(
+        out,
+      ).firstWhere((l) => l.startsWith('emu_scope=')).substring(10);
+    }
+
+    test('plan.sh emu_scope: narrow ONLY for a required-tier PR to dev', () {
+      expect(scope({}), 'narrow');
+      // shadow (unset / not the exact value) never narrows: byte-for-byte today.
+      for (final v in ['', 'Required', 'required ', 'true', null]) {
+        expect(scope({'CI_HOST_TIER': v}), 'full', reason: '$v');
+      }
+      // Promotion, push (dev / main), nightly / dispatch, unknown event: FULL.
+      expect(
+        scope({
+          'PR_BASE_REF': 'main',
+          'PR_HEAD_REF': 'dev',
+          'REPO': 'o/r',
+          'PR_HEAD_REPO': 'o/r',
+        }),
+        'full',
+      );
+      for (final ref in ['dev', 'main']) {
+        expect(
+          scope({
+            'EVENT_NAME': 'push',
+            'REF_NAME': ref,
+            'EVENT_BEFORE': 'abc1234',
+          }),
+          'full',
+          reason: 'push $ref',
+        );
+      }
+      expect(scope({'EVENT_NAME': 'workflow_dispatch'}), 'full');
+      expect(scope({'EVENT_NAME': 'schedule'}), 'full');
+      // A PR into any other base is not the dev lane.
+      expect(scope({'PR_BASE_REF': 'main'}), 'full');
+      expect(scope({'PR_BASE_REF': ''}), 'full');
+    });
+
+    test('plan.sh emu_scope fails closed on unreadable / unknown input', () {
+      // Unreadable label input (LABELS unset) = full.
+      expect(scope({'LABELS': null}), 'full');
+      // Diff unknown / merge-base failure.
+      expect(scope({'PLAN_FORCE_MERGE_BASE_FAIL': '1'}), 'full');
+      // Unreadable or empty smoke list, unreadable exclude list.
+      expect(scope({}, smoke: null), 'full');
+      expect(scope({}, smoke: '# only a comment\n'), 'full');
+      expect(scope({}, exclude: null), 'full');
+      // The harness itself changed: everything runs (a PR must not shrink its own run).
+      expect(scope({}, changes: 'M\ttool/ci/host_exclude_flows.txt\n'), 'full');
+      expect(
+        scope({}, changes: 'M\t.github/workflows/pr-validate.yml\n'),
+        'full',
+      );
+    });
+
+    test('plan.sh emu_scope skip: empty exclude list AND device=false only', () {
+      expect(scope({}, exclude: '# drained\n'), 'skip');
+      // device=true (native diff) keeps the smoke lane even with an empty list.
+      expect(
+        scope(
+          {},
+          exclude: '# drained\n',
+          changes: 'M\tandroid/app/build.gradle\n',
+        ),
+        'narrow',
+      );
+      // The non-empty exclude list alone is enough, device or not.
+      expect(scope({}), 'narrow');
+      // 603 decision: the `full-ci` label does not widen the emulator lane (host tier covers it).
+      expect(scope({'LABELS': 'full-ci'}), 'narrow');
+    });
+
+    test('integration-shard: skipped only on emu_scope=skip; narrows via '
+        'the two lists only on narrow', () {
+      final j = jobs['integration-shard'] as YamlMap;
+      expect(
+        j['if'],
+        "needs.integration.outputs.entry == 'parts' && "
+        "needs.plan.outputs.emu_scope != 'skip'",
+      );
+      final gen = step('integration-shard', 'Generate the shard entry');
+      expect(
+        (gen['env'] as YamlMap)['EMU_SCOPE'],
+        r'${{ needs.plan.outputs.emu_scope }}',
+      );
+      final run = gen['run'].toString();
+      expect(run, contains(r'if [ "${EMU_SCOPE:-}" = narrow ]; then'));
+      expect(
+        run,
+        contains(
+          '--include tool/ci/device_smoke_flows.txt '
+          '--include tool/ci/host_exclude_flows.txt',
+        ),
+      );
+      expect(run, contains(r'"${narrow[@]}"'));
+      expect(((j['strategy'] as YamlMap)['matrix'] as YamlMap)['shard'], [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+      ]);
+    });
+
+    test('plan job publishes emu_scope; integration-verify accepts a '
+        'skipped shard matrix only on emu_scope=skip', () {
+      final outs = (jobs['plan'] as YamlMap)['outputs'] as YamlMap;
+      expect(outs['emu_scope'], r'${{ steps.plan.outputs.emu_scope }}');
+      final v = step('integration-verify', 'Verify the integration verdict');
+      expect(
+        (v['env'] as YamlMap)['EMU_SCOPE'],
+        r'${{ needs.plan.outputs.emu_scope }}',
+      );
+      expect(
+        v['run'].toString(),
+        contains(r'[ "${EMU_SCOPE:-}" = skip ] && [ "$SHARDS" = skipped ]'),
+      );
+    });
+
+    test('integration-host stays masked in shadow, blocking when required', () {
+      final j = jobs['integration-host'] as YamlMap;
+      expect(
+        j['continue-on-error'],
+        r"${{ needs.plan.outputs.host_tier != 'required' }}",
+      );
+      expect(j['if'], "needs.integration.outputs.entry == 'parts'");
+    });
+
+    int gate(
+      Map<String, Object> needs, {
+      Map<String, String> plan = const {},
+      String event = 'pull_request',
+      String base = 'dev',
+      String head = 'feat/x',
+    }) => Process.runSync(
+      'bash',
+      [p.join(tool, 'gate.sh')],
+      environment: {
+        'PATH': Platform.environment['PATH'] ?? '/usr/bin:/bin',
+        'NEEDS_JSON': jsonEncode({
+          'plan': {'result': 'success', 'outputs': plan},
+          ...needs,
+        }),
+        'PLAN_MODE': 'selective',
+        'PLAN_SELECTION_COUNT': '0',
+        'EXPECT_TESTS': 'false',
+        'EVENT_NAME': event,
+        'PR_BASE_REF': base,
+        'PR_HEAD_REF': head,
+      },
+      includeParentEnvironment: false,
+    ).exitCode;
+    Map<String, Object> job(String r, [Map<String, String>? o]) => {
+      'result': r,
+      if (o != null) 'outputs': o,
+    };
+
+    test('gate.sh: host tier blocks only when required (entry=parts)', () {
+      final parts = {
+        'integration': job('success', {'entry': 'parts'}),
+      };
+      const req = {'host_tier': 'required', 'emu_scope': 'narrow'};
+      const shadow = {'host_tier': 'shadow'};
+      // required: host success = green; failure / skipped / missing = RED.
+      expect(
+        gate({...parts, 'integration-host': job('success')}, plan: req),
+        0,
+      );
+      expect(
+        gate({...parts, 'integration-host': job('failure')}, plan: req),
+        isNot(0),
+      );
+      expect(
+        gate({...parts, 'integration-host': job('skipped')}, plan: req),
+        isNot(0),
+      );
+      expect(gate({...parts}, plan: req), isNot(0));
+      // required but no `parts` entry (selected flows): a skipped host is fine.
+      expect(
+        gate({
+          'integration': job('success', {'entry': 'selected'}),
+          'integration-host': job('skipped'),
+        }, plan: req),
+        0,
+      );
+      // shadow: a skipped / missing host never blocks.
+      expect(
+        gate({...parts, 'integration-host': job('skipped')}, plan: shadow),
+        0,
+      );
+      expect(gate({...parts}, plan: shadow), 0);
+    });
+
+    test('gate.sh: narrowed / skipped emulator only on a required PR to dev; '
+        'promotion must be full', () {
+      const ok = {'host_tier': 'required'};
+      final host = {
+        'integration': job('success', {'entry': 'parts'}),
+        'integration-host': job('success'),
+      };
+      for (final sc in ['narrow', 'skip']) {
+        final pl = {...ok, 'emu_scope': sc};
+        expect(gate(host, plan: pl), 0, reason: sc);
+        // shadow, push, other base: never narrowed.
+        expect(
+          gate(host, plan: {'host_tier': 'shadow', 'emu_scope': sc}),
+          isNot(0),
+        );
+        expect(gate(host, plan: pl, event: 'push'), isNot(0));
+        expect(gate(host, plan: pl, base: 'main'), isNot(0));
+        expect(gate(host, plan: pl, base: 'main', head: 'dev'), isNot(0));
+      }
+      expect(gate(host, plan: {...ok, 'emu_scope': 'bogus'}), isNot(0));
+      // empty / full are green (old base planner).
+      expect(gate(host, plan: {...ok, 'emu_scope': 'full'}), 0);
+      expect(gate(host, plan: ok), 0);
+    });
+  }, skip: skip);
 
   group(
     '603 WP8 safety net: dev-red-report, nightly on dev + main, promotion block',

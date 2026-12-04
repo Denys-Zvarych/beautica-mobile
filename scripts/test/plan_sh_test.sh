@@ -1030,6 +1030,34 @@ ok603 "(WP9) workflow_dispatch (nightly) -> 34+36" "$(pm603 EVENT_NAME=workflow_
 ok603 "(WP9) unrecognised event -> 34+36 (fail closed)" "$(pm603 EVENT_NAME=schedule)" "$both603"
 ok603 "(k) switch does not change mode / native on a PR" "$(o603 mode EVENT_NAME=pull_request CI_HOST_TIER=required BASE_SHA="$b603" HEAD_SHA="$c1603")/$(o603 native EVENT_NAME=pull_request CI_HOST_TIER=required BASE_SHA="$b603" HEAD_SHA="$c1603")" selective/false
 
+# Phase 603 WP10 / 598 stage B: `emu_scope` (full | narrow | skip). Only a required-tier PR to dev narrows.
+printf '# why: fixture\na_flow_test.dart\n' >"$tmp/excl603.txt"; printf '# drained\n' >"$tmp/excl603.empty"
+printf 'b_flow_test.dart\n' >"$tmp/smoke603.txt"; : >"$tmp/smoke603.empty"
+es603() { # es603 <exclude-file> <env...>
+  local ex="$1"; shift
+  o603 emu_scope HOST_EXCLUDE_FILE="$ex" DEVICE_SMOKE_FILE="$tmp/smoke603.txt" LABELS= PR_BASE_REF=dev PR_HEAD_REF=feat/x "$@"
+}
+pr603="EVENT_NAME=pull_request BASE_SHA=$b603 HEAD_SHA=$c1603"
+ok603 "(WP10) shadow (var unset), lib-only PR to dev -> full" "$(es603 "$tmp/excl603.txt" $pr603)" full
+ok603 "(WP10) required, lib-only PR to dev, exclude non-empty -> narrow" "$(es603 "$tmp/excl603.txt" $pr603 CI_HOST_TIER=required)" narrow
+ok603 "(WP10) required, Platform.isIOS lib PR (device=true) -> narrow" "$(es603 "$tmp/excl603.txt" EVENT_NAME=pull_request BASE_SHA="$c1603" HEAD_SHA="$c2603" CI_HOST_TIER=required)" narrow
+ok603 "(WP10) required, lib-only PR, exclude list EMPTY, device=false -> skip" "$(es603 "$tmp/excl603.empty" $pr603 CI_HOST_TIER=required)" skip
+ok603 "(WP10) required, platform lib PR, exclude EMPTY (device=true) -> narrow" "$(es603 "$tmp/excl603.empty" EVENT_NAME=pull_request BASE_SHA="$c1603" HEAD_SHA="$c2603" CI_HOST_TIER=required)" narrow
+ok603 "(WP10) required, empty diff base (device unknown) -> full" "$(es603 "$tmp/excl603.txt" EVENT_NAME=pull_request BASE_SHA= HEAD_SHA="$c1603" CI_HOST_TIER=required)" full
+ok603 "(WP10) required, merge-base failure -> full" "$(es603 "$tmp/excl603.txt" $pr603 CI_HOST_TIER=required PLAN_FORCE_MERGE_BASE_FAIL=1)" full
+ok603 "(WP10) required, promotion PR -> full" "$(es603 "$tmp/excl603.txt" $pr603 CI_HOST_TIER=required PR_BASE_REF=main PR_HEAD_REF=dev REPO=o/r PR_HEAD_REPO=o/r)" full
+ok603 "(WP10) required, push to dev -> full" "$(es603 "$tmp/excl603.txt" EVENT_NAME=push REF_NAME=dev EVENT_BEFORE="$b603" BASE_SHA="$b603" HEAD_SHA="$c1603" CI_HOST_TIER=required)" full
+ok603 "(WP10) required, push to main -> full" "$(es603 "$tmp/excl603.txt" EVENT_NAME=push REF_NAME=main EVENT_BEFORE="$b603" BASE_SHA="$b603" HEAD_SHA="$c1603" CI_HOST_TIER=required)" full
+ok603 "(WP10) required, workflow_dispatch (nightly) -> full" "$(es603 "$tmp/excl603.txt" EVENT_NAME=workflow_dispatch CI_HOST_TIER=required)" full
+ok603 "(WP10) required, PR to a non-dev base -> full" "$(es603 "$tmp/excl603.txt" $pr603 CI_HOST_TIER=required PR_BASE_REF=release)" full
+ok603 "(WP10) required, native PR (pubspec) -> narrow (smoke + exclude, not the suite)" "$(es603 "$tmp/excl603.txt" EVENT_NAME=pull_request BASE_SHA="$b603" HEAD_SHA="$c1603" PLAN_CHANGES_FILE="$tmp/r603.native" CI_HOST_TIER=required)" narrow
+ok603 "(WP10) required, unreadable label input (LABELS unset) -> full" "$(o603 emu_scope HOST_EXCLUDE_FILE="$tmp/excl603.txt" DEVICE_SMOKE_FILE="$tmp/smoke603.txt" PR_BASE_REF=dev $pr603 CI_HOST_TIER=required)" full
+ok603 "(WP10) required, exclude list unreadable -> full" "$(es603 "$tmp/nope603.txt" $pr603 CI_HOST_TIER=required)" full
+ok603 "(WP10) required, smoke list empty -> full" "$(o603 emu_scope HOST_EXCLUDE_FILE="$tmp/excl603.txt" DEVICE_SMOKE_FILE="$tmp/smoke603.empty" LABELS= PR_BASE_REF=dev $pr603 CI_HOST_TIER=required)" full
+printf 'M\ttool/ci/host_exclude_flows.txt\n' >"$tmp/r603.toolci"
+ok603 "(WP10) required, PR touching tool/ci -> full (a PR cannot shrink its own run)" "$(es603 "$tmp/excl603.txt" EVENT_NAME=pull_request BASE_SHA="$b603" HEAD_SHA="$c1603" PLAN_CHANGES_FILE="$tmp/r603.toolci" CI_HOST_TIER=required)" full
+ok603 "(WP10) CI_HOST_TIER=Required -> full" "$(es603 "$tmp/excl603.txt" $pr603 CI_HOST_TIER=Required)" full
+
 # md_escape: PR-controlled text must not reach the summary raw.
 out="$(env -u GITHUB_OUTPUT GITHUB_STEP_SUMMARY="$tmp/sum.md" EVENT_NAME=pull_request BASE_SHA='a`$(x)|<b>' HEAD_SHA=h PLAN_FORCE_MERGE_BASE_FAIL=1 PLAN_CHANGES_FILE="$tmp/r.txt" PLAN_OUT_DIR="$tmp/o5" bash "$plan")"
 val="$(grep 'base (merge-base)' "$tmp/sum.md" | sed 's/^[^`]*`//; s/`[^`]*$//')"

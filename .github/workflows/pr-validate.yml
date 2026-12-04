@@ -91,6 +91,9 @@ jobs:
       # 603 WP4 / 598: empty (old base planner) = shadow / today's behaviour downstream.
       device: ${{ steps.plan.outputs.device }}
       host_tier: ${{ steps.plan.outputs.host_tier }}
+      # 603 WP10: full | narrow | skip; empty (old base planner) = full downstream (every reader tests `== 'narrow'` / `== 'skip'`).
+      # why: docs/ci/README.md#emulator-scope
+      emu_scope: ${{ steps.plan.outputs.emu_scope }}
       # 603 WP9: the patrol job's matrix.include (JSON list, `[]` = no leg).
       # why: docs/ci/README.md#patrol-tiering
       patrol_matrix: ${{ steps.plan.outputs.patrol_matrix }}
@@ -1686,7 +1689,9 @@ jobs:
     name: Integration shard ${{ matrix.shard }}/8 (emulator)
     runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.CI_RUNNER_KVM || 'ubuntu-latest' }}
     needs: [plan, integration]
-    if: needs.integration.outputs.entry == 'parts'
+    # 603 WP10: skipped ONLY when the plan says no emulator flow is owed (emu_scope=skip: required host tier,
+    # PR to dev, empty exclude list, device=false). Anything else, incl. an empty value, runs the shards.
+    if: needs.integration.outputs.entry == 'parts' && needs.plan.outputs.emu_scope != 'skip'
     # setup + pre-build (<= 15) + 3 x attempt (step cap 35); a ceiling, not a budget.
     # why: docs/ci/emulator-integration.md#integration-timeout
     timeout-minutes: 120
@@ -1735,13 +1740,20 @@ jobs:
         env:
           IT_SHARD: ${{ matrix.shard }}
           IT_SHARDS: 8
+          EMU_SCOPE: ${{ needs.plan.outputs.emu_scope }}
         run: |
           set -euo pipefail
           rm -rf integration_test/ci_shard_tests.dart
           pk="$RUNNER_TEMP/empty_package_config.json"
           echo '{"configVersion":2,"packages":[]}' >"$pk"
+          # 603 WP10: emu_scope=narrow (required host tier, PR to dev) = ONLY the smoke + exclude lists;
+          # any other value (full, empty, unknown) = the whole suite. why: docs/ci/README.md#emulator-scope
+          narrow=()
+          if [ "${EMU_SCOPE:-}" = narrow ]; then
+            narrow=(--include tool/ci/device_smoke_flows.txt --include tool/ci/host_exclude_flows.txt)
+          fi
           dart --packages="$pk" tool/ci/affected_tests/bin/gen_integration_entry.dart \
-            --shard "$IT_SHARD/$IT_SHARDS" --repo "$GITHUB_WORKSPACE" | tee "$RUNNER_TEMP/shard.out"
+            --shard "$IT_SHARD/$IT_SHARDS" "${narrow[@]}" --repo "$GITHUB_WORKSPACE" | tee "$RUNNER_TEMP/shard.out"
           [ "$(sed -n 's/^entry=//p' "$RUNNER_TEMP/shard.out")" = shard ]
           {
             echo "### Integration shard $IT_SHARD/$IT_SHARDS"
@@ -1934,9 +1946,9 @@ jobs:
           # N1: the restore step's own key, never a second hashFiles() (key drift).
           key: ${{ steps.gradle-cache.outputs.cache-primary-key }}
 
-  # Host tier (phase 603 WP6) in SHADOW: the whole suite minus tool/ci/host_exclude_flows.txt on the
-  # fake-clock binding, plain `flutter test` (no emulator), HOST_SHARDS = 4. NOT in ci-gate's needs
-  # while host_tier=shadow, and `continue-on-error` keeps its red out of the run conclusion too.
+  # Host tier (603 WP6/WP10): the suite minus host_exclude_flows.txt on the fake-clock binding, plain
+  # `flutter test`, HOST_SHARDS = 4. Shadow: continue-on-error masks it and gate.sh ignores it.
+  # host_tier=required: it blocks (gate.sh needs `success` whenever entry=parts).
   # why: docs/ci/README.md#host-tier
   integration-host:
     name: Integration host shard ${{ matrix.shard }}/4 (fake clock, shadow)
@@ -2025,7 +2037,8 @@ jobs:
     name: Parity ledger (host vs emulator)
     runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.CI_RUNNER_LINUX || 'ubuntu-latest' }}
     needs: [plan, integration, integration-shard, integration-host]
-    if: ${{ !cancelled() && needs.integration.outputs.entry == 'parts' && needs.integration-shard.result != 'skipped' && needs.integration-host.result != 'skipped' }}
+    # 603 WP10: the ledger needs a FULL emulator run to compare against; a narrowed lane (emu_scope=narrow) has no row for host-run flows.
+    if: ${{ !cancelled() && needs.integration.outputs.entry == 'parts' && needs.plan.outputs.emu_scope != 'narrow' && needs.integration-shard.result != 'skipped' && needs.integration-host.result != 'skipped' }}
     continue-on-error: ${{ needs.plan.outputs.host_tier != 'required' }}
     timeout-minutes: 10
     steps:
@@ -2082,6 +2095,8 @@ jobs:
           # Phase 566 L3: `deferred` is green only when the plan asked for no fan-out.
           # why: docs/ci/README.md#it-fanout
           IT_FANOUT: ${{ needs.plan.outputs.it_fanout }}
+          # 603 WP10: a skipped shard matrix is green only when the plan said no emulator flow is owed.
+          EMU_SCOPE: ${{ needs.plan.outputs.emu_scope }}
         run: |
           if [ "$INTEGRATION" != "success" ]; then
             echo "integration (entry + selected flows) job: $INTEGRATION"; exit 1
@@ -2089,10 +2104,15 @@ jobs:
           case "$ENTRY" in
             selected) echo "SELECTED FLOWS: passed." ;;
             parts)
-              if [ "$SHARDS" != "success" ]; then
+              if [ "${EMU_SCOPE:-}" = skip ] && [ "$SHARDS" = skipped ]; then
+                echo "Emulator lane skipped by the plan (emu_scope=skip: no excluded flow, no device change); host tier is the gate."
+              elif [ "$SHARDS" != "success" ]; then
                 echo "FULL suite: integration-shard = '$SHARDS' (every one of the 8 legs must pass; skipped is RED)"; exit 1
-              fi
-              echo "FULL suite: all 8 shards passed." ;;
+              elif [ "${EMU_SCOPE:-}" = narrow ]; then
+                echo "NARROWED suite (smoke + host exclusions): all 8 shards passed."
+              else
+                echo "FULL suite: all 8 shards passed."
+              fi ;;
             deferred)
               if [ "${IT_FANOUT:-}" != false ]; then
                 echo "integration entry 'deferred' but it_fanout='${IT_FANOUT:-}' (fail closed)"; exit 1
@@ -2408,7 +2428,7 @@ jobs:
   ci-gate:
     name: ci-gate
     if: always()
-    needs: [plan, gates-fast, gates, selector-tests, unit, tz-sweeps, goldens, apk, coverage, test, tests-ran, integration, integration-shard, integration-verify, integration-profile, patrol]
+    needs: [plan, gates-fast, gates, selector-tests, unit, tz-sweeps, goldens, apk, coverage, test, tests-ran, integration, integration-shard, integration-host, integration-verify, integration-profile, patrol]
     runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.CI_RUNNER_LINUX || 'ubuntu-latest' }}
     # 205 min: a noop mirror waits for the real run (integration entry + a 120-min shard + queue).
     # why: docs/ci/README.md#ci-gate-timeout

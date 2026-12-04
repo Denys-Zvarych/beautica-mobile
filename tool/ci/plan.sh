@@ -34,6 +34,12 @@
 #          Platform.is / MethodChannel / EventChannel, OR the diff is unknown / not computed),
 #          host_tier (required|shadow; from CI_HOST_TIER).
 #          patrol_matrix (JSON include list for the patrol job; 603 WP9).
+#          emu_scope (full|narrow|skip; 603 WP10): which flows the 8-shard emulator run executes.
+#                narrow = ONLY tool/ci/device_smoke_flows.txt + host_exclude_flows.txt; skip = no
+#                emulator shards at all (exclude list empty AND device=false). Only a pull_request to
+#                `dev` (not a promotion) with host_tier=required, readable labels, a computed diff and no
+#                .github/** / tool/ci/** change is ever narrow/skip; EVERYTHING else is full (shadow,
+#                promotion, push, dispatch/nightly, other bases, unreadable/unknown input).
 #          Changed list: $PLAN_OUT_DIR/changes.txt
 #          ("STATUS<TAB>path[<TAB>newpath]", `git diff -z --name-status -M`, unquoted).
 #
@@ -67,6 +73,9 @@ PR_HEAD_REPO="${PR_HEAD_REPO:-}"
 REPO="${REPO:-}"
 REF_NAME="${REF_NAME:-}"
 CI_HOST_TIER="${CI_HOST_TIER:-}"
+# 603 WP10 test hooks: the two flow lists (repo-relative by default).
+HOST_EXCLUDE_FILE="${HOST_EXCLUDE_FILE:-tool/ci/host_exclude_flows.txt}"
+DEVICE_SMOKE_FILE="${DEVICE_SMOKE_FILE:-tool/ci/device_smoke_flows.txt}"
 SELECTIVE_ENABLED="${SELECTIVE_ENABLED:-false}"
 OUT_DIR="${PLAN_OUT_DIR:-}"
 
@@ -272,6 +281,22 @@ fi
 host_tier="shadow"
 if [ "$CI_HOST_TIER" = "required" ]; then host_tier="required"; fi
 
+# 603 WP10 / 598 stage B: the emulator scope. Fail closed: `full` unless EVERY narrowing
+# condition holds. why: docs/ci/README.md#emulator-scope
+flow_count() { # <file>: entries (comments / blanks stripped); unreadable -> non-zero exit
+  [ -f "$1" ] && [ -r "$1" ] || return 1
+  sed 's/#.*//; s/[[:space:]]//g' -- "$1" | grep -c . || true
+}
+emu_scope="full"
+if [ "$EVENT_NAME" = pull_request ] && [ "$promotion" -eq 0 ] && [ "$PR_BASE_REF" = dev ] &&
+   [ "$host_tier" = required ] && [ "$labels_readable" = true ] && [ "$fail_safe" -eq 0 ] &&
+   [ "$device_unknown" -eq 0 ] && [ "$e2e_input" -eq 0 ]; then
+  if excl_n="$(flow_count "$HOST_EXCLUDE_FILE")" && smoke_n="$(flow_count "$DEVICE_SMOKE_FILE")" &&
+     [ "$smoke_n" -gt 0 ]; then
+    if [ "$excl_n" -gt 0 ] || [ "$device" = true ]; then emu_scope="narrow"; else emu_scope="skip"; fi
+  fi
+fi
+
 # 603 WP9 / 599 Patrol tiering: API 34 on PRs, 34 + 36 on promotion / run-patrol /
 # push to dev / dispatch; `[]` = no patrol leg. Unreadable label input or an
 # unrecognised event fails closed to both. why: docs/ci/README.md#patrol-tiering
@@ -316,6 +341,7 @@ emit it_fanout "$it_fanout"
 emit selector_needed "$selector_needed"
 emit device "$device"
 emit host_tier "$host_tier"
+emit emu_scope "$emu_scope"
 emit patrol_matrix "$patrol_matrix"
 
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
@@ -330,6 +356,7 @@ if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     echo "| it_fanout | \`$(md_escape "$it_fanout")\` |"
     echo "| device | \`$(md_escape "$device")\` |"
     echo "| host_tier | \`$(md_escape "$host_tier")\` |"
+    echo "| emu_scope | \`$(md_escape "$emu_scope")\` |"
     echo "| patrol_matrix | \`$(md_escape "$patrol_matrix")\` |"
     echo "| selector_needed | \`$(md_escape "$selector_needed")\` |"
     echo "| reason | $(md_escape "$reason") |"

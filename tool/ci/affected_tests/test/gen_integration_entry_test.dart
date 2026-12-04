@@ -1323,6 +1323,80 @@ void main() {
       },
     );
 
+    // 603 WP10: the emulator lane of a required-host-tier PR (live binding, smoke + exclude lists).
+    test('--include (live binding): K/N shards of the UNION of the lists, '
+        'nothing else, each flow once', () {
+      final smoke = File(p.join(r.path, 'smoke.txt'))
+        ..writeAsStringSync('# why: fixture\nb_flow_test.dart\nc_test.dart\n');
+      final ex = excludeList('c_test.dart\nf_flow_test.dart\n');
+      final seen = <String>[];
+      for (var k = 1; k <= 2; k++) {
+        final g = run([
+          '--shard',
+          '$k/2',
+          '--include',
+          smoke.path,
+          '--include',
+          ex.path,
+        ]);
+        expect(g.exitCode, 0, reason: '${g.stdout}${g.stderr}');
+        expect('${g.stdout}'.split('\n').first, 'entry=shard');
+        final src = File(
+          p.join(r.path, 'integration_test', 'ci_shard_tests.dart'),
+        ).readAsStringSync();
+        expect(src, contains('NARROWED'));
+        seen.addAll(groupsOf(src));
+      }
+      expect(seen..sort(), ['b_flow', 'c', 'f_flow']);
+      // No --include: the FULL suite, byte-identical header as before.
+      final full = run(['--shard', '1/2']);
+      expect(full.exitCode, 0);
+      final fsrc = File(
+        p.join(r.path, 'integration_test', 'ci_shard_tests.dart'),
+      ).readAsStringSync();
+      expect(fsrc, isNot(contains('NARROWED')));
+      expect(fsrc, contains('FULL integration suite'));
+    });
+
+    test('--include refusals fail closed (exit 1, entry=error, no stale '
+        'entry): unreadable / malformed / unknown-flow / empty list, '
+        '--only together, no --shard', () {
+      final entry = File(
+        p.join(r.path, 'integration_test', 'ci_shard_tests.dart'),
+      );
+      var n = 0;
+      File ok(String body) =>
+          File(p.join(r.path, 'inc${n++}.txt'))..writeAsStringSync(body);
+      for (final args in <List<String>>[
+        ['--include', p.join(r.path, 'missing.txt')],
+        ['--include', ok('bogus\n').path],
+        ['--include', ok('gone_flow_test.dart\n').path],
+        ['--include', ok('# nothing\n').path],
+        [
+          '--include',
+          ok('a_flow_test.dart\n').path,
+          '--only',
+          'a_flow_test.dart',
+        ],
+      ]) {
+        entry.writeAsStringSync("group('stale', s.main);");
+        final g = run([
+          if (!args.contains('--only')) ...['--shard', '1/2'],
+          ...args,
+          if (args.contains('--only')) ...['--binding', 'fake'],
+        ]);
+        expect(g.exitCode, 1, reason: '$args ${g.stdout}');
+        expect('${g.stdout}', contains('entry=error'));
+        // --only writes test_host/host_flow_test.dart, never the live shard entry.
+        if (!args.contains('--only')) {
+          expect(entry.existsSync(), isFalse, reason: '$args');
+        }
+      }
+      // `--include` without --shard / --only is the fail-safe usage error (never a smaller run).
+      final u = run(['--include', ok('a_flow_test.dart\n').path]);
+      expect('${u.stdout}', contains('entry=parts'));
+    });
+
     test('--only writes just that flow (ignores --exclude); --binding fake '
         'without --shard / --only is the fail-safe usage error', () {
       final ex = excludeList('a_flow_test.dart\n');
