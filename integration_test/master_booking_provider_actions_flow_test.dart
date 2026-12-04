@@ -71,7 +71,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
-import 'package:integration_test/integration_test.dart';
 
 import '../test/helpers/asset_star_finder.dart';
 import '../test/helpers/fake_media_cache.dart';
@@ -81,7 +80,7 @@ import 'support/app_harness.dart';
 import 'support/reschedule_assertions.dart';
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  ensureE2eBinding();
 
   setUp(installOverflowGuard);
   tearDown(AppHarness.tearDownHarness);

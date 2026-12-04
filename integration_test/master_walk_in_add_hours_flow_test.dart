@@ -35,7 +35,6 @@ import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/time/kyiv_day.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:integration_test/integration_test.dart';
 
 import '../test/helpers/pump_app.dart';
 import 'support/app_harness.dart';
@@ -49,7 +48,7 @@ DateTime _bookingDay() =>
     DateTime(_kyivToday.year, _kyivToday.month, _kyivToday.day + 3);
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  ensureE2eBinding();
 
   testWidgets(
     'M559: walk-in on a no-schedule day → popup → add hours (10:00 prefill) '

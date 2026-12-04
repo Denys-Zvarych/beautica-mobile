@@ -66,7 +66,6 @@ import 'package:beautica_mobile/shared/time/kyiv_day.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
-import 'package:integration_test/integration_test.dart';
 
 import '../test/helpers/pump_app.dart';
 import 'support/app_harness.dart';
@@ -198,7 +197,7 @@ Future<void> _pickDateAndSlot(WidgetTester tester) async {
 }
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  ensureE2eBinding();
 
   testWidgets(
     'Phase 264: «+» → guest step → service step → date/slot (CLIENT screens) '

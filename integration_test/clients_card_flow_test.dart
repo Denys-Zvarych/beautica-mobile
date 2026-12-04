@@ -29,7 +29,6 @@ import 'package:beautica_mobile/shared/widgets/profile_photo_preview.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
-import 'package:integration_test/integration_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:network_image_mock/network_image_mock.dart';
 import 'package:url_launcher_platform_interface/url_launcher_platform_interface.dart';
@@ -40,7 +39,7 @@ import 'support/fake_backend.dart';
 import 'support/clients_flow_support.dart';
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  ensureE2eBinding();
 
   setUp(installOverflowGuard);
   tearDown(AppHarness.tearDownHarness);

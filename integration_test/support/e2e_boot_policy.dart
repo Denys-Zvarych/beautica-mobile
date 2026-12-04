@@ -49,10 +49,14 @@
 // the call from either end fails CI rather than silently reintroducing the
 // mirror.
 
+import 'dart:async';
+import 'dart:io' show exit;
+
 import 'package:beautica_mobile/core/app_start_time.dart';
 import 'package:beautica_mobile/core/app_version/update_required_screen.dart';
 import 'package:beautica_mobile/core/diagnostics/crash_reporting_enabled_provider.dart';
 import 'package:beautica_mobile/core/diagnostics/install_id.dart';
+import 'package:beautica_mobile/core/media/beautica_image.dart';
 import 'package:beautica_mobile/core/network/dio_provider.dart';
 import 'package:beautica_mobile/core/storage/secure_storage_provider.dart';
 import 'package:beautica_mobile/core/theme/app_theme.dart';
@@ -67,6 +71,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../test/helpers/fake_media_cache.dart';
 import '../../test/helpers/fakes/fake_diagnostics_store.dart';
 import '../../test/helpers/fakes/fake_secure_storage.dart';
 import '../../test/helpers/overflow_guard.dart';
@@ -84,6 +89,47 @@ const Duration kE2eSplashPrimeOffset = Duration(seconds: 5);
 /// tool here.
 const Duration kE2eTearDownSettleDelay = Duration(seconds: 2);
 
+/// Fake-clock tier only (`E2E_BINDING=fake`): REAL wall-clock ceiling per test.
+///
+/// A fake-async hang is an idle `await` on a future nothing will ever complete:
+/// no pump runs, so no pumped-time bound (`AppHarness.settleTimeout`, the
+/// `pumpUntil*` deadlines) can fire, and `flutter test --timeout` does not
+/// reach it either. This watchdog is armed on the ROOT zone (a real timer, not
+/// the fake-async one) and fails the test through its own zone, so a hang is a
+/// visible failure at this bound instead of a stuck job (603 S9). Generous: the
+/// slowest passing fake flow test takes a few seconds of wall time.
+const Duration kE2eFakeHangBound = Duration(seconds: 60);
+
+/// After the watchdog failed a test, how long the runner gets to report it
+/// before the process is ended. The stuck test body is never resumed, so the
+/// runner would otherwise wait for it forever; ending the process makes the
+/// failure terminal instead of a stuck job.
+const Duration kE2eFakeHangExitGrace = Duration(seconds: 5);
+
+Timer? _fakeHangWatchdog;
+Timer? _fakeHangExit;
+
+/// Arms [kE2eFakeHangBound] for the current test (fake tier only; replaces a
+/// previous arm). Disarmed by [resetE2eBootPolicy].
+void _armFakeHangWatchdog() {
+  _fakeHangWatchdog?.cancel();
+  final Zone testZone = Zone.current;
+  // `Zone.root`: the fake-async zone's own timers never fire while the test
+  // body is stuck on a non-pumped await.
+  _fakeHangWatchdog = Zone.root.createTimer(kE2eFakeHangBound, () {
+    testZone.handleUncaughtError(
+      TestFailure(
+        'E2E fake-clock hang: the test did not finish within '
+        '${kE2eFakeHangBound.inSeconds}s of wall time (an await on a future '
+        'that never completes, e.g. real I/O in the fake-async zone). '
+        'See phase 603 S9.',
+      ),
+      StackTrace.current,
+    );
+    _fakeHangExit = Zone.root.createTimer(kE2eFakeHangExitGrace, () => exit(1));
+  });
+}
+
 /// Applies every rule that must hold for an E2E boot on EITHER tier.
 ///
 /// Call this FIRST in a harness `boot(...)`, before pumping the app tree. It is
@@ -92,6 +138,12 @@ const Duration kE2eTearDownSettleDelay = Duration(seconds: 2);
 ///
 /// Pair it with [resetE2eBootPolicy] in `tearDown`.
 void applyE2eBootPolicy(WidgetTester tester) {
+  // Fake-clock tier: the real disk cache manager does file/sqlite I/O that never
+  // completes in the fake-async zone (logout's `purgeBeauticaMediaCache` hung).
+  if (const String.fromEnvironment('E2E_BINDING') == 'fake') {
+    debugMediaCacheManager = _HostFakeMediaCacheManager();
+    _armFakeHangWatchdog();
+  }
   // ── OVERFLOW GUARD ────────────────────────────────────────────────────────
   //
   // Records the first "RenderFlex overflowed by N pixels" Flutter reports and
@@ -228,6 +280,13 @@ void applyE2eBootPolicy(WidgetTester tester) {
 /// Idempotent.
 Future<void> resetE2eBootPolicy() async {
   AppStartTime.resetForTest();
+  _fakeHangWatchdog?.cancel();
+  _fakeHangWatchdog = null;
+  _fakeHangExit?.cancel();
+  _fakeHangExit = null;
+  // Host fake-clock tier: no graphics driver to wait on, and a real delay in
+  // the fake-async zone would never complete.
+  if (const String.fromEnvironment('E2E_BINDING') == 'fake') return;
   await Future<void>.delayed(kE2eTearDownSettleDelay);
 }
 
@@ -337,4 +396,13 @@ class E2eHarnessApp extends ConsumerWidget {
       routerConfig: router,
     );
   }
+}
+
+/// In-memory media cache for the fake-clock tier: images fail fast (fallback
+/// glyphs render), `emptyCache` completes immediately.
+class _HostFakeMediaCacheManager extends FakeMediaCacheManager {
+  _HostFakeMediaCacheManager() : super(mediaFetchError);
+
+  @override
+  Future<void> emptyCache() async {}
 }

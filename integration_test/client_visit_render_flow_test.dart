@@ -73,7 +73,6 @@ import 'package:beautica_mobile/features/booking/presentation/my_bookings_screen
 import 'package:beautica_mobile/features/booking/presentation/widgets/booking_card.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:integration_test/integration_test.dart';
 
 import '../test/helpers/overflow_guard.dart';
 import 'support/app_harness.dart';
@@ -159,7 +158,7 @@ Map<String, dynamic> _row({
 };
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  ensureE2eBinding();
 
   setUp(installOverflowGuard);
   tearDown(AppHarness.tearDownHarness);

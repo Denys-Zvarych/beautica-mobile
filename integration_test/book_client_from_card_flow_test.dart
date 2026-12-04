@@ -48,7 +48,6 @@ import 'package:beautica_mobile/shared/time/kyiv_day.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
-import 'package:integration_test/integration_test.dart';
 import 'package:network_image_mock/network_image_mock.dart';
 
 import '../test/helpers/pump_app.dart';
@@ -291,7 +290,7 @@ Future<Map<String, dynamic>> _submitMasterWalkIn(
 }
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  ensureE2eBinding();
 
   testWidgets('BOOK-80 IM: complete registered card → «Записати» → the '
       'service step with that client (client step skipped) → back returns to '
