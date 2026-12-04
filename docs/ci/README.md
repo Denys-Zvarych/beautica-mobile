@@ -907,3 +907,50 @@ Job `parity-check` joins, per flow file, the host verdict with the emulator verd
 `parity-ledger`. `tool/ci/parity_report.sh --check <run-ids>` counts clean runs on the current parity
 surface (window: 5 clean runs over >= 2 distinct UTC dates; see phase 603 § Parity surface) and writes `docs/ci/evidence/2026-12/parity-603.md`. Fixture tests:
 `bash scripts/test/parity_report_test.sh`.
+
+<a id="host-tier-kill-switch"></a>
+
+### Host tier kill switch (phase 603 WP12, runbook)
+
+Turning the host tier off is a repo-variable change, no PR and no revert.
+
+  * **Who:** the repo admin, in GitHub: Settings → Secrets and variables → Actions → Variables.
+  * **When:** a parity mismatch (`parity-check` red, `ci-parity` label on the `ci-dev-red` issue), host-shard
+    flakes, or a `ci-dev-red` issue caused by the host tier. Do it the same day.
+  * **How:** unset `CI_HOST_TIER`, or set it to anything other than the exact value `required`
+    (the runbook value is `shadow`). `plan.sh` reads it as `vars.CI_HOST_TIER`; only `required` gives
+    `host_tier=required`.
+  * **Effect (next plan run):** `host_tier=shadow`, so `emu_scope` is `full` (the 8 emulator shards run the whole
+    suite again, see [emulator-scope](#emulator-scope)); `integration-host` and `parity-check` get
+    `continue-on-error`, and `gate.sh` stops requiring `integration-host`. Host shards stay in the run as a
+    non-blocking signal.
+  * **Already-running PRs:** the variable is read when `plan` runs, so re-run (or push to) an open PR to pick it up.
+  * **After the switch:** fix the mismatch forward, re-prove with 3 clean `workflow_dispatch` runs on `dev`,
+    then set the variable back to `required`.
+  * Pins: `workflow_wiring_test.dart` group `603 WP10`, `scripts/test/plan_sh_test.sh`.
+
+<a id="device-flag"></a>
+
+### `device` output of `plan.sh` (phase 598 / 603 WP10)
+
+`plan.sh` emits `device` (`true` | `false`). It is `true` when ANY of these holds:
+
+  * `native=true` (a native path changed; a promotion PR and a push to `dev` are always native);
+  * a changed `lib/**` file mentions `Platform.is`, `MethodChannel` or `EventChannel`, in the checked-out tree OR
+    at the diff base (so removing such a call still counts);
+  * the diff is unknown: merge-base or diff failed (`device_unknown`, fail closed);
+  * the event is neither `pull_request` nor `push` (dispatch / nightly: no computed diff, fail closed).
+
+What it does: it does NOT widen the emulator lane to `full` (phase 598's earlier design said it would;
+WP10 changed that). It only decides what a narrowed lane does when the exclude list is empty. For an
+eligible PR (`emu_scope` conditions in [emulator-scope](#emulator-scope)):
+
+| `device` | `host_exclude_flows.txt` | `emu_scope` |
+|---|---|---|
+| `true` | any | `narrow`: smoke list + exclude list run |
+| `false` | non-empty | `narrow`: only the exclude list's flows plus the smoke list |
+| `false` | empty | `skip`: no emulator shards |
+
+(The smoke list `device_smoke_flows.txt` is part of every `narrow` run; `plan.sh` falls back to `full` if it
+is empty or unreadable.) `device` has no other consumer in `pr-validate.yml`; it is only forwarded as a job
+output. Pins: `scripts/test/plan_sh_test.sh`.
