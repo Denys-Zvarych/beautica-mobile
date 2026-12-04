@@ -470,7 +470,7 @@ void main() {
           needsOf('ci-gate').toSet(),
           jobs.keys.map((k) => k.toString()).toSet()
             ..remove('ci-gate')
-            ..removeAll({'integration-host', 'parity-check'}),
+            ..removeAll({'integration-host', 'parity-check', 'dev-red-report'}),
         );
       },
     );
@@ -1926,7 +1926,7 @@ void main() {
         gate.toSet(),
         {...jobs.keys.cast<String>()}
           ..remove('ci-gate')
-          ..removeAll({'integration-host', 'parity-check'}),
+          ..removeAll({'integration-host', 'parity-check', 'dev-red-report'}),
       );
     });
 
@@ -3140,7 +3140,12 @@ void main() {
         '(L3/Q3) and the promotion refs (L11/Q1)', () {
       final cg = jobs['ci-gate'] as YamlMap;
       final perms = cg['permissions'] as YamlMap;
-      expect(perms.keys.toSet(), {'actions', 'contents', 'pull-requests'});
+      expect(perms.keys.toSet(), {
+        'actions',
+        'contents',
+        'pull-requests',
+        'issues',
+      });
       expect(perms['pull-requests'], 'read');
       final env =
           step('ci-gate', 'Evaluate needs (fail closed)')['env'] as YamlMap;
@@ -3334,7 +3339,7 @@ void main() {
         expect(
           nightly,
           contains(
-            'gh workflow run pr-validate.yml --ref main -f reason=nightly',
+            'gh workflow run pr-validate.yml --ref "\$REF" -f reason=nightly',
           ),
         );
         final env =
@@ -3673,6 +3678,137 @@ void main() {
         ).readAsLinesSync();
         expect(gi, contains('test_host/'));
       });
+    },
+    skip: skip,
+  );
+
+  group(
+    '603 WP8 safety net: dev-red-report, nightly on dev + main, promotion block',
+    () {
+      String flat(Object? v) =>
+          v.toString().replaceAll(RegExp(r'\s+'), ' ').trim();
+      final nightlyFile = File(p.join(wfFile.parent.path, 'nightly.yml'));
+      late YamlMap nightly;
+      setUpAll(
+        () => nightly = loadYaml(nightlyFile.readAsStringSync()) as YamlMap,
+      );
+      YamlMap njob(String n) => (nightly['jobs'] as YamlMap)[n] as YamlMap;
+      Set<String> perms(YamlMap job) => {
+        for (final e in (job['permissions'] as YamlMap).entries)
+          '${e.key}:${e.value}',
+      };
+      final sha = RegExp(r'@[0-9a-f]{40}$');
+
+      test(
+        'cancel-in-progress only on pull_request (a push to dev is never cancelled)',
+        () {
+          expect(
+            flat((wf['concurrency'] as YamlMap)['cancel-in-progress']),
+            r"${{ github.event_name == 'pull_request' }}",
+          );
+        },
+      );
+
+      test(
+        'dev-red-report: push to dev only, after ci-gate, write scopes on THIS job only',
+        () {
+          final j = jobs['dev-red-report'] as YamlMap;
+          expect(j['needs'], ['ci-gate']);
+          expect(
+            flat(j['if']),
+            r"${{ always() && github.event_name == 'push' && github.ref == 'refs/heads/dev' }}",
+          );
+          expect(perms(j), {
+            'actions:read',
+            'contents:read',
+            'issues:write',
+            'pull-requests:write',
+          });
+          final st = step(
+            'dev-red-report',
+            'Open, update or close the ci-dev-red issue',
+          );
+          final env = st['env'] as YamlMap;
+          expect(env['RESULT'], r'${{ needs.ci-gate.result }}');
+          expect(env['BRANCH'], 'dev');
+          expect(
+            st['run'].toString(),
+            contains('scripts/ci/report_dev_red.sh'),
+          );
+          for (final e in jobs.entries) {
+            final k = e.key.toString();
+            if (k == 'dev-red-report') continue;
+            final w =
+                ((e.value as YamlMap)['permissions'] as YamlMap?) ?? YamlMap();
+            expect(
+              w['issues'],
+              anyOf(isNull, 'read'),
+              reason: '$k must not write issues',
+            );
+            expect(
+              w['pull-requests'],
+              anyOf(isNull, 'read'),
+              reason: '$k must not write PRs',
+            );
+          }
+          expect(wf['permissions'], {'contents': 'read'});
+          for (final stp in (j['steps'] as YamlList).cast<YamlMap>()) {
+            final u = stp['uses']?.toString();
+            if (u != null) expect(u, matches(sha), reason: u);
+          }
+        },
+      );
+
+      test(
+        'ci-gate: a promotion PR (dev -> main) fails closed while a ci-dev-red issue is open',
+        () {
+          final g = jobs['ci-gate'] as YamlMap;
+          expect((g['permissions'] as YamlMap)['issues'], 'read');
+          final s0 = step('ci-gate', 'Block promotion while dev is red');
+          final c = flat(s0['if']);
+          expect(c, contains("github.event.pull_request.base.ref == 'main'"));
+          expect(c, contains("github.event.pull_request.head.ref == 'dev'"));
+          final run = s0['run'].toString();
+          expect(run, contains('set -euo pipefail'));
+          expect(
+            run,
+            contains('gh issue list --label ci-dev-red --state open'),
+          );
+          expect(run, contains('exit 1'));
+        },
+      );
+
+      test(
+        'nightly: matrix over dev AND main; report job alone owns issues: write',
+        () {
+          for (final n in ['dispatch', 'report']) {
+            final m = njob(n)['strategy'] as YamlMap;
+            expect((m['matrix'] as YamlMap)['ref'], ['dev', 'main'], reason: n);
+            expect(m['fail-fast'], isFalse, reason: n);
+          }
+          expect(perms(njob('dispatch')), {'actions:write', 'contents:read'});
+          expect(perms(njob('report')), {
+            'actions:read',
+            'contents:read',
+            'issues:write',
+            'pull-requests:write',
+          });
+          expect(njob('report')['needs'], ['dispatch']);
+          final src = nightlyFile.readAsStringSync();
+          expect(src, contains(r'REF: ${{ matrix.ref }}'));
+          expect(src, contains('scripts/ci/report_dev_red.sh'));
+          expect(src, isNot(contains('--ref main')));
+          expect(nightly['permissions'], {'contents': 'read'});
+          expect((nightly['on'] as YamlMap).containsKey('schedule'), isTrue);
+          final uses = RegExp(
+            r'uses:\s*(\S+)',
+          ).allMatches(src).map((m) => m.group(1)!);
+          expect(uses, isNotEmpty);
+          for (final u in uses) {
+            expect(u, matches(sha), reason: u);
+          }
+        },
+      );
     },
     skip: skip,
   );

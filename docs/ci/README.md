@@ -95,7 +95,7 @@ Phase 396 — NO `schedule:` here, deliberately. A `schedule` event always runs
 the workflow file from the DEFAULT branch (main) while the nightly then
 tested dev's code; the resulting workflow/code skew broke the patrol job for
 four nights running. The nightly is now `.github/workflows/nightly.yml`,
-which dispatches THIS workflow on `main` (retargeted from `dev` 2026-11-16)
+which dispatches THIS workflow on `main` and, since 603 WP8, `dev` (main only from 2026-11-16)
 so workflow and code come from the same branch, then waits for the dispatched
 run (found by its `dispatch:nightly:<token>` run title) and fails when it
 fails. Guarded by scripts/forbid_schedule_in_pr_validate.sh.
@@ -103,6 +103,27 @@ fails. Guarded by scripts/forbid_schedule_in_pr_validate.sh.
 pull_request types (phase 566): `opened, synchronize, reopened, labeled,
 ready_for_review`. `ready_for_review` is the event that fans a draft's head
 out to the full integration suite ([it-fanout](#it-fanout)).
+
+<a id="dev-red-report"></a>
+
+### Red `dev` safety net (phase 603 WP8)
+
+Pushes to `dev` and both nightlies run FULL; PRs may be lighter, so these are what catches a miss.
+
+  * `nightly.yml` dispatches pr-validate on `dev` AND `main` (matrix over the ref), waits for each run,
+    and fails when either is red. A `report` job (the only holder of `issues: write` there) then runs
+    `scripts/ci/report_dev_red.sh` with each run's verdict.
+  * Job `dev-red-report` (pr-validate, push to `dev` only, after `ci-gate`, never one of its needs) does
+    the same for the push run. Red: ONE issue per branch, opened or updated in place, titled
+    `dev red @ <sha7> — PR #N`, labelled `ci-dev-red` (`ci-main-red` for main; `ci-parity` when the
+    `Parity ledger` job failed), with a comment on PR #N (the PR that merged the commit; none = no comment).
+    Green: the next run on the branch comments on the open issue and closes it. A cancelled run changes nothing.
+  * Promotion block: step `Block promotion while dev is red` in `ci-gate` fails a dev -> main PR while any
+    `ci-dev-red` issue is open (an unreadable issue list is red). `ci-main-red` never blocks.
+  * Runbook: fix forward or revert on `dev` the same day; the next green push to `dev` closes the issue, then
+    re-run the promotion PR's `ci-gate`.
+  * Proof: `bash scripts/test/report_dev_red_test.sh` (stubbed `gh`) and the 603 WP8 pins in
+    `tool/ci/affected_tests/test/workflow_wiring_test.dart`.
 
 <a id="concurrency"></a>
 
@@ -708,7 +729,7 @@ draft run (red) can never be mirrored green.
 Safety model: every non-draft PR head fans out before merge (drafts cannot
 merge; `gh pr ready` fires `ready_for_review` on the same head); push runs the
 selector on the merge diff; the promotion PR fans out over the accumulated dev
-diff; the main nightly stays full. No dev nightly (owner OD-2).
+diff; the nightly stays full on `main` and, since 603 WP8, on `dev` (supersedes OD-2).
 
 <a id="selector-needed"></a>
 

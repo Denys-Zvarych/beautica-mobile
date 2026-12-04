@@ -1,0 +1,95 @@
+#!/usr/bin/env bash
+# Red-branch reporter (phase 603 WP8; design: phase 598 "Culprit report").
+# A red FULL run on `dev` (push, or the nightly) or on `main` (nightly) opens or updates ONE
+# GitHub issue; the next green run on the same branch comments on it and closes it.
+#
+#   dev  -> label ci-dev-red  (an open one blocks the promotion PR's ci-gate; docs/ci/README.md#dev-red-report)
+#   main -> label ci-main-red (informational; never blocks anything)
+#   ci-parity is added when the host-vs-emulator `parity-check` job failed.
+#
+# Env (all required unless noted):
+#   GH_TOKEN, GH_REPO  gh authentication and target repo
+#   BRANCH             dev | main
+#   SHA                the commit that was tested (40 hex)
+#   RESULT             success | failure   (anything else = no-op: a cancelled run proves nothing)
+#   RUN_ID             the full run that decided it (digits)
+#   GH_BIN             (optional) the gh executable, default `gh`; the self-test stubs it
+# Never prints tokens. Titles/bodies are built from validated values only.
+set -euo pipefail
+
+GH="${GH_BIN:-gh}"
+BRANCH="${BRANCH:-}"
+SHA="${SHA:-}"
+RESULT="${RESULT:-}"
+RUN_ID="${RUN_ID:-}"
+REPO="${GH_REPO:-}"
+
+die() { echo "report_dev_red: $*" >&2; exit 2; }
+
+case "$BRANCH" in
+  dev) label="ci-dev-red" ;;
+  main) label="ci-main-red" ;;
+  *) die "BRANCH must be dev or main (got '$BRANCH')" ;;
+esac
+[[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || die "SHA must be 40 hex chars"
+[[ "$RUN_ID" =~ ^[0-9]+$ ]] || die "RUN_ID must be digits"
+[[ "$REPO" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] || die "GH_REPO must be owner/name"
+case "$RESULT" in
+  success | failure) ;;
+  *) echo "report_dev_red: result '$RESULT' proves nothing (cancelled/skipped); no-op."; exit 0 ;;
+esac
+
+short="${SHA:0:7}"
+run_url="https://github.com/$REPO/actions/runs/$RUN_ID"
+
+# Open issues carrying the branch label, space-separated numbers (may be empty).
+open_issues="$("$GH" issue list --repo "$REPO" --label "$label" --state open --json number --jq 'map(.number) | join(" ")')"
+
+if [ "$RESULT" = success ]; then
+  for n in $open_issues; do
+    "$GH" issue comment "$n" --repo "$REPO" --body "Green again at \`$short\` on \`$BRANCH\`: $run_url. Closing."
+    "$GH" issue close "$n" --repo "$REPO"
+  done
+  exit 0
+fi
+
+# ---- red ----
+# Culprit PR = the PR that merged this commit (none for a direct/no-PR commit).
+pr="$("$GH" api "repos/$REPO/commits/$SHA/pulls" --jq '.[0].number // empty' 2>/dev/null || true)"
+[[ -z "$pr" || "$pr" =~ ^[0-9]+$ ]] || pr=""
+
+failed="$("$GH" run view "$RUN_ID" --repo "$REPO" --json jobs \
+  --jq '[.jobs[] | select(.conclusion == "failure") | .name] | map("- " + .) | join("\n")' 2>/dev/null || true)"
+[ -n "$failed" ] || failed="- (failing jobs not resolvable; open the run)"
+parity=false
+case "$failed" in *"Parity ledger"*) parity=true ;; esac
+
+title="$BRANCH red @ $short"
+culprit="none (no PR resolved)"
+if [ -n "$pr" ]; then title="$title — PR #$pr"; culprit="#$pr"; fi
+body="$(printf 'Full run on `%s` is red at `%s`.\n\nRun: %s\n\nFailing jobs:\n%s\n\nCulprit PR: %s\n\nFix forward or revert the same day. This issue closes itself on the next green full run on `%s`.' \
+  "$BRANCH" "$short" "$run_url" "$failed" "$culprit" "$BRANCH")"
+
+"$GH" label create "$label" --repo "$REPO" --force --color B60205 --description "Full run on $BRANCH is red" >/dev/null
+if [ "$parity" = true ]; then
+  "$GH" label create ci-parity --repo "$REPO" --force --color D93F0B --description "Host-vs-emulator parity mismatch" >/dev/null
+fi
+
+first="$(printf '%s' "$open_issues" | awk '{print $1}')"
+if [ -n "$first" ]; then
+  # One issue per branch: update it in place, the newest failure wins.
+  edit=("$GH" issue edit "$first" --repo "$REPO" --title "$title")
+  [ "$parity" = true ] && edit+=(--add-label ci-parity)
+  "${edit[@]}"
+  "$GH" issue comment "$first" --repo "$REPO" --body "$body"
+  issue_ref="#$first"
+else
+  create=("$GH" issue create --repo "$REPO" --title "$title" --body "$body" --label "$label")
+  [ "$parity" = true ] && create+=(--label ci-parity)
+  "${create[@]}"
+  issue_ref="the new issue"
+fi
+
+if [ -n "$pr" ]; then
+  "$GH" pr comment "$pr" --repo "$REPO" --body "\`$BRANCH\` went red at \`$short\` after this PR merged ($run_url). Tracked in $issue_ref."
+fi

@@ -2416,6 +2416,8 @@ jobs:
       contents: read
       # 566 L3: gate.sh re-reads a deferred PR's live draft flag (fail closed).
       pull-requests: read
+      # 603 WP8: the promotion block lists open `ci-dev-red` issues.
+      issues: read
     steps:
       # The scripts come from the BASE commit on PRs: a PR must not be able to
       # edit the check that judges it.
@@ -2489,3 +2491,51 @@ jobs:
               to_entries | map(select((.key == "plan" and .value.result != "success")
                 or .value.result == "failure" or .value.result == "cancelled")) | length == 0' >/dev/null
           fi
+
+      # 603 WP8: a promotion PR (dev -> main) is red while an open `ci-dev-red` issue exists.
+      # An unreadable issue list fails closed. why: docs/ci/README.md#dev-red-report
+      - name: Block promotion while dev is red
+        if: github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.ref == 'dev' && (github.event.action != 'labeled' || github.event.label.name == 'full-ci' || github.event.label.name == 'run-patrol')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          open="$(gh issue list --label ci-dev-red --state open --json number --jq 'map("#" + (.number | tostring)) | join(" ")')"
+          if [ -n "$open" ]; then
+            echo "::error::dev is red (open ci-dev-red issue: $open). Fix or revert on dev, wait for a green push, then re-run."
+            exit 1
+          fi
+
+  # dev-red-report (603 WP8): a red push to dev opens/updates one `ci-dev-red` issue naming the
+  # culprit PR; a green push closes it. Never a ci-gate need (it reports, it does not judge).
+  # why: docs/ci/README.md#dev-red-report
+  dev-red-report:
+    name: Report red dev
+    needs: [ci-gate]
+    if: ${{ always() && github.event_name == 'push' && github.ref == 'refs/heads/dev' }}
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.CI_RUNNER_LINUX || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+      pull-requests: write
+    steps:
+      - name: Checkout the reporter (the pushed commit)
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4
+        with:
+          sparse-checkout: scripts/ci/report_dev_red.sh
+          persist-credentials: false
+
+      - name: Open, update or close the ci-dev-red issue
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BRANCH: dev
+          SHA: ${{ github.sha }}
+          RUN_ID: ${{ github.run_id }}
+          RESULT: ${{ needs.ci-gate.result }}
+        run: bash scripts/ci/report_dev_red.sh
