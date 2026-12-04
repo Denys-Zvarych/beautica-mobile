@@ -408,6 +408,11 @@ jobs:
         shell: bash
         run: ./scripts/forbid_google_services_json.sh
 
+      # 603 WP5/S8: flows init the test binding only through ensureE2eBinding().
+      - name: Forbid direct integration binding init
+        shell: bash
+        run: ./scripts/forbid_direct_it_binding.sh
+
       # Phase 410 (R.3 D10): no Sentry PII switch, no session replay, no
       # sentry_dio/sentry_logging, no DSN in config/env/*.json.
       - name: Forbid Sentry PII options
@@ -1925,6 +1930,136 @@ jobs:
             ~/.gradle/wrapper
           # N1: the restore step's own key, never a second hashFiles() (key drift).
           key: ${{ steps.gradle-cache.outputs.cache-primary-key }}
+
+  # Host tier (phase 603 WP6) in SHADOW: the whole suite minus tool/ci/host_exclude_flows.txt on the
+  # fake-clock binding, plain `flutter test` (no emulator), HOST_SHARDS = 4. NOT in ci-gate's needs
+  # while host_tier=shadow, and `continue-on-error` keeps its red out of the run conclusion too.
+  # why: docs/ci/README.md#host-tier
+  integration-host:
+    name: Integration host shard ${{ matrix.shard }}/4 (fake clock, shadow)
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.CI_RUNNER_LINUX || 'ubuntu-latest' }}
+    needs: [plan, integration]
+    if: needs.integration.outputs.entry == 'parts'
+    # Shadow (unset / anything but the exact `required`): a red host shard never fails the run.
+    continue-on-error: ${{ needs.plan.outputs.host_tier != 'required' }}
+    # A shard is ~5 min of tests; the in-script `timeout` (HOST_SHARD_TIMEOUT) is the real bound.
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Flutter, pub get, codegen
+        uses: ./.github/actions/flutter-setup
+
+      # PR-tree generator, fail closed. Writes test_host/host_shard_K_test.dart (git-ignored).
+      # why: docs/ci/README.md#host-tier
+      - name: Generate the host shard entry
+        shell: bash
+        env:
+          HOST_SHARD: ${{ matrix.shard }}
+          HOST_SHARDS: 4
+        run: |
+          set -euo pipefail
+          rm -rf test_host
+          pk="$RUNNER_TEMP/empty_package_config.json"
+          echo '{"configVersion":2,"packages":[]}' >"$pk"
+          dart --packages="$pk" tool/ci/affected_tests/bin/gen_integration_entry.dart \
+            --shard "$HOST_SHARD/$HOST_SHARDS" --binding fake --exclude tool/ci/host_exclude_flows.txt \
+            --repo "$GITHUB_WORKSPACE" | tee "$RUNNER_TEMP/host-shard.out"
+          [ "$(sed -n 's/^entry=//p' "$RUNNER_TEMP/host-shard.out")" = shard ]
+          {
+            echo "### Host shard $HOST_SHARD/$HOST_SHARDS (fake clock, shadow)"
+            sed -n 's/^\(count\|tests\)=/\1: /p' "$RUNNER_TEMP/host-shard.out"
+          } >>"$GITHUB_STEP_SUMMARY"
+
+      # `--dart-define=E2E_BINDING=fake` and the coreutils `timeout` live in run_host_flow.sh; a kill
+      # or the fake-mode watchdog exit becomes `fail (hang)` / `fail (not run)` verdicts, never a skip.
+      - name: Run the host shard (fake clock)
+        id: host-run
+        timeout-minutes: 20
+        shell: bash
+        env:
+          HOST_SHARD: ${{ matrix.shard }}
+          HOST_SHARD_TIMEOUT: 900
+        run: bash tool/ci/run_host_flow.sh --entry "test_host/host_shard_${HOST_SHARD}_test.dart" --out "$RUNNER_TEMP/host" --shard "$HOST_SHARD"
+
+      - name: Collect the verdict
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          HOST_SHARD: ${{ matrix.shard }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/host-out"
+          if [ -s "$RUNNER_TEMP/host/verdict.json" ]; then
+            cp "$RUNNER_TEMP/host/verdict.json" "$RUNNER_TEMP/host-out/host-verdict-$HOST_SHARD.json"
+            {
+              echo "### Host shard $HOST_SHARD verdicts"
+              jq -r '.files[] | select(.verdict != "pass") | "- `\(.file)`: \(.verdict) (\(.detail))"' "$RUNNER_TEMP/host/verdict.json"
+            } >>"$GITHUB_STEP_SUMMARY"
+          fi
+          [ ! -f "$RUNNER_TEMP/host/shard.log" ] || cp "$RUNNER_TEMP/host/shard.log" "$RUNNER_TEMP/host-out/host-shard-$HOST_SHARD.log"
+
+      - name: Upload the host verdict
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        with:
+          name: host-verdict-${{ matrix.shard }}
+          path: ${{ runner.temp }}/host-out/
+          retention-days: 14
+          if-no-files-found: ignore
+
+  # Parity ledger (phase 603 WP6): joins the host and emulator per-file verdicts of THIS run.
+  # Shadow cannot block: continue-on-error unless host_tier=required (same as integration-host); never a ci-gate need while shadow.
+  # why: docs/ci/README.md#parity-check
+  parity-check:
+    name: Parity ledger (host vs emulator)
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.CI_RUNNER_LINUX || 'ubuntu-latest' }}
+    needs: [plan, integration, integration-shard, integration-host]
+    if: ${{ !cancelled() && needs.integration.outputs.entry == 'parts' && needs.integration-shard.result != 'skipped' && needs.integration-host.result != 'skipped' }}
+    continue-on-error: ${{ needs.plan.outputs.host_tier != 'required' }}
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4
+        with:
+          persist-credentials: false
+
+      # One sub-directory per artifact (host-verdict-K/host-verdict-K.json); never merge-multiple (S-L1).
+      - name: Download the host verdicts
+        uses: actions/download-artifact@fa0a91b85d4f404e444e00e005971372dc801d16  # v4.1.8
+        with:
+          pattern: host-verdict-*
+          path: ${{ runner.temp }}/parity/host
+
+      # One sub-directory per artifact (it-diag-shard-K/attempt-N/events.json).
+      - name: Download the emulator shard events
+        uses: actions/download-artifact@fa0a91b85d4f404e444e00e005971372dc801d16  # v4.1.8
+        with:
+          pattern: it-diag-shard-*
+          path: ${{ runner.temp }}/parity/emu
+
+      - name: Join the verdicts
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/parity/host" "$RUNNER_TEMP/parity/emu"
+          bash tool/ci/parity_ledger.sh --host "$RUNNER_TEMP/parity/host" --emu "$RUNNER_TEMP/parity/emu" \
+            --repo "$GITHUB_WORKSPACE" --out "$RUNNER_TEMP/parity/ledger.json" --emu-shards 8 --host-shards 4
+
+      - name: Upload the parity ledger
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        with:
+          name: parity-ledger
+          path: ${{ runner.temp }}/parity/ledger.json
+          retention-days: 90
+          if-no-files-found: ignore
 
   # Integration verdict (fan-in): selected flows, or EVERY shard. ci-gate needs it.
   # why: docs/ci/emulator-integration.md#integration-verdict

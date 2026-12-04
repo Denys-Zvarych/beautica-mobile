@@ -117,3 +117,6 @@ test/.run_list_selftest_*/
 integration_test/ci_selected_tests.dart
 # 2026-11-06: generated per-shard full-suite aggregator (same generator, --shard K/N)
 integration_test/ci_shard_tests.dart
+
+# Phase 603 WP6: generated host-tier aggregators (same generator, --binding fake)
+test_host/

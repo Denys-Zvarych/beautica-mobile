@@ -464,9 +464,13 @@ void main() {
     test(
       'ci-gate needs EVERY other job (a job missing here is never judged)',
       () {
+        // 603 WP6: the shadow host tier (integration-host, parity-check) is deliberately NOT judged
+        // (host_tier=shadow); WP10 adds integration-host back under `required`.
         expect(
           needsOf('ci-gate').toSet(),
-          jobs.keys.map((k) => k.toString()).toSet()..remove('ci-gate'),
+          jobs.keys.map((k) => k.toString()).toSet()
+            ..remove('ci-gate')
+            ..removeAll({'integration-host', 'parity-check'}),
         );
       },
     );
@@ -1917,7 +1921,13 @@ void main() {
       expect(env['SHARDS'], r'${{ needs.integration-shard.result }}');
       final gate = (jobs['ci-gate'] as YamlMap)['needs'] as YamlList;
       // Every job is in ci-gate's needs (a job left out is never judged).
-      expect(gate.toSet(), {...jobs.keys.cast<String>()}..remove('ci-gate'));
+      // 603 WP6: the shadow host tier (integration-host, parity-check) is deliberately NOT judged.
+      expect(
+        gate.toSet(),
+        {...jobs.keys.cast<String>()}
+          ..remove('ci-gate')
+          ..removeAll({'integration-host', 'parity-check'}),
+      );
     });
 
     test('fan-in verdict (real bash): selected needs only the entry job; '
@@ -3544,6 +3554,124 @@ void main() {
         expect(readers, {'apk', 'patrol'});
         // apk already runs on a promotion PR (mode=full); native only adds patrol.
         expect(ifOf('apk'), contains("needs.plan.outputs.mode == 'full'"));
+      });
+    },
+    skip: skip,
+  );
+  group(
+    '603 WP6 host tier (shadow): never a ci-gate need, never a red run',
+    () {
+      List<String> needsOfJob(String job) {
+        final n = (jobs[job] as YamlMap)['needs'];
+        return n is YamlList
+            ? [for (final e in n) e.toString()]
+            : [n.toString()];
+      }
+
+      final tool = p.join(wfFile.parent.parent.parent.path, 'tool', 'ci');
+
+      test(
+        'integration-host: 4 shards, fail-fast off, needs plan + integration, '
+        'runs on entry=parts, and its red is masked unless host_tier=required',
+        () {
+          final j = jobs['integration-host'] as YamlMap;
+          expect(needsOfJob('integration-host'), ['plan', 'integration']);
+          expect(j['if'], "needs.integration.outputs.entry == 'parts'");
+          expect(
+            j['continue-on-error'],
+            r"${{ needs.plan.outputs.host_tier != 'required' }}",
+          );
+          expect(j['timeout-minutes'], isA<int>());
+          final s = j['strategy'] as YamlMap;
+          expect(s['fail-fast'], isFalse);
+          expect((s['matrix'] as YamlMap)['shard'], [1, 2, 3, 4]);
+          expect(j.containsKey('env'), isFalse);
+        },
+      );
+
+      test(
+        'integration-host generates shard K/4 with the fake binding and the '
+        'exclude list, then runs it through run_host_flow.sh under a timeout',
+        () {
+          final gen = step('integration-host', 'Generate the host shard entry');
+          expect((gen['env'] as YamlMap)['HOST_SHARDS'], 4);
+          final g = gen['run'].toString();
+          expect(g, contains('--shard "\$HOST_SHARD/\$HOST_SHARDS"'));
+          expect(g, contains('--binding fake'));
+          expect(g, contains('--exclude tool/ci/host_exclude_flows.txt'));
+          expect(g, contains('= shard ]'));
+          final run = step(
+            'integration-host',
+            'Run the host shard (fake clock)',
+          );
+          expect((run['env'] as YamlMap)['HOST_SHARD_TIMEOUT'], 900);
+          expect(run['timeout-minutes'], isA<int>());
+          expect(
+            run['run'].toString(),
+            contains('tool/ci/run_host_flow.sh --entry'),
+          );
+          final sh = File(p.join(tool, 'run_host_flow.sh')).readAsStringSync();
+          expect(sh, contains('--dart-define=E2E_BINDING=fake'));
+          expect(sh, contains('timeout --signal=TERM'));
+          expect(sh, isNot(contains('flutter test -d')));
+          expect(sh, isNot(contains(' -d flutter-tester')));
+        },
+      );
+
+      test(
+        'shadow cannot block ci-gate: neither host job is in its needs, and no '
+        'other job (or the gate script) reads either of them',
+        () {
+          final gate = needsOfJob('ci-gate');
+          expect(gate, isNot(contains('integration-host')));
+          expect(gate, isNot(contains('parity-check')));
+          for (final e in jobs.entries) {
+            final k = e.key.toString();
+            if (k == 'integration-host' || k == 'parity-check') continue;
+            final text = jsonEncode(e.value);
+            expect(text, isNot(contains('integration-host')), reason: k);
+            expect(text, isNot(contains('parity-check')), reason: k);
+          }
+          final gateSh = File(p.join(tool, 'gate.sh')).readAsStringSync();
+          expect(gateSh, isNot(contains('integration-host')));
+          expect(gateSh, isNot(contains('parity-check')));
+        },
+      );
+
+      test(
+        'parity-check: needs both tiers, non-blocking unless host_tier=required,'
+        ' joins through parity_ledger.sh, uploads parity-ledger',
+        () {
+          final j = jobs['parity-check'] as YamlMap;
+          expect(needsOfJob('parity-check'), [
+            'plan',
+            'integration',
+            'integration-shard',
+            'integration-host',
+          ]);
+          expect(
+            j['continue-on-error'],
+            r"${{ needs.plan.outputs.host_tier != 'required' }}",
+          );
+          final c = j['if'].toString();
+          expect(c, contains("needs.integration.outputs.entry == 'parts'"));
+          expect(c, contains("needs.integration-host.result != 'skipped'"));
+          final run = step(
+            'parity-check',
+            'Join the verdicts',
+          )['run'].toString();
+          expect(run, contains('tool/ci/parity_ledger.sh'));
+          expect(run, contains('--emu-shards 8 --host-shards 4'));
+          final up = step('parity-check', 'Upload the parity ledger');
+          expect((up['with'] as YamlMap)['name'], 'parity-ledger');
+        },
+      );
+
+      test('the generated test_host/ is git-ignored', () {
+        final gi = File(
+          p.join(wfFile.parent.parent.parent.path, '.gitignore'),
+        ).readAsLinesSync();
+        expect(gi, contains('test_host/'));
       });
     },
     skip: skip,

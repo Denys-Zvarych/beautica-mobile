@@ -1,0 +1,5 @@
+# Flows the HOST tier (fake-clock binding, phase 603) does not run: they run on the
+# emulator on EVERY PR instead. One flow file name per line; `# why:` mandatory.
+# Read by gen_integration_entry.dart --exclude (an entry naming no flow is refused).
+# why: fake-clock hang in settle after btn-setup-save (spike 600)
+owner_master_client_visibility_flow_test.dart

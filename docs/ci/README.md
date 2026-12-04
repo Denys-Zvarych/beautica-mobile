@@ -34,6 +34,8 @@ points here with `# why: docs/ci/<topic>.md#<anchor>`.
 | `tests-ran` | Tests actually ran | plan, unit, tz-sweeps, goldens | plan ok, mode != none | [tests-ran](#job-tests-ran) |
 | `integration` | Integration entry + selected flows (emulator) | plan | full (entry only), or selected flows | [emulator-integration.md](emulator-integration.md#job-integration) |
 | `integration-shard` | Integration shard K/8 (emulator) | plan, integration | entry = parts (full suite); `deferred` skips; shards balanced by measured seconds when `it_timings.json` exists, else by `testWidgets` count; each attempt keeps its filtered events in `it-diag-shard-K` (`IT_EVENTS_KEEP`) for the [refresh](emulator-integration.md#integration-shards-timings-refresh); bound rule per [D6](emulator-integration.md#integration-shards) | [emulator-integration.md](emulator-integration.md#integration-shards), [it-fanout](#it-fanout) |
+| `integration-host` | Integration host shard K/4 (fake clock, shadow) | plan, integration | entry = parts; **not** a `ci-gate` need while `host_tier=shadow`; `continue-on-error` unless `host_tier=required` | [host-tier](#host-tier) |
+| `parity-check` | Parity ledger (host vs emulator) | plan, integration, integration-shard, integration-host | both tiers ran; non-blocking (`continue-on-error`) unless `host_tier=required`; not a `ci-gate` need | [parity-check](#parity-check) |
 | `integration-verify` | Integration tests (emulator) | plan, integration, integration-shard | integration ran | [emulator-integration.md](emulator-integration.md#integration-verdict) |
 | `integration-profile` | Integration profile drive (emulator) | none | dispatch, or `run-patrol` | [emulator-integration.md](emulator-integration.md#job-integration-profile) |
 | `patrol` | Patrol native E2E (emulator) (API N) | plan | dispatch, `run-patrol`, native PR | [patrol.md](patrol.md#job-patrol) |
@@ -806,3 +808,36 @@ resolves `selective`, narrowed to the `lib/` seeds; plus its guard script it is
 
 `forbid_host_local_instant_anchor.sh` deliberately has NO allow-list (its
 "NO LEGACY BASELINE" block): never create `scripts/.host_local_instant_allow`.
+
+<a id="host-tier"></a>
+
+### Host tier (phase 603 WP6, shadow)
+
+Job `integration-host`: 4 matrix shards of the FULL suite minus `tool/ci/host_exclude_flows.txt`, on the
+fake-clock binding (`--dart-define=E2E_BINDING=fake`), plain `flutter test` (no `-d`, no emulator).
+`gen_integration_entry.dart --shard K/4 --binding fake --exclude <list>` writes
+`test_host/host_shard_K_test.dart` (git-ignored; outside `integration_test/` because
+`flutter test integration_test/...` force-inits the live binding). The aggregator fails closed when the
+binding is an `IntegrationTestWidgetsFlutterBinding`.
+
+`tool/ci/run_host_flow.sh` runs it under coreutils `timeout` (`HOST_SHARD_TIMEOUT`, 900 s) and writes
+`verdict.json` through `tool/ci/host_verdict.sh`: one `{file, verdict, cases, detail}` per flow. A
+fake-clock hang fails the hung test (watchdog, 60 s of wall time) and ends the process: that file is
+`fail (hang)`, every later file `fail (not run)`. A hang is never a skip and never a stuck job.
+
+Local repro of one flow: `bash tool/ci/run_host_flow.sh <flow_file_test.dart>`.
+
+Shadow means: not in `ci-gate`'s `needs`, and `continue-on-error: needs.plan.outputs.host_tier != 'required'`,
+so a red shard changes neither the gate nor the run conclusion. The emulator suite runs exactly as before.
+A flow that fails or hangs under the fake clock (or needs a device) is listed in `host_exclude_flows.txt`
+with a `# why:` line; it keeps running on the emulator.
+
+<a id="parity-check"></a>
+
+### Parity check (phase 603 WP6)
+
+Job `parity-check` joins, per flow file, the host verdict with the emulator verdict of the SAME run
+(`tool/ci/parity_ledger.sh`: `match`, `excluded`, `emulator-infra`, `mismatch:<reason>`) and uploads
+`parity-ledger`. `tool/ci/parity_report.sh --check <run-ids>` counts clean runs on the current parity
+surface (see phase 603 § Parity surface) and writes `docs/ci/evidence/2026-12/parity-603.md`. Fixture tests:
+`bash scripts/test/parity_report_test.sh`.
