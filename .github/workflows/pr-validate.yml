@@ -1690,9 +1690,7 @@ jobs:
     name: Integration shard ${{ matrix.shard }}/8 (emulator)
     runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.CI_RUNNER_KVM || 'ubuntu-latest' }}
     needs: [plan, integration]
-    # 603 WP10: skipped ONLY when the plan says no emulator flow is owed (emu_scope=skip: required host tier,
-    # PR to dev, empty exclude list, device=false). Anything else, incl. an empty value, runs the shards.
-    if: needs.integration.outputs.entry == 'parts' && needs.plan.outputs.emu_scope != 'skip'
+    if: needs.integration.outputs.entry == 'parts'
     # setup + pre-build (<= 15) + 3 x attempt (step cap 35); a ceiling, not a budget.
     # why: docs/ci/emulator-integration.md#integration-timeout
     timeout-minutes: 120

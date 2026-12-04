@@ -1550,12 +1550,9 @@ void main() {
         for (var i = 1; i <= n; i++) i,
       ]);
       expect(job['needs'], ['plan', 'integration']);
-      // 603 WP10: + skipped only on emu_scope=skip (pinned in the WP10 group).
-      expect(
-        job['if'],
-        "needs.integration.outputs.entry == 'parts' && "
-        "needs.plan.outputs.emu_scope != 'skip'",
-      );
+      // plan.sh never emits emu_scope=skip (audit 14): the shard matrix has no skip condition;
+      // a stray skip is rejected by gate.sh instead (pinned in the WP10 group).
+      expect(job['if'], "needs.integration.outputs.entry == 'parts'");
       expect(job['timeout-minutes'], 120);
       // mobile-perf cycle 3 P2: ONE wave (8 legs), so the critical path is
       // entry + one 120-min shard, under the 205-min ci-gate wait; 8 + the
@@ -3994,14 +3991,11 @@ void main() {
       },
     );
 
-    test('integration-shard: skipped only on emu_scope=skip; narrows via '
-        'the two lists only on narrow', () {
+    test('integration-shard: never skipped on emu_scope (no skip condition); '
+        'narrows via the two lists only on narrow', () {
       final j = jobs['integration-shard'] as YamlMap;
-      expect(
-        j['if'],
-        "needs.integration.outputs.entry == 'parts' && "
-        "needs.plan.outputs.emu_scope != 'skip'",
-      );
+      expect(j['if'], "needs.integration.outputs.entry == 'parts'");
+      expect(j['if'].toString(), isNot(contains('emu_scope')));
       final gen = step('integration-shard', 'Generate the shard entry');
       expect(
         (gen['env'] as YamlMap)['EMU_SCOPE'],

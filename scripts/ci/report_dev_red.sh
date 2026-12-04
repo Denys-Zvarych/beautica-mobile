@@ -112,10 +112,14 @@ fi
 # A NEW ci-dev-red issue blocks the open promotion PR's ci-gate, but a gate that already ran green is
 # stale: re-run just that job (never the whole run). Best effort; opt-in (needs actions: write).
 if [ "${new_issue:-0}" = 1 ] && [ "$BRANCH" = dev ] && [ "${RERUN_PROMOTION_GATE:-}" = 1 ]; then
-  psha="$("$GH" pr list --repo "$REPO" --base main --head dev --state open --json headRefOid --jq '.[0].headRefOid // empty' 2>/dev/null || true)"
+  # Same-repo PR only: `--head dev` matches by branch NAME, so a fork PR from a branch called `dev` would match too.
+  psha="$("$GH" pr list --repo "$REPO" --base main --head dev --state open --json headRefOid,isCrossRepository \
+    --jq '[.[] | select(.isCrossRepository == false)] | .[0].headRefOid // empty' 2>/dev/null || true)"
   if [[ "$psha" =~ ^[0-9a-f]{40}$ ]]; then
-    prun="$("$GH" run list --repo "$REPO" --workflow pr-validate.yml --branch dev --event pull_request --commit "$psha" --limit 1 \
-      --json databaseId,status --jq '.[0] | select(.status == "completed") | .databaseId // empty' 2>/dev/null || true)"
+    # The PR workflow's newest completed run for that SHA from THIS repo (a fork run can carry the same SHA + branch name).
+    # REPO is validated above, so interpolating it into the jq program is safe.
+    prun="$("$GH" api "repos/$REPO/actions/runs?head_sha=$psha&event=pull_request&per_page=100" \
+      --jq '[.workflow_runs[] | select(.path == ".github/workflows/pr-validate.yml" and .head_repository.full_name == "'"$REPO"'" and .status == "completed")] | .[0].id // empty' 2>/dev/null || true)"
     if [[ "$prun" =~ ^[0-9]+$ ]]; then
       pjob="$("$GH" run view "$prun" --repo "$REPO" --json jobs --jq '.jobs[] | select(.name == "ci-gate") | .databaseId' 2>/dev/null || true)"
       if [[ "$pjob" =~ ^[0-9]+$ ]]; then

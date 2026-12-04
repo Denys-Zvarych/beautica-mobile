@@ -876,7 +876,7 @@ with a `# why:` line; it keeps running on the emulator.
 
 ### Emulator scope (phase 603 WP10, the flip)
 
-`plan.sh` output `emu_scope` (`full` | `narrow`; `skip` is never emitted since PR #226 audit 14, the yaml / gate.sh tolerate it as dead-but-safe code) decides what the 8-shard `integration-shard` run
+`plan.sh` output `emu_scope` (`full` | `narrow`; `skip` is never emitted since PR #226 audit 14, the shard job has no `skip` condition; gate.sh still rejects a stray `skip` outside a required-tier PR into `dev`) decides what the 8-shard `integration-shard` run
 executes. It is **`narrow` only** for a `pull_request` into `dev` (not a promotion) with
 `vars.CI_HOST_TIER == 'required'` (exact match), readable labels, a computed diff, and no `.github/**` /
 `tool/ci/**` change, and no change under `integration_test/support/**`, `test/helpers/**` or
