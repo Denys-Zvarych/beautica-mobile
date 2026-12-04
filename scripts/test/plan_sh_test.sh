@@ -905,6 +905,65 @@ rm -rf "$tmp/okout2"
 out="$(cd "$tmp/clean" && env -u GITHUB_OUTPUT EVENT_NAME=push PLAN_OUT_DIR="$tmp/okout2" bash "$plan")"
 grep -q "^changes_dir=$(cd -P "$tmp/okout2" && pwd -P)$" <<<"$out" && echo "  PASS  out-dir: changes_dir emitted" || { echo "  FAIL  out-dir: changes_dir"; rc=1; }
 
+# Phase 593: the PR diff base is the merge commit's FIRST parent (current base tip), never the stale
+# pull_request.base.sha. Real throwaway repo: fork point F; dev gains tool/ci + docs/ci (D); the PR
+# branch P touches only lib/ + test/; M = merge(D, P) (parents D, P) = refs/pull/N/merge.
+# why: docs/ci/README.md#plan-diff-base
+if [ -f "$guard" ] && [ -f "$wf" ]; then
+  r593="$tmp/r593"; git init -q "$r593"
+  g593() { git -C "$r593" -c user.email=t@t -c user.name=t -c commit.gpgsign=false "$@"; }
+  w593() { mkdir -p "$r593/$(dirname "$1")"; echo "$2" >"$r593/$1"; }
+  w593 README.md f; g593 add -A; g593 commit -qm F; f593="$(g593 rev-parse HEAD)"; g593 branch -q -M dev
+  g593 checkout -q -b pr1 "$f593"; w593 lib/a.dart a; w593 test/a_test.dart a; g593 add -A; g593 commit -qm P; p593="$(g593 rev-parse HEAD)"
+  g593 checkout -q -b pr2 "$f593"; w593 lib/a.dart a; w593 tool/ci/z.sh z; g593 add -A; g593 commit -qm P2; p2593="$(g593 rev-parse HEAD)"
+  g593 checkout -q dev; w593 tool/ci/x.sh x; w593 docs/ci/y.md y; g593 add -A; g593 commit -qm D; d593="$(g593 rev-parse HEAD)"
+  g593 merge -q --no-ff -m M pr1 >/dev/null; m593="$(g593 rev-parse HEAD)"
+  g593 reset -q --hard "$d593"; g593 merge -q --no-ff -m M2 pr2 >/dev/null; m2593="$(g593 rev-parse HEAD)"
+  guard593() { # guard593 <base> <head> -> prints `full` or `selective` (guard rc != 0 -> GUARD-ERROR)
+    local o="$tmp/g593.out"; : >"$o"
+    (cd "$r593" && BASE_SHA="$1" HEAD_SHA="$2" RUNNER_TEMP="$tmp" GITHUB_OUTPUT="$o" bash "$guard" >/dev/null 2>&1) || { echo GUARD-ERROR; return 0; }
+    if grep -qx 'mode=full' "$o"; then echo full; else echo selective; fi
+  }
+  ok593() { if [ "$2" = "$3" ]; then printf '  PASS  593 %s\n' "$1"; else printf '  FAIL  593 %s (want [%s] got [%s])\n' "$1" "$3" "$2"; rc=1; fi; }
+  # (a) pins the bug: the stale fork point charges D's tool/ci to the PR -> guard full.
+  ok593 "(a) stale base (fork point) leaks dev's tool/ci -> guard full (documents the bug)" "$(guard593 "$f593" "$m593")" full
+  # (b) current base M^1: selective, exactly the PR's 2 paths, guard silent, plan base = M^1.
+  ok593 "(b) M^1 base: guard writes nothing" "$(guard593 "$d593" "$m593")" selective
+  pout="$(plan_sel "$plan" "$r593" EVENT_NAME=pull_request BASE_SHA="$(g593 rev-parse "$m593^1")" HEAD_SHA="$m593")"
+  ok593 "(b) M^1 base: plan mode selective" "$(sed -n 's/^mode=//p' <<<"$pout")" selective
+  ok593 "(b) M^1 base: plan base = M^1" "$(sed -n 's/^base=//p' <<<"$pout")" "$d593"
+  ok593 "(b) M^1 base: changes.txt = exactly the PR's paths" "$(grep -P '^[A-Z]\d*\t' <<<"$pout" | sort | tr '\n' ' ')" "$(printf 'A\tlib/a.dart\nA\ttest/a_test.dart\n' | tr '\n' ' ')"
+  # (c) the PR itself touching tool/ci still forces full with the right base.
+  ok593 "(c) PR touching tool/ci/z.sh, base M^1 -> guard full" "$(guard593 "$(g593 rev-parse "$m2593^1")" "$m2593")" full
+  # (d) empty base on a PR -> fail closed.
+  pout="$(plan_sel "$plan" "$r593" EVENT_NAME=pull_request BASE_SHA= HEAD_SHA="$m593")"
+  ok593 "(d) empty base: plan mode full" "$(sed -n 's/^mode=//p' <<<"$pout")" full
+  ok593 "(d) empty base: plan native true" "$(sed -n 's/^native=//p' <<<"$pout")" true
+  ok593 "(d) empty base: guard full" "$(guard593 "" "$m593")" full
+  # (e) the real `tree` step body against the fixture (cwd has a `pr` checkout).
+  tree_body="$(awk '
+    /^      - name: Resolve the checked-out commit$/ { in_step=1; next }
+    in_step && /^        run: \|$/ { in_run=1; next }
+    in_run && /^$/ { exit }
+    in_run { sub(/^          /, ""); print }' "$wf")"
+  if [ -z "$tree_body" ]; then echo "  FAIL  593 (e) tree step: run body not found"; rc=1
+  else
+    tws="$tmp/tree593"; rm -rf "$tws"; mkdir "$tws"; git clone -q "$r593" "$tws/pr"
+    tree593() { # tree593 <checkout sha> <event> <PR_HEAD_SHA> -> "base=<..>|warn" line
+      local o="$tws/out.txt" log; : >"$o"
+      git -C "$tws/pr" checkout -q --detach "$1"
+      log="$(cd "$tws" && EVENT_NAME="$2" PR_HEAD_SHA="$3" GITHUB_OUTPUT="$o" bash -c "$tree_body" 2>&1)" || { echo "TREE-ERROR"; return 0; }
+      printf '%s|%s' "$(sed -n 's/^base=//p' "$o")" "$(grep -c '^::warning::plan: tree under test is not the PR merge commit; forcing full$' <<<"$log" || true)"
+    }
+    ok593 "(e) tree: M + correct head -> base = M^1, no warning" "$(tree593 "$m593" pull_request "$p593")" "$d593|0"
+    ok593 "(e) tree: non-merge HEAD -> base empty + warning" "$(tree593 "$p593" pull_request "$p593")" "|1"
+    ok593 "(e) tree: M but PR_HEAD_SHA != parent 2 -> base empty + warning" "$(tree593 "$m593" pull_request "$p2593")" "|1"
+    ok593 "(e) tree: non-hex PR_HEAD_SHA -> base empty" "$(tree593 "$m593" pull_request 'zz;x')" "|1"
+    ok593 "(e) tree: push event -> base empty, no warning" "$(tree593 "$m593" push "")" "|0"
+    ok593 "(e) tree: sha output still the checked-out commit" "$(sed -n 's/^sha=//p' "$tws/out.txt")" "$m593"
+  fi
+fi
+
 # md_escape: PR-controlled text must not reach the summary raw.
 out="$(env -u GITHUB_OUTPUT GITHUB_STEP_SUMMARY="$tmp/sum.md" EVENT_NAME=pull_request BASE_SHA='a`$(x)|<b>' HEAD_SHA=h PLAN_FORCE_MERGE_BASE_FAIL=1 PLAN_CHANGES_FILE="$tmp/r.txt" PLAN_OUT_DIR="$tmp/o5" bash "$plan")"
 val="$(grep 'base (merge-base)' "$tmp/sum.md" | sed 's/^[^`]*`//; s/`[^`]*$//')"

@@ -112,10 +112,31 @@ jobs:
           fetch-depth: ${{ github.event_name == 'workflow_dispatch' && 1 || 0 }}
           persist-credentials: false
 
+      # Phase 593: on pull_request also emit `base` = the merge commit's FIRST parent (the CURRENT
+      # base tip), never the stale pull_request.base.sha. Empty = fail-closed full downstream.
+      # why: docs/ci/README.md#plan-diff-base
       - name: Resolve the checked-out commit
         id: tree
         shell: bash
-        run: echo "sha=$(git -C pr rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          sha="$(git -C pr rev-parse HEAD)"
+          base=""
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            # `rev-list --parents` prints: <commit> <parent1> [<parent2> ...]
+            read -r -a parents <<< "$(git -C pr rev-list --parents -n1 HEAD)"
+            if [ "${#parents[@]}" -eq 3 ] && [ "${parents[2]}" = "$PR_HEAD_SHA" ]; then
+              base="$(git -C pr rev-parse HEAD^1)"
+            else
+              echo "::warning::plan: tree under test is not the PR merge commit; forcing full"
+            fi
+          fi
+          hex40='^[0-9a-f]{40}$'
+          if ! [[ "$sha" =~ $hex40 ]]; then echo "::error::plan: checked-out commit id is not a SHA"; exit 1; fi
+          if [ -n "$base" ] && ! [[ "$base" =~ $hex40 ]]; then base=""; fi
+          { echo "sha=$sha"; echo "base=$base"; } >> "$GITHUB_OUTPUT"
 
       - name: Compute plan (planner from the BASE commit)
         id: plan
@@ -124,7 +145,10 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          # 593: the merge commit's first parent (current base), NOT the stale base.sha. Empty => the
+          # planner fails closed (full + native). No `|| base.sha` fallback: it would bring the bug back.
+          # why: docs/ci/README.md#plan-diff-base
+          BASE_SHA: ${{ steps.tree.outputs.base }}
           # The commit actually checked out (merge ref on PRs), not
           # pull_request.head.sha: the diff must describe the tested tree.
           HEAD_SHA: ${{ (github.event.pull_request.number || github.event_name == 'push') && steps.tree.outputs.sha || '' }}
@@ -165,7 +189,10 @@ jobs:
         shell: bash
         working-directory: pr
         env:
-          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || steps.plan.outputs.base }}
+          # 593: PR => tree step's merge-commit parent 1. An empty one falls through (falsy) to the plan
+          # base, which is empty too then (plan already full); the guard can only ADD full.
+          # why: docs/ci/README.md#plan-diff-base
+          BASE_SHA: ${{ github.event_name == 'pull_request' && steps.tree.outputs.base || steps.plan.outputs.base }}
           HEAD_SHA: ${{ steps.tree.outputs.sha }}
         run: |
           g="$GITHUB_WORKSPACE/trusted/tool/ci/ci_paths_guard.sh"
