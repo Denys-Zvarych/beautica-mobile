@@ -14,6 +14,9 @@
 #   RESULT             success | failure   (anything else = no-op: a cancelled run proves nothing)
 #   RUN_ID             the full run that decided it (digits)
 #   GH_BIN             (optional) the gh executable, default `gh`; the self-test stubs it
+#   RERUN_PROMOTION_GATE  (optional) `1` = after OPENING a new ci-dev-red issue, re-run the ci-gate job of the
+#                      open dev -> main PR's pr-validate run, so its green gate does not go stale. Needs
+#                      actions: write; only the pr-validate dev-red-report job sets it (nightly does not).
 # Never prints tokens. Titles/bodies are built from validated values only.
 set -euo pipefail
 
@@ -46,6 +49,14 @@ run_url="https://github.com/$REPO/actions/runs/$RUN_ID"
 open_issues="$("$GH" issue list --repo "$REPO" --label "$label" --state open --json number --jq 'map(.number) | join(" ")')"
 
 if [ "$RESULT" = success ]; then
+  # A green result only proves the branch is green if it is for the branch's CURRENT head: a stale
+  # (older) green run finishing late must not close the issue a newer red run opened. API failure
+  # or any other head = do nothing (fail closed).
+  head_sha="$("$GH" api "repos/$REPO/commits/$BRANCH" --jq .sha 2>/dev/null || true)"
+  if [ "$head_sha" != "$SHA" ]; then
+    echo "report_dev_red: green at $short is not the current $BRANCH head; leaving the issue(s) alone."
+    exit 0
+  fi
   for n in $open_issues; do
     "$GH" issue comment "$n" --repo "$REPO" --body "Green again at \`$short\` on \`$BRANCH\`: $run_url. Closing."
     "$GH" issue close "$n" --repo "$REPO"
@@ -55,7 +66,9 @@ fi
 
 # ---- red ----
 # Culprit PR = the PR that merged this commit (none for a direct/no-PR commit).
-pr="$("$GH" api "repos/$REPO/commits/$SHA/pulls" --jq '.[0].number // empty' 2>/dev/null || true)"
+# Only a PR that was MERGED into this branch counts (an open PR on the same commit is not a culprit).
+pr="$("$GH" api "repos/$REPO/commits/$SHA/pulls" \
+  --jq "[.[] | select(.merged_at != null and .base.ref == \"$BRANCH\")][0].number // empty" 2>/dev/null || true)"
 [[ -z "$pr" || "$pr" =~ ^[0-9]+$ ]] || pr=""
 
 failed="$("$GH" run view "$RUN_ID" --repo "$REPO" --json jobs \
@@ -88,8 +101,26 @@ else
   [ "$parity" = true ] && create+=(--label ci-parity)
   "${create[@]}"
   issue_ref="the new issue"
+  new_issue=1
 fi
 
 if [ -n "$pr" ]; then
-  "$GH" pr comment "$pr" --repo "$REPO" --body "\`$BRANCH\` went red at \`$short\` after this PR merged ($run_url). Tracked in $issue_ref."
+  # Issues API (issues: write), not `gh pr comment` (GraphQL, needs pull-requests: write).
+  "$GH" api "repos/$REPO/issues/$pr/comments" -f body="\`$BRANCH\` went red at \`$short\` after this PR merged ($run_url). Tracked in $issue_ref." >/dev/null
+fi
+
+# A NEW ci-dev-red issue blocks the open promotion PR's ci-gate, but a gate that already ran green is
+# stale: re-run just that job (never the whole run). Best effort; opt-in (needs actions: write).
+if [ "${new_issue:-0}" = 1 ] && [ "$BRANCH" = dev ] && [ "${RERUN_PROMOTION_GATE:-}" = 1 ]; then
+  psha="$("$GH" pr list --repo "$REPO" --base main --head dev --state open --json headRefOid --jq '.[0].headRefOid // empty' 2>/dev/null || true)"
+  if [[ "$psha" =~ ^[0-9a-f]{40}$ ]]; then
+    prun="$("$GH" run list --repo "$REPO" --workflow pr-validate.yml --branch dev --event pull_request --commit "$psha" --limit 1 \
+      --json databaseId,status --jq '.[0] | select(.status == "completed") | .databaseId // empty' 2>/dev/null || true)"
+    if [[ "$prun" =~ ^[0-9]+$ ]]; then
+      pjob="$("$GH" run view "$prun" --repo "$REPO" --json jobs --jq '.jobs[] | select(.name == "ci-gate") | .databaseId' 2>/dev/null || true)"
+      if [[ "$pjob" =~ ^[0-9]+$ ]]; then
+        "$GH" run rerun "$prun" --repo "$REPO" --job "$pjob" >/dev/null 2>&1 || echo "report_dev_red: ci-gate re-run of run $prun not possible (continuing)."
+      fi
+    fi
+  fi
 fi

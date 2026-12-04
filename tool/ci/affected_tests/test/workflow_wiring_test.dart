@@ -448,13 +448,13 @@ void main() {
     });
 
     test(
-      'D1: unit / tz-sweeps / goldens need plan, apk needs plan + '
-      'gates-fast (N2); coverage needs plan + unit; gates starts at once',
+      'D1: unit / tz-sweeps / goldens need plan, apk needs plan only '
+      '(audit 2: no gates-fast edge); coverage needs plan + unit; gates starts at once',
       () {
         for (final j in ['unit', 'tz-sweeps', 'goldens']) {
           expect(needsOf(j), ['plan'], reason: j);
         }
-        expect(needsOf('apk'), ['plan', 'gates-fast']);
+        expect(needsOf('apk'), ['plan']);
         expect(needsOf('coverage'), ['plan', 'unit']);
         expect(needsOf('gates'), isEmpty);
         expect(needsOf('gates-fast'), isEmpty);
@@ -468,8 +468,11 @@ void main() {
         needsOf('ci-gate').toSet(),
         jobs.keys.map((k) => k.toString()).toSet()
           ..remove('ci-gate')
-          ..removeAll({'parity-check', 'dev-red-report'}),
+          // Audit 3: `coverage` (continue-on-error, tail time) is NOT a ci-gate need.
+          ..removeAll({'parity-check', 'dev-red-report', 'coverage'}),
       );
+      expect(needsOf('ci-gate'), isNot(contains('coverage')));
+      expect(needsOf('test'), isNot(contains('coverage')));
     });
 
     test('D1: unit matrix = fromJSON(plan.unit_shards), fail-fast off, no '
@@ -1048,7 +1051,7 @@ void main() {
       // Phase 566 L5 (Q2): only a draft non-promotion PR without full-ci
       // drops the debug leg; ready PRs, push and dispatch build both.
       expect((strat['matrix'] as YamlMap)['variant'], _apkVariantExpr);
-      expect(needsOfJob(job), ['plan', 'gates-fast']); // N2
+      expect(needsOfJob(job), ['plan']); // audit 2: no gates-fast edge
       var secretSteps = 0;
       for (final st in steps('apk')) {
         final blob = '${st['env']} ${st['run']} ${st['with']}';
@@ -1183,25 +1186,23 @@ void main() {
     }
 
     // N2 ---------------------------------------------------------------------
-    test(
-      'N2: apk yields to the unit shards: it also needs gates-fast, stays '
-      'required by ci-gate, and the unit shards do NOT wait for gates-fast',
-      () {
-        expect(needsOf('apk'), containsAll(['plan', 'gates-fast']));
-        expect(needsOf('ci-gate'), contains('apk'));
-        expect(needsOf('unit'), ['plan']);
-        expect(
-          needsOf('gates-fast'),
-          isEmpty,
-          reason: 'gates-fast starts at once',
-        );
-        // gate.sh must still demand apk (a skipped apk in a full run is RED).
-        final gate = File(
-          p.join(wfFile.parent.parent.parent.path, 'tool', 'ci', 'gate.sh'),
-        ).readAsStringSync();
-        expect(gate, contains('for j in unit tz-sweeps goldens apk; do'));
-      },
-    );
+    test('N2 (audit 2): apk has NO gates-fast edge, stays required by ci-gate, '
+        'and the unit shards do NOT wait for gates-fast', () {
+      expect(needsOf('apk'), ['plan']);
+      expect(needsOf('apk'), isNot(contains('gates-fast')));
+      expect(needsOf('ci-gate'), contains('apk'));
+      expect(needsOf('unit'), ['plan']);
+      expect(
+        needsOf('gates-fast'),
+        isEmpty,
+        reason: 'gates-fast starts at once',
+      );
+      // gate.sh must still demand apk (a skipped apk in a full run is RED).
+      final gate = File(
+        p.join(wfFile.parent.parent.parent.path, 'tool', 'ci', 'gate.sh'),
+      ).readAsStringSync();
+      expect(gate, contains('for j in unit tz-sweeps goldens apk; do'));
+    });
 
     // N-L2 -------------------------------------------------------------------
     const trusted = 'ci-trusted-secrets';
@@ -1928,7 +1929,7 @@ void main() {
         gate.toSet(),
         {...jobs.keys.cast<String>()}
           ..remove('ci-gate')
-          ..removeAll({'parity-check', 'dev-red-report'}),
+          ..removeAll({'parity-check', 'dev-red-report', 'coverage'}),
       );
     });
 
@@ -3077,7 +3078,10 @@ void main() {
       for (final e in js.entries) {
         final v = kvm.contains(e.key) ? 'CI_RUNNER_KVM' : 'CI_RUNNER_LINUX';
         final img = e.key == 'coverage' ? 'ubuntu-24.04' : 'ubuntu-latest';
-        final want = '\${{ $forkGuard && vars.$v || \'$img\' }}';
+        // Audit 13: the one write-token job (dev-red-report) is on the literal hosted label.
+        final want = e.key == 'dev-red-report'
+            ? 'ubuntu-latest'
+            : '\${{ $forkGuard && vars.$v || \'$img\' }}';
         final got = (e.value as Map)['runs-on'].toString();
         if (got != want) out.add('${e.key}: $got');
       }
@@ -3715,7 +3719,7 @@ void main() {
       final tool = p.join(wfFile.parent.parent.parent.path, 'tool', 'ci');
 
       test(
-        'integration-host: 4 shards, fail-fast off, needs plan + integration, '
+        'integration-host: 2 shards, fail-fast off, needs plan + integration, '
         'runs on entry=parts, and its red is masked unless host_tier=required',
         () {
           final j = jobs['integration-host'] as YamlMap;
@@ -3728,17 +3732,29 @@ void main() {
           expect(j['timeout-minutes'], isA<int>());
           final s = j['strategy'] as YamlMap;
           expect(s['fail-fast'], isFalse);
-          expect((s['matrix'] as YamlMap)['shard'], [1, 2, 3, 4]);
+          final m = s['matrix'] as YamlMap;
+          // Audit 5: the count is defined once (`shards`); the shard list matches it.
+          expect(m['shards'], [2]);
+          expect(m['shard'], [1, 2]);
+          expect(s['max-parallel'], 2);
+          expect(
+            j['name'],
+            r'Integration host shard ${{ matrix.shard }}/${{ matrix.shards }} (fake clock, shadow)',
+          );
+          expect(j['name'].toString(), isNot(contains('/4')));
           expect(j.containsKey('env'), isFalse);
         },
       );
 
       test(
-        'integration-host generates shard K/4 with the fake binding and the '
+        'integration-host generates shard K/N (N = matrix.shards) with the fake binding and the '
         'exclude list, then runs it through run_host_flow.sh under a timeout',
         () {
           final gen = step('integration-host', 'Generate the host shard entry');
-          expect((gen['env'] as YamlMap)['HOST_SHARDS'], 4);
+          expect(
+            (gen['env'] as YamlMap)['HOST_SHARDS'],
+            r'${{ matrix.shards }}',
+          );
           final g = gen['run'].toString();
           expect(g, contains('--shard "\$HOST_SHARD/\$HOST_SHARDS"'));
           expect(g, contains('--binding fake'));
@@ -3812,7 +3828,16 @@ void main() {
             'Join the verdicts',
           )['run'].toString();
           expect(run, contains('tool/ci/parity_ledger.sh'));
-          expect(run, contains('--emu-shards 8 --host-shards 4'));
+          expect(run, contains('--emu-shards 8 --host-shards 2'));
+          // Audit 5: the ledger's host shard count equals the host matrix's `shards`.
+          final hm =
+              ((jobs['integration-host'] as YamlMap)['strategy']
+                      as YamlMap)['matrix']
+                  as YamlMap;
+          expect(
+            run,
+            contains('--host-shards ${(hm['shards'] as YamlList).single}'),
+          );
           final up = step('parity-check', 'Upload the parity ledger');
           expect((up['with'] as YamlMap)['name'], 'parity-ledger');
         },
@@ -3937,22 +3962,37 @@ void main() {
       );
     });
 
-    test('plan.sh emu_scope skip: empty exclude list AND device=false only', () {
-      expect(scope({}, exclude: '# drained\n'), 'skip');
-      // device=true (native diff) keeps the smoke lane even with an empty list.
-      expect(
-        scope(
-          {},
-          exclude: '# drained\n',
-          changes: 'M\tandroid/app/build.gradle\n',
-        ),
-        'narrow',
-      );
-      // The non-empty exclude list alone is enough, device or not.
-      expect(scope({}), 'narrow');
-      // 603 decision: the `full-ci` label does not widen the emulator lane (host tier covers it).
-      expect(scope({'LABELS': 'full-ci'}), 'narrow');
-    });
+    test(
+      'plan.sh emu_scope never emits skip (audit 14); the harness dirs force full (audit 8)',
+      () {
+        // Empty exclude list + device=false used to be `skip`; the smoke list always runs now.
+        expect(scope({}, exclude: '# drained\n'), 'narrow');
+        for (final h in [
+          'integration_test/support/it_helpers.dart',
+          'test/helpers/fake_clock.dart',
+          'scripts/forbid_direct_it_binding.sh',
+        ]) {
+          expect(scope({}, changes: 'M\t$h\n'), 'full', reason: h);
+        }
+        expect(
+          scope({}, changes: 'M\tintegration_test/x_flow_test.dart\n'),
+          'narrow',
+        );
+        // device=true (native diff) keeps the smoke lane even with an empty list.
+        expect(
+          scope(
+            {},
+            exclude: '# drained\n',
+            changes: 'M\tandroid/app/build.gradle\n',
+          ),
+          'narrow',
+        );
+        // The non-empty exclude list alone is enough, device or not.
+        expect(scope({}), 'narrow');
+        // 603 decision: the `full-ci` label does not widen the emulator lane (host tier covers it).
+        expect(scope({'LABELS': 'full-ci'}), 'narrow');
+      },
+    );
 
     test('integration-shard: skipped only on emu_scope=skip; narrows via '
         'the two lists only on narrow', () {
@@ -4140,12 +4180,16 @@ void main() {
             flat(j['if']),
             r"${{ always() && github.event_name == 'push' && github.ref == 'refs/heads/dev' }}",
           );
+          // Audit 10/12: pull-requests stays READ (comments use the issues API); actions: write only
+          // here, to re-run the promotion PR's ci-gate job.
           expect(perms(j), {
-            'actions:read',
+            'actions:write',
             'contents:read',
             'issues:write',
-            'pull-requests:write',
+            'pull-requests:read',
           });
+          // Audit 13: a write-scoped token never rides the vars-routed (self-hosted) runner.
+          expect(j['runs-on'], 'ubuntu-latest');
           final st = step(
             'dev-red-report',
             'Open, update or close the ci-dev-red issue',
@@ -4153,6 +4197,7 @@ void main() {
           final env = st['env'] as YamlMap;
           expect(env['RESULT'], r'${{ needs.ci-gate.result }}');
           expect(env['BRANCH'], 'dev');
+          expect(env['RERUN_PROMOTION_GATE'], '1');
           expect(
             st['run'].toString(),
             contains('scripts/ci/report_dev_red.sh'),
@@ -4172,6 +4217,12 @@ void main() {
               anyOf(isNull, 'read'),
               reason: '$k must not write PRs',
             );
+            expect(
+              w['actions'],
+              anyOf(isNull, 'read'),
+              reason:
+                  '$k must not write actions (audit 10: dev-red-report only)',
+            );
           }
           expect(wf['permissions'], {'contents': 'read'});
           for (final stp in (j['steps'] as YamlList).cast<YamlMap>()) {
@@ -4180,6 +4231,29 @@ void main() {
           }
         },
       );
+
+      test('audit 11/13: every job holding a write scope runs on literal '
+          'ubuntu-latest (pr-validate + nightly); the stale "no write job" '
+          'comment is gone', () {
+        final src = wfFile.readAsStringSync();
+        expect(src, isNot(contains('no job in this workflow holds a')));
+        for (final entry in {'pr-validate': wf, 'nightly': nightly}.entries) {
+          var writers = 0;
+          for (final e in (entry.value['jobs'] as YamlMap).entries) {
+            final w =
+                ((e.value as YamlMap)['permissions'] as YamlMap?) ?? YamlMap();
+            if (w.values.any((v) => v == 'write')) {
+              writers++;
+              expect(
+                (e.value as YamlMap)['runs-on'],
+                'ubuntu-latest',
+                reason: '${entry.key}/${e.key} holds a write token',
+              );
+            }
+          }
+          expect(writers, greaterThan(0), reason: entry.key);
+        }
+      });
 
       test(
         'ci-gate: a promotion PR (dev -> main) fails closed while a ci-dev-red issue is open',
@@ -4213,7 +4287,7 @@ void main() {
             'actions:read',
             'contents:read',
             'issues:write',
-            'pull-requests:write',
+            'pull-requests:read',
           });
           expect(njob('report')['needs'], ['dispatch']);
           final src = nightlyFile.readAsStringSync();

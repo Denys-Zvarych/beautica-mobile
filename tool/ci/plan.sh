@@ -34,11 +34,12 @@
 #          Platform.is / MethodChannel / EventChannel, OR the diff is unknown / not computed),
 #          host_tier (required|shadow; from CI_HOST_TIER).
 #          patrol_matrix (JSON include list for the patrol job; 603 WP9).
-#          emu_scope (full|narrow|skip; 603 WP10): which flows the 8-shard emulator run executes.
-#                narrow = ONLY tool/ci/device_smoke_flows.txt + host_exclude_flows.txt; skip = no
-#                emulator shards at all (exclude list empty AND device=false). Only a pull_request to
-#                `dev` (not a promotion) with host_tier=required, readable labels, a computed diff and no
-#                .github/** / tool/ci/** change is ever narrow/skip; EVERYTHING else is full (shadow,
+#          emu_scope (full|narrow; 603 WP10): which flows the 8-shard emulator run executes.
+#                narrow = ONLY tool/ci/device_smoke_flows.txt + host_exclude_flows.txt. `skip` is
+#                never emitted any more (audit 14; the yaml / gate.sh still tolerate it). Only a
+#                pull_request to `dev` (not a promotion) with host_tier=required, readable labels, a
+#                computed diff and no .github/** / tool/ci/** / integration_test/support/** /
+#                test/helpers/** / scripts/forbid_direct_it_binding.sh change is ever narrow; EVERYTHING else is full (shadow,
 #                promotion, push, dispatch/nightly, other bases, unreadable/unknown input).
 #          Changed list: $PLAN_OUT_DIR/changes.txt
 #          ("STATUS<TAB>path[<TAB>newpath]", `git diff -z --name-status -M`, unquoted).
@@ -73,9 +74,18 @@ PR_HEAD_REPO="${PR_HEAD_REPO:-}"
 REPO="${REPO:-}"
 REF_NAME="${REF_NAME:-}"
 CI_HOST_TIER="${CI_HOST_TIER:-}"
-# 603 WP10 test hooks: the two flow lists (repo-relative by default).
-HOST_EXCLUDE_FILE="${HOST_EXCLUDE_FILE:-tool/ci/host_exclude_flows.txt}"
-DEVICE_SMOKE_FILE="${DEVICE_SMOKE_FILE:-tool/ci/device_smoke_flows.txt}"
+# 603 WP10 test hooks: the two flow lists. Default = the BASE-commit copy under
+# $GITHUB_WORKSPACE/trusted/tool/ci when it exists (a PR must not edit the list that
+# narrows its own run); else the repo-relative PR tree copy.
+trusted_flow() { # <file name> -> path
+  if [ -n "${GITHUB_WORKSPACE:-}" ] && [ -f "$GITHUB_WORKSPACE/trusted/tool/ci/$1" ]; then
+    printf '%s' "$GITHUB_WORKSPACE/trusted/tool/ci/$1"
+  else
+    printf '%s' "tool/ci/$1"
+  fi
+}
+HOST_EXCLUDE_FILE="${HOST_EXCLUDE_FILE:-$(trusted_flow host_exclude_flows.txt)}"
+DEVICE_SMOKE_FILE="${DEVICE_SMOKE_FILE:-$(trusted_flow device_smoke_flows.txt)}"
 SELECTIVE_ENABLED="${SELECTIVE_ENABLED:-false}"
 OUT_DIR="${PLAN_OUT_DIR:-}"
 
@@ -105,6 +115,7 @@ reason=""
 fail_safe=0
 promotion=0
 e2e_input=0
+emu_input=0
 native="false"
 changed_count="n/a"
 base="$BASE_SHA"
@@ -146,6 +157,15 @@ fi
 is_e2e_leg_input() {
   case "$1" in
     .github/* | tool/ci/*) return 0 ;;
+  esac
+  return 1
+}
+
+# is_emu_input <path> (audit 8): the emulator/host test harness. A PR that edits it must
+# not narrow its own emulator run (it could neuter the flows the smoke list keeps).
+is_emu_input() {
+  case "$1" in
+    integration_test/support/* | test/helpers/* | scripts/forbid_direct_it_binding.sh) return 0 ;;
   esac
   return 1
 }
@@ -241,6 +261,7 @@ if [ "$EVENT_NAME" = "pull_request" ] || [ "$EVENT_NAME" = "push" ]; then
       for p in "$p1" "${p2:-}"; do
         [ -n "$p" ] || continue
         if is_e2e_leg_input "$p"; then e2e_input=1; fi
+        if is_emu_input "$p"; then emu_input=1; fi
         if [ "$device_hit" -eq 0 ] && platform_touch "$p" "$mb"; then device_hit=1; fi
         if is_native_path "$p"; then
           # Version-only bump of pubspec.yaml (real merge-base diff) is not native.
@@ -290,10 +311,12 @@ flow_count() { # <file>: entries (comments / blanks stripped); unreadable -> non
 emu_scope="full"
 if [ "$EVENT_NAME" = pull_request ] && [ "$promotion" -eq 0 ] && [ "$PR_BASE_REF" = dev ] &&
    [ "$host_tier" = required ] && [ "$labels_readable" = true ] && [ "$fail_safe" -eq 0 ] &&
-   [ "$device_unknown" -eq 0 ] && [ "$e2e_input" -eq 0 ]; then
+   [ "$device_unknown" -eq 0 ] && [ "$e2e_input" -eq 0 ] && [ "$emu_input" -eq 0 ]; then
   if excl_n="$(flow_count "$HOST_EXCLUDE_FILE")" && smoke_n="$(flow_count "$DEVICE_SMOKE_FILE")" &&
      [ "$smoke_n" -gt 0 ]; then
-    if [ "$excl_n" -gt 0 ] || [ "$device" = true ]; then emu_scope="narrow"; else emu_scope="skip"; fi
+    # Audit 14: never `skip`. The smoke list always runs (a PR cannot prove "no emulator flow is
+    # owed"); the yaml / gate.sh `skip` handling stays as dead-but-safe code.
+    emu_scope="narrow"
   fi
 fi
 

@@ -1417,76 +1417,74 @@ void main() {
       expect('${u.stdout}', contains('entry=parts'));
     });
 
-    test(
-      'REAL tree: host shards 1..4 + host_exclude_flows.txt = every flow of '
-      'all_tests.dart exactly once; every listed file exists and says why',
-      () {
-        final exList = File(
-          p.join(appRoot, 'tool', 'ci', 'host_exclude_flows.txt'),
+    test('REAL tree: host shards 1..2 + host_exclude_flows.txt = every flow of '
+        'all_tests.dart exactly once; every listed file exists and says why', () {
+      final exList = File(
+        p.join(appRoot, 'tool', 'ci', 'host_exclude_flows.txt'),
+      );
+      final smoke = File(
+        p.join(appRoot, 'tool', 'ci', 'device_smoke_flows.txt'),
+      );
+      final all = gen.partFlows(
+        File(p.join(appRoot, gen.allTestsFile)).readAsStringSync(),
+      );
+      final excluded = gen
+          .parseExcludeList(exList.readAsStringSync())
+          .map(p.basename)
+          .toSet();
+      final tmp = Directory.systemTemp.createTempSync('gen_603_real_');
+      addTearDown(() => tmp.deleteSync(recursive: true));
+      final seen = <String>[];
+      // Audit 5: the real shard count = the workflow's integration-host `matrix.shards` (pinned there).
+      const hostShards = 2;
+      for (var k = 1; k <= hostShards; k++) {
+        final out = p.join(tmp.path, 'host_shard_${k}_test.dart');
+        final g = Process.runSync(Platform.resolvedExecutable, [
+          p.join(pkg, 'bin', 'gen_integration_entry.dart'),
+          '--shard',
+          '$k/$hostShards',
+          '--binding',
+          'fake',
+          '--exclude',
+          exList.path,
+          '--repo',
+          appRoot,
+          '--out',
+          out,
+        ]);
+        expect(g.exitCode, 0, reason: '${g.stdout}${g.stderr}');
+        seen.addAll(
+          groupsOf(File(out).readAsStringSync()).map((n) => '${n}_test.dart'),
         );
-        final smoke = File(
-          p.join(appRoot, 'tool', 'ci', 'device_smoke_flows.txt'),
-        );
-        final all = gen.partFlows(
-          File(p.join(appRoot, gen.allTestsFile)).readAsStringSync(),
-        );
-        final excluded = gen
-            .parseExcludeList(exList.readAsStringSync())
-            .map(p.basename)
-            .toSet();
-        final tmp = Directory.systemTemp.createTempSync('gen_603_real_');
-        addTearDown(() => tmp.deleteSync(recursive: true));
-        final seen = <String>[];
-        for (var k = 1; k <= 4; k++) {
-          final out = p.join(tmp.path, 'host_shard_${k}_test.dart');
-          final g = Process.runSync(Platform.resolvedExecutable, [
-            p.join(pkg, 'bin', 'gen_integration_entry.dart'),
-            '--shard',
-            '$k/4',
-            '--binding',
-            'fake',
-            '--exclude',
-            exList.path,
-            '--repo',
-            appRoot,
-            '--out',
-            out,
-          ]);
-          expect(g.exitCode, 0, reason: '${g.stdout}${g.stderr}');
-          seen.addAll(
-            groupsOf(File(out).readAsStringSync()).map((n) => '${n}_test.dart'),
-          );
-        }
+      }
+      expect(
+        seen.toSet(),
+        hasLength(seen.length),
+        reason: 'a flow in two shards',
+      );
+      expect(
+        {...seen, ...excluded},
+        all,
+        reason: 'a flow in no shard and not excluded',
+      );
+      expect(excluded, isNotEmpty);
+      expect(excluded.every(all.contains), isTrue);
+      for (final f in [exList, smoke]) {
+        final lines = f.readAsLinesSync();
         expect(
-          seen.toSet(),
-          hasLength(seen.length),
-          reason: 'a flow in two shards',
+          lines.any((l) => l.startsWith('# why:')),
+          isTrue,
+          reason: f.path,
         );
-        expect(
-          {...seen, ...excluded},
-          all,
-          reason: 'a flow in no shard and not excluded',
-        );
-        expect(excluded, isNotEmpty);
-        expect(excluded.every(all.contains), isTrue);
-        for (final f in [exList, smoke]) {
-          final lines = f.readAsLinesSync();
-          expect(
-            lines.any((l) => l.startsWith('# why:')),
-            isTrue,
-            reason: f.path,
-          );
-          final names = gen
-              .parseExcludeList(f.readAsStringSync())
-              .map(p.basename);
-          expect(names.every(all.contains), isTrue, reason: f.path);
-        }
-        expect(
-          excluded,
-          contains('owner_master_client_visibility_flow_test.dart'),
-        );
-      },
-      skip: haveApp ? false : 'not inside the beautica-mobile tree',
-    );
+        final names = gen
+            .parseExcludeList(f.readAsStringSync())
+            .map(p.basename);
+        expect(names.every(all.contains), isTrue, reason: f.path);
+      }
+      expect(
+        excluded,
+        contains('owner_master_client_visibility_flow_test.dart'),
+      );
+    }, skip: haveApp ? false : 'not inside the beautica-mobile tree');
   });
 }

@@ -2,7 +2,11 @@
 # Self-test of scripts/ci/report_dev_red.sh (phase 603 WP8) with a stubbed `gh`.
 #   O1 red, no open issue -> create (label ci-dev-red), comment on the culprit PR
 #   U1 red, issue open    -> edit + comment on THAT issue, no second issue
-#   G1 green, issue open  -> comment + close; G2 green, none open -> nothing written
+#   G1 green at the CURRENT head, issue open -> comment + close; G2 green, none open -> nothing written
+#   G3 green at a STALE sha (not the branch head) / head unreadable -> nothing closed (audit 9)
+#   A1 PR comment goes through the issues API, never `gh pr comment` (audit 12: pull-requests: read)
+#   R1 new issue + RERUN_PROMOTION_GATE=1 + completed promotion run -> ONLY its ci-gate job is re-run (audit 10)
+#   F1 culprit PR = merged into the branch only (audit 15)
 #   N1 red, commit has no PR -> issue title without "PR #", no pr comment
 #   P1 parity job failed  -> ci-parity label created and added
 #   M1 main red           -> label ci-main-red   C1 cancelled -> no gh call at all
@@ -18,14 +22,19 @@ fail() { printf '  FAIL  %s\n' "$1"; rc=1; }
 has() { if grep -qF -- "$2" "$tmp/calls"; then pass "$1"; else fail "$1 (missing: $2)"; fi; }
 hasnt() { if grep -qF -- "$2" "$tmp/calls"; then fail "$1 (unexpected: $2)"; else pass "$1"; fi; }
 
-# Stub gh: logs every call; behaviour comes from env: STUB_OPEN (issue numbers), STUB_PR, STUB_JOBS.
+# Stub gh: logs every call; behaviour comes from env: STUB_OPEN (issue numbers), STUB_PR, STUB_JOBS,
+# STUB_HEAD (current branch head sha), STUB_PROMO_SHA / STUB_PROMO_RUN / STUB_GATEJOB (promotion PR run).
 cat > "$tmp/gh" <<'STUB'
 #!/usr/bin/env bash
 echo "gh $*" >> "$STUB_LOG"
 case "$1 $2" in
   "issue list") printf '%s' "${STUB_OPEN:-}" ;;
+  "api repos/o/r/commits/dev" | "api repos/o/r/commits/main") printf '%s' "${STUB_HEAD:-}" ;;
   "api repos/"*) printf '%s' "${STUB_PR:-}" ;;
-  "run view") printf '%s' "${STUB_JOBS:-- Integration tests (emulator)}" ;;
+  "pr list") printf '%s' "${STUB_PROMO_SHA:-}" ;;
+  "run list") printf '%s' "${STUB_PROMO_RUN:-}" ;;
+  "run rerun") ;;
+  "run view") case "$*" in *ci-gate*) printf '%s' "${STUB_GATEJOB:-}" ;; *) printf '%s' "${STUB_JOBS:-- Integration tests (emulator)}" ;; esac ;;
 esac
 exit 0
 STUB
@@ -42,7 +51,9 @@ r=$(run STUB_PR=226)
 [ "$r" = 0 ] && pass "O1 exit 0" || fail "O1 exit $r"
 has "O1 creates the issue" "issue create --repo o/r --title dev red @ 0123456 — PR #226"
 has "O1 label ci-dev-red" "--label ci-dev-red"
-has "O1 comments on the culprit PR" "pr comment 226"
+has "O1 comments on the culprit PR via the issues API" "api repos/o/r/issues/226/comments"
+hasnt "A1 never gh pr comment" "pr comment"
+has "F1 culprit lookup keeps merged PRs into the branch only" 'merged_at != null and .base.ref == "dev"'
 hasnt "O1 no parity label" "ci-parity"
 
 r=$(run STUB_PR=226 STUB_OPEN="7")
@@ -50,19 +61,46 @@ has "U1 edits the open issue" "issue edit 7"
 has "U1 comments on it" "issue comment 7"
 hasnt "U1 opens no second issue" "issue create"
 
-r=$(run RESULT=success STUB_OPEN="7 9")
+r=$(run RESULT=success STUB_OPEN="7 9" STUB_HEAD=$SHA)
 has "G1 closes 7" "issue close 7"
 has "G1 closes 9" "issue close 9"
 has "G1 comments first" "issue comment 7"
 hasnt "G1 creates nothing" "issue create"
 
-r=$(run RESULT=success)
+r=$(run RESULT=success STUB_HEAD=$SHA)
 hasnt "G2 closes nothing" "issue close"
 hasnt "G2 comments nothing" "issue comment"
 
+r=$(run RESULT=success STUB_OPEN="7" STUB_HEAD=ffffffffffffffffffffffffffffffffffffffff)
+[ "$r" = 0 ] && pass "G3 stale green exit 0" || fail "G3 stale green exit $r"
+hasnt "G3 stale green: no close" "issue close"
+hasnt "G3 stale green: no comment" "issue comment"
+has "G3 asked for the branch head" "api repos/o/r/commits/dev"
+r=$(run RESULT=success STUB_OPEN="7" STUB_HEAD="")
+hasnt "G3 head unreadable: no close" "issue close"
+r=$(run RESULT=success STUB_OPEN="7" STUB_HEAD=$SHA)
+has "G3 control: head green closes" "issue close 7"
+
 r=$(run STUB_PR="")
 has "N1 title has no PR" "--title dev red @ 0123456 --body"
-hasnt "N1 no pr comment" "pr comment"
+hasnt "N1 no pr comment" "issues/"
+hasnt "R1 no rerun by default" "run rerun"
+
+# R1: opt-in re-run of the promotion PR's ci-gate, only for a NEWLY opened issue.
+P=1111111111111111111111111111111111111111
+r=$(run STUB_PR=226 RERUN_PROMOTION_GATE=1 STUB_PROMO_SHA=$P STUB_PROMO_RUN=555 STUB_GATEJOB=777)
+has "R1 re-runs ONLY the ci-gate job" "run rerun 555 --repo o/r --job 777"
+hasnt "R1 never --failed / the whole run" "--failed"
+r=$(run STUB_PR=226 STUB_PROMO_SHA=$P STUB_PROMO_RUN=555 STUB_GATEJOB=777)
+hasnt "R1 off without RERUN_PROMOTION_GATE" "run rerun"
+r=$(run STUB_PR=226 STUB_OPEN=7 RERUN_PROMOTION_GATE=1 STUB_PROMO_SHA=$P STUB_PROMO_RUN=555 STUB_GATEJOB=777)
+hasnt "R1 updating an existing issue: no re-run" "run rerun"
+r=$(run STUB_PR=226 RERUN_PROMOTION_GATE=1 STUB_PROMO_SHA="" STUB_PROMO_RUN=555 STUB_GATEJOB=777)
+hasnt "R1 no open promotion PR: no re-run" "run rerun"
+r=$(run STUB_PR=226 RERUN_PROMOTION_GATE=1 STUB_PROMO_SHA=$P STUB_PROMO_RUN="" STUB_GATEJOB=777)
+hasnt "R1 promotion run not completed / none: no re-run" "run rerun"
+r=$(run BRANCH=main STUB_PR=226 RERUN_PROMOTION_GATE=1 STUB_PROMO_SHA=$P STUB_PROMO_RUN=555 STUB_GATEJOB=777)
+hasnt "R1 main red never re-runs the promotion gate" "run rerun"
 
 r=$(run STUB_PR=226 STUB_JOBS="- Parity ledger (host vs emulator)")
 has "P1 parity label created" "label create ci-parity"

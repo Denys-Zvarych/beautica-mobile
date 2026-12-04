@@ -122,7 +122,7 @@ jobs:
       actions: read
       contents: read
       issues: write
-      pull-requests: write
+      pull-requests: read
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}

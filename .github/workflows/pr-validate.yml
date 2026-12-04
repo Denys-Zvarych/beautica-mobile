@@ -54,8 +54,9 @@ jobs:
     runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.CI_RUNNER_LINUX || 'ubuntu-latest' }}
     if: (github.event.action != 'labeled' || github.event.label.name == 'full-ci' || github.event.label.name == 'run-patrol')
     timeout-minutes: 10
-    # Least privilege: read-only token, and no job in this workflow holds a
-    # write-scoped token, so nothing here can be turned against the repo.
+    # Least privilege: read-only token. The only write-scoped job in this workflow is
+    # `dev-red-report` (push to dev only, literal ubuntu-latest); nothing else can be turned
+    # against the repo.
     permissions:
       contents: read
     outputs:
@@ -1028,9 +1029,9 @@ jobs:
   apk:
     name: Build APKs (${{ matrix.variant }})
     runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.CI_RUNNER_LINUX || 'ubuntu-latest' }}
-    # Audit cycle 2 N2: `gates-fast` is an ordering-only dependency (runner cap).
+    # Audit 2 (perf, PR #226): no `gates-fast` edge any more; the release APK starts with the other lanes.
     # why: docs/ci/README.md#apk-needs-gates-fast
-    needs: [plan, gates-fast]
+    needs: [plan]
     # Audit cycle 2 N-L2: signing secrets live in `ci-trusted-secrets`; only the release leg
     # off pull_request names it. One-time setup: phase doc 402.
     # why: docs/ci/README.md#apk-environment
@@ -1947,11 +1948,11 @@ jobs:
           key: ${{ steps.gradle-cache.outputs.cache-primary-key }}
 
   # Host tier (603 WP6/WP10): the suite minus host_exclude_flows.txt on the fake-clock binding, plain
-  # `flutter test`, HOST_SHARDS = 4. Shadow: continue-on-error masks it and gate.sh ignores it.
+  # `flutter test`, 2 shards (matrix.shards). Shadow: continue-on-error masks it and gate.sh ignores it.
   # host_tier=required: it blocks (gate.sh needs `success` whenever entry=parts).
   # why: docs/ci/README.md#host-tier
   integration-host:
-    name: Integration host shard ${{ matrix.shard }}/4 (fake clock, shadow)
+    name: Integration host shard ${{ matrix.shard }}/${{ matrix.shards }} (fake clock, shadow)
     runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.CI_RUNNER_LINUX || 'ubuntu-latest' }}
     needs: [plan, integration]
     if: needs.integration.outputs.entry == 'parts'
@@ -1961,9 +1962,11 @@ jobs:
     timeout-minutes: 30
     strategy:
       fail-fast: false
-      max-parallel: 4
+      max-parallel: 2
       matrix:
-        shard: [1, 2, 3, 4]
+        # The shard count is defined ONCE (`shards`); name, generator and the parity ledger read it.
+        shards: [2]
+        shard: [1, 2]
     steps:
       - name: Checkout
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4
@@ -1979,7 +1982,7 @@ jobs:
         shell: bash
         env:
           HOST_SHARD: ${{ matrix.shard }}
-          HOST_SHARDS: 4
+          HOST_SHARDS: ${{ matrix.shards }}
         run: |
           set -euo pipefail
           rm -rf test_host
@@ -2066,7 +2069,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/parity/host" "$RUNNER_TEMP/parity/emu"
           bash tool/ci/parity_ledger.sh --host "$RUNNER_TEMP/parity/host" --emu "$RUNNER_TEMP/parity/emu" \
-            --repo "$GITHUB_WORKSPACE" --out "$RUNNER_TEMP/parity/ledger.json" --emu-shards 8 --host-shards 4
+            --repo "$GITHUB_WORKSPACE" --out "$RUNNER_TEMP/parity/ledger.json" --emu-shards 8 --host-shards 2
 
       - name: Upload the parity ledger
         if: ${{ !cancelled() }}
@@ -2428,7 +2431,7 @@ jobs:
   ci-gate:
     name: ci-gate
     if: always()
-    needs: [plan, gates-fast, gates, selector-tests, unit, tz-sweeps, goldens, apk, coverage, test, tests-ran, integration, integration-shard, integration-host, integration-verify, integration-profile, patrol]
+    needs: [plan, gates-fast, gates, selector-tests, unit, tz-sweeps, goldens, apk, test, tests-ran, integration, integration-shard, integration-host, integration-verify, integration-profile, patrol]
     runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.CI_RUNNER_LINUX || 'ubuntu-latest' }}
     # 205 min: a noop mirror waits for the real run (integration entry + a 120-min shard + queue).
     # why: docs/ci/README.md#ci-gate-timeout
@@ -2537,13 +2540,16 @@ jobs:
     name: Report red dev
     needs: [ci-gate]
     if: ${{ always() && github.event_name == 'push' && github.ref == 'refs/heads/dev' }}
-    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.CI_RUNNER_LINUX || 'ubuntu-latest' }}
+    # Write-scoped token: a literal GitHub-hosted label, never the vars-routed self-hosted runner.
+    runs-on: ubuntu-latest
     timeout-minutes: 10
+    # Audit 10/12: issues: write (issue + PR comments go through the issues API); actions: write
+    # ONLY for re-running the promotion PR's ci-gate job; pull-requests stays read.
     permissions:
-      actions: read
+      actions: write
       contents: read
       issues: write
-      pull-requests: write
+      pull-requests: read
     steps:
       - name: Checkout the reporter (the pushed commit)
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4
@@ -2560,4 +2566,5 @@ jobs:
           SHA: ${{ github.sha }}
           RUN_ID: ${{ github.run_id }}
           RESULT: ${{ needs.ci-gate.result }}
+          RERUN_PROMOTION_GATE: '1'
         run: bash scripts/ci/report_dev_red.sh

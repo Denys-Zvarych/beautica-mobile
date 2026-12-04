@@ -4,7 +4,7 @@
 # same in the `parity-check` job and on a fixture.
 #
 #   parity_ledger.sh --host <dir> --emu <dir> [--repo <root>] [--out <ledger.json>]
-#                    [--emu-shards 8] [--host-shards 4] [--exclude <list>]
+#                    [--emu-shards 8] [--host-shards 2] [--exclude <list>]
 #
 #   --host   holds `host-verdict-<K>.json` files (find, any depth): tool/ci/host_verdict.sh output.
 #   --emu    holds `it-diag-shard-<K>/attempt-<N>/events.json` (the `integration-shard` artifacts);

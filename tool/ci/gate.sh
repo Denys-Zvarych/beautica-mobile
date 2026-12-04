@@ -67,7 +67,9 @@ if [ "$EXPECT_TESTS" = "true" ]; then
     if [ "$jres" != "success" ]; then echo "ci-gate RED: $j must be success (got $jres)"; fail=1; fi
   done
   if [ "$PLAN_MODE" = "full" ]; then
-    if [ "$cov" = "skipped" ] || [ "$cov" = "missing" ]; then
+    # `coverage` is no longer a ci-gate need (audit 3: its tail time delayed the verdict), so
+    # `missing` is the normal case; only an explicit skip is worth a note.
+    if [ "$cov" = "skipped" ]; then
       echo "::warning::coverage job was $cov in a full run (non-blocking)"
     fi
     for j in unit tz-sweeps goldens apk; do

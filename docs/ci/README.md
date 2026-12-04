@@ -28,13 +28,13 @@ points here with `# why: docs/ci/<topic>.md#<anchor>`.
 | `unit` | Unit tests (shard N) | plan | full, or selective with units | [unit](#job-unit) |
 | `tz-sweeps` | TZ sweep (zone) | plan | full, or selective with tz files | [tz-sweeps.md](tz-sweeps.md#job-tz-sweeps) |
 | `goldens` | Golden regression tests | plan | full, or selective with goldens | [goldens](#goldens-step) |
-| `apk` | Build APKs (variant) | plan, gates-fast | full, or a native-surface PR; draft PR = release leg only | [apk](#job-apk), [apk-pr-release-only](#apk-pr-release-only) |
+| `apk` | Build APKs (variant) | plan | full, or a native-surface PR; draft PR = release leg only | [apk](#job-apk), [apk-pr-release-only](#apk-pr-release-only) |
 | `coverage` | Coverage (merge shards) | plan, unit | whole-suite runs; non-blocking | [coverage](#job-coverage) |
 | `test` | Test & Build (aggregate) | unit, tz-sweeps, goldens, apk | always (bootstrap bridge) | [test](#job-test-aggregate) |
 | `tests-ran` | Tests actually ran | plan, unit, tz-sweeps, goldens | plan ok, mode != none | [tests-ran](#job-tests-ran) |
 | `integration` | Integration entry + selected flows (emulator) | plan | full (entry only), or selected flows | [emulator-integration.md](emulator-integration.md#job-integration) |
 | `integration-shard` | Integration shard K/8 (emulator) | plan, integration | entry = parts (full suite); `deferred` skips; shards balanced by measured seconds when `it_timings.json` exists, else by `testWidgets` count; each attempt keeps its filtered events in `it-diag-shard-K` (`IT_EVENTS_KEEP`) for the [refresh](emulator-integration.md#integration-shards-timings-refresh); bound rule per [D6](emulator-integration.md#integration-shards) | [emulator-integration.md](emulator-integration.md#integration-shards), [it-fanout](#it-fanout) |
-| `integration-host` | Integration host shard K/4 (fake clock, shadow) | plan, integration | entry = parts; a `ci-gate` need: gate.sh ignores it in shadow, demands `success` when `host_tier=required` (603 WP10); `continue-on-error` unless `host_tier=required` | [host-tier](#host-tier) |
+| `integration-host` | Integration host shard K/2 (fake clock, shadow) | plan, integration | entry = parts; a `ci-gate` need: gate.sh ignores it in shadow, demands `success` when `host_tier=required` (603 WP10); `continue-on-error` unless `host_tier=required` | [host-tier](#host-tier) |
 | `parity-check` | Parity ledger (host vs emulator) | plan, integration, integration-shard, integration-host | both tiers ran; non-blocking (`continue-on-error`) unless `host_tier=required`; not a `ci-gate` need | [parity-check](#parity-check) |
 | `integration-verify` | Integration tests (emulator) | plan, integration, integration-shard | integration ran | [emulator-integration.md](emulator-integration.md#integration-verdict) |
 | `integration-profile` | Integration profile drive (emulator) | none | dispatch, or `run-patrol` | [emulator-integration.md](emulator-integration.md#job-integration-profile) |
@@ -390,7 +390,7 @@ is RED: the parity test fails on CI instead of skipping.
 Test & build, split (phase 402 D1; was the single `test` job): `unit`,
 `tz-sweeps`, `goldens` and `apk` run in parallel, each `needs: plan`
 (run_all / the selection / `native`), each with the shared flutter-setup.
-`apk` also needs `gates-fast`, an ordering-only dependency (audit cycle 2 N2).
+`apk` needs `plan` only (the audit cycle 2 N2 `gates-fast` ordering edge was dropped, see [apk-needs-gates-fast](#apk-needs-gates-fast)).
 mode=none (docs-only) skips all but `apk`, which a native-surface PR still
 needs (phase 400 D4/D5).
 
@@ -452,15 +452,12 @@ events only: the debug leg never touches them.
 
 <a id="apk-needs-gates-fast"></a>
 
-### apk: ordering dependency on gates-fast (audit cycle 2 N2)
+### apk: no gates-fast edge (audit cycle 2 N2, dropped in PR #226 audit 2)
 
-Audit cycle 2 N2: `gates-fast` (checkout + greps, ~1 min) is a cheap
-ordering dependency. ~16 jobs start at once and the account caps
-concurrent runners at 20, so without it the off-critical-path APK legs
-compete with the unit shards for the first runners; with it they are
-claimed only after the unit shards (which need `plan`, ~2 min) are
-already running. `apk` stays required by ci-gate (gate.sh), and a failed
-gates-fast skips it, which is RED through gates-fast anyway.
+Audit cycle 2 N2 made `apk` wait for `gates-fast` (~1 min) so the off-critical-path APK legs would not take
+the first runners from the unit shards. That edge delayed the release APK for no gain, so `apk` now has
+`needs: [plan]` and starts with the other lanes. `apk` stays required by ci-gate (gate.sh). The anchor name is
+kept because the YAML `# why:` pointer references it.
 
 <a id="apk-environment"></a>
 
@@ -660,7 +657,8 @@ would otherwise leave a green PR: the gate turns that red. `skipped` jobs
 (patrol off, selective jobs with an empty list) are NOT failures, EXCEPT
 when EXPECT_TESTS=true: then `tests-ran`, `gates-fast` and `gates` must be
 success and, in a FULL run, so must unit / tz-sweeps / goldens / apk (phase
-402). `coverage` is non-blocking (audit F2): a failed one is a warning. The
+402). `coverage` is non-blocking (audit F2) and, since PR #226 audit 3, no longer a `ci-gate` need at all
+(its tail time delayed the verdict; it is still a visible job, and gate.sh warns if a failed one is present). The
 `test` aggregator exists only for an old base gate.sh and is not consulted
 by the new one. Phase 566 L7: `selector-tests` is ALWAYS required (its fast
 leg runs on every event; `selector_needed` only trims the e2e leg from its
@@ -854,9 +852,9 @@ resolves `selective`, narrowed to the `lib/` seeds; plus its guard script it is
 
 ### Host tier (phase 603 WP6, shadow)
 
-Job `integration-host`: 4 matrix shards of the FULL suite minus `tool/ci/host_exclude_flows.txt`, on the
+Job `integration-host`: 2 matrix shards (defined once as `matrix.shards`; the parity-check `--host-shards` literal is pinned equal by `workflow_wiring_test.dart`, because Actions cannot feed a matrix or a job name from `env`) of the FULL suite minus `tool/ci/host_exclude_flows.txt`, on the
 fake-clock binding (`--dart-define=E2E_BINDING=fake`), plain `flutter test` (no `-d`, no emulator).
-`gen_integration_entry.dart --shard K/4 --binding fake --exclude <list>` writes
+`gen_integration_entry.dart --shard K/N --binding fake --exclude <list>` writes
 `test_host/host_shard_K_test.dart` (git-ignored; outside `integration_test/` because
 `flutter test integration_test/...` force-inits the live binding). The aggregator fails closed when the
 binding is an `IntegrationTestWidgetsFlutterBinding`.
@@ -878,16 +876,16 @@ with a `# why:` line; it keeps running on the emulator.
 
 ### Emulator scope (phase 603 WP10, the flip)
 
-`plan.sh` output `emu_scope` (`full` | `narrow` | `skip`) decides what the 8-shard `integration-shard` run
-executes. It is **`narrow` or `skip` only** for a `pull_request` into `dev` (not a promotion) with
+`plan.sh` output `emu_scope` (`full` | `narrow`; `skip` is never emitted since PR #226 audit 14, the yaml / gate.sh tolerate it as dead-but-safe code) decides what the 8-shard `integration-shard` run
+executes. It is **`narrow` only** for a `pull_request` into `dev` (not a promotion) with
 `vars.CI_HOST_TIER == 'required'` (exact match), readable labels, a computed diff, and no `.github/**` /
-`tool/ci/**` change. Everything else is `full`: shadow (var unset), promotion, push to `dev` / `main`,
+`tool/ci/**` change, and no change under `integration_test/support/**`, `test/helpers/**` or
+`scripts/forbid_direct_it_binding.sh` (the test harness: audit 8). Everything else is `full`: shadow (var unset), promotion, push to `dev` / `main`,
 dispatch / nightly, other bases, merge-base failure, unreadable label input, unreadable or empty flow lists.
 
 | `emu_scope` | When | Emulator shards run |
 |---|---|---|
 | `narrow` | eligible PR, and (`host_exclude_flows.txt` non-empty OR `device=true`) | ONLY `device_smoke_flows.txt` + `host_exclude_flows.txt` (`gen_integration_entry.dart --shard K/8 --include <smoke> --include <exclude>`) |
-| `skip` | eligible PR, exclude list empty AND `device=false` | none (`integration-shard` skipped; `integration-verify` accepts it only for `skip`) |
 | `full` | all other cases; an empty value (old base planner) counts as `full` | the whole suite, as before |
 
 Decisions: the shard count stays 8 (the 603 estimate assumes it; the smoke list has >= 8 flows); the
@@ -949,8 +947,9 @@ eligible PR (`emu_scope` conditions in [emulator-scope](#emulator-scope)):
 |---|---|---|
 | `true` | any | `narrow`: smoke list + exclude list run |
 | `false` | non-empty | `narrow`: only the exclude list's flows plus the smoke list |
-| `false` | empty | `skip`: no emulator shards |
+| `false` | empty | `narrow`: the smoke list only (never `skip`, audit 14) |
 
+The flow lists are read from the base-commit copy under `trusted/tool/ci` when present (audit 15).
 (The smoke list `device_smoke_flows.txt` is part of every `narrow` run; `plan.sh` falls back to `full` if it
 is empty or unreadable.) `device` has no other consumer in `pr-validate.yml`; it is only forwarded as a job
 output. Pins: `scripts/test/plan_sh_test.sh`.

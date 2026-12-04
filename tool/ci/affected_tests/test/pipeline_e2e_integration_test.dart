@@ -161,7 +161,8 @@ void main() {
       bool shardsRun(String jobEntry) {
         expect(
           (jobs['integration-shard'] as YamlMap)['if'],
-          "needs.integration.outputs.entry == 'parts'",
+          "needs.integration.outputs.entry == 'parts' && "
+          "needs.plan.outputs.emu_scope != 'skip'",
         );
         return jobEntry == 'parts';
       }

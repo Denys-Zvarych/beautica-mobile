@@ -772,9 +772,11 @@ grep -qF "&& '-noop')" "$wf" && ! grep -qF "format('-noop-" "$wf" && echo "  PAS
 grep -qF "format('-{0}', github.run_id)" "$wf" && echo "  PASS  dispatch group is unique" || { echo "  FAIL  dispatch group"; rc=1; }
 # ci-gate must require every job (phase 402: the split jobs + the `test` bootstrap aggregator).
 gate_body="$(awk '/^  ci-gate:/{f=1} f' "$wf")"
-for j in plan gates-fast gates selector-tests unit tz-sweeps goldens apk coverage test tests-ran integration integration-profile patrol; do
+for j in plan gates-fast gates selector-tests unit tz-sweeps goldens apk test tests-ran integration integration-profile patrol; do
   grep -qE "^    needs: \[.*\b$j\b.*\]" <<<"$gate_body" && echo "  PASS  ci-gate needs $j" || { echo "  FAIL  ci-gate needs $j"; rc=1; }
 done
+# audit 3: `coverage` (continue-on-error, tail time) is NOT a ci-gate need.
+grep -qE "^    needs: \[.*\bcoverage\b.*\]" <<<"$(awk '/^  ci-gate:/{f=1} f' "$wf" | head -6)" && { echo "  FAIL  ci-gate must not need coverage"; rc=1; } || echo "  PASS  ci-gate does not need coverage"
 
 # mirror.sh (noop-label mirror mode): case_sel <name> <want id|""> <current> <json>
 mirror="$repo/tool/ci/mirror.sh"
@@ -1041,7 +1043,7 @@ pr603="EVENT_NAME=pull_request BASE_SHA=$b603 HEAD_SHA=$c1603"
 ok603 "(WP10) shadow (var unset), lib-only PR to dev -> full" "$(es603 "$tmp/excl603.txt" $pr603)" full
 ok603 "(WP10) required, lib-only PR to dev, exclude non-empty -> narrow" "$(es603 "$tmp/excl603.txt" $pr603 CI_HOST_TIER=required)" narrow
 ok603 "(WP10) required, Platform.isIOS lib PR (device=true) -> narrow" "$(es603 "$tmp/excl603.txt" EVENT_NAME=pull_request BASE_SHA="$c1603" HEAD_SHA="$c2603" CI_HOST_TIER=required)" narrow
-ok603 "(WP10) required, lib-only PR, exclude list EMPTY, device=false -> skip" "$(es603 "$tmp/excl603.empty" $pr603 CI_HOST_TIER=required)" skip
+ok603 "(audit 14) required, lib-only PR, exclude list EMPTY, device=false -> narrow (plan never emits skip)" "$(es603 "$tmp/excl603.empty" $pr603 CI_HOST_TIER=required)" narrow
 ok603 "(WP10) required, platform lib PR, exclude EMPTY (device=true) -> narrow" "$(es603 "$tmp/excl603.empty" EVENT_NAME=pull_request BASE_SHA="$c1603" HEAD_SHA="$c2603" CI_HOST_TIER=required)" narrow
 ok603 "(WP10) required, empty diff base (device unknown) -> full" "$(es603 "$tmp/excl603.txt" EVENT_NAME=pull_request BASE_SHA= HEAD_SHA="$c1603" CI_HOST_TIER=required)" full
 ok603 "(WP10) required, merge-base failure -> full" "$(es603 "$tmp/excl603.txt" $pr603 CI_HOST_TIER=required PLAN_FORCE_MERGE_BASE_FAIL=1)" full
@@ -1056,6 +1058,19 @@ ok603 "(WP10) required, exclude list unreadable -> full" "$(es603 "$tmp/nope603.
 ok603 "(WP10) required, smoke list empty -> full" "$(o603 emu_scope HOST_EXCLUDE_FILE="$tmp/excl603.txt" DEVICE_SMOKE_FILE="$tmp/smoke603.empty" LABELS= PR_BASE_REF=dev $pr603 CI_HOST_TIER=required)" full
 printf 'M\ttool/ci/host_exclude_flows.txt\n' >"$tmp/r603.toolci"
 ok603 "(WP10) required, PR touching tool/ci -> full (a PR cannot shrink its own run)" "$(es603 "$tmp/excl603.txt" EVENT_NAME=pull_request BASE_SHA="$b603" HEAD_SHA="$c1603" PLAN_CHANGES_FILE="$tmp/r603.toolci" CI_HOST_TIER=required)" full
+# audit 8: a change to the emulator/host test harness forces full (a PR cannot narrow its own harness run).
+for hp in integration_test/support/it_helpers.dart test/helpers/fake_clock.dart scripts/forbid_direct_it_binding.sh; do
+  printf 'M\t%s\n' "$hp" >"$tmp/r603.emu"
+  ok603 "(audit 8) required, PR touching $hp -> full" "$(es603 "$tmp/excl603.txt" EVENT_NAME=pull_request BASE_SHA="$b603" HEAD_SHA="$c1603" PLAN_CHANGES_FILE="$tmp/r603.emu" CI_HOST_TIER=required)" full
+done
+printf 'M\tintegration_test/other_flow_test.dart\n' >"$tmp/r603.emu"
+ok603 "(audit 8) required, PR touching an ordinary flow -> narrow (control)" "$(es603 "$tmp/excl603.txt" EVENT_NAME=pull_request BASE_SHA="$b603" HEAD_SHA="$c1603" PLAN_CHANGES_FILE="$tmp/r603.emu" CI_HOST_TIER=required)" narrow
+# audit 15: the flow lists default to the BASE copy under $GITHUB_WORKSPACE/trusted/tool/ci when it exists.
+mkdir -p "$tmp/ws603/trusted/tool/ci"
+: >"$tmp/ws603/trusted/tool/ci/host_exclude_flows.txt"; printf 'b_flow_test.dart\n' >"$tmp/ws603/trusted/tool/ci/device_smoke_flows.txt"
+ok603 "(audit 15) trusted smoke list present -> narrow without the HOST_EXCLUDE/DEVICE_SMOKE hooks" "$(o603 emu_scope GITHUB_WORKSPACE="$tmp/ws603" LABELS= PR_BASE_REF=dev PR_HEAD_REF=feat/x $pr603 CI_HOST_TIER=required)" narrow
+: >"$tmp/ws603/trusted/tool/ci/device_smoke_flows.txt"
+ok603 "(audit 15) trusted smoke list EMPTY wins over the PR tree copy -> full" "$(o603 emu_scope GITHUB_WORKSPACE="$tmp/ws603" LABELS= PR_BASE_REF=dev PR_HEAD_REF=feat/x $pr603 CI_HOST_TIER=required)" full
 ok603 "(WP10) CI_HOST_TIER=Required -> full" "$(es603 "$tmp/excl603.txt" $pr603 CI_HOST_TIER=Required)" full
 
 # md_escape: PR-controlled text must not reach the summary raw.
