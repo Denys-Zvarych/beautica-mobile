@@ -712,14 +712,17 @@ Central in every repository list: settings `pluginManagement` (moved to index 0)
 settings `dependencyResolutionManagement`, and every project's `buildscript` and
 `repositories` (init scripts run first, so the mirror precedes `google()` /
 `mavenCentral()`). `google()` is untouched. The mirror carries a content filter,
-`excludeGroupByRegex('androidx(\\..*)?|com\\.android(\\..*)?|com\\.google(\\..*)?|io\\.flutter(\\..*)?')`
-(bare and dotted groups), so Google-owned groups skip it and resolve from `google()`
-exactly as before; only non-Google artifacts use the mirror. CI only: `android/` build files are unchanged,
+`excludeGroupByRegex('androidx(\\..*)?|com\\.android(\\..*)?|com\\.google\\.android(\\..*)?|com\\.google\\.firebase(\\..*)?|com\\.google\\.gms(\\..*)?|com\\.google\\.testing\\.platform(\\..*)?|io\\.flutter(\\..*)?')`
+(bare and dotted groups), so only groups served by Google's repository (dl.google.com, derived
+from the resolved graph's `--info` log) skip it and resolve from `google()` exactly as before.
+It deliberately does NOT exclude all of `com.google`: guava, protobuf, `com.google.errorprone`
+etc. exist only on Maven Central and must use the mirror (the first 429 seen was
+`error_prone_annotations`). CI only: `android/` build files are unchanged,
 local builds never see it. Traps handled in the script: Flutter's included
 `flutter_tools/gradle` build is `FAIL_ON_PROJECT_REPOS` (mirror goes through the
 settings repositories only), and a settings file with no plugin repositories keeps its
 Plugin Portal fallback. Pinned by `workflow_wiring_gradle_retry_test.dart` (incl. the
-exclude filter naming `androidx`, `com.android`, `com.google`, `io.flutter`).
+exclude filter naming `androidx`, `com.android`, `com.google.android`, `com.google.firebase`, `com.google.gms`, `io.flutter`, and having no bare `com\.google(` catch-all).
 
 ## Phase 566: CI-minutes levers (on top of the planner)
 

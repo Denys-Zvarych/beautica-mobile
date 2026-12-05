@@ -27,16 +27,18 @@ runs:
         // Maven Central declarations. dl.google.com stays untouched.
         def mirrorUrl = 'https://maven-central.storage-download.googleapis.com/maven2/'
         // Every repository container gets the mirror at index 0 (structural, not
-        // dependent on init-script timing). Google-owned groups are excluded from
-        // the mirror so they still resolve from the Google repository exactly as before (the
-        // mirror at index 0 must not let Maven Central content win for them).
+        // dependent on init-script timing). Only groups served by Google's repository
+        // (dl.google.com) are excluded, so they still resolve from the Google repository exactly
+        // as before. NOT all of com.google: guava, protobuf, errorprone etc. live
+        // only on Maven Central and must use the mirror (they 429 otherwise).
         // Patterns match the bare group and every dotted sub-group.
         def prependMirror = { repos ->
+          if (repos.findByName('MavenCentralMirror') != null) return
           def mirror = repos.maven {
             name = 'MavenCentralMirror'
             url = mirrorUrl
             content {
-              excludeGroupByRegex('androidx(\\..*)?|com\\.android(\\..*)?|com\\.google(\\..*)?|io\\.flutter(\\..*)?')
+              excludeGroupByRegex('androidx(\\..*)?|com\\.android(\\..*)?|com\\.google\\.android(\\..*)?|com\\.google\\.firebase(\\..*)?|com\\.google\\.gms(\\..*)?|com\\.google\\.testing\\.platform(\\..*)?|io\\.flutter(\\..*)?')
             }
           }
           repos.remove(mirror)
@@ -46,6 +48,20 @@ runs:
         // included flutter_tools/gradle) falls back to the Gradle Plugin Portal;
         // adding a repo there would drop that fallback, so only prepend where
         // the build already declares repositories.
+        // The settings `plugins {}` block resolves the plugin classpath (AGP and its
+        // guava / errorprone / protobuf closure) while the settings script runs, BEFORE
+        // settingsEvaluated fires. So the mirror is also added the moment the first
+        // pluginManagement repository is declared (one-shot; idempotent by name).
+        beforeSettings { settings ->
+          def pluginRepos = settings.pluginManagement.repositories
+          def armed = true
+          pluginRepos.whenObjectAdded { r ->
+            if (armed && r.name != 'MavenCentralMirror') {
+              armed = false
+              prependMirror(pluginRepos)
+            }
+          }
+        }
         settingsEvaluated { settings ->
           if (!settings.pluginManagement.repositories.isEmpty()) {
             prependMirror(settings.pluginManagement.repositories)

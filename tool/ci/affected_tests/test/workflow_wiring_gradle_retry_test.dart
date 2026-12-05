@@ -114,11 +114,21 @@ void main() {
         for (final g in [
           'androidx',
           'com\\\\.android',
-          'com\\\\.google',
+          'com\\\\.google\\\\.android',
+          'com\\\\.google\\\\.firebase',
+          'com\\\\.google\\\\.gms',
           'io\\\\.flutter',
         ]) {
           expect(pattern, contains(g), reason: 'filter must exclude $g');
         }
+        // No bare com.google catch-all: guava, protobuf, errorprone ... exist only
+        // on Maven Central and must come from the mirror (429 hardening).
+        expect(
+          pattern,
+          isNot(contains('com\\\\.google(')),
+          reason: 'bare com.google catch-all sends Central-only artifacts '
+              'straight to repo.maven.apache.org',
+        );
         // google() stays untouched.
         expect(src, isNot(contains('google()')));
       },
