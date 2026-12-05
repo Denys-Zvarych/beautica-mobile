@@ -13,7 +13,8 @@
 # Second rule (audit 16): a flow file must not READ `E2E_BINDING` or call `fromEnvironment`
 # (it could no-op itself under the fake binding, and the narrow emulator scope would never catch
 # it). The switch is read only in `integration_test/support/**`. No allow-list: no flow reads either.
-# Comment lines (`//`, `/*`, `*`) are skipped. Aggregators (`all_tests*.dart`),
+# Audit 17: also banned in flow files: hasEnvironment, Platform.is*/Platform.environment, runtimeType, `is <X>Binding`
+# (each lets a flow detect the binding/platform and no-op itself). Comment lines (`//`, `/*`, `*`) are skipped. Aggregators (`all_tests*.dart`),
 # `perf/` and `support/` are out of scope: the rule covers flow files only.
 # Why: docs/mobile-phases/phase-603-ci-single-pr-delivery.md § Decision 2 (S8)
 #
@@ -43,13 +44,13 @@ scan() {
 check() {
   local root="$1" MATCHES READS
   MATCHES=$(scan "$root" 'IntegrationTestWidgetsFlutterBinding[[:space:]]*\.[[:space:]]*ensureInitialized')
-  READS=$(scan "$root" 'E2E_BINDING|fromEnvironment')
+  READS=$(scan "$root" 'E2E_BINDING|fromEnvironment|hasEnvironment|Platform\.(is|environment)|runtimeType|\bis +[A-Za-z_]*Binding')
   if [ -n "$MATCHES" ]; then
     echo 'Direct IntegrationTestWidgetsFlutterBinding.ensureInitialized() in a flow file — use ensureE2eBinding() (integration_test/support/app_harness.dart)'
     echo "$MATCHES"
   fi
   if [ -n "$READS" ]; then
-    echo 'E2E_BINDING / fromEnvironment read in a flow file — the binding switch is read only in integration_test/support/**'
+    echo 'E2E_BINDING / fromEnvironment / hasEnvironment / Platform.is* / runtimeType / `is *Binding` probe in a flow file — the binding switch is read only in integration_test/support/**'
     echo "$READS"
   fi
   [ -z "$MATCHES$READS" ]
@@ -86,7 +87,7 @@ if [ "${1:-}" = "--self-test" ]; then
   if ! check "$tmp" >/dev/null; then
     echo "SELF-TEST FAIL: clean tree flagged after cleanup" >&2; exit 1
   fi
-  for bad in "const k = String.fromEnvironment('X');" "final b = bool.fromEnvironment('E2E_BINDING');" "const e2e = 'E2E_BINDING';"; do
+  for bad in "const k = String.fromEnvironment('X');" "final b = bool.fromEnvironment('E2E_BINDING');" "const e2e = 'E2E_BINDING';" "final h = bool.hasEnvironment('X');" "if (Platform.isAndroid) return;" "final v = Platform.environment['X'];" "if (b.runtimeType.toString() == 'x') {}" "if (binding is LiveTestWidgetsFlutterBinding) {}"; do
     printf '%s\n' "void main() {}" "$bad" > "$tmp/integration_test/read_flow_test.dart"
     if check "$tmp" >/dev/null; then
       echo "SELF-TEST FAIL: binding-switch read not rejected: $bad" >&2; exit 1

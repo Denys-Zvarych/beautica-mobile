@@ -32,7 +32,8 @@ cat > "$tmp/gh" <<'STUB'
 #!/usr/bin/env bash
 echo "gh $*" >> "$STUB_LOG"
 case "$1 $2" in
-  "issue list") printf '%s' "${STUB_OPEN:-}" ;;
+  "issue list") # STUB_ISSUES_JSON = fixture run through the script's own --jq filter; else STUB_OPEN verbatim
+    if [ -n "${STUB_ISSUES_JSON:-}" ]; then jq -r "$(sed 's/.*--jq //' <<<"$*")" <<<"$STUB_ISSUES_JSON"; else printf '%s' "${STUB_OPEN:-}"; fi ;;
   "api repos/o/r/commits/dev" | "api repos/o/r/commits/main") printf '%s' "${STUB_HEAD:-}" ;;
   "api repos/o/r/actions/runs"*) # real jq over a fixture: the script's own filter is what is under test
     runs='[]'
@@ -169,6 +170,19 @@ r=$(run REPORT_KIND=parity RERUN_PROMOTION_GATE=1 STUB_PROMO_SHA=$P STUB_PROMO_R
 hasnt "Q1 never re-runs the promotion gate" "run rerun"
 r=$(run REPORT_KIND=parity RESULT=success STUB_OPEN=7 STUB_HEAD=$SHA)
 has "Q1 clean ledger closes the parity issue" "issue close 7"
+# Q3 (audit 17): in parity mode an issue that also carries ci-dev-red is never closed / edited.
+both='[{"number":7,"labels":[{"name":"ci-parity"},{"name":"ci-dev-red"}]},{"number":9,"labels":[{"name":"ci-parity"}]}]'
+r=$(run REPORT_KIND=parity RESULT=success STUB_ISSUES_JSON="$both" STUB_HEAD=$SHA)
+has "Q3 clean ledger closes the parity-only issue" "issue close 9"
+hasnt "Q3 clean ledger never closes the ci-dev-red issue" "issue close 7"
+hasnt "Q3 clean ledger never comments on the ci-dev-red issue" "issue comment 7"
+r=$(run REPORT_KIND=parity STUB_ISSUES_JSON='[{"number":7,"labels":[{"name":"ci-parity"},{"name":"ci-dev-red"}]}]')
+hasnt "Q3 mismatch never edits the ci-dev-red issue" "issue edit 7"
+has "Q3 mismatch with only a ci-dev-red twin opens a fresh parity issue" "issue create --repo o/r --title dev parity mismatch @ 0123456"
+r=$(run REPORT_KIND=parity PARITY_STATUS=unknown)
+has "Q4 crashed ledger (unknown) opens a labelled parity issue" "issue create --repo o/r --title dev parity ledger crashed (unknown) @ 0123456"
+has "Q4 crashed ledger uses the ci-parity label" "--label ci-parity"
+hasnt "Q4 crashed ledger never uses ci-dev-red" "--label ci-dev-red"
 r=$(run REPORT_KIND=parity BRANCH=main); { [ "$r" = 2 ] && [ ! -s "$tmp/calls" ]; } && pass "Q1 parity on main refused" || fail "Q1 parity on main ($r)"
 r=$(run REPORT_KIND=bogus); { [ "$r" = 2 ] && [ ! -s "$tmp/calls" ]; } && pass "Q1 bad kind refused" || fail "Q1 bad kind ($r)"
 # Q2: the workflow wires the reporter on dev pushes only, off the gate path.

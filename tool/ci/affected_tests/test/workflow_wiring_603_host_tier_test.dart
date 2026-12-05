@@ -514,6 +514,9 @@ void main() {
       expect(c, contains("github.event_name == 'push'"));
       expect(c, contains("github.ref == 'refs/heads/dev'"));
       expect(c, contains("needs.parity-check.outputs.status == 'mismatch'"));
+      // Audit 17: a crashed ledger step (empty status) is still reported, as `unknown`.
+      expect(c, contains("needs.parity-check.result == 'failure'"));
+      expect(c, contains("needs.parity-check.outputs.status == ''"));
       final n = j['needs'];
       expect(n is YamlList ? n.toList() : [n], ['parity-check']);
       final s = step(
@@ -525,6 +528,12 @@ void main() {
       expect(e['BRANCH'], 'dev');
       expect(e.containsKey('RERUN_PROMOTION_GATE'), isFalse);
       expect(s['run'], 'bash scripts/ci/report_dev_red.sh');
+      expect(e['PARITY_STATUS'].toString(), contains("'unknown'"));
+      expect(e['RESULT'].toString(), contains("== 'clean' && 'success'"));
+      // Audit 17: the Join step writes the verdict (incl. `void`) to the job summary.
+      final join = step('parity-check', 'Join the verdicts')['run'].toString();
+      expect(join, contains(r'>>"$GITHUB_STEP_SUMMARY"'));
+      expect(join, contains('Parity ledger status'));
       final pc = jobs['parity-check'] as YamlMap;
       expect(
         (pc['outputs'] as YamlMap)['status'],

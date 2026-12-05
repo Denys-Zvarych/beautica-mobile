@@ -880,7 +880,7 @@ with a `# why:` line; it keeps running on the emulator.
 executes. It is **`narrow` only** for a `pull_request` into `dev` (not a promotion) with
 `vars.CI_HOST_TIER` unset, empty or `required` (ON by default since 2026-12-05; `shadow` or any unknown value gives `full`), readable labels, a computed diff, and no `.github/**` /
 `tool/ci/**` change, and no change under `integration_test/support/**`, `test/helpers/**` or
-`scripts/forbid_direct_it_binding.sh` (the test harness: audit 8). It is **never narrow** when the diff touches a path the trusted `ci_paths_guard.sh` `is_forced` lists (`pubspec.lock`, `dart_test.yaml`, `build.yaml`, `analysis_options.yaml`, `test/flutter_test_config.dart`, `test/ci/*`, `test_driver/*`, `android/gradle/wrapper/*`, `android/gradle.properties`, top-level `scripts/*`; a version-only `pubspec.yaml` bump is exempt), or when `native=true` or `device=true` (those always get the full emulator scope). Everything else is `full`: shadow (`CI_HOST_TIER=shadow` or an unknown value), promotion, push to `dev` / `main`,
+`scripts/forbid_direct_it_binding.sh` (the test harness: audit 8), and no changed non-`_test.dart` Dart file anywhere under `test/**` or `integration_test/**` (a helper a flow imports, e.g. `test/features/*/support/fake_*.dart`: audit 17). It is **never narrow** when the diff touches a path the trusted `ci_paths_guard.sh` `is_forced` lists (`pubspec.lock`, `dart_test.yaml`, `build.yaml`, `analysis_options.yaml`, `test/flutter_test_config.dart`, `test/ci/*`, `test_driver/*`, `android/gradle/wrapper/*`, `android/gradle.properties`, top-level `scripts/*`; a version-only `pubspec.yaml` bump is exempt), or when `native=true` or `device=true` (those always get the full emulator scope). Everything else is `full`: shadow (`CI_HOST_TIER=shadow` or an unknown value), promotion, push to `dev` / `main`,
 dispatch / nightly, other bases, merge-base failure, unreadable label input, unreadable or empty flow lists.
 
 | `emu_scope` | When | Emulator shards run |
@@ -892,7 +892,7 @@ Decisions: the shard count stays 8 (the 603 estimate assumes it; the smoke list 
 `full-ci` label does not widen the emulator lane (the host tier already runs every non-excluded flow);
 `parity-check` is skipped on `narrow` (no emulator rows to join).
 
-`emu_extra_flows` (plan output, `narrow` only, empty otherwise): comma-joined basenames of the PR's added or changed `integration_test/<name>_test.dart` files (new name of a rename, never a deletion), read from the trusted merge-base diff and regex-validated twice (`plan.sh`, then the shard step). They join the narrow emulator run, so a flow edited to no-op under the fake binding still meets the real binding. `scripts/forbid_direct_it_binding.sh` additionally rejects `E2E_BINDING` / `fromEnvironment` reads in flow files outside `integration_test/support/**`.
+`emu_extra_flows` (plan output, `narrow` only, empty otherwise): comma-joined basenames of the PR's added or changed `integration_test/<name>_test.dart` files (new name of a rename, never a deletion), read from the trusted merge-base diff and regex-validated twice (`plan.sh`, then the shard step). They join the narrow emulator run, so a flow edited to no-op under the fake binding still meets the real binding. `scripts/forbid_direct_it_binding.sh` additionally rejects `E2E_BINDING` / `fromEnvironment` / `hasEnvironment` / `Platform.is*` / `Platform.environment` / `runtimeType` / `is *Binding` in top-level flow files (comments and `integration_test/support/**` exempt; audit 17).
 
 | `CI_HOST_TIER` | `host_tier` | `emu_scope` (PR to dev) | Host job |
 |---|---|---|---|
@@ -911,7 +911,7 @@ a promotion PR must be `full`. Pins: `workflow_wiring_603_host_tier_test.dart` g
 
 Job `parity-check` joins, per flow file, the host verdict with the emulator verdict of the SAME run
 (`tool/ci/parity_ledger.sh`: `match`, `excluded`, `emulator-infra`, `mismatch:<reason>`) and uploads
-`parity-ledger`. It is a **report only** everywhere (also on `dev` pushes): a mismatch prints a `::warning::` and the job summary, exits 0, and `report_dev_red.sh` never lists the job as a failing job. On a **push to `dev` only**, job `parity-report` (not a `ci-gate` need) runs `report_dev_red.sh` with `REPORT_KIND=parity`: a `mismatch` opens or updates ONE `ci-parity` issue, a `clean` ledger closes it; it never uses the `ci-dev-red` label, so it is non-blocking and can never feed the promotion gate. Real host / emulator test failures still go red. No 5-run window gates anything. `tool/ci/parity_report.sh --check <run-ids>` counts clean runs on the current parity
+`parity-ledger`. It is a **report only** everywhere (also on `dev` pushes): a mismatch prints a `::warning::` and the job summary, exits 0, and `report_dev_red.sh` never lists the job as a failing job. On a **push to `dev` only**, job `parity-report` (not a `ci-gate` need) runs `report_dev_red.sh` with `REPORT_KIND=parity`: a `mismatch` opens or updates ONE `ci-parity` issue, a `clean` ledger closes it; a crashed ledger step (empty status, job `failure`) is reported as `unknown` (title `dev parity ledger crashed (unknown)`), and the Join step writes every verdict (`clean` / `mismatch` / `void`) to the job summary; parity mode never edits or closes an issue that also carries `ci-dev-red`; it never uses the `ci-dev-red` label, so it is non-blocking and can never feed the promotion gate. Real host / emulator test failures still go red. No 5-run window gates anything. `tool/ci/parity_report.sh --check <run-ids>` counts clean runs on the current parity
 surface (window: 5 clean runs over >= 2 distinct UTC dates; see phase 603 § Parity surface) and writes `docs/ci/evidence/2026-12/parity-603.md`. Fixture tests:
 `bash scripts/test/parity_report_test.sh`.
 
@@ -941,7 +941,7 @@ repo-variable change, no PR and no revert.
 `plan.sh` emits `device` (`true` | `false`). It is `true` when ANY of these holds:
 
   * `native=true` (a native path changed; a promotion PR and a push to `dev` are always native);
-  * a changed `lib/**` file mentions `Platform.is`, `MethodChannel` or `EventChannel`, in the checked-out tree OR
+  * a changed `lib/**` file mentions `Platform.is`, `MethodChannel`, `EventChannel`, `fromEnvironment`, `hasEnvironment` or `E2E_BINDING`, in the checked-out tree OR
     at the diff base (so removing such a call still counts);
   * the diff is unknown: merge-base or diff failed (`device_unknown`, fail closed);
   * the event is neither `pull_request` nor `push` (dispatch / nightly: no computed diff, fail closed).

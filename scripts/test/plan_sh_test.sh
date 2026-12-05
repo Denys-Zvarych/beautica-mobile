@@ -1065,6 +1065,18 @@ for hp in integration_test/support/it_helpers.dart test/helpers/fake_clock.dart 
 done
 printf 'M\tintegration_test/other_flow_test.dart\n' >"$tmp/r603.emu"
 ok603 "(audit 8) required, PR touching an ordinary flow -> narrow (control)" "$(es603 "$tmp/excl603.txt" EVENT_NAME=pull_request BASE_SHA="$b603" HEAD_SHA="$c1603" PLAN_CHANGES_FILE="$tmp/r603.emu" CI_HOST_TIER=required)" narrow
+# audit 17 (item 1): a changed non-_test.dart helper under test/** or integration_test/** (a flow may import it
+# and no-op itself) forces full; a changed *_test.dart is still ordinary (control).
+for hp in test/features/moderation/support/fake_report_repository.dart test/features/x/support/y.dart integration_test/helpers/z.dart; do
+  printf 'M\t%s\n' "$hp" >"$tmp/r603.emu"
+  ok603 "(audit 17) required, PR touching helper $hp -> full" "$(es603 "$tmp/excl603.txt" EVENT_NAME=pull_request BASE_SHA="$b603" HEAD_SHA="$c1603" PLAN_CHANGES_FILE="$tmp/r603.emu" CI_HOST_TIER=required)" full
+done
+printf 'M\ttest/features/x/some_widget_test.dart\n' >"$tmp/r603.emu"
+ok603 "(audit 17) required, PR touching a plain unit test -> narrow (control)" "$(es603 "$tmp/excl603.txt" EVENT_NAME=pull_request BASE_SHA="$b603" HEAD_SHA="$c1603" PLAN_CHANGES_FILE="$tmp/r603.emu" CI_HOST_TIER=required)" narrow
+# audit 17 (item 1b): a lib/** fromEnvironment read sets device -> full.
+echo "const e = String.fromEnvironment('X');" >"$r603/lib/env.dart"; g603 add -A; g603 commit -qm C5; c5603="$(g603 rev-parse HEAD)"
+ok603 "(audit 17) PR adding a lib fromEnvironment read -> device true" "$(o603 device EVENT_NAME=pull_request BASE_SHA="$c4603" HEAD_SHA="$c5603")" true
+ok603 "(audit 17) required, PR adding a lib fromEnvironment read -> full" "$(es603 "$tmp/excl603.txt" EVENT_NAME=pull_request BASE_SHA="$c4603" HEAD_SHA="$c5603" CI_HOST_TIER=required)" full
 # audit 16 (item 2): every path the trusted guard's is_forced lists keeps the emulator scope FULL.
 for fp in pubspec.lock dart_test.yaml build.yaml analysis_options.yaml test/flutter_test_config.dart test/ci/dst_rail_ci_coverage_test.dart test_driver/integration_driver.dart android/gradle/wrapper/gradle-wrapper.properties android/gradle.properties scripts/forbid_fixed_wait.sh; do
   printf 'M\t%s\n' "$fp" >"$tmp/r603.forced"

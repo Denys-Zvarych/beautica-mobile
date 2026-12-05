@@ -181,6 +181,10 @@ is_e2e_leg_input() {
 is_emu_input() {
   case "$1" in
     integration_test/support/* | test/helpers/* | scripts/forbid_direct_it_binding.sh) return 0 ;;
+    # Audit 17: any non-`_test.dart` Dart file under test/** or integration_test/** is a helper a
+    # flow may import (fakes, support): editing one can no-op a flow without touching the flow file.
+    test/*_test.dart | integration_test/*_test.dart) return 1 ;;
+    test/*.dart | integration_test/*.dart) return 0 ;;
   esac
   return 1
 }
@@ -206,7 +210,7 @@ device_hit=0
 emu_extra=()
 platform_touch() {
   case "$1" in lib/*) ;; *) return 1 ;; esac
-  local re='Platform\.is|MethodChannel|EventChannel'
+  local re='Platform\.is|MethodChannel|EventChannel|fromEnvironment|hasEnvironment|E2E_BINDING'
   if [ -f "$1" ] && grep -qE "$re" -- "$1" 2>/dev/null; then return 0; fi
   if [ -n "${2:-}" ] && [ "$2" != fixture ] &&
      git show "$2:$1" 2>/dev/null | grep -qE "$re"; then return 0; fi

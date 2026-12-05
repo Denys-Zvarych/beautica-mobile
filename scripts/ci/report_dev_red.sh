@@ -57,7 +57,12 @@ short="${SHA:0:7}"
 run_url="https://github.com/$REPO/actions/runs/$RUN_ID"
 
 # Open issues carrying the branch label, space-separated numbers (may be empty).
-open_issues="$("$GH" issue list --repo "$REPO" --label "$label" --state open --json number --jq 'map(.number) | join(" ")')"
+# Parity mode (audit 17): an issue that ALSO carries `ci-dev-red` is the promotion-blocking one - never touch it.
+if [ "$REPORT_KIND" = parity ]; then
+  open_issues="$("$GH" issue list --repo "$REPO" --label "$label" --state open --json number,labels --jq 'map(select(([.labels[].name] | index("ci-dev-red")) | not) | .number) | join(" ")')"
+else
+  open_issues="$("$GH" issue list --repo "$REPO" --label "$label" --state open --json number --jq 'map(.number) | join(" ")')"
+fi
 
 if [ "$RESULT" = success ]; then
   # A green result only proves the branch is green if it is for the branch's CURRENT head: a stale
@@ -79,7 +84,11 @@ fi
 if [ "$REPORT_KIND" = parity ]; then
   # Host-vs-emulator mismatch: one non-blocking issue, updated in place. No culprit PR, no gate re-run.
   title="dev parity mismatch @ $short"
-  body="$(printf 'The host-vs-emulator parity ledger found a mismatch at `%s` on `%s`.\n\nRun: %s\n\nOpen the `Parity ledger` job summary and the `parity-ledger` artifact. Report only: this never blocks the promotion gate. It closes itself on the next clean ledger on `%s`.' \
+  what="found a mismatch"
+  if [ "${PARITY_STATUS:-}" = unknown ]; then
+    title="dev parity ledger crashed (unknown) @ $short"; what="crashed (status unknown)"
+  fi
+  body="$(printf 'The host-vs-emulator parity ledger '"$what"' at `%s` on `%s`.\n\nRun: %s\n\nOpen the `Parity ledger` job summary and the `parity-ledger` artifact. Report only: this never blocks the promotion gate. It closes itself on the next clean ledger on `%s`.' \
     "$short" "$BRANCH" "$run_url" "$BRANCH")"
   "$GH" label create "$label" --repo "$REPO" --force --color FBCA04 --description "Host vs emulator parity mismatch on $BRANCH (report only)" >/dev/null
   first="$(printf '%s' "$open_issues" | awk '{print $1}')"
