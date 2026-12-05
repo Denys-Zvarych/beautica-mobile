@@ -31,14 +31,18 @@ runs:
         // (dl.google.com) are excluded, so they still resolve from the Google repository exactly
         // as before. NOT all of com.google: guava, protobuf, errorprone etc. live
         // only on Maven Central and must use the mirror (they 429 otherwise).
-        // Patterns match the bare group and every dotted sub-group.
+        // Patterns match the bare group and every dotted sub-group, EXCEPT
+        // com.google.android: only its dotted sub-groups (.gms, .material, .play, ...)
+        // are Google-repo-only. The bare group holds com.google.android:annotations
+        // (AGP -> grpc-core) and :android, which live ONLY on Maven Central, so it
+        // must use the mirror (excluding it hit Central directly and failed on 429).
         def prependMirror = { repos ->
           if (repos.findByName('MavenCentralMirror') != null) return
           def mirror = repos.maven {
             name = 'MavenCentralMirror'
             url = mirrorUrl
             content {
-              excludeGroupByRegex('androidx(\\..*)?|com\\.android(\\..*)?|com\\.google\\.android(\\..*)?|com\\.google\\.firebase(\\..*)?|com\\.google\\.gms(\\..*)?|com\\.google\\.testing\\.platform(\\..*)?|io\\.flutter(\\..*)?')
+              excludeGroupByRegex('androidx(\\..*)?|com\\.android(\\..*)?|com\\.google\\.android\\..*|com\\.google\\.firebase(\\..*)?|com\\.google\\.gms(\\..*)?|com\\.google\\.testing\\.platform(\\..*)?|io\\.flutter(\\..*)?')
             }
           }
           repos.remove(mirror)
