@@ -2090,6 +2090,10 @@ jobs:
         shell: bash
         # No step-level continue-on-error: a ledger crash shows as a red step; the JOB-level one keeps it non-blocking.
         run: |
+          # Crash sentinel: the job-level continue-on-error makes a failed job report `success`, so the reporter
+          # keys on this output. A normal write below overwrites it (last write wins); a crash leaves `unknown`.
+          echo "status=unknown" >>"$GITHUB_OUTPUT"
+          trap 'rc=$?; [ "$rc" -eq 0 ] || echo "Parity ledger status: \`unknown\` (ledger step crashed)" >>"$GITHUB_STEP_SUMMARY"' EXIT
           mkdir -p "$RUNNER_TEMP/parity/host" "$RUNNER_TEMP/parity/emu"
           bash tool/ci/parity_ledger.sh --host "$RUNNER_TEMP/parity/host" --emu "$RUNNER_TEMP/parity/emu" \
             --repo "$GITHUB_WORKSPACE" --out "$RUNNER_TEMP/parity/ledger.json" --emu-shards 8 --host-shards 2
@@ -2610,7 +2614,7 @@ jobs:
   parity-report:
     name: Report parity mismatch
     needs: [parity-check]
-    if: ${{ always() && github.event_name == 'push' && github.ref == 'refs/heads/dev' && (needs.parity-check.outputs.status == 'mismatch' || needs.parity-check.outputs.status == 'clean' || (needs.parity-check.result == 'failure' && needs.parity-check.outputs.status == '')) }}
+    if: ${{ always() && github.event_name == 'push' && github.ref == 'refs/heads/dev' && (needs.parity-check.outputs.status == 'mismatch' || needs.parity-check.outputs.status == 'clean' || needs.parity-check.outputs.status == 'unknown') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -2633,7 +2637,7 @@ jobs:
           REPORT_KIND: parity
           SHA: ${{ github.sha }}
           RUN_ID: ${{ github.run_id }}
-          # Audit 17: a crashed ledger step leaves status empty -> reported as `unknown` (failure, non-blocking).
+          # Audit 17: a crashed ledger step leaves the `unknown` sentinel -> reported as a failure (non-blocking).
           RESULT: ${{ needs.parity-check.outputs.status == 'clean' && 'success' || 'failure' }}
-          PARITY_STATUS: ${{ needs.parity-check.outputs.status == '' && 'unknown' || needs.parity-check.outputs.status }}
+          PARITY_STATUS: ${{ needs.parity-check.outputs.status }}
         run: bash scripts/ci/report_dev_red.sh

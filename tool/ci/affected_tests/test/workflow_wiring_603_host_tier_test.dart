@@ -514,9 +514,10 @@ void main() {
       expect(c, contains("github.event_name == 'push'"));
       expect(c, contains("github.ref == 'refs/heads/dev'"));
       expect(c, contains("needs.parity-check.outputs.status == 'mismatch'"));
-      // Audit 17: a crashed ledger step (empty status) is still reported, as `unknown`.
-      expect(c, contains("needs.parity-check.result == 'failure'"));
-      expect(c, contains("needs.parity-check.outputs.status == ''"));
+      // Audit 17: a crashed ledger step leaves the `unknown` sentinel and is still reported. The job-level
+      // continue-on-error makes a failed job report `success`, so the `result == 'failure'` clause never fires.
+      expect(c, contains("needs.parity-check.outputs.status == 'unknown'"));
+      expect(c, isNot(contains("needs.parity-check.result")));
       final n = j['needs'];
       expect(n is YamlList ? n.toList() : [n], ['parity-check']);
       final s = step(
@@ -528,11 +529,19 @@ void main() {
       expect(e['BRANCH'], 'dev');
       expect(e.containsKey('RERUN_PROMOTION_GATE'), isFalse);
       expect(s['run'], 'bash scripts/ci/report_dev_red.sh');
-      expect(e['PARITY_STATUS'].toString(), contains("'unknown'"));
+      expect(e['PARITY_STATUS'].toString(), contains('outputs.status'));
       expect(e['RESULT'].toString(), contains("== 'clean' && 'success'"));
       // Audit 17: the Join step writes the verdict (incl. `void`) to the job summary.
       final join = step('parity-check', 'Join the verdicts')['run'].toString();
       expect(join, contains(r'>>"$GITHUB_STEP_SUMMARY"'));
+      // The crash sentinel is the FIRST write to $GITHUB_OUTPUT, before the ledger runs; a trap summarises a crash.
+      final sentinel = join.indexOf(
+        r'echo "status=unknown" >>"$GITHUB_OUTPUT"',
+      );
+      expect(sentinel, isNonNegative);
+      expect(sentinel, lessThan(join.indexOf('parity_ledger.sh')));
+      expect(sentinel, lessThan(join.indexOf(r'echo "status=$status"')));
+      expect(join, contains('trap '));
       expect(join, contains('Parity ledger status'));
       final pc = jobs['parity-check'] as YamlMap;
       expect(

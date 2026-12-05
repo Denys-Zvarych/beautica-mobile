@@ -210,7 +210,7 @@ device_hit=0
 emu_extra=()
 platform_touch() {
   case "$1" in lib/*) ;; *) return 1 ;; esac
-  local re='Platform\.is|MethodChannel|EventChannel|fromEnvironment|hasEnvironment|E2E_BINDING'
+  local re='Platform\.(is|environment)|MethodChannel|EventChannel|fromEnvironment|hasEnvironment|E2E_BINDING'
   if [ -f "$1" ] && grep -qE "$re" -- "$1" 2>/dev/null; then return 0; fi
   if [ -n "${2:-}" ] && [ "$2" != fixture ] &&
      git show "$2:$1" 2>/dev/null | grep -qE "$re"; then return 0; fi

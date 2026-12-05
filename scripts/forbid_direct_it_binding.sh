@@ -44,7 +44,7 @@ scan() {
 check() {
   local root="$1" MATCHES READS
   MATCHES=$(scan "$root" 'IntegrationTestWidgetsFlutterBinding[[:space:]]*\.[[:space:]]*ensureInitialized')
-  READS=$(scan "$root" 'E2E_BINDING|fromEnvironment|hasEnvironment|Platform\.(is|environment)|runtimeType|\bis +[A-Za-z_]*Binding')
+  READS=$(scan "$root" 'E2E_BINDING|fromEnvironment|hasEnvironment|Platform\.(is|environment)|runtimeType|\bis!? +([A-Za-z_]+\.)?[A-Za-z_]*Binding')
   if [ -n "$MATCHES" ]; then
     echo 'Direct IntegrationTestWidgetsFlutterBinding.ensureInitialized() in a flow file — use ensureE2eBinding() (integration_test/support/app_harness.dart)'
     echo "$MATCHES"
@@ -87,7 +87,7 @@ if [ "${1:-}" = "--self-test" ]; then
   if ! check "$tmp" >/dev/null; then
     echo "SELF-TEST FAIL: clean tree flagged after cleanup" >&2; exit 1
   fi
-  for bad in "const k = String.fromEnvironment('X');" "final b = bool.fromEnvironment('E2E_BINDING');" "const e2e = 'E2E_BINDING';" "final h = bool.hasEnvironment('X');" "if (Platform.isAndroid) return;" "final v = Platform.environment['X'];" "if (b.runtimeType.toString() == 'x') {}" "if (binding is LiveTestWidgetsFlutterBinding) {}"; do
+  for bad in "const k = String.fromEnvironment('X');" "final b = bool.fromEnvironment('E2E_BINDING');" "const e2e = 'E2E_BINDING';" "final h = bool.hasEnvironment('X');" "if (Platform.isAndroid) return;" "final v = Platform.environment['X'];" "if (b.runtimeType.toString() == 'x') {}" "if (binding is LiveTestWidgetsFlutterBinding) {}" "if (b is! IntegrationTestWidgetsFlutterBinding) {}" "if (b is it.XBinding) {}"; do
     printf '%s\n' "void main() {}" "$bad" > "$tmp/integration_test/read_flow_test.dart"
     if check "$tmp" >/dev/null; then
       echo "SELF-TEST FAIL: binding-switch read not rejected: $bad" >&2; exit 1
