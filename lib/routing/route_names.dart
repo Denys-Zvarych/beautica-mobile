@@ -1353,6 +1353,13 @@ abstract final class RouteNames {
   //   • 15.4 — per-date override sheet (day pencil / + Додати час / + Time Off)
   //   • 15.5 — copy/propagate range surface
   static const String scheduleDayOverride = '/schedule/day';
+
+  /// Phase 608 — «Вільні години»: pick days and share the free-hours picture.
+  /// Under `/schedule`, so the INDEPENDENT_MASTER-only gate in
+  /// `auth_redirect.dart` already covers it. A literal sibling of
+  /// [scheduleWeeklyEditor] — no dynamic `/schedule/:x` route exists to shadow
+  /// it.
+  static const String scheduleFreeHours = '/schedule/free-hours';
   static const String schedulePropagate = '/schedule/copy';
 
   // ─── M509 — «Клієнти» tab (provider client list, CLI-46 / CLI-47) ────────

@@ -24,6 +24,7 @@ import 'package:beautica_mobile/core/widgets/neumorphic.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/shared/formatters/api_date.dart';
 import 'package:beautica_mobile/shared/time/kyiv_day.dart';
+import 'package:beautica_mobile/shared/widgets/day_count_marker.dart';
 
 import '../../domain/booking.dart';
 import '../../domain/booking_status.dart';
@@ -397,15 +398,6 @@ class _StripDay extends StatelessWidget {
     decorationColor: BrandColors.accent,
     decorationThickness: 1.5,
   );
-  static final TextStyle _countPast = VelvetText.weekCount.copyWith(
-    color: BrandColors.weekendMuted,
-    height: 1.1,
-  );
-  static final TextStyle _countUpcoming = VelvetText.weekCount.copyWith(
-    color: BrandColors.accentDeep,
-    height: 1.1,
-  );
-
   String get _semantics {
     final List<String> parts = <String>[
       l10n.masterBookingsDaySemantics(weekday, date.day),
@@ -469,26 +461,11 @@ class _StripDay extends StatelessWidget {
     );
   }
 
-  Widget _mark() {
-    if (isDayOff) {
-      // Hollow ring = no working hours (the grid's hatched column).
-      return Container(
-        key: weekStripDayOffKey(date),
-        width: 6,
-        height: 6,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          border: Border.all(color: BrandColors.faint, width: 1.2),
-        ),
-      );
-    }
-    if (count == 0) return const SizedBox.shrink();
-    return Text(
-      '$count',
-      key: weekStripCountKey(date),
-      maxLines: 1,
-      softWrap: false,
-      style: isPast ? _countPast : _countUpcoming,
-    );
-  }
+  Widget _mark() => DayCountMarker(
+    count: count,
+    dayOff: isDayOff,
+    isPast: isPast,
+    countKey: weekStripCountKey(date),
+    dayOffKey: weekStripDayOffKey(date),
+  );
 }

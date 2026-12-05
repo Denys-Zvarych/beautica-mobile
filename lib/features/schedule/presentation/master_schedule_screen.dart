@@ -52,6 +52,8 @@ import 'package:beautica_mobile/shared/time/kyiv_day.dart';
 import 'package:beautica_mobile/shared/widgets/velvet_bottom_nav_bar.dart';
 import 'package:beautica_mobile/shared/widgets/velvet_top_bar.dart';
 
+import 'package:beautica_mobile/features/free_hours/application/free_hours_providers.dart';
+
 import '../application/own_schedule_scope.dart';
 import '../domain/schedule_model.dart';
 import '../domain/schedule_scope.dart';
@@ -106,6 +108,9 @@ class MasterScheduleScreen extends ConsumerStatefulWidget {
   /// Test contract for the top bar's back button (rule C — keys on every
   /// interactable). A key only; renders byte-identically.
   static const Key backKey = Key('master-schedule-back');
+
+  /// Phase 608 — the «Вільні години» share icon in the top bar.
+  static const Key freeHoursKey = Key('master-schedule-free-hours');
 
   /// Additive (Phase 312) — `null` (every pre-existing call site: `/schedule`
   /// for an INDEPENDENT_MASTER, `/staff/schedule` for a SALON_MASTER's
@@ -670,6 +675,14 @@ class _MasterScheduleScreenState extends ConsumerState<MasterScheduleScreen>
     // comment for the full measurement.
     final UserRole? role = ref.watch(authProvider.select(authUserRoleOrNull));
     final bool isSalonMaster = role == UserRole.salonMaster;
+    // Phase 608 (A6, GST-91) — the «Вільні години» share icon slot: reserved
+    // on the signed-in INDEPENDENT_MASTER's OWN schedule (`widget.scope ==
+    // null`; an owner/admin viewing a staff schedule passes a scope). The
+    // slot depends only on role + scope, so the title layout never reflows;
+    // whether the ICON shows (link active and bookable) is watched by the
+    // small [Consumer] below, so only that slot rebuilds when it resolves.
+    final bool freeHoursSlot =
+        widget.scope == null && role == UserRole.independentMaster;
     final String profileRoute = role != null
         ? roleHomePath(role)
         : RouteNames.masterProfile;
@@ -736,6 +749,26 @@ class _MasterScheduleScreenState extends ConsumerState<MasterScheduleScreen>
           children: <Widget>[
             VelvetTopBar(
               title: l10n.scheduleTitle,
+              // Phase 608 — only with the share icon: the title keeps its
+              // whole width. Without it the bar is byte-identical.
+              fitWholeTitle: freeHoursSlot,
+              trailing: freeHoursSlot
+                  ? Consumer(
+                      builder: (BuildContext context, WidgetRef ref, _) =>
+                          ref.watch(freeHoursEntryVisibleProvider)
+                          ? NeumorphicIconButton(
+                              key: MasterScheduleScreen.freeHoursKey,
+                              icon: Icons.ios_share_rounded,
+                              semanticLabel: l10n.freeHoursEntrySemantic,
+                              onTap: () => context.pushOnce(
+                                RouteNames.scheduleFreeHours,
+                              ),
+                            )
+                          : const SizedBox.square(
+                              dimension: NeumorphicIconButton.extent,
+                            ),
+                    )
+                  : null,
               backKey: MasterScheduleScreen.backKey,
               backSemanticLabel:
                   widget.backSemanticLabel ?? l10n.registerBackStep,

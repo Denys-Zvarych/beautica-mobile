@@ -1,0 +1,90 @@
+// Phase 608 — the card's time-grid fit (pure port of the preview's `_Fit`).
+
+import 'package:beautica_mobile/features/free_hours/domain/free_hours_card_fit.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+// The design space's time area: 320 − 16·2 wide; tall enough for the headline
+// block, the wordmark and the gaps removed from 400 (a realistic ~270).
+const double _w =
+    kFreeHoursDesignWidth - kFreeHoursPadLeft - kFreeHoursPadRight;
+const double _h = 270;
+
+/// «00:00» is ~34 wide at 14 and shrinks linearly with the font (+8 padding).
+double _measure(double font) => font * 2.4 + 8;
+
+FreeHoursCardFit _fit(List<int> counts, {double h = _h}) =>
+    FreeHoursCardFit.compute(counts, _w, h, _measure);
+
+void main() {
+  test('6 times on one day → 4 columns at font 14, nothing capped', () {
+    final FreeHoursCardFit f = _fit(<int>[6]);
+    expect(f.cols, 4);
+    expect(f.font, kFreeHoursTimeFontMax);
+    expect(f.caps, isNull);
+  });
+
+  test('a denser day widens the grid (5 columns) before shrinking the font', () {
+    // 4 days × 5 times: two rows each at 4 columns is too tall, one row each at
+    // 5 columns fits at the full font.
+    final FreeHoursCardFit f = _fit(<int>[5, 5, 5, 5]);
+    expect(f.cols, 5);
+    expect(f.font, kFreeHoursTimeFontMax);
+    expect(f.heightFor(<int>[5, 5, 5, 5]), lessThanOrEqualTo(_h));
+  });
+
+  test('the font never goes below the floor', () {
+    for (final List<int> counts in <List<int>>[
+      <int>[30],
+      <int>[20, 20, 20, 20],
+      <int>[40, 1, 40, 1],
+    ]) {
+      expect(_fit(counts).font, greaterThanOrEqualTo(kFreeHoursTimeFontFloor));
+    }
+  });
+
+  test('4 dense days at the floor → «+ ще N» with N = the times not drawn', () {
+    final List<int> counts = <int>[24, 24, 24, 24];
+    final FreeHoursCardFit f = _fit(counts);
+    expect(f.font, kFreeHoursTimeFontFloor);
+    expect(f.caps, isNotNull);
+
+    final List<String> times = <String>[
+      for (int i = 0; i < 24; i++)
+        '${(9 + i ~/ 2).toString().padLeft(2, '0')}:${i.isEven ? '00' : '30'}',
+    ];
+    final FreeHoursDayTimes day = f.visibleTimes(0, times);
+    expect(day.hidden, greaterThan(0));
+    // The cap counts the «+ ще N» chip itself: shown + 1 chip == cap.
+    expect(day.shown.length + 1, f.caps![0]);
+    // N is everything not drawn as a time chip.
+    expect(day.hidden, times.length - day.shown.length);
+    expect(f.heightFor(counts), lessThanOrEqualTo(_h));
+  });
+
+  test('a day that fits its cap shows every time and hides none', () {
+    final FreeHoursCardFit f = _fit(<int>[24, 24, 24, 24]);
+    final FreeHoursDayTimes day = f.visibleTimes(0, <String>['09:00', '09:30']);
+    expect(day.shown, <String>['09:00', '09:30']);
+    expect(day.hidden, 0);
+  });
+
+  test('removed times are simply not passed in: fewer times relax the fit', () {
+    final FreeHoursCardFit dense = _fit(<int>[24, 24, 24, 24]);
+    final FreeHoursCardFit relaxed = _fit(<int>[6, 6, 6, 6]);
+    expect(relaxed.font, greaterThanOrEqualTo(dense.font));
+    expect(relaxed.caps, isNull);
+  });
+
+  test('derived metrics follow the preview formulas', () {
+    const FreeHoursCardFit f = FreeHoursCardFit(cols: 4, gap: 8, font: 14);
+    expect(f.chipH, 34); // (14 × 2.4).round()
+    expect(f.headerFont, 14);
+    expect(f.headerH, 23);
+    expect(f.dayGap, 12);
+    const FreeHoursCardFit small = FreeHoursCardFit(cols: 6, gap: 5, font: 12);
+    expect(small.chipH, 29);
+    expect(small.headerFont, 12);
+    expect(small.dayGap, 8);
+    expect(f.chipWidth(288), (288 - 8 * 3) / 4);
+  });
+}

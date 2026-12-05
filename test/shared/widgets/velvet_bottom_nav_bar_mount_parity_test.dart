@@ -86,6 +86,8 @@ import 'package:beautica_mobile/shared/widgets/velvet_bottom_nav_bar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import '../../helpers/no_free_hours_entry.dart';
 import 'package:mocktail/mocktail.dart';
 
 import '../../helpers/no_unread_notifications.dart';
@@ -170,17 +172,19 @@ Future<void> _pumpWithBottomInset(
       // global count to zero so its real notifier starts no poll timer.
       // Setup-hint dots (2026-10-30) pinned off: the real schedule/catalogue
       // reads would leave 5-min cache timers pending.
-      overrides: withDefaultNoUnread(<Object>[
-        masterNavSetupHintsProvider.overrideWithValue(
-          BookingLinkSetupHints.none,
-        ),
-        // «Записи» pending-actions badge (2026-11-05) pinned to zero: the real
-        // count would issue a Dio request whose timer outlives the tree.
-        pendingBookingActionsCountProvider.overrideWith(
-          (ref, scope) async => 0,
-        ),
-        ...overrides,
-      ]).cast(),
+      overrides: withDefaultNoFreeHoursEntry(
+        withDefaultNoUnread(<Object>[
+          masterNavSetupHintsProvider.overrideWithValue(
+            BookingLinkSetupHints.none,
+          ),
+          // «Записи» pending-actions badge (2026-11-05) pinned to zero: the real
+          // count would issue a Dio request whose timer outlives the tree.
+          pendingBookingActionsCountProvider.overrideWith(
+            (ref, scope) async => 0,
+          ),
+          ...overrides,
+        ]),
+      ).cast(),
       child: MaterialApp(
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,

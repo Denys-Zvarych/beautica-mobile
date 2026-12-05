@@ -33,6 +33,16 @@ abstract interface class ShareService {
   /// Opens the native share sheet with [text]; [subject] is used by targets
   /// that have one (e-mail).
   Future<ShareOutcome> shareText(String text, {String? subject});
+
+  /// Phase 608 — opens the native share sheet with [files] (e.g. a rendered
+  /// PNG written to one fixed temp path and passed as `XFile(path)`) and an
+  /// optional [text] caption. Never
+  /// throws, same contract as [shareText].
+  Future<ShareOutcome> shareFiles(
+    List<XFile> files, {
+    String? text,
+    String? subject,
+  });
 }
 
 final class PlatformShareService implements ShareService {
@@ -42,11 +52,19 @@ final class PlatformShareService implements ShareService {
   final SharePlus _sharePlus;
 
   @override
-  Future<ShareOutcome> shareText(String text, {String? subject}) async {
+  Future<ShareOutcome> shareText(String text, {String? subject}) =>
+      _share(ShareParams(text: text, subject: subject));
+
+  @override
+  Future<ShareOutcome> shareFiles(
+    List<XFile> files, {
+    String? text,
+    String? subject,
+  }) => _share(ShareParams(files: files, text: text, subject: subject));
+
+  Future<ShareOutcome> _share(ShareParams params) async {
     try {
-      final ShareResult result = await _sharePlus.share(
-        ShareParams(text: text, subject: subject),
-      );
+      final ShareResult result = await _sharePlus.share(params);
       return switch (result.status) {
         ShareResultStatus.success => ShareOutcome.shared,
         ShareResultStatus.dismissed => ShareOutcome.dismissed,

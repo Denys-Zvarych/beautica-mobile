@@ -122,6 +122,7 @@ import '../features/home/presentation/client_location_edit_screen.dart';
 import '../features/home/presentation/client_personal_info_edit_screen.dart';
 import '../features/home/presentation/client_settings_hub_screen.dart';
 import '../features/favorites/presentation/favorites_screen.dart';
+import '../features/free_hours/presentation/free_hours_screen.dart';
 import '../features/moderation/presentation/blocked_clients_screen.dart';
 import '../features/home/presentation/home_hub_screen.dart';
 import '../features/passport/presentation/passport_screen.dart';
@@ -3660,6 +3661,13 @@ GoRouter appRouter(Ref ref) {
           }
           return MasterScheduleScreen(initialDate: initialDate);
         },
+      ),
+      // Phase 608 — «Вільні години» (share the free-hours picture). Reached
+      // from the share icon in «Графік роботи»'s top bar; `builder:` so the
+      // left-edge swipe-back works like the sibling pushed routes.
+      GoRoute(
+        path: RouteNames.scheduleFreeHours,
+        builder: (context, state) => const FreeHoursScreen(),
       ),
       // Phase 15.5 — the REAL weekly-template editor («Робочі дні та години»),
       // graduating the Phase 15.2 [WeeklyTemplateEditorStubScreen] at the same

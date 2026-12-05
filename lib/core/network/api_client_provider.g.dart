@@ -536,6 +536,67 @@ final class BookingLinksApiProvider
 
 String _$bookingLinksApiHash() => r'2c0df04ea769c9b95c70c24b15dda6e4622bfef4';
 
+/// Provides the generated [PublicBookingControllerApi] (phase 608) for the
+/// «Вільні години» card: the master's own public link endpoints
+/// (`GET /book/{slug}/info`, `/availability`, `/bookable-days`), so every time
+/// on the card is one the link itself offers.
+
+@ProviderFor(publicBookingApi)
+final publicBookingApiProvider = PublicBookingApiProvider._();
+
+/// Provides the generated [PublicBookingControllerApi] (phase 608) for the
+/// «Вільні години» card: the master's own public link endpoints
+/// (`GET /book/{slug}/info`, `/availability`, `/bookable-days`), so every time
+/// on the card is one the link itself offers.
+
+final class PublicBookingApiProvider
+    extends
+        $FunctionalProvider<
+          PublicBookingControllerApi,
+          PublicBookingControllerApi,
+          PublicBookingControllerApi
+        >
+    with $Provider<PublicBookingControllerApi> {
+  /// Provides the generated [PublicBookingControllerApi] (phase 608) for the
+  /// «Вільні години» card: the master's own public link endpoints
+  /// (`GET /book/{slug}/info`, `/availability`, `/bookable-days`), so every time
+  /// on the card is one the link itself offers.
+  PublicBookingApiProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'publicBookingApiProvider',
+        isAutoDispose: false,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$publicBookingApiHash();
+
+  @$internal
+  @override
+  $ProviderElement<PublicBookingControllerApi> $createElement(
+    $ProviderPointer pointer,
+  ) => $ProviderElement(pointer);
+
+  @override
+  PublicBookingControllerApi create(Ref ref) {
+    return publicBookingApi(ref);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(PublicBookingControllerApi value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<PublicBookingControllerApi>(value),
+    );
+  }
+}
+
+String _$publicBookingApiHash() => r'068cff8605858c474d50fe6f8a99c41317066ac4';
+
 /// Provides the generated [AppConfigApi] (phase 438) for the forced-update
 /// gate's `GET /api/v1/app/config`.
 ///
