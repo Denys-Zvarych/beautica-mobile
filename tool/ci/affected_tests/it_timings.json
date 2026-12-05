@@ -50,6 +50,7 @@
     "integration_test/forgot_password_by_phone_flow_test.dart": 18,
     "integration_test/forgot_password_otp_flow_test.dart": 6,
     "integration_test/forgot_password_rate_limited_flow_test.dart": 4,
+    "integration_test/free_hours_share_flow_test.dart": 90,
     "integration_test/guest_client_rating_readout_flow_test.dart": 23,
     "integration_test/guest_phone_tap_to_call_flow_test.dart": 23,
     "integration_test/harness_retry_policy_flow_test.dart": 3,
