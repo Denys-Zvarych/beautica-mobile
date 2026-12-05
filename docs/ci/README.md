@@ -698,6 +698,29 @@ This is fail-closed: "Verify the shard passed on some attempt" reads
 
 <a id="phase-566"></a>
 
+### Gradle Maven Central mirror (429 hardening)
+
+`Build APKs (release)` kept failing with `429 Too Many Requests` from
+`repo.maven.apache.org` (e.g. `groovy:3.0.22` in `:add_2_calendar` lintVital). A 429 is
+a hard error: Gradle never falls through to the next repository, and the 6-attempt
+network retry does not help. The composite `.github/actions/gradle-network-retry`
+(already the first Gradle-related step of apk / integration / integration-shard /
+integration-profile / patrol) therefore also writes
+`~/.gradle/init.d/maven-central-mirror.init.gradle`, which puts Google's Maven Central
+mirror `https://maven-central.storage-download.googleapis.com/maven2/` ahead of Maven
+Central in every repository list: settings `pluginManagement` (moved to index 0),
+settings `dependencyResolutionManagement`, and every project's `buildscript` and
+`repositories` (init scripts run first, so the mirror precedes `google()` /
+`mavenCentral()`). `google()` is untouched. The mirror carries a content filter,
+`excludeGroupByRegex('androidx(\\..*)?|com\\.android(\\..*)?|com\\.google(\\..*)?|io\\.flutter(\\..*)?')`
+(bare and dotted groups), so Google-owned groups skip it and resolve from `google()`
+exactly as before; only non-Google artifacts use the mirror. CI only: `android/` build files are unchanged,
+local builds never see it. Traps handled in the script: Flutter's included
+`flutter_tools/gradle` build is `FAIL_ON_PROJECT_REPOS` (mirror goes through the
+settings repositories only), and a settings file with no plugin repositories keeps its
+Plugin Portal fallback. Pinned by `workflow_wiring_gradle_retry_test.dart` (incl. the
+exclude filter naming `androidx`, `com.android`, `com.google`, `io.flutter`).
+
 ## Phase 566: CI-minutes levers (on top of the planner)
 
 Every lever below sits on the planner's verdict; none changes `plan.sh` modes
