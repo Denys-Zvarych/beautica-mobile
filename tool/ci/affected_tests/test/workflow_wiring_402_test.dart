@@ -84,14 +84,19 @@ void main() {
     );
 
     test('ci-gate needs EVERY other job (a job missing here is never judged)', () {
-      // 603 WP10: integration-host IS judged (gate.sh ignores it in shadow, demands success under
-      // host_tier=required); parity-check stays a self-blocking, non-gate job.
+      // 603 WP10: integration-host IS judged (gate.sh demands success by default, ignores it only under
+      // CI_HOST_TIER=shadow); parity-check stays a self-blocking, non-gate job.
       expect(
         needsOf('ci-gate').toSet(),
         jobs.keys.map((k) => k.toString()).toSet()
           ..remove('ci-gate')
           // Audit 3: `coverage` (continue-on-error, tail time) is NOT a ci-gate need.
-          ..removeAll({'parity-check', 'dev-red-report', 'coverage'}),
+          ..removeAll({
+            'parity-check',
+            'parity-report',
+            'dev-red-report',
+            'coverage',
+          }),
       );
       expect(needsOf('ci-gate'), isNot(contains('coverage')));
       expect(needsOf('test'), isNot(contains('coverage')));

@@ -81,11 +81,12 @@ void main() {
           for (final e in jobs.entries) {
             final k = e.key.toString();
             if (k == 'dev-red-report') continue;
+            // parity-report (audit 16): issues: write ONLY; no actions / PR write.
             final w =
                 ((e.value as YamlMap)['permissions'] as YamlMap?) ?? YamlMap();
             expect(
               w['issues'],
-              anyOf(isNull, 'read'),
+              k == 'parity-report' ? 'write' : anyOf(isNull, 'read'),
               reason: '$k must not write issues',
             );
             expect(

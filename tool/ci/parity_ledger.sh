@@ -17,7 +17,8 @@
 #   (a real regression on the branch), host-missing (a non-excluded file the host never reported),
 #   emulator-missing, excluded-ran (an excluded file the host ran anyway).
 # Run status: `mismatch` (any mismatch row), `void` (>= 2 emulator-infra shards: not countable),
-# else `clean`. Exit 1 only on `mismatch`; `void` and `clean` exit 0 (the report decides).
+# else `clean`. A report only (2026-12-05): a mismatch prints a `::warning::` + the summary and
+# still exits 0; only a usage error exits non-zero. The ledger JSON keeps status `mismatch`.
 # Output JSON: {status, host_shards, emu_shards, infra_shards:[K], host_seconds:[..], rows:[...]};
 # the mismatches also go to $GITHUB_STEP_SUMMARY when set.
 set -uo pipefail
@@ -107,4 +108,5 @@ if [ -n "$bad" ]; then
   printf '%s\n' "$tbl"
   [ -z "${GITHUB_STEP_SUMMARY:-}" ] || printf '%s\n' "$tbl" >>"$GITHUB_STEP_SUMMARY"
 fi
-[ "$status" != mismatch ]
+[ "$status" != mismatch ] || echo "::warning::parity ledger: host vs emulator mismatch (report only, never blocks); see the job summary"
+exit 0

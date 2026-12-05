@@ -1005,10 +1005,11 @@ ok603 "(d2) push to main with an unusable before (native false, diff unknown) ->
 ok603 "(g) workflow_dispatch -> device true (no diff)" "$(o603 device EVENT_NAME=workflow_dispatch)" true
 ok603 "(h) promotion PR -> device true" "$(o603 device EVENT_NAME=pull_request PR_BASE_REF=main PR_HEAD_REF=dev REPO=o/r PR_HEAD_REPO=o/r BASE_SHA="$b603" HEAD_SHA="$c1603")" true
 ok603 "(i) push to dev -> device true" "$(o603 device EVENT_NAME=push REF_NAME=dev EVENT_BEFORE="$b603" BASE_SHA="$b603" HEAD_SHA="$c1603")" true
-ok603 "(j) CI_HOST_TIER unset -> shadow" "$(o603 host_tier EVENT_NAME=pull_request BASE_SHA="$b603" HEAD_SHA="$c1603")" shadow
-ok603 "(j) CI_HOST_TIER empty -> shadow" "$(o603 host_tier EVENT_NAME=pull_request CI_HOST_TIER= BASE_SHA="$b603" HEAD_SHA="$c1603")" shadow
-ok603 "(j) CI_HOST_TIER=Required -> shadow" "$(o603 host_tier EVENT_NAME=pull_request CI_HOST_TIER=Required BASE_SHA="$b603" HEAD_SHA="$c1603")" shadow
+ok603 "(j) CI_HOST_TIER unset -> required (default ON)" "$(o603 host_tier EVENT_NAME=pull_request BASE_SHA="$b603" HEAD_SHA="$c1603")" required
+ok603 "(j) CI_HOST_TIER empty -> required" "$(o603 host_tier EVENT_NAME=pull_request CI_HOST_TIER= BASE_SHA="$b603" HEAD_SHA="$c1603")" required
+ok603 "(j) CI_HOST_TIER=Required -> shadow (unknown)" "$(o603 host_tier EVENT_NAME=pull_request CI_HOST_TIER=Required BASE_SHA="$b603" HEAD_SHA="$c1603")" shadow
 ok603 "(j) CI_HOST_TIER=required -> required" "$(o603 host_tier EVENT_NAME=pull_request CI_HOST_TIER=required BASE_SHA="$b603" HEAD_SHA="$c1603")" required
+ok603 "(j) CI_HOST_TIER=shadow -> shadow (the one opt-out)" "$(o603 host_tier EVENT_NAME=pull_request CI_HOST_TIER=shadow BASE_SHA="$b603" HEAD_SHA="$c1603")" shadow
 ok603 "(j) CI_HOST_TIER='required ' -> shadow" "$(o603 host_tier EVENT_NAME=pull_request "CI_HOST_TIER=required " BASE_SHA="$b603" HEAD_SHA="$c1603")" shadow
 ok603 "(j) CI_HOST_TIER=true -> shadow" "$(o603 host_tier EVENT_NAME=pull_request CI_HOST_TIER=true BASE_SHA="$b603" HEAD_SHA="$c1603")" shadow
 ok603 "(j) host_tier on push to dev follows the switch" "$(o603 host_tier EVENT_NAME=push REF_NAME=dev CI_HOST_TIER=required EVENT_BEFORE="$b603" BASE_SHA="$b603" HEAD_SHA="$c1603")" required
@@ -1040,11 +1041,10 @@ es603() { # es603 <exclude-file> <env...>
   o603 emu_scope HOST_EXCLUDE_FILE="$ex" DEVICE_SMOKE_FILE="$tmp/smoke603.txt" LABELS= PR_BASE_REF=dev PR_HEAD_REF=feat/x "$@"
 }
 pr603="EVENT_NAME=pull_request BASE_SHA=$b603 HEAD_SHA=$c1603"
-ok603 "(WP10) shadow (var unset), lib-only PR to dev -> full" "$(es603 "$tmp/excl603.txt" $pr603)" full
 ok603 "(WP10) required, lib-only PR to dev, exclude non-empty -> narrow" "$(es603 "$tmp/excl603.txt" $pr603 CI_HOST_TIER=required)" narrow
-ok603 "(WP10) required, Platform.isIOS lib PR (device=true) -> narrow" "$(es603 "$tmp/excl603.txt" EVENT_NAME=pull_request BASE_SHA="$c1603" HEAD_SHA="$c2603" CI_HOST_TIER=required)" narrow
+ok603 "(audit 16) required, Platform.isIOS lib PR (device=true) -> full" "$(es603 "$tmp/excl603.txt" EVENT_NAME=pull_request BASE_SHA="$c1603" HEAD_SHA="$c2603" CI_HOST_TIER=required)" full
 ok603 "(audit 14) required, lib-only PR, exclude list EMPTY, device=false -> narrow (plan never emits skip)" "$(es603 "$tmp/excl603.empty" $pr603 CI_HOST_TIER=required)" narrow
-ok603 "(WP10) required, platform lib PR, exclude EMPTY (device=true) -> narrow" "$(es603 "$tmp/excl603.empty" EVENT_NAME=pull_request BASE_SHA="$c1603" HEAD_SHA="$c2603" CI_HOST_TIER=required)" narrow
+ok603 "(audit 16) required, platform lib PR, exclude EMPTY (device=true) -> full" "$(es603 "$tmp/excl603.empty" EVENT_NAME=pull_request BASE_SHA="$c1603" HEAD_SHA="$c2603" CI_HOST_TIER=required)" full
 ok603 "(WP10) required, empty diff base (device unknown) -> full" "$(es603 "$tmp/excl603.txt" EVENT_NAME=pull_request BASE_SHA= HEAD_SHA="$c1603" CI_HOST_TIER=required)" full
 ok603 "(WP10) required, merge-base failure -> full" "$(es603 "$tmp/excl603.txt" $pr603 CI_HOST_TIER=required PLAN_FORCE_MERGE_BASE_FAIL=1)" full
 ok603 "(WP10) required, promotion PR -> full" "$(es603 "$tmp/excl603.txt" $pr603 CI_HOST_TIER=required PR_BASE_REF=main PR_HEAD_REF=dev REPO=o/r PR_HEAD_REPO=o/r)" full
@@ -1052,7 +1052,7 @@ ok603 "(WP10) required, push to dev -> full" "$(es603 "$tmp/excl603.txt" EVENT_N
 ok603 "(WP10) required, push to main -> full" "$(es603 "$tmp/excl603.txt" EVENT_NAME=push REF_NAME=main EVENT_BEFORE="$b603" BASE_SHA="$b603" HEAD_SHA="$c1603" CI_HOST_TIER=required)" full
 ok603 "(WP10) required, workflow_dispatch (nightly) -> full" "$(es603 "$tmp/excl603.txt" EVENT_NAME=workflow_dispatch CI_HOST_TIER=required)" full
 ok603 "(WP10) required, PR to a non-dev base -> full" "$(es603 "$tmp/excl603.txt" $pr603 CI_HOST_TIER=required PR_BASE_REF=release)" full
-ok603 "(WP10) required, native PR (pubspec) -> narrow (smoke + exclude, not the suite)" "$(es603 "$tmp/excl603.txt" EVENT_NAME=pull_request BASE_SHA="$b603" HEAD_SHA="$c1603" PLAN_CHANGES_FILE="$tmp/r603.native" CI_HOST_TIER=required)" narrow
+ok603 "(audit 16) required, native PR (pubspec) -> full (native always runs the full emulator scope)" "$(es603 "$tmp/excl603.txt" EVENT_NAME=pull_request BASE_SHA="$b603" HEAD_SHA="$c1603" PLAN_CHANGES_FILE="$tmp/r603.native" CI_HOST_TIER=required)" full
 ok603 "(WP10) required, unreadable label input (LABELS unset) -> full" "$(o603 emu_scope HOST_EXCLUDE_FILE="$tmp/excl603.txt" DEVICE_SMOKE_FILE="$tmp/smoke603.txt" PR_BASE_REF=dev $pr603 CI_HOST_TIER=required)" full
 ok603 "(WP10) required, exclude list unreadable -> full" "$(es603 "$tmp/nope603.txt" $pr603 CI_HOST_TIER=required)" full
 ok603 "(WP10) required, smoke list empty -> full" "$(o603 emu_scope HOST_EXCLUDE_FILE="$tmp/excl603.txt" DEVICE_SMOKE_FILE="$tmp/smoke603.empty" LABELS= PR_BASE_REF=dev $pr603 CI_HOST_TIER=required)" full
@@ -1065,6 +1065,24 @@ for hp in integration_test/support/it_helpers.dart test/helpers/fake_clock.dart 
 done
 printf 'M\tintegration_test/other_flow_test.dart\n' >"$tmp/r603.emu"
 ok603 "(audit 8) required, PR touching an ordinary flow -> narrow (control)" "$(es603 "$tmp/excl603.txt" EVENT_NAME=pull_request BASE_SHA="$b603" HEAD_SHA="$c1603" PLAN_CHANGES_FILE="$tmp/r603.emu" CI_HOST_TIER=required)" narrow
+# audit 16 (item 2): every path the trusted guard's is_forced lists keeps the emulator scope FULL.
+for fp in pubspec.lock dart_test.yaml build.yaml analysis_options.yaml test/flutter_test_config.dart test/ci/dst_rail_ci_coverage_test.dart test_driver/integration_driver.dart android/gradle/wrapper/gradle-wrapper.properties android/gradle.properties scripts/forbid_fixed_wait.sh; do
+  printf 'M\t%s\n' "$fp" >"$tmp/r603.forced"
+  ok603 "(audit 16) required, PR touching $fp -> full" "$(es603 "$tmp/excl603.txt" EVENT_NAME=pull_request BASE_SHA="$b603" HEAD_SHA="$c1603" PLAN_CHANGES_FILE="$tmp/r603.forced" CI_HOST_TIER=required)" full
+done
+printf 'M\tscripts/.fixed_wait_allow\n' >"$tmp/r603.forced"
+ok603 "(audit 16) required, PR touching a guard allow-list (not forced) -> narrow (control)" "$(es603 "$tmp/excl603.txt" EVENT_NAME=pull_request BASE_SHA="$b603" HEAD_SHA="$c1603" PLAN_CHANGES_FILE="$tmp/r603.forced" CI_HOST_TIER=required)" narrow
+# audit 16 (item 3): device / native changes never narrow (Platform.isIOS lib diff = device true; patrol test = native true).
+printf 'M\tintegration_test/patrol/x_test.dart\n' >"$tmp/r603.forced"
+ok603 "(audit 16) required, native-only PR (patrol dir) -> full" "$(es603 "$tmp/excl603.txt" EVENT_NAME=pull_request BASE_SHA="$b603" HEAD_SHA="$c1603" PLAN_CHANGES_FILE="$tmp/r603.forced" CI_HOST_TIER=required)" full
+# audit 16 (item 4a): narrow adds the PR's own added / changed flow files; never deletions, subdirs or odd names.
+ef603() { o603 emu_extra_flows HOST_EXCLUDE_FILE="$tmp/excl603.txt" DEVICE_SMOKE_FILE="$tmp/smoke603.txt" LABELS= PR_BASE_REF=dev PR_HEAD_REF=feat/x EVENT_NAME=pull_request BASE_SHA="$b603" HEAD_SHA="$c1603" CI_HOST_TIER=required "$@"; }
+printf 'M\tintegration_test/x_flow_test.dart\nA\tintegration_test/a_flow_test.dart\nM\tintegration_test/x_flow_test.dart\nD\tintegration_test/gone_flow_test.dart\nM\tintegration_test/other_flow_test.dart\nR100\tintegration_test/old_flow_test.dart\tintegration_test/new_flow_test.dart\n' >"$tmp/r603.flows"
+ok603 "(audit 16) narrow: changed flows listed (sorted, unique; new name of a rename; no deletion)" "$(ef603 PLAN_CHANGES_FILE="$tmp/r603.flows")" "a_flow_test.dart,new_flow_test.dart,other_flow_test.dart,x_flow_test.dart"
+printf 'M\tintegration_test/patrol/p_test.dart\nM\tintegration_test/support/s_test.dart\nM\tintegration_test/all_tests.dart\nM\tintegration_test/bad name_test.dart\n' >"$tmp/r603.noflows"
+ok603 "(audit 16) narrow: patrol / support / aggregator / odd-name files are not extra flows" "$(ef603 PLAN_CHANGES_FILE="$tmp/r603.noflows")" ""
+ok603 "(audit 16) narrow: no flow changed -> empty" "$(ef603)" ""
+ok603 "(audit 16) full scope (shadow) -> no extra flows" "$(ef603 PLAN_CHANGES_FILE="$tmp/r603.flows" CI_HOST_TIER=shadow)" ""
 # audit 15: the flow lists default to the BASE copy under $GITHUB_WORKSPACE/trusted/tool/ci when it exists.
 mkdir -p "$tmp/ws603/trusted/tool/ci"
 : >"$tmp/ws603/trusted/tool/ci/host_exclude_flows.txt"; printf 'b_flow_test.dart\n' >"$tmp/ws603/trusted/tool/ci/device_smoke_flows.txt"
@@ -1072,6 +1090,16 @@ ok603 "(audit 15) trusted smoke list present -> narrow without the HOST_EXCLUDE/
 : >"$tmp/ws603/trusted/tool/ci/device_smoke_flows.txt"
 ok603 "(audit 15) trusted smoke list EMPTY wins over the PR tree copy -> full" "$(o603 emu_scope GITHUB_WORKSPACE="$tmp/ws603" LABELS= PR_BASE_REF=dev PR_HEAD_REF=feat/x $pr603 CI_HOST_TIER=required)" full
 ok603 "(WP10) CI_HOST_TIER=Required -> full" "$(es603 "$tmp/excl603.txt" $pr603 CI_HOST_TIER=Required)" full
+ok603 "(default) CI_HOST_TIER unset, lib-only PR to dev -> narrow" "$(es603 "$tmp/excl603.txt" $pr603)" narrow
+ok603 "(default) CI_HOST_TIER empty, lib-only PR to dev -> narrow" "$(es603 "$tmp/excl603.txt" $pr603 CI_HOST_TIER=)" narrow
+ok603 "(default) CI_HOST_TIER=shadow -> full + host_tier shadow" "$(es603 "$tmp/excl603.txt" $pr603 CI_HOST_TIER=shadow)/$(o603 host_tier EVENT_NAME=pull_request CI_HOST_TIER=shadow BASE_SHA="$b603" HEAD_SHA="$c1603")" full/shadow
+ok603 "(default) CI_HOST_TIER=garbage -> full (never narrow), host shadow" "$(es603 "$tmp/excl603.txt" $pr603 CI_HOST_TIER=garbage)/$(o603 host_tier EVENT_NAME=pull_request CI_HOST_TIER=garbage BASE_SHA="$b603" HEAD_SHA="$c1603")" full/shadow
+warn603="$(cd "$r603" && env -u GITHUB_OUTPUT -u GITHUB_STEP_SUMMARY PLAN_OUT_DIR="$tmp/o603" SELECTIVE_ENABLED=true EVENT_NAME=pull_request CI_HOST_TIER=garbage BASE_SHA="$b603" HEAD_SHA="$c1603" bash "$plan" 2>&1 >/dev/null | grep -c "^::warning::unknown CI_HOST_TIER 'garbage'" || true)"
+ok603 "(default) unknown CI_HOST_TIER emits a ::warning:: naming the value" "$warn603" 1
+warn603="$(cd "$r603" && env -u GITHUB_OUTPUT -u GITHUB_STEP_SUMMARY PLAN_OUT_DIR="$tmp/o603" SELECTIVE_ENABLED=true EVENT_NAME=pull_request BASE_SHA="$b603" HEAD_SHA="$c1603" bash "$plan" 2>&1 >/dev/null | grep -c "^::warning::unknown CI_HOST_TIER" || true)"
+ok603 "(default) unset CI_HOST_TIER emits no warning" "$warn603" 0
+ok603 "(default) CI_HOST_TIER=true -> full" "$(es603 "$tmp/excl603.txt" $pr603 CI_HOST_TIER=true)" full
+ok603 "(default) CI_HOST_TIER='required ' -> full" "$(es603 "$tmp/excl603.txt" $pr603 "CI_HOST_TIER=required ")" full
 
 # md_escape: PR-controlled text must not reach the summary raw.
 out="$(env -u GITHUB_OUTPUT GITHUB_STEP_SUMMARY="$tmp/sum.md" EVENT_NAME=pull_request BASE_SHA='a`$(x)|<b>' HEAD_SHA=h PLAN_FORCE_MERGE_BASE_FAIL=1 PLAN_CHANGES_FILE="$tmp/r.txt" PLAN_OUT_DIR="$tmp/o5" bash "$plan")"

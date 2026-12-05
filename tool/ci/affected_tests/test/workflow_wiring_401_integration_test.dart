@@ -585,7 +585,12 @@ void main() {
         gate.toSet(),
         {...jobs.keys.cast<String>()}
           ..remove('ci-gate')
-          ..removeAll({'parity-check', 'dev-red-report', 'coverage'}),
+          ..removeAll({
+            'parity-check',
+            'parity-report',
+            'dev-red-report',
+            'coverage',
+          }),
       );
     });
 

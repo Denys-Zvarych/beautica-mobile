@@ -9,7 +9,10 @@
 #   R2 fork decoys: a fork PR named dev / a fork run with the same SHA / another workflow is never re-run (cycle 2)
 #   F1 culprit PR = merged into the branch only (audit 15)
 #   N1 red, commit has no PR -> issue title without "PR #", no pr comment
-#   P1 parity job failed  -> ci-parity label created and added
+#   P1 parity job failed -> never listed, no ci-parity label (report only); a real failing job still is
+#   P2 the exclusion keys on the job-name prefix `Parity ledger`: the workflow's parity job name must still start with it
+#   Q1 REPORT_KIND=parity: red -> ci-parity issue (own label, never ci-dev-red, no culprit PR, no gate re-run);
+#      update in place; green -> close; main / bad kind -> exit 2
 #   M1 main red           -> label ci-main-red   C1 cancelled -> no gh call at all
 #   V1 bad SHA / branch   -> exit 2, no gh call
 # Prints `SELF-TEST OK: report_dev_red_test.sh` on success.
@@ -45,7 +48,7 @@ case "$1 $2" in
     [ -n "${STUB_PROMO_SHA:-}" ] && prs=$(jq -c --arg s "$STUB_PROMO_SHA" '. + [{headRefOid:$s,isCrossRepository:false}]' <<<"$prs")
     jq -r "$(sed 's/.*--jq //' <<<"$*")" <<<"$prs" ;;
   "run rerun") ;;
-  "run view") case "$*" in *ci-gate*) printf '%s' "${STUB_GATEJOB:-}" ;; *) printf '%s' "${STUB_JOBS:-- Integration tests (emulator)}" ;; esac ;;
+  "run view") case "$*" in *ci-gate*) printf '%s' "${STUB_GATEJOB:-}" ;; *) if [ -n "${STUB_JOBS_JSON:-}" ]; then jq -r "$(sed 's/.*--jq //' <<<"$*")" <<<"$STUB_JOBS_JSON"; else printf '%s' "${STUB_JOBS:-- Integration tests (emulator)}"; fi ;; esac ;;
 esac
 exit 0
 STUB
@@ -133,11 +136,44 @@ hasnt "R2 another workflow's run is ignored" "run rerun"
 r=$(run STUB_PR=226 RERUN_PROMOTION_GATE=1 STUB_PROMO_SHA=$P STUB_INPROG_RUN=333 STUB_GATEJOB=777)
 hasnt "R2 an in-progress run is ignored" "run rerun"
 
-r=$(run STUB_PR=226 STUB_JOBS="- Parity ledger (host vs emulator)")
-has "P1 parity label created" "label create ci-parity"
-has "P1 parity label on the issue" "--label ci-parity"
-r=$(run STUB_PR=226 STUB_OPEN=7 STUB_JOBS="- Parity ledger (host vs emulator)")
-has "P1 parity label added on update" "issue edit 7 --repo o/r --title dev red @ 0123456 — PR #226 --add-label ci-parity"
+PJ='{"jobs":[{"name":"Parity ledger (host vs emulator)","conclusion":"failure"},{"name":"Integration tests (host, fake clock, shard 1/2)","conclusion":"failure"}]}'
+r=$(run STUB_PR=226 STUB_JOBS_JSON="$PJ")
+hasnt "P1 parity job is never listed as failing" "- Parity ledger"
+hasnt "P1 no parity label" "ci-parity"
+has "P1 a real failing job is still listed" "Integration tests (host, fake clock, shard 1/2)"
+r=$(run STUB_PR=226 STUB_OPEN=7 STUB_JOBS_JSON="$PJ")
+hasnt "P1 update: no parity label" "ci-parity"
+
+# P2: renaming the parity job without updating the reporter's `startswith("Parity ledger")` exclusion must break here.
+wf="$(cd "$here/../.." && pwd)/.github/workflows/pr-validate.yml"
+pname="$(awk '/^  parity-check:/{f=1;next} f&&/^    name:/{sub(/^    name: */,"");print;exit}' "$wf")"
+case "$pname" in "Parity ledger"*) pass "P2 workflow parity job name starts with 'Parity ledger' ($pname)" ;; *) fail "P2 parity job name '$pname' no longer starts with 'Parity ledger'" ;; esac
+grep -qF 'startswith("Parity ledger")' "$script" && pass "P2 reporter excludes by the 'Parity ledger' prefix" || fail "P2 reporter exclusion prefix changed"
+PJ2='{"jobs":[{"name":"Parity ledger renamed","conclusion":"failure"}]}'
+r=$(run STUB_PR=226 STUB_JOBS_JSON="$(jq -c --arg n "$pname" '.jobs[0].name=$n' <<<"$PJ2")")
+hasnt "P2 a job named like the workflow's parity job is never listed" "- $pname"
+
+# Q1: the parity report (dev only) has its OWN issue and never touches ci-dev-red / the promotion gate.
+r=$(run REPORT_KIND=parity)
+[ "$r" = 0 ] && pass "Q1 exit 0" || fail "Q1 exit $r"
+has "Q1 opens a ci-parity issue" "issue create --repo o/r --title dev parity mismatch @ 0123456"
+has "Q1 label ci-parity" "--label ci-parity"
+hasnt "Q1 never the ci-dev-red label on create" "--label ci-dev-red"
+has "Q1 lists open issues of the parity label only" "issue list --repo o/r --label ci-parity"
+hasnt "Q1 never lists ci-dev-red issues" "--label ci-dev-red"
+hasnt "Q1 no culprit PR lookup / comment" "commits/$SHA/pulls"
+r=$(run REPORT_KIND=parity STUB_OPEN=7)
+has "Q1 update: edits the open parity issue" "issue edit 7"
+hasnt "Q1 update: no second issue" "issue create"
+r=$(run REPORT_KIND=parity RERUN_PROMOTION_GATE=1 STUB_PROMO_SHA=$P STUB_PROMO_RUN=555 STUB_GATEJOB=777)
+hasnt "Q1 never re-runs the promotion gate" "run rerun"
+r=$(run REPORT_KIND=parity RESULT=success STUB_OPEN=7 STUB_HEAD=$SHA)
+has "Q1 clean ledger closes the parity issue" "issue close 7"
+r=$(run REPORT_KIND=parity BRANCH=main); { [ "$r" = 2 ] && [ ! -s "$tmp/calls" ]; } && pass "Q1 parity on main refused" || fail "Q1 parity on main ($r)"
+r=$(run REPORT_KIND=bogus); { [ "$r" = 2 ] && [ ! -s "$tmp/calls" ]; } && pass "Q1 bad kind refused" || fail "Q1 bad kind ($r)"
+# Q2: the workflow wires the reporter on dev pushes only, off the gate path.
+grep -qE '^  parity-report:' "$wf" && pass "Q2 parity-report job present" || fail "Q2 parity-report job missing"
+if awk '/^  ci-gate:/{f=1;next} /^  [a-z-]+:$/{f=0} f&&/needs:.*parity/{bad=1} END{exit !bad}' "$wf"; then fail "Q2 ci-gate needs a parity job"; else pass "Q2 ci-gate does not need a parity job"; fi
 
 r=$(run BRANCH=main STUB_PR=5)
 has "M1 main label" "--label ci-main-red"

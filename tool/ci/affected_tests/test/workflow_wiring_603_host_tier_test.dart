@@ -33,14 +33,14 @@ void main() {
 
       test(
         'integration-host: 2 shards, fail-fast off, needs plan + integration, '
-        'runs on entry=parts, and its red is masked unless host_tier=required',
+        'runs on entry=parts, and its red is masked ONLY by the explicit host_tier=shadow opt-out',
         () {
           final j = jobs['integration-host'] as YamlMap;
           expect(needsOfJob('integration-host'), ['plan', 'integration']);
           expect(j['if'], "needs.integration.outputs.entry == 'parts'");
           expect(
             j['continue-on-error'],
-            r"${{ needs.plan.outputs.host_tier != 'required' }}",
+            r"${{ needs.plan.outputs.host_tier == 'shadow' }}",
           );
           expect(j['timeout-minutes'], isA<int>());
           final s = j['strategy'] as YamlMap;
@@ -52,7 +52,7 @@ void main() {
           expect(s['max-parallel'], 2);
           expect(
             j['name'],
-            r'Integration host shard ${{ matrix.shard }}/${{ matrix.shards }} (fake clock, shadow)',
+            r'Integration tests (host, fake clock, shard ${{ matrix.shard }}/${{ matrix.shards }})',
           );
           expect(j['name'].toString(), isNot(contains('/4')));
           expect(j.containsKey('env'), isFalse);
@@ -101,6 +101,7 @@ void main() {
           final k = e.key.toString();
           if (k == 'integration-host' ||
               k == 'parity-check' ||
+              k == 'parity-report' ||
               k == 'ci-gate') {
             continue;
           }
@@ -116,45 +117,48 @@ void main() {
         );
       });
 
-      test(
-        'parity-check: needs both tiers, non-blocking unless host_tier=required,'
-        ' joins through parity_ledger.sh, uploads parity-ledger',
-        () {
-          final j = jobs['parity-check'] as YamlMap;
-          expect(needsOfJob('parity-check'), [
-            'plan',
-            'integration',
-            'integration-shard',
-            'integration-host',
-          ]);
-          expect(
-            j['continue-on-error'],
-            r"${{ needs.plan.outputs.host_tier != 'required' }}",
-          );
-          final c = j['if'].toString();
-          expect(c, contains("needs.integration.outputs.entry == 'parts'"));
-          expect(c, contains("needs.integration-host.result != 'skipped'"));
-          // 603 WP10: a narrowed emulator lane has no row for host-run flows.
-          expect(c, contains("needs.plan.outputs.emu_scope != 'narrow'"));
-          final run = step(
+      test('parity-check: needs both tiers, always non-blocking (a report, no parity window),'
+          ' joins through parity_ledger.sh, uploads parity-ledger', () {
+        final j = jobs['parity-check'] as YamlMap;
+        expect(needsOfJob('parity-check'), [
+          'plan',
+          'integration',
+          'integration-shard',
+          'integration-host',
+        ]);
+        expect(
+          j['continue-on-error'],
+          isTrue, // always a non-blocking report, whatever the tier
+        );
+        final c = j['if'].toString();
+        expect(c, contains("needs.integration.outputs.entry == 'parts'"));
+        expect(c, contains("needs.integration-host.result != 'skipped'"));
+        // 603 WP10: a narrowed emulator lane has no row for host-run flows.
+        expect(c, contains("needs.plan.outputs.emu_scope != 'narrow'"));
+        final run = step('parity-check', 'Join the verdicts')['run'].toString();
+        expect(run, contains('tool/ci/parity_ledger.sh'));
+        // Audit 16: no step-level continue-on-error (a ledger crash shows as a red step); the
+        // job-level one above keeps it non-blocking.
+        expect(
+          step(
             'parity-check',
             'Join the verdicts',
-          )['run'].toString();
-          expect(run, contains('tool/ci/parity_ledger.sh'));
-          expect(run, contains('--emu-shards 8 --host-shards 2'));
-          // Audit 5: the ledger's host shard count equals the host matrix's `shards`.
-          final hm =
-              ((jobs['integration-host'] as YamlMap)['strategy']
-                      as YamlMap)['matrix']
-                  as YamlMap;
-          expect(
-            run,
-            contains('--host-shards ${(hm['shards'] as YamlList).single}'),
-          );
-          final up = step('parity-check', 'Upload the parity ledger');
-          expect((up['with'] as YamlMap)['name'], 'parity-ledger');
-        },
-      );
+          ).containsKey('continue-on-error'),
+          isFalse,
+        );
+        expect(run, contains('--emu-shards 8 --host-shards 2'));
+        // Audit 5: the ledger's host shard count equals the host matrix's `shards`.
+        final hm =
+            ((jobs['integration-host'] as YamlMap)['strategy']
+                    as YamlMap)['matrix']
+                as YamlMap;
+        expect(
+          run,
+          contains('--host-shards ${(hm['shards'] as YamlList).single}'),
+        );
+        final up = step('parity-check', 'Upload the parity ledger');
+        expect((up['with'] as YamlMap)['name'], 'parity-ledger');
+      });
 
       test('the generated test_host/ is git-ignored', () {
         final gi = File(
@@ -224,39 +228,53 @@ void main() {
       ).firstWhere((l) => l.startsWith('emu_scope=')).substring(10);
     }
 
-    test('plan.sh emu_scope: narrow ONLY for a required-tier PR to dev', () {
-      expect(scope({}), 'narrow');
-      // shadow (unset / not the exact value) never narrows: byte-for-byte today.
-      for (final v in ['', 'Required', 'required ', 'true', null]) {
-        expect(scope({'CI_HOST_TIER': v}), 'full', reason: '$v');
-      }
-      // Promotion, push (dev / main), nightly / dispatch, unknown event: FULL.
-      expect(
-        scope({
-          'PR_BASE_REF': 'main',
-          'PR_HEAD_REF': 'dev',
-          'REPO': 'o/r',
-          'PR_HEAD_REPO': 'o/r',
-        }),
-        'full',
-      );
-      for (final ref in ['dev', 'main']) {
+    test(
+      'plan.sh emu_scope: narrow by default for a PR to dev; shadow / unknown are full',
+      () {
+        expect(scope({}), 'narrow');
+        // Default ON: unset / empty / `required` narrow.
+        for (final v in ['', 'required', null]) {
+          expect(scope({'CI_HOST_TIER': v}), 'narrow', reason: '$v');
+        }
+        // The `shadow` opt-out and every unknown value: FULL, never narrow.
+        for (final v in [
+          'shadow',
+          'Shadow',
+          'Required',
+          'required ',
+          'true',
+          'off',
+        ]) {
+          expect(scope({'CI_HOST_TIER': v}), 'full', reason: '$v');
+        }
+        // Promotion, push (dev / main), nightly / dispatch, unknown event: FULL.
         expect(
           scope({
-            'EVENT_NAME': 'push',
-            'REF_NAME': ref,
-            'EVENT_BEFORE': 'abc1234',
+            'PR_BASE_REF': 'main',
+            'PR_HEAD_REF': 'dev',
+            'REPO': 'o/r',
+            'PR_HEAD_REPO': 'o/r',
           }),
           'full',
-          reason: 'push $ref',
         );
-      }
-      expect(scope({'EVENT_NAME': 'workflow_dispatch'}), 'full');
-      expect(scope({'EVENT_NAME': 'schedule'}), 'full');
-      // A PR into any other base is not the dev lane.
-      expect(scope({'PR_BASE_REF': 'main'}), 'full');
-      expect(scope({'PR_BASE_REF': ''}), 'full');
-    });
+        for (final ref in ['dev', 'main']) {
+          expect(
+            scope({
+              'EVENT_NAME': 'push',
+              'REF_NAME': ref,
+              'EVENT_BEFORE': 'abc1234',
+            }),
+            'full',
+            reason: 'push $ref',
+          );
+        }
+        expect(scope({'EVENT_NAME': 'workflow_dispatch'}), 'full');
+        expect(scope({'EVENT_NAME': 'schedule'}), 'full');
+        // A PR into any other base is not the dev lane.
+        expect(scope({'PR_BASE_REF': 'main'}), 'full');
+        expect(scope({'PR_BASE_REF': ''}), 'full');
+      },
+    );
 
     test('plan.sh emu_scope fails closed on unreadable / unknown input', () {
       // Unreadable label input (LABELS unset) = full.
@@ -291,15 +309,29 @@ void main() {
           scope({}, changes: 'M\tintegration_test/x_flow_test.dart\n'),
           'narrow',
         );
-        // device=true (native diff) keeps the smoke lane even with an empty list.
+        // Audit 16: a native (android/**) diff never narrows, whatever the lists say.
         expect(
           scope(
             {},
             exclude: '# drained\n',
             changes: 'M\tandroid/app/build.gradle\n',
           ),
-          'narrow',
+          'full',
         );
+        // Audit 16: every guard-forced path (is_forced) keeps the emulator scope full.
+        for (final f in [
+          'pubspec.lock',
+          'dart_test.yaml',
+          'build.yaml',
+          'analysis_options.yaml',
+          'test/flutter_test_config.dart',
+          'test/ci/x_test.dart',
+          'test_driver/d.dart',
+          'android/gradle.properties',
+          'scripts/forbid_fixed_wait.sh',
+        ]) {
+          expect(scope({}, changes: 'M\t$f\n'), 'full', reason: f);
+        }
         // The non-empty exclude list alone is enough, device or not.
         expect(scope({}), 'narrow');
         // 603 decision: the `full-ci` label does not widen the emulator lane (host tier covers it).
@@ -354,11 +386,11 @@ void main() {
       );
     });
 
-    test('integration-host stays masked in shadow, blocking when required', () {
+    test('integration-host blocks by default, masked only under shadow', () {
       final j = jobs['integration-host'] as YamlMap;
       expect(
         j['continue-on-error'],
-        r"${{ needs.plan.outputs.host_tier != 'required' }}",
+        r"${{ needs.plan.outputs.host_tier == 'shadow' }}",
       );
       expect(j['if'], "needs.integration.outputs.entry == 'parts'");
     });
@@ -451,6 +483,61 @@ void main() {
       // empty / full are green (old base planner).
       expect(gate(host, plan: {...ok, 'emu_scope': 'full'}), 0);
       expect(gate(host, plan: ok), 0);
+    });
+
+    test('audit 16 (4a): plan publishes emu_extra_flows; the narrow shard entry '
+        'adds them as a validated --include list', () {
+      final outs = (jobs['plan'] as YamlMap)['outputs'] as YamlMap;
+      expect(
+        outs['emu_extra_flows'],
+        r'${{ steps.plan.outputs.emu_extra_flows }}',
+      );
+      final g = step('integration-shard', 'Generate the shard entry');
+      expect(
+        (g['env'] as YamlMap)['EMU_EXTRA_FLOWS'],
+        r'${{ needs.plan.outputs.emu_extra_flows }}',
+      );
+      final run = g['run'].toString();
+      expect(run, contains(r'narrow+=(--include "$extra")'));
+      expect(run, contains(r'[A-Za-z0-9_]+_test\.dart$'));
+      // Only inside the narrow branch: a full scope never grows an include list.
+      expect(
+        run.indexOf('EMU_EXTRA_FLOWS:-'),
+        greaterThan(run.indexOf(r'"${EMU_SCOPE:-}" = narrow')),
+      );
+    });
+
+    test('audit 16 (5): parity-report opens/updates a ci-parity issue on a dev '
+        'push only, reuses report_dev_red.sh, never feeds the gate', () {
+      final j = jobs['parity-report'] as YamlMap;
+      final c = j['if'].toString();
+      expect(c, contains("github.event_name == 'push'"));
+      expect(c, contains("github.ref == 'refs/heads/dev'"));
+      expect(c, contains("needs.parity-check.outputs.status == 'mismatch'"));
+      final n = j['needs'];
+      expect(n is YamlList ? n.toList() : [n], ['parity-check']);
+      final s = step(
+        'parity-report',
+        'Open, update or close the ci-parity issue',
+      );
+      final e = s['env'] as YamlMap;
+      expect(e['REPORT_KIND'], 'parity');
+      expect(e['BRANCH'], 'dev');
+      expect(e.containsKey('RERUN_PROMOTION_GATE'), isFalse);
+      expect(s['run'], 'bash scripts/ci/report_dev_red.sh');
+      final pc = jobs['parity-check'] as YamlMap;
+      expect(
+        (pc['outputs'] as YamlMap)['status'],
+        r'${{ steps.join.outputs.status }}',
+      );
+      // Never a ci-gate need, and the dev-red reporter does not need it either.
+      final gate = (jobs['ci-gate'] as YamlMap)['needs'].toString();
+      expect(gate, isNot(contains('parity')));
+      expect(
+        (jobs['dev-red-report'] as YamlMap)['needs'].toString(),
+        isNot(contains('parity')),
+      );
+      expect(j['permissions'], isNot(contains('actions')));
     });
   }, skip: skip);
 }

@@ -16,8 +16,11 @@
 #                `dev`, or either value empty, is an ordinary PR.
 #   REF_NAME     github.ref_name (push only is read): a push to `dev` is always FULL +
 #                native (phase 603 WP4 / 598). Push to `main` and every other ref: unchanged.
-#   CI_HOST_TIER  repo variable `vars.CI_HOST_TIER`: only the exact value `required`
-#                gives host_tier=required; unset / anything else = shadow (603 WP4).
+#   CI_HOST_TIER  repo variable `vars.CI_HOST_TIER` (603 WP4; default flipped 2026-12-05): unset /
+#                empty / `required` = host_tier=required (ON by default). The ONE emergency
+#                opt-out is the exact value `shadow` (host non-blocking, emulator full). Any other
+#                value is unknown: shadow behaviour (host non-blocking, emu_scope FULL, never narrow)
+#                plus a `::warning::` naming the bad value.
 #   SELECTIVE_ENABLED  'true' once phase 400 wires selection; until then a
 #                selective PR still runs EVERYTHING (run_all=true). Default false.
 #   PLAN_CHANGES_FILE  test hook: use this name-status list instead of git.
@@ -32,15 +35,17 @@
 #          base, head, changed_count, changes_dir, it_fanout, selector_needed,
 #          device (true|false; 598: native, OR a changed lib/** file mentions
 #          Platform.is / MethodChannel / EventChannel, OR the diff is unknown / not computed),
-#          host_tier (required|shadow; from CI_HOST_TIER).
+#          host_tier (required|shadow; from CI_HOST_TIER, default required).
 #          patrol_matrix (JSON include list for the patrol job; 603 WP9).
 #          emu_scope (full|narrow; 603 WP10): which flows the 8-shard emulator run executes.
 #                narrow = ONLY tool/ci/device_smoke_flows.txt + host_exclude_flows.txt. `skip` is
 #                never emitted any more (audit 14; the yaml / gate.sh still tolerate it). Only a
 #                pull_request to `dev` (not a promotion) with host_tier=required, readable labels, a
 #                computed diff and no .github/** / tool/ci/** / integration_test/support/** /
-#                test/helpers/** / scripts/forbid_direct_it_binding.sh change is ever narrow; EVERYTHING else is full (shadow,
+#                test/helpers/** / scripts/forbid_direct_it_binding.sh change, no path the trusted ci_paths_guard `is_forced` lists (audit 16), and no native / device change is ever narrow; EVERYTHING else is full (shadow,
 #                promotion, push, dispatch/nightly, other bases, unreadable/unknown input).
+#          emu_extra_flows: comma-joined basenames of the PR's added / changed integration_test/*_test.dart
+#                (narrow only; empty otherwise) that join the narrow emulator run (audit 16).
 #          Changed list: $PLAN_OUT_DIR/changes.txt
 #          ("STATUS<TAB>path[<TAB>newpath]", `git diff -z --name-status -M`, unquoted).
 #
@@ -149,6 +154,16 @@ if ! . "$(dirname "${BASH_SOURCE[0]}")/pubspec_version_only.sh" 2>/dev/null ||
   pubspec_version_only() { return 1; }
 fi
 
+# Audit 16: the trusted (base-owned, sibling) guard's is_forced is the ONE list of paths that force
+# mode=full. The emulator scope must never narrow on any of them (pubspec.lock, dart_test.yaml,
+# build.yaml, analysis_options.yaml, test/ci/*, top-level scripts/*, ...). Sourcing only defines
+# functions (main is gated). Missing / broken guard -> everything counts as forced (fail closed).
+# shellcheck source=tool/ci/ci_paths_guard.sh
+if ! . "$(dirname "${BASH_SOURCE[0]}")/ci_paths_guard.sh" 2>/dev/null ||
+   ! declare -F is_forced >/dev/null; then
+  is_forced() { return 0; }
+fi
+
 # is_e2e_leg_input <path> (566 L7/Q2): every repo path the single e2e
 # selector-test leg (`e2e`: tags e2e-a then e2e-b) reads or imports: CI
 # machinery only (its Dart deps are pinned by
@@ -188,6 +203,7 @@ is_native_path() {
 # handled by device_unknown (fail closed).
 device_unknown=0
 device_hit=0
+emu_extra=()
 platform_touch() {
   case "$1" in lib/*) ;; *) return 1 ;; esac
   local re='Platform\.is|MethodChannel|EventChannel'
@@ -258,10 +274,20 @@ if [ "$EVENT_NAME" = "pull_request" ] || [ "$EVENT_NAME" = "push" ]; then
   else
     changed_count="$(grep -c . "$changes_file" || true)"
     while IFS=$'\t' read -r _status p1 p2; do
+      # Audit 16 (4a): the flow files this PR added / changed (the NEW path of a rename; never a deletion)
+      # must still run on the emulator under a narrow scope. Strict name check: the value reaches a job output.
+      case "$_status" in
+        D*) ;;
+        R* | C*) if [[ "${p2:-}" =~ ^integration_test/([A-Za-z0-9_]+_test\.dart)$ ]]; then emu_extra+=("${BASH_REMATCH[1]}"); fi ;;
+        *) if [[ "$p1" =~ ^integration_test/([A-Za-z0-9_]+_test\.dart)$ ]]; then emu_extra+=("${BASH_REMATCH[1]}"); fi ;;
+      esac
       for p in "$p1" "${p2:-}"; do
         [ -n "$p" ] || continue
         if is_e2e_leg_input "$p"; then e2e_input=1; fi
         if is_emu_input "$p"; then emu_input=1; fi
+        # Audit 16: any guard-forced path (mode=full material) also forbids a narrow emulator scope;
+        # a version-only pubspec bump is the guard's own exemption.
+        if is_forced "$p" && ! { [ "$p" = pubspec.yaml ] && pubspec_version_only "$mb" "$HEAD_SHA"; }; then emu_input=1; fi
         if [ "$device_hit" -eq 0 ] && platform_touch "$p" "$mb"; then device_hit=1; fi
         if is_native_path "$p"; then
           # Version-only bump of pubspec.yaml (real merge-base diff) is not native.
@@ -298,9 +324,16 @@ if [ "$native" = "true" ] || [ "$device_unknown" -eq 1 ] || [ "$device_hit" -eq 
    { [ "$EVENT_NAME" != pull_request ] && [ "$EVENT_NAME" != push ]; }; then
   device="true"
 fi
-# 603 WP4: only the exact value `required` flips the switch.
-host_tier="shadow"
-if [ "$CI_HOST_TIER" = "required" ]; then host_tier="required"; fi
+# 603 WP4 (default flipped 2026-12-05): required unless the exact value `shadow` opts out.
+# An unknown value behaves as shadow (host non-blocking, emulator FULL) and warns.
+host_tier="required"
+case "$CI_HOST_TIER" in
+  "" | required) ;;
+  shadow) host_tier="shadow" ;;
+  *)
+    host_tier="shadow"
+    echo "::warning::unknown CI_HOST_TIER '$(printf '%s' "$CI_HOST_TIER" | tr -c 'A-Za-z0-9_.-' '?' | cut -c1-20)': treated as shadow (host tier non-blocking, emulator FULL); valid values: unset, required, shadow" >&2 ;;
+esac
 
 # 603 WP10 / 598 stage B: the emulator scope. Fail closed: `full` unless EVERY narrowing
 # condition holds. why: docs/ci/README.md#emulator-scope
@@ -311,6 +344,7 @@ flow_count() { # <file>: entries (comments / blanks stripped); unreadable -> non
 emu_scope="full"
 if [ "$EVENT_NAME" = pull_request ] && [ "$promotion" -eq 0 ] && [ "$PR_BASE_REF" = dev ] &&
    [ "$host_tier" = required ] && [ "$labels_readable" = true ] && [ "$fail_safe" -eq 0 ] &&
+   [ "$device" = false ] && [ "$native" = false ] &&
    [ "$device_unknown" -eq 0 ] && [ "$e2e_input" -eq 0 ] && [ "$emu_input" -eq 0 ]; then
   if excl_n="$(flow_count "$HOST_EXCLUDE_FILE")" && smoke_n="$(flow_count "$DEVICE_SMOKE_FILE")" &&
      [ "$smoke_n" -gt 0 ]; then
@@ -318,6 +352,13 @@ if [ "$EVENT_NAME" = pull_request ] && [ "$promotion" -eq 0 ] && [ "$PR_BASE_REF
     # owed"); the yaml / gate.sh `skip` handling stays as dead-but-safe code.
     emu_scope="narrow"
   fi
+fi
+
+# Audit 16 (4a): in a narrow scope, the PR's own added / changed flow files join the emulator run (a flow
+# edited to no-op under the fake binding must still meet the real one). Comma-joined basenames, validated above.
+emu_extra_flows=""
+if [ "$emu_scope" = narrow ] && [ "${#emu_extra[@]}" -gt 0 ]; then
+  emu_extra_flows="$(printf '%s\n' "${emu_extra[@]}" | sort -u | paste -sd, -)"
 fi
 
 # 603 WP9 / 599 Patrol tiering: API 34 on PRs, 34 + 36 on promotion / run-patrol /
@@ -365,6 +406,7 @@ emit selector_needed "$selector_needed"
 emit device "$device"
 emit host_tier "$host_tier"
 emit emu_scope "$emu_scope"
+emit emu_extra_flows "$emu_extra_flows"
 emit patrol_matrix "$patrol_matrix"
 
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then

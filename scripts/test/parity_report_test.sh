@@ -100,7 +100,8 @@ check "L1 clean run (excluded file is not compared)" "$(st L1) $(cat "$tmp/L1/rc
 
 mk_events "$tmp/h_failb.json" a_flow:2:ok b_flow:3:fail
 run_ledger L2 "$tmp/ok_a.json" "$tmp/ok_b.json" "$tmp/h_failb.json"
-check "L2 host-only fail is a mismatch (exit 1)" "$(st L2) $(cat "$tmp/L2/rc") $(rowst L2 b_flow_test.dart)" "mismatch 1 mismatch:verdict"
+check "L2 warning annotation emitted" "$(grep -c '^::warning::parity ledger' "$tmp/L2/out.txt")" "1"
+check "L2 host-only fail is a mismatch row, exit 0 (report only)" "$(st L2) $(cat "$tmp/L2/rc") $(rowst L2 b_flow_test.dart)" "mismatch 0 mismatch:verdict"
 
 mk_events "$tmp/h_drift.json" a_flow:1:ok b_flow:3:ok
 run_ledger L3 "$tmp/ok_a.json" "$tmp/ok_b.json" "$tmp/h_drift.json"

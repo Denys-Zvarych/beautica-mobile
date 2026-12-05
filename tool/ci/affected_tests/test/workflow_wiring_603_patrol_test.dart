@@ -73,8 +73,8 @@ void main() {
       }
 
       test('603 WP4 end to end: push to dev is full + native + device; push to '
-          'main and a PR stay selective; only the exact `required` flips '
-          'host_tier', () {
+          'main and a PR stay selective; host_tier defaults to required, '
+          'only the exact `shadow` opts out', () {
         const push = {
           'EVENT_NAME': 'push',
           'EVENT_BEFORE': 'abc1234',
@@ -89,8 +89,11 @@ void main() {
         expect(main['native'], 'false');
         final pr = plan({'PR_BASE_REF': 'dev', 'PR_HEAD_REF': 'feat/x'});
         expect(pr['mode'], 'selective');
-        expect(pr['host_tier'], 'shadow');
-        for (final v in ['', 'Required', 'REQUIRED', 'required ', 'true']) {
+        expect(pr['host_tier'], 'required');
+        expect(plan({'CI_HOST_TIER': ''})['host_tier'], 'required');
+        expect(plan({'CI_HOST_TIER': 'shadow'})['host_tier'], 'shadow');
+        // Unknown values behave as shadow (non-blocking host, emu_scope full pinned in the host-tier test).
+        for (final v in ['Required', 'REQUIRED', 'required ', 'true']) {
           expect(plan({'CI_HOST_TIER': v})['host_tier'], 'shadow', reason: v);
         }
         expect(plan({'CI_HOST_TIER': 'required'})['host_tier'], 'required');

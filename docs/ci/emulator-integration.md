@@ -682,8 +682,8 @@ conditions are in `docs/ci/README.md#emulator-scope`.
 | push to `dev` | FULL |
 | promotion PR (`dev` -> `main`) | FULL |
 | nightly (dispatched on `dev` and on `main`) and manual dispatch | FULL |
-| PR into `dev`, `CI_HOST_TIER=required`, no `.github/**` / `tool/ci/**` change | NARROW: `device_smoke_flows.txt` ∪ `host_exclude_flows.txt` (no emulator shards at all when the exclude list is empty and `device=false`) |
-| any PR in shadow mode (`CI_HOST_TIER` unset or not `required`) | FULL |
+| PR into `dev`, `CI_HOST_TIER` unset or `required` (default), no `.github/**` / `tool/ci/**` change | NARROW: `device_smoke_flows.txt` ∪ `host_exclude_flows.txt` (no emulator shards at all when the exclude list is empty and `device=false`) |
+| any PR with `CI_HOST_TIER=shadow` or an unknown value | FULL |
 | any other case (other base, unknown diff, unreadable labels or flow lists) | FULL |
 
 The flows a narrowed PR leaves off the emulator run on the host tier (fake-clock binding), which is

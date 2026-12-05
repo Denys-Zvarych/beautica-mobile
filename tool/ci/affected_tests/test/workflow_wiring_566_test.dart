@@ -558,7 +558,7 @@ void main() {
         final v = kvm.contains(e.key) ? 'CI_RUNNER_KVM' : 'CI_RUNNER_LINUX';
         final img = e.key == 'coverage' ? 'ubuntu-24.04' : 'ubuntu-latest';
         // Audit 13: the one write-token job (dev-red-report) is on the literal hosted label.
-        final want = e.key == 'dev-red-report'
+        final want = (e.key == 'dev-red-report' || e.key == 'parity-report')
             ? 'ubuntu-latest'
             : '\${{ $forkGuard && vars.$v || \'$img\' }}';
         final got = (e.value as Map)['runs-on'].toString();
