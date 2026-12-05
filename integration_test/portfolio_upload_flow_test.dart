@@ -54,7 +54,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
-import 'package:integration_test/integration_test.dart';
 
 import '../test/helpers/fake_media_cache.dart';
 import '../test/helpers/overflow_guard.dart';
@@ -101,7 +100,7 @@ Finder _anyBadge() => _keyed('portfolio-photo-delete-');
 Finder _publicSalonPhoto(String id) => find.byKey(Key('portfolio-photo-$id'));
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  ensureE2eBinding();
 
   setUp(() {
     installOverflowGuard();

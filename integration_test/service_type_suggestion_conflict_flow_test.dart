@@ -23,7 +23,6 @@ import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/shared/feedback/velvet_snack.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:integration_test/integration_test.dart';
 
 import '../test/helpers/overflow_guard.dart';
 import '../test/helpers/pump_app.dart';
@@ -34,7 +33,7 @@ const Key _kDialogNameField = Key('field-service-type-suggest-name');
 const Key _kDialogSubmit = Key('btn-submit-suggest-service-type');
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  ensureE2eBinding();
 
   setUp(installOverflowGuard);
   tearDown(AppHarness.tearDownHarness);

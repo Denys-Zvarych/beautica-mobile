@@ -34,7 +34,6 @@ import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:integration_test/integration_test.dart';
 
 import '../test/helpers/fakes/fake_secure_storage.dart';
 import 'support/app_harness.dart';
@@ -47,7 +46,7 @@ const String _salonPath = '/api/v1/salons/$_salonId/portfolio';
 const String _masterWritePath = '/api/v1/media/portfolio';
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  ensureE2eBinding();
 
   late Directory scratch;
   late FakeBackend fb;

@@ -67,7 +67,6 @@ import 'package:beautica_mobile/shared/time/kyiv_day.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
-import 'package:integration_test/integration_test.dart';
 import 'package:network_image_mock/network_image_mock.dart';
 
 import '../test/helpers/fake_media_cache.dart';
@@ -323,7 +322,7 @@ Future<void> _openMasterBookingDetailViaNav(WidgetTester tester) async {
 }
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  ensureE2eBinding();
 
   setUp(() {
     installOverflowGuard();

@@ -38,7 +38,6 @@ import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
-import 'package:integration_test/integration_test.dart';
 
 import '../test/helpers/fake_media_cache.dart';
 import '../test/helpers/overflow_guard.dart';
@@ -87,7 +86,7 @@ const List<Key> _editKeys = <Key>[
 ];
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  ensureE2eBinding();
 
   late List<String> fetched;
   late FakeMediaCacheManager cache;

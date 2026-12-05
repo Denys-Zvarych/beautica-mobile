@@ -136,7 +136,6 @@ import 'package:flutter/material.dart';
 import 'package:beautica_mobile/shared/time/time_zones.dart'
     show initBeauticaTimeZones;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:integration_test/integration_test.dart';
 import 'package:network_image_mock/network_image_mock.dart';
 
 import '../test/helpers/pump_app.dart';
@@ -461,7 +460,7 @@ Future<void> _expandAndPickSlot(WidgetTester tester) async {
 }
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  ensureE2eBinding();
 
   /// Shared journey body — [role]/[salonId] are the only per-run variables.
   /// Runs BOTH roles through the IDENTICAL sequence of real UI interactions

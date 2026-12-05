@@ -86,7 +86,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
-import 'package:integration_test/integration_test.dart';
 import 'package:network_image_mock/network_image_mock.dart';
 
 import '../test/helpers/fake_media_cache.dart';
@@ -397,7 +396,7 @@ FakeBackend _salonBookingBackend(UserRole role, {String? ownMasterRowId}) =>
       ..bookingProviderCanReviewClient = false;
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  ensureE2eBinding();
 
   // [_atKyivHour] reads `beauticaZone` (via `kyivToday`) BEFORE boot in the
   // pending-actions badge flows; without this a `--plain-name` run of one of

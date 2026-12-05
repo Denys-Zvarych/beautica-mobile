@@ -47,13 +47,12 @@ import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
-import 'package:integration_test/integration_test.dart';
 
 import '../test/helpers/overflow_guard.dart';
 import 'support/app_harness.dart';
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  ensureE2eBinding();
 
   setUp(installOverflowGuard);
   tearDown(AppHarness.tearDownHarness);
@@ -85,6 +84,11 @@ void main() {
       await AppHarness.settle(tester);
       AppHarness.expectLocation(router, RouteNames.clientBookings);
       expect(find.byType(MyBookingsScreen), findsOneWidget);
+      // settle only proves the screen mounted; wait for the first fake page.
+      await AppHarness.waitForFirstPage(
+        tester,
+        find.byKey(const ValueKey<String>('service-booking-1')),
+      );
 
       // The CONFIRMED booking is present in Майбутні (elapsed ≠ a status move).
       expect(find.byType(BookingCard), findsOneWidget);

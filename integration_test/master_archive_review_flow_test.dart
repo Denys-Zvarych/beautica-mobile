@@ -219,14 +219,13 @@ import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
-import 'package:integration_test/integration_test.dart';
 
 import '../test/helpers/overflow_guard.dart';
 import '../test/helpers/velvet_snack_matchers.dart';
 import 'support/app_harness.dart';
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  ensureE2eBinding();
 
   setUp(installOverflowGuard);
   tearDown(AppHarness.tearDownHarness);
@@ -241,11 +240,10 @@ void main() {
 
   /// Drives: cold start → login as the fixture INDEPENDENT_MASTER → «Мої
   /// записи» → tap the header archive button → lands on
-  /// [MasterArchiveScreen]. Duplicated from `master_archive_flow_test.dart`'s
-  /// private helper of the same shape rather than shared — that file's
-  /// version is `private` to it, and a third occurrence would be the point
-  /// to promote a shared one (`ARCHITECTURE-mobile.md`'s DRY-on-third-
-  /// repetition rule).
+  /// [MasterArchiveScreen]. The role/route/boot setup differs per file and
+  /// stays local; the shared seam is the first-page wait,
+  /// `AppHarness.waitForArchiveFirstPage` (used below with this file's
+  /// `booking-1` row).
   Future<GoRouter> openArchive(WidgetTester tester, FakeBackend fb) async {
     final GoRouter router = await AppHarness.boot(tester, fb);
     expect(find.byKey(const ValueKey<String>('login_email')), findsOneWidget);
@@ -258,20 +256,20 @@ void main() {
 
     await tester.tap(find.byKey(const Key('master-bookings-open-archive')));
     await AppHarness.settle(tester);
-    AppHarness.expectNestedPushLocation(
-      router,
-      RouteNames.masterBookingsArchive,
-    );
-    expect(find.byType(MasterArchiveScreen), findsOneWidget);
     // `settle` only proves the screen mounted: on a loaded CI emulator the
     // fake `/bookings/me` page can land after `pumpAndSettle` returns, and an
     // immediate card assertion then sees an empty list (shard 3 flake,
     // 2026-11-15, scenario 8 line ~1321). Every scenario seeds `booking-1`,
     // so wait for its row before any caller asserts on the list.
-    await AppHarness.pumpUntilFound(
+    await AppHarness.waitForArchiveFirstPage(
       tester,
-      find.byKey(const Key('master-booking-card-booking-1')),
+      row: find.byKey(const Key('master-booking-card-booking-1')),
     );
+    AppHarness.expectNestedPushLocation(
+      router,
+      RouteNames.masterBookingsArchive,
+    );
+    expect(find.byType(MasterArchiveScreen), findsOneWidget);
     return router;
   }
 
@@ -352,6 +350,13 @@ void main() {
       );
       await tester.tap(find.byKey(const Key('decline-booking-confirm')));
       await AppHarness.settle(tester);
+      // `settle` can return in the lull before the PATCH reaches the fake;
+      // wait for the call itself, then assert it below.
+      await AppHarness.pumpUntilCondition(
+        tester,
+        () => fb.declineBookingCalls >= 1,
+        description: 'PATCH /bookings/booking-1/decline reaching the fake',
+      );
 
       expect(
         fb.declineBookingCalls,

@@ -1,0 +1,14 @@
+# Flows that keep running on the EMULATOR on every PR once the host tier is required (phase 603 WP10;
+# inert while host_tier=shadow). One flow file name per line; flat, must exist (the ledger test checks).
+# why: a real-device surface the host cannot see: login, each shell, client booking create, master
+# bookings, portfolio photo viewer, push tap, update gate, deep-link entry (598 Design). WP7 may refine.
+auth_login_flow_test.dart
+client_shell_flow_test.dart
+salon_shell_landing_flow_test.dart
+salon_create_booking_test.dart
+master_create_booking_test.dart
+master_bookings_flow_test.dart
+portfolio_photo_viewer_flow_test.dart
+push_tap_flow_test.dart
+update_gate_test.dart
+booking_links_flow_test.dart

@@ -73,7 +73,6 @@ import 'package:beautica_mobile/features/booking/presentation/my_bookings_screen
 import 'package:beautica_mobile/features/booking/presentation/widgets/booking_card.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:integration_test/integration_test.dart';
 
 import '../test/helpers/overflow_guard.dart';
 import 'support/app_harness.dart';
@@ -159,7 +158,7 @@ Map<String, dynamic> _row({
 };
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  ensureE2eBinding();
 
   setUp(installOverflowGuard);
   tearDown(AppHarness.tearDownHarness);
@@ -230,6 +229,11 @@ void main() {
     await tester.tap(find.byKey(const Key('client-nav-tile-3')));
     await AppHarness.settle(tester);
     expect(find.byType(MyBookingsScreen), findsOneWidget);
+    // settle only proves the screen mounted; wait for the first fake page.
+    await AppHarness.waitForFirstPage(
+      tester,
+      find.byKey(const ValueKey<String>('legacy-1')),
+    );
 
     // ── The visit's two legs render as ORDINARY, SEPARATE BookingCards —
     //    no grouping, no visit chrome — alongside the legacy row. ─────────

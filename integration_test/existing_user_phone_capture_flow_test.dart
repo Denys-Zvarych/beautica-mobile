@@ -63,7 +63,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
-import 'package:integration_test/integration_test.dart';
 
 import '../test/helpers/fakes/fake_diagnostics_store.dart';
 import '../test/helpers/fakes/fake_secure_storage.dart';
@@ -225,7 +224,7 @@ const Key _kProviderCard = Key('provider-home-email-card');
 Finder get _notNow => _key('auth_banner_secondary_action');
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  ensureE2eBinding();
 
   setUp(installOverflowGuard);
   tearDown(AppHarness.tearDownHarness);

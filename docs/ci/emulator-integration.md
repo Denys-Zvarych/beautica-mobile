@@ -669,3 +669,22 @@ Tests: `scripts/test/ensure_adb_test.sh` (fake SDK: present → no-op, missing +
 repaired → 0, repair fails → 1 within the 2-min budget, self-hosted/unset →
 1 with platform-tools untouched) and the 566 group in `workflow_wiring_test.dart`
 (hook on every shard and entry attempt, every `# why:` link resolves).
+
+<a id="where-the-emulator-suite-runs"></a>
+
+### Where the emulator suite runs (phase 598 / 603 WP10)
+
+`plan.sh` output `emu_scope` decides what `integration-shard` (8 shards) runs; details and the exact
+conditions are in `docs/ci/README.md#emulator-scope`.
+
+| Trigger | Emulator suite |
+|---|---|
+| push to `dev` | FULL |
+| promotion PR (`dev` -> `main`) | FULL |
+| nightly (dispatched on `dev` and on `main`) and manual dispatch | FULL |
+| PR into `dev`, `CI_HOST_TIER=required`, no `.github/**` / `tool/ci/**` change | NARROW: `device_smoke_flows.txt` ∪ `host_exclude_flows.txt` (no emulator shards at all when the exclude list is empty and `device=false`) |
+| any PR in shadow mode (`CI_HOST_TIER` unset or not `required`) | FULL |
+| any other case (other base, unknown diff, unreadable labels or flow lists) | FULL |
+
+The flows a narrowed PR leaves off the emulator run on the host tier (fake-clock binding), which is
+blocking only in `required` mode. Kill switch: `docs/ci/README.md#host-tier-kill-switch`.

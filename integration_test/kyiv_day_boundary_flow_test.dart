@@ -47,7 +47,6 @@ import 'package:beautica_mobile/shared/time/kyiv_day.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
-import 'package:integration_test/integration_test.dart';
 
 import '../test/helpers/overflow_guard.dart';
 import 'support/app_harness.dart';
@@ -69,7 +68,7 @@ final DateTime _kKyivToday = kyivDayOf(_kKyivBoundaryInstant);
 final DateTime _kUtcDeviceDay = DateTime(2026, 8, 1);
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  ensureE2eBinding();
 
   setUp(installOverflowGuard);
   tearDown(AppHarness.tearDownHarness);

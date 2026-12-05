@@ -54,8 +54,9 @@ jobs:
     runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.CI_RUNNER_LINUX || 'ubuntu-latest' }}
     if: (github.event.action != 'labeled' || github.event.label.name == 'full-ci' || github.event.label.name == 'run-patrol')
     timeout-minutes: 10
-    # Least privilege: read-only token, and no job in this workflow holds a
-    # write-scoped token, so nothing here can be turned against the repo.
+    # Least privilege: read-only token. The only write-scoped job in this workflow is
+    # `dev-red-report` (push to dev only, literal ubuntu-latest); nothing else can be turned
+    # against the repo.
     permissions:
       contents: read
     outputs:
@@ -88,6 +89,15 @@ jobs:
       it_fanout: ${{ steps.plan.outputs.it_fanout }}
       # A FULL selector verdict (incl. a selector failure, D7) always needs the selector tests.
       selector_needed: ${{ steps.sel.outputs.mode == 'full' && 'true' || steps.guard.outputs.selector_needed || steps.plan.outputs.selector_needed }}
+      # 603 WP4 / 598: empty (old base planner) = shadow / today's behaviour downstream.
+      device: ${{ steps.plan.outputs.device }}
+      host_tier: ${{ steps.plan.outputs.host_tier }}
+      # 603 WP10: full | narrow | skip; empty (old base planner) = full downstream (every reader tests `== 'narrow'` / `== 'skip'`).
+      # why: docs/ci/README.md#emulator-scope
+      emu_scope: ${{ steps.plan.outputs.emu_scope }}
+      # 603 WP9: the patrol job's matrix.include (JSON list, `[]` = no leg).
+      # why: docs/ci/README.md#patrol-tiering
+      patrol_matrix: ${{ steps.plan.outputs.patrol_matrix }}
     steps:
       # TRUST MODEL: planner + selector run from `trusted/` (BASE commit) against `pr/`.
       # why: docs/ci/README.md#plan-trust-model
@@ -112,10 +122,31 @@ jobs:
           fetch-depth: ${{ github.event_name == 'workflow_dispatch' && 1 || 0 }}
           persist-credentials: false
 
+      # Phase 593: on pull_request also emit `base` = the merge commit's FIRST parent (the CURRENT
+      # base tip), never the stale pull_request.base.sha. Empty = fail-closed full downstream.
+      # why: docs/ci/README.md#plan-diff-base
       - name: Resolve the checked-out commit
         id: tree
         shell: bash
-        run: echo "sha=$(git -C pr rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          sha="$(git -C pr rev-parse HEAD)"
+          base=""
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            # `rev-list --parents` prints: <commit> <parent1> [<parent2> ...]
+            read -r -a parents <<< "$(git -C pr rev-list --parents -n1 HEAD)"
+            if [ "${#parents[@]}" -eq 3 ] && [ "${parents[2]}" = "$PR_HEAD_SHA" ]; then
+              base="$(git -C pr rev-parse HEAD^1)"
+            else
+              echo "::warning::plan: tree under test is not the PR merge commit; forcing full"
+            fi
+          fi
+          hex40='^[0-9a-f]{40}$'
+          if ! [[ "$sha" =~ $hex40 ]]; then echo "::error::plan: checked-out commit id is not a SHA"; exit 1; fi
+          if [ -n "$base" ] && ! [[ "$base" =~ $hex40 ]]; then base=""; fi
+          { echo "sha=$sha"; echo "base=$base"; } >> "$GITHUB_OUTPUT"
 
       - name: Compute plan (planner from the BASE commit)
         id: plan
@@ -124,7 +155,10 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          # 593: the merge commit's first parent (current base), NOT the stale base.sha. Empty => the
+          # planner fails closed (full + native). No `|| base.sha` fallback: it would bring the bug back.
+          # why: docs/ci/README.md#plan-diff-base
+          BASE_SHA: ${{ steps.tree.outputs.base }}
           # The commit actually checked out (merge ref on PRs), not
           # pull_request.head.sha: the diff must describe the tested tree.
           HEAD_SHA: ${{ (github.event.pull_request.number || github.event_name == 'push') && steps.tree.outputs.sha || '' }}
@@ -139,6 +173,10 @@ jobs:
           # 577: promotion also needs the head repo to be this repo (a fork's dev is not).
           PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           REPO: ${{ github.repository }}
+          # 603 WP4: a push to dev is always FULL; CI_HOST_TIER: only the exact value `required` flips the host-tier switch.
+          # (phase 603 WP4 / 598)
+          REF_NAME: ${{ github.ref_name }}
+          CI_HOST_TIER: ${{ vars.CI_HOST_TIER }}
           # Phase 400: selection is live (a selective PR gets run_all=false).
           SELECTIVE_ENABLED: 'true'
           # Outside the PR tree: the PR controls every path (and symlink) under pr/.
@@ -165,7 +203,10 @@ jobs:
         shell: bash
         working-directory: pr
         env:
-          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || steps.plan.outputs.base }}
+          # 593: PR => tree step's merge-commit parent 1. An empty one falls through (falsy) to the plan
+          # base, which is empty too then (plan already full); the guard can only ADD full.
+          # why: docs/ci/README.md#plan-diff-base
+          BASE_SHA: ${{ github.event_name == 'pull_request' && steps.tree.outputs.base || steps.plan.outputs.base }}
           HEAD_SHA: ${{ steps.tree.outputs.sha }}
         run: |
           g="$GITHUB_WORKSPACE/trusted/tool/ci/ci_paths_guard.sh"
@@ -373,6 +414,11 @@ jobs:
       - name: Forbid tracked Firebase client config
         shell: bash
         run: ./scripts/forbid_google_services_json.sh
+
+      # 603 WP5/S8: flows init the test binding only through ensureE2eBinding().
+      - name: Forbid direct integration binding init
+        shell: bash
+        run: ./scripts/forbid_direct_it_binding.sh
 
       # Phase 410 (R.3 D10): no Sentry PII switch, no session replay, no
       # sentry_dio/sentry_logging, no DSN in config/env/*.json.
@@ -983,9 +1029,9 @@ jobs:
   apk:
     name: Build APKs (${{ matrix.variant }})
     runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.CI_RUNNER_LINUX || 'ubuntu-latest' }}
-    # Audit cycle 2 N2: `gates-fast` is an ordering-only dependency (runner cap).
+    # Audit 2 (perf, PR #226): no `gates-fast` edge any more; the release APK starts with the other lanes.
     # why: docs/ci/README.md#apk-needs-gates-fast
-    needs: [plan, gates-fast]
+    needs: [plan]
     # Audit cycle 2 N-L2: signing secrets live in `ci-trusted-secrets`; only the release leg
     # off pull_request names it. One-time setup: phase doc 402.
     # why: docs/ci/README.md#apk-environment
@@ -1030,6 +1076,9 @@ jobs:
           key: gradle-it-${{ runner.os }}-flutter${{ steps.flutter-setup.outputs.flutter-version }}-${{ hashFiles('android/**/*.gradle*', 'android/gradle.properties', 'android/gradle/wrapper/gradle-wrapper.properties', 'pubspec.lock') }}
           restore-keys: |
             gradle-it-${{ runner.os }}-
+
+      - name: Gradle network retry
+        uses: ./.github/actions/gradle-network-retry
 
       # Decode the release keystore: NEVER on pull_request (security audit 2026-10-10).
       # why: docs/ci/README.md#apk-keystore
@@ -1520,6 +1569,10 @@ jobs:
           restore-keys: |
             gradle-it-${{ runner.os }}-
 
+      - name: Gradle network retry
+        if: steps.entry.outputs.entry == 'selected'
+        uses: ./.github/actions/gradle-network-retry
+
       # KVM is required for hardware-accelerated emulator boot on the runner.
       - name: Enable KVM
         if: steps.entry.outputs.entry == 'selected'
@@ -1693,13 +1746,20 @@ jobs:
         env:
           IT_SHARD: ${{ matrix.shard }}
           IT_SHARDS: 8
+          EMU_SCOPE: ${{ needs.plan.outputs.emu_scope }}
         run: |
           set -euo pipefail
           rm -rf integration_test/ci_shard_tests.dart
           pk="$RUNNER_TEMP/empty_package_config.json"
           echo '{"configVersion":2,"packages":[]}' >"$pk"
+          # 603 WP10: emu_scope=narrow (required host tier, PR to dev) = ONLY the smoke + exclude lists;
+          # any other value (full, empty, unknown) = the whole suite. why: docs/ci/README.md#emulator-scope
+          narrow=()
+          if [ "${EMU_SCOPE:-}" = narrow ]; then
+            narrow=(--include tool/ci/device_smoke_flows.txt --include tool/ci/host_exclude_flows.txt)
+          fi
           dart --packages="$pk" tool/ci/affected_tests/bin/gen_integration_entry.dart \
-            --shard "$IT_SHARD/$IT_SHARDS" --repo "$GITHUB_WORKSPACE" | tee "$RUNNER_TEMP/shard.out"
+            --shard "$IT_SHARD/$IT_SHARDS" "${narrow[@]}" --repo "$GITHUB_WORKSPACE" | tee "$RUNNER_TEMP/shard.out"
           [ "$(sed -n 's/^entry=//p' "$RUNNER_TEMP/shard.out")" = shard ]
           {
             echo "### Integration shard $IT_SHARD/$IT_SHARDS"
@@ -1712,6 +1772,9 @@ jobs:
       # why: docs/ci/patrol.md#sdk-preinstall
       - name: Install Android SDK platform
         uses: ./.github/actions/android-sdk-platform
+
+      - name: Gradle network retry
+        uses: ./.github/actions/gradle-network-retry
 
       # User-home gradle.properties wins over android/gradle.properties: every Gradle
       # run here (pre-build AND each attempt's `flutter test` build) uses a single-use
@@ -1889,6 +1952,139 @@ jobs:
           # N1: the restore step's own key, never a second hashFiles() (key drift).
           key: ${{ steps.gradle-cache.outputs.cache-primary-key }}
 
+  # Host tier (603 WP6/WP10): the suite minus host_exclude_flows.txt on the fake-clock binding, plain
+  # `flutter test`, 2 shards (matrix.shards). Shadow: continue-on-error masks it and gate.sh ignores it.
+  # host_tier=required: it blocks (gate.sh needs `success` whenever entry=parts).
+  # why: docs/ci/README.md#host-tier
+  integration-host:
+    name: Integration host shard ${{ matrix.shard }}/${{ matrix.shards }} (fake clock, shadow)
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.CI_RUNNER_LINUX || 'ubuntu-latest' }}
+    needs: [plan, integration]
+    if: needs.integration.outputs.entry == 'parts'
+    # Shadow (unset / anything but the exact `required`): a red host shard never fails the run.
+    continue-on-error: ${{ needs.plan.outputs.host_tier != 'required' }}
+    # A shard is ~5 min of tests; the in-script `timeout` (HOST_SHARD_TIMEOUT) is the real bound.
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        # The shard count is defined ONCE (`shards`); name, generator and the parity ledger read it.
+        shards: [2]
+        shard: [1, 2]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Flutter, pub get, codegen
+        uses: ./.github/actions/flutter-setup
+
+      # PR-tree generator, fail closed. Writes test_host/host_shard_K_test.dart (git-ignored).
+      # why: docs/ci/README.md#host-tier
+      - name: Generate the host shard entry
+        shell: bash
+        env:
+          HOST_SHARD: ${{ matrix.shard }}
+          HOST_SHARDS: ${{ matrix.shards }}
+        run: |
+          set -euo pipefail
+          rm -rf test_host
+          pk="$RUNNER_TEMP/empty_package_config.json"
+          echo '{"configVersion":2,"packages":[]}' >"$pk"
+          dart --packages="$pk" tool/ci/affected_tests/bin/gen_integration_entry.dart \
+            --shard "$HOST_SHARD/$HOST_SHARDS" --binding fake --exclude tool/ci/host_exclude_flows.txt \
+            --repo "$GITHUB_WORKSPACE" | tee "$RUNNER_TEMP/host-shard.out"
+          [ "$(sed -n 's/^entry=//p' "$RUNNER_TEMP/host-shard.out")" = shard ]
+          {
+            echo "### Host shard $HOST_SHARD/$HOST_SHARDS (fake clock, shadow)"
+            sed -n 's/^\(count\|tests\)=/\1: /p' "$RUNNER_TEMP/host-shard.out"
+          } >>"$GITHUB_STEP_SUMMARY"
+
+      # `--dart-define=E2E_BINDING=fake` and the coreutils `timeout` live in run_host_flow.sh; a kill
+      # or the fake-mode watchdog exit becomes `fail (hang)` / `fail (not run)` verdicts, never a skip.
+      - name: Run the host shard (fake clock)
+        id: host-run
+        timeout-minutes: 20
+        shell: bash
+        env:
+          HOST_SHARD: ${{ matrix.shard }}
+          HOST_SHARD_TIMEOUT: 900
+        run: bash tool/ci/run_host_flow.sh --entry "test_host/host_shard_${HOST_SHARD}_test.dart" --out "$RUNNER_TEMP/host" --shard "$HOST_SHARD"
+
+      - name: Collect the verdict
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          HOST_SHARD: ${{ matrix.shard }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/host-out"
+          if [ -s "$RUNNER_TEMP/host/verdict.json" ]; then
+            cp "$RUNNER_TEMP/host/verdict.json" "$RUNNER_TEMP/host-out/host-verdict-$HOST_SHARD.json"
+            {
+              echo "### Host shard $HOST_SHARD verdicts"
+              jq -r '.files[] | select(.verdict != "pass") | "- `\(.file)`: \(.verdict) (\(.detail))"' "$RUNNER_TEMP/host/verdict.json"
+            } >>"$GITHUB_STEP_SUMMARY"
+          fi
+          [ ! -f "$RUNNER_TEMP/host/shard.log" ] || cp "$RUNNER_TEMP/host/shard.log" "$RUNNER_TEMP/host-out/host-shard-$HOST_SHARD.log"
+
+      - name: Upload the host verdict
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        with:
+          name: host-verdict-${{ matrix.shard }}
+          path: ${{ runner.temp }}/host-out/
+          retention-days: 14
+          if-no-files-found: ignore
+
+  # Parity ledger (phase 603 WP6): joins the host and emulator per-file verdicts of THIS run.
+  # Shadow cannot block: continue-on-error unless host_tier=required (same as integration-host); never a ci-gate need while shadow.
+  # why: docs/ci/README.md#parity-check
+  parity-check:
+    name: Parity ledger (host vs emulator)
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.CI_RUNNER_LINUX || 'ubuntu-latest' }}
+    needs: [plan, integration, integration-shard, integration-host]
+    # 603 WP10: the ledger needs a FULL emulator run to compare against; a narrowed lane (emu_scope=narrow) has no row for host-run flows.
+    if: ${{ !cancelled() && needs.integration.outputs.entry == 'parts' && needs.plan.outputs.emu_scope != 'narrow' && needs.integration-shard.result != 'skipped' && needs.integration-host.result != 'skipped' }}
+    continue-on-error: ${{ needs.plan.outputs.host_tier != 'required' }}
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4
+        with:
+          persist-credentials: false
+
+      # One sub-directory per artifact (host-verdict-K/host-verdict-K.json); never merge-multiple (S-L1).
+      - name: Download the host verdicts
+        uses: actions/download-artifact@fa0a91b85d4f404e444e00e005971372dc801d16  # v4.1.8
+        with:
+          pattern: host-verdict-*
+          path: ${{ runner.temp }}/parity/host
+
+      # One sub-directory per artifact (it-diag-shard-K/attempt-N/events.json).
+      - name: Download the emulator shard events
+        uses: actions/download-artifact@fa0a91b85d4f404e444e00e005971372dc801d16  # v4.1.8
+        with:
+          pattern: it-diag-shard-*
+          path: ${{ runner.temp }}/parity/emu
+
+      - name: Join the verdicts
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/parity/host" "$RUNNER_TEMP/parity/emu"
+          bash tool/ci/parity_ledger.sh --host "$RUNNER_TEMP/parity/host" --emu "$RUNNER_TEMP/parity/emu" \
+            --repo "$GITHUB_WORKSPACE" --out "$RUNNER_TEMP/parity/ledger.json" --emu-shards 8 --host-shards 2
+
+      - name: Upload the parity ledger
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        with:
+          name: parity-ledger
+          path: ${{ runner.temp }}/parity/ledger.json
+          retention-days: 90
+          if-no-files-found: ignore
+
   # Integration verdict (fan-in): selected flows, or EVERY shard. ci-gate needs it.
   # why: docs/ci/emulator-integration.md#integration-verdict
   integration-verify:
@@ -1907,6 +2103,8 @@ jobs:
           # Phase 566 L3: `deferred` is green only when the plan asked for no fan-out.
           # why: docs/ci/README.md#it-fanout
           IT_FANOUT: ${{ needs.plan.outputs.it_fanout }}
+          # 603 WP10: a skipped shard matrix is green only when the plan said no emulator flow is owed.
+          EMU_SCOPE: ${{ needs.plan.outputs.emu_scope }}
         run: |
           if [ "$INTEGRATION" != "success" ]; then
             echo "integration (entry + selected flows) job: $INTEGRATION"; exit 1
@@ -1914,10 +2112,15 @@ jobs:
           case "$ENTRY" in
             selected) echo "SELECTED FLOWS: passed." ;;
             parts)
-              if [ "$SHARDS" != "success" ]; then
+              if [ "${EMU_SCOPE:-}" = skip ] && [ "$SHARDS" = skipped ]; then
+                echo "Emulator lane skipped by the plan (emu_scope=skip: no excluded flow, no device change); host tier is the gate."
+              elif [ "$SHARDS" != "success" ]; then
                 echo "FULL suite: integration-shard = '$SHARDS' (every one of the 8 legs must pass; skipped is RED)"; exit 1
-              fi
-              echo "FULL suite: all 8 shards passed." ;;
+              elif [ "${EMU_SCOPE:-}" = narrow ]; then
+                echo "NARROWED suite (smoke + host exclusions): all 8 shards passed."
+              else
+                echo "FULL suite: all 8 shards passed."
+              fi ;;
             deferred)
               if [ "${IT_FANOUT:-}" != false ]; then
                 echo "integration entry 'deferred' but it_fanout='${IT_FANOUT:-}' (fail closed)"; exit 1
@@ -1963,6 +2166,9 @@ jobs:
       - name: Set up Flutter, pub get, codegen
         uses: ./.github/actions/flutter-setup
 
+      - name: Gradle network retry
+        uses: ./.github/actions/gradle-network-retry
+
       # KVM is required for hardware-accelerated emulator boot on the runner.
       - name: Enable KVM
         uses: ./.github/actions/enable-kvm
@@ -2002,22 +2208,21 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - api-level: 34
-            target: default
-          - api-level: 36
-            target: google_apis
+        # 603 WP9: `plan` picks the legs; an empty output fails closed to 34 + 36.
+        # why: docs/ci/README.md#patrol-tiering
+        include: ${{ fromJSON(needs.plan.outputs.patrol_matrix || '[{"api-level":34,"target":"default"},{"api-level":36,"target":"google_apis"}]') }}
     # `plan` supplies the native-surface flag (it replaced the old `changes`
     # job). If plan fails, patrol is skipped and `ci-gate` goes red.
     needs: plan
-    # Skip on ordinary push/PR; run on dispatch (manual or nightly), the opt-in
-    # label, or a PR that touches a native surface. See the per-trigger table
-    # in the comment block above.
+    # Run on dispatch (manual or nightly), a push to dev, the opt-in label, or a
+    # PR that touches a native surface; `plan` says `[]` = no leg = skipped (ci-gate green).
     if: >-
-      github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'pull_request' &&
-       (contains(github.event.pull_request.labels.*.name, 'run-patrol') ||
-        needs.plan.outputs.native == 'true'))
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event_name == 'push' && github.ref == 'refs/heads/dev') ||
+       (github.event_name == 'pull_request' &&
+        (contains(github.event.pull_request.labels.*.name, 'run-patrol') ||
+         needs.plan.outputs.native == 'true'))) &&
+      needs.plan.outputs.patrol_matrix != '[]'
     steps:
       - name: Checkout
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4
@@ -2046,6 +2251,9 @@ jobs:
 
       - name: patrol doctor
         run: patrol doctor
+
+      - name: Gradle network retry
+        uses: ./.github/actions/gradle-network-retry
 
       # KVM is required for hardware-accelerated emulator boot on the runner.
       - name: Enable KVM
@@ -2234,7 +2442,7 @@ jobs:
   ci-gate:
     name: ci-gate
     if: always()
-    needs: [plan, gates-fast, gates, selector-tests, unit, tz-sweeps, goldens, apk, coverage, test, tests-ran, integration, integration-shard, integration-verify, integration-profile, patrol]
+    needs: [plan, gates-fast, gates, selector-tests, unit, tz-sweeps, goldens, apk, test, tests-ran, integration, integration-shard, integration-host, integration-verify, integration-profile, patrol]
     runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.CI_RUNNER_LINUX || 'ubuntu-latest' }}
     # 205 min: a noop mirror waits for the real run (integration entry + a 120-min shard + queue).
     # why: docs/ci/README.md#ci-gate-timeout
@@ -2244,6 +2452,8 @@ jobs:
       contents: read
       # 566 L3: gate.sh re-reads a deferred PR's live draft flag (fail closed).
       pull-requests: read
+      # 603 WP8: the promotion block lists open `ci-dev-red` issues.
+      issues: read
     steps:
       # The scripts come from the BASE commit on PRs: a PR must not be able to
       # edit the check that judges it.
@@ -2317,3 +2527,55 @@ jobs:
               to_entries | map(select((.key == "plan" and .value.result != "success")
                 or .value.result == "failure" or .value.result == "cancelled")) | length == 0' >/dev/null
           fi
+
+      # 603 WP8: a promotion PR (dev -> main) is red while an open `ci-dev-red` issue exists.
+      # An unreadable issue list fails closed. why: docs/ci/README.md#dev-red-report
+      - name: Block promotion while dev is red
+        if: github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.ref == 'dev' && (github.event.action != 'labeled' || github.event.label.name == 'full-ci' || github.event.label.name == 'run-patrol')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          open="$(gh issue list --label ci-dev-red --state open --json number --jq 'map("#" + (.number | tostring)) | join(" ")')"
+          if [ -n "$open" ]; then
+            echo "::error::dev is red (open ci-dev-red issue: $open). Fix or revert on dev, wait for a green push, then re-run."
+            exit 1
+          fi
+
+  # dev-red-report (603 WP8): a red push to dev opens/updates one `ci-dev-red` issue naming the
+  # culprit PR; a green push closes it. Never a ci-gate need (it reports, it does not judge).
+  # why: docs/ci/README.md#dev-red-report
+  dev-red-report:
+    name: Report red dev
+    needs: [ci-gate]
+    if: ${{ always() && github.event_name == 'push' && github.ref == 'refs/heads/dev' }}
+    # Write-scoped token: a literal GitHub-hosted label, never the vars-routed self-hosted runner.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Audit 10/12: issues: write (issue + PR comments go through the issues API); actions: write
+    # ONLY for re-running the promotion PR's ci-gate job; pull-requests stays read.
+    permissions:
+      actions: write
+      contents: read
+      issues: write
+      pull-requests: read
+    steps:
+      - name: Checkout the reporter (the pushed commit)
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4
+        with:
+          sparse-checkout: scripts/ci/report_dev_red.sh
+          persist-credentials: false
+
+      - name: Open, update or close the ci-dev-red issue
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BRANCH: dev
+          SHA: ${{ github.sha }}
+          RUN_ID: ${{ github.run_id }}
+          RESULT: ${{ needs.ci-gate.result }}
+          RERUN_PROMOTION_GATE: '1'
+        run: bash scripts/ci/report_dev_red.sh

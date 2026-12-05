@@ -54,7 +54,6 @@ import 'package:beautica_mobile/shared/time/time_zones.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
-import 'package:integration_test/integration_test.dart';
 import 'package:timezone/timezone.dart' as tz;
 
 import '../test/helpers/overflow_guard.dart';
@@ -268,7 +267,7 @@ void _expectSilent(WidgetTester tester) {
 }
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  ensureE2eBinding();
 
   setUp(installOverflowGuard);
   tearDown(AppHarness.tearDownHarness);

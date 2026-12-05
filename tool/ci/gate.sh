@@ -67,7 +67,9 @@ if [ "$EXPECT_TESTS" = "true" ]; then
     if [ "$jres" != "success" ]; then echo "ci-gate RED: $j must be success (got $jres)"; fail=1; fi
   done
   if [ "$PLAN_MODE" = "full" ]; then
-    if [ "$cov" = "skipped" ] || [ "$cov" = "missing" ]; then
+    # `coverage` is no longer a ci-gate need (audit 3: its tail time delayed the verdict), so
+    # `missing` is the normal case; only an explicit skip is worth a note.
+    if [ "$cov" = "skipped" ]; then
       echo "::warning::coverage job was $cov in a full run (non-blocking)"
     fi
     for j in unit tz-sweeps goldens apk; do
@@ -97,8 +99,27 @@ if [ "$itf" = false ] || [ "$ient" = deferred ]; then
     *) echo "ci-gate RED: integration fan-out deferred on '$(printf '%s' "$EVENT_NAME" | tr -c 'a-z_' '?')' (only push may defer)"; fail=1 ;;
   esac
 fi
+# 603 WP10: host_tier=required makes the host tier blocking. Whenever the fan-out ran the full set of
+# shards (entry=parts), `integration-host` must be `success` (skipped / missing is RED; shadow ignores it).
+# A skipped / narrowed emulator lane is legitimate ONLY when the plan said so (emu_scope skip | narrow),
+# and never on a promotion PR or a push (those must be `full`; an empty value counts as full).
+htier="$(printf '%s' "$NEEDS_JSON" | jq -r '.plan.outputs.host_tier // ""')"
+escope="$(printf '%s' "$NEEDS_JSON" | jq -r '.plan.outputs.emu_scope // ""')"
+if [ "$htier" = required ] && [ "$ient" = parts ]; then
+  hres="$(printf '%s' "$NEEDS_JSON" | jq -r '.["integration-host"].result // "missing"')"
+  if [ "$hres" != success ]; then echo "ci-gate RED: host_tier=required: integration-host must be success (got $hres)"; fail=1; fi
+fi
+case "$escope" in
+  "" | full) ;;
+  narrow | skip)
+    if [ "$htier" != required ] || [ "$EVENT_NAME" != pull_request ] || [ "${PR_BASE_REF:-}" != dev ]; then
+      echo "ci-gate RED: emu_scope=$escope is only valid for a PR to dev with host_tier=required (host_tier='$(printf '%s' "$htier" | tr -c 'a-z' '?' | cut -c1-10)', event=$(printf '%s' "$EVENT_NAME" | tr -c 'a-z_' '?'))"; fail=1
+    fi ;;
+  *) echo "ci-gate RED: unknown emu_scope '$(printf '%s' "$escope" | tr -c 'a-z' '?' | cut -c1-10)'"; fail=1 ;;
+esac
 if [ "$EVENT_NAME" = pull_request ] && [ "${PR_BASE_REF:-}" = main ] && [ "${PR_HEAD_REF:-}" = dev ]; then
   if [ "$PLAN_MODE" != full ]; then echo "ci-gate RED: promotion PR must run mode=full (got '$(printf '%s' "$PLAN_MODE" | tr -c 'a-z' '?')')"; fail=1; fi
+  case "$escope" in "" | full) ;; *) echo "ci-gate RED: promotion PR: emu_scope must be full (got '$(printf '%s' "$escope" | tr -c 'a-z' '?' | cut -c1-10)')"; fail=1 ;; esac
   for j in integration-shard integration-verify selector-tests; do
     jres="$(printf '%s' "$NEEDS_JSON" | jq -r --arg j "$j" '.[$j].result // "missing"')"
     if [ "$jres" != "success" ]; then echo "ci-gate RED: promotion PR: $j must be success (got $jres)"; fail=1; fi

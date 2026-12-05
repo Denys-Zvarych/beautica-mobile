@@ -43,7 +43,6 @@
 import 'package:beautica_mobile/core/errors/failures.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:integration_test/integration_test.dart';
 
 import '../test/helpers/overflow_guard.dart';
 import 'support/app_harness.dart';
@@ -60,7 +59,7 @@ final _failingProvider = FutureProvider<int>((ref) async {
 });
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  ensureE2eBinding();
 
   setUp(() {
     installOverflowGuard();

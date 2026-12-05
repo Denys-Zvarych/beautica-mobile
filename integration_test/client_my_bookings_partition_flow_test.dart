@@ -76,14 +76,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
-import 'package:integration_test/integration_test.dart';
 
 import '../test/helpers/overflow_guard.dart';
 import '../test/helpers/velvet_snack_matchers.dart';
 import 'support/app_harness.dart';
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  ensureE2eBinding();
 
   setUp(installOverflowGuard);
   tearDown(AppHarness.tearDownHarness);
@@ -152,6 +151,14 @@ void main() {
       final Finder upcomingList = find.byKey(
         const ValueKey<String>('my-bookings-list-upcoming'),
       );
+      // settle only proves the screen mounted; wait for the first fake page.
+      await AppHarness.waitForFirstPage(
+        tester,
+        find.descendant(
+          of: upcomingList,
+          matching: find.byKey(const ValueKey<String>('service-future1')),
+        ),
+      );
       expect(
         find.descendant(
           of: upcomingList,
@@ -187,6 +194,13 @@ void main() {
 
       final Finder pastList = find.byKey(
         const ValueKey<String>('my-bookings-list-past'),
+      );
+      await AppHarness.waitForFirstPage(
+        tester,
+        find.descendant(
+          of: pastList,
+          matching: find.byKey(const ValueKey<String>('service-booking-1')),
+        ),
       );
       expect(
         find.descendant(
@@ -311,6 +325,13 @@ void main() {
       final Finder upcomingList = find.byKey(
         const ValueKey<String>('my-bookings-list-upcoming'),
       );
+      await AppHarness.waitForFirstPage(
+        tester,
+        find.descendant(
+          of: upcomingList,
+          matching: find.byKey(const ValueKey<String>('service-app-up')),
+        ),
+      );
       for (final String id in <String>['app-up', 'booking-1', 'staff-up']) {
         expect(
           find.descendant(
@@ -326,6 +347,13 @@ void main() {
       await AppHarness.settle(tester);
       final Finder pastList = find.byKey(
         const ValueKey<String>('my-bookings-list-past'),
+      );
+      await AppHarness.waitForFirstPage(
+        tester,
+        find.descendant(
+          of: pastList,
+          matching: find.byKey(const ValueKey<String>('service-app-past')),
+        ),
       );
       for (final String id in <String>['app-past', 'link-past', 'staff-past']) {
         expect(

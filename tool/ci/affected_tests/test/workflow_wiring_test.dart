@@ -448,28 +448,32 @@ void main() {
     });
 
     test(
-      'D1: unit / tz-sweeps / goldens need plan, apk needs plan + '
-      'gates-fast (N2); coverage needs plan + unit; gates starts at once',
+      'D1: unit / tz-sweeps / goldens need plan, apk needs plan only '
+      '(audit 2: no gates-fast edge); coverage needs plan + unit; gates starts at once',
       () {
         for (final j in ['unit', 'tz-sweeps', 'goldens']) {
           expect(needsOf(j), ['plan'], reason: j);
         }
-        expect(needsOf('apk'), ['plan', 'gates-fast']);
+        expect(needsOf('apk'), ['plan']);
         expect(needsOf('coverage'), ['plan', 'unit']);
         expect(needsOf('gates'), isEmpty);
         expect(needsOf('gates-fast'), isEmpty);
       },
     );
 
-    test(
-      'ci-gate needs EVERY other job (a job missing here is never judged)',
-      () {
-        expect(
-          needsOf('ci-gate').toSet(),
-          jobs.keys.map((k) => k.toString()).toSet()..remove('ci-gate'),
-        );
-      },
-    );
+    test('ci-gate needs EVERY other job (a job missing here is never judged)', () {
+      // 603 WP10: integration-host IS judged (gate.sh ignores it in shadow, demands success under
+      // host_tier=required); parity-check stays a self-blocking, non-gate job.
+      expect(
+        needsOf('ci-gate').toSet(),
+        jobs.keys.map((k) => k.toString()).toSet()
+          ..remove('ci-gate')
+          // Audit 3: `coverage` (continue-on-error, tail time) is NOT a ci-gate need.
+          ..removeAll({'parity-check', 'dev-red-report', 'coverage'}),
+      );
+      expect(needsOf('ci-gate'), isNot(contains('coverage')));
+      expect(needsOf('test'), isNot(contains('coverage')));
+    });
 
     test('D1: unit matrix = fromJSON(plan.unit_shards), fail-fast off, no '
         'include/exclude; tz-sweeps matrix = fromJSON(plan.tz_zones)', () {
@@ -1047,7 +1051,7 @@ void main() {
       // Phase 566 L5 (Q2): only a draft non-promotion PR without full-ci
       // drops the debug leg; ready PRs, push and dispatch build both.
       expect((strat['matrix'] as YamlMap)['variant'], _apkVariantExpr);
-      expect(needsOfJob(job), ['plan', 'gates-fast']); // N2
+      expect(needsOfJob(job), ['plan']); // audit 2: no gates-fast edge
       var secretSteps = 0;
       for (final st in steps('apk')) {
         final blob = '${st['env']} ${st['run']} ${st['with']}';
@@ -1182,25 +1186,23 @@ void main() {
     }
 
     // N2 ---------------------------------------------------------------------
-    test(
-      'N2: apk yields to the unit shards: it also needs gates-fast, stays '
-      'required by ci-gate, and the unit shards do NOT wait for gates-fast',
-      () {
-        expect(needsOf('apk'), containsAll(['plan', 'gates-fast']));
-        expect(needsOf('ci-gate'), contains('apk'));
-        expect(needsOf('unit'), ['plan']);
-        expect(
-          needsOf('gates-fast'),
-          isEmpty,
-          reason: 'gates-fast starts at once',
-        );
-        // gate.sh must still demand apk (a skipped apk in a full run is RED).
-        final gate = File(
-          p.join(wfFile.parent.parent.parent.path, 'tool', 'ci', 'gate.sh'),
-        ).readAsStringSync();
-        expect(gate, contains('for j in unit tz-sweeps goldens apk; do'));
-      },
-    );
+    test('N2 (audit 2): apk has NO gates-fast edge, stays required by ci-gate, '
+        'and the unit shards do NOT wait for gates-fast', () {
+      expect(needsOf('apk'), ['plan']);
+      expect(needsOf('apk'), isNot(contains('gates-fast')));
+      expect(needsOf('ci-gate'), contains('apk'));
+      expect(needsOf('unit'), ['plan']);
+      expect(
+        needsOf('gates-fast'),
+        isEmpty,
+        reason: 'gates-fast starts at once',
+      );
+      // gate.sh must still demand apk (a skipped apk in a full run is RED).
+      final gate = File(
+        p.join(wfFile.parent.parent.parent.path, 'tool', 'ci', 'gate.sh'),
+      ).readAsStringSync();
+      expect(gate, contains('for j in unit tz-sweeps goldens apk; do'));
+    });
 
     // N-L2 -------------------------------------------------------------------
     const trusted = 'ci-trusted-secrets';
@@ -1548,6 +1550,8 @@ void main() {
         for (var i = 1; i <= n; i++) i,
       ]);
       expect(job['needs'], ['plan', 'integration']);
+      // plan.sh never emits emu_scope=skip (audit 14): the shard matrix has no skip condition;
+      // a stray skip is rejected by gate.sh instead (pinned in the WP10 group).
       expect(job['if'], "needs.integration.outputs.entry == 'parts'");
       expect(job['timeout-minutes'], 120);
       // mobile-perf cycle 3 P2: ONE wave (8 legs), so the critical path is
@@ -1917,7 +1921,13 @@ void main() {
       expect(env['SHARDS'], r'${{ needs.integration-shard.result }}');
       final gate = (jobs['ci-gate'] as YamlMap)['needs'] as YamlList;
       // Every job is in ci-gate's needs (a job left out is never judged).
-      expect(gate.toSet(), {...jobs.keys.cast<String>()}..remove('ci-gate'));
+      // 603 WP10: integration-host is judged (parity-check is not).
+      expect(
+        gate.toSet(),
+        {...jobs.keys.cast<String>()}
+          ..remove('ci-gate')
+          ..removeAll({'parity-check', 'dev-red-report', 'coverage'}),
+      );
     });
 
     test('fan-in verdict (real bash): selected needs only the entry job; '
@@ -2160,6 +2170,9 @@ void main() {
       expect(run, contains('>>~/.gradle/gradle.properties'));
       expect(run, contains("'org.gradle.daemon=false'"));
       expect(run, contains("'kotlin.compiler.execution.strategy=in-process'"));
+      // 603 WP3 / 596: the retry lives in the shared composite (pinned for every
+      // Gradle job in 'every Gradle job applies the network retry').
+      expect(run, isNot(contains('network.retry')));
       final stop = shardSteps().singleWhere(
         (s) => s['name'] == 'Stop the build daemons',
       );
@@ -2382,10 +2395,12 @@ void main() {
           .trim();
       expect(
         patrol,
-        "github.event_name == 'workflow_dispatch' || "
+        "(github.event_name == 'workflow_dispatch' || "
+        "(github.event_name == 'push' && github.ref == 'refs/heads/dev') || "
         "(github.event_name == 'pull_request' && "
         "(contains(github.event.pull_request.labels.*.name, 'run-patrol') || "
-        "needs.plan.outputs.native == 'true'))",
+        "needs.plan.outputs.native == 'true'))) && "
+        "needs.plan.outputs.patrol_matrix != '[]'",
       );
       final prof = (jobs['integration-profile'] as YamlMap)['if']
           .toString()
@@ -2425,6 +2440,92 @@ void main() {
 
   // Phase 402 D14 + security review: the CI-paths guard is base-owned like the
   // planner/selector; the PR copy NEVER runs (bootstrap forces full instead).
+  // 596 / 603: a Gradle dependency 429 (Maven Central) killed `apk`
+  // (:add_2_calendar:lintVitalAnalyzeRelease); every job that runs Gradle applies
+  // the retry hardening through ONE composite, before its first Gradle command.
+  group('every Gradle job applies the network retry', () {
+    const retryUses = './.github/actions/gradle-network-retry';
+    final gradleCmd = RegExp(
+      r'flutter build apk|gradlew|bash "?\S*prebuild_it_apk\.sh|patrol (build|test)|'
+      r'flutter drive',
+    );
+
+    String stepText(YamlMap s) =>
+        '${s['run'] ?? ''}\n${(s['with'] is YamlMap) ? (s['with'] as YamlMap)['script'] ?? '' : ''}';
+
+    test('composite holds the locked values once', () {
+      final f = File(
+        p.join(
+          wfFile.parent.parent.path,
+          'actions',
+          'gradle-network-retry',
+          'action.yml',
+        ),
+      );
+      expect(f.existsSync(), isTrue);
+      final src = f.readAsStringSync();
+      expect(src, contains('>>~/.gradle/gradle.properties'));
+      expect(
+        src,
+        contains(
+          "'systemProp.org.gradle.internal.network.retry.max.attempts=6'",
+        ),
+      );
+      expect(
+        src,
+        contains(
+          "'systemProp.org.gradle.internal.network.retry.initial.backOff=2000'",
+        ),
+      );
+    });
+
+    test(
+      'jobs running flutter build apk / gradlew / the APK prebuild / '
+      'patrol / flutter drive call it first (and the set is non-trivial)',
+      () {
+        final gradleJobs = <String>[];
+        for (final e in jobs.entries) {
+          final steps =
+              ((e.value as YamlMap)['steps'] as YamlList?)?.cast<YamlMap>() ??
+              const <YamlMap>[];
+          final first = steps.indexWhere(
+            (s) => gradleCmd.hasMatch(stepText(s)),
+          );
+          if (first < 0) continue;
+          gradleJobs.add(e.key as String);
+          final retry = steps.indexWhere((s) => s['uses'] == retryUses);
+          expect(
+            retry,
+            greaterThanOrEqualTo(0),
+            reason: '${e.key}: no retry hardening',
+          );
+          expect(
+            retry,
+            lessThan(first),
+            reason: '${e.key}: retry after the first Gradle step',
+          );
+        }
+        expect(
+          gradleJobs,
+          containsAll([
+            'apk',
+            'integration',
+            'integration-shard',
+            'integration-profile',
+            'patrol',
+          ]),
+        );
+      },
+    );
+
+    test('nightly.yml runs no Gradle', () {
+      final nf = File(p.join(wfFile.parent.path, 'nightly.yml'));
+      if (nf.existsSync()) {
+        expect(gradleCmd.hasMatch(nf.readAsStringSync()), isFalse);
+      }
+    });
+  }, skip: skip);
+
   group('phase 402 D14 base-owned CI-paths guard', () {
     test('guard step runs trusted/ ci_paths_guard.sh only; bootstrap forces '
         'full without running the PR copy', () {
@@ -2439,7 +2540,7 @@ void main() {
       expect(
         (g['env'] as YamlMap)['BASE_SHA'],
         r"${{ github.event_name == 'pull_request' && "
-        r"github.event.pull_request.base.sha || steps.plan.outputs.base }}",
+        r"steps.tree.outputs.base || steps.plan.outputs.base }}",
       );
       final lines = [
         for (final l in g['run'].toString().split('\n'))
@@ -2850,6 +2951,79 @@ void main() {
       );
     });
 
+    test('603 WP4: plan wires REF_NAME and the exact CI_HOST_TIER variable; '
+        'device + host_tier are plan job outputs', () {
+      final outs = (jobs['plan'] as YamlMap)['outputs'] as YamlMap;
+      expect(outs['device'], r'${{ steps.plan.outputs.device }}');
+      expect(outs['host_tier'], r'${{ steps.plan.outputs.host_tier }}');
+      final env =
+          step('plan', 'Compute plan (planner from the BASE commit)')['env']
+              as YamlMap;
+      expect(env['REF_NAME'], r'${{ github.ref_name }}');
+      expect(env['CI_HOST_TIER'], r'${{ vars.CI_HOST_TIER }}');
+    });
+
+    test('593: PR diff base = the merge commit first parent (tree step), '
+        'never the stale pull_request.base.sha', () {
+      final tree = step('plan', 'Resolve the checked-out commit');
+      expect(tree['id'], 'tree');
+      expect(
+        (tree['env'] as YamlMap)['EVENT_NAME'],
+        r'${{ github.event_name }}',
+      );
+      expect(
+        (tree['env'] as YamlMap)['PR_HEAD_SHA'],
+        r'${{ github.event.pull_request.head.sha }}',
+      );
+      final run = tree['run'].toString();
+      expect(run, contains('HEAD^1'));
+      expect(run, contains('--parents'));
+      expect(run, contains('PR_HEAD_SHA'));
+      expect(run, contains('base='));
+      // Plan: the tree base, with NO `|| base.sha` fallback (an empty base must fail closed).
+      final plan = step('plan', 'Compute plan (planner from the BASE commit)');
+      expect(
+        (plan['env'] as YamlMap)['BASE_SHA'],
+        r'${{ steps.tree.outputs.base }}',
+      );
+      // base.sha is only ever the trusted/ checkout ref (+ the integration job's EXPECTED_SHA
+      // pin of that same ref): never a diff base.
+      final code = [
+        for (final l in wfFile.readAsLinesSync())
+          if (!l.trimLeft().startsWith('#') &&
+              l.contains('github.event.pull_request.base.sha'))
+            l.trim(),
+      ];
+      expect(code, isNotEmpty);
+      for (final l in code) {
+        expect(
+          l,
+          anyOf(startsWith('ref: '), startsWith('EXPECTED_SHA: ')),
+          reason: 'base.sha must not feed a diff base: $l',
+        );
+      }
+      final trusted = step('plan', 'Checkout trusted tooling (base commit)');
+      expect(
+        (trusted['with'] as YamlMap)['ref'],
+        r'${{ github.event.pull_request.base.sha || github.sha }}',
+      );
+      for (final st
+          in ((jobs['plan'] as YamlMap)['steps'] as YamlList).cast<YamlMap>()) {
+        if (st['name'] == 'Checkout trusted tooling (base commit)') continue;
+        expect(
+          st.toString(),
+          isNot(contains('pull_request.base.sha')),
+          reason: 'plan step "${st['name']}" must not use the stale base.sha',
+        );
+      }
+      // The selector's --base-ref is the plan's merge-base output (= M^1 now).
+      expect(
+        (step('plan', 'Select tests (selector from the BASE commit)')['env']
+            as YamlMap)['MERGE_BASE'],
+        r'${{ steps.plan.outputs.base }}',
+      );
+    });
+
     test('selector-tests needs plan; selector_needed shapes only the e2e '
         'legs of the matrix; ci-gate never relaxes on it (L7)', () {
       final job = jobs['selector-tests'] as YamlMap;
@@ -2977,7 +3151,10 @@ void main() {
       for (final e in js.entries) {
         final v = kvm.contains(e.key) ? 'CI_RUNNER_KVM' : 'CI_RUNNER_LINUX';
         final img = e.key == 'coverage' ? 'ubuntu-24.04' : 'ubuntu-latest';
-        final want = '\${{ $forkGuard && vars.$v || \'$img\' }}';
+        // Audit 13: the one write-token job (dev-red-report) is on the literal hosted label.
+        final want = e.key == 'dev-red-report'
+            ? 'ubuntu-latest'
+            : '\${{ $forkGuard && vars.$v || \'$img\' }}';
         final got = (e.value as Map)['runs-on'].toString();
         if (got != want) out.add('${e.key}: $got');
       }
@@ -3044,7 +3221,12 @@ void main() {
         '(L3/Q3) and the promotion refs (L11/Q1)', () {
       final cg = jobs['ci-gate'] as YamlMap;
       final perms = cg['permissions'] as YamlMap;
-      expect(perms.keys.toSet(), {'actions', 'contents', 'pull-requests'});
+      expect(perms.keys.toSet(), {
+        'actions',
+        'contents',
+        'pull-requests',
+        'issues',
+      });
       expect(perms['pull-requests'], 'read');
       final env =
           step('ci-gate', 'Evaluate needs (fail closed)')['env'] as YamlMap;
@@ -3238,7 +3420,7 @@ void main() {
         expect(
           nightly,
           contains(
-            'gh workflow run pr-validate.yml --ref main -f reason=nightly',
+            'gh workflow run pr-validate.yml --ref "\$REF" -f reason=nightly',
           ),
         );
         final env =
@@ -3361,15 +3543,24 @@ void main() {
           .replaceAll(RegExp(r'\s+'), ' ')
           .trim();
       const patrolIf =
-          "github.event_name == 'workflow_dispatch' || "
+          "(github.event_name == 'workflow_dispatch' || "
+          "(github.event_name == 'push' && github.ref == 'refs/heads/dev') || "
           "(github.event_name == 'pull_request' && "
           "(contains(github.event.pull_request.labels.*.name, 'run-patrol') || "
-          "needs.plan.outputs.native == 'true'))";
-      // Models exactly `patrolIf` (pinned below before it is used).
-      bool patrolRuns(String event, List<String> labels, String native) =>
-          event == 'workflow_dispatch' ||
-          (event == 'pull_request' &&
-              (labels.contains('run-patrol') || native == 'true'));
+          "needs.plan.outputs.native == 'true'))) && "
+          "needs.plan.outputs.patrol_matrix != '[]'";
+      // Models exactly `patrolIf` (pinned below before it is used); the
+      // matrix check is the extra `&& != '[]'` term.
+      bool patrolRuns(
+        String event,
+        List<String> labels,
+        String native, [
+        String matrix = 'x',
+      ]) =>
+          matrix != '[]' &&
+          (event == 'workflow_dispatch' ||
+              (event == 'pull_request' &&
+                  (labels.contains('run-patrol') || native == 'true')));
       Map<String, String> plan(Map<String, String> env) {
         final d = Directory.systemTemp.createTempSync('qa577_');
         addTearDown(() => d.deleteSync(recursive: true));
@@ -3397,6 +3588,30 @@ void main() {
               l.substring(0, l.indexOf('=')): l.substring(l.indexOf('=') + 1),
         };
       }
+
+      test('603 WP4 end to end: push to dev is full + native + device; push to '
+          'main and a PR stay selective; only the exact `required` flips '
+          'host_tier', () {
+        const push = {
+          'EVENT_NAME': 'push',
+          'EVENT_BEFORE': 'abc1234',
+          'BASE_SHA': 'abc1234',
+        };
+        final dev = plan({...push, 'REF_NAME': 'dev'});
+        expect(dev['mode'], 'full');
+        expect(dev['native'], 'true');
+        expect(dev['device'], 'true');
+        final main = plan({...push, 'REF_NAME': 'main'});
+        expect(main['mode'], 'selective');
+        expect(main['native'], 'false');
+        final pr = plan({'PR_BASE_REF': 'dev', 'PR_HEAD_REF': 'feat/x'});
+        expect(pr['mode'], 'selective');
+        expect(pr['host_tier'], 'shadow');
+        for (final v in ['', 'Required', 'REQUIRED', 'required ', 'true']) {
+          expect(plan({'CI_HOST_TIER': v})['host_tier'], 'shadow', reason: v);
+        }
+        expect(plan({'CI_HOST_TIER': 'required'})['host_tier'], 'required');
+      });
 
       test(
         'end to end: same-repo dev->main with a non-native diff -> plan '
@@ -3435,6 +3650,731 @@ void main() {
         // apk already runs on a promotion PR (mode=full); native only adds patrol.
         expect(ifOf('apk'), contains("needs.plan.outputs.mode == 'full'"));
       });
+    },
+    skip: skip,
+  );
+  group('603 WP9 Patrol tiering: plan picks the legs, the job runs them, a '
+      'skipped leg is not red', () {
+    const both =
+        '[{"api-level":34,"target":"default"},'
+        '{"api-level":36,"target":"google_apis"}]';
+    final mobile = wfFile.parent.parent.parent.path;
+    Map<String, String> plan(Map<String, String> env) {
+      final d = Directory.systemTemp.createTempSync('qa603wp9_');
+      addTearDown(() => d.deleteSync(recursive: true));
+      final changes = File(p.join(d.path, 'c.txt'))
+        ..writeAsStringSync('M\tpubspec.yaml\n');
+      final r = Process.runSync(
+        'bash',
+        [p.join(mobile, 'tool', 'ci', 'plan.sh')],
+        environment: {
+          'PATH': Platform.environment['PATH'] ?? '/usr/bin:/bin',
+          'PLAN_CHANGES_FILE': changes.path,
+          'PLAN_OUT_DIR': p.join(d.path, 'o'),
+          'HEAD_SHA': 'h',
+          'BASE_SHA': 'b',
+          'EVENT_NAME': 'pull_request',
+          'SELECTIVE_ENABLED': 'true',
+          ...env,
+        },
+        includeParentEnvironment: false,
+      );
+      expect(r.exitCode, 0, reason: '${r.stdout}${r.stderr}');
+      return {
+        for (final l in LineSplitter.split(r.stdout as String))
+          if (RegExp(r'^[a-z_]+=').hasMatch(l))
+            l.substring(0, l.indexOf('=')): l.substring(l.indexOf('=') + 1),
+      };
+    }
+
+    List<int> levels(String m) => [
+      for (final e in jsonDecode(m) as List) (e as Map)['api-level'] as int,
+    ];
+
+    test('patrol matrix.include is the plan fromJSON with the fail-closed '
+        '34+36 fallback; the matrix has no other axis; fail-fast off', () {
+      final strat = (jobs['patrol'] as YamlMap)['strategy'] as YamlMap;
+      expect(strat['fail-fast'], isFalse);
+      final matrix = strat['matrix'] as YamlMap;
+      expect(matrix.keys.toList(), ['include']);
+      expect(
+        matrix['include'],
+        "\${{ fromJSON(needs.plan.outputs.patrol_matrix || '$both') }}",
+      );
+    }, skip: skip);
+
+    test('no literal API 36 matrix entry remains in pr-validate.yml', () {
+      final txt = wfFile.readAsStringSync();
+      expect(RegExp(r'api-level:\s*36\b').hasMatch(txt), isFalse);
+      expect(RegExp(r'-\s*36\b').hasMatch(txt), isFalse);
+    }, skip: skip);
+
+    test('plan exposes patrol_matrix from its plan step; patrol needs '
+        'plan and the plan job itself is the only reader', () {
+      final outs = (jobs['plan'] as YamlMap)['outputs'] as YamlMap;
+      expect(outs['patrol_matrix'], r'${{ steps.plan.outputs.patrol_matrix }}');
+      expect((jobs['patrol'] as YamlMap)['needs'], 'plan');
+      final readers = <String>{
+        for (final j in jobs.entries)
+          if (json.encode(j.value).contains('outputs.patrol_matrix'))
+            j.key as String,
+      };
+      expect(readers, {'plan', 'patrol'});
+    }, skip: skip);
+
+    test('every table row, end to end through plan.sh', () {
+      const promo = {
+        'PR_BASE_REF': 'main',
+        'PR_HEAD_REF': 'dev',
+        'PR_HEAD_REPO': 'o/r',
+        'REPO': 'o/r',
+      };
+      String pm(Map<String, String> e) => plan(e)['patrol_matrix']!;
+      // native PR, no label: API 34 only.
+      expect(levels(pm({'LABELS': ''})), [34]);
+      expect(levels(pm({'LABELS': 'bug'})), [34]);
+      // run-patrol label, promotion PR, push to dev, dispatch: both.
+      expect(pm({'LABELS': 'x,run-patrol'}), both);
+      expect(pm({...promo, 'LABELS': ''}), both);
+      expect(pm({'EVENT_NAME': 'push', 'REF_NAME': 'dev'}), both);
+      expect(pm({'EVENT_NAME': 'workflow_dispatch'}), both);
+      // other pushes run no patrol; fail closed on an unreadable label input.
+      expect(pm({'EVENT_NAME': 'push', 'REF_NAME': 'main'}), '[]');
+      expect(pm({}), both);
+    }, skip: skip);
+
+    test('ci-gate keeps patrol as a need; a skipped leg is green, a failed '
+        'or cancelled one is red', () {
+      final needs = (jobs['ci-gate'] as YamlMap)['needs'] as YamlList;
+      expect(needs, contains('patrol'));
+      int gate(String patrol) => Process.runSync(
+        'bash',
+        [p.join(mobile, 'tool', 'ci', 'gate.sh')],
+        environment: {
+          'PATH': Platform.environment['PATH'] ?? '/usr/bin:/bin',
+          'NEEDS_JSON': jsonEncode({
+            'plan': {'result': 'success', 'outputs': <String, String>{}},
+            'patrol': {'result': patrol},
+          }),
+          'PLAN_MODE': 'selective',
+          'PLAN_SELECTION_COUNT': '0',
+          'EXPECT_TESTS': 'false',
+          'EVENT_NAME': 'push',
+        },
+        includeParentEnvironment: false,
+      ).exitCode;
+      expect(gate('skipped'), 0);
+      expect(gate('success'), 0);
+      expect(gate('failure'), isNot(0));
+      expect(gate('cancelled'), isNot(0));
+    }, skip: skip);
+
+    test('dev-red-report stays wired: after ci-gate, push to dev only', () {
+      final j = jobs['dev-red-report'] as YamlMap;
+      expect(j['needs'], ['ci-gate']);
+      expect(
+        j['if'],
+        r"${{ always() && github.event_name == 'push' && "
+        "github.ref == 'refs/heads/dev' }}",
+      );
+    }, skip: skip);
+  }, skip: skip);
+  group(
+    '603 WP6 host tier (shadow): never a ci-gate need, never a red run',
+    () {
+      List<String> needsOfJob(String job) {
+        final n = (jobs[job] as YamlMap)['needs'];
+        return n is YamlList
+            ? [for (final e in n) e.toString()]
+            : [n.toString()];
+      }
+
+      final tool = p.join(wfFile.parent.parent.parent.path, 'tool', 'ci');
+
+      test(
+        'integration-host: 2 shards, fail-fast off, needs plan + integration, '
+        'runs on entry=parts, and its red is masked unless host_tier=required',
+        () {
+          final j = jobs['integration-host'] as YamlMap;
+          expect(needsOfJob('integration-host'), ['plan', 'integration']);
+          expect(j['if'], "needs.integration.outputs.entry == 'parts'");
+          expect(
+            j['continue-on-error'],
+            r"${{ needs.plan.outputs.host_tier != 'required' }}",
+          );
+          expect(j['timeout-minutes'], isA<int>());
+          final s = j['strategy'] as YamlMap;
+          expect(s['fail-fast'], isFalse);
+          final m = s['matrix'] as YamlMap;
+          // Audit 5: the count is defined once (`shards`); the shard list matches it.
+          expect(m['shards'], [2]);
+          expect(m['shard'], [1, 2]);
+          expect(s['max-parallel'], 2);
+          expect(
+            j['name'],
+            r'Integration host shard ${{ matrix.shard }}/${{ matrix.shards }} (fake clock, shadow)',
+          );
+          expect(j['name'].toString(), isNot(contains('/4')));
+          expect(j.containsKey('env'), isFalse);
+        },
+      );
+
+      test(
+        'integration-host generates shard K/N (N = matrix.shards) with the fake binding and the '
+        'exclude list, then runs it through run_host_flow.sh under a timeout',
+        () {
+          final gen = step('integration-host', 'Generate the host shard entry');
+          expect(
+            (gen['env'] as YamlMap)['HOST_SHARDS'],
+            r'${{ matrix.shards }}',
+          );
+          final g = gen['run'].toString();
+          expect(g, contains('--shard "\$HOST_SHARD/\$HOST_SHARDS"'));
+          expect(g, contains('--binding fake'));
+          expect(g, contains('--exclude tool/ci/host_exclude_flows.txt'));
+          expect(g, contains('= shard ]'));
+          final run = step(
+            'integration-host',
+            'Run the host shard (fake clock)',
+          );
+          expect((run['env'] as YamlMap)['HOST_SHARD_TIMEOUT'], 900);
+          expect(run['timeout-minutes'], isA<int>());
+          expect(
+            run['run'].toString(),
+            contains('tool/ci/run_host_flow.sh --entry'),
+          );
+          final sh = File(p.join(tool, 'run_host_flow.sh')).readAsStringSync();
+          expect(sh, contains('--dart-define=E2E_BINDING=fake'));
+          expect(sh, contains('timeout --signal=TERM'));
+          expect(sh, isNot(contains('flutter test -d')));
+          expect(sh, isNot(contains(' -d flutter-tester')));
+        },
+      );
+
+      test('WP10: integration-host is a ci-gate need, parity-check is not; no '
+          'other job reads either; gate.sh names integration-host only under '
+          'host_tier=required', () {
+        final gate = needsOfJob('ci-gate');
+        expect(gate, contains('integration-host'));
+        expect(gate, isNot(contains('parity-check')));
+        for (final e in jobs.entries) {
+          final k = e.key.toString();
+          if (k == 'integration-host' ||
+              k == 'parity-check' ||
+              k == 'ci-gate') {
+            continue;
+          }
+          final text = jsonEncode(e.value);
+          expect(text, isNot(contains('integration-host')), reason: k);
+          expect(text, isNot(contains('parity-check')), reason: k);
+        }
+        final gateSh = File(p.join(tool, 'gate.sh')).readAsStringSync();
+        expect(gateSh, isNot(contains('parity-check')));
+        expect(
+          gateSh,
+          contains(r'if [ "$htier" = required ] && [ "$ient" = parts ]; then'),
+        );
+      });
+
+      test(
+        'parity-check: needs both tiers, non-blocking unless host_tier=required,'
+        ' joins through parity_ledger.sh, uploads parity-ledger',
+        () {
+          final j = jobs['parity-check'] as YamlMap;
+          expect(needsOfJob('parity-check'), [
+            'plan',
+            'integration',
+            'integration-shard',
+            'integration-host',
+          ]);
+          expect(
+            j['continue-on-error'],
+            r"${{ needs.plan.outputs.host_tier != 'required' }}",
+          );
+          final c = j['if'].toString();
+          expect(c, contains("needs.integration.outputs.entry == 'parts'"));
+          expect(c, contains("needs.integration-host.result != 'skipped'"));
+          // 603 WP10: a narrowed emulator lane has no row for host-run flows.
+          expect(c, contains("needs.plan.outputs.emu_scope != 'narrow'"));
+          final run = step(
+            'parity-check',
+            'Join the verdicts',
+          )['run'].toString();
+          expect(run, contains('tool/ci/parity_ledger.sh'));
+          expect(run, contains('--emu-shards 8 --host-shards 2'));
+          // Audit 5: the ledger's host shard count equals the host matrix's `shards`.
+          final hm =
+              ((jobs['integration-host'] as YamlMap)['strategy']
+                      as YamlMap)['matrix']
+                  as YamlMap;
+          expect(
+            run,
+            contains('--host-shards ${(hm['shards'] as YamlList).single}'),
+          );
+          final up = step('parity-check', 'Upload the parity ledger');
+          expect((up['with'] as YamlMap)['name'], 'parity-ledger');
+        },
+      );
+
+      test('the generated test_host/ is git-ignored', () {
+        final gi = File(
+          p.join(wfFile.parent.parent.parent.path, '.gitignore'),
+        ).readAsLinesSync();
+        expect(gi, contains('test_host/'));
+      });
+    },
+    skip: skip,
+  );
+
+  group('603 WP10 the flip: emulator scope, blocking host tier', () {
+    final tool = p.join(wfFile.parent.parent.parent.path, 'tool', 'ci');
+    const lib = 'M\tlib/features/x.dart\n';
+    ProcessResult planRun(
+      Map<String, String?> env, {
+      String changes = lib,
+      String? exclude = 'a_flow_test.dart\n',
+      String? smoke = 'b_flow_test.dart\n',
+    }) {
+      final d = Directory.systemTemp.createTempSync('qa603wp10_');
+      addTearDown(() => d.deleteSync(recursive: true));
+      File(p.join(d.path, 'c.txt')).writeAsStringSync(changes);
+      final ex = p.join(d.path, 'exclude.txt');
+      final sm = p.join(d.path, 'smoke.txt');
+      if (exclude != null) File(ex).writeAsStringSync(exclude);
+      if (smoke != null) File(sm).writeAsStringSync(smoke);
+      final merged = <String, String?>{
+        'PLAN_CHANGES_FILE': p.join(d.path, 'c.txt'),
+        'PLAN_OUT_DIR': p.join(d.path, 'o'),
+        'HOST_EXCLUDE_FILE': ex,
+        'DEVICE_SMOKE_FILE': sm,
+        'HEAD_SHA': 'h',
+        'BASE_SHA': 'b',
+        'EVENT_NAME': 'pull_request',
+        'PR_BASE_REF': 'dev',
+        'PR_HEAD_REF': 'feat/x',
+        'LABELS': '',
+        'SELECTIVE_ENABLED': 'true',
+        'CI_HOST_TIER': 'required',
+        ...env,
+      }..removeWhere((_, v) => v == null);
+      final r = Process.runSync(
+        'bash',
+        [p.join(tool, 'plan.sh')],
+        environment: {
+          'PATH': Platform.environment['PATH'] ?? '/usr/bin:/bin',
+          for (final e in merged.entries) e.key: e.value!,
+        },
+        includeParentEnvironment: false,
+      );
+      expect(r.exitCode, 0, reason: '${r.stdout}${r.stderr}');
+      return r;
+    }
+
+    String scope(
+      Map<String, String?> env, {
+      String changes = lib,
+      String? exclude = 'a_flow_test.dart\n',
+      String? smoke = 'b_flow_test.dart\n',
+    }) {
+      final out =
+          planRun(env, changes: changes, exclude: exclude, smoke: smoke).stdout
+              as String;
+      return LineSplitter.split(
+        out,
+      ).firstWhere((l) => l.startsWith('emu_scope=')).substring(10);
+    }
+
+    test('plan.sh emu_scope: narrow ONLY for a required-tier PR to dev', () {
+      expect(scope({}), 'narrow');
+      // shadow (unset / not the exact value) never narrows: byte-for-byte today.
+      for (final v in ['', 'Required', 'required ', 'true', null]) {
+        expect(scope({'CI_HOST_TIER': v}), 'full', reason: '$v');
+      }
+      // Promotion, push (dev / main), nightly / dispatch, unknown event: FULL.
+      expect(
+        scope({
+          'PR_BASE_REF': 'main',
+          'PR_HEAD_REF': 'dev',
+          'REPO': 'o/r',
+          'PR_HEAD_REPO': 'o/r',
+        }),
+        'full',
+      );
+      for (final ref in ['dev', 'main']) {
+        expect(
+          scope({
+            'EVENT_NAME': 'push',
+            'REF_NAME': ref,
+            'EVENT_BEFORE': 'abc1234',
+          }),
+          'full',
+          reason: 'push $ref',
+        );
+      }
+      expect(scope({'EVENT_NAME': 'workflow_dispatch'}), 'full');
+      expect(scope({'EVENT_NAME': 'schedule'}), 'full');
+      // A PR into any other base is not the dev lane.
+      expect(scope({'PR_BASE_REF': 'main'}), 'full');
+      expect(scope({'PR_BASE_REF': ''}), 'full');
+    });
+
+    test('plan.sh emu_scope fails closed on unreadable / unknown input', () {
+      // Unreadable label input (LABELS unset) = full.
+      expect(scope({'LABELS': null}), 'full');
+      // Diff unknown / merge-base failure.
+      expect(scope({'PLAN_FORCE_MERGE_BASE_FAIL': '1'}), 'full');
+      // Unreadable or empty smoke list, unreadable exclude list.
+      expect(scope({}, smoke: null), 'full');
+      expect(scope({}, smoke: '# only a comment\n'), 'full');
+      expect(scope({}, exclude: null), 'full');
+      // The harness itself changed: everything runs (a PR must not shrink its own run).
+      expect(scope({}, changes: 'M\ttool/ci/host_exclude_flows.txt\n'), 'full');
+      expect(
+        scope({}, changes: 'M\t.github/workflows/pr-validate.yml\n'),
+        'full',
+      );
+    });
+
+    test(
+      'plan.sh emu_scope never emits skip (audit 14); the harness dirs force full (audit 8)',
+      () {
+        // Empty exclude list + device=false used to be `skip`; the smoke list always runs now.
+        expect(scope({}, exclude: '# drained\n'), 'narrow');
+        for (final h in [
+          'integration_test/support/it_helpers.dart',
+          'test/helpers/fake_clock.dart',
+          'scripts/forbid_direct_it_binding.sh',
+        ]) {
+          expect(scope({}, changes: 'M\t$h\n'), 'full', reason: h);
+        }
+        expect(
+          scope({}, changes: 'M\tintegration_test/x_flow_test.dart\n'),
+          'narrow',
+        );
+        // device=true (native diff) keeps the smoke lane even with an empty list.
+        expect(
+          scope(
+            {},
+            exclude: '# drained\n',
+            changes: 'M\tandroid/app/build.gradle\n',
+          ),
+          'narrow',
+        );
+        // The non-empty exclude list alone is enough, device or not.
+        expect(scope({}), 'narrow');
+        // 603 decision: the `full-ci` label does not widen the emulator lane (host tier covers it).
+        expect(scope({'LABELS': 'full-ci'}), 'narrow');
+      },
+    );
+
+    test('integration-shard: never skipped on emu_scope (no skip condition); '
+        'narrows via the two lists only on narrow', () {
+      final j = jobs['integration-shard'] as YamlMap;
+      expect(j['if'], "needs.integration.outputs.entry == 'parts'");
+      expect(j['if'].toString(), isNot(contains('emu_scope')));
+      final gen = step('integration-shard', 'Generate the shard entry');
+      expect(
+        (gen['env'] as YamlMap)['EMU_SCOPE'],
+        r'${{ needs.plan.outputs.emu_scope }}',
+      );
+      final run = gen['run'].toString();
+      expect(run, contains(r'if [ "${EMU_SCOPE:-}" = narrow ]; then'));
+      expect(
+        run,
+        contains(
+          '--include tool/ci/device_smoke_flows.txt '
+          '--include tool/ci/host_exclude_flows.txt',
+        ),
+      );
+      expect(run, contains(r'"${narrow[@]}"'));
+      expect(((j['strategy'] as YamlMap)['matrix'] as YamlMap)['shard'], [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+      ]);
+    });
+
+    test('plan job publishes emu_scope; integration-verify accepts a '
+        'skipped shard matrix only on emu_scope=skip', () {
+      final outs = (jobs['plan'] as YamlMap)['outputs'] as YamlMap;
+      expect(outs['emu_scope'], r'${{ steps.plan.outputs.emu_scope }}');
+      final v = step('integration-verify', 'Verify the integration verdict');
+      expect(
+        (v['env'] as YamlMap)['EMU_SCOPE'],
+        r'${{ needs.plan.outputs.emu_scope }}',
+      );
+      expect(
+        v['run'].toString(),
+        contains(r'[ "${EMU_SCOPE:-}" = skip ] && [ "$SHARDS" = skipped ]'),
+      );
+    });
+
+    test('integration-host stays masked in shadow, blocking when required', () {
+      final j = jobs['integration-host'] as YamlMap;
+      expect(
+        j['continue-on-error'],
+        r"${{ needs.plan.outputs.host_tier != 'required' }}",
+      );
+      expect(j['if'], "needs.integration.outputs.entry == 'parts'");
+    });
+
+    int gate(
+      Map<String, Object> needs, {
+      Map<String, String> plan = const {},
+      String event = 'pull_request',
+      String base = 'dev',
+      String head = 'feat/x',
+    }) => Process.runSync(
+      'bash',
+      [p.join(tool, 'gate.sh')],
+      environment: {
+        'PATH': Platform.environment['PATH'] ?? '/usr/bin:/bin',
+        'NEEDS_JSON': jsonEncode({
+          'plan': {'result': 'success', 'outputs': plan},
+          ...needs,
+        }),
+        'PLAN_MODE': 'selective',
+        'PLAN_SELECTION_COUNT': '0',
+        'EXPECT_TESTS': 'false',
+        'EVENT_NAME': event,
+        'PR_BASE_REF': base,
+        'PR_HEAD_REF': head,
+      },
+      includeParentEnvironment: false,
+    ).exitCode;
+    Map<String, Object> job(String r, [Map<String, String>? o]) => {
+      'result': r,
+      if (o != null) 'outputs': o,
+    };
+
+    test('gate.sh: host tier blocks only when required (entry=parts)', () {
+      final parts = {
+        'integration': job('success', {'entry': 'parts'}),
+      };
+      const req = {'host_tier': 'required', 'emu_scope': 'narrow'};
+      const shadow = {'host_tier': 'shadow'};
+      // required: host success = green; failure / skipped / missing = RED.
+      expect(
+        gate({...parts, 'integration-host': job('success')}, plan: req),
+        0,
+      );
+      expect(
+        gate({...parts, 'integration-host': job('failure')}, plan: req),
+        isNot(0),
+      );
+      expect(
+        gate({...parts, 'integration-host': job('skipped')}, plan: req),
+        isNot(0),
+      );
+      expect(gate({...parts}, plan: req), isNot(0));
+      // required but no `parts` entry (selected flows): a skipped host is fine.
+      expect(
+        gate({
+          'integration': job('success', {'entry': 'selected'}),
+          'integration-host': job('skipped'),
+        }, plan: req),
+        0,
+      );
+      // shadow: a skipped / missing host never blocks.
+      expect(
+        gate({...parts, 'integration-host': job('skipped')}, plan: shadow),
+        0,
+      );
+      expect(gate({...parts}, plan: shadow), 0);
+    });
+
+    test('gate.sh: narrowed / skipped emulator only on a required PR to dev; '
+        'promotion must be full', () {
+      const ok = {'host_tier': 'required'};
+      final host = {
+        'integration': job('success', {'entry': 'parts'}),
+        'integration-host': job('success'),
+      };
+      for (final sc in ['narrow', 'skip']) {
+        final pl = {...ok, 'emu_scope': sc};
+        expect(gate(host, plan: pl), 0, reason: sc);
+        // shadow, push, other base: never narrowed.
+        expect(
+          gate(host, plan: {'host_tier': 'shadow', 'emu_scope': sc}),
+          isNot(0),
+        );
+        expect(gate(host, plan: pl, event: 'push'), isNot(0));
+        expect(gate(host, plan: pl, base: 'main'), isNot(0));
+        expect(gate(host, plan: pl, base: 'main', head: 'dev'), isNot(0));
+      }
+      expect(gate(host, plan: {...ok, 'emu_scope': 'bogus'}), isNot(0));
+      // empty / full are green (old base planner).
+      expect(gate(host, plan: {...ok, 'emu_scope': 'full'}), 0);
+      expect(gate(host, plan: ok), 0);
+    });
+  }, skip: skip);
+
+  group(
+    '603 WP8 safety net: dev-red-report, nightly on dev + main, promotion block',
+    () {
+      String flat(Object? v) =>
+          v.toString().replaceAll(RegExp(r'\s+'), ' ').trim();
+      final nightlyFile = File(p.join(wfFile.parent.path, 'nightly.yml'));
+      late YamlMap nightly;
+      setUpAll(
+        () => nightly = loadYaml(nightlyFile.readAsStringSync()) as YamlMap,
+      );
+      YamlMap njob(String n) => (nightly['jobs'] as YamlMap)[n] as YamlMap;
+      Set<String> perms(YamlMap job) => {
+        for (final e in (job['permissions'] as YamlMap).entries)
+          '${e.key}:${e.value}',
+      };
+      final sha = RegExp(r'@[0-9a-f]{40}$');
+
+      test(
+        'cancel-in-progress only on pull_request (a push to dev is never cancelled)',
+        () {
+          expect(
+            flat((wf['concurrency'] as YamlMap)['cancel-in-progress']),
+            r"${{ github.event_name == 'pull_request' }}",
+          );
+        },
+      );
+
+      test(
+        'dev-red-report: push to dev only, after ci-gate, write scopes on THIS job only',
+        () {
+          final j = jobs['dev-red-report'] as YamlMap;
+          expect(j['needs'], ['ci-gate']);
+          expect(
+            flat(j['if']),
+            r"${{ always() && github.event_name == 'push' && github.ref == 'refs/heads/dev' }}",
+          );
+          // Audit 10/12: pull-requests stays READ (comments use the issues API); actions: write only
+          // here, to re-run the promotion PR's ci-gate job.
+          expect(perms(j), {
+            'actions:write',
+            'contents:read',
+            'issues:write',
+            'pull-requests:read',
+          });
+          // Audit 13: a write-scoped token never rides the vars-routed (self-hosted) runner.
+          expect(j['runs-on'], 'ubuntu-latest');
+          final st = step(
+            'dev-red-report',
+            'Open, update or close the ci-dev-red issue',
+          );
+          final env = st['env'] as YamlMap;
+          expect(env['RESULT'], r'${{ needs.ci-gate.result }}');
+          expect(env['BRANCH'], 'dev');
+          expect(env['RERUN_PROMOTION_GATE'], '1');
+          expect(
+            st['run'].toString(),
+            contains('scripts/ci/report_dev_red.sh'),
+          );
+          for (final e in jobs.entries) {
+            final k = e.key.toString();
+            if (k == 'dev-red-report') continue;
+            final w =
+                ((e.value as YamlMap)['permissions'] as YamlMap?) ?? YamlMap();
+            expect(
+              w['issues'],
+              anyOf(isNull, 'read'),
+              reason: '$k must not write issues',
+            );
+            expect(
+              w['pull-requests'],
+              anyOf(isNull, 'read'),
+              reason: '$k must not write PRs',
+            );
+            expect(
+              w['actions'],
+              anyOf(isNull, 'read'),
+              reason:
+                  '$k must not write actions (audit 10: dev-red-report only)',
+            );
+          }
+          expect(wf['permissions'], {'contents': 'read'});
+          for (final stp in (j['steps'] as YamlList).cast<YamlMap>()) {
+            final u = stp['uses']?.toString();
+            if (u != null) expect(u, matches(sha), reason: u);
+          }
+        },
+      );
+
+      test('audit 11/13: every job holding a write scope runs on literal '
+          'ubuntu-latest (pr-validate + nightly); the stale "no write job" '
+          'comment is gone', () {
+        final src = wfFile.readAsStringSync();
+        expect(src, isNot(contains('no job in this workflow holds a')));
+        for (final entry in {'pr-validate': wf, 'nightly': nightly}.entries) {
+          var writers = 0;
+          for (final e in (entry.value['jobs'] as YamlMap).entries) {
+            final w =
+                ((e.value as YamlMap)['permissions'] as YamlMap?) ?? YamlMap();
+            if (w.values.any((v) => v == 'write')) {
+              writers++;
+              expect(
+                (e.value as YamlMap)['runs-on'],
+                'ubuntu-latest',
+                reason: '${entry.key}/${e.key} holds a write token',
+              );
+            }
+          }
+          expect(writers, greaterThan(0), reason: entry.key);
+        }
+      });
+
+      test(
+        'ci-gate: a promotion PR (dev -> main) fails closed while a ci-dev-red issue is open',
+        () {
+          final g = jobs['ci-gate'] as YamlMap;
+          expect((g['permissions'] as YamlMap)['issues'], 'read');
+          final s0 = step('ci-gate', 'Block promotion while dev is red');
+          final c = flat(s0['if']);
+          expect(c, contains("github.event.pull_request.base.ref == 'main'"));
+          expect(c, contains("github.event.pull_request.head.ref == 'dev'"));
+          final run = s0['run'].toString();
+          expect(run, contains('set -euo pipefail'));
+          expect(
+            run,
+            contains('gh issue list --label ci-dev-red --state open'),
+          );
+          expect(run, contains('exit 1'));
+        },
+      );
+
+      test(
+        'nightly: matrix over dev AND main; report job alone owns issues: write',
+        () {
+          for (final n in ['dispatch', 'report']) {
+            final m = njob(n)['strategy'] as YamlMap;
+            expect((m['matrix'] as YamlMap)['ref'], ['dev', 'main'], reason: n);
+            expect(m['fail-fast'], isFalse, reason: n);
+          }
+          expect(perms(njob('dispatch')), {'actions:write', 'contents:read'});
+          expect(perms(njob('report')), {
+            'actions:read',
+            'contents:read',
+            'issues:write',
+            'pull-requests:read',
+          });
+          expect(njob('report')['needs'], ['dispatch']);
+          final src = nightlyFile.readAsStringSync();
+          expect(src, contains(r'REF: ${{ matrix.ref }}'));
+          expect(src, contains('scripts/ci/report_dev_red.sh'));
+          expect(src, isNot(contains('--ref main')));
+          expect(nightly['permissions'], {'contents': 'read'});
+          expect((nightly['on'] as YamlMap).containsKey('schedule'), isTrue);
+          final uses = RegExp(
+            r'uses:\s*(\S+)',
+          ).allMatches(src).map((m) => m.group(1)!);
+          expect(uses, isNotEmpty);
+          for (final u in uses) {
+            expect(u, matches(sha), reason: u);
+          }
+        },
+      );
     },
     skip: skip,
   );

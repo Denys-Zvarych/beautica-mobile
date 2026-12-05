@@ -1,11 +1,12 @@
 name: Nightly
 
-# Nightly full run on main (phase 396; retargeted dev -> main 2026-11-16, "only main",
-# mirroring beautica-backend's nightly.yml).
+# Nightly full run on main AND dev (phase 396; main only 2026-11-16; dev added by 603 WP8:
+# the safety net behind the lighter PR runs, docs/ci/README.md#dev-red-report).
+# Matrix over the ref: each ref gets its own dispatch, wait, skip rule and report.
 #
 # GitHub runs `schedule:` triggers from the DEFAULT branch's copy of a workflow file,
 # so this file (the only one with a schedule) lives on main. It merely dispatches
-# pr-validate.yml on `main`, so the dispatched run uses main's workflow AND main's
+# pr-validate.yml on the matrix ref, so the dispatched run uses that ref's workflow AND
 # code (no workflow/code skew, phase 396). pr-validate.yml itself has no `schedule:`
 # (guarded by scripts/forbid_schedule_in_pr_validate.sh).
 #
@@ -19,14 +20,18 @@ name: Nightly
 # when it fails or is cancelled. A failed run of THIS workflow is what GitHub notifies.
 # Cost: one idle runner for the length of the dispatched run.
 #
-# Skip rule: a scheduled run is skipped when the newest NIGHTLY run on main (run title
-# `dispatch:nightly:*`) succeeded on the current main HEAD. Manual dispatches of
+# Skip rule: a scheduled run is skipped when the newest NIGHTLY run on that ref (run title
+# `dispatch:nightly:*`) succeeded on the ref's current HEAD. Manual dispatches of
 # pr-validate (reason=manual) never satisfy it. A manual run of THIS workflow never skips.
 #
 # Identifying the dispatched run: pr-validate.yml titles dispatched runs
 # `dispatch:<reason>:<token>` and gives each dispatch its own concurrency group
 # (run_id suffix), so this job passes token=<this run id>-<attempt> and finds the run
-# by that exact title. No clock comparison, and no other run can replace or cancel it.
+# by that exact title and branch. No clock comparison, and no other run can replace or cancel it.
+#
+# Reporting (603 WP8): the `report` job reads each dispatched run's verdict and runs
+# scripts/ci/report_dev_red.sh (issue ci-dev-red for dev, ci-main-red for main). It holds the
+# only issues:write; the dispatch job keeps actions:write.
 #
 # Timeout: 270 min = the dispatched run's slowest ceiling path, plan 10 + integration
 # 120 + integration-shard 120 + integration-verify 5 + ci-gate verdict, plus slack.
@@ -43,18 +48,23 @@ permissions:
 
 jobs:
   dispatch:
-    name: Dispatch pr-validate on main
+    name: Dispatch pr-validate on ${{ matrix.ref }}
     runs-on: ubuntu-latest
     timeout-minutes: 270
+    strategy:
+      fail-fast: false
+      matrix:
+        ref: [dev, main]
     permissions:
       actions: write
-      contents: read # main HEAD lookup for the already-tested skip
+      contents: read # ref HEAD lookup for the already-tested skip
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
+      REF: ${{ matrix.ref }}
     steps:
       # No checkout needed anywhere: GH_REPO names the repo.
-      - name: Skip when main HEAD already passed a nightly run
+      - name: Skip when the ref HEAD already passed a nightly run
         id: gate
         env:
           EVENT_NAME: ${{ github.event_name }}
@@ -63,31 +73,31 @@ jobs:
           set -euo pipefail
           skip=false
           if [[ "$EVENT_NAME" == "schedule" ]]; then
-            head=$(gh api "repos/$GH_REPO/commits/main" --jq .sha)
-            last_ok=$(gh run list --workflow pr-validate.yml --event workflow_dispatch --branch main --limit 30 \
+            head=$(gh api "repos/$GH_REPO/commits/$REF" --jq .sha)
+            last_ok=$(gh run list --workflow pr-validate.yml --event workflow_dispatch --branch "$REF" --limit 30 \
               --json headSha,conclusion,displayTitle,createdAt \
               --jq 'map(select(.displayTitle | startswith("dispatch:nightly:"))) | sort_by(.createdAt) | last
                     | select(. != null and .conclusion == "success") | .headSha // empty')
             if [[ "$last_ok" == "$head" ]]; then
               skip=true
-              echo "main HEAD $head already passed the last nightly run; skipping." | tee -a "$GITHUB_STEP_SUMMARY"
+              echo "$REF HEAD $head already passed the last nightly run; skipping." | tee -a "$GITHUB_STEP_SUMMARY"
             fi
           fi
           echo "skip=$skip" >> "$GITHUB_OUTPUT"
 
       # GITHUB_TOKEN is allowed to trigger workflow_dispatch (the one exception to the
       # "no recursive workflow triggers" rule).
-      - name: Dispatch pr-validate on main and wait for it
+      - name: Dispatch pr-validate on the ref and wait for it
         if: steps.gate.outputs.skip != 'true'
         shell: bash
         run: |
           set -euo pipefail
           token="${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           title="dispatch:nightly:$token"
-          gh workflow run pr-validate.yml --ref main -f reason=nightly -f token="$token"
+          gh workflow run pr-validate.yml --ref "$REF" -f reason=nightly -f token="$token"
           id=""
           for _ in $(seq 1 20); do
-            id=$(gh run list --workflow pr-validate.yml --event workflow_dispatch --branch main --limit 30 \
+            id=$(gh run list --workflow pr-validate.yml --event workflow_dispatch --branch "$REF" --limit 30 \
               --json databaseId,displayTitle \
               --jq "map(select(.displayTitle == \"$title\")) | first | .databaseId // empty")
             [[ -n "$id" ]] && break
@@ -97,3 +107,45 @@ jobs:
           echo "Dispatched run: https://github.com/$GH_REPO/actions/runs/$id" | tee -a "$GITHUB_STEP_SUMMARY"
           # --exit-status: non-zero when the dispatched run fails or is cancelled, which fails this job.
           gh run watch "$id" --interval 60 --exit-status >/dev/null
+
+  report:
+    name: Report nightly result on ${{ matrix.ref }}
+    needs: [dispatch]
+    if: ${{ always() && needs.dispatch.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        ref: [dev, main]
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+      pull-requests: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      REF: ${{ matrix.ref }}
+    steps:
+      # The reporter comes from the default branch (this workflow's own ref).
+      - name: Checkout the reporter
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4
+        with:
+          sparse-checkout: scripts/ci/report_dev_red.sh
+          persist-credentials: false
+
+      - name: Report the ref's nightly verdict
+        shell: bash
+        run: |
+          set -euo pipefail
+          title="dispatch:nightly:${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          row=$(gh run list --workflow pr-validate.yml --event workflow_dispatch --branch "$REF" --limit 30 \
+            --json databaseId,displayTitle,status,conclusion,headSha \
+            --jq "map(select(.displayTitle == \"$title\")) | first | select(. != null) | [.databaseId, .status, .conclusion, .headSha] | @tsv")
+          if [[ -z "$row" ]]; then echo "No nightly run for $REF (skipped or never dispatched); nothing to report." | tee -a "$GITHUB_STEP_SUMMARY"; exit 0; fi
+          IFS=$'\t' read -r id status conclusion sha <<<"$row"
+          result=""
+          [[ "$status" == "completed" && "$conclusion" == "success" ]] && result=success
+          [[ "$status" == "completed" && "$conclusion" == "failure" ]] && result=failure
+          RESULT="$result" RUN_ID="$id" SHA="$sha" BRANCH="$REF" bash scripts/ci/report_dev_red.sh

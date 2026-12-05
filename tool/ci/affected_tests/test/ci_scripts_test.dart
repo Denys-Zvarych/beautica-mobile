@@ -1559,6 +1559,116 @@ exec "$jq" "\$@"
       expect(go([]).exitCode, 2);
     });
   });
+  // Phase 603 WP6: the host tier runner + the parity scripts' own self-test.
+  group('603 WP6 run_host_flow.sh / parity scripts', () {
+    final runner = p.join(ci, 'run_host_flow.sh');
+    final haveHost = File(runner).existsSync();
+    late Directory w;
+    setUp(() => w = Directory.systemTemp.createTempSync('host_flow_'));
+    tearDown(() => w.deleteSync(recursive: true));
+
+    String events() => [
+      '{"type":"group","group":{"id":1,"parentID":null,"name":"","testCount":0},"time":1}',
+      '{"type":"group","group":{"id":2,"parentID":1,"name":"a_flow","testCount":1},"time":2}',
+      '{"type":"testStart","test":{"id":1,"groupIDs":[1,2],"name":"t"},"time":3}',
+      '{"type":"testDone","testID":1,"result":"success","hidden":false,"time":9}',
+      '{"type":"group","group":{"id":3,"parentID":1,"name":"b_flow","testCount":1},"time":2}',
+      '{"type":"testStart","test":{"id":2,"groupIDs":[1,3],"name":"t"},"time":10}',
+    ].join('\n');
+
+    ProcessResult host({
+      required String body,
+      Map<String, String> env = const {},
+    }) {
+      final bin = p.join(w.path, 'flutter');
+      _exe(bin, '#!/bin/bash\n$body\n');
+      File(p.join(w.path, 'entry.dart')).writeAsStringSync(
+        "void main() {\n  group('a_flow', a.main);\n  group('b_flow', b.main);\n  group('c_flow', c.main);\n}\n",
+      );
+      File(p.join(w.path, 'ev.json')).writeAsStringSync(events());
+      return Process.runSync(
+        'bash',
+        [
+          runner,
+          '--entry',
+          p.join(w.path, 'entry.dart'),
+          '--out',
+          p.join(w.path, 'out'),
+          '--shard',
+          '2',
+        ],
+        environment: {'FLUTTER': bin, ...env},
+      );
+    }
+
+    List<Map<String, Object?>> files() => [
+      for (final f
+          in (jsonDecode(
+                    File(
+                      p.join(w.path, 'out', 'verdict.json'),
+                    ).readAsStringSync(),
+                  )
+                  as Map<String, Object?>)['files']
+              as List)
+        f as Map<String, Object?>,
+    ];
+
+    test('--entry: plain flutter test (no -d) with the fake define, the stream '
+        'becomes a verdict file; a started-never-finished flow is fail (hang), '
+        'a listed flow absent from the stream is fail (not run); exit 1', () {
+      final r = host(
+        body: r'''echo "$@" > "$(dirname "$0")/args"
+dest=""
+for a in "$@"; do case "$a" in --file-reporter=json:*) dest="${a#--file-reporter=json:}" ;; esac; done
+cp "$(dirname "$0")/ev.json" "$dest"
+exit 1''',
+      );
+      expect(r.exitCode, 1, reason: '${r.stdout}${r.stderr}');
+      final args = File(p.join(w.path, 'args')).readAsStringSync();
+      expect(args, contains('test '));
+      expect(args, contains('--dart-define=E2E_BINDING=fake'));
+      expect(args, isNot(contains(' -d ')));
+      final got = {
+        for (final f in files()) f['file']: '${f['verdict']} ${f['detail']}',
+      };
+      expect(got, {
+        'a_flow_test.dart': 'pass ',
+        'b_flow_test.dart': 'fail hang',
+        'c_flow_test.dart': 'fail not run',
+      });
+    }, skip: haveHost ? false : 'run_host_flow.sh not found');
+
+    test('--entry: a shard past HOST_SHARD_TIMEOUT is killed, reported, and '
+        'every file is fail (not run), never a skip', () {
+      final r = host(body: 'exec sleep 30', env: {'HOST_SHARD_TIMEOUT': '1'});
+      expect(r.exitCode, 1, reason: '${r.stdout}${r.stderr}');
+      expect('${r.stdout}', contains('TIMED OUT'));
+      expect(files().map((f) => '${f['verdict']} ${f['detail']}').toSet(), {
+        'fail not run',
+      });
+    }, skip: haveHost ? false : 'run_host_flow.sh not found');
+
+    test(
+      'scripts/test/parity_report_test.sh (verdicts, ledger, report) passes',
+      () {
+        final t = p.join(
+          ci,
+          '..',
+          '..',
+          'scripts',
+          'test',
+          'parity_report_test.sh',
+        );
+        final r = Process.runSync('bash', [t]);
+        expect(
+          '${r.stdout}',
+          contains('SELF-TEST OK: parity_report_test.sh'),
+          reason: '${r.stdout}${r.stderr}',
+        );
+      },
+      skip: haveHost ? false : 'run_host_flow.sh not found',
+    );
+  });
 }
 
 /// `cancel` = package:test's shape for a test cancelled by device/emulator
