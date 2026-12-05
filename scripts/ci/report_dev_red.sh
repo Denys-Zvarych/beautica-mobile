@@ -5,7 +5,10 @@
 #
 #   dev  -> label ci-dev-red  (an open one blocks the promotion PR's ci-gate; docs/ci/README.md#dev-red-report)
 #   main -> label ci-main-red (informational; never blocks anything)
-#   ci-parity is added when the host-vs-emulator `parity-check` job failed.
+#   The host-vs-emulator `parity-check` job is never listed as a failing job (it is excluded by its
+#   `Parity ledger` name prefix; pinned in report_dev_red_test.sh P2). Its verdict has its OWN issue:
+#   REPORT_KIND=parity (dev only) -> label ci-parity, same open/update/close logic, but no culprit PR,
+#   no promotion-gate re-run, and ci-dev-red / the promotion gate never see it.
 #
 # Env (all required unless noted):
 #   GH_TOKEN, GH_REPO  gh authentication and target repo
@@ -13,6 +16,8 @@
 #   SHA                the commit that was tested (40 hex)
 #   RESULT             success | failure   (anything else = no-op: a cancelled run proves nothing)
 #   RUN_ID             the full run that decided it (digits)
+#   REPORT_KIND        (optional) `parity` = report the host-vs-emulator ledger (RESULT failure = mismatch,
+#                      success = clean) under the `ci-parity` label; BRANCH must be dev. Unset = the red-branch report.
 #   GH_BIN             (optional) the gh executable, default `gh`; the self-test stubs it
 #   RERUN_PROMOTION_GATE  (optional) `1` = after OPENING a new ci-dev-red issue, re-run the ci-gate job of the
 #                      open dev -> main PR's pr-validate run, so its green gate does not go stale. Needs
@@ -29,10 +34,16 @@ REPO="${GH_REPO:-}"
 
 die() { echo "report_dev_red: $*" >&2; exit 2; }
 
+REPORT_KIND="${REPORT_KIND:-}"
 case "$BRANCH" in
   dev) label="ci-dev-red" ;;
   main) label="ci-main-red" ;;
   *) die "BRANCH must be dev or main (got '$BRANCH')" ;;
+esac
+case "$REPORT_KIND" in
+  "") ;;
+  parity) [ "$BRANCH" = dev ] || die "REPORT_KIND=parity is dev only"; label="ci-parity" ;;
+  *) die "REPORT_KIND must be empty or parity (got '$REPORT_KIND')" ;;
 esac
 [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || die "SHA must be 40 hex chars"
 [[ "$RUN_ID" =~ ^[0-9]+$ ]] || die "RUN_ID must be digits"
@@ -46,7 +57,12 @@ short="${SHA:0:7}"
 run_url="https://github.com/$REPO/actions/runs/$RUN_ID"
 
 # Open issues carrying the branch label, space-separated numbers (may be empty).
-open_issues="$("$GH" issue list --repo "$REPO" --label "$label" --state open --json number --jq 'map(.number) | join(" ")')"
+# Parity mode (audit 17): an issue that ALSO carries `ci-dev-red` is the promotion-blocking one - never touch it.
+if [ "$REPORT_KIND" = parity ]; then
+  open_issues="$("$GH" issue list --repo "$REPO" --label "$label" --state open --json number,labels --jq 'map(select(([.labels[].name] | index("ci-dev-red")) | not) | .number) | join(" ")')"
+else
+  open_issues="$("$GH" issue list --repo "$REPO" --label "$label" --state open --json number --jq 'map(.number) | join(" ")')"
+fi
 
 if [ "$RESULT" = success ]; then
   # A green result only proves the branch is green if it is for the branch's CURRENT head: a stale
@@ -65,6 +81,26 @@ if [ "$RESULT" = success ]; then
 fi
 
 # ---- red ----
+if [ "$REPORT_KIND" = parity ]; then
+  # Host-vs-emulator mismatch: one non-blocking issue, updated in place. No culprit PR, no gate re-run.
+  title="dev parity mismatch @ $short"
+  what="found a mismatch"
+  if [ "${PARITY_STATUS:-}" = unknown ]; then
+    title="dev parity ledger crashed (unknown) @ $short"; what="crashed (status unknown)"
+  fi
+  body="$(printf 'The host-vs-emulator parity ledger '"$what"' at `%s` on `%s`.\n\nRun: %s\n\nOpen the `Parity ledger` job summary and the `parity-ledger` artifact. Report only: this never blocks the promotion gate. It closes itself on the next clean ledger on `%s`.' \
+    "$short" "$BRANCH" "$run_url" "$BRANCH")"
+  "$GH" label create "$label" --repo "$REPO" --force --color FBCA04 --description "Host vs emulator parity mismatch on $BRANCH (report only)" >/dev/null
+  first="$(printf '%s' "$open_issues" | awk '{print $1}')"
+  if [ -n "$first" ]; then
+    "$GH" issue edit "$first" --repo "$REPO" --title "$title"
+    "$GH" issue comment "$first" --repo "$REPO" --body "$body"
+  else
+    "$GH" issue create --repo "$REPO" --title "$title" --body "$body" --label "$label"
+  fi
+  exit 0
+fi
+
 # Culprit PR = the PR that merged this commit (none for a direct/no-PR commit).
 # Only a PR that was MERGED into this branch counts (an open PR on the same commit is not a culprit).
 pr="$("$GH" api "repos/$REPO/commits/$SHA/pulls" \
@@ -72,10 +108,8 @@ pr="$("$GH" api "repos/$REPO/commits/$SHA/pulls" \
 [[ -z "$pr" || "$pr" =~ ^[0-9]+$ ]] || pr=""
 
 failed="$("$GH" run view "$RUN_ID" --repo "$REPO" --json jobs \
-  --jq '[.jobs[] | select(.conclusion == "failure") | .name] | map("- " + .) | join("\n")' 2>/dev/null || true)"
+  --jq '[.jobs[] | select(.conclusion == "failure" and (.name | startswith("Parity ledger") | not)) | .name] | map("- " + .) | join("\n")' 2>/dev/null || true)"
 [ -n "$failed" ] || failed="- (failing jobs not resolvable; open the run)"
-parity=false
-case "$failed" in *"Parity ledger"*) parity=true ;; esac
 
 title="$BRANCH red @ $short"
 culprit="none (no PR resolved)"
@@ -84,21 +118,16 @@ body="$(printf 'Full run on `%s` is red at `%s`.\n\nRun: %s\n\nFailing jobs:\n%s
   "$BRANCH" "$short" "$run_url" "$failed" "$culprit" "$BRANCH")"
 
 "$GH" label create "$label" --repo "$REPO" --force --color B60205 --description "Full run on $BRANCH is red" >/dev/null
-if [ "$parity" = true ]; then
-  "$GH" label create ci-parity --repo "$REPO" --force --color D93F0B --description "Host-vs-emulator parity mismatch" >/dev/null
-fi
 
 first="$(printf '%s' "$open_issues" | awk '{print $1}')"
 if [ -n "$first" ]; then
   # One issue per branch: update it in place, the newest failure wins.
   edit=("$GH" issue edit "$first" --repo "$REPO" --title "$title")
-  [ "$parity" = true ] && edit+=(--add-label ci-parity)
   "${edit[@]}"
   "$GH" issue comment "$first" --repo "$REPO" --body "$body"
   issue_ref="#$first"
 else
   create=("$GH" issue create --repo "$REPO" --title "$title" --body "$body" --label "$label")
-  [ "$parity" = true ] && create+=(--label ci-parity)
   "${create[@]}"
   issue_ref="the new issue"
   new_issue=1

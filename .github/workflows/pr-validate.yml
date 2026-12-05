@@ -95,6 +95,8 @@ jobs:
       # 603 WP10: full | narrow | skip; empty (old base planner) = full downstream (every reader tests `== 'narrow'` / `== 'skip'`).
       # why: docs/ci/README.md#emulator-scope
       emu_scope: ${{ steps.plan.outputs.emu_scope }}
+      # Audit 16: PR-changed flow basenames (trusted-diff, regex-validated by plan.sh) that join a narrow emulator run.
+      emu_extra_flows: ${{ steps.plan.outputs.emu_extra_flows }}
       # 603 WP9: the patrol job's matrix.include (JSON list, `[]` = no leg).
       # why: docs/ci/README.md#patrol-tiering
       patrol_matrix: ${{ steps.plan.outputs.patrol_matrix }}
@@ -173,7 +175,7 @@ jobs:
           # 577: promotion also needs the head repo to be this repo (a fork's dev is not).
           PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           REPO: ${{ github.repository }}
-          # 603 WP4: a push to dev is always FULL; CI_HOST_TIER: only the exact value `required` flips the host-tier switch.
+          # 603 WP4: a push to dev is always FULL; CI_HOST_TIER: unset/empty = required (default ON); only the exact `shadow` opts out.
           # (phase 603 WP4 / 598)
           REF_NAME: ${{ github.ref_name }}
           CI_HOST_TIER: ${{ vars.CI_HOST_TIER }}
@@ -229,7 +231,7 @@ jobs:
           if-no-files-found: ignore
 
       # Phase 400 D1/D8 + 402 D10: uncached selector Dart from trusted/ on EVERY plan; a failure
-      # is tolerated in FULL mode only (degrades to ["whole"]). Pinned in workflow_wiring_test.
+      # is tolerated in FULL mode only (degrades to ["whole"]). Pinned in workflow_wiring_core_test.
       # why: docs/ci/README.md#plan-selector-setup
       - name: Set up Dart (selector)
         continue-on-error: ${{ (steps.guard.outputs.mode || steps.plan.outputs.mode) == 'full' }}
@@ -1747,6 +1749,7 @@ jobs:
           IT_SHARD: ${{ matrix.shard }}
           IT_SHARDS: 8
           EMU_SCOPE: ${{ needs.plan.outputs.emu_scope }}
+          EMU_EXTRA_FLOWS: ${{ needs.plan.outputs.emu_extra_flows }}
         run: |
           set -euo pipefail
           rm -rf integration_test/ci_shard_tests.dart
@@ -1757,6 +1760,17 @@ jobs:
           narrow=()
           if [ "${EMU_SCOPE:-}" = narrow ]; then
             narrow=(--include tool/ci/device_smoke_flows.txt --include tool/ci/host_exclude_flows.txt)
+            # Audit 16: the PR's own added / changed flow files also run here (a flow edited to no-op under the
+            # fake binding must still meet the real one). Names come from the trusted plan diff; re-validated.
+            if [ -n "${EMU_EXTRA_FLOWS:-}" ]; then
+              extra="$RUNNER_TEMP/emu_extra_flows.txt"; : >"$extra"
+              IFS=, read -ra extra_names <<<"$EMU_EXTRA_FLOWS"
+              for f in "${extra_names[@]}"; do
+                [[ "$f" =~ ^[A-Za-z0-9_]+_test\.dart$ ]] || { echo "::error::bad emu_extra_flows entry"; exit 1; }
+                printf '%s\n' "$f" >>"$extra"
+              done
+              narrow+=(--include "$extra")
+            fi
           fi
           dart --packages="$pk" tool/ci/affected_tests/bin/gen_integration_entry.dart \
             --shard "$IT_SHARD/$IT_SHARDS" "${narrow[@]}" --repo "$GITHUB_WORKSPACE" | tee "$RUNNER_TEMP/shard.out"
@@ -1953,16 +1967,16 @@ jobs:
           key: ${{ steps.gradle-cache.outputs.cache-primary-key }}
 
   # Host tier (603 WP6/WP10): the suite minus host_exclude_flows.txt on the fake-clock binding, plain
-  # `flutter test`, 2 shards (matrix.shards). Shadow: continue-on-error masks it and gate.sh ignores it.
-  # host_tier=required: it blocks (gate.sh needs `success` whenever entry=parts).
+  # `flutter test`, 2 shards (matrix.shards). Default (host_tier=required): it blocks (gate.sh needs
+  # `success` whenever entry=parts). Opt-out CI_HOST_TIER=shadow: continue-on-error masks it and gate.sh ignores it.
   # why: docs/ci/README.md#host-tier
   integration-host:
-    name: Integration host shard ${{ matrix.shard }}/${{ matrix.shards }} (fake clock, shadow)
+    name: Integration tests (host, fake clock, shard ${{ matrix.shard }}/${{ matrix.shards }})
     runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.CI_RUNNER_LINUX || 'ubuntu-latest' }}
     needs: [plan, integration]
     if: needs.integration.outputs.entry == 'parts'
-    # Shadow (unset / anything but the exact `required`): a red host shard never fails the run.
-    continue-on-error: ${{ needs.plan.outputs.host_tier != 'required' }}
+    # Only the explicit opt-out (host_tier=shadow) masks a red host shard; any other / empty value blocks.
+    continue-on-error: ${{ needs.plan.outputs.host_tier == 'shadow' }}
     # A shard is ~5 min of tests; the in-script `timeout` (HOST_SHARD_TIMEOUT) is the real bound.
     timeout-minutes: 30
     strategy:
@@ -1998,7 +2012,7 @@ jobs:
             --repo "$GITHUB_WORKSPACE" | tee "$RUNNER_TEMP/host-shard.out"
           [ "$(sed -n 's/^entry=//p' "$RUNNER_TEMP/host-shard.out")" = shard ]
           {
-            echo "### Host shard $HOST_SHARD/$HOST_SHARDS (fake clock, shadow)"
+            echo "### Host shard $HOST_SHARD/$HOST_SHARDS (fake clock)"
             sed -n 's/^\(count\|tests\)=/\1: /p' "$RUNNER_TEMP/host-shard.out"
           } >>"$GITHUB_STEP_SUMMARY"
 
@@ -2039,7 +2053,7 @@ jobs:
           if-no-files-found: ignore
 
   # Parity ledger (phase 603 WP6): joins the host and emulator per-file verdicts of THIS run.
-  # Shadow cannot block: continue-on-error unless host_tier=required (same as integration-host); never a ci-gate need while shadow.
+  # A report only: always continue-on-error (never blocks, never a ci-gate need); no parity-window wait.
   # why: docs/ci/README.md#parity-check
   parity-check:
     name: Parity ledger (host vs emulator)
@@ -2047,8 +2061,10 @@ jobs:
     needs: [plan, integration, integration-shard, integration-host]
     # 603 WP10: the ledger needs a FULL emulator run to compare against; a narrowed lane (emu_scope=narrow) has no row for host-run flows.
     if: ${{ !cancelled() && needs.integration.outputs.entry == 'parts' && needs.plan.outputs.emu_scope != 'narrow' && needs.integration-shard.result != 'skipped' && needs.integration-host.result != 'skipped' }}
-    continue-on-error: ${{ needs.plan.outputs.host_tier != 'required' }}
+    continue-on-error: true
     timeout-minutes: 10
+    outputs:
+      status: ${{ steps.join.outputs.status }}
     steps:
       - name: Checkout
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4
@@ -2070,11 +2086,22 @@ jobs:
           path: ${{ runner.temp }}/parity/emu
 
       - name: Join the verdicts
+        id: join
         shell: bash
+        # No step-level continue-on-error: a ledger crash shows as a red step; the JOB-level one keeps it non-blocking.
         run: |
+          # Crash sentinel: the job-level continue-on-error makes a failed job report `success`, so the reporter
+          # keys on this output. A normal write below overwrites it (last write wins); a crash leaves `unknown`.
+          echo "status=unknown" >>"$GITHUB_OUTPUT"
+          trap 'rc=$?; [ "$rc" -eq 0 ] || echo "Parity ledger status: \`unknown\` (ledger step crashed)" >>"$GITHUB_STEP_SUMMARY"' EXIT
           mkdir -p "$RUNNER_TEMP/parity/host" "$RUNNER_TEMP/parity/emu"
           bash tool/ci/parity_ledger.sh --host "$RUNNER_TEMP/parity/host" --emu "$RUNNER_TEMP/parity/emu" \
             --repo "$GITHUB_WORKSPACE" --out "$RUNNER_TEMP/parity/ledger.json" --emu-shards 8 --host-shards 2
+          # Verdict for the dev-only `ci-parity` reporter (never a ci-gate need, never ci-dev-red).
+          status="$(jq -r '.status' "$RUNNER_TEMP/parity/ledger.json")"
+          echo "status=$status" >>"$GITHUB_OUTPUT"
+          # Audit 17: every verdict (clean / mismatch / void) is visible in the job summary.
+          echo "Parity ledger status: \`$status\`" >>"$GITHUB_STEP_SUMMARY"
 
       - name: Upload the parity ledger
         if: ${{ !cancelled() }}
@@ -2578,4 +2605,39 @@ jobs:
           RUN_ID: ${{ github.run_id }}
           RESULT: ${{ needs.ci-gate.result }}
           RERUN_PROMOTION_GATE: '1'
+        run: bash scripts/ci/report_dev_red.sh
+
+  # parity-report (audit 16): a host-vs-emulator mismatch on a push to dev opens / updates ONE `ci-parity`
+  # issue (a clean ledger closes it). Visible, never blocking: not a ci-gate need, and a different label
+  # from `ci-dev-red`, so it can never feed the promotion gate.
+  # why: docs/ci/README.md#parity-check
+  parity-report:
+    name: Report parity mismatch
+    needs: [parity-check]
+    if: ${{ always() && github.event_name == 'push' && github.ref == 'refs/heads/dev' && (needs.parity-check.outputs.status == 'mismatch' || needs.parity-check.outputs.status == 'clean' || needs.parity-check.outputs.status == 'unknown') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: read
+    steps:
+      - name: Checkout the reporter (the pushed commit)
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4
+        with:
+          sparse-checkout: scripts/ci/report_dev_red.sh
+          persist-credentials: false
+
+      - name: Open, update or close the ci-parity issue
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BRANCH: dev
+          REPORT_KIND: parity
+          SHA: ${{ github.sha }}
+          RUN_ID: ${{ github.run_id }}
+          # Audit 17: a crashed ledger step leaves the `unknown` sentinel -> reported as a failure (non-blocking).
+          RESULT: ${{ needs.parity-check.outputs.status == 'clean' && 'success' || 'failure' }}
+          PARITY_STATUS: ${{ needs.parity-check.outputs.status }}
         run: bash scripts/ci/report_dev_red.sh

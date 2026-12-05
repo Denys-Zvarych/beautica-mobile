@@ -8,7 +8,7 @@ The 2026-07-07 root-cause notes below are the ONLY copy. The original comments c
 
 `Enable KVM` (KVM is required for hardware-accelerated emulator boot on the runner) is one
 composite, `.github/actions/enable-kvm`, used by `integration`, `integration-shard`, `integration-profile` and `patrol`
-(phase 402 D14). `workflow_wiring_test.dart` pins that and that no `udevadm` is left in the
+(phase 402 D14). `workflow_wiring_hygiene_test.dart` pins that and that no `udevadm` is left in the
 workflow.
 
 Moved verbatim from `pr-validate.yml` comments, in file order.
@@ -112,7 +112,7 @@ ignore the PR's .dart_tool/package_config.json (it has no imports;
 `/dev/null` itself is rejected by dart as an empty packages file).
 P4 cap (mobile-perf cycle 2, P1): at most ONE shard's size, 19 flows AND
 97 testWidgets (`maxSelectedFlows` / `maxSelectedTests` in the generator,
-the same numbers in the YAML, pinned by workflow_wiring_test.dart). Above
+the same numbers in the YAML, pinned by workflow_wiring_401_integration_test.dart). Above
 it the 8 parallel shards finish sooner than one serial selected run, so
 the generator answers `parts`.
 P3: bound = clamp(480 + 20 * tests, 600, 1500) seconds, `tests` = the
@@ -355,7 +355,7 @@ which writes the gitignored `integration_test/ci_shard_tests.dart`:
   int, a non-file at the path) prints `entry=error` and exits 1, so the leg
   fails;
 - `integrationShards` (= 8) in the generator and the YAML matrix `[1..8]` /
-  `IT_SHARDS` are pinned equal by `workflow_wiring_test.dart`.
+  `IT_SHARDS` are pinned equal by `workflow_wiring_401_integration_test.dart`.
 
 <a id="integration-shards-timings-refresh"></a>
 
@@ -426,7 +426,7 @@ integration_test/ci_shard_tests.dart shard.log 1500 "$RUNNER_TEMP/it-shard"
 set twice, or two timeouts in a row), after the one pre-build
 ([prebuild-apk](#prebuild-apk)). Bound: tests only, ~74 tests x ~13 s ≈
 16 min + install ≈ 17 min healthy; 1500 s ≈ 1.5x. Bound rule (phase 576
-D6, pinned by `workflow_wiring_test.dart`, partition rebuilt with the
+D6, pinned by `workflow_wiring_401_integration_test.dart`, partition rebuilt with the
 generator's own weights): without `it_timings.json`, bound >= 1.2 x the
 largest shard's testWidgets x 12 s; with it, bound >= ceil(1.2 x the largest
 shard's seconds) + 240 s (attempt overhead: install, launch, group start-up;
@@ -535,7 +535,7 @@ Run 42243856309 (2026-11-06, commit f12c49b0) — the emulator process dies:
 - **Lever:** the three shard attempt steps now pass `-feature -Vulkan`, which
   hides Vulkan from the guest so Impeller falls back to OpenGLES (swangle).
   Only the `integration-shard` job carries it; the other emulator jobs are
-  unchanged. Self-test: workflow_wiring_test `shard attempts: ...` pins the
+  unchanged. Self-test: workflow_wiring_401_integration_test.dart `shard attempts: ...` pins the
   full `emulator-options` string. Read the next run as: shards pass => Vulkan
   path confirmed; still `<gone>` at the same tests => not Vulkan, try
   `-gpu swangle_indirect`.
@@ -667,7 +667,7 @@ replace the guard; on a base that predates the script the hook is skipped
 (`test ! -f || bash`), and a failing guard still fails the attempt (no `|| true`).
 Tests: `scripts/test/ensure_adb_test.sh` (fake SDK: present → no-op, missing +
 repaired → 0, repair fails → 1 within the 2-min budget, self-hosted/unset →
-1 with platform-tools untouched) and the 566 group in `workflow_wiring_test.dart`
+1 with platform-tools untouched) and the 566 group in `workflow_wiring_566_test.dart`
 (hook on every shard and entry attempt, every `# why:` link resolves).
 
 <a id="where-the-emulator-suite-runs"></a>
@@ -682,8 +682,8 @@ conditions are in `docs/ci/README.md#emulator-scope`.
 | push to `dev` | FULL |
 | promotion PR (`dev` -> `main`) | FULL |
 | nightly (dispatched on `dev` and on `main`) and manual dispatch | FULL |
-| PR into `dev`, `CI_HOST_TIER=required`, no `.github/**` / `tool/ci/**` change | NARROW: `device_smoke_flows.txt` ∪ `host_exclude_flows.txt` (no emulator shards at all when the exclude list is empty and `device=false`) |
-| any PR in shadow mode (`CI_HOST_TIER` unset or not `required`) | FULL |
+| PR into `dev`, `CI_HOST_TIER` unset or `required` (default), no `.github/**` / `tool/ci/**` change | NARROW: `device_smoke_flows.txt` ∪ `host_exclude_flows.txt` (no emulator shards at all when the exclude list is empty and `device=false`) |
+| any PR with `CI_HOST_TIER=shadow` or an unknown value | FULL |
 | any other case (other base, unknown diff, unreadable labels or flow lists) | FULL |
 
 The flows a narrowed PR leaves off the emulator run on the host tier (fake-clock binding), which is

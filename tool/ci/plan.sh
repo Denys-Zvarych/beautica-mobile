@@ -16,8 +16,11 @@
 #                `dev`, or either value empty, is an ordinary PR.
 #   REF_NAME     github.ref_name (push only is read): a push to `dev` is always FULL +
 #                native (phase 603 WP4 / 598). Push to `main` and every other ref: unchanged.
-#   CI_HOST_TIER  repo variable `vars.CI_HOST_TIER`: only the exact value `required`
-#                gives host_tier=required; unset / anything else = shadow (603 WP4).
+#   CI_HOST_TIER  repo variable `vars.CI_HOST_TIER` (603 WP4; default flipped 2026-12-05): unset /
+#                empty / `required` = host_tier=required (ON by default). The ONE emergency
+#                opt-out is the exact value `shadow` (host non-blocking, emulator full). Any other
+#                value is unknown: shadow behaviour (host non-blocking, emu_scope FULL, never narrow)
+#                plus a `::warning::` naming the bad value.
 #   SELECTIVE_ENABLED  'true' once phase 400 wires selection; until then a
 #                selective PR still runs EVERYTHING (run_all=true). Default false.
 #   PLAN_CHANGES_FILE  test hook: use this name-status list instead of git.
@@ -32,15 +35,17 @@
 #          base, head, changed_count, changes_dir, it_fanout, selector_needed,
 #          device (true|false; 598: native, OR a changed lib/** file mentions
 #          Platform.is / MethodChannel / EventChannel, OR the diff is unknown / not computed),
-#          host_tier (required|shadow; from CI_HOST_TIER).
+#          host_tier (required|shadow; from CI_HOST_TIER, default required).
 #          patrol_matrix (JSON include list for the patrol job; 603 WP9).
 #          emu_scope (full|narrow; 603 WP10): which flows the 8-shard emulator run executes.
 #                narrow = ONLY tool/ci/device_smoke_flows.txt + host_exclude_flows.txt. `skip` is
 #                never emitted any more (audit 14; the yaml / gate.sh still tolerate it). Only a
 #                pull_request to `dev` (not a promotion) with host_tier=required, readable labels, a
 #                computed diff and no .github/** / tool/ci/** / integration_test/support/** /
-#                test/helpers/** / scripts/forbid_direct_it_binding.sh change is ever narrow; EVERYTHING else is full (shadow,
+#                test/helpers/** / scripts/forbid_direct_it_binding.sh change, no path the trusted ci_paths_guard `is_forced` lists (audit 16), and no native / device change is ever narrow; EVERYTHING else is full (shadow,
 #                promotion, push, dispatch/nightly, other bases, unreadable/unknown input).
+#          emu_extra_flows: comma-joined basenames of the PR's added / changed integration_test/*_test.dart
+#                (narrow only; empty otherwise) that join the narrow emulator run (audit 16).
 #          Changed list: $PLAN_OUT_DIR/changes.txt
 #          ("STATUS<TAB>path[<TAB>newpath]", `git diff -z --name-status -M`, unquoted).
 #
@@ -55,7 +60,7 @@
 # changes mode. selector_needed (L7): gates ONLY the single e2e selector-test leg
 # (the fast leg always runs); false ONLY on a selective PR whose diff touches no
 # e2e-leg input (is_e2e_leg_input: .github/** + tool/ci/**, pinned by TC-9 in
-# workflow_wiring_test.dart); true otherwise (full, push, dispatch, fail-safe).
+# workflow_wiring_566_test.dart); true otherwise (full, push, dispatch, fail-safe).
 # Promotion PR (L11): mode=full, it_fanout=true, selector_needed=true, native=true, always.
 
 set -euo pipefail
@@ -149,6 +154,16 @@ if ! . "$(dirname "${BASH_SOURCE[0]}")/pubspec_version_only.sh" 2>/dev/null ||
   pubspec_version_only() { return 1; }
 fi
 
+# Audit 16: the trusted (base-owned, sibling) guard's is_forced is the ONE list of paths that force
+# mode=full. The emulator scope must never narrow on any of them (pubspec.lock, dart_test.yaml,
+# build.yaml, analysis_options.yaml, test/ci/*, top-level scripts/*, ...). Sourcing only defines
+# functions (main is gated). Missing / broken guard -> everything counts as forced (fail closed).
+# shellcheck source=tool/ci/ci_paths_guard.sh
+if ! . "$(dirname "${BASH_SOURCE[0]}")/ci_paths_guard.sh" 2>/dev/null ||
+   ! declare -F is_forced >/dev/null; then
+  is_forced() { return 0; }
+fi
+
 # is_e2e_leg_input <path> (566 L7/Q2): every repo path the single e2e
 # selector-test leg (`e2e`: tags e2e-a then e2e-b) reads or imports: CI
 # machinery only (its Dart deps are pinned by
@@ -166,8 +181,64 @@ is_e2e_leg_input() {
 is_emu_input() {
   case "$1" in
     integration_test/support/* | test/helpers/* | scripts/forbid_direct_it_binding.sh) return 0 ;;
+    # Audit 17: any non-`_test.dart` Dart file under test/** or integration_test/** is a helper a
+    # flow may import (fakes, support): editing one can no-op a flow without touching the flow file.
+    test/*_test.dart | integration_test/*_test.dart) return 1 ;;
+    test/*.dart | integration_test/*.dart) return 0 ;;
   esac
   return 1
+}
+
+# all_tests_registration_only <merge-base> <head> <path>: 0 only when the trusted base..head diff of the
+# flow index file <path> (integration_test/all_tests.dart, all_tests_part1.dart, all_tests_part2.dart) consists solely of added / removed blank lines, `//` comment lines,
+# flow `import '<name>_test.dart' as <id>;` lines (incl. the wrapped `import '..'` + `as <id>;` form) and
+# `group('<name>', <id>.main);` registration lines (incl. the dart-format wrapped `group(` / `'<name>',` / `<id>.main,` / `);` form). Anything else, an empty diff, a `\ No newline` marker
+# or any git failure -> 1 (the file then stays a harness input = forced full). On success the flow names of
+# ADDED import lines are appended to emu_extra. A REMOVED flow import is exempt only when that flow file is
+# deleted (status D in $changes_file) in the same PR; otherwise 1 (forced full: dropping an import of a still-present
+# flow silently removes it from every CI tier, the shards are cut from the `^import` lines). An ADDED `//` line that
+# mentions `_test.dart` or `.main` (a commented-out import / group) is rejected too (-> 1).
+all_tests_registration_only() {
+  local out line body hunk=0 changed=0 names=() removed=() n
+  local re_cmtflow='_test\.dart|\.main' re_blank='^[[:space:]]*$' re_cmt='^[[:space:]]*//'
+  local re_imp="^import '([A-Za-z0-9_]+_test\\.dart)' as [A-Za-z0-9_]+;\$"
+  local re_open="^import '([A-Za-z0-9_]+_test\\.dart)'\$"
+  local re_cont='^[[:space:]]+as [A-Za-z0-9_]+;$'
+  local re_wgrp='^[[:space:]]*(group\($|'"'"'[A-Za-z0-9_]+'"'"',$|[A-Za-z0-9_]+\.main,$|\);$)'
+  local re_grp="^[[:space:]]*group\\('[A-Za-z0-9_]+', [A-Za-z0-9_]+\\.main\\);\$"
+  out="$(git diff -U0 --no-color --no-ext-diff "$1" "$2" -- "$3" 2>/dev/null)" || return 1
+  while IFS= read -r line; do
+    if [ "$hunk" -eq 0 ]; then
+      case "$line" in
+        "diff --git "* | "index "* | "--- "* | "+++ "*) ;;
+        "@@ "*) hunk=1 ;;
+        *) return 1 ;;
+      esac
+      continue
+    fi
+    case "$line" in
+      "@@ "*) continue ;;
+      +* | -*) ;;
+      *) return 1 ;;
+    esac
+    body="${line:1}"; changed=1
+    # Added comment that hides a flow import / registration: fail closed.
+    if [ "${line:0:1}" = "+" ] && [[ "$body" =~ $re_cmt ]] && [[ "$body" =~ $re_cmtflow ]]; then return 1; fi
+    if [[ "$body" =~ $re_blank ]] || [[ "$body" =~ $re_cmt ]] || [[ "$body" =~ $re_cont ]] || [[ "$body" =~ $re_grp ]] || [[ "$body" =~ $re_wgrp ]]; then
+      :
+    elif [[ "$body" =~ $re_imp ]] || [[ "$body" =~ $re_open ]]; then
+      if [ "${line:0:1}" = "+" ]; then names+=("${BASH_REMATCH[1]}"); else removed+=("${BASH_REMATCH[1]}"); fi
+    else
+      return 1
+    fi
+  done <<<"$out"
+  [ "$hunk" -eq 1 ] && [ "$changed" -eq 1 ] || return 1
+  # Every removed flow import must belong to a flow file deleted in this PR.
+  for n in ${removed[@]+"${removed[@]}"}; do
+    grep -qxF "$(printf 'D\tintegration_test/%s' "$n")" "$changes_file" 2>/dev/null || return 1
+  done
+  if [ "${#names[@]}" -gt 0 ]; then emu_extra+=("${names[@]}"); fi
+  return 0
 }
 
 # is_native_path <path>: identical globs to the retired `changes` job.
@@ -175,6 +246,7 @@ is_native_path() {
   case "$1" in
     android/* | */AndroidManifest.xml | AndroidManifest.xml) return 0 ;;
     integration_test/patrol/*) return 0 ;;
+    # Deliberately kept broad (user decision 2026-12-05): every lib/routing/** change is native (safer).
     lib/routing/*) return 0 ;;
     lib/main.dart | pubspec.yaml) return 0 ;;
     .github/workflows/pr-validate.yml) return 0 ;;
@@ -188,9 +260,10 @@ is_native_path() {
 # handled by device_unknown (fail closed).
 device_unknown=0
 device_hit=0
+emu_extra=()
 platform_touch() {
   case "$1" in lib/*) ;; *) return 1 ;; esac
-  local re='Platform\.is|MethodChannel|EventChannel'
+  local re='Platform\.(is|environment)|MethodChannel|EventChannel|fromEnvironment|hasEnvironment|E2E_BINDING'
   if [ -f "$1" ] && grep -qE "$re" -- "$1" 2>/dev/null; then return 0; fi
   if [ -n "${2:-}" ] && [ "$2" != fixture ] &&
      git show "$2:$1" 2>/dev/null | grep -qE "$re"; then return 0; fi
@@ -258,10 +331,30 @@ if [ "$EVENT_NAME" = "pull_request" ] || [ "$EVENT_NAME" = "push" ]; then
   else
     changed_count="$(grep -c . "$changes_file" || true)"
     while IFS=$'\t' read -r _status p1 p2; do
+      # Audit 16 (4a): the flow files this PR added / changed (the NEW path of a rename; never a deletion)
+      # must still run on the emulator under a narrow scope. Strict name check: the value reaches a job output.
+      case "$_status" in
+        D*) ;;
+        R* | C*) if [[ "${p2:-}" =~ ^integration_test/([A-Za-z0-9_]+_test\.dart)$ ]]; then emu_extra+=("${BASH_REMATCH[1]}"); fi ;;
+        *) if [[ "$p1" =~ ^integration_test/([A-Za-z0-9_]+_test\.dart)$ ]]; then emu_extra+=("${BASH_REMATCH[1]}"); fi ;;
+      esac
       for p in "$p1" "${p2:-}"; do
         [ -n "$p" ] || continue
         if is_e2e_leg_input "$p"; then e2e_input=1; fi
-        if is_emu_input "$p"; then emu_input=1; fi
+        if is_emu_input "$p"; then
+          # Flow add / remove only edits import + registration lines of the three flow index files: not a harness change.
+          # Fail closed: status M, real trusted diff, every changed line import/registration/comment/blank.
+          if { [ "$p" = integration_test/all_tests.dart ] || [ "$p" = integration_test/all_tests_part1.dart ] ||
+               [ "$p" = integration_test/all_tests_part2.dart ]; } && [ "$_status" = M ] && [ -z "${p2:-}" ] &&
+             all_tests_registration_only "$mb" "$HEAD_SHA" "$p"; then
+            :
+          else
+            emu_input=1
+          fi
+        fi
+        # Audit 16: any guard-forced path (mode=full material) also forbids a narrow emulator scope;
+        # a version-only pubspec bump is the guard's own exemption.
+        if is_forced "$p" && ! { [ "$p" = pubspec.yaml ] && pubspec_version_only "$mb" "$HEAD_SHA"; }; then emu_input=1; fi
         if [ "$device_hit" -eq 0 ] && platform_touch "$p" "$mb"; then device_hit=1; fi
         if is_native_path "$p"; then
           # Version-only bump of pubspec.yaml (real merge-base diff) is not native.
@@ -298,9 +391,16 @@ if [ "$native" = "true" ] || [ "$device_unknown" -eq 1 ] || [ "$device_hit" -eq 
    { [ "$EVENT_NAME" != pull_request ] && [ "$EVENT_NAME" != push ]; }; then
   device="true"
 fi
-# 603 WP4: only the exact value `required` flips the switch.
-host_tier="shadow"
-if [ "$CI_HOST_TIER" = "required" ]; then host_tier="required"; fi
+# 603 WP4 (default flipped 2026-12-05): required unless the exact value `shadow` opts out.
+# An unknown value behaves as shadow (host non-blocking, emulator FULL) and warns.
+host_tier="required"
+case "$CI_HOST_TIER" in
+  "" | required) ;;
+  shadow) host_tier="shadow" ;;
+  *)
+    host_tier="shadow"
+    echo "::warning::unknown CI_HOST_TIER '$(printf '%s' "$CI_HOST_TIER" | tr -c 'A-Za-z0-9_.-' '?' | cut -c1-20)': treated as shadow (host tier non-blocking, emulator FULL); valid values: unset, required, shadow" >&2 ;;
+esac
 
 # 603 WP10 / 598 stage B: the emulator scope. Fail closed: `full` unless EVERY narrowing
 # condition holds. why: docs/ci/README.md#emulator-scope
@@ -311,12 +411,24 @@ flow_count() { # <file>: entries (comments / blanks stripped); unreadable -> non
 emu_scope="full"
 if [ "$EVENT_NAME" = pull_request ] && [ "$promotion" -eq 0 ] && [ "$PR_BASE_REF" = dev ] &&
    [ "$host_tier" = required ] && [ "$labels_readable" = true ] && [ "$fail_safe" -eq 0 ] &&
+   [ "$device" = false ] && [ "$native" = false ] &&
    [ "$device_unknown" -eq 0 ] && [ "$e2e_input" -eq 0 ] && [ "$emu_input" -eq 0 ]; then
   if excl_n="$(flow_count "$HOST_EXCLUDE_FILE")" && smoke_n="$(flow_count "$DEVICE_SMOKE_FILE")" &&
      [ "$smoke_n" -gt 0 ]; then
     # Audit 14: never `skip`. The smoke list always runs (a PR cannot prove "no emulator flow is
     # owed"); the yaml / gate.sh `skip` handling stays as dead-but-safe code.
     emu_scope="narrow"
+  fi
+fi
+
+# Audit 16 (4a): in a narrow scope, the PR's own added / changed flow files join the emulator run (a flow
+# edited to no-op under the fake binding must still meet the real one). Comma-joined basenames, validated above.
+emu_extra_flows=""
+if [ "$emu_scope" = narrow ] && [ "${#emu_extra[@]}" -gt 0 ]; then
+  emu_extra_flows="$(printf '%s\n' "${emu_extra[@]}" | sort -u | paste -sd, -)"
+  # More than 15 distinct extra flows: a narrow run no longer saves anything -> full (docs/ci/README.md#emulator-scope).
+  if [ "$(printf '%s\n' "${emu_extra[@]}" | sort -u | grep -c .)" -gt 15 ]; then
+    emu_scope="full"; emu_extra_flows=""
   fi
 fi
 
@@ -365,6 +477,7 @@ emit selector_needed "$selector_needed"
 emit device "$device"
 emit host_tier "$host_tier"
 emit emu_scope "$emu_scope"
+emit emu_extra_flows "$emu_extra_flows"
 emit patrol_matrix "$patrol_matrix"
 
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then

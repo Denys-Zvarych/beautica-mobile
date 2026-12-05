@@ -99,7 +99,7 @@ if [ "$itf" = false ] || [ "$ient" = deferred ]; then
     *) echo "ci-gate RED: integration fan-out deferred on '$(printf '%s' "$EVENT_NAME" | tr -c 'a-z_' '?')' (only push may defer)"; fail=1 ;;
   esac
 fi
-# 603 WP10: host_tier=required makes the host tier blocking. Whenever the fan-out ran the full set of
+# 603 WP10 (default flipped 2026-12-05 in plan.sh: unset -> required; unknown -> shadow): host_tier=required makes the host tier blocking. Whenever the fan-out ran the full set of
 # shards (entry=parts), `integration-host` must be `success` (skipped / missing is RED; shadow ignores it).
 # A skipped / narrowed emulator lane is legitimate ONLY when the plan said so (emu_scope skip | narrow),
 # and never on a promotion PR or a push (those must be `full`; an empty value counts as full).

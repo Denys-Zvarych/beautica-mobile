@@ -30,6 +30,18 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
+// The CI shard generator's own parser (SAME `^import` regex the shards are cut
+// from); it only imports dart:*, so it is importable from here.
+import '../tool/ci/affected_tests/bin/gen_integration_entry.dart'
+    show partFlows;
+
+/// Source with `/* */` blocks and `//` line comments removed. A commented-out
+/// `// import 'x_test.dart' as x;` must NOT satisfy a substring check: the CI
+/// shards ignore it (they parse `^import` lines), so the flow would not run.
+String stripComments(String src) => src
+    .replaceAll(RegExp(r'/\*[\s\S]*?\*/'), '')
+    .replaceAll(RegExp(r'//[^\n]*'), '');
+
 void main() {
   // Resolve relative to the package root. `flutter test` runs with the package
   // directory as CWD, so these relative paths are stable in CI and locally.
@@ -74,7 +86,7 @@ void main() {
         reason: 'expected at least one *_flow_test.dart in integration_test/',
       );
 
-      final String aggregatorSrc = aggregator.readAsStringSync();
+      final String aggregatorSrc = stripComments(aggregator.readAsStringSync());
 
       // Each flow must appear as an import target in all_tests.dart. We match on
       // the quoted relative path the import uses (e.g. `'register_flow_test.dart'`)
@@ -96,7 +108,7 @@ void main() {
     });
 
     test('every flow imported by all_tests.dart is registered in a group()', () {
-      final String src = aggregator.readAsStringSync();
+      final String src = stripComments(aggregator.readAsStringSync());
 
       // Pull `import '<file>' as <alias>;` pairs for flow files only.
       final RegExp importRe = RegExp(
@@ -181,8 +193,8 @@ void main() {
 
       expect(flowFiles, isNotEmpty);
 
-      final String src1 = part1.readAsStringSync();
-      final String src2 = part2.readAsStringSync();
+      final String src1 = stripComments(part1.readAsStringSync());
+      final String src2 = stripComments(part2.readAsStringSync());
 
       final List<String> missing = <String>[
         for (final String flow in flowFiles)
@@ -204,7 +216,7 @@ void main() {
         'and double the emulator cost it was split to avoid', () {
       final RegExp importRe = RegExp(r"import\s+'([a-z0-9_]+_test\.dart)'");
       Set<String> importsOf(File f) => importRe
-          .allMatches(f.readAsStringSync())
+          .allMatches(stripComments(f.readAsStringSync()))
           .map((RegExpMatch m) => m.group(1)!)
           .toSet();
 
@@ -223,7 +235,7 @@ void main() {
       );
 
       for (final File half in <File>[part1, part2]) {
-        final String src = half.readAsStringSync();
+        final String src = stripComments(half.readAsStringSync());
         final List<String> unregistered = <String>[
           for (final RegExpMatch m in importRe.allMatches(src))
             if (!src.contains('${m.group(2)}.main')) m.group(1)!,
@@ -237,6 +249,70 @@ void main() {
               '${half.path}, so they will NOT run: $unregistered',
         );
       }
+    });
+  });
+
+  // ==========================================================================
+  // CI builds its shards from the `^import` lines (gen_integration_entry's
+  // partFlows), NOT from group(). A flow whose import is commented out drops
+  // from every CI tier while a substring check still sees it. Compare the disk
+  // set with exactly what the generator parses.
+  // ==========================================================================
+  group('E2E flow set == what the CI shard generator parses', () {
+    const Set<String> indexFiles = <String>{
+      'all_tests.dart',
+      'all_tests_part1.dart',
+      'all_tests_part2.dart',
+      'test_bundle.dart',
+    };
+
+    Set<String> diskFlows() => <String>{
+      for (final File f in integrationDir.listSync().whereType<File>())
+        if (f.uri.pathSegments.last.endsWith('_test.dart') &&
+            !indexFiles.contains(f.uri.pathSegments.last))
+          f.uri.pathSegments.last,
+    };
+
+    String diff(Set<String> disk, Set<String> parsed) =>
+        'on disk but NOT imported (silently dropped from CI): '
+        '${(disk.difference(parsed).toList()..sort())}; imported but no file: '
+        '${(parsed.difference(disk).toList()..sort())}';
+
+    test('disk flows == flows parsed from all_tests.dart + part1 + part2', () {
+      final Set<String> parsed = <String>{
+        for (final String p in <String>[
+          'integration_test/all_tests.dart',
+          'integration_test/all_tests_part1.dart',
+          'integration_test/all_tests_part2.dart',
+        ])
+          ...partFlows(File(p).readAsStringSync()),
+      };
+      final Set<String> disk = diskFlows();
+      expect(parsed, isNotEmpty);
+      expect(parsed, equals(disk), reason: diff(disk, parsed));
+    });
+
+    test('a commented-out import drops its flow (the guard goes red)', () {
+      final String src = File(
+        'integration_test/all_tests.dart',
+      ).readAsStringSync();
+      final RegExpMatch first = RegExp(
+        r"^import '([A-Za-z0-9_]+_test\.dart)'",
+        multiLine: true,
+      ).firstMatch(src)!;
+      final String victim = first.group(1)!;
+      final String mutated = src.replaceFirst(
+        "import '$victim'",
+        "// import '$victim'",
+      );
+      expect(partFlows(mutated), isNot(contains(victim)));
+      // And the substring check, with comments stripped, no longer sees it.
+      expect(stripComments(mutated).contains("'$victim'"), isFalse);
+      expect(
+        <String>{...partFlows(mutated)},
+        isNot(equals(diskFlows())),
+        reason: 'the equality assertion must fail for a commented import',
+      );
     });
   });
 }
