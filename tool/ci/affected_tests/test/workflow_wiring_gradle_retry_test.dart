@@ -58,6 +58,82 @@ void main() {
       );
     });
 
+    // 429 on Maven Central is a hard error (no fall-through to the next repo):
+    // the composite writes an init script that puts Google's Maven Central
+    // mirror ahead of every repository list. CI only; android/ is untouched.
+    test(
+      'composite writes the init script with the mirror before Maven Central',
+      () {
+        final src = File(
+          p.join(
+            wfFile.parent.parent.path,
+            'actions',
+            'gradle-network-retry',
+            'action.yml',
+          ),
+        ).readAsStringSync();
+        expect(src, contains('~/.gradle/init.d/'));
+        expect(src, contains('.init.gradle'));
+        const mirror =
+            'https://maven-central.storage-download.googleapis.com/maven2/';
+        expect(src, contains(mirror));
+        final mirrorAt = src.indexOf(mirror);
+        // The init script is the only place the mirror is named; Maven Central
+        // itself must never be listed ahead of it.
+        final central = src.indexOf('mavenCentral()');
+        expect(
+          central < 0 || mirrorAt < central,
+          isTrue,
+          reason: 'mirror must precede mavenCentral()',
+        );
+        // Structural ordering: one helper inserts the mirror at index 0, and it is
+        // applied to each of the three repository containers.
+        expect(src, contains('repos.add(0, mirror)'));
+        expect(src, contains('repos.remove(mirror)'));
+        expect(
+          src,
+          contains('prependMirror(settings.pluginManagement.repositories)'),
+        );
+        expect(src, contains('prependMirror(repositories)'));
+        expect(src, contains('prependMirror(buildscript.repositories)'));
+        expect(
+          src,
+          contains(
+            'prependMirror(settings.dependencyResolutionManagement.repositories)',
+          ),
+        );
+        expect(src, contains('mode != RepositoriesMode.FAIL_ON_PROJECT_REPOS'));
+        expect(src, isNot(contains('addMirror')));
+        // Google-owned groups skip the mirror (resolve from google() as before):
+        // the exclude filter must name each of them.
+        final filter = RegExp(
+          r"content\s*\{\s*excludeGroupByRegex\('([^']*)'\)\s*\}",
+        ).firstMatch(src);
+        expect(filter, isNotNull, reason: 'mirror needs an exclude filter');
+        final pattern = filter!.group(1)!;
+        for (final g in [
+          'androidx',
+          'com\\\\.android',
+          'com\\\\.google\\\\.android',
+          'com\\\\.google\\\\.firebase',
+          'com\\\\.google\\\\.gms',
+          'io\\\\.flutter',
+        ]) {
+          expect(pattern, contains(g), reason: 'filter must exclude $g');
+        }
+        // No bare com.google catch-all: guava, protobuf, errorprone ... exist only
+        // on Maven Central and must come from the mirror (429 hardening).
+        expect(
+          pattern,
+          isNot(contains('com\\\\.google(')),
+          reason: 'bare com.google catch-all sends Central-only artifacts '
+              'straight to repo.maven.apache.org',
+        );
+        // google() stays untouched.
+        expect(src, isNot(contains('google()')));
+      },
+    );
+
     test(
       'jobs running flutter build apk / gradlew / the APK prebuild / '
       'patrol / flutter drive call it first (and the set is non-trivial)',
