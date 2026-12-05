@@ -27,7 +27,8 @@ import 'package:beautica_mobile/shared/widgets/prompt_link_text.dart';
 ///
 /// Geometry: exactly [visibleTiles] (3) tiles fill the width at ANY screen
 /// width — side = (width − 2·[gap]) / 3 — and the rest sit off-screen, one
-/// swipe away. Radius 0, a [gap] hairline (the page tone shows through), no
+/// swipe away. Each tile is clipped to ONE 12 dp rounded shape
+/// ([VelvetRadii.snackIcon]) with a [gap] (4 dp) of page tone between tiles, no
 /// per-tile shell or shadow. The row is a lazy `ListView.separated`, so only
 /// the tiles in (and `cacheExtent` around) the viewport fetch and decode;
 /// photos decode at the cell size ([RemoteImage.decodeToCover]).
@@ -128,8 +129,8 @@ class PortfolioRail extends StatelessWidget {
   /// Tiles that fill the visible width — fixed, whatever the width.
   static const int visibleTiles = 3;
 
-  /// The hairline between tiles — the page tone shows through.
-  static const double gap = 1.5;
+  /// The gap between tiles — the page tone shows through.
+  static const double gap = VelvetSpacing.xs;
 
   /// Phase 591 — the `Hero` tag of a stored photo: the tile and the viewer
   /// page showing it share it, so the photo flies between them.
@@ -378,7 +379,7 @@ class PortfolioRail extends StatelessWidget {
 }
 
 /// The full-bleed lazy row: [PortfolioRail.visibleTiles] squares fill its
-/// width, a [PortfolioRail.gap] hairline between them, zero padding. A
+/// width, a [PortfolioRail.gap] between them, zero padding. A
 /// horizontal list inside the profile's vertical scroll view does not compete
 /// for drags: each scrollable claims only its own axis.
 class _TileRow extends StatelessWidget {
@@ -480,7 +481,7 @@ class _PortfolioAddTileState extends State<PortfolioAddTile> {
           height: widget.size,
           width: widget.size,
           child: NeumorphicInset(
-            radius: 0,
+            radius: VelvetRadii.snackIcon,
             focused: _pressed,
             child: Center(
               child: Column(
@@ -563,7 +564,8 @@ class _TileRemoveBadge extends StatelessWidget {
   }
 }
 
-/// One square portfolio tile, radius 0, no shell or shadow.
+/// One square portfolio tile, clipped to a single 12 dp rounded shape
+/// ([VelvetRadii.snackIcon]), no shell or shadow.
 ///
 /// [imageUrl] `null` (default) → the camel→mocha gradient placeholder. Set →
 /// the photo, via the shared allow-listed [RemoteImage] decoded at [size]
@@ -679,7 +681,45 @@ class _PortfolioTileState extends State<PortfolioTile> {
 
   Widget _heroed(Widget photo) {
     final Object? tag = widget.heroTag;
-    return tag == null ? photo : Hero(tag: tag, child: photo);
+    return tag == null
+        ? photo
+        : Hero(tag: tag, flightShuttleBuilder: _roundedShuttle, child: photo);
+  }
+
+  /// The flight shuttle: the viewer hero's child under a corner radius that
+  /// follows the route animation (push 0→1: 12 → 0; pop 1→0: 0 → 12), so the
+  /// photo squares off as it lands in the viewer and rounds back on return.
+  static Widget _roundedShuttle(
+    BuildContext flightContext,
+    Animation<double> animation,
+    HeroFlightDirection direction,
+    BuildContext fromHeroContext,
+    BuildContext toHeroContext,
+  ) {
+    final Widget child = (toHeroContext.widget as Hero).child;
+    return AnimatedBuilder(
+      animation: animation,
+      child: child,
+      builder: (BuildContext context, Widget? child) {
+        final BorderRadius radius =
+            BorderRadius.lerp(
+              BorderRadius.circular(VelvetRadii.snackIcon),
+              BorderRadius.zero,
+              animation.value,
+            ) ??
+            BorderRadius.zero;
+        // Radius 0 (flight start on pop / end on push): Clip.none pushes no
+        // clip layer, and the ClipRRect stays in place so the hoisted image
+        // subtree is never re-parented or rebuilt.
+        return ClipRRect(
+          borderRadius: radius,
+          clipBehavior: radius == BorderRadius.zero
+              ? Clip.none
+              : Clip.antiAlias,
+          child: child,
+        );
+      },
+    );
   }
 
   Widget _pendingContent(File file, Widget glyph, double size) {
@@ -732,47 +772,50 @@ class _PortfolioTileState extends State<PortfolioTile> {
         onTapCancel: () => _setPressed(false),
         onTapUp: (_) => _setPressed(false),
         onTap: widget.onTap,
-        child: RepaintBoundary(
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: fill,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(VelvetRadii.snackIcon),
+          child: RepaintBoundary(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: fill,
+                ),
               ),
-            ),
-            child: Stack(
-              fit: StackFit.expand,
-              children: <Widget>[
-                if (preview != null)
-                  _pendingContent(preview, glyph, size)
-                else if (url == null)
-                  glyph
-                else
-                  _heroed(
-                    RemoteImage(
-                      url: url,
-                      width: size,
-                      height: size,
-                      borderRadius: BorderRadius.zero,
-                      excludeFromSemantics: true,
-                      decodeToCover: widget.decodeToCover,
-                      fallback: glyph,
+              child: Stack(
+                fit: StackFit.expand,
+                children: <Widget>[
+                  if (preview != null)
+                    _pendingContent(preview, glyph, size)
+                  else if (url == null)
+                    glyph
+                  else
+                    _heroed(
+                      RemoteImage(
+                        url: url,
+                        width: size,
+                        height: size,
+                        borderRadius: BorderRadius.zero,
+                        excludeFromSemantics: true,
+                        decodeToCover: widget.decodeToCover,
+                        fallback: glyph,
+                      ),
                     ),
-                  ),
-                if (tappable && _scrimMounted)
-                  // dim-decorative: transient press scrim; unmounted at rest
-                  AnimatedOpacity(
-                    duration: const Duration(milliseconds: 120),
-                    opacity: _pressed ? 1 : 0,
-                    onEnd: () {
-                      if (!_pressed && mounted) {
-                        setState(() => _scrimMounted = false);
-                      }
-                    },
-                    child: ColoredBox(color: _pressedScrim),
-                  ),
-              ],
+                  if (tappable && _scrimMounted)
+                    // dim-decorative: transient press scrim; unmounted at rest
+                    AnimatedOpacity(
+                      duration: const Duration(milliseconds: 120),
+                      opacity: _pressed ? 1 : 0,
+                      onEnd: () {
+                        if (!_pressed && mounted) {
+                          setState(() => _scrimMounted = false);
+                        }
+                      },
+                      child: ColoredBox(color: _pressedScrim),
+                    ),
+                ],
+              ),
             ),
           ),
         ),

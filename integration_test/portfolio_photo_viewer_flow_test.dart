@@ -187,6 +187,9 @@ void main() {
         ..salonPortfolioPhotoCount = 12;
       final GoRouter router = await openPublicSalon(tester, fb);
 
+      // The mid-flight rounded shuttle is pinned by the widget tests in
+      // test/shared/widgets/portfolio_rail_test.dart (fake clock); a device
+      // run cannot reliably catch a 300 ms flight frame.
       await tester.tap(_tile(_big(3)));
       await AppHarness.settle(tester);
       expect(_viewer, findsOneWidget);
