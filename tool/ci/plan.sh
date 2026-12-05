@@ -189,11 +189,64 @@ is_emu_input() {
   return 1
 }
 
+# all_tests_registration_only <merge-base> <head> <path>: 0 only when the trusted base..head diff of the
+# flow index file <path> (integration_test/all_tests.dart, all_tests_part1.dart, all_tests_part2.dart) consists solely of added / removed blank lines, `//` comment lines,
+# flow `import '<name>_test.dart' as <id>;` lines (incl. the wrapped `import '..'` + `as <id>;` form) and
+# `group('<name>', <id>.main);` registration lines (incl. the dart-format wrapped `group(` / `'<name>',` / `<id>.main,` / `);` form). Anything else, an empty diff, a `\ No newline` marker
+# or any git failure -> 1 (the file then stays a harness input = forced full). On success the flow names of
+# ADDED import lines are appended to emu_extra. A REMOVED flow import is exempt only when that flow file is
+# deleted (status D in $changes_file) in the same PR; otherwise 1 (forced full: dropping an import of a still-present
+# flow silently removes it from every CI tier, the shards are cut from the `^import` lines). An ADDED `//` line that
+# mentions `_test.dart` or `.main` (a commented-out import / group) is rejected too (-> 1).
+all_tests_registration_only() {
+  local out line body hunk=0 changed=0 names=() removed=() n
+  local re_cmtflow='_test\.dart|\.main' re_blank='^[[:space:]]*$' re_cmt='^[[:space:]]*//'
+  local re_imp="^import '([A-Za-z0-9_]+_test\\.dart)' as [A-Za-z0-9_]+;\$"
+  local re_open="^import '([A-Za-z0-9_]+_test\\.dart)'\$"
+  local re_cont='^[[:space:]]+as [A-Za-z0-9_]+;$'
+  local re_wgrp='^[[:space:]]*(group\($|'"'"'[A-Za-z0-9_]+'"'"',$|[A-Za-z0-9_]+\.main,$|\);$)'
+  local re_grp="^[[:space:]]*group\\('[A-Za-z0-9_]+', [A-Za-z0-9_]+\\.main\\);\$"
+  out="$(git diff -U0 --no-color --no-ext-diff "$1" "$2" -- "$3" 2>/dev/null)" || return 1
+  while IFS= read -r line; do
+    if [ "$hunk" -eq 0 ]; then
+      case "$line" in
+        "diff --git "* | "index "* | "--- "* | "+++ "*) ;;
+        "@@ "*) hunk=1 ;;
+        *) return 1 ;;
+      esac
+      continue
+    fi
+    case "$line" in
+      "@@ "*) continue ;;
+      +* | -*) ;;
+      *) return 1 ;;
+    esac
+    body="${line:1}"; changed=1
+    # Added comment that hides a flow import / registration: fail closed.
+    if [ "${line:0:1}" = "+" ] && [[ "$body" =~ $re_cmt ]] && [[ "$body" =~ $re_cmtflow ]]; then return 1; fi
+    if [[ "$body" =~ $re_blank ]] || [[ "$body" =~ $re_cmt ]] || [[ "$body" =~ $re_cont ]] || [[ "$body" =~ $re_grp ]] || [[ "$body" =~ $re_wgrp ]]; then
+      :
+    elif [[ "$body" =~ $re_imp ]] || [[ "$body" =~ $re_open ]]; then
+      if [ "${line:0:1}" = "+" ]; then names+=("${BASH_REMATCH[1]}"); else removed+=("${BASH_REMATCH[1]}"); fi
+    else
+      return 1
+    fi
+  done <<<"$out"
+  [ "$hunk" -eq 1 ] && [ "$changed" -eq 1 ] || return 1
+  # Every removed flow import must belong to a flow file deleted in this PR.
+  for n in ${removed[@]+"${removed[@]}"}; do
+    grep -qxF "$(printf 'D\tintegration_test/%s' "$n")" "$changes_file" 2>/dev/null || return 1
+  done
+  if [ "${#names[@]}" -gt 0 ]; then emu_extra+=("${names[@]}"); fi
+  return 0
+}
+
 # is_native_path <path>: identical globs to the retired `changes` job.
 is_native_path() {
   case "$1" in
     android/* | */AndroidManifest.xml | AndroidManifest.xml) return 0 ;;
     integration_test/patrol/*) return 0 ;;
+    # Deliberately kept broad (user decision 2026-12-05): every lib/routing/** change is native (safer).
     lib/routing/*) return 0 ;;
     lib/main.dart | pubspec.yaml) return 0 ;;
     .github/workflows/pr-validate.yml) return 0 ;;
@@ -288,7 +341,17 @@ if [ "$EVENT_NAME" = "pull_request" ] || [ "$EVENT_NAME" = "push" ]; then
       for p in "$p1" "${p2:-}"; do
         [ -n "$p" ] || continue
         if is_e2e_leg_input "$p"; then e2e_input=1; fi
-        if is_emu_input "$p"; then emu_input=1; fi
+        if is_emu_input "$p"; then
+          # Flow add / remove only edits import + registration lines of the three flow index files: not a harness change.
+          # Fail closed: status M, real trusted diff, every changed line import/registration/comment/blank.
+          if { [ "$p" = integration_test/all_tests.dart ] || [ "$p" = integration_test/all_tests_part1.dart ] ||
+               [ "$p" = integration_test/all_tests_part2.dart ]; } && [ "$_status" = M ] && [ -z "${p2:-}" ] &&
+             all_tests_registration_only "$mb" "$HEAD_SHA" "$p"; then
+            :
+          else
+            emu_input=1
+          fi
+        fi
         # Audit 16: any guard-forced path (mode=full material) also forbids a narrow emulator scope;
         # a version-only pubspec bump is the guard's own exemption.
         if is_forced "$p" && ! { [ "$p" = pubspec.yaml ] && pubspec_version_only "$mb" "$HEAD_SHA"; }; then emu_input=1; fi
@@ -363,6 +426,10 @@ fi
 emu_extra_flows=""
 if [ "$emu_scope" = narrow ] && [ "${#emu_extra[@]}" -gt 0 ]; then
   emu_extra_flows="$(printf '%s\n' "${emu_extra[@]}" | sort -u | paste -sd, -)"
+  # More than 15 distinct extra flows: a narrow run no longer saves anything -> full (docs/ci/README.md#emulator-scope).
+  if [ "$(printf '%s\n' "${emu_extra[@]}" | sort -u | grep -c .)" -gt 15 ]; then
+    emu_scope="full"; emu_extra_flows=""
+  fi
 fi
 
 # 603 WP9 / 599 Patrol tiering: API 34 on PRs, 34 + 36 on promotion / run-patrol /

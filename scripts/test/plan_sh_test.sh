@@ -1098,6 +1098,96 @@ printf 'M\tintegration_test/patrol/p_test.dart\nM\tintegration_test/support/s_te
 ok603 "(audit 16) narrow: patrol / support / aggregator / odd-name files are not extra flows" "$(ef603 PLAN_CHANGES_FILE="$tmp/r603.noflows")" ""
 ok603 "(audit 16) narrow: no flow changed -> empty" "$(ef603)" ""
 ok603 "(audit 16) full scope (shadow) -> no extra flows" "$(ef603 PLAN_CHANGES_FILE="$tmp/r603.flows" CI_HOST_TIER=shadow)" ""
+
+# 603 follow-up (round 4): all_tests.dart import / registration-only edits do not force a full emulator scope;
+# >15 distinct extra flows -> full. Real throwaway repo (the exemption reads the trusted base..head git diff).
+printf 'M\tintegration_test/all_tests.dart\n' >"$tmp/r603.at"
+ra603="$tmp/ra603"; git init -q "$ra603"
+ga603() { git -C "$ra603" -c user.email=t@t -c user.name=t -c commit.gpgsign=false "$@"; }
+mkdir -p "$ra603/integration_test"
+printf "import 'a_flow_test.dart' as a;\nimport 'b_flow_test.dart'\n    as b;\n\nvoid main() {\n  group('a_flow', a.main);\n  group('b_flow', b.main);\n}\n" >"$ra603/integration_test/all_tests.dart"
+echo r >"$ra603/README.md"
+printf 'void main() {}\n' >"$ra603/integration_test/b_flow_test.dart"
+ga603 add -A; ga603 commit -qm B; ba603="$(ga603 rev-parse HEAD)"
+# C1: add flow c (import + registration + comment + blank), no flow file in the diff.
+printf "import 'a_flow_test.dart' as a;\nimport 'b_flow_test.dart'\n    as b;\nimport 'c_flow_test.dart' as c;\n\nvoid main() {\n  group('a_flow', a.main);\n  group('b_flow', b.main);\n  // phase 1\n  group('c_flow', c.main);\n}\n" >"$ra603/integration_test/all_tests.dart"
+ga603 commit -qam C1; ca603="$(ga603 rev-parse HEAD)"
+# C2 (from C1): remove flow b (wrapped import + registration) AND delete its file (a removed import is exempt only then).
+ga603 rm -q -f integration_test/b_flow_test.dart
+printf "import 'a_flow_test.dart' as a;\nimport 'c_flow_test.dart' as c;\n\nvoid main() {\n  group('a_flow', a.main);\n  // phase 1\n  group('c_flow', c.main);\n}\n" >"$ra603/integration_test/all_tests.dart"
+ga603 commit -qam C2; cb603="$(ga603 rev-parse HEAD)"
+# C3 (from C2): other edit (a real statement added next to a registration).
+printf "import 'a_flow_test.dart' as a;\nimport 'c_flow_test.dart' as c;\n\nvoid main() {\n  group('a_flow', a.main);\n  // phase 1\n  group('c_flow', c.main);\n  setUpAll(() {});\n}\n" >"$ra603/integration_test/all_tests.dart"
+ga603 commit -qam C3; cc603="$(ga603 rev-parse HEAD)"
+# C4 (from C3): sneaky registration (group on a non-flow body) + an import of a non-flow file.
+printf "import 'a_flow_test.dart' as a;\nimport 'c_flow_test.dart' as c;\nimport 'package:x/x.dart' as x;\n\nvoid main() {\n  group('a_flow', a.main);\n  // phase 1\n  group('c_flow', c.main);\n  setUpAll(() {});\n}\n" >"$ra603/integration_test/all_tests.dart"
+ga603 commit -qam C4; cd603="$(ga603 rev-parse HEAD)"
+oa603() { # oa603 <key> <base> <head> <env...>
+  local k="$1" b="$2" h="$3"; shift 3
+  local out; out="$(cd "$ra603" && env -u GITHUB_OUTPUT -u GITHUB_STEP_SUMMARY PLAN_OUT_DIR="$tmp/o603" SELECTIVE_ENABLED=true \
+    HOST_EXCLUDE_FILE="$tmp/excl603.txt" DEVICE_SMOKE_FILE="$tmp/smoke603.txt" LABELS= PR_BASE_REF=dev PR_HEAD_REF=feat/x \
+    EVENT_NAME=pull_request BASE_SHA="$b" HEAD_SHA="$h" CI_HOST_TIER=required "$@" bash "$plan" 2>/dev/null)" || { echo PLAN-ERROR; return 0; }
+  sed -n "s/^$k=//p" <<<"$out"
+}
+ok603 "(round 4) all_tests.dart import+registration ADD only -> narrow" "$(oa603 emu_scope "$ba603" "$ca603")" narrow
+ok603 "(round 4) all_tests.dart ADD: the added import's flow joins emu_extra_flows" "$(oa603 emu_extra_flows "$ba603" "$ca603")" "c_flow_test.dart"
+ok603 "(round 4) all_tests.dart import+registration REMOVE with the flow file deleted -> narrow (no error, no extra flow)" "$(oa603 emu_scope "$ca603" "$cb603")/$(oa603 emu_extra_flows "$ca603" "$cb603")" "narrow/"
+# Falsifiers: same removal but the flow file stays / a commented-out import / added `//` lines naming a flow.
+ga603 checkout -q "$ca603"
+printf "import 'a_flow_test.dart' as a;\nimport 'c_flow_test.dart' as c;\n\nvoid main() {\n  group('a_flow', a.main);\n  // phase 1\n  group('c_flow', c.main);\n}\n" >"$ra603/integration_test/all_tests.dart"
+ga603 commit -qam E1; ce1603="$(ga603 rev-parse HEAD)"
+ga603 checkout -q "$ca603"
+printf "import 'a_flow_test.dart' as a;\nimport 'b_flow_test.dart'\n    as b;\nimport 'c_flow_test.dart' as c;\n// import 'x_flow_test.dart' as x;\n\nvoid main() {\n  group('a_flow', a.main);\n  group('b_flow', b.main);\n  // phase 1\n  group('c_flow', c.main);\n}\n" >"$ra603/integration_test/all_tests.dart"
+ga603 commit -qam E2; ce2603="$(ga603 rev-parse HEAD)"
+ga603 checkout -q "$ca603"
+printf "import 'a_flow_test.dart' as a;\nimport 'b_flow_test.dart'\n    as b;\nimport 'c_flow_test.dart' as c;\n\nvoid main() {\n  group('a_flow', a.main);\n  group('b_flow', b.main);\n  // phase 1\n  // group('x_flow', x.main);\n  group('c_flow', c.main);\n}\n" >"$ra603/integration_test/all_tests.dart"
+ga603 commit -qam E3; ce3603="$(ga603 rev-parse HEAD)"
+ga603 checkout -q "$ca603"
+printf "import 'a_flow_test.dart' as a;\nimport 'b_flow_test.dart'\n    as b;\nimport 'c_flow_test.dart' as c;\n\nvoid main() {\n  group('a_flow', a.main);\n  group('b_flow', b.main);\n  // phase 2: harmless note\n  group('c_flow', c.main);\n}\n" >"$ra603/integration_test/all_tests.dart"
+ga603 commit -qam E4; ce4603="$(ga603 rev-parse HEAD)"
+ok603 "(round 4) removed import, flow file STILL present -> full" "$(oa603 emu_scope "$ca603" "$ce1603")" full
+ok603 "(round 4) added commented-out import (// import 'x_test.dart') -> full" "$(oa603 emu_scope "$ca603" "$ce2603")" full
+ok603 "(round 4) added commented-out registration (// ... x.main) -> full" "$(oa603 emu_scope "$ca603" "$ce3603")" full
+ok603 "(round 4) added harmless // comment (no _test.dart / .main) -> narrow" "$(oa603 emu_scope "$ca603" "$ce4603")" narrow
+ok603 "(round 4) all_tests.dart other edit (setUpAll) -> full" "$(oa603 emu_scope "$cb603" "$cc603")" full
+ok603 "(round 4) all_tests.dart non-flow import -> full" "$(oa603 emu_scope "$cc603" "$cd603")" full
+ok603 "(round 4) all_tests.dart edit via fixture diff (no trusted git diff) -> full" "$(oa603 emu_scope "$ba603" "$ca603" PLAN_CHANGES_FILE="$tmp/r603.at")" full
+# Round 4b: a realistic flow-add PR touches all three index files (all_tests + part1 + part2) + the new flow file.
+rb603="$tmp/rb603"; git init -q "$rb603"
+gb603() { git -C "$rb603" -c user.email=t@t -c user.name=t -c commit.gpgsign=false "$@"; }
+mkdir -p "$rb603/integration_test"
+idx603() { # idx603 <file> <extra import> <extra group> <extra stmt>
+  printf "import 'a_flow_test.dart' as a;\n%svoid main() {\n  group(\n    'a_flow',\n    a.main,\n  );\n%s%s}\n" "$2" "$3" "$4" >"$rb603/integration_test/$1"
+}
+for f in all_tests.dart all_tests_part1.dart all_tests_part2.dart; do idx603 "$f" "" "" ""; done
+echo r >"$rb603/README.md"; gb603 add -A; gb603 commit -qm B; bb603="$(gb603 rev-parse HEAD)"
+for f in all_tests.dart all_tests_part1.dart all_tests_part2.dart; do
+  idx603 "$f" "import 'd_flow_test.dart' as d;
+" "  // phase 9
+  group(
+    'd_flow',
+    d.main,
+  );
+" ""
+done
+echo 'void main() {}' >"$rb603/integration_test/d_flow_test.dart"
+gb603 add -A; gb603 commit -qm C1; cb2603="$(gb603 rev-parse HEAD)"
+idx603 all_tests_part1.dart "import 'd_flow_test.dart' as d;
+" "  group(
+    'd_flow',
+    d.main,
+  );
+" "  setUpAll(() {});
+"
+gb603 commit -qam C2; cb3603="$(gb603 rev-parse HEAD)"
+ob603() { local k="$1" b="$2" h="$3"; shift 3; ra603="$rb603" oa603 "$k" "$b" "$h" "$@"; }
+ok603 "(round 4b) flow-add PR touching all_tests + part1 + part2 + new flow -> narrow, flow in extra flows" "$(ob603 emu_scope "$bb603" "$cb2603")/$(ob603 emu_extra_flows "$bb603" "$cb2603")" "narrow/d_flow_test.dart"
+ok603 "(round 4b) part1 non-registration edit (setUpAll) -> full" "$(ob603 emu_scope "$cb2603" "$cb3603")" full
+# >15 distinct extra flows -> full (15 -> narrow).
+flows603() { local i; for i in $(seq 1 "$1"); do printf 'M\tintegration_test/f%s_flow_test.dart\n' "$i"; done; }
+flows603 15 >"$tmp/r603.f15"; flows603 16 >"$tmp/r603.f16"
+ok603 "(round 4) 15 extra flows -> narrow" "$(ef603 PLAN_CHANGES_FILE="$tmp/r603.f15" | tr ',' '\n' | grep -c .)/$(es603 "$tmp/excl603.txt" EVENT_NAME=pull_request BASE_SHA="$b603" HEAD_SHA="$c1603" PLAN_CHANGES_FILE="$tmp/r603.f15" CI_HOST_TIER=required)" 15/narrow
+ok603 "(round 4) 16 extra flows -> full, no extra flows" "$(es603 "$tmp/excl603.txt" EVENT_NAME=pull_request BASE_SHA="$b603" HEAD_SHA="$c1603" PLAN_CHANGES_FILE="$tmp/r603.f16" CI_HOST_TIER=required)/$(ef603 PLAN_CHANGES_FILE="$tmp/r603.f16")" "full/"
 # audit 15: the flow lists default to the BASE copy under $GITHUB_WORKSPACE/trusted/tool/ci when it exists.
 mkdir -p "$tmp/ws603/trusted/tool/ci"
 : >"$tmp/ws603/trusted/tool/ci/host_exclude_flows.txt"; printf 'b_flow_test.dart\n' >"$tmp/ws603/trusted/tool/ci/device_smoke_flows.txt"

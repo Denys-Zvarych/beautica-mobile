@@ -894,6 +894,12 @@ Decisions: the shard count stays 8 (the 603 estimate assumes it; the smoke list 
 
 `emu_extra_flows` (plan output, `narrow` only, empty otherwise): comma-joined basenames of the PR's added or changed `integration_test/<name>_test.dart` files (new name of a rename, never a deletion), read from the trusted merge-base diff and regex-validated twice (`plan.sh`, then the shard step). They join the narrow emulator run, so a flow edited to no-op under the fake binding still meets the real binding. `scripts/forbid_direct_it_binding.sh` additionally rejects `E2E_BINDING` / `fromEnvironment` / `hasEnvironment` / `Platform.is*` / `Platform.environment` / `runtimeType` / `is *Binding` in top-level flow files (comments and `integration_test/support/**` exempt; audit 17).
 
+`integration_test/all_tests.dart`, `all_tests_part1.dart` and `all_tests_part2.dart` (the three flow index files; round 4, PR #227): each is not a harness input when its status is `M` and the trusted base..head `git diff -U0` of that file holds ONLY added / removed blank lines, `//` comment lines, `import '<name>_test.dart' as <id>;` lines (incl. the wrapped `import '...'` + `as <id>;` form) and `group('<name>', <id>.main);` lines, so adding or removing a flow no longer forces `full`. Any other changed line, an empty diff, a rename / add / delete, or a failed git diff keeps it a harness input (fails closed to `full`). The flows named by ADDED import lines join `emu_extra_flows`. A REMOVED flow import is exempt only when that flow file is deleted (status `D`) in the same PR; a removed import whose file still exists forces `full`, and so does any ADDED `//` line containing `_test.dart` or `.main` (a commented-out import / registration). Why: CI builds its shards from the `^import` lines of `all_tests.dart` (`gen_integration_entry.dart`), NOT from the `group()` lines, so a commented-out import silently drops the flow from every CI tier. `test/integration_aggregator_meta_test.dart` strips comments before its substring checks and asserts the on-disk flow set equals what the generator's `partFlows` parses from the three index files.
+
+More than 15 distinct `emu_extra_flows` -> `plan.sh` sets `emu_scope=full` (15 stays `narrow`): past that a narrow run saves nothing.
+
+`lib/routing/**` counts as native (so `device=true` and `emu_scope=full`) on purpose, kept broad as the safer choice (user decision 2026-12-05).
+
 | `CI_HOST_TIER` | `host_tier` | `emu_scope` (PR to dev) | Host job |
 |---|---|---|---|
 | unset / empty / `required` | `required` | `narrow` | blocks (`ci-gate`) |
