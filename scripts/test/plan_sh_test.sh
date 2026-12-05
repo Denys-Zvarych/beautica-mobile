@@ -977,7 +977,6 @@ echo 'void a2() {}' >"$r603/lib/plain.dart"; g603 commit -qam C1; c1603="$(g603 
 echo 'final x = Platform.isIOS;' >"$r603/lib/plat.dart"; g603 commit -qam C2; c2603="$(g603 rev-parse HEAD)"
 echo 'final x = 1;' >"$r603/lib/plat.dart"; g603 commit -qam C3; c3603="$(g603 rev-parse HEAD)"
 echo doc >"$r603/README.md"; g603 commit -qam C4; c4603="$(g603 rev-parse HEAD)"
-echo "final e = Platform.environment['X'];" >"$r603/lib/plat.dart"; g603 commit -qam C5; c5603="$(g603 rev-parse HEAD)"
 o603() { # o603 <key> <env...> -> value of one plan output
   local k="$1" out; shift
   out="$(cd "$r603" && env -u GITHUB_OUTPUT -u GITHUB_STEP_SUMMARY PLAN_OUT_DIR="$tmp/o603" SELECTIVE_ENABLED=true "$@" bash "$plan" 2>/dev/null)" || { echo PLAN-ERROR; return 0; }
@@ -998,7 +997,6 @@ ok603 "(b) PR adding Platform.isIOS in lib -> device true" "$(o603 device EVENT_
 ok603 "(c) PR changing a platform-free lib file -> device false" "$(o603 device EVENT_NAME=pull_request BASE_SHA="$b603" HEAD_SHA="$c1603")" false
 ok603 "(c) PR changing a platform-free lib file -> native false" "$(o603 native EVENT_NAME=pull_request BASE_SHA="$b603" HEAD_SHA="$c1603")" false
 ok603 "(b2) PR REMOVING the platform call -> device true (base blob)" "$(o603 device EVENT_NAME=pull_request BASE_SHA="$c2603" HEAD_SHA="$c3603")" true
-ok603 "(audit 17) PR adding Platform.environment in lib -> device true" "$(o603 device EVENT_NAME=pull_request BASE_SHA="$c4603" HEAD_SHA="$c5603")" true
 ok603 "(c2) PR touching only README -> device false" "$(o603 device EVENT_NAME=pull_request BASE_SHA="$c3603" HEAD_SHA="$c4603")" false
 ok603 "(d) PR with an empty base -> device true (fail closed)" "$(o603 device EVENT_NAME=pull_request BASE_SHA= HEAD_SHA="$c1603")" true
 ok603 "(d) PR merge-base failure -> device true" "$(o603 device EVENT_NAME=pull_request BASE_SHA="$b603" HEAD_SHA="$c1603" PLAN_FORCE_MERGE_BASE_FAIL=1)" true
@@ -1047,7 +1045,6 @@ ok603 "(WP10) required, lib-only PR to dev, exclude non-empty -> narrow" "$(es60
 ok603 "(audit 16) required, Platform.isIOS lib PR (device=true) -> full" "$(es603 "$tmp/excl603.txt" EVENT_NAME=pull_request BASE_SHA="$c1603" HEAD_SHA="$c2603" CI_HOST_TIER=required)" full
 ok603 "(audit 14) required, lib-only PR, exclude list EMPTY, device=false -> narrow (plan never emits skip)" "$(es603 "$tmp/excl603.empty" $pr603 CI_HOST_TIER=required)" narrow
 ok603 "(audit 16) required, platform lib PR, exclude EMPTY (device=true) -> full" "$(es603 "$tmp/excl603.empty" EVENT_NAME=pull_request BASE_SHA="$c1603" HEAD_SHA="$c2603" CI_HOST_TIER=required)" full
-ok603 "(audit 17) required, Platform.environment lib PR (device=true) -> full" "$(es603 "$tmp/excl603.txt" EVENT_NAME=pull_request BASE_SHA="$c4603" HEAD_SHA="$c5603" CI_HOST_TIER=required)" full
 ok603 "(WP10) required, empty diff base (device unknown) -> full" "$(es603 "$tmp/excl603.txt" EVENT_NAME=pull_request BASE_SHA= HEAD_SHA="$c1603" CI_HOST_TIER=required)" full
 ok603 "(WP10) required, merge-base failure -> full" "$(es603 "$tmp/excl603.txt" $pr603 CI_HOST_TIER=required PLAN_FORCE_MERGE_BASE_FAIL=1)" full
 ok603 "(WP10) required, promotion PR -> full" "$(es603 "$tmp/excl603.txt" $pr603 CI_HOST_TIER=required PR_BASE_REF=main PR_HEAD_REF=dev REPO=o/r PR_HEAD_REPO=o/r)" full
@@ -1076,10 +1073,17 @@ for hp in test/features/moderation/support/fake_report_repository.dart test/feat
 done
 printf 'M\ttest/features/x/some_widget_test.dart\n' >"$tmp/r603.emu"
 ok603 "(audit 17) required, PR touching a plain unit test -> narrow (control)" "$(es603 "$tmp/excl603.txt" EVENT_NAME=pull_request BASE_SHA="$b603" HEAD_SHA="$c1603" PLAN_CHANGES_FILE="$tmp/r603.emu" CI_HOST_TIER=required)" narrow
-# audit 17 (item 1b): a lib/** fromEnvironment read sets device -> full.
-echo "const e = String.fromEnvironment('X');" >"$r603/lib/env.dart"; g603 add -A; g603 commit -qm C5; c5603="$(g603 rev-parse HEAD)"
-ok603 "(audit 17) PR adding a lib fromEnvironment read -> device true" "$(o603 device EVENT_NAME=pull_request BASE_SHA="$c4603" HEAD_SHA="$c5603")" true
-ok603 "(audit 17) required, PR adding a lib fromEnvironment read -> full" "$(es603 "$tmp/excl603.txt" EVENT_NAME=pull_request BASE_SHA="$c4603" HEAD_SHA="$c5603" CI_HOST_TIER=required)" full
+# audit 17 (item 1b): a lib/** read of the binding / platform switch sets device -> full. Each token gets its OWN
+# commit and the base is the commit just before it (a shared base would let an earlier token's file in the
+# diff set device=true on its own and make the later checks vacuous - falsified: dropping `environment` or `fromEnvironment|
+# hasEnvironment|E2E_BINDING` from plan.sh's platform_touch regex stayed green).
+i603=0
+for tok in "String.fromEnvironment('X')" "bool.hasEnvironment('X')" "const k = 'E2E_BINDING'" "Platform.environment['X']"; do
+  i603=$((i603 + 1)); prev603="$(g603 rev-parse HEAD)"
+  printf 'final e%s = %s;\n' "$i603" "$tok" >"$r603/lib/env$i603.dart"; g603 add -A; g603 commit -qm "T$i603"; cur603="$(g603 rev-parse HEAD)"
+  ok603 "(audit 17) PR adding a lib read '$tok' (own commit) -> device true" "$(o603 device EVENT_NAME=pull_request BASE_SHA="$prev603" HEAD_SHA="$cur603")" true
+  ok603 "(audit 17) required, PR adding a lib read '$tok' (own commit) -> full" "$(es603 "$tmp/excl603.txt" EVENT_NAME=pull_request BASE_SHA="$prev603" HEAD_SHA="$cur603" CI_HOST_TIER=required)" full
+done
 # audit 16 (item 2): every path the trusted guard's is_forced lists keeps the emulator scope FULL.
 for fp in pubspec.lock dart_test.yaml build.yaml analysis_options.yaml test/flutter_test_config.dart test/ci/dst_rail_ci_coverage_test.dart test_driver/integration_driver.dart android/gradle/wrapper/gradle-wrapper.properties android/gradle.properties scripts/forbid_fixed_wait.sh; do
   printf 'M\t%s\n' "$fp" >"$tmp/r603.forced"
