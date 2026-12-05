@@ -17,6 +17,9 @@ const Set<String> _runtimeAssetExtensions = <String>{
   'svg',
   'json',
   'pem',
+  // Phase 608 — the «Вільні години» share card backdrop (assets/share/): the
+  // one raster asset, a photographic plate where JPEG is the right format.
+  'jpg',
 };
 
 /// The `flutter: assets:` entries of pubspec.yaml (comments ignored).

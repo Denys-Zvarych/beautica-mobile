@@ -83,6 +83,14 @@ DeviceControllerApi deviceApi(Ref ref) =>
 BookingLinksApi bookingLinksApi(Ref ref) =>
     BookingLinksApi(ref.watch(dioProvider), standardSerializers);
 
+/// Provides the generated [PublicBookingControllerApi] (phase 608) for the
+/// «Вільні години» card: the master's own public link endpoints
+/// (`GET /book/{slug}/info`, `/availability`, `/bookable-days`), so every time
+/// on the card is one the link itself offers.
+@Riverpod(keepAlive: true)
+PublicBookingControllerApi publicBookingApi(Ref ref) =>
+    PublicBookingControllerApi(ref.watch(dioProvider), standardSerializers);
+
 /// How long the forced-update check may wait for `GET /app/config` (phase 438
 /// D2) before the gate fails OPEN.
 const Duration kAppConfigTimeout = Duration(seconds: 10);

@@ -271,6 +271,8 @@ void main() {
     const String kSampleId = 'sample-id';
     final Map<String, String> allRoutes = <String, String>{
       'splash': RouteNames.splash,
+      // Phase 608 — registered `/schedule/free-hours` (pushed from the schedule).
+      'scheduleFreeHours': RouteNames.scheduleFreeHours,
       'login': RouteNames.login,
       'registerRole': RouteNames.registerRole,
       'register': RouteNames.register,

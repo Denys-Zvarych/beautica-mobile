@@ -101,6 +101,9 @@ import 'package:timezone/timezone.dart' as tz;
 // future-date-ok: the injected fixed clock itself — see the note above.
 final DateTime kFixedNow = DateTime.utc(2026, 6, 14, 12, 0, 0);
 
+/// Phase 608 — the slug of the fake public booking link (`/book/{slug}/…`).
+const String kFakePublicBookSlug = 'olena-koval-x7k2';
+
 /// Phase 248 — the fixed id `POST /api/v1/masters/{masterId}/bookings`
 /// mints for a walk-in booking created through the wizard. Fixed (not
 /// generated) because this fake serves exactly one flow that submits this
@@ -652,6 +655,7 @@ final class FakeBackend {
     _wire();
     _wireNotifications();
     _wireBookingLinks();
+    _wirePublicBook();
     _wireDeviceTokens();
     _wireBlocks();
     if (wirePortfolio) _wirePortfolio();
@@ -13958,6 +13962,112 @@ final class FakeBackend {
   /// instead of read from [bookingLinksMine], modelling the server flipping the
   /// verdict once a service is added. Off by default.
   bool bookingLinksMasterBookableFollowsServices = false;
+
+  // ── Phase 608 — the public booking link (`/api/v1/book/{slug}/…`) ─────────
+  //
+  // What «Вільні години» reads (info → shortest service, bookable-days,
+  // availability). One fixed slug ([kFakePublicBookSlug], the slug the
+  // booking-links fixtures use). A day's free starts are [publicFreeTimes]
+  // (Kyiv `HH:mm`) or, for a date with no entry, [publicDefaultFreeTimes]; a
+  // day is `working` iff it has at least one start. Read per request, so a
+  // flow can change what the "link" offers mid-flow.
+
+  /// `GET /book/{slug}/info` services (id, durationMinutes) — the SHORTEST
+  /// one is what the card's times are read for.
+  List<Map<String, dynamic>> publicBookServices = <Map<String, dynamic>>[
+    <String, dynamic>{'id': 'svc-long', 'name': 'Long', 'durationMinutes': 90},
+    <String, dynamic>{
+      'id': 'svc-short',
+      'name': 'Short',
+      'durationMinutes': 30,
+    },
+  ];
+
+  /// Free starts (`HH:mm`, Kyiv) of any date without a [publicFreeTimes]
+  /// entry.
+  List<String> publicDefaultFreeTimes = <String>['10:00', '10:30', '11:00'];
+
+  /// `YYYY-MM-DD` -> free starts that day (an empty list = a full day).
+  final Map<String, List<String>> publicFreeTimes = <String, List<String>>{};
+
+  /// The `date` of every `GET /book/{slug}/availability` call, in order.
+  final List<String> publicAvailabilityDates = <String>[];
+
+  /// The `serviceId` of every `availability` call, in order.
+  final List<String> publicAvailabilityServiceIds = <String>[];
+
+  List<String> _publicTimesOf(String iso) =>
+      publicFreeTimes[iso] ?? publicDefaultFreeTimes;
+
+  void _wirePublicBook() {
+    // The public endpoints answer the BARE body (no `ApiResponse` envelope).
+    const String base = '/api/v1/book/$kFakePublicBookSlug';
+    _adapter.onRoute(
+      '$base/info',
+      (server) => server.replyCallback(
+        200,
+        (_) => <String, dynamic>{
+          'masterName': 'Олена Коваль',
+          'services': publicBookServices,
+          'masterId': 'master-public-1',
+          'masterType': 'INDEPENDENT_MASTER',
+          'reviewCount': 0,
+          'bookable': true,
+          'updatedAt': kFixedNow.toIso8601String(),
+        },
+      ),
+      request: const Request(method: RequestMethods.get),
+    );
+    _adapter.onRoute(
+      '$base/bookable-days',
+      (server) => server.replyCallback(200, (req) {
+        final DateTime from = DateTime.parse('${req.queryParameters['from']}');
+        final DateTime to = DateTime.parse('${req.queryParameters['to']}');
+        return <Map<String, dynamic>>[
+          for (
+            DateTime d = from;
+            !d.isAfter(to);
+            d = DateTime(d.year, d.month, d.day + 1)
+          )
+            <String, dynamic>{
+              'date': _isoDate(d),
+              'working': _publicTimesOf(_isoDate(d)).isNotEmpty,
+            },
+        ];
+      }),
+      request: const Request(method: RequestMethods.get),
+    );
+    _adapter.onRoute(
+      '$base/availability',
+      (server) => server.replyCallback(200, (req) {
+        final String iso = '${req.queryParameters['date']}';
+        publicAvailabilityDates.add(iso);
+        publicAvailabilityServiceIds.addAll(
+          _multiQueryParam(req.queryParameters, 'serviceId') ??
+              const <String>[],
+        );
+        final DateTime day = DateTime.parse(iso);
+        DateTime at(String hhmm) => tz.TZDateTime(
+          beauticaZone,
+          day.year,
+          day.month,
+          day.day,
+          int.parse(hhmm.substring(0, 2)),
+          int.parse(hhmm.substring(3, 5)),
+        ).toUtc();
+        return <Map<String, dynamic>>[
+          for (final String t in _publicTimesOf(iso))
+            <String, dynamic>{
+              'startsAt': at(t).toIso8601String(),
+              'endsAt': at(
+                t,
+              ).add(const Duration(minutes: 30)).toIso8601String(),
+            },
+        ];
+      }),
+      request: const Request(method: RequestMethods.get),
+    );
+  }
 
   void _wireBookingLinks() {
     _adapter.onRoute(

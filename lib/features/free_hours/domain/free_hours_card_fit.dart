@@ -1,0 +1,177 @@
+// Phase 608 — the time-grid fit of the «Вільні години» card.
+//
+// PURE PORT of the approved preview's `_Fit` + `kTimeFontFloor`
+// (`docs/signup-designs/FreeSlotsTodayEntry/lib/screens/
+// free_slots_compose_screen.dart`). The card is laid out in a fixed 320×400
+// design space and scaled uniformly, so fitting here equals fitting on the
+// real card. Order of effort:
+//
+//   1. width first — 4 → 5 → 6 equal columns (gaps 8 / 6 / 5) at font 14;
+//   2. then shrink the font 14 → [kFreeHoursTimeFontFloor] (step 0.5), widest
+//      grid that still fits each size;
+//   3. at the floor, give every day a row budget (≥ 1 row), spare rows going
+//      round-robin to the days that need them; the rest becomes «+ ще N».
+//
+// The one thing that needs the font engine — the width of the widest «00:00»
+// at a given size — is injected as [FreeHoursChipMeasure], so this file stays
+// pure Dart and unit-testable without a widget tree.
+
+/// Design space of the card the fit runs in (logical units).
+const double kFreeHoursDesignWidth = 320;
+const double kFreeHoursDesignHeight = 400;
+
+/// Card padding in the design space: left, top, right, bottom.
+const double kFreeHoursPadLeft = 16;
+const double kFreeHoursPadTop = 18;
+const double kFreeHoursPadRight = 16;
+const double kFreeHoursPadBottom = 12;
+
+/// Smallest time-chip font: 12 of the 320-wide design = 3.75 % of the post
+/// width (40 px on the 1080 px export).
+const double kFreeHoursTimeFontFloor = 12;
+
+/// Largest time-chip font.
+const double kFreeHoursTimeFontMax = 14;
+
+/// Width of the widest chip label («00:00») at [font], plus the chip's side
+/// padding. Measured by the presentation layer.
+typedef FreeHoursChipMeasure = double Function(double font);
+
+/// A day's visible times after the per-day cap.
+typedef FreeHoursDayTimes = ({List<String> shown, int hidden});
+
+/// The chosen grid geometry for the card's time area.
+final class FreeHoursCardFit {
+  const FreeHoursCardFit({
+    required this.cols,
+    required this.gap,
+    required this.font,
+    this.caps,
+  });
+
+  /// Columns of the time grid (4, 5 or 6).
+  final int cols;
+
+  /// Gap between chips (horizontal and vertical).
+  final double gap;
+
+  /// Chip label font size, [kFreeHoursTimeFontFloor]..[kFreeHoursTimeFontMax].
+  final double font;
+
+  /// Chips shown per day INCLUDING the «+ ще N» chip; `null` = all times.
+  final List<int>? caps;
+
+  double get chipH => (font * 2.4).roundToDouble();
+  double get headerFont => font.clamp(12.0, 14.0).toDouble();
+  double get headerH => headerFont + 9;
+  double get dayGap => font >= 14 ? 12 : 8;
+
+  /// Width of one chip in an area [areaWidth] wide.
+  double chipWidth(double areaWidth) => (areaWidth - gap * (cols - 1)) / cols;
+
+  /// The times of day [day] to draw. When the day is capped, the last slot is
+  /// the «+ ще N» chip: [FreeHoursDayTimes.hidden] is that N (the number of
+  /// times NOT drawn as a chip), 0 when nothing is hidden.
+  FreeHoursDayTimes visibleTimes(int day, List<String> times) {
+    final int? m = caps?[day];
+    if (m == null || times.length <= m) return (shown: times, hidden: 0);
+    return (shown: times.take(m - 1).toList(), hidden: times.length - (m - 1));
+  }
+
+  /// Height of the whole grid for days holding [timeCounts] times each.
+  double heightFor(List<int> timeCounts) {
+    double h = 0;
+    for (int k = 0; k < timeCounts.length; k++) {
+      final int n = caps == null
+          ? timeCounts[k]
+          : timeCounts[k].clamp(0, caps![k]);
+      final int rows = (n + cols - 1) ~/ cols;
+      h += (k > 0 ? dayGap : 0) + headerH + rows * chipH + (rows - 1) * gap;
+    }
+    return h;
+  }
+
+  static const List<(int, double)> _grids = <(int, double)>[
+    (4, 8),
+    (5, 6),
+    (6, 5),
+  ];
+
+  /// Fits days holding [timeCounts] times each into a [width] × [height] area.
+  static FreeHoursCardFit compute(
+    List<int> timeCounts,
+    double width,
+    double height,
+    FreeHoursChipMeasure measure,
+  ) {
+    bool widthOk(int cols, double gap, double font) =>
+        (width - gap * (cols - 1)) / cols >= measure(font);
+
+    // 1. Width first: more columns at the full font.
+    for (final (int cols, double gap) in _grids) {
+      final FreeHoursCardFit f = FreeHoursCardFit(
+        cols: cols,
+        gap: gap,
+        font: kFreeHoursTimeFontMax,
+      );
+      if (widthOk(cols, gap, kFreeHoursTimeFontMax) &&
+          f.heightFor(timeCounts) <= height) {
+        return f;
+      }
+    }
+    // 2. Then shrink the font, widest grid that still fits each size.
+    for (
+      double font = kFreeHoursTimeFontMax - 0.5;
+      font >= kFreeHoursTimeFontFloor;
+      font -= 0.5
+    ) {
+      for (final (int cols, double gap) in _grids.reversed) {
+        final FreeHoursCardFit f = FreeHoursCardFit(
+          cols: cols,
+          gap: gap,
+          font: font,
+        );
+        if (widthOk(cols, gap, font) && f.heightFor(timeCounts) <= height) {
+          return f;
+        }
+      }
+    }
+    // 3. At the floor: a row budget per day, the rest into «+ ще N».
+    const double font = kFreeHoursTimeFontFloor;
+    final (int cols, double gap) = _grids.lastWhere(
+      ((int, double) g) => widthOk(g.$1, g.$2, font),
+      orElse: () => _grids.first,
+    );
+    final List<int> need = <int>[
+      for (final int n in timeCounts) (n + cols - 1) ~/ cols,
+    ];
+    final List<int> rows = List<int>.filled(timeCounts.length, 1);
+    List<int> capsFor(List<int> r) => <int>[
+      for (int k = 0; k < timeCounts.length; k++) r[k] * cols,
+    ];
+    bool grew = true;
+    while (grew) {
+      grew = false;
+      for (int k = 0; k < timeCounts.length; k++) {
+        if (rows[k] >= need[k]) continue;
+        final List<int> next = <int>[...rows]..[k] += 1;
+        final FreeHoursCardFit f = FreeHoursCardFit(
+          cols: cols,
+          gap: gap,
+          font: font,
+          caps: capsFor(next),
+        );
+        if (f.heightFor(timeCounts) <= height) {
+          rows[k] += 1;
+          grew = true;
+        }
+      }
+    }
+    return FreeHoursCardFit(
+      cols: cols,
+      gap: gap,
+      font: font,
+      caps: capsFor(rows),
+    );
+  }
+}
