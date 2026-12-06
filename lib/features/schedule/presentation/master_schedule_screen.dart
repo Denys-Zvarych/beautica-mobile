@@ -270,6 +270,14 @@ class _MasterScheduleScreenState extends ConsumerState<MasterScheduleScreen>
   /// Last scope [build] resolved — what the resume hook refreshes.
   ScheduleScope? _lastScope;
 
+  /// When the booked-days set was last re-pulled (any trigger) — the resume
+  /// hook skips a pull that would repeat one made within
+  /// [_kResumeRefreshThrottle].
+  DateTime? _lastBookedDaysPull;
+
+  /// Minimum gap between two booked-days pulls caused by app resume.
+  static const Duration _kResumeRefreshThrottle = Duration(seconds: 30);
+
   bool _bookedDaysExists(ScheduleScope scope) => switch (scope) {
     OwnScheduleScope() => ref.exists(bookedDaysProvider),
     SalonMasterScheduleScope(:final String salonId) => ref.exists(
@@ -281,6 +289,7 @@ class _MasterScheduleScreenState extends ConsumerState<MasterScheduleScreen>
   /// booked-days set on their own (see `booked_days_notifier.dart`), so this
   /// screen re-pulls it on pull-to-refresh, re-entry and app resume.
   void _invalidateBookedDays(ScheduleScope scope) {
+    _lastBookedDaysPull = _clockFn();
     switch (scope) {
       case OwnScheduleScope():
         ref.invalidate(bookedDaysProvider);
@@ -302,8 +311,17 @@ class _MasterScheduleScreenState extends ConsumerState<MasterScheduleScreen>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state != AppLifecycleState.resumed || !mounted) return;
+    // Another route on top (a sheet / pushed screen): its own refresh owns the
+    // data; this screen re-pulls when it is current again via pull-to-refresh.
+    if (!(ModalRoute.of(context)?.isCurrent ?? true)) return;
     final ScheduleScope? scope = _lastScope;
-    if (scope != null) _invalidateBookedDays(scope);
+    if (scope == null) return;
+    final DateTime? last = _lastBookedDaysPull;
+    // instant-ok: elapsed-time throttle between two pulls, not a calendar day
+    if (last != null && _clockFn().difference(last) < _kResumeRefreshThrottle) {
+      return;
+    }
+    _invalidateBookedDays(scope);
   }
 
   /// The date the calendar opens on: [MasterScheduleScreen.initialDate] when
@@ -635,6 +653,18 @@ class _MasterScheduleScreenState extends ConsumerState<MasterScheduleScreen>
     _indexedDays = days;
     _indexCache = index;
     return index;
+  }
+
+  /// Whether any day of the visible week is non-working in the last resolved
+  /// schedule (the only days whose strip dot reads the booked-days set). No
+  /// resolved schedule yet → true, so the refresh never skips on no data.
+  bool _visibleWeekHasNonWorkingDay() {
+    final _DayIndex? index = _indexCache;
+    if (index == null) return true;
+    for (int i = 0; i < 7; i++) {
+      if (!_isWorkingDay(index.lookup(kyivAddDays(_weekStart, i)))) return true;
+    }
+    return false;
   }
 
   /// True when EVERY day of the visible week is NO_SCHEDULE — drives the
@@ -990,8 +1020,10 @@ class _MasterScheduleScreenState extends ConsumerState<MasterScheduleScreen>
         ref.invalidate(effectiveScheduleProvider(scope, _range));
         ref.invalidate(weeklyScheduleProvider(scope));
         // Week-strip dots: the keepAlive booked-days set (see
-        // [_invalidateBookedDays]).
-        _invalidateBookedDays(scope);
+        // [_invalidateBookedDays]) — only read by non-working days, so a week
+        // of working days (by the last resolved schedule) skips the pull.
+        final bool pullBookedDays = _visibleWeekHasNonWorkingDay();
+        if (pullBookedDays) _invalidateBookedDays(scope);
         // Booked-slots overlay (2026-10-30): refresh the selected day's
         // bookings too, so a booking made since the day was cached appears.
         // `.fetchKey`, not the overlay query itself (mobile-perf P1): on the
@@ -1018,7 +1050,7 @@ class _MasterScheduleScreenState extends ConsumerState<MasterScheduleScreen>
           await Future.wait([
             ref.read(effectiveScheduleProvider(scope, _range).future),
             ref.read(weeklyScheduleProvider(scope).future),
-            _bookedDaysFuture(scope),
+            if (pullBookedDays) _bookedDaysFuture(scope),
             if (bookingsQuery != null)
               ref.read(bookingsDayProvider(bookingsQuery).future),
           ]);
@@ -2161,7 +2193,7 @@ class _DiscreteTimesView extends StatelessWidget {
   }
 }
 
-/// The week-strip dot for a non-working, non-past [date]: the one-call
+/// The week-strip dot for a non-working [date] (past days included): the one-call
 /// booked-days set (`bookedDaysProvider` / `salonBookedDaysProvider`, a
 /// SUPERSET of the CONFIRMED / COMPLETED rule — it also dots NOT_COMPLETED)
 /// gates the per-day fetch, so only days that have any booking pay for

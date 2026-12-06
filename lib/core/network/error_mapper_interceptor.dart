@@ -115,6 +115,8 @@ final class ErrorMapperInterceptor extends Interceptor {
     final statusCode = err.response?.statusCode;
     final path = err.requestOptions.path;
     if (statusCode != null) {
+      // The envelope's `data.code`, read ONCE for every arm below.
+      final String? dataCode = _dataCode(err);
       // M515 (AUTH-41 / AUTH-54) — phone-first identity + App Check codes.
       // Checked FIRST so a typed `data.code` wins over the generic 400 / 403 /
       // 409 / 429 / 503 arms below. A 403 APP_CHECK_FAILED is a typed failure
@@ -124,17 +126,17 @@ final class ErrorMapperInterceptor extends Interceptor {
         err,
         statusCode,
         path,
+        dataCode,
       );
       if (identity != null) return identity;
 
       // M517 (AUTH-D19 / AUTH-45) — keyed on the body code (any path): a
       // wrong current password on the phone-change / email verify step, and
       // the server phone gate. Checked before the generic 400 / 409 arms.
-      final String? m517Code = _dataCode(err);
-      if (statusCode == 400 && m517Code == 'CURRENT_PASSWORD_INVALID') {
+      if (statusCode == 400 && dataCode == 'CURRENT_PASSWORD_INVALID') {
         return CurrentPasswordInvalidFailure(cause: err);
       }
-      if (statusCode == 409 && m517Code == 'PHONE_NOT_VERIFIED') {
+      if (statusCode == 409 && dataCode == 'PHONE_NOT_VERIFIED') {
         return PhoneNotVerifiedFailure(cause: err);
       }
 
@@ -369,7 +371,7 @@ final class ErrorMapperInterceptor extends Interceptor {
         return ValidationFailure(
           fieldErrors: _extractFieldErrors(err),
           serverMessage: _extractServerMessage(err),
-          code: _dataCode(err),
+          code: dataCode,
           cause: err,
         );
       }
@@ -391,8 +393,8 @@ final class ErrorMapperInterceptor extends Interceptor {
     DioException err,
     int statusCode,
     String path,
+    String? code,
   ) {
-    final String? code = _dataCode(err);
     final PhoneIdentityErrorCode? mapped = switch ((statusCode, code)) {
       (403, 'APP_CHECK_FAILED') => PhoneIdentityErrorCode.appCheckFailed,
       (503, 'APP_CHECK_UNAVAILABLE') =>

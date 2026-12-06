@@ -56,6 +56,14 @@ abstract class ScheduleRange with _$ScheduleRange {
     return ScheduleRange.raw(from: from, to: to);
   }
 
+  /// The window a weekly template covers: `[validFrom, validTo]`, with an
+  /// open-ended template (`validTo == null`) mapped to a far-future sentinel
+  /// day so every later window overlaps it. The ONE place the sentinel lives.
+  factory ScheduleRange.forTemplate({
+    required DateTime validFrom,
+    DateTime? validTo,
+  }) => ScheduleRange(from: validFrom, to: validTo ?? DateTime(9999, 12, 31));
+
   /// No-op alias kept for call-site compatibility: every [ScheduleRange] is
   /// already date-only at construction, so this returns the same logical value.
   ScheduleRange get normalised => this;

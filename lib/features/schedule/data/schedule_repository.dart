@@ -64,7 +64,8 @@ const String kExtraModeMismatchField = 'mode';
 const String kExtraModeMismatchCode = 'EXTRA_MODE_MISMATCH';
 
 /// True for the [ValidationFailure] that [ScheduleRepository.addExtraHours]
-/// raised for an `EXTRA_MODE_MISMATCH` 400 (distinct from a code-less 400).
+/// raised for an `EXTRA_MODE_MISMATCH` 400 (distinct from a 400 with another
+/// `data.code`, which carries it on [ValidationFailure.code]).
 bool isExtraModeMismatch(ValidationFailure f) =>
     f.fieldErrors[kExtraModeMismatchField] == kExtraModeMismatchCode;
 
@@ -145,8 +146,9 @@ abstract interface class ScheduleRepository {
   ///
   /// A 400 whose `data.code` is `EXTRA_MODE_MISMATCH` throws a
   /// [ValidationFailure] whose `fieldErrors` carries [kExtraModeMismatchField]
-  /// (see [isExtraModeMismatch]); every other 400 stays a code-less
-  /// [ValidationFailure] without it; 429 → [ScheduleOverrideRateLimitedFailure] (the
+  /// (see [isExtraModeMismatch]); every other 400 is a
+  /// [ValidationFailure] without that field error (its own `data.code`, if
+  /// any, is on [ValidationFailure.code]); 429 → [ScheduleOverrideRateLimitedFailure] (the
   /// endpoint shares the override write bucket).
   Future<EffectiveDay> addExtraHours(
     DateTime date, {
