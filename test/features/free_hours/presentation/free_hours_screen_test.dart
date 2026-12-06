@@ -8,19 +8,20 @@ import 'package:beautica_mobile/core/errors/failures.dart';
 import 'package:beautica_mobile/core/share/clipboard_service.dart';
 import 'package:beautica_mobile/core/widgets/neumorphic.dart';
 import 'package:beautica_mobile/core/share/share_service.dart';
-import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/core/time/clock_provider.dart';
-import 'package:beautica_mobile/features/free_hours/application/free_hours_controller.dart';
 import 'package:beautica_mobile/features/free_hours/application/free_hours_providers.dart';
 import 'package:beautica_mobile/features/free_hours/data/free_hours_repository.dart';
 import 'package:beautica_mobile/features/free_hours/domain/free_hours_day.dart';
 import 'package:beautica_mobile/features/free_hours/presentation/free_hours_screen.dart';
+import 'package:beautica_mobile/features/free_hours/presentation/widgets/free_hours_day_chip.dart';
+import 'package:beautica_mobile/features/free_hours/presentation/widgets/free_hours_day_picker_sheet.dart';
 import 'package:beautica_mobile/features/free_hours/presentation/widgets/free_hours_post_card.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:flutter/material.dart'
-    show AnimatedOpacity, CircularProgressIndicator, Key, Rect, Scrollable;
+    show CircularProgressIndicator, Key, Rect, Scrollable, Size;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:share_plus/share_plus.dart' show XFile;
 
@@ -213,75 +214,109 @@ void main() {
     expect(find.text(l10n(tester).freeHoursSheetTitle), findsOneWidget);
   });
 
-  testWidgets('GST-D15: with 3+ days picked no day chip is painted under '
-      '«Інший день» — the scroll viewport ends a gap before it', (
-    tester,
-  ) async {
-    await pump(tester);
-    final ProviderContainer container = ProviderScope.containerOf(
-      tester.element(find.byType(FreeHoursScreen)),
-    );
-    container.read(freeHoursControllerProvider.notifier).setPicked(<DateTime>{
-      _today,
-      _tomorrow,
-      _d8,
-      DateTime(2026, 12, 9),
-    });
+  Future<void> pickInSheet(WidgetTester tester, int day) async {
+    await tester.tap(find.byKey(FreeHoursKeys.otherDay));
     await tester.pumpAndSettle();
+    await tester.tapCalendarDay(day);
+    await tester.pump();
+    await tester.tap(find.byKey(kFreeHoursSheetDoneKey));
+    await tester.pumpAndSettle();
+  }
 
-    final Rect button = tester.getRect(find.byKey(FreeHoursKeys.otherDay));
-    final Rect viewport = tester.getRect(
-      find.descendant(
-        of: find.byKey(FreeHoursKeys.chipRow),
-        matching: find.byType(Scrollable),
-      ),
-    );
-    // The row really overflows, otherwise the test proves nothing.
-    expect(
-      tester.getRect(find.byKey(FreeHoursKeys.chipDay(_d8))).right,
-      greaterThan(viewport.right),
-    );
-    // A clean gap (same as between chips) before the pinned button.
-    expect(viewport.right, lessThanOrEqualTo(button.left - VelvetSpacing.sm));
-    for (final Key k in <Key>[
-      FreeHoursKeys.chipToday,
-      FreeHoursKeys.chipTomorrow,
-      FreeHoursKeys.chipDay(_d8),
-      FreeHoursKeys.chipDay(DateTime(2026, 12, 9)),
-    ]) {
-      final Finder f = find.byKey(k);
-      if (f.evaluate().isEmpty) continue;
-      // Painted part = the chip clipped to the scroll viewport.
-      final Rect painted = tester.getRect(f).intersect(viewport);
-      if (painted.width <= 0) continue;
-      expect(painted.right, lessThanOrEqualTo(button.left - VelvetSpacing.sm));
-    }
-
-    // A soft fade hides the clipped chip's edge while the row can still
-    // scroll right, flush with the viewport's right edge.
-    double fadeOpacity() => tester
-        .widget<AnimatedOpacity>(
-          find.descendant(
-            of: find.byKey(FreeHoursKeys.chipRowFade),
-            matching: find.byType(AnimatedOpacity),
+  for (final double w in <double>[320, 360]) {
+    testWidgets('GST-D15: the day row is exactly three equal buttons, fully '
+        'on-screen, no scrolling ($w dp)', (tester) async {
+      await tester.pumpApp(
+        const FreeHoursScreen(),
+        width: w,
+        overrides: <Object>[
+          clockProvider.overrideWithValue(() => DateTime.utc(2026, 12, 5, 8)),
+          freeHoursRepositoryProvider.overrideWithValue(repo),
+          freeHoursSourceProvider.overrideWith(
+            (Ref ref) async => kFreeHoursTestSource,
           ),
-        )
-        .opacity;
-    expect(fadeOpacity(), 1);
-    expect(
-      tester.getRect(find.byKey(FreeHoursKeys.chipRowFade)).right,
-      moreOrLessEquals(viewport.right),
-    );
+          freeHoursCalendarProvider.overrideWith(
+            (Ref ref) async => _calendar(),
+          ),
+          freeHoursBookingCountsProvider.overrideWith(
+            (Ref ref) async => const <DateTime, int>{},
+          ),
+          freeHoursTempDirProvider.overrideWithValue(() async => scratch),
+          clipboardServiceProvider.overrideWithValue(clipboard),
+          shareServiceProvider.overrideWithValue(share),
+        ],
+      );
+      await tester.pumpAndSettle();
 
-    await tester.drag(
-      find.descendant(
-        of: find.byKey(FreeHoursKeys.chipRow),
-        matching: find.byType(Scrollable),
+      expect(
+        find.descendant(
+          of: find.byKey(FreeHoursKeys.chipRow),
+          matching: find.byType(FreeHoursDayChip),
+        ),
+        findsNWidgets(3),
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(FreeHoursKeys.chipRow),
+          matching: find.byType(Scrollable),
+        ),
+        findsNothing,
+      );
+      final List<Rect> r = <Rect>[
+        tester.getRect(find.byKey(FreeHoursKeys.chipToday)),
+        tester.getRect(find.byKey(FreeHoursKeys.chipTomorrow)),
+        tester.getRect(find.byKey(FreeHoursKeys.otherDay)),
+      ];
+      expect(r[1].width, moreOrLessEquals(r[0].width));
+      expect(r[2].width, moreOrLessEquals(r[0].width));
+      for (int i = 0; i < 3; i++) {
+        expect(r[i].left, greaterThanOrEqualTo(0));
+        expect(r[i].right, lessThanOrEqualTo(w));
+        if (i > 0) {
+          expect(r[i].left, greaterThanOrEqualTo(r[i - 1].right));
+        }
+      }
+    });
+  }
+
+  testWidgets('GST-D15: «Інший день» is selected once an extra day is picked '
+      'in the sheet; the card shows it; unticking removes it', (tester) async {
+    // The sheet closes through go_router (`context.pop`), so route the page.
+    tester.view.physicalSize = const Size(360 * 3, 800 * 3);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    await tester.pumpRoutedApp(
+      GoRouter(
+        routes: <RouteBase>[
+          GoRoute(path: '/', builder: (_, _) => const FreeHoursScreen()),
+        ],
       ),
-      const Offset(-2000, 0),
+      overrides: <Object>[
+        clockProvider.overrideWithValue(() => DateTime.utc(2026, 12, 5, 8)),
+        freeHoursRepositoryProvider.overrideWithValue(repo),
+        freeHoursSourceProvider.overrideWith(
+          (Ref ref) async => kFreeHoursTestSource,
+        ),
+        freeHoursCalendarProvider.overrideWith((Ref ref) async => _calendar()),
+        freeHoursBookingCountsProvider.overrideWith(
+          (Ref ref) async => const <DateTime, int>{},
+        ),
+        freeHoursTempDirProvider.overrideWithValue(() async => scratch),
+      ],
     );
     await tester.pumpAndSettle();
-    expect(fadeOpacity(), 0);
+    bool selected() => tester
+        .widget<FreeHoursDayChip>(find.byKey(FreeHoursKeys.otherDay))
+        .selected;
+    expect(selected(), isFalse);
+
+    await pickInSheet(tester, 8);
+    expect(selected(), isTrue);
+    expect(find.byKey(freeHoursRemoveTimeKey(_d8, '12:00')), findsOneWidget);
+
+    await pickInSheet(tester, 8); // untick
+    expect(selected(), isFalse);
+    expect(find.byKey(freeHoursRemoveTimeKey(_d8, '12:00')), findsNothing);
   });
 
   testWidgets('a newly picked day keeps the previous card while its times '

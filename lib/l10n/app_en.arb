@@ -7840,8 +7840,6 @@
   "@freeHoursMore": {"description": "Phase 608 — last chip of a crowded day on the card; {count} is how many times are not drawn.", "placeholders": {"count": {"type": "int", "example": "5"}}},
   "freeHoursRemoveTime": "Remove {time}",
   "@freeHoursRemoveTime": {"description": "Phase 608 — screen-reader label of the × on a time of the card.", "placeholders": {"time": {"type": "String", "example": "14:30"}}},
-  "freeHoursRemoveDay": "Remove {day}",
-  "@freeHoursRemoveDay": {"description": "Phase 608 — screen-reader label of the × on a picked day chip.", "placeholders": {"day": {"type": "String", "example": "Сб, 14"}}},
   "freeHoursDayOff": "Day off",
   "@freeHoursDayOff": {"description": "Phase 608 — reason under a day chip that cannot be picked."},
   "freeHoursNoFree": "No free hours",

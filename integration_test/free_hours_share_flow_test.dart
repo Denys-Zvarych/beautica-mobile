@@ -35,7 +35,6 @@ import 'package:beautica_mobile/features/schedule/presentation/master_schedule_s
 import 'package:beautica_mobile/l10n/app_localizations_uk.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/formatters/api_date.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../test/helpers/pump_app.dart' show TapCalendarDay;
@@ -190,20 +189,8 @@ void main() {
       await AppHarness.tapVisible(tester, find.byKey(kFreeHoursSheetDoneKey));
       await AppHarness.settle(tester);
       expect(find.byType(FreeHoursDayPickerSheet), findsNothing);
-      // The chip row scrolls: bring the picked day's removable chip into view.
-      await tester.scrollUntilVisible(
-        find.byKey(FreeHoursKeys.chipDay(_picked)),
-        100,
-        scrollable: find.descendant(
-          of: find.byKey(FreeHoursKeys.chipRow),
-          matching: find.byType(Scrollable),
-        ),
-      );
-      expect(
-        find.byKey(FreeHoursKeys.chipDay(_picked)),
-        findsOneWidget,
-        reason: 'a day picked in the sheet gets its own removable chip',
-      );
+      // The picked day lives on the card only; «Інший день» wears the
+      // selected face (GST-D15) — no per-day chip on the page.
       expect(find.byKey(freeHoursRemoveTimeKey(_picked, _t1)), findsOneWidget);
 
       // «×» takes one time off; «Повернути всі» puts it back.

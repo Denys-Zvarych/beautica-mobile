@@ -6,10 +6,10 @@
 // (`docs/signup-designs/FreeSlotsTodayEntry/lib/screens/
 // free_slots_compose_screen.dart`) onto Riverpod + go_router. Post-builder
 // pattern: the RESULT (the card) comes first and updates live; below it one
-// row of day chips with «Інший день» pinned at the right; one CTA.
+// row of three equal day buttons («Сьогодні» / «Завтра» / «Інший день»); one CTA.
 //
 // Composed from existing widgets: `VelvetTopBar`, `NeumorphicButton`,
-// `GhostButton`, `ErrorState`, `LoadingSkeleton`, the velvet snacks.
+// `ErrorState`, `LoadingSkeleton`, the velvet snacks.
 //
 // Share (A2/A4/A7): the picked days are re-read from the public link first
 // (`refreshForShare`) — if anything changed nothing is shared; otherwise the
@@ -38,13 +38,10 @@ import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/core/theme/velvet_text.dart';
 import 'package:beautica_mobile/core/widgets/neumorphic.dart';
 import 'package:beautica_mobile/features/booking_links/domain/booking_link_url.dart';
-import 'package:beautica_mobile/features/schedule/presentation/widgets/schedule_widgets.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/feedback/show_velvet_snack.dart';
-import 'package:beautica_mobile/shared/formatters/api_date.dart';
 import 'package:beautica_mobile/shared/time/kyiv_day.dart';
-import 'package:beautica_mobile/shared/widgets/edge_fade.dart';
 import 'package:beautica_mobile/shared/widgets/error_state.dart';
 import 'package:beautica_mobile/shared/widgets/loading_skeleton.dart';
 import 'package:beautica_mobile/shared/widgets/velvet_top_bar.dart';
@@ -79,10 +76,8 @@ abstract final class FreeHoursKeys {
   static const Key otherDay = Key('free-hours-other-day');
   static const Key restoreAll = Key('free-hours-restore-all');
   static const Key chipRow = Key('free-hours-chip-row');
-  static const Key chipRowFade = Key('free-hours-chip-row-fade');
   static const Key chipToday = Key('free-hours-chip-today');
   static const Key chipTomorrow = Key('free-hours-chip-tomorrow');
-  static Key chipDay(DateTime day) => Key('free-hours-chip-${toApiDate(day)}');
 }
 
 class FreeHoursScreen extends ConsumerStatefulWidget {
@@ -145,7 +140,6 @@ class _FreeHoursScreenState extends ConsumerState<FreeHoursScreen> {
 
   @override
   void dispose() {
-    _chipRowFade.dispose();
     _seedSub?.close();
     _countsSub?.close();
     for (final ProviderSubscription<AsyncValue<List<String>>> sub
@@ -234,23 +228,9 @@ class _FreeHoursScreenState extends ConsumerState<FreeHoursScreen> {
     ref.read(freeHoursControllerProvider.notifier).setPicked(picked);
   }
 
-  /// True while the day-chip row can still scroll to the right.
-  final ValueNotifier<bool> _chipRowFade = ValueNotifier<bool>(false);
-
-  bool _onChipRowScroll(ScrollNotification n) {
-    if (n.metrics.axis == Axis.horizontal) {
-      _chipRowFade.value = n.metrics.extentAfter > 0.5;
-    }
-    return false;
-  }
-
-  bool _onChipRowMetrics(ScrollMetricsNotification n) {
-    if (n.metrics.axis == Axis.horizontal) {
-      _chipRowFade.value = n.metrics.extentAfter > 0.5;
-    }
-    return false;
-  }
-
+  /// Three fixed, equal buttons in a plain Row (GST-D15): no scrolling, no
+  /// clipping. Extra days picked in the sheet live only on the card; «Інший
+  /// день» wears the selected face while at least one is picked.
   Widget _chipRow(
     AppLocalizations l10n,
     FreeHoursCalendar calendar,
@@ -260,96 +240,46 @@ class _FreeHoursScreenState extends ConsumerState<FreeHoursScreen> {
     final DateTime tomorrow = kyivAddDays(today, 1);
     final FreeHoursDayInfo todayInfo = calendar.infoFor(today);
     final FreeHoursDayInfo tomorrowInfo = calendar.infoFor(tomorrow);
-    final bool reasons = !todayInfo.selectable || !tomorrowInfo.selectable;
-    final List<DateTime> extra = <DateTime>[
-      for (final DateTime d in selected)
-        if (d != today && d != tomorrow) d,
-    ];
-    // Day chips scroll; «Інший день» stays pinned at the right.
-    return SizedBox(
-      key: FreeHoursKeys.chipRow,
-      height: reasons ? 78 : 50,
+    final bool hasExtra = selected.any((d) => d != today && d != tomorrow);
+    // Vertical padding keeps the raised shadows inside the row's box.
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        VelvetSpacing.md,
+        VelvetSpacing.xs,
+        VelvetSpacing.md,
+        VelvetSpacing.sm,
+      ),
       child: Row(
+        key: FreeHoursKeys.chipRow,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
           Expanded(
-            child: Stack(
-              children: <Widget>[
-                NotificationListener<ScrollNotification>(
-                  onNotification: _onChipRowScroll,
-                  child: NotificationListener<ScrollMetricsNotification>(
-                    onNotification: _onChipRowMetrics,
-                    child: ListView(
-                      scrollDirection: Axis.horizontal,
-                      padding: const EdgeInsets.only(left: VelvetSpacing.md),
-                      children: <Widget>[
-                        FreeHoursDayChip(
-                          key: FreeHoursKeys.chipToday,
-                          label: l10n.relativeDateToday,
-                          selected: selected.contains(today),
-                          reason: _reason(l10n, todayInfo),
-                          onTap: () => _toggle(l10n, today, todayInfo),
-                        ),
-                        const SizedBox(width: VelvetSpacing.sm),
-                        FreeHoursDayChip(
-                          key: FreeHoursKeys.chipTomorrow,
-                          label: l10n.freeHoursTomorrow,
-                          selected: selected.contains(tomorrow),
-                          reason: _reason(l10n, tomorrowInfo),
-                          onTap: () => _toggle(l10n, tomorrow, tomorrowInfo),
-                        ),
-                        const SizedBox(width: VelvetSpacing.sm),
-                        for (final DateTime d in extra) ...<Widget>[
-                          FreeHoursDayChip(
-                            key: FreeHoursKeys.chipDay(d),
-                            label: freeHoursShortLabel(d),
-                            selected: true,
-                            removable: true,
-                            onTap: () => ref
-                                .read(freeHoursControllerProvider.notifier)
-                                .removeDay(d),
-                          ),
-                          const SizedBox(width: VelvetSpacing.sm),
-                        ],
-                      ],
-                    ),
-                  ),
-                ),
-                // Soft fade so a half-clipped next chip never shows a hard
-                // sliver at the viewport end (GST-D15); only while the row can
-                // still scroll right.
-                Positioned.fill(
-                  child: ValueListenableBuilder<bool>(
-                    valueListenable: _chipRowFade,
-                    builder: (BuildContext context, bool visible, _) => Stack(
-                      children: <Widget>[
-                        EdgeFade(
-                          key: FreeHoursKeys.chipRowFade,
-                          alignment: Alignment.centerRight,
-                          visible: visible,
-                          extent: VelvetSpacing.xl,
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
+            child: FreeHoursDayChip(
+              key: FreeHoursKeys.chipToday,
+              label: l10n.relativeDateToday,
+              selected: selected.contains(today),
+              reason: _reason(l10n, todayInfo),
+              onTap: () => _toggle(l10n, today, todayInfo),
             ),
           ),
-          // The left padding is the scroll viewport's end gap (GST-D15): the
-          // list clips there, so a half-scrolled chip never touches the
-          // button — same spacing as between chips.
-          Padding(
-            padding: const EdgeInsets.only(
-              left: VelvetSpacing.sm,
-              right: VelvetSpacing.md,
+          const SizedBox(width: VelvetSpacing.sm),
+          Expanded(
+            child: FreeHoursDayChip(
+              key: FreeHoursKeys.chipTomorrow,
+              label: l10n.freeHoursTomorrow,
+              selected: selected.contains(tomorrow),
+              reason: _reason(l10n, tomorrowInfo),
+              onTap: () => _toggle(l10n, tomorrow, tomorrowInfo),
             ),
-            child: GhostButton(
+          ),
+          const SizedBox(width: VelvetSpacing.sm),
+          Expanded(
+            child: FreeHoursDayChip(
               key: FreeHoursKeys.otherDay,
               label: l10n.freeHoursOtherDay,
               icon: Icons.calendar_month_outlined,
-              dense: false,
-              onPressed: () => _openCalendar(calendar),
+              selected: hasExtra,
+              onTap: () => _openCalendar(calendar),
             ),
           ),
         ],
