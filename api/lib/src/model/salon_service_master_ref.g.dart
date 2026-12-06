@@ -11,13 +11,17 @@ class _$SalonServiceMasterRef extends SalonServiceMasterRef {
   final String masterId;
   @override
   final String masterServiceId;
+  @override
+  final int durationMinutes;
 
   factory _$SalonServiceMasterRef(
           [void Function(SalonServiceMasterRefBuilder)? updates]) =>
       (SalonServiceMasterRefBuilder()..update(updates))._build();
 
   _$SalonServiceMasterRef._(
-      {required this.masterId, required this.masterServiceId})
+      {required this.masterId,
+      required this.masterServiceId,
+      required this.durationMinutes})
       : super._();
   @override
   SalonServiceMasterRef rebuild(
@@ -33,7 +37,8 @@ class _$SalonServiceMasterRef extends SalonServiceMasterRef {
     if (identical(other, this)) return true;
     return other is SalonServiceMasterRef &&
         masterId == other.masterId &&
-        masterServiceId == other.masterServiceId;
+        masterServiceId == other.masterServiceId &&
+        durationMinutes == other.durationMinutes;
   }
 
   @override
@@ -41,6 +46,7 @@ class _$SalonServiceMasterRef extends SalonServiceMasterRef {
     var _$hash = 0;
     _$hash = $jc(_$hash, masterId.hashCode);
     _$hash = $jc(_$hash, masterServiceId.hashCode);
+    _$hash = $jc(_$hash, durationMinutes.hashCode);
     _$hash = $jf(_$hash);
     return _$hash;
   }
@@ -49,7 +55,8 @@ class _$SalonServiceMasterRef extends SalonServiceMasterRef {
   String toString() {
     return (newBuiltValueToStringHelper(r'SalonServiceMasterRef')
           ..add('masterId', masterId)
-          ..add('masterServiceId', masterServiceId))
+          ..add('masterServiceId', masterServiceId)
+          ..add('durationMinutes', durationMinutes))
         .toString();
   }
 }
@@ -67,6 +74,11 @@ class SalonServiceMasterRefBuilder
   set masterServiceId(String? masterServiceId) =>
       _$this._masterServiceId = masterServiceId;
 
+  int? _durationMinutes;
+  int? get durationMinutes => _$this._durationMinutes;
+  set durationMinutes(int? durationMinutes) =>
+      _$this._durationMinutes = durationMinutes;
+
   SalonServiceMasterRefBuilder() {
     SalonServiceMasterRef._defaults(this);
   }
@@ -76,6 +88,7 @@ class SalonServiceMasterRefBuilder
     if ($v != null) {
       _masterId = $v.masterId;
       _masterServiceId = $v.masterServiceId;
+      _durationMinutes = $v.durationMinutes;
       _$v = null;
     }
     return this;
@@ -101,6 +114,8 @@ class SalonServiceMasterRefBuilder
               masterId, r'SalonServiceMasterRef', 'masterId'),
           masterServiceId: BuiltValueNullFieldError.checkNotNull(
               masterServiceId, r'SalonServiceMasterRef', 'masterServiceId'),
+          durationMinutes: BuiltValueNullFieldError.checkNotNull(
+              durationMinutes, r'SalonServiceMasterRef', 'durationMinutes'),
         );
     replace(_$result);
     return _$result;

@@ -58,11 +58,9 @@ void main() {
           ownScheduleScopeProvider.overrideWithValue(
             const ScheduleScope.own(masterId: 'm1'),
           ),
-          freeHoursMonthProvider.overrideWith(
-            (Ref ref, DateTime month) async => _december,
-          ),
+          freeHoursMonthProvider.overrideWith((Ref ref, _) async => _december),
           freeHoursMonthBookingCountsProvider.overrideWith(
-            (Ref ref, DateTime month) async => <DateTime, int>{
+            (Ref ref, _) async => <DateTime, int>{
               for (final MapEntry<DateTime, FreeHoursDayInfo> e
                   in _december.entries)
                 if (e.value.bookings > 0) e.key: e.value.bookings,

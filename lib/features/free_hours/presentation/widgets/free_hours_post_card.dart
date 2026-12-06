@@ -10,8 +10,9 @@
 //   * `editing: true`  — rounded neumorphic frame, a «×» badge on every time;
 //   * `editing: false` — the EXPORT: full-bleed, no badges, no frame.
 //
-// The picture carries no master name, photo, city or link (GST-D16) — the
-// link travels in the caption. The time grid fit is the pure
+// The picture carries no photo, city or link (GST-D16) — the link travels in
+// the caption. Only a SALON card (phase 610, GST-D17) carries the master's name
+// in one line under the title; the independent card has none. The time grid fit is the pure
 // `FreeHoursCardFit`; only the width of «00:00» is measured here.
 
 import 'package:flutter/material.dart';
@@ -52,15 +53,23 @@ class FreeHoursCardDay {
 Key freeHoursRemoveTimeKey(DateTime day, String time) =>
     Key('free-hours-remove-${toApiDate(day)}-$time');
 
+/// Key of the salon master's name line on the card.
+const Key freeHoursMasterNameKey = Key('free-hours-master-name');
+
 class FreeHoursPostCard extends StatelessWidget {
   const FreeHoursPostCard({
     super.key,
     required this.days,
     this.editing = false,
     this.onRemoveTime,
+    this.masterName,
   });
 
   final List<FreeHoursCardDay> days;
+
+  /// Phase 610 — the salon master's name, one non-scaling ellipsised line under
+  /// the title. `null` (the independent card) renders exactly as before.
+  final String? masterName;
 
   /// `true` = the on-screen preview (frame + «×» badges when [onRemoveTime]
   /// is set); `false` = the exported picture.
@@ -151,6 +160,17 @@ class FreeHoursPostCard extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
               Text(l10n.freeHoursTitle, style: VelvetText.freeHoursHeadline),
+              if (masterName case final String name) ...<Widget>[
+                const SizedBox(height: 4),
+                Text(
+                  name,
+                  key: freeHoursMasterNameKey,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textScaler: TextScaler.noScaling,
+                  style: VelvetText.freeHoursMasterName,
+                ),
+              ],
               const SizedBox(height: 10),
               Expanded(
                 child: days.isEmpty

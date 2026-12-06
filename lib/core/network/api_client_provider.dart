@@ -91,6 +91,16 @@ BookingLinksApi bookingLinksApi(Ref ref) =>
 PublicBookingControllerApi publicBookingApi(Ref ref) =>
     PublicBookingControllerApi(ref.watch(dioProvider), standardSerializers);
 
+/// Provides the generated [PublicSalonBookingControllerApi] (phase 610): the
+/// salon page's per-master `availability` and `bookable-days`, so a salon
+/// master's «Вільні години» card shows only times the salon link offers.
+@Riverpod(keepAlive: true)
+PublicSalonBookingControllerApi publicSalonBookingApi(Ref ref) =>
+    PublicSalonBookingControllerApi(
+      ref.watch(dioProvider),
+      standardSerializers,
+    );
+
 /// How long the forced-update check may wait for `GET /app/config` (phase 438
 /// D2) before the gate fails OPEN.
 const Duration kAppConfigTimeout = Duration(seconds: 10);

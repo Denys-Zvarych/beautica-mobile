@@ -67,4 +67,61 @@ class FakeFreeHoursRepository implements FreeHoursRepository {
     if (gate != null) await gate;
     return List<String>.of(dayTimes[day] ?? const <String>[]);
   }
+
+  // ── phase 610 — salon page ──────────────────────────────────────────────
+
+  /// What `salonMasters` answers; empty by default.
+  Map<String, FreeHoursSalonMaster> salonMastersAnswer =
+      <String, FreeHoursSalonMaster>{};
+  int salonMastersCalls = 0;
+
+  /// Days the salon page marks working / times per day (per test).
+  Set<DateTime> salonBookable = <DateTime>{};
+  Map<DateTime, List<String>> salonDayTimes = <DateTime, List<String>>{};
+  final List<({String masterId, String serviceId, DateTime day})>
+  salonTimesCalls = <({String masterId, String serviceId, DateTime day})>[];
+  final List<({String masterId, String serviceId})> salonBookableCalls =
+      <({String masterId, String serviceId})>[];
+
+  @override
+  Future<Map<String, FreeHoursSalonMaster>> salonMasters(String slug) async {
+    salonMastersCalls++;
+    final Object? e = failWith;
+    if (e != null) throw e;
+    return salonMastersAnswer;
+  }
+
+  @override
+  Future<Set<DateTime>> salonBookableDays(
+    String slug,
+    String masterId, {
+    required DateTime from,
+    required DateTime to,
+    required String masterServiceId,
+  }) async {
+    final Object? e = failWith;
+    if (e != null) throw e;
+    salonBookableCalls.add((masterId: masterId, serviceId: masterServiceId));
+    return <DateTime>{
+      for (final DateTime d in salonBookable)
+        if (!d.isBefore(from) && !d.isAfter(to)) d,
+    };
+  }
+
+  @override
+  Future<List<String>> salonTimes(
+    String slug,
+    String masterId,
+    DateTime day, {
+    required String masterServiceId,
+  }) async {
+    final Object? e = failWith;
+    if (e != null) throw e;
+    salonTimesCalls.add((
+      masterId: masterId,
+      serviceId: masterServiceId,
+      day: day,
+    ));
+    return List<String>.of(salonDayTimes[day] ?? const <String>[]);
+  }
 }

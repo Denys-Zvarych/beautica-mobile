@@ -73,6 +73,7 @@ const List<String> _idRoutes = <String>[
   '/salons/{salonId}/manage/staff/{memberId}/settings',
   '/salons/{salonId}/manage/staff/{memberId}/move',
   '/salons/{salonId}/manage/staff/{memberId}/schedule',
+  '/salons/{salonId}/manage/staff/{memberId}/schedule/free-hours',
   '/salons/{salonId}/manage/staff/{memberId}/services',
   '/salons/{salonId}/manage/staff/{memberId}/services/setup',
   '/salons/{salonId}/manage/staff/{memberId}/services/{serviceId}/edit',

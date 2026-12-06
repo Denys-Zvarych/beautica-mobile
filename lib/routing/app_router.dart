@@ -1635,6 +1635,26 @@ GoRouter appRouter(Ref ref) {
           ),
         ),
       ),
+      // Phase 610 — «Вільні години» of that master: the share icon on the page
+      // above pushes here. Same guard, same scope resolution
+      // ([_SalonMasterScheduleRoute]); a literal leaf below resolved captures.
+      GoRoute(
+        path: '/salons/:salonId/manage/staff/:memberId/schedule/free-hours',
+        redirect: salonManageGuard,
+        builder: (context, state) => pathIdsGuarded(
+          state,
+          <String>['salonId', 'memberId'],
+          (ids) => _SalonMasterScheduleRoute(
+            salonId: ids[0],
+            memberId: ids[1],
+            extra: state.extra,
+            screenBuilder: (ScheduleScope scope) => FreeHoursScreen(
+              scope: scope,
+              backRoute: RouteNames.salonManageStaffSchedule(ids[0], ids[1]),
+            ),
+          ),
+        ),
+      ),
       // Phase 312 (D9) — the PARAMETERISED weekly-template editor.
       // `MasterScheduleScreen._openTemplateEditor` pushes here (never the
       // root `/schedule/weekly`, hard-wired to "me") whenever its resolved
@@ -3194,10 +3214,34 @@ GoRouter appRouter(Ref ref) {
                         ),
                         bottomNavBar: _kOwnerMasterNavBars[2],
                         onBack: () => _ownerMasterTabBack(context),
+                        freeHoursRoute: RouteNames.ownerMasterFreeHours,
                       );
                     },
               );
             },
+            routes: <RouteBase>[
+              // Phase 610 — «Вільні години» of the owner's own master mode: the
+              // same [_OwnMasterRowGate] resolves the owner's salon + master row.
+              GoRoute(
+                path: 'free-hours',
+                builder: (context, state) => _OwnMasterRowGate(
+                  role: UserRole.salonOwner,
+                  builder:
+                      (
+                        BuildContext context,
+                        WidgetRef ref,
+                        String salonId,
+                        String masterId,
+                      ) => FreeHoursScreen(
+                        scope: ScheduleScope.salonMaster(
+                          salonId: salonId,
+                          masterId: masterId,
+                        ),
+                        backRoute: RouteNames.ownerMasterSchedule,
+                      ),
+                ),
+              ),
+            ],
           ),
           // Phase 383 (24.1f) — «Записи»: ONLY the owner's own master-row
           // bookings, in the SAME [MasterBookingsScreen] `/master/bookings`
@@ -4568,16 +4612,31 @@ class _SalonMasterScheduleRoute extends ConsumerWidget {
     required this.salonId,
     required this.memberId,
     required this.extra,
+    this.screenBuilder,
   });
 
   final String salonId;
   final String memberId;
   final Object? extra;
 
+  /// Phase 610 — what to build for the resolved scope; `null` = the master's
+  /// «Графік» (the route's own page), a child page (free hours) reuses the
+  /// SAME resolution through it.
+  final Widget Function(ScheduleScope scope)? screenBuilder;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final Widget Function(ScheduleScope scope) build =
+        screenBuilder ??
+        (ScheduleScope scope) => MasterScheduleScreen(
+          scope: scope,
+          freeHoursRoute: RouteNames.salonManageStaffFreeHours(
+            salonId,
+            memberId,
+          ),
+        );
     if (extra is ScheduleScope) {
-      return MasterScheduleScreen(scope: extra as ScheduleScope);
+      return build(extra as ScheduleScope);
     }
     // Phase 317 audit F2 — reads the ROSTER directly rather than
     // `salonStaffMemberProfileProvider`, whose `build` additionally awaits
@@ -4601,8 +4660,8 @@ class _SalonMasterScheduleRoute extends ConsumerWidget {
           memberId,
         )?.masterId ??
         '';
-    return MasterScheduleScreen(
-      scope: ScheduleScope.salonMaster(salonId: salonId, masterId: masterId),
+    return build(
+      ScheduleScope.salonMaster(salonId: salonId, masterId: masterId),
     );
   }
 }

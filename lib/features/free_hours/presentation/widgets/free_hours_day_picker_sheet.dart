@@ -57,10 +57,13 @@ const double kFreeHoursSheetGridHeight =
     kMonthCalendarSixRows * (kCalendarCountRowHeight + 6);
 
 class FreeHoursDayPickerSheet extends ConsumerStatefulWidget {
-  const FreeHoursDayPickerSheet({super.key, required this.initial});
+  const FreeHoursDayPickerSheet({super.key, required this.initial, this.scope});
 
   /// The days already on the card.
   final Set<DateTime> initial;
+
+  /// Phase 610 — the salon master the days are read for; `null` = own.
+  final ScheduleScope? scope;
 
   @override
   ConsumerState<FreeHoursDayPickerSheet> createState() =>
@@ -123,18 +126,21 @@ class _FreeHoursDayPickerSheetState
     if (_held.containsKey(page)) return;
     final DateTime month = _monthFor(page);
     if (refresh) {
-      final ScheduleScope scope = ref.read(ownScheduleScopeProvider);
+      final ScheduleScope scope =
+          widget.scope ?? ref.read(ownScheduleScopeProvider);
       refreshEffectiveScheduleWindow(ref, scope, ScheduleRange.month(month));
-      ref.invalidate(freeHoursMonthProvider(month));
-      ref.invalidate(freeHoursMonthBookingCountsProvider(month));
+      ref.invalidate(freeHoursMonthProvider(month, scope: widget.scope));
+      ref.invalidate(
+        freeHoursMonthBookingCountsProvider(month, scope: widget.scope),
+      );
     }
     _held[page] = <ProviderSubscription<Object?>>[
       ref.listenManual<AsyncValue<Map<DateTime, FreeHoursDayInfo>>>(
-        freeHoursMonthProvider(month),
+        freeHoursMonthProvider(month, scope: widget.scope),
         (_, _) {},
       ),
       ref.listenManual<AsyncValue<Map<DateTime, int>>>(
-        freeHoursMonthBookingCountsProvider(month),
+        freeHoursMonthBookingCountsProvider(month, scope: widget.scope),
         (_, _) {},
       ),
     ];
@@ -146,7 +152,9 @@ class _FreeHoursDayPickerSheetState
 
   /// [d]'s verdict from its month's loaded data; `null` while not loaded.
   FreeHoursDayInfo? _info(DateTime d) => ref
-      .read(freeHoursMonthProvider(DateTime(d.year, d.month)))
+      .read(
+        freeHoursMonthProvider(DateTime(d.year, d.month), scope: widget.scope),
+      )
       .value?[DateTime(d.year, d.month, d.day)];
 
   bool _isAvailable(DateTime d) =>
@@ -185,7 +193,7 @@ class _FreeHoursDayPickerSheetState
     bool settled = false;
     final ProviderSubscription<AsyncValue<Map<DateTime, FreeHoursDayInfo>>>
     sub = ref.listenManual<AsyncValue<Map<DateTime, FreeHoursDayInfo>>>(
-      freeHoursMonthProvider(_monthFor(0)),
+      freeHoursMonthProvider(_monthFor(0), scope: widget.scope),
       (_, AsyncValue<Map<DateTime, FreeHoursDayInfo>> next) {
         if (settled || (next.isLoading && !next.hasValue)) return;
         settled = true;
@@ -228,7 +236,7 @@ class _FreeHoursDayPickerSheetState
 
   Widget _monthGrid(AppLocalizations l10n, WidgetRef ref, DateTime month) {
     final AsyncValue<Map<DateTime, FreeHoursDayInfo>> async = ref.watch(
-      freeHoursMonthProvider(month),
+      freeHoursMonthProvider(month, scope: widget.scope),
     );
     final Map<DateTime, FreeHoursDayInfo>? days = async.value;
     if (days == null) {
@@ -241,11 +249,12 @@ class _FreeHoursDayPickerSheetState
       return ErrorState(
         failure: error is Failure ? error : UnknownFailure(cause: error),
         message: l10n.freeHoursLoadError,
-        onRetry: () => ref.invalidate(freeHoursMonthProvider(month)),
+        onRetry: () =>
+            ref.invalidate(freeHoursMonthProvider(month, scope: widget.scope)),
       );
     }
     final Map<DateTime, int>? counts = ref
-        .watch(freeHoursMonthBookingCountsProvider(month))
+        .watch(freeHoursMonthBookingCountsProvider(month, scope: widget.scope))
         .value;
     FreeHoursDayInfo info(DateTime d) =>
         days[DateTime(d.year, d.month, d.day)] ??

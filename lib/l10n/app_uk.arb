@@ -8060,7 +8060,7 @@
   "freeHoursDayChipSemantics": "{day}, {reason}",
   "@freeHoursDayChipSemantics": {"description": "Phase 608 — screen-reader label of a day chip that cannot be picked.", "placeholders": {"day": {"type": "String", "example": "Завтра"}, "reason": {"type": "String", "example": "Вихідний"}}},
   "freeHoursCaption": "Вільні години для запису: {dates}. Записуйтесь онлайн: {url}",
-  "@freeHoursCaption": {"description": "Phase 608 — text sent with the picture and copied to the clipboard; {dates} is the card's dates line, {url} the master's booking link.", "placeholders": {"dates": {"type": "String", "example": "12–15 листопада"}, "url": {"type": "String", "example": "https://beautica.app/book/anna?s=s"}}},
+  "@freeHoursCaption": {"description": "Phase 608 — text sent with the picture and copied to the clipboard; {dates} is the card's dates line, {url} the master's booking link, or the plain salon link for a salon master (phase 610).", "placeholders": {"dates": {"type": "String", "example": "12–15 листопада"}, "url": {"type": "String", "example": "https://beautica.app/book/anna?s=s"}}},
   "freeHoursCaptionCopied": "Текст із посиланням скопійовано — вставте його в підпис",
   "@freeHoursCaptionCopied": {"description": "Phase 608 — snackbar before the share sheet opens (Instagram drops shared text)."},
   "freeHoursChanged": "Вільні години змінились — перевірте картинку",
