@@ -26,6 +26,7 @@ import 'dart:io';
 
 import 'package:dio/dio.dart' show CancelToken;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show KeepAliveLink;
 import 'package:path_provider/path_provider.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
@@ -106,8 +107,8 @@ BookingLink? freeHoursSalonLink(BookingLinks links, String salonId) {
 /// while loading and on any error — never a spinner or a stray icon. The
 /// caller adds "this is the right schedule".
 ///
-/// The salon page is read once per session ([freeHoursSalonMasters]), so
-/// opening «Графік» again adds no request.
+/// The salon page is cached briefly ([freeHoursSalonMasters]), so opening
+/// «Графік» again soon adds no request.
 @riverpod
 bool freeHoursEntryVisible(Ref ref, {ScheduleScope? scope}) {
   final UserRole? role = ref.watch(authProvider.select(authUserRoleOrNull));
@@ -129,22 +130,53 @@ bool freeHoursEntryVisible(Ref ref, {ScheduleScope? scope}) {
   return masters != null && masters.containsKey(scope.masterId);
 }
 
-/// The bookable masters of the salon page [slug] (`info`), cached for the
-/// session like [freeHoursShortestService]: the entry icon and every source
-/// read it, a second visit skips the round trip. Keyed by slug (every master of
-/// the salon shares it) and rebuilt on a user change.
+/// The bookable masters of the salon page [slug] (`info`): the entry icon and
+/// every source read it, so a second visit skips the round trip. Keyed by slug
+/// (every master of the salon shares it) and rebuilt on a user change.
+///
+/// Success only: pinned for [bookingLinksCacheTtl] once unlistened (the timer
+/// is cancelled when a listener comes back, and on dispose), so a master made
+/// bookable later (a service or a schedule added) shows up within the TTL —
+/// «Графік» also invalidates it on refresh, re-entry and resume (GST-91). A
+/// failed read is not pinned, so the next watch retries.
 @riverpod
 Future<Map<String, FreeHoursSalonMaster>> freeHoursSalonMasters(
   Ref ref,
   String slug,
 ) async {
   ref.watch(authProvider.select(authUserIdOrNull));
+  // The listener hooks go in BEFORE the fetch: a last listener leaving while
+  // it is in flight must still be seen, or the pin below would never expire.
+  bool listened = true;
+  KeepAliveLink? keepAlive;
+  dart_async.Timer? ttl;
+  void stopTtl() {
+    ttl?.cancel();
+    ttl = null;
+  }
+
+  void startTtl() {
+    stopTtl();
+    final KeepAliveLink? link = keepAlive;
+    if (link != null) ttl = dart_async.Timer(bookingLinksCacheTtl, link.close);
+  }
+
+  ref.onCancel(() {
+    listened = false;
+    startTtl();
+  });
+  ref.onResume(() {
+    listened = true;
+    stopTtl();
+  });
+  ref.onDispose(stopTtl);
+
   final Map<String, FreeHoursSalonMaster> masters = await ref
       .watch(freeHoursRepositoryProvider)
       .salonMasters(slug);
-  // Only a success is pinned: a failed read is dropped once unlistened, so
-  // the next watch retries.
-  if (ref.mounted) ref.keepAlive();
+  if (!ref.mounted) return masters;
+  keepAlive = ref.keepAlive();
+  if (!listened) startTtl();
   return masters;
 }
 

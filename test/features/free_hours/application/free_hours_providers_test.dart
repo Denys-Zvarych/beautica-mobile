@@ -29,6 +29,7 @@ import 'package:beautica_mobile/features/schedule/presentation/schedule_range.da
 import 'package:beautica_mobile/shared/time/kyiv_day.dart';
 import 'package:flutter/material.dart' show TimeOfDay;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../../helpers/fakes/fake_notification_repository.dart'
@@ -1074,6 +1075,82 @@ void main() {
           sub.close();
         }
         expect(repo.salonMastersCalls, 1);
+      });
+    });
+
+    group('salon masters cache (GST-91)', () {
+      const FreeHoursSalonMaster bellaRow = FreeHoursSalonMaster(
+        masterId: 'master-bella',
+        name: 'Белла Іванюк',
+        serviceId: 'ms-bella-short',
+      );
+
+      Future<ProviderContainer> primed() async {
+        repo.salonMastersAnswer = <String, FreeHoursSalonMaster>{};
+        final ProviderContainer c = container();
+        c.listen(freeHoursEntryVisibleProvider(scope: bella), (_, _) {});
+        await c.read(authProvider.future);
+        await c.read(bookingLinksProvider.future);
+        await Future<void>.delayed(Duration.zero);
+        await Future<void>.delayed(Duration.zero);
+        expect(c.read(freeHoursEntryVisibleProvider(scope: bella)), isFalse);
+        repo.salonMastersAnswer = <String, FreeHoursSalonMaster>{
+          'master-bella': bellaRow,
+        };
+        return c;
+      }
+
+      test('a master made bookable later appears after the masters list is '
+          'invalidated', () async {
+        final ProviderContainer c = await primed();
+        c.invalidate(freeHoursSalonMastersProvider);
+        await Future<void>.delayed(Duration.zero);
+        await Future<void>.delayed(Duration.zero);
+        expect(c.read(freeHoursEntryVisibleProvider(scope: bella)), isTrue);
+        expect(repo.salonMastersCalls, 2);
+      });
+    });
+
+    test('GST-91: the cached masters list expires after '
+        'bookingLinksCacheTtl once unlistened', () {
+      fakeAsync((FakeAsync async) {
+        const String slug = 'studio-kyiv-ab12';
+        repo.salonMastersAnswer = <String, FreeHoursSalonMaster>{};
+        final ProviderContainer c = container();
+        ProviderSubscription<AsyncValue<Map<String, FreeHoursSalonMaster>>>
+        sub = c.listen(freeHoursSalonMastersProvider(slug), (_, _) {});
+        // The auth identity settles first (one rebuild); count from there.
+        async.elapse(const Duration(seconds: 1));
+        final int settled = repo.salonMastersCalls;
+        sub.close();
+        async.elapse(const Duration(seconds: 1));
+        repo.salonMastersAnswer = <String, FreeHoursSalonMaster>{
+          'master-bella': const FreeHoursSalonMaster(
+            masterId: 'master-bella',
+            name: 'Белла Іванюк',
+            serviceId: 'ms-bella-short',
+          ),
+        };
+        async.elapse(bookingLinksCacheTtl - const Duration(seconds: 10));
+        sub = c.listen(freeHoursSalonMastersProvider(slug), (_, _) {});
+        async.elapse(const Duration(seconds: 1));
+        expect(repo.salonMastersCalls, settled, reason: 'pinned inside TTL');
+        sub.close();
+        async.elapse(bookingLinksCacheTtl + const Duration(seconds: 1));
+        sub = c.listen(freeHoursSalonMastersProvider(slug), (_, _) {});
+        async.elapse(const Duration(seconds: 1));
+        expect(
+          repo.salonMastersCalls,
+          settled + 1,
+          reason: 'TTL closed the pin',
+        );
+        expect(
+          sub.read().value?.containsKey('master-bella'),
+          isTrue,
+          reason: 'the re-read lists the master made bookable meanwhile',
+        );
+        sub.close();
+        async.elapse(bookingLinksCacheTtl + const Duration(seconds: 1));
       });
     });
 

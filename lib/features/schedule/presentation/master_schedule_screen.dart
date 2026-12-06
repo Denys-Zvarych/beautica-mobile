@@ -287,6 +287,8 @@ class _MasterScheduleScreenState extends ConsumerState<MasterScheduleScreen>
       case SalonMasterScheduleScope(:final String salonId):
         ref.invalidate(salonBookedDaysProvider(salonId));
     }
+    // A master made bookable meanwhile (GST-91): re-read the salon's list.
+    ref.invalidate(freeHoursSalonMastersProvider);
   }
 
   Future<Set<DateTime>> _bookedDaysFuture(ScheduleScope scope) =>
