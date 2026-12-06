@@ -102,4 +102,29 @@ void main() {
     );
     expect(find.text(l10n(tester).freeHoursPickDayHint), findsOneWidget);
   });
+
+  testWidgets('system text scale ×1.3 does not change the card text sizes', (
+    tester,
+  ) async {
+    Future<(Size, Size)> sizesAt(double scale) async {
+      await tester.pumpApp(
+        SizedBox(
+          width: 360,
+          height: 450,
+          child: FreeHoursPostCard(days: _days(), datesLine: '5–6 грудня'),
+        ),
+        width: 360,
+        textScaleFactor: scale,
+      );
+      return (
+        tester.getSize(find.text(l10n(tester).freeHoursTitle)),
+        tester.getSize(find.text('16:00')),
+      );
+    }
+
+    final (Size title1, Size chip1) = await sizesAt(1.0);
+    final (Size title13, Size chip13) = await sizesAt(1.3);
+    expect(title13, title1);
+    expect(chip13, chip1);
+  });
 }

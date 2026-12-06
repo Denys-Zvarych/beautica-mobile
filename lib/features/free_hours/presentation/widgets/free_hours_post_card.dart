@@ -98,7 +98,14 @@ class FreeHoursPostCard extends StatelessWidget {
         final Widget scaled = FittedBox(
           child: SizedBox.fromSize(
             size: _design,
-            child: _content(context, backdropPx),
+            // The card is a fixed-ratio picture: it ignores the system font
+            // size so on-screen text matches the design and the export.
+            child: MediaQuery.withNoTextScaling(
+              child: Builder(
+                builder: (BuildContext context) =>
+                    _content(context, backdropPx),
+              ),
+            ),
           ),
         );
         return Center(

@@ -9,14 +9,14 @@ const double _w =
     kFreeHoursDesignWidth - kFreeHoursPadLeft - kFreeHoursPadRight;
 const double _h = 270;
 
-/// «00:00» is ~34 wide at 14 and shrinks linearly with the font (+8 padding).
+/// «00:00» is ~29 wide at 12 and shrinks linearly with the font (+8 padding).
 double _measure(double font) => font * 2.4 + 8;
 
 FreeHoursCardFit _fit(List<int> counts, {double h = _h}) =>
     FreeHoursCardFit.compute(counts, _w, h, _measure);
 
 void main() {
-  test('6 times on one day → 4 columns at font 14, nothing capped', () {
+  test('6 times on one day → 4 columns at the max font, nothing capped', () {
     final FreeHoursCardFit f = _fit(<int>[6]);
     expect(f.cols, 4);
     expect(f.font, kFreeHoursTimeFontMax);
@@ -76,14 +76,18 @@ void main() {
   });
 
   test('derived metrics follow the preview formulas', () {
-    const FreeHoursCardFit f = FreeHoursCardFit(cols: 4, gap: 8, font: 14);
-    expect(f.chipH, 34); // (14 × 2.4).round()
-    expect(f.headerFont, 14);
-    expect(f.headerH, 23);
+    const FreeHoursCardFit f = FreeHoursCardFit(cols: 4, gap: 8, font: 12);
+    expect(f.chipH, 29); // (12 × 2.4).round()
+    expect(f.headerFont, 12);
+    expect(f.headerH, 21);
     expect(f.dayGap, 12);
-    const FreeHoursCardFit small = FreeHoursCardFit(cols: 6, gap: 5, font: 12);
-    expect(small.chipH, 29);
-    expect(small.headerFont, 12);
+    const FreeHoursCardFit small = FreeHoursCardFit(
+      cols: 6,
+      gap: 5,
+      font: 10.5,
+    );
+    expect(small.chipH, 25);
+    expect(small.headerFont, 10.5);
     expect(small.dayGap, 8);
     expect(f.chipWidth(288), (288 - 8 * 3) / 4);
   });

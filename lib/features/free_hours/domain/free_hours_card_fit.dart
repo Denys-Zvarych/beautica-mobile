@@ -6,8 +6,8 @@
 // design space and scaled uniformly, so fitting here equals fitting on the
 // real card. Order of effort:
 //
-//   1. width first — 4 → 5 → 6 equal columns (gaps 8 / 6 / 5) at font 14;
-//   2. then shrink the font 14 → [kFreeHoursTimeFontFloor] (step 0.5), widest
+//   1. width first — 4 → 5 → 6 equal columns (gaps 8 / 6 / 5) at font 12;
+//   2. then shrink the font 12 → [kFreeHoursTimeFontFloor] (step 0.5), widest
 //      grid that still fits each size;
 //   3. at the floor, give every day a row budget (≥ 1 row), spare rows going
 //      round-robin to the days that need them; the rest becomes «+ ще N».
@@ -26,12 +26,12 @@ const double kFreeHoursPadTop = 18;
 const double kFreeHoursPadRight = 16;
 const double kFreeHoursPadBottom = 12;
 
-/// Smallest time-chip font: 12 of the 320-wide design = 3.75 % of the post
-/// width (40 px on the 1080 px export).
-const double kFreeHoursTimeFontFloor = 12;
+/// Smallest time-chip font: 10.5 of the 320-wide design = 3.28 % of the post
+/// width.
+const double kFreeHoursTimeFontFloor = 10.5;
 
 /// Largest time-chip font.
-const double kFreeHoursTimeFontMax = 14;
+const double kFreeHoursTimeFontMax = 12;
 
 /// Width of the widest chip label («00:00») at [font], plus the chip's side
 /// padding. Measured by the presentation layer.
@@ -62,9 +62,9 @@ final class FreeHoursCardFit {
   final List<int>? caps;
 
   double get chipH => (font * 2.4).roundToDouble();
-  double get headerFont => font.clamp(12.0, 14.0).toDouble();
+  double get headerFont => font.clamp(10.5, 12.0).toDouble();
   double get headerH => headerFont + 9;
-  double get dayGap => font >= 14 ? 12 : 8;
+  double get dayGap => font >= 12 ? 12 : 8;
 
   /// Width of one chip in an area [areaWidth] wide.
   double chipWidth(double areaWidth) => (areaWidth - gap * (cols - 1)) / cols;
