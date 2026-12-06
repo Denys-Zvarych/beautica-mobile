@@ -1,4 +1,4 @@
-// Phase 608 — the day calendar sheet: ≤ 4 days, blocked days, digit markers,
+// Phase 608 — the day calendar sheet: ≤ 3 days, blocked days, digit markers,
 // month pager with no limit (per-month data, refreshed on open, spinner while
 // a month loads), «Готово» returns the picked set.
 
@@ -169,21 +169,21 @@ void main() {
     expect(result, <DateTime>{DateTime(2026, 12, 9), DateTime(2026, 12, 10)});
   });
 
-  testWidgets('a 5th day is refused: hint switches to the maximum', (
+  testWidgets('a 4th day is refused: hint switches to the maximum', (
     tester,
   ) async {
     await pumpSheet(tester);
-    for (final int d in <int>[9, 10, 11, 12]) {
+    for (final int d in <int>[9, 10, 11]) {
       await tester.tap(find.byKey(_day(d)));
       await tester.pump();
     }
     expect(find.text(l10n(tester).freeHoursMaxDaysHint), findsOneWidget);
-    await tester.tap(find.byKey(_day(13)));
+    await tester.tap(find.byKey(_day(12)));
     await tester.pump();
     await tester.tap(find.byKey(kFreeHoursSheetDoneKey));
     await tester.pumpAndSettle();
     expect(result!.length, kFreeHoursMaxDays);
-    expect(result, isNot(contains(DateTime(2026, 12, 13))));
+    expect(result, isNot(contains(DateTime(2026, 12, 12))));
   });
 
   testWidgets('a picked day toggles off again; initial days are pre-picked', (

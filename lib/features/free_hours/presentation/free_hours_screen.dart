@@ -1,4 +1,4 @@
-// Phase 608 — «Вільні години»: pick up to four days, optionally take single
+// Phase 608 — «Вільні години»: pick up to three days, optionally take single
 // times off, and share a 1080×1350 picture + caption through the system
 // share sheet. Beautica never posts anything itself.
 //

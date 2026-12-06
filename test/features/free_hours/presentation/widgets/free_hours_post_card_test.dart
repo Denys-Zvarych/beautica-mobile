@@ -170,5 +170,9 @@ void main() {
     expect(find.text('Середа, 24 лютого'), findsOneWidget);
     // i18n-finder-ok: caller-supplied data, not UI copy
     expect(find.text('Середа, 17 березня'), findsOneWidget);
+    // Every time is drawn (the last of each 18) and nothing is cut to «+ ще N».
+    expect(find.text('17:30'), findsNWidgets(2));
+    expect(find.text(l10n(tester).freeHoursMore(1)), findsNothing);
+    expect(find.textContaining('+ '), findsNothing);
   });
 }

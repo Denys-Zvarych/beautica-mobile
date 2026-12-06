@@ -89,6 +89,10 @@ void main() {
     );
     expect(small.chipH, 25);
     expect(small.headerFont, 10.5);
+    expect(
+      const FreeHoursCardFit(cols: 6, gap: 5, font: 11, chipRatio: 1.8).chipH,
+      20,
+    );
     expect(small.dayGap, 8);
     expect(f.chipWidth(288), (288 - 8 * 3) / 4);
   });
@@ -109,4 +113,57 @@ void main() {
       expect(f.heightFor(counts), lessThanOrEqualTo(h), reason: 'h=$h');
     }
   });
+
+  test(
+    '3 days × 18 times: every time fits, no «+ ще N», font at the floor+',
+    () {
+      final List<int> counts = <int>[18, 18, 18];
+      final FreeHoursCardFit f = _fit(counts);
+      expect(f.caps, isNull);
+      expect(f.font, greaterThanOrEqualTo(kFreeHoursTimeFontFloor));
+      expect(f.chipRatio, lessThan(kFreeHoursChipRatios.first));
+      expect(f.heightFor(counts), lessThanOrEqualTo(_h));
+    },
+  );
+
+  test('sparse days keep the default look (max font, default chip height)', () {
+    for (final List<int> counts in <List<int>>[
+      <int>[6],
+      <int>[4, 6, 3],
+      <int>[5, 5, 5],
+    ]) {
+      final FreeHoursCardFit f = _fit(counts);
+      expect(f.font, kFreeHoursTimeFontMax, reason: '$counts');
+      expect(f.chipRatio, kFreeHoursChipRatios.first, reason: '$counts');
+      expect(f.caps, isNull);
+    }
+  });
+
+  test('the largest step wins: the next bigger step would not fit', () {
+    final List<int> counts = <int>[18, 18, 18];
+    final FreeHoursCardFit f = _fit(counts);
+    // The same grid one chip-height step up overflows.
+    final int i = kFreeHoursChipRatios.indexOf(f.chipRatio);
+    if (i > 0) {
+      final FreeHoursCardFit bigger = FreeHoursCardFit(
+        cols: f.cols,
+        gap: f.gap,
+        font: f.font,
+        chipRatio: kFreeHoursChipRatios[i - 1],
+      );
+      expect(bigger.heightFor(counts), greaterThan(_h));
+    }
+  });
+
+  test(
+    'extreme days fall back to «+ ще N» at the floor font, flattest chip',
+    () {
+      final List<int> counts = <int>[40, 40, 40];
+      final FreeHoursCardFit f = _fit(counts);
+      expect(f.font, kFreeHoursTimeFontFloor);
+      expect(f.chipRatio, kFreeHoursChipRatios.last);
+      expect(f.caps, isNotNull);
+      expect(f.heightFor(counts), lessThanOrEqualTo(_h));
+    },
+  );
 }

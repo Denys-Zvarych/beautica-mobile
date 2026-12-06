@@ -5,7 +5,7 @@
 // evidence: acceptance is the user's approval of the running app and the
 // approved preview `docs/signup-designs/FreeSlotsTodayEntry/`.
 //
-// Cells: one day / a 3-day range / 4 dense days (the «+ ще N» chip) / the
+// Cells: one day / a 3-day range / 3 dense days that all fit (shrunk chips) / 3 days too dense for the floor (the «+ ще N» chip) / the
 // editing preview. Matrix 360×1.0, 320×1.0, 320×1.3.
 
 import 'package:alchemist/alchemist.dart' show PumpWidget;
@@ -70,11 +70,15 @@ void main() {
           _day(1, 'Завтра, 6 грудня', _times(6, from: 10)),
           _day(2, 'Понеділок, 7 грудня', _times(3, from: 12)),
         ],
-        'dense_4_days_more': <FreeHoursCardDay>[
-          _day(0, 'Сьогодні, 5 грудня', _times(24, from: 9)),
-          _day(1, 'Завтра, 6 грудня', _times(24, from: 9)),
-          _day(2, 'Понеділок, 7 грудня', _times(24, from: 9)),
-          _day(3, 'Вівторок, 8 грудня', _times(24, from: 9)),
+        'dense_3_days_all': <FreeHoursCardDay>[
+          _day(0, 'Сьогодні, 5 грудня', _times(18, from: 9)),
+          _day(1, 'Завтра, 6 грудня', _times(18, from: 9)),
+          _day(2, 'Понеділок, 7 грудня', _times(18, from: 9)),
+        ],
+        'dense_3_days_more': <FreeHoursCardDay>[
+          _day(0, 'Сьогодні, 5 грудня', _times(30, from: 9)),
+          _day(1, 'Завтра, 6 грудня', _times(30, from: 9)),
+          _day(2, 'Понеділок, 7 грудня', _times(30, from: 9)),
         ],
       };
 

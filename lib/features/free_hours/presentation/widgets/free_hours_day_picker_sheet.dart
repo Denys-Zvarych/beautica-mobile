@@ -11,7 +11,7 @@
 // `freeHoursMonthProvider` (the «Графік» schedule data) — refreshed when the
 // sheet opens, loaded on demand when scrolled to (the next month is prefetched);
 // an unloaded month shows a spinner, never days off. A day that is past, a day
-// off, fully booked or finished cannot be picked, and once four are picked
+// off, fully booked or finished cannot be picked, and once three are picked
 // every other day is disabled. «Готово» pops the picked set.
 
 import 'package:flutter/material.dart';

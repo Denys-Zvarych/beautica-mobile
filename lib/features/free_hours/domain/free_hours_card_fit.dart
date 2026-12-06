@@ -7,10 +7,13 @@
 // real card. Order of effort:
 //
 //   1. width first — 4 → 5 → 6 equal columns (gaps 8 / 6 / 5) at font 12;
-//   2. then shrink the font 12 → [kFreeHoursTimeFontFloor] (step 0.5), widest
-//      grid that still fits each size;
-//   3. at the floor, give every day a row budget (≥ 1 row), spare rows going
-//      round-robin to the days that need them; the rest becomes «+ ще N».
+//   2. then shrink: at each font (12 → [kFreeHoursTimeFontFloor], step 0.5)
+//      the chip height steps down through [kFreeHoursChipRatios] (2.4 → 1.8 ×
+//      font), widest grid that still fits each step — height before font, so
+//      the times stay as large as the area allows;
+//   3. at the floor font and the flattest chip, give every day a row budget
+//      (≥ 1 row), spare rows going round-robin to the days that need them; the
+//      rest becomes «+ ще N».
 //
 // The one thing that needs the font engine — the width of the widest «00:00»
 // at a given size — is injected as [FreeHoursChipMeasure], so this file stays
@@ -26,9 +29,14 @@ const double kFreeHoursPadTop = 18;
 const double kFreeHoursPadRight = 16;
 const double kFreeHoursPadBottom = 12;
 
-/// Smallest time-chip font: 10.5 of the 320-wide design = 3.28 % of the post
+/// Smallest time-chip font: 11 of the 320-wide design = 3.44 % of the post
 /// width.
-const double kFreeHoursTimeFontFloor = 10.5;
+const double kFreeHoursTimeFontFloor = 11;
+
+/// Chip height as a multiple of the font, largest first. The first is the
+/// default look; the rest are the compaction steps tried before the font
+/// shrinks.
+const List<double> kFreeHoursChipRatios = <double>[2.4, 2.2, 2.0, 1.8];
 
 /// Largest time-chip font.
 const double kFreeHoursTimeFontMax = 12;
@@ -47,6 +55,7 @@ final class FreeHoursCardFit {
     required this.gap,
     required this.font,
     this.caps,
+    this.chipRatio = 2.4,
   });
 
   /// Columns of the time grid (4, 5 or 6).
@@ -61,7 +70,10 @@ final class FreeHoursCardFit {
   /// Chips shown per day INCLUDING the «+ ще N» chip; `null` = all times.
   final List<int>? caps;
 
-  double get chipH => (font * 2.4).roundToDouble();
+  /// Chip height ÷ font; 2.4 is the default look, smaller = compacted.
+  final double chipRatio;
+
+  double get chipH => (font * chipRatio).roundToDouble();
   double get headerFont => font.clamp(10.5, 12.0).toDouble();
   double get headerH => headerFont + 9;
   double get dayGap => font >= 12 ? 12 : 8;
@@ -109,7 +121,7 @@ final class FreeHoursCardFit {
     bool widthOk(int cols, double gap, double font) =>
         (width - gap * (cols - 1)) / cols >= measure(font);
 
-    // 1. Width first: more columns at the full font.
+    // 1. Width first: more columns at the full font, default chip height.
     for (final (int cols, double gap) in _grids) {
       final FreeHoursCardFit f = FreeHoursCardFit(
         cols: cols,
@@ -121,25 +133,29 @@ final class FreeHoursCardFit {
         return f;
       }
     }
-    // 2. Then shrink the font, widest grid that still fits each size.
+    // 2. Then compact: per font, flatter chips; widest grid that still fits.
     for (
-      double font = kFreeHoursTimeFontMax - 0.5;
+      double font = kFreeHoursTimeFontMax;
       font >= kFreeHoursTimeFontFloor;
       font -= 0.5
     ) {
-      for (final (int cols, double gap) in _grids.reversed) {
-        final FreeHoursCardFit f = FreeHoursCardFit(
-          cols: cols,
-          gap: gap,
-          font: font,
-        );
-        if (widthOk(cols, gap, font) && f.heightFor(timeCounts) <= height) {
-          return f;
+      for (final double ratio in kFreeHoursChipRatios) {
+        for (final (int cols, double gap) in _grids.reversed) {
+          final FreeHoursCardFit f = FreeHoursCardFit(
+            cols: cols,
+            gap: gap,
+            font: font,
+            chipRatio: ratio,
+          );
+          if (widthOk(cols, gap, font) && f.heightFor(timeCounts) <= height) {
+            return f;
+          }
         }
       }
     }
     // 3. At the floor: a row budget per day, the rest into «+ ще N».
     const double font = kFreeHoursTimeFontFloor;
+    final double ratio = kFreeHoursChipRatios.last;
     final (int cols, double gap) = _grids.lastWhere(
       ((int, double) g) => widthOk(g.$1, g.$2, font),
       orElse: () => _grids.first,
@@ -161,6 +177,7 @@ final class FreeHoursCardFit {
           cols: cols,
           gap: gap,
           font: font,
+          chipRatio: ratio,
           caps: capsFor(next),
         );
         if (f.heightFor(timeCounts) <= height) {
@@ -173,6 +190,7 @@ final class FreeHoursCardFit {
       cols: cols,
       gap: gap,
       font: font,
+      chipRatio: ratio,
       caps: capsFor(rows),
     );
   }

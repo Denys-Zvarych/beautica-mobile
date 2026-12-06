@@ -15,7 +15,7 @@ part 'free_hours_day.freezed.dart';
 const int kFreeHoursWindowDays = 30;
 
 /// One picture holds at most this many days.
-const int kFreeHoursMaxDays = 4;
+const int kFreeHoursMaxDays = 3;
 
 /// The public link refuses a start closer than this to now (SCH-12).
 const int kFreeHoursLeadMinutes = 15;
