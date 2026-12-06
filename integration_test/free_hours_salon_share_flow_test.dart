@@ -12,13 +12,17 @@
 //     master and his shortest service → «Поділитися»: ONE 1080×1920 PNG + the
 //     caption with the plain salon link `/book/s/{slug}?s=s` (no master param),
 //     the same caption on the clipboard (GST-91/92/94, GST-D17).
+//   • SALON_OWNER tapping through «Команда» → master → «Графік» → icon: the
+//     same page, scope and master name, no `router.go(extra:)` shortcut.
 //   • SALON_OWNER in master mode (`/owner/master/schedule`): the same icon and
 //     page for the owner's own master row.
 //   • SALON_MASTER never gets the icon on `/staff/schedule`.
 //
-// The roster entry is reached by route (`router.go`), not by tapping through
-// «Команда»: that walk is covered by `salon_owner_edit_master_schedule_flow_
-// test.dart`; what is new here is the share icon and the page behind it.
+// The first test reaches the roster master's «Графік» by route (`router.go`
+// with the resolved scope); the second TAPS through the owner UI («Команда» →
+// master → «Графік» → share icon), so the scope the real push carries, the
+// `/free-hours` child route and the card's master name are proven on the real
+// path too.
 //
 // Clock: fixture and app share ONE pinned clock (`kFixedNow`, M15). Copy comes
 // from `AppLocalizationsUk`. KEY POLICY: taps/finders are key-based.
@@ -34,11 +38,12 @@ import 'package:beautica_mobile/features/free_hours/application/free_hours_provi
 import 'package:beautica_mobile/features/free_hours/domain/free_hours_dates_line.dart';
 import 'package:beautica_mobile/features/free_hours/presentation/free_hours_screen.dart';
 import 'package:beautica_mobile/features/free_hours/presentation/widgets/free_hours_post_card.dart';
+import 'package:beautica_mobile/features/salon/presentation/salon_staff_profile_screen.dart';
 import 'package:beautica_mobile/features/schedule/presentation/master_schedule_screen.dart';
 import 'package:beautica_mobile/l10n/app_localizations_uk.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/features/schedule/domain/schedule_scope.dart';
-import 'package:flutter/widgets.dart' show Text;
+import 'package:flutter/widgets.dart' show Key, Text;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:network_image_mock/network_image_mock.dart';
@@ -79,6 +84,33 @@ Map<String, dynamic> _salonLinkJson(String salonId) => <String, dynamic>{
   'bookable': true,
   'status': 'ACTIVE',
 };
+
+/// A SALON_OWNER's salon with the roster master `master-aaa`, the salon link
+/// and the salon page listing him; the UUID salon id answers `/staff` through
+/// `ownerSalonAliasId` so the «Команда» roster renders — shared by the by-route and tap-through
+/// tests.
+FakeBackend _rosterOwnerBackend() => FakeBackend(ownerSalonAliasId: _salonId)
+  ..mySalons.add(<String, dynamic>{
+    'id': _salonId,
+    'ownerId': 'user-owner-1',
+    'name': 'Студія «Камелія»',
+    'city': 'Київ',
+    'cityId': 'city-kyiv',
+    'oblastId': 'oblast-kyiv',
+    'street': 'вул. Хрещатик',
+    'buildingNo': '12',
+    'isActive': true,
+    'isPrimary': false,
+  })
+  ..bookingLinksMine = <String, dynamic>{
+    'shareEnabled': true,
+    'links': <Map<String, dynamic>>[_salonLinkJson(_salonId)],
+  }
+  ..publicSalonMasters = <Map<String, String>>[
+    <String, String>{'masterId': _staffMasterId, 'name': _staffName},
+  ]
+  ..seedWeeklyTemplateEveryDay('09:00:00', '18:00:00')
+  ..deriveEffectiveScheduleFromWeekly = true;
 
 /// A weekly template covering every day, for the own-row routes.
 List<Map<String, dynamic>> _everyDayTemplate() => <Map<String, dynamic>>[
@@ -171,28 +203,7 @@ void main() {
     await mockNetworkImagesFor(() async {
       final Directory tmp = Directory.systemTemp.createTempSync('fh_salon');
       addTearDown(() => tmp.deleteSync(recursive: true));
-      final FakeBackend fb = FakeBackend()
-        ..mySalons.add(<String, dynamic>{
-          'id': _salonId,
-          'ownerId': 'user-owner-1',
-          'name': 'Студія «Камелія»',
-          'city': 'Київ',
-          'cityId': 'city-kyiv',
-          'oblastId': 'oblast-kyiv',
-          'street': 'вул. Хрещатик',
-          'buildingNo': '12',
-          'isActive': true,
-          'isPrimary': false,
-        })
-        ..bookingLinksMine = <String, dynamic>{
-          'shareEnabled': true,
-          'links': <Map<String, dynamic>>[_salonLinkJson(_salonId)],
-        }
-        ..publicSalonMasters = <Map<String, String>>[
-          <String, String>{'masterId': _staffMasterId, 'name': _staffName},
-        ]
-        ..seedWeeklyTemplateEveryDay('09:00:00', '18:00:00')
-        ..deriveEffectiveScheduleFromWeekly = true;
+      final FakeBackend fb = _rosterOwnerBackend();
       final FakeClipboardService clipboard = FakeClipboardService();
       final FakeShareService share = FakeShareService();
       final GoRouter router = await AppHarness.boot(
@@ -249,6 +260,114 @@ void main() {
         share,
         clipboard,
         masterId: _staffMasterId,
+      );
+    });
+  });
+
+  testWidgets('SALON_OWNER taps «Команда» → master → «Графік» → share icon: '
+      'the real path carries the scope, the card names the master', (
+    tester,
+  ) async {
+    await mockNetworkImagesFor(() async {
+      final Directory tmp = Directory.systemTemp.createTempSync('fh_tap');
+      addTearDown(() => tmp.deleteSync(recursive: true));
+      final FakeBackend fb = _rosterOwnerBackend();
+      final FakeClipboardService clipboard = FakeClipboardService();
+      final FakeShareService share = FakeShareService();
+      final GoRouter router = await AppHarness.boot(
+        tester,
+        fb,
+        extraOverrides: <Object>[
+          clipboardServiceProvider.overrideWithValue(clipboard),
+          shareServiceProvider.overrideWithValue(share),
+          freeHoursTempDirProvider.overrideWithValue(() async => tmp),
+        ],
+      );
+      await AppHarness.loginAs(tester, fb, UserRole.salonOwner);
+      await AppHarness.settle(tester);
+
+      // Enter the owner UI at the salon shell (what the hub's salon tap does),
+      // then tap everything else: «Команда» tab → roster card → «Графік» row.
+      router.go(RouteNames.salonShell(_salonId));
+      final Finder teamTab = find.byKey(const Key('salon-nav-tile-2'));
+      await AppHarness.pumpUntilFound(
+        tester,
+        teamTab,
+        timeout: const Duration(seconds: 20),
+      );
+      await AppHarness.tapVisible(tester, teamTab);
+
+      final Finder masterCard = find.byKey(
+        const Key('salon-manage-staff-card-$_staffMasterId'),
+      );
+      await AppHarness.revealRosterCard(tester, masterCard);
+      await AppHarness.tapVisible(tester, masterCard);
+      await AppHarness.pumpUntilFound(
+        tester,
+        find.byType(SalonStaffProfileScreen),
+        timeout: const Duration(seconds: 20),
+      );
+
+      // The profile's six staggered reveals share one 950 ms controller:
+      // `settle` can stall on this page (see the sibling E2E), so drain it
+      // with bounded pumps and gate the tap on hit-testability instead.
+      final Finder scheduleRow = find.byKey(
+        const Key('salon-staff-profile-schedule-row'),
+      );
+      await AppHarness.pumpUntilFound(
+        tester,
+        scheduleRow,
+        timeout: const Duration(seconds: 20),
+      );
+      for (int i = 0; i < 4; i++) {
+        // fixed-wait-ok: lockstep drain of the profile's 950 ms reveal controller
+        await tester.pump(const Duration(milliseconds: 300));
+      }
+      try {
+        await tester.ensureVisible(scheduleRow);
+      } catch (_) {}
+      await AppHarness.pumpUntilFound(
+        tester,
+        scheduleRow.hitTestable(),
+        timeout: const Duration(seconds: 20),
+      );
+      await tester.tap(scheduleRow);
+      await tester.pump();
+      await AppHarness.pumpUntilFound(
+        tester,
+        find.byKey(MasterScheduleScreen.freeHoursKey),
+        timeout: const Duration(seconds: 20),
+      );
+      AppHarness.expectLocation(
+        router,
+        RouteNames.salonManageStaffSchedule(_salonId, _staffMasterId),
+      );
+
+      await AppHarness.tapVisible(
+        tester,
+        find.byKey(MasterScheduleScreen.freeHoursKey),
+      );
+      await AppHarness.pumpUntilFound(
+        tester,
+        find.byType(FreeHoursScreen),
+        timeout: const Duration(seconds: 20),
+      );
+      await AppHarness.settle(tester);
+      AppHarness.expectLocation(
+        router,
+        RouteNames.salonManageStaffFreeHours(_salonId, _staffMasterId),
+      );
+      expect(
+        tester.widget<FreeHoursScreen>(find.byType(FreeHoursScreen)).scope,
+        const ScheduleScope.salonMaster(
+          salonId: _salonId,
+          masterId: _staffMasterId,
+        ),
+      );
+      expect(find.byKey(FreeHoursKeys.card), findsOneWidget);
+      expect(
+        tester.widget<Text>(find.byKey(freeHoursMasterNameKey)).data,
+        _staffName,
       );
     });
   });

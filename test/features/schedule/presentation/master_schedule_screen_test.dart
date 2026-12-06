@@ -6355,6 +6355,25 @@ void main() {
       });
     }
 
+    testWidgets('SALON_MASTER on his own /staff/schedule (no scope, no route) '
+        'never gets the icon even with a salon link listing him', (
+      tester,
+    ) async {
+      await pumpIcon(
+        tester,
+        role: UserRole.salonMaster,
+        links: const BookingLinks(
+          shareEnabled: true,
+          // BOTH links present: only the role gates (screen slot + entry
+          // provider) keep the icon away, never a missing link.
+          links: <BookingLink>[master, salonLink],
+        ),
+        listedMasters: <String>{'master-anna'},
+      );
+      expect(find.byType(MasterScheduleScreen), findsOneWidget);
+      expect(icon, findsNothing);
+    });
+
     testWidgets('a master the salon page does not list → absent', (
       tester,
     ) async {
