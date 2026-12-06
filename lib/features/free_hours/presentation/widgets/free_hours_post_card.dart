@@ -1,12 +1,11 @@
-// Phase 608 — the «Вільні години» picture: a 4:5 card with the headline, the
-// dates line, one block of time pills per picked day and the «Beautica»
-// wordmark, on the website plate (phone removed).
+// Phase 608 — the «Вільні години» picture: a 9:16 Story card with the headline,
+// one block of time pills per picked day and the «Beautica» wordmark, on the website plate (phone removed).
 //
 // PORT of the approved preview's `_PostPreview` + `_TimePill`
 // (`docs/signup-designs/FreeSlotsTodayEntry/lib/screens/
-// free_slots_compose_screen.dart`). The card is laid out in a fixed 320×400
+// free_slots_compose_screen.dart`). The card is laid out in a fixed 320×569
 // design space and scaled uniformly, so the same widget draws the on-screen
-// editing preview and the exported 1080×1350 PNG:
+// editing preview and the exported 1080×1920 PNG:
 //
 //   * `editing: true`  — rounded neumorphic frame, a «×» badge on every time;
 //   * `editing: false` — the EXPORT: full-bleed, no badges, no frame.
@@ -25,7 +24,7 @@ import 'package:beautica_mobile/shared/formatters/api_date.dart';
 
 import '../../domain/free_hours_card_fit.dart';
 
-/// The card backdrop (the website plate without the phone, 1080×1350).
+/// The card backdrop (the website plate without the phone, 1080×1920).
 const String kFreeHoursBackgroundAsset = 'assets/share/free_hours_post_bg.jpg';
 
 /// The backdrop as an [ImageProvider] — what the PNG renderer pre-caches.
@@ -57,16 +56,11 @@ class FreeHoursPostCard extends StatelessWidget {
   const FreeHoursPostCard({
     super.key,
     required this.days,
-    required this.datesLine,
     this.editing = false,
     this.onRemoveTime,
   });
 
   final List<FreeHoursCardDay> days;
-
-  /// The dates line under the headline (`freeHoursDatesLine`); hidden when
-  /// there are no days.
-  final String datesLine;
 
   /// `true` = the on-screen preview (frame + «×» badges when [onRemoveTime]
   /// is set); `false` = the exported picture.
@@ -85,10 +79,10 @@ class FreeHoursPostCard extends StatelessWidget {
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints c) {
         double w = c.maxWidth;
-        double h = w * 5 / 4;
+        double h = w * 16 / 9;
         if (h > c.maxHeight) {
           h = c.maxHeight;
-          w = h * 4 / 5;
+          w = h * 9 / 16;
         }
         // The on-screen preview decodes the backdrop at about its on-screen
         // pixel width; the export (editing:false) keeps the full-size image.
@@ -98,7 +92,14 @@ class FreeHoursPostCard extends StatelessWidget {
         final Widget scaled = FittedBox(
           child: SizedBox.fromSize(
             size: _design,
-            child: _content(context, backdropPx),
+            // The card is a fixed-ratio picture: it ignores the system font
+            // size so on-screen text matches the design and the export.
+            child: MediaQuery.withNoTextScaling(
+              child: Builder(
+                builder: (BuildContext context) =>
+                    _content(context, backdropPx),
+              ),
+            ),
           ),
         );
         return Center(
@@ -150,10 +151,6 @@ class FreeHoursPostCard extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
               Text(l10n.freeHoursTitle, style: VelvetText.freeHoursHeadline),
-              if (days.isNotEmpty) ...<Widget>[
-                const SizedBox(height: 2),
-                Text(datesLine, style: VelvetText.freeHoursDates),
-              ],
               const SizedBox(height: 10),
               Expanded(
                 child: days.isEmpty

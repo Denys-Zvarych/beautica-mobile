@@ -54,15 +54,15 @@ void main() {
   });
 
   group('days', () {
-    test('at most 4: the 5th is refused with `full`', () {
-      for (final DateTime d in <DateTime>[_d5, _d6, _d7, _d8]) {
+    test('at most 3: the 4th is refused with `full`', () {
+      for (final DateTime d in <DateTime>[_d5, _d6, _d7]) {
         expect(
           ctl().toggleQuickDay(d, selectable: true),
           FreeHoursToggle.added,
         );
       }
-      expect(sel().selected, <DateTime>[_d5, _d6, _d7, _d8]);
-      expect(ctl().toggleQuickDay(_d9, selectable: true), FreeHoursToggle.full);
+      expect(sel().selected, <DateTime>[_d5, _d6, _d7]);
+      expect(ctl().toggleQuickDay(_d8, selectable: true), FreeHoursToggle.full);
       expect(sel().selected.length, kFreeHoursMaxDays);
     });
 
@@ -89,7 +89,7 @@ void main() {
     });
 
     test(
-      'setPicked replaces the selection (≤ 4) and drops removals of days that left',
+      'setPicked replaces the selection (≤ 3) and drops removals of days that left',
       () async {
         await load(_d5);
         ctl().toggleQuickDay(_d5, selectable: true);

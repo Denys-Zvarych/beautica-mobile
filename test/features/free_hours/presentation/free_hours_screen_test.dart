@@ -3,6 +3,7 @@
 
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:beautica_mobile/core/errors/failures.dart';
 import 'package:beautica_mobile/core/share/clipboard_service.dart';
@@ -13,11 +14,17 @@ import 'package:beautica_mobile/features/free_hours/application/free_hours_provi
 import 'package:beautica_mobile/features/free_hours/data/free_hours_repository.dart';
 import 'package:beautica_mobile/features/free_hours/domain/free_hours_day.dart';
 import 'package:beautica_mobile/features/free_hours/presentation/free_hours_screen.dart';
+import 'package:beautica_mobile/features/free_hours/presentation/widgets/free_hours_day_chip.dart';
+import 'package:beautica_mobile/features/free_hours/presentation/widgets/free_hours_day_picker_sheet.dart';
 import 'package:beautica_mobile/features/free_hours/presentation/widgets/free_hours_post_card.dart';
+import 'package:beautica_mobile/features/schedule/application/own_schedule_scope.dart';
+import 'package:beautica_mobile/features/schedule/domain/schedule_scope.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
-import 'package:flutter/material.dart' show CircularProgressIndicator, Key;
+import 'package:flutter/material.dart'
+    show CircularProgressIndicator, FittedBox, Key, Rect, Scrollable, Size;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:share_plus/share_plus.dart' show XFile;
 
@@ -66,6 +73,31 @@ FreeHoursCalendar _calendar({
   },
 );
 
+/// What the «Інший день» sheet reads (per month): every day from today on is
+/// selectable, no booking digits.
+List<Object> _monthOverrides({void Function()? onCountsRead}) => <Object>[
+  ownScheduleScopeProvider.overrideWithValue(
+    const ScheduleScope.own(masterId: 'm1'),
+  ),
+  freeHoursMonthProvider.overrideWith((Ref ref, DateTime month) async {
+    return <DateTime, FreeHoursDayInfo>{
+      for (int n = 1; n <= DateTime(month.year, month.month + 1, 0).day; n++)
+        DateTime(month.year, month.month, n): FreeHoursDayInfo(
+          block: DateTime(month.year, month.month, n).isBefore(_today)
+              ? FreeHoursDayBlock.past
+              : FreeHoursDayBlock.none,
+        ),
+    };
+  }),
+  freeHoursMonthBookingCountsProvider.overrideWith((
+    Ref ref,
+    DateTime month,
+  ) async {
+    onCountsRead?.call();
+    return const <DateTime, int>{};
+  }),
+];
+
 void main() {
   late FakeFreeHoursRepository repo;
   late _FailingShare failing;
@@ -80,6 +112,7 @@ void main() {
         _today: <String>['16:00', '17:00'],
         _tomorrow: <String>['10:00', '10:30', '11:00'],
         _d8: <String>['12:00'],
+        DateTime(2026, 12, 9): <String>['12:00'],
       },
     );
     failing = _FailingShare();
@@ -91,10 +124,15 @@ void main() {
     when(() => clipboard.copyText(any())).thenAnswer((_) async => true);
   });
 
-  Future<void> pump(WidgetTester tester, {FreeHoursCalendar? calendar}) async {
+  Future<void> pump(
+    WidgetTester tester, {
+    FreeHoursCalendar? calendar,
+    double? height,
+  }) async {
     await tester.pumpApp(
       const FreeHoursScreen(),
       width: 360,
+      height: height,
       overrides: <Object>[
         clockProvider.overrideWithValue(() => DateTime.utc(2026, 12, 5, 8)),
         freeHoursRepositoryProvider.overrideWithValue(repo),
@@ -104,10 +142,7 @@ void main() {
         freeHoursCalendarProvider.overrideWith(
           (Ref ref) async => calendar ?? _calendar(),
         ),
-        freeHoursBookingCountsProvider.overrideWith((Ref ref) async {
-          countsReads++;
-          return const <DateTime, int>{};
-        }),
+        ..._monthOverrides(onCountsRead: () => countsReads++),
         freeHoursTempDirProvider.overrideWithValue(() async => scratch),
         clipboardServiceProvider.overrideWithValue(clipboard),
         shareServiceProvider.overrideWithValue(share),
@@ -127,6 +162,27 @@ void main() {
     expect(find.byKey(FreeHoursKeys.card), findsOneWidget);
     expect(find.byKey(FreeHoursKeys.otherDay), findsOneWidget);
     expect(find.byKey(freeHoursRemoveTimeKey(_today, '16:00')), findsOneWidget);
+  });
+
+  testWidgets('9:16 card fits a 360×800 phone with explainer, chips and the '
+      'share button — no overflow', (tester) async {
+    await pump(tester, height: 800);
+    expect(tester.takeException(), isNull);
+    final Size card = tester.getSize(
+      find
+          .descendant(
+            of: find.byKey(FreeHoursKeys.card),
+            matching: find.byType(FittedBox),
+          )
+          .first,
+    );
+    expect(card.width / card.height, closeTo(9 / 16, 0.01));
+    final Rect share = tester.getRect(find.byKey(FreeHoursKeys.share));
+    expect(share.bottom, lessThanOrEqualTo(800));
+    expect(
+      tester.getRect(find.byKey(FreeHoursKeys.card)).bottom,
+      lessThanOrEqualTo(share.top),
+    );
   });
 
   testWidgets('CTA is disabled while no day is picked (nothing selectable)', (
@@ -192,12 +248,12 @@ void main() {
   });
 
   testWidgets('booking counts are read lazily — only when the day sheet '
-      'opens', (tester) async {
+      'opens (its shown month + the prefetched next)', (tester) async {
     await pump(tester);
     expect(countsReads, 0);
     await tester.tap(find.byKey(FreeHoursKeys.otherDay));
     await tester.pumpAndSettle();
-    expect(countsReads, 1);
+    expect(countsReads, 2);
   });
 
   testWidgets('«Інший день» stays pinned and opens the calendar sheet', (
@@ -207,6 +263,107 @@ void main() {
     await tester.tap(find.byKey(FreeHoursKeys.otherDay));
     await tester.pumpAndSettle();
     expect(find.text(l10n(tester).freeHoursSheetTitle), findsOneWidget);
+  });
+
+  Future<void> pickInSheet(WidgetTester tester, int day) async {
+    await tester.tap(find.byKey(FreeHoursKeys.otherDay));
+    await tester.pumpAndSettle();
+    await tester.tapCalendarDay(day);
+    await tester.pump();
+    await tester.tap(find.byKey(kFreeHoursSheetDoneKey));
+    await tester.pumpAndSettle();
+  }
+
+  for (final double w in <double>[320, 360]) {
+    testWidgets('GST-D15: the day row is exactly three equal buttons, fully '
+        'on-screen, no scrolling ($w dp)', (tester) async {
+      await tester.pumpApp(
+        const FreeHoursScreen(),
+        width: w,
+        overrides: <Object>[
+          clockProvider.overrideWithValue(() => DateTime.utc(2026, 12, 5, 8)),
+          freeHoursRepositoryProvider.overrideWithValue(repo),
+          freeHoursSourceProvider.overrideWith(
+            (Ref ref) async => kFreeHoursTestSource,
+          ),
+          freeHoursCalendarProvider.overrideWith(
+            (Ref ref) async => _calendar(),
+          ),
+          ..._monthOverrides(),
+          freeHoursTempDirProvider.overrideWithValue(() async => scratch),
+          clipboardServiceProvider.overrideWithValue(clipboard),
+          shareServiceProvider.overrideWithValue(share),
+        ],
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.descendant(
+          of: find.byKey(FreeHoursKeys.chipRow),
+          matching: find.byType(FreeHoursDayChip),
+        ),
+        findsNWidgets(3),
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(FreeHoursKeys.chipRow),
+          matching: find.byType(Scrollable),
+        ),
+        findsNothing,
+      );
+      final List<Rect> r = <Rect>[
+        tester.getRect(find.byKey(FreeHoursKeys.chipToday)),
+        tester.getRect(find.byKey(FreeHoursKeys.chipTomorrow)),
+        tester.getRect(find.byKey(FreeHoursKeys.otherDay)),
+      ];
+      expect(r[1].width, moreOrLessEquals(r[0].width));
+      expect(r[2].width, moreOrLessEquals(r[0].width));
+      for (int i = 0; i < 3; i++) {
+        expect(r[i].left, greaterThanOrEqualTo(0));
+        expect(r[i].right, lessThanOrEqualTo(w));
+        if (i > 0) {
+          expect(r[i].left, greaterThanOrEqualTo(r[i - 1].right));
+        }
+      }
+    });
+  }
+
+  testWidgets('GST-D15: «Інший день» is selected once an extra day is picked '
+      'in the sheet; the card shows it; unticking removes it', (tester) async {
+    // The sheet closes through go_router (`context.pop`), so route the page.
+    tester.view.physicalSize = const Size(360 * 3, 800 * 3);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    await tester.pumpRoutedApp(
+      GoRouter(
+        routes: <RouteBase>[
+          GoRoute(path: '/', builder: (_, _) => const FreeHoursScreen()),
+        ],
+      ),
+      overrides: <Object>[
+        clockProvider.overrideWithValue(() => DateTime.utc(2026, 12, 5, 8)),
+        freeHoursRepositoryProvider.overrideWithValue(repo),
+        freeHoursSourceProvider.overrideWith(
+          (Ref ref) async => kFreeHoursTestSource,
+        ),
+        freeHoursCalendarProvider.overrideWith((Ref ref) async => _calendar()),
+        ..._monthOverrides(),
+        freeHoursTempDirProvider.overrideWithValue(() async => scratch),
+      ],
+    );
+    await tester.pumpAndSettle();
+    bool selected() => tester
+        .widget<FreeHoursDayChip>(find.byKey(FreeHoursKeys.otherDay))
+        .selected;
+    expect(selected(), isFalse);
+
+    await pickInSheet(tester, 8);
+    expect(selected(), isTrue);
+    expect(find.byKey(freeHoursRemoveTimeKey(_d8, '12:00')), findsOneWidget);
+
+    await pickInSheet(tester, 8); // untick
+    expect(selected(), isFalse);
+    expect(find.byKey(freeHoursRemoveTimeKey(_d8, '12:00')), findsNothing);
   });
 
   testWidgets('a newly picked day keeps the previous card while its times '
@@ -258,9 +415,7 @@ void main() {
             if (failing) throw const NetworkFailure();
             return _calendar();
           }),
-          freeHoursBookingCountsProvider.overrideWith(
-            (Ref ref) async => const <DateTime, int>{},
-          ),
+          ..._monthOverrides(),
           freeHoursTempDirProvider.overrideWithValue(() async => scratch),
           clipboardServiceProvider.overrideWithValue(clipboard),
           shareServiceProvider.overrideWithValue(share),
@@ -336,6 +491,14 @@ void main() {
         () => sent.files.single.readAsBytes(),
       );
       expect(bytes!.sublist(0, 4), <int>[0x89, 0x50, 0x4E, 0x47]);
+      // The Story picture: 1080×1920 (IHDR width, height).
+      final ByteData ihdr = ByteData.sublistView(
+        Uint8List.fromList(bytes),
+        16,
+        24,
+      );
+      expect(ihdr.getUint32(0), 1080, reason: 'PNG width');
+      expect(ihdr.getUint32(4), 1920, reason: 'PNG height');
       expect(
         sent.text,
         contains('https://beautica.app/book/olena-koval-x7k2?s=s'),

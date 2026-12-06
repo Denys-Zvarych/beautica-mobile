@@ -5,11 +5,10 @@
 // evidence: acceptance is the user's approval of the running app and the
 // approved preview `docs/signup-designs/FreeSlotsTodayEntry/`.
 //
-// Cells: one day / a 3-day range / 4 dense days (the «+ ще N» chip) / the
+// Cells: one day / a 3-day range / 3 dense days that all fit (shrunk chips) / 3 days too dense for the floor (the «+ ще N» chip) / the
 // editing preview. Matrix 360×1.0, 320×1.0, 320×1.3.
 
 import 'package:alchemist/alchemist.dart' show PumpWidget;
-import 'package:beautica_mobile/features/free_hours/domain/free_hours_dates_line.dart';
 import 'package:beautica_mobile/features/free_hours/presentation/widgets/free_hours_post_card.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -28,17 +27,16 @@ FreeHoursCardDay _day(int offset, String header, List<String> times) =>
       times: times,
     );
 
-/// The card is fixed 4:5; give it a 4:5 box at the cell's width.
+/// The card is fixed 9:16; give it a 9:16 box at the cell's width.
 Widget _card(
   double width,
   List<FreeHoursCardDay> days, {
   bool editing = false,
 }) => SizedBox(
   width: width,
-  height: width * 5 / 4,
+  height: width * 16 / 9,
   child: FreeHoursPostCard(
     days: days,
-    datesLine: freeHoursDatesLine(<DateTime>[for (final d in days) d.day]),
     editing: editing,
     onRemoveTime: editing ? (DateTime _, String _) {} : null,
   ),
@@ -72,11 +70,15 @@ void main() {
           _day(1, 'Завтра, 6 грудня', _times(6, from: 10)),
           _day(2, 'Понеділок, 7 грудня', _times(3, from: 12)),
         ],
-        'dense_4_days_more': <FreeHoursCardDay>[
-          _day(0, 'Сьогодні, 5 грудня', _times(24, from: 9)),
-          _day(1, 'Завтра, 6 грудня', _times(24, from: 9)),
-          _day(2, 'Понеділок, 7 грудня', _times(24, from: 9)),
-          _day(3, 'Вівторок, 8 грудня', _times(24, from: 9)),
+        'dense_3_days_all': <FreeHoursCardDay>[
+          _day(0, 'Сьогодні, 5 грудня', _times(18, from: 9)),
+          _day(1, 'Завтра, 6 грудня', _times(18, from: 9)),
+          _day(2, 'Понеділок, 7 грудня', _times(18, from: 9)),
+        ],
+        'dense_3_days_more': <FreeHoursCardDay>[
+          _day(0, 'Сьогодні, 5 грудня', _times(30, from: 9)),
+          _day(1, 'Завтра, 6 грудня', _times(30, from: 9)),
+          _day(2, 'Понеділок, 7 грудня', _times(30, from: 9)),
         ],
       };
 
@@ -86,7 +88,7 @@ void main() {
       goldenTest(
         'free_hours_post_card ${e.key} $suffix',
         fileName: 'free_hours_post_card_${e.key}_$suffix',
-        constraints: BoxConstraints.tight(Size(width, width * 5 / 4)),
+        constraints: BoxConstraints.tight(Size(width, width * 16 / 9)),
         textScaleFactor: scale,
         pumpWidget: _pump(width),
         builder: () => _card(width, e.value),
@@ -95,7 +97,7 @@ void main() {
     goldenTest(
       'free_hours_post_card editing $suffix',
       fileName: 'free_hours_post_card_editing_$suffix',
-      constraints: BoxConstraints.tight(Size(width, width * 5 / 4)),
+      constraints: BoxConstraints.tight(Size(width, width * 16 / 9)),
       textScaleFactor: scale,
       pumpWidget: _pump(width),
       builder: () => _card(width, scenes['range_3_days']!, editing: true),

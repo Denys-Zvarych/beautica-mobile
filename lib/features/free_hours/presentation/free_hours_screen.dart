@@ -1,15 +1,15 @@
-// Phase 608 — «Вільні години»: pick up to four days, optionally take single
-// times off, and share a 1080×1350 picture + caption through the system
+// Phase 608 — «Вільні години»: pick up to three days, optionally take single
+// times off, and share a 1080×1920 Story picture + caption through the system
 // share sheet. Beautica never posts anything itself.
 //
 // PORT of the approved preview's `FreeSlotsComposeScreen`
 // (`docs/signup-designs/FreeSlotsTodayEntry/lib/screens/
 // free_slots_compose_screen.dart`) onto Riverpod + go_router. Post-builder
 // pattern: the RESULT (the card) comes first and updates live; below it one
-// row of day chips with «Інший день» pinned at the right; one CTA.
+// row of three equal day buttons («Сьогодні» / «Завтра» / «Інший день»); one CTA.
 //
 // Composed from existing widgets: `VelvetTopBar`, `NeumorphicButton`,
-// `GhostButton`, `ErrorState`, `LoadingSkeleton`, the velvet snacks.
+// `ErrorState`, `LoadingSkeleton`, the velvet snacks.
 //
 // Share (A2/A4/A7): the picked days are re-read from the public link first
 // (`refreshForShare`) — if anything changed nothing is shared; otherwise the
@@ -38,11 +38,9 @@ import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/core/theme/velvet_text.dart';
 import 'package:beautica_mobile/core/widgets/neumorphic.dart';
 import 'package:beautica_mobile/features/booking_links/domain/booking_link_url.dart';
-import 'package:beautica_mobile/features/schedule/presentation/widgets/schedule_widgets.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/feedback/show_velvet_snack.dart';
-import 'package:beautica_mobile/shared/formatters/api_date.dart';
 import 'package:beautica_mobile/shared/time/kyiv_day.dart';
 import 'package:beautica_mobile/shared/widgets/error_state.dart';
 import 'package:beautica_mobile/shared/widgets/loading_skeleton.dart';
@@ -60,10 +58,10 @@ import 'widgets/free_hours_post_card.dart';
 
 const String _logName = 'feature.free_hours.screen';
 
-/// The export card's logical size (4:5) — at pixel ratio 3 it is 1080×1350.
-const Size kFreeHoursExportSize = Size(360, 450);
+/// The export card's logical size (9:16) — at pixel ratio 3 it is 1080×1920.
+const Size kFreeHoursExportSize = Size(360, 640);
 
-/// Pixel ratio of the export: 360×450 → 1080×1350.
+/// Pixel ratio of the export: 360×640 → 1080×1920.
 const double kFreeHoursExportPixelRatio = 3;
 
 /// File name of the shared picture.
@@ -80,7 +78,6 @@ abstract final class FreeHoursKeys {
   static const Key chipRow = Key('free-hours-chip-row');
   static const Key chipToday = Key('free-hours-chip-today');
   static const Key chipTomorrow = Key('free-hours-chip-tomorrow');
-  static Key chipDay(DateTime day) => Key('free-hours-chip-${toApiDate(day)}');
 }
 
 class FreeHoursScreen extends ConsumerStatefulWidget {
@@ -95,7 +92,6 @@ class _FreeHoursScreenState extends ConsumerState<FreeHoursScreen> {
 
   /// The booking counts are fetched while the page shows (the day sheet
   /// fills its digits from them); auto-disposed with the page.
-  ProviderSubscription<AsyncValue<Map<DateTime, int>>>? _countsSub;
 
   /// Keeps every day's free times alive for the page's lifetime, so toggling a
   /// day off and on does not re-read the public link. Closed in [dispose].
@@ -144,7 +140,6 @@ class _FreeHoursScreenState extends ConsumerState<FreeHoursScreen> {
   @override
   void dispose() {
     _seedSub?.close();
-    _countsSub?.close();
     for (final ProviderSubscription<AsyncValue<List<String>>> sub
         in _timeSubs.values) {
       sub.close();
@@ -192,14 +187,7 @@ class _FreeHoursScreenState extends ConsumerState<FreeHoursScreen> {
     }
   }
 
-  Future<void> _openCalendar(FreeHoursCalendar calendar) async {
-    // The booking digits are decoration: read them only now (lazily), so they
-    // never compete with the calendar's critical calls. The sheet fills them
-    // in when they arrive; the read is kept for the rest of the page.
-    _countsSub ??= ref.listenManual<AsyncValue<Map<DateTime, int>>>(
-      freeHoursBookingCountsProvider,
-      (_, _) {},
-    );
+  Future<void> _openCalendar() async {
     final Set<DateTime>? picked = await showModalBottomSheet<Set<DateTime>>(
       context: context,
       isScrollControlled: true,
@@ -209,28 +197,18 @@ class _FreeHoursScreenState extends ConsumerState<FreeHoursScreen> {
           top: Radius.circular(VelvetRadii.card),
         ),
       ),
-      // The booking digits arrive after the calendar: the sheet is opened at
-      // once and fills them in when the counts land.
-      builder: (BuildContext context) => Consumer(
-        builder: (BuildContext context, WidgetRef ref, _) {
-          final Map<DateTime, int>? counts = ref
-              .watch(freeHoursBookingCountsProvider)
-              .value;
-          return FreeHoursDayPickerSheet(
-            calendar: counts == null
-                ? calendar
-                : calendar.withBookingCounts(counts),
-            initial: <DateTime>{
-              ...ref.read(freeHoursControllerProvider).selected,
-            },
-          );
-        },
+      // The sheet loads, refreshes and pages its own months (GST-D15).
+      builder: (BuildContext context) => FreeHoursDayPickerSheet(
+        initial: <DateTime>{...ref.read(freeHoursControllerProvider).selected},
       ),
     );
     if (picked == null || !mounted) return;
     ref.read(freeHoursControllerProvider.notifier).setPicked(picked);
   }
 
+  /// Three fixed, equal buttons in a plain Row (GST-D15): no scrolling, no
+  /// clipping. Extra days picked in the sheet live only on the card; «Інший
+  /// день» wears the selected face while at least one is picked.
   Widget _chipRow(
     AppLocalizations l10n,
     FreeHoursCalendar calendar,
@@ -240,62 +218,46 @@ class _FreeHoursScreenState extends ConsumerState<FreeHoursScreen> {
     final DateTime tomorrow = kyivAddDays(today, 1);
     final FreeHoursDayInfo todayInfo = calendar.infoFor(today);
     final FreeHoursDayInfo tomorrowInfo = calendar.infoFor(tomorrow);
-    final bool reasons = !todayInfo.selectable || !tomorrowInfo.selectable;
-    final List<DateTime> extra = <DateTime>[
-      for (final DateTime d in selected)
-        if (d != today && d != tomorrow) d,
-    ];
-    // Day chips scroll; «Інший день» stays pinned at the right.
-    return SizedBox(
-      key: FreeHoursKeys.chipRow,
-      height: reasons ? 78 : 50,
+    final bool hasExtra = selected.any((d) => d != today && d != tomorrow);
+    // Vertical padding keeps the raised shadows inside the row's box.
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        VelvetSpacing.md,
+        VelvetSpacing.xs,
+        VelvetSpacing.md,
+        VelvetSpacing.sm,
+      ),
       child: Row(
+        key: FreeHoursKeys.chipRow,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
           Expanded(
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.only(left: VelvetSpacing.md),
-              children: <Widget>[
-                FreeHoursDayChip(
-                  key: FreeHoursKeys.chipToday,
-                  label: l10n.relativeDateToday,
-                  selected: selected.contains(today),
-                  reason: _reason(l10n, todayInfo),
-                  onTap: () => _toggle(l10n, today, todayInfo),
-                ),
-                const SizedBox(width: VelvetSpacing.sm),
-                FreeHoursDayChip(
-                  key: FreeHoursKeys.chipTomorrow,
-                  label: l10n.freeHoursTomorrow,
-                  selected: selected.contains(tomorrow),
-                  reason: _reason(l10n, tomorrowInfo),
-                  onTap: () => _toggle(l10n, tomorrow, tomorrowInfo),
-                ),
-                const SizedBox(width: VelvetSpacing.sm),
-                for (final DateTime d in extra) ...<Widget>[
-                  FreeHoursDayChip(
-                    key: FreeHoursKeys.chipDay(d),
-                    label: freeHoursShortLabel(d),
-                    selected: true,
-                    removable: true,
-                    onTap: () => ref
-                        .read(freeHoursControllerProvider.notifier)
-                        .removeDay(d),
-                  ),
-                  const SizedBox(width: VelvetSpacing.sm),
-                ],
-              ],
+            child: FreeHoursDayChip(
+              key: FreeHoursKeys.chipToday,
+              label: l10n.relativeDateToday,
+              selected: selected.contains(today),
+              reason: _reason(l10n, todayInfo),
+              onTap: () => _toggle(l10n, today, todayInfo),
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.only(right: VelvetSpacing.md),
-            child: GhostButton(
+          const SizedBox(width: VelvetSpacing.sm),
+          Expanded(
+            child: FreeHoursDayChip(
+              key: FreeHoursKeys.chipTomorrow,
+              label: l10n.freeHoursTomorrow,
+              selected: selected.contains(tomorrow),
+              reason: _reason(l10n, tomorrowInfo),
+              onTap: () => _toggle(l10n, tomorrow, tomorrowInfo),
+            ),
+          ),
+          const SizedBox(width: VelvetSpacing.sm),
+          Expanded(
+            child: FreeHoursDayChip(
               key: FreeHoursKeys.otherDay,
               label: l10n.freeHoursOtherDay,
               icon: Icons.calendar_month_outlined,
-              dense: false,
-              onPressed: () => _openCalendar(calendar),
+              selected: hasExtra,
+              onTap: _openCalendar,
             ),
           ),
         ],
@@ -388,7 +350,7 @@ class _FreeHoursScreenState extends ConsumerState<FreeHoursScreen> {
       final String caption = l10n.freeHoursCaption(datesLine, url);
 
       final Uint8List png = await renderWidgetToPng(
-        FreeHoursPostCard(days: days, datesLine: datesLine),
+        FreeHoursPostCard(days: days),
         logicalSize: kFreeHoursExportSize,
         pixelRatio: kFreeHoursExportPixelRatio,
         context: context,
@@ -601,9 +563,6 @@ class _FreeHoursScreenState extends ConsumerState<FreeHoursScreen> {
                   key: FreeHoursKeys.card,
                   editing: true,
                   days: days,
-                  datesLine: freeHoursDatesLine(<DateTime>[
-                    for (final FreeHoursCardDay d in days) d.day,
-                  ]),
                   onRemoveTime: (DateTime day, String time) => ref
                       .read(freeHoursControllerProvider.notifier)
                       .removeTime(day, time),

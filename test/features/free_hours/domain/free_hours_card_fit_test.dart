@@ -3,20 +3,29 @@
 import 'package:beautica_mobile/features/free_hours/domain/free_hours_card_fit.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-// The design space's time area: 320 − 16·2 wide; tall enough for the headline
-// block, the wordmark and the gaps removed from 400 (a realistic ~270).
+// The design space's time area: 320 − 16·2 wide; 569 (9:16) minus the safe margins, headline,
+// wordmark and gaps (~350).
 const double _w =
     kFreeHoursDesignWidth - kFreeHoursPadLeft - kFreeHoursPadRight;
-const double _h = 270;
+// 9:16 card: 569 minus 2 × the 14 % safe margin, the headline, the wordmark
+// and the gaps.
+const double _h =
+    kFreeHoursDesignHeight -
+    kFreeHoursPadTop -
+    kFreeHoursPadBottom -
+    21 -
+    10 -
+    8 -
+    19;
 
-/// «00:00» is ~34 wide at 14 and shrinks linearly with the font (+8 padding).
+/// «00:00» is ~29 wide at 12 and shrinks linearly with the font (+8 padding).
 double _measure(double font) => font * 2.4 + 8;
 
 FreeHoursCardFit _fit(List<int> counts, {double h = _h}) =>
     FreeHoursCardFit.compute(counts, _w, h, _measure);
 
 void main() {
-  test('6 times on one day → 4 columns at font 14, nothing capped', () {
+  test('6 times on one day → 4 columns at the max font, nothing capped', () {
     final FreeHoursCardFit f = _fit(<int>[6]);
     expect(f.cols, 4);
     expect(f.font, kFreeHoursTimeFontMax);
@@ -76,15 +85,93 @@ void main() {
   });
 
   test('derived metrics follow the preview formulas', () {
-    const FreeHoursCardFit f = FreeHoursCardFit(cols: 4, gap: 8, font: 14);
-    expect(f.chipH, 34); // (14 × 2.4).round()
-    expect(f.headerFont, 14);
-    expect(f.headerH, 23);
+    const FreeHoursCardFit f = FreeHoursCardFit(cols: 4, gap: 8, font: 12);
+    expect(f.chipH, 29); // (12 × 2.4).round()
+    expect(f.headerFont, 12);
+    expect(f.headerH, 21);
     expect(f.dayGap, 12);
-    const FreeHoursCardFit small = FreeHoursCardFit(cols: 6, gap: 5, font: 12);
-    expect(small.chipH, 29);
-    expect(small.headerFont, 12);
+    const FreeHoursCardFit small = FreeHoursCardFit(
+      cols: 6,
+      gap: 5,
+      font: 10.5,
+    );
+    expect(small.chipH, 25);
+    expect(small.headerFont, 10.5);
+    expect(
+      const FreeHoursCardFit(cols: 6, gap: 5, font: 11, chipRatio: 1.8).chipH,
+      20,
+    );
     expect(small.dayGap, 8);
     expect(f.chipWidth(288), (288 - 8 * 3) / 4);
   });
+
+  test(
+    'a day with no times costs exactly its header (no negative row gap)',
+    () {
+      const FreeHoursCardFit f = FreeHoursCardFit(cols: 4, gap: 8, font: 12);
+      expect(f.heightFor(<int>[0]), f.headerH);
+      expect(f.heightFor(<int>[0, 0]), f.headerH * 2 + f.dayGap);
+    },
+  );
+
+  test('2 full 18-time days + 2 empty days never exceed the area', () {
+    final List<int> counts = <int>[18, 18, 0, 0];
+    for (final double h in <double>[200, 230, 250, _h, 300]) {
+      final FreeHoursCardFit f = _fit(counts, h: h);
+      expect(f.heightFor(counts), lessThanOrEqualTo(h), reason: 'h=$h');
+    }
+  });
+
+  test(
+    '3 days × 18 times: every time fits, no «+ ще N», font at the floor+',
+    () {
+      final List<int> counts = <int>[18, 18, 18];
+      final FreeHoursCardFit f = _fit(counts);
+      expect(f.caps, isNull);
+      expect(f.font, greaterThanOrEqualTo(kFreeHoursTimeFontFloor));
+      expect(f.chipRatio, lessThan(kFreeHoursChipRatios.first));
+      expect(f.heightFor(counts), lessThanOrEqualTo(_h));
+    },
+  );
+
+  test('sparse days keep the default look (max font, default chip height)', () {
+    for (final List<int> counts in <List<int>>[
+      <int>[6],
+      <int>[4, 6, 3],
+      <int>[5, 5, 5],
+    ]) {
+      final FreeHoursCardFit f = _fit(counts);
+      expect(f.font, kFreeHoursTimeFontMax, reason: '$counts');
+      expect(f.chipRatio, kFreeHoursChipRatios.first, reason: '$counts');
+      expect(f.caps, isNull);
+    }
+  });
+
+  test('the largest step wins: the next bigger step would not fit', () {
+    final List<int> counts = <int>[18, 18, 18];
+    final FreeHoursCardFit f = _fit(counts);
+    // The same grid one chip-height step up overflows.
+    final int i = kFreeHoursChipRatios.indexOf(f.chipRatio);
+    if (i > 0) {
+      final FreeHoursCardFit bigger = FreeHoursCardFit(
+        cols: f.cols,
+        gap: f.gap,
+        font: f.font,
+        chipRatio: kFreeHoursChipRatios[i - 1],
+      );
+      expect(bigger.heightFor(counts), greaterThan(_h));
+    }
+  });
+
+  test(
+    'extreme days fall back to «+ ще N» at the floor font, flattest chip',
+    () {
+      final List<int> counts = <int>[40, 40, 40];
+      final FreeHoursCardFit f = _fit(counts);
+      expect(f.font, kFreeHoursTimeFontFloor);
+      expect(f.chipRatio, kFreeHoursChipRatios.last);
+      expect(f.caps, isNotNull);
+      expect(f.heightFor(counts), lessThanOrEqualTo(_h));
+    },
+  );
 }

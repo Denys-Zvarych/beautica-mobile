@@ -2,7 +2,7 @@
 //
 // Pure Dart. [freeHoursDayBlock] decides, from facts the providers gather, why
 // a day can or cannot go on the card; [FreeHoursCalendar] is the 30-day table
-// the quick chips and the calendar sheet both read.
+// the quick chips read (the calendar sheet has no window: it loads per month).
 
 import 'package:freezed_annotation/freezed_annotation.dart';
 
@@ -10,11 +10,12 @@ import 'package:beautica_mobile/shared/time/kyiv_day.dart';
 
 part 'free_hours_day.freezed.dart';
 
-/// Days the picker offers: today + 29 (Kyiv).
+/// Days of the quick table (today + 29, Kyiv): the «Сьогодні» / «Завтра»
+/// chips and the card's first pick. NOT a limit of the «Інший день» sheet.
 const int kFreeHoursWindowDays = 30;
 
 /// One picture holds at most this many days.
-const int kFreeHoursMaxDays = 4;
+const int kFreeHoursMaxDays = 3;
 
 /// The public link refuses a start closer than this to now (SCH-12).
 const int kFreeHoursLeadMinutes = 15;
@@ -88,14 +89,15 @@ abstract class FreeHoursCalendar with _$FreeHoursCalendar {
 
   const FreeHoursCalendar._();
 
-  /// [day]'s info; a day outside the window reads `past` before today and
-  /// `full` after it (never selectable).
+  /// [day]'s info; a day outside the table reads `past` before today and
+  /// `none` after it (not known here, so not blocked — the day sheet reads
+  /// per-month data instead).
   FreeHoursDayInfo infoFor(DateTime day) =>
       days[day] ??
       FreeHoursDayInfo(
         block: kyivDaysBetween(today, day) < 0
             ? FreeHoursDayBlock.past
-            : FreeHoursDayBlock.full,
+            : FreeHoursDayBlock.none,
       );
 
   /// This calendar with the booking digit of every day taken from [counts]
@@ -108,9 +110,6 @@ abstract class FreeHoursCalendar with _$FreeHoursCalendar {
             e.key: e.value.copyWith(bookings: counts[e.key] ?? 0),
         },
       );
-
-  /// The last day of the window (today + 29).
-  DateTime get lastDay => kyivAddDays(today, kFreeHoursWindowDays - 1);
 
   /// The first selectable day, or `null`.
   DateTime? get firstSelectable {

@@ -130,9 +130,48 @@ class _BookingsRepo implements BookingRepository {
       throw UnimplementedError(invocation.memberName.toString());
 }
 
-class _FailingBookingsRepo implements BookingRepository {
+class _ThrowingBookingsRepo implements BookingRepository {
+  _ThrowingBookingsRepo(this.failure);
+
+  final Object failure;
+
   @override
-  dynamic noSuchMethod(Invocation invocation) => throw const NetworkFailure();
+  dynamic noSuchMethod(Invocation invocation) => throw failure;
+}
+
+/// A link whose guest window ends at [limit] (staging: today + 60): a request
+/// reaching past it is refused with the error mapper's 400 shape.
+class _WindowLimitedRepo extends FakeFreeHoursRepository {
+  _WindowLimitedRepo({required this.limit});
+
+  final DateTime limit;
+  int bookableRefusals = 0;
+
+  @override
+  Future<Set<DateTime>> bookableDays(
+    String slug, {
+    required DateTime from,
+    required DateTime to,
+    required String serviceId,
+  }) async {
+    if (to.isAfter(limit)) {
+      bookableRefusals++;
+      throw const ValidationFailure(fieldErrors: <String, String>{});
+    }
+    return super.bookableDays(slug, from: from, to: to, serviceId: serviceId);
+  }
+
+  @override
+  Future<List<String>> times(
+    String slug,
+    DateTime day, {
+    required String serviceId,
+  }) async {
+    if (day.isAfter(limit)) {
+      throw const ValidationFailure(fieldErrors: <String, String>{});
+    }
+    return super.times(slug, day, serviceId: serviceId);
+  }
 }
 
 void main() {
@@ -414,7 +453,10 @@ void main() {
       );
       expect(cal.today, DateTime(2026, 12, 5));
       expect(cal.days.length, kFreeHoursWindowDays);
-      expect(cal.lastDay, DateTime(2027, 1, 3));
+      expect(
+        kyivAddDays(cal.today, kFreeHoursWindowDays - 1),
+        DateTime(2027, 1, 3),
+      );
       expect(repo.bookableCalls.single.from, DateTime(2026, 12, 5));
       expect(repo.bookableCalls.single.to, DateTime(2027, 1, 3));
     });
@@ -426,7 +468,10 @@ void main() {
           DateTime.utc(2026, 12, 5, 22, 30),
         );
         expect(cal.today, DateTime(2026, 12, 6));
-        expect(cal.lastDay, DateTime(2027, 1, 4));
+        expect(
+          kyivAddDays(cal.today, kFreeHoursWindowDays - 1),
+          DateTime(2027, 1, 4),
+        );
       },
     );
 
@@ -437,7 +482,10 @@ void main() {
           DateTime.utc(2027, 3, 20, 10),
         );
         expect(cal.today, DateTime(2027, 3, 20));
-        expect(cal.lastDay, DateTime(2027, 4, 18));
+        expect(
+          kyivAddDays(cal.today, kFreeHoursWindowDays - 1),
+          DateTime(2027, 4, 18),
+        );
         DateTime prev = cal.today;
         for (int i = 1; i < kFreeHoursWindowDays; i++) {
           final DateTime d = kyivAddDays(prev, 1);
@@ -524,9 +572,12 @@ void main() {
           ],
         );
         await c.read(authProvider.future);
-        c.listen(freeHoursBookingCountsProvider, (_, _) {});
+        c.listen(
+          freeHoursMonthBookingCountsProvider(DateTime(2026, 12)),
+          (_, _) {},
+        );
         final Map<DateTime, int> counts = await c.read(
-          freeHoursBookingCountsProvider.future,
+          freeHoursMonthBookingCountsProvider(DateTime(2026, 12)).future,
         );
         expect(counts[DateTime(2026, 12, 7)], 2);
         expect(counts[DateTime(2026, 12, 9)], 1);
@@ -536,27 +587,289 @@ void main() {
       },
     );
 
-    test('a counts failure reads as no counts (decoration only)', () async {
+    group('month booking counts: which failures are swallowed', () {
+      Future<Map<DateTime, int>> counts(Object failure) {
+        final ProviderContainer c = makeTestContainer(
+          overrides: <Object>[
+            authProvider.overrideWith(
+              () => FixedRoleAuth(UserRole.independentMaster),
+            ),
+            clockProvider.overrideWithValue(() => DateTime.utc(2026, 12, 5, 6)),
+            bookingRepositoryProvider.overrideWithValue(
+              _ThrowingBookingsRepo(failure),
+            ),
+          ],
+        );
+        final p = freeHoursMonthBookingCountsProvider(DateTime(2026, 12));
+        c.listen(p, (_, _) {});
+        return c.read(p.future);
+      }
+
+      test('no connection and 5xx read as no counts', () async {
+        expect(await counts(const NetworkFailure()), isEmpty);
+        expect(await counts(const ServerFailure(statusCode: 503)), isEmpty);
+      });
+
+      test('401 / 403 / anything else surface', () async {
+        await expectLater(
+          counts(const UnauthorizedFailure()),
+          throwsA(isA<UnauthorizedFailure>()),
+        );
+        await expectLater(
+          counts(const ServerFailure(statusCode: 403)),
+          throwsA(isA<ServerFailure>()),
+        );
+        await expectLater(
+          counts(const UnknownFailure()),
+          throwsA(isA<UnknownFailure>()),
+        );
+      });
+    });
+
+    test('a day outside the quick table is unknown (not blocked), past stays '
+        'past — the sheet reads per-month data instead', () async {
+      final FreeHoursCalendar cal = await calendar(
+        DateTime.utc(2026, 12, 5, 6),
+      );
+      expect(cal.infoFor(DateTime(2026, 12, 4)).block, FreeHoursDayBlock.past);
+      expect(cal.infoFor(DateTime(2027, 2, 1)).block, FreeHoursDayBlock.none);
+    });
+  });
+
+  group('freeHoursMonth (the «Інший день» sheet, no window)', () {
+    late FakeFreeHoursRepository repo;
+
+    Future<Map<DateTime, FreeHoursDayInfo>> month(
+      DateTime month, {
+      DateTime? now,
+    }) async {
       final ProviderContainer c = makeTestContainer(
         overrides: <Object>[
           authProvider.overrideWith(
             () => FixedRoleAuth(UserRole.independentMaster),
           ),
-          clockProvider.overrideWithValue(() => DateTime.utc(2026, 12, 5, 6)),
-          bookingRepositoryProvider.overrideWithValue(_FailingBookingsRepo()),
+          clockProvider.overrideWithValue(
+            () => now ?? DateTime.utc(2026, 12, 6, 6),
+          ),
+          freeHoursRepositoryProvider.overrideWithValue(repo),
+          freeHoursSourceProvider.overrideWith(
+            (Ref ref) async => kFreeHoursTestSource,
+          ),
+          ownScheduleScopeProvider.overrideWithValue(
+            const ScheduleScope.own(masterId: 'm1'),
+          ),
+          effectiveScheduleProvider.overrideWith2((_) => _Days()),
         ],
       );
-      c.listen(freeHoursBookingCountsProvider, (_, _) {});
+      c.listen(freeHoursMonthProvider(month), (_, _) {});
       await c.read(authProvider.future);
-      expect(await c.read(freeHoursBookingCountsProvider.future), isEmpty);
+      return c.read(freeHoursMonthProvider(month).future);
+    }
+
+    setUp(() {
+      repo = FakeFreeHoursRepository();
+      _schedule = <EffectiveDay>[];
     });
 
-    test('a day outside the window is never selectable', () async {
-      final FreeHoursCalendar cal = await calendar(
-        DateTime.utc(2026, 12, 5, 6),
+    test('inside the link window: schedule + bookable-days decide', () async {
+      repo.bookable = <DateTime>{DateTime(2026, 12, 9)};
+      _schedule = <EffectiveDay>[
+        _working(DateTime(2026, 12, 9)),
+        _working(DateTime(2026, 12, 10)),
+        _off(DateTime(2026, 12, 11)),
+      ];
+      final Map<DateTime, FreeHoursDayInfo> m = await month(DateTime(2026, 12));
+      expect(m.length, 31);
+      expect(m[DateTime(2026, 12, 5)]!.block, FreeHoursDayBlock.past);
+      expect(m[DateTime(2026, 12, 9)]!.block, FreeHoursDayBlock.none);
+      expect(m[DateTime(2026, 12, 10)]!.block, FreeHoursDayBlock.full);
+      expect(m[DateTime(2026, 12, 11)]!.block, FreeHoursDayBlock.dayOff);
+      // One bookable-days call for the in-window part of the month only.
+      expect(repo.bookableCalls.single.from, DateTime(2026, 12, 6));
+      expect(repo.bookableCalls.single.to, DateTime(2026, 12, 31));
+    });
+
+    test('beyond today + 730 the link has no data: the schedule decides, '
+        'no bookable-days call', () async {
+      _schedule = <EffectiveDay>[
+        _working(DateTime(2029, 1, 20)),
+        _off(DateTime(2029, 1, 21)),
+      ];
+      final Map<DateTime, FreeHoursDayInfo> m = await month(DateTime(2029, 1));
+      expect(m[DateTime(2029, 1, 20)]!.block, FreeHoursDayBlock.none);
+      expect(m[DateTime(2029, 1, 21)]!.block, FreeHoursDayBlock.dayOff);
+      expect(repo.bookableCalls, isEmpty);
+    });
+
+    test('a month straddling the horizon splits at today + 730', () async {
+      // Dec 6 2026 + 730 days = Dec 5 2028 (2028 is a leap year).
+      repo.bookable = <DateTime>{DateTime(2028, 12, 1)};
+      _schedule = <EffectiveDay>[
+        _working(DateTime(2028, 12, 1)),
+        _working(DateTime(2028, 12, 2)),
+        _working(DateTime(2028, 12, 5)),
+        _working(DateTime(2028, 12, 6)),
+        _working(DateTime(2028, 12, 10)),
+      ];
+      final Map<DateTime, FreeHoursDayInfo> m = await month(DateTime(2028, 12));
+      expect(m[DateTime(2028, 12, 1)]!.block, FreeHoursDayBlock.none);
+      // Inside the window: the link says no free start → full.
+      expect(m[DateTime(2028, 12, 2)]!.block, FreeHoursDayBlock.full);
+      expect(m[DateTime(2028, 12, 5)]!.block, FreeHoursDayBlock.full);
+      // Past it: the schedule decides.
+      expect(m[DateTime(2028, 12, 6)]!.block, FreeHoursDayBlock.none);
+      expect(m[DateTime(2028, 12, 10)]!.block, FreeHoursDayBlock.none);
+      expect(repo.bookableCalls.single.to, DateTime(2028, 12, 5));
+    });
+
+    test(
+      'staging (60-day guest window): bookable-days answers 400 for a '
+      'far month → the schedule decides, no error (real-phone bug)',
+      () async {
+        final _WindowLimitedRepo limited = _WindowLimitedRepo(
+          limit: DateTime(2027, 2, 4), // today (Dec 6 2026) + 60
+        );
+        repo = limited;
+        _schedule = <EffectiveDay>[
+          for (int n = 1; n <= 28; n++)
+            if (DateTime(2027, 2, n).weekday == DateTime.sunday)
+              _off(DateTime(2027, 2, n))
+            else
+              _working(DateTime(2027, 2, n)),
+        ];
+        final Map<DateTime, FreeHoursDayInfo> m = await month(
+          DateTime(2027, 2),
+        );
+        for (int n = 1; n <= 28; n++) {
+          final DateTime d = DateTime(2027, 2, n);
+          expect(
+            m[d]!.block,
+            d.weekday == DateTime.sunday
+                ? FreeHoursDayBlock.dayOff
+                : FreeHoursDayBlock.none,
+            reason: '$d',
+          );
+        }
+        expect(limited.bookableRefusals, 1);
+      },
+    );
+
+    test(
+      'a code-less 400 for a NEAR month is a real error, not "too far"',
+      () async {
+        repo.failWith = const ValidationFailure(
+          fieldErrors: <String, String>{},
+        );
+        await expectLater(
+          month(DateTime(2026, 12)),
+          throwsA(isA<ValidationFailure>()),
+        );
+      },
+    );
+
+    test('a ValidationFailure with another code, or any other failure, from '
+        'bookable-days stays visible', () async {
+      repo.failWith = const ValidationFailure(
+        fieldErrors: <String, String>{},
+        code: 'SOMETHING_ELSE',
       );
-      expect(cal.infoFor(DateTime(2026, 12, 4)).block, FreeHoursDayBlock.past);
-      expect(cal.infoFor(DateTime(2027, 2, 1)).selectable, isFalse);
+      await expectLater(
+        month(DateTime(2026, 12)),
+        throwsA(isA<ValidationFailure>()),
+      );
+    });
+
+    test(
+      'freeHoursDayTimes of a day past the 60-day staging window is empty',
+      () async {
+        repo = _WindowLimitedRepo(limit: DateTime(2027, 2, 4));
+        final ProviderContainer c = makeTestContainer(
+          overrides: <Object>[
+            authProvider.overrideWith(
+              () => FixedRoleAuth(UserRole.independentMaster),
+            ),
+            clockProvider.overrideWithValue(() => DateTime.utc(2026, 12, 6, 6)),
+            freeHoursRepositoryProvider.overrideWithValue(repo),
+            freeHoursSourceProvider.overrideWith(
+              (Ref ref) async => kFreeHoursTestSource,
+            ),
+          ],
+        );
+        final DateTime day = DateTime(2027, 2, 15);
+        c.listen(freeHoursDayTimesProvider(day), (_, _) {});
+        expect(await c.read(freeHoursDayTimesProvider(day).future), isEmpty);
+      },
+    );
+
+    group('freeHoursDayTimes', () {
+      Future<List<String>> times(DateTime day) async {
+        final ProviderContainer c = makeTestContainer(
+          overrides: <Object>[
+            authProvider.overrideWith(
+              () => FixedRoleAuth(UserRole.independentMaster),
+            ),
+            clockProvider.overrideWithValue(() => DateTime.utc(2026, 12, 6, 6)),
+            freeHoursRepositoryProvider.overrideWithValue(repo),
+            freeHoursSourceProvider.overrideWith(
+              (Ref ref) async => kFreeHoursTestSource,
+            ),
+          ],
+        );
+        c.listen(freeHoursDayTimesProvider(day), (_, _) {});
+        return c.read(freeHoursDayTimesProvider(day).future);
+      }
+
+      test('the 730th day still asks the link; the 731st does not', () async {
+        repo.dayTimes[DateTime(2028, 12, 5)] = <String>['10:00'];
+        expect(await times(DateTime(2028, 12, 5)), <String>['10:00']);
+        expect(repo.timesCalls, <DateTime>[DateTime(2028, 12, 5)]);
+
+        expect(await times(DateTime(2028, 12, 6)), isEmpty);
+        expect(repo.timesCalls.length, 1, reason: 'no call past the horizon');
+      });
+
+      test('a per-day 400 "too far" (the mapper\'s ValidationFailure, no '
+          'code) is no times, not an error', () async {
+        repo.failWith = const ValidationFailure(
+          fieldErrors: <String, String>{},
+        );
+        expect(await times(DateTime(2027, 6, 5)), isEmpty);
+      });
+
+      test('a 400 for a NEAR day is a real error, not "too far"', () async {
+        repo.failWith = const ValidationFailure(
+          fieldErrors: <String, String>{},
+        );
+        await expectLater(
+          times(DateTime(2026, 12, 8)),
+          throwsA(isA<ValidationFailure>()),
+        );
+      });
+
+      test('the backend\'s too-far code (when it sends one) wins at any '
+          'distance; another code is an error', () async {
+        repo.failWith = const ValidationFailure(
+          fieldErrors: <String, String>{},
+          code: kDateTooFarCode,
+        );
+        expect(await times(DateTime(2026, 12, 8)), isEmpty);
+        repo.failWith = const ValidationFailure(
+          fieldErrors: <String, String>{},
+          code: 'SOMETHING_ELSE',
+        );
+        await expectLater(
+          times(DateTime(2027, 6, 5)),
+          throwsA(isA<ValidationFailure>()),
+        );
+      });
+
+      test('any other failure is still an error', () async {
+        repo.failWith = const ServerFailure(statusCode: 500);
+        await expectLater(
+          times(DateTime(2027, 6, 5)),
+          throwsA(isA<ServerFailure>()),
+        );
+      });
     });
   });
 }

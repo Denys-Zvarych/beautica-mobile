@@ -2,7 +2,10 @@
 //
 //   freeHoursEntryVisible      the schedule screen's share icon (A6, GST-91)
 //   freeHoursSource            slug + url + shortest service of the master link
-//   freeHoursCalendar          30 days: block reason + booking digit (GST-92/95)
+//   freeHoursCalendar          30 days: block reason (quick chips, card seed)
+//   freeHoursMonth(month)      one calendar month for the «Інший день» sheet:
+//                              block reason per day, from «Графік» data
+//   freeHoursMonthBookingCounts(month)  that month's booking digits
 //   freeHoursDayTimes(day)     the link's free start times of one day
 //
 // "Today" always comes from the injected clock through `kyivToday` (device
@@ -10,6 +13,7 @@
 // the narrowed selector only — never a bare `authProvider` — so a silent token
 // refresh re-runs nothing, while an account switch re-keys everything.
 
+import 'dart:async' as dart_async;
 import 'dart:developer';
 import 'dart:io';
 
@@ -49,6 +53,12 @@ import '../domain/free_hours_source.dart';
 part 'free_hours_providers.g.dart';
 
 const String _logName = 'feature.free_hours';
+
+/// The public link answers slots up to today + 730 (backend
+/// `BookingWindow.MAX_DAYS_AHEAD`); a later date is a 400. A backend that has
+/// not taken the new horizon yet answers 400 earlier — [freeHoursDayTimes]
+/// reads that per-day 400 as "no times" too.
+const int kFreeHoursLinkHorizonDays = 730;
 
 /// The master's own active, bookable public link, or `null`.
 BookingLink? freeHoursMasterLink(BookingLinks links) {
@@ -115,12 +125,42 @@ Future<FreeHoursSource> freeHoursSource(Ref ref) async {
 /// The free start times (`HH:mm`, Kyiv) the link offers on [day].
 @riverpod
 Future<List<String>> freeHoursDayTimes(Ref ref, DateTime day) async {
+  // Beyond the link's horizon (`kFreeHoursLinkHorizonDays`) there is no data:
+  // read as "no times", never an error that would take the whole card down.
+  if (kyivDaysBetween(ref.watch(freeHoursTodayProvider), day) >
+      kFreeHoursLinkHorizonDays) {
+    return const <String>[];
+  }
   final FreeHoursSource source = await ref.watch(
     freeHoursSourceProvider.future,
   );
-  return ref
-      .watch(freeHoursRepositoryProvider)
-      .times(source.slug, day, serviceId: source.serviceId);
+  try {
+    return await ref
+        .watch(freeHoursRepositoryProvider)
+        .times(source.slug, day, serviceId: source.serviceId);
+  } on ValidationFailure catch (e) {
+    if (_isDateTooFar(e, day, ref.read(freeHoursTodayProvider))) {
+      return const <String>[];
+    }
+    rethrow;
+  }
+}
+
+/// The backend's code for "date too far ahead" once it carries one. Today the
+/// wire body of that 400 carries NO code, so the code alone cannot be relied on
+/// (see [_isDateTooFar]).
+const String kDateTooFarCode = 'DATE_TOO_FAR_AHEAD';
+
+/// Whether [e] is the link's "date too far ahead" refusal for [day].
+///
+/// The error mapper turns a 400 into a [ValidationFailure] (never a
+/// `ServerFailure(400)`). The backend sends no code yet, so: the code wins when
+/// present; a code-less one counts only for a day beyond the quick table
+/// ([kFreeHoursWindowDays] — inside every backend's horizon). A 400 for a
+/// nearer day (e.g. a bad service id) is a real error and surfaces.
+bool _isDateTooFar(ValidationFailure e, DateTime day, DateTime today) {
+  if (e.code != null) return e.code == kDateTooFarCode;
+  return kyivDaysBetween(today, day) >= kFreeHoursWindowDays;
 }
 
 /// Last working minute-of-day of [day] (merged hours), or `null` when it has
@@ -137,17 +177,38 @@ int? _windowEndMinutes(EffectiveDay day) {
   return end;
 }
 
-/// Booking counts per Kyiv day over the window — ONE range read through the
+/// Booking digits of one calendar [month] (a first-of-month token) for the
+/// «Інший день» sheet — the same bookings read, per month, so scrolling loads
+/// the next month on demand. Past days of the month are not read.
+@riverpod
+Future<Map<DateTime, int>> freeHoursMonthBookingCounts(
+  Ref ref,
+  DateTime month,
+) {
+  final DateTime today = ref.watch(freeHoursTodayProvider);
+  final DateTime first = DateTime(month.year, month.month);
+  return _readBookingCounts(
+    ref,
+    from: first.isBefore(today) ? today : first,
+    to: DateTime(month.year, month.month + 1, 0),
+  );
+}
+
+/// A failure the counts read may swallow: no connection, or a server error.
+bool _isTransientCountsFailure(Object e) =>
+    e is NetworkFailure || (e is ServerFailure && (e.statusCode ?? 500) >= 500);
+
+/// Booking counts per Kyiv day over `[from, to]` — ONE range read through the
 /// bookings repository (paged, same method «Записи» uses), deliberately NOT
 /// through `bookingsWeekProvider`, whose bounded keep-alive cache («Записи»
-/// keeps 3 weeks) a 5–6 week read here would evict. Auto-disposed with the
-/// page; the screen listens to it, the calendar does not wait for it, and the
-/// day sheet fills the digits when they arrive. A failure is not fatal — the
-/// digit is decoration — so it reads as no counts.
-@riverpod
-Future<Map<DateTime, int>> freeHoursBookingCounts(Ref ref) async {
-  final DateTime today = ref.watch(freeHoursTodayProvider);
-  final DateTime last = kyivAddDays(today, kFreeHoursWindowDays - 1);
+/// keeps 3 weeks) a multi-week read here would evict. The digit is
+/// decoration, so a failure reads as no counts.
+Future<Map<DateTime, int>> _readBookingCounts(
+  Ref ref, {
+  required DateTime from,
+  required DateTime to,
+}) async {
+  if (from.isAfter(to)) return const <DateTime, int>{};
   ref.watch(authProvider.select(authUserIdOrNull));
   final CancelToken cancel = CancelToken();
   ref.onDispose(cancel.cancel);
@@ -158,8 +219,8 @@ Future<Map<DateTime, int>> freeHoursBookingCounts(Ref ref) async {
     for (int page = 0; page < kWeekMaxPages; page++) {
       final PageResponse<Booking> res = await repo.getMyBookings(
         statuses: const <BookingStatus>[],
-        from: today,
-        to: last,
+        from: from,
+        to: to,
         sort: BookingSort.oldest,
         page: page,
         size: kWeekPageSize,
@@ -172,6 +233,10 @@ Future<Map<DateTime, int>> freeHoursBookingCounts(Ref ref) async {
       if (rowsRead >= res.totalElements || res.items.isEmpty) break;
     }
   } on Object catch (e, st) {
+    // The digit is decoration: only a network blip or a 5xx may hide it. An
+    // auth failure (401/403) or anything unexpected is a real problem and
+    // surfaces (the sheet reads `.value`, so it still just shows no digits).
+    if (!_isTransientCountsFailure(e)) rethrow;
     log(
       'booking counts unavailable: ${e.runtimeType}',
       name: _logName,
@@ -243,6 +308,119 @@ Future<FreeHoursCalendar> freeHoursCalendar(Ref ref) async {
     );
   }
   return FreeHoursCalendar(today: today, days: days);
+}
+
+/// One calendar [month] (a first-of-month token) of the «Інший день» sheet:
+/// why each day can or cannot go on the card.
+///
+/// Working days / days off come from the SAME provider the «Графік» page
+/// reads — `effectiveScheduleProvider(scope, ScheduleRange.month(month))`
+/// (template + overrides), so the two can never disagree. Inside the link's
+/// window (today … today + [kFreeHoursLinkHorizonDays]) the public
+/// `bookable-days` additionally marks a working day with every start taken as
+/// `full`; beyond it the link has no data, so a working day stays selectable.
+/// Loading is the provider's own `AsyncLoading` — the sheet never paints an
+/// unloaded month as days off.
+@riverpod
+Future<Map<DateTime, FreeHoursDayInfo>> freeHoursMonth(
+  Ref ref,
+  DateTime month,
+) async {
+  final DateTime today = ref.watch(freeHoursTodayProvider);
+  final ScheduleScope scope = ref.watch(ownScheduleScopeProvider);
+  final int nowMinutes = _minuteOfDay(ref.read(clockProvider)());
+  final FreeHoursRepository repo = ref.watch(freeHoursRepositoryProvider);
+  final DateTime first = DateTime(month.year, month.month);
+  final DateTime last = DateTime(month.year, month.month + 1, 0);
+  final DateTime horizon = kyivAddDays(today, kFreeHoursLinkHorizonDays);
+  final DateTime bookableFrom = first.isBefore(today) ? today : first;
+  final DateTime bookableTo = last.isAfter(horizon) ? horizon : last;
+
+  final Future<List<EffectiveDay>> scheduleF = ref.watch(
+    effectiveScheduleProvider(scope, ScheduleRange.month(first)).future,
+  );
+  // `null` = the link has no answer for this month (nothing to ask, or its
+  // window is shorter than ours: a staging backend still on 60 days answers
+  // 400 -> ValidationFailure): the schedule alone decides then.
+  final Future<Set<DateTime>?> bookableF = bookableFrom.isAfter(bookableTo)
+      ? Future<Set<DateTime>?>.value()
+      : _bookableOrNull(
+          ref,
+          repo,
+          from: bookableFrom,
+          to: bookableTo,
+          today: today,
+        );
+  final List<EffectiveDay> schedule;
+  final Set<DateTime>? bookable;
+  try {
+    (schedule, bookable) = await (scheduleF, bookableF).wait;
+  } on ParallelWaitError<
+    (List<EffectiveDay>?, Set<DateTime>?),
+    (dart_async.AsyncError?, dart_async.AsyncError?)
+  > catch (e) {
+    // Surface the typed Failure itself (the sheet's ErrorState and the retry
+    // policy read it), not the record wrapper.
+    final dart_async.AsyncError? first = e.errors.$1 ?? e.errors.$2;
+    if (first == null) rethrow;
+    Error.throwWithStackTrace(first.error, first.stackTrace);
+  }
+
+  final Map<DateTime, EffectiveDay> byDay = <DateTime, EffectiveDay>{
+    for (final EffectiveDay d in schedule)
+      DateTime(d.date.year, d.date.month, d.date.day): d,
+  };
+  final Map<DateTime, FreeHoursDayInfo> days = <DateTime, FreeHoursDayInfo>{};
+  for (int n = 1; n <= last.day; n++) {
+    final DateTime d = DateTime(month.year, month.month, n);
+    final EffectiveDay? eff = byDay[d];
+    final bool nonWorking = eff?.isMergedNonWorking ?? false;
+    days[d] = FreeHoursDayInfo(
+      block: freeHoursDayBlock(
+        day: d,
+        today: today,
+        hasFreeTime: bookable != null && kyivDaysBetween(horizon, d) <= 0
+            ? bookable.contains(d)
+            : eff != null && !nonWorking,
+        isDayOff: nonWorking,
+        windowEndMinutes: eff == null ? null : _windowEndMinutes(eff),
+        nowMinutes: nowMinutes,
+      ),
+    );
+  }
+  return days;
+}
+
+/// The link's bookable days of `[from, to]`, or `null` when the link refuses
+/// the window as too far ahead (see [_isDateTooFar], applied to the window's
+/// far end: a code-less 400 for a window ending within the quick table is a
+/// real error). Every other failure stays visible.
+Future<Set<DateTime>?> _bookableOrNull(
+  Ref ref,
+  FreeHoursRepository repo, {
+  required DateTime from,
+  required DateTime to,
+  required DateTime today,
+}) async {
+  final FreeHoursSource source = await ref.watch(
+    freeHoursSourceProvider.future,
+  );
+  try {
+    return await repo.bookableDays(
+      source.slug,
+      from: from,
+      to: to,
+      serviceId: source.serviceId,
+    );
+  } on ValidationFailure catch (e) {
+    if (!_isDateTooFar(e, to, today)) rethrow;
+    log(
+      'bookable-days refused the window: the schedule decides',
+      name: _logName,
+      level: 900,
+    );
+    return null;
+  }
 }
 
 /// Kyiv minute-of-day of [instant].

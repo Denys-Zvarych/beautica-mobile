@@ -44,6 +44,7 @@ import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/core/theme/velvet_text.dart';
 import 'package:beautica_mobile/core/widgets/neumorphic.dart';
 import 'package:beautica_mobile/shared/formatters/booking_date_labels.dart';
+import 'package:beautica_mobile/shared/widgets/edge_fade.dart';
 
 import '../../domain/schedule_model.dart';
 
@@ -237,11 +238,8 @@ class _ConflictTroughState extends State<ConflictTrough> {
                   ),
                 ),
               ),
-              _EdgeFade(alignment: Alignment.topCenter, visible: _fadeTop),
-              _EdgeFade(
-                alignment: Alignment.bottomCenter,
-                visible: _fadeBottom,
-              ),
+              EdgeFade(alignment: Alignment.topCenter, visible: _fadeTop),
+              EdgeFade(alignment: Alignment.bottomCenter, visible: _fadeBottom),
             ],
           ),
         ),
@@ -422,45 +420,6 @@ class _DateGroupHeader extends StatelessWidget {
             ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-/// A base-tone gradient that eats the clipped edge of the scroll viewport.
-class _EdgeFade extends StatelessWidget {
-  const _EdgeFade({required this.alignment, required this.visible});
-
-  final Alignment alignment;
-  final bool visible;
-
-  @override
-  Widget build(BuildContext context) {
-    final bool top = alignment == Alignment.topCenter;
-    return Positioned(
-      top: top ? 0 : null,
-      bottom: top ? null : 0,
-      left: 0,
-      right: 0,
-      child: IgnorePointer(
-        // dim-decorative: scroll-overflow edge hint; 0/1
-        child: AnimatedOpacity(
-          opacity: visible ? 1 : 0,
-          duration: const Duration(milliseconds: 180),
-          child: Container(
-            height: 28,
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: top ? Alignment.topCenter : Alignment.bottomCenter,
-                end: top ? Alignment.bottomCenter : Alignment.topCenter,
-                colors: <Color>[
-                  BrandColors.base,
-                  BrandColors.base.withValues(alpha: 0),
-                ],
-              ),
-            ),
-          ),
-        ),
       ),
     );
   }
