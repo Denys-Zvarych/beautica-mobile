@@ -288,8 +288,14 @@ class _FreeHoursScreenState extends ConsumerState<FreeHoursScreen> {
               ],
             ),
           ),
+          // The left padding is the scroll viewport's end gap (GST-D15): the
+          // list clips there, so a half-scrolled chip never touches the
+          // button — same spacing as between chips.
           Padding(
-            padding: const EdgeInsets.only(right: VelvetSpacing.md),
+            padding: const EdgeInsets.only(
+              left: VelvetSpacing.sm,
+              right: VelvetSpacing.md,
+            ),
             child: GhostButton(
               key: FreeHoursKeys.otherDay,
               label: l10n.freeHoursOtherDay,

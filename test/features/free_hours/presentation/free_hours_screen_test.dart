@@ -8,14 +8,17 @@ import 'package:beautica_mobile/core/errors/failures.dart';
 import 'package:beautica_mobile/core/share/clipboard_service.dart';
 import 'package:beautica_mobile/core/widgets/neumorphic.dart';
 import 'package:beautica_mobile/core/share/share_service.dart';
+import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/core/time/clock_provider.dart';
+import 'package:beautica_mobile/features/free_hours/application/free_hours_controller.dart';
 import 'package:beautica_mobile/features/free_hours/application/free_hours_providers.dart';
 import 'package:beautica_mobile/features/free_hours/data/free_hours_repository.dart';
 import 'package:beautica_mobile/features/free_hours/domain/free_hours_day.dart';
 import 'package:beautica_mobile/features/free_hours/presentation/free_hours_screen.dart';
 import 'package:beautica_mobile/features/free_hours/presentation/widgets/free_hours_post_card.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
-import 'package:flutter/material.dart' show CircularProgressIndicator, Key;
+import 'package:flutter/material.dart'
+    show CircularProgressIndicator, Key, Rect, Scrollable;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
@@ -80,6 +83,7 @@ void main() {
         _today: <String>['16:00', '17:00'],
         _tomorrow: <String>['10:00', '10:30', '11:00'],
         _d8: <String>['12:00'],
+        DateTime(2026, 12, 9): <String>['12:00'],
       },
     );
     failing = _FailingShare();
@@ -207,6 +211,51 @@ void main() {
     await tester.tap(find.byKey(FreeHoursKeys.otherDay));
     await tester.pumpAndSettle();
     expect(find.text(l10n(tester).freeHoursSheetTitle), findsOneWidget);
+  });
+
+  testWidgets('GST-D15: with 3+ days picked no day chip is painted under '
+      '«Інший день» — the scroll viewport ends a gap before it', (
+    tester,
+  ) async {
+    await pump(tester);
+    final ProviderContainer container = ProviderScope.containerOf(
+      tester.element(find.byType(FreeHoursScreen)),
+    );
+    container.read(freeHoursControllerProvider.notifier).setPicked(<DateTime>{
+      _today,
+      _tomorrow,
+      _d8,
+      DateTime(2026, 12, 9),
+    });
+    await tester.pumpAndSettle();
+
+    final Rect button = tester.getRect(find.byKey(FreeHoursKeys.otherDay));
+    final Rect viewport = tester.getRect(
+      find.descendant(
+        of: find.byKey(FreeHoursKeys.chipRow),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    // The row really overflows, otherwise the test proves nothing.
+    expect(
+      tester.getRect(find.byKey(FreeHoursKeys.chipDay(_d8))).right,
+      greaterThan(viewport.right),
+    );
+    // A clean gap (same as between chips) before the pinned button.
+    expect(viewport.right, lessThanOrEqualTo(button.left - VelvetSpacing.sm));
+    for (final Key k in <Key>[
+      FreeHoursKeys.chipToday,
+      FreeHoursKeys.chipTomorrow,
+      FreeHoursKeys.chipDay(_d8),
+      FreeHoursKeys.chipDay(DateTime(2026, 12, 9)),
+    ]) {
+      final Finder f = find.byKey(k);
+      if (f.evaluate().isEmpty) continue;
+      // Painted part = the chip clipped to the scroll viewport.
+      final Rect painted = tester.getRect(f).intersect(viewport);
+      if (painted.width <= 0) continue;
+      expect(painted.right, lessThanOrEqualTo(button.left - VelvetSpacing.sm));
+    }
   });
 
   testWidgets('a newly picked day keeps the previous card while its times '
