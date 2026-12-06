@@ -1,0 +1,34 @@
+{
+  "01-pick-time.png": {
+    "raw": "pick-time.png",
+    "headline": "Запис до майстра краси —\nонлайн, без дзвінків"
+  },
+  "02-search.png": {
+    "raw": "search-results.png",
+    "headline": "Знайдіть майстра\nпоруч із вами"
+  },
+  "03-master-calendar.png": {
+    "raw": "master-calendar-3day.png",
+    "headline": "Майстрам: клієнти\nзаписуються самі"
+  },
+  "04-master-profile.png": {
+    "raw": "master-profile.png",
+    "headline": "Портфоліо і відгуки —\nще до запису"
+  },
+  "05-next-booking.png": {
+    "raw": "client-home.png",
+    "headline": "Нагадаємо про запис\nзаздалегідь"
+  },
+  "06-booking-link.png": {
+    "raw": "master-share-link.png",
+    "headline": "Посилання для запису\nв Instagram"
+  },
+  "07-salon-board.png": {
+    "raw": "salon-board.png",
+    "headline": "Салонам: уся команда\nв одному календарі"
+  },
+  "08-clients.png": {
+    "raw": "clients.png",
+    "headline": "Ваші клієнти\nта історія візитів"
+  }
+}
