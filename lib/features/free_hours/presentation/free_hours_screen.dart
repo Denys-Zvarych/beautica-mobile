@@ -44,6 +44,7 @@ import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/feedback/show_velvet_snack.dart';
 import 'package:beautica_mobile/shared/formatters/api_date.dart';
 import 'package:beautica_mobile/shared/time/kyiv_day.dart';
+import 'package:beautica_mobile/shared/widgets/edge_fade.dart';
 import 'package:beautica_mobile/shared/widgets/error_state.dart';
 import 'package:beautica_mobile/shared/widgets/loading_skeleton.dart';
 import 'package:beautica_mobile/shared/widgets/velvet_top_bar.dart';
@@ -78,6 +79,7 @@ abstract final class FreeHoursKeys {
   static const Key otherDay = Key('free-hours-other-day');
   static const Key restoreAll = Key('free-hours-restore-all');
   static const Key chipRow = Key('free-hours-chip-row');
+  static const Key chipRowFade = Key('free-hours-chip-row-fade');
   static const Key chipToday = Key('free-hours-chip-today');
   static const Key chipTomorrow = Key('free-hours-chip-tomorrow');
   static Key chipDay(DateTime day) => Key('free-hours-chip-${toApiDate(day)}');
@@ -143,6 +145,7 @@ class _FreeHoursScreenState extends ConsumerState<FreeHoursScreen> {
 
   @override
   void dispose() {
+    _chipRowFade.dispose();
     _seedSub?.close();
     _countsSub?.close();
     for (final ProviderSubscription<AsyncValue<List<String>>> sub
@@ -231,6 +234,23 @@ class _FreeHoursScreenState extends ConsumerState<FreeHoursScreen> {
     ref.read(freeHoursControllerProvider.notifier).setPicked(picked);
   }
 
+  /// True while the day-chip row can still scroll to the right.
+  final ValueNotifier<bool> _chipRowFade = ValueNotifier<bool>(false);
+
+  bool _onChipRowScroll(ScrollNotification n) {
+    if (n.metrics.axis == Axis.horizontal) {
+      _chipRowFade.value = n.metrics.extentAfter > 0.5;
+    }
+    return false;
+  }
+
+  bool _onChipRowMetrics(ScrollMetricsNotification n) {
+    if (n.metrics.axis == Axis.horizontal) {
+      _chipRowFade.value = n.metrics.extentAfter > 0.5;
+    }
+    return false;
+  }
+
   Widget _chipRow(
     AppLocalizations l10n,
     FreeHoursCalendar calendar,
@@ -253,38 +273,66 @@ class _FreeHoursScreenState extends ConsumerState<FreeHoursScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
           Expanded(
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.only(left: VelvetSpacing.md),
+            child: Stack(
               children: <Widget>[
-                FreeHoursDayChip(
-                  key: FreeHoursKeys.chipToday,
-                  label: l10n.relativeDateToday,
-                  selected: selected.contains(today),
-                  reason: _reason(l10n, todayInfo),
-                  onTap: () => _toggle(l10n, today, todayInfo),
-                ),
-                const SizedBox(width: VelvetSpacing.sm),
-                FreeHoursDayChip(
-                  key: FreeHoursKeys.chipTomorrow,
-                  label: l10n.freeHoursTomorrow,
-                  selected: selected.contains(tomorrow),
-                  reason: _reason(l10n, tomorrowInfo),
-                  onTap: () => _toggle(l10n, tomorrow, tomorrowInfo),
-                ),
-                const SizedBox(width: VelvetSpacing.sm),
-                for (final DateTime d in extra) ...<Widget>[
-                  FreeHoursDayChip(
-                    key: FreeHoursKeys.chipDay(d),
-                    label: freeHoursShortLabel(d),
-                    selected: true,
-                    removable: true,
-                    onTap: () => ref
-                        .read(freeHoursControllerProvider.notifier)
-                        .removeDay(d),
+                NotificationListener<ScrollNotification>(
+                  onNotification: _onChipRowScroll,
+                  child: NotificationListener<ScrollMetricsNotification>(
+                    onNotification: _onChipRowMetrics,
+                    child: ListView(
+                      scrollDirection: Axis.horizontal,
+                      padding: const EdgeInsets.only(left: VelvetSpacing.md),
+                      children: <Widget>[
+                        FreeHoursDayChip(
+                          key: FreeHoursKeys.chipToday,
+                          label: l10n.relativeDateToday,
+                          selected: selected.contains(today),
+                          reason: _reason(l10n, todayInfo),
+                          onTap: () => _toggle(l10n, today, todayInfo),
+                        ),
+                        const SizedBox(width: VelvetSpacing.sm),
+                        FreeHoursDayChip(
+                          key: FreeHoursKeys.chipTomorrow,
+                          label: l10n.freeHoursTomorrow,
+                          selected: selected.contains(tomorrow),
+                          reason: _reason(l10n, tomorrowInfo),
+                          onTap: () => _toggle(l10n, tomorrow, tomorrowInfo),
+                        ),
+                        const SizedBox(width: VelvetSpacing.sm),
+                        for (final DateTime d in extra) ...<Widget>[
+                          FreeHoursDayChip(
+                            key: FreeHoursKeys.chipDay(d),
+                            label: freeHoursShortLabel(d),
+                            selected: true,
+                            removable: true,
+                            onTap: () => ref
+                                .read(freeHoursControllerProvider.notifier)
+                                .removeDay(d),
+                          ),
+                          const SizedBox(width: VelvetSpacing.sm),
+                        ],
+                      ],
+                    ),
                   ),
-                  const SizedBox(width: VelvetSpacing.sm),
-                ],
+                ),
+                // Soft fade so a half-clipped next chip never shows a hard
+                // sliver at the viewport end (GST-D15); only while the row can
+                // still scroll right.
+                Positioned.fill(
+                  child: ValueListenableBuilder<bool>(
+                    valueListenable: _chipRowFade,
+                    builder: (BuildContext context, bool visible, _) => Stack(
+                      children: <Widget>[
+                        EdgeFade(
+                          key: FreeHoursKeys.chipRowFade,
+                          alignment: Alignment.centerRight,
+                          visible: visible,
+                          extent: VelvetSpacing.xl,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               ],
             ),
           ),

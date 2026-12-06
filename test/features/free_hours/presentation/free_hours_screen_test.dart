@@ -18,7 +18,7 @@ import 'package:beautica_mobile/features/free_hours/presentation/free_hours_scre
 import 'package:beautica_mobile/features/free_hours/presentation/widgets/free_hours_post_card.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:flutter/material.dart'
-    show CircularProgressIndicator, Key, Rect, Scrollable;
+    show AnimatedOpacity, CircularProgressIndicator, Key, Rect, Scrollable;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
@@ -256,6 +256,32 @@ void main() {
       if (painted.width <= 0) continue;
       expect(painted.right, lessThanOrEqualTo(button.left - VelvetSpacing.sm));
     }
+
+    // A soft fade hides the clipped chip's edge while the row can still
+    // scroll right, flush with the viewport's right edge.
+    double fadeOpacity() => tester
+        .widget<AnimatedOpacity>(
+          find.descendant(
+            of: find.byKey(FreeHoursKeys.chipRowFade),
+            matching: find.byType(AnimatedOpacity),
+          ),
+        )
+        .opacity;
+    expect(fadeOpacity(), 1);
+    expect(
+      tester.getRect(find.byKey(FreeHoursKeys.chipRowFade)).right,
+      moreOrLessEquals(viewport.right),
+    );
+
+    await tester.drag(
+      find.descendant(
+        of: find.byKey(FreeHoursKeys.chipRow),
+        matching: find.byType(Scrollable),
+      ),
+      const Offset(-2000, 0),
+    );
+    await tester.pumpAndSettle();
+    expect(fadeOpacity(), 0);
   });
 
   testWidgets('a newly picked day keeps the previous card while its times '
