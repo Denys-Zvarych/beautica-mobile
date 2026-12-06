@@ -133,13 +133,19 @@ bool freeHoursEntryVisible(Ref ref, {ScheduleScope? scope}) {
 /// session like [freeHoursShortestService]: the entry icon and every source
 /// read it, a second visit skips the round trip. Keyed by slug (every master of
 /// the salon shares it) and rebuilt on a user change.
-@Riverpod(keepAlive: true)
+@riverpod
 Future<Map<String, FreeHoursSalonMaster>> freeHoursSalonMasters(
   Ref ref,
   String slug,
-) {
+) async {
   ref.watch(authProvider.select(authUserIdOrNull));
-  return ref.watch(freeHoursRepositoryProvider).salonMasters(slug);
+  final Map<String, FreeHoursSalonMaster> masters = await ref
+      .watch(freeHoursRepositoryProvider)
+      .salonMasters(slug);
+  // Only a success is pinned: a failed read is dropped once unlistened, so
+  // the next watch retries.
+  if (ref.mounted) ref.keepAlive();
+  return masters;
 }
 
 /// Where the exported picture is written (the app's temp dir). A provider so a

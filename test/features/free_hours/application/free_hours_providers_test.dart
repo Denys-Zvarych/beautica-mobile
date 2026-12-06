@@ -1077,6 +1077,63 @@ void main() {
       });
     });
 
+    group('entry visibility guards (M610 audit)', () {
+      test('SALON_MASTER and a non-salon scope never read the links', () async {
+        int getMineCalls = 0;
+        ProviderContainer build(UserRole role) => makeTestContainer(
+          overrides: <Object>[
+            authProvider.overrideWith(() => FixedRoleAuth(role)),
+            bookingLinksProvider.overrideWith((Ref ref) async {
+              getMineCalls++;
+              return _links(<BookingLink>[salonLink]);
+            }),
+            freeHoursRepositoryProvider.overrideWithValue(repo),
+          ],
+        );
+
+        final ProviderContainer master = build(UserRole.salonMaster);
+        await master.read(authProvider.future);
+        master.listen(freeHoursEntryVisibleProvider(scope: anna), (_, _) {});
+        await Future<void>.delayed(Duration.zero);
+        expect(
+          master.read(freeHoursEntryVisibleProvider(scope: anna)),
+          isFalse,
+        );
+
+        final ProviderContainer owner = build(UserRole.salonOwner);
+        await owner.read(authProvider.future);
+        const ScheduleScope own = ScheduleScope.own(masterId: 'm');
+        owner.listen(freeHoursEntryVisibleProvider(scope: own), (_, _) {});
+        await Future<void>.delayed(Duration.zero);
+        expect(owner.read(freeHoursEntryVisibleProvider(scope: own)), isFalse);
+
+        expect(getMineCalls, 0);
+        expect(repo.salonMastersCalls, 0);
+      });
+
+      test('a failed salon page read retries on the next watch', () async {
+        final ProviderContainer c = container();
+        await c.read(authProvider.future);
+        await c.read(bookingLinksProvider.future);
+        repo.failWith = Exception('boom');
+        ProviderSubscription<bool> sub = c.listen(
+          freeHoursEntryVisibleProvider(scope: anna),
+          (_, _) {},
+        );
+        await Future<void>.delayed(Duration.zero);
+        await Future<void>.delayed(Duration.zero);
+        expect(c.read(freeHoursEntryVisibleProvider(scope: anna)), isFalse);
+        sub.close();
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+
+        repo.failWith = null;
+        sub = c.listen(freeHoursEntryVisibleProvider(scope: anna), (_, _) {});
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+        expect(c.read(freeHoursEntryVisibleProvider(scope: anna)), isTrue);
+        expect(repo.salonMastersCalls, 2);
+      });
+    });
+
     group('source', () {
       test(
         'the salon link + THIS master\'s shortest service and name',
