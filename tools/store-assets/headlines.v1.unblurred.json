@@ -1,0 +1,10 @@
+{
+  "01-client-home.png":     {"raw": "raw2/c01-home.png",     "headline": "Ваші записи —\nзавжди під рукою"},
+  "02-search.png":          {"raw": "raw2/c02-search.png",   "headline": "Знайдіть майстра\nпоруч із вами"},
+  "03-results.png":         {"raw": "raw2/c03-results.png",  "headline": "Порівнюйте\nпослуги й ціни"},
+  "04-master-profile.png":  {"raw": "raw2/c04-profile.png",  "headline": "Усе про майстра\nв одному місці"},
+  "05-pick-time.png":       {"raw": "raw2/c07-time.png",     "headline": "Обирайте\nзручний час"},
+  "06-booked.png":          {"raw": "raw2/c09-booked.png",   "headline": "Запис —\nза хвилину"},
+  "07-master-calendar.png": {"raw": "raw2/m02-bookings.png", "headline": "Для майстрів:\nкалендар записів"},
+  "08-salon-board.png":     {"raw": "raw2/s02-board.png",    "headline": "Для салонів:\nуся команда разом"}
+}

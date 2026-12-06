@@ -1,0 +1,78 @@
+{
+ "01-client-home.png": {
+  "raw": "raw2-blur/c01-home.png",
+  "headline": "Ваші записи —\nзавжди під рукою"
+ },
+ "02-search.png": {
+  "raw": "raw2-blur/c02-search.png",
+  "headline": "Знайдіть майстра\nпоруч із вами"
+ },
+ "03-results.png": {
+  "raw": "raw2-blur/c03-results.png",
+  "headline": "Порівнюйте\nпослуги й ціни"
+ },
+ "04-master-profile.png": {
+  "raw": "raw2-blur/c04-profile.png",
+  "headline": "Усе про майстра\nв одному місці"
+ },
+ "05-pick-time.png": {
+  "raw": "raw2-blur/c07-time.png",
+  "headline": "Обирайте\nзручний час"
+ },
+ "06-booked.png": {
+  "raw": "raw2-blur/c09-booked.png",
+  "headline": "Запис —\nза хвилину"
+ },
+ "07-master-calendar.png": {
+  "raw": "raw2-blur/m02-bookings.png",
+  "headline": "Для майстрів:\nкалендар записів"
+ },
+ "08-salon-board.png": {
+  "raw": "raw2-blur/s02-board.png",
+  "headline": "Для салонів:\nуся команда разом"
+ },
+ "09-sign-in.png": {
+  "raw": "raw3-blur/a01-login.png",
+  "headline": "Вхід —\nза номером телефону"
+ },
+ "10-role.png": {
+  "raw": "raw3-blur/a02-role.png",
+  "headline": "Клієнт, майстер\nчи салон"
+ },
+ "11-sms-code.png": {
+  "raw": "raw3-blur/a04-code.png",
+  "headline": "Номер підтверджено\nодним SMS"
+ },
+ "12-district.png": {
+  "raw": "raw3-blur/a07-city.png",
+  "headline": "Майстри\nу вашому районі"
+ },
+ "13-account-ready.png": {
+  "raw": "raw3-blur/a08-success.png",
+  "headline": "Акаунт —\nза хвилину"
+ },
+ "14-master-address.png": {
+  "raw": "raw3-blur/b04-address.png",
+  "headline": "Майстрам:\nадреса для клієнтів"
+ },
+ "15-master-profile.png": {
+  "raw": "raw3-blur/b06-master-home.png",
+  "headline": "Ваш профіль\nмайстра"
+ },
+ "16-beauty-passport.png": {
+  "raw": "raw3-blur/c03-passport.png",
+  "headline": "Beauty Passport —\nваша історія краси"
+ },
+ "17-master-3day.png": {
+  "raw": "raw3-blur/b11-calendar-3day.png",
+  "headline": "Майстрам:\nтри дні на одному екрані"
+ },
+ "18-price-filter.png": {
+  "raw": "raw3-blur/c12-search-price.png",
+  "headline": "Обирайте майстра\nпід свій бюджет"
+ },
+ "18b-price-results.png": {
+  "raw": "raw3-blur/c13-results-price.png",
+  "headline": "Обирайте майстра\nпід свій бюджет"
+ }
+}
