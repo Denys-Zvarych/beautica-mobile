@@ -350,7 +350,7 @@ class _FreeHoursScreenState extends ConsumerState<FreeHoursScreen> {
       final String caption = l10n.freeHoursCaption(datesLine, url);
 
       final Uint8List png = await renderWidgetToPng(
-        FreeHoursPostCard(days: days, datesLine: datesLine),
+        FreeHoursPostCard(days: days),
         logicalSize: kFreeHoursExportSize,
         pixelRatio: kFreeHoursExportPixelRatio,
         context: context,
@@ -563,9 +563,6 @@ class _FreeHoursScreenState extends ConsumerState<FreeHoursScreen> {
                   key: FreeHoursKeys.card,
                   editing: true,
                   days: days,
-                  datesLine: freeHoursDatesLine(<DateTime>[
-                    for (final FreeHoursCardDay d in days) d.day,
-                  ]),
                   onRemoveTime: (DateTime day, String time) => ref
                       .read(freeHoursControllerProvider.notifier)
                       .removeTime(day, time),

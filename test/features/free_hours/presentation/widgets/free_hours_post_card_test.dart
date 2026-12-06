@@ -28,19 +28,21 @@ AppLocalizations l10n(WidgetTester t) =>
     AppLocalizations.of(t.element(find.byType(FreeHoursPostCard)));
 
 void main() {
-  testWidgets('export card (editing:false): headline, dates line, every time, '
+  testWidgets('export card (editing:false): headline, every time, '
       'NO «×», no master name, no link text', (tester) async {
     await tester.pumpApp(
       SizedBox(
         width: 360,
         height: 450,
-        child: FreeHoursPostCard(days: _days(), datesLine: '5–6 грудня'),
+        child: FreeHoursPostCard(days: _days()),
       ),
       width: 360,
     );
     expect(find.text(l10n(tester).freeHoursTitle), findsOneWidget);
+    // The dates line under the title is gone: each day has its own header.
     // i18n-finder-ok: caller-supplied data, not UI copy
-    expect(find.text('5–6 грудня'), findsOneWidget);
+    expect(find.text('5–6 грудня'), findsNothing);
+    expect(find.textContaining('грудня'), findsNWidgets(2));
     // i18n-finder-ok: caller-supplied data, not UI copy
     expect(find.text('Сьогодні, 5 грудня'), findsOneWidget);
     for (final String t in <String>[
@@ -72,7 +74,6 @@ void main() {
         height: 450,
         child: FreeHoursPostCard(
           days: _days(),
-          datesLine: '5–6 грудня',
           editing: true,
           onRemoveTime: (DateTime d, String t) => removed.add((d, t)),
         ),
@@ -92,11 +93,7 @@ void main() {
       const SizedBox(
         width: 360,
         height: 450,
-        child: FreeHoursPostCard(
-          days: <FreeHoursCardDay>[],
-          datesLine: '',
-          editing: true,
-        ),
+        child: FreeHoursPostCard(days: <FreeHoursCardDay>[], editing: true),
       ),
       width: 360,
     );
@@ -111,7 +108,7 @@ void main() {
         SizedBox(
           width: 360,
           height: 450,
-          child: FreeHoursPostCard(days: _days(), datesLine: '5–6 грудня'),
+          child: FreeHoursPostCard(days: _days()),
         ),
         width: 360,
         textScaleFactor: scale,
@@ -128,7 +125,7 @@ void main() {
     expect(chip13, chip1);
   });
 
-  testWidgets('4 days (2 × 18 times + 2 empty) with a wrapped dates line '
+  testWidgets('4 days (2 × 18 times + 2 empty) '
       'do not overflow the card', (tester) async {
     final List<String> times = <String>[
       for (int i = 0; i < 18; i++)
@@ -162,8 +159,6 @@ void main() {
         height: 400,
         child: FreeHoursPostCard(
           days: days,
-          // Long enough to wrap to two lines at the 320 design width.
-          datesLine: '7 грудня, 13 січня, 24 лютого, 17 березня, 30 квітня',
           editing: true,
           onRemoveTime: (DateTime d, String t) {},
         ),

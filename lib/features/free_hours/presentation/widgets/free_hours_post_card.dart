@@ -1,6 +1,5 @@
-// Phase 608 — the «Вільні години» picture: a 4:5 card with the headline, the
-// dates line, one block of time pills per picked day and the «Beautica»
-// wordmark, on the website plate (phone removed).
+// Phase 608 — the «Вільні години» picture: a 4:5 card with the headline,
+// one block of time pills per picked day and the «Beautica» wordmark, on the website plate (phone removed).
 //
 // PORT of the approved preview's `_PostPreview` + `_TimePill`
 // (`docs/signup-designs/FreeSlotsTodayEntry/lib/screens/
@@ -57,16 +56,11 @@ class FreeHoursPostCard extends StatelessWidget {
   const FreeHoursPostCard({
     super.key,
     required this.days,
-    required this.datesLine,
     this.editing = false,
     this.onRemoveTime,
   });
 
   final List<FreeHoursCardDay> days;
-
-  /// The dates line under the headline (`freeHoursDatesLine`); hidden when
-  /// there are no days.
-  final String datesLine;
 
   /// `true` = the on-screen preview (frame + «×» badges when [onRemoveTime]
   /// is set); `false` = the exported picture.
@@ -157,10 +151,6 @@ class FreeHoursPostCard extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
               Text(l10n.freeHoursTitle, style: VelvetText.freeHoursHeadline),
-              if (days.isNotEmpty) ...<Widget>[
-                const SizedBox(height: 2),
-                Text(datesLine, style: VelvetText.freeHoursDates),
-              ],
               const SizedBox(height: 10),
               Expanded(
                 child: days.isEmpty

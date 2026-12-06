@@ -2235,12 +2235,6 @@ abstract final class VelvetText {
     fontWeight: FontWeight.w700,
   );
 
-  /// Card dates line — Nunito 14/700, mocha.
-  static final TextStyle freeHoursDates = _bodyStrongStyle.copyWith(
-    fontSize: 14,
-    color: BrandColors.accentDeep,
-  );
-
   /// Card «Beautica» wordmark — Comfortaa 16/700, mocha.
   static final TextStyle freeHoursWordmark = _wordmarkStyle.copyWith(
     fontSize: 16,

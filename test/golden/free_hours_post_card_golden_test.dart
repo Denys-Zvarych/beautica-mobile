@@ -9,7 +9,6 @@
 // editing preview. Matrix 360×1.0, 320×1.0, 320×1.3.
 
 import 'package:alchemist/alchemist.dart' show PumpWidget;
-import 'package:beautica_mobile/features/free_hours/domain/free_hours_dates_line.dart';
 import 'package:beautica_mobile/features/free_hours/presentation/widgets/free_hours_post_card.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -38,7 +37,6 @@ Widget _card(
   height: width * 5 / 4,
   child: FreeHoursPostCard(
     days: days,
-    datesLine: freeHoursDatesLine(<DateTime>[for (final d in days) d.day]),
     editing: editing,
     onRemoveTime: editing ? (DateTime _, String _) {} : null,
   ),

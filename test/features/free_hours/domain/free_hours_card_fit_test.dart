@@ -3,11 +3,12 @@
 import 'package:beautica_mobile/features/free_hours/domain/free_hours_card_fit.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-// The design space's time area: 320 − 16·2 wide; tall enough for the headline
-// block, the wordmark and the gaps removed from 400 (a realistic ~270).
+// The design space's time area: 320 − 16·2 wide; 400 minus the headline, the
+// wordmark and the gaps (a realistic ~290; the dates line no longer takes
+// ~20 of it).
 const double _w =
     kFreeHoursDesignWidth - kFreeHoursPadLeft - kFreeHoursPadRight;
-const double _h = 270;
+const double _h = 290;
 
 /// «00:00» is ~29 wide at 12 and shrinks linearly with the font (+8 padding).
 double _measure(double font) => font * 2.4 + 8;

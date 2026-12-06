@@ -58,6 +58,15 @@ final DateTime _today = DateTime(
   kFixedNow.month,
   kFixedNow.day,
 );
+
+/// The card's day header of [day] (today = `_today`).
+String _dayHeader(DateTime day) => freeHoursDayHeader(
+  day,
+  _today,
+  todayLabel: _l10n.relativeDateToday,
+  tomorrowLabel: _l10n.freeHoursTomorrow,
+);
+
 final DateTime _tomorrow = DateTime(_today.year, _today.month, _today.day + 1);
 final DateTime _picked = DateTime(_today.year, _today.month, _today.day + 6);
 
@@ -290,13 +299,10 @@ void main() {
       await AppHarness.settle(tester);
 
       expect(find.byType(FreeHoursDayPickerSheet), findsNothing);
-      // The near day shows its times; the far day is on the card (dates line)
-      // and the card is not in the error state.
+      // The near day shows its times; the far day is on the card (its own
+      // day header) and the card is not in the error state.
       expect(find.byKey(freeHoursRemoveTimeKey(near, _t1)), findsOneWidget);
-      expect(
-        find.text(freeHoursDatesLine(<DateTime>[_today, near, far])),
-        findsOneWidget,
-      );
+      expect(find.text(_dayHeader(far)), findsOneWidget);
       expect(find.text(_l10n.freeHoursLoadError), findsNothing);
     });
   });
@@ -326,11 +332,9 @@ void main() {
       await AppHarness.settle(tester);
 
       expect(find.byType(FreeHoursDayPickerSheet), findsNothing);
-      // On the card (dates line), no times, no error; today keeps its times.
-      expect(
-        find.text(freeHoursDatesLine(<DateTime>[_today, far])),
-        findsOneWidget,
-      );
+      // On the card (own day header), no times, no error; today keeps its
+      // times.
+      expect(find.text(_dayHeader(far)), findsOneWidget);
       expect(find.byKey(freeHoursRemoveTimeKey(far, _t1)), findsNothing);
       expect(find.text(_l10n.freeHoursLoadError), findsNothing);
       expect(find.byKey(freeHoursRemoveTimeKey(_today, _t1)), findsOneWidget);
