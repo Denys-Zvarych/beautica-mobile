@@ -6,7 +6,9 @@
 // approved preview `docs/signup-designs/FreeSlotsTodayEntry/`.
 //
 // Cells: one day / a 3-day range / 3 dense days that all fit (shrunk chips) / 3 days too dense for the floor (the «+ ще N» chip) / the
-// editing preview. Matrix 360×1.0, 320×1.0, 320×1.3.
+// editing preview, plus (phase 610) the SALON variants carrying the master's
+// name under the title: a short name / an ellipsised long one / 3 dense days.
+// The independent cells above must stay byte-identical. Matrix 360×1.0, 320×1.0, 320×1.3.
 
 import 'package:alchemist/alchemist.dart' show PumpWidget;
 import 'package:beautica_mobile/features/free_hours/presentation/widgets/free_hours_post_card.dart';
@@ -32,12 +34,14 @@ Widget _card(
   double width,
   List<FreeHoursCardDay> days, {
   bool editing = false,
+  String? masterName,
 }) => SizedBox(
   width: width,
   height: width * 16 / 9,
   child: FreeHoursPostCard(
     days: days,
     editing: editing,
+    masterName: masterName,
     onRemoveTime: editing ? (DateTime _, String _) {} : null,
   ),
 );
@@ -82,6 +86,21 @@ void main() {
         ],
       };
 
+  const String longName =
+      'Олександра-Вікторія Коваленко-Шевченко-Мартинюк (майстер-стиліст)';
+  final Map<String, ({List<FreeHoursCardDay> days, String name})> salonScenes =
+      <String, ({List<FreeHoursCardDay> days, String name})>{
+        'salon_name': (days: scenes['range_3_days']!, name: 'Анна Мельник'),
+        'salon_long_name_ellipsis': (
+          days: scenes['range_3_days']!,
+          name: longName,
+        ),
+        'salon_dense_3_days': (
+          days: scenes['dense_3_days_more']!,
+          name: 'Анна Мельник',
+        ),
+      };
+
   for (final (double width, double scale) in matrix) {
     final String suffix = widthScaleSuffix(width, scale);
     for (final MapEntry<String, List<FreeHoursCardDay>> e in scenes.entries) {
@@ -92,6 +111,17 @@ void main() {
         textScaleFactor: scale,
         pumpWidget: _pump(width),
         builder: () => _card(width, e.value),
+      );
+    }
+    for (final MapEntry<String, ({List<FreeHoursCardDay> days, String name})> e
+        in salonScenes.entries) {
+      goldenTest(
+        'free_hours_post_card ${e.key} $suffix',
+        fileName: 'free_hours_post_card_${e.key}_$suffix',
+        constraints: BoxConstraints.tight(Size(width, width * 16 / 9)),
+        textScaleFactor: scale,
+        pumpWidget: _pump(width),
+        builder: () => _card(width, e.value.days, masterName: e.value.name),
       );
     }
     goldenTest(

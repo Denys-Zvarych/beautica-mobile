@@ -27,6 +27,7 @@ import '../../../core/errors/failures.dart';
 import '../../../core/network/api_client_provider.dart';
 import '../../../shared/time/time_zones.dart';
 import '../../booking_links/domain/booking_link_url.dart';
+import '../domain/free_hours_source.dart';
 
 part 'free_hours_repository.g.dart';
 
@@ -53,12 +54,45 @@ abstract interface class FreeHoursRepository {
     DateTime day, {
     required String serviceId,
   });
+
+  /// Phase 610 — the masters of the salon page [slug] that can be booked
+  /// (`GET /book/s/{slug}/info`), keyed by master id: the name as the page
+  /// shows it and the `masterServiceId` of the master's shortest service
+  /// (`durationMinutes`, a tie going to the first in coverage order). A master
+  /// without a service reference is left out.
+  Future<Map<String, FreeHoursSalonMaster>> salonMasters(String slug);
+
+  /// Date tokens in `[from, to]` the salon page marks `working` for
+  /// [masterId] (`GET /book/s/{slug}/masters/{masterId}/bookable-days`).
+  Future<Set<DateTime>> salonBookableDays(
+    String slug,
+    String masterId, {
+    required DateTime from,
+    required DateTime to,
+    required String masterServiceId,
+  });
+
+  /// Start times `HH:mm` (Kyiv) of [day] the salon page offers for [masterId]
+  /// (`GET /book/s/{slug}/masters/{masterId}/availability`), in time order.
+  Future<List<String>> salonTimes(
+    String slug,
+    String masterId,
+    DateTime day, {
+    required String masterServiceId,
+  });
 }
 
 final class HttpFreeHoursRepository implements FreeHoursRepository {
-  HttpFreeHoursRepository(this._api);
+  HttpFreeHoursRepository(this._api, [this._salonApi]);
 
   final api.PublicBookingControllerApi _api;
+
+  /// The salon page endpoints (phase 610); `null` only where a caller never
+  /// reads a salon.
+  final api.PublicSalonBookingControllerApi? _salonApi;
+
+  api.PublicSalonBookingControllerApi get _salon =>
+      _salonApi ?? (throw const UnknownFailure());
 
   static void _checkSlug(String slug) {
     if (!isValidBookingSlug(slug)) throw const UnknownFailure();
@@ -108,15 +142,7 @@ final class HttpFreeHoursRepository implements FreeHoursRepository {
         to: _date(to),
         serviceId: BuiltList<String>(<String>[serviceId]),
       );
-      final Set<DateTime> days = <DateTime>{};
-      for (final api.MasterWorkingDayResponse d
-          in res.data ?? const <api.MasterWorkingDayResponse>[]) {
-        final api.Date? date = d.date;
-        if (date != null && d.working == true) {
-          days.add(DateTime(date.year, date.month, date.day));
-        }
-      }
-      return days;
+      return _workingDays(res.data);
     } on DioException catch (e, st) {
       throw _mapDioException(e, 'bookableDays', st);
     }
@@ -135,15 +161,114 @@ final class HttpFreeHoursRepository implements FreeHoursRepository {
         date: _date(day),
         serviceId: BuiltList<String>(<String>[serviceId]),
       );
-      final List<DateTime> starts = <DateTime>[
-        for (final api.AvailableSlotResponse s
-            in res.data ?? const <api.AvailableSlotResponse>[])
-          ?s.startsAt,
-      ]..sort();
-      return <String>[for (final DateTime t in starts) _hhmm(t)];
+      return _sortedHhmm(res.data);
     } on DioException catch (e, st) {
       throw _mapDioException(e, 'availability', st);
     }
+  }
+
+  @override
+  Future<Map<String, FreeHoursSalonMaster>> salonMasters(String slug) async {
+    _checkSlug(slug);
+    try {
+      final res = await _api.salonInfo(slug: slug);
+      final api.SalonBookingSlugInfoResponse? info = res.data;
+      if (info == null) return const <String, FreeHoursSalonMaster>{};
+      // master id -> (service id, minutes) of the shortest service so far.
+      final Map<String, (String, int)> best = <String, (String, int)>{};
+      for (final api.SalonServiceCoverage c in info.serviceCoverage) {
+        for (final api.SalonServiceMasterRef ref in c.masters) {
+          if (ref.durationMinutes <= 0) continue;
+          final (String, int)? now = best[ref.masterId];
+          // Strictly shorter wins, so a tie keeps the first in coverage order.
+          if (now == null || ref.durationMinutes < now.$2) {
+            best[ref.masterId] = (ref.masterServiceId, ref.durationMinutes);
+          }
+        }
+      }
+      final Map<String, FreeHoursSalonMaster> out =
+          <String, FreeHoursSalonMaster>{};
+      for (final api.SalonBookingSlugMasterItem m in info.masters) {
+        final String id = m.masterId.toString();
+        final (String, int)? shortest = best[id];
+        if (shortest == null) continue;
+        out[id] = FreeHoursSalonMaster(
+          masterId: id,
+          name: m.name,
+          serviceId: shortest.$1,
+        );
+      }
+      return Map<String, FreeHoursSalonMaster>.unmodifiable(out);
+    } on DioException catch (e, st) {
+      throw _mapDioException(e, 'salonInfo', st);
+    }
+  }
+
+  @override
+  Future<Set<DateTime>> salonBookableDays(
+    String slug,
+    String masterId, {
+    required DateTime from,
+    required DateTime to,
+    required String masterServiceId,
+  }) async {
+    _checkSlug(slug);
+    try {
+      final res = await _salon.bookableDays1(
+        slug: slug,
+        masterId: masterId,
+        from: _date(from),
+        to: _date(to),
+        serviceId: BuiltList<String>(<String>[masterServiceId]),
+      );
+      return _workingDays(res.data);
+    } on DioException catch (e, st) {
+      throw _mapDioException(e, 'salonBookableDays', st);
+    }
+  }
+
+  @override
+  Future<List<String>> salonTimes(
+    String slug,
+    String masterId,
+    DateTime day, {
+    required String masterServiceId,
+  }) async {
+    _checkSlug(slug);
+    try {
+      final res = await _salon.availability1(
+        slug: slug,
+        masterId: masterId,
+        date: _date(day),
+        serviceId: BuiltList<String>(<String>[masterServiceId]),
+      );
+      return _sortedHhmm(res.data);
+    } on DioException catch (e, st) {
+      throw _mapDioException(e, 'salonAvailability', st);
+    }
+  }
+
+  static Set<DateTime> _workingDays(
+    Iterable<api.MasterWorkingDayResponse>? rows,
+  ) {
+    final Set<DateTime> days = <DateTime>{};
+    for (final api.MasterWorkingDayResponse d
+        in rows ?? const <api.MasterWorkingDayResponse>[]) {
+      final api.Date? date = d.date;
+      if (date != null && d.working == true) {
+        days.add(DateTime(date.year, date.month, date.day));
+      }
+    }
+    return days;
+  }
+
+  static List<String> _sortedHhmm(Iterable<api.AvailableSlotResponse>? rows) {
+    final List<DateTime> starts = <DateTime>[
+      for (final api.AvailableSlotResponse s
+          in rows ?? const <api.AvailableSlotResponse>[])
+        ?s.startsAt,
+    ]..sort();
+    return <String>[for (final DateTime t in starts) _hhmm(t)];
   }
 
   static String _hhmm(DateTime instant) {
@@ -177,5 +302,7 @@ final class HttpFreeHoursRepository implements FreeHoursRepository {
 }
 
 @Riverpod(keepAlive: true)
-FreeHoursRepository freeHoursRepository(Ref ref) =>
-    HttpFreeHoursRepository(ref.watch(publicBookingApiProvider));
+FreeHoursRepository freeHoursRepository(Ref ref) => HttpFreeHoursRepository(
+  ref.watch(publicBookingApiProvider),
+  ref.watch(publicSalonBookingApiProvider),
+);

@@ -51,6 +51,8 @@ final List<String> _gatedLocations = <String>[
   RouteNames.ownerMasterServiceEdit('svc-1'),
   // Phase 381 (24.1d) — the «Графік» tab.
   RouteNames.ownerMasterSchedule,
+  // Phase 610 — its «Вільні години» child: same prefix fence, owner only.
+  RouteNames.ownerMasterFreeHours,
   // Phase 383 (24.1f) — the «Записи» tab and its «Архів».
   RouteNames.ownerMasterBookings,
   RouteNames.ownerMasterBookingsArchive,

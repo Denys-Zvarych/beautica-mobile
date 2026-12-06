@@ -38,6 +38,7 @@ import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/core/theme/velvet_text.dart';
 import 'package:beautica_mobile/core/widgets/neumorphic.dart';
 import 'package:beautica_mobile/features/booking_links/domain/booking_link_url.dart';
+import 'package:beautica_mobile/features/schedule/domain/schedule_scope.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/feedback/show_velvet_snack.dart';
@@ -81,7 +82,14 @@ abstract final class FreeHoursKeys {
 }
 
 class FreeHoursScreen extends ConsumerStatefulWidget {
-  const FreeHoursScreen({super.key});
+  /// [scope] `null` = the independent master's own link (unchanged); a salon
+  /// master scope (phase 610) reads the salon link narrowed to that master.
+  /// [backRoute] is where back goes when nothing can be popped; `null` = the
+  /// independent «Графік».
+  const FreeHoursScreen({super.key, this.scope, this.backRoute});
+
+  final ScheduleScope? scope;
+  final String? backRoute;
 
   @override
   ConsumerState<FreeHoursScreen> createState() => _FreeHoursScreenState();
@@ -109,19 +117,19 @@ class _FreeHoursScreenState extends ConsumerState<FreeHoursScreen> {
     // tree builds: listen for the calendar settling, and re-check once after
     // the first frame for a calendar that was already cached.
     _seedSub = ref.listenManual<AsyncValue<FreeHoursCalendar>>(
-      freeHoursCalendarProvider,
+      freeHoursCalendarProvider(scope: widget.scope),
       (_, AsyncValue<FreeHoursCalendar> next) => _seed(next.value),
     );
     // Keep each picked day's times alive for the page: subscribe from a
     // selection-change listener, never from build.
     ref.listenManual<FreeHoursSelection>(
-      freeHoursControllerProvider,
+      freeHoursControllerProvider(scope: widget.scope),
       (_, FreeHoursSelection next) => _keepTimes(next.selected),
       fireImmediately: true,
     );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      _seed(ref.read(freeHoursCalendarProvider).value);
+      _seed(ref.read(freeHoursCalendarProvider(scope: widget.scope)).value);
     });
   }
 
@@ -130,7 +138,7 @@ class _FreeHoursScreenState extends ConsumerState<FreeHoursScreen> {
       _timeSubs.putIfAbsent(
         day,
         () => ref.listenManual<AsyncValue<List<String>>>(
-          freeHoursDayTimesProvider(day),
+          freeHoursDayTimesProvider(day, scope: widget.scope),
           (_, _) {},
         ),
       );
@@ -148,21 +156,28 @@ class _FreeHoursScreenState extends ConsumerState<FreeHoursScreen> {
     super.dispose();
   }
 
+  FreeHoursController get _controller =>
+      ref.read(freeHoursControllerProvider(scope: widget.scope).notifier);
+
+  FreeHoursSelection get _selection =>
+      ref.read(freeHoursControllerProvider(scope: widget.scope));
+
   void _seed(FreeHoursCalendar? calendar) {
     if (calendar == null || !mounted) return;
-    ref.read(freeHoursControllerProvider.notifier).seed(calendar);
+    _controller.seed(calendar);
   }
 
   void _back() {
     if (context.canPop()) {
       context.pop();
     } else {
-      context.go(RouteNames.masterSchedule);
+      context.go(widget.backRoute ?? RouteNames.masterSchedule);
     }
   }
 
   void _retry() {
     ref.invalidate(freeHoursShortestServiceProvider);
+    ref.invalidate(freeHoursSalonMastersProvider);
     ref.invalidate(freeHoursSourceProvider);
     ref.invalidate(freeHoursCalendarProvider);
   }
@@ -179,9 +194,10 @@ class _FreeHoursScreenState extends ConsumerState<FreeHoursScreen> {
       };
 
   void _toggle(AppLocalizations l10n, DateTime day, FreeHoursDayInfo info) {
-    final FreeHoursToggle result = ref
-        .read(freeHoursControllerProvider.notifier)
-        .toggleQuickDay(day, selectable: info.selectable);
+    final FreeHoursToggle result = _controller.toggleQuickDay(
+      day,
+      selectable: info.selectable,
+    );
     if (result == FreeHoursToggle.full) {
       showWarningSnack(context, l10n.freeHoursMaxDaysHint);
     }
@@ -199,11 +215,12 @@ class _FreeHoursScreenState extends ConsumerState<FreeHoursScreen> {
       ),
       // The sheet loads, refreshes and pages its own months (GST-D15).
       builder: (BuildContext context) => FreeHoursDayPickerSheet(
-        initial: <DateTime>{...ref.read(freeHoursControllerProvider).selected},
+        initial: <DateTime>{..._selection.selected},
+        scope: widget.scope,
       ),
     );
     if (picked == null || !mounted) return;
-    ref.read(freeHoursControllerProvider.notifier).setPicked(picked);
+    _controller.setPicked(picked);
   }
 
   /// Three fixed, equal buttons in a plain Row (GST-D15): no scrolling, no
@@ -278,7 +295,7 @@ class _FreeHoursScreenState extends ConsumerState<FreeHoursScreen> {
     final List<FreeHoursCardDay> out = <FreeHoursCardDay>[];
     for (final DateTime day in sel.selected) {
       final AsyncValue<List<String>> times = watcher.watch(
-        freeHoursDayTimesProvider(day),
+        freeHoursDayTimesProvider(day, scope: widget.scope),
       );
       final Object? error = times.error;
       if (error != null && !times.hasValue) throw error;
@@ -304,9 +321,7 @@ class _FreeHoursScreenState extends ConsumerState<FreeHoursScreen> {
 
   Future<void> _share(FreeHoursCalendar calendar) async {
     final AppLocalizations l10n = AppLocalizations.of(context);
-    final FreeHoursController controller = ref.read(
-      freeHoursControllerProvider.notifier,
-    );
+    final FreeHoursController controller = _controller;
     try {
       // A7 / GST-93: every exported time is one the link offers right now.
       final bool changed = await controller.refreshForShare();
@@ -316,14 +331,14 @@ class _FreeHoursScreenState extends ConsumerState<FreeHoursScreen> {
         return;
       }
 
-      final FreeHoursSelection sel = ref.read(freeHoursControllerProvider);
+      final FreeHoursSelection sel = _selection;
       final FreeHoursSource source = await ref.read(
-        freeHoursSourceProvider.future,
+        freeHoursSourceProvider(scope: widget.scope).future,
       );
       final List<FreeHoursCardDay> days = <FreeHoursCardDay>[];
       for (final DateTime day in sel.selected) {
         final List<String> all = await ref.read(
-          freeHoursDayTimesProvider(day).future,
+          freeHoursDayTimesProvider(day, scope: widget.scope).future,
         );
         days.add(
           FreeHoursCardDay(
@@ -350,7 +365,7 @@ class _FreeHoursScreenState extends ConsumerState<FreeHoursScreen> {
       final String caption = l10n.freeHoursCaption(datesLine, url);
 
       final Uint8List png = await renderWidgetToPng(
-        FreeHoursPostCard(days: days),
+        FreeHoursPostCard(days: days, masterName: source.masterName),
         logicalSize: kFreeHoursExportSize,
         pixelRatio: kFreeHoursExportPixelRatio,
         context: context,
@@ -410,7 +425,7 @@ class _FreeHoursScreenState extends ConsumerState<FreeHoursScreen> {
   Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
     final AsyncValue<FreeHoursCalendar> calendarAsync = ref.watch(
-      freeHoursCalendarProvider,
+      freeHoursCalendarProvider(scope: widget.scope),
     );
     final FreeHoursCalendar? calendar = calendarAsync.value;
 
@@ -429,9 +444,9 @@ class _FreeHoursScreenState extends ConsumerState<FreeHoursScreen> {
           child: Consumer(
             builder: (BuildContext context, WidgetRef ref, _) {
               final bool nothingPicked = ref.watch(
-                freeHoursControllerProvider.select(
-                  (FreeHoursSelection s) => s.selected.isEmpty,
-                ),
+                freeHoursControllerProvider(
+                  scope: widget.scope,
+                ).select((FreeHoursSelection s) => s.selected.isEmpty),
               );
               return NeumorphicButton(
                 key: FreeHoursKeys.share,
@@ -498,16 +513,15 @@ class _FreeHoursScreenState extends ConsumerState<FreeHoursScreen> {
         Consumer(
           builder: (BuildContext context, WidgetRef ref, _) {
             final bool anyRemoved = ref.watch(
-              freeHoursControllerProvider.select(
-                (FreeHoursSelection s) => s.anyRemoved,
-              ),
+              freeHoursControllerProvider(
+                scope: widget.scope,
+              ).select((FreeHoursSelection s) => s.anyRemoved),
             );
             if (!anyRemoved) return const SizedBox(height: VelvetSpacing.md);
             return Center(
               child: TextButton.icon(
                 key: FreeHoursKeys.restoreAll,
-                onPressed: () =>
-                    ref.read(freeHoursControllerProvider.notifier).restoreAll(),
+                onPressed: _controller.restoreAll,
                 icon: const Icon(
                   Icons.undo_rounded,
                   size: 16,
@@ -523,9 +537,9 @@ class _FreeHoursScreenState extends ConsumerState<FreeHoursScreen> {
             l10n,
             calendar,
             ref.watch(
-              freeHoursControllerProvider.select(
-                (FreeHoursSelection s) => s.selected,
-              ),
+              freeHoursControllerProvider(
+                scope: widget.scope,
+              ).select((FreeHoursSelection s) => s.selected),
             ),
           ),
         ),
@@ -536,7 +550,9 @@ class _FreeHoursScreenState extends ConsumerState<FreeHoursScreen> {
   Widget _cardSection(AppLocalizations l10n, FreeHoursCalendar calendar) {
     return Consumer(
       builder: (BuildContext context, WidgetRef ref, _) {
-        final FreeHoursSelection sel = ref.watch(freeHoursControllerProvider);
+        final FreeHoursSelection sel = ref.watch(
+          freeHoursControllerProvider(scope: widget.scope),
+        );
         final List<FreeHoursCardDay>? loaded;
         try {
           loaded = _cardDays(ref, l10n, calendar, sel);
@@ -546,7 +562,9 @@ class _FreeHoursScreenState extends ConsumerState<FreeHoursScreen> {
             message: l10n.freeHoursLoadError,
             onRetry: () {
               for (final DateTime d in sel.selected) {
-                ref.invalidate(freeHoursDayTimesProvider(d));
+                ref.invalidate(
+                  freeHoursDayTimesProvider(d, scope: widget.scope),
+                );
               }
             },
           );
@@ -563,9 +581,12 @@ class _FreeHoursScreenState extends ConsumerState<FreeHoursScreen> {
                   key: FreeHoursKeys.card,
                   editing: true,
                   days: days,
-                  onRemoveTime: (DateTime day, String time) => ref
-                      .read(freeHoursControllerProvider.notifier)
-                      .removeTime(day, time),
+                  // The source is already loaded (the calendar awaits it).
+                  masterName: ref
+                      .watch(freeHoursSourceProvider(scope: widget.scope))
+                      .value
+                      ?.masterName,
+                  onRemoveTime: _controller.removeTime,
                 ),
         );
       },
