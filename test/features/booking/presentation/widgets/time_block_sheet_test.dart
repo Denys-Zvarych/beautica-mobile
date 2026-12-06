@@ -1,6 +1,17 @@
 // Phase 612 — the calendar-note sheet: validation, save as Kyiv instants,
 // 409 conflict dialog, delete confirm, read-only mode.
+import 'dart:async';
+
 import 'package:beautica_mobile/core/errors/failures.dart';
+import 'package:beautica_mobile/features/auth/domain/auth_session.dart';
+import 'package:beautica_mobile/features/auth/domain/user.dart';
+import 'package:beautica_mobile/features/auth/domain/user_role.dart';
+import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
+import 'package:beautica_mobile/features/booking/application/time_blocks_week_notifier.dart';
+import 'package:beautica_mobile/shared/widgets/period_range_picker.dart'
+    show periodDayCellKey;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:beautica_mobile/core/time/clock_provider.dart';
 import 'package:beautica_mobile/features/booking/data/time_block_providers.dart';
 import 'package:beautica_mobile/features/booking/data/time_block_repository.dart';
@@ -23,6 +34,10 @@ class _FakeRepo implements TimeBlockRepository {
   final List<String> deleted = <String>[];
   Object? throwOnWrite;
 
+  /// When set, create / update / delete complete only once it does.
+  Completer<void>? gate;
+  int lists = 0;
+
   @override
   Future<TimeBlock> create({
     required String masterId,
@@ -30,6 +45,7 @@ class _FakeRepo implements TimeBlockRepository {
     required DateTime endsAt,
     required String description,
   }) async {
+    await gate?.future;
     if (throwOnWrite case final Object e) throw e;
     saved.add((s: startsAt, e: endsAt, d: description, id: null));
     return TimeBlock(
@@ -48,6 +64,7 @@ class _FakeRepo implements TimeBlockRepository {
     required DateTime endsAt,
     required String description,
   }) async {
+    await gate?.future;
     saved.add((s: startsAt, e: endsAt, d: description, id: id));
     return TimeBlock(
       id: id,
@@ -59,6 +76,8 @@ class _FakeRepo implements TimeBlockRepository {
 
   @override
   Future<void> delete({required String masterId, required String id}) async {
+    await gate?.future;
+    if (throwOnWrite case final Object e) throw e;
     deleted.add(id);
   }
 
@@ -68,34 +87,78 @@ class _FakeRepo implements TimeBlockRepository {
     required DateTime from,
     required DateTime to,
     CancelToken? cancelToken,
-  }) async => const <TimeBlock>[];
+  }) async {
+    lists++;
+    return const <TimeBlock>[];
+  }
 }
+
+class _RoleAuth extends AuthNotifier {
+  _RoleAuth(this.role);
+  final UserRole role;
+
+  @override
+  Future<AuthSession> build() async => AuthSession.authenticated(
+    user: User(
+      id: 'u1',
+      email: 'u1@beautica.ua',
+      role: role,
+      firstName: 'Оля',
+      lastName: 'Коваль',
+    ),
+    accessToken: 't',
+  );
+}
+
+bool? _result;
+bool _closed = false;
 
 Future<_FakeRepo> _open(
   WidgetTester tester, {
   TimeBlock? existing,
   bool readOnly = false,
   _FakeRepo? repo,
+  UserRole? role,
+  bool routed = false,
 }) async {
+  _result = null;
+  _closed = false;
   final _FakeRepo r = repo ?? _FakeRepo();
-  await tester.pumpApp(
-    Builder(
-      builder: (BuildContext context) => TextButton(
-        key: const Key('open'),
-        onPressed: () => showTimeBlockSheet(
+  final Widget home = Builder(
+    builder: (BuildContext context) => TextButton(
+      key: const Key('open'),
+      onPressed: () async {
+        _result = await showTimeBlockSheet(
           context,
           masterId: 'm1',
           existing: existing,
           readOnly: readOnly,
-        ),
-        child: const Text('open'),
-      ),
+        );
+        _closed = true;
+      },
+      child: const Text('open'),
     ),
-    overrides: <Object>[
-      timeBlockRepositoryProvider.overrideWithValue(r),
-      clockProvider.overrideWithValue(() => _now),
-    ],
   );
+  final List<Object> overrides = <Object>[
+    timeBlockRepositoryProvider.overrideWithValue(r),
+    clockProvider.overrideWithValue(() => _now),
+    if (role != null) authProvider.overrideWith(() => _RoleAuth(role)),
+  ];
+  if (routed) {
+    await tester.pumpRoutedApp(
+      GoRouter(
+        routes: <RouteBase>[
+          GoRoute(
+            path: '/',
+            builder: (_, _) => Scaffold(body: home),
+          ),
+        ],
+      ),
+      overrides: overrides,
+    );
+  } else {
+    await tester.pumpApp(home, overrides: overrides);
+  }
   await tester.tap(find.byKey(const Key('open')));
   await tester.pumpAndSettle();
   return r;
@@ -356,5 +419,152 @@ void main() {
     expect(find.text('Лікар'), findsOneWidget);
     expect(find.byKey(TimeBlockSheet.saveKey), findsNothing);
     expect(find.byKey(TimeBlockSheet.deleteKey), findsNothing);
+  });
+
+  testWidgets(
+    'a slow create: the sheet closes with true and the week refetches',
+    (WidgetTester tester) async {
+      final _FakeRepo repo = _FakeRepo()..gate = Completer<void>();
+      await _open(tester, repo: repo);
+      final ProviderContainer container = ProviderScope.containerOf(
+        tester.element(find.byKey(const Key('open'))),
+      );
+      // The week the master is looking at: watched, so a write must refetch it.
+      final ProviderSubscription<AsyncValue<List<TimeBlock>>> sub = container
+          .listen(
+            timeBlocksWeekProvider('m1', DateTime(2026, 11, 9)),
+            (_, _) {},
+          );
+      addTearDown(sub.close);
+      await tester.pump();
+      await tester.pump();
+      final int listsBefore = repo.lists;
+
+      await tester.enterText(
+        find.byKey(TimeBlockSheet.descriptionKey),
+        'Лікар',
+      );
+      await tester.ensureVisible(find.byKey(TimeBlockSheet.saveKey));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(TimeBlockSheet.saveKey));
+      // The request is in flight; frames pass (the writer is unlistened).
+      for (int i = 0; i < 6; i++) {
+        await tester.pump();
+      }
+      expect(
+        find.byKey(TimeBlockSheet.saveKey),
+        findsOneWidget,
+        reason: 'busy',
+      );
+
+      repo.gate!.complete();
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(TimeBlockSheet.saveKey),
+        findsNothing,
+        reason: 'closed',
+      );
+      expect(_closed, isTrue);
+      expect(_result, isTrue);
+      expect(repo.saved, hasLength(1), reason: 'saved once, no duplicate');
+      expect(repo.lists, greaterThan(listsBefore), reason: 'week invalidated');
+    },
+  );
+
+  testWidgets('a slow delete closes with true too', (
+    WidgetTester tester,
+  ) async {
+    final _FakeRepo repo = _FakeRepo()..gate = Completer<void>();
+    await _open(tester, existing: _existing(), repo: repo);
+    await tester.ensureVisible(find.byKey(TimeBlockSheet.deleteKey));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(TimeBlockSheet.deleteKey));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(TimeBlockSheet.deleteConfirmKey));
+    for (int i = 0; i < 6; i++) {
+      await tester.pump();
+    }
+    repo.gate!.complete();
+    await tester.pumpAndSettle();
+    expect(_result, isTrue);
+    expect(repo.deleted, <String>['b1']);
+  });
+
+  testWidgets(
+    'a non-Failure error on save: generic inline error, sheet stays',
+    (WidgetTester tester) async {
+      await failWith(tester, StateError('boom'), l10n.errUnknown);
+    },
+  );
+
+  testWidgets('a non-Failure error on delete: generic inline error', (
+    WidgetTester tester,
+  ) async {
+    final _FakeRepo repo = _FakeRepo()..throwOnWrite = StateError('boom');
+    await _open(tester, existing: _existing(), repo: repo);
+    await tester.ensureVisible(find.byKey(TimeBlockSheet.deleteKey));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(TimeBlockSheet.deleteKey));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(TimeBlockSheet.deleteConfirmKey));
+    await tester.pumpAndSettle();
+    expect(find.text(l10n.errUnknown), findsOneWidget);
+    expect(find.byKey(TimeBlockSheet.saveKey), findsOneWidget, reason: 'open');
+  });
+
+  testWidgets('picking ONE date + save gives a one-day note', (
+    WidgetTester tester,
+  ) async {
+    final _FakeRepo repo = await _open(tester, routed: true);
+    await tester.tap(find.byKey(TimeBlockSheet.datesKey));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(periodDayCellKey(DateTime(2026, 11, 12))));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('btn-range-picker-save')));
+    await tester.pumpAndSettle();
+    expect(find.text('12.11.2026'), findsOneWidget, reason: 'start == end');
+    await tester.enterText(find.byKey(TimeBlockSheet.descriptionKey), 'Лікар');
+    await _tapSave(tester);
+    // 12 Nov 10:30 Kyiv (UTC+2) → 8:30Z; end same day 11:30 → 9:30Z.
+    // future-date-ok: fixed wire/clipping instant, never compared to the real clock.
+    expect(repo.saved.single.s, DateTime.utc(2026, 11, 12, 8, 30));
+    // future-date-ok: fixed wire/clipping instant, never compared to the real clock.
+    expect(repo.saved.single.e, DateTime.utc(2026, 11, 12, 9, 30));
+  });
+
+  testWidgets('hint: own calendar vs salon staff writing for a master', (
+    WidgetTester tester,
+  ) async {
+    await _open(tester, role: UserRole.independentMaster);
+    expect(find.text(l10n.timeBlockHintOwn), findsOneWidget);
+    expect(find.text(l10n.timeBlockHintStaff), findsNothing);
+  });
+
+  testWidgets('hint: salon owner sees the staff wording', (
+    WidgetTester tester,
+  ) async {
+    await _open(tester, role: UserRole.salonOwner);
+    expect(find.text(l10n.timeBlockHintStaff), findsOneWidget);
+    expect(find.text(l10n.timeBlockHintOwn), findsNothing);
+  });
+
+  testWidgets('hint: salon admin sees the staff wording', (
+    WidgetTester tester,
+  ) async {
+    await _open(tester, role: UserRole.salonAdmin);
+    expect(find.text(l10n.timeBlockHintStaff), findsOneWidget);
+  });
+
+  testWidgets('hint: salon master (read-only own view) sees the own wording', (
+    WidgetTester tester,
+  ) async {
+    await _open(
+      tester,
+      existing: _existing(),
+      readOnly: true,
+      role: UserRole.salonMaster,
+    );
+    expect(find.text(l10n.timeBlockHintOwn), findsOneWidget);
   });
 }

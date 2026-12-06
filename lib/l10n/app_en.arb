@@ -7887,5 +7887,7 @@
   "timeBlockErrDescriptionInvalid": "The description cannot contain control characters",
   "timeBlockErrStartTooEarly": "The note start is too early",
   "timeBlockLimitReached": "The note limit is reached. Delete old notes to add a new one",
-  "timeBlockTooManyRequests": "Too many changes in a row. Try again in a minute"
+  "timeBlockTooManyRequests": "Too many changes in a row. Try again in a minute",
+  "timeBlockHintOwn": "Only you can see this note. Clients can't book you during this time.",
+  "timeBlockHintStaff": "Only the master and salon staff can see this note. Clients can't book this master during this time."
 }

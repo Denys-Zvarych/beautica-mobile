@@ -1,5 +1,6 @@
 // Phase 612 — calendar notes in the week grid: a multi-day note draws a band on
-// each covered day, clipped to the shown hours, never widening them; tap opens
+// each covered day, clipped to the shown hours; a note outside the hours
+// widens them (SCH-D18); tap opens
 // the note; «Графік» data is untouched.
 import 'package:beautica_mobile/features/booking/domain/booking.dart';
 import 'package:beautica_mobile/features/booking/domain/bookings_day_state.dart'
@@ -147,13 +148,36 @@ void main() {
     );
   });
 
-  test('model: notes never widen the shared hour window (SCH-39)', () {
-    final WeekGridWindow plain = weekGridWindow(_days(const <TimeBlock>[]));
-    final WeekGridWindow noted = weekGridWindow(
-      _days(<TimeBlock>[_note('w', (0, 5, 0), (2, 23, 0))]),
+  test(
+    'model: a note outside the hours widens the shared window (SCH-D18)',
+    () {
+      final WeekGridWindow plain = weekGridWindow(_days(const <TimeBlock>[]));
+      expect(plain, (firstHour: 9, lastHour: 18));
+      expect(
+        weekGridWindow(_days(<TimeBlock>[_note('w', (0, 22, 0), (0, 23, 0))])),
+        (firstHour: 9, lastHour: 23),
+      );
+      expect(
+        weekGridWindow(_days(<TimeBlock>[_note('w', (0, 6, 30), (0, 7, 0))])),
+        (firstHour: 6, lastHour: 18),
+      );
+      // A note already inside the hours, or the day-edge pieces of a multi-day
+      // note that overlap them, never widen.
+      expect(
+        weekGridWindow(_days(<TimeBlock>[threeDay])),
+        plain,
+        reason: 'Mon 10:00 -> Wed 18:00',
+      );
+    },
+  );
+
+  test('model: a multi-day note outside the hours widens both ends', () {
+    // Mon 22:00 -> Tue 08:00: Monday's piece (22-24) and Tuesday's (0-8) are
+    // both outside 09-18, so both ends widen.
+    expect(
+      weekGridWindow(_days(<TimeBlock>[_note('w', (0, 22, 0), (1, 8, 0))])),
+      (firstHour: 0, lastHour: 24),
     );
-    expect(noted, plain);
-    expect(plain, (firstHour: 9, lastHour: 18));
   });
 
   testWidgets('a 3-day note draws a band on each covered visible day', (
@@ -177,11 +201,16 @@ void main() {
     expect(find.text('Відпустка'), findsNWidgets(3));
   });
 
-  testWidgets('a note outside the shown hours draws nothing', (
+  testWidgets('a note outside the working hours is still drawn', (
     WidgetTester tester,
   ) async {
     await _pump(tester, <TimeBlock>[_note('x', (0, 20, 0), (0, 22, 0))]);
-    expect(find.byKey(WeekTimeGrid.noteKey(0, 'x')), findsNothing);
+    expect(find.byKey(WeekTimeGrid.noteKey(0, 'x')), findsOneWidget);
+    // 20:00-22:00 = 2 h at the shared hour height.
+    expect(
+      tester.getSize(find.byKey(WeekTimeGrid.noteKey(0, 'x'))).height,
+      2 * _hourH,
+    );
   });
 
   testWidgets('tapping a band hands the note to onNoteTap', (

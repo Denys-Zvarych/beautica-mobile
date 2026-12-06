@@ -25,6 +25,8 @@ import 'package:beautica_mobile/core/theme/brand_colors.dart';
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/core/theme/velvet_text.dart';
 import 'package:beautica_mobile/core/time/clock_provider.dart';
+import 'package:beautica_mobile/features/auth/domain/user_role.dart';
+import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
 import 'package:beautica_mobile/core/widgets/neumorphic.dart';
 import 'package:beautica_mobile/features/schedule/presentation/widgets/interval_editor.dart'
     show TimeWell;
@@ -78,6 +80,7 @@ class TimeBlockSheet extends ConsumerStatefulWidget {
   final bool readOnly;
 
   static const Key descriptionKey = Key('time-block-description');
+  static const Key hintKey = Key('time-block-hint');
   static const Key datesKey = Key('time-block-dates');
   static const Key startKey = Key('time-block-start');
   static const Key endKey = Key('time-block-end');
@@ -156,6 +159,8 @@ class _TimeBlockSheetState extends ConsumerState<TimeBlockSheet> {
       lastSelectableDay: kyivAddDays(today, kTimeBlockMaxDaysAhead),
       monthCount: 26,
       initialRange: DateTimeRange(start: _startDay, end: _endDay),
+      // One picked day + «Зберегти» = a one-day note.
+      allowSingleDay: true,
       // The raw INSTANT source — the picker derives its Kyiv day itself.
       clock: clock,
       strings: PeriodRangePickerStrings(
@@ -262,7 +267,20 @@ class _TimeBlockSheetState extends ConsumerState<TimeBlockSheet> {
       if (!mounted) return;
       // The sheet stays open with everything the user typed.
       setState(() => _applyFailure(f));
+    } catch (e) {
+      _onUnexpected('save', e);
     }
+  }
+
+  /// Any non-[Failure] error: logged by type only (the text could carry the
+  /// user's description), shown as a generic inline message, sheet stays open.
+  void _onUnexpected(String op, Object e) {
+    log('$op failed unexpectedly: ${e.runtimeType}', name: _tag, level: 1000);
+    if (!mounted) return;
+    setState(() {
+      _formError = null;
+      _failureText = AppLocalizations.of(context).errUnknown;
+    });
   }
 
   /// Maps a server failure onto the sheet: field errors onto their fields,
@@ -326,6 +344,8 @@ class _TimeBlockSheetState extends ConsumerState<TimeBlockSheet> {
       log('delete failed: ${f.runtimeType}', name: _tag, level: 900);
       if (!mounted) return;
       setState(() => _applyFailure(f));
+    } catch (e) {
+      _onUnexpected('delete', e);
     }
   }
 
@@ -376,6 +396,11 @@ class _TimeBlockSheetState extends ConsumerState<TimeBlockSheet> {
         ? _failureText
         : _errorText(l10n, _formError!);
     final bool sameDay = _startDay == _endDay;
+    final UserRole? role = ref.watch(
+      authProvider.select(authUserRoleSettledOrNull),
+    );
+    final bool forStaffView =
+        role == UserRole.salonOwner || role == UserRole.salonAdmin;
     return Padding(
       // Rides above the keyboard (showVelvetSheet isScrollControlled: true).
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
@@ -389,6 +414,11 @@ class _TimeBlockSheetState extends ConsumerState<TimeBlockSheet> {
               : l10n.timeBlockSheetTitleEdit,
           dismissOnOverscroll: true,
           children: <Widget>[
+            Text(
+              forStaffView ? l10n.timeBlockHintStaff : l10n.timeBlockHintOwn,
+              key: TimeBlockSheet.hintKey,
+              style: VelvetText.discCaptionMuted,
+            ),
             NeumorphicTextField(
               key: TimeBlockSheet.descriptionKey,
               label: l10n.timeBlockDescriptionLabel,

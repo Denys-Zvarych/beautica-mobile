@@ -1731,10 +1731,37 @@ class _BookingsTimelineGridState extends State<BookingsTimelineGrid> {
     // the day an incoming booking sits. See [_kMaxEndMinute]'s doc for why
     // this bound lives here and not in the (later, conditional) caller-side
     // filter.
-    _firstMinute =
+    // Phase 612 — a master's note outside the shown hours widens the window
+    // like a booking outside it does ([widenForNotes], SCH-D18): the master
+    // must see every note they wrote.
+    int firstBase =
         (schedFirst ??
                 (startMinutes.isEmpty ? 0 : startMinutes.reduce(math.min)))
             .clamp(0, BookingsTimelineGrid._kDayMinutes);
+    int notesEnd = 0;
+    final Iterable<TimeBlockSpan> noteSpans =
+        (widget.columns ?? const <TimelineBoardColumn>[]).expand(
+          (TimelineBoardColumn c) => c.notes,
+        );
+    if (noteSpans.isNotEmpty) {
+      final (int, int) widened = widenForNotes((
+        firstBase,
+        math.max(
+          schedWindowEnd ?? firstBase,
+          // Legacy path (no schedule window): the shown end is the bookings'
+          // latest end, so a continued note piece overlapping it is visible
+          // and widens nothing — same as the windowed path.
+          <int>[
+            firstBase + 60,
+            for (int i = 0; i < bookings.length; i++)
+              startMinutes[i] + bookings[i].durationMinutes,
+          ].reduce(math.max),
+        ),
+      ), noteSpans);
+      firstBase = widened.$1.clamp(0, BookingsTimelineGrid._kDayMinutes);
+      notesEnd = widened.$2;
+    }
+    _firstMinute = firstBase;
     final int lastMinuteCandidate = bookings.isEmpty
         ? _firstMinute + 60
         : <int>[
@@ -1746,9 +1773,12 @@ class _BookingsTimelineGridState extends State<BookingsTimelineGrid> {
     // "the ONE widening this feature performs". Legacy path (schedWindowEnd
     // null) is unaffected: `lastMinuteCandidate` alone, same as before this
     // feature.
-    final int lastMinuteBase = schedWindowEnd == null
-        ? lastMinuteCandidate
-        : math.max(schedWindowEnd, lastMinuteCandidate);
+    final int lastMinuteBase = math.max(
+      schedWindowEnd == null
+          ? lastMinuteCandidate
+          : math.max(schedWindowEnd, lastMinuteCandidate),
+      notesEnd,
+    );
     // Floor: the grid is never shorter than one hour, whatever the data says.
     // CEILING: nor longer than [_kMaxEndMinute] — so `lastHour - firstHour`
     // (and therefore the ruler's per-hour row count, `build`'s

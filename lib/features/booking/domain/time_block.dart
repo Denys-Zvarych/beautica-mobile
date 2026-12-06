@@ -88,6 +88,28 @@ TimeBlockSpan? clipTimeBlockToDay(TimeBlock block, DateTime day) {
   return (block: block, startMinute: s, endMinute: e);
 }
 
+/// Widens [bounds] (`(startMin, endMin)` minutes since the Kyiv midnight) so
+/// every note of [spans] can be SEEN — the master must see every note they
+/// wrote (SCH-D18), the same promise bookings outside the hours get.
+///
+/// A note that already shows inside [bounds] is left alone, and so is a
+/// day-edge piece of a multi-day note (it starts at 00:00 or ends at 24:00)
+/// that overlaps [bounds]: its far end is another day's business. Otherwise
+/// the start floors to the 30-minute cell and the end stays exact (same rule
+/// as `widenForBookings`).
+(int, int) widenForNotes((int, int) bounds, Iterable<TimeBlockSpan> spans) {
+  int start = bounds.$1;
+  int end = bounds.$2;
+  for (final TimeBlockSpan n in spans) {
+    final bool continued = n.startMinute == 0 || n.endMinute == kMinutesPerDay;
+    final bool overlaps = n.startMinute < end && n.endMinute > start;
+    if (continued && overlaps) continue;
+    if (n.startMinute < start) start = (n.startMinute ~/ 30) * 30;
+    if (n.endMinute > end) end = n.endMinute;
+  }
+  return (start, end);
+}
+
 /// The notes of [blocks] touching [day], clipped, start-ascending.
 List<TimeBlockSpan> timeBlockSpansOn(List<TimeBlock> blocks, DateTime day) {
   final List<TimeBlockSpan> out = <TimeBlockSpan>[];

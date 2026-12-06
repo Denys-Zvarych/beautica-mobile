@@ -49,9 +49,9 @@ abstract class WeekDayModel with _$WeekDayModel {
     required List<int> startMinutes,
 
     /// Phase 612 — the master's calendar notes clipped to this Kyiv day,
-    /// start-ascending. Empty by default (every pre-612 caller). They NEVER
-    /// feed [weekGridWindow]: a note is clipped to the shown hours, it does
-    /// not widen them (SCH-39).
+    /// start-ascending. Empty by default (every pre-612 caller). A note
+    /// outside the hours widens [weekGridWindow] like a booking does, so the
+    /// master always sees every note they wrote (SCH-D18).
     @Default(<TimeBlockSpan>[]) List<TimeBlockSpan> notes,
   }) = _WeekDayModel;
 
@@ -154,6 +154,23 @@ WeekGridWindow weekGridWindow(List<WeekDayModel> days) {
   }
   if (lo != none && hi != none) {
     (lo, hi) = widenForBookings((lo, hi), spans);
+  }
+  // A note outside the window widens it too ([widenForNotes]); with nothing
+  // else shown the notes widen the default window.
+  final Iterable<TimeBlockSpan> notes = days.expand(
+    (WeekDayModel d) => d.notes,
+  );
+  if (notes.isNotEmpty) {
+    final bool empty = lo == none || hi == none;
+    (lo, hi) = widenForNotes(
+      empty
+          ? (
+              kEmptyWeekGridWindow.firstHour * 60,
+              kEmptyWeekGridWindow.lastHour * 60,
+            )
+          : (lo, hi),
+      notes,
+    );
   }
   if (lo == none || hi == none) return kEmptyWeekGridWindow;
   final int firstHour = lo.clamp(0, 48 * 60) ~/ 60;

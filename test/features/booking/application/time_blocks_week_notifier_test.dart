@@ -3,6 +3,8 @@
 //
 // Run under BOTH `TZ=UTC` and `TZ=Europe/Kyiv`: the window is Kyiv midnights.
 
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -50,6 +52,9 @@ class _FakeRepo implements TimeBlockRepository {
   final List<String> writes = <String>[];
   Object? listError;
   Object? writeError;
+
+  /// When set, create / update / delete complete only once it does.
+  Completer<void>? gate;
   List<TimeBlock> served = <TimeBlock>[];
 
   @override
@@ -75,6 +80,7 @@ class _FakeRepo implements TimeBlockRepository {
     required DateTime endsAt,
     required String description,
   }) async {
+    await gate?.future;
     final Object? err = writeError;
     if (err != null) throw err;
     writes.add('create:$masterId');
@@ -89,6 +95,7 @@ class _FakeRepo implements TimeBlockRepository {
     required DateTime endsAt,
     required String description,
   }) async {
+    await gate?.future;
     final Object? err = writeError;
     if (err != null) throw err;
     writes.add('update:$masterId:$id');
@@ -97,6 +104,7 @@ class _FakeRepo implements TimeBlockRepository {
 
   @override
   Future<void> delete({required String masterId, required String id}) async {
+    await gate?.future;
     final Object? err = writeError;
     if (err != null) throw err;
     writes.add('delete:$masterId:$id');
@@ -324,6 +332,38 @@ void main() {
       expect(r.repo.lists, hasLength(2));
       expect(after.single.id, 'n1');
     });
+
+    test(
+      'the writer survives an async create: invalidate after the await',
+      () async {
+        final r = await _boot();
+        final sub = r.c.listen(
+          timeBlocksWeekProvider('m-1', _monday(0)),
+          (_, _) {},
+        );
+        addTearDown(sub.close);
+        await _visit(r.c, 'm-1', _monday(0));
+        r.repo.gate = Completer<void>();
+
+        // Nobody listens to the writer, exactly as in the sheet (`ref.read`).
+        final Future<void> pending = r.c
+            .read(timeBlockWriterProvider.notifier)
+            .save(masterId: 'm-1', startsAt: s, endsAt: e, description: 'x');
+        // Let an auto-dispose of an unlistened provider run, if it would.
+        for (int i = 0; i < 5; i++) {
+          await Future<void>.delayed(Duration.zero);
+        }
+        r.repo.gate!.complete();
+
+        await pending; // UnmountedRefException without keepAlive.
+        await _visit(r.c, 'm-1', _monday(0));
+        expect(
+          r.repo.lists,
+          hasLength(2),
+          reason: 'week refetched after write',
+        );
+      },
+    );
 
     test('a failed write throws, and refetches nothing', () async {
       final r = await _boot();

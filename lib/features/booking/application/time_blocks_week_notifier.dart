@@ -78,7 +78,11 @@ Future<List<TimeBlock>> timeBlocksWeek(
 
 /// Create / edit / delete of a note. Throws a `Failure`, or a
 /// [TimeBlockConflictException] on 409 (nothing was saved).
-@riverpod
+///
+/// `keepAlive`: the sheet only `ref.read`s the notifier and awaits it, so an
+/// auto-disposed writer would be unmounted mid-request and
+/// [invalidateAfterTimeBlockWrite] would throw after a successful save.
+@Riverpod(keepAlive: true)
 class TimeBlockWriter extends _$TimeBlockWriter {
   @override
   void build() {}

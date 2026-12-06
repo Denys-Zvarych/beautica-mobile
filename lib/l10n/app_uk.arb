@@ -8128,5 +8128,9 @@
   "timeBlockLimitReached": "Досягнуто ліміт нотаток. Видаліть застарілі, щоб додати нову",
   "@timeBlockLimitReached": {"description": "Phase 612 / SCH-D19 — 409 TIME_BLOCK_LIMIT_REACHED (500 future notes)."},
   "timeBlockTooManyRequests": "Забагато змін поспіль. Спробуйте за хвилину",
-  "@timeBlockTooManyRequests": {"description": "Phase 612 / SCH-D19 — 429 on note writes."}
+  "@timeBlockTooManyRequests": {"description": "Phase 612 / SCH-D19 — 429 on note writes."},
+  "timeBlockHintOwn": "Цю нотатку бачите лише ви. На цей час записатися до вас неможливо.",
+  "@timeBlockHintOwn": {"description": "Phase 612 — note sheet helper: own calendar (independent / salon master)."},
+  "timeBlockHintStaff": "Нотатку бачать лише майстер і адміністрація салону. На цей час запис до майстра недоступний.",
+  "@timeBlockHintStaff": {"description": "Phase 612 — note sheet helper: salon owner / admin writing for a master."}
 }

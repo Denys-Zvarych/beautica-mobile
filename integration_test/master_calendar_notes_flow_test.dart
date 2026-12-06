@@ -13,6 +13,8 @@
 // shape is pinned by `test/features/booking/data/time_block_repository_test`.
 // Every finder is a Key — no localised copy. Settled end states only.
 
+import 'dart:async';
+
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/features/booking/data/time_block_providers.dart';
 import 'package:beautica_mobile/features/booking/data/time_block_repository.dart';
@@ -20,7 +22,11 @@ import 'package:beautica_mobile/features/booking/domain/time_block.dart';
 import 'package:beautica_mobile/features/booking/presentation/master_bookings_screen.dart';
 import 'package:beautica_mobile/features/booking/presentation/widgets/booking_add_chooser.dart';
 import 'package:beautica_mobile/features/booking/presentation/widgets/time_block_sheet.dart';
+import 'package:beautica_mobile/features/booking/presentation/widgets/week_nav_bar.dart';
 import 'package:beautica_mobile/features/booking/presentation/widgets/week_time_grid.dart';
+import 'package:beautica_mobile/features/salon/presentation/salon_bookings_screen.dart';
+import 'package:beautica_mobile/routing/route_names.dart';
+import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/shared/time/kyiv_day.dart';
 import 'package:beautica_mobile/shared/time/time_zones.dart';
 import 'package:beautica_mobile/shared/widgets/period_range_picker.dart';
@@ -32,6 +38,7 @@ import 'package:network_image_mock/network_image_mock.dart';
 
 import '../test/helpers/overflow_guard.dart';
 import 'support/app_harness.dart';
+import 'support/kyiv_wall_clock.dart';
 import 'support/week_grid_driver.dart';
 
 const Key _addKey = Key('master-bookings-add');
@@ -40,10 +47,18 @@ const Key _addKey = Key('master-bookings-add');
 class _FakeTimeBlocks implements TimeBlockRepository {
   final List<TimeBlock> items = <TimeBlock>[];
   Object? failNextWrite;
+
+  /// When set, [create] parks on it — a real network round trip, so the
+  /// sheet's `await` is pending across frames.
+  Completer<void>? createGate;
   int creates = 0;
   int updates = 0;
   int deletes = 0;
   int _seq = 0;
+
+  /// Note id → master id it was written for (an unmapped note, e.g. a bare
+  /// seed, answers for every master).
+  final Map<String, String> ownerOf = <String, String>{};
 
   void _maybeFail() {
     final Object? e = failNextWrite;
@@ -61,7 +76,10 @@ class _FakeTimeBlocks implements TimeBlockRepository {
     CancelToken? cancelToken,
   }) async => <TimeBlock>[
     for (final TimeBlock b in items)
-      if (b.startsAt.isBefore(to) && b.endsAt.isAfter(from)) b,
+      if (b.startsAt.isBefore(to) &&
+          b.endsAt.isAfter(from) &&
+          (ownerOf[b.id] ?? masterId) == masterId)
+        b,
   ];
 
   @override
@@ -72,6 +90,8 @@ class _FakeTimeBlocks implements TimeBlockRepository {
     required String description,
   }) async {
     _maybeFail();
+    final Completer<void>? gate = createGate;
+    if (gate != null) await gate.future;
     creates++;
     final TimeBlock b = TimeBlock(
       id: 'note-${++_seq}',
@@ -80,6 +100,7 @@ class _FakeTimeBlocks implements TimeBlockRepository {
       description: description,
     );
     items.add(b);
+    ownerOf[b.id] = masterId;
     return b;
   }
 
@@ -398,5 +419,227 @@ void main() {
       });
     },
     timeout: const Timeout(Duration(seconds: 60)),
+  );
+
+  testWidgets(
+    'async create of a note OUTSIDE working hours, ONE date tap: the sheet '
+    'closes, the calendar refreshes and the grid widens to show the band',
+    (tester) async {
+      await mockNetworkImagesFor(() async {
+        final fb = FakeBackend()..currentRole = UserRole.independentMaster;
+        final notes = _FakeTimeBlocks();
+        await _openBookings(tester, fb, notes, UserRole.independentMaster);
+        final DateTime today = kyivToday(() => kFixedNow);
+        final DateTime day = kyivAddDays(today, 1);
+        // Hours 09:00-12:00 only: the default 16:30-17:30 note is outside.
+        final DateTime monday = kyivWeekStart(today);
+        fb.seedEffectiveSchedule(<Map<String, dynamic>>[
+          for (int i = 0; i < 14; i++)
+            FakeBackend.seedEffectiveScheduleDay(
+              kyivAddDays(monday, i),
+              intervals: const <(String, String)>[('09:00:00', '12:00:00')],
+            ),
+        ]);
+
+        await _openNoteSheetFromPlus(tester);
+        final AppLocalizations l10n = AppLocalizations.of(
+          tester.element(find.byKey(TimeBlockSheet.hintKey)),
+        );
+        expect(
+          tester.widget<Text>(find.byKey(TimeBlockSheet.hintKey)).data,
+          l10n.timeBlockHintOwn,
+          reason: 'the own-calendar hint is shown for an independent master',
+        );
+        await _typeDescription(tester, 'Лікар');
+
+        // SINGLE date tap + «Зберегти» (SCH-D20) — no second tap.
+        await tester.ensureVisible(find.byKey(TimeBlockSheet.datesKey));
+        await AppHarness.settle(tester);
+        await tester.tap(find.byKey(TimeBlockSheet.datesKey));
+        await AppHarness.settle(tester);
+        await tester.tap(find.byKey(periodDayCellKey(day)));
+        await tester.pump();
+        await tester.tap(find.byKey(const Key('btn-range-picker-save')));
+        await AppHarness.settle(tester);
+        expect(find.byType(PeriodRangePicker), findsNothing);
+
+        // The create is in flight: nothing saved, sheet still up.
+        final Completer<void> gate = Completer<void>();
+        notes.createGate = gate;
+        await tester.ensureVisible(find.byKey(TimeBlockSheet.saveKey));
+        await AppHarness.settle(tester);
+        await tester.tap(find.byKey(TimeBlockSheet.saveKey));
+        await tester.pump();
+        await tester.pump();
+        expect(notes.creates, 0);
+        expect(find.byKey(TimeBlockSheet.saveKey), findsOneWidget);
+
+        gate.complete(); // the response arrives
+        await AppHarness.settle(tester);
+
+        expect(notes.creates, 1);
+        expect(
+          find.byKey(TimeBlockSheet.saveKey),
+          findsNothing,
+          reason: 'a successful async save closes the sheet',
+        );
+        final TimeBlock made = notes.items.single;
+        expect(kyivDayOf(made.startsAt), day);
+        expect(kyivDayOf(made.endsAt), day, reason: 'one-day note');
+
+        await selectWeekDay(tester, day, settle: AppHarness.settle);
+        final Finder band = find.byKey(
+          WeekTimeGrid.noteKey(
+            kyivDaysBetween(kyivWeekStart(day), day),
+            made.id,
+          ),
+        );
+        await AppHarness.pumpUntilFound(tester, band);
+        expect(band, findsOneWidget, reason: 'window widened to the note');
+
+        // «День» and «3 дні» draw the same outside-hours band (SCH-D18).
+        await tester.tap(find.byKey(ViewModeToggle.dayKey));
+        await AppHarness.settle(tester);
+        await AppHarness.pumpUntilFound(tester, band);
+        expect(band, findsOneWidget, reason: 'day view draws the note');
+        await tester.tap(find.byKey(ViewModeToggle.threeDaysKey));
+        await AppHarness.settle(tester);
+        await AppHarness.pumpUntilFound(tester, band);
+        expect(band, findsOneWidget, reason: '3-day view draws the note');
+      });
+    },
+    timeout: const Timeout(Duration(seconds: 90)),
+  );
+
+  testWidgets(
+    'SALON_OWNER: writes a note on the own master row (staff hint, saved), '
+    'and on the salon board a master\'s note OUTSIDE the salon window widens '
+    'it, is drawn in THAT master\'s column and edits with the staff hint',
+    (tester) async {
+      await mockNetworkImagesFor(() async {
+        final fb =
+            FakeBackend(
+                masterRowId: 'master-row-owner-612',
+                masterSalonId: FakeBackend.kOwnerSalonId,
+                wireOwnRowServices: true,
+                wireOwnRowSchedule: true,
+              )
+              ..currentRole = UserRole.salonOwner
+              ..hasMasterProfile = true;
+        fb.ownRowWeeklySchedule.add(<String, dynamic>{
+          'id': 'own-weekly-1',
+          'validFrom': '2026-01-01',
+          'validTo': null,
+          'days': <Map<String, dynamic>>[
+            for (int dow = 1; dow <= 7; dow++)
+              <String, dynamic>{
+                'dayOfWeek': dow,
+                'intervals': <Map<String, dynamic>>[
+                  <String, dynamic>{'startTime': '09:00', 'endTime': '12:00'},
+                ],
+              },
+          ],
+        });
+        fb
+          ..seedManyBookingsDataset(<Map<String, dynamic>>[])
+          ..ownerMasterRowBookingIds = <String>{};
+        final notes = _FakeTimeBlocks();
+        final GoRouter router = await AppHarness.boot(
+          tester,
+          fb,
+          extraOverrides: <Object>[
+            timeBlockRepositoryProvider.overrideWithValue(notes),
+          ],
+        );
+        final DateTime today = kyivToday(() => kFixedNow);
+        final DateTime monday = kyivWeekStart(today);
+        // Hours 09:00-12:00 everywhere: a 16:30 note is outside them.
+        fb.seedEffectiveSchedule(<Map<String, dynamic>>[
+          for (int i = 0; i < 7; i++)
+            FakeBackend.seedEffectiveScheduleDay(
+              kyivAddDays(monday, i),
+              intervals: const <(String, String)>[('09:00:00', '12:00:00')],
+            ),
+        ]);
+        await AppHarness.loginAs(tester, fb, UserRole.salonOwner);
+        await AppHarness.settle(tester);
+
+        // ── write on the owner's own master row (week view) ───────────────
+        // Master mode: the salon shell's «Профіль», then «Записи».
+        await AppHarness.tapVisible(
+          tester,
+          find.byKey(const Key('salon-nav-tile-4')),
+        );
+        await AppHarness.settle(tester);
+        await AppHarness.tapVisible(
+          tester,
+          find.byKey(const Key('master-nav-tile-1')),
+        );
+        await AppHarness.settle(tester);
+        AppHarness.expectLocation(router, RouteNames.ownerMasterBookings);
+        await AppHarness.pumpUntilFound(tester, find.byType(WeekTimeGrid));
+        await _openNoteSheetFromPlus(tester);
+        final AppLocalizations l10n = AppLocalizations.of(
+          tester.element(find.byKey(TimeBlockSheet.hintKey)),
+        );
+        expect(
+          tester.widget<Text>(find.byKey(TimeBlockSheet.hintKey)).data,
+          l10n.timeBlockHintStaff,
+          reason: 'a salon owner sees the staff hint',
+        );
+        await _typeDescription(tester, 'Інвентар');
+        await _tapSave(tester);
+        expect(notes.creates, 1);
+        expect(find.byKey(TimeBlockSheet.saveKey), findsNothing);
+        await AppHarness.pumpUntilFound(tester, _anyBand());
+        expect(_anyBand(), findsOneWidget, reason: 'outside-hours band drawn');
+
+        // ── the salon board: a roster master's outside-hours note ─────────
+        const String masterId = 'master-aaa';
+        final TimeBlock seeded = TimeBlock(
+          id: 'board-note-1',
+          startsAt: kyivWallClockUtc(today, 16, 30),
+          endsAt: kyivWallClockUtc(today, 17, 30),
+          description: 'Борд',
+        );
+        notes.items.add(seeded);
+        notes.ownerOf[seeded.id] = masterId;
+        router.go(RouteNames.salonShell(FakeBackend.kOwnerSalonId));
+        await AppHarness.settle(tester);
+        await AppHarness.tapVisible(
+          tester,
+          find.byKey(const Key('salon-nav-tile-1')),
+        );
+        await AppHarness.pumpUntilFound(
+          tester,
+          find.byType(SalonBookingsScreen),
+        );
+        final Finder boardNote = find.byWidgetPredicate(
+          (Widget w) =>
+              w.key is ValueKey<String> &&
+              (w.key! as ValueKey<String>).value.startsWith('timeline-note-') &&
+              (w.key! as ValueKey<String>).value.endsWith('-${seeded.id}'),
+        );
+        await AppHarness.pumpUntilFound(tester, boardNote);
+        expect(
+          boardNote,
+          findsOneWidget,
+          reason: 'drawn once: in the column of the master it belongs to',
+        );
+
+        await AppHarness.tapVisible(tester, boardNote);
+        await AppHarness.settle(tester);
+        expect(
+          tester.widget<Text>(find.byKey(TimeBlockSheet.hintKey)).data,
+          l10n.timeBlockHintStaff,
+        );
+        await _typeDescription(tester, 'Борд 2');
+        await _tapSave(tester);
+        expect(notes.updates, 1);
+        expect(notes.items.last.description, 'Борд 2');
+        expect(find.byKey(TimeBlockSheet.saveKey), findsNothing);
+      });
+    },
+    timeout: const Timeout(Duration(seconds: 120)),
   );
 }
