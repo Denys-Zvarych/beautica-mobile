@@ -35,6 +35,8 @@ import 'package:beautica_mobile/features/schedule/presentation/master_schedule_s
 import 'package:beautica_mobile/l10n/app_localizations_uk.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/formatters/api_date.dart';
+import 'package:beautica_mobile/shared/formatters/uk_calendar.dart';
+import 'package:flutter/widgets.dart' show Key;
 import 'package:flutter_test/flutter_test.dart';
 
 import '../test/helpers/pump_app.dart' show TapCalendarDay;
@@ -116,6 +118,25 @@ Future<void> _openFreeHours(WidgetTester tester, GoRouter router) async {
   await AppHarness.settle(tester);
   AppHarness.expectLocation(router, RouteNames.scheduleFreeHours);
   expect(find.byType(FreeHoursScreen), findsOneWidget);
+}
+
+/// Pages the «Інший день» sheet forward to [day]'s month (settled end states
+/// only — one fling per month).
+Future<void> _sheetToMonthOf(
+  WidgetTester tester,
+  DateTime day, {
+  required DateTime from,
+}) async {
+  final int months = (day.year - from.year) * 12 + day.month - from.month;
+  for (int i = 0; i < months; i++) {
+    // A drag past half a page (not a fling): the settled page is what counts,
+    // whatever the device's clock does to a fling's velocity.
+    await tester.drag(
+      find.byKey(kFreeHoursSheetPagerKey),
+      const Offset(-500, 0),
+    );
+    await AppHarness.settle(tester);
+  }
 }
 
 /// The off-screen PNG render is real async: poll it with `runAsync`.
@@ -232,6 +253,136 @@ void main() {
       expect(ihdr.getUint32(4), 1350, reason: 'PNG height');
 
       await pumpPastVelvetSnack(tester);
+    });
+  });
+
+  testWidgets('«Інший день» has no month limit: a day past today + 60 '
+      'and one in Feb 2027 both go on the card', (tester) async {
+    await mockNetworkImagesFor(() async {
+      final FakeBackend fb = _backend(<Map<String, dynamic>>[_masterLink()])
+        // «Графік» data: every day works (the template covers Feb 2027 too).
+        ..seedWeeklyTemplateEveryDay('09:00:00', '18:00:00')
+        ..deriveEffectiveScheduleFromWeekly = true;
+      final Directory tmp = Directory.systemTemp.createTempSync('fh_far');
+      addTearDown(() => tmp.deleteSync(recursive: true));
+      final GoRouter router = await _boot(tester, fb, tmp: tmp);
+      await _openFreeHours(tester, router);
+
+      // today + 100 and 2027-02-10: both far past the 60-day web limit, both
+      // on the card with no error (a 400 «too far» from an older backend is
+      // covered by the providers test).
+      final DateTime near = DateTime(
+        _today.year,
+        _today.month,
+        _today.day + 100,
+      );
+      final DateTime far = DateTime(2027, 2, 10);
+
+      await AppHarness.tapVisible(tester, find.byKey(FreeHoursKeys.otherDay));
+      await AppHarness.settle(tester);
+      await _sheetToMonthOf(tester, near, from: _today);
+      await tester.tapCalendarDay(near.day);
+      await _sheetToMonthOf(tester, far, from: near);
+      await tester.pump();
+      await tester.tapCalendarDay(far.day);
+      await tester.pump();
+      await AppHarness.tapVisible(tester, find.byKey(kFreeHoursSheetDoneKey));
+      await AppHarness.settle(tester);
+
+      expect(find.byType(FreeHoursDayPickerSheet), findsNothing);
+      // The near day shows its times; the far day is on the card (dates line)
+      // and the card is not in the error state.
+      expect(find.byKey(freeHoursRemoveTimeKey(near, _t1)), findsOneWidget);
+      expect(
+        find.text(freeHoursDatesLine(<DateTime>[_today, near, far])),
+        findsOneWidget,
+      );
+      expect(find.text(_l10n.freeHoursLoadError), findsNothing);
+    });
+  });
+
+  testWidgets('real-phone bug: the link refuses past today + 60 (400) → '
+      'Feb 2027 shows working days, a pick lands on the card with no times '
+      'and no error; «Сьогодні» still works from there', (tester) async {
+    await mockNetworkImagesFor(() async {
+      final FakeBackend fb = _backend(<Map<String, dynamic>>[_masterLink()])
+        ..seedWeeklyTemplateEveryDay('09:00:00', '18:00:00')
+        ..deriveEffectiveScheduleFromWeekly = true
+        ..publicMaxAheadDays = 60;
+      final Directory tmp = Directory.systemTemp.createTempSync('fh_toofar');
+      addTearDown(() => tmp.deleteSync(recursive: true));
+      final GoRouter router = await _boot(tester, fb, tmp: tmp);
+      await _openFreeHours(tester, router);
+      final DateTime far = DateTime(2027, 2, 10);
+
+      await AppHarness.tapVisible(tester, find.byKey(FreeHoursKeys.otherDay));
+      await AppHarness.settle(tester);
+      await _sheetToMonthOf(tester, far, from: _today);
+      // Working days (from «Графік»), not days off, and no month spinner.
+      expect(find.byKey(kFreeHoursSheetMonthLoadingKey), findsNothing);
+      await tester.tapCalendarDay(far.day);
+      await tester.pump();
+      await AppHarness.tapVisible(tester, find.byKey(kFreeHoursSheetDoneKey));
+      await AppHarness.settle(tester);
+
+      expect(find.byType(FreeHoursDayPickerSheet), findsNothing);
+      // On the card (dates line), no times, no error; today keeps its times.
+      expect(
+        find.text(freeHoursDatesLine(<DateTime>[_today, far])),
+        findsOneWidget,
+      );
+      expect(find.byKey(freeHoursRemoveTimeKey(far, _t1)), findsNothing);
+      expect(find.text(_l10n.freeHoursLoadError), findsNothing);
+      expect(find.byKey(freeHoursRemoveTimeKey(_today, _t1)), findsOneWidget);
+
+      // «Сьогодні» off and back on with the far day picked.
+      await AppHarness.tapVisible(tester, find.byKey(FreeHoursKeys.chipToday));
+      await AppHarness.settle(tester);
+      expect(find.byKey(freeHoursRemoveTimeKey(_today, _t1)), findsNothing);
+      await AppHarness.tapVisible(tester, find.byKey(FreeHoursKeys.chipToday));
+      await AppHarness.settle(tester);
+      expect(find.byKey(freeHoursRemoveTimeKey(_today, _t1)), findsOneWidget);
+      expect(find.text(_l10n.freeHoursLoadError), findsNothing);
+    });
+  });
+
+  testWidgets('sheet «Сьогодні» from 3 months ahead: back on the current '
+      'month with today picked again', (tester) async {
+    await mockNetworkImagesFor(() async {
+      final FakeBackend fb = _backend(<Map<String, dynamic>>[_masterLink()])
+        ..seedWeeklyTemplateEveryDay('09:00:00', '18:00:00')
+        ..deriveEffectiveScheduleFromWeekly = true;
+      final Directory tmp = Directory.systemTemp.createTempSync('fh_today');
+      addTearDown(() => tmp.deleteSync(recursive: true));
+      final GoRouter router = await _boot(tester, fb, tmp: tmp);
+      await _openFreeHours(tester, router);
+      final String thisMonth =
+          '${monthNominative(_today.month)} ${_today.year}';
+      final DateTime ahead = DateTime(_today.year, _today.month + 3);
+      final String aheadMonth = '${monthNominative(ahead.month)} ${ahead.year}';
+
+      await AppHarness.tapVisible(tester, find.byKey(FreeHoursKeys.otherDay));
+      await AppHarness.settle(tester);
+      // Today starts picked: swap it for another day, so «Сьогодні» has
+      // something to put back.
+      await tester.tapCalendarDay(_picked.day);
+      await tester.pump();
+      await tester.tapCalendarDay(_today.day);
+      await tester.pump();
+      await _sheetToMonthOf(tester, ahead, from: _today);
+      expect(find.text(aheadMonth), findsOneWidget);
+      expect(find.text(thisMonth), findsNothing);
+
+      await tester.tap(find.byKey(const Key('master-bookings-today')));
+      await AppHarness.settle(tester);
+      expect(find.text(thisMonth), findsOneWidget);
+      expect(find.text(aheadMonth), findsNothing);
+
+      await AppHarness.tapVisible(tester, find.byKey(kFreeHoursSheetDoneKey));
+      await AppHarness.settle(tester);
+      // Today is picked again (it works every day in this fixture).
+      expect(find.byKey(freeHoursRemoveTimeKey(_today, _t1)), findsOneWidget);
+      expect(find.byKey(freeHoursRemoveTimeKey(_picked, _t1)), findsOneWidget);
     });
   });
 

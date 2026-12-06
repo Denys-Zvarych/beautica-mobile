@@ -522,6 +522,44 @@ final class FakeBackend {
         onPhoneNotVerified: () => onPhoneNotVerified?.call(),
       ),
     );
+    // Phase 608 (mobile-qa) — the public link's «date too far ahead» refusal:
+    // a request-time 400 (a route's status is baked in at registration), the
+    // bare body the real backend sends today (no code). Inert unless
+    // [publicMaxAheadDays] is set.
+    dio.interceptors.insert(
+      0,
+      InterceptorsWrapper(
+        onRequest: (RequestOptions options, RequestInterceptorHandler h) {
+          final String? raw =
+              (options.queryParameters['to'] ?? options.queryParameters['date'])
+                  ?.toString();
+          final bool publicRead =
+              options.path.contains('/book/$kFakePublicBookSlug/') &&
+              (options.path.endsWith('/bookable-days') ||
+                  options.path.endsWith('/availability'));
+          final DateTime? d = raw == null ? null : DateTime.tryParse(raw);
+          if (publicRead && d != null && _publicTooFar(d)) {
+            h.reject(
+              DioException(
+                requestOptions: options,
+                type: DioExceptionType.badResponse,
+                response: Response<Map<String, dynamic>>(
+                  requestOptions: options,
+                  statusCode: 400,
+                  data: <String, dynamic>{
+                    'success': false,
+                    'message': 'date too far ahead',
+                  },
+                ),
+              ),
+              true,
+            );
+            return;
+          }
+          h.next(options);
+        },
+      ),
+    );
     // M583 / SCH-51 — the real server's reset gate: `DELETE /overrides/{date}`
     // WITHOUT `cancelOverlapping=true` answers 409 when a CONFIRMED booking
     // would be left stranded (the conflict set changed since the preview). The
@@ -13995,6 +14033,22 @@ final class FakeBackend {
 
   /// The `serviceId` of every `availability` call, in order.
   final List<String> publicAvailabilityServiceIds = <String>[];
+
+  /// When set, the public link refuses (400, the bare «date too far» body — no
+  /// code, like the real backend today) any `bookable-days` window ending, or
+  /// `availability` date falling, more than this many days after [kFixedNow]'s
+  /// day. Models the real-phone bug (a link that only reaches today + 60).
+  int? publicMaxAheadDays;
+
+  bool _publicTooFar(DateTime d) =>
+      publicMaxAheadDays != null &&
+      d.isAfter(
+        DateTime(
+          kFixedNow.year,
+          kFixedNow.month,
+          kFixedNow.day + publicMaxAheadDays!,
+        ),
+      );
 
   List<String> _publicTimesOf(String iso) =>
       publicFreeTimes[iso] ?? publicDefaultFreeTimes;

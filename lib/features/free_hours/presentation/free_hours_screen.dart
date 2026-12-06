@@ -92,7 +92,6 @@ class _FreeHoursScreenState extends ConsumerState<FreeHoursScreen> {
 
   /// The booking counts are fetched while the page shows (the day sheet
   /// fills its digits from them); auto-disposed with the page.
-  ProviderSubscription<AsyncValue<Map<DateTime, int>>>? _countsSub;
 
   /// Keeps every day's free times alive for the page's lifetime, so toggling a
   /// day off and on does not re-read the public link. Closed in [dispose].
@@ -141,7 +140,6 @@ class _FreeHoursScreenState extends ConsumerState<FreeHoursScreen> {
   @override
   void dispose() {
     _seedSub?.close();
-    _countsSub?.close();
     for (final ProviderSubscription<AsyncValue<List<String>>> sub
         in _timeSubs.values) {
       sub.close();
@@ -189,14 +187,7 @@ class _FreeHoursScreenState extends ConsumerState<FreeHoursScreen> {
     }
   }
 
-  Future<void> _openCalendar(FreeHoursCalendar calendar) async {
-    // The booking digits are decoration: read them only now (lazily), so they
-    // never compete with the calendar's critical calls. The sheet fills them
-    // in when they arrive; the read is kept for the rest of the page.
-    _countsSub ??= ref.listenManual<AsyncValue<Map<DateTime, int>>>(
-      freeHoursBookingCountsProvider,
-      (_, _) {},
-    );
+  Future<void> _openCalendar() async {
     final Set<DateTime>? picked = await showModalBottomSheet<Set<DateTime>>(
       context: context,
       isScrollControlled: true,
@@ -206,22 +197,9 @@ class _FreeHoursScreenState extends ConsumerState<FreeHoursScreen> {
           top: Radius.circular(VelvetRadii.card),
         ),
       ),
-      // The booking digits arrive after the calendar: the sheet is opened at
-      // once and fills them in when the counts land.
-      builder: (BuildContext context) => Consumer(
-        builder: (BuildContext context, WidgetRef ref, _) {
-          final Map<DateTime, int>? counts = ref
-              .watch(freeHoursBookingCountsProvider)
-              .value;
-          return FreeHoursDayPickerSheet(
-            calendar: counts == null
-                ? calendar
-                : calendar.withBookingCounts(counts),
-            initial: <DateTime>{
-              ...ref.read(freeHoursControllerProvider).selected,
-            },
-          );
-        },
+      // The sheet loads, refreshes and pages its own months (GST-D15).
+      builder: (BuildContext context) => FreeHoursDayPickerSheet(
+        initial: <DateTime>{...ref.read(freeHoursControllerProvider).selected},
       ),
     );
     if (picked == null || !mounted) return;
@@ -279,7 +257,7 @@ class _FreeHoursScreenState extends ConsumerState<FreeHoursScreen> {
               label: l10n.freeHoursOtherDay,
               icon: Icons.calendar_month_outlined,
               selected: hasExtra,
-              onTap: () => _openCalendar(calendar),
+              onTap: _openCalendar,
             ),
           ),
         ],

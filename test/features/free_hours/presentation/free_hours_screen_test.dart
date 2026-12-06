@@ -16,6 +16,8 @@ import 'package:beautica_mobile/features/free_hours/presentation/free_hours_scre
 import 'package:beautica_mobile/features/free_hours/presentation/widgets/free_hours_day_chip.dart';
 import 'package:beautica_mobile/features/free_hours/presentation/widgets/free_hours_day_picker_sheet.dart';
 import 'package:beautica_mobile/features/free_hours/presentation/widgets/free_hours_post_card.dart';
+import 'package:beautica_mobile/features/schedule/application/own_schedule_scope.dart';
+import 'package:beautica_mobile/features/schedule/domain/schedule_scope.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:flutter/material.dart'
     show CircularProgressIndicator, Key, Rect, Scrollable, Size;
@@ -70,6 +72,31 @@ FreeHoursCalendar _calendar({
   },
 );
 
+/// What the «Інший день» sheet reads (per month): every day from today on is
+/// selectable, no booking digits.
+List<Object> _monthOverrides({void Function()? onCountsRead}) => <Object>[
+  ownScheduleScopeProvider.overrideWithValue(
+    const ScheduleScope.own(masterId: 'm1'),
+  ),
+  freeHoursMonthProvider.overrideWith((Ref ref, DateTime month) async {
+    return <DateTime, FreeHoursDayInfo>{
+      for (int n = 1; n <= DateTime(month.year, month.month + 1, 0).day; n++)
+        DateTime(month.year, month.month, n): FreeHoursDayInfo(
+          block: DateTime(month.year, month.month, n).isBefore(_today)
+              ? FreeHoursDayBlock.past
+              : FreeHoursDayBlock.none,
+        ),
+    };
+  }),
+  freeHoursMonthBookingCountsProvider.overrideWith((
+    Ref ref,
+    DateTime month,
+  ) async {
+    onCountsRead?.call();
+    return const <DateTime, int>{};
+  }),
+];
+
 void main() {
   late FakeFreeHoursRepository repo;
   late _FailingShare failing;
@@ -109,10 +136,7 @@ void main() {
         freeHoursCalendarProvider.overrideWith(
           (Ref ref) async => calendar ?? _calendar(),
         ),
-        freeHoursBookingCountsProvider.overrideWith((Ref ref) async {
-          countsReads++;
-          return const <DateTime, int>{};
-        }),
+        ..._monthOverrides(onCountsRead: () => countsReads++),
         freeHoursTempDirProvider.overrideWithValue(() async => scratch),
         clipboardServiceProvider.overrideWithValue(clipboard),
         shareServiceProvider.overrideWithValue(share),
@@ -197,12 +221,12 @@ void main() {
   });
 
   testWidgets('booking counts are read lazily — only when the day sheet '
-      'opens', (tester) async {
+      'opens (its shown month + the prefetched next)', (tester) async {
     await pump(tester);
     expect(countsReads, 0);
     await tester.tap(find.byKey(FreeHoursKeys.otherDay));
     await tester.pumpAndSettle();
-    expect(countsReads, 1);
+    expect(countsReads, 2);
   });
 
   testWidgets('«Інший день» stays pinned and opens the calendar sheet', (
@@ -238,9 +262,7 @@ void main() {
           freeHoursCalendarProvider.overrideWith(
             (Ref ref) async => _calendar(),
           ),
-          freeHoursBookingCountsProvider.overrideWith(
-            (Ref ref) async => const <DateTime, int>{},
-          ),
+          ..._monthOverrides(),
           freeHoursTempDirProvider.overrideWithValue(() async => scratch),
           clipboardServiceProvider.overrideWithValue(clipboard),
           shareServiceProvider.overrideWithValue(share),
@@ -298,9 +320,7 @@ void main() {
           (Ref ref) async => kFreeHoursTestSource,
         ),
         freeHoursCalendarProvider.overrideWith((Ref ref) async => _calendar()),
-        freeHoursBookingCountsProvider.overrideWith(
-          (Ref ref) async => const <DateTime, int>{},
-        ),
+        ..._monthOverrides(),
         freeHoursTempDirProvider.overrideWithValue(() async => scratch),
       ],
     );
@@ -368,9 +388,7 @@ void main() {
             if (failing) throw const NetworkFailure();
             return _calendar();
           }),
-          freeHoursBookingCountsProvider.overrideWith(
-            (Ref ref) async => const <DateTime, int>{},
-          ),
+          ..._monthOverrides(),
           freeHoursTempDirProvider.overrideWithValue(() async => scratch),
           clipboardServiceProvider.overrideWithValue(clipboard),
           shareServiceProvider.overrideWithValue(share),

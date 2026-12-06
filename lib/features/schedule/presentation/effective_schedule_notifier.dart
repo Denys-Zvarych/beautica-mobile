@@ -73,6 +73,7 @@
 
 import 'dart:async';
 
+import 'package:flutter_riverpod/flutter_riverpod.dart' show WidgetRef;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../data/schedule_repository_provider.dart';
@@ -206,6 +207,27 @@ void invalidateAllEffectiveScheduleWindows(Ref ref) {
     if (wasPinned) {
       ref.read(effectiveScheduleProvider(key.$1, key.$2));
     }
+  }
+}
+
+/// Re-reads ONE `(scope, range)` window from a widget — for a surface that
+/// shows another feature's copy of the schedule and must open on current data
+/// (the «Вільні години» day sheet). The same wasPinned-gated idiom as
+/// [invalidateAllEffectiveScheduleWindows]: `WidgetRef.exists` first, then
+/// invalidate, then (only when the window was pinned) an eager `ref.read`, so
+/// a window `MasterScheduleScreen` paged away from cannot race its queued
+/// disposal. Callers outside this file use this instead of a bare invalidate.
+void refreshEffectiveScheduleWindow(
+  WidgetRef ref,
+  ScheduleScope scope,
+  ScheduleRange range,
+) {
+  final bool wasPinned = ref.exists(effectiveScheduleProvider(scope, range));
+  // keepalive-safe: wasPinned-gated via WidgetRef.exists + eager read below — the same idiom as invalidateAllEffectiveScheduleWindows (FIX D)
+  // cycle-safe: called from a widget's WidgetRef, never from inside a provider's build — no back-edge is possible.
+  ref.invalidate(effectiveScheduleProvider(scope, range));
+  if (wasPinned) {
+    ref.read(effectiveScheduleProvider(scope, range));
   }
 }
 
