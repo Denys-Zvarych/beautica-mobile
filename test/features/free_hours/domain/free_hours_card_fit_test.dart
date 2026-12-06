@@ -91,4 +91,21 @@ void main() {
     expect(small.dayGap, 8);
     expect(f.chipWidth(288), (288 - 8 * 3) / 4);
   });
+
+  test(
+    'a day with no times costs exactly its header (no negative row gap)',
+    () {
+      const FreeHoursCardFit f = FreeHoursCardFit(cols: 4, gap: 8, font: 12);
+      expect(f.heightFor(<int>[0]), f.headerH);
+      expect(f.heightFor(<int>[0, 0]), f.headerH * 2 + f.dayGap);
+    },
+  );
+
+  test('2 full 18-time days + 2 empty days never exceed the area', () {
+    final List<int> counts = <int>[18, 18, 0, 0];
+    for (final double h in <double>[200, 230, 250, _h, 300]) {
+      final FreeHoursCardFit f = _fit(counts, h: h);
+      expect(f.heightFor(counts), lessThanOrEqualTo(h), reason: 'h=$h');
+    }
+  });
 }

@@ -127,4 +127,53 @@ void main() {
     expect(title13, title1);
     expect(chip13, chip1);
   });
+
+  testWidgets('4 days (2 × 18 times + 2 empty) with a wrapped dates line '
+      'do not overflow the card', (tester) async {
+    final List<String> times = <String>[
+      for (int i = 0; i < 18; i++)
+        '${(9 + i ~/ 2).toString().padLeft(2, '0')}:${i.isEven ? '00' : '30'}',
+    ];
+    final List<FreeHoursCardDay> days = <FreeHoursCardDay>[
+      FreeHoursCardDay(
+        day: DateTime(2026, 12, 7),
+        header: 'Завтра, 7 грудня',
+        times: times,
+      ),
+      FreeHoursCardDay(
+        day: DateTime(2027, 1, 13),
+        header: 'Середа, 13 січня',
+        times: times,
+      ),
+      FreeHoursCardDay(
+        day: DateTime(2027, 2, 24),
+        header: 'Середа, 24 лютого',
+        times: const <String>[],
+      ),
+      FreeHoursCardDay(
+        day: DateTime(2027, 3, 17),
+        header: 'Середа, 17 березня',
+        times: const <String>[],
+      ),
+    ];
+    await tester.pumpApp(
+      SizedBox(
+        width: 320,
+        height: 400,
+        child: FreeHoursPostCard(
+          days: days,
+          // Long enough to wrap to two lines at the 320 design width.
+          datesLine: '7 грудня, 13 січня, 24 лютого, 17 березня, 30 квітня',
+          editing: true,
+          onRemoveTime: (DateTime d, String t) {},
+        ),
+      ),
+      width: 320,
+    );
+    expect(tester.takeException(), isNull);
+    // i18n-finder-ok: caller-supplied data, not UI copy
+    expect(find.text('Середа, 24 лютого'), findsOneWidget);
+    // i18n-finder-ok: caller-supplied data, not UI copy
+    expect(find.text('Середа, 17 березня'), findsOneWidget);
+  });
 }

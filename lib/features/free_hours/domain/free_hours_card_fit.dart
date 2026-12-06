@@ -86,7 +86,9 @@ final class FreeHoursCardFit {
           ? timeCounts[k]
           : timeCounts[k].clamp(0, caps![k]);
       final int rows = (n + cols - 1) ~/ cols;
-      h += (k > 0 ? dayGap : 0) + headerH + rows * chipH + (rows - 1) * gap;
+      // A day without times is its header only: no chip rows, no row gaps.
+      final double grid = rows == 0 ? 0 : rows * chipH + (rows - 1) * gap;
+      h += (k > 0 ? dayGap : 0) + headerH + grid;
     }
     return h;
   }
