@@ -3,6 +3,7 @@
 
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:beautica_mobile/core/errors/failures.dart';
 import 'package:beautica_mobile/core/share/clipboard_service.dart';
@@ -20,7 +21,7 @@ import 'package:beautica_mobile/features/schedule/application/own_schedule_scope
 import 'package:beautica_mobile/features/schedule/domain/schedule_scope.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:flutter/material.dart'
-    show CircularProgressIndicator, Key, Rect, Scrollable, Size;
+    show CircularProgressIndicator, FittedBox, Key, Rect, Scrollable, Size;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -123,10 +124,15 @@ void main() {
     when(() => clipboard.copyText(any())).thenAnswer((_) async => true);
   });
 
-  Future<void> pump(WidgetTester tester, {FreeHoursCalendar? calendar}) async {
+  Future<void> pump(
+    WidgetTester tester, {
+    FreeHoursCalendar? calendar,
+    double? height,
+  }) async {
     await tester.pumpApp(
       const FreeHoursScreen(),
       width: 360,
+      height: height,
       overrides: <Object>[
         clockProvider.overrideWithValue(() => DateTime.utc(2026, 12, 5, 8)),
         freeHoursRepositoryProvider.overrideWithValue(repo),
@@ -156,6 +162,27 @@ void main() {
     expect(find.byKey(FreeHoursKeys.card), findsOneWidget);
     expect(find.byKey(FreeHoursKeys.otherDay), findsOneWidget);
     expect(find.byKey(freeHoursRemoveTimeKey(_today, '16:00')), findsOneWidget);
+  });
+
+  testWidgets('9:16 card fits a 360×800 phone with explainer, chips and the '
+      'share button — no overflow', (tester) async {
+    await pump(tester, height: 800);
+    expect(tester.takeException(), isNull);
+    final Size card = tester.getSize(
+      find
+          .descendant(
+            of: find.byKey(FreeHoursKeys.card),
+            matching: find.byType(FittedBox),
+          )
+          .first,
+    );
+    expect(card.width / card.height, closeTo(9 / 16, 0.01));
+    final Rect share = tester.getRect(find.byKey(FreeHoursKeys.share));
+    expect(share.bottom, lessThanOrEqualTo(800));
+    expect(
+      tester.getRect(find.byKey(FreeHoursKeys.card)).bottom,
+      lessThanOrEqualTo(share.top),
+    );
   });
 
   testWidgets('CTA is disabled while no day is picked (nothing selectable)', (
@@ -464,6 +491,14 @@ void main() {
         () => sent.files.single.readAsBytes(),
       );
       expect(bytes!.sublist(0, 4), <int>[0x89, 0x50, 0x4E, 0x47]);
+      // The Story picture: 1080×1920 (IHDR width, height).
+      final ByteData ihdr = ByteData.sublistView(
+        Uint8List.fromList(bytes),
+        16,
+        24,
+      );
+      expect(ihdr.getUint32(0), 1080, reason: 'PNG width');
+      expect(ihdr.getUint32(4), 1920, reason: 'PNG height');
       expect(
         sent.text,
         contains('https://beautica.app/book/olena-koval-x7k2?s=s'),

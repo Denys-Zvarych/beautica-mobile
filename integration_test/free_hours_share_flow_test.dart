@@ -9,7 +9,7 @@
 //     the share icon → tap → «Вільні години» → today is preselected and the
 //     card shows its times → «Завтра» on → «Інший день» → pick a day →
 //     «Готово» (3 days) → «×» takes one time off, «Повернути всі» puts it back
-//     → «Поділитися»: ONE 1080×1350 PNG + a caption carrying the link with
+//     → «Поділитися»: ONE 1080×1920 PNG + a caption carrying the link with
 //     `?s=s`, the same caption on the clipboard (GST-91/92/94/95).
 //   • A7 / GST-93: a time that vanished from the link before the tap → the
 //     card refreshes, nothing is shared, nothing is copied.
@@ -259,7 +259,7 @@ void main() {
       expect(png!.sublist(0, 4), <int>[0x89, 0x50, 0x4E, 0x47]);
       final ByteData ihdr = ByteData.sublistView(png, 16, 24);
       expect(ihdr.getUint32(0), 1080, reason: 'PNG width');
-      expect(ihdr.getUint32(4), 1350, reason: 'PNG height');
+      expect(ihdr.getUint32(4), 1920, reason: 'PNG height');
 
       await pumpPastVelvetSnack(tester);
     });

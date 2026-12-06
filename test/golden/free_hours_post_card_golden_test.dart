@@ -27,14 +27,14 @@ FreeHoursCardDay _day(int offset, String header, List<String> times) =>
       times: times,
     );
 
-/// The card is fixed 4:5; give it a 4:5 box at the cell's width.
+/// The card is fixed 9:16; give it a 9:16 box at the cell's width.
 Widget _card(
   double width,
   List<FreeHoursCardDay> days, {
   bool editing = false,
 }) => SizedBox(
   width: width,
-  height: width * 5 / 4,
+  height: width * 16 / 9,
   child: FreeHoursPostCard(
     days: days,
     editing: editing,
@@ -88,7 +88,7 @@ void main() {
       goldenTest(
         'free_hours_post_card ${e.key} $suffix',
         fileName: 'free_hours_post_card_${e.key}_$suffix',
-        constraints: BoxConstraints.tight(Size(width, width * 5 / 4)),
+        constraints: BoxConstraints.tight(Size(width, width * 16 / 9)),
         textScaleFactor: scale,
         pumpWidget: _pump(width),
         builder: () => _card(width, e.value),
@@ -97,7 +97,7 @@ void main() {
     goldenTest(
       'free_hours_post_card editing $suffix',
       fileName: 'free_hours_post_card_editing_$suffix',
-      constraints: BoxConstraints.tight(Size(width, width * 5 / 4)),
+      constraints: BoxConstraints.tight(Size(width, width * 16 / 9)),
       textScaleFactor: scale,
       pumpWidget: _pump(width),
       builder: () => _card(width, scenes['range_3_days']!, editing: true),

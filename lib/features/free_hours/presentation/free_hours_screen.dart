@@ -1,5 +1,5 @@
 // Phase 608 — «Вільні години»: pick up to three days, optionally take single
-// times off, and share a 1080×1350 picture + caption through the system
+// times off, and share a 1080×1920 Story picture + caption through the system
 // share sheet. Beautica never posts anything itself.
 //
 // PORT of the approved preview's `FreeSlotsComposeScreen`
@@ -58,10 +58,10 @@ import 'widgets/free_hours_post_card.dart';
 
 const String _logName = 'feature.free_hours.screen';
 
-/// The export card's logical size (4:5) — at pixel ratio 3 it is 1080×1350.
-const Size kFreeHoursExportSize = Size(360, 450);
+/// The export card's logical size (9:16) — at pixel ratio 3 it is 1080×1920.
+const Size kFreeHoursExportSize = Size(360, 640);
 
-/// Pixel ratio of the export: 360×450 → 1080×1350.
+/// Pixel ratio of the export: 360×640 → 1080×1920.
 const double kFreeHoursExportPixelRatio = 3;
 
 /// File name of the shared picture.

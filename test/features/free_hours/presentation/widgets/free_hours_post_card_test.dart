@@ -1,6 +1,7 @@
 // Phase 608 — the card: `editing:false` is the exported picture (no «×», no
 // master name or link text); `editing:true` carries the «×» badges.
 
+import 'package:beautica_mobile/features/free_hours/domain/free_hours_card_fit.dart';
 import 'package:beautica_mobile/features/free_hours/presentation/widgets/free_hours_post_card.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
@@ -28,12 +29,36 @@ AppLocalizations l10n(WidgetTester t) =>
     AppLocalizations.of(t.element(find.byType(FreeHoursPostCard)));
 
 void main() {
+  testWidgets('the card is a 9:16 Story picture', (tester) async {
+    await tester.pumpApp(
+      SizedBox(
+        width: 360,
+        height: 900,
+        child: FreeHoursPostCard(days: _days()),
+      ),
+      width: 360,
+    );
+    final Size picture = tester.getSize(
+      find
+          .descendant(
+            of: find.byType(FreeHoursPostCard),
+            matching: find.byType(FittedBox),
+          )
+          .first,
+    );
+    expect(picture.width / picture.height, closeTo(9 / 16, 0.001));
+    expect(
+      kFreeHoursDesignWidth / kFreeHoursDesignHeight,
+      closeTo(9 / 16, 0.0001),
+    );
+  });
+
   testWidgets('export card (editing:false): headline, every time, '
       'NO «×», no master name, no link text', (tester) async {
     await tester.pumpApp(
       SizedBox(
         width: 360,
-        height: 450,
+        height: 640,
         child: FreeHoursPostCard(days: _days()),
       ),
       width: 360,
@@ -71,7 +96,7 @@ void main() {
     await tester.pumpApp(
       SizedBox(
         width: 360,
-        height: 450,
+        height: 640,
         child: FreeHoursPostCard(
           days: _days(),
           editing: true,
@@ -92,7 +117,7 @@ void main() {
     await tester.pumpApp(
       const SizedBox(
         width: 360,
-        height: 450,
+        height: 640,
         child: FreeHoursPostCard(days: <FreeHoursCardDay>[], editing: true),
       ),
       width: 360,
@@ -107,7 +132,7 @@ void main() {
       await tester.pumpApp(
         SizedBox(
           width: 360,
-          height: 450,
+          height: 640,
           child: FreeHoursPostCard(days: _days()),
         ),
         width: 360,

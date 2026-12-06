@@ -2,8 +2,8 @@
 //
 // PURE PORT of the approved preview's `_Fit` + `kTimeFontFloor`
 // (`docs/signup-designs/FreeSlotsTodayEntry/lib/screens/
-// free_slots_compose_screen.dart`). The card is laid out in a fixed 320×400
-// design space and scaled uniformly, so fitting here equals fitting on the
+// free_slots_compose_screen.dart`). The card is laid out in a fixed 320×569
+// (9:16) design space and scaled uniformly, so fitting here equals fitting on the
 // real card. Order of effort:
 //
 //   1. width first — 4 → 5 → 6 equal columns (gaps 8 / 6 / 5) at font 12;
@@ -19,15 +19,21 @@
 // at a given size — is injected as [FreeHoursChipMeasure], so this file stays
 // pure Dart and unit-testable without a widget tree.
 
-/// Design space of the card the fit runs in (logical units).
+/// Design space of the card the fit runs in (logical units): a 9:16 Instagram
+/// Story picture, exported at 1080×1920.
 const double kFreeHoursDesignWidth = 320;
-const double kFreeHoursDesignHeight = 400;
+const double kFreeHoursDesignHeight = kFreeHoursDesignWidth * 16 / 9;
 
-/// Card padding in the design space: left, top, right, bottom.
+/// Story safe margin (top and bottom): Instagram's own UI covers ~14 % of the
+/// picture at each end, so no text goes there.
+const double kFreeHoursSafeMargin = kFreeHoursDesignHeight * 0.14;
+
+/// Card padding in the design space: left, top, right, bottom (top and bottom
+/// are the Story safe margins).
 const double kFreeHoursPadLeft = 16;
-const double kFreeHoursPadTop = 18;
+const double kFreeHoursPadTop = kFreeHoursSafeMargin;
 const double kFreeHoursPadRight = 16;
-const double kFreeHoursPadBottom = 12;
+const double kFreeHoursPadBottom = kFreeHoursSafeMargin;
 
 /// Smallest time-chip font: 11 of the 320-wide design = 3.44 % of the post
 /// width.
