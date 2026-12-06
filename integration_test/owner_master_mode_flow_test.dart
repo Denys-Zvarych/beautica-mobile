@@ -112,6 +112,7 @@ import '../test/helpers/fakes/fake_secure_storage.dart';
 import '../test/helpers/overflow_guard.dart';
 import '../test/helpers/pump_app.dart';
 import 'support/app_harness.dart';
+import 'support/add_booking.dart';
 import 'support/fake_backend.dart' show kWalkInBookingId;
 import 'support/week_grid_driver.dart';
 
@@ -1553,7 +1554,10 @@ void main() {
       final int independentServiceReads = fb.getServicesCalls;
       fb.myBookingsAsMasterFlags.clear();
 
-      await _tapWhenReady(tester, find.byKey(const Key('master-bookings-add')));
+      await tapAddBooking(
+        tester,
+        tapAdd: (Finder add) => _tapWhenReady(tester, add),
+      );
       await AppHarness.pumpUntilFound(
         tester,
         find.byType(WalkInGuestStepScreen),

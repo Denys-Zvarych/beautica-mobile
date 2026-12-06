@@ -22,6 +22,13 @@ import 'package:beautica_mobile/features/booking/application/bookings_capability
 import 'package:beautica_mobile/features/booking/application/master_bookings_view_mode.dart';
 import 'package:beautica_mobile/features/booking/data/booking_providers.dart';
 import 'package:beautica_mobile/features/booking/data/booking_repository.dart';
+import 'package:beautica_mobile/features/booking/data/time_block_providers.dart';
+import 'package:beautica_mobile/features/booking/data/time_block_repository.dart';
+import 'package:beautica_mobile/features/booking/domain/time_block.dart';
+import 'package:beautica_mobile/features/booking/presentation/widgets/booking_add_chooser.dart';
+import 'package:beautica_mobile/features/booking/presentation/widgets/time_block_sheet.dart';
+import 'package:beautica_mobile/features/schedule/application/own_schedule_scope.dart';
+import 'package:dio/dio.dart' show CancelToken;
 import 'package:beautica_mobile/features/booking/domain/booking.dart';
 import 'package:beautica_mobile/features/booking/domain/booking_create_seed.dart';
 import 'package:beautica_mobile/features/booking/domain/booking_sort.dart';
@@ -53,6 +60,41 @@ import '../../../../integration_test/support/week_grid_driver.dart';
 import '../../../helpers/pump_app.dart';
 
 class _MockBookingRepository extends Mock implements BookingRepository {}
+
+/// Phase 612 — serves one fixed note and records nothing else.
+class _NotesRepo implements TimeBlockRepository {
+  _NotesRepo(this.notes);
+  final List<TimeBlock> notes;
+
+  @override
+  Future<List<TimeBlock>> list({
+    required String masterId,
+    required DateTime from,
+    required DateTime to,
+    CancelToken? cancelToken,
+  }) async => notes;
+
+  @override
+  Future<TimeBlock> create({
+    required String masterId,
+    required DateTime startsAt,
+    required DateTime endsAt,
+    required String description,
+  }) => throw UnimplementedError();
+
+  @override
+  Future<TimeBlock> update({
+    required String masterId,
+    required String id,
+    required DateTime startsAt,
+    required DateTime endsAt,
+    required String description,
+  }) => throw UnimplementedError();
+
+  @override
+  Future<void> delete({required String masterId, required String id}) =>
+      throw UnimplementedError();
+}
 
 class _NoOpScreenProtection extends ScreenProtectionManager {
   @override
@@ -192,6 +234,7 @@ void main() {
     bool canCreate = true,
     DateTime Function()? clock,
     void Function(BookingCreateSeed seed)? onSeeded,
+    List<Object> extraOverrides = const <Object>[],
   }) async {
     final GoRouter router = GoRouter(
       initialLocation: '/',
@@ -247,6 +290,7 @@ void main() {
         ),
         effectiveScheduleProvider.overrideWith2((_) => _WeekHoursFake()),
         if (clock != null) clockProvider.overrideWithValue(clock),
+        ...extraOverrides,
       ],
     );
     await tester.pumpAndSettle();
@@ -453,6 +497,98 @@ void main() {
 
     expect(find.byKey(_createMarker), findsOne);
     expect(createAts, <String?>[null]);
+  });
+
+  group('phase 612 — calendar notes', () {
+    List<Object> notesOverrides({
+      required bool write,
+      List<TimeBlock> notes = const <TimeBlock>[],
+    }) => <Object>[
+      ownScheduleScopeProvider.overrideWithValue(
+        const ScheduleScope.own(masterId: 'm1'),
+      ),
+      timeBlockWriteEnabledProvider.overrideWithValue(write),
+      timeBlockReadEnabledProvider.overrideWithValue(true),
+      timeBlockRepositoryProvider.overrideWithValue(_NotesRepo(notes)),
+    ];
+
+    TimeBlock todayNote() => TimeBlock(
+      id: 'n1',
+      startsAt: kyivInstant(_kyivToday, 10, 0),
+      endsAt: kyivInstant(_kyivToday, 11, 0),
+      description: 'Лікар',
+    );
+
+    testWidgets('(+) for a note writer opens the chooser; «Запис» creates', (
+      WidgetTester tester,
+    ) async {
+      await pump(tester, extraOverrides: notesOverrides(write: true));
+      await tester.tap(find.byKey(const Key('master-bookings-add')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(bookingAddChooserNoteKey), findsOneWidget);
+      await tester.tap(find.byKey(bookingAddChooserBookingKey));
+      await tester.pumpAndSettle();
+      expect(find.byKey(_createMarker), findsOne);
+      expect(createAts, <String?>[null]);
+    });
+
+    testWidgets('(+) → «Нотатка» opens the note sheet', (
+      WidgetTester tester,
+    ) async {
+      await pump(tester, extraOverrides: notesOverrides(write: true));
+      await tester.tap(find.byKey(const Key('master-bookings-add')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(bookingAddChooserNoteKey));
+      await tester.pumpAndSettle();
+      expect(find.byKey(TimeBlockSheet.descriptionKey), findsOneWidget);
+      expect(find.byKey(TimeBlockSheet.saveKey), findsOneWidget);
+      expect(find.byKey(_createMarker), findsNothing);
+    });
+
+    testWidgets('a note draws a band; tapping it opens the edit sheet', (
+      WidgetTester tester,
+    ) async {
+      await pump(
+        tester,
+        extraOverrides: notesOverrides(
+          write: true,
+          notes: <TimeBlock>[todayNote()],
+        ),
+      );
+      final int today = kyivDaysBetween(_weekMonday, _kyivToday);
+      final Finder band = find.byKey(WeekTimeGrid.noteKey(today, 'n1'));
+      await tester.ensureVisible(band);
+      await tester.pumpAndSettle();
+      await tester.tap(band);
+      await tester.pumpAndSettle();
+      expect(find.byKey(TimeBlockSheet.deleteKey), findsOneWidget);
+      // i18n-finder-ok: the note description is user data, not UI copy.
+      expect(find.text('Лікар'), findsWidgets);
+    });
+
+    testWidgets('read-only viewer: no (+), band opens a sheet with no save', (
+      WidgetTester tester,
+    ) async {
+      await pump(
+        tester,
+        mount: _Mount.staff,
+        canCreate: false,
+        extraOverrides: notesOverrides(
+          write: false,
+          notes: <TimeBlock>[todayNote()],
+        ),
+      );
+      expect(find.byKey(const Key('master-bookings-add')), findsNothing);
+      final int today = kyivDaysBetween(_weekMonday, _kyivToday);
+      final Finder band = find.byKey(WeekTimeGrid.noteKey(today, 'n1'));
+      await tester.ensureVisible(band);
+      await tester.pumpAndSettle();
+      await tester.tap(band);
+      await tester.pumpAndSettle();
+      expect(find.byKey(TimeBlockSheet.descriptionKey), findsOneWidget);
+      expect(find.byKey(TimeBlockSheet.saveKey), findsNothing);
+      expect(find.byKey(TimeBlockSheet.deleteKey), findsNothing);
+    });
   });
 
   // MUTATION: passed `onTapEmpty` regardless of `canCreateBooking` → the tap

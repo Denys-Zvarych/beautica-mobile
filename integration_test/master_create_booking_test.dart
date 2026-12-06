@@ -69,6 +69,7 @@ import 'package:go_router/go_router.dart';
 
 import '../test/helpers/pump_app.dart';
 import 'support/app_harness.dart';
+import 'support/add_booking.dart';
 import 'support/fake_backend.dart';
 
 /// Kyiv "today" **as the app under test computes it** — derived from the
@@ -114,8 +115,7 @@ Future<void> _openWizardAndFillGuest(
   required String firstName,
   required String lastName,
 }) async {
-  await tester.tap(find.byKey(const Key('master-bookings-add')));
-  await AppHarness.settle(tester);
+  await tapAddBooking(tester);
   AppHarness.expectNestedPushLocation(router, RouteNames.masterBookingNew);
   expect(find.byType(WalkInGuestStepScreen), findsOneWidget);
 

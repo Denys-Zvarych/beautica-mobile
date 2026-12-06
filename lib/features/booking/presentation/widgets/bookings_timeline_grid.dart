@@ -871,6 +871,9 @@ import 'package:beautica_mobile/l10n/app_localizations.dart';
 
 import '../../domain/booking.dart';
 import '../../domain/booking_lane_layout.dart';
+import '../../domain/time_block.dart';
+import 'week_column_painter.dart';
+import 'week_time_grid.dart' show BandLabel;
 import 'master_booking_card.dart';
 import 'master_bookings_states.dart';
 import 'master_column_strip.dart';
@@ -890,7 +893,16 @@ import 'timeline_hour_ruler.dart';
 /// computations.
 @immutable
 class TimelineBoardColumn {
-  const TimelineBoardColumn({required this.header, required this.bookings});
+  const TimelineBoardColumn({
+    required this.header,
+    required this.bookings,
+    this.notes = const <TimeBlockSpan>[],
+  });
+
+  /// Phase 612 — this master's calendar notes touching the shown day (minutes
+  /// since Kyiv midnight), drawn as the same hatched band the week grid uses,
+  /// clipped to the shown hours. Empty (default) draws nothing.
+  final List<TimeBlockSpan> notes;
 
   /// The pinned roster chip's content — see [MasterColumnStrip]. Also carries
   /// [MasterColumnEntry.dayOff], which greys this whole column and swaps its
@@ -946,12 +958,17 @@ class BookingsTimelineGrid extends StatefulWidget {
     this.scheduleWindowEndMinute,
     this.density = TimelineDensity.master,
     this.columns,
+    this.onNoteTap,
     super.key,
   }) : assert(
          (scheduleFirstMinute == null) == (scheduleWindowEndMinute == null),
          'scheduleFirstMinute and scheduleWindowEndMinute must be set '
          'together, or not at all.',
        );
+
+  /// Phase 612 — tap on a master's note band `(masterId, note)`. `null`
+  /// (default): bands are drawn but inert (read-only viewers).
+  final void Function(String masterId, TimeBlock block)? onNoteTap;
 
   /// One Kyiv day's bookings, in SERVER order (`startsAt` ASC) — rendered
   /// directly; never mutated or re-sorted here (see [assignLanes]).
@@ -2382,6 +2399,7 @@ class _BookingsTimelineGridState extends State<BookingsTimelineGrid> {
                                   visibleBand: _visibleBand,
                                   visibleColumnBand: _visibleColumnBand,
                                   onBookingTap: widget.onBookingTap,
+                                  onNoteTap: widget.onNoteTap,
                                   emptyDayLabel:
                                       l10n.salonBookingsColumnFreeDay,
                                   dayOffLabel: l10n.salonBookingsColumnDayOff,
@@ -2474,9 +2492,11 @@ class _BoardStack extends StatefulWidget {
     required this.onBookingTap,
     required this.emptyDayLabel,
     required this.dayOffLabel,
+    this.onNoteTap,
     super.key,
   });
 
+  final void Function(String masterId, TimeBlock block)? onNoteTap;
   final TimelineDensity density;
   final int firstHour;
   final int lastHour;
@@ -2764,6 +2784,13 @@ class _BoardStackState extends State<_BoardStack> {
                           : BookingsTimelineGrid.halfHourLineColor,
                     ),
                   ),
+                // Phase 612 — each master's calendar notes: the week grid's
+                // hatched band (shared painter) + a tap target + the pill.
+                // Inside the banding layer, so booking cards stay on top and
+                // win their own taps.
+                for (int i = 0; i < columnCount; i++)
+                  for (final TimeBlockSpan n in widget.columns[i].notes)
+                    ..._noteBand(context, i, n, columnPitch, nudge, slotHeight),
                 for (int i = 1; i < columnCount; i++)
                   Positioned(
                     left: i * columnPitch - gutter / 2,
@@ -2823,6 +2850,60 @@ class _BoardStackState extends State<_BoardStack> {
         ),
       ],
     );
+  }
+
+  /// One note of column [i], clipped to the shown hours; empty if outside.
+  List<Widget> _noteBand(
+    BuildContext context,
+    int i,
+    TimeBlockSpan n,
+    double columnPitch,
+    double nudge,
+    double slotHeight,
+  ) {
+    final int from = widget.firstHour * 60;
+    final List<MinuteRange> clipped = clipNotesToWindow(
+      <MinuteRange>[(start: n.startMinute, end: n.endMinute)],
+      from,
+      widget.lastHour * 60,
+    );
+    if (clipped.isEmpty) return const <Widget>[];
+    final MinuteRange r = clipped.first;
+    final double hourHeight = slotHeight * 2;
+    final double top = nudge + (r.start - from) / 60 * hourHeight;
+    final double height = (r.end - r.start) / 60 * hourHeight;
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    final void Function(String, TimeBlock)? onTap = widget.onNoteTap;
+    final String masterId = widget.columns[i].header.masterId;
+    String clock(int m) => '${m ~/ 60}:${(m % 60).toString().padLeft(2, '0')}';
+    return <Widget>[
+      Positioned(
+        left: i * columnPitch,
+        width: widget.columnWidth,
+        top: top,
+        height: height,
+        child: Semantics(
+          key: ValueKey<String>('timeline-note-$i-${n.block.id}'),
+          button: onTap != null,
+          label: l10n.timeBlockBandSemantics(
+            n.block.description,
+            clock(r.start),
+            clock(r.end),
+          ),
+          excludeSemantics: true,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: onTap == null ? null : () => onTap(masterId, n.block),
+            child: CustomPaint(
+              painter: _BoardNotePainter(),
+              child: height >= 28
+                  ? Center(child: BandLabel(n.block.description))
+                  : const SizedBox.expand(),
+            ),
+          ),
+        ),
+      ),
+    ];
   }
 
   /// [_columnBox] behind the identity cache (mobile-perf finding 1).
@@ -3553,4 +3634,14 @@ List<Booking> bookingsInsideScheduleWindow(
   // the first iteration, and `bookings` is non-empty above.
   if (first == null || lastEnd == null) return null;
   return (firstStartMinute: first, lastEndMinute: lastEnd);
+}
+
+/// Paints one note band with the week grid's shared hatched shading.
+class _BoardNotePainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) =>
+      WeekColumnPainter.paintOffBand(canvas, Offset.zero & size);
+
+  @override
+  bool shouldRepaint(_BoardNotePainter old) => false;
 }

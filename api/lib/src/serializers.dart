@@ -57,6 +57,7 @@ import 'package:beautica_api/src/model/api_response_list_schedule_override_respo
 import 'package:beautica_api/src/model/api_response_list_search_suggestion_response.dart';
 import 'package:beautica_api/src/model/api_response_list_settlement_search_response.dart';
 import 'package:beautica_api/src/model/api_response_list_sibling_salon_option.dart';
+import 'package:beautica_api/src/model/api_response_list_time_block_response.dart';
 import 'package:beautica_api/src/model/api_response_list_weekly_schedule_response.dart';
 import 'package:beautica_api/src/model/api_response_list_working_hours_response.dart';
 import 'package:beautica_api/src/model/api_response_mark_all_read_response.dart';
@@ -99,6 +100,7 @@ import 'package:beautica_api/src/model/api_response_salon_review_summary_respons
 import 'package:beautica_api/src/model/api_response_salon_service_catalog_response.dart';
 import 'package:beautica_api/src/model/api_response_schedule_override_response.dart';
 import 'package:beautica_api/src/model/api_response_service_definition_response.dart';
+import 'package:beautica_api/src/model/api_response_time_block_response.dart';
 import 'package:beautica_api/src/model/api_response_unclosed_count_response.dart';
 import 'package:beautica_api/src/model/api_response_unread_count_response.dart';
 import 'package:beautica_api/src/model/api_response_user_profile_response.dart';
@@ -295,6 +297,8 @@ import 'package:beautica_api/src/model/stats.dart';
 import 'package:beautica_api/src/model/status_update_request.dart';
 import 'package:beautica_api/src/model/suggest_service_type_request.dart';
 import 'package:beautica_api/src/model/telegram_availability.dart';
+import 'package:beautica_api/src/model/time_block_request.dart';
+import 'package:beautica_api/src/model/time_block_response.dart';
 import 'package:beautica_api/src/model/timeline_item_response.dart';
 import 'package:beautica_api/src/model/unclosed_count_response.dart';
 import 'package:beautica_api/src/model/unread_count_response.dart';
@@ -362,6 +366,7 @@ part 'serializers.g.dart';
   ApiResponseListSearchSuggestionResponse,
   ApiResponseListSettlementSearchResponse,
   ApiResponseListSiblingSalonOption,
+  ApiResponseListTimeBlockResponse,
   ApiResponseListWeeklyScheduleResponse,
   ApiResponseListWorkingHoursResponse,
   ApiResponseMarkAllReadResponse,
@@ -404,6 +409,7 @@ part 'serializers.g.dart';
   ApiResponseSalonServiceCatalogResponse,
   ApiResponseScheduleOverrideResponse,
   ApiResponseServiceDefinitionResponse,
+  ApiResponseTimeBlockResponse,
   ApiResponseUnclosedCountResponse,
   ApiResponseUnreadCountResponse,
   ApiResponseUserProfileResponse,
@@ -600,6 +606,8 @@ part 'serializers.g.dart';
   StatusUpdateRequest,
   SuggestServiceTypeRequest,
   TelegramAvailability,
+  TimeBlockRequest,
+  TimeBlockResponse,
   TimelineItemResponse,
   UnclosedCountResponse,
   UnreadCountResponse,

@@ -73,6 +73,7 @@ import '../test/helpers/fake_media_cache.dart';
 import '../test/helpers/overflow_guard.dart';
 import '../test/helpers/pump_app.dart';
 import 'support/app_harness.dart';
+import 'support/add_booking.dart';
 import 'support/week_grid_driver.dart';
 
 /// Pointer ids for [_rapidTaps] — far above the ids `WidgetTester` hands out,
@@ -627,8 +628,7 @@ void main() {
       await tester.tap(find.byKey(const Key('master-nav-tile-1')));
       await AppHarness.settle(tester);
       expect(find.byType(MasterBookingsScreen), findsOneWidget);
-      await tester.tap(find.byKey(const Key('master-bookings-add')));
-      await AppHarness.settle(tester);
+      await tapAddBooking(tester);
       await tester.enterText(
         find.byKey(const Key('master-create-booking-first-name')),
         'Ірина',

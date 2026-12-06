@@ -22,6 +22,7 @@ import 'package:beautica_mobile/shared/time/kyiv_day.dart';
 import 'booking.dart';
 import 'bookings_day_state.dart' show stableBookingList;
 import 'bookings_week_state.dart';
+import 'time_block.dart';
 
 part 'week_day_model.freezed.dart';
 
@@ -46,6 +47,12 @@ abstract class WeekDayModel with _$WeekDayModel {
     /// `bookings[i]`'s start, in minutes since [day]'s Kyiv midnight
     /// (index-aligned with [bookings]).
     required List<int> startMinutes,
+
+    /// Phase 612 — the master's calendar notes clipped to this Kyiv day,
+    /// start-ascending. Empty by default (every pre-612 caller). They NEVER
+    /// feed [weekGridWindow]: a note is clipped to the shown hours, it does
+    /// not widen them (SCH-39).
+    @Default(<TimeBlockSpan>[]) List<TimeBlockSpan> notes,
   }) = _WeekDayModel;
 
   const WeekDayModel._();
@@ -67,10 +74,11 @@ const WeekGridWindow kEmptyWeekGridWindow = (firstHour: 8, lastHour: 20);
 List<WeekDayModel> buildWeekDays(
   BookingsWeekState week, {
   Map<DateTime, EffectiveDay> schedule = const <DateTime, EffectiveDay>{},
+  List<TimeBlock> timeBlocks = const <TimeBlock>[],
 }) {
   return List<WeekDayModel>.unmodifiable(<WeekDayModel>[
     for (int i = 0; i < kWeekGridDays; i++)
-      _dayModel(kyivAddDays(week.weekStart, i), week, schedule),
+      _dayModel(kyivAddDays(week.weekStart, i), week, schedule, timeBlocks),
   ]);
 }
 
@@ -78,6 +86,7 @@ WeekDayModel _dayModel(
   DateTime day,
   BookingsWeekState week,
   Map<DateTime, EffectiveDay> schedule,
+  List<TimeBlock> timeBlocks,
 ) {
   final tz.TZDateTime midnight = kyivMidnight(day);
   final List<Booking> bookings = week.bookingsOn(day);
@@ -89,6 +98,9 @@ WeekDayModel _dayModel(
       for (final Booking b in bookings)
         minutesSinceDayStart(b.startAt, midnight),
     ],
+    notes: timeBlocks.isEmpty
+        ? const <TimeBlockSpan>[]
+        : timeBlockSpansOn(timeBlocks, day),
   );
 }
 
