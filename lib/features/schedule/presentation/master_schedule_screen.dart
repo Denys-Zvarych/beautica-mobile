@@ -75,6 +75,7 @@ class MasterScheduleScreen extends ConsumerStatefulWidget {
     this.initialDate,
     this.scope,
     this.bottomNavBar,
+    this.freeHoursRoute,
     this.backLabel,
     this.backSemanticLabel,
     this.onBack,
@@ -89,6 +90,12 @@ class MasterScheduleScreen extends ConsumerStatefulWidget {
   /// `OwnerOwnProfileScreen.bottomNavBar` (phase 379) use. `null` (every
   /// pre-existing mount) keeps today's role-resolved bar byte-identically.
   final Widget? bottomNavBar;
+
+  /// Phase 610 — where the «Вільні години» share icon leads for a SALON
+  /// [scope] (the scoped child of this page's own route). Required for the icon
+  /// to show on a salon scope; ignored for the independent master's own
+  /// schedule (`scope == null`), which always uses `RouteNames.scheduleFreeHours`.
+  final String? freeHoursRoute;
 
   /// Phase 381 (24.1d) — optional VISIBLE text beside the top bar's back
   /// arrow, forwarded to [VelvetTopBar.backLabel]. `null` (every mount,
@@ -280,6 +287,8 @@ class _MasterScheduleScreenState extends ConsumerState<MasterScheduleScreen>
       case SalonMasterScheduleScope(:final String salonId):
         ref.invalidate(salonBookedDaysProvider(salonId));
     }
+    // A master made bookable meanwhile (GST-91): re-read the salon's list.
+    ref.invalidate(freeHoursSalonMastersProvider);
   }
 
   Future<Set<DateTime>> _bookedDaysFuture(ScheduleScope scope) =>
@@ -681,8 +690,16 @@ class _MasterScheduleScreenState extends ConsumerState<MasterScheduleScreen>
     // slot depends only on role + scope, so the title layout never reflows;
     // whether the ICON shows (link active and bookable) is watched by the
     // small [Consumer] below, so only that slot rebuilds when it resolves.
-    final bool freeHoursSlot =
-        widget.scope == null && role == UserRole.independentMaster;
+    // Phase 610 (GST-91): also a SALON_OWNER / SALON_ADMIN on a master of
+    // their salon (the owner's own master mode included) — never a
+    // SALON_MASTER, whose `/staff/schedule` passes no scope.
+    final ScheduleScope? shareScope = widget.scope;
+    final String? salonFreeHoursRoute = widget.freeHoursRoute;
+    final bool freeHoursSlot = shareScope == null
+        ? role == UserRole.independentMaster
+        : shareScope is SalonMasterScheduleScope &&
+              salonFreeHoursRoute != null &&
+              (role == UserRole.salonOwner || role == UserRole.salonAdmin);
     final String profileRoute = role != null
         ? roleHomePath(role)
         : RouteNames.masterProfile;
@@ -755,14 +772,21 @@ class _MasterScheduleScreenState extends ConsumerState<MasterScheduleScreen>
               trailing: freeHoursSlot
                   ? Consumer(
                       builder: (BuildContext context, WidgetRef ref, _) =>
-                          ref.watch(freeHoursEntryVisibleProvider)
+                          ref.watch(
+                            freeHoursEntryVisibleProvider(scope: shareScope),
+                          )
                           ? NeumorphicIconButton(
                               key: MasterScheduleScreen.freeHoursKey,
                               icon: Icons.ios_share_rounded,
                               semanticLabel: l10n.freeHoursEntrySemantic,
-                              onTap: () => context.pushOnce(
-                                RouteNames.scheduleFreeHours,
-                              ),
+                              onTap: () => shareScope == null
+                                  ? context.pushOnce(
+                                      RouteNames.scheduleFreeHours,
+                                    )
+                                  : context.pushOnce(
+                                      salonFreeHoursRoute ?? '',
+                                      extra: shareScope,
+                                    ),
                             )
                           : const SizedBox.square(
                               dimension: NeumorphicIconButton.extent,

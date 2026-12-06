@@ -13,6 +13,7 @@ import 'package:beautica_mobile/core/time/clock_provider.dart';
 import 'package:beautica_mobile/features/free_hours/application/free_hours_providers.dart';
 import 'package:beautica_mobile/features/free_hours/data/free_hours_repository.dart';
 import 'package:beautica_mobile/features/free_hours/domain/free_hours_day.dart';
+import 'package:beautica_mobile/features/free_hours/domain/free_hours_source.dart';
 import 'package:beautica_mobile/features/free_hours/presentation/free_hours_screen.dart';
 import 'package:beautica_mobile/features/free_hours/presentation/widgets/free_hours_day_chip.dart';
 import 'package:beautica_mobile/features/free_hours/presentation/widgets/free_hours_day_picker_sheet.dart';
@@ -21,7 +22,14 @@ import 'package:beautica_mobile/features/schedule/application/own_schedule_scope
 import 'package:beautica_mobile/features/schedule/domain/schedule_scope.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:flutter/material.dart'
-    show CircularProgressIndicator, FittedBox, Key, Rect, Scrollable, Size;
+    show
+        CircularProgressIndicator,
+        FittedBox,
+        Key,
+        Rect,
+        Scrollable,
+        Size,
+        Text;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -75,11 +83,19 @@ FreeHoursCalendar _calendar({
 
 /// What the «Інший день» sheet reads (per month): every day from today on is
 /// selectable, no booking digits.
-List<Object> _monthOverrides({void Function()? onCountsRead}) => <Object>[
+List<Object> _monthOverrides({
+  void Function()? onCountsRead,
+  List<ScheduleScope?>? seenScopes,
+}) => <Object>[
   ownScheduleScopeProvider.overrideWithValue(
     const ScheduleScope.own(masterId: 'm1'),
   ),
-  freeHoursMonthProvider.overrideWith((Ref ref, DateTime month) async {
+  freeHoursMonthProvider.overrideWith((
+    Ref ref,
+    (DateTime, {ScheduleScope? scope}) key,
+  ) async {
+    final DateTime month = key.$1;
+    seenScopes?.add(key.scope);
     return <DateTime, FreeHoursDayInfo>{
       for (int n = 1; n <= DateTime(month.year, month.month + 1, 0).day; n++)
         DateTime(month.year, month.month, n): FreeHoursDayInfo(
@@ -89,10 +105,7 @@ List<Object> _monthOverrides({void Function()? onCountsRead}) => <Object>[
         ),
     };
   }),
-  freeHoursMonthBookingCountsProvider.overrideWith((
-    Ref ref,
-    DateTime month,
-  ) async {
+  freeHoursMonthBookingCountsProvider.overrideWith((Ref ref, _) async {
     onCountsRead?.call();
     return const <DateTime, int>{};
   }),
@@ -137,10 +150,10 @@ void main() {
         clockProvider.overrideWithValue(() => DateTime.utc(2026, 12, 5, 8)),
         freeHoursRepositoryProvider.overrideWithValue(repo),
         freeHoursSourceProvider.overrideWith(
-          (Ref ref) async => kFreeHoursTestSource,
+          (Ref ref, ScheduleScope? _) async => kFreeHoursTestSource,
         ),
         freeHoursCalendarProvider.overrideWith(
-          (Ref ref) async => calendar ?? _calendar(),
+          (Ref ref, ScheduleScope? _) async => calendar ?? _calendar(),
         ),
         ..._monthOverrides(onCountsRead: () => countsReads++),
         freeHoursTempDirProvider.overrideWithValue(() async => scratch),
@@ -284,10 +297,10 @@ void main() {
           clockProvider.overrideWithValue(() => DateTime.utc(2026, 12, 5, 8)),
           freeHoursRepositoryProvider.overrideWithValue(repo),
           freeHoursSourceProvider.overrideWith(
-            (Ref ref) async => kFreeHoursTestSource,
+            (Ref ref, ScheduleScope? _) async => kFreeHoursTestSource,
           ),
           freeHoursCalendarProvider.overrideWith(
-            (Ref ref) async => _calendar(),
+            (Ref ref, ScheduleScope? _) async => _calendar(),
           ),
           ..._monthOverrides(),
           freeHoursTempDirProvider.overrideWithValue(() async => scratch),
@@ -344,9 +357,11 @@ void main() {
         clockProvider.overrideWithValue(() => DateTime.utc(2026, 12, 5, 8)),
         freeHoursRepositoryProvider.overrideWithValue(repo),
         freeHoursSourceProvider.overrideWith(
-          (Ref ref) async => kFreeHoursTestSource,
+          (Ref ref, ScheduleScope? _) async => kFreeHoursTestSource,
         ),
-        freeHoursCalendarProvider.overrideWith((Ref ref) async => _calendar()),
+        freeHoursCalendarProvider.overrideWith(
+          (Ref ref, ScheduleScope? _) async => _calendar(),
+        ),
         ..._monthOverrides(),
         freeHoursTempDirProvider.overrideWithValue(() async => scratch),
       ],
@@ -409,9 +424,12 @@ void main() {
           clockProvider.overrideWithValue(() => DateTime.utc(2026, 12, 5, 8)),
           freeHoursRepositoryProvider.overrideWithValue(repo),
           freeHoursSourceProvider.overrideWith(
-            (Ref ref) async => kFreeHoursTestSource,
+            (Ref ref, ScheduleScope? _) async => kFreeHoursTestSource,
           ),
-          freeHoursCalendarProvider.overrideWith((Ref ref) async {
+          freeHoursCalendarProvider.overrideWith((
+            Ref ref,
+            ScheduleScope? _,
+          ) async {
             if (failing) throw const NetworkFailure();
             return _calendar();
           }),
@@ -598,6 +616,106 @@ void main() {
       }
       await pumpVelvetSnackIn(tester);
       expectVelvetSnack(l10n(tester).freeHoursShareFailed);
+      await pumpPastVelvetSnack(tester);
+    });
+  });
+
+  // ── phase 610 — a salon master ───────────────────────────────────────────
+  group('salon scope (phase 610)', () {
+    const ScheduleScope anna = ScheduleScope.salonMaster(
+      salonId: 'salon-1',
+      masterId: 'master-anna',
+    );
+    const FreeHoursSource salonSource = FreeHoursSource(
+      slug: 'studio-kyiv-ab12',
+      url: 'https://beautica.app/book/s/studio-kyiv-ab12',
+      serviceId: 'ms-anna-short',
+      kind: FreeHoursSourceKind.salon,
+      masterId: 'master-anna',
+      masterName: 'Анна Мельник',
+    );
+
+    Future<void> pumpSalon(
+      WidgetTester tester, {
+      List<ScheduleScope?>? seen,
+    }) async {
+      repo.salonDayTimes = <DateTime, List<String>>{
+        _today: <String>['16:00', '17:00'],
+        _tomorrow: <String>['10:00'],
+      };
+      await tester.pumpApp(
+        const FreeHoursScreen(scope: anna),
+        width: 360,
+        overrides: <Object>[
+          clockProvider.overrideWithValue(() => DateTime.utc(2026, 12, 5, 8)),
+          freeHoursRepositoryProvider.overrideWithValue(repo),
+          freeHoursSourceProvider.overrideWith((
+            Ref ref,
+            ScheduleScope? scope,
+          ) async {
+            expect(scope, anna);
+            return salonSource;
+          }),
+          freeHoursCalendarProvider.overrideWith(
+            (Ref ref, ScheduleScope? _) async => _calendar(),
+          ),
+          ..._monthOverrides(seenScopes: seen),
+          freeHoursTempDirProvider.overrideWithValue(() async => scratch),
+          clipboardServiceProvider.overrideWithValue(clipboard),
+          shareServiceProvider.overrideWithValue(share),
+        ],
+      );
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('the card carries the master name and reads the SALON route '
+        'with that master', (tester) async {
+      await pumpSalon(tester);
+      expect(
+        tester.widget<Text>(find.byKey(freeHoursMasterNameKey)).data,
+        'Анна Мельник',
+      );
+      expect(
+        find.byKey(freeHoursRemoveTimeKey(_today, '16:00')),
+        findsOneWidget,
+      );
+      expect(repo.salonTimesCalls.first.masterId, 'master-anna');
+      expect(repo.salonTimesCalls.first.serviceId, 'ms-anna-short');
+      expect(repo.timesCalls, isEmpty);
+    });
+
+    testWidgets('the day sheet reads its months for the salon scope', (
+      tester,
+    ) async {
+      final List<ScheduleScope?> seen = <ScheduleScope?>[];
+      await pumpSalon(tester, seen: seen);
+      await tester.tap(find.byKey(FreeHoursKeys.otherDay));
+      await tester.pumpAndSettle();
+      expect(seen, isNotEmpty);
+      expect(seen.every((ScheduleScope? s) => s == anna), isTrue);
+    });
+
+    testWidgets('share: the caption carries the plain salon link '
+        '/book/s/{slug}?s=s, no master param', (tester) async {
+      await pumpSalon(tester);
+      await tester.tap(find.byKey(FreeHoursKeys.share));
+      for (int i = 0; i < 100 && share.sharedFiles.isEmpty; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)),
+        );
+        // fixed-wait-ok: the off-screen PNG render is real async (runAsync); one frame step per poll
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(share.sharedFiles, hasLength(1));
+      final String text = share.sharedFiles.single.text ?? '';
+      expect(
+        text,
+        contains('https://beautica.app/book/s/studio-kyiv-ab12?s=s'),
+      );
+      expect(text, isNot(contains('master')));
+      expect(text, isNot(contains('&m=')));
+      // A7 re-read went through the salon route too.
+      expect(repo.timesCalls, isEmpty);
       await pumpPastVelvetSnack(tester);
     });
   });

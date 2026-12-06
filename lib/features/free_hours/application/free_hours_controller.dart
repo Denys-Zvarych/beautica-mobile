@@ -11,6 +11,8 @@ import 'dart:developer';
 
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
+import 'package:beautica_mobile/features/schedule/domain/schedule_scope.dart';
+
 import '../data/free_hours_repository.dart';
 import '../domain/free_hours_day.dart';
 import '../domain/free_hours_selection.dart';
@@ -27,7 +29,8 @@ List<DateTime> _sorted(Iterable<DateTime> days) =>
 @riverpod
 class FreeHoursController extends _$FreeHoursController {
   @override
-  FreeHoursSelection build() => const FreeHoursSelection();
+  FreeHoursSelection build({ScheduleScope? scope}) =>
+      const FreeHoursSelection();
 
   /// Picks the first selectable day once, when the calendar first loads.
   void seed(FreeHoursCalendar calendar) {
@@ -85,7 +88,9 @@ class FreeHoursController extends _$FreeHoursController {
   /// The «×» on a card time. Taking off a day's LAST time deselects the day
   /// (and forgets its removals, so picking it again shows every time).
   void removeTime(DateTime day, String time) {
-    final List<String>? all = ref.read(freeHoursDayTimesProvider(day)).value;
+    final List<String>? all = ref
+        .read(freeHoursDayTimesProvider(day, scope: scope))
+        .value;
     final Set<String> now = <String>{...?state.removed[day], time};
     if (all != null && all.every(now.contains)) {
       removeDay(day);
@@ -107,13 +112,12 @@ class FreeHoursController extends _$FreeHoursController {
   /// caller must NOT share. Throws a `Failure` when the link cannot be read.
   Future<bool> refreshForShare() async {
     final FreeHoursSource source = await ref.read(
-      freeHoursSourceProvider.future,
+      freeHoursSourceProvider(scope: scope).future,
     );
     final FreeHoursRepository repo = ref.read(freeHoursRepositoryProvider);
     final List<DateTime> days = state.selected;
     final List<List<String>> fresh = await Future.wait(<Future<List<String>>>[
-      for (final DateTime d in days)
-        repo.times(source.slug, d, serviceId: source.serviceId),
+      for (final DateTime d in days) freeHoursReadTimes(repo, source, d),
     ]);
     if (!ref.mounted) return false;
 
@@ -125,7 +129,8 @@ class FreeHoursController extends _$FreeHoursController {
       final Set<String> freshSet = fresh[i].toSet();
       final List<String> before = state.shownTimes(
         day,
-        ref.read(freeHoursDayTimesProvider(day)).value ?? const <String>[],
+        ref.read(freeHoursDayTimesProvider(day, scope: scope)).value ??
+            const <String>[],
       );
       final bool vanished = before.any((String t) => !freshSet.contains(t));
       final Set<String> stillRemoved = <String>{
@@ -135,7 +140,7 @@ class FreeHoursController extends _$FreeHoursController {
       final bool emptied = fresh[i].every(stillRemoved.contains);
       if (vanished || emptied) {
         changed = true;
-        ref.invalidate(freeHoursDayTimesProvider(day));
+        ref.invalidate(freeHoursDayTimesProvider(day, scope: scope));
       }
       if (emptied) continue; // a day left empty is deselected
       keep.add(day);

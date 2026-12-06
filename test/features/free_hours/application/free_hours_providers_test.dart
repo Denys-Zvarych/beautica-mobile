@@ -29,6 +29,7 @@ import 'package:beautica_mobile/features/schedule/presentation/schedule_range.da
 import 'package:beautica_mobile/shared/time/kyiv_day.dart';
 import 'package:flutter/material.dart' show TimeOfDay;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../../helpers/fakes/fake_notification_repository.dart'
@@ -174,6 +175,47 @@ class _WindowLimitedRepo extends FakeFreeHoursRepository {
   }
 }
 
+/// Salon board reads: records what the counts read asked for.
+class _SalonBookingsRepo implements BookingRepository {
+  _SalonBookingsRepo(this.server);
+
+  final List<Booking> server;
+  final List<({String salonId, String? masterId})> calls =
+      <({String salonId, String? masterId})>[];
+
+  @override
+  Future<PageResponse<Booking>> getSalonBookings({
+    required String salonId,
+    DateTime? from,
+    DateTime? to,
+    String? masterId,
+    Iterable<BookingStatus>? statuses,
+    Object? partition,
+    required int page,
+    int size = 100,
+    BookingSort? sort,
+    Object? cancelToken,
+  }) async {
+    calls.add((salonId: salonId, masterId: masterId));
+    final List<Booking> inRange = <Booking>[
+      for (final Booking b in server)
+        if (!kyivDayOf(b.startAt).isBefore(from!) &&
+            !kyivDayOf(b.startAt).isAfter(to!))
+          b,
+    ];
+    return PageResponse<Booking>(
+      items: page == 0 ? inRange : const <Booking>[],
+      page: page,
+      totalPages: 1,
+      totalElements: inRange.length,
+    );
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw UnimplementedError(invocation.memberName.toString());
+}
+
 void main() {
   group('freeHoursDayBlock', () {
     final DateTime today = DateTime(2026, 12, 5);
@@ -252,10 +294,10 @@ void main() {
           bookingLinksProvider.overrideWith((Ref ref) async => links),
         ],
       );
-      c.listen(freeHoursEntryVisibleProvider, (_, _) {});
+      c.listen(freeHoursEntryVisibleProvider(), (_, _) {});
       await c.read(authProvider.future);
       await c.read(bookingLinksProvider.future);
-      return c.read(freeHoursEntryVisibleProvider);
+      return c.read(freeHoursEntryVisibleProvider());
     }
 
     test(
@@ -352,9 +394,11 @@ void main() {
             ),
           ],
         );
-        c.listen(freeHoursSourceProvider, (_, _) {});
+        c.listen(freeHoursSourceProvider(), (_, _) {});
         await c.read(authProvider.future);
-        final FreeHoursSource s = await c.read(freeHoursSourceProvider.future);
+        final FreeHoursSource s = await c.read(
+          freeHoursSourceProvider().future,
+        );
         expect(s.slug, 'olena-koval-x7k2');
         expect(s.url, 'https://beautica.app/book/olena-koval-x7k2');
         expect(s.serviceId, kFreeHoursTestSource.serviceId);
@@ -375,10 +419,10 @@ void main() {
           ),
         ],
       );
-      c.listen(freeHoursSourceProvider, (_, _) {});
+      c.listen(freeHoursSourceProvider(), (_, _) {});
       await c.read(authProvider.future);
       await expectLater(
-        c.read(freeHoursSourceProvider.future),
+        c.read(freeHoursSourceProvider().future),
         throwsA(isA<UnknownFailure>()),
       );
     });
@@ -399,17 +443,17 @@ void main() {
         ],
       );
       await c.read(authProvider.future);
-      await c.read(freeHoursSourceProvider.future);
+      await c.read(freeHoursSourceProvider().future);
       expect(repo.shortestCalls, 1);
 
       // The page closed (auto-dispose) and reopened: no second `info`.
       c.invalidate(freeHoursSourceProvider);
-      await c.read(freeHoursSourceProvider.future);
+      await c.read(freeHoursSourceProvider().future);
       expect(repo.shortestCalls, 1);
 
       // Another account must never reuse it.
       auth.switchUser('u2');
-      await c.read(freeHoursSourceProvider.future);
+      await c.read(freeHoursSourceProvider().future);
       expect(repo.shortestCalls, 2);
     });
   });
@@ -427,7 +471,7 @@ void main() {
           clockProvider.overrideWithValue(() => clockInstant),
           freeHoursRepositoryProvider.overrideWithValue(repo),
           freeHoursSourceProvider.overrideWith(
-            (Ref ref) async => kFreeHoursTestSource,
+            (Ref ref, ScheduleScope? _) async => kFreeHoursTestSource,
           ),
           ownScheduleScopeProvider.overrideWithValue(
             const ScheduleScope.own(masterId: 'm1'),
@@ -436,9 +480,9 @@ void main() {
           bookingRepositoryProvider.overrideWithValue(_BookingsRepo(bookings)),
         ],
       );
-      c.listen(freeHoursCalendarProvider, (_, _) {});
+      c.listen(freeHoursCalendarProvider(), (_, _) {});
       await c.read(authProvider.future);
-      return c.read(freeHoursCalendarProvider.future);
+      return c.read(freeHoursCalendarProvider().future);
     }
 
     setUp(() {
@@ -653,7 +697,7 @@ void main() {
           ),
           freeHoursRepositoryProvider.overrideWithValue(repo),
           freeHoursSourceProvider.overrideWith(
-            (Ref ref) async => kFreeHoursTestSource,
+            (Ref ref, ScheduleScope? _) async => kFreeHoursTestSource,
           ),
           ownScheduleScopeProvider.overrideWithValue(
             const ScheduleScope.own(masterId: 'm1'),
@@ -791,7 +835,7 @@ void main() {
             clockProvider.overrideWithValue(() => DateTime.utc(2026, 12, 6, 6)),
             freeHoursRepositoryProvider.overrideWithValue(repo),
             freeHoursSourceProvider.overrideWith(
-              (Ref ref) async => kFreeHoursTestSource,
+              (Ref ref, ScheduleScope? _) async => kFreeHoursTestSource,
             ),
           ],
         );
@@ -811,7 +855,7 @@ void main() {
             clockProvider.overrideWithValue(() => DateTime.utc(2026, 12, 6, 6)),
             freeHoursRepositoryProvider.overrideWithValue(repo),
             freeHoursSourceProvider.overrideWith(
-              (Ref ref) async => kFreeHoursTestSource,
+              (Ref ref, ScheduleScope? _) async => kFreeHoursTestSource,
             ),
           ],
         );
@@ -870,6 +914,467 @@ void main() {
           throwsA(isA<ServerFailure>()),
         );
       });
+    });
+  });
+
+  // ── phase 610 — salon masters ────────────────────────────────────────────
+  group('salon scope (phase 610)', () {
+    const ScheduleScope anna = ScheduleScope.salonMaster(
+      salonId: 'salon-1',
+      masterId: 'master-anna',
+    );
+    const ScheduleScope bella = ScheduleScope.salonMaster(
+      salonId: 'salon-1',
+      masterId: 'master-bella',
+    );
+    const BookingLink salonLink = BookingLink(
+      kind: BookingLinkKind.salon,
+      slug: 'studio-kyiv-ab12',
+      url: 'https://beautica.app/book/s/studio-kyiv-ab12',
+      displayName: 'Studio',
+      salonId: 'salon-1',
+      bookable: true,
+    );
+
+    late FakeFreeHoursRepository repo;
+
+    setUp(() {
+      repo = FakeFreeHoursRepository()
+        ..salonMastersAnswer = <String, FreeHoursSalonMaster>{
+          'master-anna': const FreeHoursSalonMaster(
+            masterId: 'master-anna',
+            name: 'Анна Мельник',
+            serviceId: 'ms-anna-short',
+          ),
+          'master-bella': const FreeHoursSalonMaster(
+            masterId: 'master-bella',
+            name: 'Белла Іванюк',
+            serviceId: 'ms-bella-short',
+          ),
+        };
+      _schedule = <EffectiveDay>[];
+    });
+
+    ProviderContainer container({
+      UserRole role = UserRole.salonOwner,
+      BookingLinks? links,
+      List<Object> extra = const <Object>[],
+    }) => makeTestContainer(
+      overrides: <Object>[
+        authProvider.overrideWith(() => FixedRoleAuth(role)),
+        bookingLinksProvider.overrideWith(
+          (Ref ref) async => links ?? _links(<BookingLink>[salonLink]),
+        ),
+        freeHoursRepositoryProvider.overrideWithValue(repo),
+        clockProvider.overrideWithValue(() => DateTime.utc(2026, 12, 5, 6)),
+        ownScheduleScopeProvider.overrideWithValue(
+          const ScheduleScope.own(masterId: ''),
+        ),
+        effectiveScheduleProvider.overrideWith2((_) => _Days()),
+        ...extra,
+      ],
+    );
+
+    Future<bool> visible(
+      ScheduleScope scope, {
+      UserRole role = UserRole.salonOwner,
+      BookingLinks? links,
+    }) async {
+      final ProviderContainer c = container(role: role, links: links);
+      c.listen(freeHoursEntryVisibleProvider(scope: scope), (_, _) {});
+      await c.read(authProvider.future);
+      await c.read(bookingLinksProvider.future);
+      // The salon page read resolves in a microtask or two.
+      await Future<void>.delayed(Duration.zero);
+      await Future<void>.delayed(Duration.zero);
+      return c.read(freeHoursEntryVisibleProvider(scope: scope));
+    }
+
+    group('entry visibility', () {
+      test('SALON_OWNER and SALON_ADMIN on a listed master → shown', () async {
+        expect(await visible(anna), isTrue);
+        expect(await visible(anna, role: UserRole.salonAdmin), isTrue);
+      });
+
+      test('SALON_MASTER / CLIENT / INDEPENDENT_MASTER → never', () async {
+        expect(await visible(anna, role: UserRole.salonMaster), isFalse);
+        expect(await visible(anna, role: UserRole.client), isFalse);
+        expect(await visible(anna, role: UserRole.independentMaster), isFalse);
+      });
+
+      test('the share switch off hides it', () async {
+        expect(
+          await visible(
+            anna,
+            links: _links(<BookingLink>[salonLink], enabled: false),
+          ),
+          isFalse,
+        );
+      });
+
+      test("another salon's link is ignored", () async {
+        expect(
+          await visible(
+            anna,
+            links: _links(<BookingLink>[
+              salonLink.copyWith(salonId: 'salon-2'),
+            ]),
+          ),
+          isFalse,
+        );
+      });
+
+      test('a revoked or unbookable salon link hides it', () async {
+        expect(
+          await visible(
+            anna,
+            links: _links(<BookingLink>[
+              salonLink.copyWith(status: BookingLinkStatus.revoked),
+            ]),
+          ),
+          isFalse,
+        );
+        expect(
+          await visible(
+            anna,
+            links: _links(<BookingLink>[salonLink.copyWith(bookable: false)]),
+          ),
+          isFalse,
+        );
+      });
+
+      test('a master the salon page does not list hides it', () async {
+        expect(
+          await visible(
+            const ScheduleScope.salonMaster(
+              salonId: 'salon-1',
+              masterId: 'master-unlisted',
+            ),
+          ),
+          isFalse,
+        );
+      });
+
+      test('the master link alone never shows a salon scope', () async {
+        expect(
+          await visible(anna, links: _links(<BookingLink>[_master])),
+          isFalse,
+        );
+      });
+
+      test('the salon page is read once per session, not per resume', () async {
+        final ProviderContainer c = container();
+        await c.read(authProvider.future);
+        await c.read(bookingLinksProvider.future);
+        for (int i = 0; i < 3; i++) {
+          final ProviderSubscription<bool> sub = c.listen(
+            freeHoursEntryVisibleProvider(scope: anna),
+            (_, _) {},
+          );
+          await Future<void>.delayed(Duration.zero);
+          sub.close();
+        }
+        expect(repo.salonMastersCalls, 1);
+      });
+    });
+
+    group('salon masters cache (GST-91)', () {
+      const FreeHoursSalonMaster bellaRow = FreeHoursSalonMaster(
+        masterId: 'master-bella',
+        name: 'Белла Іванюк',
+        serviceId: 'ms-bella-short',
+      );
+
+      Future<ProviderContainer> primed() async {
+        repo.salonMastersAnswer = <String, FreeHoursSalonMaster>{};
+        final ProviderContainer c = container();
+        c.listen(freeHoursEntryVisibleProvider(scope: bella), (_, _) {});
+        await c.read(authProvider.future);
+        await c.read(bookingLinksProvider.future);
+        await Future<void>.delayed(Duration.zero);
+        await Future<void>.delayed(Duration.zero);
+        expect(c.read(freeHoursEntryVisibleProvider(scope: bella)), isFalse);
+        repo.salonMastersAnswer = <String, FreeHoursSalonMaster>{
+          'master-bella': bellaRow,
+        };
+        return c;
+      }
+
+      test('a master made bookable later appears after the masters list is '
+          'invalidated', () async {
+        final ProviderContainer c = await primed();
+        c.invalidate(freeHoursSalonMastersProvider);
+        await Future<void>.delayed(Duration.zero);
+        await Future<void>.delayed(Duration.zero);
+        expect(c.read(freeHoursEntryVisibleProvider(scope: bella)), isTrue);
+        expect(repo.salonMastersCalls, 2);
+      });
+    });
+
+    test('GST-91: the cached masters list expires after '
+        'bookingLinksCacheTtl once unlistened', () {
+      fakeAsync((FakeAsync async) {
+        const String slug = 'studio-kyiv-ab12';
+        repo.salonMastersAnswer = <String, FreeHoursSalonMaster>{};
+        final ProviderContainer c = container();
+        ProviderSubscription<AsyncValue<Map<String, FreeHoursSalonMaster>>>
+        sub = c.listen(freeHoursSalonMastersProvider(slug), (_, _) {});
+        // The auth identity settles first (one rebuild); count from there.
+        async.elapse(const Duration(seconds: 1));
+        final int settled = repo.salonMastersCalls;
+        sub.close();
+        async.elapse(const Duration(seconds: 1));
+        repo.salonMastersAnswer = <String, FreeHoursSalonMaster>{
+          'master-bella': const FreeHoursSalonMaster(
+            masterId: 'master-bella',
+            name: 'Белла Іванюк',
+            serviceId: 'ms-bella-short',
+          ),
+        };
+        async.elapse(bookingLinksCacheTtl - const Duration(seconds: 10));
+        sub = c.listen(freeHoursSalonMastersProvider(slug), (_, _) {});
+        async.elapse(const Duration(seconds: 1));
+        expect(repo.salonMastersCalls, settled, reason: 'pinned inside TTL');
+        sub.close();
+        async.elapse(bookingLinksCacheTtl + const Duration(seconds: 1));
+        sub = c.listen(freeHoursSalonMastersProvider(slug), (_, _) {});
+        async.elapse(const Duration(seconds: 1));
+        expect(
+          repo.salonMastersCalls,
+          settled + 1,
+          reason: 'TTL closed the pin',
+        );
+        expect(
+          sub.read().value?.containsKey('master-bella'),
+          isTrue,
+          reason: 'the re-read lists the master made bookable meanwhile',
+        );
+        sub.close();
+        async.elapse(bookingLinksCacheTtl + const Duration(seconds: 1));
+      });
+    });
+
+    group('entry visibility guards (M610 audit)', () {
+      test('SALON_MASTER and a non-salon scope never read the links', () async {
+        int getMineCalls = 0;
+        ProviderContainer build(UserRole role) => makeTestContainer(
+          overrides: <Object>[
+            authProvider.overrideWith(() => FixedRoleAuth(role)),
+            bookingLinksProvider.overrideWith((Ref ref) async {
+              getMineCalls++;
+              return _links(<BookingLink>[salonLink]);
+            }),
+            freeHoursRepositoryProvider.overrideWithValue(repo),
+          ],
+        );
+
+        final ProviderContainer master = build(UserRole.salonMaster);
+        await master.read(authProvider.future);
+        master.listen(freeHoursEntryVisibleProvider(scope: anna), (_, _) {});
+        await Future<void>.delayed(Duration.zero);
+        expect(
+          master.read(freeHoursEntryVisibleProvider(scope: anna)),
+          isFalse,
+        );
+
+        final ProviderContainer owner = build(UserRole.salonOwner);
+        await owner.read(authProvider.future);
+        const ScheduleScope own = ScheduleScope.own(masterId: 'm');
+        owner.listen(freeHoursEntryVisibleProvider(scope: own), (_, _) {});
+        await Future<void>.delayed(Duration.zero);
+        expect(owner.read(freeHoursEntryVisibleProvider(scope: own)), isFalse);
+
+        expect(getMineCalls, 0);
+        expect(repo.salonMastersCalls, 0);
+      });
+
+      test('a failed salon page read retries on the next watch', () async {
+        final ProviderContainer c = container();
+        await c.read(authProvider.future);
+        await c.read(bookingLinksProvider.future);
+        repo.failWith = Exception('boom');
+        ProviderSubscription<bool> sub = c.listen(
+          freeHoursEntryVisibleProvider(scope: anna),
+          (_, _) {},
+        );
+        await Future<void>.delayed(Duration.zero);
+        await Future<void>.delayed(Duration.zero);
+        expect(c.read(freeHoursEntryVisibleProvider(scope: anna)), isFalse);
+        sub.close();
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+
+        repo.failWith = null;
+        sub = c.listen(freeHoursEntryVisibleProvider(scope: anna), (_, _) {});
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+        expect(c.read(freeHoursEntryVisibleProvider(scope: anna)), isTrue);
+        expect(repo.salonMastersCalls, 2);
+      });
+    });
+
+    group('source', () {
+      test(
+        'the salon link + THIS master\'s shortest service and name',
+        () async {
+          final ProviderContainer c = container();
+          await c.read(authProvider.future);
+          final FreeHoursSource a = await c.read(
+            freeHoursSourceProvider(scope: anna).future,
+          );
+          expect(a.kind, FreeHoursSourceKind.salon);
+          expect(a.slug, 'studio-kyiv-ab12');
+          expect(a.url, 'https://beautica.app/book/s/studio-kyiv-ab12');
+          expect(a.serviceId, 'ms-anna-short');
+          expect(a.masterId, 'master-anna');
+          expect(a.masterName, 'Анна Мельник');
+        },
+      );
+
+      test(
+        'a second master never reuses the first one\'s service id',
+        () async {
+          final ProviderContainer c = container();
+          await c.read(authProvider.future);
+          await c.read(freeHoursSourceProvider(scope: anna).future);
+          final FreeHoursSource b = await c.read(
+            freeHoursSourceProvider(scope: bella).future,
+          );
+          expect(b.serviceId, 'ms-bella-short');
+          expect(b.masterName, 'Белла Іванюк');
+        },
+      );
+
+      test('no salon link → UnknownFailure', () async {
+        final ProviderContainer c = container(
+          links: _links(<BookingLink>[_master]),
+        );
+        await c.read(authProvider.future);
+        await expectLater(
+          c.read(freeHoursSourceProvider(scope: anna).future),
+          throwsA(isA<UnknownFailure>()),
+        );
+      });
+
+      test('a master missing from the salon page → UnknownFailure', () async {
+        final ProviderContainer c = container();
+        await c.read(authProvider.future);
+        await expectLater(
+          c.read(
+            freeHoursSourceProvider(
+              scope: const ScheduleScope.salonMaster(
+                salonId: 'salon-1',
+                masterId: 'nobody',
+              ),
+            ).future,
+          ),
+          throwsA(isA<UnknownFailure>()),
+        );
+      });
+
+      test('the independent source stays the master link', () async {
+        final ProviderContainer c = container(
+          role: UserRole.independentMaster,
+          links: _links(<BookingLink>[_master]),
+        );
+        await c.read(authProvider.future);
+        final FreeHoursSource s = await c.read(
+          freeHoursSourceProvider().future,
+        );
+        expect(s.kind, FreeHoursSourceKind.master);
+        expect(s.masterName, isNull);
+        expect(s.masterId, isNull);
+        expect(repo.salonMastersCalls, 0);
+      });
+    });
+
+    test(
+      'day times come from the salon route with the master\'s service',
+      () async {
+        repo.salonDayTimes = <DateTime, List<String>>{
+          DateTime(2026, 12, 8): <String>['10:00', '10:30'],
+        };
+        final ProviderContainer c = container();
+        await c.read(authProvider.future);
+        c.listen(
+          freeHoursDayTimesProvider(DateTime(2026, 12, 8), scope: anna),
+          (_, _) {},
+        );
+        final List<String> t = await c.read(
+          freeHoursDayTimesProvider(DateTime(2026, 12, 8), scope: anna).future,
+        );
+        expect(t, <String>['10:00', '10:30']);
+        expect(repo.salonTimesCalls.single.masterId, 'master-anna');
+        expect(repo.salonTimesCalls.single.serviceId, 'ms-anna-short');
+        expect(repo.timesCalls, isEmpty);
+      },
+    );
+
+    test('calendar: working days from the page data, bookable from the salon '
+        'route', () async {
+      repo.salonBookable = <DateTime>{DateTime(2026, 12, 7)};
+      _schedule = <EffectiveDay>[
+        _working(DateTime(2026, 12, 7)),
+        _off(DateTime(2026, 12, 6)),
+      ];
+      final ProviderContainer c = container();
+      await c.read(authProvider.future);
+      c.listen(freeHoursCalendarProvider(scope: anna), (_, _) {});
+      final FreeHoursCalendar cal = await c.read(
+        freeHoursCalendarProvider(scope: anna).future,
+      );
+      expect(cal.infoFor(DateTime(2026, 12, 7)).block, FreeHoursDayBlock.none);
+      expect(
+        cal.infoFor(DateTime(2026, 12, 6)).block,
+        FreeHoursDayBlock.dayOff,
+      );
+      expect(repo.salonBookableCalls.single.masterId, 'master-anna');
+      expect(repo.bookableCalls, isEmpty);
+    });
+
+    test('booking digits come from the salon board narrowed to the master, '
+        'never /bookings/me', () async {
+      final _SalonBookingsRepo salonRepo = _SalonBookingsRepo(<Booking>[
+        _booking('a', DateTime.utc(2026, 12, 7, 8), BookingStatus.confirmed),
+        _booking('b', DateTime.utc(2026, 12, 7, 9), BookingStatus.confirmed),
+      ]);
+      final ProviderContainer c = container(
+        extra: <Object>[bookingRepositoryProvider.overrideWithValue(salonRepo)],
+      );
+      await c.read(authProvider.future);
+      final DateTime month = DateTime(2026, 12);
+      c.listen(
+        freeHoursMonthBookingCountsProvider(month, scope: anna),
+        (_, _) {},
+      );
+      final Map<DateTime, int> counts = await c.read(
+        freeHoursMonthBookingCountsProvider(month, scope: anna).future,
+      );
+      expect(counts[DateTime(2026, 12, 7)], 2);
+      expect(salonRepo.calls.single.salonId, 'salon-1');
+      expect(salonRepo.calls.single.masterId, 'master-anna');
+    });
+
+    test('an unresolved master id reads no digits', () async {
+      final _SalonBookingsRepo salonRepo = _SalonBookingsRepo(<Booking>[]);
+      final ProviderContainer c = container(
+        extra: <Object>[bookingRepositoryProvider.overrideWithValue(salonRepo)],
+      );
+      await c.read(authProvider.future);
+      const ScheduleScope none = ScheduleScope.salonMaster(
+        salonId: 'salon-1',
+        masterId: '',
+      );
+      c.listen(
+        freeHoursMonthBookingCountsProvider(DateTime(2026, 12), scope: none),
+        (_, _) {},
+      );
+      final Map<DateTime, int> counts = await c.read(
+        freeHoursMonthBookingCountsProvider(
+          DateTime(2026, 12),
+          scope: none,
+        ).future,
+      );
+      expect(counts, isEmpty);
+      expect(salonRepo.calls, isEmpty);
     });
   });
 }

@@ -1,6 +1,7 @@
 // Phase 608 — FreeHoursController: max days, removable times, restore, seed,
 // and the A7 freshness check (`refreshForShare`).
 
+import 'package:beautica_mobile/features/schedule/domain/schedule_scope.dart';
 import 'package:beautica_mobile/features/free_hours/application/free_hours_controller.dart';
 import 'package:beautica_mobile/features/free_hours/application/free_hours_providers.dart';
 import 'package:beautica_mobile/features/free_hours/data/free_hours_repository.dart';
@@ -23,8 +24,8 @@ void main() {
   late ProviderContainer container;
 
   FreeHoursController ctl() =>
-      container.read(freeHoursControllerProvider.notifier);
-  FreeHoursSelection sel() => container.read(freeHoursControllerProvider);
+      container.read(freeHoursControllerProvider().notifier);
+  FreeHoursSelection sel() => container.read(freeHoursControllerProvider());
 
   /// Loads (and keeps) the free times of [day], like the page's watch does.
   Future<void> load(DateTime day) async {
@@ -46,11 +47,11 @@ void main() {
       overrides: <Object>[
         freeHoursRepositoryProvider.overrideWithValue(repo),
         freeHoursSourceProvider.overrideWith(
-          (Ref ref) async => kFreeHoursTestSource,
+          (Ref ref, ScheduleScope? _) async => kFreeHoursTestSource,
         ),
       ],
     );
-    container.listen(freeHoursControllerProvider, (_, _) {});
+    container.listen(freeHoursControllerProvider(), (_, _) {});
   });
 
   group('days', () {

@@ -102,7 +102,8 @@ void main() {
         ownScheduleScopeProvider.overrideWithValue(
           const ScheduleScope.own(masterId: 'm1'),
         ),
-        freeHoursMonthProvider.overrideWith((Ref ref, DateTime month) async {
+        freeHoursMonthProvider.overrideWith((Ref ref, key) async {
+          final DateTime month = key.$1;
           monthBuilds[month] = (monthBuilds[month] ?? 0) + 1;
           ref.onDispose(
             () => monthDisposals[month] = (monthDisposals[month] ?? 0) + 1,
@@ -112,7 +113,7 @@ void main() {
           return _monthData(month, overrides: overrides);
         }),
         freeHoursMonthBookingCountsProvider.overrideWith(
-          (Ref ref, DateTime month) async => counts,
+          (Ref ref, _) async => counts,
         ),
       ],
     );

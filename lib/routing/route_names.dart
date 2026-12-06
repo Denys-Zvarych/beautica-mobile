@@ -333,6 +333,13 @@ abstract final class RouteNames {
   static String salonManageStaffSchedule(String salonId, String memberId) =>
       '${salonManageStaffMember(salonId, memberId)}/schedule';
 
+  /// Phase 610 — «Вільні години» for a salon master: a literal child of
+  /// [salonManageStaffSchedule] (same `:memberId` capture, same
+  /// `salonManageGuard`), pushed with the resolved `ScheduleScope` as `extra`;
+  /// a cold link re-resolves it from the roster like the parent does.
+  static String salonManageStaffFreeHours(String salonId, String memberId) =>
+      '${salonManageStaffSchedule(salonId, memberId)}/free-hours';
+
   /// Phase 312 (D9) — the PARAMETERISED weekly-template editor. A SIBLING of
   /// [salonManageStaffSchedule] under the SAME `:memberId` capture (D9's own
   /// text lists `/schedule`, `/weekly`, `/day`, `/copy` as four peer
@@ -753,6 +760,12 @@ abstract final class RouteNames {
   /// [salonManageStaffScheduleWeekly] push, so no sub-route is needed here.
   /// No `?date=` variant (out of scope).
   static const String ownerMasterSchedule = '/owner/master/schedule';
+
+  /// Phase 610 — «Вільні години» of the owner's own master mode: a literal
+  /// child of [ownerMasterSchedule] (the `/owner/master/` SALON_OWNER gate and
+  /// `_OwnMasterRowGate` cover it).
+  static const String ownerMasterFreeHours =
+      '/owner/master/schedule/free-hours';
 
   /// Phase 383 (24.1f) — the owner master-mode «Записи» tab: ONLY the
   /// bookings on the owner's OWN master row (`GET /bookings/me?asMaster=true`,

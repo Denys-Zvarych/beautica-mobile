@@ -2,11 +2,18 @@
 //
 //   freeHoursEntryVisible      the schedule screen's share icon (A6, GST-91)
 //   freeHoursSource            slug + url + shortest service of the master link
+//                              (or, phase 610, of the salon link + one master)
+//   freeHoursSalonMasters      the salon page's bookable masters (session cache)
 //   freeHoursCalendar          30 days: block reason (quick chips, card seed)
 //   freeHoursMonth(month)      one calendar month for the «Інший день» sheet:
 //                              block reason per day, from «Графік» data
 //   freeHoursMonthBookingCounts(month)  that month's booking digits
 //   freeHoursDayTimes(day)     the link's free start times of one day
+//
+// Phase 610 — every family takes an additive `scope`: `null` is the
+// independent master's own link (unchanged); a [SalonMasterScheduleScope] reads
+// the SALON link narrowed to that master (owner/admin on a staff «Графік», or
+// the owner's own master mode).
 //
 // "Today" always comes from the injected clock through `kyivToday` (device
 // supplies the instant, Kyiv decides the day). The user id is watched through
@@ -19,6 +26,7 @@ import 'dart:io';
 
 import 'package:dio/dio.dart' show CancelToken;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show KeepAliveLink;
 import 'package:path_provider/path_provider.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
@@ -75,16 +83,101 @@ BookingLink? freeHoursMasterLink(BookingLinks links) {
   return null;
 }
 
-/// Whether «Графік роботи» may show the «Вільні години» icon (A6, GST-91):
-/// the signed-in INDEPENDENT_MASTER, link sharing on, an active bookable master
-/// link. `false` while loading and on any error — never a spinner or a stray
-/// icon. The caller adds "this is the master's OWN schedule".
+/// The salon's own active, bookable public link for [salonId], or `null`.
+BookingLink? freeHoursSalonLink(BookingLinks links, String salonId) {
+  if (!links.isVisible) return null;
+  for (final BookingLink l in links.links) {
+    if (l.kind == BookingLinkKind.salon &&
+        l.salonId == salonId &&
+        l.status == BookingLinkStatus.active &&
+        l.bookable &&
+        l.slug != null &&
+        l.url != null) {
+      return l;
+    }
+  }
+  return null;
+}
+
+/// Whether «Графік роботи» may show the «Вільні години» icon (A6, GST-91,
+/// phase 610). `scope == null`: the signed-in INDEPENDENT_MASTER with link
+/// sharing on and an active bookable master link. A salon scope: the signed-in
+/// SALON_OWNER / SALON_ADMIN, sharing on, that salon's link active and
+/// bookable, and the master listed on the salon page with a service. `false`
+/// while loading and on any error — never a spinner or a stray icon. The
+/// caller adds "this is the right schedule".
+///
+/// The salon page is cached briefly ([freeHoursSalonMasters]), so opening
+/// «Графік» again soon adds no request.
 @riverpod
-bool freeHoursEntryVisible(Ref ref) {
+bool freeHoursEntryVisible(Ref ref, {ScheduleScope? scope}) {
   final UserRole? role = ref.watch(authProvider.select(authUserRoleOrNull));
-  if (role != UserRole.independentMaster) return false;
+  if (scope == null) {
+    if (role != UserRole.independentMaster) return false;
+    final BookingLinks? links = ref.watch(bookingLinksProvider).value;
+    return links != null && freeHoursMasterLink(links) != null;
+  }
+  if (scope is! SalonMasterScheduleScope) return false;
+  if (role != UserRole.salonOwner && role != UserRole.salonAdmin) return false;
   final BookingLinks? links = ref.watch(bookingLinksProvider).value;
-  return links != null && freeHoursMasterLink(links) != null;
+  final String? slug = links == null
+      ? null
+      : freeHoursSalonLink(links, scope.salonId)?.slug;
+  if (slug == null) return false;
+  final Map<String, FreeHoursSalonMaster>? masters = ref
+      .watch(freeHoursSalonMastersProvider(slug))
+      .value;
+  return masters != null && masters.containsKey(scope.masterId);
+}
+
+/// The bookable masters of the salon page [slug] (`info`): the entry icon and
+/// every source read it, so a second visit skips the round trip. Keyed by slug
+/// (every master of the salon shares it) and rebuilt on a user change.
+///
+/// Success only: pinned for [bookingLinksCacheTtl] once unlistened (the timer
+/// is cancelled when a listener comes back, and on dispose), so a master made
+/// bookable later (a service or a schedule added) shows up within the TTL —
+/// «Графік» also invalidates it on refresh, re-entry and resume (GST-91). A
+/// failed read is not pinned, so the next watch retries.
+@riverpod
+Future<Map<String, FreeHoursSalonMaster>> freeHoursSalonMasters(
+  Ref ref,
+  String slug,
+) async {
+  ref.watch(authProvider.select(authUserIdOrNull));
+  // The listener hooks go in BEFORE the fetch: a last listener leaving while
+  // it is in flight must still be seen, or the pin below would never expire.
+  bool listened = true;
+  KeepAliveLink? keepAlive;
+  dart_async.Timer? ttl;
+  void stopTtl() {
+    ttl?.cancel();
+    ttl = null;
+  }
+
+  void startTtl() {
+    stopTtl();
+    final KeepAliveLink? link = keepAlive;
+    if (link != null) ttl = dart_async.Timer(bookingLinksCacheTtl, link.close);
+  }
+
+  ref.onCancel(() {
+    listened = false;
+    startTtl();
+  });
+  ref.onResume(() {
+    listened = true;
+    stopTtl();
+  });
+  ref.onDispose(stopTtl);
+
+  final Map<String, FreeHoursSalonMaster> masters = await ref
+      .watch(freeHoursRepositoryProvider)
+      .salonMasters(slug);
+  if (!ref.mounted) return masters;
+  keepAlive = ref.keepAlive();
+  if (!listened) startTtl();
+  return masters;
 }
 
 /// Where the exported picture is written (the app's temp dir). A provider so a
@@ -108,10 +201,30 @@ Future<String> freeHoursShortestService(Ref ref, String slug) {
 
 /// The link and the shortest service. Throws a [Failure] when the master has
 /// no usable link or the link offers no service (the screen shows a retry).
+/// A salon [scope] reads the salon link and that master's shortest service.
 @riverpod
-Future<FreeHoursSource> freeHoursSource(Ref ref) async {
+Future<FreeHoursSource> freeHoursSource(Ref ref, {ScheduleScope? scope}) async {
   ref.watch(authProvider.select(authUserIdOrNull));
   final BookingLinks links = await ref.watch(bookingLinksProvider.future);
+  if (scope is SalonMasterScheduleScope) {
+    final BookingLink? salonLink = freeHoursSalonLink(links, scope.salonId);
+    final String? slug = salonLink?.slug;
+    final String? url = salonLink?.url;
+    if (slug == null || url == null) throw const UnknownFailure();
+    final Map<String, FreeHoursSalonMaster> masters = await ref.watch(
+      freeHoursSalonMastersProvider(slug).future,
+    );
+    final FreeHoursSalonMaster? master = masters[scope.masterId];
+    if (master == null) throw const UnknownFailure();
+    return FreeHoursSource(
+      slug: slug,
+      url: url,
+      serviceId: master.serviceId,
+      kind: FreeHoursSourceKind.salon,
+      masterId: master.masterId,
+      masterName: master.name,
+    );
+  }
   final BookingLink? link = freeHoursMasterLink(links);
   final String? slug = link?.slug;
   final String? url = link?.url;
@@ -122,9 +235,61 @@ Future<FreeHoursSource> freeHoursSource(Ref ref) async {
   return FreeHoursSource(slug: slug, url: url, serviceId: serviceId);
 }
 
+/// The free start times (`HH:mm`, Kyiv) [source]'s link offers on [day] — the
+/// master link's, or the salon link's for the source's master.
+Future<List<String>> freeHoursReadTimes(
+  FreeHoursRepository repo,
+  FreeHoursSource source,
+  DateTime day,
+) {
+  final String? masterId = source.masterId;
+  return source.kind == FreeHoursSourceKind.salon && masterId != null
+      ? repo.salonTimes(
+          source.slug,
+          masterId,
+          day,
+          masterServiceId: source.serviceId,
+        )
+      : repo.times(source.slug, day, serviceId: source.serviceId);
+}
+
+/// The bookable days of `[from, to]` on [source]'s link (see
+/// [freeHoursReadTimes]).
+Future<Set<DateTime>> freeHoursReadBookableDays(
+  FreeHoursRepository repo,
+  FreeHoursSource source, {
+  required DateTime from,
+  required DateTime to,
+}) {
+  final String? masterId = source.masterId;
+  return source.kind == FreeHoursSourceKind.salon && masterId != null
+      ? repo.salonBookableDays(
+          source.slug,
+          masterId,
+          from: from,
+          to: to,
+          masterServiceId: source.serviceId,
+        )
+      : repo.bookableDays(
+          source.slug,
+          from: from,
+          to: to,
+          serviceId: source.serviceId,
+        );
+}
+
+/// The schedule scope the page reads «Графік» data for: the salon [scope], or
+/// the viewer's own.
+ScheduleScope _scheduleScope(Ref ref, ScheduleScope? scope) =>
+    scope ?? ref.watch(ownScheduleScopeProvider);
+
 /// The free start times (`HH:mm`, Kyiv) the link offers on [day].
 @riverpod
-Future<List<String>> freeHoursDayTimes(Ref ref, DateTime day) async {
+Future<List<String>> freeHoursDayTimes(
+  Ref ref,
+  DateTime day, {
+  ScheduleScope? scope,
+}) async {
   // Beyond the link's horizon (`kFreeHoursLinkHorizonDays`) there is no data:
   // read as "no times", never an error that would take the whole card down.
   if (kyivDaysBetween(ref.watch(freeHoursTodayProvider), day) >
@@ -132,12 +297,14 @@ Future<List<String>> freeHoursDayTimes(Ref ref, DateTime day) async {
     return const <String>[];
   }
   final FreeHoursSource source = await ref.watch(
-    freeHoursSourceProvider.future,
+    freeHoursSourceProvider(scope: scope).future,
   );
   try {
-    return await ref
-        .watch(freeHoursRepositoryProvider)
-        .times(source.slug, day, serviceId: source.serviceId);
+    return await freeHoursReadTimes(
+      ref.watch(freeHoursRepositoryProvider),
+      source,
+      day,
+    );
   } on ValidationFailure catch (e) {
     if (_isDateTooFar(e, day, ref.read(freeHoursTodayProvider))) {
       return const <String>[];
@@ -183,14 +350,16 @@ int? _windowEndMinutes(EffectiveDay day) {
 @riverpod
 Future<Map<DateTime, int>> freeHoursMonthBookingCounts(
   Ref ref,
-  DateTime month,
-) {
+  DateTime month, {
+  ScheduleScope? scope,
+}) {
   final DateTime today = ref.watch(freeHoursTodayProvider);
   final DateTime first = DateTime(month.year, month.month);
   return _readBookingCounts(
     ref,
     from: first.isBefore(today) ? today : first,
     to: DateTime(month.year, month.month + 1, 0),
+    scope: scope,
   );
 }
 
@@ -207,8 +376,14 @@ Future<Map<DateTime, int>> _readBookingCounts(
   Ref ref, {
   required DateTime from,
   required DateTime to,
+  ScheduleScope? scope,
 }) async {
   if (from.isAfter(to)) return const <DateTime, int>{};
+  // A salon master's digits come from the salon board's read (the source
+  // «Графік» uses for that scope); an unresolved master id has none.
+  if (scope is SalonMasterScheduleScope && scope.masterId.isEmpty) {
+    return const <DateTime, int>{};
+  }
   ref.watch(authProvider.select(authUserIdOrNull));
   final CancelToken cancel = CancelToken();
   ref.onDispose(cancel.cancel);
@@ -217,15 +392,26 @@ Future<Map<DateTime, int>> _readBookingCounts(
   try {
     int rowsRead = 0;
     for (int page = 0; page < kWeekMaxPages; page++) {
-      final PageResponse<Booking> res = await repo.getMyBookings(
-        statuses: const <BookingStatus>[],
-        from: from,
-        to: to,
-        sort: BookingSort.oldest,
-        page: page,
-        size: kWeekPageSize,
-        cancelToken: cancel,
-      );
+      final PageResponse<Booking> res = scope is SalonMasterScheduleScope
+          ? await repo.getSalonBookings(
+              salonId: scope.salonId,
+              masterId: scope.masterId,
+              from: from,
+              to: to,
+              sort: BookingSort.oldest,
+              page: page,
+              size: kWeekPageSize,
+              cancelToken: cancel,
+            )
+          : await repo.getMyBookings(
+              statuses: const <BookingStatus>[],
+              from: from,
+              to: to,
+              sort: BookingSort.oldest,
+              page: page,
+              size: kWeekPageSize,
+              cancelToken: cancel,
+            );
       rowsRead += res.items.length;
       for (final Booking b in res.items) {
         collected.putIfAbsent(b.id, () => b);
@@ -257,10 +443,13 @@ Future<Map<DateTime, int>> _readBookingCounts(
 /// The 30-day table: for each day why it can / cannot go on the card, plus
 /// the booking digit.
 @riverpod
-Future<FreeHoursCalendar> freeHoursCalendar(Ref ref) async {
+Future<FreeHoursCalendar> freeHoursCalendar(
+  Ref ref, {
+  ScheduleScope? scope,
+}) async {
   final DateTime today = ref.watch(freeHoursTodayProvider);
   final DateTime last = kyivAddDays(today, kFreeHoursWindowDays - 1);
-  final ScheduleScope scope = ref.watch(ownScheduleScopeProvider);
+  final ScheduleScope schedScope = _scheduleScope(ref, scope);
   final int nowMinutes = _minuteOfDay(ref.read(clockProvider)());
   final FreeHoursRepository repo = ref.watch(freeHoursRepositoryProvider);
 
@@ -269,19 +458,15 @@ Future<FreeHoursCalendar> freeHoursCalendar(Ref ref) async {
   // card and chips never wait for a decoration (the sheet fills them in).
   final Future<List<EffectiveDay>> scheduleF = ref.watch(
     effectiveScheduleProvider(
-      scope,
+      schedScope,
       ScheduleRange(from: today, to: last),
     ).future,
   );
   final Future<Set<DateTime>> bookableF = ref
-      .watch(freeHoursSourceProvider.future)
+      .watch(freeHoursSourceProvider(scope: scope).future)
       .then(
-        (FreeHoursSource source) => repo.bookableDays(
-          source.slug,
-          from: today,
-          to: last,
-          serviceId: source.serviceId,
-        ),
+        (FreeHoursSource source) =>
+            freeHoursReadBookableDays(repo, source, from: today, to: last),
       );
   final (List<EffectiveDay> schedule, Set<DateTime> bookable) = await (
     scheduleF,
@@ -324,10 +509,11 @@ Future<FreeHoursCalendar> freeHoursCalendar(Ref ref) async {
 @riverpod
 Future<Map<DateTime, FreeHoursDayInfo>> freeHoursMonth(
   Ref ref,
-  DateTime month,
-) async {
+  DateTime month, {
+  ScheduleScope? scope,
+}) async {
   final DateTime today = ref.watch(freeHoursTodayProvider);
-  final ScheduleScope scope = ref.watch(ownScheduleScopeProvider);
+  final ScheduleScope schedScope = _scheduleScope(ref, scope);
   final int nowMinutes = _minuteOfDay(ref.read(clockProvider)());
   final FreeHoursRepository repo = ref.watch(freeHoursRepositoryProvider);
   final DateTime first = DateTime(month.year, month.month);
@@ -337,7 +523,7 @@ Future<Map<DateTime, FreeHoursDayInfo>> freeHoursMonth(
   final DateTime bookableTo = last.isAfter(horizon) ? horizon : last;
 
   final Future<List<EffectiveDay>> scheduleF = ref.watch(
-    effectiveScheduleProvider(scope, ScheduleRange.month(first)).future,
+    effectiveScheduleProvider(schedScope, ScheduleRange.month(first)).future,
   );
   // `null` = the link has no answer for this month (nothing to ask, or its
   // window is shorter than ours: a staging backend still on 60 days answers
@@ -347,6 +533,7 @@ Future<Map<DateTime, FreeHoursDayInfo>> freeHoursMonth(
       : _bookableOrNull(
           ref,
           repo,
+          scope: scope,
           from: bookableFrom,
           to: bookableTo,
           today: today,
@@ -398,20 +585,16 @@ Future<Map<DateTime, FreeHoursDayInfo>> freeHoursMonth(
 Future<Set<DateTime>?> _bookableOrNull(
   Ref ref,
   FreeHoursRepository repo, {
+  required ScheduleScope? scope,
   required DateTime from,
   required DateTime to,
   required DateTime today,
 }) async {
   final FreeHoursSource source = await ref.watch(
-    freeHoursSourceProvider.future,
+    freeHoursSourceProvider(scope: scope).future,
   );
   try {
-    return await repo.bookableDays(
-      source.slug,
-      from: from,
-      to: to,
-      serviceId: source.serviceId,
-    );
+    return await freeHoursReadBookableDays(repo, source, from: from, to: to);
   } on ValidationFailure catch (e) {
     if (!_isDateTooFar(e, to, today)) rethrow;
     log(
@@ -431,5 +614,8 @@ int _minuteOfDay(DateTime instant) {
 
 /// One day's [FreeHoursDayInfo]; `null` while the calendar loads.
 @riverpod
-FreeHoursDayInfo? freeHoursDayState(Ref ref, DateTime day) =>
-    ref.watch(freeHoursCalendarProvider).value?.infoFor(day);
+FreeHoursDayInfo? freeHoursDayState(
+  Ref ref,
+  DateTime day, {
+  ScheduleScope? scope,
+}) => ref.watch(freeHoursCalendarProvider(scope: scope)).value?.infoFor(day);

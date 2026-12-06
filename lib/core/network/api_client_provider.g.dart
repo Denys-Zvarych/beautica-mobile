@@ -597,6 +597,67 @@ final class PublicBookingApiProvider
 
 String _$publicBookingApiHash() => r'068cff8605858c474d50fe6f8a99c41317066ac4';
 
+/// Provides the generated [PublicSalonBookingControllerApi] (phase 610): the
+/// salon page's per-master `availability` and `bookable-days`, so a salon
+/// master's «Вільні години» card shows only times the salon link offers.
+
+@ProviderFor(publicSalonBookingApi)
+final publicSalonBookingApiProvider = PublicSalonBookingApiProvider._();
+
+/// Provides the generated [PublicSalonBookingControllerApi] (phase 610): the
+/// salon page's per-master `availability` and `bookable-days`, so a salon
+/// master's «Вільні години» card shows only times the salon link offers.
+
+final class PublicSalonBookingApiProvider
+    extends
+        $FunctionalProvider<
+          PublicSalonBookingControllerApi,
+          PublicSalonBookingControllerApi,
+          PublicSalonBookingControllerApi
+        >
+    with $Provider<PublicSalonBookingControllerApi> {
+  /// Provides the generated [PublicSalonBookingControllerApi] (phase 610): the
+  /// salon page's per-master `availability` and `bookable-days`, so a salon
+  /// master's «Вільні години» card shows only times the salon link offers.
+  PublicSalonBookingApiProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'publicSalonBookingApiProvider',
+        isAutoDispose: false,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$publicSalonBookingApiHash();
+
+  @$internal
+  @override
+  $ProviderElement<PublicSalonBookingControllerApi> $createElement(
+    $ProviderPointer pointer,
+  ) => $ProviderElement(pointer);
+
+  @override
+  PublicSalonBookingControllerApi create(Ref ref) {
+    return publicSalonBookingApi(ref);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(PublicSalonBookingControllerApi value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<PublicSalonBookingControllerApi>(
+        value,
+      ),
+    );
+  }
+}
+
+String _$publicSalonBookingApiHash() =>
+    r'57f966d4b226455960142621397eb9b3de5b43eb';
+
 /// Provides the generated [AppConfigApi] (phase 438) for the forced-update
 /// gate's `GET /api/v1/app/config`.
 ///

@@ -200,4 +200,53 @@ void main() {
     expect(find.text(l10n(tester).freeHoursMore(1)), findsNothing);
     expect(find.textContaining('+ '), findsNothing);
   });
+
+  group('salon master name (phase 610, GST-D17)', () {
+    testWidgets('no name by default: no name line, the title stays alone', (
+      tester,
+    ) async {
+      await tester.pumpApp(
+        SizedBox(
+          width: 360,
+          height: 640,
+          child: FreeHoursPostCard(days: _days()),
+        ),
+        width: 360,
+      );
+      expect(find.byKey(freeHoursMasterNameKey), findsNothing);
+    });
+
+    testWidgets('a name is one non-scaling ellipsised line directly under the '
+        'title', (tester) async {
+      await tester.pumpApp(
+        SizedBox(
+          width: 360,
+          height: 640,
+          child: FreeHoursPostCard(
+            days: _days(),
+            masterName: 'Олександра-Вікторія Коваленко-Шевченко-Мартинюк',
+          ),
+        ),
+        width: 360,
+      );
+      final Finder nameFinder = find.byKey(freeHoursMasterNameKey);
+      expect(nameFinder, findsOneWidget);
+      final Text name = tester.widget<Text>(nameFinder);
+      expect(name.maxLines, 1);
+      expect(name.overflow, TextOverflow.ellipsis);
+      expect(name.textScaler, TextScaler.noScaling);
+      final Finder title = find.text(l10n(tester).freeHoursTitle);
+      expect(
+        tester.getTopLeft(nameFinder).dy,
+        greaterThan(tester.getBottomLeft(title).dy),
+      );
+      // Same left edge as the title.
+      expect(
+        tester.getTopLeft(nameFinder).dx,
+        closeTo(tester.getTopLeft(title).dx, 0.01),
+      );
+      // Every time is still drawn: the name only shrinks the fit input.
+      expect(find.text('10:30'), findsOneWidget);
+    });
+  });
 }
