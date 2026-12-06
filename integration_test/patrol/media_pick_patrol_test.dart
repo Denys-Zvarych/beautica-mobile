@@ -74,10 +74,19 @@ void main() {
       expect(await $.platform.mobile.isPermissionDialogVisible(), isFalse);
 
       await $.platform.android.pressBack();
-      // Poll (bounded) for the native picker dismiss; no Flutter signal.
+      // Poll (bounded) for the native picker dismiss; no Flutter signal. On
+      // API 36 the picker can close slowly or swallow the first back press, so
+      // wait up to ~15 s, then send ONE more back press and wait again.
       const Duration step = Duration(milliseconds: 500);
-      for (var i = 0; i < 10 && !finished; i++) {
+      const int stepsPerWindow = 30;
+      for (var i = 0; i < stepsPerWindow && !finished; i++) {
         await $.pump(step);
+      }
+      if (!finished) {
+        await $.platform.android.pressBack();
+        for (var i = 0; i < stepsPerWindow && !finished; i++) {
+          await $.pump(step);
+        }
       }
 
       expect(finished, isTrue);
