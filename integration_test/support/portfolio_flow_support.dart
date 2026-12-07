@@ -74,6 +74,8 @@ void registerPortfolioFlowHooks() {
     installOverflowGuard();
     MediaConfig.debugAllowedHosts = <String>{'media.test'};
     debugMediaCacheManager = FakeMediaCacheManager(mediaLoadingForever);
+    // The decoded-image cache outlives a test, and URLs repeat across FakeBackends.
+    purgeBeauticaDecodedImages();
   });
   tearDown(() async {
     debugMediaCacheManager = null;

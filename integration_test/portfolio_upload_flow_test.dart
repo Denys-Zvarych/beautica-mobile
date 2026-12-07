@@ -269,6 +269,16 @@ void main() {
     // Poll (not a fixed wait) until the failed decodes surfaced their glyph.
     await AppHarness.pumpUntilFound(tester, glyphIn(pfPhoto('pf-2')));
     await AppHarness.pumpUntilFound(tester, glyphIn(pfPhoto('pf-3')));
+    // pf-1 must have PAINTED a decoded frame (not merely mounted an Image).
+    await AppHarness.pumpUntilFound(
+      tester,
+      find.descendant(
+        of: pfPhoto('pf-1'),
+        matching: find.byWidgetPredicate(
+          (Widget w) => w is RawImage && w.image != null,
+        ),
+      ),
+    );
     expect(glyphIn(pfPhoto('pf-1')), findsNothing, reason: 'valid JPEG shows');
     expect(
       find.descendant(of: pfPhoto('pf-1'), matching: find.byType(Image)),
