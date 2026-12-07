@@ -49,3 +49,22 @@ c93ee9b6eb4f16b3a01defb2c85c0217e6ac5582:test/features/auth/presentation/auth_no
 c93ee9b6eb4f16b3a01defb2c85c0217e6ac5582:test/features/auth/presentation/auth_notifier_test.dart:generic-api-key:3959
 c93ee9b6eb4f16b3a01defb2c85c0217e6ac5582:test/features/auth/presentation/auth_notifier_test.dart:generic-api-key:3980
 c93ee9b6eb4f16b3a01defb2c85c0217e6ac5582:test/features/auth/presentation/auth_notifier_test.dart:generic-api-key:3996
+
+# Weekly full-history scan (2026-12-07): two more auth_notifier_test.dart
+# acceptInvite mock setups in commit aff5087 used the same fake fixture invite
+# token 'invite-abc123' (with password 'SecurePass1!') next to a `token:` key;
+# test values, not credentials.
+aff5087df1b252fe59ab1e2928e4f3d7ed1cc97f:test/features/auth/presentation/auth_notifier_test.dart:generic-api-key:1123
+aff5087df1b252fe59ab1e2928e4f3d7ed1cc97f:test/features/auth/presentation/auth_notifier_test.dart:generic-api-key:1137
+
+# Weekly full-history scan (2026-12-07): commit 7b85cb18 (PR #81) carries the
+# same fixture text under a different hash. Two auth_notifier_test.dart
+# acceptInvite stubs use the fake invite token 'invite-abc123' next to a
+# `token:` key; a test value, not a credential.
+7b85cb18c809319fa1fd8519349e307dc9498cf4:test/features/auth/presentation/auth_notifier_test.dart:generic-api-key:3250
+7b85cb18c809319fa1fd8519349e307dc9498cf4:test/features/auth/presentation/auth_notifier_test.dart:generic-api-key:3264
+
+# Same commit 7b85cb18: doc comment referencing the private identifier
+# `_kH1bSalonId` in role_landing_chrome_test.dart; identifier name, not a
+# secret (same false positive as the 682fb9a7 entry above).
+7b85cb18c809319fa1fd8519349e307dc9498cf4:test/routing/role_landing_chrome_test.dart:generic-api-key:343
