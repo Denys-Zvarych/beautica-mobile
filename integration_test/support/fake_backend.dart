@@ -15455,6 +15455,45 @@ final class FakeBackend {
     }
   }
 
+  int? _rlPerWindow;
+  int _rlRetryAfter = 1;
+  int _rlSucceeded = 0;
+  Timer? _rlWindow;
+
+  /// Phase 619 QA — models the per-user upload bucket: after [perWindow]
+  /// successful portfolio uploads the NEXT ones answer 429 with
+  /// `Retry-After: [retryAfterSeconds]` until 70 % of that window has passed
+  /// (so a client that waits the full `Retry-After` always gets through),
+  /// then another [perWindow] succeed. Default off. A `replyCallback` status
+  /// is fixed at wiring time, so the routes are re-wired from inside the
+  /// request that fills the window, and again by a timer when it reopens.
+  void enforcePortfolioUploadRateLimit({
+    int perWindow = 10,
+    int retryAfterSeconds = 1,
+  }) {
+    _rlPerWindow = perWindow;
+    _rlRetryAfter = retryAfterSeconds;
+    _rlSucceeded = 0;
+  }
+
+  /// Counts one successful upload against the [enforcePortfolioUploadRateLimit]
+  /// window and closes it (429 from now) when it is full.
+  void _countRateLimitedUpload() {
+    final int? cap = _rlPerWindow;
+    if (cap == null || ++_rlSucceeded < cap) return;
+    _portfolioFailStatus = 429;
+    _portfolioFailCode = null;
+    _portfolioRetryAfterSeconds = _rlRetryAfter;
+    _wirePortfolioUploads();
+    _rlWindow?.cancel();
+    _rlWindow = Timer(Duration(milliseconds: _rlRetryAfter * 700), () {
+      _rlSucceeded = 0;
+      _portfolioFailStatus = null;
+      _portfolioRetryAfterSeconds = null;
+      _wirePortfolioUploads();
+    });
+  }
+
   /// Advances the [failNthPortfolioUpload] counter for one upload request and
   /// re-wires the routes so the NEXT request gets the right status.
   void _advancePortfolioFailNth() {
@@ -15643,6 +15682,7 @@ final class FakeBackend {
             }
             final Map<String, dynamic> row = portfolioRow(entityType, entityId);
             rows.insert(0, row);
+            _countRateLimitedUpload();
             return _ok(row);
           },
           headers: headers,

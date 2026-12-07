@@ -20,6 +20,7 @@ import 'dart:async';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show SynchronousFuture;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -327,6 +328,32 @@ void main() {
     });
   });
 
+  group('cover provider evicts its own key on a failed load (MED-55)', () {
+    test('inner provider fails -> the cover key is NOT left in the '
+        'ImageCache', () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      final ImageCache cache = PaintingBinding.instance.imageCache..clear();
+      final ImageProvider p = debugCoverResizedProviderOver(
+        _FailingImage(),
+        width: 216,
+        height: 216,
+      );
+      final Completer<void> failed = Completer<void>();
+      final ImageStream stream = p.resolve(ImageConfiguration.empty);
+      stream.addListener(
+        ImageStreamListener(
+          (_, _) {},
+          onError: (Object _, StackTrace? _) => failed.complete(),
+        ),
+      );
+      await failed.future;
+      final Object key = await p.obtainKey(ImageConfiguration.empty);
+      expect(cache.containsKey(key), isTrue, reason: 'in flight / just failed');
+      await Future<void>.delayed(Duration.zero); // the eviction microtask
+      expect(cache.containsKey(key), isFalse);
+    });
+  });
+
   group('RemoteImage — decode policy selection', () {
     setUp(() {
       MediaConfig.debugAllowedHosts = <String>{_kHost};
@@ -489,4 +516,19 @@ class _FailingAsyncKeyImage extends ImageProvider<Object> {
   @override
   ImageStreamCompleter loadImage(Object key, ImageDecoderCallback decode) =>
       throw UnimplementedError('key never resolves');
+}
+
+/// An inner provider whose load always fails.
+class _FailingImage extends ImageProvider<_FailingImage> {
+  @override
+  Future<_FailingImage> obtainKey(ImageConfiguration configuration) =>
+      SynchronousFuture<_FailingImage>(this);
+
+  @override
+  ImageStreamCompleter loadImage(
+    _FailingImage key,
+    ImageDecoderCallback decode,
+  ) => OneFrameImageStreamCompleter(
+    Future<ImageInfo>.error(Exception('load failed (test fixture)')),
+  );
 }

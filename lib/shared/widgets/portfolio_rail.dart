@@ -813,6 +813,7 @@ class _PortfolioTileState extends State<PortfolioTile> {
                         borderRadius: BorderRadius.zero,
                         excludeFromSemantics: true,
                         decodeToCover: widget.decodeToCover,
+                        autoRetry: true,
                         fallback: glyph,
                       ),
                     ),

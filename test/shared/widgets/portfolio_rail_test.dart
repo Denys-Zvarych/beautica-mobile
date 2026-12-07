@@ -1670,4 +1670,102 @@ void main() {
       expect(taps, <int>[11]);
     });
   });
+
+  // -------------------------------------------------------------------------
+  // Phase 619 (MED-55) — a failed tile load is not cached; the tile reloads
+  // once after 2 s, with no tap.
+  // -------------------------------------------------------------------------
+  group('PortfolioRail — failed tile load reloads once (phase 619)', () {
+    const String host = 'pub-abc.r2.dev';
+    late Map<String, int> fetches;
+
+    setUp(() {
+      fetches = <String, int>{};
+      MediaConfig.debugAllowedHosts = <String>{host};
+      PaintingBinding.instance.imageCache.clear();
+    });
+    tearDown(() {
+      debugMediaCacheManager = null;
+      MediaConfig.debugAllowedHosts = null;
+      PaintingBinding.instance.imageCache.clear();
+    });
+
+    List<PortfolioPhoto> photosOf(int n) => <PortfolioPhoto>[
+      for (int i = 0; i < n; i++)
+        PortfolioPhoto(id: 'r$i', url: 'https://$host/r$i.png'),
+    ];
+
+    Future<void> settle(WidgetTester tester) async {
+      // Real async for the codec / fetch, fake time for the 2 s retry timer.
+      for (int i = 0; i < 3; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)),
+        );
+        // fixed-wait-ok: fake clock drives the 2 s reload Timer
+        await tester.pump(const Duration(seconds: 1));
+      }
+    }
+
+    testWidgets('30 photos, the FIRST fetch of every URL fails: after the '
+        '2 s reload every tile paints, no glyph, no tap', (tester) async {
+      debugMediaCacheManager = FakeMediaCacheManager((String url) {
+        final int n = fetches[url] = (fetches[url] ?? 0) + 1;
+        return n == 1 ? mediaFetchError(url) : mediaLoaded(url);
+      });
+      await tester.pumpApp(
+        Scaffold(body: PortfolioRail(photos: photosOf(kPortfolioMaxPhotos))),
+      );
+      final double page = tester.getSize(find.byType(ListView)).width;
+      for (int step = 0; step <= 10; step++) {
+        await settle(tester);
+        expect(
+          find.byIcon(Icons.photo_outlined),
+          findsNothing,
+          reason: 'step $step: a visible tile is stuck on the glyph',
+        );
+        await tester.drag(find.byType(ListView), Offset(-page, 0));
+        await tester.pump();
+      }
+      // Every URL was fetched, and a failed one exactly twice at most.
+      expect(fetches.length, kPortfolioMaxPhotos);
+      expect(fetches.values.every((int n) => n >= 2), isTrue);
+    });
+
+    testWidgets('a tile whose SECOND fetch also fails keeps the glyph (one '
+        'reload only)', (tester) async {
+      debugMediaCacheManager = FakeMediaCacheManager((String url) {
+        fetches[url] = (fetches[url] ?? 0) + 1;
+        return mediaFetchError(url);
+      });
+      await tester.pumpApp(Scaffold(body: PortfolioRail(photos: photosOf(1))));
+      await settle(tester);
+      await settle(tester);
+      expect(find.byIcon(Icons.photo_outlined), findsOneWidget);
+      expect(fetches.values.single, 2, reason: 'first + ONE reload');
+    });
+
+    testWidgets('RemoteImage without autoRetry: one failure -> fallback, no '
+        'reload (every other caller unchanged)', (tester) async {
+      debugMediaCacheManager = FakeMediaCacheManager((String url) {
+        fetches[url] = (fetches[url] ?? 0) + 1;
+        return mediaFetchError(url);
+      });
+      const Key fb = Key('rt-fallback');
+      await tester.pumpApp(
+        const Center(
+          child: RemoteImage(
+            url: 'https://$host/x.png',
+            width: 72,
+            height: 72,
+            borderRadius: BorderRadius.zero,
+            fallback: SizedBox(key: fb, width: 72, height: 72),
+          ),
+        ),
+      );
+      await settle(tester);
+      await settle(tester);
+      expect(find.byKey(fb), findsOneWidget);
+      expect(fetches.values.single, 1);
+    });
+  });
 }

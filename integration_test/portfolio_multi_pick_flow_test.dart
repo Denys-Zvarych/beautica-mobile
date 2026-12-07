@@ -525,6 +525,35 @@ void main() {
     );
   }
 
+  testWidgets('MED-54: 30 picked, the server answers 429 (Retry-After: 1) '
+      'after every 10 uploads — all 30 are stored, no failed overlay, the '
+      'pill ends on the success summary', (tester) async {
+    final FakeBackend fb = independentMaster()
+      ..enforcePortfolioUploadRateLimit();
+    final FixtureAvatarGateway gateway = FixtureAvatarGateway()
+      ..multiPickCount = kPortfolioMaxPhotos;
+    await bootAs(tester, fb, UserRole.independentMaster, gateway);
+    await openOwnMasterProfile(tester);
+
+    await tapAddThenGallery(tester);
+    await pfWaitPill(
+      tester,
+      l10n(tester).portfolioPhotosAdded(kPortfolioMaxPhotos),
+    );
+    pfExpectPillVariant(VelvetSnackVariant.success);
+    await pfWaitPillGone(tester);
+
+    expect(fb.masterPortfolioRows, hasLength(kPortfolioMaxPhotos));
+    expect(
+      fb.portfolioUploadUris.length,
+      greaterThan(kPortfolioMaxPhotos),
+      reason: 'the limited photos were sent again',
+    );
+    expect(_pendingTile(), findsNothing, reason: 'no failed / pending tile');
+    expect(find.byType(VelvetSnack), findsNothing);
+    expectCount(tester, kPortfolioMaxPhotos);
+  }, timeout: const Timeout(Duration(seconds: 150)));
+
   testWidgets('MED-48/49: leaving the profile mid-batch keeps uploading — the '
       'pill counts 1..5 over another screen, shows «Додано фото: 5», then '
       'auto-dismisses; the rail holds 5 photos, no pending tile, no snack', (
