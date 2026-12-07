@@ -2046,6 +2046,8 @@ void main() {
       expect(salons.salonPortfolioReads, isEmpty);
       expect(find.byType(PortfolioRail), findsNothing);
       expect(find.byType(PortfolioTile), findsNothing);
+      // Phase 621 — the owner's rail must not leak onto the admin screen.
+      expect(find.byKey(const Key('portfolio-add-tile')), findsNothing);
     },
   );
 }

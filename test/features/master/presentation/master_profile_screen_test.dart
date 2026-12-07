@@ -45,7 +45,6 @@ import 'package:beautica_mobile/core/media/pick/media_pick_service.dart';
 import 'package:beautica_mobile/core/media/portfolio/portfolio_owner.dart';
 import 'package:beautica_mobile/core/media/portfolio/portfolio_photo.dart';
 import 'package:beautica_mobile/core/media/upload/upload_failure.dart';
-import 'package:beautica_mobile/core/media/upload/upload_task.dart';
 import 'package:beautica_mobile/core/storage/secure_storage_provider.dart';
 import 'package:beautica_mobile/core/widgets/upload_state_overlay.dart';
 import 'package:beautica_mobile/core/media/upload/media_upload_repository.dart';
@@ -94,6 +93,7 @@ import 'package:url_launcher_platform_interface/url_launcher_platform_interface.
 
 import '../../../core/media/pick/scripted_pick_gateway.dart';
 import '../../../helpers/fakes/fake_media_upload_repository.dart';
+import '../../../helpers/fakes/scripted_portfolio_media.dart';
 import '../../../helpers/fakes/fake_secure_storage.dart';
 
 import '../../../helpers/avatar_badge_geometry.dart';
@@ -690,12 +690,18 @@ void main() {
         );
       });
 
+      // Phase 621 (MED-10) — an independent master and a salon master keep an
+      // EDITABLE personal portfolio on their own master profile.
+      // `salonOwner` is deliberately absent: an owner never reaches
+      // `MasterProfileScreen` (D6) — their rail lives on
+      // `OwnerOwnProfileScreen` (owner_own_profile_screen_test.dart).
       for (final MasterType type in <MasterType>[
-        MasterType.salonOwner,
+        MasterType.independentMaster,
         MasterType.salonMaster,
       ]) {
-        testWidgets('context isolation: a ${type.name} row never requests or '
-            'shows a portfolio (locked rule, D6)', (tester) async {
+        testWidgets('${type.name}: the own rail is editable (add tile + a '
+            'remove badge per photo) and reads the master\'s own portfolio '
+            '(phase 621)', (tester) async {
           final FakeMediaUploadRepository media = FakeMediaUploadRepository(
             masterPortfolio: photos,
           );
@@ -710,8 +716,15 @@ void main() {
           );
           await tester.pumpAndSettle();
 
-          expect(media.masterPortfolioReads, isEmpty);
-          expect(find.byType(PortfolioRail), findsNothing);
+          expect(media.masterPortfolioReads, <String>[_stubMaster.id]);
+          expect(find.byType(PortfolioRail), findsOneWidget);
+          expect(find.byKey(const Key('portfolio-add-tile')), findsOneWidget);
+          for (final PortfolioPhoto p in photos) {
+            expect(
+              find.byKey(Key('portfolio-photo-delete-${p.id}')),
+              findsOneWidget,
+            );
+          }
         });
       }
     });
@@ -4134,14 +4147,14 @@ void main() {
     late Directory scratch;
     late Directory outside;
     late ScriptedPickGateway gw;
-    late _ScriptedPortfolioMedia media;
+    late ScriptedPortfolioMedia media;
 
     setUp(() {
       scratch = Directory.systemTemp.createTempSync('master_portfolio_scr');
       outside = Directory.systemTemp.createTempSync('master_portfolio_out');
       gw = ScriptedPickGateway(scratch: scratch, outside: outside)
         ..multiPickCount = 1;
-      media = _ScriptedPortfolioMedia(photos);
+      media = ScriptedPortfolioMedia(photos);
     });
     tearDown(() {
       deleteScratchDir(scratch);
@@ -4341,7 +4354,7 @@ void main() {
 
     testWidgets('MED-39 — at 30 photos the add tile shows; a tap opens no '
         'sheet and shows the limit error', (tester) async {
-      media = _ScriptedPortfolioMedia(<PortfolioPhoto>[
+      media = ScriptedPortfolioMedia(<PortfolioPhoto>[
         for (int i = 0; i < kPortfolioMaxPhotos; i++)
           PortfolioPhoto(id: 'c$i', url: 'https://media.test/c$i.webp'),
       ]);
@@ -4502,49 +4515,5 @@ class _HangingMedia extends FakeMediaUploadRepository {
   Future<List<PortfolioPhoto>> getMasterPortfolio(String masterId) async {
     await _never;
     return const <PortfolioPhoto>[];
-  }
-}
-
-/// Phase 405 — scripted portfolio writes over the shared read fake.
-class _ScriptedPortfolioMedia extends FakeMediaUploadRepository {
-  _ScriptedPortfolioMedia(List<PortfolioPhoto> photos)
-    : super(masterPortfolio: photos);
-
-  final List<PortfolioOwner> uploaded = <PortfolioOwner>[];
-  final List<(PortfolioOwner, String)> deletes = <(PortfolioOwner, String)>[];
-  Completer<PortfolioPhoto> result = Completer<PortfolioPhoto>();
-  StreamController<double> progress = StreamController<double>.broadcast();
-  int cancelCalls = 0;
-  UploadFailure? deleteFailure;
-  Completer<void>? holdDelete;
-
-  @override
-  UploadTask<PortfolioPhoto> uploadPortfolioPhoto(
-    PortfolioOwner owner,
-    File file,
-  ) {
-    uploaded.add(owner);
-    final Completer<PortfolioPhoto> c = result = Completer<PortfolioPhoto>();
-    progress = StreamController<double>.broadcast();
-    return UploadTask<PortfolioPhoto>(
-      progress: progress.stream,
-      result: c.future,
-      onCancel: () {
-        cancelCalls++;
-        if (!c.isCompleted) c.completeError(const UploadCancelledFailure());
-      },
-    );
-  }
-
-  @override
-  Future<void> deletePortfolioPhoto(
-    PortfolioOwner owner,
-    String mediaId,
-  ) async {
-    deletes.add((owner, mediaId));
-    final Completer<void>? hold = holdDelete;
-    if (hold != null) await hold.future;
-    final UploadFailure? f = deleteFailure;
-    if (f != null) throw f;
   }
 }

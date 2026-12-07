@@ -19,6 +19,12 @@
 //      POST), the failed tile is discarded.
 //   6. MED-D07        — the avatar flow still crops exactly once, and the
 //      portfolio add that ran before it did not.
+//   Phase 621 (MED-D11 / MAS-48) — the SALON_OWNER's own master portfolio:
+//   7. add 3 on master-mode «Профіль» -> 3 × POST /media/portfolio, no salon
+//      write; 8. the same 3 on `/profile/owner` (own «Команда» row); 9. the
+//      owner's public master profile shows them; 10. delete 1 -> 2 tiles +
+//      DELETE /media/portfolio/{id}; 11. a stranded master row -> 403, the
+//      failed tile is discarded.
 //
 // Keys only, settled end states only (no animation-timing asserts), no fixed
 // waits. Runs headless: `flutter test
@@ -36,7 +42,9 @@ import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
 import 'package:beautica_mobile/features/booking/presentation/master_bookings_screen.dart';
 import 'package:beautica_mobile/features/master/presentation/master_profile_screen.dart';
+import 'package:beautica_mobile/features/master/presentation/public_master_profile_screen.dart';
 import 'package:beautica_mobile/features/master/presentation/salon_master_profile_screen.dart';
+import 'package:beautica_mobile/features/salon/presentation/owner_own_profile_screen.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/feedback/velvet_snack.dart';
@@ -699,6 +707,202 @@ void main() {
     expect(find.text(t.portfolioPhotosAddFailed(4, 5)), findsNothing);
     expect(_pendingTile(), findsNothing, reason: 'nothing pending after login');
   }, timeout: const Timeout(Duration(seconds: 150)));
+
+  // ── Phase 621 (MED-D11 / MAS-48) — the owner's OWN master portfolio ───────
+  //
+  // The owner-as-master's row id is distinct from the session user id and from
+  // the salon id, so a write keyed on the wrong id misses its wired route.
+  const String ownerMasterRow = 'master-row-owner-1';
+
+  FakeBackend ownerWorkingAsMaster() =>
+      FakeBackend(
+          masterRowId: ownerMasterRow,
+          masterSalonId: _ownerSalon,
+          wireOwnRowServices: true,
+          wireOwnRowSchedule: true,
+          wirePortfolio: true,
+        )
+        ..currentRole = UserRole.salonOwner
+        ..hasMasterProfile = true;
+
+  /// The salon shell's «Профіль» tile -> master-mode `/owner/master/profile`.
+  Future<void> enterOwnerMasterMode(WidgetTester tester) async {
+    await AppHarness.pumpUntilFound(
+      tester,
+      find.byKey(const Key('salon-nav-tile-4')).hitTestable(),
+      timeout: const Duration(seconds: 20),
+    );
+    await AppHarness.tapVisible(
+      tester,
+      find.byKey(const Key('salon-nav-tile-4')),
+    );
+    await AppHarness.pumpUntilFound(
+      tester,
+      find.byType(OwnerOwnProfileScreen),
+      timeout: const Duration(seconds: 20),
+    );
+    await AppHarness.settle(tester);
+  }
+
+  testWidgets('MED-D11/MAS-48: a SALON_OWNER adds 3 photos on master-mode '
+      '«Профіль» — pill «Додано фото: 3», 3 tiles, 3 × POST /media/portfolio '
+      'and no salon portfolio write; the same 3 show on /profile/owner (own '
+      '«Команда» row) and on the owner\'s public master profile (as a client)', (
+    tester,
+  ) async {
+    final FakeBackend fb = ownerWorkingAsMaster();
+    final FixtureAvatarGateway gateway = FixtureAvatarGateway()
+      ..multiPickCount = 3;
+    final GoRouter router = await bootAs(
+      tester,
+      fb,
+      UserRole.salonOwner,
+      gateway,
+    );
+    await enterOwnerMasterMode(tester);
+    AppHarness.expectLocation(router, RouteNames.ownerMasterProfile);
+
+    await tapAddThenGallery(tester);
+    await pfWaitPill(tester, l10n(tester).portfolioPhotosAdded(3));
+    await AppHarness.pumpUntilGone(tester, _pendingTile());
+
+    expect(fb.portfolioUploadUris.map((Uri u) => u.path), <String>[
+      _masterWritePath,
+      _masterWritePath,
+      _masterWritePath,
+    ]);
+    expect(fb.ownerSalonPortfolioRows, isEmpty, reason: 'no salon write');
+    expect(fb.masterPortfolioRows, hasLength(3));
+    expect(gateway.cropCalls, 0);
+    expect(find.byType(VelvetSnack), findsNothing, reason: 'the pill only');
+    for (final String id in <String>['pf-1', 'pf-2', 'pf-3']) {
+      expect(_photo(id), findsOneWidget, reason: 'tile $id on master mode');
+    }
+    expectCount(tester, 3);
+
+    // ── «‹ Салон» -> «Команда» -> the owner's OWN row = /profile/owner ──────
+    await pfWaitPillGone(tester);
+    await AppHarness.tapVisible(
+      tester,
+      find.byKey(const Key('owner-master-mode-back')),
+    );
+    await AppHarness.pumpUntilFound(
+      tester,
+      find.byKey(const Key('salon-nav-tile-2')).hitTestable(),
+      timeout: const Duration(seconds: 20),
+    );
+    await AppHarness.tapVisible(
+      tester,
+      find.byKey(const Key('salon-nav-tile-2')),
+    );
+    final Finder ownRow = find.byKey(
+      const Key('salon-manage-staff-card-user-owner-1'),
+    );
+    await AppHarness.revealRosterCard(tester, ownRow);
+    await AppHarness.pumpUntilFound(
+      tester,
+      ownRow.hitTestable(),
+      timeout: const Duration(seconds: 20),
+    );
+    await tester.tap(ownRow);
+    await tester.pump();
+    await AppHarness.pumpUntilFound(
+      tester,
+      find.byType(OwnerOwnProfileScreen),
+      timeout: const Duration(seconds: 20),
+    );
+    await AppHarness.settle(tester);
+    AppHarness.expectLocation(router, RouteNames.ownerOwnProfile);
+    await scrollTo(tester, find.byType(PortfolioRail).first);
+    for (final String id in <String>['pf-1', 'pf-2', 'pf-3']) {
+      expect(_photo(id), findsOneWidget, reason: 'tile $id on /profile/owner');
+    }
+    expectCount(tester, 3);
+
+    // ── The owner's public master profile, seen by a CLIENT (the route is
+    // client-only), shows the same 3 read-only ──────────────────────────────
+    await container(tester).read(authProvider.notifier).logout();
+    await AppHarness.pumpUntilFound(
+      tester,
+      find.byKey(const ValueKey<String>('login_email')),
+    );
+    await AppHarness.loginAs(tester, fb, UserRole.client);
+    await AppHarness.settle(tester);
+    router.go(RouteNames.masterPublicProfile(ownerMasterRow));
+    await AppHarness.pumpUntilFound(
+      tester,
+      find.byType(PublicMasterProfileScreen),
+      timeout: const Duration(seconds: 20),
+    );
+    await AppHarness.settle(tester);
+    await scrollTo(tester, _photo('pf-1'));
+    final Finder publicRail = find.byKey(
+      const Key('public-master-profile-portfolio'),
+    );
+    for (final String id in <String>['pf-1', 'pf-2', 'pf-3']) {
+      expect(
+        find.descendant(of: publicRail, matching: _photo(id)),
+        findsOneWidget,
+        reason: 'tile $id on the public master profile',
+      );
+    }
+    expect(find.byKey(_addTile), findsNothing, reason: 'public = read-only');
+    expect(fb.portfolioUploadUris, hasLength(3), reason: 'no extra write');
+  }, timeout: const Timeout(Duration(seconds: 180)));
+
+  testWidgets('MED-D11/MAS-48: the owner deletes 1 of 3 photos on '
+      '/owner/master/profile — 2 tiles remain and DELETE '
+      '/media/portfolio/{id} is the only delete', (tester) async {
+    final FakeBackend fb = ownerWorkingAsMaster();
+    for (int i = 0; i < 3; i++) {
+      fb.masterPortfolioRows.add(fb.portfolioRow('MASTER', ownerMasterRow));
+    }
+    await bootAs(tester, fb, UserRole.salonOwner, FixtureAvatarGateway());
+    await enterOwnerMasterMode(tester);
+    await scrollTo(tester, find.byType(PortfolioRail).first);
+    expectCount(tester, 3);
+
+    await AppHarness.tapVisible(
+      tester,
+      find.byKey(const Key('portfolio-photo-delete-pf-2')),
+    );
+    await AppHarness.tapVisible(
+      tester,
+      find.byKey(const Key('portfolio-delete-confirm')),
+    );
+    await AppHarness.pumpUntilGone(tester, _photo('pf-2'));
+
+    expect(fb.portfolioDeleteUris.map((Uri u) => u.path), <String>[
+      '$_masterWritePath/pf-2',
+    ]);
+    expect(fb.masterPortfolioRows, hasLength(2));
+    expect(_photo('pf-1'), findsOneWidget);
+    expect(_photo('pf-3'), findsOneWidget);
+    expect(find.byType(PortfolioTile), findsNWidgets(2));
+    expectCount(tester, 2);
+  }, timeout: const Timeout(Duration(seconds: 120)));
+
+  testWidgets('MED-E14: an owner whose master row is stranded gets 403 on '
+      'the add — one POST, the queue stops, the failed tile is discarded '
+      '(no retry) and the error pill shows', (tester) async {
+    final FakeBackend fb = ownerWorkingAsMaster()..failPortfolioUploads(403);
+    final FixtureAvatarGateway gateway = FixtureAvatarGateway()
+      ..multiPickCount = 3;
+    await bootAs(tester, fb, UserRole.salonOwner, gateway);
+    await enterOwnerMasterMode(tester);
+
+    await tapAddThenGallery(tester);
+    await pfWaitPill(tester, l10n(tester).uploadErrorForbidden);
+    pfExpectPillVariant(VelvetSnackVariant.error);
+    await AppHarness.pumpUntilGone(tester, _pendingTile());
+
+    expect(fb.portfolioUploadUris, hasLength(1), reason: 'the queue stopped');
+    expect(fb.masterPortfolioRows, isEmpty);
+    expect(fb.ownerSalonPortfolioRows, isEmpty);
+    expect(find.byKey(const Key('upload-retry')), findsNothing);
+    expect(_pendingTile(), findsNothing, reason: 'failed tile discarded');
+    expectCount(tester, 0);
+  }, timeout: const Timeout(Duration(seconds: 120)));
 }
 
 ProviderContainer container(WidgetTester t) =>

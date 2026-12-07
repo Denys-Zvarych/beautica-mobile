@@ -61,7 +61,6 @@ import 'package:beautica_mobile/features/master/domain/master_review.dart';
 import 'package:beautica_mobile/features/master/application/master_reviews_notifier.dart';
 import 'package:beautica_mobile/features/master/application/master_review_summary_notifier.dart';
 import 'package:beautica_mobile/core/media/portfolio/portfolio_owner.dart';
-import 'package:beautica_mobile/core/media/portfolio/portfolio_photo.dart';
 import 'package:beautica_mobile/core/navigation/single_flight.dart';
 import 'package:beautica_mobile/core/security/screen_protection.dart';
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
@@ -75,7 +74,6 @@ import 'package:beautica_mobile/features/master/application/public_master_profil
 import 'package:beautica_mobile/features/location/presentation/saved_settlement_label.dart';
 import 'package:beautica_mobile/features/master/domain/master.dart';
 import 'package:beautica_mobile/features/services/domain/master_service.dart';
-import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
 import 'package:beautica_mobile/features/auth/presentation/auth_selectors.dart';
 import 'package:beautica_mobile/features/moderation/domain/content_report.dart';
 import 'package:beautica_mobile/features/moderation/presentation/widgets/report_sheet.dart';
@@ -88,8 +86,6 @@ import 'package:beautica_mobile/shared/utils/instagram_url.dart';
 import 'package:beautica_mobile/shared/utils/open_external_uri.dart';
 import 'package:beautica_mobile/shared/widgets/error_state.dart';
 import 'package:beautica_mobile/shared/widgets/expandable_note.dart';
-import 'package:beautica_mobile/shared/widgets/portfolio_photo_viewer.dart';
-import 'package:beautica_mobile/shared/widgets/portfolio_rail.dart';
 import 'package:beautica_mobile/shared/widgets/profile_tab_bar.dart';
 import 'package:beautica_mobile/shared/widgets/profile_tab_selection.dart';
 import 'package:beautica_mobile/shared/widgets/rating_star.dart';
@@ -100,6 +96,7 @@ import 'widgets/master_profile_tabs.dart';
 import 'widgets/master_reviews_body.dart';
 import 'widgets/profile_avatar.dart';
 import 'widgets/profile_scaffold.dart';
+import 'widgets/public_portfolio_rail.dart';
 import 'widgets/service_category_cards.dart';
 import 'widgets/services_stat_tile.dart';
 
@@ -738,63 +735,9 @@ class _PublicProfileBody extends StatelessWidget {
 }
 
 // ---------------------------------------------------------------------------
-// _PublicPortfolioRail — phase 404 (9.9, D2): an INDEPENDENT master's
-// portfolio as a client sees it. A client never sees an empty section: empty
-// or failed → nothing at all (incl. the section gap); loading → placeholder
-// tiles (D2, existing look); data → the real tiles.
-// ---------------------------------------------------------------------------
-
-class _PublicPortfolioRail extends ConsumerWidget {
-  const _PublicPortfolioRail({required this.masterId});
-
-  final String masterId;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    // D2: the public read keys the SAME family entry the master's own
-    // profile uses, so a master previewing their public page shares one
-    // cache (and 405's write patches reach both). Only the read path uses
-    // [masterId]; nothing here can write.
-    final AsyncValue<List<PortfolioPhoto>> async = ref.watch(
-      portfolioProvider(PortfolioOwner.masterSelf(masterId)),
-    );
-    // Phase 428 add-on — ANY signed-in viewer may report a photo (backend 395:
-    // every authenticated user except the author; providers included), so
-    // the hide-once-reported check applies to every signed-in role. An
-    // anonymous viewer has no reported set and never triggers
-    // `GET /reports/mine`.
-    final bool signedIn =
-        ref.watch(authProvider.select(authUserIdOrNull)) != null;
-    final List<PortfolioPhoto>? photos = async.value;
-    final bool hidden = photos == null ? async.hasError : photos.isEmpty;
-    if (hidden) return const SizedBox.shrink();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        const SizedBox(height: VelvetSpacing.xl),
-        PortfolioRail.fromAsync(
-          async,
-          railKey: const Key('public-master-profile-portfolio'),
-          hideWhenEmpty: true,
-          // Phase 407 (D3/D5) — this master's photos only.
-          onPhotoTap: (int i) => showPortfolioPhotoViewer(
-            context,
-            heroTagOf: PortfolioRail.heroTag,
-            photos ?? const <PortfolioPhoto>[],
-            i,
-            onReport: reportPortfolioPhoto,
-            isReported: signedIn ? isPortfolioPhotoReported : null,
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-// ---------------------------------------------------------------------------
 // _AboutTab — "Про майстра": bio (or the empty-state text) + portfolio +
 // Instagram contact. Instagram is INDEPENDENT_MASTER-only; the portfolio shows
-// for an independent and a salon master (phase 613, MED-10).
+// for every master type, owner-as-master included (phase 621, MED-10).
 // ---------------------------------------------------------------------------
 
 class _AboutTab extends StatelessWidget {
@@ -849,13 +792,13 @@ class _AboutTab extends StatelessWidget {
             ),
           ),
 
-        // Portfolio rail — phase 404 (9.9) / 613 (MED-10): a master's own
-        // portfolio — independent AND salon master. A salon owner's public
-        // profile never requests or shows any portfolio, and salon photos
-        // belong to the salon (MED-38). REUSE-FIRST — [PortfolioRail]
-        // (shared/widgets/portfolio_rail.dart); no `onSeeAll`.
-        if (isIndependent || master.type == MasterType.salonMaster)
-          _PublicPortfolioRail(masterId: master.id),
+        // Portfolio rail — phase 404 (9.9) / 613 / 621 (MED-10): a master's
+        // own portfolio — independent, salon master AND owner-as-master.
+        // Salon photos belong to the salon and never show here (MED-38).
+        // REUSE-FIRST — [PublicPortfolioRail] wraps [PortfolioRail]; no
+        // `onSeeAll`.
+        if (master.type.hasPersonalPortfolio)
+          PublicPortfolioRail(masterId: master.id),
 
         // Contacts (Instagram only; omitted when not set).
         if (instagram != null) ...<Widget>[

@@ -49,6 +49,7 @@
 // ===========================================================================
 
 import 'dart:async';
+import 'dart:collection';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
@@ -663,6 +664,33 @@ class RemoteImage extends StatefulWidget {
 /// Delay before a [RemoteImage.autoRetry] reload.
 const Duration kRemoteImageRetryDelay = Duration(seconds: 2);
 
+/// Most URLs remembered as "already auto-retried".
+const int kRemoteImageRetriedCap = 200;
+
+/// URLs whose [RemoteImage.autoRetry] reload already fired this app session
+/// (insertion-ordered LRU, capped at [kRemoteImageRetriedCap]). A tile that
+/// scrolls off and back remounts with a fresh state, so the per-mount attempt
+/// counter alone would retry again on every remount. An entry is removed when
+/// the URL later paints.
+final LinkedHashSet<String> _retriedUrls = LinkedHashSet<String>();
+
+void _markRetried(String url) {
+  _retriedUrls
+    ..remove(url)
+    ..add(url);
+  while (_retriedUrls.length > kRemoteImageRetriedCap) {
+    _retriedUrls.remove(_retriedUrls.first);
+  }
+}
+
+/// Test seam: forgets every auto-retried URL.
+@visibleForTesting
+void debugResetRemoteImageRetried() => _retriedUrls.clear();
+
+/// Test seam: whether [url] is recorded as auto-retried.
+@visibleForTesting
+bool debugRemoteImageWasRetried(String url) => _retriedUrls.contains(url);
+
 class _RemoteImageState extends State<RemoteImage> {
   int _attempt = 0;
   Timer? _retryTimer;
@@ -686,12 +714,18 @@ class _RemoteImageState extends State<RemoteImage> {
   }
 
   /// Called from the error builder (during build): arms the single reload.
-  void _armRetry(ImageProvider provider) {
-    if (!widget.autoRetry || _attempt > 0 || _retryTimer != null) return;
+  void _armRetry(ImageProvider provider, String url) {
+    if (!widget.autoRetry ||
+        _attempt > 0 ||
+        _retryTimer != null ||
+        _retriedUrls.contains(url)) {
+      return;
+    }
     _failed = provider;
     _retryTimer = Timer(kRemoteImageRetryDelay, () {
       _retryTimer = null;
       if (!mounted) return;
+      _markRetried(url);
       _failed?.evict();
       _failed = null;
       setState(() => _attempt = 1);
@@ -722,14 +756,18 @@ class _RemoteImageState extends State<RemoteImage> {
       fit: widget.fit,
       excludeFromSemantics: widget.excludeFromSemantics,
       errorBuilder: (_, _, _) {
-        _armRetry(provider);
+        _armRetry(provider, allowed);
         return fallback;
       },
-      frameBuilder: switch (widget.loadingPlaceholder) {
-        null => null,
-        final Widget placeholder =>
-          (BuildContext _, Widget child, int? frame, bool wasSyncLoaded) =>
-              wasSyncLoaded || frame != null ? child : placeholder,
+      frameBuilder: switch ((widget.loadingPlaceholder, widget.autoRetry)) {
+        (null, false) => null,
+        (final Widget? placeholder, _) =>
+          (BuildContext _, Widget child, int? frame, bool wasSyncLoaded) {
+            final bool painted = wasSyncLoaded || frame != null;
+            // A painted frame ends the URL's retry record.
+            if (painted) _retriedUrls.remove(allowed);
+            return painted || placeholder == null ? child : placeholder;
+          },
       },
     );
     // Pin animated WebP to frame 0 — see the class doc and _ClientAvatarMark's

@@ -6,10 +6,10 @@
 //     (salon management «Про салон», the public salon profile). Any salon
 //     manager (owner, or the admin bound to that salon) may add or delete any
 //     of them, whoever uploaded it.
-//   • [PortfolioOwner.masterSelf] — an INDEPENDENT_MASTER's own portfolio.
-//     Built ONLY where the master is `MasterType.independentMaster`; owners
-//     and admins have NO personal portfolio (O4). Writes are self-only — the
-//     backend resolves the master from the JWT — so [masterId] is used for the
+//   • [PortfolioOwner.masterSelf] — ANY master's own personal portfolio
+//     (independent, salon master, owner-as-master; phase 621, MED-10). An
+//     admin has none. Writes are self-only — the backend resolves the master
+//     from the JWT — so [masterId] is used for the
 //     read path and as the cache key only.
 //
 // D9: both constructors' call sites are pinned by

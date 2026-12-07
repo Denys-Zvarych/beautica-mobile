@@ -16,6 +16,8 @@
 import 'package:flutter/widgets.dart' show Key;
 import 'package:flutter_test/flutter_test.dart' show find;
 
+import 'package:beautica_mobile/core/media/portfolio/portfolio_notifier.dart';
+import 'package:beautica_mobile/core/media/portfolio/portfolio_photo.dart';
 import 'package:beautica_mobile/features/auth/domain/user.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/features/master/application/master_review_summary_notifier.dart';
@@ -30,8 +32,10 @@ import 'package:beautica_mobile/features/services/domain/service_category_option
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/widgets/velvet_bottom_nav_bar.dart';
 
+import '../helpers/fakes/fake_media_upload_repository.dart';
 import '../helpers/no_unread_notifications.dart';
 import 'helpers/golden_pump.dart';
+import 'helpers/photo_state_golden.dart';
 
 const User _owner = User(
   id: 'u-owner',
@@ -70,18 +74,36 @@ const List<MasterService> _services = <MasterService>[
 /// literal) — the l10n value of `ownerMasterModeBack`.
 const String _kBackLabel = 'Салон';
 
-List<Object> _overrides() => withDefaultNoUnread(<Object>[
-  ownerOwnProfileProvider.overrideWith(
-    (ref) async => (owner: _owner, master: (_master, _services)),
-  ),
-  approvedCategoriesProvider.overrideWith(
-    (ref) async => const <ServiceCategoryOption>[
-      ServiceCategoryOption(name: 'NAILS', displayName: 'Нігті'),
-    ],
-  ),
-]);
+// Phase 621 (D6) — the owner's own-portfolio rail now renders on tab 0 (this
+// INTENTIONALLY moves the 6 default-tab cells). The portfolio is held LOADING
+// (the D2 placeholder tiles — deterministic, no network) except in the
+// «3 photos» scenarios below.
+List<Object> _overrides({List<PortfolioPhoto>? photos}) =>
+    withDefaultNoUnread(<Object>[
+      portfolioProvider.overrideWith2(
+        (_) => photos == null
+            ? LoadingPortfolioNotifier()
+            : FixedPortfolioNotifier(photos),
+      ),
+      ownerOwnProfileProvider.overrideWith(
+        (ref) async => (owner: _owner, master: (_master, _services)),
+      ),
+      approvedCategoriesProvider.overrideWith(
+        (ref) async => const <ServiceCategoryOption>[
+          ServiceCategoryOption(name: 'NAILS', displayName: 'Нігті'),
+        ],
+      ),
+    ]);
+
+const List<PortfolioPhoto> _threePhotos = <PortfolioPhoto>[
+  PortfolioPhoto(id: 'p1', url: kGoldenAllowedUrl),
+  PortfolioPhoto(id: 'p2', url: kGoldenAllowedUrl),
+  PortfolioPhoto(id: 'p3', url: kGoldenAllowedUrl),
+];
 
 void main() {
+  registerPhotoGoldenMedia();
+
   goldenTest(
     'owner_master_mode_profile reviews tab 360dp x1.0',
     fileName: 'owner_master_mode_profile_reviews_360_1x',
@@ -131,6 +153,40 @@ void main() {
       onBack: () {},
     ),
   );
+
+  // Phase 621 — 3 stored photos: add tile + «Портфоліо · 3/30» + 3 tiles.
+  for (final (double width, double scale) in <(double, double)>[
+    (360, 1.0),
+    (414, 1.3),
+  ]) {
+    final String suffix = widthScaleSuffix(width, scale);
+    goldenTest(
+      'owner_master_mode_profile 3 photos $suffix',
+      fileName: 'owner_master_mode_profile_3_photos_$suffix',
+      constraints: BoxConstraints.tight(Size(width, kGoldenHeight)),
+      textScaleFactor: scale,
+      pumpWidget: (tester, child) async {
+        await goldenPumpWidget(
+          overrides: _overrides(photos: _threePhotos),
+          width: width,
+        )(tester, child);
+        // Off-fake-clock image decode (see photo_state_golden.dart).
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 150)),
+        );
+        await tester.pump();
+      },
+      builder: () => OwnerOwnProfileScreen(
+        embedded: true,
+        bottomNavBar: const VelvetBottomNavBar(
+          activeIndex: 4,
+          profileRoute: RouteNames.ownerMasterProfile,
+        ),
+        backLabel: _kBackLabel,
+        onBack: () {},
+      ),
+    );
+  }
 
   for (final double width in kGoldenWidths) {
     for (final double scale in kGoldenTextScales) {

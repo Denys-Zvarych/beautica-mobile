@@ -29,6 +29,7 @@ import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
 import 'package:beautica_mobile/features/salon/application/salon_portfolio_notifier.dart';
 import 'package:beautica_mobile/features/salon/data/salon_repository.dart';
 import 'package:beautica_mobile/features/salon/domain/salon.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -193,9 +194,11 @@ void main() {
   late ProviderContainer container;
   late List<Duration> sleeps;
   Completer<void>? holdSleep;
+  late List<Future<void>> cancelSignals;
 
   setUp(() async {
     sleeps = <Duration>[];
+    cancelSignals = <Future<void>>[];
     holdSleep = null;
     scratch = Directory.systemTemp.createTempSync('portfolio_ctrl_scratch');
     outside = Directory.systemTemp.createTempSync('portfolio_ctrl_out');
@@ -209,8 +212,9 @@ void main() {
           MediaPickService(gw, tempDir: () async => scratch),
         ),
         mediaUploadRepositoryProvider.overrideWithValue(uploads),
-        rateLimitSleepProvider.overrideWithValue((Duration d) {
+        rateLimitSleepProvider.overrideWithValue((Duration d, Future<void> c) {
           sleeps.add(d);
+          cancelSignals.add(c);
           return holdSleep?.future ?? Future<void>.value();
         }),
         salonRepositoryProvider.overrideWithValue(salons),
@@ -1405,5 +1409,106 @@ void main() {
         expect(progress().result, isNull);
       },
     );
+
+    test(
+      'MED-54 breaker: every send gets 429 — photo 1 is sent 3 times, '
+      'photos 2..30 once each; the sleeper runs exactly twice, failed = 30',
+      () async {
+        uploads.script = (File _, int _) =>
+            const UploadRateLimitedFailure(retryAfterSeconds: 60);
+        gw.multiPickCount = 30;
+        final PortfolioBatchResult r = await ctrl(_salonA).addFromGallery();
+        expect(sleeps, hasLength(2));
+        expect(uploads.uploaded, hasLength(3 + 29));
+        expect(r.added, 0);
+        expect(r.failed, 30);
+        expect(pending(_salonA), hasLength(30));
+      },
+    );
+
+    test('MED-54 breaker: a single 429 then success never trips it — '
+        'added = 30', () async {
+      var n = 0;
+      uploads.script = (File _, int _) => n++ == 0
+          ? const UploadRateLimitedFailure(retryAfterSeconds: 1)
+          : null;
+      gw.multiPickCount = 30;
+      final PortfolioBatchResult r = await ctrl(_salonA).addFromGallery();
+      expect(sleeps, hasLength(1));
+      expect(r.added, 30);
+      expect(r.failed, 0);
+    });
+
+    test(
+      'logout during the wait completes the sleeper\'s cancel signal',
+      () async {
+        uploads.script = (File _, int _) =>
+            const UploadRateLimitedFailure(retryAfterSeconds: 30);
+        holdSleep = Completer<void>();
+        gw.multiPickCount = 1;
+        final Future<PortfolioBatchResult> f = ctrl(_salonA).addFromGallery();
+        await until(() => sleeps.isNotEmpty);
+        var cancelled = false;
+        unawaited(cancelSignals.single.then((_) => cancelled = true));
+        await Future<void>.delayed(Duration.zero);
+        expect(cancelled, isFalse, reason: 'wait still running');
+
+        container.read(portfolioUploadAbortsProvider).abortAll();
+        await f;
+        await until(() => cancelled);
+      },
+    );
+
+    test(
+      'dispose during the wait completes the sleeper\'s cancel signal',
+      () async {
+        uploads.script = (File _, int _) =>
+            const UploadRateLimitedFailure(retryAfterSeconds: 30);
+        holdSleep = Completer<void>();
+        gw.multiPickCount = 1;
+        final Future<PortfolioBatchResult> f = ctrl(_salonA).addFromGallery();
+        await until(() => sleeps.isNotEmpty);
+        var cancelled = false;
+        unawaited(cancelSignals.single.then((_) => cancelled = true));
+
+        container.dispose();
+        await f;
+        await until(() => cancelled);
+      },
+    );
+
+    test('default sleeper: cancelling the wait cancels its Timer — no '
+        'pending timer remains', () {
+      fakeAsync((FakeAsync async) {
+        final Completer<void> cancel = Completer<void>();
+        var done = false;
+        cancellableRateLimitSleep(
+          const Duration(seconds: 60),
+          cancel.future,
+        ).then((_) => done = true);
+        async.flushMicrotasks();
+        expect(async.pendingTimers, hasLength(1));
+        expect(done, isFalse);
+
+        cancel.complete();
+        async.flushMicrotasks();
+        expect(done, isTrue);
+        expect(async.pendingTimers, isEmpty);
+      });
+    });
+
+    test('default sleeper: with no cancel it completes after the delay', () {
+      fakeAsync((FakeAsync async) {
+        var done = false;
+        cancellableRateLimitSleep(
+          const Duration(seconds: 5),
+          Completer<void>().future,
+        ).then((_) => done = true);
+        // fixed-wait-ok: fake_async clock elapse, not a pump
+        async.elapse(const Duration(seconds: 5));
+        expect(done, isTrue);
+        expect(async.pendingTimers, isEmpty);
+      });
+    });
   });
 }

@@ -149,11 +149,31 @@ final class _Deps {
   final String? ownerId;
 }
 
+/// The sleep behind a 429 wait: completes after `d`, or as soon as [cancelled]
+/// completes.
+typedef RateLimitSleep =
+    Future<void> Function(Duration d, Future<void> cancelled);
+
+/// Default [RateLimitSleep]: a real [Timer] that is CANCELLED when the wait is
+/// ended, so no up-to-60 s timer lingers after logout / dispose.
+Future<void> cancellableRateLimitSleep(Duration d, Future<void> cancelled) {
+  final Completer<void> done = Completer<void>();
+  final Timer timer = Timer(d, () {
+    if (!done.isCompleted) done.complete();
+  });
+  unawaited(
+    cancelled.then((_) {
+      timer.cancel();
+      if (!done.isCompleted) done.complete();
+    }),
+  );
+  return done.future;
+}
+
 /// Phase 619 — the sleep behind the gallery batch's 429 wait; a seam so tests
 /// run without real time.
 @Riverpod(keepAlive: true)
-Future<void> Function(Duration) rateLimitSleep(Ref ref) =>
-    (Duration d) => Future<void>.delayed(d);
+RateLimitSleep rateLimitSleep(Ref ref) => cancellableRateLimitSleep;
 
 /// Adds / deletes photos of [owner]'s portfolio. See the file header.
 @riverpod
@@ -266,17 +286,15 @@ class PortfolioEditController extends _$PortfolioEditController {
 
   /// Sleeps [d] via [rateLimitSleepProvider]; returns early when
   /// [_endRateWait] fires.
-  Future<void> _waitRateLimit(
-    Duration d,
-    Future<void> Function(Duration) sleep,
-  ) {
+  Future<void> _waitRateLimit(Duration d, RateLimitSleep sleep) {
     final Completer<void> c = Completer<void>();
     _rateWait = c;
-    return Future.any<void>(<Future<void>>[sleep(d), c.future]).whenComplete(
-      () {
-        if (identical(_rateWait, c)) _rateWait = null;
-      },
-    );
+    return Future.any<void>(<Future<void>>[
+      sleep(d, c.future),
+      c.future,
+    ]).whenComplete(() {
+      if (identical(_rateWait, c)) _rateWait = null;
+    });
   }
 
   bool _alive(int gen) => !_disposed && gen == _gen;
@@ -451,6 +469,9 @@ class PortfolioEditController extends _$PortfolioEditController {
     var failed = picked.skipped;
     var done = 0;
     UploadFailure? stop;
+    // MED-54 breaker: once one photo spent all its attempts on 429, the rest
+    // of the batch is sent once each, without a wait.
+    var rateLimitTripped = false;
     for (; done < ids.length; done++) {
       if (!_alive(gen)) break;
       final AvatarChangeResult r = await _uploadWithRateLimitRetry(
@@ -458,12 +479,14 @@ class PortfolioEditController extends _$PortfolioEditController {
         deps,
         gen,
         ids[done],
+        maxAttempts: rateLimitTripped ? 1 : kRateLimitMaxAttempts,
       );
       if (_alive(gen)) _progress.step(owner);
       if (r is AvatarChangeSucceeded) {
         added++;
       } else if (r is AvatarChangeFailed) {
         final UploadFailure f = r.failure;
+        if (f is UploadRateLimitedFailure) rateLimitTripped = true;
         if (f is PortfolioLimitReachedFailure || f is UploadForbiddenFailure) {
           stop = f;
           done++;
@@ -497,18 +520,19 @@ class PortfolioEditController extends _$PortfolioEditController {
 
   /// Phase 619 (MED-54) — [_upload] for a gallery-batch photo: a 429 waits
   /// `Retry-After` (see [rateLimitWait]) and resends the same file, at most
-  /// [kRateLimitMaxAttempts] sends. The tile stays uploading meanwhile; the
+  /// [maxAttempts] sends. The tile stays uploading meanwhile; the
   /// last 429 becomes the normal failed tile. Logout ends the wait (the
   /// `_alive` re-check) and the photo's file is dropped.
   Future<AvatarChangeResult> _uploadWithRateLimitRetry(
     PickedImage picked,
     _Deps deps,
     int gen,
-    String id,
-  ) async {
+    String id, {
+    required int maxAttempts,
+  }) async {
     var attempt = 1;
     while (true) {
-      final bool lastAttempt = attempt >= kRateLimitMaxAttempts;
+      final bool lastAttempt = attempt >= maxAttempts;
       final AvatarChangeResult r = await _upload(
         picked,
         deps,

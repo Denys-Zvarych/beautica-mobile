@@ -15374,6 +15374,23 @@ final class FakeBackend {
   final List<Map<String, dynamic>> publicMasterPortfolioRows =
       <Map<String, dynamic>>[];
 
+  /// Phase 621 QA — stored portfolio rows of the roster masters a salon
+  /// owner / admin opens from «Команда» (read-only staff-profile rail,
+  /// MED-60), keyed by master row id; served by
+  /// `GET /masters/{id}/portfolio` for [staffRosterPortfolioMasterIds] only
+  /// (an id with no entry serves an EMPTY portfolio). Seed BEFORE the profile
+  /// is opened (read at request time). Needs [wirePortfolio].
+  final Map<String, List<Map<String, dynamic>>> staffMasterPortfolioRows =
+      <String, List<Map<String, dynamic>>>{};
+
+  /// The roster master row ids whose `GET /masters/{id}/portfolio` is wired
+  /// from [staffMasterPortfolioRows].
+  static const List<String> staffRosterPortfolioMasterIds = <String>[
+    'master-removable',
+    'master-admin-target',
+    adminOwnerMasterId,
+  ];
+
   /// Every portfolio upload request URI (salon or master, any status).
   final List<Uri> portfolioUploadUris = <Uri>[];
 
@@ -15576,6 +15593,20 @@ final class FakeBackend {
         (server) => server.replyCallback(200, (RequestOptions options) {
           portfolioReadUris.add(options.uri);
           return _portfolioPage(publicMasterPortfolioRows);
+        }),
+        request: const Request(method: RequestMethods.get),
+      );
+    }
+
+    // Phase 621 — the roster masters' read-only staff-profile rails.
+    for (final String id in staffRosterPortfolioMasterIds) {
+      _adapter.onRoute(
+        '/api/v1/masters/$id/portfolio',
+        (server) => server.replyCallback(200, (RequestOptions options) {
+          portfolioReadUris.add(options.uri);
+          return _portfolioPage(
+            staffMasterPortfolioRows[id] ?? const <Map<String, dynamic>>[],
+          );
         }),
         request: const Request(method: RequestMethods.get),
       );

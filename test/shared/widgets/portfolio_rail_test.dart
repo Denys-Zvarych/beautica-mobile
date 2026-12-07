@@ -1681,6 +1681,7 @@ void main() {
 
     setUp(() {
       fetches = <String, int>{};
+      debugResetRemoteImageRetried();
       MediaConfig.debugAllowedHosts = <String>{host};
       PaintingBinding.instance.imageCache.clear();
     });
@@ -1766,6 +1767,99 @@ void main() {
       await settle(tester);
       expect(find.byKey(fb), findsOneWidget);
       expect(fetches.values.single, 1);
+    });
+
+    testWidgets('a failing URL that is unmounted and remounted is retried '
+        'only ONCE overall (per-URL record, not per mount)', (tester) async {
+      debugMediaCacheManager = FakeMediaCacheManager((String url) {
+        fetches[url] = (fetches[url] ?? 0) + 1;
+        return mediaFetchError(url);
+      });
+      const String url = 'https://$host/remount.png';
+      const Widget image = Center(
+        child: RemoteImage(
+          url: url,
+          width: 72,
+          height: 72,
+          borderRadius: BorderRadius.zero,
+          autoRetry: true,
+          fallback: SizedBox(width: 72, height: 72),
+        ),
+      );
+      await tester.pumpApp(image);
+      await settle(tester);
+      await settle(tester);
+      expect(fetches[url], 2, reason: 'first fetch + one retry');
+      expect(debugRemoteImageWasRetried(url), isTrue);
+
+      await tester.pumpApp(const SizedBox.shrink());
+      await tester.pumpApp(image);
+      await settle(tester);
+      await settle(tester);
+      expect(fetches[url], 3, reason: 'remount fetches once, no 2nd retry');
+    });
+
+    testWidgets('a URL that paints after its retry is forgotten (a later '
+        'failure may retry again)', (tester) async {
+      debugMediaCacheManager = FakeMediaCacheManager((String url) {
+        final int n = fetches[url] = (fetches[url] ?? 0) + 1;
+        return n == 1 ? mediaFetchError(url) : mediaLoaded(url);
+      });
+      const String url = 'https://$host/forgot.png';
+      await tester.pumpApp(
+        const Center(
+          child: RemoteImage(
+            url: url,
+            width: 72,
+            height: 72,
+            borderRadius: BorderRadius.zero,
+            autoRetry: true,
+            fallback: SizedBox(width: 72, height: 72),
+          ),
+        ),
+      );
+      await settle(tester);
+      await settle(tester);
+      expect(fetches[url], 2);
+      expect(debugRemoteImageWasRetried(url), isFalse);
+    });
+
+    testWidgets('the retried-URL record is capped: the OLDEST URL is dropped '
+        'once the cap is exceeded, the newest stay', (tester) async {
+      debugMediaCacheManager = FakeMediaCacheManager((String url) {
+        fetches[url] = (fetches[url] ?? 0) + 1;
+        return mediaFetchError(url);
+      });
+      const int total = kRemoteImageRetriedCap + 1;
+      String urlOf(int i) => 'https://$host/lru$i.png';
+      await tester.pumpApp(
+        SingleChildScrollView(
+          child: Column(
+            children: <Widget>[
+              for (int i = 0; i < total; i++)
+                RemoteImage(
+                  key: ValueKey<int>(i),
+                  url: urlOf(i),
+                  width: 4,
+                  height: 4,
+                  borderRadius: BorderRadius.zero,
+                  autoRetry: true,
+                  fallback: const SizedBox(width: 4, height: 4),
+                ),
+            ],
+          ),
+        ),
+      );
+      await settle(tester);
+      await settle(tester);
+
+      // Which URL is oldest depends on the order the failures land, so pin
+      // the bound itself: exactly the cap is remembered, exactly one dropped.
+      final int remembered = <int>[
+        for (int i = 0; i < total; i++)
+          if (debugRemoteImageWasRetried(urlOf(i))) i,
+      ].length;
+      expect(remembered, kRemoteImageRetriedCap);
     });
   });
 }

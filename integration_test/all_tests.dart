@@ -293,6 +293,8 @@ import 'wishlist_rebook_flow_test.dart' as wishlist_rebook;
 import 'wishlist_remove_failure_flow_test.dart' as wishlist_remove_failure;
 import 'portfolio_render_flow_test.dart' as portfolio_render;
 import 'portfolio_multi_pick_flow_test.dart' as portfolio_multi_pick;
+import 'salon_owner_view_master_portfolio_flow_test.dart'
+    as salon_owner_view_master_portfolio;
 import 'portfolio_upload_flow_test.dart' as portfolio_upload;
 import 'portfolio_upload_cap_flow_test.dart' as portfolio_upload_cap;
 import 'portfolio_photo_viewer_flow_test.dart' as portfolio_photo_viewer;
@@ -994,6 +996,10 @@ void main() {
   group('portfolio_upload_cap_flow', portfolio_upload_cap.main);
   // Phase 613 — gallery multi-pick (no crop), salon-master portfolio, cap error.
   group('portfolio_multi_pick_flow', portfolio_multi_pick.main);
+  group(
+    'salon_owner_view_master_portfolio_flow',
+    salon_owner_view_master_portfolio.main,
+  );
   // Phase 407 — full-screen portfolio photo viewer: public salon (12 photos,
   // «n / N», swipe, close, «+N»), public master, editor rail, forced logout.
   group('portfolio_photo_viewer_flow', portfolio_photo_viewer.main);

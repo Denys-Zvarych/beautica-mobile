@@ -29,7 +29,10 @@ import 'dart:io';
 
 import 'package:beautica_mobile/features/salon/data/salon_repository.dart';
 import 'package:beautica_mobile/shared/widgets/portfolio_rail.dart';
+import 'package:beautica_mobile/core/widgets/upload_state_overlay.dart';
 import '../../../helpers/fakes/fake_media_upload_repository.dart';
+import '../../../helpers/fakes/scripted_portfolio_media.dart';
+import 'package:beautica_mobile/shared/feedback/photo_upload_pill.dart';
 import '../../../helpers/fakes/fake_salon_repository.dart';
 import 'package:beautica_mobile/core/errors/failures.dart';
 import 'package:beautica_mobile/core/media/pick/image_source_sheet.dart';
@@ -1228,38 +1231,224 @@ void main() {
     // proves the deny arm.
   });
 
-  // Phase 404 (9.9) — CONTEXT ISOLATION (locked rule: "salon photos only
-  // related to the salon, not owner or admin or masters"; O4: no personal
-  // portfolio for owner/admin). This surface must never request ANY
-  // portfolio endpoint — salon or master — and must render no rail.
-  testWidgets(
-    'context isolation: the owner own profile requests no portfolio and '
-    'renders no PortfolioRail (phase 404)',
-    (tester) async {
-      final FakeMediaUploadRepository media = FakeMediaUploadRepository();
-      final FakeSalonRepository salons = FakeSalonRepository(
-        salon: const Salon(id: 'isolation-salon', name: 'Салон'),
-      );
+  // Phase 621 (D6/D7, MAS-48) — the owner's OWN personal portfolio rail on the
+  // «Про майстра» tab, on both mounts. Salon photos never appear here (MED-38);
+  // an admin has no rail (admin_own_profile_screen_test.dart).
+  group('owner personal portfolio rail (phase 621)', () {
+    const List<PortfolioPhoto> photos3 = <PortfolioPhoto>[
+      PortfolioPhoto(id: 'p1', url: 'https://media.test/1.webp'),
+      PortfolioPhoto(id: 'p2', url: 'https://media.test/2.webp'),
+      PortfolioPhoto(id: 'p3', url: 'https://media.test/3.webp'),
+    ];
+    final AppLocalizations l10n = lookupAppLocalizations(const Locale('uk'));
+    late Directory scratch;
+    late Directory outside;
+    late ScriptedPickGateway gw;
+
+    setUp(() {
+      scratch = Directory.systemTemp.createTempSync('owner_portfolio_scr');
+      outside = Directory.systemTemp.createTempSync('owner_portfolio_out');
+      gw = ScriptedPickGateway(scratch: scratch, outside: outside)
+        ..multiPickCount = 1;
+    });
+    tearDown(() {
+      deleteScratchDir(scratch);
+      deleteScratchDir(outside);
+    });
+
+    Future<void> pumpOwner(
+      WidgetTester tester, {
+      required FakeMediaUploadRepository media,
+      required FakeSalonRepository salons,
+      Widget screen = const OwnerOwnProfileScreen(embedded: true),
+      OwnerMasterSection? section = (_master, _services),
+    }) async {
       tester.view.physicalSize = const Size(800, 2400);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
       await tester.pumpApp(
-        const OwnerOwnProfileScreen(embedded: true),
+        Stack(
+          fit: StackFit.expand,
+          children: <Widget>[screen, const PhotoUploadPillHost()],
+        ),
         overrides: <Object>[
-          ..._overrides((owner: _owner, master: (_master, _services))),
+          ..._overrides((owner: _owner, master: section)),
           mediaUploadRepositoryProvider.overrideWithValue(media),
           salonRepositoryProvider.overrideWithValue(salons),
+          mediaPickServiceProvider.overrideWithValue(
+            MediaPickService(gw, tempDir: () async => scratch),
+          ),
         ],
       );
       await tester.pumpAndSettle();
+    }
 
+    FakeSalonRepository salonsFake() => FakeSalonRepository(
+      salon: const Salon(id: 'isolation-salon', name: 'Салон'),
+    );
+
+    final Map<String, Widget> mounts = <String, Widget>{
+      'embedded (/profile/owner)': const OwnerOwnProfileScreen(embedded: true),
+      'master mode (/owner/master/profile)': OwnerOwnProfileScreen(
+        embedded: true,
+        backLabel: l10n.ownerMasterModeBack,
+        backSemanticLabel: l10n.ownerMasterModeBackSemantics,
+        onBack: () {},
+        bottomNavBar: const VelvetBottomNavBar(
+          activeIndex: 4,
+          profileRoute: RouteNames.ownerMasterProfile,
+        ),
+      ),
+    };
+
+    for (final MapEntry<String, Widget> mount in mounts.entries) {
+      testWidgets('${mount.key}: the rail + an add tile, exactly ONE read of '
+          'the master portfolio, no salon portfolio request', (tester) async {
+        final FakeMediaUploadRepository media = FakeMediaUploadRepository();
+        final FakeSalonRepository salons = salonsFake();
+        await pumpOwner(
+          tester,
+          media: media,
+          salons: salons,
+          screen: mount.value,
+        );
+
+        expect(find.byType(PortfolioRail), findsOneWidget);
+        expect(find.byKey(const Key('portfolio-add-tile')), findsOneWidget);
+        expect(media.masterPortfolioReads, <String>[_master.id]);
+        expect(salons.salonPortfolioReads, isEmpty);
+      });
+    }
+
+    testWidgets('no master row: no rail and ZERO portfolio requests', (
+      tester,
+    ) async {
+      final FakeMediaUploadRepository media = FakeMediaUploadRepository();
+      final FakeSalonRepository salons = salonsFake();
+      await pumpOwner(tester, media: media, salons: salons, section: null);
+
+      expect(find.byType(PortfolioRail), findsNothing);
+      expect(find.byKey(const Key('portfolio-add-tile')), findsNothing);
       expect(media.masterPortfolioReads, isEmpty);
       expect(salons.salonPortfolioReads, isEmpty);
+    });
+
+    testWidgets('3 stored photos render 3 tiles (with remove badges)', (
+      tester,
+    ) async {
+      final FakeMediaUploadRepository media = FakeMediaUploadRepository(
+        masterPortfolio: photos3,
+      );
+      await pumpOwner(tester, media: media, salons: salonsFake());
+
+      for (final PortfolioPhoto p in photos3) {
+        expect(find.byKey(Key('portfolio-photo-${p.id}')), findsOneWidget);
+        expect(
+          find.byKey(Key('portfolio-photo-delete-${p.id}')),
+          findsOneWidget,
+        );
+      }
+      expect(find.byType(PortfolioTile), findsNWidgets(3));
+    });
+
+    Future<void> realTurnsUntil(
+      WidgetTester tester,
+      bool Function() cond,
+    ) async {
+      for (int i = 0; i < 300 && !cond(); i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 2)),
+        );
+        // fixed-wait-ok: one frame per real-async turn inside a bounded poll.
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(cond(), isTrue, reason: 'condition never held');
+    }
+
+    testWidgets('a pending upload tile survives a switch to «Послуги» and '
+        'back; the upload is never cancelled, then lands', (tester) async {
+      const PortfolioPhoto fresh = PortfolioPhoto(
+        id: 'fresh',
+        url: 'https://media.test/fresh.webp',
+      );
+      final ScriptedPortfolioMedia media = ScriptedPortfolioMedia(
+        const <PortfolioPhoto>[],
+      );
+      await pumpOwner(tester, media: media, salons: salonsFake());
+
+      final Finder add = find.byKey(const Key('portfolio-add-tile'));
+      await tester.ensureVisible(add);
+      await tester.pumpAndSettle();
+      await tester.tap(add);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('image-source-gallery')));
+      await realTurnsUntil(tester, () => media.uploaded.isNotEmpty);
+      await tester.pump();
+      expect(media.uploaded.single, PortfolioOwner.masterSelf(_master.id));
+      expect(find.byType(UploadProgressOverlay), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('owner-own-profile-tab-1')));
+      await tester.pumpAndSettle();
       expect(find.byType(PortfolioRail), findsNothing);
-      expect(find.byType(PortfolioTile), findsNothing);
-    },
-  );
+      for (int i = 0; i < 10; i++) {
+        // fixed-wait-ok: bounded frame run — frames while the rail is away.
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(media.cancelCalls, 0, reason: 'the screen keeps it alive');
+
+      await tester.tap(find.byKey(const Key('owner-own-profile-tab-0')));
+      await tester.pumpAndSettle();
+      expect(find.byType(UploadProgressOverlay), findsOneWidget);
+
+      media.result.complete(fresh);
+      await realTurnsUntil(
+        tester,
+        () => find
+            .byKey(const Key('portfolio-photo-fresh'))
+            .evaluate()
+            .isNotEmpty,
+      );
+      expect(media.cancelCalls, 0);
+      // Play the pill's dwell + fade so no timer outlives the test.
+      await tester.pump(kPhotoUploadPillProblemDwell);
+      await tester.pumpUntilGone(find.byType(UploadProgressOverlay));
+    });
+
+    testWidgets('pull-to-refresh reads the master portfolio exactly once '
+        'more', (tester) async {
+      final FakeMediaUploadRepository media = FakeMediaUploadRepository(
+        masterPortfolio: photos3,
+      );
+      await pumpOwner(tester, media: media, salons: salonsFake());
+      expect(media.masterPortfolioReads, hasLength(1));
+
+      await tester.fling(
+        find.byType(SingleChildScrollView).first,
+        const Offset(0, 400),
+        1000,
+      );
+      await tester.pump();
+      await tester.pumpAndSettle();
+
+      expect(media.masterPortfolioReads, <String>[_master.id, _master.id]);
+    });
+
+    for (final int tab in <int>[1, 2]) {
+      testWidgets('tab $tab has no rail', (tester) async {
+        await pumpOwner(
+          tester,
+          media: FakeMediaUploadRepository(masterPortfolio: photos3),
+          salons: salonsFake(),
+        );
+        await tester.tap(find.byKey(Key('owner-own-profile-tab-$tab')));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(PortfolioRail), findsNothing);
+        expect(find.byType(PortfolioTile), findsNothing);
+      });
+    }
+  });
 }
 
 /// Mounts [OwnerOwnProfileScreen] inside a raw [IndexedStack] and flips which
