@@ -18,6 +18,7 @@
 // [scheduleEditableProvider]. A read-only viewer (SALON_MASTER) sees the full
 // read content but no edit entry points (no pencil, no card tap, no banner CTA).
 
+import 'dart:async';
 import 'dart:developer';
 
 import 'package:flutter/foundation.dart';
@@ -39,10 +40,14 @@ import 'package:beautica_mobile/features/booking/application/booking_calendar_in
     show invalidateBookingsWeekCovering;
 import 'package:beautica_mobile/features/booking/application/booked_days_notifier.dart';
 import 'package:beautica_mobile/features/booking/application/bookings_day_notifier.dart';
+import 'package:beautica_mobile/features/booking/application/bookings_capability.dart';
 import 'package:beautica_mobile/features/booking/domain/booking.dart';
 import 'package:beautica_mobile/features/booking/domain/booking_status.dart';
 import 'package:beautica_mobile/features/booking/domain/bookings_day_query.dart';
 import 'package:beautica_mobile/features/booking/domain/bookings_day_state.dart';
+import 'package:beautica_mobile/features/booking/presentation/widgets/booking_add_chooser.dart';
+import 'package:beautica_mobile/features/booking/presentation/widgets/bookings_add_button.dart';
+import 'package:beautica_mobile/features/booking/presentation/widgets/time_block_sheet.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/role_home.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
@@ -79,6 +84,7 @@ class MasterScheduleScreen extends ConsumerStatefulWidget {
     this.backLabel,
     this.backSemanticLabel,
     this.onBack,
+    this.onCreateBooking,
   }) : _clock = clock;
 
   /// Phase 381 (24.1d) — optional prebuilt bottom bar that REPLACES the
@@ -96,6 +102,13 @@ class MasterScheduleScreen extends ConsumerStatefulWidget {
   /// to show on a salon scope; ignored for the independent master's own
   /// schedule (`scope == null`), which always uses `RouteNames.scheduleFreeHours`.
   final String? freeHoursRoute;
+
+  /// Phase 612 follow-up (SCH-79) — the «Запис» target of the (+) an
+  /// owner/admin gets on a SALON master's schedule. `null` (every mount but the
+  /// two owner/admin routes): the (+) opens the note sheet directly. The (+)
+  /// itself shows only for a [SalonMasterScheduleScope] viewed by
+  /// SALON_OWNER/SALON_ADMIN with note writes on.
+  final VoidCallback? onCreateBooking;
 
   /// Phase 381 (24.1d) — optional VISIBLE text beside the top bar's back
   /// arrow, forwarded to [VelvetTopBar.backLabel]. `null` (every mount,
@@ -118,6 +131,10 @@ class MasterScheduleScreen extends ConsumerStatefulWidget {
 
   /// Phase 608 — the «Вільні години» share icon in the top bar.
   static const Key freeHoursKey = Key('master-schedule-free-hours');
+
+  /// Phase 612 follow-up (SCH-79) — the owner/admin (+) on a salon master's
+  /// schedule.
+  static const Key addKey = Key('master-schedule-add');
 
   /// Additive (Phase 312) — `null` (every pre-existing call site: `/schedule`
   /// for an INDEPENDENT_MASTER, `/staff/schedule` for a SALON_MASTER's
@@ -307,6 +324,24 @@ class _MasterScheduleScreenState extends ConsumerState<MasterScheduleScreen>
           salonBookedDaysProvider(salonId).future,
         ),
       };
+
+  /// SCH-79 — (+): the shared «Запис» / «Нотатка» chooser when a «Запис»
+  /// target exists, else the note sheet directly. «Графік» paints no notes.
+  Future<void> _onAddPressed(String masterId) async {
+    final VoidCallback? createBooking = widget.onCreateBooking;
+    if (createBooking == null) {
+      await showTimeBlockSheet(context, masterId: masterId);
+      return;
+    }
+    final BookingAddChoice? choice = await showBookingAddChooser(context);
+    if (!mounted || choice == null) return;
+    switch (choice) {
+      case BookingAddChoice.booking:
+        createBooking();
+      case BookingAddChoice.note:
+        await showTimeBlockSheet(context, masterId: masterId);
+    }
+  }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
@@ -730,6 +765,13 @@ class _MasterScheduleScreenState extends ConsumerState<MasterScheduleScreen>
         : shareScope is SalonMasterScheduleScope &&
               salonFreeHoursRoute != null &&
               (role == UserRole.salonOwner || role == UserRole.salonAdmin);
+    // Phase 612 follow-up (SCH-79) — (+) on a salon master's «Графік» for the
+    // owner/admin; own scope, SALON_MASTER and `/staff/schedule` get none.
+    final bool showAdd =
+        shareScope is SalonMasterScheduleScope &&
+        shareScope.masterId.isNotEmpty &&
+        (role == UserRole.salonOwner || role == UserRole.salonAdmin) &&
+        ref.watch(timeBlockWriteEnabledProvider);
     final String profileRoute = role != null
         ? roleHomePath(role)
         : RouteNames.masterProfile;
@@ -756,6 +798,23 @@ class _MasterScheduleScreenState extends ConsumerState<MasterScheduleScreen>
     final String clientsRoute = isSalonMaster
         ? RouteNames.salonMasterClients
         : RouteNames.masterClients;
+
+    final Widget freeHoursWidget = Consumer(
+      builder: (BuildContext context, WidgetRef ref, _) =>
+          ref.watch(freeHoursEntryVisibleProvider(scope: shareScope))
+          ? NeumorphicIconButton(
+              key: MasterScheduleScreen.freeHoursKey,
+              icon: Icons.ios_share_rounded,
+              semanticLabel: l10n.freeHoursEntrySemantic,
+              onTap: () => shareScope == null
+                  ? context.pushOnce(RouteNames.scheduleFreeHours)
+                  : context.pushOnce(
+                      salonFreeHoursRoute ?? '',
+                      extra: shareScope,
+                    ),
+            )
+          : const SizedBox.square(dimension: NeumorphicIconButton.extent),
+    );
 
     return Scaffold(
       backgroundColor: BrandColors.base,
@@ -799,29 +858,23 @@ class _MasterScheduleScreenState extends ConsumerState<MasterScheduleScreen>
               // Phase 608 — only with the share icon: the title keeps its
               // whole width. Without it the bar is byte-identical.
               fitWholeTitle: freeHoursSlot,
-              trailing: freeHoursSlot
-                  ? Consumer(
-                      builder: (BuildContext context, WidgetRef ref, _) =>
-                          ref.watch(
-                            freeHoursEntryVisibleProvider(scope: shareScope),
-                          )
-                          ? NeumorphicIconButton(
-                              key: MasterScheduleScreen.freeHoursKey,
-                              icon: Icons.ios_share_rounded,
-                              semanticLabel: l10n.freeHoursEntrySemantic,
-                              onTap: () => shareScope == null
-                                  ? context.pushOnce(
-                                      RouteNames.scheduleFreeHours,
-                                    )
-                                  : context.pushOnce(
-                                      salonFreeHoursRoute ?? '',
-                                      extra: shareScope,
-                                    ),
-                            )
-                          : const SizedBox.square(
-                              dimension: NeumorphicIconButton.extent,
-                            ),
+              trailing: showAdd
+                  ? Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        if (freeHoursSlot) ...<Widget>[
+                          freeHoursWidget,
+                          const SizedBox(width: VelvetSpacing.sm),
+                        ],
+                        BookingsAddButton(
+                          key: MasterScheduleScreen.addKey,
+                          onTap: () =>
+                              unawaited(_onAddPressed(shareScope.masterId)),
+                        ),
+                      ],
                     )
+                  : freeHoursSlot
+                  ? freeHoursWidget
                   : null,
               backKey: MasterScheduleScreen.backKey,
               backSemanticLabel:

@@ -336,6 +336,63 @@ void main() {
     expect(repo.saved.single.e, DateTime.utc(2026, 11, 11, 16));
   });
 
+  testWidgets(
+    'editing: the date range can move and widen; the PUT carries the new '
+    'startsAt/endsAt with the unchanged times and the new description',
+    (WidgetTester tester) async {
+      final _FakeRepo repo = await _open(
+        tester,
+        existing: _existing(),
+        routed: true,
+      );
+      await tester.tap(find.byKey(TimeBlockSheet.datesKey));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(periodDayCellKey(DateTime(2026, 11, 12))));
+      await tester.pump();
+      await tester.tap(find.byKey(periodDayCellKey(DateTime(2026, 11, 14))));
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('btn-range-picker-save')));
+      await tester.pumpAndSettle();
+      // future-date-ok: fixed wire/clipping instant, never compared to the real clock.
+      expect(find.text('12.11.2026 – 14.11.2026'), findsOneWidget);
+      await tester.enterText(
+        find.byKey(TimeBlockSheet.descriptionKey),
+        'Відпустка',
+      );
+      await _tapSave(tester);
+      expect(repo.saved.single.id, 'b1');
+      expect(repo.saved.single.d, 'Відпустка');
+      // 12 Nov 10:00 Kyiv (UTC+2) → 08:00Z; 14 Nov 18:00 → 16:00Z.
+      // future-date-ok: fixed wire/clipping instant, never compared to the real clock.
+      expect(repo.saved.single.s, DateTime.utc(2026, 11, 12, 8));
+      // future-date-ok: fixed wire/clipping instant, never compared to the real clock.
+      expect(repo.saved.single.e, DateTime.utc(2026, 11, 14, 16));
+    },
+  );
+
+  testWidgets('editing: a multi-day note turns into a one-day note', (
+    WidgetTester tester,
+  ) async {
+    final _FakeRepo repo = await _open(
+      tester,
+      existing: _existing(),
+      routed: true,
+    );
+    await tester.tap(find.byKey(TimeBlockSheet.datesKey));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(periodDayCellKey(DateTime(2026, 11, 13))));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('btn-range-picker-save')));
+    await tester.pumpAndSettle();
+    // future-date-ok: fixed wire/clipping instant, never compared to the real clock.
+    expect(find.text('13.11.2026'), findsOneWidget, reason: 'start == end');
+    await _tapSave(tester);
+    // future-date-ok: fixed wire/clipping instant, never compared to the real clock.
+    expect(repo.saved.single.s, DateTime.utc(2026, 11, 13, 8));
+    // future-date-ok: fixed wire/clipping instant, never compared to the real clock.
+    expect(repo.saved.single.e, DateTime.utc(2026, 11, 13, 16));
+  });
+
   testWidgets('end in the past is refused', (WidgetTester tester) async {
     final _FakeRepo repo = await _open(
       tester,

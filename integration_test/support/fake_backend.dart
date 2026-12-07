@@ -1565,6 +1565,17 @@ final class FakeBackend {
   void seedTimeBlocks(String masterId, List<Map<String, dynamic>> rows) =>
       _timeBlocks[masterId] = rows;
 
+  /// Phase 612 — calendar-note write telemetry: `PUT`/`DELETE`
+  /// `…/masters/{id}/time-blocks/{noteId}` counts and the last PUT body.
+  int putTimeBlockCalls = 0;
+  int deleteTimeBlockCalls = 0;
+  Map<String, dynamic>? lastPutTimeBlockBody;
+
+  /// The `{masterId}` path segment of the last PUT / DELETE (SCH-71: which
+  /// master's note an owner / admin wrote to).
+  String? lastPutTimeBlockMasterId;
+  String? lastDeleteTimeBlockMasterId;
+
   /// 2026-09-14 (mobile-qa) — reseeds the weekly schedule as a NON-CONTIGUOUS
   /// Mon / Wed / Fri 10:00–19:00 pattern, which `weeklyScheduleSummary`
   /// renders as the long comma-joined «Пн, Ср, Пт · 10:00–19:00» form instead
@@ -11074,7 +11085,16 @@ final class FakeBackend {
           ifAbsent: () => 1,
         );
         lastGetSalonStaffId = 'salon-admin-1';
-        return _okList(_boardSalonStaff(salonAdminOneStaff));
+        // Opt-in: a salon-admin-1 that has an OWNER master row (the
+        // [wireOwnRowSchedule] fixture re-homed with masterSalonId ==
+        // kAdminSalonId). Off by default -> the roster is byte-identical.
+        return _okList(
+          _boardSalonStaff(<Map<String, dynamic>>[
+            ...salonAdminOneStaff,
+            if (wireOwnRowSchedule && masterSalonId == kAdminSalonId)
+              _ownerOwnRowStaffJson(),
+          ]),
+        );
       }),
       request: const Request(method: RequestMethods.get),
     );
@@ -11477,6 +11497,50 @@ final class FakeBackend {
         return _okList(_timeBlocks[masterId] ?? const <Map<String, dynamic>>[]);
       }),
       request: const Request(method: RequestMethods.get),
+    );
+
+    // PUT / DELETE /api/v1/masters/{masterId}/time-blocks/{id} (Phase 612 —
+    // edit / delete a calendar note). Mutates the seeded rows of THAT master
+    // so the next GET reflects it; an unknown id is a no-op echo.
+    _adapter.onRoute(
+      RegExp(r'/api/v1/masters/[^/]+/time-blocks/[^/]+$'),
+      (server) => server.replyCallback(200, (RequestOptions options) {
+        putTimeBlockCalls++;
+        final Map<String, dynamic> body = _decodeBody(options.data);
+        lastPutTimeBlockBody = body;
+        final List<String> seg = Uri.parse(options.path).pathSegments;
+        final String id = seg.last;
+        lastPutTimeBlockMasterId = seg[seg.length - 3];
+        final List<Map<String, dynamic>>? rows =
+            _timeBlocks[seg[seg.length - 3]];
+        final Map<String, dynamic> row = <String, dynamic>{
+          'id': id,
+          'startsAt': body['startsAt'],
+          'endsAt': body['endsAt'],
+          'description': body['description'],
+        };
+        if (rows != null) {
+          final int at = rows.indexWhere(
+            (Map<String, dynamic> r) => r['id'] == id,
+          );
+          if (at >= 0) rows[at] = row;
+        }
+        return _ok(row);
+      }),
+      request: const Request(method: RequestMethods.put, data: Matchers.any),
+    );
+    _adapter.onRoute(
+      RegExp(r'/api/v1/masters/[^/]+/time-blocks/[^/]+$'),
+      (server) => server.replyCallback(200, (RequestOptions options) {
+        deleteTimeBlockCalls++;
+        final List<String> seg = Uri.parse(options.path).pathSegments;
+        lastDeleteTimeBlockMasterId = seg[seg.length - 3];
+        _timeBlocks[seg[seg.length - 3]]?.removeWhere(
+          (Map<String, dynamic> r) => r['id'] == seg.last,
+        );
+        return <String, dynamic>{'success': true};
+      }),
+      request: const Request(method: RequestMethods.delete),
     );
 
     // PUT /api/v1/masters/{masterId}/overrides/{date} (Phase 15.8 — upsert a
@@ -13288,22 +13352,7 @@ final class FakeBackend {
             _boardSalonStaff(<Map<String, dynamic>>[
               ...salonStaff,
               // Phase 381 — the owner's own auto-enrolled master row.
-              if (wireOwnRowSchedule)
-                <String, dynamic>{
-                  'userId': 'user-owner-1',
-                  'masterId': masterRowId,
-                  'role': 'SALON_OWNER',
-                  'firstName': 'Олена',
-                  'lastName': 'Власниця',
-                  'professionalTitle': null,
-                  'avatarUrl': null,
-                  'phoneNumber': null,
-                  'instagram': null,
-                  'bio': null,
-                  'avgRating': null,
-                  'reviewCount': 0,
-                  'serviceCount': 0,
-                },
+              if (wireOwnRowSchedule) _ownerOwnRowStaffJson(),
             ]),
           );
         }),
@@ -13311,6 +13360,24 @@ final class FakeBackend {
       );
     }
   }
+
+  /// Phase 381 — the owner's own auto-enrolled master row on a `/staff`
+  /// roster (`role: SALON_OWNER`, master row [masterRowId]).
+  Map<String, dynamic> _ownerOwnRowStaffJson() => <String, dynamic>{
+    'userId': 'user-owner-1',
+    'masterId': masterRowId,
+    'role': 'SALON_OWNER',
+    'firstName': 'Олена',
+    'lastName': 'Власниця',
+    'professionalTitle': null,
+    'avatarUrl': null,
+    'phoneNumber': null,
+    'instagram': null,
+    'bio': null,
+    'avgRating': null,
+    'reviewCount': 0,
+    'serviceCount': 0,
+  };
 
   /// mobile-qa (phase 341) — the board wiring [kAdminSalonId] never had.
   ///
