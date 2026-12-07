@@ -76,7 +76,7 @@ const partFiles = [
 ];
 
 /// The full suite runs as this many parallel `integration-shard` matrix legs.
-const integrationShards = 8;
+const integrationShards = 9;
 
 /// One stderr warning line: on GitHub Actions ([ci]) it carries the
 /// `::warning::` workflow-command prefix so it shows as an annotation.

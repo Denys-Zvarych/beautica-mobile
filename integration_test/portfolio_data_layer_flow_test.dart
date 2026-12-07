@@ -124,7 +124,8 @@ void main() {
   });
 
   test('409 PORTFOLIO_LIMIT_REACHED surfaces as PortfolioLimitReachedFailure; '
-      'the stored list is unchanged and the failed upload is kept', () async {
+      'the stored list is unchanged and the failed tile is discarded '
+      '(MED-E05)', () async {
     await signInOwner();
     fb.ownerSalonPortfolioRows.add(fb.portfolioRow('SALON', _salonId));
     expect(await storedIds(_salon), <String>['pf-1']);
@@ -134,10 +135,7 @@ void main() {
 
     expect(failureOf(r), isA<PortfolioLimitReachedFailure>());
     expect(fb.portfolioUploadUris, hasLength(1));
-    expect(
-      container.read(portfolioEditControllerProvider(_salon)).single.failure,
-      isA<PortfolioLimitReachedFailure>(),
-    );
+    expect(container.read(portfolioEditControllerProvider(_salon)), isEmpty);
     expect(await storedIds(_salon), <String>['pf-1']);
   });
 

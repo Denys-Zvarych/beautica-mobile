@@ -33,7 +33,11 @@ owner_own_profile_flow_test.dart
 # why: fail: assertion/uncaught error under the fake-clock binding
 pending_actions_count_wiring_test.dart
 # why: hang: fake-clock hang watchdog (60 s) fired
+portfolio_multi_pick_flow_test.dart
+# why: fail: assertion/uncaught error under the fake-clock binding
 portfolio_photo_viewer_flow_test.dart
+# why: fail: assertion/uncaught error under the fake-clock binding
+portfolio_upload_cap_flow_test.dart
 # why: fail: assertion/uncaught error under the fake-clock binding
 portfolio_upload_flow_test.dart
 # why: fail: assertion/uncaught error under the fake-clock binding

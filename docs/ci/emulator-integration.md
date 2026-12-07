@@ -57,7 +57,7 @@ attempts x (boot <= 5 min + <= 1500 s bound)); each `integration-shard` leg
 = 113 min, so three attempts that EACH burn the full bound still fit.
 `emulator-boot-timeout: 300` on every attempt (the action's default is
 600 s) keeps three boots inside the ceiling. The shard matrix runs
-`max-parallel: 8`, so all 8 legs start in ONE wave and the critical path is
+`max-parallel: 9`, so all 9 legs start in ONE wave and the critical path is
 the entry job + one 120-min shard, under the ci-gate mirror wait (205 min);
 with 6, two waves (2 x 120 min) could exceed it. When the account-wide
 limit of 20 concurrent jobs is reached, some legs may briefly queue;
@@ -70,7 +70,7 @@ queueing does not fail a job or count toward its timeout.
 
 P2: Gradle's downloads/transforms for the app build. RESTORE ONLY on
 pull_request: a PR can never write the cache other runs read (the save
-step runs on push/dispatch/nightly only, from shard leg 1 only so 8 legs
+step runs on push/dispatch/nightly only, from shard leg 1 only so 9 legs
 never race for one key). It saves on a red shard too (`!cancelled()` and
 attempt 1 not skipped, i.e. the pre-build succeeded; a cancelled run
 never saves): a failing test does
@@ -329,11 +329,11 @@ and the 180-min job could not hold them. Replaced by the shards below.
 
 <a id="integration-shards"></a>
 
-### integration-shard: the FULL suite as 8 shards (2026-11-06)
+### integration-shard: the FULL suite as 9 shards (2026-11-06)
 
 Source of flows: `integration_test/all_tests.dart` (the meta test proves it
 imports every flow on disk). Each matrix leg runs
-`gen_integration_entry.dart --shard K/8` (PR tree, `--packages=<empty>`),
+`gen_integration_entry.dart --shard K/9` (PR tree, `--packages=<empty>`),
 which writes the gitignored `integration_test/ci_shard_tests.dart`:
 
 - partition: deterministic greedy LPT by per-flow weight (heaviest first,
@@ -354,7 +354,7 @@ which writes the gitignored `integration_test/ci_shard_tests.dart`:
   `version`, an unknown key, a non-flow key, a value that is not a positive
   int, a non-file at the path) prints `entry=error` and exits 1, so the leg
   fails;
-- `integrationShards` (= 8) in the generator and the YAML matrix `[1..8]` /
+- `integrationShards` (= 9) in the generator and the YAML matrix `[1..9]` /
   `IT_SHARDS` are pinned equal by `workflow_wiring_401_integration_test.dart`.
 
 <a id="integration-shards-timings-refresh"></a>
@@ -403,9 +403,9 @@ over the runs. Commit it; `tool/ci/*` forces FULL, so the PR re-runs every
 shard with the new weights. The offline replay in
 `test/gen_integration_entry_test.dart` (phase 576b acceptance) partitions the
 real flows by the committed file and fails if the predicted max-min shard
-spread is above 240 s. 2026-12-04 (phase 592): the file is committed (runs
+spread is above 240 s. 2026-12-07: `portfolio_multi_pick_flow_test.dart` (65), `portfolio_upload_cap_flow_test.dart` (38) and `portfolio_upload_flow_test.dart` (79) are ESTIMATES (local seconds x 0.86 CI ratio), to refresh from run artifacts at the next refresh. 2026-12-04 (phase 592): the file is committed (runs
 46986706303 + 46279705374, 181/181 flows timed, 8136 s in total): predicted
-8 shards of 1015-1019 s, max 1019 s, spread 4 s (count weighting was 804-1279 s,
+8 shards of 1015-1019 s, max 1019 s, spread 4 s (since 2026-12-07 phase 613 the suite runs as 9 shards, see the fallback below) (count weighting was 804-1279 s,
 spread 475 s). Run 46151314179 was tried as a 3rd source but its artifacts predate
 `events.json` (0 streams), so the file stays on 2 runs. Refresh it (same commands, the 2-3 newest green full runs,
 because artifacts live 7 days) when any of these happens: the generator prints
@@ -414,7 +414,7 @@ exceeds 1430 s or times out (rc=124) (see the 9-shard fallback below); a full ru
 more than 300 s; or 4 weeks after the refresh date recorded here (2026-12-04). Ship it
 as its own `fix/ci-it-timings-*` PR.
 
-9-shard fallback (phase 592 R1, separate from the refresh triggers): if any
+9-shard fallback (phase 592 R1, separate from the refresh triggers; TAKEN 2026-12-07 on PR #243, architect decision B: the portfolio multi-pick flows pushed the 8-shard split over the capacity target, so `integrationShards = 9` with the 1500 s bound unchanged): if any
 shard attempt on the phase-592 PR run or the next 3 full `dev` runs exceeds
 1430 s, or ends rc=124, set `integrationShards = 9` (plus the shard matrix in
 `pr-validate.yml` and its wiring pins). Do NOT raise the 1500 s bound. The same
@@ -674,7 +674,7 @@ repaired → 0, repair fails → 1 within the 2-min budget, self-hosted/unset �
 
 ### Where the emulator suite runs (phase 598 / 603 WP10)
 
-`plan.sh` output `emu_scope` decides what `integration-shard` (8 shards) runs; details and the exact
+`plan.sh` output `emu_scope` decides what `integration-shard` (9 shards) runs; details and the exact
 conditions are in `docs/ci/README.md#emulator-scope`.
 
 | Trigger | Emulator suite |
