@@ -18,9 +18,11 @@
 import 'package:beautica_mobile/core/media/upload/upload_failure.dart'
     show kPortfolioMaxPhotos;
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
+import 'package:beautica_mobile/shared/feedback/photo_upload_pill.dart';
 import 'package:beautica_mobile/shared/feedback/velvet_snack.dart'
     show VelvetSnackVariant;
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
@@ -79,6 +81,23 @@ void main() {
     await pfAddFromGallery(tester);
     await pfWaitPill(tester, limitError);
     pfExpectPillVariant(VelvetSnackVariant.error);
+    // The message is shown in full (wrapped, not clipped) and carries no
+    // «no Material ancestor» fallback underline.
+    final Finder limitText = find.descendant(
+      of: find.descendant(
+        of: find.byKey(PhotoUploadPill.pillKey),
+        matching: find.text(limitError),
+      ),
+      matching: find.byType(RichText),
+    );
+    expect(
+      tester.renderObject<RenderParagraph>(limitText).didExceedMaxLines,
+      isFalse,
+    );
+    expect(
+      tester.widget<RichText>(limitText).text.style?.decoration,
+      isNot(TextDecoration.underline),
+    );
     // MED-E05: the 409 keeps no failed tile.
     expect(pfPendingTile(), findsNothing);
     expect(gateway.lastLimit, 1, reason: 'one free slot');

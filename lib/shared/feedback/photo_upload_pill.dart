@@ -63,13 +63,21 @@ class PhotoUploadPill extends StatelessWidget {
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(VelvetRadii.pill),
-        child: SizedBox(
-          height: VelvetSizes.photoUploadPill,
+        // Min (not fixed) height: a RESULT such as the portfolio-limit message
+        // wraps to 2+ lines and the chip grows with it.
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(
+            minHeight: VelvetSizes.photoUploadPill,
+          ),
           child: Stack(
+            // Centre the content row: a Stack's default `topStart` pins the
+            // (content-height) row to the top of the fixed-height pill.
+            alignment: Alignment.center,
             children: <Widget>[
               Padding(
                 padding: const EdgeInsets.symmetric(
                   horizontal: VelvetSpacing.sm + VelvetSpacing.xs,
+                  vertical: VelvetSpacing.xs,
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
@@ -81,8 +89,11 @@ class PhotoUploadPill extends StatelessWidget {
                         child: Text(
                           view.text,
                           style: VelvetText.snackMessage(),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+                          // Progress stays one line; a result wraps in full.
+                          maxLines: isResult ? null : 1,
+                          overflow: isResult
+                              ? TextOverflow.visible
+                              : TextOverflow.ellipsis,
                         ),
                       ),
                     ),
@@ -232,36 +243,43 @@ class _PhotoUploadPillHostState extends ConsumerState<PhotoUploadPillHost> {
             child: PhotoUploadPill(progress: progress, onTap: _dismissNow),
           );
 
+    // The host sits in `MaterialApp.builder`, ABOVE the Navigator / Scaffold,
+    // so no Material ancestor gives the text a DefaultTextStyle and Flutter
+    // falls back to the yellow double underline. A transparent Material
+    // restores the theme's default text style.
     return Positioned(
       key: PhotoUploadPillHost.hostKey,
       top: topInset + VelvetSpacing.sm,
       left: VelvetSpacing.lg,
       right: VelvetSpacing.lg,
-      child: Align(
-        alignment: Alignment.topCenter,
-        heightFactor: 1,
-        child: AnimatedSwitcher(
-          duration: reduce ? Duration.zero : _kFade,
-          transitionBuilder: (Widget child, Animation<double> animation) {
-            if (reduce) return child;
-            // dim-decorative: entrance / exit fade of the chip; 1 at rest and
-            // no reduced-motion path leaves it dimmed (`reduce` returns early).
-            return FadeTransition(
-              opacity: animation,
-              child: SlideTransition(
-                position: Tween<Offset>(
-                  begin: const Offset(0, -0.2),
-                  end: Offset.zero,
-                ).animate(animation),
-                child: child,
-              ),
-            );
-          },
-          layoutBuilder: (Widget? current, List<Widget> previous) => Stack(
-            alignment: Alignment.topCenter,
-            children: <Widget>[...previous, ?current],
+      child: Material(
+        type: MaterialType.transparency,
+        child: Align(
+          alignment: Alignment.topCenter,
+          heightFactor: 1,
+          child: AnimatedSwitcher(
+            duration: reduce ? Duration.zero : _kFade,
+            transitionBuilder: (Widget child, Animation<double> animation) {
+              if (reduce) return child;
+              // dim-decorative: entrance / exit fade of the chip; 1 at rest and
+              // no reduced-motion path leaves it dimmed (`reduce` returns early).
+              return FadeTransition(
+                opacity: animation,
+                child: SlideTransition(
+                  position: Tween<Offset>(
+                    begin: const Offset(0, -0.2),
+                    end: Offset.zero,
+                  ).animate(animation),
+                  child: child,
+                ),
+              );
+            },
+            layoutBuilder: (Widget? current, List<Widget> previous) => Stack(
+              alignment: Alignment.topCenter,
+              children: <Widget>[...previous, ?current],
+            ),
+            child: pill ?? const SizedBox.shrink(key: ValueKey<String>('none')),
           ),
-          child: pill ?? const SizedBox.shrink(key: ValueKey<String>('none')),
         ),
       ),
     );
