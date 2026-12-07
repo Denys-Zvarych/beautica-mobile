@@ -25,6 +25,7 @@
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/features/booking/domain/booking.dart';
 import 'package:beautica_mobile/features/booking/domain/booking_status.dart';
+import 'package:beautica_mobile/features/booking/domain/time_block.dart';
 import 'package:beautica_mobile/features/booking/presentation/widgets/bookings_timeline_grid.dart';
 import 'package:beautica_mobile/features/booking/presentation/widgets/master_booking_card.dart';
 import 'package:beautica_mobile/features/booking/presentation/widgets/master_column_strip.dart';
@@ -265,6 +266,130 @@ void main() {
       // …and the one card still renders through the lane `Column`, i.e. the
       // pre-existing branch, not the board's `Positioned` one.
       expect(find.byType(MasterBookingCard), findsOneWidget);
+    });
+  });
+
+  // ═════════════════════════════════════════════════════════════════════════
+  // Phase 612 — a master's calendar notes on the board.
+  group('calendar notes on the board', () {
+    final TimeBlock note = TimeBlock(
+      id: 'n1',
+      // future-date-ok: fixed instant on the pinned fixture day, never compared to the clock.
+      startsAt: DateTime.utc(2026, 6, 15, 7), // 10:00 Kyiv (EEST, +3)
+      // future-date-ok: fixed instant on the pinned fixture day, never compared to the clock.
+      endsAt: DateTime.utc(2026, 6, 15, 11), // 14:00 Kyiv
+      description: 'Відпустка',
+    );
+
+    Future<void> pumpNotes(
+      WidgetTester tester, {
+      void Function(String, TimeBlock)? onNoteTap,
+      TimeBlock? block,
+    }) async {
+      final List<TimelineBoardColumn> cols = <TimelineBoardColumn>[
+        TimelineBoardColumn(
+          header: _entry('m1', 'Оля Коваль', 1),
+          bookings: <Booking>[
+            _booking(id: 'a0', masterId: 'm1', hour: 9),
+            _booking(id: 'a1', masterId: 'm1', hour: 16),
+          ],
+          notes: timeBlockSpansOn(<TimeBlock>[block ?? note], _day),
+        ),
+        TimelineBoardColumn(
+          header: _entry('m2', 'Ніна Бойко', 0),
+          bookings: const <Booking>[],
+        ),
+      ];
+      await tester.pumpApp(
+        BookingsTimelineGrid(
+          bookings: cols.first.bookings,
+          day: _day,
+          onBookingTap: (_) {},
+          density: TimelineDensity.salon,
+          columns: cols,
+          onNoteTap: onNoteTap,
+        ),
+      );
+      await tester.pump();
+    }
+
+    testWidgets('only the master with a note gets a band; its tap reports '
+        'the master and the note', (WidgetTester tester) async {
+      String? tappedMaster;
+      TimeBlock? tapped;
+      await pumpNotes(
+        tester,
+        onNoteTap: (String m, TimeBlock b) {
+          tappedMaster = m;
+          tapped = b;
+        },
+      );
+      const ValueKey<String> k = ValueKey<String>('timeline-note-0-n1');
+      expect(find.byKey(k), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey<String>('timeline-note-1-n1')),
+        findsNothing,
+      );
+      // i18n-finder-ok: user-typed note text echoed verbatim, locale-invariant.
+      expect(find.text('Відпустка'), findsOneWidget);
+      await tester.tap(find.byKey(k));
+      expect(tappedMaster, 'm1');
+      expect(tapped?.id, 'n1');
+    });
+
+    testWidgets('a note outside the shown hours widens the board and is drawn', (
+      WidgetTester tester,
+    ) async {
+      final TimeBlock late = TimeBlock(
+        id: 'late',
+        // future-date-ok: fixed instant on the pinned fixture day, never compared to the clock.
+        startsAt: DateTime.utc(2026, 6, 15, 18), // 21:00 Kyiv (EEST, +3)
+        // future-date-ok: fixed instant on the pinned fixture day, never compared to the clock.
+        endsAt: DateTime.utc(2026, 6, 15, 19), // 22:00 Kyiv
+        description: 'Пізня',
+      );
+      await pumpNotes(tester, block: late);
+      const ValueKey<String> k = ValueKey<String>('timeline-note-0-late');
+      expect(find.byKey(k), findsOneWidget);
+      // i18n-finder-ok: user-typed note text echoed verbatim, locale-invariant.
+      expect(find.text('Пізня'), findsOneWidget);
+    });
+
+    testWidgets('legacy path: a continued note piece over the shown hours '
+        'does not widen the board', (WidgetTester tester) async {
+      // 16:30 Kyiv on _day -> next morning: this day's piece is 16:30-24:00,
+      // overlapping the hours the 09:00 / 16:00 bookings already show.
+      final TimeBlock cont = TimeBlock(
+        id: 'cont',
+        // future-date-ok: fixed instant on the pinned fixture day, never compared to the clock.
+        startsAt: DateTime.utc(2026, 6, 15, 13, 30),
+        // future-date-ok: fixed instant on the pinned fixture day, never compared to the clock.
+        endsAt: DateTime.utc(2026, 6, 16, 3),
+        description: 'Дальня',
+      );
+      await pumpNotes(tester, block: cont);
+      expect(
+        find.byKey(const ValueKey<String>('timeline-note-0-cont')),
+        findsOneWidget,
+      );
+      // The ruler stays at the bookings' hours; it does not run to midnight.
+      expect(find.text('22:00'), findsNothing);
+      expect(find.text('23:00'), findsNothing);
+    });
+
+    testWidgets('without onNoteTap the band is drawn but inert', (
+      WidgetTester tester,
+    ) async {
+      await pumpNotes(tester);
+      expect(
+        find.byKey(const ValueKey<String>('timeline-note-0-n1')),
+        findsOneWidget,
+      );
+      await tester.tap(
+        find.byKey(const ValueKey<String>('timeline-note-0-n1')),
+      );
+      await tester.pump();
+      expect(tester.takeException(), isNull);
     });
   });
 

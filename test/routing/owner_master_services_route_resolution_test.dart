@@ -89,6 +89,7 @@ import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/widgets/error_state.dart';
 import 'package:beautica_mobile/shared/widgets/velvet_bottom_nav_bar.dart';
 import 'package:dio/dio.dart';
+import 'package:beautica_mobile/features/booking/presentation/widgets/booking_add_chooser.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -1238,6 +1239,10 @@ void main() {
       await pumpUntilFound(tester, find.byType(MasterBookingsScreen));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('master-bookings-add')));
+      // Phase 612 — a note-writing role gets the «Запис» / «Нотатка» chooser.
+      await pumpUntilFound(tester, find.byKey(bookingAddChooserBookingKey));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(bookingAddChooserBookingKey));
       await pumpUntilFound(tester, find.byType(WalkInGuestStepScreen));
       await tester.pumpAndSettle();
 

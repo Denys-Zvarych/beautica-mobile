@@ -22,6 +22,7 @@ import 'package:beautica_mobile/shared/time/kyiv_day.dart';
 import 'booking.dart';
 import 'bookings_day_state.dart' show stableBookingList;
 import 'bookings_week_state.dart';
+import 'time_block.dart';
 
 part 'week_day_model.freezed.dart';
 
@@ -46,6 +47,12 @@ abstract class WeekDayModel with _$WeekDayModel {
     /// `bookings[i]`'s start, in minutes since [day]'s Kyiv midnight
     /// (index-aligned with [bookings]).
     required List<int> startMinutes,
+
+    /// Phase 612 — the master's calendar notes clipped to this Kyiv day,
+    /// start-ascending. Empty by default (every pre-612 caller). A note
+    /// outside the hours widens [weekGridWindow] like a booking does, so the
+    /// master always sees every note they wrote (SCH-D18).
+    @Default(<TimeBlockSpan>[]) List<TimeBlockSpan> notes,
   }) = _WeekDayModel;
 
   const WeekDayModel._();
@@ -67,10 +74,11 @@ const WeekGridWindow kEmptyWeekGridWindow = (firstHour: 8, lastHour: 20);
 List<WeekDayModel> buildWeekDays(
   BookingsWeekState week, {
   Map<DateTime, EffectiveDay> schedule = const <DateTime, EffectiveDay>{},
+  List<TimeBlock> timeBlocks = const <TimeBlock>[],
 }) {
   return List<WeekDayModel>.unmodifiable(<WeekDayModel>[
     for (int i = 0; i < kWeekGridDays; i++)
-      _dayModel(kyivAddDays(week.weekStart, i), week, schedule),
+      _dayModel(kyivAddDays(week.weekStart, i), week, schedule, timeBlocks),
   ]);
 }
 
@@ -78,6 +86,7 @@ WeekDayModel _dayModel(
   DateTime day,
   BookingsWeekState week,
   Map<DateTime, EffectiveDay> schedule,
+  List<TimeBlock> timeBlocks,
 ) {
   final tz.TZDateTime midnight = kyivMidnight(day);
   final List<Booking> bookings = week.bookingsOn(day);
@@ -89,6 +98,9 @@ WeekDayModel _dayModel(
       for (final Booking b in bookings)
         minutesSinceDayStart(b.startAt, midnight),
     ],
+    notes: timeBlocks.isEmpty
+        ? const <TimeBlockSpan>[]
+        : timeBlockSpansOn(timeBlocks, day),
   );
 }
 
@@ -142,6 +154,23 @@ WeekGridWindow weekGridWindow(List<WeekDayModel> days) {
   }
   if (lo != none && hi != none) {
     (lo, hi) = widenForBookings((lo, hi), spans);
+  }
+  // A note outside the window widens it too ([widenForNotes]); with nothing
+  // else shown the notes widen the default window.
+  final Iterable<TimeBlockSpan> notes = days.expand(
+    (WeekDayModel d) => d.notes,
+  );
+  if (notes.isNotEmpty) {
+    final bool empty = lo == none || hi == none;
+    (lo, hi) = widenForNotes(
+      empty
+          ? (
+              kEmptyWeekGridWindow.firstHour * 60,
+              kEmptyWeekGridWindow.lastHour * 60,
+            )
+          : (lo, hi),
+      notes,
+    );
   }
   if (lo == none || hi == none) return kEmptyWeekGridWindow;
   final int firstHour = lo.clamp(0, 48 * 60) ~/ 60;

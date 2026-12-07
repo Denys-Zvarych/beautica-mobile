@@ -58,6 +58,7 @@ import '../../../shared/util/mask_email.dart';
 // NOTE further down in [logout] warns about.
 import '../../booking/application/bookings_day_notifier.dart';
 import '../../booking/application/bookings_week_notifier.dart';
+import '../../booking/application/time_blocks_week_notifier.dart';
 import '../../booking/application/master_bookings_view_mode.dart';
 // Deliberate, narrow exception to "auth never imports another feature"
 // (phase 347 audit, security LOW) — same shape as the two above:
@@ -1736,6 +1737,8 @@ class AuthNotifier extends _$AuthNotifier {
       // Phase 480 — the week view's LRU (`bookings_week_notifier.dart`) is the
       // same `KeepAliveLru` class with the same zombie-entry reasoning.
       ref.read(weekKeepAliveLruProvider).clear();
+      // Phase 612 — the calendar-notes week LRU (same zombie-entry reasoning).
+      ref.read(timeBlocksKeepAliveLruProvider).clear();
       // Phase 485 — the «День / 3 дні» choice is session-scoped: the next
       // account on this device opens on the default «3 дні».
       // keepalive-safe: session-boundary sweep (logout) — a plain keepAlive Notifier with no dependencies; invalidate resets it to its build() default on next read

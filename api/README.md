@@ -130,6 +130,10 @@ Class | Method | HTTP request | Description
 [*LocationControllerApi*](doc/LocationControllerApi.md) | [**getCitiesByOblast**](doc/LocationControllerApi.md#getcitiesbyoblast) | **GET** /api/v1/locations/oblasts/{oblastId}/cities | 
 [*LocationControllerApi*](doc/LocationControllerApi.md) | [**getDistrictsByCity**](doc/LocationControllerApi.md#getdistrictsbycity) | **GET** /api/v1/locations/cities/{cityId}/districts | 
 [*LocationControllerApi*](doc/LocationControllerApi.md) | [**getOblasts**](doc/LocationControllerApi.md#getoblasts) | **GET** /api/v1/locations/oblasts | 
+[*MasterCalendarNotesApi*](doc/MasterCalendarNotesApi.md) | [**createTimeBlock**](doc/MasterCalendarNotesApi.md#createtimeblock) | **POST** /api/v1/masters/{masterId}/time-blocks | Add a calendar note; 409 when it overlaps an active booking
+[*MasterCalendarNotesApi*](doc/MasterCalendarNotesApi.md) | [**deleteTimeBlock**](doc/MasterCalendarNotesApi.md#deletetimeblock) | **DELETE** /api/v1/masters/{masterId}/time-blocks/{id} | Delete a calendar note
+[*MasterCalendarNotesApi*](doc/MasterCalendarNotesApi.md) | [**listTimeBlocks**](doc/MasterCalendarNotesApi.md#listtimeblocks) | **GET** /api/v1/masters/{masterId}/time-blocks | List calendar notes overlapping a window (at most 93 days)
+[*MasterCalendarNotesApi*](doc/MasterCalendarNotesApi.md) | [**updateTimeBlock**](doc/MasterCalendarNotesApi.md#updatetimeblock) | **PUT** /api/v1/masters/{masterId}/time-blocks/{id} | Edit a calendar note; 409 when the new range overlaps an active booking
 [*MasterControllerApi*](doc/MasterControllerApi.md) | [**clearOverride**](doc/MasterControllerApi.md#clearoverride) | **DELETE** /api/v1/masters/{masterId}/overrides/{date} | 
 [*MasterControllerApi*](doc/MasterControllerApi.md) | [**createWeeklySchedule**](doc/MasterControllerApi.md#createweeklyschedule) | **POST** /api/v1/masters/{masterId}/weekly-schedules | 
 [*MasterControllerApi*](doc/MasterControllerApi.md) | [**deactivateMaster**](doc/MasterControllerApi.md#deactivatemaster) | **DELETE** /api/v1/masters/{masterId} | 
@@ -311,6 +315,7 @@ Class | Method | HTTP request | Description
  - [ApiResponseListSearchSuggestionResponse](doc/ApiResponseListSearchSuggestionResponse.md)
  - [ApiResponseListSettlementSearchResponse](doc/ApiResponseListSettlementSearchResponse.md)
  - [ApiResponseListSiblingSalonOption](doc/ApiResponseListSiblingSalonOption.md)
+ - [ApiResponseListTimeBlockResponse](doc/ApiResponseListTimeBlockResponse.md)
  - [ApiResponseListWeeklyScheduleResponse](doc/ApiResponseListWeeklyScheduleResponse.md)
  - [ApiResponseListWorkingHoursResponse](doc/ApiResponseListWorkingHoursResponse.md)
  - [ApiResponseMarkAllReadResponse](doc/ApiResponseMarkAllReadResponse.md)
@@ -353,6 +358,7 @@ Class | Method | HTTP request | Description
  - [ApiResponseSalonServiceCatalogResponse](doc/ApiResponseSalonServiceCatalogResponse.md)
  - [ApiResponseScheduleOverrideResponse](doc/ApiResponseScheduleOverrideResponse.md)
  - [ApiResponseServiceDefinitionResponse](doc/ApiResponseServiceDefinitionResponse.md)
+ - [ApiResponseTimeBlockResponse](doc/ApiResponseTimeBlockResponse.md)
  - [ApiResponseUnclosedCountResponse](doc/ApiResponseUnclosedCountResponse.md)
  - [ApiResponseUnreadCountResponse](doc/ApiResponseUnreadCountResponse.md)
  - [ApiResponseUserProfileResponse](doc/ApiResponseUserProfileResponse.md)
@@ -549,6 +555,8 @@ Class | Method | HTTP request | Description
  - [StatusUpdateRequest](doc/StatusUpdateRequest.md)
  - [SuggestServiceTypeRequest](doc/SuggestServiceTypeRequest.md)
  - [TelegramAvailability](doc/TelegramAvailability.md)
+ - [TimeBlockRequest](doc/TimeBlockRequest.md)
+ - [TimeBlockResponse](doc/TimeBlockResponse.md)
  - [TimelineItemResponse](doc/TimelineItemResponse.md)
  - [UnclosedCountResponse](doc/UnclosedCountResponse.md)
  - [UnreadCountResponse](doc/UnreadCountResponse.md)

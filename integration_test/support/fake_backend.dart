@@ -1555,6 +1555,16 @@ final class FakeBackend {
   /// assert ZERO upserts on a back-without-save and exactly ONE on a Save.
   void seedNoWeeklySchedule() => _weeklySchedule = <Map<String, dynamic>>[];
 
+  /// Phase 612 — the `TimeBlockResponse` rows `GET …/masters/{id}/time-blocks`
+  /// returns (every master, every window). Default none.
+  final Map<String, List<Map<String, dynamic>>> _timeBlocks =
+      <String, List<Map<String, dynamic>>>{};
+
+  /// Seeds the calendar notes `GET /masters/{masterId}/time-blocks` returns
+  /// for ONE master; every unseeded master answers `[]`.
+  void seedTimeBlocks(String masterId, List<Map<String, dynamic>> rows) =>
+      _timeBlocks[masterId] = rows;
+
   /// 2026-09-14 (mobile-qa) — reseeds the weekly schedule as a NON-CONTIGUOUS
   /// Mon / Wed / Fri 10:00–19:00 pattern, which `weeklyScheduleSummary`
   /// renders as the long comma-joined «Пн, Ср, Пт · 10:00–19:00» form instead
@@ -11453,6 +11463,21 @@ final class FakeBackend {
 
     // POST + PUT weekly-schedules — see [_wireWeeklyScheduleWrites].
     _wireWeeklyScheduleWrites();
+
+    // GET /api/v1/masters/{masterId}/time-blocks (Phase 612 — the master's
+    // calendar notes in `[from, to)`). Default `[]`; see [seedTimeBlocks].
+    _adapter.onRoute(
+      RegExp(r'/api/v1/masters/[^/]+/time-blocks$'),
+      (server) => server.replyCallback(200, (RequestOptions options) {
+        final List<String> segments = Uri.parse(options.path).pathSegments;
+        final int at = segments.indexOf('masters');
+        final String masterId = at >= 0 && at + 1 < segments.length
+            ? segments[at + 1]
+            : '';
+        return _okList(_timeBlocks[masterId] ?? const <Map<String, dynamic>>[]);
+      }),
+      request: const Request(method: RequestMethods.get),
+    );
 
     // PUT /api/v1/masters/{masterId}/overrides/{date} (Phase 15.8 — upsert a
     // per-date override). The date segment is a `YYYY-MM-DD` path param, so a

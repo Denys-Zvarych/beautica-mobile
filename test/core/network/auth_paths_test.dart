@@ -745,6 +745,18 @@ void main() {
     });
   });
 
+  group('master calendar notes paths (phase 612)', () {
+    test('every /time-blocks route is a PII route via the segment', () {
+      for (final String path in <String>[
+        '/api/v1/masters/master-123/time-blocks',
+        '/api/v1/masters/master-123/time-blocks/tb-1',
+      ]) {
+        expect(isPiiPath(path), isTrue, reason: path);
+      }
+      expect(kPiiPathSegments, contains('/time-blocks'));
+    });
+  });
+
   group('notification feed paths (phase 359)', () {
     test(
       'every /notifications route is a PII route; kPiiPaths count unchanged',

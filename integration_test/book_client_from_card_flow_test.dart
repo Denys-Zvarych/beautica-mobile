@@ -52,6 +52,7 @@ import 'package:network_image_mock/network_image_mock.dart';
 
 import '../test/helpers/pump_app.dart';
 import 'support/app_harness.dart';
+import 'support/add_booking.dart';
 import 'support/fake_backend.dart';
 
 final DateTime _kyivToday = kyivToday(() => kFixedNow);
@@ -570,8 +571,7 @@ void main() {
       final GoRouter router = await _bootMaster(tester, fb);
       await tester.tap(find.byKey(const Key('master-nav-tile-1')));
       await AppHarness.settle(tester);
-      await tester.tap(find.byKey(const Key('master-bookings-add')));
-      await AppHarness.settle(tester);
+      await tapAddBooking(tester);
 
       AppHarness.expectNestedPushLocation(router, RouteNames.masterBookingNew);
       expect(find.byType(WalkInGuestStepScreen), findsOneWidget);

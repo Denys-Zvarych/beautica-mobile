@@ -159,6 +159,7 @@ import 'guest_phone_tap_to_call_flow_test.dart' as guest_phone_tap_to_call;
 import 'master_bookings_month_step_flow_test.dart'
     as master_bookings_month_step;
 import 'master_bookings_week_flow_test.dart' as master_bookings_week;
+import 'master_calendar_notes_flow_test.dart' as master_calendar_notes;
 import 'master_bookings_week_reschedule_return_flow_test.dart'
     as master_bookings_week_reschedule_return;
 import 'salon_board_reschedule_return_flow_test.dart'
@@ -609,6 +610,8 @@ void main() {
   // injected clock's week, a fling rests on a day boundary, the booking
   // detail round trip and «День» read the same week (one request).
   group('master_bookings_week_flow', master_bookings_week.main);
+  // Phase 612 — (+) chooser, calendar-note create/edit/delete, 409, SALON_MASTER.
+  group('master_calendar_notes_flow', master_calendar_notes.main);
   // Prod hotfix 1.9.0+12 — «Записи» week header after reschedule → home →
   // back (KeepAliveLru dead-link closed-subscription crash).
   group(

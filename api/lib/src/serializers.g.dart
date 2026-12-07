@@ -52,6 +52,7 @@ Serializers _$serializers = (Serializers().toBuilder()
       ..add(ApiResponseListSearchSuggestionResponse.serializer)
       ..add(ApiResponseListSettlementSearchResponse.serializer)
       ..add(ApiResponseListSiblingSalonOption.serializer)
+      ..add(ApiResponseListTimeBlockResponse.serializer)
       ..add(ApiResponseListWeeklyScheduleResponse.serializer)
       ..add(ApiResponseListWorkingHoursResponse.serializer)
       ..add(ApiResponseMarkAllReadResponse.serializer)
@@ -94,6 +95,7 @@ Serializers _$serializers = (Serializers().toBuilder()
       ..add(ApiResponseSalonServiceCatalogResponse.serializer)
       ..add(ApiResponseScheduleOverrideResponse.serializer)
       ..add(ApiResponseServiceDefinitionResponse.serializer)
+      ..add(ApiResponseTimeBlockResponse.serializer)
       ..add(ApiResponseUnclosedCountResponse.serializer)
       ..add(ApiResponseUnreadCountResponse.serializer)
       ..add(ApiResponseUserProfileResponse.serializer)
@@ -356,6 +358,8 @@ Serializers _$serializers = (Serializers().toBuilder()
       ..add(StatusUpdateRequestCancellationReasonEnum.serializer)
       ..add(SuggestServiceTypeRequest.serializer)
       ..add(TelegramAvailability.serializer)
+      ..add(TimeBlockRequest.serializer)
+      ..add(TimeBlockResponse.serializer)
       ..add(TimelineItemResponse.serializer)
       ..add(UnclosedCountResponse.serializer)
       ..add(UnreadCountResponse.serializer)
@@ -769,6 +773,13 @@ Serializers _$serializers = (Serializers().toBuilder()
           const FullType(BuiltList, const [const FullType(String)]),
           () => ListBuilder<String>())
       ..addBuilderFactory(
+          const FullType(BuiltList, const [const FullType(TimeBlockResponse)]),
+          () => ListBuilder<TimeBlockResponse>())
+      ..addBuilderFactory(
+          const FullType(
+              BuiltMap, const [const FullType(String), const FullType(String)]),
+          () => MapBuilder<String, String>())
+      ..addBuilderFactory(
           const FullType(
               BuiltList, const [const FullType(TimelineItemResponse)]),
           () => ListBuilder<TimelineItemResponse>())
@@ -868,6 +879,10 @@ Serializers _$serializers = (Serializers().toBuilder()
           const FullType(
               BuiltList, const [const FullType(WorkingHoursResponse)]),
           () => ListBuilder<WorkingHoursResponse>())
+      ..addBuilderFactory(
+          const FullType(
+              BuiltMap, const [const FullType(String), const FullType(String)]),
+          () => MapBuilder<String, String>())
       ..addBuilderFactory(
           const FullType(
               BuiltMap, const [const FullType(String), const FullType(String)]),

@@ -140,6 +140,7 @@ import 'package:network_image_mock/network_image_mock.dart';
 
 import '../test/helpers/pump_app.dart';
 import 'support/app_harness.dart';
+import 'support/add_booking.dart';
 
 /// Kyiv "today" as the app under test computes it — derived from the
 /// harness's injected clock (`kFixedNow`), never the host device clock.
@@ -177,8 +178,7 @@ Future<void> _loginAndOpenWizard(
   await AppHarness.settle(tester);
   expect(find.byType(SalonBookingsScreen), findsOneWidget);
 
-  await tester.tap(find.byKey(const Key('master-bookings-add')));
-  await AppHarness.settle(tester);
+  await tapAddBooking(tester);
   expect(
     find.byType(SalonCreateBookingScreen),
     findsOneWidget,
