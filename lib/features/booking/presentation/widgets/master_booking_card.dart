@@ -3164,20 +3164,11 @@ class _ClientAvatarMark extends StatelessWidget {
             // non-square avatar. Spelling the provider out is the only way to
             // reach `fit`.
             child: Image(
-              image: ResizeImage(
-                // Disk-cached, TLS-controlled shared provider — the ONLY change
-                // from the hand-built NetworkImage: same ResizeImage wrapper,
-                // same policy/bounds, so the decode shape and the full body's
-                // natural height (115dp as of the 2026-08-15 font-size pass,
-                // 118dp when this comment was written — see
-                // [MasterBookingCard.fullLayoutNaturalHeight]) are
-                // mathematically unchanged BY THIS media-provider swap; the
-                // later, unrelated font-size pass is what moved the number.
-                beauticaMediaProvider(url),
-                width: side,
-                height: side,
-                policy: ResizeImagePolicy.fit,
-              ),
+              // Disk-cached, TLS-controlled, decode-guarded shared provider:
+              // a `fit` ResizeImage bounded on BOTH axes (see
+              // `beauticaResizedProvider`), so the decode shape and the full
+              // body's natural height are unchanged by the media-provider swap.
+              image: beauticaResizedProvider(url, side, side),
               fit: BoxFit.cover,
               excludeFromSemantics: true,
               // Rebuilt on every press (`_pressed` toggles `setState`), but

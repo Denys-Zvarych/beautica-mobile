@@ -60,6 +60,7 @@ import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart';
 
+import 'decode_guard.dart';
 import 'media_config.dart';
 
 // ---------------------------------------------------------------------------
@@ -123,6 +124,16 @@ final class MediaResponseTooLargeException implements Exception {
   String toString() => 'MediaResponseTooLargeException(> $maxBytes B)';
 }
 
+/// Largest photo body the app downloads (phase 616, MED-44): the 5 MB upload
+/// max (MED-13) plus headroom.
+const int kMaxImageDownloadBytes = 6 * 1024 * 1024;
+
+/// What an over-[kMaxImageDownloadBytes] photo download throws — the same
+/// exception the capped [MediaHttpClient] always threw, under the phase-616
+/// name. The cache manager writes nothing to disk and the widget's
+/// `errorBuilder` shows the placeholder.
+typedef ImageDownloadTooLargeException = MediaResponseTooLargeException;
+
 /// Media transport guard (M542 sec).
 ///
 /// 1. Redirects are disabled on every request: [isAllowedMediaUrl] vets only
@@ -132,14 +143,17 @@ final class MediaResponseTooLargeException implements Exception {
 ///    widget's local fallback.
 /// 2. Optional [maxResponseBytes]: a declared `Content-Length` above it is
 ///    refused before the body is read, and an undeclared/lying body is cut
-///    off as soon as it crosses the ceiling — never fully buffered.
+///    off as soon as it crosses the ceiling. A capped body (<= the ceiling) is
+///    buffered fully BEFORE the response is returned, so an over-cap download
+///    throws before the cache manager writes a single byte to disk.
 @visibleForTesting
 final class MediaHttpClient extends http.BaseClient {
   MediaHttpClient(this._inner, {this.maxResponseBytes});
 
   final http.Client _inner;
 
-  /// Byte ceiling for one response body; `null` = uncapped (avatars/photos).
+  /// Byte ceiling for one response body; `null` = uncapped. Photos pass
+  /// [kMaxImageDownloadBytes].
   final int? maxResponseBytes;
 
   @override
@@ -153,10 +167,17 @@ final class MediaHttpClient extends http.BaseClient {
       unawaited(response.stream.listen(null).cancel());
       throw MediaResponseTooLargeException(cap);
     }
+    // Buffer the capped body (<= cap) BEFORE returning, so an over-cap or
+    // lying stream aborts here, before flutter_cache_manager opens its cache
+    // file sink: no partial file is ever left on disk.
+    final ({List<List<int>> chunks, int length}) body = await _readCapped(
+      response.stream,
+      cap,
+    );
     return http.StreamedResponse(
-      _capped(response.stream, cap),
+      Stream<List<int>>.fromIterable(body.chunks),
       response.statusCode,
-      contentLength: response.contentLength,
+      contentLength: body.length,
       request: response.request,
       headers: response.headers,
       isRedirect: response.isRedirect,
@@ -165,13 +186,22 @@ final class MediaHttpClient extends http.BaseClient {
     );
   }
 
-  static Stream<List<int>> _capped(Stream<List<int>> source, int cap) async* {
-    int total = 0;
+  /// Collects the chunks WITHOUT concatenating them (no ~2x peak copy); the
+  /// caller replays them with `Stream.fromIterable`.
+  static Future<({List<List<int>> chunks, int length})> _readCapped(
+    Stream<List<int>> source,
+    int cap,
+  ) async {
+    final List<List<int>> chunks = <List<int>>[];
+    int length = 0;
     await for (final List<int> chunk in source) {
-      total += chunk.length;
-      if (total > cap) throw MediaResponseTooLargeException(cap);
-      yield chunk;
+      if (length + chunk.length > cap) {
+        throw MediaResponseTooLargeException(cap);
+      }
+      length += chunk.length;
+      chunks.add(chunk);
     }
+    return (chunks: chunks, length: length);
   }
 
   @override
@@ -196,7 +226,9 @@ final CacheManager beauticaImageCacheManager = CacheManager(
     'beauticaImages',
     stalePeriod: const Duration(days: 7),
     maxNrOfCacheObjects: 200,
-    fileService: HttpFileService(httpClient: buildMediaClient()),
+    fileService: HttpFileService(
+      httpClient: buildMediaClient(maxResponseBytes: kMaxImageDownloadBytes),
+    ),
   ),
 );
 
@@ -299,7 +331,7 @@ ImageProvider beauticaMediaProvider(String url) =>
 /// tiny disc. Both axes are bound so the decode ceiling is `w*h*4` bytes
 /// regardless of source shape.
 ImageProvider beauticaResizedProvider(String url, int width, int height) =>
-    ResizeImage(
+    GuardedResizeImage(
       beauticaMediaProvider(url),
       width: width,
       height: height,
@@ -447,6 +479,11 @@ class _CoverResizeImage extends ImageProvider<_CoverResizeKey> {
     _CoverResizeKey key,
     ImageDecoderCallback decode,
   ) {
+    // Guard the ENGINE decode, not `decodeCover`: the guard always forwards a
+    // non-null `getTargetSize`, which `decodeCover` must never receive (it
+    // asserts null and would discard it, skipping the MED-44 header check).
+    final ImageDecoderCallback guardedDecode = guardDecode(decode);
+
     Future<ui.Codec> decodeCover(
       ui.ImmutableBuffer buffer, {
       ui.TargetImageSizeCallback? getTargetSize,
@@ -455,7 +492,7 @@ class _CoverResizeImage extends ImageProvider<_CoverResizeKey> {
         getTargetSize == null,
         '_CoverResizeImage cannot be composed with another resizing provider.',
       );
-      return decode(
+      return guardedDecode(
         buffer,
         getTargetSize: (int w, int h) => coverDecodeSize(w, h, width, height),
       );

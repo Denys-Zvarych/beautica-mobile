@@ -2,12 +2,15 @@
 
 import 'dart:io';
 
+import 'package:beautica_mobile/core/media/decode_guard.dart';
 import 'package:beautica_mobile/core/media/pick/crop_labels.dart';
 import 'package:beautica_mobile/core/media/pick/image_pick_gateway.dart';
 import 'package:beautica_mobile/core/media/pick/media_kind.dart';
 import 'package:beautica_mobile/core/media/pick/media_pick_service.dart';
 import 'package:beautica_mobile/core/media/upload/upload_failure.dart';
 import 'package:flutter/services.dart' show PlatformException;
+import 'package:flutter_image_compress/flutter_image_compress.dart'
+    show CompressError;
 import 'package:flutter_test/flutter_test.dart';
 
 class _CompressCall {
@@ -48,6 +51,13 @@ class _FakeGateway implements ImagePickGateway {
 
   /// Compress call indexes that throw a PlatformException.
   final Set<int> failCompressAt = <int>{};
+
+  /// Phase 616 — compress call indexes that throw this (any Object).
+  final Map<int, Object> throwCompressAt = <int, Object>{};
+
+  /// Compress call indexes that report success but leave NO output file, so
+  /// the service's `result.length()` throws a FileSystemException.
+  final Set<int> missingOutputAt = <int>{};
   MediaSpec? cropSpec;
   CropLabels? cropLabels;
   final List<_CompressCall> compressCalls = <_CompressCall>[];
@@ -114,9 +124,12 @@ class _FakeGateway implements ImagePickGateway {
     final int i = compressCalls.length;
     compressCalls.add(_CompressCall(maxWidth, maxHeight, quality, keepExif));
     if (throwAt == i) throw StateError('boom');
+    final Object? custom = throwCompressAt[i];
+    if (custom != null) throw custom;
     if (failCompressAt.contains(i)) {
       throw PlatformException(code: 'compress_failed');
     }
+    if (missingOutputAt.contains(i)) return targetPath;
     final int size = compressSizes[i < compressSizes.length ? i : 0];
     File(targetPath)
       ..createSync(recursive: true)
@@ -387,6 +400,81 @@ void main() {
     ))!;
     expect(r.bytes, kRetryAboveBytes);
     expect(gw.compressCalls, hasLength(1));
+  });
+
+  // Phase 616 (MED-45): every prepare error maps to the snack failure.
+  group('prepare errors map to UploadUnknownFailure', () {
+    final Map<String, Object Function()> errors = <String, Object Function()>{
+      'CompressError': () => CompressError('boom'),
+      'FileSystemException': () => const FileSystemException('disk full'),
+      'ImageTooLargeException': () =>
+          const ImageTooLargeException(30000, 30000),
+      'FormatException': () => const FormatException('bad'),
+      'PlatformException': () => PlatformException(code: 'compress_failed'),
+    };
+    for (final MapEntry<String, Object Function()> e in errors.entries) {
+      test('${e.key}: single pick throws the snack failure', () async {
+        gw.throwCompressAt[0] = e.value();
+        await expectLater(
+          service.pick(MediaKind.avatar, MediaPickSource.gallery),
+          throwsA(isA<UploadUnknownFailure>()),
+        );
+        expect(
+          gw.compressCalls,
+          hasLength(1),
+          reason: 'compress was reached once',
+        );
+      });
+
+      test('${e.key}: pickMany skips and counts the failed photo', () async {
+        gw.multiCount = 3;
+        gw.throwCompressAt[1] = e.value();
+        final PickManyResult r = await service.pickMany(
+          MediaKind.portfolio,
+          limit: 5,
+        );
+        expect(r.images, hasLength(2));
+        expect(r.skipped, 1);
+      });
+    }
+  });
+
+  test('the upload scratch dir cannot be created (storage full / no access) '
+      '-> snack failure, compress never reached', () async {
+    // A regular FILE where the scratch parent should be: `create(recursive)`
+    // throws a real FileSystemException.
+    final File blocker = File('${tmp.path}/blocker')..writeAsStringSync('x');
+    final MediaPickService broken = MediaPickService(
+      gw,
+      tempDir: () async => Directory('${blocker.path}/scratch'),
+    );
+
+    await expectLater(
+      broken.pick(MediaKind.portfolio, MediaPickSource.gallery),
+      throwsA(isA<UploadUnknownFailure>()),
+    );
+    expect(gw.compressCalls, isEmpty);
+  });
+
+  test('a missing compress output (result.length throws) -> snack failure, '
+      'not a raw FileSystemException', () async {
+    gw.missingOutputAt.add(0);
+    await expectLater(
+      service.pick(MediaKind.avatar, MediaPickSource.gallery),
+      throwsA(isA<UploadUnknownFailure>()),
+    );
+  });
+
+  test('pickMany: a photo whose output length cannot be read is skipped and '
+      'counted, the rest continue', () async {
+    gw.multiCount = 3;
+    gw.missingOutputAt.add(1);
+    final PickManyResult r = await service.pickMany(
+      MediaKind.portfolio,
+      limit: 5,
+    );
+    expect(r.images, hasLength(2));
+    expect(r.skipped, 1);
   });
 
   test('PlatformException from the picker -> UploadUnknownFailure', () async {

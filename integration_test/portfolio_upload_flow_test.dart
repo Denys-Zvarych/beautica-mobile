@@ -33,19 +33,27 @@
 // -d flutter-tester`.
 
 import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
 
+import 'package:beautica_mobile/core/media/beautica_image.dart'
+    show debugMediaCacheManager;
 import 'package:beautica_mobile/core/media/upload/upload_failure.dart'
     show kPortfolioMaxPhotos;
 import 'package:beautica_mobile/core/widgets/upload_state_overlay.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/features/master/presentation/public_master_profile_screen.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
+import 'package:beautica_mobile/shared/widgets/portfolio_photo_viewer.dart';
 import 'package:beautica_mobile/shared/widgets/portfolio_rail.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
+import '../test/helpers/fake_media_cache.dart';
+import '../test/helpers/png_fixtures.dart';
 import 'support/app_harness.dart';
+import 'support/fixture_avatar_bytes.dart';
 import 'support/fixture_avatar_gateway.dart';
 import 'support/portfolio_flow_support.dart';
 
@@ -214,6 +222,89 @@ void main() {
     expect(pfAnyBadge(), findsNothing);
     expect(pfPendingTile(), findsNothing);
   }, timeout: const Timeout(Duration(seconds: 150)));
+
+  // ── Phase 616 (MED-44 / MED-E10) — stored photos that cannot decode ───────
+
+  testWidgets('CLIENT on a public master profile whose portfolio holds a '
+      'valid JPEG, an HTML page and a pixel-bomb PNG: the rail shows 1 photo '
+      '+ 2 placeholders with no crash; a tap on a placeholder opens the '
+      'viewer, which shows ITS placeholder too', (tester) async {
+    final Uint8List jpeg = decodeAvatarFixtureBytes();
+    final Uint8List html = Uint8List.fromList(
+      utf8.encode('<html><body>Not an image</body></html>'),
+    );
+    final Uint8List bomb = pngHeaderOnly(30000, 30000);
+    final FakeBackend fb = FakeBackend(wirePortfolio: true)
+      ..currentRole = UserRole.client;
+    // pf-1 valid JPEG, pf-2 HTML, pf-3 pixel-bomb (urls .../1.jpg .. 3.jpg).
+    for (int i = 0; i < 3; i++) {
+      fb.publicMasterPortfolioRows.add(fb.portfolioRow('MASTER', 'master-aaa'));
+    }
+    final Map<String, Uint8List> bodies = <String, Uint8List>{
+      'https://media.test/portfolio/master-aaa/1.jpg': jpeg,
+      'https://media.test/portfolio/master-aaa/2.jpg': html,
+      'https://media.test/portfolio/master-aaa/3.jpg': bomb,
+    };
+    // Per-URL bodies through the media cache seam (the app never fetches
+    // from the fake backend's HTTP adapter for photo bytes). Set BEFORE boot:
+    // providers capture the manager at construction.
+    debugMediaCacheManager = FakeMediaCacheManager(
+      (String url) => mediaLoadedWith(url, bodies[url]!),
+    );
+    final GoRouter router = await pfBootAs(tester, fb, UserRole.client);
+    unawaited(router.push(RouteNames.masterPublicProfile('master-aaa')));
+    await AppHarness.pumpUntilFound(
+      tester,
+      find.byKey(const Key('public-master-profile-about-tab')),
+    );
+    await pfScrollTo(
+      tester,
+      pfPhoto('pf-1'),
+      within: find.byType(PublicMasterProfileScreen),
+    );
+
+    Finder glyphIn(Finder tile) =>
+        find.descendant(of: tile, matching: find.byIcon(Icons.photo_outlined));
+
+    // Poll (not a fixed wait) until the failed decodes surfaced their glyph.
+    await AppHarness.pumpUntilFound(tester, glyphIn(pfPhoto('pf-2')));
+    await AppHarness.pumpUntilFound(tester, glyphIn(pfPhoto('pf-3')));
+    // pf-1 must have PAINTED a decoded frame (not merely mounted an Image).
+    await AppHarness.pumpUntilFound(
+      tester,
+      find.descendant(
+        of: pfPhoto('pf-1'),
+        matching: find.byWidgetPredicate(
+          (Widget w) => w is RawImage && w.image != null,
+        ),
+      ),
+    );
+    expect(glyphIn(pfPhoto('pf-1')), findsNothing, reason: 'valid JPEG shows');
+    expect(
+      find.descendant(of: pfPhoto('pf-1'), matching: find.byType(Image)),
+      findsOneWidget,
+    );
+    expect(glyphIn(pfPhoto('pf-2')), findsOneWidget);
+    expect(glyphIn(pfPhoto('pf-3')), findsOneWidget);
+    expect(tester.takeException(), isNull, reason: 'no crash on bad photos');
+
+    // Tap a placeholder → the viewer opens on THAT photo and shows its
+    // placeholder (the viewer's own broken-image glyph), still no crash.
+    await tester.tap(pfPhoto('pf-3'));
+    await AppHarness.pumpUntilFound(
+      tester,
+      find.byKey(PortfolioPhotoViewer.pageKey('pf-3')),
+    );
+    await AppHarness.pumpUntilFound(
+      tester,
+      find.descendant(
+        of: find.byKey(PortfolioPhotoViewer.pageKey('pf-3')),
+        matching: find.byIcon(Icons.broken_image_outlined),
+      ),
+    );
+    expect(find.byKey(PortfolioPhotoViewer.pagerKey), findsOneWidget);
+    expect(tester.takeException(), isNull, reason: 'no crash in the viewer');
+  }, timeout: const Timeout(Duration(seconds: 90)));
 
   // ── SALON — owner and admin manage the SAME salon ─────────────────────────
 
