@@ -49,3 +49,10 @@ c93ee9b6eb4f16b3a01defb2c85c0217e6ac5582:test/features/auth/presentation/auth_no
 c93ee9b6eb4f16b3a01defb2c85c0217e6ac5582:test/features/auth/presentation/auth_notifier_test.dart:generic-api-key:3959
 c93ee9b6eb4f16b3a01defb2c85c0217e6ac5582:test/features/auth/presentation/auth_notifier_test.dart:generic-api-key:3980
 c93ee9b6eb4f16b3a01defb2c85c0217e6ac5582:test/features/auth/presentation/auth_notifier_test.dart:generic-api-key:3996
+
+# Weekly full-history scan (2026-12-07): two more auth_notifier_test.dart
+# acceptInvite mock setups in commit aff5087 used the same fake fixture invite
+# token 'invite-abc123' (with password 'SecurePass1!') next to a `token:` key;
+# test values, not credentials.
+aff5087df1b252fe59ab1e2928e4f3d7ed1cc97f:test/features/auth/presentation/auth_notifier_test.dart:generic-api-key:1123
+aff5087df1b252fe59ab1e2928e4f3d7ed1cc97f:test/features/auth/presentation/auth_notifier_test.dart:generic-api-key:1137
