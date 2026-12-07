@@ -17,12 +17,16 @@ import 'dart:developer';
 import 'dart:io';
 import 'dart:math' show Random;
 
+import 'package:beautica_mobile/core/media/decode_guard.dart'
+    show ImageTooLargeException;
 import 'package:beautica_mobile/core/media/pick/crop_labels.dart';
 import 'package:beautica_mobile/core/media/pick/image_pick_gateway.dart';
 import 'package:beautica_mobile/core/media/pick/media_kind.dart';
 import 'package:beautica_mobile/core/media/pick/media_scratch.dart';
 import 'package:beautica_mobile/core/media/upload/upload_failure.dart';
 import 'package:flutter/services.dart' show PlatformException;
+import 'package:flutter_image_compress/flutter_image_compress.dart'
+    show CompressError;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
@@ -284,7 +288,7 @@ final class MediaPickService {
       final Directory outDir = Directory(
         '${scratch.path}/$kMediaUploadDirName',
       );
-      await outDir.create(recursive: true);
+      await _guard(() => outDir.create(recursive: true));
 
       var result = await _compress(
         kind,
@@ -293,7 +297,7 @@ final class MediaPickService {
         kind.spec.finalQuality,
         outputs,
       );
-      var bytes = await result.length();
+      var bytes = await _guard(result.length);
       // Safety net: a crop already bounded to <=1600x1200 re-encoded at q85
       // is ~0.3-1 MB, so this almost never fires. It only does for a
       // pathologically noisy image; then q70 is tried once before giving up.
@@ -305,7 +309,7 @@ final class MediaPickService {
           kRetryQuality,
           outputs,
         );
-        bytes = await result.length();
+        bytes = await _guard(result.length);
         if (bytes > kRetryAboveBytes) throw const UploadTooLargeFailure();
       }
       succeeded = true;
@@ -350,7 +354,9 @@ final class MediaPickService {
     return File(out);
   }
 
-  /// Maps a platform failure (e.g. camera permission denied) to a typed one.
+  /// Maps every pick / prepare failure (MED-45: `PlatformException`,
+  /// `CompressError`, `FileSystemException`, `ImageTooLargeException`,
+  /// `FormatException`) to the typed failure that already shows a snack.
   Future<T> _guard<T>(Future<T> Function() op) async {
     try {
       return await op();
@@ -361,6 +367,18 @@ final class MediaPickService {
         name: 'media.pick',
         level: 900,
       );
+      throw const UploadUnknownFailure();
+    } on CompressError {
+      log('compress failed', name: 'media.pick', level: 900);
+      throw const UploadUnknownFailure();
+    } on FileSystemException catch (e) {
+      _logFs('pick/compress', e);
+      throw const UploadUnknownFailure();
+    } on ImageTooLargeException {
+      log('image too large', name: 'media.pick', level: 900);
+      throw const UploadUnknownFailure();
+    } on FormatException {
+      log('unreadable image', name: 'media.pick', level: 900);
       throw const UploadUnknownFailure();
     }
   }

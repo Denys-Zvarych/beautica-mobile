@@ -17,6 +17,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../helpers/fake_media_cache.dart';
+import '../../helpers/png_fixtures.dart';
 import '../../helpers/pump_app.dart';
 
 final File _a = File('/tmp/media_upload/a.jpg');
@@ -101,6 +102,39 @@ void main() {
   });
 
   group('LocalPreviewImage', () {
+    testWidgets('a VALID png renders a RawImage through the sized path', (
+      tester,
+    ) async {
+      final Directory dir = Directory.systemTemp.createTempSync('lpi_');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final Directory scratch = Directory('${dir.path}/media_upload')
+        ..createSync();
+      final File f = File('${scratch.path}/ok.png')
+        ..writeAsBytesSync(pngSolid(64));
+      await tester.runAsync(() async {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: LocalPreviewImage(
+              file: f,
+              width: 32,
+              height: 32,
+              fallback: const SizedBox(key: Key('fb')),
+            ),
+          ),
+        );
+        for (
+          int i = 0;
+          i < 20 && find.byType(RawImage).evaluate().isEmpty;
+          i++
+        ) {
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+          await tester.pump();
+        }
+      });
+      expect(find.byType(RawImage), findsOneWidget);
+      expect(find.byKey(const Key('fb')), findsNothing);
+    });
+
     testWidgets('bounds BOTH decode axes (ResizeImage, fit policy)', (
       tester,
     ) async {
@@ -297,6 +331,56 @@ void main() {
         greaterThanOrEqualTo(base + 2),
       );
     });
+  });
+
+  // Phase 616 (MED-44): a corrupt / oversize local file shows the fallback
+  // with no exception and no full decode.
+  group('corrupt local files show the fallback', () {
+    late Directory dir;
+    setUp(() {
+      dir = Directory.systemTemp.createTempSync('lp616')
+        ..createSync(recursive: true);
+      Directory('${dir.path}/media_upload').createSync();
+    });
+    tearDown(() => dir.deleteSync(recursive: true));
+
+    final Map<String, List<int>> bodies = <String, List<int>>{
+      'random bytes': List<int>.generate(300, (int i) => (i * 37 + 11) & 0xFF),
+      'truncated JPEG': <int>[
+        0xFF,
+        0xD8,
+        0xFF,
+        0xE0,
+        ...List<int>.filled(196, 7),
+      ],
+      'pixel-bomb PNG': pngHeaderOnly(30000, 30000),
+      'empty file': <int>[],
+    };
+    for (final MapEntry<String, List<int>> e in bodies.entries) {
+      testWidgets(e.key, (WidgetTester tester) async {
+        final File f = File('${dir.path}/media_upload/x.bin')
+          ..writeAsBytesSync(e.value);
+        await tester.pumpApp(
+          Center(
+            child: LocalPreviewImage(
+              file: f,
+              width: 80,
+              height: 80,
+              fallback: const SizedBox(key: Key('lp_fallback')),
+            ),
+          ),
+        );
+        for (int i = 0; i < 5; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 50)),
+          );
+          // fixed-wait-ok: no frame-count signal exists for a failed codec decode; real async + fixed pumps (pumpAndSettle misses timers)
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+        expect(find.byKey(const Key('lp_fallback')), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      });
+    }
   });
 }
 

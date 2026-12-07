@@ -10,6 +10,7 @@
 
 import 'dart:io';
 
+import 'package:beautica_mobile/core/media/decode_guard.dart';
 import 'package:beautica_mobile/core/media/pick/media_scratch.dart';
 import 'package:flutter/widgets.dart';
 
@@ -44,10 +45,12 @@ class LocalPreviewImage extends StatefulWidget {
   ) {
     final int? w = _px(width, dpr);
     final int? h = _px(height, dpr);
-    final FileImage base = FileImage(file);
-    if (w == null && h == null) return base;
-    return ResizeImage(
-      base,
+    if (w == null && h == null) return GuardedFileImage(file);
+    // Plain FileImage inside: GuardedResizeImage already guards the decode;
+    // a second guard would hand ResizeImage's getTargetSize to a decoder that
+    // asserts on it (image_provider.dart).
+    return GuardedResizeImage(
+      FileImage(file),
       width: w,
       height: h,
       policy: ResizeImagePolicy.fit,

@@ -4,10 +4,16 @@
 // a fake and never touch a platform channel.
 
 import 'dart:developer';
+import 'dart:io';
+import 'dart:math' as math;
+import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:beautica_mobile/core/media/pick/crop_labels.dart';
+import 'package:beautica_mobile/core/media/pick/heif_probe.dart';
 import 'package:beautica_mobile/core/media/pick/media_kind.dart';
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:image_cropper/image_cropper.dart';
@@ -15,6 +21,75 @@ import 'package:image_picker/image_picker.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 part 'image_pick_gateway.g.dart';
+
+/// Phase 616 (MED-45): a photo above this many pixels is refused as "cannot
+/// prepare" — beyond any shipping camera (a 200 MP phone photo still passes).
+const int kMaxPickPixels = 300000000;
+
+/// Phase 616 (MED-45): a photo with a side above this is refused (see
+/// [kMaxPickPixels]).
+const int kMaxPickSidePx = 30000;
+
+/// The `inSampleSize` that decodes a [width]x[height] source no smaller than
+/// [targetLongSide] on its long side: the largest power of 2 with
+/// `longSide / sample >= targetLongSide`. 1 for any photo whose long side is
+/// below 2x the target, so a normal 12 MP photo compresses exactly as before.
+@visibleForTesting
+int pickInSampleSize({
+  required int width,
+  required int height,
+  required int targetLongSide,
+}) {
+  if (targetLongSide <= 0) return 1;
+  final int longSide = math.max(width, height);
+  var sample = 1;
+  while (longSide >= targetLongSide * sample * 2) {
+    sample *= 2;
+  }
+  return sample;
+}
+
+/// Outcome of the pre-compress size probe.
+typedef _HeaderProbe = ({bool readable, ({int width, int height})? size});
+
+/// Probes the source size WITHOUT decoding pixels. ISO-BMFF stills (HEIC /
+/// HEIF / AVIF) are sniffed from a bounded prefix and their `ispe` box is
+/// parsed in Dart — the engine fully decodes them on Android 9+ before it
+/// reports a size. Their `size` is `null` when no `ispe` is reachable (the
+/// check is skipped). Every other format reads the engine header
+/// (`ImageDescriptor.encoded`, which does not decode JPEG/PNG/WebP/GIF).
+/// `readable: false` = unreadable / not an image.
+Future<_HeaderProbe> _probeSize(String path) async {
+  Uint8List prefix;
+  try {
+    final RandomAccessFile raf = await File(path).open();
+    try {
+      prefix = await raf.read(kHeifProbePrefixBytes);
+    } finally {
+      await raf.close();
+    }
+  } on Object {
+    return (readable: false, size: null);
+  }
+  if (isHeifPrefix(prefix)) {
+    return (readable: true, size: parseHeifIspe(prefix));
+  }
+  ui.ImmutableBuffer? buffer;
+  ui.ImageDescriptor? descriptor;
+  try {
+    buffer = await ui.ImmutableBuffer.fromFilePath(path);
+    descriptor = await ui.ImageDescriptor.encoded(buffer);
+    return (
+      readable: true,
+      size: (width: descriptor.width, height: descriptor.height),
+    );
+  } on Object {
+    return (readable: false, size: null);
+  } finally {
+    descriptor?.dispose();
+    buffer?.dispose();
+  }
+}
 
 /// Thin seam over the native pick / crop / compress plugins. All paths are
 /// absolute filesystem paths; `null` means the user cancelled (or, for
@@ -153,10 +228,35 @@ final class ImagePickGatewayImpl implements ImagePickGateway {
     required int quality,
     required bool keepExif,
   }) async {
+    // MED-45: header-only size check BEFORE compress. Unreadable or absurd
+    // (> 300 MP / side > 30 000) = "cannot prepare" (null, no compress call).
+    final _HeaderProbe probe = await _probeSize(sourcePath);
+    final ({int width, int height})? size = probe.size;
+    if (!probe.readable ||
+        (size != null &&
+            (size.width <= 0 ||
+                size.height <= 0 ||
+                size.width > kMaxPickSidePx ||
+                size.height > kMaxPickSidePx ||
+                size.width * size.height > kMaxPickPixels))) {
+      log('pick refused: unreadable or oversize header', name: 'media.pick');
+      return null;
+    }
+    // Large photos are subsampled at decode (1 below 2x the target). A HEIF
+    // with no reachable `ispe` compresses exactly as before 616 (sample 1; the
+    // native picker already subsamples via maxWidth/maxHeight).
+    final int sample = size == null
+        ? 1
+        : pickInSampleSize(
+            width: size.width,
+            height: size.height,
+            targetLongSide: math.max(maxWidth, maxHeight),
+          );
     // Runs natively on a background thread — never blocks the UI isolate.
     final XFile? out = await FlutterImageCompress.compressAndGetFile(
       sourcePath,
       targetPath,
+      inSampleSize: sample,
       minWidth: maxWidth,
       minHeight: maxHeight,
       quality: quality,

@@ -228,16 +228,30 @@ void main() {
     );
   });
 
-  test('an undeclared body over 16 KiB is aborted mid-stream', () async {
-    final _FakeHttpClient socket = _FakeHttpClient((
-      status: 200,
-      body: List<int>.filled(16 * 1024 + 512, 0x20),
-      declareLength: false,
-    ));
-    final r = await _fetch(socket);
-
-    expect(r.bodyError, isA<MediaResponseTooLargeException>());
-  });
+  test(
+    'an undeclared body over 16 KiB is refused before any byte is emitted',
+    () async {
+      final _FakeHttpClient socket = _FakeHttpClient((
+        status: 200,
+        body: List<int>.filled(16 * 1024 + 512, 0x20),
+        declareLength: false,
+      ));
+      // The capped body is buffered inside send, so get() itself throws and
+      // no response stream (no partial cache file) ever exists.
+      await expectLater(
+        HttpOverrides.runZoned(() async {
+          final Config config = categoryIconCacheConfig(
+            storage: (
+              repo: NonStoringObjectProvider(),
+              fileSystem: MemoryCacheSystem(),
+            ),
+          );
+          return config.fileService.get(_url);
+        }, createHttpClient: (_) => socket),
+        throwsA(isA<MediaResponseTooLargeException>()),
+      );
+    },
+  );
 
   test('a body at exactly 16 KiB passes the cap', () async {
     final _FakeHttpClient socket = _FakeHttpClient((
