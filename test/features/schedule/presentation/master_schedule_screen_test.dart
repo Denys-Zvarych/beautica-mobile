@@ -69,6 +69,11 @@ import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/auth_redirect.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/widgets/velvet_bottom_nav_bar.dart';
+import 'package:beautica_mobile/features/booking/data/time_block_providers.dart';
+import 'package:beautica_mobile/features/booking/data/time_block_repository.dart';
+import 'package:beautica_mobile/features/booking/domain/time_block.dart';
+import 'package:beautica_mobile/features/booking/presentation/widgets/booking_add_chooser.dart';
+import 'package:beautica_mobile/features/booking/presentation/widgets/time_block_sheet.dart';
 import 'package:beautica_mobile/shared/widgets/velvet_top_bar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -6146,6 +6151,7 @@ void main() {
       String? freeHoursRoute,
       Set<String> listedMasters = const <String>{},
       List<Object?>? pushedExtras,
+      VoidCallback? onCreateBooking,
     }) async {
       final FakeFreeHoursRepository fhRepo = FakeFreeHoursRepository()
         ..salonMastersAnswer = <String, FreeHoursSalonMaster>{
@@ -6166,6 +6172,7 @@ void main() {
               clock: () => asClockInstant(_today),
               scope: scope,
               freeHoursRoute: freeHoursRoute,
+              onCreateBooking: onCreateBooking,
             ),
           ),
           GoRoute(
@@ -6199,6 +6206,7 @@ void main() {
             _fakeWorkingHours(),
             _noBookings(),
             stubBookedDaysOverride(),
+            timeBlockRepositoryProvider.overrideWithValue(_NoNotesRepo()),
           ].cast(),
           child: MaterialApp.router(
             routerConfig: router,
@@ -6429,7 +6437,142 @@ void main() {
       );
       expect(icon, findsNothing);
     });
+
+    // ── SCH-79 — the owner/admin (+) on a salon master's «Графік» ─────────
+    final Finder add = find.byKey(MasterScheduleScreen.addKey);
+
+    for (final UserRole role in <UserRole>[
+      UserRole.salonOwner,
+      UserRole.salonAdmin,
+    ]) {
+      testWidgets('${role.name} on a salon master: (+) shown next to the '
+          'share icon; the bar trailing is a Row', (tester) async {
+        await pumpIcon(
+          tester,
+          role: role,
+          links: salonLinks,
+          scope: anna,
+          freeHoursRoute: '/salon-free-hours',
+          listedMasters: <String>{'master-anna'},
+          onCreateBooking: () {},
+        );
+        expect(add, findsOneWidget);
+        expect(icon, findsOneWidget);
+        expect(
+          tester.widget<VelvetTopBar>(find.byType(VelvetTopBar)).trailing,
+          isA<Row>(),
+        );
+      });
+    }
+
+    testWidgets('(+) hidden: own scope, SALON_MASTER, CLIENT; the bar keeps '
+        'its non-Row trailing', (tester) async {
+      for (final (UserRole role, ScheduleScope? scope)
+          in <(UserRole, ScheduleScope?)>[
+            (UserRole.independentMaster, null),
+            (UserRole.salonMaster, anna),
+            (UserRole.client, anna),
+          ]) {
+        await pumpIcon(
+          tester,
+          role: role,
+          links: salonLinks,
+          scope: scope,
+          freeHoursRoute: '/salon-free-hours',
+          listedMasters: <String>{'master-anna'},
+        );
+        expect(add, findsNothing, reason: role.name);
+        expect(
+          tester.widget<VelvetTopBar>(find.byType(VelvetTopBar)).trailing,
+          isNot(isA<Row>()),
+          reason: role.name,
+        );
+      }
+    });
+
+    testWidgets('(+) hidden for an empty masterId scope', (tester) async {
+      await pumpIcon(
+        tester,
+        role: UserRole.salonOwner,
+        links: salonLinks,
+        scope: const ScheduleScope.salonMaster(
+          salonId: 'salon-1',
+          masterId: '',
+        ),
+        freeHoursRoute: '/salon-free-hours',
+      );
+      expect(add, findsNothing);
+    });
+
+    testWidgets('(+) with a «Запис» target opens the chooser: «Нотатка» → '
+        'note sheet for the scope master with the staff hint; «Запис» calls '
+        'the callback', (tester) async {
+      int created = 0;
+      await pumpIcon(
+        tester,
+        role: UserRole.salonOwner,
+        links: salonLinks,
+        scope: anna,
+        freeHoursRoute: '/salon-free-hours',
+        onCreateBooking: () => created++,
+      );
+      final AppLocalizations l10n = AppLocalizations.of(
+        tester.element(find.byType(MasterScheduleScreen)),
+      );
+      await tester.tap(add);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(bookingAddChooserNoteKey));
+      await tester.pumpAndSettle();
+      expect(find.byKey(TimeBlockSheet.saveKey), findsOneWidget);
+      expect(
+        tester.widget<Text>(find.byKey(TimeBlockSheet.hintKey)).data,
+        l10n.timeBlockHintStaff,
+      );
+      expect(created, 0);
+
+      // Close the sheet (barrier tap), then pick «Запис».
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+      expect(find.byKey(TimeBlockSheet.saveKey), findsNothing);
+      await tester.tap(add);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(bookingAddChooserBookingKey));
+      await tester.pumpAndSettle();
+      expect(created, 1);
+      expect(find.byKey(TimeBlockSheet.saveKey), findsNothing);
+    });
+
+    testWidgets('(+) without a «Запис» target opens the note sheet directly', (
+      tester,
+    ) async {
+      await pumpIcon(
+        tester,
+        role: UserRole.salonAdmin,
+        links: salonLinks,
+        scope: anna,
+        freeHoursRoute: '/salon-free-hours',
+      );
+      await tester.tap(add);
+      await tester.pumpAndSettle();
+      expect(find.byKey(bookingAddChooserNoteKey), findsNothing);
+      expect(find.byKey(TimeBlockSheet.saveKey), findsOneWidget);
+    });
   });
+}
+
+/// A notes repository with no notes; writes are never reached by these tests.
+class _NoNotesRepo implements TimeBlockRepository {
+  @override
+  Future<List<TimeBlock>> list({
+    required String masterId,
+    required DateTime from,
+    required DateTime to,
+    CancelToken? cancelToken,
+  }) async => const <TimeBlock>[];
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw UnimplementedError('${invocation.memberName}');
 }
 
 /// Reads the `HH:MM` rendered inside a keyed [TimeWell] in the override sheet.

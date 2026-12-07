@@ -66,13 +66,19 @@ class _NotesRepo implements TimeBlockRepository {
   _NotesRepo(this.notes);
   final List<TimeBlock> notes;
 
+  /// SCH-80 — how many times the notes window was read.
+  int lists = 0;
+
   @override
   Future<List<TimeBlock>> list({
     required String masterId,
     required DateTime from,
     required DateTime to,
     CancelToken? cancelToken,
-  }) async => notes;
+  }) async {
+    lists++;
+    return notes;
+  }
 
   @override
   Future<TimeBlock> create({
@@ -503,13 +509,14 @@ void main() {
     List<Object> notesOverrides({
       required bool write,
       List<TimeBlock> notes = const <TimeBlock>[],
+      _NotesRepo? repo,
     }) => <Object>[
       ownScheduleScopeProvider.overrideWithValue(
         const ScheduleScope.own(masterId: 'm1'),
       ),
       timeBlockWriteEnabledProvider.overrideWithValue(write),
       timeBlockReadEnabledProvider.overrideWithValue(true),
-      timeBlockRepositoryProvider.overrideWithValue(_NotesRepo(notes)),
+      timeBlockRepositoryProvider.overrideWithValue(repo ?? _NotesRepo(notes)),
     ];
 
     TimeBlock todayNote() => TimeBlock(
@@ -603,6 +610,106 @@ void main() {
       expect(find.byKey(TimeBlockSheet.deleteKey), findsOneWidget);
       // i18n-finder-ok: the note description is user data, not UI copy.
       expect(find.text('Лікар'), findsWidgets);
+    });
+
+    // ── SCH-80 — resume + pull-to-refresh re-read bookings and notes ──────
+    void sendResume(WidgetTester tester) {
+      for (final AppLifecycleState s in <AppLifecycleState>[
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.paused,
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(s);
+      }
+    }
+
+    testWidgets('SCH-80 resume past 30 s refetches the week bookings and the '
+        'notes week; a second resume inside 30 s does not', (
+      WidgetTester tester,
+    ) async {
+      // Pinned to Wednesday 12:00 Kyiv of the fixtures' week (`_weekMonday`).
+      DateTime now = kyivMidnight(
+        kyivAddDays(_weekMonday, 2),
+      ).add(const Duration(hours: 12)).toUtc();
+      final _NotesRepo notes = _NotesRepo(const <TimeBlock>[]);
+      await pump(
+        tester,
+        clock: () => now,
+        extraOverrides: notesOverrides(write: true, repo: notes),
+      );
+      final int bookings0 = calls.length;
+      final int notes0 = notes.lists;
+      expect(bookings0, greaterThan(0));
+      expect(notes0, greaterThan(0));
+
+      sendResume(tester);
+      await tester.pumpAndSettle();
+      final int bookings1 = calls.length;
+      final int notes1 = notes.lists;
+      expect(bookings1, greaterThan(bookings0), reason: 'bookings re-read');
+      expect(notes1, greaterThan(notes0), reason: 'notes re-read');
+
+      now = now.add(const Duration(seconds: 10));
+      sendResume(tester);
+      await tester.pumpAndSettle();
+      expect(calls.length, bookings1, reason: 'throttled: inside 30 s');
+      expect(notes.lists, notes1, reason: 'throttled: inside 30 s');
+
+      now = now.add(const Duration(seconds: 31));
+      sendResume(tester);
+      await tester.pumpAndSettle();
+      expect(calls.length, greaterThan(bookings1), reason: 'past the throttle');
+      expect(notes.lists, greaterThan(notes1));
+    });
+
+    testWidgets('SCH-80 no refetch while another route covers «Записи»', (
+      WidgetTester tester,
+    ) async {
+      final _NotesRepo notes = _NotesRepo(const <TimeBlock>[]);
+      final GoRouter router = await pump(
+        tester,
+        extraOverrides: notesOverrides(write: true, repo: notes),
+      );
+      unawaited(router.push(RouteNames.masterBookingNew));
+      await tester.pumpAndSettle();
+      expect(find.byKey(_createMarker), findsOne);
+      final int bookings0 = calls.length;
+      final int notes0 = notes.lists;
+
+      sendResume(tester);
+      await tester.pumpAndSettle();
+
+      expect(calls.length, bookings0);
+      expect(notes.lists, notes0);
+    });
+
+    testWidgets('SCH-80 week pull-to-refresh also re-reads the notes week', (
+      WidgetTester tester,
+    ) async {
+      final _NotesRepo notes = _NotesRepo(const <TimeBlock>[]);
+      await pump(
+        tester,
+        extraOverrides: notesOverrides(write: true, repo: notes),
+      );
+      final int bookings0 = calls.length;
+      final int notes0 = notes.lists;
+
+      // `show()` runs the indicator's own `onRefresh` deterministically (a
+      // drag over the time grid is a scroll, not a reliable overscroll).
+      unawaited(
+        tester
+            .state<RefreshIndicatorState>(
+              find.byKey(const Key('master-bookings-week-refresh')),
+            )
+            .show(),
+      );
+      await tester.pumpAndSettle();
+
+      expect(calls.length, greaterThan(bookings0));
+      expect(notes.lists, greaterThan(notes0));
     });
 
     testWidgets('read-only viewer: no (+), band opens a sheet with no save', (

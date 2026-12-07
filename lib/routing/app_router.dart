@@ -3215,6 +3215,9 @@ GoRouter appRouter(Ref ref) {
                         bottomNavBar: _kOwnerMasterNavBars[2],
                         onBack: () => _ownerMasterTabBack(context),
                         freeHoursRoute: RouteNames.ownerMasterFreeHours,
+                        // SCH-79 — same create `ownerMasterBookings` uses.
+                        onCreateBooking: () =>
+                            context.pushOnce(RouteNames.ownerMasterBookingNew),
                       );
                     },
               );
@@ -4634,6 +4637,9 @@ class _SalonMasterScheduleRoute extends ConsumerWidget {
             salonId,
             memberId,
           ),
+          // SCH-79 — «Запис» = the salon booking create the board (+) opens.
+          onCreateBooking: () =>
+              context.pushOnce(RouteNames.salonStaffBookingNew, extra: salonId),
         );
     if (extra is ScheduleScope) {
       return build(extra as ScheduleScope);

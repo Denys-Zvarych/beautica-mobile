@@ -11,6 +11,7 @@
 import 'package:beautica_mobile/features/auth/domain/auth_session.dart';
 import 'package:beautica_mobile/features/auth/domain/user.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
+import 'package:beautica_mobile/features/booking/application/bookings_capability.dart';
 import 'package:beautica_mobile/features/booking/domain/booking.dart';
 import 'package:beautica_mobile/features/booking/domain/booking_status.dart';
 import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
@@ -144,6 +145,8 @@ class _Roster extends SalonManagementProfile {
 }
 
 List<Object> _overrides() => <Object>[
+  // Note writes off hides the owner/admin (+) (SCH-79): baselines stay as-is.
+  timeBlockWriteEnabledProvider.overrideWithValue(false),
   authProvider.overrideWith(_OwnerAuth.new),
   // Today (Sat 13, selected) and Sun 14 (unselected → strip dot) are off days
   // that keep a 10:00 booking each; the stub answers every day with both and

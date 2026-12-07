@@ -25,6 +25,8 @@ import 'package:beautica_mobile/features/booking/presentation/widgets/time_block
 import 'package:beautica_mobile/features/booking/presentation/widgets/week_nav_bar.dart';
 import 'package:beautica_mobile/features/booking/presentation/widgets/week_time_grid.dart';
 import 'package:beautica_mobile/features/salon/presentation/salon_bookings_screen.dart';
+import 'package:beautica_mobile/features/schedule/domain/schedule_scope.dart';
+import 'package:beautica_mobile/features/schedule/presentation/master_schedule_screen.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/shared/formatters/api_date.dart';
@@ -201,6 +203,45 @@ TimeBlock _seedNote() => TimeBlock(
   startsAt: kFixedNow.add(const Duration(hours: 2)),
   endsAt: kFixedNow.add(const Duration(hours: 3)),
   description: 'Seed',
+);
+
+/// SALON_OWNER who is also a master of the salon: own master row + schedule
+/// wired (the owner's master mode), empty bookings.
+FakeBackend _ownerRowBackend() {
+  final FakeBackend fb =
+      FakeBackend(
+          masterRowId: 'master-row-owner-612',
+          masterSalonId: FakeBackend.kOwnerSalonId,
+          wireOwnRowServices: true,
+          wireOwnRowSchedule: true,
+        )
+        ..currentRole = UserRole.salonOwner
+        ..hasMasterProfile = true;
+  fb.ownRowWeeklySchedule.add(<String, dynamic>{
+    'id': 'own-weekly-1',
+    'validFrom': '2026-01-01',
+    'validTo': null,
+    'days': <Map<String, dynamic>>[
+      for (int dow = 1; dow <= 7; dow++)
+        <String, dynamic>{
+          'dayOfWeek': dow,
+          'intervals': <Map<String, dynamic>>[
+            <String, dynamic>{'startTime': '09:00', 'endTime': '12:00'},
+          ],
+        },
+    ],
+  });
+  fb
+    ..seedManyBookingsDataset(<Map<String, dynamic>>[])
+    ..ownerMasterRowBookingIds = <String>{};
+  return fb;
+}
+
+/// Any note band of the salon board.
+Finder _anyBoardNote() => find.byWidgetPredicate(
+  (Widget w) =>
+      w.key is ValueKey<String> &&
+      (w.key! as ValueKey<String>).value.startsWith('timeline-note-'),
 );
 
 void main() {
@@ -481,6 +522,115 @@ void main() {
   );
 
   testWidgets(
+    'edit + delete: the note moves to another day and widens to two days '
+    '(date range, end time, description); its bands move, then delete → '
+    'confirm clears them',
+    (tester) async {
+      await mockNetworkImagesFor(() async {
+        final fb = FakeBackend()..currentRole = UserRole.independentMaster;
+        final notes = _FakeTimeBlocks();
+        await _openBookings(tester, fb, notes, UserRole.independentMaster);
+        final DateTime today = kyivToday(() => kFixedNow);
+        final DateTime d1 = kyivAddDays(today, 1);
+        final DateTime d2 = kyivAddDays(today, 2);
+        final DateTime monday = kyivWeekStart(today);
+        fb.seedEffectiveSchedule(<Map<String, dynamic>>[
+          for (int i = 0; i < 14; i++)
+            FakeBackend.seedEffectiveScheduleDay(kyivAddDays(monday, i)),
+        ]);
+
+        // ── create a one-day note today ───────────────────────────────────
+        await _openNoteSheetFromPlus(tester);
+        await _typeDescription(tester, 'Лікар');
+        await _tapSave(tester);
+        final TimeBlock made = notes.items.single;
+        Finder bandOn(DateTime d) => find.byKey(
+          WeekTimeGrid.noteKey(kyivDaysBetween(kyivWeekStart(d), d), made.id),
+        );
+        await AppHarness.pumpUntilFound(tester, bandOn(today));
+        final int endHourBefore = toBeauticaTime(made.endsAt).hour;
+
+        // ── edit: description, date range d1..d2, end time +1 h ───────────
+        await tester.tap(bandOn(today));
+        await AppHarness.settle(tester);
+        await _typeDescription(tester, 'Відпустка');
+        await tester.ensureVisible(find.byKey(TimeBlockSheet.datesKey));
+        await AppHarness.settle(tester);
+        await tester.tap(find.byKey(TimeBlockSheet.datesKey));
+        await AppHarness.settle(tester);
+        await tester.tap(find.byKey(periodDayCellKey(d1)));
+        await tester.pump();
+        await tester.tap(find.byKey(periodDayCellKey(d2)));
+        await tester.pump();
+        await tester.tap(find.byKey(const Key('btn-range-picker-save')));
+        await AppHarness.settle(tester);
+        expect(find.byType(PeriodRangePicker), findsNothing);
+        await tester.ensureVisible(find.byKey(TimeBlockSheet.endKey));
+        await AppHarness.settle(tester);
+        await tester.tap(find.byKey(TimeBlockSheet.endKey));
+        await AppHarness.settle(tester);
+        final Finder hoursWheel = find.byType(ListWheelScrollView).at(0);
+        final double extent = tester
+            .widget<ListWheelScrollView>(hoursWheel)
+            .itemExtent;
+        await tester.drag(hoursWheel, Offset(0, -extent));
+        await AppHarness.settle(tester);
+        await tester.tap(
+          find.byKey(const Key('btn-velvet-time-picker-confirm')),
+        );
+        await AppHarness.settle(tester);
+        await _tapSave(tester);
+
+        expect(notes.updates, 1);
+        expect(notes.creates, 1, reason: 'an edit never creates a second note');
+        final TimeBlock edited = notes.items.single;
+        expect(edited.id, made.id);
+        expect(edited.description, 'Відпустка');
+        expect(kyivDayOf(edited.startsAt), d1);
+        expect(kyivDayOf(edited.endsAt), d2);
+        expect(toBeauticaTime(edited.endsAt).hour, endHourBefore + 1);
+
+        // ── bands: gone from the old day, on both new days ────────────────
+        await AppHarness.pumpUntilCondition(
+          tester,
+          () => bandOn(today).evaluate().isEmpty,
+          description: 'the old day\'s band to vanish',
+        );
+        await selectWeekDay(tester, d1, settle: AppHarness.settle);
+        await AppHarness.pumpUntilFound(tester, bandOn(d1));
+        await selectWeekDay(tester, d2, settle: AppHarness.settle);
+        await AppHarness.pumpUntilFound(tester, bandOn(d2));
+        expect(bandOn(today), findsNothing);
+
+        // ── delete → confirm ──────────────────────────────────────────────
+        // A multi-day band is day-tall: its centre can sit under the bottom
+        // bar, so tap just inside its top edge.
+        await tester.tapAt(
+          tester.getTopLeft(bandOn(d2)) + const Offset(24, 24),
+        );
+        await AppHarness.settle(tester);
+        await tester.ensureVisible(find.byKey(TimeBlockSheet.deleteKey));
+        await AppHarness.settle(tester);
+        await tester.tap(find.byKey(TimeBlockSheet.deleteKey));
+        await AppHarness.settle(tester);
+        await tester.tap(find.byKey(TimeBlockSheet.deleteConfirmKey));
+        await AppHarness.settle(tester);
+        expect(notes.deletes, 1);
+        expect(notes.items, isEmpty);
+        await AppHarness.pumpUntilCondition(
+          tester,
+          () => bandOn(d2).evaluate().isEmpty,
+          description: 'the band to vanish after delete',
+        );
+        await selectWeekDay(tester, d1, settle: AppHarness.settle);
+        expect(bandOn(d1), findsNothing);
+        expect(bandOn(today), findsNothing);
+      });
+    },
+    timeout: const Timeout(Duration(seconds: 120)),
+  );
+
+  testWidgets(
     'SALON_MASTER: no (+); a note renders and opens read-only (no save, '
     'no delete)',
     (tester) async {
@@ -600,32 +750,7 @@ void main() {
     'it, is drawn in THAT master\'s column and edits with the staff hint',
     (tester) async {
       await mockNetworkImagesFor(() async {
-        final fb =
-            FakeBackend(
-                masterRowId: 'master-row-owner-612',
-                masterSalonId: FakeBackend.kOwnerSalonId,
-                wireOwnRowServices: true,
-                wireOwnRowSchedule: true,
-              )
-              ..currentRole = UserRole.salonOwner
-              ..hasMasterProfile = true;
-        fb.ownRowWeeklySchedule.add(<String, dynamic>{
-          'id': 'own-weekly-1',
-          'validFrom': '2026-01-01',
-          'validTo': null,
-          'days': <Map<String, dynamic>>[
-            for (int dow = 1; dow <= 7; dow++)
-              <String, dynamic>{
-                'dayOfWeek': dow,
-                'intervals': <Map<String, dynamic>>[
-                  <String, dynamic>{'startTime': '09:00', 'endTime': '12:00'},
-                ],
-              },
-          ],
-        });
-        fb
-          ..seedManyBookingsDataset(<Map<String, dynamic>>[])
-          ..ownerMasterRowBookingIds = <String>{};
+        final fb = _ownerRowBackend();
         final notes = _FakeTimeBlocks();
         final GoRouter router = await AppHarness.boot(
           tester,
@@ -724,5 +849,176 @@ void main() {
       });
     },
     timeout: const Timeout(Duration(seconds: 120)),
+  );
+
+  testWidgets(
+    'SCH-79 owner on a salon master\'s «Графік» (staff profile route): (+) → '
+    '«Нотатка» saves a note FOR THAT MASTER (staff hint); the board shows the '
+    'band in that master\'s column; «Графік» itself paints no band',
+    (tester) async {
+      await mockNetworkImagesFor(() async {
+        final fb = FakeBackend()..currentRole = UserRole.salonOwner;
+        final notes = _FakeTimeBlocks();
+        final GoRouter router = await AppHarness.boot(
+          tester,
+          fb,
+          extraOverrides: <Object>[
+            timeBlockRepositoryProvider.overrideWithValue(notes),
+          ],
+        );
+        await AppHarness.loginAs(tester, fb, UserRole.salonOwner);
+        await AppHarness.settle(tester);
+        const String masterId = 'master-aaa';
+
+        // What the staff profile's «Графік» row pushes: route + resolved scope.
+        router.go(
+          RouteNames.salonManageStaffSchedule(
+            FakeBackend.kOwnerSalonId,
+            masterId,
+          ),
+          extra: const ScheduleScope.salonMaster(
+            salonId: FakeBackend.kOwnerSalonId,
+            masterId: masterId,
+          ),
+        );
+        await AppHarness.pumpUntilFound(
+          tester,
+          find.byKey(MasterScheduleScreen.addKey),
+          timeout: const Duration(seconds: 20),
+        );
+        await AppHarness.tapVisible(
+          tester,
+          find.byKey(MasterScheduleScreen.addKey),
+        );
+        await AppHarness.settle(tester);
+        expect(find.byKey(bookingAddChooserBookingKey), findsOneWidget);
+        await tester.tap(find.byKey(bookingAddChooserNoteKey));
+        await AppHarness.settle(tester);
+        final AppLocalizations l10n = AppLocalizations.of(
+          tester.element(find.byKey(TimeBlockSheet.hintKey)),
+        );
+        expect(
+          tester.widget<Text>(find.byKey(TimeBlockSheet.hintKey)).data,
+          l10n.timeBlockHintStaff,
+        );
+        await _typeDescription(tester, 'Навчання');
+        await _tapSave(tester);
+
+        expect(notes.creates, 1);
+        expect(notes.ownerOf[notes.items.single.id], masterId);
+        expect(find.byKey(TimeBlockSheet.saveKey), findsNothing);
+        expect(_anyBand(), findsNothing, reason: '«Графік» paints no notes');
+
+        // The salon board, that master's column.
+        router.go(RouteNames.salonShell(FakeBackend.kOwnerSalonId));
+        await AppHarness.settle(tester);
+        await AppHarness.tapVisible(
+          tester,
+          find.byKey(const Key('salon-nav-tile-1')),
+        );
+        await AppHarness.pumpUntilFound(
+          tester,
+          find.byType(SalonBookingsScreen),
+        );
+        await AppHarness.pumpUntilFound(tester, _anyBoardNote());
+        expect(_anyBoardNote(), findsOneWidget);
+      });
+    },
+    timeout: const Timeout(Duration(seconds: 120)),
+  );
+
+  testWidgets(
+    'SCH-79 owner on the OWN master-mode «Графік» tab: (+) → «Нотатка» saves '
+    'a note for the own row; «Записи» shows the band',
+    (tester) async {
+      await mockNetworkImagesFor(() async {
+        final fb = _ownerRowBackend();
+        final notes = _FakeTimeBlocks();
+        final GoRouter router = await AppHarness.boot(
+          tester,
+          fb,
+          extraOverrides: <Object>[
+            timeBlockRepositoryProvider.overrideWithValue(notes),
+          ],
+        );
+        final DateTime monday = kyivWeekStart(kyivToday(() => kFixedNow));
+        fb.seedEffectiveSchedule(<Map<String, dynamic>>[
+          for (int i = 0; i < 7; i++)
+            FakeBackend.seedEffectiveScheduleDay(kyivAddDays(monday, i)),
+        ]);
+        await AppHarness.loginAs(tester, fb, UserRole.salonOwner);
+        await AppHarness.settle(tester);
+
+        await AppHarness.tapVisible(
+          tester,
+          find.byKey(const Key('salon-nav-tile-4')),
+        );
+        await AppHarness.settle(tester);
+        await AppHarness.tapVisible(
+          tester,
+          find.byKey(const Key('master-nav-tile-2')),
+        );
+        await AppHarness.settle(tester);
+        AppHarness.expectLocation(router, RouteNames.ownerMasterSchedule);
+        await AppHarness.pumpUntilFound(
+          tester,
+          find.byKey(MasterScheduleScreen.addKey),
+        );
+        await AppHarness.tapVisible(
+          tester,
+          find.byKey(MasterScheduleScreen.addKey),
+        );
+        await AppHarness.settle(tester);
+        await tester.tap(find.byKey(bookingAddChooserNoteKey));
+        await AppHarness.settle(tester);
+        await _typeDescription(tester, 'Інвентар');
+        await _tapSave(tester);
+        expect(notes.creates, 1);
+        expect(notes.ownerOf[notes.items.single.id], 'master-row-owner-612');
+
+        await AppHarness.tapVisible(
+          tester,
+          find.byKey(const Key('master-nav-tile-1')),
+        );
+        await AppHarness.settle(tester);
+        AppHarness.expectLocation(router, RouteNames.ownerMasterBookings);
+        await AppHarness.pumpUntilFound(tester, find.byType(WeekTimeGrid));
+        await AppHarness.pumpUntilFound(tester, _anyBand());
+      });
+    },
+    timeout: const Timeout(Duration(seconds: 120)),
+  );
+
+  testWidgets(
+    'SCH-80 a note written by another session shows on «Записи» after the '
+    'app resumes, without a restart',
+    (tester) async {
+      await mockNetworkImagesFor(() async {
+        final fb = FakeBackend()..currentRole = UserRole.independentMaster;
+        final notes = _FakeTimeBlocks();
+        await _openBookings(tester, fb, notes, UserRole.independentMaster);
+        expect(_anyBand(), findsNothing);
+
+        // Another session writes the note straight into the backend.
+        notes.items.add(_seedNote());
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await AppHarness.settle(tester);
+
+        await AppHarness.pumpUntilFound(tester, _anyBand());
+        expect(_anyBand(), findsOneWidget);
+      });
+    },
+    timeout: const Timeout(Duration(seconds: 60)),
   );
 }
