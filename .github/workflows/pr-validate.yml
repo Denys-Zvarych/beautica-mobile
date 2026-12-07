@@ -2096,7 +2096,7 @@ jobs:
           trap 'rc=$?; [ "$rc" -eq 0 ] || echo "Parity ledger status: \`unknown\` (ledger step crashed)" >>"$GITHUB_STEP_SUMMARY"' EXIT
           mkdir -p "$RUNNER_TEMP/parity/host" "$RUNNER_TEMP/parity/emu"
           bash tool/ci/parity_ledger.sh --host "$RUNNER_TEMP/parity/host" --emu "$RUNNER_TEMP/parity/emu" \
-            --repo "$GITHUB_WORKSPACE" --out "$RUNNER_TEMP/parity/ledger.json" --emu-shards 8 --host-shards 2
+            --repo "$GITHUB_WORKSPACE" --out "$RUNNER_TEMP/parity/ledger.json" --emu-shards 9 --host-shards 2
           # Verdict for the dev-only `ci-parity` reporter (never a ci-gate need, never ci-dev-red).
           status="$(jq -r '.status' "$RUNNER_TEMP/parity/ledger.json")"
           echo "status=$status" >>"$GITHUB_OUTPUT"
