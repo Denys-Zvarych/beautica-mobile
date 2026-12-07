@@ -25,9 +25,19 @@ Future<void> tapAddBooking(
     await tester.tap(add);
   }
   await AppHarness.settle(tester);
+  await chooseBookingIfChooserOpen(tester);
+}
+
+/// Taps «Запис» when the add chooser is open (the (+) and, since SCH-74, an
+/// empty-slot tap for note writers); a no-op where the tap went straight to
+/// booking create.
+Future<void> chooseBookingIfChooserOpen(
+  WidgetTester tester, {
+  Future<void> Function(WidgetTester tester)? settle,
+}) async {
   final Finder booking = find.byKey(bookingAddChooserBookingKey);
   if (booking.evaluate().isNotEmpty) {
     await tester.tap(booking);
-    await AppHarness.settle(tester);
+    await (settle ?? AppHarness.settle)(tester);
   }
 }

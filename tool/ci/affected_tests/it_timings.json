@@ -75,6 +75,7 @@
     "integration_test/master_bookings_week_reschedule_return_flow_test.dart": 10,
     "integration_test/master_bookings_week_seeded_create_flow_test.dart": 66,
     "integration_test/master_bookings_working_hours_window_flow_test.dart": 20,
+    "integration_test/master_calendar_notes_flow_test.dart": 45,
     "integration_test/master_create_booking_test.dart": 21,
     "integration_test/master_home_add_services_flow_test.dart": 6,
     "integration_test/master_leave_client_feedback_flow_test.dart": 62,

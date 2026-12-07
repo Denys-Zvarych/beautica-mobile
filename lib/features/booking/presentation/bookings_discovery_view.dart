@@ -2111,24 +2111,40 @@ class _BookingsDiscoveryViewState extends ConsumerState<BookingsDiscoveryView>
     );
   }
 
-  /// Phase 612 — (+): the «Запис» / «Нотатка» chooser for roles that may
-  /// write a note on a week view; every other case opens booking create
-  /// directly, exactly as before.
-  Future<void> _onAddPressed() async {
+  /// Phase 612 — the «Запис» / «Нотатка» chooser, shared by (+) and the
+  /// empty-slot tap (SCH-74). For roles that may write a note on a week view
+  /// it asks; every other case opens booking create directly. [day] +
+  /// [minute] (the tapped slot) seed «Запис» and prefill «Нотатка»; both null
+  /// = (+).
+  Future<void> _openAddChooser({DateTime? day, int? minute}) async {
+    void openBooking() => day != null && minute != null
+        ? _openCreateBookingAt(day, minute)
+        : _openCreateBooking();
     final String? masterId = _notesMasterIdNow();
     if (masterId == null || !ref.read(timeBlockWriteEnabledProvider)) {
-      _openCreateBooking();
+      openBooking();
       return;
     }
     final BookingAddChoice? choice = await showBookingAddChooser(context);
     if (!mounted || choice == null) return;
     switch (choice) {
       case BookingAddChoice.booking:
-        _openCreateBooking();
+        openBooking();
       case BookingAddChoice.note:
-        await showTimeBlockSheet(context, masterId: masterId);
+        await showTimeBlockSheet(
+          context,
+          masterId: masterId,
+          initialDay: day,
+          initialMinute: minute,
+        );
     }
   }
+
+  Future<void> _onAddPressed() => _openAddChooser();
+
+  /// The grid's empty-slot tap (SCH-74).
+  void _onTapEmptySlot(DateTime day, int minute) =>
+      unawaited(_openAddChooser(day: day, minute: minute));
 
   /// Phase 612 — tap on a note band: edit for writers, read-only otherwise.
   Future<void> _openNote(TimeBlock block) async {
@@ -2328,9 +2344,7 @@ class _BookingsDiscoveryViewState extends ConsumerState<BookingsDiscoveryView>
                   showsAllOccupancy:
                       _liveQuery.showsAllOccupancy && !model.week.isTruncated,
                   // Read-only staff get no create affordance at all.
-                  onTapEmpty: widget.canCreateBooking
-                      ? _openCreateBookingAt
-                      : null,
+                  onTapEmpty: widget.canCreateBooking ? _onTapEmptySlot : null,
                 ),
               ),
             ),

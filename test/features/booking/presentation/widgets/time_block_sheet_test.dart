@@ -120,6 +120,8 @@ Future<_FakeRepo> _open(
   _FakeRepo? repo,
   UserRole? role,
   bool routed = false,
+  DateTime? initialDay,
+  int? initialMinute,
 }) async {
   _result = null;
   _closed = false;
@@ -133,6 +135,8 @@ Future<_FakeRepo> _open(
           masterId: 'm1',
           existing: existing,
           readOnly: readOnly,
+          initialDay: initialDay,
+          initialMinute: initialMinute,
         );
         _closed = true;
       },
@@ -228,6 +232,88 @@ void main() {
     expect(repo.saved.single.e, DateTime.utc(2026, 11, 9, 9, 30));
     expect(repo.saved.single.d, 'Відпустка');
     expect(find.byKey(TimeBlockSheet.saveKey), findsNothing, reason: 'closed');
+  });
+
+  testWidgets(
+    'a tapped slot prefills day + start, end = start + 1 h (SCH-74)',
+    (WidgetTester tester) async {
+      final _FakeRepo repo = await _open(
+        tester,
+        initialDay: DateTime(2026, 11, 12),
+        initialMinute: 14 * 60 + 30,
+      );
+      await tester.enterText(
+        find.byKey(TimeBlockSheet.descriptionKey),
+        'Нотатка',
+      );
+      await _tapSave(tester);
+      // future-date-ok: fixed wire instant, never compared to the real clock.
+      expect(repo.saved.single.s, DateTime.utc(2026, 11, 12, 12, 30));
+      // future-date-ok: fixed wire instant, never compared to the real clock.
+      expect(repo.saved.single.e, DateTime.utc(2026, 11, 12, 13, 30));
+    },
+  );
+
+  testWidgets('a tapped late slot clamps the end to 23:55 (SCH-74)', (
+    WidgetTester tester,
+  ) async {
+    final _FakeRepo repo = await _open(
+      tester,
+      initialDay: DateTime(2026, 11, 12),
+      initialMinute: 23 * 60 + 30,
+    );
+    await tester.enterText(
+      find.byKey(TimeBlockSheet.descriptionKey),
+      'Нотатка',
+    );
+    await _tapSave(tester);
+    // future-date-ok: fixed wire instant, never compared to the real clock.
+    expect(repo.saved.single.s, DateTime.utc(2026, 11, 12, 21, 30));
+    // future-date-ok: fixed wire instant, never compared to the real clock.
+    expect(repo.saved.single.e, DateTime.utc(2026, 11, 12, 21, 55));
+  });
+
+  testWidgets('a tapped minute snaps down to the 5-min grid (SCH-74)', (
+    WidgetTester tester,
+  ) async {
+    final _FakeRepo repo = await _open(
+      tester,
+      initialDay: DateTime(2026, 11, 12),
+      initialMinute: 10 * 60 + 7,
+    );
+    await tester.enterText(
+      find.byKey(TimeBlockSheet.descriptionKey),
+      'Нотатка',
+    );
+    await _tapSave(tester);
+    // future-date-ok: fixed wire instant, never compared to the real clock.
+    expect(repo.saved.single.s, DateTime.utc(2026, 11, 12, 8, 5));
+    // future-date-ok: fixed wire instant, never compared to the real clock.
+    expect(repo.saved.single.e, DateTime.utc(2026, 11, 12, 9, 5));
+  });
+
+  testWidgets('a tapped 23:59 keeps end > start, on the grid, same day', (
+    WidgetTester tester,
+  ) async {
+    final _FakeRepo repo = await _open(
+      tester,
+      initialDay: DateTime(2026, 11, 12),
+      initialMinute: 23 * 60 + 59,
+    );
+    await tester.enterText(
+      find.byKey(TimeBlockSheet.descriptionKey),
+      'Нотатка',
+    );
+    await _tapSave(tester);
+    final DateTime s = repo.saved.single.s;
+    final DateTime e = repo.saved.single.e;
+    expect(e.isAfter(s), isTrue);
+    // future-date-ok: fixed wire instants, never compared to the real clock.
+    expect(s, DateTime.utc(2026, 11, 12, 21, 50));
+    // future-date-ok: fixed wire instants, never compared to the real clock.
+    expect(e, DateTime.utc(2026, 11, 12, 21, 55));
+    expect(s.minute % 5, 0);
+    expect(e.minute % 5, 0);
   });
 
   testWidgets('editing seeds the form from the note and sends its id', (

@@ -27,6 +27,7 @@ import 'package:beautica_mobile/features/booking/presentation/widgets/week_time_
 import 'package:beautica_mobile/features/salon/presentation/salon_bookings_screen.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
+import 'package:beautica_mobile/shared/formatters/api_date.dart';
 import 'package:beautica_mobile/shared/time/kyiv_day.dart';
 import 'package:beautica_mobile/shared/time/time_zones.dart';
 import 'package:beautica_mobile/shared/widgets/period_range_picker.dart';
@@ -255,6 +256,88 @@ void main() {
         expect(notes.items, isEmpty);
         expect(find.byKey(TimeBlockSheet.saveKey), findsNothing);
         expect(_anyBand(), findsNothing);
+      });
+    },
+    timeout: const Timeout(Duration(seconds: 60)),
+  );
+
+  testWidgets(
+    'SCH-74 empty slot → chooser → «Нотатка»: sheet prefilled with the tapped '
+    'day, start snapped to the half hour and end +1 h; save puts the band in',
+    (tester) async {
+      await mockNetworkImagesFor(() async {
+        final fb = FakeBackend()..currentRole = UserRole.independentMaster;
+        final notes = _FakeTimeBlocks();
+        await _openBookings(tester, fb, notes, UserRole.independentMaster);
+        final DateTime today = kyivToday(() => kFixedNow);
+        final int dayIndex = kyivDaysBetween(kyivWeekStart(today), today);
+
+        await tapEmptyGridAt(
+          tester,
+          dayIndex: dayIndex,
+          hour: 16,
+          minute: 43,
+          settle: AppHarness.settle,
+          pickBooking: false,
+        );
+        expect(find.byKey(bookingAddChooserBookingKey), findsOneWidget);
+        expect(find.byKey(bookingAddChooserNoteKey), findsOneWidget);
+        await tester.tap(find.byKey(bookingAddChooserNoteKey));
+        await AppHarness.settle(tester);
+        expect(find.byKey(TimeBlockSheet.saveKey), findsOneWidget);
+
+        await _typeDescription(tester, 'Обід');
+        await _tapSave(tester);
+
+        expect(notes.creates, 1);
+        final TimeBlock made = notes.items.single;
+        expect(kyivDayOf(made.startsAt), today, reason: 'the tapped day');
+        final DateTime s = toBeauticaTime(made.startsAt);
+        final DateTime e = toBeauticaTime(made.endsAt);
+        expect((s.hour, s.minute), (16, 30), reason: 'tap 16:43 → 16:30');
+        expect((e.hour, e.minute), (17, 30), reason: 'end = start + 1 h');
+        await AppHarness.pumpUntilFound(tester, _anyBand());
+        expect(_anyBand(), findsOneWidget);
+      });
+    },
+    timeout: const Timeout(Duration(seconds: 60)),
+  );
+
+  testWidgets(
+    'SCH-74 empty slot → chooser → «Запис»: booking create opens seeded with '
+    'the tapped slot (`at`), no note written',
+    (tester) async {
+      await mockNetworkImagesFor(() async {
+        final fb = FakeBackend()..currentRole = UserRole.independentMaster;
+        final notes = _FakeTimeBlocks();
+        final GoRouter router = await _openBookings(
+          tester,
+          fb,
+          notes,
+          UserRole.independentMaster,
+        );
+        final DateTime today = kyivToday(() => kFixedNow);
+        final int dayIndex = kyivDaysBetween(kyivWeekStart(today), today);
+
+        await tapEmptyGridAt(
+          tester,
+          dayIndex: dayIndex,
+          hour: 16,
+          minute: 43,
+          settle: AppHarness.settle,
+          pickBooking: false,
+        );
+        expect(find.byKey(bookingAddChooserNoteKey), findsOneWidget);
+        await tester.tap(find.byKey(bookingAddChooserBookingKey));
+        await AppHarness.settle(tester);
+
+        expect(find.byKey(TimeBlockSheet.saveKey), findsNothing);
+        expect(
+          AppHarness.nestedPushLocation(router),
+          endsWith('?at=${toApiDate(today)}T16:30'),
+          reason: 'the create chain is seeded with the tapped slot',
+        );
+        expect(notes.creates, 0);
       });
     },
     timeout: const Timeout(Duration(seconds: 60)),

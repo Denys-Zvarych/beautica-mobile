@@ -48,6 +48,9 @@ const String _tag = 'feature.booking.time_block_sheet';
 /// Minute step of the from / to wheel.
 const int _kMinuteStep = 5;
 
+/// 23:55 — the latest minute on the wheel's grid, so the latest same-day end.
+const int _kLastEndMinute = 24 * 60 - _kMinuteStep;
+
 /// Opens the note sheet. [existing] null = create. [readOnly] = view only
 /// (no save, no delete). Resolves `true` when a note was saved or deleted.
 Future<bool?> showTimeBlockSheet(
@@ -55,6 +58,8 @@ Future<bool?> showTimeBlockSheet(
   required String masterId,
   TimeBlock? existing,
   bool readOnly = false,
+  DateTime? initialDay,
+  int? initialMinute,
 }) {
   return showVelvetSheet<bool>(
     context,
@@ -63,6 +68,8 @@ Future<bool?> showTimeBlockSheet(
       masterId: masterId,
       existing: existing,
       readOnly: readOnly,
+      initialDay: initialDay,
+      initialMinute: initialMinute,
     ),
   );
 }
@@ -73,11 +80,18 @@ class TimeBlockSheet extends ConsumerStatefulWidget {
     required this.masterId,
     this.existing,
     this.readOnly = false,
+    this.initialDay,
+    this.initialMinute,
   });
 
   final String masterId;
   final TimeBlock? existing;
   final bool readOnly;
+
+  /// Create-mode prefill from a tapped empty grid slot (SCH-74): the Kyiv day
+  /// and the start minute of day. Both null = «next half hour today».
+  final DateTime? initialDay;
+  final int? initialMinute;
 
   static const Key descriptionKey = Key('time-block-description');
   static const Key hintKey = Key('time-block-hint');
@@ -124,13 +138,31 @@ class _TimeBlockSheetState extends ConsumerState<TimeBlockSheet> {
       _description = TextEditingController();
       final DateTime now = ref.read(clockProvider)();
       final DateTime local = toBeauticaTime(now);
-      // Next half hour, kept inside the day so «+1 год» never wraps.
-      final int startMin = (((local.hour * 60 + local.minute) ~/ 30 + 1) * 30)
-          .clamp(0, 22 * 60);
-      _startDay = kyivDayOf(now);
+      final DateTime? tappedDay = widget.initialDay;
+      final int? tappedMinute = widget.initialMinute;
+      final int startMin;
+      final int endMin;
+      if (tappedDay != null && tappedMinute != null) {
+        // Tapped slot (SCH-74): start snapped DOWN to the wheel step, end =
+        // start + 1 h, both on the grid, same day, end > start always.
+        startMin = (tappedMinute ~/ _kMinuteStep * _kMinuteStep).clamp(
+          0,
+          _kLastEndMinute - _kMinuteStep,
+        );
+        endMin = (startMin + 60).clamp(0, _kLastEndMinute);
+        _startDay = tappedDay;
+      } else {
+        // Next half hour, kept inside the day so «+1 год» never wraps.
+        startMin = (((local.hour * 60 + local.minute) ~/ 30 + 1) * 30).clamp(
+          0,
+          22 * 60,
+        );
+        endMin = startMin + 60;
+        _startDay = kyivDayOf(now);
+      }
       _endDay = _startDay;
       _start = TimeOfDay(hour: startMin ~/ 60, minute: startMin % 60);
-      _end = TimeOfDay(hour: (startMin + 60) ~/ 60, minute: startMin % 60);
+      _end = TimeOfDay(hour: endMin ~/ 60, minute: endMin % 60);
     }
   }
 

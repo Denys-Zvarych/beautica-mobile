@@ -545,6 +545,45 @@ void main() {
       expect(find.byKey(_createMarker), findsNothing);
     });
 
+    testWidgets('SCH-74 writer: an empty Wed 14:40 tap opens the chooser, '
+        'and «Запис» pushes create seeded with the tapped slot', (
+      WidgetTester tester,
+    ) async {
+      await pump(tester, extraOverrides: notesOverrides(write: true));
+      await tapEmptyGridAt(
+        tester,
+        dayIndex: 2,
+        hour: 14,
+        minute: 40,
+        pickBooking: false,
+      );
+      expect(find.byKey(bookingAddChooserNoteKey), findsOneWidget);
+      expect(find.byKey(_createMarker), findsNothing);
+      await tester.tap(find.byKey(bookingAddChooserBookingKey));
+      await tester.pumpAndSettle();
+      expect(find.byKey(_createMarker), findsOne);
+      expect(createAts.single, endsWith('T14:30'));
+    });
+
+    // MUTATION: dropped the `timeBlockWriteEnabledProvider` guard in
+    // `_openAddChooser` -> the chooser opened with the flag off. Restored.
+    testWidgets('SCH-74 flag off / non-writer: an empty-slot tap goes straight '
+        'to booking create, no chooser', (WidgetTester tester) async {
+      await pump(tester, extraOverrides: notesOverrides(write: false));
+      await tapEmptyGridAt(
+        tester,
+        dayIndex: 2,
+        hour: 14,
+        minute: 40,
+        pickBooking: false,
+      );
+      expect(find.byKey(bookingAddChooserBookingKey), findsNothing);
+      expect(find.byKey(bookingAddChooserNoteKey), findsNothing);
+      expect(find.byKey(TimeBlockSheet.saveKey), findsNothing);
+      expect(find.byKey(_createMarker), findsOne);
+      expect(createAts.single, endsWith('T14:30'));
+    });
+
     testWidgets('a note draws a band; tapping it opens the edit sheet', (
       WidgetTester tester,
     ) async {

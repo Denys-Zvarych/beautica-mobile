@@ -659,6 +659,17 @@ void main() {
           ..salonBoardBookings = <Map<String, dynamic>>[];
 
         final GoRouter router = await AppHarness.boot(tester, fb);
+        // Phase 612 — one master note on the board's day. Seeded after boot
+        // (the tz database is primed there); seeded for master-aaa ONLY
+        // (column 0) — every other roster master answers `[]`.
+        fb.seedTimeBlocks('master-aaa', <Map<String, dynamic>>[
+          <String, dynamic>{
+            'id': 'board-note-1',
+            'startsAt': _atKyivHour(10, 0).toIso8601String(),
+            'endsAt': _atKyivHour(11, 0).toIso8601String(),
+            'description': 'Лікар',
+          },
+        ]);
         await AppHarness.loginAs(tester, fb, UserRole.salonOwner);
         await AppHarness.pumpUntilFound(
           tester,
@@ -693,6 +704,25 @@ void main() {
           findsOneWidget,
         );
         expect(find.byType(BookingsTimelineGrid), findsOneWidget);
+
+        // The board's per-master notes read lands and draws the seeded note
+        // as a band in the roster master's column (index 0).
+        final Finder note = find.byKey(
+          const ValueKey<String>('timeline-note-0-board-note-1'),
+        );
+        await AppHarness.pumpUntilFound(tester, note);
+        expect(note, findsOneWidget);
+        // SCH-75: the note stays in its own master's column — exactly one
+        // band on the board, none in any other roster master's column.
+        expect(
+          find.byWidgetPredicate(
+            (Widget w) =>
+                w.key is ValueKey<String> &&
+                (w.key! as ValueKey<String>).value.startsWith('timeline-note-'),
+          ),
+          findsOneWidget,
+        );
+        await AppHarness.settle(tester);
       });
     },
   );
@@ -810,6 +840,10 @@ void main() {
           find.byKey(const ValueKey<String>('timeline-card-board-midday')),
           findsOneWidget,
         );
+
+        // The board's per-master notes read is still in flight here; let it
+        // land so no timer outlives the test.
+        await AppHarness.settle(tester);
       });
     },
   );
