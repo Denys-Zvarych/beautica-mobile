@@ -17,6 +17,9 @@ import 'package:beautica_mobile/features/master/presentation/master_profile_scre
 import 'package:beautica_mobile/features/salon/presentation/salon_management_profile_screen.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
+import 'package:beautica_mobile/shared/feedback/photo_upload_pill.dart';
+import 'package:beautica_mobile/shared/feedback/velvet_snack.dart'
+    show VelvetSnackVariant;
 import 'package:beautica_mobile/shared/widgets/portfolio_rail.dart';
 import 'package:beautica_mobile/core/media/beautica_image.dart';
 import 'package:flutter/material.dart';
@@ -88,6 +91,8 @@ Future<GoRouter> pfBootAs(
   UserRole role, {
   FixtureAvatarGateway? gateway,
 }) async {
+  // Phase 617 — a gallery batch reports on the app-level pill (no snack), so
+  // every portfolio flow mounts the pill host as `BeauticaApp` does.
   // Phase 613 — «Галерея» is a multi-pick; the fixture returns ONE photo
   // by default, so each gallery tap below adds exactly one photo.
   gateway ??= FixtureAvatarGateway();
@@ -96,6 +101,7 @@ Future<GoRouter> pfBootAs(
   final GoRouter router = await AppHarness.boot(
     tester,
     fb,
+    mountUploadPill: true,
     extraOverrides: <Object>[
       imagePickGatewayProvider.overrideWithValue(gateway),
       mediaPickServiceProvider.overrideWithValue(
@@ -237,3 +243,36 @@ Future<void> pfDeleteVia(
 /// [first] is laid out left of [second] on the rail.
 void pfExpectLeftOf(WidgetTester tester, Finder first, Finder second) =>
     expect(tester.getTopLeft(first).dx, lessThan(tester.getTopLeft(second).dx));
+
+// ── Phase 617 — the background upload pill (MED-49) ───────────────────────
+
+/// The pill itself (by key), on screen.
+Finder pfPill() => find.byKey(PhotoUploadPill.pillKey);
+
+/// The pill showing [text] (the copy comes from l10n, never re-typed).
+Finder pfPillWith(String text) =>
+    find.descendant(of: pfPill(), matching: find.text(text));
+
+Future<void> pfWaitPill(WidgetTester tester, String text) =>
+    AppHarness.pumpUntilFound(
+      tester,
+      pfPillWith(text),
+      timeout: const Duration(seconds: 20),
+    );
+
+/// The pill has left (a result auto-dismisses after 3 s / 5 s).
+Future<void> pfWaitPillGone(WidgetTester tester) => AppHarness.pumpUntilGone(
+  tester,
+  pfPill(),
+  timeout: const Duration(seconds: 20),
+);
+
+/// The pill shows a RESULT of [variant] (error vs warning differ by variant,
+/// not by text).
+void pfExpectPillVariant(VelvetSnackVariant variant) => expect(
+  find.byWidgetPredicate(
+    (Widget w) => w is PhotoUploadPill && w.progress.result?.variant == variant,
+  ),
+  findsOneWidget,
+  reason: 'the pill shows a $variant result',
+);

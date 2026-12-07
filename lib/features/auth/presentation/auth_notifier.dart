@@ -40,6 +40,7 @@ import '../../../core/errors/auth_rejection.dart';
 import '../../../core/errors/failures.dart';
 import '../../../core/media/beautica_image.dart';
 import '../../../core/media/pick/media_pick_service.dart';
+import '../../../core/media/portfolio/photo_upload_progress.dart';
 import '../../../core/push/push_session_hooks.dart';
 import '../../../core/security/screen_protection.dart';
 import '../../../core/state/settled_value.dart';
@@ -1600,6 +1601,24 @@ class AuthNotifier extends _$AuthNotifier {
     // without reaching the final state flip (see the finally block's comment)
     // — it does not otherwise change this method's existing control flow.
     _logoutInFlight = true;
+    // Phase 617 (MED-50) — stop a running portfolio upload NOW (the in-flight
+    // request is cancelled, the rest never starts, the pill hides), not after
+    // the up-to-8 s push + server logout below. Plain method call, no
+    // `ref.invalidate`; `portfolioUploadAbortsProvider` watches nothing, so
+    // this adds no cycle (the progress notifier itself watches auth).
+    try {
+      ref.read(portfolioUploadAbortsProvider).abortAll();
+    } on Object catch (e) {
+      // Best effort: nothing may stop the wipe below (M5).
+      if (kDebugMode) {
+        log(
+          'Portfolio upload abort on logout failed (tolerated): '
+          '${e.runtimeType}',
+          name: 'auth',
+          level: 900,
+        );
+      }
+    }
     final bool forced = _forcedLogout;
     // Tracks whether `deleteAll()` below actually completed — the `finally`
     // gates the flag reset on THIS, not on `state`. See the `finally`'s

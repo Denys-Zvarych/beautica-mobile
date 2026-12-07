@@ -70,6 +70,7 @@
 // never for tapping. Violations re-introduce the flake source the 17.1 suite
 // removed. See app_harness.dart for the detailed policy note.
 
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:beautica_mobile/core/config/app_check_config.dart';
@@ -15376,6 +15377,21 @@ final class FakeBackend {
   /// Every portfolio upload request URI (salon or master, any status).
   final List<Uri> portfolioUploadUris = <Uri>[];
 
+  /// Phase 617 QA — when true, every portfolio upload POST is RECORDED on
+  /// arrival (in [portfolioUploadUris]) but its answer is parked until
+  /// [releasePortfolioUpload]. Default off: existing flows are unchanged.
+  bool holdPortfolioUploads = false;
+  final List<Completer<void>> _portfolioHeld = <Completer<void>>[];
+
+  /// Parked portfolio POSTs not yet answered.
+  int get heldPortfolioUploads => _portfolioHeld.length;
+
+  /// Answers the OLDEST parked portfolio POST (no-op when none).
+  void releasePortfolioUpload() {
+    if (_portfolioHeld.isEmpty) return;
+    _portfolioHeld.removeAt(0).complete();
+  }
+
   /// The multipart part NAMES of every portfolio upload, one list per
   /// request (must be exactly `['file']`).
   final List<List<String>> portfolioUploadPartNames = <List<String>>[];
@@ -15587,9 +15603,9 @@ final class FakeBackend {
     ) {
       _adapter.onRoute(
         path,
-        (server) => server.replyCallback(
+        (server) => server.replyCallbackAsync(
           fail ?? 201,
-          (RequestOptions options) {
+          (RequestOptions options) async {
             portfolioUploadUris.add(options.uri);
             _advancePortfolioFailNth();
             final Object? body = options.data;
@@ -15609,6 +15625,13 @@ final class FakeBackend {
                   ? body.files.first.value.contentType?.mimeType
                   : null,
             );
+            // Phase 617 QA — parks the answer until the test releases it
+            // (deterministic "mid-batch": no wall-clock delay).
+            if (holdPortfolioUploads) {
+              final Completer<void> gate = Completer<void>();
+              _portfolioHeld.add(gate);
+              await gate.future;
+            }
             if (fail != null) {
               return <String, dynamic>{
                 'success': false,

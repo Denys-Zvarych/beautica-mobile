@@ -7,7 +7,7 @@
 //
 // Cases (rule -> test):
 //   1. MED-33/MED-35  — pick 3: no crop, 3 sequential POSTs, 3 tiles land in
-//      order, ONE summary snack; the add tile sits 24 dp from the left edge
+//      order, ONE summary on the pill (no snack); the add tile sits 24 dp from the left edge
 //      (Part D).
 //   2. MED-34         — 28 stored + 5 picked: the picker limit is 2, only 2
 //      are uploaded, the limit message shows, the rail reads 30/30.
@@ -34,6 +34,7 @@ import 'package:beautica_mobile/core/media/upload/upload_failure.dart'
     show kPortfolioMaxPhotos;
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
+import 'package:beautica_mobile/features/booking/presentation/master_bookings_screen.dart';
 import 'package:beautica_mobile/features/master/presentation/master_profile_screen.dart';
 import 'package:beautica_mobile/features/master/presentation/salon_master_profile_screen.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
@@ -49,6 +50,8 @@ import '../test/helpers/fake_media_cache.dart';
 import '../test/helpers/overflow_guard.dart';
 import 'support/app_harness.dart';
 import 'support/fixture_avatar_gateway.dart';
+import 'support/portfolio_flow_support.dart'
+    show pfExpectPillVariant, pfPill, pfPillWith, pfWaitPill, pfWaitPillGone;
 
 const String _ownerSalon = FakeBackend.kOwnerSalonId;
 const String _masterRow = 'master-aaa';
@@ -94,6 +97,7 @@ void main() {
     final GoRouter router = await AppHarness.boot(
       tester,
       fb,
+      mountUploadPill: true,
       extraOverrides: <Object>[
         imagePickGatewayProvider.overrideWithValue(gateway),
         mediaPickServiceProvider.overrideWithValue(
@@ -185,7 +189,8 @@ void main() {
   }
 
   testWidgets('MED-33/35: picking 3 from the gallery skips the crop, sends 3 '
-      'sequential POSTs and lands 3 tiles in order with ONE summary snack; '
+      'sequential POSTs and lands 3 tiles in order with ONE summary on the '
+      'pill (no snack); '
       'the add tile sits 24 dp from the left edge', (tester) async {
     final FakeBackend fb = independentMaster();
     final FixtureAvatarGateway gateway = FixtureAvatarGateway()
@@ -202,8 +207,15 @@ void main() {
     expectCount(tester, 0);
 
     await tapAddThenGallery(tester);
-    await waitSnack(tester, l10n(tester).portfolioPhotosAdded(3));
+    await pfWaitPill(tester, l10n(tester).portfolioPhotosAdded(3));
     await AppHarness.pumpUntilGone(tester, _pendingTile());
+    expect(
+      find.byType(VelvetSnack),
+      findsNothing,
+      reason:
+          'the pill is the '
+          'only batch message (MED-49)',
+    );
 
     expect(fb.portfolioUploadUris.map((Uri u) => u.path), <String>[
       _masterWritePath,
@@ -239,14 +251,11 @@ void main() {
     expectCount(tester, 28);
 
     await tapAddThenGallery(tester);
-    await waitSnack(
+    await pfWaitPill(
       tester,
       l10n(tester).uploadErrorPortfolioLimit(kPortfolioMaxPhotos),
     );
-    expectSnackVariant(
-      l10n(tester).uploadErrorPortfolioLimit(kPortfolioMaxPhotos),
-      VelvetSnackVariant.warning,
-    );
+    pfExpectPillVariant(VelvetSnackVariant.warning);
     await AppHarness.pumpUntilGone(tester, _pendingTile());
 
     expect(gateway.lastLimit, 2, reason: '30 - 28 stored - 0 pending');
@@ -272,7 +281,7 @@ void main() {
     expect(find.byType(SalonMasterProfileScreen), findsOneWidget);
 
     await tapAddThenGallery(tester);
-    await waitSnack(tester, l10n(tester).portfolioPhotosAdded(2));
+    await pfWaitPill(tester, l10n(tester).portfolioPhotosAdded(2));
     await AppHarness.pumpUntilGone(tester, _pendingTile());
 
     expect(fb.portfolioUploadUris.map((Uri u) => u.path), <String>[
@@ -359,14 +368,11 @@ void main() {
     );
     fb.failPortfolioUploads(409, code: 'PORTFOLIO_LIMIT_REACHED');
 
-    await waitSnack(
+    await pfWaitPill(
       tester,
       l10n(tester).uploadErrorPortfolioLimit(kPortfolioMaxPhotos),
     );
-    expectSnackVariant(
-      l10n(tester).uploadErrorPortfolioLimit(kPortfolioMaxPhotos),
-      VelvetSnackVariant.error,
-    );
+    pfExpectPillVariant(VelvetSnackVariant.error);
     await AppHarness.pumpUntilGone(tester, _pendingTile());
 
     expect(fb.portfolioUploadUris, hasLength(2), reason: 'queue stopped');
@@ -378,7 +384,7 @@ void main() {
 
   testWidgets('MED-35: a 500 on the 2nd of 3 POSTs keeps a failed tile with '
       'retry, the 3rd still uploads and ONE «Не вдалося додати фото: 1 з 3» '
-      'error snack shows; retry then lands the photo', (tester) async {
+      'error pill shows; retry then lands the photo', (tester) async {
     final FakeBackend fb = independentMaster();
     fb.failNthPortfolioUpload(2);
     final FixtureAvatarGateway gateway = FixtureAvatarGateway()
@@ -388,8 +394,8 @@ void main() {
 
     await tapAddThenGallery(tester);
     final String summary = l10n(tester).portfolioPhotosAddFailed(1, 3);
-    await waitSnack(tester, summary);
-    expectSnackVariant(summary, VelvetSnackVariant.error);
+    await pfWaitPill(tester, summary);
+    pfExpectPillVariant(VelvetSnackVariant.error);
     final Finder failedRetry = find.descendant(
       of: _pendingTile(),
       matching: find.byKey(const Key('upload-retry')),
@@ -401,11 +407,7 @@ void main() {
     expect(failedRetry, findsOneWidget, reason: 'only the 2nd failed');
     expectCount(tester, 3); // 2 stored + the failed tile
 
-    await AppHarness.pumpUntilGone(
-      tester,
-      find.text(summary),
-      timeout: const Duration(seconds: 20),
-    );
+    await pfWaitPillGone(tester);
 
     await AppHarness.tapVisible(tester, failedRetry);
     await AppHarness.pumpUntilGone(tester, _pendingTile());
@@ -415,7 +417,7 @@ void main() {
   }, timeout: const Timeout(Duration(seconds: 120)));
 
   testWidgets('MED-D07: a SALON_OWNER multi-picks 2 photos on «Про салон» — '
-      'both POST to the salon path, no crop, success snack', (tester) async {
+      'both POST to the salon path, no crop, success pill', (tester) async {
     final FakeBackend fb = FakeBackend(wirePortfolio: true)
       ..currentRole = UserRole.salonOwner;
     final FixtureAvatarGateway gateway = FixtureAvatarGateway()
@@ -434,7 +436,7 @@ void main() {
     );
 
     await tapAddThenGallery(tester);
-    await waitSnack(tester, l10n(tester).portfolioPhotosAdded(2));
+    await pfWaitPill(tester, l10n(tester).portfolioPhotosAdded(2));
     await AppHarness.pumpUntilGone(tester, _pendingTile());
 
     expect(fb.portfolioUploadUris.map((Uri u) => u.path), <String>[
@@ -462,7 +464,7 @@ void main() {
     await openOwnMasterProfile(tester);
 
     await tapAddThenGallery(tester);
-    await waitSnack(tester, l10n(tester).portfolioPhotoAdded);
+    await pfWaitPill(tester, l10n(tester).portfolioPhotoAdded);
     await AppHarness.pumpUntilGone(tester, _pendingTile());
     expect(gateway.cropCalls, 0, reason: 'portfolio: no crop');
 
@@ -484,6 +486,190 @@ void main() {
     expect(fb.mediaAvatarUploadCalls, 1);
     expect(fb.portfolioUploadUris, hasLength(1));
   }, timeout: const Timeout(Duration(seconds: 120)));
+
+  // ── Phase 617 — the batch keeps going in the background (MED-48..50) ──────
+  //
+  // `holdPortfolioUploads` parks each POST on the fake server until the test
+  // releases it, so "mid-batch" is a state, not a wall-clock race. Only the
+  // pill's keyed widget and l10n copy are asserted; no animation timing.
+
+  /// POST [n] of [total] reached the server and is parked; the pill shows
+  /// «Завантаження n з total…» — then it is released.
+  Future<void> releaseNext(
+    WidgetTester tester,
+    FakeBackend fb,
+    int n,
+    int total,
+  ) async {
+    await AppHarness.pumpUntilCondition(
+      tester,
+      () => fb.heldPortfolioUploads == 1,
+      description: 'POST #$n parked on the fake server',
+    );
+    expect(fb.portfolioUploadUris, hasLength(n));
+    await pfWaitPill(tester, l10n(tester).photoUploadPillProgress(n, total));
+    fb.releasePortfolioUpload();
+  }
+
+  Future<void> goToBookingsTab(WidgetTester tester) async {
+    await AppHarness.tapVisible(
+      tester,
+      find.byKey(const Key('master-nav-tile-1')),
+    );
+    await AppHarness.pumpUntilFound(tester, find.byType(MasterBookingsScreen));
+    await AppHarness.settle(tester);
+    expect(
+      find.byType(MasterProfileScreen),
+      findsNothing,
+      reason: 'the profile (the only listener) is gone',
+    );
+  }
+
+  testWidgets('MED-48/49: leaving the profile mid-batch keeps uploading — the '
+      'pill counts 1..5 over another screen, shows «Додано фото: 5», then '
+      'auto-dismisses; the rail holds 5 photos, no pending tile, no snack', (
+    tester,
+  ) async {
+    final FakeBackend fb = independentMaster()..holdPortfolioUploads = true;
+    final FixtureAvatarGateway gateway = FixtureAvatarGateway()
+      ..multiPickCount = 5;
+    final GoRouter router = await bootAs(
+      tester,
+      fb,
+      UserRole.independentMaster,
+      gateway,
+    );
+    await openOwnMasterProfile(tester);
+
+    await tapAddThenGallery(tester);
+    await AppHarness.pumpUntilCondition(
+      tester,
+      () => fb.heldPortfolioUploads == 1,
+      description: 'the first portfolio POST parked',
+    );
+    await pfWaitPill(tester, l10n(tester).photoUploadPillProgress(1, 5));
+
+    // A tab tap while the pill is up works (non-modal), and the pill stays.
+    await goToBookingsTab(tester);
+    expect(
+      pfPillWith(l10n(tester).photoUploadPillProgress(1, 5)),
+      findsOneWidget,
+      reason: 'the pill follows the user to another screen',
+    );
+
+    fb.releasePortfolioUpload();
+    for (int n = 2; n <= 5; n++) {
+      await releaseNext(tester, fb, n, 5);
+    }
+    await pfWaitPill(tester, l10n(tester).portfolioPhotosAdded(5));
+    pfExpectPillVariant(VelvetSnackVariant.success);
+    expect(find.byType(MasterBookingsScreen), findsOneWidget);
+    await pfWaitPillGone(tester);
+
+    router.go(RouteNames.masterProfile);
+    await openOwnMasterProfile(tester);
+    await scrollTo(tester, find.byType(PortfolioRail).first);
+    expect(fb.portfolioUploadUris, hasLength(5));
+    expect(fb.masterPortfolioRows, hasLength(5));
+    expectCount(tester, 5);
+    expect(_pendingTile(), findsNothing, reason: 'all stored, none pending');
+    expect(find.byType(VelvetSnack), findsNothing, reason: 'no batch snack');
+  }, timeout: const Timeout(Duration(seconds: 150)));
+
+  testWidgets('MED-48/35: a 500 on the 2nd of 5 POSTs while the user is on '
+      'another screen — the pill reads «Не вдалося додати фото: 1 з 5» and the '
+      'failed tile with retry is on the rail on return', (tester) async {
+    final FakeBackend fb = independentMaster()
+      ..holdPortfolioUploads = true
+      ..failNthPortfolioUpload(2);
+    final FixtureAvatarGateway gateway = FixtureAvatarGateway()
+      ..multiPickCount = 5;
+    final GoRouter router = await bootAs(
+      tester,
+      fb,
+      UserRole.independentMaster,
+      gateway,
+    );
+    await openOwnMasterProfile(tester);
+
+    await tapAddThenGallery(tester);
+    await AppHarness.pumpUntilCondition(
+      tester,
+      () => fb.heldPortfolioUploads == 1,
+      description: 'the first portfolio POST parked',
+    );
+    await goToBookingsTab(tester);
+    fb.releasePortfolioUpload();
+    for (int n = 2; n <= 5; n++) {
+      await releaseNext(tester, fb, n, 5);
+    }
+
+    final String summary = l10n(tester).portfolioPhotosAddFailed(1, 5);
+    await pfWaitPill(tester, summary);
+    pfExpectPillVariant(VelvetSnackVariant.error);
+    await pfWaitPillGone(tester);
+
+    router.go(RouteNames.masterProfile);
+    await openOwnMasterProfile(tester);
+    await scrollTo(tester, find.byType(PortfolioRail).first);
+    final Finder failedRetry = find.descendant(
+      of: _pendingTile(),
+      matching: find.byKey(const Key('upload-retry')),
+    );
+    await AppHarness.pumpUntilFound(tester, failedRetry);
+    expect(failedRetry, findsOneWidget, reason: 'only the 2nd failed');
+    expect(fb.masterPortfolioRows, hasLength(4));
+    expectCount(tester, 5); // 4 stored + the failed tile
+  }, timeout: const Timeout(Duration(seconds: 150)));
+
+  testWidgets('MED-50: logout mid-batch (after 2 of 5) hides the pill with no '
+      'result and sends no further POST; logging back in leaves nothing '
+      'pending', (tester) async {
+    final FakeBackend fb = independentMaster()..holdPortfolioUploads = true;
+    final FixtureAvatarGateway gateway = FixtureAvatarGateway()
+      ..multiPickCount = 5;
+    await bootAs(tester, fb, UserRole.independentMaster, gateway);
+    await openOwnMasterProfile(tester);
+
+    await tapAddThenGallery(tester);
+    await AppHarness.pumpUntilCondition(
+      tester,
+      () => fb.heldPortfolioUploads == 1,
+      description: 'the first portfolio POST parked',
+    );
+    await goToBookingsTab(tester);
+    fb.releasePortfolioUpload();
+    await AppHarness.pumpUntilCondition(
+      tester,
+      () => fb.heldPortfolioUploads == 1 && fb.portfolioUploadUris.length == 2,
+      description: 'POST #2 parked (1 of 5 done)',
+    );
+    await pfWaitPill(tester, l10n(tester).photoUploadPillProgress(2, 5));
+    final AppLocalizations t = l10n(tester);
+
+    await container(tester).read(authProvider.notifier).logout();
+    await AppHarness.pumpUntilFound(
+      tester,
+      find.byKey(const ValueKey<String>('login_email')),
+    );
+    // Settled end state: the pill's 200 ms exit fade may still be running.
+    await AppHarness.pumpUntilGone(tester, pfPill());
+
+    // The parked POST #2 is answered late; the queue must NOT go on.
+    fb.releasePortfolioUpload();
+    await AppHarness.loginAs(tester, fb, UserRole.independentMaster);
+    await AppHarness.settle(tester);
+    await openOwnMasterProfile(tester);
+    expect(
+      fb.portfolioUploadUris,
+      hasLength(2),
+      reason: 'no POST after the logout',
+    );
+    expect(pfPill(), findsNothing, reason: 'no result is ever shown');
+    expect(find.text(t.portfolioPhotosAdded(5)), findsNothing);
+    expect(find.text(t.portfolioPhotosAddFailed(4, 5)), findsNothing);
+    expect(_pendingTile(), findsNothing, reason: 'nothing pending after login');
+  }, timeout: const Timeout(Duration(seconds: 150)));
 }
 
 ProviderContainer container(WidgetTester t) =>

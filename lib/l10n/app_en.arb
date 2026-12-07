@@ -7196,6 +7196,18 @@
       "total": { "type": "int" }
     }
   },
+  "photoUploadPillProgress": "Uploading {current} of {total}…",
+  "@photoUploadPillProgress": {
+    "description": "Phase 617 (MED-49) — top pill text while a portfolio gallery batch uploads in the background.",
+    "placeholders": {
+      "current": { "type": "int" },
+      "total": { "type": "int" }
+    }
+  },
+  "photoUploadPillSemantics": "Uploading photos",
+  "@photoUploadPillSemantics": {
+    "description": "Phase 617 (D7) — screen-reader label of the background photo-upload pill; its value is the progress text."
+  },
   "portfolioPhotoDeleted": "Photo deleted",
   "@portfolioPhotoDeleted": {
     "description": "Phase 405 (9.10, D5) — success snack after a portfolio photo delete."

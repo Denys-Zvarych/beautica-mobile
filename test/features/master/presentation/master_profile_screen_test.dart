@@ -79,6 +79,7 @@ import 'package:beautica_mobile/features/services/domain/service_category_option
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:go_router/go_router.dart';
+import 'package:beautica_mobile/shared/feedback/photo_upload_pill.dart';
 import 'package:beautica_mobile/shared/feedback/velvet_snack.dart';
 import 'package:beautica_mobile/shared/widgets/error_state.dart';
 import 'package:beautica_mobile/shared/widgets/portfolio_photo_viewer.dart';
@@ -4149,7 +4150,12 @@ void main() {
 
     Future<void> pumpOwn(WidgetTester tester) async {
       await tester.pumpApp(
-        const MasterProfileScreen(),
+        // Phase 617: the gallery batch summary is the top pill's job; the app
+        // mounts its host in `main.dart`'s builder, the test here.
+        const Stack(
+          fit: StackFit.expand,
+          children: <Widget>[MasterProfileScreen(), PhotoUploadPillHost()],
+        ),
         overrides: <Object>[
           ..._buildOverrides(
             masterState: const AsyncData<Master>(_stubMaster),
@@ -4205,6 +4211,34 @@ void main() {
       await tester.tap(find.byKey(const Key('image-source-gallery')));
       await realTurnsUntil(tester, () => media.uploaded.isNotEmpty);
       await tester.pump();
+    }
+
+    /// Phase 617 — waits for the pill to show the gallery batch RESULT
+    /// [text], checks its variant and that no batch snack was shown.
+    Future<void> awaitPillResult(
+      WidgetTester tester,
+      String text,
+      VelvetSnackVariant variant,
+    ) async {
+      await realTurnsUntil(tester, () => find.text(text).evaluate().isNotEmpty);
+      await tester.pump(const Duration(milliseconds: 250)); // fade in
+      expect(find.byType(VelvetSnack), findsNothing, reason: 'the pill');
+      expect(
+        tester
+            .widget<PhotoUploadPill>(find.byType(PhotoUploadPill))
+            .progress
+            .result
+            ?.variant,
+        variant,
+      );
+    }
+
+    /// Plays the pill's dwell + fade-out so no timer outlives the test
+    /// (explicit `pump(Duration)`: `pumpAndSettle` never fires a Timer).
+    Future<void> drainPill(WidgetTester tester) async {
+      await tester.pump(kPhotoUploadPillProblemDwell);
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump(const Duration(milliseconds: 300));
     }
 
     Future<void> awaitSnack(WidgetTester tester) async {
@@ -4271,15 +4305,15 @@ void main() {
     }
 
     testWidgets('Q5 — a failed add keeps a failed tile with retry + the '
-        'failure snack', (tester) async {
+        'failure pill', (tester) async {
       await pumpOwn(tester);
       await startUpload(tester);
       media.result.completeError(const UploadNetworkFailure());
-      await awaitSnack(tester);
-      // Phase 613 — a gallery batch ends in ONE summary snack.
-      expectVelvetSnack(
+      // Phase 613 — a gallery batch ends in ONE summary (617: on the pill).
+      await awaitPillResult(
+        tester,
         l10n.portfolioPhotosAddFailed(1, 1),
-        variant: VelvetSnackVariant.error,
+        VelvetSnackVariant.error,
       );
       expect(find.byType(UploadFailedOverlay), findsOneWidget);
       expect(find.byKey(const Key('upload-retry')), findsOneWidget);
@@ -4288,21 +4322,21 @@ void main() {
         findsOneWidget,
         reason: 'the failed upload still counts toward the cap',
       );
-      await pumpPastVelvetSnack(tester);
+      await drainPill(tester);
     });
 
-    testWidgets('Q5 — a server 409 limit → the limit ERROR snack (MED-39)', (
+    testWidgets('Q5 — a server 409 limit → the limit ERROR pill (MED-39)', (
       tester,
     ) async {
       await pumpOwn(tester);
       await startUpload(tester);
       media.result.completeError(const PortfolioLimitReachedFailure());
-      await awaitSnack(tester);
-      expectVelvetSnack(
+      await awaitPillResult(
+        tester,
         l10n.uploadErrorPortfolioLimit(kPortfolioMaxPhotos),
-        variant: VelvetSnackVariant.error,
+        VelvetSnackVariant.error,
       );
-      await pumpPastVelvetSnack(tester);
+      await drainPill(tester);
     });
 
     testWidgets('MED-39 — at 30 photos the add tile shows; a tap opens no '
@@ -4357,20 +4391,20 @@ void main() {
     });
 
     testWidgets('Q1 — an upload that lands while «Послуги» is open (the rail '
-        'is unmounted) still shows «Фото додано»', (tester) async {
+        'is unmounted) still shows «Фото додано» on the pill', (tester) async {
       await pumpOwn(tester);
       await startUpload(tester);
       await switchTab(tester, 1);
       expect(find.byType(PortfolioRail), findsNothing);
 
       media.result.complete(fresh);
-      await awaitSnack(tester);
-      expect(find.byType(PortfolioRail), findsNothing, reason: 'still away');
-      expectVelvetSnack(
+      await awaitPillResult(
+        tester,
         l10n.portfolioPhotoAdded,
-        variant: VelvetSnackVariant.success,
+        VelvetSnackVariant.success,
       );
-      await pumpPastVelvetSnack(tester);
+      expect(find.byType(PortfolioRail), findsNothing, reason: 'still away');
+      await drainPill(tester);
     });
 
     testWidgets('delete: badge → confirm → request for the OWN portfolio → '

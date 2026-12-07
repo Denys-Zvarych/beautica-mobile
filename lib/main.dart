@@ -26,6 +26,7 @@ import 'features/notifications/presentation/unread_notifications_notifier.dart';
 import 'features/services/presentation/category_icon_urls_provider.dart';
 import 'l10n/app_localizations.dart';
 import 'routing/app_router.dart';
+import 'shared/feedback/photo_upload_pill.dart';
 import 'shared/widgets/release_error_box.dart';
 import 'shared/time/time_zones.dart';
 
@@ -309,7 +310,17 @@ class BeauticaApp extends ConsumerWidget {
             // output (never a route: router tree, authRedirect and the
             // routing ledger stay untouched). Inert until the verdict says
             // the build is below the backend minimum.
-            child: UpdateGateOverlay(child: child ?? const SizedBox.shrink()),
+            //
+            // Phase 617 (MED-49) — the background photo-upload pill rides
+            // above the router (and above sheets / dialogs), non-modal, and
+            // hides itself while the gate is up.
+            child: Stack(
+              fit: StackFit.expand,
+              children: <Widget>[
+                UpdateGateOverlay(child: child ?? const SizedBox.shrink()),
+                const PhotoUploadPillHost(),
+              ],
+            ),
           ),
         );
       },
