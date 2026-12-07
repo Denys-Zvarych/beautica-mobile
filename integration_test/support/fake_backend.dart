@@ -15420,6 +15420,41 @@ final class FakeBackend {
     _wirePortfolioUploads();
   }
 
+  int? _portfolioFailNth;
+  int _portfolioFailNthStatus = 500;
+  int _portfolioPostSeen = 0;
+
+  /// Phase 613 QA — makes ONLY the [nth] (1-based, counted from this call)
+  /// portfolio upload POST answer [status], every other one succeeding. Default
+  /// off, so existing flows are unchanged. A `replyCallback` status is fixed
+  /// at wiring time, so the route table is re-registered from inside the
+  /// request BEFORE the [nth] one (and again right after it).
+  void failNthPortfolioUpload(int nth, {int status = 500}) {
+    _portfolioFailNth = nth;
+    _portfolioFailNthStatus = status;
+    _portfolioPostSeen = 0;
+    if (nth == 1) {
+      _portfolioFailStatus = status;
+      _wirePortfolioUploads();
+    }
+  }
+
+  /// Advances the [failNthPortfolioUpload] counter for one upload request and
+  /// re-wires the routes so the NEXT request gets the right status.
+  void _advancePortfolioFailNth() {
+    final int? nth = _portfolioFailNth;
+    if (nth == null) return;
+    _portfolioPostSeen++;
+    if (_portfolioPostSeen == nth - 1) {
+      _portfolioFailStatus = _portfolioFailNthStatus;
+      _wirePortfolioUploads();
+    } else if (_portfolioPostSeen == nth) {
+      _portfolioFailNth = null;
+      _portfolioFailStatus = null;
+      _wirePortfolioUploads();
+    }
+  }
+
   Map<String, dynamic> _portfolioPage(List<Map<String, dynamic>> rows) =>
       _ok(<String, dynamic>{
         'content': rows,
@@ -15556,6 +15591,7 @@ final class FakeBackend {
           fail ?? 201,
           (RequestOptions options) {
             portfolioUploadUris.add(options.uri);
+            _advancePortfolioFailNth();
             final Object? body = options.data;
             portfolioUploadPartNames.add(
               body is FormData

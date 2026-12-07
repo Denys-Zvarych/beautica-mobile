@@ -24,6 +24,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:beautica_mobile/features/master/presentation/widgets/own_portfolio_rail.dart';
 import 'package:beautica_mobile/shared/widgets/portfolio_rail.dart';
 import '../../../helpers/fakes/fake_media_upload_repository.dart';
 import '../../../helpers/fakes/fake_salon_repository.dart';
@@ -32,6 +33,8 @@ import 'package:beautica_mobile/core/media/pick/media_pick_service.dart';
 import 'package:beautica_mobile/core/media/upload/avatar_upload_controller.dart';
 import 'package:beautica_mobile/core/media/portfolio/portfolio_owner.dart';
 import 'package:beautica_mobile/core/media/portfolio/portfolio_photo.dart';
+import 'package:beautica_mobile/core/media/upload/upload_failure.dart'
+    show kPortfolioMaxPhotos;
 import 'package:beautica_mobile/core/media/upload/media_upload_repository.dart';
 import 'package:beautica_mobile/core/media/upload/upload_task.dart';
 import 'package:beautica_mobile/core/storage/secure_storage_provider.dart';
@@ -79,6 +82,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/media/pick/scripted_pick_gateway.dart';
 import '../../../helpers/avatar_badge_geometry.dart';
 import '../../../helpers/fakes/fake_secure_storage.dart';
+import '../../../helpers/velvet_snack_matchers.dart';
 import '../../../helpers/pump_app.dart';
 import '../../../helpers/scratch_dir.dart';
 
@@ -1308,36 +1312,87 @@ void main() {
 
   _avatarUploadNoReloadTests();
 
-  // Phase 404 (9.9) — CONTEXT ISOLATION (locked rule: "salon photos only
-  // related to the salon, not owner or admin or masters"; O4: no personal
-  // portfolio for owner/admin). This surface must never request ANY
-  // portfolio endpoint — salon or master — and must render no rail.
+  // Phase 613 (Part C, MED-10 / MED-38) — a SALON_MASTER keeps a personal
+  // portfolio: «Про майстра» shows the editable own rail (owner =
+  // `PortfolioOwner.masterSelf(master.id)`). The master's own list is read;
+  // the SALON portfolio is never requested here.
+  Future<FakeMediaUploadRepository> pumpPortfolio(
+    WidgetTester tester, {
+    required List<PortfolioPhoto> photos,
+  }) async {
+    final FakeMediaUploadRepository media = FakeMediaUploadRepository(
+      masterPortfolio: photos,
+    );
+    final FakeSalonRepository salons = FakeSalonRepository(
+      salon: const Salon(id: 'isolation-salon', name: 'Салон'),
+    );
+    tester.view.physicalSize = const Size(800, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpApp(
+      const SalonMasterProfileScreen(),
+      overrides: <Object>[
+        ..._overrides((_master, _services, _salon)),
+        mediaUploadRepositoryProvider.overrideWithValue(media),
+        salonRepositoryProvider.overrideWithValue(salons),
+        secureStorageProvider.overrideWithValue(FakeSecureStorage()),
+      ],
+    );
+    await tester.pumpAndSettle();
+    expect(salons.salonPortfolioReads, isEmpty, reason: 'MED-38');
+    return media;
+  }
+
   testWidgets(
-    'context isolation: the salon master own profile requests no portfolio and '
-    'renders no PortfolioRail (phase 404)',
+    'phase 613: the «Про майстра» tab shows the OWN portfolio rail with the '
+    'add tile, owned by masterSelf(master.id)',
     (tester) async {
-      final FakeMediaUploadRepository media = FakeMediaUploadRepository();
-      final FakeSalonRepository salons = FakeSalonRepository(
-        salon: const Salon(id: 'isolation-salon', name: 'Салон'),
-      );
-      tester.view.physicalSize = const Size(800, 2400);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      await tester.pumpApp(
-        const SalonMasterProfileScreen(),
-        overrides: <Object>[
-          ..._overrides((_master, _services, _salon)),
-          mediaUploadRepositoryProvider.overrideWithValue(media),
-          salonRepositoryProvider.overrideWithValue(salons),
+      final FakeMediaUploadRepository media = await pumpPortfolio(
+        tester,
+        photos: const <PortfolioPhoto>[
+          PortfolioPhoto(id: 'sm1', url: 'https://media.test/sm1.webp'),
         ],
       );
-      await tester.pumpAndSettle();
+      expect(find.byType(PortfolioRail), findsOneWidget);
+      expect(find.byKey(const Key('portfolio-add-tile')), findsOneWidget);
+      expect(media.masterPortfolioReads, <String>[_master.id]);
+      final OwnPortfolioRail rail = tester.widget<OwnPortfolioRail>(
+        find.byType(OwnPortfolioRail),
+      );
+      expect(rail.masterId, _master.id);
+      expect(
+        ownPortfolioOwner(rail.masterId),
+        PortfolioOwner.masterSelf(_master.id),
+      );
+    },
+  );
 
-      expect(media.masterPortfolioReads, isEmpty);
-      expect(salons.salonPortfolioReads, isEmpty);
-      expect(find.byType(PortfolioRail), findsNothing);
-      expect(find.byType(PortfolioTile), findsNothing);
+  testWidgets(
+    'phase 613 (MED-39): at 30 photos the add tile shows; a tap opens no sheet '
+    'and shows the limit error',
+    (tester) async {
+      await pumpPortfolio(
+        tester,
+        photos: <PortfolioPhoto>[
+          for (int i = 0; i < kPortfolioMaxPhotos; i++)
+            PortfolioPhoto(id: 'c$i', url: 'https://media.test/c$i.webp'),
+        ],
+      );
+      final Finder add = find.byKey(const Key('portfolio-add-tile'));
+      expect(add, findsOneWidget);
+      await tester.ensureVisible(add);
+      await tester.pumpAndSettle();
+      await tester.tap(add);
+      final Finder limitError = find.text(
+        lookupAppLocalizations(
+          const Locale('uk'),
+        ).uploadErrorPortfolioLimit(kPortfolioMaxPhotos),
+      );
+      await tester.pumpUntilFound(limitError);
+      expect(find.byKey(const Key('image-source-gallery')), findsNothing);
+      expect(limitError, findsOneWidget);
+      await pumpPastVelvetSnack(tester);
     },
   );
 }

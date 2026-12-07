@@ -106,6 +106,34 @@ abstract class PendingPortfolioUpload with _$PendingPortfolioUpload {
       'progress: $progress, failure: ${failure.runtimeType})';
 }
 
+/// Phase 613 — the outcome of one [PortfolioEditController.addFromGallery]
+/// batch; the actions layer turns it into ONE summary snack.
+final class PortfolioBatchResult {
+  const PortfolioBatchResult({
+    this.added = 0,
+    this.failed = 0,
+    this.total = 0,
+    this.truncated = false,
+    this.stop,
+  });
+
+  /// Photos uploaded and now part of the stored list.
+  final int added;
+
+  /// Upload failures plus photos skipped by a failed compress.
+  final int failed;
+
+  /// The picked count after truncation to the free slots.
+  final int total;
+
+  /// More photos were picked than free slots (MED-34).
+  final bool truncated;
+
+  /// Why the queue stopped early: [PortfolioLimitReachedFailure] (409),
+  /// [UploadForbiddenFailure] (403), or a pick failure. `null` = ran through.
+  final UploadFailure? stop;
+}
+
 /// Dependencies resolved while the ref is still guaranteed alive.
 final class _Deps {
   const _Deps({
@@ -175,6 +203,10 @@ class PortfolioEditController extends _$PortfolioEditController {
   /// flight.
   bool get canAdd => !_picking && !_uploading;
 
+  /// Phase 613 — a pick (and, for the gallery, its compress pass) is running:
+  /// no tile exists yet, so a host shows its add tile busy meanwhile.
+  bool get isPicking => _picking;
+
   bool _alive(int gen) => !_disposed && gen == _gen;
 
   _Deps _deps() => _Deps(
@@ -188,13 +220,20 @@ class PortfolioEditController extends _$PortfolioEditController {
   /// fetch; 0 when nothing is cached) PLUS every pending entry still in the
   /// list (a failed upload not yet discarded will land on retry), so a user
   /// can't queue past the cap. The server's 409 stays authoritative.
-  bool _atCap() {
+  bool _atCap() => _freeSlots() <= 0;
+
+  /// How many more photos fit: the cap minus the cached stored count minus
+  /// every pending entry (same counting as the cap pre-check).
+  int _freeSlots() {
     final provider = portfolioProvider(owner);
     final int stored = ref.exists(provider)
         ? (ref.read(provider).value?.length ?? 0)
         : 0;
-    return stored + state.length >= kPortfolioMaxPhotos;
+    return kPortfolioMaxPhotos - stored - state.length;
   }
+
+  /// Phase 613 (MED-39): the portfolio is full (stored + pending == cap).
+  bool get isFull => _atCap();
 
   /// Picks from [source], crops to [MediaKind.portfolio], uploads.
   ///
@@ -237,6 +276,101 @@ class PortfolioEditController extends _$PortfolioEditController {
       return const AvatarChangeCancelled();
     }
     return _upload(picked, deps, gen, 'p${_seq++}');
+  }
+
+  /// Phase 613 — gallery multi-pick (MED-33..35): picks up to [_freeSlots]
+  /// photos with NO crop, shows every one as a pending tile at once, then
+  /// uploads them one at a time in pick order. A failed photo keeps its failed
+  /// tile and the queue goes on; a 409 / 403 / cancel stops it and drops the
+  /// unsent tiles and files. No `PendingPickStore.begin`: a lost multi-pick is
+  /// drained, not resumed (MED-E08). [add] stays the camera's single pick.
+  Future<PortfolioBatchResult> addFromGallery() async {
+    final int gen = _gen;
+    final _Deps deps = _deps();
+    await _recoveryProbe?.future;
+    if (!_alive(gen) || !canAdd) return const PortfolioBatchResult();
+    if (_atCap()) {
+      return const PortfolioBatchResult(stop: PortfolioLimitReachedFailure());
+    }
+    _picking = true;
+    final PickManyResult picked;
+    try {
+      picked = await deps.pick.pickMany(
+        MediaKind.portfolio,
+        limit: _freeSlots(),
+      );
+    } on UploadFailure catch (f) {
+      return f is UploadCancelledFailure
+          ? const PortfolioBatchResult()
+          : PortfolioBatchResult(failed: 1, total: 1, stop: f);
+    } on Object {
+      // pickMany already removed its scratch files; report it like any other
+      // pick failure so the actions layer shows a snack, not an unhandled
+      // async error.
+      return const PortfolioBatchResult(
+        failed: 1,
+        total: 1,
+        stop: UploadUnknownFailure(),
+      );
+    } finally {
+      _picking = false;
+    }
+    if (!_alive(gen)) {
+      for (final PickedImage image in picked.images) {
+        await deps.pick.discard(image);
+      }
+      return const PortfolioBatchResult();
+    }
+    final int total = picked.images.length + picked.skipped;
+    // All tiles at once (pending, progress 0), registered for cleanup.
+    final List<String> ids = <String>[];
+    for (final PickedImage image in picked.images) {
+      final String id = 'p${_seq++}';
+      ids.add(id);
+      _files[id] = image;
+      _put(gen, PendingPortfolioUpload(id: id, file: image.file));
+    }
+    var added = 0;
+    var failed = picked.skipped;
+    var done = 0;
+    UploadFailure? stop;
+    for (; done < ids.length; done++) {
+      if (!_alive(gen)) break;
+      final AvatarChangeResult r = await _upload(
+        picked.images[done],
+        deps,
+        gen,
+        ids[done],
+      );
+      if (r is AvatarChangeSucceeded) {
+        added++;
+      } else if (r is AvatarChangeFailed) {
+        final UploadFailure f = r.failure;
+        if (f is PortfolioLimitReachedFailure || f is UploadForbiddenFailure) {
+          stop = f;
+          done++;
+          break;
+        }
+        failed++;
+      } else {
+        // Cancelled (dispose / sign-out): stop quietly.
+        done++;
+        break;
+      }
+    }
+    // Drop the not-yet-sent entries and their files.
+    for (var i = done; i < ids.length; i++) {
+      _files.remove(ids[i]);
+      _remove(gen, ids[i]);
+      await deps.pick.discard(picked.images[i]);
+    }
+    return PortfolioBatchResult(
+      added: added,
+      failed: failed,
+      total: total,
+      truncated: picked.truncated,
+      stop: stop,
+    );
   }
 
   /// Re-sends the failed upload [id] — the same photo, no picker.
@@ -371,11 +505,13 @@ class PortfolioEditController extends _$PortfolioEditController {
       _prependStored(gen, photo);
       return const AvatarChangeSucceeded();
     } on UploadFailure catch (f) {
-      // A 403 (the role changed mid-session) keeps NO failed tile: its retry
-      // could only 403 again (405 audit S3) — the entry and file are dropped
-      // like a cancel; the caller shows the snack and re-reads the list.
+      // A 403 (the role changed mid-session) or a 409 (the cap) keeps NO
+      // failed tile: a retry could only fail again (405 audit S3; MED-E05) —
+      // the entry and file are dropped like a cancel; the caller shows the
+      // snack (and re-reads the list on 403).
       if (f is! UploadCancelledFailure &&
           f is! UploadForbiddenFailure &&
+          f is! PortfolioLimitReachedFailure &&
           _alive(gen)) {
         keepFile = true;
         _put(

@@ -4138,7 +4138,8 @@ void main() {
     setUp(() {
       scratch = Directory.systemTemp.createTempSync('master_portfolio_scr');
       outside = Directory.systemTemp.createTempSync('master_portfolio_out');
-      gw = ScriptedPickGateway(scratch: scratch, outside: outside);
+      gw = ScriptedPickGateway(scratch: scratch, outside: outside)
+        ..multiPickCount = 1;
       media = _ScriptedPortfolioMedia(photos);
     });
     tearDown(() {
@@ -4275,8 +4276,9 @@ void main() {
       await startUpload(tester);
       media.result.completeError(const UploadNetworkFailure());
       await awaitSnack(tester);
+      // Phase 613 — a gallery batch ends in ONE summary snack.
       expectVelvetSnack(
-        const UploadNetworkFailure().message(l10n),
+        l10n.portfolioPhotosAddFailed(1, 1),
         variant: VelvetSnackVariant.error,
       );
       expect(find.byType(UploadFailedOverlay), findsOneWidget);
@@ -4289,7 +4291,7 @@ void main() {
       await pumpPastVelvetSnack(tester);
     });
 
-    testWidgets('Q5 — a server 409 limit → the limit warning snack', (
+    testWidgets('Q5 — a server 409 limit → the limit ERROR snack (MED-39)', (
       tester,
     ) async {
       await pumpOwn(tester);
@@ -4298,7 +4300,31 @@ void main() {
       await awaitSnack(tester);
       expectVelvetSnack(
         l10n.uploadErrorPortfolioLimit(kPortfolioMaxPhotos),
-        variant: VelvetSnackVariant.warning,
+        variant: VelvetSnackVariant.error,
+      );
+      await pumpPastVelvetSnack(tester);
+    });
+
+    testWidgets('MED-39 — at 30 photos the add tile shows; a tap opens no '
+        'sheet and shows the limit error', (tester) async {
+      media = _ScriptedPortfolioMedia(<PortfolioPhoto>[
+        for (int i = 0; i < kPortfolioMaxPhotos; i++)
+          PortfolioPhoto(id: 'c$i', url: 'https://media.test/c$i.webp'),
+      ]);
+      await pumpOwn(tester);
+      final Finder add = find.byKey(const Key('portfolio-add-tile'));
+      expect(add, findsOneWidget);
+      await tester.ensureVisible(add);
+      await tester.pumpAndSettle();
+      await tester.tap(add);
+      await tester.pump();
+      await awaitSnack(tester);
+      expect(find.byKey(const Key('image-source-gallery')), findsNothing);
+      expect(gw.lastMultiLimit, isNull);
+      expect(media.uploaded, isEmpty);
+      expectVelvetSnack(
+        l10n.uploadErrorPortfolioLimit(kPortfolioMaxPhotos),
+        variant: VelvetSnackVariant.error,
       );
       await pumpPastVelvetSnack(tester);
     });

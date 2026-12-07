@@ -227,7 +227,7 @@ void main() {
     expect(pending(o).single.isUploading, isFalse);
   }
 
-  test('add: picks a SQUARE portfolio crop, uploads to THIS owner, shows '
+  test('add: compresses (no crop) to 1600, uploads to THIS owner, shows '
       'progress; success drops the entry, deletes the file and puts the '
       'returned photo FIRST in the stored portfolio', () async {
     await loadStored(_salonA);
@@ -235,9 +235,11 @@ void main() {
     final Future<AvatarChangeResult> f = c.add(MediaPickSource.gallery);
     await until(() => uploads.uploaded.isNotEmpty);
 
-    expect(gw.cropSpecs.single.aspectX, 1);
-    expect(gw.cropSpecs.single.aspectY, 1);
-    expect(gw.cropSpecs.single.circle, isFalse);
+    expect(
+      gw.cropSpecs,
+      isEmpty,
+      reason: 'phase 613: portfolio is not cropped',
+    );
     expect(gw.compressDims.single, (1600, 1600));
     expect(uploads.uploaded.single.$1, _salonA);
     final File file = uploads.uploaded.single.$2;
@@ -392,8 +394,8 @@ void main() {
     expect(failed.file.existsSync(), isFalse);
   });
 
-  test('a server 409 limit surfaces as PortfolioLimitReachedFailure on the '
-      'entry and the result', () async {
+  test('a server 409 limit (MED-E05) surfaces on the result and keeps NO '
+      'failed tile: entry and file dropped, nothing to retry', () async {
     final PortfolioEditController c = ctrl(_salonA);
     final Future<AvatarChangeResult> f = c.add(MediaPickSource.gallery);
     await until(() => uploads.uploaded.isNotEmpty);
@@ -403,10 +405,8 @@ void main() {
       (r as AvatarChangeFailed).failure,
       isA<PortfolioLimitReachedFailure>(),
     );
-    expect(
-      pending(_salonA).single.failure,
-      isA<PortfolioLimitReachedFailure>(),
-    );
+    expect(pending(_salonA), isEmpty);
+    expect(uploads.uploaded, hasLength(1), reason: 'no retry request');
   });
 
   test(
@@ -732,6 +732,223 @@ void main() {
       gw.lost = 'x';
       expect(await ctrl(_salonA).recoverLost(), isA<AvatarChangeCancelled>());
       expect(uploads.uploaded, isEmpty);
+    });
+  });
+
+  group('Phase 613 — isFull', () {
+    List<PortfolioPhoto> stored(int n) => List<PortfolioPhoto>.generate(
+      n,
+      (int i) => PortfolioPhoto(id: 'p$i', url: 'https://m.test/$i.jpg'),
+    );
+
+    test('true at 30 stored', () async {
+      uploads.masterPhotos = stored(kPortfolioMaxPhotos);
+      await loadStored(_master);
+      expect(ctrl(_master).isFull, isTrue);
+    });
+
+    test('true at 29 stored + 1 failed pending', () async {
+      uploads.masterPhotos = stored(kPortfolioMaxPhotos - 1);
+      await loadStored(_master);
+      await leaveOneFailed(_master);
+      expect(ctrl(_master).isFull, isTrue);
+    });
+
+    test('false at 29', () async {
+      uploads.masterPhotos = stored(kPortfolioMaxPhotos - 1);
+      await loadStored(_master);
+      expect(ctrl(_master).isFull, isFalse);
+    });
+  });
+
+  group('Phase 613 — addFromGallery', () {
+    Future<void> completeNext(int index, [PortfolioPhoto? photo]) async {
+      await until(() => uploads.uploaded.length > index);
+      uploads.results[index].complete(photo ?? _fresh);
+    }
+
+    test('all N pending tiles appear before the first upload completes; one '
+        'upload in flight, in pick order', () async {
+      gw.multiPickCount = 3;
+      final Future<PortfolioBatchResult> f = ctrl(_salonA).addFromGallery();
+      await until(() => uploads.uploaded.isNotEmpty);
+      expect(pending(_salonA), hasLength(3));
+      expect(pending(_salonA).every((p) => p.isUploading), isTrue);
+      expect(uploads.uploaded, hasLength(1), reason: 'one at a time');
+      expect(ctrl(_salonA).canAdd, isFalse);
+
+      await completeNext(0);
+      await until(() => uploads.uploaded.length == 2);
+      expect(pending(_salonA), hasLength(2));
+      await completeNext(1);
+      await completeNext(2);
+      final PortfolioBatchResult r = await f;
+
+      expect(r.added, 3);
+      expect(r.failed, 0);
+      expect(r.total, 3);
+      expect(r.truncated, isFalse);
+      expect(r.stop, isNull);
+      expect(pending(_salonA), isEmpty);
+      expect(gw.cropSpecs, isEmpty);
+      expect(
+        <String>[
+          for (final (PortfolioOwner, File) u in uploads.uploaded) u.$2.path,
+        ],
+        <String>[for (final CompressCall c in gw.compressCalls) c.target],
+      );
+    });
+
+    test(
+      'a failure keeps its failed tile and the next photo continues',
+      () async {
+        gw.multiPickCount = 3;
+        final Future<PortfolioBatchResult> f = ctrl(_salonA).addFromGallery();
+        await until(() => uploads.uploaded.isNotEmpty);
+        uploads.results[0].completeError(const UploadNetworkFailure());
+        await completeNext(1);
+        await completeNext(2);
+        final PortfolioBatchResult r = await f;
+        expect(r.added, 2);
+        expect(r.failed, 1);
+        expect(r.total, 3);
+        expect(pending(_salonA).single.isUploading, isFalse);
+      },
+    );
+
+    test('409 stops the queue and drops the unsent tiles and files', () async {
+      gw.multiPickCount = 3;
+      final Future<PortfolioBatchResult> f = ctrl(_salonA).addFromGallery();
+      await completeNext(0);
+      await until(() => uploads.uploaded.length == 2);
+      final List<PendingPortfolioUpload> before = pending(_salonA);
+      final File unsent = before.last.file;
+      uploads.results[1].completeError(const PortfolioLimitReachedFailure());
+      final PortfolioBatchResult r = await f;
+      expect(r.stop, isA<PortfolioLimitReachedFailure>());
+      expect(r.failed, 0, reason: 'a limit stop is not a failed photo');
+      expect(r.added, 1);
+      expect(uploads.uploaded, hasLength(2));
+      expect(pending(_salonA), isEmpty, reason: 'the 409 tile is dropped too');
+      expect(unsent.existsSync(), isFalse);
+    });
+
+    test('403 stops the queue and drops everything', () async {
+      gw.multiPickCount = 3;
+      final Future<PortfolioBatchResult> f = ctrl(_salonA).addFromGallery();
+      await until(() => uploads.uploaded.isNotEmpty);
+      final List<File> files = <File>[
+        for (final PendingPortfolioUpload p in pending(_salonA)) p.file,
+      ];
+      uploads.results[0].completeError(const UploadForbiddenFailure());
+      final PortfolioBatchResult r = await f;
+      expect(r.stop, isA<UploadForbiddenFailure>());
+      expect(pending(_salonA), isEmpty);
+      for (final File file in files) {
+        expect(file.existsSync(), isFalse);
+      }
+    });
+
+    test(
+      'limit == free slots (stored + pending counted); extras truncated',
+      () async {
+        uploads.masterPhotos = List<PortfolioPhoto>.generate(
+          kPortfolioMaxPhotos - 3,
+          (int i) => PortfolioPhoto(id: 'p$i', url: 'https://m.test/$i.jpg'),
+        );
+        await loadStored(_master);
+        await leaveOneFailed(_master);
+        gw.multiPickCount = 5;
+        final Future<PortfolioBatchResult> f = ctrl(_master).addFromGallery();
+        await completeNext(1);
+        await completeNext(2);
+        final PortfolioBatchResult r = await f;
+        expect(gw.lastMultiLimit, 2);
+        expect(r.truncated, isTrue);
+        expect(r.total, 2);
+        expect(r.added, 2);
+      },
+    );
+
+    test('at the cap no picker opens', () async {
+      uploads.masterPhotos = List<PortfolioPhoto>.generate(
+        kPortfolioMaxPhotos,
+        (int i) => PortfolioPhoto(id: 'p$i', url: 'https://m.test/$i.jpg'),
+      );
+      await loadStored(_master);
+      gw.multiPickCount = 2;
+      final PortfolioBatchResult r = await ctrl(_master).addFromGallery();
+      expect(r.stop, isA<PortfolioLimitReachedFailure>());
+      expect(gw.lastMultiLimit, isNull);
+      expect(uploads.uploaded, isEmpty);
+    });
+
+    test('no PendingPickStore.begin for the gallery batch', () async {
+      gw.multiPickCount = 2;
+      final Future<PortfolioBatchResult> f = ctrl(_salonA).addFromGallery();
+      await until(() => uploads.uploaded.isNotEmpty);
+      expect(await PendingPickStore(storage).read(), isNull);
+      await completeNext(0);
+      await completeNext(1);
+      await f;
+      expect(await PendingPickStore(storage).read(), isNull);
+    });
+
+    test('cancel (empty pick) is a quiet empty result', () async {
+      gw.cancelPick = true;
+      final PortfolioBatchResult r = await ctrl(_salonA).addFromGallery();
+      expect(r.total, 0);
+      expect(r.stop, isNull);
+      expect(pending(_salonA), isEmpty);
+    });
+
+    test('a non-UploadFailure pick error becomes a stop result, no throw, '
+        'and the controller can pick again', () async {
+      gw.throwOnMulti = StateError('boom');
+      final PortfolioBatchResult r = await ctrl(_salonA).addFromGallery();
+      expect(r.stop, isA<UploadUnknownFailure>());
+      expect(r.failed, 1);
+      expect(r.total, 1);
+      expect(pending(_salonA), isEmpty);
+      expect(ctrl(_salonA).isPicking, isFalse);
+      expect(ctrl(_salonA).canAdd, isTrue);
+    });
+
+    test('isPicking is true while the picker runs', () async {
+      gw.holdPick = Completer<void>();
+      gw.multiPickCount = 1;
+      final Future<PortfolioBatchResult> f = ctrl(_salonA).addFromGallery();
+      await until(() => ctrl(_salonA).isPicking);
+      gw.holdPick!.complete();
+      await completeNext(0);
+      await f;
+      expect(ctrl(_salonA).isPicking, isFalse);
+    });
+
+    test('dispose mid-queue deletes the queued files', () async {
+      final ProviderSubscription<List<PendingPortfolioUpload>> sub = container
+          .listen(portfolioEditControllerProvider(_salonA), (_, _) {});
+      gw.multiPickCount = 3;
+      final Future<PortfolioBatchResult> f = container
+          .read(portfolioEditControllerProvider(_salonA).notifier)
+          .addFromGallery();
+      await until(() => uploads.uploaded.isNotEmpty);
+      final List<File> files = <File>[
+        for (final PendingPortfolioUpload p in pending(_salonA)) p.file,
+      ];
+      sub.close();
+      await f;
+      await until(() => files.every((File x) => !x.existsSync()));
+    });
+
+    test('camera add is unchanged: single pick, no multi picker', () async {
+      final Future<AvatarChangeResult> f = ctrl(
+        _salonA,
+      ).add(MediaPickSource.camera);
+      await completeNext(0);
+      expect(await f, isA<AvatarChangeSucceeded>());
+      expect(gw.pickSources, <MediaPickSource>[MediaPickSource.camera]);
+      expect(gw.lastMultiLimit, isNull);
     });
   });
 }

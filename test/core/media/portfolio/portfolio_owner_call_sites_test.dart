@@ -61,7 +61,10 @@ const Map<String, int> _salonSites = <String, int>{
 /// `public_master_profile_screen_test.dart`) and
 /// `integration_test/portfolio_render_flow_test.dart`.
 const Map<String, int> _masterSites = <String, int>{
-  'lib/features/master/presentation/master_profile_screen.dart': 1,
+  // Phase 613 — the ONE own-profile construction (`ownPortfolioOwner`),
+  // shared by `MasterProfileScreen` and `SalonMasterProfileScreen` through the
+  // promoted `OwnPortfolioRail`.
+  'lib/features/master/presentation/widgets/own_portfolio_rail.dart': 1,
   // 2 = the `isIndependent` read-only rail + the pull-to-refresh key in
   // `_refreshAll`, which only `ref.refresh`es the entry when
   // `ref.exists(...)` (i.e. the gated rail already built it) — so it cannot
@@ -155,6 +158,10 @@ const Set<String> _portfolioWriteAllowed = <String>{
   // Phase 405 — the independent master's OWN profile (masterSelf, gated on
   // MasterType.independentMaster).
   'lib/features/master/presentation/master_profile_screen.dart',
+  // Phase 613 — the promoted own rail (declares the editor flows' wiring) and
+  // the salon master's OWN profile (keeps the write controller alive).
+  'lib/features/master/presentation/widgets/own_portfolio_rail.dart',
+  'lib/features/master/presentation/salon_master_profile_screen.dart',
   // Phase 405 — salon management «Про салон» (owner of this salon / its
   // admin, D3).
   'lib/features/salon/presentation/salon_management_profile_screen.dart',
@@ -478,7 +485,7 @@ void main() {
             path,
       };
       expect(found, <String>{
-        'lib/features/master/presentation/master_profile_screen.dart',
+        'lib/features/master/presentation/widgets/own_portfolio_rail.dart',
         'lib/features/salon/presentation/salon_management_profile_screen.dart',
       });
       expect(found.difference(_portfolioWriteAllowed), isEmpty);

@@ -43,6 +43,24 @@ final class PickedImage {
   final int bytes;
 }
 
+/// Phase 613 — the outcome of [MediaPickService.pickMany].
+final class PickManyResult {
+  const PickManyResult({
+    this.images = const <PickedImage>[],
+    this.skipped = 0,
+    this.truncated = false,
+  });
+
+  /// Finished photos, in pick order.
+  final List<PickedImage> images;
+
+  /// Photos dropped because their compress failed (MED-35).
+  final int skipped;
+
+  /// More photos were picked than `limit`; the extras were deleted (MED-34).
+  final bool truncated;
+}
+
 /// Resolves the scratch root; overridable so tests use a throwaway directory.
 typedef TempDirProvider = Future<Directory> Function();
 
@@ -87,14 +105,81 @@ final class MediaPickService {
     return _cropAndCompress(kind, picked, labels, scratch);
   }
 
+  /// Phase 613 — gallery multi-pick for a no-crop kind (portfolio). Keeps the
+  /// first [limit] paths in pick order (deleting the extras' scratch copies),
+  /// then compresses each; a per-photo [UploadFailure] is counted as skipped.
+  Future<PickManyResult> pickMany(MediaKind kind, {required int limit}) async {
+    assert(!kind.spec.crop, 'pickMany is for kinds without a crop step');
+    final Directory scratch = await _tempDir();
+    await _sweepOnce(scratch);
+    final List<String> picked = await _guard(
+      () => _gateway.pickMultiImage(
+        maxDimension: kPickerMaxDimension,
+        limit: limit,
+      ),
+    );
+    if (picked.isEmpty) return const PickManyResult();
+    final bool truncated = picked.length > limit;
+    final List<String> kept = picked.take(limit).toList();
+    for (final String extra in picked.skip(limit)) {
+      await _deleteScratch(extra, scratch);
+    }
+    final List<PickedImage> images = <PickedImage>[];
+    var skipped = 0;
+    var handled = 0;
+    var completed = false;
+    try {
+      for (final String path in kept) {
+        handled++;
+        try {
+          final PickedImage? image = await _cropAndCompress(
+            kind,
+            path,
+            null,
+            scratch,
+          );
+          if (image == null) {
+            skipped++;
+          } else {
+            images.add(image);
+          }
+        } on UploadFailure {
+          skipped++;
+        }
+      }
+      completed = true;
+      return PickManyResult(
+        images: images,
+        skipped: skipped,
+        truncated: truncated,
+      );
+    } finally {
+      if (!completed) {
+        // A non-UploadFailure throw: the current photo cleaned itself up;
+        // drop the not-yet-processed picker copies and the finished images.
+        for (final String path in kept.skip(handled)) {
+          await _deleteScratch(path, scratch);
+        }
+        for (final PickedImage image in images) {
+          await discard(image);
+        }
+      }
+    }
+  }
+
   /// Android activity-killed recovery: continues a pick the OS dropped. `null`
   /// when there is nothing to recover or the user cancels the crop.
   Future<PickedImage?> recoverLost(MediaKind kind, {CropLabels? labels}) async {
     final Directory scratch = await _tempDir();
     await _sweepOnce(scratch);
-    final String? lost = await _gateway.retrieveLostData();
-    if (lost == null) return null;
-    return _cropAndCompress(kind, lost, labels, scratch);
+    final List<String> lost = await _gateway.retrieveLostData();
+    if (lost.isEmpty) return null;
+    // Single-photo kinds resume the first path; any extra lost copy is not
+    // ours to resume, so it is deleted (MED-E08).
+    for (final String extra in lost.skip(1)) {
+      await _deleteScratch(extra, scratch);
+    }
+    return _cropAndCompress(kind, lost.first, labels, scratch);
   }
 
   /// Deletes [image]'s temp file. Safe to call twice.
@@ -111,9 +196,12 @@ final class MediaPickService {
   /// is never touched). For a pick that is NOT ours to resume. Never throws.
   Future<void> drainLost() async {
     try {
-      final String? lost = await _gateway.retrieveLostData();
-      if (lost == null) return;
-      await _deleteScratch(lost, await _tempDir());
+      final List<String> lost = await _gateway.retrieveLostData();
+      if (lost.isEmpty) return;
+      final Directory scratch = await _tempDir();
+      for (final String path in lost) {
+        await _deleteScratch(path, scratch);
+      }
     } on Object {
       log('drain lost failed', name: 'media.pick', level: 900);
     }
@@ -173,19 +261,25 @@ final class MediaPickService {
     Directory scratch,
   ) async {
     String? croppedPath;
+    String sourcePath = pickedPath;
     final List<String> outputs = <String>[];
     var succeeded = false;
     String? keepPath;
     try {
-      croppedPath = await _guard(
-        () => _gateway.cropImage(
-          pickedPath,
-          spec: kind.spec,
-          quality: kCropQuality,
-          labels: labels,
-        ),
-      );
-      if (croppedPath == null) return null;
+      // Phase 613 (MED-33): a kind with `crop: false` is compressed as
+      // picked; `croppedPath` stays null so the finally only removes the pick.
+      if (kind.spec.crop) {
+        croppedPath = await _guard(
+          () => _gateway.cropImage(
+            pickedPath,
+            spec: kind.spec,
+            quality: kCropQuality,
+            labels: labels,
+          ),
+        );
+        if (croppedPath == null) return null;
+        sourcePath = croppedPath;
+      }
 
       final Directory outDir = Directory(
         '${scratch.path}/$kMediaUploadDirName',
@@ -194,7 +288,7 @@ final class MediaPickService {
 
       var result = await _compress(
         kind,
-        croppedPath,
+        sourcePath,
         outDir,
         kind.spec.finalQuality,
         outputs,
@@ -206,7 +300,7 @@ final class MediaPickService {
       if (bytes > kRetryAboveBytes) {
         result = await _compress(
           kind,
-          croppedPath,
+          sourcePath,
           outDir,
           kRetryQuality,
           outputs,

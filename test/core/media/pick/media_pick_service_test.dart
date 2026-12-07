@@ -27,11 +27,27 @@ class _FakeGateway implements ImagePickGateway {
   bool throwOnPick = false;
   String? lost;
 
+  /// Extra lost multi-pick copies (in the scratch dir) returned with [lost].
+  int lostExtra = 0;
+  final List<String> lostPaths = <String>[];
+
+  /// Throws this (not an UploadFailure) from compress call [throwAt].
+  int? throwAt;
+
   /// Bytes written by compress, by call index (last one repeats).
   List<int> compressSizes = <int>[1000];
 
   int pickCalls = 0;
   int cropCalls = 0;
+
+  /// Phase 613 — `pickMultiImage` returns this many scratch files.
+  int multiCount = 0;
+  int? multiLimit;
+  int? multiMaxDimension;
+  final List<String> multiPaths = <String>[];
+
+  /// Compress call indexes that throw a PlatformException.
+  final Set<int> failCompressAt = <int>{};
   MediaSpec? cropSpec;
   CropLabels? cropLabels;
   final List<_CompressCall> compressCalls = <_CompressCall>[];
@@ -54,6 +70,21 @@ class _FakeGateway implements ImagePickGateway {
     if (cancelPick) return null;
     expect(maxDimension, 2048);
     return pickedPath = _make('picked.jpg', 10).path;
+  }
+
+  @override
+  Future<List<String>> pickMultiImage({
+    required int maxDimension,
+    required int limit,
+  }) async {
+    multiLimit = limit;
+    multiMaxDimension = maxDimension;
+    multiPaths
+      ..clear()
+      ..addAll(<String>[
+        for (var i = 0; i < multiCount; i++) _make('multi_$i.jpg', 10).path,
+      ]);
+    return List<String>.of(multiPaths);
   }
 
   @override
@@ -82,6 +113,10 @@ class _FakeGateway implements ImagePickGateway {
   }) async {
     final int i = compressCalls.length;
     compressCalls.add(_CompressCall(maxWidth, maxHeight, quality, keepExif));
+    if (throwAt == i) throw StateError('boom');
+    if (failCompressAt.contains(i)) {
+      throw PlatformException(code: 'compress_failed');
+    }
     final int size = compressSizes[i < compressSizes.length ? i : 0];
     File(targetPath)
       ..createSync(recursive: true)
@@ -90,8 +125,15 @@ class _FakeGateway implements ImagePickGateway {
   }
 
   @override
-  Future<String?> retrieveLostData() async =>
-      lost == null ? null : _make('lost.jpg', 10).path;
+  Future<List<String>> retrieveLostData() async {
+    if (lost == null) return const <String>[];
+    lostPaths
+      ..clear()
+      ..addAll(<String>[
+        for (var i = 0; i <= lostExtra; i++) _make('lost_$i.jpg', 10).path,
+      ]);
+    return List<String>.of(lostPaths);
+  }
 }
 
 void main() {
@@ -109,6 +151,134 @@ void main() {
   List<String> outputs() => Directory(
     '${tmp.path}/$kMediaUploadDirName',
   ).listSync().map((FileSystemEntity e) => e.path).toList();
+
+  test('portfolio pick never crops and compresses the picked path', () async {
+    final PickedImage? r = await service.pick(
+      MediaKind.portfolio,
+      MediaPickSource.camera,
+    );
+    expect(r, isNotNull);
+    expect(gw.cropCalls, 0);
+    expect(gw.compressCalls.single.maxWidth, 1600);
+    expect(gw.compressCalls.single.maxHeight, 1600);
+    expect(gw.compressCalls.single.keepExif, isFalse);
+    expect(gw.compressCalls.single.quality, kFinalQuality);
+    expect(File(gw.pickedPath!).existsSync(), isFalse, reason: 'pick removed');
+  });
+
+  test('portfolio recoverLost also skips the crop', () async {
+    gw.lost = 'x';
+    final PickedImage? r = await service.recoverLost(MediaKind.portfolio);
+    expect(r, isNotNull);
+    expect(gw.cropCalls, 0);
+  });
+
+  test('drainLost deletes EVERY lost multi-pick copy', () async {
+    gw
+      ..lost = 'x'
+      ..lostExtra = 2;
+    await service.drainLost();
+    expect(gw.lostPaths, hasLength(3));
+    for (final String path in gw.lostPaths) {
+      expect(File(path).existsSync(), isFalse, reason: 'lost copy removed');
+    }
+  });
+
+  test('avatar, salonLogo and salonCover still call cropImage', () async {
+    for (final MediaKind k in <MediaKind>[
+      MediaKind.avatar,
+      MediaKind.salonLogo,
+      MediaKind.salonCover,
+    ]) {
+      expect(k.spec.crop, isTrue, reason: '$k');
+      final int before = gw.cropCalls;
+      await service.pick(k, MediaPickSource.gallery);
+      expect(gw.cropCalls, before + 1, reason: '$k');
+    }
+    expect(MediaKind.portfolio.spec.crop, isFalse);
+  });
+
+  group('pickMany', () {
+    test('passes limit + 2048, returns every photo, no crop', () async {
+      gw.multiCount = 3;
+      final PickManyResult r = await service.pickMany(
+        MediaKind.portfolio,
+        limit: 5,
+      );
+      expect(gw.multiLimit, 5);
+      expect(gw.multiMaxDimension, 2048);
+      expect(r.images, hasLength(3));
+      expect(r.skipped, 0);
+      expect(r.truncated, isFalse);
+      expect(gw.cropCalls, 0);
+      expect(gw.compressCalls, hasLength(3));
+    });
+
+    test('truncates to limit and deletes the extras scratch copies', () async {
+      gw.multiCount = 4;
+      final PickManyResult r = await service.pickMany(
+        MediaKind.portfolio,
+        limit: 2,
+      );
+      expect(r.images, hasLength(2));
+      expect(r.truncated, isTrue);
+      expect(gw.compressCalls, hasLength(2));
+      for (final String path in gw.multiPaths) {
+        expect(File(path).existsSync(), isFalse, reason: 'scratch removed');
+      }
+    });
+
+    test('a per-photo compress failure is skipped and counted', () async {
+      gw.multiCount = 3;
+      gw.failCompressAt.add(1);
+      final PickManyResult r = await service.pickMany(
+        MediaKind.portfolio,
+        limit: 5,
+      );
+      expect(r.images, hasLength(2));
+      expect(r.skipped, 1);
+      expect(gw.compressCalls, hasLength(3));
+    });
+
+    test('every compress runs with keepExif false', () async {
+      gw.multiCount = 3;
+      await service.pickMany(MediaKind.portfolio, limit: 3);
+      expect(gw.compressCalls.every((_CompressCall c) => !c.keepExif), isTrue);
+    });
+
+    test('cancel returns an empty result', () async {
+      final PickManyResult r = await service.pickMany(
+        MediaKind.portfolio,
+        limit: 3,
+      );
+      expect(r.images, isEmpty);
+      expect(r.skipped, 0);
+      expect(r.truncated, isFalse);
+      expect(gw.compressCalls, isEmpty);
+    });
+
+    test('a non-UploadFailure throw deletes unprocessed picker copies and '
+        'discards finished images', () async {
+      gw.multiCount = 4;
+      gw.throwAt = 2;
+      await expectLater(
+        service.pickMany(MediaKind.portfolio, limit: 5),
+        throwsA(isA<StateError>()),
+      );
+      for (final String path in gw.multiPaths) {
+        expect(File(path).existsSync(), isFalse, reason: 'picker copy removed');
+      }
+      final Directory out = Directory('${tmp.path}/$kMediaUploadDirName');
+      expect(out.listSync(), isEmpty, reason: 'compressed outputs discarded');
+    });
+
+    test('asserts on a crop kind', () {
+      expect(
+        () => service.pickMany(MediaKind.avatar, limit: 3),
+        throwsA(isA<AssertionError>()),
+      );
+    });
+  });
 
   test('cancel at pick -> null and crop is never called', () async {
     gw.cancelPick = true;

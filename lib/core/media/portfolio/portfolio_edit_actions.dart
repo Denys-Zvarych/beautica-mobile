@@ -62,6 +62,7 @@ final class PortfolioEditActions {
     required this.readController,
     required this.setHidden,
     this.resultHost,
+    this.setPicking,
   });
 
   /// The editor's state: `mounted` / `context` (checked after every await
@@ -87,21 +88,47 @@ final class PortfolioEditActions {
   /// dropped it from the cached list).
   final void Function(String id, {required bool hidden}) setHidden;
 
+  /// Phase 613 — told when a gallery pick (+ compress) starts / ends, so the
+  /// host can show its add tile busy before any pending tile exists. `null`
+  /// (default) → nothing. Only called while [host] is mounted.
+  final void Function({required bool picking})? setPicking;
+
   /// The add tile: source sheet → pick / crop / upload. Ignored while a pick
   /// or an upload is already running (the controller runs one at a time).
   Future<void> add() async {
     if (!host.mounted || !readController().canAdd) return;
+    if (readController().isFull) {
+      // Phase 613 (MED-39): the tile stays at the cap; a tap says why — no
+      // source sheet, no picker.
+      showErrorSnack(
+        host.context,
+        const PortfolioLimitReachedFailure().message(
+          AppLocalizations.of(host.context),
+        ),
+      );
+      return;
+    }
     final ImageSourceChoice? choice = await showImageSourceSheet(host.context);
     if (choice == null || !host.mounted) return;
     final _ResultSink sink = _sink();
+    if (choice != ImageSourceChoice.camera) {
+      // Phase 613 (MED-33..35): multi-pick, no crop, ONE summary snack.
+      setPicking?.call(picking: true);
+      final PortfolioBatchResult batch;
+      try {
+        batch = await readController().addFromGallery();
+      } finally {
+        if (host.mounted) setPicking?.call(picking: false);
+      }
+      _showBatch(sink, batch);
+      return;
+    }
     final CropLabels labels = CropLabels.forKind(
       AppLocalizations.of(host.context),
       MediaKind.portfolio,
     );
     final AvatarChangeResult result = await readController().add(
-      choice == ImageSourceChoice.camera
-          ? MediaPickSource.camera
-          : MediaPickSource.gallery,
+      MediaPickSource.camera,
       labels: labels,
     );
     _show(sink, result, deleted: false);
@@ -145,6 +172,33 @@ final class PortfolioEditActions {
     );
   }
 
+  /// ONE snack for a gallery batch, by fixed priority (phase 613 D6).
+  void _showBatch(_ResultSink sink, PortfolioBatchResult r) {
+    final BuildContext context = sink.context;
+    if (!context.mounted) return;
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    final UploadFailure? stop = r.stop;
+    if (stop is UploadForbiddenFailure) {
+      showErrorSnack(context, stop.message(l10n));
+      sink.container.invalidate(portfolioProvider(owner));
+    } else if (r.failed > 0) {
+      showErrorSnack(context, l10n.portfolioPhotosAddFailed(r.failed, r.total));
+    } else if (stop is PortfolioLimitReachedFailure) {
+      // MED-39: a server 409 is an error.
+      showErrorSnack(context, stop.message(l10n));
+    } else if (r.truncated) {
+      // MED-34: picked more than free slots — a warning.
+      showWarningSnack(
+        context,
+        const PortfolioLimitReachedFailure().message(l10n),
+      );
+    } else if (r.added == 1) {
+      showSuccessSnack(context, l10n.portfolioPhotoAdded);
+    } else if (r.added > 1) {
+      showSuccessSnack(context, l10n.portfolioPhotosAdded(r.added));
+    }
+  }
+
   void _show(
     _ResultSink sink,
     AvatarChangeResult result, {
@@ -162,8 +216,8 @@ final class PortfolioEditActions {
           deleted ? l10n.portfolioPhotoDeleted : l10n.portfolioPhotoAdded,
         );
       case AvatarChangeFailed(failure: final PortfolioLimitReachedFailure f):
-        // D4 — the cap: a warning, not an error (nothing broke).
-        showWarningSnack(context, f.message(l10n));
+        // MED-39 — the cap (server 409 on add / retry) is an error snack.
+        showErrorSnack(context, f.message(l10n));
       case AvatarChangeFailed(failure: final UploadForbiddenFailure f):
         // D7 — the role changed mid-session: say so and re-read the list
         // (the backend is the gate; the UI never relies on its own).

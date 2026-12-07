@@ -5681,6 +5681,12 @@ class _NoopGateway implements ImagePickGateway {
   }) async => null;
 
   @override
+  Future<List<String>> pickMultiImage({
+    required int maxDimension,
+    required int limit,
+  }) async => <String>[];
+
+  @override
   Future<String?> cropImage(
     String sourcePath, {
     required MediaSpec spec,
@@ -5699,8 +5705,8 @@ class _NoopGateway implements ImagePickGateway {
   }) async => null;
 
   @override
-  Future<String?> retrieveLostData() async {
+  Future<List<String>> retrieveLostData() async {
     lostReads++;
-    return lost;
+    return <String>[?lost];
   }
 }

@@ -303,7 +303,13 @@ void main() {
 /// A gateway with nothing to pick and no lost record.
 class _NeverGateway implements ImagePickGateway {
   @override
-  Future<String?> retrieveLostData() async => null;
+  Future<List<String>> retrieveLostData() async => const <String>[];
+
+  @override
+  Future<List<String>> pickMultiImage({
+    required int maxDimension,
+    required int limit,
+  }) async => <String>[];
 
   @override
   dynamic noSuchMethod(Invocation invocation) =>

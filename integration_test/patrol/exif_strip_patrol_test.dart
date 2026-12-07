@@ -48,6 +48,12 @@ final class _SeededGateway implements ImagePickGateway {
   }) async => seed;
 
   @override
+  Future<List<String>> pickMultiImage({
+    required int maxDimension,
+    required int limit,
+  }) async => <String>[seed];
+
+  @override
   Future<String?> cropImage(
     String sourcePath, {
     required MediaSpec spec,
@@ -82,7 +88,7 @@ final class _SeededGateway implements ImagePickGateway {
   );
 
   @override
-  Future<String?> retrieveLostData() => _real.retrieveLostData();
+  Future<List<String>> retrieveLostData() => _real.retrieveLostData();
 }
 
 /// A big-endian TIFF block: IFD0 -> GPS IFD with lat/lon refs + rationals.
@@ -277,6 +283,46 @@ void main() {
         for (final File f in <File>[seed, cropCopy]) {
           if (f.existsSync()) f.deleteSync();
         }
+      }
+    },
+  );
+  patrolTest(
+    'pickMany(portfolio) compress strips EXIF and GPS (no crop step)',
+    // Android-only, like the crop case: same real compress plugin.
+    skip: !Platform.isAndroid,
+    config: const PatrolTesterConfig(settlePolicy: SettlePolicy.trySettle),
+    ($) async {
+      final Directory tmp = await getTemporaryDirectory();
+      final File seed = File('${tmp.path}/exif_probe_multi_geo.jpg');
+      try {
+        final Uint8List geo = await $.tester
+            .runAsync(() async => _withGeoExif(await _plainJpeg()))
+            .then((Uint8List? v) => v!);
+        await seed.writeAsBytes(geo);
+        final seedInfo = _inspect(geo);
+        expect(seedInfo.exifApp1, isTrue, reason: 'seed lacks Exif APP1');
+        expect(seedInfo.gps, isTrue, reason: 'seed lacks GPS IFD');
+
+        await $.pumpWidget(
+          const MaterialApp(home: Scaffold(body: Text('exif-probe'))),
+        );
+
+        final MediaPickService service = MediaPickService(
+          _SeededGateway(seed: seed.path, cropCopy: '${tmp.path}/unused.jpg'),
+        );
+        final PickManyResult result = await service.pickMany(
+          MediaKind.portfolio,
+          limit: 3,
+        );
+        expect(result.images, hasLength(1));
+
+        final PickedImage image = result.images.single;
+        final finalInfo = _inspect(await image.file.readAsBytes());
+        expect(finalInfo.exifApp1, isFalse, reason: 'final has Exif APP1');
+        expect(finalInfo.gps, isFalse, reason: 'final has GPS IFD');
+        await service.discard(image);
+      } finally {
+        if (seed.existsSync()) seed.deleteSync();
       }
     },
   );

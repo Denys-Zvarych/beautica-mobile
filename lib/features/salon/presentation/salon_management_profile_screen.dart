@@ -1112,6 +1112,9 @@ class _SalonManagePortfolioRailState
   /// Stored photos whose delete is in flight (optimistic hide, D5).
   final Set<String> _hidden = <String>{};
 
+  /// Phase 613 — a gallery pick + compress is running (no pending tile yet).
+  bool _picking = false;
+
   PortfolioOwner get _owner => _salonPortfolioOwner(widget.salonId);
 
   @override
@@ -1146,6 +1149,10 @@ class _SalonManagePortfolioRailState
         if (!mounted) return;
         setState(() => hidden ? _hidden.add(id) : _hidden.remove(id));
       },
+      setPicking: ({required bool picking}) {
+        if (!mounted) return;
+        setState(() => _picking = picking);
+      },
       // Snacks outlive the rail (a tab switch mid-upload): the SCREEN keeps
       // the controller alive, so its context carries the result. No
       // dependency registered (rebuild-free).
@@ -1170,6 +1177,7 @@ class _SalonManagePortfolioRailState
       onRetryPending: actions.retry,
       onDiscardPending: actions.discard,
       showCount: true,
+      busy: _picking,
       // Phase 407 (D3/D5) — the viewer gets the list this rail SHOWS.
       onPhotoTap: (int i) => showPortfolioPhotoViewer(
         context,
