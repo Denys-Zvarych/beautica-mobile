@@ -30,6 +30,16 @@ String ensureAvatarFixtureFile() {
 final class FixtureAvatarGateway implements ImagePickGateway {
   int picks = 0;
   bool cancelPick = false;
+
+  /// Phase 613 — how many copies of the fixture `pickMultiImage` returns, and
+  /// the `limit` it was last asked for. Defaults to ONE photo: the portfolio
+  /// «Галерея» path is now a multi-pick, so a flow that taps the gallery once
+  /// models a user picking one photo (0 would read as a silent cancel).
+  int multiPickCount = 1;
+  int? lastLimit;
+
+  /// How many times the crop screen was reached (portfolio must stay at 0).
+  int cropCalls = 0;
   CropLabels? lastCropLabels;
 
   @override
@@ -43,12 +53,31 @@ final class FixtureAvatarGateway implements ImagePickGateway {
   }
 
   @override
+  Future<List<String>> pickMultiImage({
+    required int maxDimension,
+    required int limit,
+  }) async {
+    lastLimit = limit;
+    if (cancelPick) return <String>[];
+    // The real pipeline deletes each picked scratch file after compressing,
+    // so every pick gets its OWN copy of the fixture.
+    final String src = ensureAvatarFixtureFile();
+    return <String>[
+      for (var i = 0; i < multiPickCount; i++)
+        (await File(src).copy(
+          '${Directory.systemTemp.path}/beautica_multi_${DateTime.now().microsecondsSinceEpoch}_$i.jpg',
+        )).path,
+    ];
+  }
+
+  @override
   Future<String?> cropImage(
     String sourcePath, {
     required MediaSpec spec,
     required int quality,
     CropLabels? labels,
   }) async {
+    cropCalls++;
     lastCropLabels = labels;
     return sourcePath;
   }
@@ -67,7 +96,7 @@ final class FixtureAvatarGateway implements ImagePickGateway {
   }
 
   @override
-  Future<String?> retrieveLostData() async => null;
+  Future<List<String>> retrieveLostData() async => const <String>[];
 }
 
 /// Phase 367 QA — the locked rule "a personal avatar is set only by the person

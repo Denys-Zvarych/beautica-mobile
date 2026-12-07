@@ -1693,10 +1693,10 @@ jobs:
           echo "SELECTED FLOWS: no attempt passed (a real regression, a deterministic failure that skipped the last attempt, or the known upstream emulator flake — see the attempt logs)."
           exit 1
 
-  # FULL suite (entry=parts): 8 generated shards of all_tests.dart, ~74 testWidgets each.
+  # FULL suite (entry=parts): 9 generated shards of all_tests.dart, ~74 testWidgets each.
   # why: docs/ci/emulator-integration.md#integration-shards
   integration-shard:
-    name: Integration shard ${{ matrix.shard }}/8 (emulator)
+    name: Integration shard ${{ matrix.shard }}/9 (emulator)
     runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.CI_RUNNER_KVM || 'ubuntu-latest' }}
     needs: [plan, integration]
     if: needs.integration.outputs.entry == 'parts'
@@ -1705,11 +1705,11 @@ jobs:
     timeout-minutes: 120
     strategy:
       fail-fast: false
-      # All 8 legs in ONE wave (two waves could outrun the 205-min ci-gate wait);
-      # 8 + the PR's other jobs stay within the account-wide 20-job limit.
-      max-parallel: 8
+      # All 9 legs in ONE wave (two waves could outrun the 205-min ci-gate wait);
+      # 9 + the PR's other jobs stay within the account-wide 20-job limit.
+      max-parallel: 9
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9]
     # No job-level env (test/ci/dst_rail_ci_coverage_test.dart): IT_SHARD / IT_SHARDS
     # are set on every step that reads them.
     steps:
@@ -1747,7 +1747,7 @@ jobs:
         shell: bash
         env:
           IT_SHARD: ${{ matrix.shard }}
-          IT_SHARDS: 8
+          IT_SHARDS: 9
           EMU_SCOPE: ${{ needs.plan.outputs.emu_scope }}
           EMU_EXTRA_FLOWS: ${{ needs.plan.outputs.emu_extra_flows }}
         run: |
@@ -1939,7 +1939,7 @@ jobs:
         if: always()
         env:
           IT_SHARD: ${{ matrix.shard }}
-          IT_SHARDS: 8
+          IT_SHARDS: 9
           A1: ${{ steps.it-shard-attempt-1.outcome }}
           A2: ${{ steps.it-shard-attempt-2.outcome }}
           A3: ${{ steps.it-shard-attempt-3.outcome }}
@@ -2096,7 +2096,7 @@ jobs:
           trap 'rc=$?; [ "$rc" -eq 0 ] || echo "Parity ledger status: \`unknown\` (ledger step crashed)" >>"$GITHUB_STEP_SUMMARY"' EXIT
           mkdir -p "$RUNNER_TEMP/parity/host" "$RUNNER_TEMP/parity/emu"
           bash tool/ci/parity_ledger.sh --host "$RUNNER_TEMP/parity/host" --emu "$RUNNER_TEMP/parity/emu" \
-            --repo "$GITHUB_WORKSPACE" --out "$RUNNER_TEMP/parity/ledger.json" --emu-shards 8 --host-shards 2
+            --repo "$GITHUB_WORKSPACE" --out "$RUNNER_TEMP/parity/ledger.json" --emu-shards 9 --host-shards 2
           # Verdict for the dev-only `ci-parity` reporter (never a ci-gate need, never ci-dev-red).
           status="$(jq -r '.status' "$RUNNER_TEMP/parity/ledger.json")"
           echo "status=$status" >>"$GITHUB_OUTPUT"

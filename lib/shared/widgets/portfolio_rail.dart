@@ -21,22 +21,26 @@ import 'package:beautica_mobile/core/widgets/upload_state_overlay.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/shared/widgets/prompt_link_text.dart';
 
-/// The shared «Портфоліо» section — a label above ONE full-bleed horizontal
-/// row of SQUARE photo tiles (phase 591, approved design
+/// The shared «Портфоліо» section — a label above ONE edge-to-edge scrolling
+/// horizontal row of SQUARE photo tiles (phase 591, approved design
 /// `docs/signup-designs/PortfolioGrid/`).
 ///
-/// Geometry: exactly [visibleTiles] (3) tiles fill the width at ANY screen
-/// width — side = (width − 2·[gap]) / 3 — and the rest sit off-screen, one
+/// Geometry: exactly [visibleTiles] (3) tiles fill the CONTENT width (the width
+/// minus the 2·[_gutter] page inset) at ANY screen width —
+/// side = (width − 2·[_gutter] − 2·[gap]) / 3 — and the rest sit off-screen, one
 /// swipe away. Each tile is clipped to ONE 12 dp rounded shape
 /// ([VelvetRadii.snackIcon]) with a [gap] (4 dp) of page tone between tiles, no
 /// per-tile shell or shadow. The row is a lazy `ListView.separated`, so only
 /// the tiles in (and `cacheExtent` around) the viewport fetch and decode;
 /// photos decode at the cell size ([RemoteImage.decodeToCover]).
 ///
-/// FULL-BLEED CONTRACT: the rail runs edge to edge, so its host must NOT
-/// inset it — the rail pads its own label / hints by the page gutter. A host
-/// that pads horizontally (the profile scaffolds' default body padding) has to
-/// pad its OTHER sections itself and leave the rail unpadded.
+/// HOST FULL-BLEED, RAIL INSETS ITSELF (phase 613): the host must NOT inset
+/// the rail — the rail pads its label / hints AND its tile row by the page
+/// gutter ([VelvetSpacing.lg]), so at rest the first tile sits in line with the
+/// host's other sections, while the scroll still runs edge to edge (tiles pass
+/// under both screen edges). A host that pads horizontally (the profile
+/// scaffolds' default body padding) has to pad its OTHER sections itself and
+/// leave the rail unpadded.
 ///
 /// The rail reads no provider — wiring lives at the call sites.
 ///   • [photos] — `null` (default) → [count] gradient placeholders (also what
@@ -51,8 +55,8 @@ import 'package:beautica_mobile/shared/widgets/prompt_link_text.dart';
 ///     pending uploads, the add tile and the badges never fire it.
 /// Editor affordances (owner-context screens only — pinned by
 /// `test/core/media/portfolio/portfolio_owner_call_sites_test.dart`), only on
-/// the real-photo path: [onAdd] (leading [PortfolioAddTile], hidden at the
-/// cap, inert while an upload is in flight), [onDelete] (remove badge on every
+/// the real-photo path: [onAdd] (leading [PortfolioAddTile], shown at the
+/// cap — the host decides what a tap does —, inert while an upload is in flight), [onDelete] (remove badge on every
 /// photo), [pending] (+ [onRetryPending] / [onDiscardPending]), [showCount]
 /// («Портфоліо · n/30»).
 class PortfolioRail extends StatelessWidget {
@@ -70,6 +74,7 @@ class PortfolioRail extends StatelessWidget {
     this.onDiscardPending,
     this.showCount = false,
     this.onPhotoTap,
+    this.busy = false,
   });
 
   /// Maps a portfolio read onto the rail — the ONE place the D2 state
@@ -92,6 +97,7 @@ class PortfolioRail extends StatelessWidget {
     ValueChanged<PendingPortfolioUpload>? onDiscardPending,
     bool showCount = false,
     ValueChanged<int>? onPhotoTap,
+    bool busy = false,
   }) {
     final List<PortfolioPhoto>? value = async.value;
     if (value != null) {
@@ -109,6 +115,7 @@ class PortfolioRail extends StatelessWidget {
         onDiscardPending: onDiscardPending,
         showCount: showCount,
         onPhotoTap: onPhotoTap,
+        busy: busy,
       );
     }
     if (async is AsyncError<List<PortfolioPhoto>>) {
@@ -137,11 +144,12 @@ class PortfolioRail extends StatelessWidget {
   static Object heroTag(PortfolioPhoto photo) =>
       'portfolio-photo-hero-${photo.id}';
 
-  /// The tile side for a row [width] wide.
+  /// The tile side for a row [width] wide (the row's own [_gutter] inset on
+  /// both ends is subtracted here).
   static double tileSide(double width) =>
-      (width - (visibleTiles - 1) * gap) / visibleTiles;
+      (width - 2 * _gutter - (visibleTiles - 1) * gap) / visibleTiles;
 
-  /// The page gutter the label / hints keep (the rail itself is full-bleed).
+  /// The page gutter: the label / hints and (phase 613) the tile row keep it.
   static const double _gutter = VelvetSpacing.lg;
 
   /// Applied to the outer [Column] wrapping the whole section (label + row).
@@ -181,6 +189,11 @@ class PortfolioRail extends StatelessWidget {
   /// Non-null → a stored photo tile's tap reports its index in [photos].
   final ValueChanged<int>? onPhotoTap;
 
+  /// Phase 613 — the host is picking / compressing photos that are not yet
+  /// pending tiles: the add tile shows its busy state (in addition to the
+  /// busy state an in-flight upload already gives it).
+  final bool busy;
+
   static const Key _addTileKey = Key('portfolio-add-tile');
   static Key _pendingKey(String id) => Key('portfolio-pending-$id');
   static Key _photoKey(String id) => Key('portfolio-photo-$id');
@@ -214,12 +227,9 @@ class PortfolioRail extends StatelessWidget {
         ? 0
         : math.min(real.length, kPortfolioMaxPhotos);
     final VoidCallback? add = onAdd;
-    // The cap counts pending uploads too (a failed one lands on retry) — the
-    // same rule the controller's pre-check applies.
-    final bool showAdd =
-        real != null &&
-        add != null &&
-        real.length + queued.length < kPortfolioMaxPhotos;
+    // Phase 613 (MED-39): the tile stays at the cap — the host decides what a
+    // tap does (the editor shows the limit error and opens no picker).
+    final bool showAdd = real != null && add != null;
     final String label = showCount && real != null
         ? l10n.portfolioLabelWithCount(
             shown + queued.length,
@@ -330,7 +340,8 @@ class PortfolioRail extends StatelessWidget {
     required VoidCallback? add,
   }) {
     final int lead = add == null ? 0 : 1;
-    final bool busy = queued.any((PendingPortfolioUpload p) => p.isUploading);
+    final bool busy =
+        this.busy || queued.any((PendingPortfolioUpload p) => p.isUploading);
     final ValueChanged<PendingPortfolioUpload>? retryPending = onRetryPending;
     final ValueChanged<PendingPortfolioUpload>? discardPending =
         onDiscardPending;
@@ -378,8 +389,9 @@ class PortfolioRail extends StatelessWidget {
   }
 }
 
-/// The full-bleed lazy row: [PortfolioRail.visibleTiles] squares fill its
-/// width, a [PortfolioRail.gap] between them, zero padding. A
+/// The lazy row: [PortfolioRail.visibleTiles] squares fill its width minus the
+/// page gutter on each end, a [PortfolioRail.gap] between them. The list spans
+/// the full width, so tiles scroll under both screen edges. A
 /// horizontal list inside the profile's vertical scroll view does not compete
 /// for drags: each scrollable claims only its own axis.
 class _TileRow extends StatelessWidget {
@@ -403,7 +415,9 @@ class _TileRow extends StatelessWidget {
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             physics: const BouncingScrollPhysics(),
-            padding: EdgeInsets.zero,
+            padding: const EdgeInsets.symmetric(
+              horizontal: PortfolioRail._gutter,
+            ),
             // One row width ahead/behind: a fast flick lands on built tiles
             // instead of popping in (the default 250 dp is < 1 tile here).
             cacheExtent: c.maxWidth,

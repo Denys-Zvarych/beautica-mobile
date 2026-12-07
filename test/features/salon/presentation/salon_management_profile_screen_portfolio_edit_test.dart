@@ -298,7 +298,8 @@ void main() {
     _adminSalonId = _kSalonId;
     scratch = Directory.systemTemp.createTempSync('salon_portfolio_scratch');
     outside = Directory.systemTemp.createTempSync('salon_portfolio_out');
-    gw = ScriptedPickGateway(scratch: scratch, outside: outside);
+    gw = ScriptedPickGateway(scratch: scratch, outside: outside)
+      ..multiPickCount = 1;
     uploads = _Uploads();
     MediaConfig.debugAllowedHosts = <String>{'media.test'};
     debugMediaCacheManager = FakeMediaCacheManager(mediaLoadingForever);
@@ -407,17 +408,32 @@ void main() {
       expect(find.text(_l10n.masterPortfolioLabel), findsOneWidget);
     });
 
-    testWidgets('at the cap (30 stored) there is no add tile', (tester) async {
+    testWidgets('at the cap (30 stored) the add tile STAYS; a tap opens no '
+        'sheet and no picker and shows the limit ERROR (MED-39)', (
+      tester,
+    ) async {
       _stored = <PortfolioPhoto>[
         for (int i = 0; i < kPortfolioMaxPhotos; i++)
           PortfolioPhoto(id: 'p$i', url: 'https://media.test/$i.jpg'),
       ];
       await pump(tester, UserRole.salonOwner);
-      expect(find.byKey(_addTile), findsNothing);
+      expect(find.byKey(_addTile), findsOneWidget);
       expect(
         find.text(_l10n.portfolioLabelWithCount(30, kPortfolioMaxPhotos)),
         findsOneWidget,
       );
+      await tester.tap(find.byKey(_addTile));
+      await tester.pump();
+      await pumpVelvetSnackIn(tester);
+      expect(find.byKey(const Key('image-source-gallery')), findsNothing);
+      expect(gw.lastMultiLimit, isNull);
+      expect(gw.pickSources, isEmpty);
+      expect(uploads.uploaded, isEmpty);
+      expectVelvetSnack(
+        _l10n.uploadErrorPortfolioLimit(kPortfolioMaxPhotos),
+        variant: VelvetSnackVariant.error,
+      );
+      await pumpPastVelvetSnack(tester);
     });
   });
 
@@ -611,10 +627,97 @@ void main() {
       await pumpPastVelvetSnack(tester);
     });
 
-    testWidgets('server 409 limit → the limit warning snack', (tester) async {
+    testWidgets('server 409 limit → the limit ERROR snack (MED-39)', (
+      tester,
+    ) async {
       await pump(tester, UserRole.salonOwner);
       await startUpload(tester);
       uploads.result.completeError(const PortfolioLimitReachedFailure());
+      await _pumpUntil(
+        tester,
+        () => find.byType(VelvetSnack).evaluate().isNotEmpty,
+      );
+      await pumpVelvetSnackIn(tester);
+      expectVelvetSnack(
+        _l10n.uploadErrorPortfolioLimit(kPortfolioMaxPhotos),
+        variant: VelvetSnackVariant.error,
+      );
+      await pumpPastVelvetSnack(tester);
+    });
+
+    Future<void> landNext(
+      WidgetTester tester,
+      int index, {
+      Object? error,
+    }) async {
+      await _pumpUntil(tester, () => uploads.uploaded.length > index);
+      if (error != null) {
+        uploads.result.completeError(error);
+      } else {
+        uploads.result.complete(
+          PortfolioPhoto(
+            id: 'new$index',
+            url: 'https://media.test/new$index.jpg',
+          ),
+        );
+      }
+      await tester.pump();
+    }
+
+    testWidgets('gallery pick of 3: 3 pending tiles, then ONE «Додано фото: '
+        '3» snack', (tester) async {
+      gw.multiPickCount = 3;
+      await pump(tester, UserRole.salonOwner);
+      await startUpload(tester);
+      expect(_anyPendingTile.evaluate(), hasLength(3));
+      expect(gw.lastMultiLimit, kPortfolioMaxPhotos - 2);
+      await landNext(tester, 0);
+      await landNext(tester, 1);
+      await landNext(tester, 2);
+      await _pumpUntil(
+        tester,
+        () => find.byType(VelvetSnack).evaluate().isNotEmpty,
+      );
+      await pumpVelvetSnackIn(tester);
+      expect(find.byType(VelvetSnack), findsOneWidget);
+      expectVelvetSnack(
+        _l10n.portfolioPhotosAdded(3),
+        variant: VelvetSnackVariant.success,
+      );
+      await pumpPastVelvetSnack(tester);
+    });
+
+    testWidgets('partial failure → ONE error snack «n з m»', (tester) async {
+      gw.multiPickCount = 3;
+      await pump(tester, UserRole.salonOwner);
+      await startUpload(tester);
+      await landNext(tester, 0);
+      await landNext(tester, 1, error: const UploadNetworkFailure());
+      await landNext(tester, 2);
+      await _pumpUntil(
+        tester,
+        () => find.byType(VelvetSnack).evaluate().isNotEmpty,
+      );
+      await pumpVelvetSnackIn(tester);
+      expect(find.byType(VelvetSnack), findsOneWidget);
+      expectVelvetSnack(
+        _l10n.portfolioPhotosAddFailed(1, 3),
+        variant: VelvetSnackVariant.error,
+      );
+      await pumpPastVelvetSnack(tester);
+    });
+
+    testWidgets('truncation (picked more than free slots) keeps the limit '
+        'WARNING (MED-34)', (tester) async {
+      _stored = <PortfolioPhoto>[
+        for (int i = 0; i < kPortfolioMaxPhotos - 1; i++)
+          PortfolioPhoto(id: 'p$i', url: 'https://media.test/$i.jpg'),
+      ];
+      gw.multiPickCount = 3;
+      await pump(tester, UserRole.salonOwner);
+      await startUpload(tester);
+      expect(gw.lastMultiLimit, 1);
+      await landNext(tester, 0);
       await _pumpUntil(
         tester,
         () => find.byType(VelvetSnack).evaluate().isNotEmpty,

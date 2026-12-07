@@ -106,7 +106,7 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        final double side = (width - 2 * PortfolioRail.gap) / 3;
+        final double side = (width - 2 * 24 - 2 * PortfolioRail.gap) / 3;
         expect(PortfolioRail.tileSide(width), closeTo(side, 1e-9));
         for (int i = 0; i < 3; i++) {
           final Rect r = tester.getRect(find.byKey(Key('portfolio-photo-g$i')));
@@ -114,14 +114,14 @@ void main() {
           expect(r.height, closeTo(side, 0.01), reason: 'tile $i is square');
           expect(
             r.left,
-            closeTo(i * (side + PortfolioRail.gap), 0.01),
+            closeTo(24 + i * (side + PortfolioRail.gap), 0.01),
             reason: 'tile $i left',
           );
         }
         expect(
           tester.getRect(find.byKey(const Key('portfolio-photo-g2'))).right,
-          closeTo(width, 0.01),
-          reason: 'three tiles fill the width exactly',
+          closeTo(width - 24, 0.01),
+          reason: 'three tiles fill the content width (24 dp inset each end)',
         );
         expect(
           tester
@@ -132,8 +132,8 @@ void main() {
                 ),
               )
               .left,
-          closeTo(width + PortfolioRail.gap, 0.01),
-          reason: 'the 4th tile starts just past the right edge',
+          closeTo(width - 24 + PortfolioRail.gap, 0.01),
+          reason: 'the 4th tile starts just past the content edge',
         );
       });
     }
@@ -141,8 +141,8 @@ void main() {
     test('the gap is 4 dp and the side is derived from it', () {
       expect(PortfolioRail.gap, 4);
       for (final double w in <double>[320, 360, 414, 800]) {
-        expect(PortfolioRail.tileSide(w), closeTo((w - 8) / 3, 1e-9));
-        expect(3 * PortfolioRail.tileSide(w) + 8, closeTo(w, 1e-9));
+        expect(PortfolioRail.tileSide(w), closeTo((w - 48 - 8) / 3, 1e-9));
+        expect(3 * PortfolioRail.tileSide(w) + 8 + 48, closeTo(w, 1e-9));
       }
     });
 
@@ -796,41 +796,80 @@ void main() {
       expect(adds, 1);
     });
 
-    testWidgets('the add tile hides at the cap — stored photos AND pending '
-        'uploads count', (tester) async {
-      await tester.pumpApp(
-        Scaffold(
-          body: PortfolioRail(
-            photos: photosOf(kPortfolioMaxPhotos - 1),
-            onAdd: () {},
-          ),
-        ),
-      );
-      await tester.pump();
-      expect(find.byKey(addKey), findsOneWidget, reason: '29 → still room');
-
+    testWidgets('the add tile stays at the cap (MED-39) — 30 stored and 29 + '
+        '1 pending — and a tap fires onAdd', (tester) async {
+      var adds = 0;
       await tester.pumpApp(
         Scaffold(
           body: PortfolioRail(
             photos: photosOf(kPortfolioMaxPhotos - 1),
             pending: <PendingPortfolioUpload>[failed()],
-            onAdd: () {},
+            onAdd: () => adds++,
           ),
         ),
       );
       await tester.pump();
-      expect(find.byKey(addKey), findsNothing, reason: '29 + 1 pending = 30');
+      expect(find.byKey(addKey), findsOneWidget, reason: '29 + 1 pending');
 
       await tester.pumpApp(
         Scaffold(
           body: PortfolioRail(
             photos: photosOf(kPortfolioMaxPhotos),
-            onAdd: () {},
+            onAdd: () => adds++,
           ),
         ),
       );
       await tester.pump();
-      expect(find.byKey(addKey), findsNothing, reason: '30 stored');
+      expect(find.byKey(addKey), findsOneWidget, reason: '30 stored');
+      await tester.tap(find.byKey(addKey));
+      expect(adds, 1);
+    });
+
+    testWidgets('queued uploads make the add tile busy (tap is inert) and '
+        'count in the label (phase 613)', (tester) async {
+      var adds = 0;
+      await tester.pumpApp(
+        Scaffold(
+          body: PortfolioRail(
+            photos: photosOf(2),
+            pending: <PendingPortfolioUpload>[
+              uploading(0),
+              uploading(0),
+              uploading(0),
+            ],
+            showCount: true,
+            onAdd: () => adds++,
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(addKey), warnIfMissed: false);
+      expect(adds, 0, reason: 'busy while queued entries exist');
+      expect(
+        find.text(_l10n.portfolioLabelWithCount(5, kPortfolioMaxPhotos)),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('rest: the add tile / first tile sits at x = 24; a drag '
+        'scrolls tiles under the left edge', (tester) async {
+      tester.view.physicalSize = const Size(360, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpApp(
+        Scaffold(
+          body: PortfolioRail(photos: photosOf(9), onAdd: () {}),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(find.byKey(addKey)).dx, closeTo(24, 0.01));
+      await tester.drag(find.byKey(addKey), const Offset(-200, 0));
+      await tester.pumpAndSettle();
+      expect(
+        tester.getTopLeft(find.byKey(addKey, skipOffstage: false)).dx,
+        lessThan(24),
+        reason: 'edge-to-edge scroll',
+      );
     });
 
     testWidgets('onDelete → a remove badge on EVERY photo, firing with THAT '

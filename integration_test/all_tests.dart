@@ -292,7 +292,9 @@ import 'wishlist_flow_test.dart' as wishlist;
 import 'wishlist_rebook_flow_test.dart' as wishlist_rebook;
 import 'wishlist_remove_failure_flow_test.dart' as wishlist_remove_failure;
 import 'portfolio_render_flow_test.dart' as portfolio_render;
+import 'portfolio_multi_pick_flow_test.dart' as portfolio_multi_pick;
 import 'portfolio_upload_flow_test.dart' as portfolio_upload;
+import 'portfolio_upload_cap_flow_test.dart' as portfolio_upload_cap;
 import 'portfolio_photo_viewer_flow_test.dart' as portfolio_photo_viewer;
 import 'ugc_report_content_flow_test.dart' as ugc_report_content;
 import 'ugc_profile_report_block_flow_test.dart' as ugc_profile_report_block;
@@ -989,6 +991,9 @@ void main() {
   // Phase 405 — add / delete portfolio photos: master, owner + admin on one
   // salon, cap / 409, 503 retry / discard, 403 re-read, tab-switch survival.
   group('portfolio_upload_flow', portfolio_upload.main);
+  group('portfolio_upload_cap_flow', portfolio_upload_cap.main);
+  // Phase 613 — gallery multi-pick (no crop), salon-master portfolio, cap error.
+  group('portfolio_multi_pick_flow', portfolio_multi_pick.main);
   // Phase 407 — full-screen portfolio photo viewer: public salon (12 photos,
   // «n / N», swipe, close, «+N»), public master, editor rail, forced logout.
   group('portfolio_photo_viewer_flow', portfolio_photo_viewer.main);

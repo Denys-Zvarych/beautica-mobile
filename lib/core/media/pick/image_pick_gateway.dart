@@ -26,6 +26,13 @@ abstract interface class ImagePickGateway {
     required int maxDimension,
   });
 
+  /// Phase 613 — opens the multi-select gallery for at most [limit] photos;
+  /// returns their paths in pick order. Cancel returns `[]`.
+  Future<List<String>> pickMultiImage({
+    required int maxDimension,
+    required int limit,
+  });
+
   /// Opens the native crop screen on [sourcePath]; returns the cropped path.
   Future<String?> cropImage(
     String sourcePath, {
@@ -46,8 +53,9 @@ abstract interface class ImagePickGateway {
     required bool keepExif,
   });
 
-  /// Android only: a pick lost to activity death, or `null`.
-  Future<String?> retrieveLostData();
+  /// Android only: every path of a pick lost to activity death (a multi-pick
+  /// can lose several); `[]` when there is none.
+  Future<List<String>> retrieveLostData();
 }
 
 /// Plugin-backed implementation.
@@ -75,6 +83,20 @@ final class ImagePickGatewayImpl implements ImagePickGateway {
       // stay as the memory guard; the final compress pass is the lossy step.
     );
     return file?.path;
+  }
+
+  @override
+  Future<List<String>> pickMultiImage({
+    required int maxDimension,
+    required int limit,
+  }) async {
+    final List<XFile> files = await _picker.pickMultiImage(
+      maxWidth: maxDimension.toDouble(),
+      maxHeight: maxDimension.toDouble(),
+      limit: limit,
+      // No imageQuality — same reasoning as pickImage.
+    );
+    return <String>[for (final XFile f in files) f.path];
   }
 
   @override
@@ -145,19 +167,23 @@ final class ImagePickGatewayImpl implements ImagePickGateway {
   }
 
   @override
-  Future<String?> retrieveLostData() async {
+  Future<List<String>> retrieveLostData() async {
     try {
       final LostDataResponse lost = await _picker.retrieveLostData();
-      if (lost.isEmpty) return null;
-      final XFile? file = lost.file ?? lost.files?.firstOrNull;
-      if (lost.exception != null && file == null) {
+      if (lost.isEmpty) return const <String>[];
+      final List<String> paths = <String>[
+        ?lost.file?.path,
+        for (final XFile f in lost.files ?? const <XFile>[])
+          if (f.path != lost.file?.path) f.path,
+      ];
+      if (lost.exception != null && paths.isEmpty) {
         log(
           'lost pick carried an exception (code: ${_codeOf(lost.exception)})',
           name: 'media.pick',
           level: 900,
         );
       }
-      return file?.path;
+      return paths;
     } on Object catch (e) {
       // Unsupported platforms (iOS/Windows) or a plugin hiccup: nothing to
       // recover, never fatal. Only the code is logged — plugin text can carry
@@ -167,7 +193,7 @@ final class ImagePickGatewayImpl implements ImagePickGateway {
         name: 'media.pick',
         level: 900,
       );
-      return null;
+      return const <String>[];
     }
   }
 

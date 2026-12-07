@@ -7181,6 +7181,21 @@
   "@portfolioPhotoAdded": {
     "description": "Phase 405 (9.10, D4) — success snack after a portfolio photo upload."
   },
+  "portfolioPhotosAdded": "Photos added: {count}",
+  "@portfolioPhotosAdded": {
+    "description": "Phase 613 — success snack after a multi-photo portfolio batch.",
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "portfolioPhotosAddFailed": "Couldn't add photos: {failed} of {total}",
+  "@portfolioPhotosAddFailed": {
+    "description": "Phase 613 — error snack when some photos of a portfolio batch failed.",
+    "placeholders": {
+      "failed": { "type": "int" },
+      "total": { "type": "int" }
+    }
+  },
   "portfolioPhotoDeleted": "Photo deleted",
   "@portfolioPhotoDeleted": {
     "description": "Phase 405 (9.10, D5) — success snack after a portfolio photo delete."

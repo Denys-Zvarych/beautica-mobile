@@ -50,6 +50,24 @@ void main() {
       expect(gw.compressCalls.single.target, r.file.path);
     });
 
+    test('pickMany (portfolio): every photo strips EXIF, none crops', () async {
+      gw.multiPickCount = 3;
+      final PickManyResult r = await service.pickMany(
+        MediaKind.portfolio,
+        limit: 5,
+      );
+      expect(r.images, hasLength(3));
+      expect(gw.compressCalls, hasLength(3));
+      expect(gw.compressCalls.every((CompressCall c) => !c.keepExif), isTrue);
+      expect(gw.cropSpecs, isEmpty);
+      expect(gw.lastMultiLimit, 5);
+      expect(gw.lastMultiMaxDimension, 2048);
+      expect(
+        <String>[for (final PickedImage i in r.images) i.file.path],
+        <String>[for (final CompressCall c in gw.compressCalls) c.target],
+      );
+    });
+
     test('recoverLost + size retry: both passes strip EXIF', () async {
       gw.lost = 'x';
       gw.compressSizes = <int?>[kRetryAboveBytes + 1, 900];
@@ -373,5 +391,6 @@ class _ThrowingLostGateway extends ScriptedPickGateway {
   _ThrowingLostGateway({required super.scratch, required super.outside});
 
   @override
-  Future<String?> retrieveLostData() async => throw StateError('plugin hiccup');
+  Future<List<String>> retrieveLostData() async =>
+      throw StateError('plugin hiccup');
 }

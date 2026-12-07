@@ -32,6 +32,7 @@
 //     cell then taps the matching tab.
 
 import 'package:alchemist/alchemist.dart' show PumpWidget;
+import 'package:beautica_mobile/core/media/portfolio/portfolio_notifier.dart';
 import 'package:beautica_mobile/features/master/application/master_review_summary_notifier.dart';
 import 'package:beautica_mobile/features/master/application/master_reviews_notifier.dart';
 import 'package:beautica_mobile/features/master/domain/master.dart';
@@ -45,6 +46,7 @@ import 'package:beautica_mobile/features/services/domain/service_category_option
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../helpers/fakes/fake_media_upload_repository.dart';
 import 'helpers/golden_pump.dart';
 
 // ---------------------------------------------------------------------------
@@ -94,6 +96,9 @@ class _SettledMasterProfile extends MasterProfile {
 }
 
 List<Object> _overrides() => <Object>[
+  // Phase 613 — the own portfolio rail, held in its LOADING state
+  // (placeholder tiles), same as master_profile_golden_test.dart.
+  portfolioProvider.overrideWith2((_) => LoadingPortfolioNotifier()),
   salonMasterOwnProfileProvider.overrideWith(
     (ref) async => (_seedMaster, _services, _salon),
   ),

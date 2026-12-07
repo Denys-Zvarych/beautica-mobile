@@ -1519,14 +1519,13 @@ void main() {
       },
     );
 
-    testWidgets('salonMaster — portfolio section does NOT render', (
-      tester,
-    ) async {
+    testWidgets('salonMaster — portfolio section DOES render (phase 613, '
+        'MED-10)', (tester) async {
       await pumpFor(tester, MasterType.salonMaster);
 
       expect(
         find.byKey(const Key('public-master-profile-portfolio')),
-        findsNothing,
+        findsOneWidget,
       );
     });
 
@@ -1698,25 +1697,37 @@ void main() {
       expect(find.byKey(PortfolioPhotoViewer.reportKey), findsNothing);
     });
 
-    for (final MasterType type in <MasterType>[
-      MasterType.salonMaster,
-      MasterType.salonOwner,
-    ]) {
-      testWidgets('context isolation: ${type.name} — no portfolio endpoint is '
-          'ever requested and no rail renders (locked rule, D6)', (
+    testWidgets('context isolation: salonOwner — no portfolio endpoint is '
+        'ever requested and no rail renders (MED-10)', (tester) async {
+      final FakeMediaUploadRepository media = await pumpWithMedia(
         tester,
-      ) async {
-        final FakeMediaUploadRepository media = await pumpWithMedia(
-          tester,
-          type,
-          FakeMediaUploadRepository(masterPortfolio: _kPortfolio),
-        );
+        MasterType.salonOwner,
+        FakeMediaUploadRepository(masterPortfolio: _kPortfolio),
+      );
 
-        expect(media.masterPortfolioReads, isEmpty);
-        expect(find.byType(PortfolioRail), findsNothing);
-        expect(find.byType(PortfolioTile), findsNothing);
-      });
-    }
+      expect(media.masterPortfolioReads, isEmpty);
+      expect(find.byType(PortfolioRail), findsNothing);
+      expect(find.byType(PortfolioTile), findsNothing);
+    });
+
+    testWidgets('salonMaster with photos — the read-only rail shows them, '
+        'read by the master id, no editor affordance (phase 613)', (
+      tester,
+    ) async {
+      final FakeMediaUploadRepository media = await pumpWithMedia(
+        tester,
+        MasterType.salonMaster,
+        FakeMediaUploadRepository(masterPortfolio: _kPortfolio),
+      );
+
+      expect(media.masterPortfolioReads, isNotEmpty);
+      expect(media.masterPortfolioReads, everyElement(_kMasterId));
+      expect(find.byType(PortfolioRail), findsOneWidget);
+      for (final PortfolioPhoto p in _kPortfolio) {
+        expect(find.byKey(Key('portfolio-photo-${p.id}')), findsOneWidget);
+      }
+      expect(find.byKey(const Key('portfolio-add-tile')), findsNothing);
+    });
 
     testWidgets('independentMaster with photos — one real tile per photo, '
         'in order, read by the public master id', (tester) async {
@@ -1917,8 +1928,8 @@ void main() {
     });
 
     testWidgets(
-      'salonMaster — portfolio key absent while loading AND stays absent '
-      'after data resolves (no pop-out)',
+      'salonMaster — portfolio key absent while loading, PRESENT after data '
+      'resolves (phase 613, MED-10)',
       (tester) async {
         tester.view.physicalSize = const Size(800, 2400);
         tester.view.devicePixelRatio = 1.0;
@@ -1946,8 +1957,8 @@ void main() {
 
         expect(
           find.byKey(const Key('public-master-profile-portfolio')),
-          findsNothing,
-          reason: 'salon-affiliated masters never show a portfolio section',
+          findsOneWidget,
+          reason: 'a salon master has a personal portfolio (MED-10)',
         );
       },
     );
@@ -2507,7 +2518,7 @@ void main() {
     });
 
     testWidgets(
-      'salon master — shelf present AND Instagram/portfolio still hidden, '
+      'salon master — shelf present AND Instagram still hidden, portfolio shown (613), '
       'on the SAME resolved profile (Phase 358 must not have widened the '
       'independent-only gates it left alone)',
       (tester) async {
@@ -2529,10 +2540,8 @@ void main() {
         );
         expect(
           find.byKey(const Key('public-master-profile-portfolio')),
-          findsNothing,
-          reason:
-              'portfolio stays independent-only — Phase 358 must not have '
-              'touched this pre-existing gate',
+          findsOneWidget,
+          reason: 'phase 613 (MED-10): the portfolio shows for a salon master',
         );
       },
     );

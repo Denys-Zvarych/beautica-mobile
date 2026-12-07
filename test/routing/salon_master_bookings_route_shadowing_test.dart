@@ -40,6 +40,7 @@
 
 import 'package:beautica_mobile/features/booking/domain/pending_actions_scope.dart';
 import 'package:beautica_mobile/core/app_start_time.dart';
+import 'package:beautica_mobile/core/media/portfolio/portfolio_notifier.dart';
 import 'package:beautica_mobile/core/network/page_response.dart';
 import 'package:beautica_mobile/core/storage/secure_storage_provider.dart';
 import 'package:beautica_mobile/features/auth/data/auth_repository_provider.dart';
@@ -87,6 +88,7 @@ import 'package:beautica_mobile/features/booking_links/presentation/master_nav_s
 
 import '../helpers/fakes/fake_auth_repository.dart';
 import '../helpers/fakes/fake_master_repository.dart';
+import '../helpers/fakes/fake_media_upload_repository.dart';
 import '../helpers/fakes/fake_secure_storage.dart';
 import '../helpers/fakes/fake_service_repository.dart';
 import '../helpers/test_container.dart';
@@ -423,6 +425,8 @@ void main() {
             null,
           ),
         ),
+        // Phase 404 — timer-free portfolio (the real notifier's keep-alive timer / Dio read would outlive the test).
+        portfolioProvider.overrideWith2((_) => FixedPortfolioNotifier()),
       ],
     );
     return container;

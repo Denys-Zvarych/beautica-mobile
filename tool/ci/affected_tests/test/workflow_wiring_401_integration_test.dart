@@ -196,13 +196,13 @@ void main() {
       expect(go('selective', 'none', 'false').$1, isNot(0));
     });
 
-    test('integration-shard: an 8-leg matrix 1..N (N = the generator\'s '
+    test('integration-shard: a 9-leg matrix 1..N (N = the generator\'s '
         'integrationShards), fail-fast off, runs only for entry=parts, '
         '120-min ceiling, IT_SHARD/IT_SHARDS from the matrix on every '
         'consuming STEP (no job-level env)', () {
       final job = jobs['integration-shard'] as YamlMap;
       final n = generatorShards();
-      expect(n, 8);
+      expect(n, 9);
       final strat = job['strategy'] as YamlMap;
       expect(strat['fail-fast'], isFalse);
       expect((strat['matrix'] as YamlMap)['shard'], [
@@ -213,8 +213,8 @@ void main() {
       // a stray skip is rejected by gate.sh instead (pinned in the WP10 group).
       expect(job['if'], "needs.integration.outputs.entry == 'parts'");
       expect(job['timeout-minutes'], 120);
-      // mobile-perf cycle 3 P2: ONE wave (8 legs), so the critical path is
-      // entry + one 120-min shard, under the 205-min ci-gate wait; 8 + the
+      // mobile-perf cycle 3 P2: ONE wave (9 legs), so the critical path is
+      // entry + one 120-min shard, under the 205-min ci-gate wait; 9 + the
       // other PR jobs stay within the account-wide 20-job limit.
       expect(strat['max-parallel'], n);
       expect(job['timeout-minutes'] as int, lessThan(205 - 60));
@@ -510,7 +510,7 @@ void main() {
             'FAKE_OUT': out,
             'FAKE_RC': '$rc',
             'IT_SHARD': '3',
-            'IT_SHARDS': '8',
+            'IT_SHARDS': '9',
             'RUNNER_TEMP': w.path,
             'GITHUB_WORKSPACE': w.path,
             'GITHUB_STEP_SUMMARY': summary.path,
@@ -525,7 +525,7 @@ void main() {
       expect(summary.readAsStringSync(), contains('tests: 74'));
       expect(
         File(p.join(w.path, 'dart_args')).readAsStringSync(),
-        contains('--shard 3/8 --repo ${w.path}'),
+        contains('--shard 3/9 --repo ${w.path}'),
       );
       expect(go(r'entry=error\n', 1), isNot(0), reason: 'refused');
       expect(go(r'entry=shard\ncount=19\n', 1), isNot(0), reason: 'crashed');
@@ -547,7 +547,7 @@ void main() {
           'A2': a2,
           'A3': a3,
           'IT_SHARD': '3',
-          'IT_SHARDS': '8',
+          'IT_SHARDS': '9',
         },
       ).exitCode;
       expect(go('success', 'skipped', 'skipped'), 0);

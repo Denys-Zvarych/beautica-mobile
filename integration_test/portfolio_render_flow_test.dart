@@ -16,10 +16,11 @@
 //   • a CLIENT on an independent master's public profile (`master-aaa`) sees
 //     the photos; with none, NO section at all (the read is proven to have
 //     happened, so the absence is not an unwired-route artefact);
-//   • a CLIENT on a salon-affiliated master's public profile gets no rail and
-//     no portfolio request ever leaves the app;
-//   • the owner / admin / salon-master own profiles (and owner master mode)
-//     never request a portfolio.
+//   • phase 613 (MED-10 / MED-38): a CLIENT on a salon master's public
+//     profile sees that master's OWN photos (master path, never a salon
+//     path); the salon master's own profile shows the editable rail;
+//   • the owner / admin own profiles (and owner master mode) never request
+//     a portfolio.
 // "No request" is observed by an interceptor on the app's real Dio
 // ([_recordPortfolioRequests]) — it sees UNMATCHED routes too, which the
 // fake's per-route counters cannot. Every negative is paired with a positive
@@ -244,24 +245,64 @@ void main() {
     expect(find.byType(PortfolioRail), findsNothing);
   }, timeout: const Timeout(Duration(seconds: 90)));
 
-  testWidgets('CLIENT on a SALON_MASTER\'s public profile: no rail, and no '
-      'portfolio request ever leaves the app', (tester) async {
+  testWidgets('CLIENT on a SALON_MASTER\'s public profile (phase 613, MED-10 / '
+      'MED-38): the master\'s OWN photos, read from that master\'s public '
+      'path, never a salon path; no add tile', (tester) async {
     final _ClientHarness h = await _bootClientOnMasterAaa(tester, (fb) {
       fb.publicMasterTypeSalon = true;
-      // Seeded so a regression that DID read would render tiles.
-      fb.publicMasterPortfolioRows.add(fb.portfolioRow('MASTER', 'master-aaa'));
+      fb.publicMasterPortfolioRows
+        ..add(fb.portfolioRow('MASTER', 'master-aaa'))
+        ..add(fb.portfolioRow('MASTER', 'master-aaa'));
     });
 
+    await _scrollIntoView(tester, const Key('portfolio-photo-pf-1'));
+    _expectTilesInOrder(tester, const <String>['pf-1', 'pf-2']);
     expect(
-      find.byKey(const Key('public-master-profile-about-tab')),
+      find.descendant(
+        of: find.byKey(const Key('public-master-profile-portfolio')),
+        matching: find.byKey(const Key('portfolio-photo-pf-1')),
+      ),
       findsOneWidget,
     );
-    expect(find.byType(PortfolioRail), findsNothing);
-    expect(find.byType(PortfolioTile), findsNothing);
-    expect(h.requests, isEmpty);
+    expect(find.byKey(const Key('portfolio-add-tile')), findsNothing);
+    expect(
+      h.requests,
+      everyElement('GET /api/v1/masters/master-aaa/portfolio'),
+    );
+    expect(h.requests, isNotEmpty);
   }, timeout: const Timeout(Duration(seconds: 90)));
 
-  // ── Owner / admin / salon-master own profiles never request a portfolio ──
+  // ── Phase 613 (MED-10): the SALON_MASTER edits their OWN portfolio ────────
+
+  testWidgets('SALON_MASTER own profile (/staff/profile): the personal '
+      'portfolio rail with the add tile and the stored photos, read from '
+      'the master path only (never a salon path)', (tester) async {
+    await mockNetworkImagesFor(() async {
+      final FakeBackend fb = FakeBackend(wirePortfolio: true)
+        ..currentRole = UserRole.salonMaster;
+      fb.masterPortfolioRows.add(fb.portfolioRow('MASTER', fb.masterRowId));
+      final List<String> requests = _recordPortfolioRequests(fb);
+      final GoRouter router = await AppHarness.boot(tester, fb);
+      await AppHarness.loginAs(tester, fb, UserRole.salonMaster);
+      await AppHarness.settle(tester);
+
+      router.go(RouteNames.salonMasterProfile);
+      await AppHarness.settle(tester);
+      expect(find.byType(SalonMasterProfileScreen), findsOneWidget);
+
+      await _scrollIntoView(tester, const Key('portfolio-photo-pf-1'));
+      expect(find.byType(PortfolioRail), findsOneWidget);
+      expect(find.byKey(const Key('portfolio-add-tile')), findsOneWidget);
+      _expectTilesInOrder(tester, const <String>['pf-1']);
+      expect(
+        requests,
+        everyElement('GET /api/v1/masters/${fb.masterRowId}/portfolio'),
+      );
+      expect(requests, isNotEmpty);
+    });
+  }, timeout: const Timeout(Duration(seconds: 90)));
+
+  // ── Owner / admin own profiles never request a portfolio ──────────────────
 
   for (final _OwnProfileCase c in <_OwnProfileCase>[
     const _OwnProfileCase(
@@ -278,11 +319,6 @@ void main() {
       UserRole.salonAdmin,
       RouteNames.adminOwnProfile,
       AdminOwnProfileScreen,
-    ),
-    const _OwnProfileCase(
-      UserRole.salonMaster,
-      RouteNames.salonMasterProfile,
-      SalonMasterProfileScreen,
     ),
   ]) {
     testWidgets('${c.role.name} own profile (${c.route}) requests no portfolio '

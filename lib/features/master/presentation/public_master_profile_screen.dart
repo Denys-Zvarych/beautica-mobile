@@ -46,8 +46,9 @@
 // this for the rebook CTA: services load via the public, type-agnostic
 // `GET /masters/{id}/services`, and `CreateAppointmentRequest` needs only
 // `masterId` + `masterServiceIds`) — only the visibility gate on THIS screen
-// was wrong. Instagram/portfolio stay independent-only — unchanged, see
-// `_AboutTab`.
+// was wrong. Instagram stays independent-only — unchanged, see `_AboutTab`.
+// Phase 613 (MED-10): the PORTFOLIO shows for an independent AND a salon
+// master (never a salon owner); salon photos still never show here (MED-38).
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -792,7 +793,8 @@ class _PublicPortfolioRail extends ConsumerWidget {
 
 // ---------------------------------------------------------------------------
 // _AboutTab — "Про майстра": bio (or the empty-state text) + portfolio +
-// Instagram contact, the last two INDEPENDENT_MASTER-only.
+// Instagram contact. Instagram is INDEPENDENT_MASTER-only; the portfolio shows
+// for an independent and a salon master (phase 613, MED-10).
 // ---------------------------------------------------------------------------
 
 class _AboutTab extends StatelessWidget {
@@ -847,13 +849,13 @@ class _AboutTab extends StatelessWidget {
             ),
           ),
 
-        // Portfolio rail — phase 404 (9.9): the independent master's real
-        // portfolio. INDEPENDENT_MASTER only (D6) — a salon owner's or salon
-        // master's public profile never requests or shows any portfolio
-        // (locked rule: salon photos belong to the salon). REUSE-FIRST —
-        // [PortfolioRail] (shared/widgets/portfolio_rail.dart); no
-        // `onSeeAll` (the viewer arrives with 407).
-        if (isIndependent) _PublicPortfolioRail(masterId: master.id),
+        // Portfolio rail — phase 404 (9.9) / 613 (MED-10): a master's own
+        // portfolio — independent AND salon master. A salon owner's public
+        // profile never requests or shows any portfolio, and salon photos
+        // belong to the salon (MED-38). REUSE-FIRST — [PortfolioRail]
+        // (shared/widgets/portfolio_rail.dart); no `onSeeAll`.
+        if (isIndependent || master.type == MasterType.salonMaster)
+          _PublicPortfolioRail(masterId: master.id),
 
         // Contacts (Instagram only; omitted when not set).
         if (instagram != null) ...<Widget>[
