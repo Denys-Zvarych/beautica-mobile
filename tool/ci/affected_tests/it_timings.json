@@ -104,7 +104,7 @@
     "integration_test/pending_actions_count_wiring_test.dart": 10,
     "integration_test/phone_first_auth_flow_test.dart": 95,
     "integration_test/portfolio_data_layer_flow_test.dart": 1,
-    "integration_test/portfolio_multi_pick_flow_test.dart": 80,
+    "integration_test/portfolio_multi_pick_flow_test.dart": 115,
     "integration_test/portfolio_photo_viewer_flow_test.dart": 76,
     "integration_test/portfolio_render_flow_test.dart": 70,
     "integration_test/portfolio_upload_cap_flow_test.dart": 40,

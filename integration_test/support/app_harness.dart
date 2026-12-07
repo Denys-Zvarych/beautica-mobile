@@ -876,6 +876,9 @@ abstract final class AppHarness {
     // M542 — mounts the signed-in category-icon prefetch
     // (`categoryIconUrlsProvider`), as `BeauticaApp` does. Off by default.
     bool mountCategoryIconPrefetch = false,
+    // Phase 617 — mounts the background photo-upload pill host in the
+    // MaterialApp.router builder, as `BeauticaApp` does. Off by default.
+    bool mountUploadPill = false,
     // Phase 410 — the `diagnosticsStoreProvider` backing store, passed
     // straight to [e2eProviderOverrides] (NOT via [extraOverrides]: double
     // override). `null` → a fresh in-memory fake per boot.
@@ -916,6 +919,7 @@ abstract final class AppHarness {
           mountPushTapDispatcher: mountPushTapDispatcher,
           mountUpdateGate: mountUpdateGate,
           mountCategoryIconPrefetch: mountCategoryIconPrefetch,
+          mountUploadPill: mountUploadPill,
         ),
       ),
     );

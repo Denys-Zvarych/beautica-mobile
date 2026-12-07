@@ -26,6 +26,8 @@
 //      `btn-go-to-login-from-intent` on the role-selection screen clears the
 //      draft (covers MEDIUM-security-1).
 
+import 'package:beautica_mobile/core/media/portfolio/photo_upload_progress.dart';
+import 'package:beautica_mobile/core/media/portfolio/portfolio_owner.dart';
 import 'package:beautica_mobile/core/storage/secure_storage_provider.dart';
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
 import 'package:beautica_mobile/features/auth/data/auth_repository_provider.dart';
@@ -138,6 +140,76 @@ void main() {
 
       // Storage must be empty.
       expect(await storage.readRefreshToken(), isNull);
+    });
+
+    // MED-50 + M5 — a throwing portfolio abort callback must not stop logout.
+    test('a throwing portfolio abort callback still lets logout wipe storage '
+        'and reaches the wipe', () async {
+      final (container, _) = await _makeAuthenticatedContainer();
+      final storage = container.read(secureStorageProvider);
+      var secondCalled = false;
+      container
+          .read(portfolioUploadAbortsProvider)
+          .register(
+            const PortfolioOwner.salon('s1'),
+            () => throw StateError('boom'),
+          );
+      container
+          .read(portfolioUploadAbortsProvider)
+          .register(
+            const PortfolioOwner.salon('s2'),
+            () => secondCalled = true,
+          );
+
+      await container.read(authProvider.notifier).logout();
+
+      expect(
+        secondCalled,
+        isTrue,
+        reason: 'one failure must not skip the rest',
+      );
+      expect(await storage.readRefreshToken(), isNull);
+      expect(
+        container.read(authProvider).value,
+        equals(const AuthSession.unauthenticated()),
+      );
+      // The wipe completed, so the flag deliberately stays set (see its doc);
+      // a throw before the wipe would have left it stuck AND skipped deleteAll.
+      expect(container.read(authProvider.notifier).logoutInFlight, isTrue);
+    });
+
+    // MED-50 + M5 — the abort HOLDER itself failing to build (not just one
+    // callback, covered above) is swallowed by `_runLogout`'s own try/catch.
+    test('portfolioUploadAbortsProvider throwing on build still lets logout '
+        'wipe storage and flip to unauthenticated', () async {
+      final storage = FakeSecureStorage();
+      await storage.writeRefreshToken('stored-refresh');
+      final repo = FakeAuthRepository()
+        ..refreshResult = _testTokens
+        ..meResult = _testUser;
+      final container = ProviderContainer(
+        retry: beauticaProviderRetry,
+        overrides: [
+          secureStorageProvider.overrideWith((_) => storage),
+          authRepositoryProvider.overrideWith((_) => repo),
+          portfolioUploadAbortsProvider.overrideWith(
+            (_) => throw StateError('abort holder failed to build'),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      await container.read(authProvider.future);
+      await pumpEventQueue();
+      expect(container.read(authProvider).value, isA<Authenticated>());
+
+      await container.read(authProvider.notifier).logout();
+
+      expect(await storage.readRefreshToken(), isNull);
+      expect(
+        container.read(authProvider).value,
+        equals(const AuthSession.unauthenticated()),
+      );
+      expect(repo.logoutCallCount, 1, reason: 'the server call still ran');
     });
 
     // -----------------------------------------------------------------------

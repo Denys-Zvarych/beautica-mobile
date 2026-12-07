@@ -18,6 +18,8 @@
 import 'package:beautica_mobile/core/media/upload/upload_failure.dart'
     show kPortfolioMaxPhotos;
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
+import 'package:beautica_mobile/shared/feedback/velvet_snack.dart'
+    show VelvetSnackVariant;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -75,7 +77,8 @@ void main() {
     // The server is authoritative (e.g. another manager filled the slot).
     fb.failPortfolioUploads(409, code: 'PORTFOLIO_LIMIT_REACHED');
     await pfAddFromGallery(tester);
-    await pfWaitSnack(tester, limitError);
+    await pfWaitPill(tester, limitError);
+    pfExpectPillVariant(VelvetSnackVariant.error);
     // MED-E05: the 409 keeps no failed tile.
     expect(pfPendingTile(), findsNothing);
     expect(gateway.lastLimit, 1, reason: 'one free slot');
@@ -95,17 +98,17 @@ void main() {
 
     fb.failPortfolioUploads(503, retryAfterSeconds: 2);
     await pfAddFromGallery(tester);
-    // Phase 613 (MED-35, D6) — a gallery batch ends in ONE summary snack:
+    // Phase 617 (MED-49) — a gallery batch ends in ONE summary on the pill:
     // «Не вдалося додати фото: 1 з 1».
     final String batchFailed = pfL10n(tester).portfolioPhotosAddFailed(1, 1);
-    await pfWaitSnack(tester, batchFailed);
+    await pfWaitPill(tester, batchFailed);
     final Finder failedRetry = find.descendant(
       of: pfPendingTile(),
       matching: find.byKey(const Key('upload-retry')),
     );
     await AppHarness.pumpUntilFound(tester, failedRetry);
     expect(fb.masterPortfolioRows, isEmpty);
-    await pfWaitSnackGone(tester, batchFailed);
+    await pfWaitPillGone(tester);
 
     // ── Retry succeeds ──
     fb.failPortfolioUploads(null);

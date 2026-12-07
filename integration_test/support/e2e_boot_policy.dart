@@ -66,6 +66,7 @@ import 'package:beautica_mobile/features/notifications/presentation/push_tap_dis
 import 'package:beautica_mobile/features/services/presentation/category_icon_urls_provider.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/app_router.dart';
+import 'package:beautica_mobile/shared/feedback/photo_upload_pill.dart';
 import 'package:beautica_mobile/shared/time/time_zones.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -355,6 +356,7 @@ class E2eHarnessApp extends ConsumerWidget {
     this.mountPushTapDispatcher = false,
     this.mountUpdateGate = false,
     this.mountCategoryIconPrefetch = false,
+    this.mountUploadPill = false,
   });
 
   /// Phase 069 — mirrors `BeauticaApp`'s eager
@@ -373,6 +375,11 @@ class E2eHarnessApp extends ConsumerWidget {
   /// and never prefetches an icon.
   final bool mountCategoryIconPrefetch;
 
+  /// Phase 617 (MED-49) — mirrors `BeauticaApp`'s builder `Stack`: the
+  /// background photo-upload pill ([PhotoUploadPillHost]) above the router.
+  /// Off by default: every existing flow renders exactly as before.
+  final bool mountUploadPill;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final router = ref.watch(appRouterProvider);
@@ -389,9 +396,16 @@ class E2eHarnessApp extends ConsumerWidget {
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
       locale: const Locale('uk', 'UA'),
-      builder: mountUpdateGate
-          ? (BuildContext context, Widget? child) =>
-                UpdateGateOverlay(child: child ?? const SizedBox.shrink())
+      builder: (mountUpdateGate || mountUploadPill)
+          ? (BuildContext context, Widget? child) {
+              Widget out = child ?? const SizedBox.shrink();
+              if (mountUpdateGate) out = UpdateGateOverlay(child: out);
+              if (!mountUploadPill) return out;
+              return Stack(
+                fit: StackFit.expand,
+                children: <Widget>[out, const PhotoUploadPillHost()],
+              );
+            }
           : null,
       routerConfig: router,
     );

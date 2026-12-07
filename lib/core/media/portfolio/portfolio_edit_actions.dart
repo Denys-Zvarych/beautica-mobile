@@ -43,6 +43,9 @@ import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/shared/feedback/show_velvet_snack.dart';
 import 'package:beautica_mobile/shared/widgets/portfolio_dialogs.dart';
 
+export 'package:beautica_mobile/core/media/portfolio/portfolio_batch_summary.dart'
+    show PortfolioBatchSummary, summarize;
+
 /// Where a flow's result lands: captured while the editor is mounted, both
 /// outlive it (the screen's context as long as the screen; the container as
 /// long as the [ProviderScope]).
@@ -112,7 +115,8 @@ final class PortfolioEditActions {
     if (choice == null || !host.mounted) return;
     final _ResultSink sink = _sink();
     if (choice != ImageSourceChoice.camera) {
-      // Phase 613 (MED-33..35): multi-pick, no crop, ONE summary snack.
+      // Phase 613 (MED-33..35): multi-pick, no crop. Phase 617 (MED-49): the
+      // summary is the top pill's job (the controller feeds it) — no snack here.
       setPicking?.call(picking: true);
       final PortfolioBatchResult batch;
       try {
@@ -120,7 +124,11 @@ final class PortfolioEditActions {
       } finally {
         if (host.mounted) setPicking?.call(picking: false);
       }
-      _showBatch(sink, batch);
+      // The 403 side effect stays here: re-read the list (the backend is the
+      // gate); the message went to the pill.
+      if (batch.stop is UploadForbiddenFailure) {
+        sink.container.invalidate(portfolioProvider(owner));
+      }
       return;
     }
     final CropLabels labels = CropLabels.forKind(
@@ -170,33 +178,6 @@ final class PortfolioEditActions {
       screen != null && screen.mounted ? screen.context : context,
       ProviderScope.containerOf(context, listen: false),
     );
-  }
-
-  /// ONE snack for a gallery batch, by fixed priority (phase 613 D6).
-  void _showBatch(_ResultSink sink, PortfolioBatchResult r) {
-    final BuildContext context = sink.context;
-    if (!context.mounted) return;
-    final AppLocalizations l10n = AppLocalizations.of(context);
-    final UploadFailure? stop = r.stop;
-    if (stop is UploadForbiddenFailure) {
-      showErrorSnack(context, stop.message(l10n));
-      sink.container.invalidate(portfolioProvider(owner));
-    } else if (r.failed > 0) {
-      showErrorSnack(context, l10n.portfolioPhotosAddFailed(r.failed, r.total));
-    } else if (stop is PortfolioLimitReachedFailure) {
-      // MED-39: a server 409 is an error.
-      showErrorSnack(context, stop.message(l10n));
-    } else if (r.truncated) {
-      // MED-34: picked more than free slots — a warning.
-      showWarningSnack(
-        context,
-        const PortfolioLimitReachedFailure().message(l10n),
-      );
-    } else if (r.added == 1) {
-      showSuccessSnack(context, l10n.portfolioPhotoAdded);
-    } else if (r.added > 1) {
-      showSuccessSnack(context, l10n.portfolioPhotosAdded(r.added));
-    }
   }
 
   void _show(
