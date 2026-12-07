@@ -403,7 +403,7 @@ over the runs. Commit it; `tool/ci/*` forces FULL, so the PR re-runs every
 shard with the new weights. The offline replay in
 `test/gen_integration_entry_test.dart` (phase 576b acceptance) partitions the
 real flows by the committed file and fails if the predicted max-min shard
-spread is above 240 s. 2026-12-07: `portfolio_multi_pick_flow_test.dart` (65), `portfolio_upload_cap_flow_test.dart` (38) and `portfolio_upload_flow_test.dart` (79) are ESTIMATES (local seconds x 0.86 CI ratio), to refresh from run artifacts at the next refresh. 2026-12-04 (phase 592): the file is committed (runs
+spread is above 240 s. 2026-12-07 (PR #243): the file was refreshed from run 47862696792 alone (9 shards, 186/186 flows; the dev push run 47869864795 held no shard artifacts), replacing the portfolio estimates; add a 2nd/3rd run at the next refresh. 2026-12-04 (phase 592): the file is committed (runs
 46986706303 + 46279705374, 181/181 flows timed, 8136 s in total): predicted
 8 shards of 1015-1019 s, max 1019 s, spread 4 s (since 2026-12-07 phase 613 the suite runs as 9 shards, see the fallback below) (count weighting was 804-1279 s,
 spread 475 s). Run 46151314179 was tried as a 3rd source but its artifacts predate
