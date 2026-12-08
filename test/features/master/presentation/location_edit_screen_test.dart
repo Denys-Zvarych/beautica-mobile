@@ -591,8 +591,8 @@ void main() {
   );
 
   testWidgets(
-    'empty locationNote is still optional — save succeeds with note == null '
-    'when city + street + building are valid',
+    'empty locationNote is still optional — an UNCHANGED (empty) note is '
+    'omitted (null) when city + street + building are valid',
     (tester) async {
       await tester.pumpRoutedApp(_buildRouter(), overrides: _overrides(repo));
       await tester.pump();
@@ -608,7 +608,7 @@ void main() {
       await tester.tap(find.byKey(const Key('btn-save-location')));
       await tester.pumpAndSettle();
 
-      // An empty note must not block save, and must be passed as null.
+      // An empty note must not block save; unchanged = omitted (null).
       verify(
         () => repo.updateLocality(
           cityId: 'city-99',
@@ -621,6 +621,77 @@ void main() {
       expect(find.byKey(const Key('stub-profile')), findsOneWidget);
     },
   );
+
+  testWidgets(
+    'clearing a previously saved note sends \'\' (LOC-33), not null',
+    (tester) async {
+      await tester.pumpRoutedApp(
+        _buildRouter(),
+        overrides: _overrides(repo, master: _cachedMaster),
+      );
+      await tester.pump();
+      await tester.pump();
+
+      // Explicit precondition: the cached master carries the note 'кв. 5'.
+      expect(
+        tester.widget<TextField>(_field('field-locationNote')).controller?.text,
+        'кв. 5',
+      );
+      await _selectSettlement(tester, _stubSettlement);
+      await tester.enterText(_field('field-street'), 'вул. Шевченка');
+      await tester.pump();
+      await tester.enterText(_field('field-buildingNo'), '1');
+      await tester.pump();
+      await tester.enterText(_field('field-locationNote'), '');
+      await tester.pump();
+
+      await tester.tap(find.byKey(const Key('btn-save-location')));
+      await tester.pumpAndSettle();
+
+      verify(
+        () => repo.updateLocality(
+          cityId: 'city-99',
+          districtId: null,
+          street: 'вул. Шевченка',
+          buildingNo: '1',
+          locationNote: '',
+        ),
+      ).called(1);
+    },
+  );
+
+  testWidgets('an unchanged non-empty note is omitted (null)', (tester) async {
+    await tester.pumpRoutedApp(
+      _buildRouter(),
+      overrides: _overrides(repo, master: _cachedMaster),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    // Explicit precondition: the cached master carries the note 'кв. 5'.
+    expect(
+      tester.widget<TextField>(_field('field-locationNote')).controller?.text,
+      'кв. 5',
+    );
+    await _selectSettlement(tester, _stubSettlement);
+    await tester.enterText(_field('field-street'), 'вул. Шевченка');
+    await tester.pump();
+    await tester.enterText(_field('field-buildingNo'), '1');
+    await tester.pump();
+
+    await tester.tap(find.byKey(const Key('btn-save-location')));
+    await tester.pumpAndSettle();
+
+    verify(
+      () => repo.updateLocality(
+        cityId: 'city-99',
+        districtId: null,
+        street: 'вул. Шевченка',
+        buildingNo: '1',
+        locationNote: null,
+      ),
+    ).called(1);
+  });
 }
 
 class _InvalidationWatcher extends ConsumerWidget {
