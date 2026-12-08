@@ -50,7 +50,8 @@ abstract interface class MasterRepository {
   /// Persists the authenticated master's working address.
   ///
   /// Wraps `PATCH /independent-masters/me`. [districtId] and [locationNote] are
-  /// optional — pass `null` for a city without districts / no note. Throws a
+  /// optional — `null` districtId = city without districts; `null` note =
+  /// unchanged (omitted), `''` = clear the note. Throws a
   /// typed [Failure] on any transport or server error.
   Future<void> updateLocality({
     required String cityId,
@@ -157,7 +158,8 @@ final class HttpMasterRepository implements MasterRepository {
     if (districtId != null && districtId.isNotEmpty) {
       body['districtId'] = districtId;
     }
-    if (trimmedNote != null && trimmedNote.isNotEmpty) {
+    // null = unchanged (omitted); '' = clear the note (backend LOC-33).
+    if (trimmedNote != null) {
       body['locationNote'] = trimmedNote;
     }
 

@@ -11263,7 +11263,11 @@ final class FakeBackend {
         if (body['buildingNo'] is String) {
           masterBuildingNo = body['buildingNo'] as String;
         }
-        masterLocationNote = body['locationNote'] as String?;
+        // Real backend: absent = unchanged, '' = clear (LOC-33).
+        if (body.containsKey('locationNote')) {
+          final String? note = body['locationNote'] as String?;
+          masterLocationNote = (note == null || note.isEmpty) ? null : note;
+        }
         return _okVoid;
       }),
       request: const Request(method: RequestMethods.patch, data: Matchers.any),

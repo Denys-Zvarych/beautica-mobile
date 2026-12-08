@@ -117,34 +117,37 @@ void main() {
       expect(captured['buildingNo'], '8');
     });
 
-    test('omits empty / whitespace-only districtId and note', () async {
-      when(
-        () => dio.patch<Map<String, dynamic>>(
-          _patchPath,
-          data: any(named: 'data'),
-        ),
-      ).thenAnswer((_) async => _okEnvelope());
+    test(
+      'omits empty districtId; sends whitespace-only note as \'\' (clear)',
+      () async {
+        when(
+          () => dio.patch<Map<String, dynamic>>(
+            _patchPath,
+            data: any(named: 'data'),
+          ),
+        ).thenAnswer((_) async => _okEnvelope());
 
-      await repository.updateLocality(
-        cityId: 'city-3',
-        districtId: '',
-        street: 'St.',
-        buildingNo: '8',
-        locationNote: '   ',
-      );
+        await repository.updateLocality(
+          cityId: 'city-3',
+          districtId: '',
+          street: 'St.',
+          buildingNo: '8',
+          locationNote: '   ',
+        );
 
-      final captured =
-          verify(
-                () => dio.patch<Map<String, dynamic>>(
-                  _patchPath,
-                  data: captureAny(named: 'data'),
-                ),
-              ).captured.single
-              as Map<String, dynamic>;
+        final captured =
+            verify(
+                  () => dio.patch<Map<String, dynamic>>(
+                    _patchPath,
+                    data: captureAny(named: 'data'),
+                  ),
+                ).captured.single
+                as Map<String, dynamic>;
 
-      expect(captured.containsKey('districtId'), isFalse);
-      expect(captured.containsKey('locationNote'), isFalse);
-    });
+        expect(captured.containsKey('districtId'), isFalse);
+        expect(captured['locationNote'], '');
+      },
+    );
 
     test('trims street, buildingNo, and locationNote values', () async {
       when(
