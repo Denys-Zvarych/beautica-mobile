@@ -332,7 +332,8 @@ RenderParagraph _paragraphIn(WidgetTester tester, Finder card, String data) =>
 // ── Performing-master strip on «Деталі запису» (debug fix 2026-10-08) ────────
 //
 // Fixture DATA (the seeded booking's master), not UI copy.
-const String _kPerformingMasterFull = 'Софія Бондар';
+const String _kPerformingMasterFirst = 'Софія';
+const String _kPerformingMasterLast = 'Бондар';
 const String _kSeededSalonName = 'Салон Камелія';
 const Key _kPerformingMasterStrip = Key(
   'booking-detail-performing-master-strip',
@@ -1386,6 +1387,12 @@ void main() {
           find.descendant(of: chip, matching: find.text(entry.name)),
           findsOneWidget,
           reason: 'the chip still carries the master identity it exists for',
+        );
+        // Regression: the roster chip shows the FIRST name only — no surname.
+        expect(
+          entry.name.trim().contains(' '),
+          isFalse,
+          reason: 'the chip name is a first name, never "First Last"',
         );
         // mobile-qa STRENGTHENING (2026-09-18) — the name alone is a weak
         // positive control: it is the chip's FIRST `Text`, drawn by a
@@ -2892,10 +2899,19 @@ void main() {
         expect(
           find.descendant(
             of: strip,
-            matching: find.text(_kPerformingMasterFull),
+            matching: find.text(_kPerformingMasterFirst),
           ),
           findsOneWidget,
           reason: 'the strip names the PERFORMING master, read off the render',
+        );
+        // Salon viewer sees the FIRST name only — never the surname.
+        expect(
+          find.descendant(
+            of: strip,
+            matching: find.textContaining(_kPerformingMasterLast),
+          ),
+          findsNothing,
+          reason: 'the salon strip shows the first name only',
         );
         expect(
           find.descendant(
@@ -2931,7 +2947,7 @@ void main() {
         expect(
           find.descendant(
             of: find.byKey(_kPerformingMasterStrip),
-            matching: find.text(_kPerformingMasterFull),
+            matching: find.text(_kPerformingMasterFirst),
           ),
           findsOneWidget,
         );
@@ -2964,7 +2980,7 @@ void main() {
         expect(
           find.descendant(
             of: strip,
-            matching: find.text(_kPerformingMasterFull),
+            matching: find.text(_kPerformingMasterFirst),
           ),
           findsOneWidget,
         );
