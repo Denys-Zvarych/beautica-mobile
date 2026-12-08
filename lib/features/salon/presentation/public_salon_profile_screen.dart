@@ -50,7 +50,6 @@ import 'package:beautica_mobile/features/booking/application/salon_master_covera
 import 'package:beautica_mobile/features/booking/domain/salon_booking_args.dart';
 import 'package:beautica_mobile/features/favorites/application/favorite_toggle_notifier.dart';
 import 'package:beautica_mobile/features/favorites/domain/favorite_target.dart';
-import 'package:beautica_mobile/features/location/presentation/saved_settlement_label.dart';
 import 'package:beautica_mobile/features/master/domain/master.dart';
 import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
 import 'package:beautica_mobile/features/auth/presentation/auth_selectors.dart';
@@ -60,7 +59,6 @@ import 'package:beautica_mobile/features/review/presentation/review_surface_inva
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/feedback/show_velvet_snack.dart';
-import 'package:beautica_mobile/shared/formatters/address_lines.dart';
 import 'package:beautica_mobile/shared/utils/instagram_url.dart';
 import 'package:beautica_mobile/shared/utils/open_external_uri.dart';
 import 'package:beautica_mobile/shared/widgets/contact_tile.dart';
@@ -83,6 +81,7 @@ import '../domain/salon.dart';
 import '../domain/salon_master_summary.dart';
 import '../domain/salon_service_catalog.dart';
 import 'widgets/salon_cover_widgets.dart';
+import 'widgets/salon_hero_location.dart';
 import 'widgets/salon_master_card.dart';
 import 'widgets/salon_reviews_section.dart';
 import 'widgets/salon_services_accordion.dart';
@@ -772,7 +771,7 @@ class _CoverAndHero extends StatelessWidget {
 /// The overlapping identity card: logo monogram + name + a ★ rating ·
 /// review count row, with the locality/address sub-line tightly stacked
 /// beneath it on its own row.
-class _SalonHeroCard extends StatelessWidget {
+class _SalonHeroCard extends ConsumerWidget {
   const _SalonHeroCard({required this.salon});
 
   final Salon salon;
@@ -784,29 +783,19 @@ class _SalonHeroCard extends StatelessWidget {
   static const double _logoDiameter = 68;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
     final String? monogram = salon.name.trim().isEmpty
         ? null
         : salon.name.trim()[0].toUpperCase();
-    // Phase 223 (b) — locality + street/building, each its own line, one
-    // `Text` per helper, both `maxLines: 1`. `locationNote` is never
-    // concatenated onto either of these lines — it renders as its own
-    // [ExpandableNote] below (Phase 224) — so a note up to 1000 chars long
-    // can never push the address itself out of its budget the way a single
-    // combined line did pre-223.
-    final String? localityLine = _localityLine(salon, l10n);
-    final String? streetLine = _streetLine(salon);
-    // Phase 224 — `locationNote` moved back onto the hero card (it briefly
-    // lived on the About tab under Phase 223 (b) — see the `_AboutTab` and
-    // `_CoverAndHero` class docs for why/how). Sanitization happens INSIDE
-    // `ExpandableNote` (mirrors the public master profile's identical
-    // convention — see that widget's class doc); pre-sanitizing here would
-    // be a redundant no-op pass.
-    final String? noteText = (salon.locationNote?.isNotEmpty ?? false)
-        ? salon.locationNote
-        : null;
-    final bool hasAddress = localityLine != null || streetLine != null;
+    // The location renders EXACTLY as the owner's own profile hero does —
+    // one pin + one «місто, район, вулиця, будинок» line, then the note —
+    // via the shared `salon_hero_location.dart` (user 2026-12-08, LOC-18).
+    // `locationNote` is never folded into the address line; it is its own
+    // [ExpandableNote] below (Phase 224).
+    final String? addressLine = watchSalonHeroAddressLine(ref, l10n, salon);
+    final String? noteText = salonHeroNoteText(salon);
+    final bool hasAddress = addressLine != null;
 
     return NeumorphicCard(
       key: const Key('salon-profile-hero-card'),
@@ -896,92 +885,20 @@ class _SalonHeroCard extends StatelessWidget {
                     ),
                   ],
                 ),
-                if (hasAddress) ...<Widget>[
-                  // Tight gap (matches the name→rating spacing above) rather
-                  // than the old VelvetSpacing.md (16px): the location line
-                  // is a tightly-coupled continuation of the rating row,
-                  // not a loosely separated address section
-                  // (mobile-debugger fix — restores the hero card's natural
-                  // height so it protrudes into the cover again; see
-                  // [_CoverAndHero] for how the card's growth is now kept
-                  // from pushing that protrusion any further). Mirrored
-                  // below (outside this boundary) for the note-only,
-                  // no-address case.
+                if (addressLine != null) ...<Widget>[
+                  // Tight gap (matches the name→rating spacing above): the
+                  // location line is a continuation of the rating row.
                   const SizedBox(height: 5),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      // Indents the icon+text to align with the name/rating
-                      // text column above (logo diameter + the gap after
-                      // it), so the location line reads as "under the
-                      // rating", not "under the logo image". Purely a
-                      // horizontal offset — it does not change this row's
-                      // height.
-                      const SizedBox(width: _logoDiameter + VelvetSpacing.md),
-                      const Padding(
-                        padding: EdgeInsets.only(top: 1),
-                        child: Icon(
-                          Icons.location_on_outlined,
-                          size: 15,
-                          color: BrandColors.accentDeep,
-                        ),
-                      ),
-                      const SizedBox(width: VelvetSpacing.xs + 1),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: <Widget>[
-                            // Line 1: locality, or the street line promoted
-                            // here when there is no locality (mirrors the
-                            // master identity card's promotion convention
-                            // in `shared/formatters/address_lines.dart`).
-                            //
-                            // 2026-09-26 (user-reported) — `maxLines: 1` here
-                            // silently collapsed a long composed
-                            // saved-settlement label (village + hromada +
-                            // oblast) instead of wrapping it. Raised to `2` —
-                            // the hero card has no fixed height (`_CoverAndHero
-                            // ._cardCoverOverlap` is a FIXED pixel overlap,
-                            // independent of the card's content height — see
-                            // that class doc), so it simply grows taller, the
-                            // same way it already absorbs a long
-                            // `ExpandableNote`. The pre-223 "at most 2 lines
-                            // total, ever" budget was about keeping this row's
-                            // OWN two lines (locality + street) from growing
-                            // further by re-concatenating the note onto it —
-                            // that constraint is untouched; this only lets
-                            // line 1 itself wrap, which can now make the row 3
-                            // lines tall in the (rare) legacy-address case
-                            // where BOTH a long locality and a street line
-                            // render.
-                            Text(
-                              localityLine ?? streetLine!,
-                              key: localityLine != null
-                                  ? const Key('salon-profile-locality-text')
-                                  : const Key('salon-profile-address-text'),
-                              style: VelvetText.bookFeedbackSec13,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            // Line 2: street + building — only when a
-                            // locality is ALSO present (otherwise it was
-                            // already promoted to line 1 above).
-                            if (localityLine != null &&
-                                streetLine != null) ...<Widget>[
-                              const SizedBox(height: 2),
-                              Text(
-                                streetLine,
-                                key: const Key('salon-profile-address-text'),
-                                style: VelvetText.bookFeedbackSec13,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                    ],
+                  Padding(
+                    // Aligns the pin with the name/rating text column (logo
+                    // diameter + the gap after it).
+                    padding: const EdgeInsets.only(
+                      left: _logoDiameter + VelvetSpacing.md,
+                    ),
+                    child: SalonHeroAddressRow(
+                      addressLine: addressLine,
+                      textKey: const Key('salon-profile-address'),
+                    ),
                   ),
                 ],
               ],
@@ -1005,92 +922,15 @@ class _SalonHeroCard extends StatelessWidget {
               const SizedBox(height: 2)
             else
               const SizedBox(height: 5),
-            Padding(
-              padding: const EdgeInsets.only(
-                left: _logoDiameter + VelvetSpacing.md,
-              ),
-              child: ExpandableNote(
-                key: const Key('salon-profile-location-note'),
-                text: noteText,
-              ),
+            SalonHeroLocationNote(
+              noteKey: const Key('salon-profile-location-note'),
+              text: noteText,
+              leftInset: _logoDiameter + VelvetSpacing.md,
             ),
           ],
         ],
       ),
     );
-  }
-
-  /// The hero card's locality (city) line, or `null` when unavailable.
-  ///
-  /// Unlike [Master]'s identity card, this never resolves `cityId` to a
-  /// human-readable name — a lookup would need `LocationRepository
-  /// .fetchCities(salon.oblastId)` plus a live network round-trip, which this
-  /// synchronous hero-card builder can't do; the raw id is not rendered
-  /// directly. When the taxonomy `street` field is set, this method
-  /// deliberately returns `null` rather than falling back to the legacy
-  /// `city` field: the backend stopped
-  /// writing legacy `city`/`address` once a salon re-saves its location under
-  /// the taxonomy (Phase 10.6+), so a still-populated `city` alongside a
-  /// fresh `street` would be a STALE value the mapper never clears (mirrors
-  /// the pre-Phase-223 `_buildLocationLine`'s taxonomy branch, which never
-  /// rendered `city` once `street` was present).
-  ///
-  /// Composed as the «Населений пункт» picker composes it («м. Львів,
-  /// Львівська обл.»); the bare [Salon.city] when the read carries no
-  /// settlement type.
-  static String? _localityLine(Salon salon, AppLocalizations l10n) {
-    if (_hasTaxonomyStreet(salon)) return null;
-    return buildLocalityLine(
-      savedSettlementLabel(l10n, salon.savedSettlement) ?? salon.city,
-    );
-  }
-
-  /// Whether the salon has a taxonomy `street` with VISIBLE content.
-  ///
-  /// mobile-qa Phase 224 fix — this used to be a raw `salon.street?.isNotEmpty`
-  /// check in both [_localityLine] and [_streetLine], which is a DIFFERENT
-  /// notion of "present" from the one `shared/formatters/address_lines.dart`
-  /// uses since it started sanitizing-then-testing (`_visibleOrNull`). The two
-  /// disagreed for a street made only of characters that reduce to nothing —
-  /// whitespace, or a zero-width space (backend validation on these fields is
-  /// `@Size`-only, so provider-authored free text can be exactly that):
-  ///   - `_localityLine` saw `isNotEmpty == true`, concluded "this salon uses
-  ///     the taxonomy fields", and returned `null` — suppressing the city;
-  ///   - `_streetLine` took the taxonomy branch and got `null` back from
-  ///     `buildStreetLine`, which now correctly treats the field as absent.
-  /// Both lines null ⇒ `hasAddress == false` ⇒ the ENTIRE address row was
-  /// dropped, pin included, and a salon with a perfectly good «Київ» on file
-  /// rendered no location at all. (Before the `_visibleOrNull` refactor the
-  /// same salon rendered a junk `"   , 22"` line instead — different symptom,
-  /// same root cause: two definitions of "present".)
-  ///
-  /// Routing the gate through `buildStreetLine` makes it the SAME definition
-  /// the formatters use, by construction, so the two can no longer drift.
-  static bool _hasTaxonomyStreet(Salon salon) =>
-      buildStreetLine(salon.street) != null;
-
-  /// The hero card's street/building (or legacy address) line, or `null`
-  /// when unavailable.
-  ///
-  /// Prefers the structured taxonomy fields (`street` + `buildingNo`,
-  /// Phase 10.6+) over the legacy free-text `address` field — see
-  /// [_localityLine] for why the two are never mixed. Falls back to the
-  /// legacy `address` (a pre-composed free-text string with no separate
-  /// building-number component of its own, so it is passed through as this
-  /// line's sole content) only when the salon predates Phase 10.6 or has
-  /// never been re-saved since (mobile-side fix for `PublicSalonResponse`
-  /// commit `ef96845`).
-  ///
-  /// Never includes `locationNote` — that field renders as its OWN
-  /// [ExpandableNote] below this line (see the Phase 224 note in
-  /// [_SalonHeroCard.build]), never concatenated onto it, so it can never
-  /// evict this line from its fixed one-line budget the way the pre-223
-  /// combined line allowed.
-  static String? _streetLine(Salon salon) {
-    if (_hasTaxonomyStreet(salon)) {
-      return buildStreetLine(salon.street, salon.buildingNo);
-    }
-    return buildStreetLine(salon.address);
   }
 }
 

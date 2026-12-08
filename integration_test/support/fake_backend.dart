@@ -3458,6 +3458,13 @@ final class FakeBackend {
   final String _salonManageOblastId = 'oblast-kyiv';
   String? _salonManageDistrictId;
 
+  /// Opt-in (default null = absent on the wire, so every existing flow is
+  /// unchanged): the `districtId` the PUBLIC `GET /salons/salon-xyz` envelope
+  /// carries. Pair with `salonManageCityId = 'city-with-districts'` and
+  /// `'district-podil'` (served by the districts handler below as
+  /// «Подільський район») to exercise the district segment of the hero line.
+  String? salonPublicDistrictId;
+
   int patchProfileCalls = 0;
   Map<String, dynamic>? lastPatchBody;
   int getServicesCalls = 0;
@@ -5510,6 +5517,7 @@ final class FakeBackend {
       // (no-district) cascade for salon-xyz changes behaviour.
       'cityId': salonManageCityId,
       'oblastId': 'oblast-kyiv',
+      if (salonPublicDistrictId != null) 'districtId': salonPublicDistrictId,
       'street': 'вул. Хрещатик',
       'buildingNo': '12',
       'locationNote': salonLocationNote,

@@ -75,21 +75,17 @@ import 'package:beautica_mobile/features/auth/domain/auth_session.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
 import 'package:beautica_mobile/features/booking_links/presentation/booking_links_provider.dart';
-import 'package:beautica_mobile/features/location/domain/resolved_locality.dart';
-import 'package:beautica_mobile/features/location/presentation/saved_settlement_label.dart';
 import 'package:beautica_mobile/features/location/state/resolved_locality_provider.dart';
 import 'package:beautica_mobile/features/master/domain/master.dart';
 import 'package:beautica_mobile/features/master/presentation/master_role_label.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/role_home.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
-import 'package:beautica_mobile/shared/formatters/address_lines.dart';
 import 'package:beautica_mobile/shared/utils/instagram_url.dart';
 import 'package:beautica_mobile/shared/utils/open_external_uri.dart';
 import 'package:beautica_mobile/shared/widgets/add_link.dart';
 import 'package:beautica_mobile/shared/widgets/contact_tile.dart';
 import 'package:beautica_mobile/shared/widgets/error_state.dart';
-import 'package:beautica_mobile/shared/widgets/expandable_note.dart';
 import 'package:beautica_mobile/shared/widgets/notification_bell_button.dart';
 import 'package:beautica_mobile/shared/widgets/portfolio_photo_viewer.dart';
 import 'package:beautica_mobile/shared/widgets/portfolio_rail.dart';
@@ -104,6 +100,7 @@ import '../domain/salon.dart';
 import '../domain/salon_service_catalog.dart';
 import '../domain/salon_staff_member.dart';
 import 'widgets/salon_cover_widgets.dart';
+import 'widgets/salon_hero_location.dart';
 import 'widgets/salon_master_card.dart';
 import 'widgets/salon_media_editors.dart';
 import 'widgets/salon_reviews_section.dart';
@@ -863,12 +860,6 @@ class _ManagementHeroCard extends ConsumerWidget {
 
   static const double _logoDiameter = 68;
 
-  /// Icon width (15) + the gap after it (`VelvetSpacing.xs + 1`) — the exact
-  /// horizontal offset the address row's `Icon` + `SizedBox` already produce
-  /// below, reused here so the location note lines up under the address
-  /// TEXT, not under its leading pin icon.
-  static const double _addressTextIndent = 15 + VelvetSpacing.xs + 1;
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
@@ -916,48 +907,11 @@ class _ManagementHeroCard extends ConsumerWidget {
     // rebuild once the provider resolves. A salon whose lookup never
     // resolves (or fails) still shows its street/building line (or the
     // legacy `address` fallback below) — never nothing, never an error.
-    final ResolvedLocality? resolved = ref
-        .watch(
-          resolvedLocalityProvider(
-            oblastId: salon.oblastId,
-            cityId: salon.cityId,
-            districtId: salon.districtId,
-          ),
-        )
-        .value;
-    final String? addressLine =
-        buildFullAddressLine(
-          // A phase-330 read's own settlement label wins (the taxonomy
-          // lookup resolves CITY-type settlements only — a village salon
-          // rendered no locality); the lookup stays for the district and a
-          // type-less read.
-          cityName:
-              savedSettlementShortLabel(l10n, salon.savedSettlement) ??
-              resolved?.city?.name,
-          districtName: resolved?.district?.name,
-          street: salon.street,
-          buildingNo: salon.buildingNo,
-        ) ??
-        // Last resort: a salon that predates Phase 10.6 (or was never
-        // re-saved since) has no taxonomy fields at all — only the legacy
-        // pre-composed `address` string is left. Mirrors the identical
-        // fallback `public_salon_profile_screen.dart`'s `_streetLine` uses,
-        // for the same reason (that field is frozen, not stale — it was
-        // never overwritten because the salon was never re-saved).
-        //
-        // mobile-security MEDIUM fix — this used to assign `salon.address`
-        // RAW, the same sanitizer bypass closed on `SalonHubCard` via
-        // `buildLegacyAddressLine` (see that builder's doc). Routing through
-        // it here closes the identical gap on this screen's hero card.
-        buildLegacyAddressLine(salon.address);
-    // Sanitization happens INSIDE `ExpandableNote` (must run on the exact
-    // same string the widget measures for overflow AND renders) — mirrors
-    // `public_master_profile_screen.dart`'s identical convention; not
-    // pre-sanitized here.
-    final String? noteText = (salon.locationNote?.trim().isNotEmpty ?? false)
-        ? salon.locationNote
-        : null;
-
+    // The shared location composition (city → district → street/building,
+    // legacy `address` fallback, note) lives in `salon_hero_location.dart`,
+    // promoted from here so the public salon profile renders it identically.
+    final String? addressLine = watchSalonHeroAddressLine(ref, l10n, salon);
+    final String? noteText = salonHeroNoteText(salon);
     return NeumorphicCard(
       key: const Key('salon-manage-hero-card'),
       color: const Color(0xFFEDE4D5),
@@ -1023,45 +977,18 @@ class _ManagementHeroCard extends ConsumerWidget {
                 ),
                 if (addressLine != null) ...<Widget>[
                   const SizedBox(height: 5),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      const Padding(
-                        padding: EdgeInsets.only(top: 1),
-                        child: Icon(
-                          Icons.location_on_outlined,
-                          size: 15,
-                          color: BrandColors.accentDeep,
-                        ),
-                      ),
-                      const SizedBox(width: VelvetSpacing.xs + 1),
-                      Expanded(
-                        child: Text(
-                          addressLine,
-                          key: const Key('salon-manage-address'),
-                          style: VelvetText.bookFeedbackSec13,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ],
+                  SalonHeroAddressRow(
+                    addressLine: addressLine,
+                    textKey: const Key('salon-manage-address'),
                   ),
                 ],
-                // Phase 21.14 — `locationNote` on its own row beneath the
-                // address, never folded into the address line itself
-                // (mirrors `public_salon_profile_screen.dart`'s identical
-                // separation). Gated independently of `addressLine != null`
-                // — a salon with a note but no resolvable address (or no
-                // address at all) must still show the note, not silently
-                // drop it.
+                // `locationNote` on its own row beneath the address (shared
+                // [SalonHeroLocationNote] — same widget the public profile uses).
                 if (noteText != null) ...<Widget>[
                   SizedBox(height: addressLine != null ? 2 : 5),
-                  Padding(
-                    padding: const EdgeInsets.only(left: _addressTextIndent),
-                    child: ExpandableNote(
-                      key: const Key('salon-manage-location-note'),
-                      text: noteText,
-                    ),
+                  SalonHeroLocationNote(
+                    noteKey: const Key('salon-manage-location-note'),
+                    text: noteText,
                   ),
                 ],
               ],

@@ -790,11 +790,12 @@ class _SalonAddressRows extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final Salon? affiliatedSalon = salon;
 
-    // `Salon.city`/`.region` are legacy free-text fields the backend stopped
-    // writing at Phase 10.6 (see `Salon.city`'s own doc) — on this endpoint
-    // they are simply `null`, which is the bug this block fixes (the address
-    // used to render street-only because `buildLocalityLine(affiliatedSalon
-    // ?.city)` had nothing to read). The real locality now lives behind the
+    // `Salon.city`/`.region` may be absent on this endpoint (the backend
+    // derives `city` from `cityId` on the public salon read, but this
+    // affiliated-salon payload does not guarantee it), so the address used to
+    // render street-only because `buildLocalityLine(affiliatedSalon?.city)`
+    // had nothing to read — the bug this block fixes. The reliable locality
+    // lives behind the
     // `oblastId`/`cityId`/`districtId` taxonomy UUIDs, resolved to display
     // names via `resolvedLocalityProvider` — the SAME shared provider
     // `_ManagementHeroCard` (`salon_management_profile_screen.dart`) already

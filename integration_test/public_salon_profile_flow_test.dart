@@ -211,15 +211,16 @@ void main() {
       // asserted right below); this line must carry ONLY the street +
       // building number.
       final Text addressText = tester.widget<Text>(
-        find.byKey(const Key('salon-profile-address-text')),
+        find.byKey(const Key('salon-profile-address')),
       );
       expect(
         addressText.data,
-        'вул. Хрещатик, 12',
+        'м. Київ, вул. Хрещатик, 12',
         reason:
-            'the taxonomy street/buildingNo must reach the rendered address '
-            'line through the real mapper, not just a widget-level Salon '
-            'fixture — and locationNote must NOT be folded onto it anymore',
+            'the taxonomy city + street/buildingNo must reach the rendered '
+            'address line through the real mapper (LOC-18: same line as the '
+            "owner's own profile), not just a widget-level Salon fixture — "
+            'and locationNote must NOT be folded onto it',
       );
 
       // ── Hero card: locationNote (Phase 223 (b) / 224) ──────────────────────
@@ -877,6 +878,63 @@ void main() {
   }
 
   testWidgets(
+    'LOC-18 regression: the public hero address line STARTS with the '
+    'settlement label and keeps the street (city is never hidden by a street)',
+    (tester) async {
+      await mockNetworkImagesFor(() async {
+        final fb = FakeBackend()..currentRole = UserRole.client;
+        final GoRouter router = await AppHarness.boot(tester, fb);
+
+        await AppHarness.loginAs(tester, fb, UserRole.client);
+        // fixed-wait-ok: settles the real async login/route-transition step.
+        await tester.pumpAndSettle(const Duration(seconds: 1));
+
+        unawaited(router.push(RouteNames.salonPublicProfile('salon-xyz')));
+        // fixed-wait-ok: settles the real async route-push step.
+        await tester.pumpAndSettle(const Duration(seconds: 1));
+
+        final String? line = tester
+            .widget<Text>(find.byKey(const Key('salon-profile-address')))
+            .data;
+        expect(line, isNotNull);
+        expect(line, startsWith('м. Київ'));
+        expect(line, contains('вул. Хрещатик'));
+      });
+    },
+  );
+
+  testWidgets(
+    'LOC-18: a salon WITH a district renders «місто, район, вулиця, будинок» '
+    'on the public hero, through a REAL GET /salons/{id} + locations read',
+    (tester) async {
+      await mockNetworkImagesFor(() async {
+        // city-with-districts = «Дніпро» (kSeededSettlementNames, CITY → «м.»);
+        // district-podil = «Подільський район» (districts handler).
+        final fb = FakeBackend()
+          ..currentRole = UserRole.client
+          ..salonManageCityId = 'city-with-districts'
+          ..salonPublicDistrictId = 'district-podil';
+        final GoRouter router = await AppHarness.boot(tester, fb);
+
+        await AppHarness.loginAs(tester, fb, UserRole.client);
+        // fixed-wait-ok: settles the real async login/route-transition step.
+        await tester.pumpAndSettle(const Duration(seconds: 1));
+
+        unawaited(router.push(RouteNames.salonPublicProfile('salon-xyz')));
+        // fixed-wait-ok: settles the real async route-push step.
+        await tester.pumpAndSettle(const Duration(seconds: 1));
+
+        expect(
+          tester
+              .widget<Text>(find.byKey(const Key('salon-profile-address')))
+              .data,
+          'м. Дніпро, Подільський район, вул. Хрещатик, 12',
+        );
+      });
+    },
+  );
+
+  testWidgets(
     'Phase 223 (b) / 224 regression pin: a 1000-char locationNote never '
     'evicts the hero address, and renders — collapsed, then expanded — as '
     'its own ExpandableNote on the hero card, through a REAL GET '
@@ -905,7 +963,7 @@ void main() {
         // clamped hero line pushed the street address clean off the visible
         // `maxLines: 2` budget — losing the address, not just the note.
         final Finder addressFinder = find.byKey(
-          const Key('salon-profile-address-text'),
+          const Key('salon-profile-address'),
         );
         expect(
           addressFinder,
@@ -918,7 +976,7 @@ void main() {
               'fixed line budget',
         );
         final Text addressText = tester.widget<Text>(addressFinder);
-        expect(addressText.data, 'вул. Хрещатик, 12');
+        expect(addressText.data, 'м. Київ, вул. Хрещатик, 12');
 
         // ── The note itself lives on the hero card, clamped with a toggle ───
         final Finder heroCard = find.byKey(
