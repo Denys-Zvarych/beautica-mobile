@@ -302,52 +302,76 @@ void main() {
     });
   }, timeout: const Timeout(Duration(seconds: 90)));
 
-  // ── Owner / admin own profiles never request a portfolio ──────────────────
+  // ── Owner own profile: the owner's OWN master portfolio (phase 621) ───────
+  // The owner has a rail on BOTH routes (MAS-48) that reads THEIR master
+  // portfolio — never the salon's; the admin's own profile has no rail.
 
-  for (final _OwnProfileCase c in <_OwnProfileCase>[
-    const _OwnProfileCase(
-      UserRole.salonOwner,
-      RouteNames.ownerOwnProfile,
-      OwnerOwnProfileScreen,
-    ),
-    const _OwnProfileCase(
-      UserRole.salonOwner,
-      RouteNames.ownerMasterProfile,
-      OwnerOwnProfileScreen,
-    ),
-    const _OwnProfileCase(
-      UserRole.salonAdmin,
-      RouteNames.adminOwnProfile,
-      AdminOwnProfileScreen,
-    ),
+  for (final String route in <String>[
+    RouteNames.ownerOwnProfile,
+    RouteNames.ownerMasterProfile,
   ]) {
-    testWidgets('${c.role.name} own profile (${c.route}) requests no portfolio '
-        'and renders no rail', (tester) async {
+    testWidgets('salonOwner own profile ($route) renders the own rail and '
+        'reads the owner\'s master portfolio (never the salon\'s)', (
+      tester,
+    ) async {
       await mockNetworkImagesFor(() async {
         final FakeBackend fb = FakeBackend(wirePortfolio: true)
-          ..currentRole = c.role;
+          ..currentRole = UserRole.salonOwner
+          ..hasMasterProfile = true;
         fb.masterPortfolioRows.add(fb.portfolioRow('MASTER', fb.masterRowId));
         final List<String> requests = _recordPortfolioRequests(fb);
         final GoRouter router = await AppHarness.boot(tester, fb);
-        await AppHarness.loginAs(tester, fb, c.role);
+        await AppHarness.loginAs(tester, fb, UserRole.salonOwner);
         await AppHarness.settle(tester);
 
-        router.go(c.route);
+        router.go(route);
         await AppHarness.settle(tester);
 
-        expect(find.byType(c.screen), findsOneWidget);
-        expect(find.byType(PortfolioRail), findsNothing);
-        // Over the WHOLE session (the role's landing included — a salon
-        // master lands ON this profile, so clearing after login would hide
-        // its reads): no personal portfolio, read or write. A salon shell's
-        // own «Про салон» may legitimately read the SALON's portfolio.
+        expect(find.byType(OwnerOwnProfileScreen), findsOneWidget);
+        await _scrollIntoView(tester, const Key('portfolio-photo-pf-1'));
+        expect(find.byType(PortfolioRail), findsOneWidget);
+        expect(find.byKey(const Key('portfolio-add-tile')), findsOneWidget);
+        _expectTilesInOrder(tester, const <String>['pf-1']);
         expect(
-          requests.where((String r) => !r.startsWith('GET /api/v1/salons/')),
-          isEmpty,
+          requests.where((String r) => r.contains('/masters/')),
+          everyElement('GET /api/v1/masters/${fb.masterRowId}/portfolio'),
         );
+        expect(
+          requests.where((String r) => r.contains('/masters/')),
+          isNotEmpty,
+          reason: 'the owner\'s own master portfolio was read',
+        );
+        // The salon shell's own «Про салон» may read the SALON portfolio;
+        // the owner's rail never does, and nothing is written.
+        expect(requests.where((String r) => !r.startsWith('GET ')), isEmpty);
       });
     }, timeout: const Timeout(Duration(seconds: 90)));
   }
+
+  testWidgets('salonAdmin own profile (${RouteNames.adminOwnProfile}) '
+      'requests no personal portfolio and renders no rail', (tester) async {
+    await mockNetworkImagesFor(() async {
+      final FakeBackend fb = FakeBackend(wirePortfolio: true)
+        ..currentRole = UserRole.salonAdmin;
+      fb.masterPortfolioRows.add(fb.portfolioRow('MASTER', fb.masterRowId));
+      final List<String> requests = _recordPortfolioRequests(fb);
+      final GoRouter router = await AppHarness.boot(tester, fb);
+      await AppHarness.loginAs(tester, fb, UserRole.salonAdmin);
+      await AppHarness.settle(tester);
+
+      router.go(RouteNames.adminOwnProfile);
+      await AppHarness.settle(tester);
+
+      expect(find.byType(AdminOwnProfileScreen), findsOneWidget);
+      expect(find.byType(PortfolioRail), findsNothing);
+      // Over the WHOLE session: no personal portfolio, read or write. A salon
+      // shell's own «Про салон» may legitimately read the SALON's portfolio.
+      expect(
+        requests.where((String r) => !r.startsWith('GET /api/v1/salons/')),
+        isEmpty,
+      );
+    });
+  }, timeout: const Timeout(Duration(seconds: 90)));
 }
 
 /// Records `METHOD path` of every request whose path mentions `portfolio`,
@@ -419,12 +443,4 @@ Future<_ClientHarness> _bootClientOnMasterAaa(
   await AppHarness.settle(tester);
   expect(find.byType(PublicMasterProfileScreen), findsOneWidget);
   return _ClientHarness(fb, requests);
-}
-
-final class _OwnProfileCase {
-  const _OwnProfileCase(this.role, this.route, this.screen);
-
-  final UserRole role;
-  final String route;
-  final Type screen;
 }

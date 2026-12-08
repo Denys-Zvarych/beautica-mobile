@@ -1529,14 +1529,13 @@ void main() {
       );
     });
 
-    testWidgets('salonOwner — portfolio section does NOT render', (
-      tester,
-    ) async {
+    testWidgets('salonOwner — portfolio section DOES render (phase 621, '
+        'MED-10)', (tester) async {
       await pumpFor(tester, MasterType.salonOwner);
 
       expect(
         find.byKey(const Key('public-master-profile-portfolio')),
-        findsNothing,
+        findsOneWidget,
       );
     });
 
@@ -1697,17 +1696,22 @@ void main() {
       expect(find.byKey(PortfolioPhotoViewer.reportKey), findsNothing);
     });
 
-    testWidgets('context isolation: salonOwner — no portfolio endpoint is '
-        'ever requested and no rail renders (MED-10)', (tester) async {
+    testWidgets('salonOwner (owner-as-master) — the rail shows the owner\'s '
+        'photos, read by the master id, no '
+        'editor affordance (phase 621, MED-10 / MED-38)', (tester) async {
       final FakeMediaUploadRepository media = await pumpWithMedia(
         tester,
         MasterType.salonOwner,
         FakeMediaUploadRepository(masterPortfolio: _kPortfolio),
       );
 
-      expect(media.masterPortfolioReads, isEmpty);
-      expect(find.byType(PortfolioRail), findsNothing);
-      expect(find.byType(PortfolioTile), findsNothing);
+      expect(media.masterPortfolioReads, isNotEmpty);
+      expect(media.masterPortfolioReads, everyElement(_kMasterId));
+      expect(find.byType(PortfolioRail), findsOneWidget);
+      for (final PortfolioPhoto p in _kPortfolio) {
+        expect(find.byKey(Key('portfolio-photo-${p.id}')), findsOneWidget);
+      }
+      expect(find.byKey(const Key('portfolio-add-tile')), findsNothing);
     });
 
     testWidgets('salonMaster with photos — the read-only rail shows them, '

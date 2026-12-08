@@ -127,6 +127,8 @@ import 'velvet_snack_flow_test.dart' as velvet_snack;
 import 'media_avatar_upload_flow_test.dart' as media_avatar_upload;
 import 'portfolio_data_layer_flow_test.dart' as portfolio_data_layer;
 import 'portfolio_multi_pick_flow_test.dart' as portfolio_multi_pick;
+import 'salon_owner_view_master_portfolio_flow_test.dart'
+    as salon_owner_view_master_portfolio;
 import 'portfolio_upload_flow_test.dart' as portfolio_upload;
 import 'portfolio_upload_cap_flow_test.dart' as portfolio_upload_cap;
 import 'notification_bell_flow_test.dart' as notification_bell;
@@ -533,6 +535,10 @@ void main() {
   group('portfolio_upload_cap_flow', portfolio_upload_cap.main);
   // Phase 613 — gallery multi-pick (no crop), salon-master portfolio, cap error.
   group('portfolio_multi_pick_flow', portfolio_multi_pick.main);
+  group(
+    'salon_owner_view_master_portfolio_flow',
+    salon_owner_view_master_portfolio.main,
+  );
   // Phase 438 — forced-update gate in the MaterialApp.router builder:
   // build < min → gate only + market:// launch; transport error / 404 →
   // fail-open.

@@ -16,7 +16,7 @@ import 'package:beautica_mobile/l10n/app_localizations_uk.dart';
 import 'package:beautica_mobile/shared/feedback/photo_upload_pill.dart';
 import 'package:beautica_mobile/shared/feedback/velvet_snack.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/semantics.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -342,6 +342,77 @@ void main() {
         tester.view.physicalSize.width / tester.view.devicePixelRatio / 2,
         1,
       ),
+    );
+  });
+
+  testWidgets('the text and icon are vertically centred in the pill '
+      '(progress and result)', (tester) async {
+    await pumpApp(tester, _app());
+    await begin(tester, 18, steps: 5);
+    void expectCentred(String text) {
+      final double pillY = tester
+          .getCenter(find.byKey(PhotoUploadPill.pillKey))
+          .dy;
+      expect(tester.getCenter(find.text(text)).dy, closeTo(pillY, 1));
+      expect(tester.getCenter(find.byType(Icon)).dy, closeTo(pillY, 1));
+    }
+
+    expectCentred(_l10n.photoUploadPillProgress(6, 18));
+
+    const PortfolioBatchResult result = PortfolioBatchResult(
+      added: 18,
+      total: 18,
+    );
+    await finish(tester, result);
+    expectCentred(_l10n.portfolioPhotosAdded(18));
+  });
+
+  testWidgets('mounted above the Navigator (no Scaffold ancestor) the text '
+      'has no fallback underline', (tester) async {
+    await pumpApp(tester, _app());
+    await begin(tester, 18, steps: 5);
+    void expectPlain(String text) {
+      final RichText rich = tester.widget<RichText>(
+        find.descendant(of: find.text(text), matching: find.byType(RichText)),
+      );
+      expect(rich.text.style?.decoration, isNot(TextDecoration.underline));
+    }
+
+    expectPlain(_l10n.photoUploadPillProgress(6, 18));
+    await finish(
+      tester,
+      const PortfolioBatchResult(added: 1, total: 1, truncated: true),
+    );
+    expectPlain(_l10n.uploadErrorPortfolioLimit(30));
+  });
+
+  testWidgets('the limit message is shown in full at 360 px and text scale '
+      '1.3 (wraps, never clipped)', (tester) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await pumpApp(tester, _app());
+    await begin(tester, 1);
+    await finish(
+      tester,
+      const PortfolioBatchResult(added: 1, total: 1, truncated: true),
+    );
+    final Finder text = find.text(_l10n.uploadErrorPortfolioLimit(30));
+    final RenderParagraph paragraph = tester.renderObject<RenderParagraph>(
+      find.descendant(of: text, matching: find.byType(RichText)),
+    );
+    expect(paragraph.didExceedMaxLines, isFalse);
+    expect(paragraph.maxLines, isNull);
+    final Rect pill = tester.getRect(find.byKey(PhotoUploadPill.pillKey));
+    final Rect label = tester.getRect(text);
+    expect(pill.contains(label.topLeft), isTrue);
+    expect(pill.contains(label.bottomRight), isTrue);
+    expect(
+      label.height,
+      greaterThan(16.8 * 1.3),
+      reason: 'wrapped to 2+ lines',
     );
   });
 

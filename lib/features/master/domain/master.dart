@@ -30,7 +30,17 @@ enum MasterType {
   independentMaster,
 
   /// Owner of a salon who also acts as a master.
-  salonOwner,
+  salonOwner;
+
+  /// Phase 621 (MED-10 / MAS-10) — every master type keeps a separate
+  /// personal portfolio (the owner-as-master row included). Admins are not
+  /// masters and have no [MasterType]. Salon photos stay on the salon
+  /// (MED-38).
+  bool get hasPersonalPortfolio => switch (this) {
+    MasterType.independentMaster ||
+    MasterType.salonMaster ||
+    MasterType.salonOwner => true,
+  };
 }
 
 /// A Beautica beauty master — the canonical domain entity returned by the

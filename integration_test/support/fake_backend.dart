@@ -15374,6 +15374,23 @@ final class FakeBackend {
   final List<Map<String, dynamic>> publicMasterPortfolioRows =
       <Map<String, dynamic>>[];
 
+  /// Phase 621 QA — stored portfolio rows of the roster masters a salon
+  /// owner / admin opens from «Команда» (read-only staff-profile rail,
+  /// MED-60), keyed by master row id; served by
+  /// `GET /masters/{id}/portfolio` for [staffRosterPortfolioMasterIds] only
+  /// (an id with no entry serves an EMPTY portfolio). Seed BEFORE the profile
+  /// is opened (read at request time). Needs [wirePortfolio].
+  final Map<String, List<Map<String, dynamic>>> staffMasterPortfolioRows =
+      <String, List<Map<String, dynamic>>>{};
+
+  /// The roster master row ids whose `GET /masters/{id}/portfolio` is wired
+  /// from [staffMasterPortfolioRows].
+  static const List<String> staffRosterPortfolioMasterIds = <String>[
+    'master-removable',
+    'master-admin-target',
+    adminOwnerMasterId,
+  ];
+
   /// Every portfolio upload request URI (salon or master, any status).
   final List<Uri> portfolioUploadUris = <Uri>[];
 
@@ -15453,6 +15470,45 @@ final class FakeBackend {
       _portfolioFailStatus = status;
       _wirePortfolioUploads();
     }
+  }
+
+  int? _rlPerWindow;
+  int _rlRetryAfter = 1;
+  int _rlSucceeded = 0;
+  Timer? _rlWindow;
+
+  /// Phase 619 QA — models the per-user upload bucket: after [perWindow]
+  /// successful portfolio uploads the NEXT ones answer 429 with
+  /// `Retry-After: [retryAfterSeconds]` until 70 % of that window has passed
+  /// (so a client that waits the full `Retry-After` always gets through),
+  /// then another [perWindow] succeed. Default off. A `replyCallback` status
+  /// is fixed at wiring time, so the routes are re-wired from inside the
+  /// request that fills the window, and again by a timer when it reopens.
+  void enforcePortfolioUploadRateLimit({
+    int perWindow = 10,
+    int retryAfterSeconds = 1,
+  }) {
+    _rlPerWindow = perWindow;
+    _rlRetryAfter = retryAfterSeconds;
+    _rlSucceeded = 0;
+  }
+
+  /// Counts one successful upload against the [enforcePortfolioUploadRateLimit]
+  /// window and closes it (429 from now) when it is full.
+  void _countRateLimitedUpload() {
+    final int? cap = _rlPerWindow;
+    if (cap == null || ++_rlSucceeded < cap) return;
+    _portfolioFailStatus = 429;
+    _portfolioFailCode = null;
+    _portfolioRetryAfterSeconds = _rlRetryAfter;
+    _wirePortfolioUploads();
+    _rlWindow?.cancel();
+    _rlWindow = Timer(Duration(milliseconds: _rlRetryAfter * 700), () {
+      _rlSucceeded = 0;
+      _portfolioFailStatus = null;
+      _portfolioRetryAfterSeconds = null;
+      _wirePortfolioUploads();
+    });
   }
 
   /// Advances the [failNthPortfolioUpload] counter for one upload request and
@@ -15537,6 +15593,20 @@ final class FakeBackend {
         (server) => server.replyCallback(200, (RequestOptions options) {
           portfolioReadUris.add(options.uri);
           return _portfolioPage(publicMasterPortfolioRows);
+        }),
+        request: const Request(method: RequestMethods.get),
+      );
+    }
+
+    // Phase 621 — the roster masters' read-only staff-profile rails.
+    for (final String id in staffRosterPortfolioMasterIds) {
+      _adapter.onRoute(
+        '/api/v1/masters/$id/portfolio',
+        (server) => server.replyCallback(200, (RequestOptions options) {
+          portfolioReadUris.add(options.uri);
+          return _portfolioPage(
+            staffMasterPortfolioRows[id] ?? const <Map<String, dynamic>>[],
+          );
         }),
         request: const Request(method: RequestMethods.get),
       );
@@ -15643,6 +15713,7 @@ final class FakeBackend {
             }
             final Map<String, dynamic> row = portfolioRow(entityType, entityId);
             rows.insert(0, row);
+            _countRateLimitedUpload();
             return _ok(row);
           },
           headers: headers,

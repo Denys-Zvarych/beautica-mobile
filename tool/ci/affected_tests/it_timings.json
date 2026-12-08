@@ -140,6 +140,7 @@
     "integration_test/salon_owner_landing_flow_test.dart": 13,
     "integration_test/salon_owner_set_master_services_flow_test.dart": 113,
     "integration_test/salon_owner_unassign_master_service_flow_test.dart": 32,
+    "integration_test/salon_owner_view_master_portfolio_flow_test.dart": 45,
     "integration_test/salon_pending_invites_flow_test.dart": 46,
     "integration_test/salon_service_favourite_flow_test.dart": 14,
     "integration_test/salon_service_filter_flow_test.dart": 12,

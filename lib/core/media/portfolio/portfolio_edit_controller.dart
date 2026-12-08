@@ -82,6 +82,26 @@ part 'portfolio_edit_controller.g.dart';
 /// 100 %, always emitted).
 const double kPortfolioProgressStep = 0.05;
 
+/// Phase 619 (MED-54) — a gallery-batch photo answered 429 is resent at most
+/// this many times in total (first send + resends).
+const int kRateLimitMaxAttempts = 3;
+
+/// Longest wait honoured from a `Retry-After`.
+const Duration kRateLimitMaxWait = Duration(seconds: 60);
+
+/// Wait when `Retry-After` is missing / unparsable / not positive (one token
+/// of the per-user upload bucket).
+const Duration kRateLimitDefaultWait = Duration(seconds: 20);
+
+/// The wait for [failure]: `Retry-After` capped at [kRateLimitMaxWait], else
+/// [kRateLimitDefaultWait].
+Duration rateLimitWait(UploadRateLimitedFailure failure) {
+  final int? s = failure.retryAfterSeconds;
+  if (s == null || s <= 0) return kRateLimitDefaultWait;
+  final Duration d = Duration(seconds: s);
+  return d > kRateLimitMaxWait ? kRateLimitMaxWait : d;
+}
+
 /// One upload that is not (yet) part of the stored portfolio.
 ///
 /// `toString()` is hand-redacted: [file] is a scratch path.
@@ -129,6 +149,32 @@ final class _Deps {
   final String? ownerId;
 }
 
+/// The sleep behind a 429 wait: completes after `d`, or as soon as [cancelled]
+/// completes.
+typedef RateLimitSleep =
+    Future<void> Function(Duration d, Future<void> cancelled);
+
+/// Default [RateLimitSleep]: a real [Timer] that is CANCELLED when the wait is
+/// ended, so no up-to-60 s timer lingers after logout / dispose.
+Future<void> cancellableRateLimitSleep(Duration d, Future<void> cancelled) {
+  final Completer<void> done = Completer<void>();
+  final Timer timer = Timer(d, () {
+    if (!done.isCompleted) done.complete();
+  });
+  unawaited(
+    cancelled.then((_) {
+      timer.cancel();
+      if (!done.isCompleted) done.complete();
+    }),
+  );
+  return done.future;
+}
+
+/// Phase 619 — the sleep behind the gallery batch's 429 wait; a seam so tests
+/// run without real time.
+@Riverpod(keepAlive: true)
+RateLimitSleep rateLimitSleep(Ref ref) => cancellableRateLimitSleep;
+
 /// Adds / deletes photos of [owner]'s portfolio. See the file header.
 @riverpod
 class PortfolioEditController extends _$PortfolioEditController {
@@ -149,6 +195,10 @@ class PortfolioEditController extends _$PortfolioEditController {
   /// momentarily empty. Tied to [_gen] so an OLD batch's `finally` (after an
   /// account switch rebuilt this instance) can never release a NEW batch.
   int? _batchGen;
+
+  /// Phase 619 — the rate-limit wait in flight (gallery batch), so logout /
+  /// dispose can end it at once. `null` when not waiting.
+  Completer<void>? _rateWait;
 
   PhotoUploadProgressNotifier get _progress =>
       ref.read(photoUploadProgressProvider.notifier);
@@ -176,6 +226,7 @@ class PortfolioEditController extends _$PortfolioEditController {
       // this controller (MED-49). Sign-out hides it via the progress
       // notifier's own auth watch (MED-50).
       _batchGen = null;
+      _endRateWait();
       // Resolves the task with UploadCancelledFailure → a quiet cancel.
       _task?.cancel();
       final List<PickedImage> files = _files.values.toList();
@@ -211,6 +262,7 @@ class PortfolioEditController extends _$PortfolioEditController {
   void _abort() {
     if (_disposed || !ref.mounted) return;
     _gen++;
+    _endRateWait();
     _task?.cancel();
     _task = null;
     _progress.cancel(owner);
@@ -223,6 +275,26 @@ class PortfolioEditController extends _$PortfolioEditController {
       state.where((PendingPortfolioUpload p) => !p.isUploading),
     );
     _releaseIfIdle();
+  }
+
+  /// Ends a running rate-limit wait early (logout / dispose).
+  void _endRateWait() {
+    final Completer<void>? w = _rateWait;
+    _rateWait = null;
+    if (w != null && !w.isCompleted) w.complete();
+  }
+
+  /// Sleeps [d] via [rateLimitSleepProvider]; returns early when
+  /// [_endRateWait] fires.
+  Future<void> _waitRateLimit(Duration d, RateLimitSleep sleep) {
+    final Completer<void> c = Completer<void>();
+    _rateWait = c;
+    return Future.any<void>(<Future<void>>[
+      sleep(d, c.future),
+      c.future,
+    ]).whenComplete(() {
+      if (identical(_rateWait, c)) _rateWait = null;
+    });
   }
 
   bool _alive(int gen) => !_disposed && gen == _gen;
@@ -397,19 +469,24 @@ class PortfolioEditController extends _$PortfolioEditController {
     var failed = picked.skipped;
     var done = 0;
     UploadFailure? stop;
+    // MED-54 breaker: once one photo spent all its attempts on 429, the rest
+    // of the batch is sent once each, without a wait.
+    var rateLimitTripped = false;
     for (; done < ids.length; done++) {
       if (!_alive(gen)) break;
-      final AvatarChangeResult r = await _upload(
+      final AvatarChangeResult r = await _uploadWithRateLimitRetry(
         picked.images[done],
         deps,
         gen,
         ids[done],
+        maxAttempts: rateLimitTripped ? 1 : kRateLimitMaxAttempts,
       );
       if (_alive(gen)) _progress.step(owner);
       if (r is AvatarChangeSucceeded) {
         added++;
       } else if (r is AvatarChangeFailed) {
         final UploadFailure f = r.failure;
+        if (f is UploadRateLimitedFailure) rateLimitTripped = true;
         if (f is PortfolioLimitReachedFailure || f is UploadForbiddenFailure) {
           stop = f;
           done++;
@@ -439,6 +516,49 @@ class PortfolioEditController extends _$PortfolioEditController {
     // (dispose / sign-out) shows nothing (MED-50).
     if (_alive(gen)) _progress.finish(owner, summarize(result));
     return result;
+  }
+
+  /// Phase 619 (MED-54) — [_upload] for a gallery-batch photo: a 429 waits
+  /// `Retry-After` (see [rateLimitWait]) and resends the same file, at most
+  /// [maxAttempts] sends. The tile stays uploading meanwhile; the
+  /// last 429 becomes the normal failed tile. Logout ends the wait (the
+  /// `_alive` re-check) and the photo's file is dropped.
+  Future<AvatarChangeResult> _uploadWithRateLimitRetry(
+    PickedImage picked,
+    _Deps deps,
+    int gen,
+    String id, {
+    required int maxAttempts,
+  }) async {
+    var attempt = 1;
+    while (true) {
+      final bool lastAttempt = attempt >= maxAttempts;
+      final AvatarChangeResult r = await _upload(
+        picked,
+        deps,
+        gen,
+        id,
+        holdOnRateLimit: !lastAttempt,
+      );
+      if (lastAttempt ||
+          r is! AvatarChangeFailed ||
+          r.failure is! UploadRateLimitedFailure) {
+        return r;
+      }
+      // _upload kept the file + an uploading tile for us.
+      if (_alive(gen)) {
+        await _waitRateLimit(
+          rateLimitWait(r.failure as UploadRateLimitedFailure),
+          ref.read(rateLimitSleepProvider),
+        );
+      }
+      if (!_alive(gen)) {
+        _files.remove(id);
+        await deps.pick.discard(picked);
+        return const AvatarChangeCancelled();
+      }
+      attempt++;
+    }
   }
 
   /// Re-sends the failed upload [id] — the same photo, no picker.
@@ -547,8 +667,9 @@ class PortfolioEditController extends _$PortfolioEditController {
     PickedImage picked,
     _Deps deps,
     int gen,
-    String id,
-  ) async {
+    String id, {
+    bool holdOnRateLimit = false,
+  }) async {
     _files[id] = picked;
     _put(gen, PendingPortfolioUpload(id: id, file: picked.file));
     StreamSubscription<double>? sub;
@@ -573,6 +694,13 @@ class PortfolioEditController extends _$PortfolioEditController {
       _prependStored(gen, photo);
       return const AvatarChangeSucceeded();
     } on UploadFailure catch (f) {
+      if (holdOnRateLimit && f is UploadRateLimitedFailure && _alive(gen)) {
+        // Phase 619: the caller waits and resends — keep the file and show
+        // the tile as uploading (progress 0), not failed.
+        keepFile = true;
+        _put(gen, PendingPortfolioUpload(id: id, file: picked.file));
+        return _asResult(f);
+      }
       // A 403 (the role changed mid-session) or a 409 (the cap) keeps NO
       // failed tile: a retry could only fail again (405 audit S3; MED-E05) —
       // the entry and file are dropped like a cancel; the caller shows the

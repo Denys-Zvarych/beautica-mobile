@@ -49,6 +49,7 @@
 // ===========================================================================
 
 import 'dart:async';
+import 'dart:collection';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
@@ -498,7 +499,17 @@ class _CoverResizeImage extends ImageProvider<_CoverResizeKey> {
       );
     }
 
-    return imageProvider.loadImage(key.inner, decodeCover);
+    final ImageStreamCompleter completer = imageProvider.loadImage(
+      key.inner,
+      decodeCover,
+    );
+    // Phase 619 (MED-55): like Flutter's `ResizeImage`, evict THIS key on a
+    // failed load — otherwise the failure stays in the `ImageCache` and every
+    // rebuild of the same URL keeps getting the error.
+    completer.addEphemeralErrorListener((Object _, StackTrace? _) {
+      scheduleMicrotask(() => PaintingBinding.instance.imageCache.evict(key));
+    });
+    return completer;
   }
 
   // Hand-written (not freezed): an `ImageProvider` subclass, like Flutter's
@@ -585,7 +596,7 @@ enum RemoteImageShape {
 /// change intrinsic sizing. The box is always [width]×[height]. A site may opt
 /// in to a plain [loadingPlaceholder] (no fade, same box) — the favourites
 /// marks show their own fallback there.
-class RemoteImage extends StatelessWidget {
+class RemoteImage extends StatefulWidget {
   const RemoteImage({
     super.key,
     required this.url,
@@ -598,6 +609,7 @@ class RemoteImage extends StatelessWidget {
     this.excludeFromSemantics = false,
     this.decodeToCover = false,
     this.loadingPlaceholder,
+    this.autoRetry = false,
   }) : assert(
          shape != RemoteImageShape.roundedRect || borderRadius != null,
          'roundedRect requires a borderRadius',
@@ -639,8 +651,93 @@ class RemoteImage extends StatelessWidget {
   /// the long-standing no-placeholder behaviour described on the class.
   final Widget? loadingPlaceholder;
 
+  /// Phase 619 (MED-55), ADDITIVE: on the first load error, wait
+  /// [kRemoteImageRetryDelay], drop the failed entry and load once more with
+  /// a fresh `Image` key; a second error shows [fallback]. `false` (the
+  /// default) keeps the long-standing "one failure → fallback" behaviour.
+  final bool autoRetry;
+
+  @override
+  State<RemoteImage> createState() => _RemoteImageState();
+}
+
+/// Delay before a [RemoteImage.autoRetry] reload.
+const Duration kRemoteImageRetryDelay = Duration(seconds: 2);
+
+/// Most URLs remembered as "already auto-retried".
+const int kRemoteImageRetriedCap = 200;
+
+/// URLs whose [RemoteImage.autoRetry] reload already fired this app session
+/// (insertion-ordered LRU, capped at [kRemoteImageRetriedCap]). A tile that
+/// scrolls off and back remounts with a fresh state, so the per-mount attempt
+/// counter alone would retry again on every remount. An entry is removed when
+/// the URL later paints.
+final LinkedHashSet<String> _retriedUrls = LinkedHashSet<String>();
+
+void _markRetried(String url) {
+  _retriedUrls
+    ..remove(url)
+    ..add(url);
+  while (_retriedUrls.length > kRemoteImageRetriedCap) {
+    _retriedUrls.remove(_retriedUrls.first);
+  }
+}
+
+/// Test seam: forgets every auto-retried URL.
+@visibleForTesting
+void debugResetRemoteImageRetried() => _retriedUrls.clear();
+
+/// Test seam: whether [url] is recorded as auto-retried.
+@visibleForTesting
+bool debugRemoteImageWasRetried(String url) => _retriedUrls.contains(url);
+
+class _RemoteImageState extends State<RemoteImage> {
+  int _attempt = 0;
+  Timer? _retryTimer;
+  ImageProvider? _failed;
+
+  @override
+  void dispose() {
+    _retryTimer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  void didUpdateWidget(RemoteImage old) {
+    super.didUpdateWidget(old);
+    if (old.url != widget.url) {
+      _retryTimer?.cancel();
+      _retryTimer = null;
+      _attempt = 0;
+      _failed = null;
+    }
+  }
+
+  /// Called from the error builder (during build): arms the single reload.
+  void _armRetry(ImageProvider provider, String url) {
+    if (!widget.autoRetry ||
+        _attempt > 0 ||
+        _retryTimer != null ||
+        _retriedUrls.contains(url)) {
+      return;
+    }
+    _failed = provider;
+    _retryTimer = Timer(kRemoteImageRetryDelay, () {
+      _retryTimer = null;
+      if (!mounted) return;
+      _markRetried(url);
+      _failed?.evict();
+      _failed = null;
+      setState(() => _attempt = 1);
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
+    final String? url = widget.url;
+    final double width = widget.width;
+    final double height = widget.height;
+    final Widget fallback = widget.fallback;
     if (!isAllowedMediaUrl(url)) {
       return SizedBox(width: width, height: height, child: fallback);
     }
@@ -649,19 +746,28 @@ class RemoteImage extends StatelessWidget {
     final double dpr = MediaQuery.devicePixelRatioOf(context);
     final int w = (width * dpr).round();
     final int h = (height * dpr).round();
+    final ImageProvider provider = widget.decodeToCover
+        ? beauticaCoverResizedProvider(allowed, w, h)
+        : beauticaResizedProvider(allowed, w, h);
 
     Widget image = Image(
-      image: decodeToCover
-          ? beauticaCoverResizedProvider(allowed, w, h)
-          : beauticaResizedProvider(allowed, w, h),
-      fit: fit,
-      excludeFromSemantics: excludeFromSemantics,
-      errorBuilder: (_, _, _) => fallback,
-      frameBuilder: switch (loadingPlaceholder) {
-        null => null,
-        final Widget placeholder =>
-          (BuildContext _, Widget child, int? frame, bool wasSyncLoaded) =>
-              wasSyncLoaded || frame != null ? child : placeholder,
+      key: widget.autoRetry ? ValueKey<int>(_attempt) : null,
+      image: provider,
+      fit: widget.fit,
+      excludeFromSemantics: widget.excludeFromSemantics,
+      errorBuilder: (_, _, _) {
+        _armRetry(provider, allowed);
+        return fallback;
+      },
+      frameBuilder: switch ((widget.loadingPlaceholder, widget.autoRetry)) {
+        (null, false) => null,
+        (final Widget? placeholder, _) =>
+          (BuildContext _, Widget child, int? frame, bool wasSyncLoaded) {
+            final bool painted = wasSyncLoaded || frame != null;
+            // A painted frame ends the URL's retry record.
+            if (painted) _retriedUrls.remove(allowed);
+            return painted || placeholder == null ? child : placeholder;
+          },
       },
     );
     // Pin animated WebP to frame 0 — see the class doc and _ClientAvatarMark's
@@ -672,8 +778,8 @@ class RemoteImage extends StatelessWidget {
     // the paint to the [width]×[height] box (`paintImage` crops the SOURCE
     // rect for `cover`), so a `ClipRRect(BorderRadius.zero)` only cost a
     // full-size clip on full-bleed sites (the salon cover).
-    final BorderRadius? radius = borderRadius;
-    final Widget clipped = switch (shape) {
+    final BorderRadius? radius = widget.borderRadius;
+    final Widget clipped = switch (widget.shape) {
       RemoteImageShape.circle => ClipOval(child: image),
       RemoteImageShape.roundedRect when radius == BorderRadius.zero => image,
       RemoteImageShape.roundedRect => ClipRRect(

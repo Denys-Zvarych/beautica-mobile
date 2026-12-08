@@ -67,6 +67,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:beautica_mobile/core/errors/failures.dart';
+import 'package:beautica_mobile/core/media/portfolio/portfolio_edit_controller.dart';
+import 'package:beautica_mobile/core/media/portfolio/portfolio_notifier.dart';
+import 'package:beautica_mobile/core/media/portfolio/portfolio_owner.dart';
 import 'package:beautica_mobile/core/navigation/single_flight.dart';
 import 'package:beautica_mobile/core/security/screen_protection.dart';
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
@@ -91,6 +94,7 @@ import 'package:beautica_mobile/shared/widgets/rating_star.dart';
 import 'package:beautica_mobile/shared/widgets/skeleton_shimmer.dart';
 import 'package:beautica_mobile/shared/widgets/staff_identity_card.dart';
 
+import '../../master/presentation/widgets/own_portfolio_rail.dart';
 import '../../master/presentation/widgets/profile_avatar.dart';
 import '../../master/presentation/widgets/profile_scaffold.dart';
 import '../../master/presentation/widgets/master_profile_tabs.dart';
@@ -342,6 +346,19 @@ class _OwnerOwnProfileScreenState extends ConsumerState<OwnerOwnProfileScreen>
       ownerOwnProfileProvider,
     );
 
+    // Phase 621 (D7) — CONTROLLER LIFETIME, same as `master_profile_screen`:
+    // the portfolio write controller is auto-dispose and disposing it cancels
+    // an in-flight upload; the rail unmounts on a tab switch, so the SCREEN
+    // keeps it alive. `listen`, not `watch` (no rebuild per progress tick),
+    // hoisted above `when` so an invalidate mid-queue does not drop it.
+    final Master? ownMaster = async.value?.master?.$1;
+    if (ownMaster != null && ownMaster.type.hasPersonalPortfolio) {
+      ref.listen<List<PendingPortfolioUpload>>(
+        portfolioEditControllerProvider(ownPortfolioOwner(ownMaster.id)),
+        (_, _) {},
+      );
+    }
+
     return ProfileScaffold(
       title: l10n.ownerOwnProfileTitle,
       showBack: widget.onBack != null || !widget.embedded,
@@ -394,7 +411,21 @@ class _OwnerOwnProfileScreenState extends ConsumerState<OwnerOwnProfileScreen>
         }
         ref.invalidate(clientEditProfileProvider);
         ref.invalidate(masterProfileProvider);
+        // Phase 621 (D7) — the personal portfolio is an auto-dispose family
+        // the profile reads do not reach: re-read it only when the rail is
+        // mounted (exists), never a cold fetch.
+        final PortfolioOwner? portfolioOwner = masterId == null
+            ? null
+            : PortfolioOwner.masterSelf(masterId);
+        final Future<Object?> portfolioRefresh =
+            portfolioOwner != null &&
+                ref.exists(portfolioProvider(portfolioOwner))
+            ? ref
+                  .refresh(portfolioProvider(portfolioOwner).future)
+                  .then<Object?>((_) => null, onError: (_) => null)
+            : Future<Object?>.value();
         await ref.read(ownerOwnProfileProvider.future);
+        await portfolioRefresh;
       },
       // mobile-perf LOW (2026-09-05) — [OwnerOwnProfileScreen.visible] gated the
       // ENTRANCE controller only, which this State owns and stops itself. It
@@ -586,6 +617,19 @@ class _OwnerProfileBody extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: <Widget>[
                           ..._buildBio(context, l10n, section.$1),
+                          // Phase 621 (MAS-48 / D6) — the owner's own
+                          // personal portfolio, same slot as the independent
+                          // master's About tab (bio → rail → contacts).
+                          if (section.$1.type.hasPersonalPortfolio) ...<Widget>[
+                            OwnPortfolioRail(
+                              masterId: section.$1.id,
+                              resultHost: (BuildContext c) => c
+                                  .findAncestorStateOfType<
+                                    _OwnerOwnProfileScreenState
+                                  >(),
+                            ),
+                            const SizedBox(height: VelvetSpacing.xl),
+                          ],
                           _buildContacts(l10n, instagramValue),
                         ],
                       ),

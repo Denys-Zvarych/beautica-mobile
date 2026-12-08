@@ -218,12 +218,13 @@ class _MasterProfileScreenState extends ConsumerState<MasterProfileScreen>
     // Phase 405 (9.10) — CONTROLLER LIFETIME: the portfolio write controller
     // is auto-dispose, and disposing it cancels an in-flight upload. The rail
     // watches it, but the rail unmounts on a tab switch — so the SCREEN keeps
-    // it alive for as long as it shows an independent master's profile.
+    // it alive for as long as it shows a master with a personal portfolio
+    // (independent, salon master, owner-as-master — phase 621).
     // `listen`, not `watch`: a progress tick must not rebuild the whole
     // screen. HOISTED above `when` so an invalidate mid-queue (loading with
     // the previous value kept) does not drop the listener and dispose it.
     final Master? ownMaster = masterAsync.value;
-    if (ownMaster != null && ownMaster.type == MasterType.independentMaster) {
+    if (ownMaster != null && ownMaster.type.hasPersonalPortfolio) {
       ref.listen<List<PendingPortfolioUpload>>(
         portfolioEditControllerProvider(ownPortfolioOwner(ownMaster.id)),
         (_, _) {},
@@ -691,9 +692,8 @@ class _AboutTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    // D6 / locked rule — only an INDEPENDENT_MASTER has a personal portfolio
-    // (owners and admins have none, O4; salon photos never show here).
-    final bool isIndependent = master.type == MasterType.independentMaster;
+    // Phase 621 (MED-10) — every master type has a personal portfolio
+    // (`MasterType.hasPersonalPortfolio`); salon photos never show here.
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -745,7 +745,7 @@ class _AboutTab extends StatelessWidget {
         // also used by public_master_profile_screen.dart and the salon
         // owner/admin «Про салон» tab. D4: no «Всі фото» link (the no-op stub
         // is gone; the full viewer arrives with 407).
-        if (isIndependent) ...<Widget>[
+        if (master.type.hasPersonalPortfolio) ...<Widget>[
           OwnPortfolioRail(
             masterId: master.id,
             resultHost: (BuildContext c) =>

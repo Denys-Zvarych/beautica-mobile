@@ -306,6 +306,61 @@ void main() {
     expect(tester.takeException(), isNull, reason: 'no crash in the viewer');
   }, timeout: const Timeout(Duration(seconds: 90)));
 
+  // ── Phase 619 (MED-55) — a failed tile load reloads once, no tap ──────────
+
+  testWidgets('CLIENT on a public master profile with a 30-photo portfolio '
+      'whose FIRST image fetch per URL fails: every tile paints its photo '
+      'with no tap', (tester) async {
+    final Uint8List jpeg = decodeAvatarFixtureBytes();
+    final FakeBackend fb = FakeBackend(wirePortfolio: true)
+      ..currentRole = UserRole.client;
+    for (int i = 0; i < kPortfolioMaxPhotos; i++) {
+      fb.publicMasterPortfolioRows.add(fb.portfolioRow('MASTER', 'master-aaa'));
+    }
+    final Map<String, int> fetches = <String, int>{};
+    PaintingBinding.instance.imageCache.clear();
+    debugMediaCacheManager = FakeMediaCacheManager((String url) {
+      final int n = fetches[url] = (fetches[url] ?? 0) + 1;
+      return n == 1 ? mediaFetchError(url) : mediaLoadedWith(url, jpeg);
+    });
+    final GoRouter router = await pfBootAs(tester, fb, UserRole.client);
+    unawaited(router.push(RouteNames.masterPublicProfile('master-aaa')));
+    await AppHarness.pumpUntilFound(
+      tester,
+      find.byKey(const Key('public-master-profile-about-tab')),
+    );
+    final Finder screen = find.byType(PublicMasterProfileScreen);
+    await pfScrollTo(tester, find.byType(PortfolioRail).first, within: screen);
+    final Finder row = find
+        .descendant(
+          of: find.byType(PortfolioRail).first,
+          matching: find.byType(Scrollable),
+        )
+        .first;
+
+    for (int i = 1; i <= kPortfolioMaxPhotos; i++) {
+      final Finder tile = pfPhoto('pf-$i');
+      await tester.scrollUntilVisible(tile, 200, scrollable: row);
+      await AppHarness.pumpUntilFound(
+        tester,
+        find.descendant(
+          of: tile,
+          matching: find.byWidgetPredicate(
+            (Widget w) => w is RawImage && w.image != null,
+          ),
+        ),
+        timeout: const Duration(seconds: 20),
+      );
+      expect(
+        find.descendant(of: tile, matching: find.byIcon(Icons.photo_outlined)),
+        findsNothing,
+        reason: 'pf-$i painted its photo, not the glyph',
+      );
+    }
+    expect(fetches.length, kPortfolioMaxPhotos);
+    expect(tester.takeException(), isNull);
+  }, timeout: const Timeout(Duration(seconds: 180)));
+
   // ── SALON — owner and admin manage the SAME salon ─────────────────────────
 
   testWidgets('one salon, two managers: the OWNER adds on «Про салон» of '

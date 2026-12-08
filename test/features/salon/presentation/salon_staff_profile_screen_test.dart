@@ -30,9 +30,14 @@
 
 import 'dart:async';
 
+import 'package:beautica_mobile/core/media/beautica_image.dart';
+import 'package:beautica_mobile/core/media/media_config.dart';
+import 'package:beautica_mobile/core/media/portfolio/portfolio_photo.dart';
 import 'package:beautica_mobile/core/media/upload/media_upload_repository.dart';
+import 'package:beautica_mobile/shared/widgets/portfolio_photo_viewer.dart';
 import 'package:beautica_mobile/features/salon/data/salon_repository.dart';
 import 'package:beautica_mobile/shared/widgets/portfolio_rail.dart';
+import '../../../helpers/fake_media_cache.dart';
 import '../../../helpers/fakes/fake_media_upload_repository.dart';
 import '../../../helpers/fakes/fake_salon_repository.dart';
 import 'package:beautica_mobile/core/errors/failures.dart';
@@ -2895,15 +2900,54 @@ void main() {
     );
   });
 
-  // Phase 404 (9.9) — CONTEXT ISOLATION (locked rule: "salon photos only
-  // related to the salon, not owner or admin or masters"; O4: no personal
-  // portfolio for owner/admin). This surface must never request ANY
-  // portfolio endpoint — salon or master — and must render no rail.
-  testWidgets(
-    'context isolation: the salon staff (master member) profile requests no portfolio and '
-    'renders no PortfolioRail (phase 404)',
-    (tester) async {
-      final FakeMediaUploadRepository media = FakeMediaUploadRepository();
+  // Phase 621 (MED-60 / SAL-54) — the master's portfolio, READ-ONLY, on the
+  // «Про майстра» tab. Context isolation (MED-38) still holds: salon photos
+  // are never requested here.
+  group('portfolio rail (phase 621)', () {
+    const List<PortfolioPhoto> photos = <PortfolioPhoto>[
+      PortfolioPhoto(id: 'a', url: 'https://media.test/a.webp'),
+      PortfolioPhoto(id: 'b', url: 'https://media.test/b.webp'),
+      PortfolioPhoto(id: 'c', url: 'https://media.test/c.webp'),
+    ];
+    const SalonStaffMember salonMasterRow = SalonStaffMember(
+      userId: _kMasterId,
+      masterId: 'master-row-1',
+      role: SalonStaffRole.master,
+      masterType: MasterType.salonMaster,
+      firstName: 'Олена',
+      lastName: 'Ковальчук',
+      phoneNumber: '+380671112233',
+      bio: 'Досвідчений майстер.',
+    );
+    const SalonStaffMember ownerRow = SalonStaffMember(
+      userId: _kMasterId,
+      masterId: 'master-row-owner-1',
+      role: SalonStaffRole.master,
+      masterType: MasterType.salonOwner,
+      firstName: 'Оксана',
+      lastName: 'Швець',
+    );
+    const Key railKey = Key('staff-profile-portfolio');
+
+    void allowMedia() {
+      MediaConfig.debugAllowedHosts = <String>{'media.test'};
+      debugMediaCacheManager = FakeMediaCacheManager(mediaLoadingForever);
+      addTearDown(() {
+        debugMediaCacheManager = null;
+        MediaConfig.debugAllowedHosts = null;
+      });
+    }
+
+    Future<(FakeMediaUploadRepository, FakeSalonRepository)> pumpRail(
+      WidgetTester tester,
+      SalonStaffMember member, {
+      List<PortfolioPhoto> portfolio = photos,
+      User? user,
+    }) async {
+      allowMedia();
+      final FakeMediaUploadRepository media = FakeMediaUploadRepository(
+        masterPortfolio: portfolio,
+      );
       final FakeSalonRepository salons = FakeSalonRepository(
         salon: const Salon(id: 'isolation-salon', name: 'Салон'),
       );
@@ -2911,25 +2955,149 @@ void main() {
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
-      await tester.pumpApp(
-        const SalonStaffProfileScreen(salonId: _kSalonId, memberId: _kMasterId),
-        overrides: <Object>[
-          ..._overrides(
-            _kMasterId,
-            (ref) async => (_masterMember, _masterServices),
-          ),
+      await _pumpRouted(
+        tester,
+        _kMasterId,
+        (ref) async => (member, const <MasterService>[]),
+        user: user,
+        extraOverrides: <Object>[
           mediaUploadRepositoryProvider.overrideWithValue(media),
           salonRepositoryProvider.overrideWithValue(salons),
         ],
       );
+      return (media, salons);
+    }
+
+    void expectReadOnlyRail(FakeMediaUploadRepository media) {
+      expect(find.byKey(railKey), findsOneWidget);
+      for (final PortfolioPhoto p in photos) {
+        expect(find.byKey(Key('portfolio-photo-${p.id}')), findsOneWidget);
+      }
+      expect(find.byKey(const Key('portfolio-add-tile')), findsNothing);
+      expect(find.byType(PortfolioAddTile), findsNothing);
+    }
+
+    testWidgets('salon master (viewed by the owner): the rail shows the '
+        'master\'s photos, ONE master portfolio read, no salon read, no '
+        'add tile', (tester) async {
+      final (media, salons) = await pumpRail(
+        tester,
+        salonMasterRow,
+        user: _kOwner,
+      );
+
+      expect(media.masterPortfolioReads, <String>['master-row-1']);
+      expect(salons.salonPortfolioReads, isEmpty);
+      expectReadOnlyRail(media);
+    });
+
+    testWidgets('salon master (viewed by the admin): same read-only rail', (
+      tester,
+    ) async {
+      final (media, _) = await pumpRail(
+        tester,
+        salonMasterRow,
+        user: _kAdminViewer,
+      );
+
+      expect(media.masterPortfolioReads, <String>['master-row-1']);
+      expectReadOnlyRail(media);
+    });
+
+    testWidgets('the admin opening the OWNER\'s row sees the owner\'s '
+        'portfolio read-only', (tester) async {
+      final (media, salons) = await pumpRail(
+        tester,
+        ownerRow,
+        user: _kAdminViewer,
+      );
+
+      expect(media.masterPortfolioReads, <String>['master-row-owner-1']);
+      expect(salons.salonPortfolioReads, isEmpty);
+      expectReadOnlyRail(media);
+    });
+
+    testWidgets('no delete affordance on any photo, with or without a '
+        'long-press', (tester) async {
+      await pumpRail(tester, salonMasterRow, user: _kOwner);
+      for (final PortfolioPhoto p in photos) {
+        expect(find.byKey(Key('portfolio-photo-delete-${p.id}')), findsNothing);
+      }
+      await tester.longPress(find.byKey(const Key('portfolio-photo-a')));
       await tester.pumpAndSettle();
+
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.byType(BottomSheet), findsNothing);
+      expect(find.byKey(const Key('portfolio-photo-delete-a')), findsNothing);
+    });
+
+    testWidgets('tapping a photo opens the full-screen viewer', (tester) async {
+      await pumpRail(tester, salonMasterRow, user: _kOwner);
+      await tester.tap(find.byKey(const Key('portfolio-photo-b')));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(PortfolioPhotoViewer), findsOneWidget);
+    });
+
+    testWidgets('empty portfolio → no rail at all', (tester) async {
+      await pumpRail(
+        tester,
+        salonMasterRow,
+        portfolio: const <PortfolioPhoto>[],
+        user: _kOwner,
+      );
+
+      expect(find.byKey(railKey), findsNothing);
+      expect(find.byType(PortfolioRail), findsNothing);
+    });
+
+    testWidgets('a master row without a masterId → no rail and NO request '
+        '(Phase 318 anomaly)', (tester) async {
+      final (media, salons) = await pumpRail(
+        tester,
+        const SalonStaffMember(
+          userId: _kMasterId,
+          role: SalonStaffRole.master,
+          masterType: MasterType.salonMaster,
+          firstName: 'Ганна',
+          lastName: 'Петренко',
+        ),
+        user: _kOwner,
+      );
 
       expect(media.masterPortfolioReads, isEmpty);
       expect(salons.salonPortfolioReads, isEmpty);
       expect(find.byType(PortfolioRail), findsNothing);
-      expect(find.byType(PortfolioTile), findsNothing);
-    },
-  );
+    });
+
+    testWidgets('an admin row → no rail, no portfolio request at all', (
+      tester,
+    ) async {
+      final (media, salons) = await pumpRail(
+        tester,
+        _adminMember,
+        user: _kOwner,
+      );
+
+      expect(media.masterPortfolioReads, isEmpty);
+      expect(salons.salonPortfolioReads, isEmpty);
+      expect(find.byType(PortfolioRail), findsNothing);
+    });
+
+    testWidgets('the full-bleed rail spans the screen while the bio keeps '
+        'the page gutter', (tester) async {
+      await pumpRail(tester, salonMasterRow, user: _kOwner);
+
+      final Rect screen = tester.getRect(find.byType(Scaffold).first);
+      final Rect rail = tester.getRect(find.byKey(railKey));
+      final Rect bio = tester.getRect(
+        find.byKey(const Key('salon-staff-profile-bio')),
+      );
+      expect(rail.left, screen.left);
+      expect(rail.right, screen.right);
+      expect(bio.left, screen.left + VelvetSpacing.lg);
+    });
+  });
 }
 
 // ---------------------------------------------------------------------------
