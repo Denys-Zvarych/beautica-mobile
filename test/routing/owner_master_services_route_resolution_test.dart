@@ -89,6 +89,7 @@ import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/widgets/error_state.dart';
 import 'package:beautica_mobile/shared/widgets/velvet_bottom_nav_bar.dart';
 import 'package:dio/dio.dart';
+import 'package:beautica_mobile/features/booking/presentation/widgets/booking_add_chooser.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -760,6 +761,42 @@ void main() {
     await drainScheduleTtl(tester);
   });
 
+  testWidgets('SCH-79 the owner «Графік» tab (+): «Запис» pushes '
+      'ownerMasterBookingNew (the create `ownerMasterBookings` uses)', (
+    tester,
+  ) async {
+    final GoRouter router = await pumpOwnerRouter(tester);
+    stubScheduleReads();
+
+    router.go(RouteNames.ownerMasterSchedule);
+    final Finder add = find.byKey(MasterScheduleScreen.addKey);
+    await pumpUntilFound(tester, add);
+    await pumpUntilFound(
+      tester,
+      find.byKey(const Key('no-schedule-add-hours')),
+    );
+    await tester.tap(add);
+    await pumpUntilFound(tester, find.byKey(bookingAddChooserBookingKey));
+    // fixed-wait-ok: the sheet's slide-in must finish before it is hit-testable.
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.tap(find.byKey(bookingAddChooserBookingKey));
+    // fixed-wait-ok: lets the chooser close and the push land.
+    await tester.pump(const Duration(milliseconds: 500));
+
+    // The push is nested under the owner shell: descend to its own match.
+    RouteMatchBase last =
+        router.routerDelegate.currentConfiguration.matches.last;
+    while (last is ShellRouteMatch && last.matches.isNotEmpty) {
+      last = last.matches.last;
+    }
+    expect(last, isA<ImperativeRouteMatch>());
+    expect(
+      (last as ImperativeRouteMatch).matches.uri.path,
+      RouteNames.ownerMasterBookingNew,
+    );
+    await drainScheduleTtl(tester);
+  });
+
   testWidgets('the schedule tab\'s plain back with nothing to pop goes to '
       'the master-mode «Профіль» — never the salon', (tester) async {
     final GoRouter router = await pumpOwnerRouter(tester);
@@ -1238,6 +1275,10 @@ void main() {
       await pumpUntilFound(tester, find.byType(MasterBookingsScreen));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('master-bookings-add')));
+      // Phase 612 — a note-writing role gets the «Запис» / «Нотатка» chooser.
+      await pumpUntilFound(tester, find.byKey(bookingAddChooserBookingKey));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(bookingAddChooserBookingKey));
       await pumpUntilFound(tester, find.byType(WalkInGuestStepScreen));
       await tester.pumpAndSettle();
 

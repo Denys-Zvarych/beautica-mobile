@@ -41,6 +41,7 @@ import 'package:beautica_mobile/features/salon/application/salon_management_prof
 import 'package:beautica_mobile/features/salon/domain/salon.dart';
 import 'package:beautica_mobile/features/salon/domain/salon_staff_member.dart';
 import 'package:beautica_mobile/features/salon/presentation/salon_management_profile_screen.dart';
+import 'package:beautica_mobile/shared/feedback/photo_upload_pill.dart';
 import 'package:beautica_mobile/shared/feedback/velvet_snack.dart';
 import 'package:beautica_mobile/shared/widgets/portfolio_photo_viewer.dart';
 import 'package:beautica_mobile/shared/widgets/portfolio_rail.dart';
@@ -251,13 +252,37 @@ Future<void> _settlePendingPreviews(WidgetTester tester) async {
   }
 }
 
-/// Pumps until a VelvetSnack is up, then plays its entrance.
-Future<void> _awaitSnack(WidgetTester tester) async {
-  await _pumpUntil(
-    tester,
-    () => find.byType(VelvetSnack).evaluate().isNotEmpty,
+/// Phase 617 — waits for the top pill to show the gallery batch RESULT [text]
+/// (the summary moved from a snack to the pill; the texts did not), checks its
+/// variant and that NO batch snack was shown.
+Future<void> _awaitPillResult(
+  WidgetTester tester,
+  String text,
+  VelvetSnackVariant variant,
+) async {
+  await _pumpUntil(tester, () => find.text(text).evaluate().isNotEmpty);
+  // fixed-wait-ok: the pill's dwell timer / fade-out must be played out (a Timer never fires under pumpAndSettle)
+  await tester.pump(const Duration(milliseconds: 250)); // fade in
+  expect(
+    find.byType(VelvetSnack),
+    findsNothing,
+    reason: 'the pill, not a snack',
   );
-  await pumpVelvetSnackIn(tester);
+  final PhotoUploadPill pill = tester.widget<PhotoUploadPill>(
+    find.byType(PhotoUploadPill),
+  );
+  expect(pill.progress.result?.variant, variant);
+}
+
+/// Plays the pill's dwell (5 s covers the longest) and fade-out so no timer
+/// outlives the test. Explicit `pump(Duration)` — `pumpAndSettle` never fires
+/// a Timer.
+Future<void> _drainPill(WidgetTester tester) async {
+  await tester.pump(kPhotoUploadPillProblemDwell);
+  // fixed-wait-ok: the pill's dwell timer / fade-out must be played out (a Timer never fires under pumpAndSettle)
+  await tester.pump(const Duration(milliseconds: 300));
+  // fixed-wait-ok: the pill's dwell timer / fade-out must be played out (a Timer never fires under pumpAndSettle)
+  await tester.pump(const Duration(milliseconds: 300));
 }
 
 /// Delete badge of photo [id] → the confirm dialog's confirm button.
@@ -298,7 +323,8 @@ void main() {
     _adminSalonId = _kSalonId;
     scratch = Directory.systemTemp.createTempSync('salon_portfolio_scratch');
     outside = Directory.systemTemp.createTempSync('salon_portfolio_out');
-    gw = ScriptedPickGateway(scratch: scratch, outside: outside);
+    gw = ScriptedPickGateway(scratch: scratch, outside: outside)
+      ..multiPickCount = 1;
     uploads = _Uploads();
     MediaConfig.debugAllowedHosts = <String>{'media.test'};
     debugMediaCacheManager = FakeMediaCacheManager(mediaLoadingForever);
@@ -317,7 +343,15 @@ void main() {
   }) async {
     _role = role;
     await tester.pumpApp(
-      const SalonManagementProfileScreen(salonId: _kSalonId),
+      // Phase 617: the gallery batch summary is the top pill's job; the app
+      // mounts its host in `main.dart`'s builder, the test here.
+      const Stack(
+        fit: StackFit.expand,
+        children: <Widget>[
+          SalonManagementProfileScreen(salonId: _kSalonId),
+          PhotoUploadPillHost(),
+        ],
+      ),
       width: 360,
       height: 1200,
       overrides: <Object>[
@@ -407,17 +441,32 @@ void main() {
       expect(find.text(_l10n.masterPortfolioLabel), findsOneWidget);
     });
 
-    testWidgets('at the cap (30 stored) there is no add tile', (tester) async {
+    testWidgets('at the cap (30 stored) the add tile STAYS; a tap opens no '
+        'sheet and no picker and shows the limit ERROR (MED-39)', (
+      tester,
+    ) async {
       _stored = <PortfolioPhoto>[
         for (int i = 0; i < kPortfolioMaxPhotos; i++)
           PortfolioPhoto(id: 'p$i', url: 'https://media.test/$i.jpg'),
       ];
       await pump(tester, UserRole.salonOwner);
-      expect(find.byKey(_addTile), findsNothing);
+      expect(find.byKey(_addTile), findsOneWidget);
       expect(
         find.text(_l10n.portfolioLabelWithCount(30, kPortfolioMaxPhotos)),
         findsOneWidget,
       );
+      await tester.tap(find.byKey(_addTile));
+      await tester.pump();
+      await pumpVelvetSnackIn(tester);
+      expect(find.byKey(const Key('image-source-gallery')), findsNothing);
+      expect(gw.lastMultiLimit, isNull);
+      expect(gw.pickSources, isEmpty);
+      expect(uploads.uploaded, isEmpty);
+      expectVelvetSnack(
+        _l10n.uploadErrorPortfolioLimit(kPortfolioMaxPhotos),
+        variant: VelvetSnackVariant.error,
+      );
+      await pumpPastVelvetSnack(tester);
     });
   });
 
@@ -593,38 +642,104 @@ void main() {
       );
 
       uploads.result.complete(_fresh);
-      await _pumpUntil(
+      await _awaitPillResult(
         tester,
-        () => find.byType(VelvetSnack).evaluate().isNotEmpty,
+        _l10n.portfolioPhotoAdded,
+        VelvetSnackVariant.success,
       );
-      await pumpVelvetSnackIn(tester);
       expect(find.byType(UploadProgressOverlay), findsNothing);
       expect(find.byKey(_photo(_fresh.id)), findsOneWidget);
       expect(
         tester.getTopLeft(find.byKey(_photo(_fresh.id))).dx,
         lessThan(tester.getTopLeft(find.byKey(_photo(_byOwner.id))).dx),
       );
-      expectVelvetSnack(
-        _l10n.portfolioPhotoAdded,
-        variant: VelvetSnackVariant.success,
-      );
-      await pumpPastVelvetSnack(tester);
+      await _drainPill(tester);
     });
 
-    testWidgets('server 409 limit → the limit warning snack', (tester) async {
+    testWidgets('server 409 limit → the limit ERROR on the pill (MED-39)', (
+      tester,
+    ) async {
       await pump(tester, UserRole.salonOwner);
       await startUpload(tester);
       uploads.result.completeError(const PortfolioLimitReachedFailure());
-      await _pumpUntil(
+      await _awaitPillResult(
         tester,
-        () => find.byType(VelvetSnack).evaluate().isNotEmpty,
-      );
-      await pumpVelvetSnackIn(tester);
-      expectVelvetSnack(
         _l10n.uploadErrorPortfolioLimit(kPortfolioMaxPhotos),
-        variant: VelvetSnackVariant.warning,
+        VelvetSnackVariant.error,
       );
-      await pumpPastVelvetSnack(tester);
+      await _drainPill(tester);
+    });
+
+    Future<void> landNext(
+      WidgetTester tester,
+      int index, {
+      Object? error,
+    }) async {
+      await _pumpUntil(tester, () => uploads.uploaded.length > index);
+      if (error != null) {
+        uploads.result.completeError(error);
+      } else {
+        uploads.result.complete(
+          PortfolioPhoto(
+            id: 'new$index',
+            url: 'https://media.test/new$index.jpg',
+          ),
+        );
+      }
+      await tester.pump();
+    }
+
+    testWidgets('gallery pick of 3: 3 pending tiles, then ONE «Додано фото: '
+        '3» pill', (tester) async {
+      gw.multiPickCount = 3;
+      await pump(tester, UserRole.salonOwner);
+      await startUpload(tester);
+      expect(_anyPendingTile.evaluate(), hasLength(3));
+      expect(gw.lastMultiLimit, kPortfolioMaxPhotos - 2);
+      await landNext(tester, 0);
+      await landNext(tester, 1);
+      await landNext(tester, 2);
+      await _awaitPillResult(
+        tester,
+        _l10n.portfolioPhotosAdded(3),
+        VelvetSnackVariant.success,
+      );
+      expect(find.byType(PhotoUploadPill), findsOneWidget);
+      await _drainPill(tester);
+    });
+
+    testWidgets('partial failure → ONE error snack «n з m»', (tester) async {
+      gw.multiPickCount = 3;
+      await pump(tester, UserRole.salonOwner);
+      await startUpload(tester);
+      await landNext(tester, 0);
+      await landNext(tester, 1, error: const UploadNetworkFailure());
+      await landNext(tester, 2);
+      await _awaitPillResult(
+        tester,
+        _l10n.portfolioPhotosAddFailed(1, 3),
+        VelvetSnackVariant.error,
+      );
+      await _drainPill(tester);
+    });
+
+    testWidgets('truncation (picked more than free slots) keeps the limit '
+        'WARNING (MED-34)', (tester) async {
+      _stored = <PortfolioPhoto>[
+        for (int i = 0; i < kPortfolioMaxPhotos - 1; i++)
+          PortfolioPhoto(id: 'p$i', url: 'https://media.test/$i.jpg'),
+      ];
+      gw.multiPickCount = 3;
+      await pump(tester, UserRole.salonOwner);
+      await startUpload(tester);
+      expect(gw.lastMultiLimit, 1);
+      await landNext(tester, 0);
+      await _awaitPillResult(
+        tester,
+        _l10n.uploadErrorPortfolioLimit(kPortfolioMaxPhotos),
+        VelvetSnackVariant.warning,
+      );
+      await _drainPill(tester);
     });
 
     testWidgets('CONTROLLER LIFETIME — an in-flight upload survives frames '
@@ -659,11 +774,11 @@ void main() {
         () => find.byKey(_photo(_fresh.id)).evaluate().isNotEmpty,
       );
       expect(uploads.cancelCalls, 0);
-      await pumpPastVelvetSnack(tester);
+      await _drainPill(tester);
     });
 
     testWidgets('Q1 — an upload that lands while the rail is UNMOUNTED (tab '
-        'switch) still shows «Фото додано»', (tester) async {
+        'switch) still shows «Фото додано» on the pill', (tester) async {
       await pump(tester, UserRole.salonOwner);
       await startUpload(tester);
       await tester.tap(find.byKey(const Key('salon-tab-1')));
@@ -671,17 +786,13 @@ void main() {
       expect(find.byType(PortfolioRail), findsNothing);
 
       uploads.result.complete(_fresh);
-      await _pumpUntil(
+      await _awaitPillResult(
         tester,
-        () => find.byType(VelvetSnack).evaluate().isNotEmpty,
-      );
-      await pumpVelvetSnackIn(tester);
-      expect(find.byType(PortfolioRail), findsNothing, reason: 'still away');
-      expectVelvetSnack(
         _l10n.portfolioPhotoAdded,
-        variant: VelvetSnackVariant.success,
+        VelvetSnackVariant.success,
       );
-      await pumpPastVelvetSnack(tester);
+      expect(find.byType(PortfolioRail), findsNothing, reason: 'still away');
+      await _drainPill(tester);
     });
 
     testWidgets('Q4 / S3 — a 403 on add (role changed mid-session): the '
@@ -693,10 +804,10 @@ void main() {
       expect(find.byType(UploadProgressOverlay), findsOneWidget);
 
       uploads.result.completeError(const UploadForbiddenFailure());
-      await _awaitSnack(tester);
-      expectVelvetSnack(
+      await _awaitPillResult(
+        tester,
         _l10n.uploadErrorForbidden,
-        variant: VelvetSnackVariant.error,
+        VelvetSnackVariant.error,
       );
       expect(_portfolioBuilds, greaterThan(buildsBefore));
       expect(find.byType(UploadProgressOverlay), findsNothing);
@@ -710,7 +821,7 @@ void main() {
         find.text(_l10n.portfolioLabelWithCount(2, kPortfolioMaxPhotos)),
         findsOneWidget,
       );
-      await pumpPastVelvetSnack(tester);
+      await _drainPill(tester);
     });
   });
 
@@ -796,10 +907,14 @@ void main() {
       await tester.pump();
       expect(viewer, findsNothing);
 
-      // Land the upload so no snack / controller work outlives the test.
+      // Land the upload so no pill / controller work outlives the test.
       uploads.result.complete(_fresh);
-      await _awaitSnack(tester);
-      await pumpPastVelvetSnack(tester);
+      await _awaitPillResult(
+        tester,
+        _l10n.portfolioPhotoAdded,
+        VelvetSnackVariant.success,
+      );
+      await _drainPill(tester);
     });
   });
 }

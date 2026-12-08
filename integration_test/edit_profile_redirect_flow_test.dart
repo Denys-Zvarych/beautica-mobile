@@ -1,4 +1,6 @@
 // END-TO-END regression for BUG 1 — account-edit Save must land on the PROFILE.
+// Test 4 additionally guards the clear-note regression (LOC-33): clearing
+// «Примітка» on the location edit screen must persist (send '', not omit).
 //
 // WHY THIS FILE EXISTS
 // --------------------
@@ -46,7 +48,6 @@ import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
-import 'package:integration_test/integration_test.dart';
 
 import '../test/helpers/overflow_guard.dart';
 import 'support/app_harness.dart';
@@ -79,7 +80,7 @@ class _StubServicesList extends ServicesList {
 }
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  ensureE2eBinding();
 
   setUp(installOverflowGuard);
   tearDown(AppHarness.tearDownHarness);
@@ -283,4 +284,95 @@ void main() {
     expect(find.byKey(const Key('master-profile-name')), findsNothing);
     expect(find.byKey(const Key('row-personal')), findsNothing);
   }, timeout: const Timeout(Duration(seconds: 30)));
+
+  // ── Test 4 — LOCATION: clearing «Примітка» persists (LOC-33) ──────────────
+  //
+  // Regression: a blank note was OMITTED from the PATCH (absent = unchanged on
+  // the real backend), so the old note came back after save. The screen must
+  // send '' to clear. FakeBackend mirrors the real absent/''-semantics.
+
+  testWidgets('profile → menu → location → clear the note + change the street '
+      '→ Save: profile shows the new street and NO note; reopening «Локація» '
+      'shows an empty note field', (tester) async {
+    final fb = FakeBackend()
+      ..masterCity = 'Київ'
+      ..masterCityId = 'city-kyiv'
+      ..masterStreet = 'вул. Хрещатик'
+      ..masterBuildingNo = '22'
+      ..masterLocationNote = 'Домофон 45В';
+    await bootOnProfile(tester, fb);
+
+    // Precondition: the seeded note is rendered on the profile.
+    expect(
+      find.byKey(const Key('master-profile-location-note')),
+      findsOneWidget,
+    );
+
+    Finder noteInput() => find.descendant(
+      of: find.byKey(const Key('field-locationNote')),
+      matching: find.byType(TextField),
+    );
+
+    await openSection(tester, 'row-location');
+    await tester.pumpAndSettle(const Duration(seconds: 1));
+    expect(
+      tester.widget<TextField>(noteInput()).controller?.text,
+      'Домофон 45В',
+      reason: 'the edit screen must prefill the seeded note',
+    );
+
+    await tester.enterText(noteInput(), '');
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.descendant(
+        of: find.byKey(const Key('field-street')),
+        matching: find.byType(TextField),
+      ),
+      'вул. Липська',
+    );
+    await tester.pumpAndSettle();
+
+    final Finder saveBtn = find.byKey(const Key('btn-save-location'));
+    await tester.ensureVisible(saveBtn);
+    await tester.pumpAndSettle();
+    await tester.tap(saveBtn);
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pumpAndSettle();
+
+    // Backend state: street changed AND note actually cleared.
+    expect(fb.masterStreet, 'вул. Липська');
+    expect(
+      fb.masterLocationNote,
+      isNull,
+      reason: 'a cleared note must be sent as \'\' so the backend clears it',
+    );
+
+    // Profile: new street rendered, note block gone.
+    expect(find.byKey(const Key('master-profile-name')), findsOneWidget);
+    final Finder address = find.byKey(
+      const Key('master-profile-address-combined-text'),
+    );
+    await tester.scrollUntilVisible(
+      address,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(tester.widget<Text>(address).data, contains('вул. Липська'));
+    expect(
+      find.byKey(const Key('master-profile-location-note')),
+      findsNothing,
+      reason: 'the old note must not come back after clearing it',
+    );
+
+    // Reopen «Локація»: the note field is empty.
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('btn-menu-master')),
+      -200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await openSection(tester, 'row-location');
+    await tester.pumpAndSettle(const Duration(seconds: 1));
+    expect(tester.widget<TextField>(noteInput()).controller?.text, isEmpty);
+  }, timeout: const Timeout(Duration(seconds: 40)));
 }

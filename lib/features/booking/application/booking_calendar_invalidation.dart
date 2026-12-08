@@ -29,6 +29,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:beautica_mobile/features/clients/application/client_views_invalidation.dart';
+import 'package:beautica_mobile/features/free_hours/application/free_hours_providers.dart';
 import 'package:beautica_mobile/features/home/application/home_hub_notifier.dart';
 import 'package:beautica_mobile/features/salon/application/salon_shell_provider.dart';
 import 'package:beautica_mobile/shared/widgets/salon_bottom_nav.dart'
@@ -46,6 +47,7 @@ import 'master_archive_notifier.dart';
 import 'my_bookings_notifier.dart';
 import 'pending_booking_actions_count.dart';
 import 'salon_board_refresh_gate.dart';
+import 'time_blocks_week_notifier.dart';
 
 /// Phase 394 (24.7b) — drops the WHOLE [pendingBookingActionsCountProvider]
 /// family. Cheap: an autoDispose family, so only the 1–2 scopes whose
@@ -1060,4 +1062,29 @@ void _invalidateLiveWeeks(
     if (!lru.isWatched(week)) lru.evict(week);
     invalidate(week);
   }
+}
+
+/// Phase 612 — a master calendar note was created, edited or deleted: drop the
+/// notes' week reads and the free-hours reads that depend on offered times
+/// (a note removes them, SCH-70), so the grid and the «Вільні години» card
+/// refetch. The month booking COUNTS are untouched — notes are not bookings.
+///
+/// The notes' weeks are pinned by [timeBlocksKeepAliveLruProvider]: an
+/// unwatched pinned week is evicted first (its invalidate then disposes it with
+/// no request), a watched one is invalidated and refetched — the same rule as
+/// the bookings week ([_invalidateLiveWeeks]).
+void invalidateAfterTimeBlockWrite(Ref ref) {
+  final KeepAliveLru<TimeBlocksWeekKey> lru = ref.read(
+    timeBlocksKeepAliveLruProvider,
+  );
+  for (final TimeBlocksWeekKey key in lru.liveQueries) {
+    if (!lru.isWatched(key)) lru.evict(key);
+    // keepalive-safe: the ENUMERATED variant of `_invalidateLiveWeeks`' idiom — the key is drawn from the LRU's own live set, and an unwatched pinned member is `evict`ed (link closed) BEFORE this invalidate, so no queued disposal is left to race; a watched member is rebuilt by its listener.
+    ref.invalidate(timeBlocksWeekProvider(key.$1, key.$2));
+  }
+  ref
+    ..invalidate(timeBlocksWeekProvider)
+    ..invalidate(freeHoursDayTimesProvider)
+    ..invalidate(freeHoursMonthProvider)
+    ..invalidate(freeHoursCalendarProvider);
 }

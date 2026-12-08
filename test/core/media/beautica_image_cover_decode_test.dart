@@ -17,15 +17,19 @@
 //      inner provider does, so a rebuild never blanks the tile for a frame.
 
 import 'dart:async';
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show SynchronousFuture;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:beautica_mobile/core/media/beautica_image.dart';
+import 'package:beautica_mobile/core/media/decode_guard.dart';
 import 'package:beautica_mobile/core/media/media_config.dart';
 
 import '../../helpers/fake_media_cache.dart';
+import '../../helpers/png_fixtures.dart';
 import '../../helpers/pump_app.dart';
 
 const String _kHost = 'pub-abc.r2.dev';
@@ -98,6 +102,96 @@ void main() {
       expect(size, isNotNull);
       expect((size!.width, size.height), (432, 216));
     });
+  });
+
+  group('beauticaCoverResizedProvider → MED-44 decode guard', () {
+    setUp(() {
+      MediaConfig.debugAllowedHosts = <String>{_kHost};
+      debugMediaCacheManager = FakeMediaCacheManager(mediaLoaded);
+      PaintingBinding.instance.imageCache.clear();
+    });
+    tearDown(() {
+      debugMediaCacheManager = null;
+      MediaConfig.debugAllowedHosts = null;
+    });
+
+    ImageProvider cover() =>
+        beauticaCoverResizedProvider('https://$_kHost/x.png', 216, 216);
+
+    testWidgets('a 30000x30000 intrinsic size is refused with the REAL size, '
+        'before the cover target size is applied', (WidgetTester tester) async {
+      final Object? outcome = await _guardOutcomeFor(
+        tester,
+        cover(),
+        30000,
+        30000,
+      );
+
+      // The guard saw 30000x30000 — not the 216-box cover size it would see
+      // if it were wired after `coverDecodeSize`.
+      expect(outcome, isA<ImageTooLargeException>());
+      final ImageTooLargeException e = outcome! as ImageTooLargeException;
+      expect((e.width, e.height), (30000, 30000));
+    });
+
+    testWidgets('boundary: 4096x4096 passes with the cover size; 4096x4097 '
+        'and 4097x1 are refused', (WidgetTester tester) async {
+      final Object? ok = await _guardOutcomeFor(tester, cover(), 4096, 4096);
+      expect(ok, isA<ui.TargetImageSize>());
+      final ui.TargetImageSize size = ok! as ui.TargetImageSize;
+      expect((size.width, size.height), (216, 216));
+
+      expect(
+        await _guardOutcomeFor(tester, cover(), 4096, 4097),
+        isA<ImageTooLargeException>(),
+      );
+      expect(
+        await _guardOutcomeFor(tester, cover(), 4097, 1),
+        isA<ImageTooLargeException>(),
+      );
+    });
+
+    testWidgets('a normal 1200x600 photo still gets its cover size'
+        '', (WidgetTester tester) async {
+      final Object? ok = await _guardOutcomeFor(tester, cover(), 1200, 600);
+      expect(ok, isA<ui.TargetImageSize>());
+      final ui.TargetImageSize size = ok! as ui.TargetImageSize;
+      expect((size.width, size.height), (432, 216));
+    });
+
+    for (final MapEntry<String, Uint8List> e in <String, Uint8List>{
+      'pixel-bomb PNG (30000x30000)': pngHeaderOnly(30000, 30000),
+      'side 4097 PNG': pngHeaderOnly(4097, 8),
+    }.entries) {
+      testWidgets('RemoteImage(decodeToCover) with a ${e.key} body shows the '
+          'placeholder, no exception', (WidgetTester tester) async {
+        debugMediaCacheManager = FakeMediaCacheManager(
+          (String url) => mediaLoadedWith(url, e.value),
+        );
+        await tester.pumpApp(
+          Center(
+            child: RemoteImage(
+              url: 'https://$_kHost/p/1.jpg',
+              width: 72,
+              height: 72,
+              borderRadius: BorderRadius.circular(16),
+              decodeToCover: true,
+              fallback: const SizedBox(key: Key('cover_fallback')),
+            ),
+          ),
+        );
+        for (int i = 0; i < 5; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 50)),
+          );
+          // fixed-wait-ok: no frame-count signal exists for a failed codec decode; real async + fixed pumps
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+
+        expect(find.byKey(const Key('cover_fallback')), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      });
+    }
   });
 
   group('cover provider identity + synchronous key (audit S1)', () {
@@ -234,6 +328,32 @@ void main() {
     });
   });
 
+  group('cover provider evicts its own key on a failed load (MED-55)', () {
+    test('inner provider fails -> the cover key is NOT left in the '
+        'ImageCache', () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      final ImageCache cache = PaintingBinding.instance.imageCache..clear();
+      final ImageProvider p = debugCoverResizedProviderOver(
+        _FailingImage(),
+        width: 216,
+        height: 216,
+      );
+      final Completer<void> failed = Completer<void>();
+      final ImageStream stream = p.resolve(ImageConfiguration.empty);
+      stream.addListener(
+        ImageStreamListener(
+          (_, _) {},
+          onError: (Object _, StackTrace? _) => failed.complete(),
+        ),
+      );
+      await failed.future;
+      final Object key = await p.obtainKey(ImageConfiguration.empty);
+      expect(cache.containsKey(key), isTrue, reason: 'in flight / just failed');
+      await Future<void>.delayed(Duration.zero); // the eviction microtask
+      expect(cache.containsKey(key), isFalse);
+    });
+  });
+
   group('RemoteImage — decode policy selection', () {
     setUp(() {
       MediaConfig.debugAllowedHosts = <String>{_kHost};
@@ -331,6 +451,41 @@ Future<ui.TargetImageSize?> _decodeTargetFor(
   return captured.future.timeout(const Duration(seconds: 5));
 });
 
+/// Drives [provider]'s `loadImage` with a spy engine decoder that, like the
+/// real engine, reports the intrinsic [intrinsicW]x[intrinsicH] to the
+/// `getTargetSize` it was handed. Returns what that callback produced: a
+/// [ui.TargetImageSize], or the thrown exception (the MED-44 refusal).
+/// The spy never decodes, so a guard bypass shows up as a `TargetImageSize`
+/// (not a throw) — a failure that does not depend on asserts or on whether a
+/// real codec would have choked on the fixture.
+Future<Object?> _guardOutcomeFor(
+  WidgetTester tester,
+  ImageProvider provider,
+  int intrinsicW,
+  int intrinsicH,
+) => tester.runAsync(() async {
+  final ImageProvider<Object> p = provider;
+  final Object key = await p.obtainKey(ImageConfiguration.empty);
+  final Completer<Object?> outcome = Completer<Object?>();
+  // ignore: invalid_use_of_protected_member
+  final ImageStreamCompleter stream = p.loadImage(key, (
+    ui.ImmutableBuffer buffer, {
+    ui.TargetImageSizeCallback? getTargetSize,
+  }) async {
+    if (outcome.isCompleted) throw StateError('decode intentionally stubbed');
+    try {
+      outcome.complete(getTargetSize?.call(intrinsicW, intrinsicH));
+    } on Object catch (e) {
+      outcome.complete(e);
+    }
+    throw StateError('decode intentionally stubbed');
+  });
+  stream.addListener(
+    ImageStreamListener((_, _) {}, onError: (Object _, StackTrace? _) {}),
+  );
+  return outcome.future.timeout(const Duration(seconds: 5));
+});
+
 /// An inner provider whose key resolves ASYNCHRONOUSLY (a plain `Future`),
 /// to pin `_CoverResizeImage.obtainKey`'s fallback path.
 class _AsyncKeyImage extends ImageProvider<Object> {
@@ -361,4 +516,19 @@ class _FailingAsyncKeyImage extends ImageProvider<Object> {
   @override
   ImageStreamCompleter loadImage(Object key, ImageDecoderCallback decode) =>
       throw UnimplementedError('key never resolves');
+}
+
+/// An inner provider whose load always fails.
+class _FailingImage extends ImageProvider<_FailingImage> {
+  @override
+  Future<_FailingImage> obtainKey(ImageConfiguration configuration) =>
+      SynchronousFuture<_FailingImage>(this);
+
+  @override
+  ImageStreamCompleter loadImage(
+    _FailingImage key,
+    ImageDecoderCallback decode,
+  ) => OneFrameImageStreamCompleter(
+    Future<ImageInfo>.error(Exception('load failed (test fixture)')),
+  );
 }

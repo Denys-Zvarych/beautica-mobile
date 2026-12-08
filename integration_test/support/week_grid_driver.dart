@@ -29,6 +29,8 @@ import 'package:beautica_mobile/features/booking/presentation/widgets/week_time_
 import 'package:beautica_mobile/shared/formatters/api_date.dart';
 import 'package:beautica_mobile/shared/time/kyiv_day.dart';
 
+import 'add_booking.dart';
+
 /// How a driver call waits for the screen to come to rest.
 typedef WeekGridSettle = Future<void> Function(WidgetTester tester);
 
@@ -169,6 +171,7 @@ Future<void> tapEmptyGridAt(
   required int hour,
   required int minute,
   WeekGridSettle settle = _pumpAndSettle,
+  bool pickBooking = true,
 }) async {
   await switchViewMode(tester, BookingsWeekViewMode.day, settle: settle);
   tester
@@ -211,4 +214,8 @@ Future<void> tapEmptyGridAt(
   );
   await tester.tapAt(Offset(layer.center.dx, layer.top + localY));
   await settle(tester);
+  // SCH-74 — a note writer's empty-slot tap opens the «Запис»/«Нотатка»
+  // chooser first; pick «Запис» unless [pickBooking] is false (a test that
+  // drives the chooser itself). No-op when the tap went straight to create.
+  if (pickBooking) await chooseBookingIfChooserOpen(tester, settle: settle);
 }

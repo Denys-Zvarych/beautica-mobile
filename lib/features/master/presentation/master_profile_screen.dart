@@ -40,11 +40,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-import 'package:beautica_mobile/core/media/portfolio/portfolio_edit_actions.dart';
 import 'package:beautica_mobile/core/media/portfolio/portfolio_edit_controller.dart';
-import 'package:beautica_mobile/core/media/portfolio/portfolio_notifier.dart';
-import 'package:beautica_mobile/core/media/portfolio/portfolio_owner.dart';
-import 'package:beautica_mobile/core/media/portfolio/portfolio_photo.dart';
 import 'package:beautica_mobile/core/media/upload/avatar_editor_binding.dart';
 import 'package:beautica_mobile/core/errors/failures.dart';
 import 'package:beautica_mobile/core/navigation/single_flight.dart';
@@ -57,6 +53,7 @@ import 'package:beautica_mobile/core/theme/velvet_text.dart';
 import 'package:beautica_mobile/core/widgets/neumorphic.dart';
 import 'package:beautica_mobile/features/location/presentation/saved_settlement_label.dart';
 import 'package:beautica_mobile/features/master/domain/master.dart';
+import 'package:beautica_mobile/features/master/presentation/widgets/own_portfolio_rail.dart';
 import 'package:beautica_mobile/features/review/presentation/review_surface_invalidation.dart';
 import 'package:beautica_mobile/features/services/presentation/services_list_notifier.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
@@ -68,8 +65,6 @@ import 'package:beautica_mobile/shared/widgets/add_link.dart';
 import 'package:beautica_mobile/shared/widgets/error_state.dart';
 import 'package:beautica_mobile/shared/widgets/expandable_note.dart';
 import 'package:beautica_mobile/shared/widgets/notification_bell_button.dart';
-import 'package:beautica_mobile/shared/widgets/portfolio_photo_viewer.dart';
-import 'package:beautica_mobile/shared/widgets/portfolio_rail.dart';
 import 'package:beautica_mobile/shared/widgets/profile_tab_bar.dart';
 import 'package:beautica_mobile/shared/widgets/profile_tab_selection.dart';
 import 'package:beautica_mobile/shared/widgets/rating_star.dart';
@@ -220,8 +215,27 @@ class _MasterProfileScreenState extends ConsumerState<MasterProfileScreen>
         .watch(masterProfileProvider.select(MasterProfileIgnoringAvatar.new))
         .profile;
 
+    // Phase 405 (9.10) — CONTROLLER LIFETIME: the portfolio write controller
+    // is auto-dispose, and disposing it cancels an in-flight upload. The rail
+    // watches it, but the rail unmounts on a tab switch — so the SCREEN keeps
+    // it alive for as long as it shows a master with a personal portfolio
+    // (independent, salon master, owner-as-master — phase 621).
+    // `listen`, not `watch`: a progress tick must not rebuild the whole
+    // screen. HOISTED above `when` so an invalidate mid-queue (loading with
+    // the previous value kept) does not drop the listener and dispose it.
+    final Master? ownMaster = masterAsync.value;
+    if (ownMaster != null && ownMaster.type.hasPersonalPortfolio) {
+      ref.listen<List<PendingPortfolioUpload>>(
+        portfolioEditControllerProvider(ownPortfolioOwner(ownMaster.id)),
+        (_, _) {},
+      );
+    }
+
     return ProfileScaffold(
       title: l10n.masterProfileTitle,
+      // Phase 591 — the portfolio rail is full-bleed; every other section
+      // re-applies the gutter itself ([ProfileGutter]).
+      bodyPadding: ProfileScaffold.fullBleedBodyPadding,
       // Tab-root screen — always first in its Navigator stack (see the
       // header comment above), so there is no route to pop back to. Without
       // this, ProfileScaffold's `showBack` default of `true` would render a
@@ -267,25 +281,15 @@ class _MasterProfileScreenState extends ConsumerState<MasterProfileScreen>
         ]);
       },
       child: masterAsync.when(
-        loading: () => const _ProfileSkeleton(),
-        error: (e, _) => ErrorState(
-          failure: e is Failure ? e : UnknownFailure(cause: e),
-          onRetry: () => ref.invalidate(masterProfileProvider),
+        loading: () => const ProfileGutter(child: _ProfileSkeleton()),
+        error: (e, _) => ProfileGutter(
+          child: ErrorState(
+            failure: e is Failure ? e : UnknownFailure(cause: e),
+            onRetry: () => ref.invalidate(masterProfileProvider),
+          ),
         ),
         data: (master) {
           _startReveal();
-          // Phase 405 (9.10) — CONTROLLER LIFETIME: the portfolio write
-          // controller is auto-dispose, and disposing it cancels an in-flight
-          // upload. The rail watches it, but the rail unmounts on a tab
-          // switch — so the SCREEN keeps it alive for as long as it shows an
-          // independent master's profile. `listen`, not `watch`: a progress
-          // tick must not rebuild the whole screen.
-          if (master.type == MasterType.independentMaster) {
-            ref.listen<List<PendingPortfolioUpload>>(
-              portfolioEditControllerProvider(_ownPortfolioOwner(master.id)),
-              (_, _) {},
-            );
-          }
           return _ProfileBody(
             master: master,
             tabNotifier: profileTabNotifier,
@@ -418,99 +422,101 @@ class _ProfileBody extends StatelessWidget {
       children: <Widget>[
         // 1 — Identity card: avatar left + name / role chip / city right.
         // Warm-wash card color (#EDE4D5) reads as a distinct raised surface.
-        _revealWith(
-          anim0,
-          slide0,
-          NeumorphicCard(
-            color: const Color(0xFFEDE4D5),
-            padding: const EdgeInsets.all(VelvetSpacing.md),
-            // P1-1 + P1-2 fix: RoleChip uses NeumorphicInset which wraps a
-            // RepaintBoundary that can paint near the card's rounded corners.
-            // clipContent: true opts this card into ClipRRect; all other
-            // NeumorphicCard usages on this screen keep the default (false).
-            clipContent: true,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: <Widget>[
-                // Phase 367 — the OWN photo with the live camera badge (the
-                // shared own-avatar flow, same as «Особисті дані»).
-                // Phase 367 audit — its own narrow avatar watch (the body
-                // above ignores the avatar), shared with the salon master.
-                MasterOwnAvatar(
-                  initials: avatarMonogram(displayName),
-                  editorKey: const Key('master-profile-avatar-editor'),
-                ),
-                // No spacer: the editor carries its own badge→text gutter
-                // ([SelfAvatarEditor.textGap]).
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
-                      Text(
-                        displayName,
-                        key: const Key('master-profile-name'),
-                        style: VelvetText.displayName(),
-                        maxLines: 2,
-                        softWrap: true,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      const SizedBox(height: VelvetSpacing.xs + 2),
-                      RoleChip(
-                        key: (master.professionalTitle?.isNotEmpty == true)
-                            ? const Key('master-profile-professional-title')
-                            : null,
-                        label: (master.professionalTitle?.isNotEmpty == true)
-                            ? master.professionalTitle!
-                            : roleLabel,
-                        icon: Icons.auto_awesome_rounded,
-                      ),
-                      // `combinedAddressLine != null` is EXACTLY equivalent to
-                      // the old `localityLine != null || streetLine != null`
-                      // gate — all three builders treat the same fields as
-                      // blank — and it promotes the local to non-nullable for
-                      // the widget below.
-                      if (combinedAddressLine != null) ...[
-                        const SizedBox(height: VelvetSpacing.xs),
-                        // Phase 220 (C) + Phase 224 — semantic hierarchy:
-                        // locality (city) first — matching the convention in
-                        // `result_address_block.dart` — then street +
-                        // building, then the note. `MasterAddressBlock`
-                        // collapses the first two onto ONE row when the whole
-                        // string fits at the real available width, and keeps
-                        // the 220 split when it does not; the pin rides beside
-                        // whichever line renders first either way.
-                        MasterAddressBlock(
-                          keyPrefix: 'master-profile',
-                          icon: const AppIcon(
-                            BeauticaAssetIcons.locationMarker,
-                            size: MasterAddressBlock.iconSize,
-                            color: BrandColors.muted,
-                          ),
-                          localityLine: localityLine,
-                          streetLine: streetLine,
-                          combinedLine: combinedAddressLine,
+        ProfileGutter(
+          child: _revealWith(
+            anim0,
+            slide0,
+            NeumorphicCard(
+              color: const Color(0xFFEDE4D5),
+              padding: const EdgeInsets.all(VelvetSpacing.md),
+              // P1-1 + P1-2 fix: RoleChip uses NeumorphicInset which wraps a
+              // RepaintBoundary that can paint near the card's rounded corners.
+              // clipContent: true opts this card into ClipRRect; all other
+              // NeumorphicCard usages on this screen keep the default (false).
+              clipContent: true,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: <Widget>[
+                  // Phase 367 — the OWN photo with the live camera badge (the
+                  // shared own-avatar flow, same as «Особисті дані»).
+                  // Phase 367 audit — its own narrow avatar watch (the body
+                  // above ignores the avatar), shared with the salon master.
+                  MasterOwnAvatar(
+                    initials: avatarMonogram(displayName),
+                    editorKey: const Key('master-profile-avatar-editor'),
+                  ),
+                  // No spacer: the editor carries its own badge→text gutter
+                  // ([SelfAvatarEditor.textGap]).
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        Text(
+                          displayName,
+                          key: const Key('master-profile-name'),
+                          style: VelvetText.displayName(),
+                          maxLines: 2,
+                          softWrap: true,
+                          overflow: TextOverflow.ellipsis,
                         ),
-                        // Note row: shown only when locationNote is set.
-                        // Phase 221 (B) — tap-to-expand: clamped at
-                        // maxLines: 3 (Phase 219 A) with a «більше»/
-                        // «згорнути» toggle that appears only when the note
-                        // actually overflows that budget.
-                        if (noteText != null) ...[
-                          const SizedBox(height: 2),
-                          Padding(
-                            padding: const EdgeInsets.only(left: 16),
-                            child: ExpandableNote(
-                              key: const Key('master-profile-location-note'),
-                              text: noteText,
+                        const SizedBox(height: VelvetSpacing.xs + 2),
+                        RoleChip(
+                          key: (master.professionalTitle?.isNotEmpty == true)
+                              ? const Key('master-profile-professional-title')
+                              : null,
+                          label: (master.professionalTitle?.isNotEmpty == true)
+                              ? master.professionalTitle!
+                              : roleLabel,
+                          icon: Icons.auto_awesome_rounded,
+                        ),
+                        // `combinedAddressLine != null` is EXACTLY equivalent to
+                        // the old `localityLine != null || streetLine != null`
+                        // gate — all three builders treat the same fields as
+                        // blank — and it promotes the local to non-nullable for
+                        // the widget below.
+                        if (combinedAddressLine != null) ...[
+                          const SizedBox(height: VelvetSpacing.xs),
+                          // Phase 220 (C) + Phase 224 — semantic hierarchy:
+                          // locality (city) first — matching the convention in
+                          // `result_address_block.dart` — then street +
+                          // building, then the note. `MasterAddressBlock`
+                          // collapses the first two onto ONE row when the whole
+                          // string fits at the real available width, and keeps
+                          // the 220 split when it does not; the pin rides beside
+                          // whichever line renders first either way.
+                          MasterAddressBlock(
+                            keyPrefix: 'master-profile',
+                            icon: const AppIcon(
+                              BeauticaAssetIcons.locationMarker,
+                              size: MasterAddressBlock.iconSize,
+                              color: BrandColors.muted,
                             ),
+                            localityLine: localityLine,
+                            streetLine: streetLine,
+                            combinedLine: combinedAddressLine,
                           ),
+                          // Note row: shown only when locationNote is set.
+                          // Phase 221 (B) — tap-to-expand: clamped at
+                          // maxLines: 3 (Phase 219 A) with a «більше»/
+                          // «згорнути» toggle that appears only when the note
+                          // actually overflows that budget.
+                          if (noteText != null) ...[
+                            const SizedBox(height: 2),
+                            Padding(
+                              padding: const EdgeInsets.only(left: 16),
+                              child: ExpandableNote(
+                                key: const Key('master-profile-location-note'),
+                                text: noteText,
+                              ),
+                            ),
+                          ],
                         ],
                       ],
-                    ],
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -522,85 +528,87 @@ class _ProfileBody extends StatelessWidget {
         // майстра» / «Послуги» / «Відгуки» tabs below are the only way to
         // switch tabs. IntrinsicHeight + CrossAxisAlignment.stretch ensures
         // equal heights even when caption text wraps (e.g. "Записів\nмісяця").
-        _revealWith(
-          anim1,
-          slide1,
-          IntrinsicHeight(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                Expanded(
-                  child: StatTile(
-                    key: const Key('master-profile-bookings-tile'),
-                    icon: Icons.calendar_month_outlined,
-                    // Qase defect #25 — this tile rendered a hardcoded '—'
-                    // because the field did not exist. `GET /masters/me` now
-                    // supplies it. Still '—' when NULL, which means "this
-                    // endpoint did not supply it" (the public master endpoint
-                    // withholds it) — never coalesce to 0, which would tell a
-                    // master with a full calendar they have none. A real zero
-                    // is an int and renders as "0".
-                    value: master.bookingsThisMonth?.toString() ?? '—',
-                    caption: l10n.masterStatsBookingsLabel,
-                    iconColor: BrandColors.accentDeep,
-                  ),
-                ),
-                const SizedBox(width: VelvetSpacing.sm),
-                Expanded(
-                  child: StatTile(
-                    key: const Key('master-profile-rating-tile'),
-                    icon: Icons.star_rounded,
-                    // `displayRating` folds all three "no rating yet" shapes
-                    // (null average, a stale 0.0, zero reviews) onto null, so
-                    // the star and the readout cannot disagree. See its doc.
-                    iconWidget: RatingStar(
-                      rating: master.displayRating,
-                      size: 18,
-                      showLabel: false,
+        ProfileGutter(
+          child: _revealWith(
+            anim1,
+            slide1,
+            IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  Expanded(
+                    child: StatTile(
+                      key: const Key('master-profile-bookings-tile'),
+                      icon: Icons.calendar_month_outlined,
+                      // Qase defect #25 — this tile rendered a hardcoded '—'
+                      // because the field did not exist. `GET /masters/me` now
+                      // supplies it. Still '—' when NULL, which means "this
+                      // endpoint did not supply it" (the public master endpoint
+                      // withholds it) — never coalesce to 0, which would tell a
+                      // master with a full calendar they have none. A real zero
+                      // is an int and renders as "0".
+                      value: master.bookingsThisMonth?.toString() ?? '—',
+                      caption: l10n.masterStatsBookingsLabel,
+                      iconColor: BrandColors.accentDeep,
                     ),
-                    value: master.displayRating?.toStringAsFixed(1) ?? '—',
-                    caption: l10n.masterRatingLabel,
-                    valueKey: const Key('master-profile-rating-value'),
                   ),
-                ),
-                const SizedBox(width: VelvetSpacing.sm),
-                Expanded(
-                  child: Consumer(
-                    builder: (context, ref, _) {
-                      final servicesAsync = ref.watch(servicesListProvider);
-                      // null = unresolved; ServicesStatTile collapses that AND
-                      // an empty catalogue onto '—', mirroring the
-                      // rating/reviews tiles' zero-state on this row. A FAILED
-                      // load is kept distinguishable (hasError → '?') so a
-                      // suppressed /services response never reads as "this
-                      // master has no services".
-                      final (int? count, bool hasError) = servicesAsync.when(
-                        data: (list) => (list.length, false),
-                        loading: () => (null, false),
-                        error: (_, _) => (null, true),
-                      );
-                      return ServicesStatTile(
-                        key: const Key('master-profile-services-tile'),
-                        count: count,
-                        hasError: hasError,
-                        valueKey: const Key('master-profile-services-value'),
-                      );
-                    },
+                  const SizedBox(width: VelvetSpacing.sm),
+                  Expanded(
+                    child: StatTile(
+                      key: const Key('master-profile-rating-tile'),
+                      icon: Icons.star_rounded,
+                      // `displayRating` folds all three "no rating yet" shapes
+                      // (null average, a stale 0.0, zero reviews) onto null, so
+                      // the star and the readout cannot disagree. See its doc.
+                      iconWidget: RatingStar(
+                        rating: master.displayRating,
+                        size: 18,
+                        showLabel: false,
+                      ),
+                      value: master.displayRating?.toStringAsFixed(1) ?? '—',
+                      caption: l10n.masterRatingLabel,
+                      valueKey: const Key('master-profile-rating-value'),
+                    ),
                   ),
-                ),
-                const SizedBox(width: VelvetSpacing.sm),
-                Expanded(
-                  child: StatTile(
-                    key: const Key('master-profile-reviews-tile'),
-                    icon: Icons.reviews_outlined,
-                    value: master.reviewCount == 0
-                        ? '—'
-                        : master.reviewCount.toString(),
-                    caption: l10n.masterStatsReviewsLabel,
-                    valueKey: const Key('master-profile-reviews-value'),
+                  const SizedBox(width: VelvetSpacing.sm),
+                  Expanded(
+                    child: Consumer(
+                      builder: (context, ref, _) {
+                        final servicesAsync = ref.watch(servicesListProvider);
+                        // null = unresolved; ServicesStatTile collapses that AND
+                        // an empty catalogue onto '—', mirroring the
+                        // rating/reviews tiles' zero-state on this row. A FAILED
+                        // load is kept distinguishable (hasError → '?') so a
+                        // suppressed /services response never reads as "this
+                        // master has no services".
+                        final (int? count, bool hasError) = servicesAsync.when(
+                          data: (list) => (list.length, false),
+                          loading: () => (null, false),
+                          error: (_, _) => (null, true),
+                        );
+                        return ServicesStatTile(
+                          key: const Key('master-profile-services-tile'),
+                          count: count,
+                          hasError: hasError,
+                          valueKey: const Key('master-profile-services-value'),
+                        );
+                      },
+                    ),
                   ),
-                ),
-              ],
+                  const SizedBox(width: VelvetSpacing.sm),
+                  Expanded(
+                    child: StatTile(
+                      key: const Key('master-profile-reviews-tile'),
+                      icon: Icons.reviews_outlined,
+                      value: master.reviewCount == 0
+                          ? '—'
+                          : master.reviewCount.toString(),
+                      caption: l10n.masterStatsReviewsLabel,
+                      valueKey: const Key('master-profile-reviews-value'),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -616,14 +624,16 @@ class _ProfileBody extends StatelessWidget {
             children: <Widget>[
               // 3 — Tab bar. The only way to switch tabs — the stat cards
               // above are display-only (user decision 2026-09-26).
-              _revealWith(
-                anim2,
-                slide2,
-                ProfileTabBar(
-                  tabs: masterProfileTabLabels(l10n),
-                  selected: tab,
-                  onSelect: onSelectTab,
-                  keyPrefix: 'master-profile',
+              ProfileGutter(
+                child: _revealWith(
+                  anim2,
+                  slide2,
+                  ProfileTabBar(
+                    tabs: masterProfileTabLabels(l10n),
+                    selected: tab,
+                    onSelect: onSelectTab,
+                    keyPrefix: 'master-profile',
+                  ),
                 ),
               ),
               const SizedBox(height: VelvetSpacing.lg),
@@ -639,10 +649,12 @@ class _ProfileBody extends StatelessWidget {
                   key: ValueKey<int>(tab),
                   child: switch (tab) {
                     0 => _AboutTab(master: master),
-                    1 => const _ProfileServicesTabBody(),
-                    _ => MasterReviewsBody(
-                      masterId: master.id,
-                      reportable: true,
+                    1 => const ProfileGutter(child: _ProfileServicesTabBody()),
+                    _ => ProfileGutter(
+                      child: MasterReviewsBody(
+                        masterId: master.id,
+                        reportable: true,
+                      ),
                     ),
                   },
                 ),
@@ -668,90 +680,6 @@ class _ProfileBody extends StatelessWidget {
 }
 
 // ---------------------------------------------------------------------------
-// _OwnPortfolioRail — phase 404 (9.9, D2/D3): the independent master's own
-// portfolio. Loading → placeholder tiles (existing look); error → inline
-// retry line; empty → «Додайте перші фото робіт»; data → real tiles.
-//
-// Phase 405 (9.10) — the master EDITS it here: add tile, remove badges,
-// pending uploads, «Портфоліо · n/30». The flows are the shared
-// [PortfolioEditActions] (same as the salon «Про салон» rail).
-// ---------------------------------------------------------------------------
-
-/// The ONE `PortfolioOwner.masterSelf` construction in this file — the
-/// independent master's OWN portfolio (callers gate on
-/// `MasterType.independentMaster`).
-PortfolioOwner _ownPortfolioOwner(String masterId) =>
-    PortfolioOwner.masterSelf(masterId);
-
-class _OwnPortfolioRail extends ConsumerStatefulWidget {
-  const _OwnPortfolioRail({required this.masterId});
-
-  final String masterId;
-
-  @override
-  ConsumerState<_OwnPortfolioRail> createState() => _OwnPortfolioRailState();
-}
-
-class _OwnPortfolioRailState extends ConsumerState<_OwnPortfolioRail> {
-  /// Stored photos whose delete is in flight (optimistic hide, D5).
-  final Set<String> _hidden = <String>{};
-
-  PortfolioOwner get _owner => _ownPortfolioOwner(widget.masterId);
-
-  PortfolioEditActions get _actions => PortfolioEditActions(
-    host: this,
-    owner: _owner,
-    readController: () =>
-        ref.read(portfolioEditControllerProvider(_owner).notifier),
-    setHidden: (String id, {required bool hidden}) {
-      if (!mounted) return;
-      setState(() => hidden ? _hidden.add(id) : _hidden.remove(id));
-    },
-    // Snacks outlive the rail (a tab switch mid-upload): the SCREEN keeps
-    // the controller alive, so its context carries the result. No
-    // dependency registered (rebuild-free).
-    resultHost: () =>
-        context.findAncestorStateOfType<_MasterProfileScreenState>(),
-  );
-
-  @override
-  Widget build(BuildContext context) {
-    final PortfolioOwner owner = _owner;
-    final List<PendingPortfolioUpload> pending = ref.watch(
-      portfolioEditControllerProvider(owner),
-    );
-    final AsyncValue<List<PortfolioPhoto>> async = ref.watch(
-      portfolioProvider(owner),
-    );
-    final PortfolioEditActions actions = _actions;
-    final AsyncValue<List<PortfolioPhoto>> shown = _hidden.isEmpty
-        ? async
-        : async.whenData(
-            (List<PortfolioPhoto> l) => <PortfolioPhoto>[
-              for (final PortfolioPhoto p in l)
-                if (!_hidden.contains(p.id)) p,
-            ],
-          );
-    return PortfolioRail.fromAsync(
-      shown,
-      onRetry: () => ref.invalidate(portfolioProvider(owner)),
-      onAdd: actions.add,
-      onDelete: actions.delete,
-      pending: pending,
-      onRetryPending: actions.retry,
-      onDiscardPending: actions.discard,
-      showCount: true,
-      // Phase 407 (D3/D5) — the viewer gets the list this rail SHOWS.
-      onPhotoTap: (int i) => showPortfolioPhotoViewer(
-        context,
-        shown.value ?? const <PortfolioPhoto>[],
-        i,
-      ),
-    );
-  }
-}
-
-// ---------------------------------------------------------------------------
 // _AboutTab — «Про майстра»: bio (or the AddLink empty-state) + portfolio +
 // contacts (phone/Instagram).
 // ---------------------------------------------------------------------------
@@ -764,9 +692,8 @@ class _AboutTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    // D6 / locked rule — only an INDEPENDENT_MASTER has a personal portfolio
-    // (owners and admins have none, O4; salon photos never show here).
-    final bool isIndependent = master.type == MasterType.independentMaster;
+    // Phase 621 (MED-10) — every master type has a personal portfolio
+    // (`MasterType.hasPersonalPortfolio`); salon photos never show here.
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -779,32 +706,37 @@ class _AboutTab extends StatelessWidget {
         // `canEdit`-branch — `salon_management_profile_screen.dart:949-957`)
         // opening this master's own bio editor
         // ([RouteNames.masterEditPersonal] → `PersonalInfoEditScreen`).
-        Column(
-          key: const Key('master-profile-bio'),
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Padding(
-              padding: const EdgeInsets.only(left: 4, bottom: VelvetSpacing.xs),
-              child: Text(
-                l10n.masterBioLabel,
-                style: VelvetText.sectionLabel(),
-              ),
-            ),
-            if (master.bio != null && master.bio!.isNotEmpty)
-              NeumorphicInset(
-                radius: VelvetRadii.card,
-                child: Padding(
-                  padding: const EdgeInsets.all(VelvetSpacing.md + 2),
-                  child: Text(master.bio!, style: VelvetText.bodyStrong()),
+        ProfileGutter(
+          child: Column(
+            key: const Key('master-profile-bio'),
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Padding(
+                padding: const EdgeInsets.only(
+                  left: 4,
+                  bottom: VelvetSpacing.xs,
                 ),
-              )
-            else
-              AddLink(
-                key: const Key('master-profile-add-bio'),
-                label: l10n.salonManageAddDescriptionLink,
-                onTap: () => context.pushOnce(RouteNames.masterEditPersonal),
+                child: Text(
+                  l10n.masterBioLabel,
+                  style: VelvetText.sectionLabel(),
+                ),
               ),
-          ],
+              if (master.bio != null && master.bio!.isNotEmpty)
+                NeumorphicInset(
+                  radius: VelvetRadii.card,
+                  child: Padding(
+                    padding: const EdgeInsets.all(VelvetSpacing.md + 2),
+                    child: Text(master.bio!, style: VelvetText.bodyStrong()),
+                  ),
+                )
+              else
+                AddLink(
+                  key: const Key('master-profile-add-bio'),
+                  label: l10n.salonManageAddDescriptionLink,
+                  onTap: () => context.pushOnce(RouteNames.masterEditPersonal),
+                ),
+            ],
+          ),
         ),
         const SizedBox(height: VelvetSpacing.xl),
 
@@ -813,43 +745,54 @@ class _AboutTab extends StatelessWidget {
         // also used by public_master_profile_screen.dart and the salon
         // owner/admin «Про салон» tab. D4: no «Всі фото» link (the no-op stub
         // is gone; the full viewer arrives with 407).
-        if (isIndependent) ...<Widget>[
-          _OwnPortfolioRail(masterId: master.id),
+        if (master.type.hasPersonalPortfolio) ...<Widget>[
+          OwnPortfolioRail(
+            masterId: master.id,
+            resultHost: (BuildContext c) =>
+                c.findAncestorStateOfType<_MasterProfileScreenState>(),
+          ),
           const SizedBox(height: VelvetSpacing.xl),
         ],
 
         // Contacts section: phone and Instagram from domain model; both
         // fall back to '—' when the field is not set by the master.
-        Text(l10n.masterContactsLabel, style: VelvetText.sectionLabel()),
-        const SizedBox(height: VelvetSpacing.xs),
-        ContactTile(
-          key: const Key('master-contact-phone'),
-          icon: Icons.phone_outlined,
-          value: master.phoneNumber ?? '—',
-          semanticLabel: l10n.masterPhoneSemantics,
-          onTap: () {
-            // Sanitize verbatim stored input through canonicalTelUri
-            // (STRICT tel: allow-list — rejects empty / '—' / non-
-            // dialable). An unvalidated string is never handed to
-            // launchUrl; no-op on null. Validation is wired in front of
-            // the deferred launch so the contract is correct when it
-            // lands.
-            final Uri? telUri = canonicalTelUri(master.phoneNumber);
-            if (telUri == null) return;
-            // TODO(Phase-4.x): launchUrl(telUri);
-          },
-        ),
-        const SizedBox(height: VelvetSpacing.sm),
-        ContactTile(
-          key: const Key('master-contact-instagram'),
-          icon: Icons.alternate_email,
-          label: l10n.masterInstagramLabel,
-          // Value is stored verbatim from user input — may be a bare
-          // handle, "@"-prefixed, or a full https://instagram.com/...
-          // URL depending on what the user entered.
-          value: master.instagram ?? '—',
-          semanticLabel: l10n.masterInstagramLabel,
-          onTap: () => _openInstagram(context, master.instagram),
+        ProfileGutter(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Text(l10n.masterContactsLabel, style: VelvetText.sectionLabel()),
+              const SizedBox(height: VelvetSpacing.xs),
+              ContactTile(
+                key: const Key('master-contact-phone'),
+                icon: Icons.phone_outlined,
+                value: master.phoneNumber ?? '—',
+                semanticLabel: l10n.masterPhoneSemantics,
+                onTap: () {
+                  // Sanitize verbatim stored input through canonicalTelUri
+                  // (STRICT tel: allow-list — rejects empty / '—' / non-
+                  // dialable). An unvalidated string is never handed to
+                  // launchUrl; no-op on null. Validation is wired in front of
+                  // the deferred launch so the contract is correct when it
+                  // lands.
+                  final Uri? telUri = canonicalTelUri(master.phoneNumber);
+                  if (telUri == null) return;
+                  // TODO(Phase-4.x): launchUrl(telUri);
+                },
+              ),
+              const SizedBox(height: VelvetSpacing.sm),
+              ContactTile(
+                key: const Key('master-contact-instagram'),
+                icon: Icons.alternate_email,
+                label: l10n.masterInstagramLabel,
+                // Value is stored verbatim from user input — may be a bare
+                // handle, "@"-prefixed, or a full https://instagram.com/...
+                // URL depending on what the user entered.
+                value: master.instagram ?? '—',
+                semanticLabel: l10n.masterInstagramLabel,
+                onTap: () => _openInstagram(context, master.instagram),
+              ),
+            ],
+          ),
         ),
       ],
     );

@@ -139,6 +139,7 @@ Future<DateTimeRange?> showPeriodRangePicker(
   int? maxSpanDays,
   int monthCount = kPeriodRangePickerDefaultMonths,
   DateTime Function()? clock,
+  bool allowSingleDay = false,
 }) {
   return showModalBottomSheetOnce<DateTimeRange>(
     context: context,
@@ -165,6 +166,7 @@ Future<DateTimeRange?> showPeriodRangePicker(
           initialRange: initialRange,
           strings: strings,
           clock: clock,
+          allowSingleDay: allowSingleDay,
         ),
       );
     },
@@ -185,6 +187,7 @@ class PeriodRangePicker extends StatefulWidget {
     this.maxSpanDays,
     this.monthCount = kPeriodRangePickerDefaultMonths,
     this.clock,
+    this.allowSingleDay = false,
   }) : assert(
          maxSpanDays == null || maxSpanDays > 0,
          'maxSpanDays must be positive when set',
@@ -247,6 +250,11 @@ class PeriodRangePicker extends StatefulWidget {
   /// in production; tests pass a callback over a fixed/mutable clock for
   /// deterministic, device-zone-independent rendering.
   final DateTime Function()? clock;
+
+  /// When `true`, one picked day is enough: «Зберегти» returns a one-day range
+  /// (start == end) without a second tap. Default `false` keeps the
+  /// two-taps-required behaviour of every existing caller.
+  final bool allowSingleDay;
 
   @override
   State<PeriodRangePicker> createState() => _PeriodRangePickerState();
@@ -452,9 +460,13 @@ class _PeriodRangePickerState extends State<PeriodRangePicker> {
     });
   }
 
+  bool get _canSave =>
+      _hasFullRange || (widget.allowSingleDay && _start != null);
+
   void _save() {
-    if (!_hasFullRange) return;
-    context.pop<DateTimeRange>(DateTimeRange(start: _start!, end: _end!));
+    final DateTime? start = _start;
+    if (start == null || !_canSave) return;
+    context.pop<DateTimeRange>(DateTimeRange(start: start, end: _end ?? start));
   }
 
   @override
@@ -501,9 +513,9 @@ class _PeriodRangePickerState extends State<PeriodRangePicker> {
             ),
             // dim-gated: test/features/schedule/presentation/period_range_picker_test.dart
             child: Opacity(
-              opacity: _hasFullRange ? 1 : 0.55,
+              opacity: _canSave ? 1 : 0.55,
               child: IgnorePointer(
-                ignoring: !_hasFullRange,
+                ignoring: !_canSave,
                 child: NeumorphicButton(
                   key: const Key('btn-range-picker-save'),
                   label: widget.strings.saveLabel,

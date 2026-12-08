@@ -2221,4 +2221,55 @@ abstract final class VelvetText {
     fontSize: 12,
     height: 1.4,
   );
+
+  // ---------------------------------------------------------------------------
+  // Phase 608 — «Вільні години» card (laid out in a 320×400 design space and
+  // scaled uniformly, so these sizes are design units). The fitted time font
+  // is computed at runtime, hence the two size-parameterised factories.
+  // ---------------------------------------------------------------------------
+
+  /// Card headline «Вільні години» — Comfortaa 18/700, height 1.15.
+  static final TextStyle freeHoursHeadline = _headingStyle.copyWith(
+    fontSize: 18,
+    height: 1.15,
+    fontWeight: FontWeight.w700,
+  );
+
+  /// Phase 610 — the salon master's name under the card headline: Nunito
+  /// 14/600, mocha, height 1.2.
+  static final TextStyle freeHoursMasterName = _bodyStrongStyle.copyWith(
+    fontSize: 14,
+    fontWeight: FontWeight.w600,
+    height: 1.2,
+    color: BrandColors.accentDeep,
+  );
+
+  /// Card «Beautica» wordmark — Comfortaa 16/700, mocha.
+  static final TextStyle freeHoursWordmark = _wordmarkStyle.copyWith(
+    fontSize: 16,
+    color: BrandColors.accentDeep,
+  );
+
+  /// Card placeholder «Оберіть день нижче» — body, muted.
+  static final TextStyle freeHoursEmpty = _bodyStyle.copyWith(
+    color: BrandColors.muted,
+  );
+
+  /// Day header on the card («Сьогодні, 5 грудня») at the fitted [fontSize] —
+  /// Nunito w800, espresso.
+  static TextStyle freeHoursDayHeader(double fontSize) => _bodyStrongStyle
+      .copyWith(fontSize: fontSize, fontWeight: FontWeight.w800);
+
+  /// A time pill label at the fitted [fontSize] — Nunito w800, mocha.
+  static TextStyle freeHoursTime(double fontSize) => _bodyStrongStyle.copyWith(
+    fontSize: fontSize,
+    fontWeight: FontWeight.w800,
+    color: BrandColors.accentDeep,
+  );
+
+  /// The 10-pt reason under a day chip that cannot be picked.
+  static final TextStyle freeHoursChipReason = _feedbackBase.copyWith(
+    color: BrandColors.muted,
+    fontSize: 10,
+  );
 }

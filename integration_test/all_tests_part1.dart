@@ -110,6 +110,8 @@ import 'client_shell_edge_swipe_back_flow_test.dart'
 import 'edit_profile_flow_test.dart' as edit_profile;
 import 'edit_profile_redirect_flow_test.dart' as edit_profile_redirect;
 import 'forgot_password_otp_flow_test.dart' as forgot_password_otp;
+import 'free_hours_salon_share_flow_test.dart' as free_hours_salon_share;
+import 'free_hours_share_flow_test.dart' as free_hours_share;
 import 'forgot_password_rate_limited_flow_test.dart'
     as forgot_password_rate_limited;
 import 'forgot_password_by_phone_flow_test.dart' as forgot_password_by_phone;
@@ -357,6 +359,10 @@ void main() {
   group('edit_profile_redirect_flow', edit_profile_redirect.main);
   // Beautica OTP task Phase B6 — forgot-password email → OTP → new password.
   group('forgot_password_otp_flow', forgot_password_otp.main);
+  // Phase 608 — «Вільні години»: schedule icon → pick days → × / restore →
+  // share one PNG + caption (?s=s); A7 re-check; no icon without a live link.
+  group('free_hours_salon_share_flow', free_hours_salon_share.main);
+  group('free_hours_share_flow', free_hours_share.main);
   group('forgot_password_rate_limited_flow', forgot_password_rate_limited.main);
   // Phone-first hardening — forgot-password by phone end to end, plus the
   // App Check 403 / 503 answers on the SMS send.

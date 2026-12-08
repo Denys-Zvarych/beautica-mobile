@@ -44,6 +44,7 @@ doc/ApiResponseListScheduleOverrideResponse.md
 doc/ApiResponseListSearchSuggestionResponse.md
 doc/ApiResponseListSettlementSearchResponse.md
 doc/ApiResponseListSiblingSalonOption.md
+doc/ApiResponseListTimeBlockResponse.md
 doc/ApiResponseListWeeklyScheduleResponse.md
 doc/ApiResponseListWorkingHoursResponse.md
 doc/ApiResponseMarkAllReadResponse.md
@@ -86,6 +87,7 @@ doc/ApiResponseSalonReviewSummaryResponse.md
 doc/ApiResponseSalonServiceCatalogResponse.md
 doc/ApiResponseScheduleOverrideResponse.md
 doc/ApiResponseServiceDefinitionResponse.md
+doc/ApiResponseTimeBlockResponse.md
 doc/ApiResponseUnclosedCountResponse.md
 doc/ApiResponseUnreadCountResponse.md
 doc/ApiResponseUserProfileResponse.md
@@ -195,6 +197,7 @@ doc/LocationFilter.md
 doc/LoginRequest.md
 doc/MarkAllReadRequest.md
 doc/MarkAllReadResponse.md
+doc/MasterCalendarNotesApi.md
 doc/MasterControllerApi.md
 doc/MasterDetailResponse.md
 doc/MasterExtraHoursControllerApi.md
@@ -319,6 +322,8 @@ doc/StatusUpdateRequest.md
 doc/SuggestServiceTypeRequest.md
 doc/SupportControllerApi.md
 doc/TelegramAvailability.md
+doc/TimeBlockRequest.md
+doc/TimeBlockResponse.md
 doc/TimelineItemResponse.md
 doc/UnclosedCountResponse.md
 doc/UnreadCountResponse.md
@@ -359,6 +364,7 @@ lib/src/api/guest_reviews_api.dart
 lib/src/api/guest_telegram_link_controller_api.dart
 lib/src/api/independent_master_controller_api.dart
 lib/src/api/location_controller_api.dart
+lib/src/api/master_calendar_notes_api.dart
 lib/src/api/master_controller_api.dart
 lib/src/api/master_extra_hours_controller_api.dart
 lib/src/api/media_controller_api.dart
@@ -432,6 +438,7 @@ lib/src/model/api_response_list_schedule_override_response.dart
 lib/src/model/api_response_list_search_suggestion_response.dart
 lib/src/model/api_response_list_settlement_search_response.dart
 lib/src/model/api_response_list_sibling_salon_option.dart
+lib/src/model/api_response_list_time_block_response.dart
 lib/src/model/api_response_list_weekly_schedule_response.dart
 lib/src/model/api_response_list_working_hours_response.dart
 lib/src/model/api_response_mark_all_read_response.dart
@@ -474,6 +481,7 @@ lib/src/model/api_response_salon_review_summary_response.dart
 lib/src/model/api_response_salon_service_catalog_response.dart
 lib/src/model/api_response_schedule_override_response.dart
 lib/src/model/api_response_service_definition_response.dart
+lib/src/model/api_response_time_block_response.dart
 lib/src/model/api_response_unclosed_count_response.dart
 lib/src/model/api_response_unread_count_response.dart
 lib/src/model/api_response_user_profile_response.dart
@@ -671,6 +679,8 @@ lib/src/model/stats.dart
 lib/src/model/status_update_request.dart
 lib/src/model/suggest_service_type_request.dart
 lib/src/model/telegram_availability.dart
+lib/src/model/time_block_request.dart
+lib/src/model/time_block_response.dart
 lib/src/model/timeline_item_response.dart
 lib/src/model/unclosed_count_response.dart
 lib/src/model/unread_count_response.dart
@@ -693,5 +703,3 @@ lib/src/model/working_hours_request.dart
 lib/src/model/working_hours_response.dart
 lib/src/serializers.dart
 pubspec.yaml
-test/schedule_error_envelope_test.dart
-test/schedule_error_response_test.dart

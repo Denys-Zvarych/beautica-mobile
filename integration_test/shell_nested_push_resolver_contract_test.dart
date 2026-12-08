@@ -57,13 +57,12 @@ import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
-import 'package:integration_test/integration_test.dart';
 
 import '../test/helpers/overflow_guard.dart';
 import 'support/app_harness.dart';
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  ensureE2eBinding();
 
   setUp(installOverflowGuard);
   tearDown(AppHarness.tearDownHarness);
@@ -82,6 +81,8 @@ void main() {
     await tester.tap(find.byKey(const Key('client-nav-tile-3')));
     await AppHarness.settle(tester);
     expect(find.byType(MyBookingsScreen), findsOneWidget);
+    // settle only proves the screen mounted; wait for the first fake page.
+    await AppHarness.waitForFirstPage(tester, find.byType(BookingCard));
     expect(
       find.byType(BookingCard),
       findsOneWidget,

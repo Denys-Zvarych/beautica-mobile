@@ -353,6 +353,13 @@ const List<String> kPiiPathSegments = <String>[
   // prefix entries, so this adds no new breadth there), and it does NOT match
   // `/api/v1/service-types/...`.
   '/services',
+  // Phase 612 (mobile-security MEDIUM) — master calendar notes:
+  // `GET/POST /api/v1/masters/{masterId}/time-blocks`, `PUT/DELETE
+  // .../time-blocks/{id}`. The dynamic {masterId} precedes the tail, so only a
+  // segment match resolves it. Bodies carry the free-text note description, and
+  // the 409 `TIME_BLOCK_BOOKING_CONFLICT` response lists conflicting bookings
+  // with client display names — without this entry the interceptor logs both.
+  '/time-blocks',
 ];
 
 /// Query-parameter keys whose VALUES must be masked in debug logs on ANY route

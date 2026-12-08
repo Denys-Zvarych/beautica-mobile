@@ -69,6 +69,7 @@ Future<void> _pumpHost(
   int initialIndex = 0,
   PortfolioPhotoReportCallback? onReport,
   PortfolioPhotoReportedCheck? isReported,
+  PortfolioPhotoHeroTag? heroTagOf,
 }) async {
   await tester.pumpApp(
     Scaffold(
@@ -82,6 +83,7 @@ Future<void> _pumpHost(
               initialIndex,
               onReport: onReport,
               isReported: isReported,
+              heroTagOf: heroTagOf,
             ),
             child: const Text('open'),
           ),
@@ -837,6 +839,35 @@ void main() {
       await tester.fling(_pager, const Offset(-400, 0), 1000);
       await tester.pumpAndSettle();
       expect(report, findsOneWidget);
+    });
+  });
+  group('Hero (phase 591)', () {
+    testWidgets('heroTagOf set: every built page photo is a Hero tagged '
+        'heroTagOf(photo)', (tester) async {
+      await _pumpHost(
+        tester,
+        initialIndex: 1,
+        heroTagOf: (PortfolioPhoto p) => 'hero-${p.id}',
+      );
+
+      final Finder inPage = find.descendant(
+        of: _page('p2'),
+        matching: find.byType(Hero),
+      );
+      expect(inPage, findsOneWidget);
+      expect(tester.widget<Hero>(inPage).tag, 'hero-p2');
+    });
+
+    testWidgets('heroTagOf null (default): the viewer has no Hero at all', (
+      tester,
+    ) async {
+      await _pumpHost(tester, initialIndex: 1);
+
+      expect(_viewer, findsOneWidget);
+      expect(
+        find.descendant(of: _viewer, matching: find.byType(Hero)),
+        findsNothing,
+      );
     });
   });
 }

@@ -129,7 +129,7 @@ case566 "push to main ignores stray PR refs -> push rules" "selective false true
 # TC-9 (L7/Q2): an e2e-leg input (.github/**, tool/ci/**) forces selector_needed=true
 # on a selective PR (draft or ready); every other path keeps it false (the fast leg
 # runs regardless). The glob list is pinned against what the e2e legs read in
-# workflow_wiring_test.dart (566 TC-9).
+# workflow_wiring_566_test.dart (566 TC-9).
 for ip in .github/workflows/pr-validate.yml .github/actions/flutter-setup/action.yml .github/x \
           tool/ci/x.sh tool/ci/affected_tests/pubspec.lock tool/ci/affected_tests/lib/a.dart; do
   for d in true false; do
@@ -767,14 +767,16 @@ done
 tr_body="$(awk '$0=="  tests-ran:"{f=1;next} f&&/^  [a-z-]+:$/{exit} f' "$wf")"
 if [ -n "$tr_body" ] && [ "$(grep -c 'uses: actions/checkout@' <<<"$tr_body")" -eq 1 ] && grep -qF 'ref: ${{ github.event.pull_request.base.sha || github.sha }}' <<<"$tr_body" && grep -qF 'tool/ci/tests_ran.sh' <<<"$tr_body" && grep -qF 'needs: [plan, unit, tz-sweeps, goldens]' <<<"$tr_body" && grep -qF 'tool/ci/verify_shards.sh' <<<"$tr_body" && grep -qF 'contents: read' <<<"$tr_body"; then echo "  PASS  tests-ran job: base-only checkout, read-only"; else echo "  FAIL  tests-ran job shape (single base checkout / needs / perms)"; rc=1; fi
 # no expression interpolation inside any ci-gate run: block
-if [ -n "$(awk '/^        run: \|/{r=1;next} /^      - name:/{r=0} r&&/\$\{\{/' <<<"$cg_body")" ]; then echo "  FAIL  \${{ }} inside ci-gate run:"; rc=1; else echo "  PASS  no \${{ }} in ci-gate run:"; fi
+if [ -n "$(awk '/^        run: \|/{r=1;next} /^      - name:/{r=0} /^  [a-z-]+:$/{r=0} r&&/\$\{\{/' <<<"$cg_body")" ]; then echo "  FAIL  \${{ }} inside ci-gate run:"; rc=1; else echo "  PASS  no \${{ }} in ci-gate run:"; fi
 grep -qF "&& '-noop')" "$wf" && ! grep -qF "format('-noop-" "$wf" && echo "  PASS  noop label group is fixed per PR" || { echo "  FAIL  noop label group"; rc=1; }
 grep -qF "format('-{0}', github.run_id)" "$wf" && echo "  PASS  dispatch group is unique" || { echo "  FAIL  dispatch group"; rc=1; }
 # ci-gate must require every job (phase 402: the split jobs + the `test` bootstrap aggregator).
 gate_body="$(awk '/^  ci-gate:/{f=1} f' "$wf")"
-for j in plan gates-fast gates selector-tests unit tz-sweeps goldens apk coverage test tests-ran integration integration-profile patrol; do
+for j in plan gates-fast gates selector-tests unit tz-sweeps goldens apk test tests-ran integration integration-profile patrol; do
   grep -qE "^    needs: \[.*\b$j\b.*\]" <<<"$gate_body" && echo "  PASS  ci-gate needs $j" || { echo "  FAIL  ci-gate needs $j"; rc=1; }
 done
+# audit 3: `coverage` (continue-on-error, tail time) is NOT a ci-gate need.
+grep -qE "^    needs: \[.*\bcoverage\b.*\]" <<<"$(awk '/^  ci-gate:/{f=1} f' "$wf" | head -6)" && { echo "  FAIL  ci-gate must not need coverage"; rc=1; } || echo "  PASS  ci-gate does not need coverage"
 
 # mirror.sh (noop-label mirror mode): case_sel <name> <want id|""> <current> <json>
 mirror="$repo/tool/ci/mirror.sh"
@@ -904,6 +906,309 @@ rm -rf "$tmp/okout2"
 # plan exposes the dir for phase 400
 out="$(cd "$tmp/clean" && env -u GITHUB_OUTPUT EVENT_NAME=push PLAN_OUT_DIR="$tmp/okout2" bash "$plan")"
 grep -q "^changes_dir=$(cd -P "$tmp/okout2" && pwd -P)$" <<<"$out" && echo "  PASS  out-dir: changes_dir emitted" || { echo "  FAIL  out-dir: changes_dir"; rc=1; }
+
+# Phase 593: the PR diff base is the merge commit's FIRST parent (current base tip), never the stale
+# pull_request.base.sha. Real throwaway repo: fork point F; dev gains tool/ci + docs/ci (D); the PR
+# branch P touches only lib/ + test/; M = merge(D, P) (parents D, P) = refs/pull/N/merge.
+# why: docs/ci/README.md#plan-diff-base
+if [ -f "$guard" ] && [ -f "$wf" ]; then
+  r593="$tmp/r593"; git init -q "$r593"
+  g593() { git -C "$r593" -c user.email=t@t -c user.name=t -c commit.gpgsign=false "$@"; }
+  w593() { mkdir -p "$r593/$(dirname "$1")"; echo "$2" >"$r593/$1"; }
+  w593 README.md f; g593 add -A; g593 commit -qm F; f593="$(g593 rev-parse HEAD)"; g593 branch -q -M dev
+  g593 checkout -q -b pr1 "$f593"; w593 lib/a.dart a; w593 test/a_test.dart a; g593 add -A; g593 commit -qm P; p593="$(g593 rev-parse HEAD)"
+  g593 checkout -q -b pr2 "$f593"; w593 lib/a.dart a; w593 tool/ci/z.sh z; g593 add -A; g593 commit -qm P2; p2593="$(g593 rev-parse HEAD)"
+  g593 checkout -q dev; w593 tool/ci/x.sh x; w593 docs/ci/y.md y; g593 add -A; g593 commit -qm D; d593="$(g593 rev-parse HEAD)"
+  g593 merge -q --no-ff -m M pr1 >/dev/null; m593="$(g593 rev-parse HEAD)"
+  g593 reset -q --hard "$d593"; g593 merge -q --no-ff -m M2 pr2 >/dev/null; m2593="$(g593 rev-parse HEAD)"
+  guard593() { # guard593 <base> <head> -> prints `full` or `selective` (guard rc != 0 -> GUARD-ERROR)
+    local o="$tmp/g593.out"; : >"$o"
+    (cd "$r593" && BASE_SHA="$1" HEAD_SHA="$2" RUNNER_TEMP="$tmp" GITHUB_OUTPUT="$o" bash "$guard" >/dev/null 2>&1) || { echo GUARD-ERROR; return 0; }
+    if grep -qx 'mode=full' "$o"; then echo full; else echo selective; fi
+  }
+  ok593() { if [ "$2" = "$3" ]; then printf '  PASS  593 %s\n' "$1"; else printf '  FAIL  593 %s (want [%s] got [%s])\n' "$1" "$3" "$2"; rc=1; fi; }
+  # (a) pins the bug: the stale fork point charges D's tool/ci to the PR -> guard full.
+  ok593 "(a) stale base (fork point) leaks dev's tool/ci -> guard full (documents the bug)" "$(guard593 "$f593" "$m593")" full
+  # (b) current base M^1: selective, exactly the PR's 2 paths, guard silent, plan base = M^1.
+  ok593 "(b) M^1 base: guard writes nothing" "$(guard593 "$d593" "$m593")" selective
+  pout="$(plan_sel "$plan" "$r593" EVENT_NAME=pull_request BASE_SHA="$(g593 rev-parse "$m593^1")" HEAD_SHA="$m593")"
+  ok593 "(b) M^1 base: plan mode selective" "$(sed -n 's/^mode=//p' <<<"$pout")" selective
+  ok593 "(b) M^1 base: plan base = M^1" "$(sed -n 's/^base=//p' <<<"$pout")" "$d593"
+  ok593 "(b) M^1 base: changes.txt = exactly the PR's paths" "$(grep -P '^[A-Z]\d*\t' <<<"$pout" | sort | tr '\n' ' ')" "$(printf 'A\tlib/a.dart\nA\ttest/a_test.dart\n' | tr '\n' ' ')"
+  # (c) the PR itself touching tool/ci still forces full with the right base.
+  ok593 "(c) PR touching tool/ci/z.sh, base M^1 -> guard full" "$(guard593 "$(g593 rev-parse "$m2593^1")" "$m2593")" full
+  # (d) empty base on a PR -> fail closed.
+  pout="$(plan_sel "$plan" "$r593" EVENT_NAME=pull_request BASE_SHA= HEAD_SHA="$m593")"
+  ok593 "(d) empty base: plan mode full" "$(sed -n 's/^mode=//p' <<<"$pout")" full
+  ok593 "(d) empty base: plan native true" "$(sed -n 's/^native=//p' <<<"$pout")" true
+  ok593 "(d) empty base: guard full" "$(guard593 "" "$m593")" full
+  # (e) the real `tree` step body against the fixture (cwd has a `pr` checkout).
+  tree_body="$(awk '
+    /^      - name: Resolve the checked-out commit$/ { in_step=1; next }
+    in_step && /^        run: \|$/ { in_run=1; next }
+    in_run && /^$/ { exit }
+    in_run { sub(/^          /, ""); print }' "$wf")"
+  if [ -z "$tree_body" ]; then echo "  FAIL  593 (e) tree step: run body not found"; rc=1
+  else
+    tws="$tmp/tree593"; rm -rf "$tws"; mkdir "$tws"; git clone -q "$r593" "$tws/pr"
+    tree593() { # tree593 <checkout sha> <event> <PR_HEAD_SHA> -> "base=<..>|warn" line
+      local o="$tws/out.txt" log; : >"$o"
+      git -C "$tws/pr" checkout -q --detach "$1"
+      log="$(cd "$tws" && EVENT_NAME="$2" PR_HEAD_SHA="$3" GITHUB_OUTPUT="$o" bash -c "$tree_body" 2>&1)" || { echo "TREE-ERROR"; return 0; }
+      printf '%s|%s' "$(sed -n 's/^base=//p' "$o")" "$(grep -c '^::warning::plan: tree under test is not the PR merge commit; forcing full$' <<<"$log" || true)"
+    }
+    ok593 "(e) tree: M + correct head -> base = M^1, no warning" "$(tree593 "$m593" pull_request "$p593")" "$d593|0"
+    ok593 "(e) tree: non-merge HEAD -> base empty + warning" "$(tree593 "$p593" pull_request "$p593")" "|1"
+    ok593 "(e) tree: M but PR_HEAD_SHA != parent 2 -> base empty + warning" "$(tree593 "$m593" pull_request "$p2593")" "|1"
+    ok593 "(e) tree: non-hex PR_HEAD_SHA -> base empty" "$(tree593 "$m593" pull_request 'zz;x')" "|1"
+    ok593 "(e) tree: push event -> base empty, no warning" "$(tree593 "$m593" push "")" "|0"
+    ok593 "(e) tree: sha output still the checked-out commit" "$(sed -n 's/^sha=//p' "$tws/out.txt")" "$m593"
+  fi
+fi
+
+# Phase 603 WP4 / 598: push to dev = FULL + native; `device` flag; `host_tier` switch (CI_HOST_TIER).
+# Real throwaway repo: base B (lib/plain.dart, lib/plat.dart with Platform.isAndroid);
+# commits: C1 touches lib/plain.dart; C2 touches lib/plat.dart; C3 drops the platform call.
+r603="$tmp/r603"; git init -q "$r603"
+g603() { git -C "$r603" -c user.email=t@t -c user.name=t -c commit.gpgsign=false "$@"; }
+mkdir -p "$r603/lib"; echo 'void a() {}' >"$r603/lib/plain.dart"; echo 'final x = Platform.isAndroid;' >"$r603/lib/plat.dart"; echo r >"$r603/README.md"
+g603 add -A; g603 commit -qm B; b603="$(g603 rev-parse HEAD)"
+echo 'void a2() {}' >"$r603/lib/plain.dart"; g603 commit -qam C1; c1603="$(g603 rev-parse HEAD)"
+echo 'final x = Platform.isIOS;' >"$r603/lib/plat.dart"; g603 commit -qam C2; c2603="$(g603 rev-parse HEAD)"
+echo 'final x = 1;' >"$r603/lib/plat.dart"; g603 commit -qam C3; c3603="$(g603 rev-parse HEAD)"
+echo doc >"$r603/README.md"; g603 commit -qam C4; c4603="$(g603 rev-parse HEAD)"
+o603() { # o603 <key> <env...> -> value of one plan output
+  local k="$1" out; shift
+  out="$(cd "$r603" && env -u GITHUB_OUTPUT -u GITHUB_STEP_SUMMARY PLAN_OUT_DIR="$tmp/o603" SELECTIVE_ENABLED=true "$@" bash "$plan" 2>/dev/null)" || { echo PLAN-ERROR; return 0; }
+  sed -n "s/^$k=//p" <<<"$out"
+}
+ok603() { if [ "$2" = "$3" ]; then printf '  PASS  603 %s\n' "$1"; else printf '  FAIL  603 %s (want [%s] got [%s])\n' "$1" "$3" "$2"; rc=1; fi; }
+rm -rf "$tmp/o603"; mkdir -p "$tmp/o603"; chmod 700 "$tmp/o603"
+printf 'M\tpubspec.yaml\n' >"$tmp/r603.native"
+ok603 "(a) push to dev, lib-only diff -> mode full" "$(o603 mode EVENT_NAME=push REF_NAME=dev EVENT_BEFORE="$b603" BASE_SHA="$b603" HEAD_SHA="$c1603")" full
+ok603 "(a) push to dev, lib-only diff -> native true" "$(o603 native EVENT_NAME=push REF_NAME=dev EVENT_BEFORE="$b603" BASE_SHA="$b603" HEAD_SHA="$c1603")" true
+ok603 "(a) push to dev -> run_all true" "$(o603 run_all EVENT_NAME=push REF_NAME=dev EVENT_BEFORE="$b603" BASE_SHA="$b603" HEAD_SHA="$c1603")" true
+ok603 "(a) push to dev, bad before -> full + native" "$(o603 mode EVENT_NAME=push REF_NAME=dev EVENT_BEFORE=)/$(o603 native EVENT_NAME=push REF_NAME=dev EVENT_BEFORE=)" full/true
+ok603 "(e) push to main, lib-only diff -> selective" "$(o603 mode EVENT_NAME=push REF_NAME=main EVENT_BEFORE="$b603" BASE_SHA="$b603" HEAD_SHA="$c1603")" selective
+ok603 "(e) push to main -> native false" "$(o603 native EVENT_NAME=push REF_NAME=main EVENT_BEFORE="$b603" BASE_SHA="$b603" HEAD_SHA="$c1603")" false
+ok603 "(e) push, REF_NAME unset -> selective (today)" "$(o603 mode EVENT_NAME=push EVENT_BEFORE="$b603" BASE_SHA="$b603" HEAD_SHA="$c1603")" selective
+ok603 "(e) PR to dev, REF_NAME=dev is ignored (not a push) -> selective" "$(o603 mode EVENT_NAME=pull_request REF_NAME=dev BASE_SHA="$b603" HEAD_SHA="$c1603")" selective
+ok603 "(b) PR adding Platform.isIOS in lib -> device true" "$(o603 device EVENT_NAME=pull_request BASE_SHA="$c1603" HEAD_SHA="$c2603")" true
+ok603 "(c) PR changing a platform-free lib file -> device false" "$(o603 device EVENT_NAME=pull_request BASE_SHA="$b603" HEAD_SHA="$c1603")" false
+ok603 "(c) PR changing a platform-free lib file -> native false" "$(o603 native EVENT_NAME=pull_request BASE_SHA="$b603" HEAD_SHA="$c1603")" false
+ok603 "(b2) PR REMOVING the platform call -> device true (base blob)" "$(o603 device EVENT_NAME=pull_request BASE_SHA="$c2603" HEAD_SHA="$c3603")" true
+ok603 "(c2) PR touching only README -> device false" "$(o603 device EVENT_NAME=pull_request BASE_SHA="$c3603" HEAD_SHA="$c4603")" false
+ok603 "(d) PR with an empty base -> device true (fail closed)" "$(o603 device EVENT_NAME=pull_request BASE_SHA= HEAD_SHA="$c1603")" true
+ok603 "(d) PR merge-base failure -> device true" "$(o603 device EVENT_NAME=pull_request BASE_SHA="$b603" HEAD_SHA="$c1603" PLAN_FORCE_MERGE_BASE_FAIL=1)" true
+ok603 "(f) native PR (pubspec change) -> device true" "$(o603 device EVENT_NAME=pull_request BASE_SHA="$b603" HEAD_SHA="$c1603" PLAN_CHANGES_FILE="$tmp/r603.native")" true
+ok603 "(d2) push to main with an unusable before (native false, diff unknown) -> device true (fail closed)" "$(o603 device EVENT_NAME=push REF_NAME=main EVENT_BEFORE=)" true
+ok603 "(g) workflow_dispatch -> device true (no diff)" "$(o603 device EVENT_NAME=workflow_dispatch)" true
+ok603 "(h) promotion PR -> device true" "$(o603 device EVENT_NAME=pull_request PR_BASE_REF=main PR_HEAD_REF=dev REPO=o/r PR_HEAD_REPO=o/r BASE_SHA="$b603" HEAD_SHA="$c1603")" true
+ok603 "(i) push to dev -> device true" "$(o603 device EVENT_NAME=push REF_NAME=dev EVENT_BEFORE="$b603" BASE_SHA="$b603" HEAD_SHA="$c1603")" true
+ok603 "(j) CI_HOST_TIER unset -> required (default ON)" "$(o603 host_tier EVENT_NAME=pull_request BASE_SHA="$b603" HEAD_SHA="$c1603")" required
+ok603 "(j) CI_HOST_TIER empty -> required" "$(o603 host_tier EVENT_NAME=pull_request CI_HOST_TIER= BASE_SHA="$b603" HEAD_SHA="$c1603")" required
+ok603 "(j) CI_HOST_TIER=Required -> shadow (unknown)" "$(o603 host_tier EVENT_NAME=pull_request CI_HOST_TIER=Required BASE_SHA="$b603" HEAD_SHA="$c1603")" shadow
+ok603 "(j) CI_HOST_TIER=required -> required" "$(o603 host_tier EVENT_NAME=pull_request CI_HOST_TIER=required BASE_SHA="$b603" HEAD_SHA="$c1603")" required
+ok603 "(j) CI_HOST_TIER=shadow -> shadow (the one opt-out)" "$(o603 host_tier EVENT_NAME=pull_request CI_HOST_TIER=shadow BASE_SHA="$b603" HEAD_SHA="$c1603")" shadow
+ok603 "(j) CI_HOST_TIER='required ' -> shadow" "$(o603 host_tier EVENT_NAME=pull_request "CI_HOST_TIER=required " BASE_SHA="$b603" HEAD_SHA="$c1603")" shadow
+ok603 "(j) CI_HOST_TIER=true -> shadow" "$(o603 host_tier EVENT_NAME=pull_request CI_HOST_TIER=true BASE_SHA="$b603" HEAD_SHA="$c1603")" shadow
+ok603 "(j) host_tier on push to dev follows the switch" "$(o603 host_tier EVENT_NAME=push REF_NAME=dev CI_HOST_TIER=required EVENT_BEFORE="$b603" BASE_SHA="$b603" HEAD_SHA="$c1603")" required
+
+# Phase 603 WP9 / 599: patrol_matrix per event row. Unset LABELS = unreadable label input.
+both603='[{"api-level":34,"target":"default"},{"api-level":36,"target":"google_apis"}]'
+only34603='[{"api-level":34,"target":"default"}]'
+pm603() { o603 patrol_matrix "$@"; }
+ok603 "(WP9) native PR, no label -> 34 only" "$(pm603 EVENT_NAME=pull_request LABELS= BASE_SHA="$b603" HEAD_SHA="$c1603" PLAN_CHANGES_FILE="$tmp/r603.native")" "$only34603"
+ok603 "(WP9) native PR, other label -> 34 only" "$(pm603 EVENT_NAME=pull_request LABELS=bug BASE_SHA="$b603" HEAD_SHA="$c1603" PLAN_CHANGES_FILE="$tmp/r603.native")" "$only34603"
+ok603 "(WP9) native PR + run-patrol -> 34+36" "$(pm603 EVENT_NAME=pull_request LABELS=x,run-patrol BASE_SHA="$b603" HEAD_SHA="$c1603" PLAN_CHANGES_FILE="$tmp/r603.native")" "$both603"
+ok603 "(WP9) non-native PR + run-patrol -> 34+36" "$(pm603 EVENT_NAME=pull_request LABELS=run-patrol BASE_SHA="$b603" HEAD_SHA="$c4603")" "$both603"
+ok603 "(WP9) label substring is not run-patrol" "$(pm603 EVENT_NAME=pull_request LABELS=not-run-patrol-x BASE_SHA="$b603" HEAD_SHA="$c4603")" "[]"
+ok603 "(WP9) non-native PR, no label -> []" "$(pm603 EVENT_NAME=pull_request LABELS= BASE_SHA="$b603" HEAD_SHA="$c4603")" "[]"
+ok603 "(WP9) promotion PR -> 34+36" "$(pm603 EVENT_NAME=pull_request LABELS= PR_BASE_REF=main PR_HEAD_REF=dev REPO=o/r PR_HEAD_REPO=o/r BASE_SHA="$b603" HEAD_SHA="$c4603")" "$both603"
+ok603 "(WP9) fork dev->main PR, non-native -> []" "$(pm603 EVENT_NAME=pull_request LABELS= PR_BASE_REF=main PR_HEAD_REF=dev REPO=o/r PR_HEAD_REPO=fork/r BASE_SHA="$b603" HEAD_SHA="$c4603")" "[]"
+ok603 "(WP9) unreadable (unset) label input -> 34+36" "$(pm603 EVENT_NAME=pull_request BASE_SHA="$b603" HEAD_SHA="$c4603")" "$both603"
+ok603 "(WP9) push to dev -> 34+36" "$(pm603 EVENT_NAME=push REF_NAME=dev EVENT_BEFORE="$b603" BASE_SHA="$b603" HEAD_SHA="$c4603")" "$both603"
+ok603 "(WP9) push to main -> []" "$(pm603 EVENT_NAME=push REF_NAME=main EVENT_BEFORE="$b603" BASE_SHA="$b603" HEAD_SHA="$c4603")" "[]"
+ok603 "(WP9) workflow_dispatch (nightly) -> 34+36" "$(pm603 EVENT_NAME=workflow_dispatch)" "$both603"
+ok603 "(WP9) unrecognised event -> 34+36 (fail closed)" "$(pm603 EVENT_NAME=schedule)" "$both603"
+ok603 "(k) switch does not change mode / native on a PR" "$(o603 mode EVENT_NAME=pull_request CI_HOST_TIER=required BASE_SHA="$b603" HEAD_SHA="$c1603")/$(o603 native EVENT_NAME=pull_request CI_HOST_TIER=required BASE_SHA="$b603" HEAD_SHA="$c1603")" selective/false
+
+# Phase 603 WP10 / 598 stage B: `emu_scope` (full | narrow | skip). Only a required-tier PR to dev narrows.
+printf '# why: fixture\na_flow_test.dart\n' >"$tmp/excl603.txt"; printf '# drained\n' >"$tmp/excl603.empty"
+printf 'b_flow_test.dart\n' >"$tmp/smoke603.txt"; : >"$tmp/smoke603.empty"
+es603() { # es603 <exclude-file> <env...>
+  local ex="$1"; shift
+  o603 emu_scope HOST_EXCLUDE_FILE="$ex" DEVICE_SMOKE_FILE="$tmp/smoke603.txt" LABELS= PR_BASE_REF=dev PR_HEAD_REF=feat/x "$@"
+}
+pr603="EVENT_NAME=pull_request BASE_SHA=$b603 HEAD_SHA=$c1603"
+ok603 "(WP10) required, lib-only PR to dev, exclude non-empty -> narrow" "$(es603 "$tmp/excl603.txt" $pr603 CI_HOST_TIER=required)" narrow
+ok603 "(audit 16) required, Platform.isIOS lib PR (device=true) -> full" "$(es603 "$tmp/excl603.txt" EVENT_NAME=pull_request BASE_SHA="$c1603" HEAD_SHA="$c2603" CI_HOST_TIER=required)" full
+ok603 "(audit 14) required, lib-only PR, exclude list EMPTY, device=false -> narrow (plan never emits skip)" "$(es603 "$tmp/excl603.empty" $pr603 CI_HOST_TIER=required)" narrow
+ok603 "(audit 16) required, platform lib PR, exclude EMPTY (device=true) -> full" "$(es603 "$tmp/excl603.empty" EVENT_NAME=pull_request BASE_SHA="$c1603" HEAD_SHA="$c2603" CI_HOST_TIER=required)" full
+ok603 "(WP10) required, empty diff base (device unknown) -> full" "$(es603 "$tmp/excl603.txt" EVENT_NAME=pull_request BASE_SHA= HEAD_SHA="$c1603" CI_HOST_TIER=required)" full
+ok603 "(WP10) required, merge-base failure -> full" "$(es603 "$tmp/excl603.txt" $pr603 CI_HOST_TIER=required PLAN_FORCE_MERGE_BASE_FAIL=1)" full
+ok603 "(WP10) required, promotion PR -> full" "$(es603 "$tmp/excl603.txt" $pr603 CI_HOST_TIER=required PR_BASE_REF=main PR_HEAD_REF=dev REPO=o/r PR_HEAD_REPO=o/r)" full
+ok603 "(WP10) required, push to dev -> full" "$(es603 "$tmp/excl603.txt" EVENT_NAME=push REF_NAME=dev EVENT_BEFORE="$b603" BASE_SHA="$b603" HEAD_SHA="$c1603" CI_HOST_TIER=required)" full
+ok603 "(WP10) required, push to main -> full" "$(es603 "$tmp/excl603.txt" EVENT_NAME=push REF_NAME=main EVENT_BEFORE="$b603" BASE_SHA="$b603" HEAD_SHA="$c1603" CI_HOST_TIER=required)" full
+ok603 "(WP10) required, workflow_dispatch (nightly) -> full" "$(es603 "$tmp/excl603.txt" EVENT_NAME=workflow_dispatch CI_HOST_TIER=required)" full
+ok603 "(WP10) required, PR to a non-dev base -> full" "$(es603 "$tmp/excl603.txt" $pr603 CI_HOST_TIER=required PR_BASE_REF=release)" full
+ok603 "(audit 16) required, native PR (pubspec) -> full (native always runs the full emulator scope)" "$(es603 "$tmp/excl603.txt" EVENT_NAME=pull_request BASE_SHA="$b603" HEAD_SHA="$c1603" PLAN_CHANGES_FILE="$tmp/r603.native" CI_HOST_TIER=required)" full
+ok603 "(WP10) required, unreadable label input (LABELS unset) -> full" "$(o603 emu_scope HOST_EXCLUDE_FILE="$tmp/excl603.txt" DEVICE_SMOKE_FILE="$tmp/smoke603.txt" PR_BASE_REF=dev $pr603 CI_HOST_TIER=required)" full
+ok603 "(WP10) required, exclude list unreadable -> full" "$(es603 "$tmp/nope603.txt" $pr603 CI_HOST_TIER=required)" full
+ok603 "(WP10) required, smoke list empty -> full" "$(o603 emu_scope HOST_EXCLUDE_FILE="$tmp/excl603.txt" DEVICE_SMOKE_FILE="$tmp/smoke603.empty" LABELS= PR_BASE_REF=dev $pr603 CI_HOST_TIER=required)" full
+printf 'M\ttool/ci/host_exclude_flows.txt\n' >"$tmp/r603.toolci"
+ok603 "(WP10) required, PR touching tool/ci -> full (a PR cannot shrink its own run)" "$(es603 "$tmp/excl603.txt" EVENT_NAME=pull_request BASE_SHA="$b603" HEAD_SHA="$c1603" PLAN_CHANGES_FILE="$tmp/r603.toolci" CI_HOST_TIER=required)" full
+# audit 8: a change to the emulator/host test harness forces full (a PR cannot narrow its own harness run).
+for hp in integration_test/support/it_helpers.dart test/helpers/fake_clock.dart scripts/forbid_direct_it_binding.sh; do
+  printf 'M\t%s\n' "$hp" >"$tmp/r603.emu"
+  ok603 "(audit 8) required, PR touching $hp -> full" "$(es603 "$tmp/excl603.txt" EVENT_NAME=pull_request BASE_SHA="$b603" HEAD_SHA="$c1603" PLAN_CHANGES_FILE="$tmp/r603.emu" CI_HOST_TIER=required)" full
+done
+printf 'M\tintegration_test/other_flow_test.dart\n' >"$tmp/r603.emu"
+ok603 "(audit 8) required, PR touching an ordinary flow -> narrow (control)" "$(es603 "$tmp/excl603.txt" EVENT_NAME=pull_request BASE_SHA="$b603" HEAD_SHA="$c1603" PLAN_CHANGES_FILE="$tmp/r603.emu" CI_HOST_TIER=required)" narrow
+# audit 17 (item 1): a changed non-_test.dart helper under test/** or integration_test/** (a flow may import it
+# and no-op itself) forces full; a changed *_test.dart is still ordinary (control).
+for hp in test/features/moderation/support/fake_report_repository.dart test/features/x/support/y.dart integration_test/helpers/z.dart; do
+  printf 'M\t%s\n' "$hp" >"$tmp/r603.emu"
+  ok603 "(audit 17) required, PR touching helper $hp -> full" "$(es603 "$tmp/excl603.txt" EVENT_NAME=pull_request BASE_SHA="$b603" HEAD_SHA="$c1603" PLAN_CHANGES_FILE="$tmp/r603.emu" CI_HOST_TIER=required)" full
+done
+printf 'M\ttest/features/x/some_widget_test.dart\n' >"$tmp/r603.emu"
+ok603 "(audit 17) required, PR touching a plain unit test -> narrow (control)" "$(es603 "$tmp/excl603.txt" EVENT_NAME=pull_request BASE_SHA="$b603" HEAD_SHA="$c1603" PLAN_CHANGES_FILE="$tmp/r603.emu" CI_HOST_TIER=required)" narrow
+# audit 17 (item 1b): a lib/** read of the binding / platform switch sets device -> full. Each token gets its OWN
+# commit and the base is the commit just before it (a shared base would let an earlier token's file in the
+# diff set device=true on its own and make the later checks vacuous - falsified: dropping `environment` or `fromEnvironment|
+# hasEnvironment|E2E_BINDING` from plan.sh's platform_touch regex stayed green).
+i603=0
+for tok in "String.fromEnvironment('X')" "bool.hasEnvironment('X')" "const k = 'E2E_BINDING'" "Platform.environment['X']"; do
+  i603=$((i603 + 1)); prev603="$(g603 rev-parse HEAD)"
+  printf 'final e%s = %s;\n' "$i603" "$tok" >"$r603/lib/env$i603.dart"; g603 add -A; g603 commit -qm "T$i603"; cur603="$(g603 rev-parse HEAD)"
+  ok603 "(audit 17) PR adding a lib read '$tok' (own commit) -> device true" "$(o603 device EVENT_NAME=pull_request BASE_SHA="$prev603" HEAD_SHA="$cur603")" true
+  ok603 "(audit 17) required, PR adding a lib read '$tok' (own commit) -> full" "$(es603 "$tmp/excl603.txt" EVENT_NAME=pull_request BASE_SHA="$prev603" HEAD_SHA="$cur603" CI_HOST_TIER=required)" full
+done
+# audit 16 (item 2): every path the trusted guard's is_forced lists keeps the emulator scope FULL.
+for fp in pubspec.lock dart_test.yaml build.yaml analysis_options.yaml test/flutter_test_config.dart test/ci/dst_rail_ci_coverage_test.dart test_driver/integration_driver.dart android/gradle/wrapper/gradle-wrapper.properties android/gradle.properties scripts/forbid_fixed_wait.sh; do
+  printf 'M\t%s\n' "$fp" >"$tmp/r603.forced"
+  ok603 "(audit 16) required, PR touching $fp -> full" "$(es603 "$tmp/excl603.txt" EVENT_NAME=pull_request BASE_SHA="$b603" HEAD_SHA="$c1603" PLAN_CHANGES_FILE="$tmp/r603.forced" CI_HOST_TIER=required)" full
+done
+printf 'M\tscripts/.fixed_wait_allow\n' >"$tmp/r603.forced"
+ok603 "(audit 16) required, PR touching a guard allow-list (not forced) -> narrow (control)" "$(es603 "$tmp/excl603.txt" EVENT_NAME=pull_request BASE_SHA="$b603" HEAD_SHA="$c1603" PLAN_CHANGES_FILE="$tmp/r603.forced" CI_HOST_TIER=required)" narrow
+# audit 16 (item 3): device / native changes never narrow (Platform.isIOS lib diff = device true; patrol test = native true).
+printf 'M\tintegration_test/patrol/x_test.dart\n' >"$tmp/r603.forced"
+ok603 "(audit 16) required, native-only PR (patrol dir) -> full" "$(es603 "$tmp/excl603.txt" EVENT_NAME=pull_request BASE_SHA="$b603" HEAD_SHA="$c1603" PLAN_CHANGES_FILE="$tmp/r603.forced" CI_HOST_TIER=required)" full
+# audit 16 (item 4a): narrow adds the PR's own added / changed flow files; never deletions, subdirs or odd names.
+ef603() { o603 emu_extra_flows HOST_EXCLUDE_FILE="$tmp/excl603.txt" DEVICE_SMOKE_FILE="$tmp/smoke603.txt" LABELS= PR_BASE_REF=dev PR_HEAD_REF=feat/x EVENT_NAME=pull_request BASE_SHA="$b603" HEAD_SHA="$c1603" CI_HOST_TIER=required "$@"; }
+printf 'M\tintegration_test/x_flow_test.dart\nA\tintegration_test/a_flow_test.dart\nM\tintegration_test/x_flow_test.dart\nD\tintegration_test/gone_flow_test.dart\nM\tintegration_test/other_flow_test.dart\nR100\tintegration_test/old_flow_test.dart\tintegration_test/new_flow_test.dart\n' >"$tmp/r603.flows"
+ok603 "(audit 16) narrow: changed flows listed (sorted, unique; new name of a rename; no deletion)" "$(ef603 PLAN_CHANGES_FILE="$tmp/r603.flows")" "a_flow_test.dart,new_flow_test.dart,other_flow_test.dart,x_flow_test.dart"
+printf 'M\tintegration_test/patrol/p_test.dart\nM\tintegration_test/support/s_test.dart\nM\tintegration_test/all_tests.dart\nM\tintegration_test/bad name_test.dart\n' >"$tmp/r603.noflows"
+ok603 "(audit 16) narrow: patrol / support / aggregator / odd-name files are not extra flows" "$(ef603 PLAN_CHANGES_FILE="$tmp/r603.noflows")" ""
+ok603 "(audit 16) narrow: no flow changed -> empty" "$(ef603)" ""
+ok603 "(audit 16) full scope (shadow) -> no extra flows" "$(ef603 PLAN_CHANGES_FILE="$tmp/r603.flows" CI_HOST_TIER=shadow)" ""
+
+# 603 follow-up (round 4): all_tests.dart import / registration-only edits do not force a full emulator scope;
+# >15 distinct extra flows -> full. Real throwaway repo (the exemption reads the trusted base..head git diff).
+printf 'M\tintegration_test/all_tests.dart\n' >"$tmp/r603.at"
+ra603="$tmp/ra603"; git init -q "$ra603"
+ga603() { git -C "$ra603" -c user.email=t@t -c user.name=t -c commit.gpgsign=false "$@"; }
+mkdir -p "$ra603/integration_test"
+printf "import 'a_flow_test.dart' as a;\nimport 'b_flow_test.dart'\n    as b;\n\nvoid main() {\n  group('a_flow', a.main);\n  group('b_flow', b.main);\n}\n" >"$ra603/integration_test/all_tests.dart"
+echo r >"$ra603/README.md"
+printf 'void main() {}\n' >"$ra603/integration_test/b_flow_test.dart"
+ga603 add -A; ga603 commit -qm B; ba603="$(ga603 rev-parse HEAD)"
+# C1: add flow c (import + registration + comment + blank), no flow file in the diff.
+printf "import 'a_flow_test.dart' as a;\nimport 'b_flow_test.dart'\n    as b;\nimport 'c_flow_test.dart' as c;\n\nvoid main() {\n  group('a_flow', a.main);\n  group('b_flow', b.main);\n  // phase 1\n  group('c_flow', c.main);\n}\n" >"$ra603/integration_test/all_tests.dart"
+ga603 commit -qam C1; ca603="$(ga603 rev-parse HEAD)"
+# C2 (from C1): remove flow b (wrapped import + registration) AND delete its file (a removed import is exempt only then).
+ga603 rm -q -f integration_test/b_flow_test.dart
+printf "import 'a_flow_test.dart' as a;\nimport 'c_flow_test.dart' as c;\n\nvoid main() {\n  group('a_flow', a.main);\n  // phase 1\n  group('c_flow', c.main);\n}\n" >"$ra603/integration_test/all_tests.dart"
+ga603 commit -qam C2; cb603="$(ga603 rev-parse HEAD)"
+# C3 (from C2): other edit (a real statement added next to a registration).
+printf "import 'a_flow_test.dart' as a;\nimport 'c_flow_test.dart' as c;\n\nvoid main() {\n  group('a_flow', a.main);\n  // phase 1\n  group('c_flow', c.main);\n  setUpAll(() {});\n}\n" >"$ra603/integration_test/all_tests.dart"
+ga603 commit -qam C3; cc603="$(ga603 rev-parse HEAD)"
+# C4 (from C3): sneaky registration (group on a non-flow body) + an import of a non-flow file.
+printf "import 'a_flow_test.dart' as a;\nimport 'c_flow_test.dart' as c;\nimport 'package:x/x.dart' as x;\n\nvoid main() {\n  group('a_flow', a.main);\n  // phase 1\n  group('c_flow', c.main);\n  setUpAll(() {});\n}\n" >"$ra603/integration_test/all_tests.dart"
+ga603 commit -qam C4; cd603="$(ga603 rev-parse HEAD)"
+oa603() { # oa603 <key> <base> <head> <env...>
+  local k="$1" b="$2" h="$3"; shift 3
+  local out; out="$(cd "$ra603" && env -u GITHUB_OUTPUT -u GITHUB_STEP_SUMMARY PLAN_OUT_DIR="$tmp/o603" SELECTIVE_ENABLED=true \
+    HOST_EXCLUDE_FILE="$tmp/excl603.txt" DEVICE_SMOKE_FILE="$tmp/smoke603.txt" LABELS= PR_BASE_REF=dev PR_HEAD_REF=feat/x \
+    EVENT_NAME=pull_request BASE_SHA="$b" HEAD_SHA="$h" CI_HOST_TIER=required "$@" bash "$plan" 2>/dev/null)" || { echo PLAN-ERROR; return 0; }
+  sed -n "s/^$k=//p" <<<"$out"
+}
+ok603 "(round 4) all_tests.dart import+registration ADD only -> narrow" "$(oa603 emu_scope "$ba603" "$ca603")" narrow
+ok603 "(round 4) all_tests.dart ADD: the added import's flow joins emu_extra_flows" "$(oa603 emu_extra_flows "$ba603" "$ca603")" "c_flow_test.dart"
+ok603 "(round 4) all_tests.dart import+registration REMOVE with the flow file deleted -> narrow (no error, no extra flow)" "$(oa603 emu_scope "$ca603" "$cb603")/$(oa603 emu_extra_flows "$ca603" "$cb603")" "narrow/"
+# Falsifiers: same removal but the flow file stays / a commented-out import / added `//` lines naming a flow.
+ga603 checkout -q "$ca603"
+printf "import 'a_flow_test.dart' as a;\nimport 'c_flow_test.dart' as c;\n\nvoid main() {\n  group('a_flow', a.main);\n  // phase 1\n  group('c_flow', c.main);\n}\n" >"$ra603/integration_test/all_tests.dart"
+ga603 commit -qam E1; ce1603="$(ga603 rev-parse HEAD)"
+ga603 checkout -q "$ca603"
+printf "import 'a_flow_test.dart' as a;\nimport 'b_flow_test.dart'\n    as b;\nimport 'c_flow_test.dart' as c;\n// import 'x_flow_test.dart' as x;\n\nvoid main() {\n  group('a_flow', a.main);\n  group('b_flow', b.main);\n  // phase 1\n  group('c_flow', c.main);\n}\n" >"$ra603/integration_test/all_tests.dart"
+ga603 commit -qam E2; ce2603="$(ga603 rev-parse HEAD)"
+ga603 checkout -q "$ca603"
+printf "import 'a_flow_test.dart' as a;\nimport 'b_flow_test.dart'\n    as b;\nimport 'c_flow_test.dart' as c;\n\nvoid main() {\n  group('a_flow', a.main);\n  group('b_flow', b.main);\n  // phase 1\n  // group('x_flow', x.main);\n  group('c_flow', c.main);\n}\n" >"$ra603/integration_test/all_tests.dart"
+ga603 commit -qam E3; ce3603="$(ga603 rev-parse HEAD)"
+ga603 checkout -q "$ca603"
+printf "import 'a_flow_test.dart' as a;\nimport 'b_flow_test.dart'\n    as b;\nimport 'c_flow_test.dart' as c;\n\nvoid main() {\n  group('a_flow', a.main);\n  group('b_flow', b.main);\n  // phase 2: harmless note\n  group('c_flow', c.main);\n}\n" >"$ra603/integration_test/all_tests.dart"
+ga603 commit -qam E4; ce4603="$(ga603 rev-parse HEAD)"
+ok603 "(round 4) removed import, flow file STILL present -> full" "$(oa603 emu_scope "$ca603" "$ce1603")" full
+ok603 "(round 4) added commented-out import (// import 'x_test.dart') -> full" "$(oa603 emu_scope "$ca603" "$ce2603")" full
+ok603 "(round 4) added commented-out registration (// ... x.main) -> full" "$(oa603 emu_scope "$ca603" "$ce3603")" full
+ok603 "(round 4) added harmless // comment (no _test.dart / .main) -> narrow" "$(oa603 emu_scope "$ca603" "$ce4603")" narrow
+ok603 "(round 4) all_tests.dart other edit (setUpAll) -> full" "$(oa603 emu_scope "$cb603" "$cc603")" full
+ok603 "(round 4) all_tests.dart non-flow import -> full" "$(oa603 emu_scope "$cc603" "$cd603")" full
+ok603 "(round 4) all_tests.dart edit via fixture diff (no trusted git diff) -> full" "$(oa603 emu_scope "$ba603" "$ca603" PLAN_CHANGES_FILE="$tmp/r603.at")" full
+# Round 4b: a realistic flow-add PR touches all three index files (all_tests + part1 + part2) + the new flow file.
+rb603="$tmp/rb603"; git init -q "$rb603"
+gb603() { git -C "$rb603" -c user.email=t@t -c user.name=t -c commit.gpgsign=false "$@"; }
+mkdir -p "$rb603/integration_test"
+idx603() { # idx603 <file> <extra import> <extra group> <extra stmt>
+  printf "import 'a_flow_test.dart' as a;\n%svoid main() {\n  group(\n    'a_flow',\n    a.main,\n  );\n%s%s}\n" "$2" "$3" "$4" >"$rb603/integration_test/$1"
+}
+for f in all_tests.dart all_tests_part1.dart all_tests_part2.dart; do idx603 "$f" "" "" ""; done
+echo r >"$rb603/README.md"; gb603 add -A; gb603 commit -qm B; bb603="$(gb603 rev-parse HEAD)"
+for f in all_tests.dart all_tests_part1.dart all_tests_part2.dart; do
+  idx603 "$f" "import 'd_flow_test.dart' as d;
+" "  // phase 9
+  group(
+    'd_flow',
+    d.main,
+  );
+" ""
+done
+echo 'void main() {}' >"$rb603/integration_test/d_flow_test.dart"
+gb603 add -A; gb603 commit -qm C1; cb2603="$(gb603 rev-parse HEAD)"
+idx603 all_tests_part1.dart "import 'd_flow_test.dart' as d;
+" "  group(
+    'd_flow',
+    d.main,
+  );
+" "  setUpAll(() {});
+"
+gb603 commit -qam C2; cb3603="$(gb603 rev-parse HEAD)"
+ob603() { local k="$1" b="$2" h="$3"; shift 3; ra603="$rb603" oa603 "$k" "$b" "$h" "$@"; }
+ok603 "(round 4b) flow-add PR touching all_tests + part1 + part2 + new flow -> narrow, flow in extra flows" "$(ob603 emu_scope "$bb603" "$cb2603")/$(ob603 emu_extra_flows "$bb603" "$cb2603")" "narrow/d_flow_test.dart"
+ok603 "(round 4b) part1 non-registration edit (setUpAll) -> full" "$(ob603 emu_scope "$cb2603" "$cb3603")" full
+# >15 distinct extra flows -> full (15 -> narrow).
+flows603() { local i; for i in $(seq 1 "$1"); do printf 'M\tintegration_test/f%s_flow_test.dart\n' "$i"; done; }
+flows603 15 >"$tmp/r603.f15"; flows603 16 >"$tmp/r603.f16"
+ok603 "(round 4) 15 extra flows -> narrow" "$(ef603 PLAN_CHANGES_FILE="$tmp/r603.f15" | tr ',' '\n' | grep -c .)/$(es603 "$tmp/excl603.txt" EVENT_NAME=pull_request BASE_SHA="$b603" HEAD_SHA="$c1603" PLAN_CHANGES_FILE="$tmp/r603.f15" CI_HOST_TIER=required)" 15/narrow
+ok603 "(round 4) 16 extra flows -> full, no extra flows" "$(es603 "$tmp/excl603.txt" EVENT_NAME=pull_request BASE_SHA="$b603" HEAD_SHA="$c1603" PLAN_CHANGES_FILE="$tmp/r603.f16" CI_HOST_TIER=required)/$(ef603 PLAN_CHANGES_FILE="$tmp/r603.f16")" "full/"
+# audit 15: the flow lists default to the BASE copy under $GITHUB_WORKSPACE/trusted/tool/ci when it exists.
+mkdir -p "$tmp/ws603/trusted/tool/ci"
+: >"$tmp/ws603/trusted/tool/ci/host_exclude_flows.txt"; printf 'b_flow_test.dart\n' >"$tmp/ws603/trusted/tool/ci/device_smoke_flows.txt"
+ok603 "(audit 15) trusted smoke list present -> narrow without the HOST_EXCLUDE/DEVICE_SMOKE hooks" "$(o603 emu_scope GITHUB_WORKSPACE="$tmp/ws603" LABELS= PR_BASE_REF=dev PR_HEAD_REF=feat/x $pr603 CI_HOST_TIER=required)" narrow
+: >"$tmp/ws603/trusted/tool/ci/device_smoke_flows.txt"
+ok603 "(audit 15) trusted smoke list EMPTY wins over the PR tree copy -> full" "$(o603 emu_scope GITHUB_WORKSPACE="$tmp/ws603" LABELS= PR_BASE_REF=dev PR_HEAD_REF=feat/x $pr603 CI_HOST_TIER=required)" full
+ok603 "(WP10) CI_HOST_TIER=Required -> full" "$(es603 "$tmp/excl603.txt" $pr603 CI_HOST_TIER=Required)" full
+ok603 "(default) CI_HOST_TIER unset, lib-only PR to dev -> narrow" "$(es603 "$tmp/excl603.txt" $pr603)" narrow
+ok603 "(default) CI_HOST_TIER empty, lib-only PR to dev -> narrow" "$(es603 "$tmp/excl603.txt" $pr603 CI_HOST_TIER=)" narrow
+ok603 "(default) CI_HOST_TIER=shadow -> full + host_tier shadow" "$(es603 "$tmp/excl603.txt" $pr603 CI_HOST_TIER=shadow)/$(o603 host_tier EVENT_NAME=pull_request CI_HOST_TIER=shadow BASE_SHA="$b603" HEAD_SHA="$c1603")" full/shadow
+ok603 "(default) CI_HOST_TIER=garbage -> full (never narrow), host shadow" "$(es603 "$tmp/excl603.txt" $pr603 CI_HOST_TIER=garbage)/$(o603 host_tier EVENT_NAME=pull_request CI_HOST_TIER=garbage BASE_SHA="$b603" HEAD_SHA="$c1603")" full/shadow
+warn603="$(cd "$r603" && env -u GITHUB_OUTPUT -u GITHUB_STEP_SUMMARY PLAN_OUT_DIR="$tmp/o603" SELECTIVE_ENABLED=true EVENT_NAME=pull_request CI_HOST_TIER=garbage BASE_SHA="$b603" HEAD_SHA="$c1603" bash "$plan" 2>&1 >/dev/null | grep -c "^::warning::unknown CI_HOST_TIER 'garbage'" || true)"
+ok603 "(default) unknown CI_HOST_TIER emits a ::warning:: naming the value" "$warn603" 1
+warn603="$(cd "$r603" && env -u GITHUB_OUTPUT -u GITHUB_STEP_SUMMARY PLAN_OUT_DIR="$tmp/o603" SELECTIVE_ENABLED=true EVENT_NAME=pull_request BASE_SHA="$b603" HEAD_SHA="$c1603" bash "$plan" 2>&1 >/dev/null | grep -c "^::warning::unknown CI_HOST_TIER" || true)"
+ok603 "(default) unset CI_HOST_TIER emits no warning" "$warn603" 0
+ok603 "(default) CI_HOST_TIER=true -> full" "$(es603 "$tmp/excl603.txt" $pr603 CI_HOST_TIER=true)" full
+ok603 "(default) CI_HOST_TIER='required ' -> full" "$(es603 "$tmp/excl603.txt" $pr603 "CI_HOST_TIER=required ")" full
 
 # md_escape: PR-controlled text must not reach the summary raw.
 out="$(env -u GITHUB_OUTPUT GITHUB_STEP_SUMMARY="$tmp/sum.md" EVENT_NAME=pull_request BASE_SHA='a`$(x)|<b>' HEAD_SHA=h PLAN_FORCE_MERGE_BASE_FAIL=1 PLAN_CHANGES_FILE="$tmp/r.txt" PLAN_OUT_DIR="$tmp/o5" bash "$plan")"

@@ -60,13 +60,13 @@ import 'package:beautica_mobile/shared/time/kyiv_day.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
-import 'package:integration_test/integration_test.dart';
 import 'package:network_image_mock/network_image_mock.dart';
 
 import '../test/helpers/fake_media_cache.dart';
 import '../test/helpers/pump_app.dart';
 import '../test/helpers/rendered_image_url.dart';
 import 'support/app_harness.dart';
+import 'support/add_booking.dart';
 import 'support/fake_backend.dart';
 
 final DateTime _kyivToday = kyivToday(() => kFixedNow);
@@ -371,8 +371,7 @@ Future<GoRouter> _openMasterGuestStep(
   await AppHarness.loginAs(tester, fb, UserRole.independentMaster);
   await tester.tap(find.byKey(const Key('master-nav-tile-1')));
   await AppHarness.settle(tester);
-  await tester.tap(find.byKey(const Key('master-bookings-add')));
-  await AppHarness.settle(tester);
+  await tapAddBooking(tester);
   AppHarness.expectNestedPushLocation(router, RouteNames.masterBookingNew);
   expect(find.byType(WalkInGuestStepScreen), findsOneWidget);
   return router;
@@ -440,7 +439,7 @@ Future<Map<String, dynamic>> _submitMasterWalkIn(
 }
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  ensureE2eBinding();
 
   testWidgets('M553 IM: pick from OWN clients (search) → fields prefilled → '
       'the walk-in submits those values, no client id', (tester) async {
@@ -599,8 +598,7 @@ void main() {
       await tester.tap(find.byKey(const Key('salon-nav-tile-1')));
       await AppHarness.settle(tester);
       expect(find.byType(SalonBookingsScreen), findsOneWidget);
-      await tester.tap(find.byKey(const Key('master-bookings-add')));
-      await AppHarness.settle(tester);
+      await tapAddBooking(tester);
       expect(find.byType(SalonCreateBookingScreen), findsOneWidget);
       expect(find.byKey(ClientStep.pickClientKey), findsOneWidget);
       _expectNextOnScreen(tester);
@@ -755,11 +753,10 @@ void main() {
         find.byType(MasterBookingsScreen),
         timeout: const Duration(seconds: 20),
       );
-      await AppHarness.tapVisible(
+      await tapAddBooking(
         tester,
-        find.byKey(const Key('master-bookings-add')),
+        tapAdd: (Finder add) => AppHarness.tapVisible(tester, add),
       );
-      await AppHarness.settle(tester);
       AppHarness.expectNestedPushLocation(
         router,
         RouteNames.ownerMasterBookingNew,

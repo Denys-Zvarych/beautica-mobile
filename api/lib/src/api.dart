@@ -25,6 +25,7 @@ import 'package:beautica_api/src/api/guest_reviews_api.dart';
 import 'package:beautica_api/src/api/guest_telegram_link_controller_api.dart';
 import 'package:beautica_api/src/api/independent_master_controller_api.dart';
 import 'package:beautica_api/src/api/location_controller_api.dart';
+import 'package:beautica_api/src/api/master_calendar_notes_api.dart';
 import 'package:beautica_api/src/api/master_controller_api.dart';
 import 'package:beautica_api/src/api/master_extra_hours_controller_api.dart';
 import 'package:beautica_api/src/api/media_controller_api.dart';
@@ -211,6 +212,12 @@ class BeauticaApi {
   /// by doing that all interceptors will not be executed
   LocationControllerApi getLocationControllerApi() {
     return LocationControllerApi(dio, serializers);
+  }
+
+  /// Get MasterCalendarNotesApi instance, base route and serializer can be overridden by a given but be careful,
+  /// by doing that all interceptors will not be executed
+  MasterCalendarNotesApi getMasterCalendarNotesApi() {
+    return MasterCalendarNotesApi(dio, serializers);
   }
 
   /// Get MasterControllerApi instance, base route and serializer can be overridden by a given but be careful,

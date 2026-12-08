@@ -49,7 +49,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
-import 'package:integration_test/integration_test.dart';
 import 'package:network_image_mock/network_image_mock.dart';
 
 import '../test/helpers/overflow_guard.dart';
@@ -70,8 +69,12 @@ const String _kAdminSalonId = 'salon-admin-1';
 const Key _clientBell = Key('home_hub_bell_button');
 const Key _coverBell = Key('salon-manage-notifications');
 
-/// Fixture DATA: the seeded `booking-1` master's display name.
-const String _kOwnMasterName = 'Софія Бондар';
+/// Fixture DATA: the seeded `booking-1` master's first name (the salon
+/// strip shows the first name only; the full name is «Софія Бондар»).
+const String _kOwnMasterFirstName = 'Софія';
+
+/// Fixture DATA: the seeded `booking-1` master's surname — must NOT appear.
+const String _kOwnMasterSurname = 'Бондар';
 
 /// Bottom-nav destination of «Команда» (`SalonBottomNav.ownerAdminItems`).
 const int _navTeam = 2;
@@ -202,7 +205,7 @@ int _selectedSalonSubTab(WidgetTester tester) =>
     tester.widget<ProfileTabBar>(find.byType(ProfileTabBar)).selected;
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  ensureE2eBinding();
 
   setUp(installOverflowGuard);
   tearDown(() {
@@ -367,9 +370,17 @@ void main() {
       );
       expect(strip, findsOneWidget);
       expect(
-        find.descendant(of: strip, matching: find.text(_kOwnMasterName)),
+        find.descendant(of: strip, matching: find.text(_kOwnMasterFirstName)),
         findsOneWidget, // i18n-finder-ok: seeded fixture name, not UI copy
         reason: 'the strip names the performing master — here the owner',
+      );
+      expect(
+        find.descendant(
+          of: strip,
+          matching: find.textContaining(_kOwnMasterSurname),
+        ),
+        findsNothing, // i18n-finder-ok: seeded fixture name, not UI copy
+        reason: 'the salon strip shows the first name only',
       );
       expect(fb.getMasterCalls, 0);
       await _expectNoClientReview(tester);

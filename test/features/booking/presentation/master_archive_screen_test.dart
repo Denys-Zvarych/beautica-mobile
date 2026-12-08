@@ -3347,13 +3347,13 @@ void main() {
         (tester.widget<Text>(
           find.byKey(const Key('master-booking-card-master-b1')),
         )).data,
-        'Оля Коваль',
+        'Оля',
       );
       expect(
         (tester.widget<Text>(
           find.byKey(const Key('master-booking-card-master-b2')),
         )).data,
-        'Дарина Ткач',
+        'Дарина',
       );
     });
 

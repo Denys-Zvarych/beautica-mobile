@@ -11,12 +11,9 @@
 // `salon_management_profile_screen_test.dart`), but until this file existed
 // nothing tested the widget's OWN contract in isolation:
 //
-//   1. The `onSeeAll` fork — the ONE behavioural divergence the promotion
-//      had to preserve between the master's own editable profile (link
-//      visible) and the read-only public master / salon screens (link
-//      omitted). Nothing pinned this at the widget level, so a future "always
-//      show the link" edit would silently change two of the three consumers
-//      with no test going red.
+//   1. (phase 591) The full-bleed geometry — exactly three SQUARE tiles fill
+//      the row width at any screen width, a 4 dp gap between them,
+//      one 12 dp rounded clip per tile (Rev 2), no per-tile shadow; the rest are one swipe away.
 //   2. The tile's Semantics contract — `image: true`, NOT `button: true`.
 //      This was a `mobile-security` fix in the same chain that produced this
 //      widget (the tile press-flash reads as a photo, not an actionable
@@ -43,8 +40,10 @@ import 'package:beautica_mobile/core/media/portfolio/portfolio_photo.dart';
 import 'package:beautica_mobile/core/media/upload/upload_failure.dart'
     show UploadNetworkFailure, kPortfolioMaxPhotos;
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
+import 'package:beautica_mobile/core/widgets/neumorphic.dart';
 import 'package:beautica_mobile/core/widgets/upload_state_overlay.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
+import 'package:beautica_mobile/shared/widgets/portfolio_photo_viewer.dart';
 import 'package:beautica_mobile/shared/widgets/portfolio_rail.dart';
 import 'package:flutter/gestures.dart' show kPressTimeout;
 import 'package:flutter/material.dart';
@@ -59,48 +58,186 @@ import '../../helpers/rendered_image_url.dart';
 /// UA copy resolved from the ARB (no Cyrillic literals in finders).
 final AppLocalizations _l10n = lookupAppLocalizations(const Locale('uk'));
 
+/// Items in the rail's (lazy) row — `ListView.separated` → items + (items - 1)
+/// separators. Phase 591: at 3 tiles per screen only the visible tiles (plus
+/// the cache extent) are built, so "n tiles" is asserted on the list.
+int _rowItemCount(WidgetTester tester) =>
+    ((tester
+                .widget<ListView>(find.byType(ListView))
+                .childrenDelegate
+                .estimatedChildCount ??
+            0) +
+        1) ~/
+    2;
+
 void main() {
-  group('PortfolioRail — onSeeAll contract', () {
-    testWidgets('renders the «Всі фото» link when onSeeAll is supplied', (
-      tester,
-    ) async {
-      int tapCount = 0;
-      await tester.pumpApp(
-        Scaffold(body: PortfolioRail(onSeeAll: () => tapCount++)),
-      );
+  group('PortfolioRail — full-bleed geometry (phase 591)', () {
+    const List<PortfolioPhoto> three = <PortfolioPhoto>[
+      PortfolioPhoto(id: 't1', url: 'https://media.test/t1.webp'),
+      PortfolioPhoto(id: 't2', url: 'https://media.test/t2.webp'),
+      PortfolioPhoto(id: 't3', url: 'https://media.test/t3.webp'),
+    ];
+    int itemCount(WidgetTester tester) =>
+        // ListView.separated → items + (items - 1) separators.
+        ((tester
+                    .widget<ListView>(find.byType(ListView))
+                    .childrenDelegate
+                    .estimatedChildCount ??
+                0) +
+            1) ~/
+        2;
+
+    for (final double width in <double>[320, 360, 414, 800]) {
+      testWidgets('width $width: exactly 3 squares fill the row edge to edge, '
+          'a 4 dp gap, the 4th starts at the right edge', (tester) async {
+        tester.view.physicalSize = Size(width, 900);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        await tester.pumpApp(
+          Scaffold(
+            // The rail is hosted full-bleed — NO horizontal padding.
+            body: PortfolioRail(
+              photos: <PortfolioPhoto>[
+                for (int i = 0; i < 9; i++)
+                  PortfolioPhoto(id: 'g$i', url: 'https://media.test/g$i.webp'),
+              ],
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final double side = (width - 2 * 24 - 2 * PortfolioRail.gap) / 3;
+        expect(PortfolioRail.tileSide(width), closeTo(side, 1e-9));
+        for (int i = 0; i < 3; i++) {
+          final Rect r = tester.getRect(find.byKey(Key('portfolio-photo-g$i')));
+          expect(r.width, closeTo(side, 0.01), reason: 'tile $i width');
+          expect(r.height, closeTo(side, 0.01), reason: 'tile $i is square');
+          expect(
+            r.left,
+            closeTo(24 + i * (side + PortfolioRail.gap), 0.01),
+            reason: 'tile $i left',
+          );
+        }
+        expect(
+          tester.getRect(find.byKey(const Key('portfolio-photo-g2'))).right,
+          closeTo(width - 24, 0.01),
+          reason: 'three tiles fill the content width (24 dp inset each end)',
+        );
+        expect(
+          tester
+              .getRect(
+                find.byKey(
+                  const Key('portfolio-photo-g3'),
+                  skipOffstage: false,
+                ),
+              )
+              .left,
+          closeTo(width - 24 + PortfolioRail.gap, 0.01),
+          reason: 'the 4th tile starts just past the content edge',
+        );
+      });
+    }
+
+    test('the gap is 4 dp and the side is derived from it', () {
+      expect(PortfolioRail.gap, 4);
+      for (final double w in <double>[320, 360, 414, 800]) {
+        expect(PortfolioRail.tileSide(w), closeTo((w - 48 - 8) / 3, 1e-9));
+        expect(3 * PortfolioRail.tileSide(w) + 8 + 48, closeTo(w, 1e-9));
+      }
+    });
+
+    testWidgets('tiles are shadowless and the gradient has no radius of its '
+        'own: the clip owns the shape', (tester) async {
+      await tester.pumpApp(const Scaffold(body: PortfolioRail()));
       await tester.pumpAndSettle();
-
-      final AppLocalizations l10n = AppLocalizations.of(
-        tester.element(find.byType(PortfolioRail)),
+      final Finder boxes = find.descendant(
+        of: find.byType(PortfolioTile),
+        matching: find.byType(DecoratedBox),
       );
-      final Finder link = find.text(l10n.masterAllPhotos);
-      expect(link, findsOneWidget);
+      expect(boxes, findsWidgets);
+      for (final DecoratedBox b in tester.widgetList<DecoratedBox>(boxes)) {
+        final BoxDecoration d = b.decoration as BoxDecoration;
+        expect(d.boxShadow, isNull, reason: 'no per-tile shadow');
+        expect(d.borderRadius, isNull, reason: 'the ClipRRect owns the shape');
+      }
+    });
 
-      await tester.tap(link);
+    testWidgets('a tile is ONE 12 dp ClipRRect around its whole body; the '
+        'remove badge sits outside it', (tester) async {
+      await tester.pumpApp(
+        Scaffold(
+          body: Center(
+            child: PortfolioTile(index: 0, size: 100, onRemove: () {}),
+          ),
+        ),
+      );
+      await tester.pump();
+      final Finder clips = find.descendant(
+        of: find.byType(PortfolioTile),
+        matching: find.byType(ClipRRect),
+      );
+      expect(clips, findsOneWidget);
       expect(
-        tapCount,
-        1,
-        reason: 'the link must actually fire the supplied callback',
+        tester.widget<ClipRRect>(clips).borderRadius,
+        BorderRadius.circular(VelvetRadii.snackIcon),
+      );
+      expect(
+        find.descendant(
+          of: clips,
+          matching: find.byKey(const Key('portfolio-tile-remove-0')),
+        ),
+        findsNothing,
+        reason: 'the badge must not be cut by the clip',
+      );
+      expect(find.byKey(const Key('portfolio-tile-remove-0')), findsOneWidget);
+    });
+
+    testWidgets('the add tile inset has the 12 dp radius', (tester) async {
+      await tester.pumpApp(
+        Scaffold(body: PortfolioAddTile(onTap: () {}, size: 100)),
+      );
+      await tester.pump();
+      expect(
+        tester.widget<NeumorphicInset>(find.byType(NeumorphicInset)).radius,
+        VelvetRadii.snackIcon,
       );
     });
 
-    testWidgets(
-      'omits the «Всі фото» link entirely when onSeeAll is null — used by '
-      'the read-only public master profile and the salon «Про салон» tab, '
-      'neither of which has a gallery route yet',
-      (tester) async {
-        await tester.pumpApp(const Scaffold(body: PortfolioRail()));
-        await tester.pumpAndSettle();
+    testWidgets('photos decode at the cell size, not a fixed 72', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(360, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpApp(const Scaffold(body: PortfolioRail(photos: three)));
+      await tester.pumpAndSettle();
+      final double side = PortfolioRail.tileSide(360);
+      for (final RemoteImage r in tester.widgetList<RemoteImage>(
+        find.byType(RemoteImage),
+      )) {
+        expect(r.width, closeTo(side, 0.01));
+        expect(r.height, closeTo(side, 0.01));
+        expect(r.borderRadius, BorderRadius.zero);
+      }
+    });
 
-        final AppLocalizations l10n = AppLocalizations.of(
-          tester.element(find.byType(PortfolioRail)),
-        );
-        expect(find.text(l10n.masterAllPhotos), findsNothing);
-        // The section label itself must still render — only the link is
-        // conditional, not the whole header.
-        expect(find.text(l10n.masterPortfolioLabel), findsOneWidget);
-      },
-    );
+    testWidgets('a long list is ONE row: the item count is the photo count', (
+      tester,
+    ) async {
+      await tester.pumpApp(
+        Scaffold(
+          body: PortfolioRail(
+            photos: <PortfolioPhoto>[
+              for (int i = 0; i < 12; i++)
+                PortfolioPhoto(id: 'o$i', url: 'https://media.test/o$i.webp'),
+            ],
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(itemCount(tester), 12);
+      expect(find.byType(ListView), findsOneWidget);
+    });
   });
 
   group('PortfolioRail — tile count', () {
@@ -110,7 +247,15 @@ void main() {
       await tester.pumpApp(const Scaffold(body: PortfolioRail(count: 4)));
       await tester.pumpAndSettle();
 
-      expect(find.byType(PortfolioTile), findsNWidgets(4));
+      // Lazy row: at 3-per-screen only the visible tiles (+ cache) build, so
+      // the contract is the list's item count.
+      expect(
+        tester
+            .widget<ListView>(find.byType(ListView))
+            .childrenDelegate
+            .estimatedChildCount,
+        4 * 2 - 1,
+      );
     });
 
     testWidgets('defaults to 6 tiles when count is not supplied', (
@@ -119,12 +264,12 @@ void main() {
       await tester.pumpApp(const Scaffold(body: PortfolioRail()));
       await tester.pumpAndSettle();
 
-      expect(find.byType(PortfolioTile), findsNWidgets(6));
+      expect(_rowItemCount(tester), 6);
     });
   });
 
   group('PortfolioTile — gradient index wrap', () {
-    /// The AnimatedContainer's resolved gradient colors for the tile at
+    /// The DecoratedBox's resolved gradient colors for the tile at
     /// [index] within a pumped [PortfolioRail]. Reads the ACTUAL painted
     /// decoration the widget computed from `index % _fills.length`, not a
     /// hard-coded palette constant — so this stays valid even if the
@@ -133,13 +278,12 @@ void main() {
       final Finder tileFinder = find.byWidgetPredicate(
         (Widget w) => w is PortfolioTile && w.index == index,
       );
-      final AnimatedContainer container = tester.widget<AnimatedContainer>(
-        find.descendant(
-          of: tileFinder,
-          matching: find.byType(AnimatedContainer),
-        ),
+      final DecoratedBox box = tester.widget<DecoratedBox>(
+        find
+            .descendant(of: tileFinder, matching: find.byType(DecoratedBox))
+            .first,
       );
-      final BoxDecoration decoration = container.decoration! as BoxDecoration;
+      final BoxDecoration decoration = box.decoration as BoxDecoration;
       return (decoration.gradient! as LinearGradient).colors;
     }
 
@@ -155,6 +299,10 @@ void main() {
 
         final List<Color> tile0 = gradientColorsFor(tester, 0);
         final List<Color> tile1 = gradientColorsFor(tester, 1);
+        // Phase 591 — the row is lazy and 3 squares fill the screen, so tile 6
+        // only exists once scrolled to.
+        await tester.drag(find.byType(ListView), const Offset(-20000, 0));
+        await tester.pumpAndSettle();
         final List<Color> tile6 = gradientColorsFor(tester, 6);
 
         expect(
@@ -189,8 +337,19 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      // Phase 591 — the key sits on the tile's sizing box; the semantics node
+      // is the tile's own `Semantics` below it.
       final SemanticsData data = tester
-          .getSemantics(find.byKey(const Key('tile-under-test')))
+          .getSemantics(
+            find
+                .descendant(
+                  of: find.byKey(const Key('tile-under-test')),
+                  matching: find.byWidgetPredicate(
+                    (Widget w) => w is Semantics && w.properties.image == true,
+                  ),
+                )
+                .first,
+          )
           .getSemanticsData();
 
       expect(data.flagsCollection.isImage, isTrue);
@@ -220,7 +379,7 @@ void main() {
       await tester.pumpApp(const Scaffold(body: PortfolioRail()));
       await tester.pumpAndSettle();
 
-      expect(find.byType(PortfolioTile), findsNWidgets(6));
+      expect(_rowItemCount(tester), 6);
       expect(
         tester
             .widgetList<PortfolioTile>(find.byType(PortfolioTile))
@@ -349,7 +508,7 @@ void main() {
         tester,
         PortfolioRail.fromAsync(const AsyncLoading<List<PortfolioPhoto>>()),
       );
-      expect(find.byType(PortfolioTile), findsNWidgets(6));
+      expect(_rowItemCount(tester), 6);
       expect(find.byType(RemoteImage), findsNothing);
     });
 
@@ -486,7 +645,8 @@ void main() {
             .estimatedChildCount,
         4 * 2 - 1,
       );
-      expect(find.byType(PortfolioTile), findsNWidgets(4));
+      // Phase 591 — 3 squares per screen: the 4th is one swipe away.
+      expect(find.byType(PortfolioTile, skipOffstage: false), findsNWidgets(4));
     });
 
     testWidgets('lazy: off-screen tiles are NOT built until scrolled to', (
@@ -535,7 +695,7 @@ void main() {
       await tester.pumpApp(const Scaffold(body: PortfolioRail()));
       await tester.pumpAndSettle();
       // `any` over an empty iterable is vacuously false.
-      expect(find.byType(PortfolioTile), findsNWidgets(6));
+      expect(_rowItemCount(tester), 6);
       expect(
         tester
             .widgetList<PortfolioTile>(find.byType(PortfolioTile))
@@ -594,22 +754,26 @@ void main() {
       await tester.pump();
       const Key p0 = Key('portfolio-photo-p0');
       const Key p1 = Key('portfolio-photo-p1');
-      final State<StatefulWidget> before0 = tester.state(find.byKey(p0));
-      final State<StatefulWidget> before1 = tester.state(find.byKey(p1));
+      // Phase 591 — 3 squares per screen: p1 is built (cache extent) but may
+      // sit off-screen once a pending tile is inserted ahead of it.
+      final Finder f0 = find.byKey(p0, skipOffstage: false);
+      final Finder f1 = find.byKey(p1, skipOffstage: false);
+      final State<StatefulWidget> before0 = tester.state(f0);
+      final State<StatefulWidget> before1 = tester.state(f1);
       final State<StatefulWidget> addBefore = tester.state(find.byKey(addKey));
 
       pending.value = <PendingPortfolioUpload>[uploading()];
       await tester.pump();
       expect(find.byKey(const Key('portfolio-pending-u1')), findsOneWidget);
-      expect(tester.state(find.byKey(p0)), same(before0));
-      expect(tester.state(find.byKey(p1)), same(before1));
+      expect(tester.state(f0), same(before0));
+      expect(tester.state(f1), same(before1));
       expect(tester.state(find.byKey(addKey)), same(addBefore));
 
       pending.value = const <PendingPortfolioUpload>[];
       await tester.pump();
       expect(find.byKey(const Key('portfolio-pending-u1')), findsNothing);
-      expect(tester.state(find.byKey(p0)), same(before0));
-      expect(tester.state(find.byKey(p1)), same(before1));
+      expect(tester.state(f0), same(before0));
+      expect(tester.state(f1), same(before1));
     });
 
     testWidgets('onAdd → a LEADING add tile that fires onAdd', (tester) async {
@@ -632,41 +796,80 @@ void main() {
       expect(adds, 1);
     });
 
-    testWidgets('the add tile hides at the cap — stored photos AND pending '
-        'uploads count', (tester) async {
-      await tester.pumpApp(
-        Scaffold(
-          body: PortfolioRail(
-            photos: photosOf(kPortfolioMaxPhotos - 1),
-            onAdd: () {},
-          ),
-        ),
-      );
-      await tester.pump();
-      expect(find.byKey(addKey), findsOneWidget, reason: '29 → still room');
-
+    testWidgets('the add tile stays at the cap (MED-39) — 30 stored and 29 + '
+        '1 pending — and a tap fires onAdd', (tester) async {
+      var adds = 0;
       await tester.pumpApp(
         Scaffold(
           body: PortfolioRail(
             photos: photosOf(kPortfolioMaxPhotos - 1),
             pending: <PendingPortfolioUpload>[failed()],
-            onAdd: () {},
+            onAdd: () => adds++,
           ),
         ),
       );
       await tester.pump();
-      expect(find.byKey(addKey), findsNothing, reason: '29 + 1 pending = 30');
+      expect(find.byKey(addKey), findsOneWidget, reason: '29 + 1 pending');
 
       await tester.pumpApp(
         Scaffold(
           body: PortfolioRail(
             photos: photosOf(kPortfolioMaxPhotos),
-            onAdd: () {},
+            onAdd: () => adds++,
           ),
         ),
       );
       await tester.pump();
-      expect(find.byKey(addKey), findsNothing, reason: '30 stored');
+      expect(find.byKey(addKey), findsOneWidget, reason: '30 stored');
+      await tester.tap(find.byKey(addKey));
+      expect(adds, 1);
+    });
+
+    testWidgets('queued uploads make the add tile busy (tap is inert) and '
+        'count in the label (phase 613)', (tester) async {
+      var adds = 0;
+      await tester.pumpApp(
+        Scaffold(
+          body: PortfolioRail(
+            photos: photosOf(2),
+            pending: <PendingPortfolioUpload>[
+              uploading(0),
+              uploading(0),
+              uploading(0),
+            ],
+            showCount: true,
+            onAdd: () => adds++,
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(addKey), warnIfMissed: false);
+      expect(adds, 0, reason: 'busy while queued entries exist');
+      expect(
+        find.text(_l10n.portfolioLabelWithCount(5, kPortfolioMaxPhotos)),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('rest: the add tile / first tile sits at x = 24; a drag '
+        'scrolls tiles under the left edge', (tester) async {
+      tester.view.physicalSize = const Size(360, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpApp(
+        Scaffold(
+          body: PortfolioRail(photos: photosOf(9), onAdd: () {}),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(find.byKey(addKey)).dx, closeTo(24, 0.01));
+      await tester.drag(find.byKey(addKey), const Offset(-200, 0));
+      await tester.pumpAndSettle();
+      expect(
+        tester.getTopLeft(find.byKey(addKey, skipOffstage: false)).dx,
+        lessThan(24),
+        reason: 'edge-to-edge scroll',
+      );
     });
 
     testWidgets('onDelete → a remove badge on EVERY photo, firing with THAT '
@@ -834,230 +1037,8 @@ void main() {
       );
       await tester.pump();
       expect(find.byKey(addKey), findsNothing);
-      expect(find.byType(PortfolioTile), findsNWidgets(6));
+      expect(_rowItemCount(tester), 6);
       expect(find.text(_l10n.masterPortfolioLabel), findsOneWidget);
-    });
-  });
-
-  group('PortfolioRail — initialVisibleCount + show-all (phase 406, D1)', () {
-    List<PortfolioPhoto> photos(int n) => <PortfolioPhoto>[
-      for (int i = 0; i < n; i++)
-        PortfolioPhoto(id: 'c$i', url: 'https://media.test/c$i.webp'),
-    ];
-
-    int listItemCount(WidgetTester tester) =>
-        // ListView.separated → items + (items - 1) separators.
-        ((tester
-                    .widget<ListView>(find.byType(ListView))
-                    .childrenDelegate
-                    .estimatedChildCount ??
-                0) +
-            1) ~/
-        2;
-
-    testWidgets('over the count: collapsed = 8 tiles + «+N»; tapping it '
-        'expands inline to every photo and the tile disappears', (
-      tester,
-    ) async {
-      await tester.pumpApp(
-        Scaffold(
-          body: PortfolioRail(photos: photos(12), initialVisibleCount: 8),
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      expect(listItemCount(tester), 9, reason: '8 photos + the show-all tile');
-      final Finder showAll = find.byKey(PortfolioRail.showAllKey);
-      expect(
-        find.byKey(const Key('portfolio-photo-c8'), skipOffstage: false),
-        findsNothing,
-      );
-      await tester.drag(find.byType(ListView), const Offset(-20000, 0));
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('portfolio-photo-c7')), findsOneWidget);
-      expect(
-        find.descendant(of: showAll, matching: find.text('+4')),
-        findsOneWidget,
-      );
-      expect(
-        tester.getSemantics(showAll).label,
-        contains(_l10n.salonPortfolioShowAll),
-      );
-
-      await tester.tap(showAll);
-      await tester.pumpAndSettle();
-
-      expect(listItemCount(tester), 12);
-      expect(showAll, findsNothing);
-      await tester.drag(find.byType(ListView), const Offset(-20000, 0));
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('portfolio-photo-c11')), findsOneWidget);
-    });
-
-    testWidgets('the 30 cap still applies: 35 photos → «+22», expanded to 30', (
-      tester,
-    ) async {
-      await tester.pumpApp(
-        Scaffold(
-          body: PortfolioRail(photos: photos(35), initialVisibleCount: 8),
-        ),
-      );
-      await tester.pumpAndSettle();
-      await tester.drag(find.byType(ListView), const Offset(-20000, 0));
-      await tester.pumpAndSettle();
-      expect(
-        find.descendant(
-          of: find.byKey(PortfolioRail.showAllKey),
-          matching: find.text('+${kPortfolioMaxPhotos - 8}'),
-        ),
-        findsOneWidget,
-      );
-      await tester.tap(find.byKey(PortfolioRail.showAllKey));
-      await tester.pumpAndSettle();
-      expect(listItemCount(tester), kPortfolioMaxPhotos);
-    });
-
-    testWidgets('at or under the count: no show-all tile, every photo', (
-      tester,
-    ) async {
-      await tester.pumpApp(
-        Scaffold(
-          body: PortfolioRail(photos: photos(8), initialVisibleCount: 8),
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(find.byKey(PortfolioRail.showAllKey), findsNothing);
-      expect(listItemCount(tester), 8);
-    });
-
-    testWidgets('null (default): no show-all tile, unchanged', (tester) async {
-      await tester.pumpApp(Scaffold(body: PortfolioRail(photos: photos(12))));
-      await tester.pumpAndSettle();
-      expect(find.byKey(PortfolioRail.showAllKey), findsNothing);
-      expect(listItemCount(tester), 12);
-    });
-  });
-
-  group('PortfolioTile — look (phase 406, D2)', () {
-    BoxDecoration decorationOf(WidgetTester tester) =>
-        tester
-                .widget<AnimatedContainer>(find.byType(AnimatedContainer))
-                .decoration
-            as BoxDecoration;
-
-    testWidgets('gradient (default): gradient fill + the light lift', (
-      tester,
-    ) async {
-      await tester.pumpApp(
-        const Scaffold(
-          body: PortfolioTile(index: 0, imageUrl: 'https://evil.test/x.png'),
-        ),
-      );
-      final BoxDecoration d = decorationOf(tester);
-      expect(d.gradient, isNotNull);
-      expect(d.boxShadow, isNotEmpty, reason: 'the soft lift');
-      expect(d.boxShadow, isNot(VelvetShadows.extrudedSmall));
-      expect(find.byIcon(Icons.photo_outlined), findsOneWidget);
-    });
-
-    testWidgets('raisedPhoto: no fill, borderedButton shadow, broken-image '
-        'fallback, read-only rail passes it to every photo tile', (
-      tester,
-    ) async {
-      await tester.pumpApp(
-        const Scaffold(
-          body: PortfolioRail(
-            photos: <PortfolioPhoto>[
-              PortfolioPhoto(id: 'x', url: 'https://evil.test/x.png'),
-            ],
-            tileLook: PortfolioTileLook.raisedPhoto,
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      final BoxDecoration d = decorationOf(tester);
-      expect(d.gradient, isNull);
-      expect(d.color, isNull);
-      expect(d.boxShadow, VelvetShadows.borderedButton);
-      expect(find.byIcon(Icons.broken_image_outlined), findsOneWidget);
-      expect(find.byIcon(Icons.photo_outlined), findsNothing);
-    });
-  });
-
-  // 2026-10-13 — Impeller-GLES corner artifact: an OPAQUE shadow at a
-  // non-zero offset on a rounded box paints hard corner squares (the
-  // background showed at the photo-tile corners). Skia goldens cannot see it,
-  // so pin the decoration itself. Static twin:
-  // impeller_circle_shadow_guard_test (portfolio_rail.dart is guarded).
-  group('PortfolioRail — Impeller-safe tile shadows', () {
-    void expectImpellerSafe(BoxDecoration d, String what) {
-      final List<BoxShadow>? shadows = d.boxShadow;
-      expect(shadows, isNotEmpty, reason: '$what has a lift (non-vacuous)');
-      for (final BoxShadow b in shadows!) {
-        expect(b.offset, Offset.zero, reason: '$what: non-offset shadow');
-        expect(b.color.a, lessThan(1.0), reason: '$what: attenuated shadow');
-      }
-    }
-
-    testWidgets('raisedPhoto tile, «+N» tile and gradient tile: every '
-        'boxShadow is Offset.zero with alpha < 1', (tester) async {
-      await tester.pumpApp(
-        Scaffold(
-          body: Column(
-            children: <Widget>[
-              PortfolioRail(
-                photos: <PortfolioPhoto>[
-                  for (int i = 0; i < 10; i++)
-                    PortfolioPhoto(id: 's$i', url: 'https://evil.test/$i.png'),
-                ],
-                tileLook: PortfolioTileLook.raisedPhoto,
-                initialVisibleCount: 8,
-              ),
-              const PortfolioTile(
-                key: Key('gradient-tile'),
-                index: 0,
-                imageUrl: 'https://evil.test/g.png',
-              ),
-            ],
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      final Finder raised = find.descendant(
-        of: find.byType(PortfolioRail),
-        matching: find.byType(AnimatedContainer),
-      );
-      expect(raised, findsWidgets);
-      for (final Element e in raised.evaluate()) {
-        expectImpellerSafe(
-          (e.widget as AnimatedContainer).decoration! as BoxDecoration,
-          'raisedPhoto tile',
-        );
-      }
-
-      final Finder showAll = find.descendant(
-        of: find.byType(PortfolioShowAllTile),
-        matching: find.byType(DecoratedBox),
-      );
-      expect(showAll, findsOneWidget);
-      expectImpellerSafe(
-        tester.widget<DecoratedBox>(showAll).decoration as BoxDecoration,
-        '«+N» tile',
-      );
-
-      expectImpellerSafe(
-        tester
-                .widget<AnimatedContainer>(
-                  find.descendant(
-                    of: find.byKey(const Key('gradient-tile')),
-                    matching: find.byType(AnimatedContainer),
-                  ),
-                )
-                .decoration!
-            as BoxDecoration,
-        'gradient tile',
-      );
     });
   });
 
@@ -1111,69 +1092,6 @@ void main() {
         isNull,
       );
       expect(debugUnwrapCoverResized(MemoryImage(kTransparentPng)), isNull);
-    });
-  });
-
-  group('PortfolioTile — press rebuilds (T2)', () {
-    /// Builds of PortfolioTile's element across one full tap (down → up).
-    Future<int> tileBuildsAcrossTap(
-      WidgetTester tester,
-      PortfolioTileLook look,
-    ) async {
-      const Key tileKey = Key('press-tile');
-      await tester.pumpApp(
-        Scaffold(
-          body: Center(
-            child: PortfolioTile(key: tileKey, index: 0, look: look),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      int builds = 0;
-      debugOnRebuildDirtyWidget = (Element e, bool builtOnce) {
-        if (e.widget is PortfolioTile) builds++;
-      };
-      try {
-        final TestGesture g = await tester.startGesture(
-          tester.getCenter(find.byKey(tileKey)),
-        );
-        // Past the tap-down deadline: onTapDown fires while held.
-        await tester.pump(kPressTimeout + const Duration(milliseconds: 1));
-        if (look == PortfolioTileLook.gradient) {
-          // The gradient look's press feedback: the lift fades to alpha 0
-          // (same non-offset geometry — never a null shadow).
-          final BoxDecoration held =
-              tester
-                      .widget<AnimatedContainer>(find.byType(AnimatedContainer))
-                      .decoration
-                  as BoxDecoration;
-          final List<BoxShadow>? shadows = held.boxShadow;
-          expect(shadows, isNotNull, reason: 'pressed → lift faded, kept');
-          expect(
-            shadows!.every((BoxShadow b) => b.color.a == 0),
-            isTrue,
-            reason: 'pressed → lift fully transparent',
-          );
-        }
-        await g.up();
-        await tester.pumpAndSettle();
-      } finally {
-        debugOnRebuildDirtyWidget = null;
-      }
-      return builds;
-    }
-
-    testWidgets('raisedPhoto: a tap does NOT rebuild the tile', (tester) async {
-      expect(
-        await tileBuildsAcrossTap(tester, PortfolioTileLook.raisedPhoto),
-        0,
-      );
-    });
-
-    testWidgets('gradient: a tap rebuilds on down and up (counter is live)', (
-      tester,
-    ) async {
-      expect(await tileBuildsAcrossTap(tester, PortfolioTileLook.gradient), 2);
     });
   });
 
@@ -1272,6 +1190,9 @@ void main() {
       expect(taps, isEmpty);
       // (The add tile is inert while u1 uploads — never the viewer either.)
 
+      // Phase 591 — [add, u1, f1] fill the first screen; swipe to the photos.
+      await tester.drag(find.byType(ListView), const Offset(-20000, 0));
+      await tester.pumpAndSettle();
       await tester.tapAt(
         tester.getBottomLeft(find.byKey(const Key('portfolio-photo-p1'))) +
             const Offset(12, -12),
@@ -1300,29 +1221,6 @@ void main() {
       expect(taps, isEmpty);
     });
 
-    testWidgets('collapsed rail: «+N» expands but never opens the viewer; a '
-        'revealed tile reports its index in the full list', (tester) async {
-      final List<int> taps = <int>[];
-      await tester.pumpApp(
-        Scaffold(
-          body: PortfolioRail(
-            photos: photosOf(4, 'c'),
-            initialVisibleCount: 2,
-            tileLook: PortfolioTileLook.raisedPhoto,
-            onPhotoTap: taps.add,
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      await tester.tap(find.byKey(PortfolioRail.showAllKey));
-      await tester.pumpAndSettle();
-      expect(taps, isEmpty);
-
-      await tester.tap(find.byKey(const Key('portfolio-photo-c3')));
-      expect(taps, <int>[3]);
-    });
-
     testWidgets('fromAsync forwards onPhotoTap to the settled list', (
       tester,
     ) async {
@@ -1340,61 +1238,628 @@ void main() {
       expect(taps, <int>[1]);
     });
 
-    testWidgets('press visuals unchanged: gradient lift still drops while '
-        'held; raisedPhoto still does NOT rebuild — and both fire onTap', (
-      tester,
-    ) async {
-      for (final PortfolioTileLook look in PortfolioTileLook.values) {
-        int tapped = 0;
-        final Key tileKey = Key('tap-tile-${look.name}');
-        await tester.pumpApp(
-          Scaffold(
-            body: Center(
-              child: PortfolioTile(
-                key: tileKey,
-                index: 0,
-                look: look,
-                onTap: () => tapped++,
+    testWidgets('press: a tappable tile fires onTap and dims while held; a '
+        'passive tile never dims', (tester) async {
+      int tapped = 0;
+      const Key tappable = Key('tap-tile');
+      await tester.pumpApp(
+        Scaffold(
+          body: Center(
+            child: PortfolioTile(
+              key: tappable,
+              index: 0,
+              onTap: () => tapped++,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final Finder scrim = find.descendant(
+        of: find.byKey(tappable),
+        matching: find.byType(AnimatedOpacity),
+      );
+      double dim() => tester.widget<AnimatedOpacity>(scrim).opacity;
+      // At rest no scrim (and so no ticker) is mounted at all.
+      expect(scrim, findsNothing);
+      final TestGesture g = await tester.startGesture(
+        tester.getCenter(find.byKey(tappable)),
+      );
+      await tester.pump(kPressTimeout + const Duration(milliseconds: 1));
+      expect(dim(), 1, reason: 'held → the dim scrim is on');
+      await g.up();
+      await tester.pumpAndSettle();
+      expect(scrim, findsNothing, reason: 'faded out → unmounted again');
+      expect(tapped, 1);
+
+      await tester.pumpApp(
+        const Scaffold(
+          body: Center(child: PortfolioTile(key: Key('passive'), index: 0)),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('passive')),
+          matching: find.byType(AnimatedOpacity),
+        ),
+        findsNothing,
+      );
+    });
+  });
+  group('PortfolioRail — Hero + horizontal reach (phase 591)', () {
+    List<PortfolioPhoto> photosOf(int n) => <PortfolioPhoto>[
+      for (int i = 0; i < n; i++)
+        PortfolioPhoto(id: 'h$i', url: 'https://media.test/$i.webp'),
+    ];
+    final File scratch = File('/nonexistent/media_upload/kept.jpg');
+    Finder heroIn(String key) => find.descendant(
+      of: find.byKey(Key(key), skipOffstage: false),
+      matching: find.byType(Hero),
+      skipOffstage: false,
+    );
+
+    testWidgets('onPhotoTap set: each photo tile carries a Hero tagged '
+        'PortfolioRail.heroTag(photo)', (tester) async {
+      final List<PortfolioPhoto> photos = photosOf(3);
+      await tester.pumpApp(
+        Scaffold(
+          body: PortfolioRail(photos: photos, onPhotoTap: (_) {}),
+        ),
+      );
+      await tester.pump();
+
+      for (final PortfolioPhoto p in photos) {
+        final Hero hero = tester.widget<Hero>(
+          heroIn('portfolio-photo-${p.id}'),
+        );
+        expect(hero.tag, PortfolioRail.heroTag(p));
+      }
+      expect(
+        PortfolioRail.heroTag(photos[0]),
+        isNot(PortfolioRail.heroTag(photos[1])),
+        reason: 'tags are per photo — a shared tag would fly the wrong tile',
+      );
+    });
+
+    testWidgets('tapping tile 2 opens the viewer at that index and the Hero '
+        'tag reaches the viewer page', (tester) async {
+      final List<PortfolioPhoto> photos = photosOf(3);
+      await tester.pumpApp(
+        Scaffold(
+          body: Builder(
+            builder: (BuildContext context) => PortfolioRail(
+              photos: photos,
+              onPhotoTap: (int i) => showPortfolioPhotoViewer(
+                context,
+                photos,
+                i,
+                heroTagOf: PortfolioRail.heroTag,
               ),
             ),
           ),
+        ),
+      );
+      await tester.pump();
+
+      await tester.tap(find.byKey(const Key('portfolio-photo-h1')));
+      // One frame into the route transition: the viewer page is mounted and
+      // carries the SAME tag as the tapped tile (the flight pairs them).
+      await tester.pump();
+      // fixed-wait-ok: deliberate mid-transition frame — the Hero flight is in progress, pumpAndSettle would skip past it
+      await tester.pump(const Duration(milliseconds: 50));
+      final Finder pageHero = find.descendant(
+        of: find.byKey(PortfolioPhotoViewer.pageKey('h1')),
+        matching: find.byType(Hero),
+        skipOffstage: false,
+      );
+      expect(pageHero, findsOneWidget);
+      expect(
+        tester.widget<Hero>(pageHero).tag,
+        PortfolioRail.heroTag(photos[1]),
+      );
+
+      await tester.pumpAndSettle();
+      expect(find.byKey(PortfolioPhotoViewer.pagerKey), findsOneWidget);
+      expect(
+        tester
+            .widget<PageView>(find.byKey(PortfolioPhotoViewer.pagerKey))
+            .controller!
+            .page,
+        1,
+        reason: 'opened at the tapped index',
+      );
+    });
+
+    // The viewer is a MaterialPageRoute: derive flight timing from the real
+    // route instead of hard-coded milliseconds.
+    Duration routeDuration(WidgetTester tester, {required bool reverse}) {
+      final ModalRoute<Object?> route = ModalRoute.of<Object?>(
+        tester.element(find.byType(PortfolioPhotoViewer, skipOffstage: false)),
+      )!;
+      return reverse
+          ? route.reverseTransitionDuration
+          : route.transitionDuration;
+    }
+
+    Duration fraction(Duration d, double f) =>
+        Duration(microseconds: (d.inMicroseconds * f).round());
+
+    // The in-flight Hero shuttle clips: strictly between 0 and 12 dp — the
+    // rail's own 12 dp tile clips under the same Overlay are excluded.
+    Iterable<ClipRRect> flyingShuttleClips(WidgetTester tester) => tester
+        .widgetList<ClipRRect>(
+          find.descendant(
+            of: find.byType(Overlay),
+            matching: find.byType(ClipRRect),
+            skipOffstage: false,
+          ),
+        )
+        .where(
+          (ClipRRect c) =>
+              c.borderRadius != BorderRadius.zero &&
+              c.borderRadius != BorderRadius.circular(VelvetRadii.snackIcon),
         );
-        await tester.pumpAndSettle();
-        int builds = 0;
-        debugOnRebuildDirtyWidget = (Element e, bool builtOnce) {
-          if (e.widget is PortfolioTile) builds++;
-        };
-        try {
-          final TestGesture g = await tester.startGesture(
-            tester.getCenter(find.byKey(tileKey)),
+
+    testWidgets('mid-flight the Hero shuttle is clipped to a radius strictly '
+        'between 0 and 12', (tester) async {
+      final List<PortfolioPhoto> photos = photosOf(3);
+      await tester.pumpApp(
+        Scaffold(
+          body: Builder(
+            builder: (BuildContext context) => PortfolioRail(
+              photos: photos,
+              onPhotoTap: (int i) => showPortfolioPhotoViewer(
+                context,
+                photos,
+                i,
+                heroTagOf: PortfolioRail.heroTag,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('portfolio-photo-h1')));
+      await tester.pump();
+      // fixed-wait-ok: deliberate mid-flight frame — pumpAndSettle would skip past the shuttle
+      await tester.pump(fraction(routeDuration(tester, reverse: false), 0.5));
+      final Iterable<ClipRRect> shuttles = flyingShuttleClips(tester);
+      expect(shuttles, isNotEmpty);
+      final double r = (shuttles.first.borderRadius as BorderRadius).topLeft.x;
+      expect(r, inInclusiveRange(0.0001, VelvetRadii.snackIcon - 0.0001));
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('the shuttle radius tracks the route direction: it shrinks '
+        'on open (12 -> 0) and grows back on close (0 -> 12)', (tester) async {
+      final List<PortfolioPhoto> photos = photosOf(3);
+      await tester.pumpApp(
+        Scaffold(
+          body: Builder(
+            builder: (BuildContext context) => PortfolioRail(
+              photos: photos,
+              onPhotoTap: (int i) => showPortfolioPhotoViewer(
+                context,
+                photos,
+                i,
+                heroTagOf: PortfolioRail.heroTag,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      double shuttleRadius() {
+        final Iterable<ClipRRect> flying = flyingShuttleClips(tester);
+        expect(flying, isNotEmpty, reason: 'a shuttle is mid-flight');
+        return (flying.first.borderRadius as BorderRadius).topLeft.x;
+      }
+
+      await tester.tap(find.byKey(const Key('portfolio-photo-h1')));
+      await tester.pump();
+      // fixed-wait-ok: deliberate mid-flight frames — pumpAndSettle would skip past the shuttle
+      final Duration open = routeDuration(tester, reverse: false);
+      await tester.pump(fraction(open, 0.2));
+      final double openEarly = shuttleRadius();
+      // fixed-wait-ok: deliberate mid-flight frames — pumpAndSettle would skip past the shuttle
+      await tester.pump(fraction(open, 0.35));
+      final double openLate = shuttleRadius();
+      expect(openLate, lessThan(openEarly), reason: 'squares off on open');
+
+      await tester.pumpAndSettle();
+      final Duration close = routeDuration(tester, reverse: true);
+      await tester.tap(find.byKey(PortfolioPhotoViewer.closeKey));
+      await tester.pump();
+      // fixed-wait-ok: deliberate mid-flight frames — pumpAndSettle would skip past the shuttle
+      await tester.pump(fraction(close, 0.2));
+      final double closeEarly = shuttleRadius();
+      // fixed-wait-ok: deliberate mid-flight frames — pumpAndSettle would skip past the shuttle
+      await tester.pump(fraction(close, 0.35));
+      final double closeLate = shuttleRadius();
+      expect(
+        closeLate,
+        greaterThan(closeEarly),
+        reason: 'rounds back on close',
+      );
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('once the flight completes the shuttle subtree holds no '
+        'active clip (no clip layer at radius 0)', (tester) async {
+      final List<PortfolioPhoto> photos = photosOf(3);
+      await tester.pumpApp(
+        Scaffold(
+          body: Builder(
+            builder: (BuildContext context) => PortfolioRail(
+              photos: photos,
+              onPhotoTap: (int i) => showPortfolioPhotoViewer(
+                context,
+                photos,
+                i,
+                heroTagOf: PortfolioRail.heroTag,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      Iterable<ClipRRect> activeShuttleClips() => tester
+          .widgetList<ClipRRect>(
+            find.descendant(
+              of: find.byType(Overlay),
+              matching: find.byType(ClipRRect),
+              skipOffstage: false,
+            ),
+          )
+          .where(
+            (ClipRRect c) =>
+                c.borderRadius == BorderRadius.zero &&
+                c.clipBehavior != Clip.none,
           );
-          await tester.pump(kPressTimeout + const Duration(milliseconds: 1));
-          if (look == PortfolioTileLook.gradient) {
-            final BoxDecoration held =
-                tester
-                        .widget<AnimatedContainer>(
-                          find.byType(AnimatedContainer),
-                        )
-                        .decoration
-                    as BoxDecoration;
-            expect(
-              held.boxShadow!.every((BoxShadow b) => b.color.a == 0),
-              isTrue,
-              reason: 'pressed → lift faded to transparent',
-            );
-          }
-          await g.up();
-          await tester.pumpAndSettle();
-        } finally {
-          debugOnRebuildDirtyWidget = null;
-        }
-        expect(tapped, 1, reason: look.name);
+
+      await tester.tap(find.byKey(const Key('portfolio-photo-h1')));
+      await tester.pump();
+      final Duration open = routeDuration(tester, reverse: false);
+      // fixed-wait-ok: deliberate frames at the end of the flight — pumpAndSettle would remove the shuttle
+      await tester.pump(fraction(open, 0.95));
+      expect(
+        flyingShuttleClips(tester),
+        isNotEmpty,
+        reason: 'the shuttle is still flying (and clipped) just before the end',
+      );
+      // fixed-wait-ok: deliberate final frame of the flight
+      await tester.pump(fraction(open, 0.05));
+      expect(
+        activeShuttleClips(),
+        isEmpty,
+        reason: 'radius 0 -> no clip layer over the screen-sized rect',
+      );
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('pending and failed tiles: the progress / retry veil sits '
+        'INSIDE the tile clip, so it follows the 12 dp corners', (
+      tester,
+    ) async {
+      await tester.pumpApp(
+        Scaffold(
+          body: PortfolioRail(
+            photos: photosOf(1),
+            pending: <PendingPortfolioUpload>[
+              PendingPortfolioUpload(id: 'u1', file: scratch, progress: 0.4),
+              PendingPortfolioUpload(
+                id: 'f1',
+                file: scratch,
+                failure: const UploadNetworkFailure(),
+              ),
+            ],
+            onRetryPending: (_) {},
+            onDiscardPending: (_) {},
+          ),
+        ),
+        width: 800,
+      );
+      await tester.pump();
+
+      for (final (String key, Type veil) in <(String, Type)>[
+        ('portfolio-pending-u1', UploadProgressOverlay),
+        ('portfolio-pending-f1', UploadFailedOverlay),
+      ]) {
+        final Finder clip = find.descendant(
+          of: find.byKey(Key(key)),
+          matching: find.byType(ClipRRect),
+        );
+        expect(clip, findsOneWidget, reason: '$key has one tile clip');
         expect(
-          builds,
-          look == PortfolioTileLook.raisedPhoto ? 0 : 2,
-          reason: look.name,
+          tester.widget<ClipRRect>(clip).borderRadius,
+          BorderRadius.circular(VelvetRadii.snackIcon),
+        );
+        expect(
+          find.descendant(of: clip, matching: find.byType(veil)),
+          findsOneWidget,
+          reason: '$key veil is clipped',
+        );
+        expect(
+          find.ancestor(
+            of: find.descendant(
+              of: find.byKey(Key(key)),
+              matching: find.byType(veil),
+            ),
+            matching: find.byType(ClipRRect),
+          ),
+          findsOneWidget,
+          reason: '$key veil sits under exactly the tile clip',
         );
       }
+    });
+
+    testWidgets('onPhotoTap null: the photo tiles have NO Hero (nothing opens '
+        'a viewer to fly into)', (tester) async {
+      await tester.pumpApp(Scaffold(body: PortfolioRail(photos: photosOf(3))));
+      await tester.pump();
+
+      expect(find.byType(Hero, skipOffstage: false), findsNothing);
+    });
+
+    testWidgets('add tile and pending/failed tiles never carry a Hero; only '
+        'the stored photo does', (tester) async {
+      await tester.pumpApp(
+        Scaffold(
+          body: PortfolioRail(
+            photos: photosOf(1),
+            onAdd: () {},
+            pending: <PendingPortfolioUpload>[
+              PendingPortfolioUpload(id: 'u1', file: scratch, progress: 0.4),
+              PendingPortfolioUpload(
+                id: 'f1',
+                file: scratch,
+                failure: const UploadNetworkFailure(),
+              ),
+            ],
+            onRetryPending: (_) {},
+            onDiscardPending: (_) {},
+            onDelete: (_) {},
+            onPhotoTap: (_) {},
+          ),
+        ),
+        width: 800,
+      );
+      await tester.pump();
+      await tester.drag(find.byType(ListView), const Offset(-20000, 0));
+      await tester.pumpAndSettle();
+
+      expect(heroIn('portfolio-add-tile'), findsNothing);
+      expect(heroIn('portfolio-pending-u1'), findsNothing);
+      expect(heroIn('portfolio-pending-f1'), findsNothing);
+      expect(heroIn('portfolio-photo-h0'), findsOneWidget);
+      expect(find.byType(Hero, skipOffstage: false), findsOneWidget);
+    });
+
+    testWidgets('the row scrolls horizontally: a tile far off-screen is not '
+        'built until dragged into view, then a tap reports ITS index', (
+      tester,
+    ) async {
+      final List<int> taps = <int>[];
+      await tester.pumpApp(
+        Scaffold(
+          body: PortfolioRail(photos: photosOf(12), onPhotoTap: taps.add),
+        ),
+        width: 360,
+      );
+      await tester.pump();
+
+      final Finder far = find.byKey(const Key('portfolio-photo-h11'));
+      expect(far, findsNothing, reason: 'lazy: tile 12 is not built yet');
+      expect(
+        tester.widget<ListView>(find.byType(ListView)).scrollDirection,
+        Axis.horizontal,
+      );
+
+      await tester.dragUntilVisible(
+        far,
+        find.byType(ListView),
+        const Offset(-120, 0),
+      );
+      await tester.pumpAndSettle();
+      final Rect r = tester.getRect(far);
+      expect(r.right, lessThanOrEqualTo(360.01), reason: 'on screen');
+
+      await tester.tap(far);
+      expect(taps, <int>[11]);
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // Phase 619 (MED-55) — a failed tile load is not cached; the tile reloads
+  // once after 2 s, with no tap.
+  // -------------------------------------------------------------------------
+  group('PortfolioRail — failed tile load reloads once (phase 619)', () {
+    const String host = 'pub-abc.r2.dev';
+    late Map<String, int> fetches;
+
+    setUp(() {
+      fetches = <String, int>{};
+      debugResetRemoteImageRetried();
+      MediaConfig.debugAllowedHosts = <String>{host};
+      PaintingBinding.instance.imageCache.clear();
+    });
+    tearDown(() {
+      debugMediaCacheManager = null;
+      MediaConfig.debugAllowedHosts = null;
+      PaintingBinding.instance.imageCache.clear();
+    });
+
+    List<PortfolioPhoto> photosOf(int n) => <PortfolioPhoto>[
+      for (int i = 0; i < n; i++)
+        PortfolioPhoto(id: 'r$i', url: 'https://$host/r$i.png'),
+    ];
+
+    Future<void> settle(WidgetTester tester) async {
+      // Real async for the codec / fetch, fake time for the 2 s retry timer.
+      for (int i = 0; i < 3; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)),
+        );
+        // fixed-wait-ok: fake clock drives the 2 s reload Timer
+        await tester.pump(const Duration(seconds: 1));
+      }
+    }
+
+    testWidgets('30 photos, the FIRST fetch of every URL fails: after the '
+        '2 s reload every tile paints, no glyph, no tap', (tester) async {
+      debugMediaCacheManager = FakeMediaCacheManager((String url) {
+        final int n = fetches[url] = (fetches[url] ?? 0) + 1;
+        return n == 1 ? mediaFetchError(url) : mediaLoaded(url);
+      });
+      await tester.pumpApp(
+        Scaffold(body: PortfolioRail(photos: photosOf(kPortfolioMaxPhotos))),
+      );
+      final double page = tester.getSize(find.byType(ListView)).width;
+      for (int step = 0; step <= 10; step++) {
+        await settle(tester);
+        expect(
+          find.byIcon(Icons.photo_outlined),
+          findsNothing,
+          reason: 'step $step: a visible tile is stuck on the glyph',
+        );
+        await tester.drag(find.byType(ListView), Offset(-page, 0));
+        await tester.pump();
+      }
+      // Every URL was fetched, and a failed one exactly twice at most.
+      expect(fetches.length, kPortfolioMaxPhotos);
+      expect(fetches.values.every((int n) => n >= 2), isTrue);
+    });
+
+    testWidgets('a tile whose SECOND fetch also fails keeps the glyph (one '
+        'reload only)', (tester) async {
+      debugMediaCacheManager = FakeMediaCacheManager((String url) {
+        fetches[url] = (fetches[url] ?? 0) + 1;
+        return mediaFetchError(url);
+      });
+      await tester.pumpApp(Scaffold(body: PortfolioRail(photos: photosOf(1))));
+      await settle(tester);
+      await settle(tester);
+      expect(find.byIcon(Icons.photo_outlined), findsOneWidget);
+      expect(fetches.values.single, 2, reason: 'first + ONE reload');
+    });
+
+    testWidgets('RemoteImage without autoRetry: one failure -> fallback, no '
+        'reload (every other caller unchanged)', (tester) async {
+      debugMediaCacheManager = FakeMediaCacheManager((String url) {
+        fetches[url] = (fetches[url] ?? 0) + 1;
+        return mediaFetchError(url);
+      });
+      const Key fb = Key('rt-fallback');
+      await tester.pumpApp(
+        const Center(
+          child: RemoteImage(
+            url: 'https://$host/x.png',
+            width: 72,
+            height: 72,
+            borderRadius: BorderRadius.zero,
+            fallback: SizedBox(key: fb, width: 72, height: 72),
+          ),
+        ),
+      );
+      await settle(tester);
+      await settle(tester);
+      expect(find.byKey(fb), findsOneWidget);
+      expect(fetches.values.single, 1);
+    });
+
+    testWidgets('a failing URL that is unmounted and remounted is retried '
+        'only ONCE overall (per-URL record, not per mount)', (tester) async {
+      debugMediaCacheManager = FakeMediaCacheManager((String url) {
+        fetches[url] = (fetches[url] ?? 0) + 1;
+        return mediaFetchError(url);
+      });
+      const String url = 'https://$host/remount.png';
+      const Widget image = Center(
+        child: RemoteImage(
+          url: url,
+          width: 72,
+          height: 72,
+          borderRadius: BorderRadius.zero,
+          autoRetry: true,
+          fallback: SizedBox(width: 72, height: 72),
+        ),
+      );
+      await tester.pumpApp(image);
+      await settle(tester);
+      await settle(tester);
+      expect(fetches[url], 2, reason: 'first fetch + one retry');
+      expect(debugRemoteImageWasRetried(url), isTrue);
+
+      await tester.pumpApp(const SizedBox.shrink());
+      await tester.pumpApp(image);
+      await settle(tester);
+      await settle(tester);
+      expect(fetches[url], 3, reason: 'remount fetches once, no 2nd retry');
+    });
+
+    testWidgets('a URL that paints after its retry is forgotten (a later '
+        'failure may retry again)', (tester) async {
+      debugMediaCacheManager = FakeMediaCacheManager((String url) {
+        final int n = fetches[url] = (fetches[url] ?? 0) + 1;
+        return n == 1 ? mediaFetchError(url) : mediaLoaded(url);
+      });
+      const String url = 'https://$host/forgot.png';
+      await tester.pumpApp(
+        const Center(
+          child: RemoteImage(
+            url: url,
+            width: 72,
+            height: 72,
+            borderRadius: BorderRadius.zero,
+            autoRetry: true,
+            fallback: SizedBox(width: 72, height: 72),
+          ),
+        ),
+      );
+      await settle(tester);
+      await settle(tester);
+      expect(fetches[url], 2);
+      expect(debugRemoteImageWasRetried(url), isFalse);
+    });
+
+    testWidgets('the retried-URL record is capped: the OLDEST URL is dropped '
+        'once the cap is exceeded, the newest stay', (tester) async {
+      debugMediaCacheManager = FakeMediaCacheManager((String url) {
+        fetches[url] = (fetches[url] ?? 0) + 1;
+        return mediaFetchError(url);
+      });
+      const int total = kRemoteImageRetriedCap + 1;
+      String urlOf(int i) => 'https://$host/lru$i.png';
+      await tester.pumpApp(
+        SingleChildScrollView(
+          child: Column(
+            children: <Widget>[
+              for (int i = 0; i < total; i++)
+                RemoteImage(
+                  key: ValueKey<int>(i),
+                  url: urlOf(i),
+                  width: 4,
+                  height: 4,
+                  borderRadius: BorderRadius.zero,
+                  autoRetry: true,
+                  fallback: const SizedBox(width: 4, height: 4),
+                ),
+            ],
+          ),
+        ),
+      );
+      await settle(tester);
+      await settle(tester);
+
+      // Which URL is oldest depends on the order the failures land, so pin
+      // the bound itself: exactly the cap is remembered, exactly one dropped.
+      final int remembered = <int>[
+        for (int i = 0; i < total; i++)
+          if (debugRemoteImageWasRetried(urlOf(i))) i,
+      ].length;
+      expect(remembered, kRemoteImageRetriedCap);
     });
   });
 }

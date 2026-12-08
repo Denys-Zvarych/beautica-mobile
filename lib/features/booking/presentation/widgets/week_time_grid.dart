@@ -34,6 +34,7 @@ import 'package:beautica_mobile/shared/formatters/booking_date_labels.dart'
     show formatSlotTime;
 
 import '../../domain/booking.dart';
+import '../../domain/time_block.dart';
 import '../../domain/week_day_model.dart';
 import 'bookings_day_rail.dart' show weekdayShortLabels;
 import 'day_snap_scroll_physics.dart';
@@ -66,6 +67,7 @@ class WeekTimeGrid extends StatefulWidget {
     this.onTapEmpty,
     this.nowListenable,
     this.topMinute,
+    this.onNoteTap,
     super.key,
   }) : assert(
          visibleColumns == 1 || visibleColumns == 3,
@@ -142,6 +144,11 @@ class WeekTimeGrid extends StatefulWidget {
   /// written.
   final ValueNotifier<double?>? topMinute;
 
+  /// Phase 612 — a tap on a calendar-note band (the days' `notes`). The bands
+  /// are drawn whenever the days carry notes; `null` (the default) just makes
+  /// them inert.
+  final ValueChanged<TimeBlock>? onNoteTap;
+
   /// Pager key — tests drag / fling it.
   static const Key pagerKey = Key('week-grid-pager');
 
@@ -175,6 +182,10 @@ class WeekTimeGrid extends StatefulWidget {
   /// Column [i]'s «Перерва» label of the break starting at [startMinute].
   static Key breakLabelKey(int i, int startMinute) =>
       Key('week-grid-break-$i-$startMinute');
+
+  /// Column [i]'s calendar-note band for note [id] (phase 612).
+  static Key noteKey(int i, String id) =>
+      ValueKey<String>('week-grid-note-$i-$id');
 
   /// Column [i]'s free declared-time marker at [minute] («3 дні»).
   static Key freeMarkerKey(int i, int minute) =>
@@ -688,6 +699,7 @@ class _WeekTimeGridState extends State<WeekTimeGrid> {
                                 exactHeight: exact,
                                 onBookingTap: widget.onBookingTap,
                                 onTapEmpty: widget.onTapEmpty,
+                                onNoteTap: widget.onNoteTap,
                               );
                               final Animation<double>? a = widget.entrance;
                               if (!animate || a == null) return column;
@@ -996,10 +1008,14 @@ class _DayColumn extends StatelessWidget {
     required this.exactHeight,
     required this.onBookingTap,
     this.onTapEmpty,
+    this.onNoteTap,
     this.nowListenable,
     this.verticalMetrics,
     super.key,
   });
+
+  /// See [WeekTimeGrid.onNoteTap].
+  final ValueChanged<TimeBlock>? onNoteTap;
 
   /// 0 = Monday — keys only.
   final int index;
@@ -1065,7 +1081,7 @@ class _DayColumn extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final double scale = MediaQuery.textScalerOf(context).scale(1);
-    final double labelH = _BandLabel.heightOf(context);
+    final double labelH = BandLabel.heightOf(context);
     final AppLocalizations l10n = AppLocalizations.of(context);
     final int? Function(DateTime)? lineAt = nowMinuteOf;
     final ValueListenable<DateTime>? liveNow = lineAt == null
@@ -1096,6 +1112,10 @@ class _DayColumn extends StatelessWidget {
                     hourHeight: hourHeight,
                     isToday: isToday,
                     topPad: WeekTimeGrid.topPad,
+                    notes: <MinuteRange>[
+                      for (final TimeBlockSpan n in model.notes)
+                        (start: n.startMinute, end: n.endMinute),
+                    ],
                   ),
                 ),
               ),
@@ -1112,6 +1132,11 @@ class _DayColumn extends StatelessWidget {
                       onEmpty(model.day, _minuteAt(d.localPosition.dy)),
                 ),
               ),
+            // Phase 612 — calendar notes: the painter shades them; these are
+            // the tap target + the description pill, clipped to the shown
+            // hours. Under the cards (a booking card still wins its own tap).
+            for (final TimeBlockSpan n in model.notes)
+              ..._noteBand(context, l10n, n, labelH),
             if (dayOff)
               _PinnedDayOffLabel(
                 key: WeekTimeGrid.dayOffLabelKey(index),
@@ -1132,7 +1157,7 @@ class _DayColumn extends StatelessWidget {
                     right: 0,
                     child: IgnorePointer(
                       child: Center(
-                        child: _BandLabel(l10n.masterWeekBreakLabel),
+                        child: BandLabel(l10n.masterWeekBreakLabel),
                       ),
                     ),
                   ),
@@ -1187,6 +1212,57 @@ class _DayColumn extends StatelessWidget {
         );
       },
     );
+  }
+
+  /// The tap target and description pill of one calendar note, clipped to the
+  /// shown window (never widens it). Empty when the note lies wholly outside.
+  List<Widget> _noteBand(
+    BuildContext context,
+    AppLocalizations l10n,
+    TimeBlockSpan n,
+    double labelH,
+  ) {
+    final List<MinuteRange> clipped = clipNotesToWindow(
+      <MinuteRange>[(start: n.startMinute, end: n.endMinute)],
+      firstHour * 60,
+      lastHour * 60,
+    );
+    if (clipped.isEmpty) return const <Widget>[];
+    final MinuteRange r = clipped.first;
+    final double top = _y(r.start);
+    final double height = _y(r.end) - top;
+    final String description = n.block.description;
+    final ValueChanged<TimeBlock>? onTap = onNoteTap;
+    return <Widget>[
+      Positioned(
+        key: WeekTimeGrid.noteKey(index, n.block.id),
+        top: top,
+        left: 0,
+        right: 0,
+        height: height,
+        child: Semantics(
+          button: onTap != null,
+          label: l10n.timeBlockBandSemantics(
+            description,
+            _shortClock(r.start),
+            _shortClock(r.end),
+          ),
+          excludeSemantics: true,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: onTap == null ? null : () => onTap(n.block),
+            child: height >= labelH + _labelClearance
+                ? Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: VelvetSpacing.xs,
+                    ),
+                    child: Center(child: BandLabel(description)),
+                  )
+                : const SizedBox.expand(),
+          ),
+        ),
+      ),
+    ];
   }
 
   /// Today's now-line at minute [nowAt]; `null` draws nothing.
@@ -1329,7 +1405,7 @@ class _PinnedDayOffLabel extends StatelessWidget {
           // re-composites the pill, never re-records it.
           child: Align(
             alignment: Alignment.topCenter,
-            child: RepaintBoundary(child: _BandLabel(text)),
+            child: RepaintBoundary(child: BandLabel(text)),
           ),
         ),
       ),
@@ -1339,8 +1415,10 @@ class _PinnedDayOffLabel extends StatelessWidget {
 
 /// «Вихідний» / «Перерва» — a small base-tone pill so the word stays legible
 /// over the hatch.
-class _BandLabel extends StatelessWidget {
-  const _BandLabel(this.text);
+/// The small pill carrying a band's text (promoted from private so the salon
+/// board's note bands reuse it).
+class BandLabel extends StatelessWidget {
+  const BandLabel(this.text, {super.key});
 
   final String text;
 

@@ -34,7 +34,6 @@ import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:integration_test/integration_test.dart';
 
 import '../test/helpers/fakes/fake_secure_storage.dart';
 import 'support/app_harness.dart';
@@ -47,7 +46,7 @@ const String _salonPath = '/api/v1/salons/$_salonId/portfolio';
 const String _masterWritePath = '/api/v1/media/portfolio';
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  ensureE2eBinding();
 
   late Directory scratch;
   late FakeBackend fb;
@@ -125,7 +124,8 @@ void main() {
   });
 
   test('409 PORTFOLIO_LIMIT_REACHED surfaces as PortfolioLimitReachedFailure; '
-      'the stored list is unchanged and the failed upload is kept', () async {
+      'the stored list is unchanged and the failed tile is discarded '
+      '(MED-E05)', () async {
     await signInOwner();
     fb.ownerSalonPortfolioRows.add(fb.portfolioRow('SALON', _salonId));
     expect(await storedIds(_salon), <String>['pf-1']);
@@ -135,10 +135,7 @@ void main() {
 
     expect(failureOf(r), isA<PortfolioLimitReachedFailure>());
     expect(fb.portfolioUploadUris, hasLength(1));
-    expect(
-      container.read(portfolioEditControllerProvider(_salon)).single.failure,
-      isA<PortfolioLimitReachedFailure>(),
-    );
+    expect(container.read(portfolioEditControllerProvider(_salon)), isEmpty);
     expect(await storedIds(_salon), <String>['pf-1']);
   });
 

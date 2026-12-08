@@ -915,6 +915,9 @@ exec "\$@"
     group('phase 576 D5 IT_EVENTS_KEEP', () {
       String keepPath() =>
           p.join(w.path, 'it-diag', 'attempt-2', 'events.json');
+      // `TIMED OUT after Ns` is a $SECONDS delta; it flips across a second.
+      String noElapsed(Object? out) =>
+          '$out'.replaceAll(RegExp(r'after \d+s \(bound'), 'after <N>s (bound');
       Set<Object?> typesOf(File f) => {
         for (final l in const LineSplitter().convert(f.readAsStringSync()))
           (jsonDecode(l) as Map<String, Object?>)['type'],
@@ -948,7 +951,7 @@ exec "\$@"
           File(out).writeAsStringSync('');
           final r = run(events, rc: rc, env: {'IT_EVENTS_KEEP': keepPath()});
           expect(r.exitCode, want, reason: text(r));
-          expect(r.stdout, base.stdout);
+          expect(noElapsed(r.stdout), noElapsed(base.stdout));
           final kept = File(keepPath());
           expect(kept.existsSync(), isTrue, reason: text(r));
           expect(typesOf(kept), {'group', 'testStart', 'testDone'});
@@ -1193,7 +1196,7 @@ exec "$jq" "\$@"
     });
 
     test('REAL tree: 8 shards cover all_tests.dart exactly once, each '
-        'within one heaviest flow of the mean', () {
+        'balanced (seconds when timed, else count)', () {
       final repoRoot = p.normalize(
         p.join(Directory.current.path, '..', '..', '..'),
       );
@@ -1209,11 +1212,20 @@ exec "$jq" "\$@"
       };
       final seen = <String>[];
       final tests = <int>[];
+      List<int>? seconds;
       for (var k = 1; k <= 8; k++) {
         final o = p.join(r.path, 'real$k.dart');
         final g = _gen(['--shard', '$k/8', '--repo', repoRoot, '--out', o]);
         expect(g.exitCode, 0, reason: '${g.stdout}${g.stderr}');
         final src = File(o).readAsStringSync();
+        // Timed tree: the generator logs every shard's predicted seconds.
+        final sec = RegExp(
+          r'seconds per shard: ([\d ]+)$',
+          multiLine: true,
+        ).firstMatch('${g.stderr}');
+        if (sec != null) {
+          seconds = sec.group(1)!.trim().split(' ').map(int.parse).toList();
+        }
         seen.addAll(
           RegExp(
             r"^import '([a-z0-9_]+)_test\.dart'",
@@ -1232,7 +1244,28 @@ exec "$jq" "\$@"
       expect(seen.length, want.length, reason: 'no flow in two shards');
       expect(seen.toSet(), want);
       tests.sort();
-      expect(tests.last - tests.first, lessThanOrEqualTo(10), reason: '$tests');
+      if (File(
+        p.join(repoRoot, 'tool', 'ci', 'affected_tests', 'it_timings.json'),
+      ).existsSync()) {
+        // Phase 592: committed timings => shards balance by SECONDS, so the
+        // testWidgets counts are intentionally uneven. Same <= 240 s spread
+        // as gen_integration_entry_test.dart 'offline replay'.
+        expect(seconds, isNotNull, reason: 'timed tree must log seconds');
+        expect(seconds!.length, 8);
+        final sorted = [...seconds]..sort();
+        expect(
+          sorted.last - sorted.first,
+          lessThanOrEqualTo(240),
+          reason: 'seconds per shard: $seconds',
+        );
+      } else {
+        // No timings: the count partition (within one heaviest flow).
+        expect(
+          tests.last - tests.first,
+          lessThanOrEqualTo(10),
+          reason: '$tests',
+        );
+      }
       expect(tests.reduce((a, b) => a + b), greaterThan(400));
       // mobile-perf cycle 2 P1: the selected cap is at most ONE shard (above
       // it the 8 parallel shards finish sooner than one serial run).
@@ -1525,6 +1558,116 @@ exec "$jq" "\$@"
       expect(go(['nope']).exitCode, 2);
       expect(go([]).exitCode, 2);
     });
+  });
+  // Phase 603 WP6: the host tier runner + the parity scripts' own self-test.
+  group('603 WP6 run_host_flow.sh / parity scripts', () {
+    final runner = p.join(ci, 'run_host_flow.sh');
+    final haveHost = File(runner).existsSync();
+    late Directory w;
+    setUp(() => w = Directory.systemTemp.createTempSync('host_flow_'));
+    tearDown(() => w.deleteSync(recursive: true));
+
+    String events() => [
+      '{"type":"group","group":{"id":1,"parentID":null,"name":"","testCount":0},"time":1}',
+      '{"type":"group","group":{"id":2,"parentID":1,"name":"a_flow","testCount":1},"time":2}',
+      '{"type":"testStart","test":{"id":1,"groupIDs":[1,2],"name":"t"},"time":3}',
+      '{"type":"testDone","testID":1,"result":"success","hidden":false,"time":9}',
+      '{"type":"group","group":{"id":3,"parentID":1,"name":"b_flow","testCount":1},"time":2}',
+      '{"type":"testStart","test":{"id":2,"groupIDs":[1,3],"name":"t"},"time":10}',
+    ].join('\n');
+
+    ProcessResult host({
+      required String body,
+      Map<String, String> env = const {},
+    }) {
+      final bin = p.join(w.path, 'flutter');
+      _exe(bin, '#!/bin/bash\n$body\n');
+      File(p.join(w.path, 'entry.dart')).writeAsStringSync(
+        "void main() {\n  group('a_flow', a.main);\n  group('b_flow', b.main);\n  group('c_flow', c.main);\n}\n",
+      );
+      File(p.join(w.path, 'ev.json')).writeAsStringSync(events());
+      return Process.runSync(
+        'bash',
+        [
+          runner,
+          '--entry',
+          p.join(w.path, 'entry.dart'),
+          '--out',
+          p.join(w.path, 'out'),
+          '--shard',
+          '2',
+        ],
+        environment: {'FLUTTER': bin, ...env},
+      );
+    }
+
+    List<Map<String, Object?>> files() => [
+      for (final f
+          in (jsonDecode(
+                    File(
+                      p.join(w.path, 'out', 'verdict.json'),
+                    ).readAsStringSync(),
+                  )
+                  as Map<String, Object?>)['files']
+              as List)
+        f as Map<String, Object?>,
+    ];
+
+    test('--entry: plain flutter test (no -d) with the fake define, the stream '
+        'becomes a verdict file; a started-never-finished flow is fail (hang), '
+        'a listed flow absent from the stream is fail (not run); exit 1', () {
+      final r = host(
+        body: r'''echo "$@" > "$(dirname "$0")/args"
+dest=""
+for a in "$@"; do case "$a" in --file-reporter=json:*) dest="${a#--file-reporter=json:}" ;; esac; done
+cp "$(dirname "$0")/ev.json" "$dest"
+exit 1''',
+      );
+      expect(r.exitCode, 1, reason: '${r.stdout}${r.stderr}');
+      final args = File(p.join(w.path, 'args')).readAsStringSync();
+      expect(args, contains('test '));
+      expect(args, contains('--dart-define=E2E_BINDING=fake'));
+      expect(args, isNot(contains(' -d ')));
+      final got = {
+        for (final f in files()) f['file']: '${f['verdict']} ${f['detail']}',
+      };
+      expect(got, {
+        'a_flow_test.dart': 'pass ',
+        'b_flow_test.dart': 'fail hang',
+        'c_flow_test.dart': 'fail not run',
+      });
+    }, skip: haveHost ? false : 'run_host_flow.sh not found');
+
+    test('--entry: a shard past HOST_SHARD_TIMEOUT is killed, reported, and '
+        'every file is fail (not run), never a skip', () {
+      final r = host(body: 'exec sleep 30', env: {'HOST_SHARD_TIMEOUT': '1'});
+      expect(r.exitCode, 1, reason: '${r.stdout}${r.stderr}');
+      expect('${r.stdout}', contains('TIMED OUT'));
+      expect(files().map((f) => '${f['verdict']} ${f['detail']}').toSet(), {
+        'fail not run',
+      });
+    }, skip: haveHost ? false : 'run_host_flow.sh not found');
+
+    test(
+      'scripts/test/parity_report_test.sh (verdicts, ledger, report) passes',
+      () {
+        final t = p.join(
+          ci,
+          '..',
+          '..',
+          'scripts',
+          'test',
+          'parity_report_test.sh',
+        );
+        final r = Process.runSync('bash', [t]);
+        expect(
+          '${r.stdout}',
+          contains('SELF-TEST OK: parity_report_test.sh'),
+          reason: '${r.stdout}${r.stderr}',
+        );
+      },
+      skip: haveHost ? false : 'run_host_flow.sh not found',
+    );
   });
 }
 

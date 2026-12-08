@@ -169,6 +169,8 @@ import '../application/booked_days_notifier.dart';
 import '../application/bookings_day_notifier.dart';
 import '../application/bookings_week_notifier.dart';
 import '../application/master_bookings_view_mode.dart';
+import '../application/bookings_capability.dart';
+import '../application/time_blocks_week_notifier.dart';
 import 'package:beautica_mobile/features/services/data/master_service_catalog_provider.dart';
 import 'package:beautica_mobile/features/services/domain/master_service.dart';
 import 'package:beautica_mobile/features/schedule/application/own_schedule_scope.dart';
@@ -184,7 +186,11 @@ import '../domain/bookings_day_query.dart';
 import '../domain/bookings_day_state.dart';
 import '../domain/bookings_week_query.dart';
 import '../domain/bookings_week_state.dart';
+import '../domain/time_block.dart';
 import '../domain/week_day_model.dart';
+import 'widgets/booking_add_chooser.dart';
+import 'widgets/bookings_add_button.dart';
+import 'widgets/time_block_sheet.dart';
 import 'widgets/bookings_day_rail.dart';
 import 'widgets/bookings_filter_sheet.dart';
 import 'widgets/bookings_month_calendar_panel.dart';
@@ -215,6 +221,7 @@ enum BookingsLayout {
 typedef _WeekModel = ({
   BookingsWeekState week,
   List<EffectiveDay>? schedule,
+  List<TimeBlock>? blocks,
   List<WeekDayModel> days,
   List<int> counts,
   List<bool> dayOff,
@@ -712,7 +719,12 @@ class BookingsDiscoveryView extends ConsumerStatefulWidget {
 }
 
 class _BookingsDiscoveryViewState extends ConsumerState<BookingsDiscoveryView>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
+  /// SCH-80 — min gap between two resume refreshes.
+  static const Duration _kResumeRefreshThrottle = Duration(seconds: 30);
+
+  DateTime? _lastResumePull;
+
   /// The single source of truth for the selected day. Always set — there is
   /// no «Всі» / null-day state (Phase 7.11).
   late DateTime _day;
@@ -1037,10 +1049,12 @@ class _BookingsDiscoveryViewState extends ConsumerState<BookingsDiscoveryView>
       initialPage: railWeekIndex(_railFirstWeekStart, _day),
     );
     _screenProtection = ref.read(screenProtectionProvider)..acquire();
+    WidgetsBinding.instance.addObserver(this);
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _dayDebounce?.cancel();
     _screenProtection.release();
     _railController.dispose();
@@ -1870,12 +1884,14 @@ class _BookingsDiscoveryViewState extends ConsumerState<BookingsDiscoveryView>
   /// gates depend on it).
   _WeekModel _weekModelFor(
     BookingsWeekState week,
-    List<EffectiveDay>? schedule,
-  ) {
+    List<EffectiveDay>? schedule, [
+    List<TimeBlock>? blocks,
+  ]) {
     final _WeekModel? cached = _weekMemo;
     if (cached != null &&
         identical(cached.week, week) &&
-        identical(cached.schedule, schedule)) {
+        identical(cached.schedule, schedule) &&
+        identical(cached.blocks, blocks)) {
       return cached;
     }
     final List<WeekDayModel> days = buildWeekDays(
@@ -1884,10 +1900,12 @@ class _BookingsDiscoveryViewState extends ConsumerState<BookingsDiscoveryView>
         for (final EffectiveDay d in schedule ?? const <EffectiveDay>[])
           dateOnly(d.date): d,
       },
+      timeBlocks: blocks ?? const <TimeBlock>[],
     );
     final _WeekModel model = (
       week: week,
       schedule: schedule,
+      blocks: blocks,
       days: days,
       counts: weekStripCounts(days),
       dayOff: weekStripDayOff(days),
@@ -1920,7 +1938,7 @@ class _BookingsDiscoveryViewState extends ConsumerState<BookingsDiscoveryView>
         final List<EffectiveDay>? schedule = _watchWeekSchedule(ref)?.value;
         final _WeekModel? model = week == null
             ? null
-            : _weekModelFor(week, schedule);
+            : _weekModelFor(week, schedule, _watchWeekNotes(ref));
         return ColoredBox(
           color: BrandColors.base,
           child: Column(
@@ -1972,6 +1990,236 @@ class _BookingsDiscoveryViewState extends ConsumerState<BookingsDiscoveryView>
           ),
         );
       },
+    );
+  }
+
+  /// Phase 612 — the master whose calendar notes this week view shows: the
+  /// host's [BookingsDiscoveryView.scheduleScope] or the caller's own. `null`
+  /// when notes do not apply (no schedule window, the viewer may not read
+  /// notes, or the master id is not resolved yet).
+  String? _notesMasterId(WidgetRef ref) {
+    if (!widget.useScheduleWindow || widget.layout != BookingsLayout.week) {
+      return null;
+    }
+    if (!ref.watch(timeBlockReadEnabledProvider)) return null;
+    final ScheduleScope scope =
+        widget.scheduleScope ?? ref.watch(ownScheduleScopeProvider);
+    final String id = scope.masterId;
+    return id.isEmpty ? null : id;
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed || !mounted) return;
+    // Covered by another route (booking card, filters…) or an offstage shell
+    // tab (the salon board): refreshing would invalidate paused providers.
+    if (!(ModalRoute.of(context)?.isCurrent ?? true)) return;
+    if (!TickerMode.valuesOf(context).enabled) return;
+    final DateTime now = ref.read(clockProvider)(); // instant-ok: throttle
+    final DateTime? last = _lastResumePull;
+    if (last != null && now.difference(last) < _kResumeRefreshThrottle) return;
+    _lastResumePull = now;
+    _refreshOnResume();
+  }
+
+  /// SCH-80 — re-read bookings + notes the view shows. Seamless invalidate
+  /// (old data stays until the new lands). Does NOT use
+  /// `invalidateAfterTimeBlockWrite` (it also drops free hours and every LRU
+  /// week).
+  void _refreshOnResume() {
+    if (widget.layout == BookingsLayout.week) {
+      // keepalive-safe: the week body watches bookingsWeekProvider(_weekQuery) for the live week.
+      ref.invalidate(bookingsWeekProvider(_weekQuery));
+    } else {
+      // keepalive-safe: same Consumer actively watches bookingsDayProvider(_liveQuery) (fetchKey is that member or its base).
+      ref.invalidate(bookingsDayProvider(_liveQuery.fetchKey));
+    }
+    final String? id = _notesMasterIdNow();
+    if (id != null) {
+      // keepalive-safe: _watchWeekNotes watches timeBlocksWeekProvider(id, _weekStart).
+      ref.invalidate(timeBlocksWeekProvider(id, _weekStart));
+    }
+    if (!_isWeek &&
+        widget.columnsBuilder != null &&
+        ref.read(timeBlockReadEnabledProvider)) {
+      final DateTime week = kyivWeekStart(_day);
+      for (final String id in _boardNoteMasterIds()) {
+        // keepalive-safe: the day Consumer's _watchBoardNotes watches timeBlocksWeekProvider(id, week) for exactly these shown masters.
+        ref.invalidate(timeBlocksWeekProvider(id, week));
+      }
+    }
+  }
+
+  /// [_notesMasterId] for tap handlers: `ref.read`, never subscribes.
+  String? _notesMasterIdNow() {
+    if (!widget.useScheduleWindow || widget.layout != BookingsLayout.week) {
+      return null;
+    }
+    if (!ref.read(timeBlockReadEnabledProvider)) return null;
+    final ScheduleScope scope =
+        widget.scheduleScope ?? ref.read(ownScheduleScopeProvider);
+    final String id = scope.masterId;
+    return id.isEmpty ? null : id;
+  }
+
+  /// The week's notes (`null` = none to show). A failed or pending read shows
+  /// the grid without notes — never blocks the bookings.
+  List<TimeBlock>? _watchWeekNotes(WidgetRef ref) {
+    final String? masterId = _notesMasterId(ref);
+    if (masterId == null) return null;
+    return ref.watch(timeBlocksWeekProvider(masterId, _weekStart)).value;
+  }
+
+  /// Phase 612 — salon board: every roster master's notes for the shown day's
+  /// week (the roster = [BookingsDiscoveryView.masterFilterOptions]). Empty on
+  /// both master routes (no [BookingsDiscoveryView.columnsBuilder]) and for a
+  /// viewer who may not read notes. A pending/failed read shows no notes.
+  ///
+  /// Called from the day-board `Consumer` (not `build()`), so a note's
+  /// loading/data transition rebuilds only the board. Watches only the masters
+  /// whose columns are shown ([_boardNoteMasterIds]).
+  Map<String, List<TimeBlock>> _watchBoardNotes(WidgetRef ref) {
+    if (widget.columnsBuilder == null ||
+        !ref.watch(timeBlockReadEnabledProvider)) {
+      return const <String, List<TimeBlock>>{};
+    }
+    final DateTime week = kyivWeekStart(_day);
+    return <String, List<TimeBlock>>{
+      for (final String id in _boardNoteMasterIds())
+        id:
+            ref.watch(timeBlocksWeekProvider(id, week)).value ??
+            const <TimeBlock>[],
+    };
+  }
+
+  /// Roster masters whose columns the board shows now: the ticked «Майстер»
+  /// selection, else the whole roster. Empty in the week layout (no board).
+  Iterable<String> _boardNoteMasterIds() {
+    if (_isWeek) return const <String>[];
+    final Iterable<String> roster = widget.masterFilterOptions.map(
+      (MasterFilterOption o) => o.id,
+    );
+    if (_masterIds.isEmpty) return roster;
+    return roster.where(_masterIds.contains);
+  }
+
+  Map<String, List<TimeBlock>> _boardNotes = const <String, List<TimeBlock>>{};
+  List<TimelineBoardColumn>? _notesBase;
+  DateTime? _notesDay;
+  Map<String, List<TimeBlock>>? _notesInput;
+  List<TimelineBoardColumn> _notesOut = const <TimelineBoardColumn>[];
+
+  bool _sameNotes(
+    Map<String, List<TimeBlock>> a,
+    Map<String, List<TimeBlock>> b,
+  ) {
+    if (a.length != b.length) return false;
+    for (final MapEntry<String, List<TimeBlock>> e in a.entries) {
+      if (!identical(b[e.key], e.value)) return false;
+    }
+    return true;
+  }
+
+  /// The host's `columnsBuilder` + each column's notes for [day]. Memoised on
+  /// the base list's identity so the grid's identity gates keep hitting.
+  List<TimelineBoardColumn> _columnsWithNotes(
+    List<Booking> items,
+    DateTime day,
+    Set<String> masterIds,
+  ) {
+    final List<TimelineBoardColumn> base = widget.columnsBuilder!(
+      items,
+      day,
+      masterIds,
+    );
+    if (_boardNotes.isEmpty) return base;
+    final Map<String, List<TimeBlock>>? prev = _notesInput;
+    if (identical(_notesBase, base) &&
+        _notesDay == day &&
+        prev != null &&
+        _sameNotes(prev, _boardNotes)) {
+      return _notesOut;
+    }
+    bool any = false;
+    final List<TimelineBoardColumn> out = <TimelineBoardColumn>[
+      for (final TimelineBoardColumn c in base)
+        () {
+          final List<TimeBlockSpan> spans = timeBlockSpansOn(
+            _boardNotes[c.header.masterId] ?? const <TimeBlock>[],
+            day,
+          );
+          if (spans.isEmpty) return c;
+          any = true;
+          return TimelineBoardColumn(
+            header: c.header,
+            bookings: c.bookings,
+            notes: spans,
+          );
+        }(),
+    ];
+    final List<TimelineBoardColumn> result = any ? out : base;
+    _notesBase = base;
+    _notesDay = day;
+    _notesInput = _boardNotes;
+    _notesOut = result;
+    return result;
+  }
+
+  /// Tap on a master's note on the salon board: edit for writers, read-only
+  /// otherwise.
+  Future<void> _openBoardNote(String masterId, TimeBlock block) async {
+    await showTimeBlockSheet(
+      context,
+      masterId: masterId,
+      existing: block,
+      readOnly: !ref.read(timeBlockWriteEnabledProvider),
+    );
+  }
+
+  /// Phase 612 — the «Запис» / «Нотатка» chooser, shared by (+) and the
+  /// empty-slot tap (SCH-74). For roles that may write a note on a week view
+  /// it asks; every other case opens booking create directly. [day] +
+  /// [minute] (the tapped slot) seed «Запис» and prefill «Нотатка»; both null
+  /// = (+).
+  Future<void> _openAddChooser({DateTime? day, int? minute}) async {
+    void openBooking() => day != null && minute != null
+        ? _openCreateBookingAt(day, minute)
+        : _openCreateBooking();
+    final String? masterId = _notesMasterIdNow();
+    if (masterId == null || !ref.read(timeBlockWriteEnabledProvider)) {
+      openBooking();
+      return;
+    }
+    final BookingAddChoice? choice = await showBookingAddChooser(context);
+    if (!mounted || choice == null) return;
+    switch (choice) {
+      case BookingAddChoice.booking:
+        openBooking();
+      case BookingAddChoice.note:
+        await showTimeBlockSheet(
+          context,
+          masterId: masterId,
+          initialDay: day,
+          initialMinute: minute,
+        );
+    }
+  }
+
+  Future<void> _onAddPressed() => _openAddChooser();
+
+  /// The grid's empty-slot tap (SCH-74).
+  void _onTapEmptySlot(DateTime day, int minute) =>
+      unawaited(_openAddChooser(day: day, minute: minute));
+
+  /// Phase 612 — tap on a note band: edit for writers, read-only otherwise.
+  Future<void> _openNote(TimeBlock block) async {
+    final String? masterId = _notesMasterIdNow();
+    if (masterId == null) return;
+    await showTimeBlockSheet(
+      context,
+      masterId: masterId,
+      existing: block,
+      readOnly: !ref.read(timeBlockWriteEnabledProvider),
     );
   }
 
@@ -2047,7 +2295,11 @@ class _BookingsDiscoveryViewState extends ConsumerState<BookingsDiscoveryView>
               context,
               ref,
               query: query,
-              model: _weekModelFor(week, scheduleAsync?.value),
+              model: _weekModelFor(
+                week,
+                scheduleAsync?.value,
+                _watchWeekNotes(ref),
+              ),
               scheduleResolved: scheduleAsync?.hasValue ?? false,
               pager: pager,
               columns: columns,
@@ -2118,6 +2370,13 @@ class _BookingsDiscoveryViewState extends ConsumerState<BookingsDiscoveryView>
             // The LIVE week only — the LRU's other weeks refetch on visit.
             onRefresh: () async {
               ref.invalidate(bookingsWeekProvider(query));
+              // SCH-80 — the notes week too; never awaited, so a notes
+              // failure cannot hold the indicator.
+              final String? notesId = _notesMasterIdNow();
+              if (notesId != null) {
+                // keepalive-safe: _watchWeekNotes watches timeBlocksWeekProvider(notesId, _weekStart).
+                ref.invalidate(timeBlocksWeekProvider(notesId, _weekStart));
+              }
               try {
                 await ref.read(bookingsWeekProvider(query).future);
               } on Object catch (_) {
@@ -2151,14 +2410,13 @@ class _BookingsDiscoveryViewState extends ConsumerState<BookingsDiscoveryView>
                   visibleColumns: columns,
                   onBookingTap: widget.onBookingTap,
                   onTapHeader: _onWeekHeaderTap,
+                  onNoteTap: _openNote,
                   // Security contract (phase 483): a filtered or truncated
                   // week cannot back a «Вільно» claim.
                   showsAllOccupancy:
                       _liveQuery.showsAllOccupancy && !model.week.isTruncated,
                   // Read-only staff get no create affordance at all.
-                  onTapEmpty: widget.canCreateBooking
-                      ? _openCreateBookingAt
-                      : null,
+                  onTapEmpty: widget.canCreateBooking ? _onTapEmptySlot : null,
                 ),
               ),
             ),
@@ -2258,6 +2516,9 @@ class _BookingsDiscoveryViewState extends ConsumerState<BookingsDiscoveryView>
         : RepaintBoundary(
             child: Consumer(
               builder: (BuildContext context, WidgetRef ref, Widget? _) {
+                // Phase 612 — salon board notes (empty on every other route),
+                // watched HERE so only the board rebuilds on a note change.
+                _boardNotes = _watchBoardNotes(ref);
                 final AsyncValue<BookingsDayState> async = ref.watch(
                   bookingsDayProvider(_liveQuery),
                 );
@@ -2318,7 +2579,10 @@ class _BookingsDiscoveryViewState extends ConsumerState<BookingsDiscoveryView>
                     onBookingTap: widget.onBookingTap,
                     // Phase 21.12 — `null` on both master routes, which is what
                     // keeps `_body` selecting the single-master grid verbatim.
-                    columnsBuilder: widget.columnsBuilder,
+                    columnsBuilder: widget.columnsBuilder == null
+                        ? null
+                        : _columnsWithNotes,
+                    onNoteTap: _boardNotes.isEmpty ? null : _openBoardNote,
                     // 2026-09-18 — the «Майстер» selection, threaded to the HOST's
                     // partition. `const {}` on both master routes (the section is
                     // never offered there), which is what keeps
@@ -2353,7 +2617,7 @@ class _BookingsDiscoveryViewState extends ConsumerState<BookingsDiscoveryView>
               // which removes the (+) button from the header entirely rather
               // than disabling it. See
               // [BookingsDiscoveryView.canCreateBooking].
-              onAdd: widget.canCreateBooking ? _openCreateBooking : null,
+              onAdd: widget.canCreateBooking ? _onAddPressed : null,
               addSemanticsLabelOverride: widget.addSemanticsLabelOverride,
               onOpenArchive: widget.onOpenArchive,
               archiveBadgeCount: widget.archiveBadgeCount,
@@ -2527,7 +2791,11 @@ class _Loaded extends StatelessWidget {
     required this.columnsBuilder,
     required this.masterIds,
     required this.boardWindowBuilder,
+    this.onNoteTap,
   });
+
+  /// Phase 612 — salon board note tap `(masterId, note)`; `null` = inert.
+  final void Function(String masterId, TimeBlock block)? onNoteTap;
 
   final BookingsDayState state;
 
@@ -2853,6 +3121,7 @@ class _Loaded extends StatelessWidget {
                       ? TimelineDensity.master
                       : TimelineDensity.salon,
                   columns: columns,
+                  onNoteTap: onNoteTap,
                 ),
           ),
         ),
@@ -2922,30 +3191,9 @@ class _Header extends StatelessWidget {
   /// Phase 395 — see [BookingsDiscoveryView.archiveBadgeCount].
   final int? archiveBadgeCount;
 
-  // Hoisted — `Color.withValues` and `BorderRadius.circular` are not const,
-  // so this can't be `static const`, but resolving once at class-load time
-  // avoids a fresh allocation on every header rebuild (mirrors the same fix
-  // pattern used throughout `master_booking_card.dart`).
-  static final BoxDecoration _addButtonDecoration = BoxDecoration(
-    color: BrandColors.accentDeep,
-    // A rounded-rect, NOT `shape: BoxShape.circle` — the Impeller-GLES
-    // circle+shadow artifact (resolved 34db74f / the guarded avatars in
-    // `impeller_circle_shadow_guard_test.dart`) is specifically triggered by
-    // pairing `BoxShape.circle` with a `boxShadow`. A `BorderRadius.circular`
-    // of half the side length renders visually identical on a square box
-    // while routing through Impeller's correct RRect blur path.
-    borderRadius: BorderRadius.circular(20),
-    boxShadow: const <BoxShadow>[
-      BoxShadow(color: Color(0x506A4A28), offset: Offset(0, 3), blurRadius: 8),
-    ],
-  );
-
   /// Phase 383 — the share of the header row the labelled back pill may
   /// take (see the `LayoutBuilder` in [build]).
   static const double _kBackPillMaxWidthFraction = 1 / 3;
-
-  /// The (+) affordance's square side (see its `Container` in [build]).
-  static const double _kAddButtonExtent = 40;
 
   /// The fixed row width that is NOT the back pill or the title: the gap
   /// after the pill, the gap after the title, and each trailing control with
@@ -2957,7 +3205,7 @@ class _Header extends StatelessWidget {
           ? NeumorphicIconButton.extent + VelvetSpacing.sm
           : 0) +
       BookingsFilterButton.extent +
-      (onAdd != null ? VelvetSpacing.sm + _kAddButtonExtent : 0);
+      (onAdd != null ? VelvetSpacing.sm + BookingsAddButton.extent : 0);
 
   @override
   Widget build(BuildContext context) {
@@ -3049,27 +3297,12 @@ class _Header extends StatelessWidget {
           // button. With a non-null [onAdd] the emitted child order is
           // unchanged — gap, then button — so every existing caller
           // renders byte-identically.
-          if (onAdd != null) ...<Widget>[
+          if (onAdd case final VoidCallback add) ...<Widget>[
             const SizedBox(width: VelvetSpacing.sm),
-            Semantics(
-              button: true,
-              label:
-                  addSemanticsLabelOverride ?? l10n.masterBookingsAddSemantics,
-              child: GestureDetector(
-                key: const Key('master-bookings-add'),
-                onTap: onAdd,
-                behavior: HitTestBehavior.opaque,
-                child: Container(
-                  height: _kAddButtonExtent,
-                  width: _kAddButtonExtent,
-                  decoration: _addButtonDecoration,
-                  child: const Icon(
-                    Icons.add_rounded,
-                    color: BrandColors.white,
-                    size: 22,
-                  ),
-                ),
-              ),
+            BookingsAddButton(
+              key: const Key('master-bookings-add'),
+              onTap: add,
+              semanticLabel: addSemanticsLabelOverride,
             ),
           ],
         ],

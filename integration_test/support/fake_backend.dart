@@ -70,6 +70,7 @@
 // never for tapping. Violations re-introduce the flake source the 17.1 suite
 // removed. See app_harness.dart for the detailed policy note.
 
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:beautica_mobile/core/config/app_check_config.dart';
@@ -100,6 +101,12 @@ import 'package:timezone/timezone.dart' as tz;
 // determinism it exists to provide.
 // future-date-ok: the injected fixed clock itself — see the note above.
 final DateTime kFixedNow = DateTime.utc(2026, 6, 14, 12, 0, 0);
+
+/// Phase 608 — the slug of the fake public booking link (`/book/{slug}/…`).
+const String kFakePublicBookSlug = 'olena-koval-x7k2';
+
+/// Phase 610 — the slug of the fake public SALON page (`/book/s/{slug}/…`).
+const String kFakeSalonBookSlug = 'camelia-ab12';
 
 /// Phase 248 — the fixed id `POST /api/v1/masters/{masterId}/bookings`
 /// mints for a walk-in booking created through the wizard. Fixed (not
@@ -461,6 +468,7 @@ final class FakeBackend {
   FakeBackend({
     this.masterRowId = 'user-master-1',
     this.masterSalonId,
+    this.ownerSalonAliasId,
     this.wireOwnRowServices = false,
     this.wirePortfolio = false,
     this.portfolioUploadDelay,
@@ -517,6 +525,44 @@ final class FakeBackend {
     dio.interceptors.add(
       ErrorMapperInterceptor(
         onPhoneNotVerified: () => onPhoneNotVerified?.call(),
+      ),
+    );
+    // Phase 608 (mobile-qa) — the public link's «date too far ahead» refusal:
+    // a request-time 400 (a route's status is baked in at registration), the
+    // bare body the real backend sends today (no code). Inert unless
+    // [publicMaxAheadDays] is set.
+    dio.interceptors.insert(
+      0,
+      InterceptorsWrapper(
+        onRequest: (RequestOptions options, RequestInterceptorHandler h) {
+          final String? raw =
+              (options.queryParameters['to'] ?? options.queryParameters['date'])
+                  ?.toString();
+          final bool publicRead =
+              options.path.contains('/book/$kFakePublicBookSlug/') &&
+              (options.path.endsWith('/bookable-days') ||
+                  options.path.endsWith('/availability'));
+          final DateTime? d = raw == null ? null : DateTime.tryParse(raw);
+          if (publicRead && d != null && _publicTooFar(d)) {
+            h.reject(
+              DioException(
+                requestOptions: options,
+                type: DioExceptionType.badResponse,
+                response: Response<Map<String, dynamic>>(
+                  requestOptions: options,
+                  statusCode: 400,
+                  data: <String, dynamic>{
+                    'success': false,
+                    'message': 'date too far ahead',
+                  },
+                ),
+              ),
+              true,
+            );
+            return;
+          }
+          h.next(options);
+        },
       ),
     );
     // M583 / SCH-51 — the real server's reset gate: `DELETE /overrides/{date}`
@@ -652,6 +698,7 @@ final class FakeBackend {
     _wire();
     _wireNotifications();
     _wireBookingLinks();
+    _wirePublicBook();
     _wireDeviceTokens();
     _wireBlocks();
     if (wirePortfolio) _wirePortfolio();
@@ -745,6 +792,13 @@ final class FakeBackend {
   /// wired for writes — a PUT/DELETE or a `/masters/me/…` write is an
   /// unmatched route and fails loudly.
   final bool wireOwnRowSchedule;
+
+  /// Phase 610 — a SECOND id under which the [kOwnerSalonId] salon read
+  /// (`GET /salons/{id}`) and roster (`/staff`) answer. The booking-links
+  /// mapper keeps only a UUID `salonId` on a salon link, so a flow that needs
+  /// a salon link to match the owner's salon gives the salon a UUID id here
+  /// (and as [masterSalonId]). `null` = no alias (every other flow).
+  final String? ownerSalonAliasId;
 
   /// Phase 381 — the [wireOwnRowSchedule] templates; POSTs append here.
   List<Map<String, dynamic>> ownRowWeeklySchedule = <Map<String, dynamic>>[];
@@ -1501,6 +1555,27 @@ final class FakeBackend {
   /// (`postScheduleCalls` / `putScheduleCalls`) keep recording, so a test can
   /// assert ZERO upserts on a back-without-save and exactly ONE on a Save.
   void seedNoWeeklySchedule() => _weeklySchedule = <Map<String, dynamic>>[];
+
+  /// Phase 612 — the `TimeBlockResponse` rows `GET …/masters/{id}/time-blocks`
+  /// returns (every master, every window). Default none.
+  final Map<String, List<Map<String, dynamic>>> _timeBlocks =
+      <String, List<Map<String, dynamic>>>{};
+
+  /// Seeds the calendar notes `GET /masters/{masterId}/time-blocks` returns
+  /// for ONE master; every unseeded master answers `[]`.
+  void seedTimeBlocks(String masterId, List<Map<String, dynamic>> rows) =>
+      _timeBlocks[masterId] = rows;
+
+  /// Phase 612 — calendar-note write telemetry: `PUT`/`DELETE`
+  /// `…/masters/{id}/time-blocks/{noteId}` counts and the last PUT body.
+  int putTimeBlockCalls = 0;
+  int deleteTimeBlockCalls = 0;
+  Map<String, dynamic>? lastPutTimeBlockBody;
+
+  /// The `{masterId}` path segment of the last PUT / DELETE (SCH-71: which
+  /// master's note an owner / admin wrote to).
+  String? lastPutTimeBlockMasterId;
+  String? lastDeleteTimeBlockMasterId;
 
   /// 2026-09-14 (mobile-qa) — reseeds the weekly schedule as a NON-CONTIGUOUS
   /// Mon / Wed / Fri 10:00–19:00 pattern, which `weeklyScheduleSummary`
@@ -3382,6 +3457,13 @@ final class FakeBackend {
   String salonManageCityId = 'city-kyiv';
   final String _salonManageOblastId = 'oblast-kyiv';
   String? _salonManageDistrictId;
+
+  /// Opt-in (default null = absent on the wire, so every existing flow is
+  /// unchanged): the `districtId` the PUBLIC `GET /salons/salon-xyz` envelope
+  /// carries. Pair with `salonManageCityId = 'city-with-districts'` and
+  /// `'district-podil'` (served by the districts handler below as
+  /// «Подільський район») to exercise the district segment of the hero line.
+  String? salonPublicDistrictId;
 
   int patchProfileCalls = 0;
   Map<String, dynamic>? lastPatchBody;
@@ -5435,6 +5517,7 @@ final class FakeBackend {
       // (no-district) cascade for salon-xyz changes behaviour.
       'cityId': salonManageCityId,
       'oblastId': 'oblast-kyiv',
+      if (salonPublicDistrictId != null) 'districtId': salonPublicDistrictId,
       'street': 'вул. Хрещатик',
       'buildingNo': '12',
       'locationNote': salonLocationNote,
@@ -11011,7 +11094,16 @@ final class FakeBackend {
           ifAbsent: () => 1,
         );
         lastGetSalonStaffId = 'salon-admin-1';
-        return _okList(_boardSalonStaff(salonAdminOneStaff));
+        // Opt-in: a salon-admin-1 that has an OWNER master row (the
+        // [wireOwnRowSchedule] fixture re-homed with masterSalonId ==
+        // kAdminSalonId). Off by default -> the roster is byte-identical.
+        return _okList(
+          _boardSalonStaff(<Map<String, dynamic>>[
+            ...salonAdminOneStaff,
+            if (wireOwnRowSchedule && masterSalonId == kAdminSalonId)
+              _ownerOwnRowStaffJson(),
+          ]),
+        );
       }),
       request: const Request(method: RequestMethods.get),
     );
@@ -11179,7 +11271,11 @@ final class FakeBackend {
         if (body['buildingNo'] is String) {
           masterBuildingNo = body['buildingNo'] as String;
         }
-        masterLocationNote = body['locationNote'] as String?;
+        // Real backend: absent = unchanged, '' = clear (LOC-33).
+        if (body.containsKey('locationNote')) {
+          final String? note = body['locationNote'] as String?;
+          masterLocationNote = (note == null || note.isEmpty) ? null : note;
+        }
         return _okVoid;
       }),
       request: const Request(method: RequestMethods.patch, data: Matchers.any),
@@ -11400,6 +11496,65 @@ final class FakeBackend {
 
     // POST + PUT weekly-schedules — see [_wireWeeklyScheduleWrites].
     _wireWeeklyScheduleWrites();
+
+    // GET /api/v1/masters/{masterId}/time-blocks (Phase 612 — the master's
+    // calendar notes in `[from, to)`). Default `[]`; see [seedTimeBlocks].
+    _adapter.onRoute(
+      RegExp(r'/api/v1/masters/[^/]+/time-blocks$'),
+      (server) => server.replyCallback(200, (RequestOptions options) {
+        final List<String> segments = Uri.parse(options.path).pathSegments;
+        final int at = segments.indexOf('masters');
+        final String masterId = at >= 0 && at + 1 < segments.length
+            ? segments[at + 1]
+            : '';
+        return _okList(_timeBlocks[masterId] ?? const <Map<String, dynamic>>[]);
+      }),
+      request: const Request(method: RequestMethods.get),
+    );
+
+    // PUT / DELETE /api/v1/masters/{masterId}/time-blocks/{id} (Phase 612 —
+    // edit / delete a calendar note). Mutates the seeded rows of THAT master
+    // so the next GET reflects it; an unknown id is a no-op echo.
+    _adapter.onRoute(
+      RegExp(r'/api/v1/masters/[^/]+/time-blocks/[^/]+$'),
+      (server) => server.replyCallback(200, (RequestOptions options) {
+        putTimeBlockCalls++;
+        final Map<String, dynamic> body = _decodeBody(options.data);
+        lastPutTimeBlockBody = body;
+        final List<String> seg = Uri.parse(options.path).pathSegments;
+        final String id = seg.last;
+        lastPutTimeBlockMasterId = seg[seg.length - 3];
+        final List<Map<String, dynamic>>? rows =
+            _timeBlocks[seg[seg.length - 3]];
+        final Map<String, dynamic> row = <String, dynamic>{
+          'id': id,
+          'startsAt': body['startsAt'],
+          'endsAt': body['endsAt'],
+          'description': body['description'],
+        };
+        if (rows != null) {
+          final int at = rows.indexWhere(
+            (Map<String, dynamic> r) => r['id'] == id,
+          );
+          if (at >= 0) rows[at] = row;
+        }
+        return _ok(row);
+      }),
+      request: const Request(method: RequestMethods.put, data: Matchers.any),
+    );
+    _adapter.onRoute(
+      RegExp(r'/api/v1/masters/[^/]+/time-blocks/[^/]+$'),
+      (server) => server.replyCallback(200, (RequestOptions options) {
+        deleteTimeBlockCalls++;
+        final List<String> seg = Uri.parse(options.path).pathSegments;
+        lastDeleteTimeBlockMasterId = seg[seg.length - 3];
+        _timeBlocks[seg[seg.length - 3]]?.removeWhere(
+          (Map<String, dynamic> r) => r['id'] == seg.last,
+        );
+        return <String, dynamic>{'success': true};
+      }),
+      request: const Request(method: RequestMethods.delete),
+    );
 
     // PUT /api/v1/masters/{masterId}/overrides/{date} (Phase 15.8 — upsert a
     // per-date override). The date segment is a `YYYY-MM-DD` path param, so a
@@ -13175,59 +13330,67 @@ final class FakeBackend {
     // The board's SUBTITLE — `salonManagementProfileProvider` `.wait`s these
     // two, so BOTH must answer or the subtitle stays null and the provider
     // parks in AsyncError.
-    _adapter.onRoute(
-      '/api/v1/salons/$kOwnerSalonId',
-      (server) => server.replyCallback(200, (_) {
-        getSalonByIdCalls++;
-        lastGetSalonId = kOwnerSalonId;
-        return _ok(<String, dynamic>{
-          ...mySalons.first,
-          'description': null,
-          'phone': null,
-          'instagramUrl': null,
-          'districtId': null,
-          'locationNote': null,
-        });
-      }),
-      request: const Request(method: RequestMethods.get),
-    );
+    for (final String salonRouteId in <String>[
+      kOwnerSalonId,
+      ?ownerSalonAliasId,
+    ]) {
+      _adapter.onRoute(
+        '/api/v1/salons/$salonRouteId',
+        (server) => server.replyCallback(200, (_) {
+          getSalonByIdCalls++;
+          lastGetSalonId = kOwnerSalonId;
+          return _ok(<String, dynamic>{
+            ...mySalons.first,
+            'description': null,
+            'phone': null,
+            'instagramUrl': null,
+            'districtId': null,
+            'locationNote': null,
+          });
+        }),
+        request: const Request(method: RequestMethods.get),
+      );
 
-    _adapter.onRoute(
-      '/api/v1/salons/$kOwnerSalonId/staff',
-      (server) => server.replyCallback(200, (_) {
-        getSalonStaffCalls++;
-        getSalonStaffCallsById.update(
-          kOwnerSalonId,
-          (int n) => n + 1,
-          ifAbsent: () => 1,
-        );
-        lastGetSalonStaffId = kOwnerSalonId;
-        return _okList(
-          _boardSalonStaff(<Map<String, dynamic>>[
-            ...salonStaff,
-            // Phase 381 — the owner's own auto-enrolled master row.
-            if (wireOwnRowSchedule)
-              <String, dynamic>{
-                'userId': 'user-owner-1',
-                'masterId': masterRowId,
-                'role': 'SALON_OWNER',
-                'firstName': 'Олена',
-                'lastName': 'Власниця',
-                'professionalTitle': null,
-                'avatarUrl': null,
-                'phoneNumber': null,
-                'instagram': null,
-                'bio': null,
-                'avgRating': null,
-                'reviewCount': 0,
-                'serviceCount': 0,
-              },
-          ]),
-        );
-      }),
-      request: const Request(method: RequestMethods.get),
-    );
+      _adapter.onRoute(
+        '/api/v1/salons/$salonRouteId/staff',
+        (server) => server.replyCallback(200, (_) {
+          getSalonStaffCalls++;
+          getSalonStaffCallsById.update(
+            kOwnerSalonId,
+            (int n) => n + 1,
+            ifAbsent: () => 1,
+          );
+          lastGetSalonStaffId = kOwnerSalonId;
+          return _okList(
+            _boardSalonStaff(<Map<String, dynamic>>[
+              ...salonStaff,
+              // Phase 381 — the owner's own auto-enrolled master row.
+              if (wireOwnRowSchedule) _ownerOwnRowStaffJson(),
+            ]),
+          );
+        }),
+        request: const Request(method: RequestMethods.get),
+      );
+    }
   }
+
+  /// Phase 381 — the owner's own auto-enrolled master row on a `/staff`
+  /// roster (`role: SALON_OWNER`, master row [masterRowId]).
+  Map<String, dynamic> _ownerOwnRowStaffJson() => <String, dynamic>{
+    'userId': 'user-owner-1',
+    'masterId': masterRowId,
+    'role': 'SALON_OWNER',
+    'firstName': 'Олена',
+    'lastName': 'Власниця',
+    'professionalTitle': null,
+    'avatarUrl': null,
+    'phoneNumber': null,
+    'instagram': null,
+    'bio': null,
+    'avgRating': null,
+    'reviewCount': 0,
+    'serviceCount': 0,
+  };
 
   /// mobile-qa (phase 341) — the board wiring [kAdminSalonId] never had.
   ///
@@ -13958,6 +14121,266 @@ final class FakeBackend {
   /// instead of read from [bookingLinksMine], modelling the server flipping the
   /// verdict once a service is added. Off by default.
   bool bookingLinksMasterBookableFollowsServices = false;
+
+  // ── Phase 608 — the public booking link (`/api/v1/book/{slug}/…`) ─────────
+  //
+  // What «Вільні години» reads (info → shortest service, bookable-days,
+  // availability). One fixed slug ([kFakePublicBookSlug], the slug the
+  // booking-links fixtures use). A day's free starts are [publicFreeTimes]
+  // (Kyiv `HH:mm`) or, for a date with no entry, [publicDefaultFreeTimes]; a
+  // day is `working` iff it has at least one start. Read per request, so a
+  // flow can change what the "link" offers mid-flow.
+
+  /// `GET /book/{slug}/info` services (id, durationMinutes) — the SHORTEST
+  /// one is what the card's times are read for.
+  List<Map<String, dynamic>> publicBookServices = <Map<String, dynamic>>[
+    <String, dynamic>{'id': 'svc-long', 'name': 'Long', 'durationMinutes': 90},
+    <String, dynamic>{
+      'id': 'svc-short',
+      'name': 'Short',
+      'durationMinutes': 30,
+    },
+  ];
+
+  /// Free starts (`HH:mm`, Kyiv) of any date without a [publicFreeTimes]
+  /// entry.
+  List<String> publicDefaultFreeTimes = <String>['10:00', '10:30', '11:00'];
+
+  /// `YYYY-MM-DD` -> free starts that day (an empty list = a full day).
+  final Map<String, List<String>> publicFreeTimes = <String, List<String>>{};
+
+  /// The `date` of every `GET /book/{slug}/availability` call, in order.
+  final List<String> publicAvailabilityDates = <String>[];
+
+  /// The `serviceId` of every `availability` call, in order.
+  final List<String> publicAvailabilityServiceIds = <String>[];
+
+  /// When set, the public link refuses (400, the bare «date too far» body — no
+  /// code, like the real backend today) any `bookable-days` window ending, or
+  /// `availability` date falling, more than this many days after [kFixedNow]'s
+  /// day. Models the real-phone bug (a link that only reaches today + 60).
+  int? publicMaxAheadDays;
+
+  bool _publicTooFar(DateTime d) =>
+      publicMaxAheadDays != null &&
+      d.isAfter(
+        DateTime(
+          kFixedNow.year,
+          kFixedNow.month,
+          kFixedNow.day + publicMaxAheadDays!,
+        ),
+      );
+
+  List<String> _publicTimesOf(String iso) =>
+      publicFreeTimes[iso] ?? publicDefaultFreeTimes;
+
+  // ── Phase 610 — the public SALON page (`/api/v1/book/s/{slug}/…`) ─────────
+  //
+  // What the salon master's «Вільні години» reads: `info` (the bookable masters
+  // + per-service coverage with `durationMinutes`), then the per-master
+  // `bookable-days` / `availability`. Free starts reuse [publicFreeTimes] /
+  // [publicDefaultFreeTimes]; a master is any `{masterId, name}` in
+  // [publicSalonMasters] and gets a long (90) and a short (30) service.
+
+  /// The masters `GET /book/s/{slug}/info` lists (`masterId`, `name`).
+  List<Map<String, String>> publicSalonMasters = <Map<String, String>>[];
+
+  /// `(masterId, serviceId, date)` of every salon `availability` call.
+  final List<(String, String, String)> publicSalonAvailabilityCalls =
+      <(String, String, String)>[];
+
+  /// `(masterId, serviceId)` of every salon `bookable-days` call.
+  final List<(String, String)> publicSalonBookableCalls = <(String, String)>[];
+
+  /// The `masterServiceId` the fake gives [masterId]'s SHORT service.
+  static String publicSalonShortServiceId(String masterId) =>
+      'ms-$masterId-short';
+
+  void _wirePublicSalonBook() {
+    const String base = '/api/v1/book/s/$kFakeSalonBookSlug';
+    _adapter.onRoute(
+      '$base/info',
+      (server) => server.replyCallback(200, (_) {
+        return <String, dynamic>{
+          'salonId': 'salon-public-1',
+          'name': 'Студія «Камелія»',
+          'reviewCount': 0,
+          'bookable': publicSalonMasters.isNotEmpty,
+          'updatedAt': kFixedNow.toIso8601String(),
+          'masters': <Map<String, dynamic>>[
+            for (final Map<String, String> m in publicSalonMasters)
+              <String, dynamic>{
+                'name': m['name'],
+                'reviewCount': 0,
+                'masterId': m['masterId'],
+              },
+          ],
+          'portfolio': <dynamic>[],
+          'serviceCategories': <dynamic>[],
+          'ratingDistribution': <dynamic>[],
+          'latestReviews': <dynamic>[],
+          // The LONG service first: the shortest must still win for each master.
+          'serviceCoverage': <Map<String, dynamic>>[
+            <String, dynamic>{
+              'serviceId': 'svc-long',
+              'masters': <Map<String, dynamic>>[
+                for (final Map<String, String> m in publicSalonMasters)
+                  <String, dynamic>{
+                    'masterId': m['masterId'],
+                    'masterServiceId': 'ms-${m['masterId']}-long',
+                    'durationMinutes': 90,
+                  },
+              ],
+            },
+            <String, dynamic>{
+              'serviceId': 'svc-short',
+              'masters': <Map<String, dynamic>>[
+                for (final Map<String, String> m in publicSalonMasters)
+                  <String, dynamic>{
+                    'masterId': m['masterId'],
+                    'masterServiceId': publicSalonShortServiceId(
+                      m['masterId']!,
+                    ),
+                    'durationMinutes': 30,
+                  },
+              ],
+            },
+          ],
+        };
+      }),
+      request: const Request(method: RequestMethods.get),
+    );
+    _adapter.onRoute(
+      RegExp('$base/masters/[^/]+/bookable-days\$'),
+      (server) => server.replyCallback(200, (req) {
+        final List<String> seg = req.path.split('/');
+        publicSalonBookableCalls.add((
+          seg[seg.length - 2],
+          (_multiQueryParam(req.queryParameters, 'serviceId') ??
+                  const <String>[''])
+              .first,
+        ));
+        final DateTime from = DateTime.parse('${req.queryParameters['from']}');
+        final DateTime to = DateTime.parse('${req.queryParameters['to']}');
+        return <Map<String, dynamic>>[
+          for (
+            DateTime d = from;
+            !d.isAfter(to);
+            d = DateTime(d.year, d.month, d.day + 1)
+          )
+            <String, dynamic>{
+              'date': _isoDate(d),
+              'working': _publicTimesOf(_isoDate(d)).isNotEmpty,
+            },
+        ];
+      }),
+      request: const Request(method: RequestMethods.get),
+    );
+    _adapter.onRoute(
+      RegExp('$base/masters/[^/]+/availability\$'),
+      (server) => server.replyCallback(200, (req) {
+        final List<String> seg = req.path.split('/');
+        final String iso = '${req.queryParameters['date']}';
+        publicSalonAvailabilityCalls.add((
+          seg[seg.length - 2],
+          (_multiQueryParam(req.queryParameters, 'serviceId') ??
+                  const <String>[''])
+              .first,
+          iso,
+        ));
+        final DateTime day = DateTime.parse(iso);
+        DateTime at(String hhmm) => tz.TZDateTime(
+          beauticaZone,
+          day.year,
+          day.month,
+          day.day,
+          int.parse(hhmm.substring(0, 2)),
+          int.parse(hhmm.substring(3, 5)),
+        ).toUtc();
+        return <Map<String, dynamic>>[
+          for (final String t in _publicTimesOf(iso))
+            <String, dynamic>{
+              'startsAt': at(t).toIso8601String(),
+              'endsAt': at(
+                t,
+              ).add(const Duration(minutes: 30)).toIso8601String(),
+            },
+        ];
+      }),
+      request: const Request(method: RequestMethods.get),
+    );
+  }
+
+  void _wirePublicBook() {
+    _wirePublicSalonBook();
+    // The public endpoints answer the BARE body (no `ApiResponse` envelope).
+    const String base = '/api/v1/book/$kFakePublicBookSlug';
+    _adapter.onRoute(
+      '$base/info',
+      (server) => server.replyCallback(
+        200,
+        (_) => <String, dynamic>{
+          'masterName': 'Олена Коваль',
+          'services': publicBookServices,
+          'masterId': 'master-public-1',
+          'masterType': 'INDEPENDENT_MASTER',
+          'reviewCount': 0,
+          'bookable': true,
+          'updatedAt': kFixedNow.toIso8601String(),
+        },
+      ),
+      request: const Request(method: RequestMethods.get),
+    );
+    _adapter.onRoute(
+      '$base/bookable-days',
+      (server) => server.replyCallback(200, (req) {
+        final DateTime from = DateTime.parse('${req.queryParameters['from']}');
+        final DateTime to = DateTime.parse('${req.queryParameters['to']}');
+        return <Map<String, dynamic>>[
+          for (
+            DateTime d = from;
+            !d.isAfter(to);
+            d = DateTime(d.year, d.month, d.day + 1)
+          )
+            <String, dynamic>{
+              'date': _isoDate(d),
+              'working': _publicTimesOf(_isoDate(d)).isNotEmpty,
+            },
+        ];
+      }),
+      request: const Request(method: RequestMethods.get),
+    );
+    _adapter.onRoute(
+      '$base/availability',
+      (server) => server.replyCallback(200, (req) {
+        final String iso = '${req.queryParameters['date']}';
+        publicAvailabilityDates.add(iso);
+        publicAvailabilityServiceIds.addAll(
+          _multiQueryParam(req.queryParameters, 'serviceId') ??
+              const <String>[],
+        );
+        final DateTime day = DateTime.parse(iso);
+        DateTime at(String hhmm) => tz.TZDateTime(
+          beauticaZone,
+          day.year,
+          day.month,
+          day.day,
+          int.parse(hhmm.substring(0, 2)),
+          int.parse(hhmm.substring(3, 5)),
+        ).toUtc();
+        return <Map<String, dynamic>>[
+          for (final String t in _publicTimesOf(iso))
+            <String, dynamic>{
+              'startsAt': at(t).toIso8601String(),
+              'endsAt': at(
+                t,
+              ).add(const Duration(minutes: 30)).toIso8601String(),
+            },
+        ];
+      }),
+      request: const Request(method: RequestMethods.get),
+    );
+  }
 
   void _wireBookingLinks() {
     _adapter.onRoute(
@@ -14963,8 +15386,40 @@ final class FakeBackend {
   final List<Map<String, dynamic>> publicMasterPortfolioRows =
       <Map<String, dynamic>>[];
 
+  /// Phase 621 QA — stored portfolio rows of the roster masters a salon
+  /// owner / admin opens from «Команда» (read-only staff-profile rail,
+  /// MED-60), keyed by master row id; served by
+  /// `GET /masters/{id}/portfolio` for [staffRosterPortfolioMasterIds] only
+  /// (an id with no entry serves an EMPTY portfolio). Seed BEFORE the profile
+  /// is opened (read at request time). Needs [wirePortfolio].
+  final Map<String, List<Map<String, dynamic>>> staffMasterPortfolioRows =
+      <String, List<Map<String, dynamic>>>{};
+
+  /// The roster master row ids whose `GET /masters/{id}/portfolio` is wired
+  /// from [staffMasterPortfolioRows].
+  static const List<String> staffRosterPortfolioMasterIds = <String>[
+    'master-removable',
+    'master-admin-target',
+    adminOwnerMasterId,
+  ];
+
   /// Every portfolio upload request URI (salon or master, any status).
   final List<Uri> portfolioUploadUris = <Uri>[];
+
+  /// Phase 617 QA — when true, every portfolio upload POST is RECORDED on
+  /// arrival (in [portfolioUploadUris]) but its answer is parked until
+  /// [releasePortfolioUpload]. Default off: existing flows are unchanged.
+  bool holdPortfolioUploads = false;
+  final List<Completer<void>> _portfolioHeld = <Completer<void>>[];
+
+  /// Parked portfolio POSTs not yet answered.
+  int get heldPortfolioUploads => _portfolioHeld.length;
+
+  /// Answers the OLDEST parked portfolio POST (no-op when none).
+  void releasePortfolioUpload() {
+    if (_portfolioHeld.isEmpty) return;
+    _portfolioHeld.removeAt(0).complete();
+  }
 
   /// The multipart part NAMES of every portfolio upload, one list per
   /// request (must be exactly `['file']`).
@@ -15008,6 +15463,80 @@ final class FakeBackend {
     _portfolioFailCode = code;
     _portfolioRetryAfterSeconds = retryAfterSeconds;
     _wirePortfolioUploads();
+  }
+
+  int? _portfolioFailNth;
+  int _portfolioFailNthStatus = 500;
+  int _portfolioPostSeen = 0;
+
+  /// Phase 613 QA — makes ONLY the [nth] (1-based, counted from this call)
+  /// portfolio upload POST answer [status], every other one succeeding. Default
+  /// off, so existing flows are unchanged. A `replyCallback` status is fixed
+  /// at wiring time, so the route table is re-registered from inside the
+  /// request BEFORE the [nth] one (and again right after it).
+  void failNthPortfolioUpload(int nth, {int status = 500}) {
+    _portfolioFailNth = nth;
+    _portfolioFailNthStatus = status;
+    _portfolioPostSeen = 0;
+    if (nth == 1) {
+      _portfolioFailStatus = status;
+      _wirePortfolioUploads();
+    }
+  }
+
+  int? _rlPerWindow;
+  int _rlRetryAfter = 1;
+  int _rlSucceeded = 0;
+  Timer? _rlWindow;
+
+  /// Phase 619 QA — models the per-user upload bucket: after [perWindow]
+  /// successful portfolio uploads the NEXT ones answer 429 with
+  /// `Retry-After: [retryAfterSeconds]` until 70 % of that window has passed
+  /// (so a client that waits the full `Retry-After` always gets through),
+  /// then another [perWindow] succeed. Default off. A `replyCallback` status
+  /// is fixed at wiring time, so the routes are re-wired from inside the
+  /// request that fills the window, and again by a timer when it reopens.
+  void enforcePortfolioUploadRateLimit({
+    int perWindow = 10,
+    int retryAfterSeconds = 1,
+  }) {
+    _rlPerWindow = perWindow;
+    _rlRetryAfter = retryAfterSeconds;
+    _rlSucceeded = 0;
+  }
+
+  /// Counts one successful upload against the [enforcePortfolioUploadRateLimit]
+  /// window and closes it (429 from now) when it is full.
+  void _countRateLimitedUpload() {
+    final int? cap = _rlPerWindow;
+    if (cap == null || ++_rlSucceeded < cap) return;
+    _portfolioFailStatus = 429;
+    _portfolioFailCode = null;
+    _portfolioRetryAfterSeconds = _rlRetryAfter;
+    _wirePortfolioUploads();
+    _rlWindow?.cancel();
+    _rlWindow = Timer(Duration(milliseconds: _rlRetryAfter * 700), () {
+      _rlSucceeded = 0;
+      _portfolioFailStatus = null;
+      _portfolioRetryAfterSeconds = null;
+      _wirePortfolioUploads();
+    });
+  }
+
+  /// Advances the [failNthPortfolioUpload] counter for one upload request and
+  /// re-wires the routes so the NEXT request gets the right status.
+  void _advancePortfolioFailNth() {
+    final int? nth = _portfolioFailNth;
+    if (nth == null) return;
+    _portfolioPostSeen++;
+    if (_portfolioPostSeen == nth - 1) {
+      _portfolioFailStatus = _portfolioFailNthStatus;
+      _wirePortfolioUploads();
+    } else if (_portfolioPostSeen == nth) {
+      _portfolioFailNth = null;
+      _portfolioFailStatus = null;
+      _wirePortfolioUploads();
+    }
   }
 
   Map<String, dynamic> _portfolioPage(List<Map<String, dynamic>> rows) =>
@@ -15081,6 +15610,20 @@ final class FakeBackend {
       );
     }
 
+    // Phase 621 — the roster masters' read-only staff-profile rails.
+    for (final String id in staffRosterPortfolioMasterIds) {
+      _adapter.onRoute(
+        '/api/v1/masters/$id/portfolio',
+        (server) => server.replyCallback(200, (RequestOptions options) {
+          portfolioReadUris.add(options.uri);
+          return _portfolioPage(
+            staffMasterPortfolioRows[id] ?? const <Map<String, dynamic>>[],
+          );
+        }),
+        request: const Request(method: RequestMethods.get),
+      );
+    }
+
     _wirePortfolioDeletes();
     _wirePortfolioUploads();
   }
@@ -15142,10 +15685,11 @@ final class FakeBackend {
     ) {
       _adapter.onRoute(
         path,
-        (server) => server.replyCallback(
+        (server) => server.replyCallbackAsync(
           fail ?? 201,
-          (RequestOptions options) {
+          (RequestOptions options) async {
             portfolioUploadUris.add(options.uri);
+            _advancePortfolioFailNth();
             final Object? body = options.data;
             portfolioUploadPartNames.add(
               body is FormData
@@ -15163,6 +15707,13 @@ final class FakeBackend {
                   ? body.files.first.value.contentType?.mimeType
                   : null,
             );
+            // Phase 617 QA — parks the answer until the test releases it
+            // (deterministic "mid-batch": no wall-clock delay).
+            if (holdPortfolioUploads) {
+              final Completer<void> gate = Completer<void>();
+              _portfolioHeld.add(gate);
+              await gate.future;
+            }
             if (fail != null) {
               return <String, dynamic>{
                 'success': false,
@@ -15174,6 +15725,7 @@ final class FakeBackend {
             }
             final Map<String, dynamic> row = portfolioRow(entityType, entityId);
             rows.insert(0, row);
+            _countRateLimitedUpload();
             return _ok(row);
           },
           headers: headers,

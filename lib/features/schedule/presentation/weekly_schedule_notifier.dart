@@ -77,20 +77,19 @@ class WeeklyScheduleNotifier extends _$WeeklyScheduleNotifier {
     });
     state = result;
     if (result.hasValue) {
-      // M584 / B581 — the server now silently replaces the overrides from
-      // max(validFrom, today) to validTo; the sweep below also bumps the
-      // overrides revision over that whole window (open-ended → far future) so
-      // every live window of this scope refetches. Silent: no snack/dialog.
-      // The template changed — every resolved effective-schedule window is
-      // now stale. See [_invalidateEffectiveScheduleWindows]'s doc for why
-      // this is no longer a bare family invalidate.
-      _invalidateEffectiveScheduleWindows(
-        bumpRevision: ScheduleRange(
-          from: schedule.validFrom,
-          to: schedule.validTo ?? DateTime(9999, 12, 31),
-        ),
+      // M584 / B581 — the template changed, so every resolved effective-schedule
+      // window is stale (see [_invalidateEffectiveScheduleWindows]'s doc for why
+      // this is no longer a bare family invalidate). The server also silently
+      // replaces the overrides from max(validFrom, today) to validTo, so the
+      // sweep bumps the overrides revision over the template's whole window
+      // (open-ended → far future) and every live window refetches. Silent: no
+      // snack/dialog.
+      final ScheduleRange writtenRange = ScheduleRange.forTemplate(
+        validFrom: schedule.validFrom,
+        validTo: schedule.validTo,
       );
-      _invalidateSalonRosterWindows();
+      _invalidateEffectiveScheduleWindows(bumpRevision: writtenRange);
+      _invalidateSalonRosterWindows(writtenRange);
     }
   }
 
@@ -111,19 +110,18 @@ class WeeklyScheduleNotifier extends _$WeeklyScheduleNotifier {
     });
     state = result;
     if (result.hasValue) {
+      final ScheduleRange? deletedRange = deleted == null
+          ? null
+          : ScheduleRange.forTemplate(
+              validFrom: deleted.validFrom,
+              validTo: deleted.validTo,
+            );
       // A template delete changes server-side effective days; bump the
       // revision (same path as save) so a surviving EffectiveScheduleNotifier
       // does not short-circuit to stale `_lastDays`. Unknown template → no
       // range to bump, fall back to the bare sweep.
-      _invalidateEffectiveScheduleWindows(
-        bumpRevision: deleted == null
-            ? null
-            : ScheduleRange(
-                from: deleted.validFrom,
-                to: deleted.validTo ?? DateTime(9999, 12, 31),
-              ),
-      );
-      _invalidateSalonRosterWindows();
+      _invalidateEffectiveScheduleWindows(bumpRevision: deletedRange);
+      _invalidateSalonRosterWindows(deletedRange);
     }
   }
 
@@ -144,8 +142,10 @@ class WeeklyScheduleNotifier extends _$WeeklyScheduleNotifier {
   /// here. NARROW: only the live windows of THIS scope's salon (read from the
   /// bounded [SalonScheduleKeepAliveLru]) — never another salon, and never a
   /// window nothing has fetched. Only [SalonMasterScheduleScope] has a salon;
-  /// an own-master scope touches nothing.
-  void _invalidateSalonRosterWindows() {
+  /// an own-master scope touches nothing. When [written] is given, only windows
+  /// overlapping it are refreshed (a null range — unknown deleted template —
+  /// sweeps every live window of the salon).
+  void _invalidateSalonRosterWindows([ScheduleRange? written]) {
     final ScheduleScope s = scope;
     if (s is! SalonMasterScheduleScope) return;
     final SalonScheduleKeepAliveLru lru = ref.read(
@@ -153,6 +153,7 @@ class WeeklyScheduleNotifier extends _$WeeklyScheduleNotifier {
     );
     for (final SalonScheduleKey key in lru.pinnedKeys) {
       if (key.$1 != s.salonId) continue;
+      if (written != null && !written.overlaps(key.$2)) continue;
       // cycle-safe: salonEffectiveScheduleProvider watches only the roster repository — no back-edge into this notifier.
       // keepalive-safe: _invalidateSalonRosterWindows — enumerates the LRU's live pinned keys of this salon only; invalidate on a pinned window re-fetches while it is listened to, else on next mount
       ref.invalidate(salonEffectiveScheduleProvider(key.$1, key.$2));
@@ -202,7 +203,9 @@ class WeeklyScheduleNotifier extends _$WeeklyScheduleNotifier {
   /// unwatched windows dirty, after which `ref.exists` can no longer tell), the
   /// bump then schedules the rebuild, and the invalidate + eager read below
   /// coalesce with it instead of rebuilding the in-flight instance a second
-  /// time. Bump-after-sweep (the original order) double-fetched.
+  /// time. (Bump-after-sweep, the original order, was reasoned to refetch twice;
+  /// not reproducible by repository call count — Riverpod drops the superseded
+  /// build — so this order is kept as the cheaper, pinned one.)
   void _invalidateEffectiveScheduleWindows({ScheduleRange? bumpRevision}) {
     final EffectiveScheduleRangeTracker tracker = ref.read(
       effectiveScheduleRangeTrackerProvider,

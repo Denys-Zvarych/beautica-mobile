@@ -518,7 +518,57 @@ void main() {
           ...seconds,
           f('gone'): 5,
         }, warn: warnings.add);
-        expect(warnings, hasLength(1));
+        expect(warnings.where((m) => m.startsWith('timing for')), hasLength(1));
+      });
+
+      test('warningLine: ::warning:: prefix only on GitHub Actions', () {
+        expect(
+          gen.warningLine('x', ci: true),
+          '::warning::gen_integration_entry: warning: x',
+        );
+        expect(
+          gen.warningLine('x', ci: false),
+          'gen_integration_entry: warning: x',
+        );
+      });
+
+      group('untimed share warning (phase 592 R3)', () {
+        // One timed flow fixes the rate (s per testWidgets); `x` is untimed.
+        List<String> run(int timedCount, int timedSeconds, int xCount) {
+          final warnings = <String>[];
+          gen.shardWeights(
+            {f('a'): timedCount, f('x'): xCount},
+            {f('a'): timedSeconds},
+            warn: warnings.add,
+          );
+          return warnings;
+        }
+
+        test('4 % untimed -> no warning', () {
+          expect(run(24, 96, 1), isEmpty); // rate 4: 4 s of 100 s
+        });
+
+        test('exactly 5 % untimed -> no warning (> not >=)', () {
+          expect(run(19, 95, 1), isEmpty); // rate 5: 5 s of 100 s
+        });
+
+        test('6 % untimed -> exactly one warning with the exact text', () {
+          expect(run(47, 94, 3), [
+            'IT timings stale: 1/2 flows untimed (6 s of 100 s, 6.0 %) - '
+                'refresh tool/ci/affected_tests/it_timings.json '
+                '(docs/ci/emulator-integration.md#integration-shards-timings-refresh)',
+          ]);
+        });
+
+        test('all flows timed -> no warning', () {
+          final warnings = <String>[];
+          gen.shardWeights(
+            {f('a'): 2, f('b'): 3},
+            {f('a'): 10, f('b'): 20},
+            warn: warnings.add,
+          );
+          expect(warnings, isEmpty);
+        });
       });
 
       test('even number of rates: median = mean of the two middle', () {
@@ -853,6 +903,153 @@ void main() {
     }, skip: haveApp ? false : 'not inside the beautica-mobile tree');
   });
 
+  // Phase 592: the COMMITTED it_timings.json against the REAL flow set.
+  group('committed it_timings.json (phase 592)', () {
+    late Map<String, int> real;
+    late Map<String, int> committed;
+    // Fully timed set for the CLI cases: real seconds where present, a fixed
+    // 60 s for a flow missing from the file, so only the first test reports a
+    // stale committed file.
+    late Map<String, int> base;
+
+    setUp(() {
+      real = <String, int>{
+        for (final n in gen.partFlows(
+          File(p.join(appRoot, gen.allTestsFile)).readAsStringSync(),
+        ))
+          'integration_test/$n': gen.testWidgetsCount(
+            File(p.join(appRoot, 'integration_test', n)).readAsStringSync(),
+          ),
+      };
+      committed = gen.loadTimings(appRoot) ?? {};
+      // The 60 s fill also feeds the median rate of untimed weights; harmless:
+      // a missing key only occurs when test 1 is already red, and tests 2-3
+      // assert counts and warnings, not weights.
+      base = {for (final f in real.keys) f: committed[f] ?? 60};
+    });
+
+    test('every collected flow is timed (no stale warning, no orphan key) '
+        'and the real max shard is <= 1049 s', () {
+      final warnings = <String>[];
+      final w = gen.shardWeights(real, committed, warn: warnings.add);
+      final loads = [
+        for (final b in gen.partitionShards(w, gen.integrationShards))
+          b.fold<int>(0, (s, x) => s + w[x]!),
+      ];
+      expect(committed, isNotEmpty, reason: 'it_timings.json not committed');
+      expect(
+        real.keys.where((f) => !committed.containsKey(f)).toList()..sort(),
+        isEmpty,
+        reason: 'flow(s) with no timing: refresh it_timings.json',
+      );
+      expect(warnings, isEmpty);
+      expect(
+        loads.reduce((a, b) => a > b ? a : b),
+        lessThanOrEqualTo(1049),
+        reason: 'seconds per shard: $loads',
+      );
+    }, skip: haveApp ? false : 'not inside the beautica-mobile tree');
+
+    group('CLI on a temp copy', () {
+      late Directory r;
+
+      setUp(() {
+        r = Directory.systemTemp.createTempSync('gen_592_');
+        File(p.join(r.path, gen.allTestsFile))
+          ..createSync(recursive: true)
+          ..writeAsStringSync(
+            File(p.join(appRoot, gen.allTestsFile)).readAsStringSync(),
+          );
+        for (final f in real.keys) {
+          File(p.join(r.path, f))
+            ..createSync(recursive: true)
+            ..writeAsStringSync(File(p.join(appRoot, f)).readAsStringSync());
+        }
+      });
+      tearDown(() => r.deleteSync(recursive: true));
+
+      ProcessResult shard1(Map<String, int> timings) {
+        File(p.join(r.path, gen.timingsFile))
+          ..createSync(recursive: true)
+          ..writeAsStringSync(
+            jsonEncode({
+              'version': 1,
+              'source_runs': [1],
+              'flows': timings,
+            }),
+          );
+        return Process.runSync(Platform.resolvedExecutable, [
+          p.join(pkg, 'bin', 'gen_integration_entry.dart'),
+          '--shard',
+          '1/${gen.integrationShards}',
+          '--repo',
+          r.path,
+        ]);
+      }
+
+      test(
+        'deleting one flow key yields N-1/N timed and no stale warning',
+        () {
+          final n = real.length;
+          final smallest =
+              (base.keys.toList()..sort((a, b) => base[a]!.compareTo(base[b]!)))
+                  .first;
+          final g = shard1({...base}..remove(smallest));
+          expect(g.exitCode, 0, reason: '${g.stdout}${g.stderr}');
+          expect('${g.stderr}', contains('(${n - 1}/$n flows timed)'));
+          expect('${g.stderr}', isNot(contains('IT timings stale')));
+        },
+        skip: haveApp ? false : 'not inside the beautica-mobile tree',
+      );
+
+      test('deleting enough keys to pass 5 % of the weight yields exactly one '
+          'stale warning', () {
+        // Untimed flows weigh count x median rate: cut the biggest counts
+        // until the generator itself would warn.
+        final byCount = real.keys.toList()
+          ..sort((a, b) => real[b]!.compareTo(real[a]!));
+        final cut = <String>[];
+        List<String> warns() {
+          final w = <String>[];
+          gen.shardWeights(
+            real,
+            {...base}..removeWhere((k, _) => cut.contains(k)),
+            warn: w.add,
+          );
+          return w;
+        }
+
+        while (warns().isEmpty) {
+          if (cut.length == byCount.length) {
+            fail(
+              'generator never emitted the stale warning — untimedWarnShare '
+              'too high?',
+            );
+          }
+          cut.add(byCount[cut.length]);
+        }
+        // Pin the threshold independently of the generator's constant: the
+        // loop above adapts to it, so assert the untimed share it stopped at.
+        final cw = gen.shardWeights(
+          real,
+          {...base}..removeWhere((k, _) => cut.contains(k)),
+        );
+        final share =
+            cut.fold<int>(0, (a, f) => a + cw[f]!) /
+            cw.values.fold<int>(0, (a, b) => a + b);
+        expect(share, greaterThan(0.05), reason: 'cut share $share');
+        expect(share, lessThan(0.2), reason: 'cut share $share');
+        final g = shard1({...base}..removeWhere((k, _) => cut.contains(k)));
+        expect(g.exitCode, 0, reason: '${g.stdout}${g.stderr}');
+        expect(
+          RegExp('IT timings stale').allMatches('${g.stderr}'),
+          hasLength(1),
+        );
+        expect('${g.stderr}', contains('${cut.length}/${real.length} flows'));
+      }, skip: haveApp ? false : 'not inside the beautica-mobile tree');
+    });
+  });
+
   group('ledger guard', () {
     test(
       '--all entry == flows of all_tests_part1 U all_tests_part2',
@@ -912,5 +1109,382 @@ void main() {
       },
       skip: haveApp ? false : 'not inside the beautica-mobile tree',
     );
+  });
+
+  // Phase 603 WP6: the host tier flags (--binding fake / --exclude / --only).
+  group('603 WP6 host tier flags', () {
+    late Directory r;
+    const flows = [
+      'a_flow',
+      'b_flow',
+      'c_test',
+      'd_flow',
+      'e_flow',
+      'f_flow',
+      'g_flow',
+    ];
+    setUp(() {
+      r = Directory.systemTemp.createTempSync('gen_603_');
+      final b = StringBuffer();
+      for (final n in flows) {
+        final base = n.endsWith('_test') ? n : '${n}_test';
+        b.writeln("import '$base.dart' as $n;");
+        File(p.join(r.path, 'integration_test', '$base.dart'))
+          ..createSync(recursive: true)
+          ..writeAsStringSync(
+            "void main() {\n  testWidgets('t', (t) async {});\n}\n",
+          );
+      }
+      File(p.join(r.path, gen.allTestsFile)).writeAsStringSync('$b');
+    });
+    tearDown(() => r.deleteSync(recursive: true));
+
+    String path(String n) =>
+        'integration_test/${n.endsWith('_test') ? n : '${n}_test'}.dart';
+    String flowFile(String n) => p.basename(path(n));
+    File host(String name) => File(p.join(r.path, 'test_host', name));
+    File excludeList(String body) =>
+        File(p.join(r.path, 'exclude.txt'))..writeAsStringSync(body);
+
+    ProcessResult run(List<String> args) =>
+        Process.runSync(Platform.resolvedExecutable, [
+          p.join(pkg, 'bin', 'gen_integration_entry.dart'),
+          '--repo',
+          r.path,
+          ...args,
+        ]);
+
+    List<String> groupsOf(String src) => [
+      for (final m in RegExp(
+        r"^  group\('([a-z0-9_]+)'",
+        multiLine: true,
+      ).allMatches(src))
+        m.group(1)!,
+    ];
+
+    test('parseExcludeList: names or paths, comments and blanks skipped, bad '
+        'or duplicate entries refused', () {
+      expect(
+        gen.parseExcludeList(
+          '# why: x\n\na_flow_test.dart  # trailing\nintegration_test/b_flow_test.dart\n',
+        ),
+        [
+          'integration_test/a_flow_test.dart',
+          'integration_test/b_flow_test.dart',
+        ],
+      );
+      for (final bad in [
+        'nope.dart',
+        'a/b_test.dart',
+        'a_test.dart\na_test.dart',
+      ]) {
+        expect(
+          () => gen.parseExcludeList(bad),
+          throwsFormatException,
+          reason: bad,
+        );
+      }
+    });
+
+    test('the fake aggregator: ../integration_test imports, ensureE2eBinding '
+        'first, fails closed on the live binding, no direct live init', () {
+      final out = gen.renderEntry([path('a_flow'), path('b_flow')], fake: true);
+      expect(
+        out,
+        contains("import '../integration_test/a_flow_test.dart' as a;"),
+      );
+      expect(
+        out,
+        contains(
+          "import '../integration_test/support/app_harness.dart' show ensureE2eBinding;",
+        ),
+      );
+      expect(out, contains('  ensureE2eBinding();'));
+      expect(out, contains('is IntegrationTestWidgetsFlutterBinding'));
+      expect(out, contains('throw StateError('));
+      expect(
+        out,
+        isNot(
+          contains('IntegrationTestWidgetsFlutterBinding.ensureInitialized'),
+        ),
+      );
+      expect(
+        out.indexOf('ensureE2eBinding();'),
+        lessThan(out.indexOf("group('a_flow'")),
+      );
+      // The default stays the live aggregator.
+      final live = gen.renderEntry([path('a_flow')]);
+      expect(
+        live,
+        contains('IntegrationTestWidgetsFlutterBinding.ensureInitialized();'),
+      );
+      expect(live, isNot(contains('ensureE2eBinding')));
+    });
+
+    test(
+      '--shard K/N without the new flags is the unchanged live aggregator',
+      () {
+        final g = run(['--shard', '1/2']);
+        expect(g.exitCode, 0, reason: '${g.stderr}');
+        final src = File(
+          p.join(r.path, 'integration_test', 'ci_shard_tests.dart'),
+        ).readAsStringSync();
+        expect(
+          src,
+          contains('IntegrationTestWidgetsFlutterBinding.ensureInitialized();'),
+        );
+        expect(src, isNot(contains('ensureE2eBinding')));
+        expect(host('host_shard_1_test.dart').existsSync(), isFalse);
+      },
+    );
+
+    test(
+      '--binding fake --exclude: shards go to test_host/, the exclude list '
+      'drops exactly its files, K/N shards + excluded = every flow, once',
+      () {
+        final ex = excludeList(
+          '# why: fixture\nb_flow_test.dart\nc_test.dart\n',
+        );
+        final seen = <String>[];
+        for (var k = 1; k <= 3; k++) {
+          final g = run([
+            '--shard',
+            '$k/3',
+            '--binding',
+            'fake',
+            '--exclude',
+            ex.path,
+          ]);
+          expect(g.exitCode, 0, reason: '${g.stdout}${g.stderr}');
+          expect('${g.stdout}'.split('\n').first, 'entry=shard');
+          seen.addAll(
+            groupsOf(host('host_shard_${k}_test.dart').readAsStringSync()),
+          );
+        }
+        expect(seen..sort(), [
+          'a_flow',
+          'd_flow',
+          'e_flow',
+          'f_flow',
+          'g_flow',
+        ]);
+        expect(seen.toSet(), hasLength(seen.length));
+        expect({
+          ...seen.map((g) => '${g}_test.dart'),
+          'b_flow_test.dart',
+          'c_test.dart',
+        }, flows.map(flowFile).toSet());
+      },
+    );
+
+    test(
+      '--exclude refusals: a stale name, a malformed or duplicated entry, '
+      'and --exclude / --only without --binding fake all exit 1 with entry=error',
+      () {
+        for (final body in [
+          'gone_flow_test.dart\n',
+          'bogus\n',
+          'a_flow_test.dart\na_flow_test.dart\n',
+        ]) {
+          final g = run([
+            '--shard',
+            '1/2',
+            '--binding',
+            'fake',
+            '--exclude',
+            excludeList(body).path,
+          ]);
+          expect(g.exitCode, 1, reason: body);
+          expect('${g.stdout}', contains('entry=error'));
+          expect(
+            host('host_shard_1_test.dart').existsSync(),
+            isFalse,
+            reason: body,
+          );
+        }
+        final ex = excludeList('b_flow_test.dart\n');
+        expect(run(['--shard', '1/2', '--exclude', ex.path]).exitCode, 1);
+        expect(run(['--only', 'a_flow_test.dart']).exitCode, 1);
+        expect(
+          run([
+            '--shard',
+            '1/2',
+            '--only',
+            'a_flow_test.dart',
+            '--binding',
+            'fake',
+          ]).exitCode,
+          1,
+        );
+        expect(
+          run(['--only', 'nope_test.dart', '--binding', 'fake']).exitCode,
+          1,
+        );
+      },
+    );
+
+    // 603 WP10: the emulator lane of a required-host-tier PR (live binding, smoke + exclude lists).
+    test('--include (live binding): K/N shards of the UNION of the lists, '
+        'nothing else, each flow once', () {
+      final smoke = File(p.join(r.path, 'smoke.txt'))
+        ..writeAsStringSync('# why: fixture\nb_flow_test.dart\nc_test.dart\n');
+      final ex = excludeList('c_test.dart\nf_flow_test.dart\n');
+      final seen = <String>[];
+      for (var k = 1; k <= 2; k++) {
+        final g = run([
+          '--shard',
+          '$k/2',
+          '--include',
+          smoke.path,
+          '--include',
+          ex.path,
+        ]);
+        expect(g.exitCode, 0, reason: '${g.stdout}${g.stderr}');
+        expect('${g.stdout}'.split('\n').first, 'entry=shard');
+        final src = File(
+          p.join(r.path, 'integration_test', 'ci_shard_tests.dart'),
+        ).readAsStringSync();
+        expect(src, contains('NARROWED'));
+        seen.addAll(groupsOf(src));
+      }
+      expect(seen..sort(), ['b_flow', 'c', 'f_flow']);
+      // No --include: the FULL suite, byte-identical header as before.
+      final full = run(['--shard', '1/2']);
+      expect(full.exitCode, 0);
+      final fsrc = File(
+        p.join(r.path, 'integration_test', 'ci_shard_tests.dart'),
+      ).readAsStringSync();
+      expect(fsrc, isNot(contains('NARROWED')));
+      expect(fsrc, contains('FULL integration suite'));
+    });
+
+    test('--include refusals fail closed (exit 1, entry=error, no stale '
+        'entry): unreadable / malformed / unknown-flow / empty list, '
+        '--only together, no --shard', () {
+      final entry = File(
+        p.join(r.path, 'integration_test', 'ci_shard_tests.dart'),
+      );
+      var n = 0;
+      File ok(String body) =>
+          File(p.join(r.path, 'inc${n++}.txt'))..writeAsStringSync(body);
+      for (final args in <List<String>>[
+        ['--include', p.join(r.path, 'missing.txt')],
+        ['--include', ok('bogus\n').path],
+        ['--include', ok('gone_flow_test.dart\n').path],
+        ['--include', ok('# nothing\n').path],
+        [
+          '--include',
+          ok('a_flow_test.dart\n').path,
+          '--only',
+          'a_flow_test.dart',
+        ],
+      ]) {
+        entry.writeAsStringSync("group('stale', s.main);");
+        final g = run([
+          if (!args.contains('--only')) ...['--shard', '1/2'],
+          ...args,
+          if (args.contains('--only')) ...['--binding', 'fake'],
+        ]);
+        expect(g.exitCode, 1, reason: '$args ${g.stdout}');
+        expect('${g.stdout}', contains('entry=error'));
+        // --only writes test_host/host_flow_test.dart, never the live shard entry.
+        if (!args.contains('--only')) {
+          expect(entry.existsSync(), isFalse, reason: '$args');
+        }
+      }
+      // `--include` without --shard / --only is the fail-safe usage error (never a smaller run).
+      final u = run(['--include', ok('a_flow_test.dart\n').path]);
+      expect('${u.stdout}', contains('entry=parts'));
+    });
+
+    test('--only writes just that flow (ignores --exclude); --binding fake '
+        'without --shard / --only is the fail-safe usage error', () {
+      final ex = excludeList('a_flow_test.dart\n');
+      final g = run([
+        '--only',
+        'a_flow_test.dart',
+        '--binding',
+        'fake',
+        '--exclude',
+        ex.path,
+      ]);
+      expect(g.exitCode, 0, reason: '${g.stderr}');
+      expect('${g.stdout}', contains('count=1'));
+      expect(groupsOf(host('host_flow_test.dart').readAsStringSync()), [
+        'a_flow',
+      ]);
+      final u = run(['--binding', 'fake']);
+      expect('${u.stdout}', contains('entry=parts'));
+    });
+
+    test('REAL tree: host shards 1..2 + host_exclude_flows.txt = every flow of '
+        'all_tests.dart exactly once; every listed file exists and says why', () {
+      final exList = File(
+        p.join(appRoot, 'tool', 'ci', 'host_exclude_flows.txt'),
+      );
+      final smoke = File(
+        p.join(appRoot, 'tool', 'ci', 'device_smoke_flows.txt'),
+      );
+      final all = gen.partFlows(
+        File(p.join(appRoot, gen.allTestsFile)).readAsStringSync(),
+      );
+      final excluded = gen
+          .parseExcludeList(exList.readAsStringSync())
+          .map(p.basename)
+          .toSet();
+      final tmp = Directory.systemTemp.createTempSync('gen_603_real_');
+      addTearDown(() => tmp.deleteSync(recursive: true));
+      final seen = <String>[];
+      // Audit 5: the real shard count = the workflow's integration-host `matrix.shards` (pinned there).
+      const hostShards = 2;
+      for (var k = 1; k <= hostShards; k++) {
+        final out = p.join(tmp.path, 'host_shard_${k}_test.dart');
+        final g = Process.runSync(Platform.resolvedExecutable, [
+          p.join(pkg, 'bin', 'gen_integration_entry.dart'),
+          '--shard',
+          '$k/$hostShards',
+          '--binding',
+          'fake',
+          '--exclude',
+          exList.path,
+          '--repo',
+          appRoot,
+          '--out',
+          out,
+        ]);
+        expect(g.exitCode, 0, reason: '${g.stdout}${g.stderr}');
+        seen.addAll(
+          groupsOf(File(out).readAsStringSync()).map((n) => '${n}_test.dart'),
+        );
+      }
+      expect(
+        seen.toSet(),
+        hasLength(seen.length),
+        reason: 'a flow in two shards',
+      );
+      expect(
+        {...seen, ...excluded},
+        all,
+        reason: 'a flow in no shard and not excluded',
+      );
+      expect(excluded, isNotEmpty);
+      expect(excluded.every(all.contains), isTrue);
+      for (final f in [exList, smoke]) {
+        final lines = f.readAsLinesSync();
+        expect(
+          lines.any((l) => l.startsWith('# why:')),
+          isTrue,
+          reason: f.path,
+        );
+        final names = gen
+            .parseExcludeList(f.readAsStringSync())
+            .map(p.basename);
+        expect(names.every(all.contains), isTrue, reason: f.path);
+      }
+      expect(
+        excluded,
+        contains('owner_master_client_visibility_flow_test.dart'),
+      );
+    }, skip: haveApp ? false : 'not inside the beautica-mobile tree');
   });
 }

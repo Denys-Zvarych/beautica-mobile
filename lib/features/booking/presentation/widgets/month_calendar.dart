@@ -106,6 +106,17 @@ const double kMonthCalendarExpandedHeight =
 // `BookingsMonthCalendarPanel` expanded surface, where `composeWeekdayBar` is
 // `true`). See `calendar_grid.dart`'s file header for the full fix.
 
+/// Phase 608 — what [MonthCalendar] draws under a day number when
+/// [MonthCalendar.bookingCount] is supplied.
+enum CalendarDayMarker {
+  /// Up to three density dots (the original behaviour, the default).
+  dots,
+
+  /// The «Записи» week strip's count digit / day-off ring
+  /// ([DayCountMarker]); rows grow to [kCalendarCountRowHeight].
+  digit,
+}
+
 /// A SINGLE-MONTH calendar. Only [visibleMonth] is rendered; this widget
 /// never scrolls or animates between months itself — a caller either swaps
 /// [visibleMonth] in place (the ‹ › chevrons, [showHeader] `true`) or mounts
@@ -131,6 +142,9 @@ class MonthCalendar extends StatelessWidget {
     this.stateLabelResolver,
     this.compactRows = false,
     this.tappableWhenUnavailable,
+    this.isSelected,
+    this.marker = CalendarDayMarker.dots,
+    this.isDayOff,
   }) : assert(
          showHeader || (onPrevMonth == null && onNextMonth == null),
          'onPrevMonth/onNextMonth are the ‹ › chevrons _MonthHeader renders — '
@@ -249,6 +263,20 @@ class MonthCalendar extends StatelessWidget {
   /// switch the number to `textSecondary`: the approved design keeps it faint.
   final bool Function(DateTime day)? tappableWhenUnavailable;
 
+  /// Phase 608 (additive) — multi-select: whether [day] is picked. `null`
+  /// (every pre-existing caller) keeps the single [selected] date.
+  final bool Function(DateTime day)? isSelected;
+
+  /// Phase 608 (additive) — which mark [bookingCount] drives. [CalendarDayMarker
+  /// .dots] (the default) is the original density dots; [CalendarDayMarker
+  /// .digit] is the week strip's count digit.
+  final CalendarDayMarker marker;
+
+  /// Phase 608 (additive) — with [CalendarDayMarker.digit], a day for which this
+  /// returns `true` shows the day-off ring instead of a count. `null` = no
+  /// ring.
+  final bool Function(DateTime day)? isDayOff;
+
   @override
   Widget build(BuildContext context) {
     final Widget weekdayBarAndGrid = Column(
@@ -265,6 +293,9 @@ class MonthCalendar extends StatelessWidget {
           month: visibleMonth,
           today: today,
           selected: selected,
+          isSelected: isSelected,
+          marker: marker,
+          isDayOff: isDayOff,
           isAvailable: isAvailable,
           onSelectDay: onSelectDay,
           sixWeekRows: sixWeekRows,
@@ -425,11 +456,22 @@ class _MonthGrid extends StatelessWidget {
     required this.stateLabelResolver,
     required this.compactRows,
     required this.tappableWhenUnavailable,
+    required this.isSelected,
+    required this.marker,
+    required this.isDayOff,
   });
 
   final DateTime month;
   final DateTime today;
   final DateTime? selected;
+  final bool Function(DateTime day)? isSelected;
+  final CalendarDayMarker marker;
+  final bool Function(DateTime day)? isDayOff;
+
+  /// Whether the cells carry the week strip's count digit (taller rows).
+  bool get _digit => marker == CalendarDayMarker.digit && bookingCount != null;
+  double get _rowHeight =>
+      _digit ? kCalendarCountRowHeight : kCalendarRowHeight;
   final bool Function(DateTime day) isAvailable;
   final ValueChanged<DateTime> onSelectDay;
   final bool sixWeekRows;
@@ -487,6 +529,7 @@ class _MonthGrid extends StatelessWidget {
     ];
 
     return CalendarWeekRow(
+      rowHeight: _rowHeight,
       // Single-day selection is still a run of length 1 — kept generic so
       // the recessed-trough geometry matches the range picker pixel-for-pixel
       // (shared [CalendarWeekRow]/[computeSelectedRuns], mobile-backlog D5).
@@ -502,7 +545,10 @@ class _MonthGrid extends StatelessWidget {
 
   _DayInfo _classify(DateTime d) {
     final bool available = isAvailable(d);
-    final bool isSel = selected != null && _sameDay(d, selected!);
+    final bool Function(DateTime)? pick = isSelected;
+    final bool isSel = pick != null
+        ? pick(d)
+        : selected != null && _sameDay(d, selected!);
     final int? count = bookingCount?.call(d);
     final bool extraTappable =
         !available && (tappableWhenUnavailable?.call(d) ?? false);
@@ -517,7 +563,10 @@ class _MonthGrid extends StatelessWidget {
       // supplied [bookingCount]; see [MonthCalendar.bookingCount] and
       // [_dayCell]. `null` (both pre-existing callers) renders the cell
       // exactly as before this adaptation existed.
-      showDots: bookingCount != null,
+      showDots: bookingCount != null && !_digit,
+      showDigit: _digit,
+      dayOff: _digit && (isDayOff?.call(d) ?? false),
+      isPast: d.isBefore(today),
       // ADAPTATION — see [MonthCalendar.allowTapOnUnavailable].
       onTap: (available || allowTapOnUnavailable || extraTappable)
           ? () => onSelectDay(d)
@@ -539,20 +588,21 @@ class _MonthGrid extends StatelessWidget {
     stateLabelResolver,
   }) {
     if (info.blank) {
-      return const CalendarDayCell(
+      return CalendarDayCell(
         day: null,
         cellKey: null,
         // Unused — [CalendarDayCell.build] returns before reading
         // [CalendarDayCell.numberStyle] for a `day: null` cell. A trivial
         // const value only so this constructor call stays `const`
         // (mobile-perf, calendar-consolidation audit).
-        numberStyle: TextStyle(),
+        numberStyle: const TextStyle(),
         isToday: false,
         hasSelectionTrough: false,
         semanticsSelected: false,
         ringColor: BrandColors.faint,
         semanticsLabel: '',
         onTap: null,
+        rowHeight: _rowHeight,
       );
     }
 
@@ -643,6 +693,10 @@ class _MonthGrid extends StatelessWidget {
       semanticsLabel: semanticsLabel,
       onTap: info.onTap,
       dots: info.showDots ? dots : null,
+      countDigit: info.showDigit ? info.bookings : null,
+      dayOffRing: info.dayOff,
+      countPast: info.isPast,
+      rowHeight: _rowHeight,
       litDotColor: info.available || info.selected
           ? BrandColors.accent
           : BrandColors.accent.withValues(alpha: 0.45),
@@ -661,6 +715,9 @@ class _DayInfo {
     required this.showDots,
     required this.onTap,
     this.keepFaint = false,
+    this.showDigit = false,
+    this.dayOff = false,
+    this.isPast = false,
   }) : blank = false;
 
   const _DayInfo.blank()
@@ -673,6 +730,9 @@ class _DayInfo {
       showDots = false,
       onTap = null,
       keepFaint = false,
+      showDigit = false,
+      dayOff = false,
+      isPast = false,
       blank = true;
 
   final int day;
@@ -690,6 +750,11 @@ class _DayInfo {
   /// Whether the cell lays out the density-dot row at all — see
   /// [MonthCalendar.bookingCount]'s doc.
   final bool showDots;
+
+  /// Phase 608 — the cell shows the count digit / day-off ring.
+  final bool showDigit;
+  final bool dayOff;
+  final bool isPast;
   final bool blank;
   final VoidCallback? onTap;
 

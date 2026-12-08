@@ -4,8 +4,8 @@
 // LOCKED PRODUCT RULE (user, 2026-10-12): "salon photos only related to the
 // salon, not owner or admin or masters". Salon portfolio photos show ONLY on
 // salon screens (salon management «Про салон», the public salon profile); the
-// independent master's personal portfolio is separate; owners and admins have
-// NO personal portfolio (O4).
+// master's personal portfolio is separate (phase 621: every master type,
+// owner-as-master included); an admin has none.
 //
 // Nothing at runtime can tell a salon photo rendered on a master profile from
 // one rendered on a salon screen — the leak is decided by WHICH owner a screen
@@ -13,9 +13,8 @@
 // `lib/` to an explicit allow-list:
 //   • `PortfolioOwner.salon(...)`      — only files under `lib/features/salon/`;
 //   • `PortfolioOwner.masterSelf(...)` — only files under
-//     `lib/features/master/`, and only where the master is
-//     `MasterType.independentMaster` (never an owner's SALON_OWNER master row,
-//     never a salon master).
+//     `lib/features/master/`, and only where the master
+//     `hasPersonalPortfolio` (never an admin).
 //
 // ADDING A SITE (phases 404 / 405) is a deliberate act: add the file to the
 // allow-list below with its count, and — for `masterSelf` — make sure the
@@ -47,26 +46,39 @@ const Map<String, int> _salonSites = <String, int>{
 };
 
 /// Allowed `PortfolioOwner.masterSelf` construction sites → occurrence count.
-/// Phase 404 — both sites are gated on `MasterType.independentMaster`:
-///   • the master's own profile (`_AboutTab` → `_OwnPortfolioRail`);
-///   • the client-facing public profile (`isIndependent` → read only; D2
-///     keys the same family entry so the two share one cache).
+/// Phase 621 (MED-10) — every master type has a personal portfolio
+/// (`MasterType.hasPersonalPortfolio`: independent, salon master,
+/// owner-as-master); an admin has none and never builds this variant. Sites:
+///   • the master's own profile (`OwnPortfolioRail`, shared by
+///     `MasterProfileScreen` and `SalonMasterProfileScreen`);
+///   • the read-only `PublicPortfolioRail` (public master profile AND the
+///     «Команда» staff profile; D2 keys the same family entry as the own
+///     profile so the surfaces share one cache);
+///   • the public screen's pull-to-refresh key.
 ///
-/// Phase 404 audit R5 — this map pins WHICH FILES may construct the variant
-/// and how many times; it cannot see the `MasterType.independentMaster` gate
-/// around each construction. That gate is covered behaviourally instead: the
-/// owner / admin / salon-master "no portfolio request" screen tests
-/// (`owner_own_profile_screen_test.dart`, `admin_own_profile_screen_test.dart`,
-/// `salon_master_profile_screen_test.dart`,
-/// `public_master_profile_screen_test.dart`) and
+/// This map pins WHICH FILES may construct the variant and how many times; it
+/// cannot see the `hasPersonalPortfolio` gate around each construction. That
+/// gate is covered behaviourally instead: the owner / admin / salon-master
+/// "no portfolio request" screen tests (`owner_own_profile_screen_test.dart`,
+/// `admin_own_profile_screen_test.dart`, `salon_master_profile_screen_test.dart`,
+/// `public_master_profile_screen_test.dart`,
+/// `salon_staff_profile_screen_test.dart`) and
 /// `integration_test/portfolio_render_flow_test.dart`.
 const Map<String, int> _masterSites = <String, int>{
-  'lib/features/master/presentation/master_profile_screen.dart': 1,
-  // 2 = the `isIndependent` read-only rail + the pull-to-refresh key in
-  // `_refreshAll`, which only `ref.refresh`es the entry when
-  // `ref.exists(...)` (i.e. the gated rail already built it) — so it cannot
-  // open a portfolio request for a salon master.
-  'lib/features/master/presentation/public_master_profile_screen.dart': 2,
+  // Phase 613 — the ONE own-profile construction (`ownPortfolioOwner`),
+  // shared by `MasterProfileScreen` and `SalonMasterProfileScreen` through the
+  // promoted `OwnPortfolioRail`.
+  'lib/features/master/presentation/widgets/own_portfolio_rail.dart': 1,
+  // Phase 621 — the promoted read-only rail: ONE construction, consumed by
+  // the public master profile and the salon staff profile (neither builds a
+  // `PortfolioOwner` itself).
+  'lib/features/master/presentation/widgets/public_portfolio_rail.dart': 1,
+  // 1 = the pull-to-refresh key in `_refreshAll`, which only `ref.refresh`es
+  // the entry when `ref.exists(...)` (i.e. the gated rail already built it).
+  'lib/features/master/presentation/public_master_profile_screen.dart': 1,
+  // Phase 621 D6/D7 (MAS-48) — the owner-as-master's OWN profile builds its
+  // personal portfolio owner (gated on `hasPersonalPortfolio`).
+  'lib/features/salon/presentation/owner_own_profile_screen.dart': 1,
 };
 
 final RegExp _salonRe = RegExp(
@@ -155,9 +167,16 @@ const Set<String> _portfolioWriteAllowed = <String>{
   // Phase 405 — the independent master's OWN profile (masterSelf, gated on
   // MasterType.independentMaster).
   'lib/features/master/presentation/master_profile_screen.dart',
+  // Phase 613 — the promoted own rail (declares the editor flows' wiring) and
+  // the salon master's OWN profile (keeps the write controller alive).
+  'lib/features/master/presentation/widgets/own_portfolio_rail.dart',
+  'lib/features/master/presentation/salon_master_profile_screen.dart',
   // Phase 405 — salon management «Про салон» (owner of this salon / its
   // admin, D3).
   'lib/features/salon/presentation/salon_management_profile_screen.dart',
+  // Phase 621 D6/D7 (MAS-48) — the owner-as-master's OWN profile writes to
+  // its personal master portfolio.
+  'lib/features/salon/presentation/owner_own_profile_screen.dart',
 };
 
 /// Phase 405 — the rail's EDITOR affordances. A read-only / public screen
@@ -286,17 +305,24 @@ void main() {
   );
 
   test('PortfolioOwner.masterSelf is built ONLY at allow-listed '
-      'independent-master sites — never on a salon screen', () {
+      'own-master-portfolio sites — never on a salon-management screen', () {
     final Map<String, int> found = _sites(_masterRe);
     expect(
       found,
       _masterSites,
       reason:
-          'A new master-portfolio site must be an INDEPENDENT_MASTER '
-          'screen and be added to _masterSites deliberately (D9, O4).',
+          'A new master-portfolio site must be a master-portfolio screen '
+          'and be added to _masterSites deliberately (D9, MED-10).',
     );
     for (final String path in found.keys) {
-      expect(path, startsWith('lib/features/master/'));
+      expect(
+        path,
+        anyOf(
+          startsWith('lib/features/master/'),
+          // MAS-48: the owner-as-master's own profile.
+          'lib/features/salon/presentation/owner_own_profile_screen.dart',
+        ),
+      );
     }
   });
 
@@ -429,10 +455,11 @@ void main() {
 
     test('the public / read-only rail call sites are scanned (not vacuous) '
         'and pass NO editor argument', () {
-      // The client-facing master profile builds the shared rail today —
-      // proves the scan sees a real read-only call site.
+      // The promoted read-only master rail (phase 621: public master profile
+      // AND the staff profile consume it) builds the shared rail — proves
+      // the scan sees a real read-only call site.
       const String publicMaster =
-          'lib/features/master/presentation/public_master_profile_screen.dart';
+          'lib/features/master/presentation/widgets/public_portfolio_rail.dart';
       expect(
         _railCallRe.hasMatch(
           _stripComments(File(publicMaster).readAsStringSync()),
@@ -457,6 +484,7 @@ void main() {
       for (final String path in <String>[
         publicMaster,
         publicSalon,
+        'lib/features/master/presentation/public_master_profile_screen.dart',
         'lib/features/salon/presentation/salon_staff_profile_screen.dart',
       ]) {
         expect(
@@ -478,7 +506,7 @@ void main() {
             path,
       };
       expect(found, <String>{
-        'lib/features/master/presentation/master_profile_screen.dart',
+        'lib/features/master/presentation/widgets/own_portfolio_rail.dart',
         'lib/features/salon/presentation/salon_management_profile_screen.dart',
       });
       expect(found.difference(_portfolioWriteAllowed), isEmpty);
@@ -490,7 +518,14 @@ void main() {
       expect(path, startsWith('lib/features/salon/'));
     }
     for (final String path in _masterSites.keys) {
-      expect(path, startsWith('lib/features/master/'));
+      expect(
+        path,
+        anyOf(
+          startsWith('lib/features/master/'),
+          // MAS-48: the owner-as-master's own profile.
+          'lib/features/salon/presentation/owner_own_profile_screen.dart',
+        ),
+      );
     }
   });
 }

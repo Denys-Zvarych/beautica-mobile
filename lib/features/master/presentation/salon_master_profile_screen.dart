@@ -92,6 +92,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:beautica_mobile/core/media/portfolio/portfolio_edit_controller.dart';
 import 'package:beautica_mobile/core/media/upload/avatar_editor_binding.dart';
 import 'package:beautica_mobile/core/errors/failures.dart';
 import 'package:beautica_mobile/core/icons/app_icon.dart';
@@ -127,6 +128,7 @@ import 'widgets/master_address_block.dart';
 import 'widgets/master_own_avatar.dart';
 import 'widgets/master_profile_tabs.dart';
 import 'widgets/master_reviews_body.dart';
+import 'widgets/own_portfolio_rail.dart';
 import 'widgets/profile_avatar.dart';
 import 'widgets/profile_scaffold.dart';
 import 'widgets/service_category_cards.dart';
@@ -239,10 +241,28 @@ class _SalonMasterProfileScreenState
       salonMasterOwnProfileProvider,
     );
 
+    // Phase 613 — CONTROLLER LIFETIME (same as `MasterProfileScreen`): the
+    // auto-dispose portfolio write controller cancels an in-flight upload when
+    // disposed, and the rail unmounts on a tab switch — so the SCREEN keeps it
+    // alive. `listen`, not `watch`. HOISTED above `when`: an invalidate
+    // mid-queue puts `async` back to loading (value kept), which would drop a
+    // listen living in the data branch and dispose the controller.
+    final String? ownMasterId = async.value?.$1.id;
+    if (ownMasterId != null) {
+      ref.listen<List<PendingPortfolioUpload>>(
+        portfolioEditControllerProvider(ownPortfolioOwner(ownMasterId)),
+        (_, _) {},
+      );
+    }
+
     return ProfileScaffold(
       // Reuses the SAME title copy as the INDEPENDENT_MASTER's own profile —
       // both are first-person "my profile" landings.
       title: l10n.masterProfileTitle,
+      // Phase 613 (Part C/D) — the portfolio rail is full-bleed; every other
+      // section re-applies the gutter itself ([ProfileGutter]), exactly like
+      // `MasterProfileScreen`.
+      bodyPadding: ProfileScaffold.fullBleedBodyPadding,
       // Tab-root/landing screen — always first in its Navigator stack (the
       // `roleHomePath` target, reached only via `context.go`), so there is
       // no route to pop back to. Mirrors `MasterProfileScreen`'s identical
@@ -288,10 +308,13 @@ class _SalonMasterProfileScreenState
         await ref.read(salonMasterOwnProfileProvider.future);
       },
       child: async.when(
-        loading: () => const _SalonMasterProfileSkeleton(),
-        error: (Object e, _) => ErrorState(
-          failure: e is Failure ? e : UnknownFailure(cause: e),
-          onRetry: () => ref.invalidate(salonMasterOwnProfileProvider),
+        loading: () =>
+            const ProfileGutter(child: _SalonMasterProfileSkeleton()),
+        error: (Object e, _) => ProfileGutter(
+          child: ErrorState(
+            failure: e is Failure ? e : UnknownFailure(cause: e),
+            onRetry: () => ref.invalidate(salonMasterOwnProfileProvider),
+          ),
         ),
         data: (SalonMasterOwnProfileData data) {
           _startReveal();
@@ -408,67 +431,69 @@ class _SalonMasterProfileBody extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         // 1 — identity card.
-        RevealTransition(
-          key: const Key('salon-master-profile-reveal-0'),
-          fade: anim0,
-          slide: slide0,
-          child: NeumorphicCard(
-            color: const Color(0xFFEDE4D5),
-            padding: const EdgeInsets.all(VelvetSpacing.md),
-            clipContent: true,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: <Widget>[
-                // Phase 367 — the OWN photo with the live camera badge (the
-                // shared own-avatar flow, same as «Особисті дані»).
-                MasterOwnAvatar(
-                  initials: avatarMonogram(displayName),
-                  editorKey: const Key('salon-master-profile-avatar-editor'),
-                ),
-                // No spacer: the editor carries its own badge→text gutter
-                // ([SelfAvatarEditor.textGap]).
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
-                      Text(
-                        displayName,
-                        key: const Key('salon-master-profile-name'),
-                        style: VelvetText.displayName(),
-                        maxLines: 2,
-                        softWrap: true,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      const SizedBox(height: VelvetSpacing.xs + 2),
-                      RoleChip(
-                        key: const Key('salon-master-profile-role-chip'),
-                        label: roleLabel,
-                        icon: Icons.auto_awesome_rounded,
-                      ),
-                      // Employing salon's name — «I work at X» (item 3). Omitted
-                      // when there is no salon to name, never rendered empty.
-                      if (salonName != null) ...<Widget>[
-                        const SizedBox(height: VelvetSpacing.xs),
-                        SalonAffiliationLine(
-                          key: const Key('salon-master-profile-salon-name'),
-                          salonName: salonName,
-                        ),
-                      ],
-                      // Employing salon's address — READ-ONLY (item 2): this
-                      // role has no personal location to edit and cannot edit
-                      // the salon's, so — unlike `master_profile_screen.dart`'s
-                      // identical-looking block — this renders with no tap
-                      // target at all. [_SalonAddressRows] renders nothing
-                      // (`SizedBox.shrink()`) when neither locality nor
-                      // street is visible — same gate as every other
-                      // `MasterAddressBlock` call site, just moved inside the
-                      // extracted widget.
-                      _SalonAddressRows(salon: affiliatedSalon),
-                    ],
+        ProfileGutter(
+          child: RevealTransition(
+            key: const Key('salon-master-profile-reveal-0'),
+            fade: anim0,
+            slide: slide0,
+            child: NeumorphicCard(
+              color: const Color(0xFFEDE4D5),
+              padding: const EdgeInsets.all(VelvetSpacing.md),
+              clipContent: true,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: <Widget>[
+                  // Phase 367 — the OWN photo with the live camera badge (the
+                  // shared own-avatar flow, same as «Особисті дані»).
+                  MasterOwnAvatar(
+                    initials: avatarMonogram(displayName),
+                    editorKey: const Key('salon-master-profile-avatar-editor'),
                   ),
-                ),
-              ],
+                  // No spacer: the editor carries its own badge→text gutter
+                  // ([SelfAvatarEditor.textGap]).
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        Text(
+                          displayName,
+                          key: const Key('salon-master-profile-name'),
+                          style: VelvetText.displayName(),
+                          maxLines: 2,
+                          softWrap: true,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        const SizedBox(height: VelvetSpacing.xs + 2),
+                        RoleChip(
+                          key: const Key('salon-master-profile-role-chip'),
+                          label: roleLabel,
+                          icon: Icons.auto_awesome_rounded,
+                        ),
+                        // Employing salon's name — «I work at X» (item 3). Omitted
+                        // when there is no salon to name, never rendered empty.
+                        if (salonName != null) ...<Widget>[
+                          const SizedBox(height: VelvetSpacing.xs),
+                          SalonAffiliationLine(
+                            key: const Key('salon-master-profile-salon-name'),
+                            salonName: salonName,
+                          ),
+                        ],
+                        // Employing salon's address — READ-ONLY (item 2): this
+                        // role has no personal location to edit and cannot edit
+                        // the salon's, so — unlike `master_profile_screen.dart`'s
+                        // identical-looking block — this renders with no tap
+                        // target at all. [_SalonAddressRows] renders nothing
+                        // (`SizedBox.shrink()`) when neither locality nor
+                        // street is visible — same gate as every other
+                        // `MasterAddressBlock` call site, just moved inside the
+                        // extracted widget.
+                        _SalonAddressRows(salon: affiliatedSalon),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -478,49 +503,53 @@ class _SalonMasterProfileBody extends StatelessWidget {
         // removed, it always showed «—» with no backing field). Display-only
         // (user decision 2026-09-26) — no tap, no ripple, no button
         // semantics. The tabs below are the only way to switch tabs.
-        RevealTransition(
-          key: const Key('salon-master-profile-reveal-1'),
-          fade: anim1,
-          slide: slide1,
-          child: IntrinsicHeight(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                Expanded(
-                  child: StatTile(
-                    key: const Key('salon-master-profile-rating-tile'),
-                    icon: Icons.star_rounded,
-                    iconWidget: RatingStar(
-                      rating: hasReviews ? master.displayRating : null,
-                      size: 18,
-                      showLabel: false,
+        ProfileGutter(
+          child: RevealTransition(
+            key: const Key('salon-master-profile-reveal-1'),
+            fade: anim1,
+            slide: slide1,
+            child: IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  Expanded(
+                    child: StatTile(
+                      key: const Key('salon-master-profile-rating-tile'),
+                      icon: Icons.star_rounded,
+                      iconWidget: RatingStar(
+                        rating: hasReviews ? master.displayRating : null,
+                        size: 18,
+                        showLabel: false,
+                      ),
+                      value: hasReviews
+                          ? (master.displayRating?.toStringAsFixed(1) ?? '—')
+                          : '—',
+                      caption: l10n.masterRatingLabel,
+                      valueKey: const Key('salon-master-profile-rating-value'),
                     ),
-                    value: hasReviews
-                        ? (master.displayRating?.toStringAsFixed(1) ?? '—')
-                        : '—',
-                    caption: l10n.masterRatingLabel,
-                    valueKey: const Key('salon-master-profile-rating-value'),
                   ),
-                ),
-                const SizedBox(width: VelvetSpacing.sm),
-                Expanded(
-                  child: StatTile(
-                    key: const Key('salon-master-profile-reviews-tile'),
-                    icon: Icons.reviews_outlined,
-                    value: hasReviews ? master.reviewCount.toString() : '—',
-                    caption: l10n.masterStatsReviewsLabel,
-                    valueKey: const Key('salon-master-profile-reviews-value'),
+                  const SizedBox(width: VelvetSpacing.sm),
+                  Expanded(
+                    child: StatTile(
+                      key: const Key('salon-master-profile-reviews-tile'),
+                      icon: Icons.reviews_outlined,
+                      value: hasReviews ? master.reviewCount.toString() : '—',
+                      caption: l10n.masterStatsReviewsLabel,
+                      valueKey: const Key('salon-master-profile-reviews-value'),
+                    ),
                   ),
-                ),
-                const SizedBox(width: VelvetSpacing.sm),
-                Expanded(
-                  child: ServicesStatTile(
-                    key: const Key('salon-master-profile-services-tile'),
-                    count: services.length,
-                    valueKey: const Key('salon-master-profile-services-value'),
+                  const SizedBox(width: VelvetSpacing.sm),
+                  Expanded(
+                    child: ServicesStatTile(
+                      key: const Key('salon-master-profile-services-tile'),
+                      count: services.length,
+                      valueKey: const Key(
+                        'salon-master-profile-services-value',
+                      ),
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -536,15 +565,17 @@ class _SalonMasterProfileBody extends StatelessWidget {
             children: <Widget>[
               // 3 — Tab bar. The only way to switch tabs — the stat cards
               // above are display-only (user decision 2026-09-26).
-              RevealTransition(
-                key: const Key('salon-master-profile-reveal-2'),
-                fade: anim2,
-                slide: slide2,
-                child: ProfileTabBar(
-                  tabs: masterProfileTabLabels(l10n),
-                  selected: tab,
-                  onSelect: onSelectTab,
-                  keyPrefix: 'salon-master-profile',
+              ProfileGutter(
+                child: RevealTransition(
+                  key: const Key('salon-master-profile-reveal-2'),
+                  fade: anim2,
+                  slide: slide2,
+                  child: ProfileTabBar(
+                    tabs: masterProfileTabLabels(l10n),
+                    selected: tab,
+                    onSelect: onSelectTab,
+                    keyPrefix: 'salon-master-profile',
+                  ),
                 ),
               ),
               const SizedBox(height: VelvetSpacing.lg),
@@ -560,9 +591,13 @@ class _SalonMasterProfileBody extends StatelessWidget {
                 child: KeyedSubtree(
                   key: ValueKey<int>(tab),
                   child: switch (tab) {
-                    0 => _SalonMasterAboutTab(bio: bio, phone: phone),
-                    1 =>
-                      services.isEmpty
+                    0 => _SalonMasterAboutTab(
+                      masterId: master.id,
+                      bio: bio,
+                      phone: phone,
+                    ),
+                    1 => ProfileGutter(
+                      child: services.isEmpty
                           // Read-only SALON_MASTER — same audience/fact as
                           // `/staff/services`'s own empty state (D12): this
                           // viewer cannot add their own services, so point
@@ -598,9 +633,12 @@ class _SalonMasterProfileBody extends StatelessWidget {
                                 ),
                               ],
                             ),
-                    _ => MasterReviewsBody(
-                      masterId: master.id,
-                      reportable: true,
+                    ),
+                    _ => ProfileGutter(
+                      child: MasterReviewsBody(
+                        masterId: master.id,
+                        reportable: true,
+                      ),
                     ),
                   },
                 ),
@@ -619,8 +657,14 @@ class _SalonMasterProfileBody extends StatelessWidget {
 // ---------------------------------------------------------------------------
 
 class _SalonMasterAboutTab extends StatelessWidget {
-  const _SalonMasterAboutTab({required this.bio, required this.phone});
+  const _SalonMasterAboutTab({
+    required this.masterId,
+    required this.bio,
+    required this.phone,
+  });
 
+  /// The signed-in salon master — owner of the personal portfolio rail.
+  final String masterId;
   final String? bio;
   final String? phone;
 
@@ -637,54 +681,80 @@ class _SalonMasterAboutTab extends StatelessWidget {
         // screen's `_AddLink`) opening this master's own bio editor via
         // [RouteNames.salonMasterEditPersonal] (the SAME
         // `PersonalInfoEditScreen` the independent master's profile uses).
-        Column(
-          key: const Key('salon-master-profile-bio'),
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Padding(
-              padding: const EdgeInsets.only(left: 4, bottom: VelvetSpacing.xs),
-              child: Text(
-                l10n.masterBioLabel,
-                style: VelvetText.sectionLabel(),
-              ),
-            ),
-            if (bio != null)
-              NeumorphicInset(
-                radius: VelvetRadii.card,
-                child: Padding(
-                  padding: const EdgeInsets.all(VelvetSpacing.md + 2),
-                  child: Text(bio!, style: VelvetText.bodyStrong()),
+        ProfileGutter(
+          child: Column(
+            key: const Key('salon-master-profile-bio'),
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Padding(
+                padding: const EdgeInsets.only(
+                  left: 4,
+                  bottom: VelvetSpacing.xs,
                 ),
-              )
-            else
-              AddLink(
-                key: const Key('salon-master-profile-add-bio'),
-                label: l10n.salonManageAddDescriptionLink,
-                onTap: () =>
-                    context.pushOnce(RouteNames.salonMasterEditPersonal),
+                child: Text(
+                  l10n.masterBioLabel,
+                  style: VelvetText.sectionLabel(),
+                ),
               ),
-          ],
+              if (bio != null)
+                NeumorphicInset(
+                  radius: VelvetRadii.card,
+                  child: Padding(
+                    padding: const EdgeInsets.all(VelvetSpacing.md + 2),
+                    child: Text(bio!, style: VelvetText.bodyStrong()),
+                  ),
+                )
+              else
+                AddLink(
+                  key: const Key('salon-master-profile-add-bio'),
+                  label: l10n.salonManageAddDescriptionLink,
+                  onTap: () =>
+                      context.pushOnce(RouteNames.salonMasterEditPersonal),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: VelvetSpacing.xl),
+
+        // Phase 613 (Part C, MED-10) — the salon master's OWN portfolio, in
+        // the same position as on `MasterProfileScreen`. REUSE-FIRST: the
+        // promoted [OwnPortfolioRail]; shown on this profile only, never on
+        // the salon's pages (MED-38).
+        OwnPortfolioRail(
+          masterId: masterId,
+          resultHost: (BuildContext c) =>
+              c.findAncestorStateOfType<_SalonMasterProfileScreenState>(),
         ),
 
         // Contacts (phone only; the design omits any other contact method
         // here). Omitted when unset.
         if (phone != null) ...<Widget>[
           const SizedBox(height: VelvetSpacing.xl),
-          Padding(
-            padding: const EdgeInsets.only(left: 4, bottom: VelvetSpacing.xs),
-            child: Text(
-              l10n.masterContactsLabel,
-              style: VelvetText.sectionLabel(),
+          ProfileGutter(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Padding(
+                  padding: const EdgeInsets.only(
+                    left: 4,
+                    bottom: VelvetSpacing.xs,
+                  ),
+                  child: Text(
+                    l10n.masterContactsLabel,
+                    style: VelvetText.sectionLabel(),
+                  ),
+                ),
+                ContactTile(
+                  key: const Key('salon-master-profile-contact-phone'),
+                  icon: Icons.phone_outlined,
+                  value: phone!,
+                  semanticLabel: l10n.phoneLabel,
+                  // Dialing out is not in this phase's scope — mirrors
+                  // `SalonStaffProfileScreen`'s identical phone tile.
+                  onTap: () {},
+                ),
+              ],
             ),
-          ),
-          ContactTile(
-            key: const Key('salon-master-profile-contact-phone'),
-            icon: Icons.phone_outlined,
-            value: phone!,
-            semanticLabel: l10n.phoneLabel,
-            // Dialing out is not in this phase's scope — mirrors
-            // `SalonStaffProfileScreen`'s identical phone tile.
-            onTap: () {},
           ),
         ],
       ],
@@ -720,11 +790,12 @@ class _SalonAddressRows extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final Salon? affiliatedSalon = salon;
 
-    // `Salon.city`/`.region` are legacy free-text fields the backend stopped
-    // writing at Phase 10.6 (see `Salon.city`'s own doc) — on this endpoint
-    // they are simply `null`, which is the bug this block fixes (the address
-    // used to render street-only because `buildLocalityLine(affiliatedSalon
-    // ?.city)` had nothing to read). The real locality now lives behind the
+    // `Salon.city`/`.region` may be absent on this endpoint (the backend
+    // derives `city` from `cityId` on the public salon read, but this
+    // affiliated-salon payload does not guarantee it), so the address used to
+    // render street-only because `buildLocalityLine(affiliatedSalon?.city)`
+    // had nothing to read — the bug this block fixes. The reliable locality
+    // lives behind the
     // `oblastId`/`cityId`/`districtId` taxonomy UUIDs, resolved to display
     // names via `resolvedLocalityProvider` — the SAME shared provider
     // `_ManagementHeroCard` (`salon_management_profile_screen.dart`) already

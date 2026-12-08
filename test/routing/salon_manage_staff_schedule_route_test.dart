@@ -35,6 +35,7 @@ import 'package:beautica_mobile/features/auth/domain/auth_session.dart';
 import 'package:beautica_mobile/features/auth/domain/user.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
+import 'package:beautica_mobile/features/booking/presentation/widgets/booking_add_chooser.dart';
 import 'package:beautica_mobile/features/booking_links/data/booking_links_repository.dart';
 import 'package:beautica_mobile/features/booking_links/domain/booking_link.dart';
 import 'package:beautica_mobile/features/salon/application/salon_management_profile_notifier.dart';
@@ -280,6 +281,63 @@ void main() {
       // fixed-wait-ok: advancing the virtual clock past a known 5-minute TTL
       // Timer so it fires and drains — there is no widget/state CONDITION to
       // pump-until here, only a fixed real-time threshold that must elapse.
+      await tester.pump(const Duration(minutes: 6));
+    },
+  );
+
+  testWidgets(
+    'SCH-79 the (+) on the owner/admin route: «Запис» pushes '
+    'salonStaffBookingNew with extra = salonId; the shared chooser is shown',
+    (tester) async {
+      final container = makeContainer();
+      final router = container.read(appRouterProvider);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: _RouterApp(router: router),
+        ),
+      );
+      await container.read(authProvider.future);
+      await tester.pump();
+
+      router.go(
+        RouteNames.salonManageStaffSchedule(_kSalonId, _kMemberId),
+        extra: const ScheduleScope.salonMaster(
+          salonId: _kSalonId,
+          masterId: _kViewedMasterId,
+        ),
+      );
+      final Finder add = find.byKey(MasterScheduleScreen.addKey);
+      for (var i = 0; i < 40 && add.evaluate().isEmpty; i++) {
+        // fixed-wait-ok: pump-until polling step, exits when (+) mounts.
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(add, findsOneWidget);
+      for (var i = 0; i < 12; i++) {
+        // fixed-wait-ok: lets the route transition finish before the tap.
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+
+      await tester.tap(add);
+      for (var i = 0; i < 20; i++) {
+        // fixed-wait-ok: lets the sheet's open animation run.
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(find.byKey(bookingAddChooserNoteKey), findsOneWidget);
+      await tester.tap(find.byKey(bookingAddChooserBookingKey));
+      for (var i = 0; i < 10; i++) {
+        // fixed-wait-ok: lets the sheet close and the push land.
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+
+      // The push is an ImperativeRouteMatch: read ITS own match list.
+      final RouteMatchBase last =
+          router.routerDelegate.currentConfiguration.matches.last;
+      expect(last, isA<ImperativeRouteMatch>());
+      final RouteMatchList pushed = (last as ImperativeRouteMatch).matches;
+      expect(pushed.uri.path, RouteNames.salonStaffBookingNew);
+      expect(pushed.extra, _kSalonId);
+      // fixed-wait-ok: drain the schedule notifier's 5-minute keep-alive timer.
       await tester.pump(const Duration(minutes: 6));
     },
   );

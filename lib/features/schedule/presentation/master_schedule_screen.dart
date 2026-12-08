@@ -18,6 +18,7 @@
 // [scheduleEditableProvider]. A read-only viewer (SALON_MASTER) sees the full
 // read content but no edit entry points (no pencil, no card tap, no banner CTA).
 
+import 'dart:async';
 import 'dart:developer';
 
 import 'package:flutter/foundation.dart';
@@ -39,10 +40,14 @@ import 'package:beautica_mobile/features/booking/application/booking_calendar_in
     show invalidateBookingsWeekCovering;
 import 'package:beautica_mobile/features/booking/application/booked_days_notifier.dart';
 import 'package:beautica_mobile/features/booking/application/bookings_day_notifier.dart';
+import 'package:beautica_mobile/features/booking/application/bookings_capability.dart';
 import 'package:beautica_mobile/features/booking/domain/booking.dart';
 import 'package:beautica_mobile/features/booking/domain/booking_status.dart';
 import 'package:beautica_mobile/features/booking/domain/bookings_day_query.dart';
 import 'package:beautica_mobile/features/booking/domain/bookings_day_state.dart';
+import 'package:beautica_mobile/features/booking/presentation/widgets/booking_add_chooser.dart';
+import 'package:beautica_mobile/features/booking/presentation/widgets/bookings_add_button.dart';
+import 'package:beautica_mobile/features/booking/presentation/widgets/time_block_sheet.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/role_home.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
@@ -51,6 +56,8 @@ import 'package:beautica_mobile/shared/formatters/api_date.dart' show dateOnly;
 import 'package:beautica_mobile/shared/time/kyiv_day.dart';
 import 'package:beautica_mobile/shared/widgets/velvet_bottom_nav_bar.dart';
 import 'package:beautica_mobile/shared/widgets/velvet_top_bar.dart';
+
+import 'package:beautica_mobile/features/free_hours/application/free_hours_providers.dart';
 
 import '../application/own_schedule_scope.dart';
 import '../domain/schedule_model.dart';
@@ -73,9 +80,11 @@ class MasterScheduleScreen extends ConsumerStatefulWidget {
     this.initialDate,
     this.scope,
     this.bottomNavBar,
+    this.freeHoursRoute,
     this.backLabel,
     this.backSemanticLabel,
     this.onBack,
+    this.onCreateBooking,
   }) : _clock = clock;
 
   /// Phase 381 (24.1d) — optional prebuilt bottom bar that REPLACES the
@@ -87,6 +96,19 @@ class MasterScheduleScreen extends ConsumerStatefulWidget {
   /// `OwnerOwnProfileScreen.bottomNavBar` (phase 379) use. `null` (every
   /// pre-existing mount) keeps today's role-resolved bar byte-identically.
   final Widget? bottomNavBar;
+
+  /// Phase 610 — where the «Вільні години» share icon leads for a SALON
+  /// [scope] (the scoped child of this page's own route). Required for the icon
+  /// to show on a salon scope; ignored for the independent master's own
+  /// schedule (`scope == null`), which always uses `RouteNames.scheduleFreeHours`.
+  final String? freeHoursRoute;
+
+  /// Phase 612 follow-up (SCH-79) — the «Запис» target of the (+) an
+  /// owner/admin gets on a SALON master's schedule. `null` (every mount but the
+  /// two owner/admin routes): the (+) opens the note sheet directly. The (+)
+  /// itself shows only for a [SalonMasterScheduleScope] viewed by
+  /// SALON_OWNER/SALON_ADMIN with note writes on.
+  final VoidCallback? onCreateBooking;
 
   /// Phase 381 (24.1d) — optional VISIBLE text beside the top bar's back
   /// arrow, forwarded to [VelvetTopBar.backLabel]. `null` (every mount,
@@ -106,6 +128,13 @@ class MasterScheduleScreen extends ConsumerStatefulWidget {
   /// Test contract for the top bar's back button (rule C — keys on every
   /// interactable). A key only; renders byte-identically.
   static const Key backKey = Key('master-schedule-back');
+
+  /// Phase 608 — the «Вільні години» share icon in the top bar.
+  static const Key freeHoursKey = Key('master-schedule-free-hours');
+
+  /// Phase 612 follow-up (SCH-79) — the owner/admin (+) on a salon master's
+  /// schedule.
+  static const Key addKey = Key('master-schedule-add');
 
   /// Additive (Phase 312) — `null` (every pre-existing call site: `/schedule`
   /// for an INDEPENDENT_MASTER, `/staff/schedule` for a SALON_MASTER's
@@ -258,6 +287,14 @@ class _MasterScheduleScreenState extends ConsumerState<MasterScheduleScreen>
   /// Last scope [build] resolved — what the resume hook refreshes.
   ScheduleScope? _lastScope;
 
+  /// When the booked-days set was last re-pulled (any trigger) — the resume
+  /// hook skips a pull that would repeat one made within
+  /// [_kResumeRefreshThrottle].
+  DateTime? _lastBookedDaysPull;
+
+  /// Minimum gap between two booked-days pulls caused by app resume.
+  static const Duration _kResumeRefreshThrottle = Duration(seconds: 30);
+
   bool _bookedDaysExists(ScheduleScope scope) => switch (scope) {
     OwnScheduleScope() => ref.exists(bookedDaysProvider),
     SalonMasterScheduleScope(:final String salonId) => ref.exists(
@@ -269,12 +306,15 @@ class _MasterScheduleScreenState extends ConsumerState<MasterScheduleScreen>
   /// booked-days set on their own (see `booked_days_notifier.dart`), so this
   /// screen re-pulls it on pull-to-refresh, re-entry and app resume.
   void _invalidateBookedDays(ScheduleScope scope) {
+    _lastBookedDaysPull = _clockFn();
     switch (scope) {
       case OwnScheduleScope():
         ref.invalidate(bookedDaysProvider);
       case SalonMasterScheduleScope(:final String salonId):
         ref.invalidate(salonBookedDaysProvider(salonId));
     }
+    // A master made bookable meanwhile (GST-91): re-read the salon's list.
+    ref.invalidate(freeHoursSalonMastersProvider);
   }
 
   Future<Set<DateTime>> _bookedDaysFuture(ScheduleScope scope) =>
@@ -285,11 +325,38 @@ class _MasterScheduleScreenState extends ConsumerState<MasterScheduleScreen>
         ),
       };
 
+  /// SCH-79 — (+): the shared «Запис» / «Нотатка» chooser when a «Запис»
+  /// target exists, else the note sheet directly. «Графік» paints no notes.
+  Future<void> _onAddPressed(String masterId) async {
+    final VoidCallback? createBooking = widget.onCreateBooking;
+    if (createBooking == null) {
+      await showTimeBlockSheet(context, masterId: masterId);
+      return;
+    }
+    final BookingAddChoice? choice = await showBookingAddChooser(context);
+    if (!mounted || choice == null) return;
+    switch (choice) {
+      case BookingAddChoice.booking:
+        createBooking();
+      case BookingAddChoice.note:
+        await showTimeBlockSheet(context, masterId: masterId);
+    }
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state != AppLifecycleState.resumed || !mounted) return;
+    // Another route on top (a sheet / pushed screen): its own refresh owns the
+    // data; this screen re-pulls when it is current again via pull-to-refresh.
+    if (!(ModalRoute.of(context)?.isCurrent ?? true)) return;
     final ScheduleScope? scope = _lastScope;
-    if (scope != null) _invalidateBookedDays(scope);
+    if (scope == null) return;
+    final DateTime? last = _lastBookedDaysPull;
+    // instant-ok: elapsed-time throttle between two pulls, not a calendar day
+    if (last != null && _clockFn().difference(last) < _kResumeRefreshThrottle) {
+      return;
+    }
+    _invalidateBookedDays(scope);
   }
 
   /// The date the calendar opens on: [MasterScheduleScreen.initialDate] when
@@ -623,6 +690,18 @@ class _MasterScheduleScreenState extends ConsumerState<MasterScheduleScreen>
     return index;
   }
 
+  /// Whether any day of the visible week is non-working in the last resolved
+  /// schedule (the only days whose strip dot reads the booked-days set). No
+  /// resolved schedule yet → true, so the refresh never skips on no data.
+  bool _visibleWeekHasNonWorkingDay() {
+    final _DayIndex? index = _indexCache;
+    if (index == null) return true;
+    for (int i = 0; i < 7; i++) {
+      if (!_isWorkingDay(index.lookup(kyivAddDays(_weekStart, i)))) return true;
+    }
+    return false;
+  }
+
   /// True when EVERY day of the visible week is NO_SCHEDULE — drives the
   /// whole-period banner copy.
   bool _wholeWeekUnscheduled(_DayIndex index) {
@@ -670,6 +749,29 @@ class _MasterScheduleScreenState extends ConsumerState<MasterScheduleScreen>
     // comment for the full measurement.
     final UserRole? role = ref.watch(authProvider.select(authUserRoleOrNull));
     final bool isSalonMaster = role == UserRole.salonMaster;
+    // Phase 608 (A6, GST-91) — the «Вільні години» share icon slot: reserved
+    // on the signed-in INDEPENDENT_MASTER's OWN schedule (`widget.scope ==
+    // null`; an owner/admin viewing a staff schedule passes a scope). The
+    // slot depends only on role + scope, so the title layout never reflows;
+    // whether the ICON shows (link active and bookable) is watched by the
+    // small [Consumer] below, so only that slot rebuilds when it resolves.
+    // Phase 610 (GST-91): also a SALON_OWNER / SALON_ADMIN on a master of
+    // their salon (the owner's own master mode included) — never a
+    // SALON_MASTER, whose `/staff/schedule` passes no scope.
+    final ScheduleScope? shareScope = widget.scope;
+    final String? salonFreeHoursRoute = widget.freeHoursRoute;
+    final bool freeHoursSlot = shareScope == null
+        ? role == UserRole.independentMaster
+        : shareScope is SalonMasterScheduleScope &&
+              salonFreeHoursRoute != null &&
+              (role == UserRole.salonOwner || role == UserRole.salonAdmin);
+    // Phase 612 follow-up (SCH-79) — (+) on a salon master's «Графік» for the
+    // owner/admin; own scope, SALON_MASTER and `/staff/schedule` get none.
+    final bool showAdd =
+        shareScope is SalonMasterScheduleScope &&
+        shareScope.masterId.isNotEmpty &&
+        (role == UserRole.salonOwner || role == UserRole.salonAdmin) &&
+        ref.watch(timeBlockWriteEnabledProvider);
     final String profileRoute = role != null
         ? roleHomePath(role)
         : RouteNames.masterProfile;
@@ -696,6 +798,23 @@ class _MasterScheduleScreenState extends ConsumerState<MasterScheduleScreen>
     final String clientsRoute = isSalonMaster
         ? RouteNames.salonMasterClients
         : RouteNames.masterClients;
+
+    final Widget freeHoursWidget = Consumer(
+      builder: (BuildContext context, WidgetRef ref, _) =>
+          ref.watch(freeHoursEntryVisibleProvider(scope: shareScope))
+          ? NeumorphicIconButton(
+              key: MasterScheduleScreen.freeHoursKey,
+              icon: Icons.ios_share_rounded,
+              semanticLabel: l10n.freeHoursEntrySemantic,
+              onTap: () => shareScope == null
+                  ? context.pushOnce(RouteNames.scheduleFreeHours)
+                  : context.pushOnce(
+                      salonFreeHoursRoute ?? '',
+                      extra: shareScope,
+                    ),
+            )
+          : const SizedBox.square(dimension: NeumorphicIconButton.extent),
+    );
 
     return Scaffold(
       backgroundColor: BrandColors.base,
@@ -736,6 +855,27 @@ class _MasterScheduleScreenState extends ConsumerState<MasterScheduleScreen>
           children: <Widget>[
             VelvetTopBar(
               title: l10n.scheduleTitle,
+              // Phase 608 — only with the share icon: the title keeps its
+              // whole width. Without it the bar is byte-identical.
+              fitWholeTitle: freeHoursSlot,
+              trailing: showAdd
+                  ? Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        if (freeHoursSlot) ...<Widget>[
+                          freeHoursWidget,
+                          const SizedBox(width: VelvetSpacing.sm),
+                        ],
+                        BookingsAddButton(
+                          key: MasterScheduleScreen.addKey,
+                          onTap: () =>
+                              unawaited(_onAddPressed(shareScope.masterId)),
+                        ),
+                      ],
+                    )
+                  : freeHoursSlot
+                  ? freeHoursWidget
+                  : null,
               backKey: MasterScheduleScreen.backKey,
               backSemanticLabel:
                   widget.backSemanticLabel ?? l10n.registerBackStep,
@@ -933,8 +1073,10 @@ class _MasterScheduleScreenState extends ConsumerState<MasterScheduleScreen>
         ref.invalidate(effectiveScheduleProvider(scope, _range));
         ref.invalidate(weeklyScheduleProvider(scope));
         // Week-strip dots: the keepAlive booked-days set (see
-        // [_invalidateBookedDays]).
-        _invalidateBookedDays(scope);
+        // [_invalidateBookedDays]) — only read by non-working days, so a week
+        // of working days (by the last resolved schedule) skips the pull.
+        final bool pullBookedDays = _visibleWeekHasNonWorkingDay();
+        if (pullBookedDays) _invalidateBookedDays(scope);
         // Booked-slots overlay (2026-10-30): refresh the selected day's
         // bookings too, so a booking made since the day was cached appears.
         // `.fetchKey`, not the overlay query itself (mobile-perf P1): on the
@@ -961,7 +1103,7 @@ class _MasterScheduleScreenState extends ConsumerState<MasterScheduleScreen>
           await Future.wait([
             ref.read(effectiveScheduleProvider(scope, _range).future),
             ref.read(weeklyScheduleProvider(scope).future),
-            _bookedDaysFuture(scope),
+            if (pullBookedDays) _bookedDaysFuture(scope),
             if (bookingsQuery != null)
               ref.read(bookingsDayProvider(bookingsQuery).future),
           ]);
@@ -2104,7 +2246,7 @@ class _DiscreteTimesView extends StatelessWidget {
   }
 }
 
-/// The week-strip dot for a non-working, non-past [date]: the one-call
+/// The week-strip dot for a non-working [date] (past days included): the one-call
 /// booked-days set (`bookedDaysProvider` / `salonBookedDaysProvider`, a
 /// SUPERSET of the CONFIRMED / COMPLETED rule — it also dots NOT_COMPLETED)
 /// gates the per-day fetch, so only days that have any booking pay for

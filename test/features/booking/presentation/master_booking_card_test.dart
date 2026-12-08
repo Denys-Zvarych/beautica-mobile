@@ -4391,12 +4391,12 @@ void main() {
   // pass just as well if the row were never wired at all.
   group('phase 343 — the master-attribution row (showMasterAttribution)', () {
     /// The fixture's own master, spelled out once. `_shortBooking` sets
-    /// «Оля Коваль», and `BookingDisplayX.masterName` is the join the card
-    /// prints — asserted through the extension rather than re-interpolated
+    /// «Оля Коваль», and `BookingDisplayX.masterFirstNameOnly` is the FIRST
+    /// name the salon card prints — asserted through the extension rather than re-interpolated
     /// here, so a change to the join cannot leave this suite agreeing with
     /// itself while disagreeing with the card.
     final Booking base = _shortBooking(id: 'attribution');
-    final String masterName = base.masterName;
+    final String masterName = base.masterFirstNameOnly;
 
     Widget host(Booking b, {bool attribute = false, double? minHeight}) {
       return Center(
@@ -4417,7 +4417,7 @@ void main() {
       'one, so this fails the moment the row stops being opt-in',
       (WidgetTester tester) async {
         // Anti-vacuity first: the name really is in the data.
-        expect(masterName, 'Оля Коваль');
+        expect(masterName, 'Оля');
 
         await tester.pumpApp(
           Center(
@@ -4506,11 +4506,14 @@ void main() {
       String nameOn(String id) => tester
           .widget<Text>(find.byKey(Key('master-booking-card-master-$id')))
           .data!;
-      expect(nameOn('row-a'), a.masterName);
-      expect(nameOn('row-b'), b.masterName);
+      expect(nameOn('row-a'), a.masterFirstNameOnly);
+      expect(nameOn('row-b'), b.masterFirstNameOnly);
+      // First name only — never the surname.
+      expect(nameOn('row-a'), 'Оля');
+      expect(nameOn('row-b'), 'Дарина');
       // FIXTURE GUARD — the two masters really are different, so the pair of
       // assertions above cannot both be satisfied by one hardcoded name.
-      expect(a.masterName, isNot(b.masterName));
+      expect(a.masterFirstNameOnly, isNot(b.masterFirstNameOnly));
     });
 
     testWidgets(

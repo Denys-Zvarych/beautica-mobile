@@ -27,6 +27,10 @@ import 'dart:async';
 
 import 'package:beautica_mobile/shared/widgets/salon_bottom_nav.dart'
     show kSalonBookingsNavTab;
+import 'package:beautica_mobile/features/booking/data/time_block_providers.dart';
+import 'package:beautica_mobile/features/booking/data/time_block_repository.dart';
+import 'package:beautica_mobile/features/booking/domain/time_block.dart';
+import 'package:dio/dio.dart' show CancelToken;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -211,6 +215,27 @@ final Provider<void Function(String)> _createdFanOutProvider =
               invalidateBookingViewsAfterBookingCreated(ref, salonId: salonId),
     );
 
+/// SCH-80 — counts note-window reads per master.
+class _CountingNotesRepo implements TimeBlockRepository {
+  final Map<String, int> _lists = <String, int>{};
+  int listsFor(String masterId) => _lists[masterId] ?? 0;
+
+  @override
+  Future<List<TimeBlock>> list({
+    required String masterId,
+    required DateTime from,
+    required DateTime to,
+    CancelToken? cancelToken,
+  }) async {
+    _lists[masterId] = listsFor(masterId) + 1;
+    return const <TimeBlock>[];
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw UnimplementedError('${invocation.memberName}');
+}
+
 void main() {
   setUpAll(() {
     registerFallbackValue(BookingSort.oldest);
@@ -352,12 +377,15 @@ void main() {
     ).thenAnswer((_) async => <DateTime>[DateTime(2026, 6, 15)]);
   });
 
-  List<Object> overrides({AuthNotifier Function()? auth}) => <Object>[
+  List<Object> overrides({
+    AuthNotifier Function()? auth,
+    DateTime Function()? clock,
+  }) => <Object>[
     bookingRepositoryProvider.overrideWithValue(bookingRepo),
     salonRepositoryProvider.overrideWithValue(salonRepo),
     salonRosterScheduleRepositoryProvider.overrideWithValue(rosterScheduleRepo),
     authProvider.overrideWith(auth ?? _SettledAuthNotifier.new),
-    clockProvider.overrideWithValue(() => _now),
+    clockProvider.overrideWithValue(clock ?? () => _now),
   ];
 
   Future<void> pumpScreen(
@@ -528,7 +556,33 @@ void main() {
             'an unreviewed master must reach the chip as null so it renders '
             'MasterStrip.noRatingLabel, never a damning 0.0',
       );
-      expect(columns.single.header.name, 'Оля Коваль');
+      expect(columns.single.header.name, 'Оля');
+    });
+
+    test('the column header and filter label show the FIRST name only, never '
+        'the surname; a blank first name falls back to the full value', () {
+      final List<TimelineBoardColumn> columns = SalonBookingsScreen.columnsFor(
+        const <Booking>[],
+        <SalonMasterSummary>[
+          const SalonMasterSummary(
+            masterId: 'm1',
+            firstName: 'Оля',
+            lastName: 'Коваль',
+            type: MasterType.salonMaster,
+            reviewCount: 0,
+          ),
+          const SalonMasterSummary(
+            masterId: 'm2',
+            firstName: '',
+            lastName: 'Бойко',
+            type: MasterType.salonMaster,
+            reviewCount: 0,
+          ),
+        ],
+      );
+
+      expect(columns[0].header.name, 'Оля');
+      expect(columns[1].header.name, 'Бойко');
     });
   });
 
@@ -2351,6 +2405,115 @@ void main() {
         find.byKey(const Key('master-bookings-archive-badge')),
         findsNothing,
       );
+    });
+  });
+
+  // ═════════════════════════════════════════════════════════════════════════
+  // SCH-80 — resume re-reads the day bookings and every roster master's notes.
+  // ═════════════════════════════════════════════════════════════════════════
+  group('SalonBookingsScreen — resume refresh (SCH-80)', () {
+    late int dayCalls;
+    late _CountingNotesRepo notes;
+
+    void stubCountingDay() {
+      when(
+        () => bookingRepo.getSalonBookings(
+          salonId: any(named: 'salonId'),
+          masterId: any(named: 'masterId'),
+          from: any(named: 'from'),
+          to: any(named: 'to'),
+          sort: any(named: 'sort'),
+          page: any(named: 'page'),
+          size: any(named: 'size'),
+          cancelToken: any(named: 'cancelToken'),
+        ),
+      ).thenAnswer((_) async {
+        dayCalls++;
+        return _page(const <Booking>[]);
+      });
+    }
+
+    void sendResume(WidgetTester tester) {
+      for (final AppLifecycleState s in <AppLifecycleState>[
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.paused,
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(s);
+      }
+    }
+
+    Future<DateTime Function()> mount(
+      WidgetTester tester, {
+      required bool offstage,
+      required DateTime Function() clock,
+    }) async {
+      dayCalls = 0;
+      notes = _CountingNotesRepo();
+      stubRoster(<SalonMasterSummary>[
+        _rosterMaster('m1', 'Оля', 'Коваль'),
+        _rosterMaster('m2', 'Ірина', 'Мельник'),
+      ]);
+      stubSalonProfile();
+      stubCountingDay();
+      await tester.pumpApp(
+        TickerMode(
+          enabled: !offstage,
+          child: const SalonBookingsScreen(salonId: _salonId),
+        ),
+        overrides: <Object>[
+          ...overrides(clock: clock),
+          timeBlockRepositoryProvider.overrideWithValue(notes),
+        ],
+        width: 360,
+        height: 720,
+      );
+      await tester.pumpAndSettle();
+      return clock;
+    }
+
+    testWidgets('resume refetches the day bookings and each listed master\'s '
+        'notes week; a second resume inside 30 s does not', (
+      WidgetTester tester,
+    ) async {
+      DateTime now = _now;
+      await mount(tester, offstage: false, clock: () => now);
+      final int day0 = dayCalls;
+      expect(notes.listsFor('m1'), greaterThan(0));
+      expect(notes.listsFor('m2'), greaterThan(0));
+      final int m1 = notes.listsFor('m1');
+      final int m2 = notes.listsFor('m2');
+
+      sendResume(tester);
+      await tester.pumpAndSettle();
+      expect(dayCalls, greaterThan(day0));
+      expect(notes.listsFor('m1'), greaterThan(m1));
+      expect(notes.listsFor('m2'), greaterThan(m2));
+
+      final int day1 = dayCalls;
+      final int m1b = notes.listsFor('m1');
+      now = now.add(const Duration(seconds: 5));
+      sendResume(tester);
+      await tester.pumpAndSettle();
+      expect(dayCalls, day1, reason: 'throttled');
+      expect(notes.listsFor('m1'), m1b, reason: 'throttled');
+    });
+
+    testWidgets('an offstage tab (TickerMode off) does not refetch', (
+      WidgetTester tester,
+    ) async {
+      await mount(tester, offstage: true, clock: () => _now);
+      final int day0 = dayCalls;
+      final int m1 = notes.listsFor('m1');
+
+      sendResume(tester);
+      await tester.pumpAndSettle();
+
+      expect(dayCalls, day0);
+      expect(notes.listsFor('m1'), m1);
     });
   });
 }

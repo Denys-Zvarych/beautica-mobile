@@ -21,7 +21,6 @@ import 'package:beautica_mobile/core/app_version/app_version_info.dart';
 import 'package:beautica_mobile/core/app_version/update_required_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:integration_test/integration_test.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 import 'package:url_launcher_platform_interface/link.dart';
@@ -88,7 +87,7 @@ Future<void> _backgroundAndResume(WidgetTester tester) async {
 }
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  ensureE2eBinding();
 
   late UrlLauncherPlatform original;
   late _RecordingLauncher launcher;

@@ -5,7 +5,7 @@ description: "Beautica — beauty services booking platform (Flutter app)"
 publish_to: 'none'
 
 # Version: 1.0.0+1 — bumped via Phase 11.6 release discipline.
-version: 1.14.0+19
+version: 1.15.0+20
 
 environment:
   sdk: ^3.11.5
@@ -517,6 +517,10 @@ flutter:
     # (belt — alongside network_security_config.xml) and iOS (suspenders —
     # no OS-level equivalent to Android's network_security_config).
     - assets/certs/
+
+    # Phase 608 — «Вільні години» card backdrop: the website plate without the
+    # phone (top 1080×1350 crop), see lib/features/free_hours/.
+    - assets/share/free_hours_post_bg.jpg
 
     # Monochrome SVG icons — drop free line SVGs here, register a const in
     # BeauticaAssetIcons (lib/core/icons/beautica_asset_icons.dart), then

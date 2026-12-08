@@ -13,6 +13,7 @@ part 'salon_service_master_ref.g.dart';
 /// Properties:
 /// * [masterId] - Matches SalonBookingSlugMasterItem.masterId; the {masterId} of the salon guest routes.
 /// * [masterServiceId] - This master's assignment of the service: the serviceId / masterServiceIds value of the salon guest availability, bookable-days and booking routes.
+/// * [durationMinutes] - Phase 609: minutes this master performs the service in — their own override, else the service's base duration (same value as ServiceSummaryDto.durationMinutes on a master link).
 @BuiltValue()
 abstract class SalonServiceMasterRef
     implements Built<SalonServiceMasterRef, SalonServiceMasterRefBuilder> {
@@ -23,6 +24,10 @@ abstract class SalonServiceMasterRef
   /// This master's assignment of the service: the serviceId / masterServiceIds value of the salon guest availability, bookable-days and booking routes.
   @BuiltValueField(wireName: r'masterServiceId')
   String get masterServiceId;
+
+  /// Phase 609: minutes this master performs the service in — their own override, else the service's base duration (same value as ServiceSummaryDto.durationMinutes on a master link).
+  @BuiltValueField(wireName: r'durationMinutes')
+  int get durationMinutes;
 
   SalonServiceMasterRef._();
 
@@ -63,6 +68,11 @@ class _$SalonServiceMasterRefSerializer
       object.masterServiceId,
       specifiedType: const FullType(String),
     );
+    yield r'durationMinutes';
+    yield serializers.serialize(
+      object.durationMinutes,
+      specifiedType: const FullType(int),
+    );
   }
 
   @override
@@ -101,6 +111,13 @@ class _$SalonServiceMasterRefSerializer
             specifiedType: const FullType(String),
           ) as String;
           result.masterServiceId = valueDes;
+          break;
+        case r'durationMinutes':
+          final valueDes = serializers.deserialize(
+            value,
+            specifiedType: const FullType(int),
+          ) as int;
+          result.durationMinutes = valueDes;
           break;
         default:
           unhandled.add(key);

@@ -42,7 +42,6 @@ import 'package:beautica_mobile/shared/widgets/portfolio_photo_viewer.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
-import 'package:integration_test/integration_test.dart';
 
 import '../test/helpers/fake_media_cache.dart';
 import '../test/helpers/overflow_guard.dart';
@@ -77,7 +76,7 @@ void _seedSalonXyzIntoMySalons(FakeBackend fb) {
 }
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  ensureE2eBinding();
 
   setUp(() {
     installOverflowGuard();

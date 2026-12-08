@@ -887,6 +887,7 @@ void main() {
       RouteNames.scheduleWeeklyEditor, // /schedule/weekly
       RouteNames.scheduleDayOverride, // /schedule/day
       RouteNames.schedulePropagate, // /schedule/copy
+      RouteNames.scheduleFreeHours, // /schedule/free-hours (Phase 608)
     ];
 
     group('/schedule role gate (Phase 15.6 OQ-2)', () {

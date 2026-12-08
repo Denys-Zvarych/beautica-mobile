@@ -54,6 +54,7 @@ import 'package:beautica_mobile/core/theme/brand_colors.dart';
 import 'package:beautica_mobile/core/theme/velvet_text.dart';
 import 'package:beautica_mobile/core/widgets/neumorphic.dart';
 import 'package:beautica_mobile/shared/formatters/uk_calendar.dart';
+import 'package:beautica_mobile/shared/widgets/day_count_marker.dart';
 
 /// Every week-grid row (and the header bar) shares this height — a 44dp cell
 /// band, unchanged from the pre-consolidation widgets.
@@ -61,6 +62,15 @@ const double kCalendarRowHeight = 44;
 
 /// The day-number badge's fixed square face.
 const double kCalendarDayBadgeSize = 38;
+
+/// Phase 608 — row height of a month grid whose cells carry the week strip's
+/// count digit ([CalendarDayCell.countDigit]): 38 badge + 2 gap + 12 mark slot.
+/// The default [kCalendarRowHeight] is untouched for every other surface.
+const double kCalendarCountRowHeight = 52;
+
+/// Height of the fixed slot under the day number that holds the
+/// [DayCountMarker]; a mark appearing never reflows the cell.
+const double kCalendarCountSlotHeight = 12;
 
 /// Cap on rendered density dots — [CalendarDayCell.dots] above this is a
 /// caller bug, not a value this widget clamps.
@@ -197,6 +207,7 @@ class CalendarWeekRow extends StatelessWidget {
     super.key,
     required this.cells,
     this.selectedRuns = const <CalendarSelectedRun>[],
+    this.rowHeight = kCalendarRowHeight,
   }) : assert(cells.length == 7, 'a week row always has exactly 7 columns');
 
   /// Exactly 7 day cells, Monday through Sunday.
@@ -206,10 +217,14 @@ class CalendarWeekRow extends StatelessWidget {
   /// [computeSelectedRuns].
   final List<CalendarSelectedRun> selectedRuns;
 
+  /// Row height; [kCalendarCountRowHeight] when the cells show a count digit
+  /// (Phase 608, additive — the default is the original 44).
+  final double rowHeight;
+
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      height: kCalendarRowHeight,
+      height: rowHeight,
       child: Stack(
         children: <Widget>[
           for (final CalendarSelectedRun run in selectedRuns)
@@ -266,6 +281,10 @@ class CalendarDayCell extends StatelessWidget {
     required this.onTap,
     this.dots,
     this.litDotColor = kCalendarDotColor,
+    this.countDigit,
+    this.dayOffRing = false,
+    this.countPast = false,
+    this.rowHeight = kCalendarRowHeight,
   });
 
   /// `null` renders a blank (leading/trailing) cell.
@@ -312,11 +331,30 @@ class CalendarDayCell extends StatelessWidget {
   /// Color every lit dot renders in. Ignored when [dots] is `null`.
   final Color litDotColor;
 
+  /// Phase 608 (additive) — the week strip's booking count digit
+  /// ([DayCountMarker]) under the number. `null` (with [dayOffRing] `false`)
+  /// renders no mark slot at all — the cell is exactly as before. Takes
+  /// precedence over [dots]. `0` renders an empty slot (kept so the row
+  /// height is constant).
+  final int? countDigit;
+
+  /// Phase 608 (additive) — the hollow day-off ring in the mark slot, in place
+  /// of the digit. Shows the slot even when [countDigit] is `null`.
+  final bool dayOffRing;
+
+  /// Phase 608 — the digit reads `weekendMuted` (a past day).
+  final bool countPast;
+
+  /// Cell band height; pass [kCalendarCountRowHeight] together with
+  /// [countDigit]/[dayOffRing] so the 38 + 2 + 12 stack fits. The default is
+  /// the original [kCalendarRowHeight].
+  final double rowHeight;
+
   @override
   Widget build(BuildContext context) {
     final int? d = day;
     if (d == null) {
-      return const SizedBox(height: kCalendarRowHeight);
+      return SizedBox(height: rowHeight);
     }
 
     final Widget number = Text('$d', style: numberStyle);
@@ -341,7 +379,26 @@ class CalendarDayCell extends StatelessWidget {
     );
 
     final int? dotCount = dots;
-    final Widget content = dotCount == null
+    final bool showMark = countDigit != null || dayOffRing;
+    final Widget content = showMark
+        ? Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              badge,
+              const SizedBox(height: 2),
+              SizedBox(
+                height: kCalendarCountSlotHeight,
+                child: Center(
+                  child: DayCountMarker(
+                    count: countDigit ?? 0,
+                    dayOff: dayOffRing,
+                    isPast: countPast,
+                  ),
+                ),
+              ),
+            ],
+          )
+        : dotCount == null
         ? badge
         : Column(
             mainAxisSize: MainAxisSize.min,
@@ -376,7 +433,7 @@ class CalendarDayCell extends StatelessWidget {
           );
 
     final Widget centered = SizedBox(
-      height: kCalendarRowHeight,
+      height: rowHeight,
       child: Center(child: content),
     );
 

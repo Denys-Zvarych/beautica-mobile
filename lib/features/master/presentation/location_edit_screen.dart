@@ -418,9 +418,10 @@ class _LocationEditScreenState extends ConsumerState<LocationEditScreen>
             districtId: _selectedDistrict?.id,
             street: _street.text.trim(),
             buildingNo: _buildingNo.text.trim(),
-            locationNote: _locationNote.text.trim().isEmpty
-                ? null
-                : _locationNote.text.trim(),
+            // Absent = unchanged; '' = clear (LOC-33). Send only on change.
+            locationNote: _locationNote.text.trim() != _origLocationNote
+                ? _locationNote.text.trim()
+                : null,
           );
 
       if (!mounted) return;

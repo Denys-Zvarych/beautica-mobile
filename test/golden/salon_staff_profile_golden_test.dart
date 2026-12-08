@@ -13,7 +13,8 @@
 // before being committed, and from here their only job is to catch
 // unintended pixel drift.
 //
-// FOUR STATES (phase 324 D1's matrix row for this surface)
+// FOUR STATES (phase 324 D1's matrix row for this surface; phase 621 adds
+// two more: the read-only portfolio rail, and the empty-portfolio no-rail)
 // ----------------------------------------------------------
 //   1. owner viewing a master       — «Послуги» / «Графік роботи» card pair
 //      both ENABLED, the `tune_rounded` management gear IS shown (the owner
@@ -53,10 +54,12 @@
 // empty (same "real Dio call hangs pumpAndSettle" footgun the widget test
 // documents), `authProvider` stubbed per state to select the viewer role.
 
+import 'package:beautica_mobile/core/media/portfolio/portfolio_notifier.dart';
 import 'package:beautica_mobile/features/auth/domain/auth_session.dart';
 import 'package:beautica_mobile/features/auth/domain/user.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
+import 'package:beautica_mobile/features/master/domain/master.dart';
 import 'package:beautica_mobile/features/salon/application/salon_staff_member_notifier.dart';
 import 'package:beautica_mobile/features/salon/domain/salon_staff_member.dart';
 import 'package:beautica_mobile/features/salon/presentation/salon_staff_profile_screen.dart';
@@ -69,6 +72,7 @@ import 'package:beautica_mobile/features/services/domain/master_service.dart';
 import 'package:beautica_mobile/features/services/domain/service_category_option.dart';
 import 'package:flutter/material.dart';
 
+import '../helpers/fakes/fake_media_upload_repository.dart';
 import 'helpers/golden_pump.dart';
 
 // ---------------------------------------------------------------------------
@@ -92,6 +96,12 @@ const _masterMember = SalonStaffMember(
   bio: 'Досвідчений майстер з 5-річним стажем роботи.',
   avgRating: 4.8,
   reviewCount: 32,
+);
+
+/// Phase 621 — the same master, identified as a salon master so the
+/// «Про майстра» portfolio rail (MED-60) is requested.
+final SalonStaffMember _salonMasterMember = _masterMember.copyWith(
+  masterType: MasterType.salonMaster,
 );
 
 const _masterMemberNoMasterId = SalonStaffMember(
@@ -269,6 +279,40 @@ void main() {
         _adminMember,
         const <MasterService>[],
       ), _kOwner),
+    ),
+    // Phase 621 (MED-60) — «Про майстра» with bio + phone + the read-only
+    // portfolio rail. The portfolio is held LOADING (the D2 placeholder
+    // tiles), exactly as `public_master_profile_golden_test.dart` does —
+    // deterministic, no network image. Also pins the full-bleed rail against
+    // the padded body (ProfileGutter on every other section).
+    (
+      name: 'salon_staff_profile_master_portfolio_rail',
+      builder: () => const SalonStaffProfileScreen(
+        salonId: _kSalonId,
+        memberId: _kMasterId,
+      ),
+      overrides: <Object>[
+        ..._overrides(_kMasterId, (
+          _salonMasterMember,
+          _masterServices,
+        ), _kOwner),
+        portfolioProvider.overrideWith2((_) => LoadingPortfolioNotifier()),
+      ],
+    ),
+    // Empty portfolio → no rail: identical to the pre-621 baseline layout.
+    (
+      name: 'salon_staff_profile_master_portfolio_empty',
+      builder: () => const SalonStaffProfileScreen(
+        salonId: _kSalonId,
+        memberId: _kMasterId,
+      ),
+      overrides: <Object>[
+        ..._overrides(_kMasterId, (
+          _salonMasterMember,
+          _masterServices,
+        ), _kOwner),
+        portfolioProvider.overrideWith2((_) => FixedPortfolioNotifier()),
+      ],
     ),
   ];
 

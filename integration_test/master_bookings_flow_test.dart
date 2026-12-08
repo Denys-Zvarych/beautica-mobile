@@ -106,12 +106,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
-import 'package:integration_test/integration_test.dart';
 
 import '../test/helpers/fake_media_cache.dart';
 import '../test/helpers/overflow_guard.dart';
 import '../test/helpers/pump_app.dart';
 import 'support/app_harness.dart';
+import 'support/add_booking.dart';
 import 'support/kyiv_wall_clock.dart';
 import 'support/week_grid_driver.dart';
 import '../test/helpers/asset_star_finder.dart';
@@ -255,7 +255,7 @@ const String _kEmDash = '—';
 const String _kZeroRating = '0.0';
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  ensureE2eBinding();
 
   setUp(installOverflowGuard);
   tearDown(AppHarness.tearDownHarness);
@@ -2231,8 +2231,7 @@ void main() {
     expect(find.byType(MasterBookingsScreen), findsOneWidget);
     expect(AppHarness.location(router), startsWith(RouteNames.masterBookings));
 
-    await tester.tap(find.byKey(const Key('master-bookings-add')));
-    await AppHarness.settle(tester);
+    await tapAddBooking(tester);
 
     // `context.push`, not `router.go` — read through the same
     // `matches`-based nested-push resolver every other push-navigation flow

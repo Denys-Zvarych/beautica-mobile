@@ -45,7 +45,6 @@ import 'package:beautica_mobile/core/media/pick/media_pick_service.dart';
 import 'package:beautica_mobile/core/media/portfolio/portfolio_owner.dart';
 import 'package:beautica_mobile/core/media/portfolio/portfolio_photo.dart';
 import 'package:beautica_mobile/core/media/upload/upload_failure.dart';
-import 'package:beautica_mobile/core/media/upload/upload_task.dart';
 import 'package:beautica_mobile/core/storage/secure_storage_provider.dart';
 import 'package:beautica_mobile/core/widgets/upload_state_overlay.dart';
 import 'package:beautica_mobile/core/media/upload/media_upload_repository.dart';
@@ -79,6 +78,7 @@ import 'package:beautica_mobile/features/services/domain/service_category_option
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:go_router/go_router.dart';
+import 'package:beautica_mobile/shared/feedback/photo_upload_pill.dart';
 import 'package:beautica_mobile/shared/feedback/velvet_snack.dart';
 import 'package:beautica_mobile/shared/widgets/error_state.dart';
 import 'package:beautica_mobile/shared/widgets/portfolio_photo_viewer.dart';
@@ -93,6 +93,7 @@ import 'package:url_launcher_platform_interface/url_launcher_platform_interface.
 
 import '../../../core/media/pick/scripted_pick_gateway.dart';
 import '../../../helpers/fakes/fake_media_upload_repository.dart';
+import '../../../helpers/fakes/scripted_portfolio_media.dart';
 import '../../../helpers/fakes/fake_secure_storage.dart';
 
 import '../../../helpers/avatar_badge_geometry.dart';
@@ -535,19 +536,22 @@ void main() {
         expect(media.masterPortfolioReads, everyElement(_stubMaster.id));
         expect(find.byType(PortfolioRail), findsOneWidget);
         final List<PortfolioTile> tiles = tester
-            .widgetList<PortfolioTile>(find.byType(PortfolioTile))
+            .widgetList<PortfolioTile>(
+              find.byType(PortfolioTile, skipOffstage: false),
+            )
             .toList();
+        // Phase 591 — a lazy row of 3 squares per screen: tiles in the cache
+        // extent are built (possibly off-screen), the rest are one swipe away.
         expect(
           tiles.map((PortfolioTile t) => t.imageUrl),
           photos.map((PortfolioPhoto p) => p.url),
         );
         for (final PortfolioPhoto p in photos) {
-          expect(find.byKey(Key('portfolio-photo-${p.id}')), findsOneWidget);
+          expect(
+            find.byKey(Key('portfolio-photo-${p.id}'), skipOffstage: false),
+            findsOneWidget,
+          );
         }
-        final AppLocalizations l10n = AppLocalizations.of(
-          tester.element(find.byType(MasterProfileScreen)),
-        );
-        expect(find.text(l10n.masterAllPhotos), findsNothing);
       });
 
       testWidgets('empty: label + «Додайте перші фото робіт», no tiles (D3)', (
@@ -646,7 +650,10 @@ void main() {
           media.masterPortfolioReads.length,
           greaterThan(readsBeforeRetry),
         );
-        expect(find.byType(PortfolioTile), findsNWidgets(3));
+        expect(
+          find.byType(PortfolioTile, skipOffstage: false),
+          findsNWidgets(3),
+        );
       });
 
       testWidgets('loading: the existing placeholder tiles', (tester) async {
@@ -662,7 +669,19 @@ void main() {
         );
         await tester.pump();
 
-        expect(find.byType(PortfolioTile), findsNWidgets(6));
+        // Lazy row: the 6 placeholders are the list's items.
+        expect(
+          tester
+              .widget<ListView>(
+                find.descendant(
+                  of: find.byType(PortfolioRail),
+                  matching: find.byType(ListView),
+                ),
+              )
+              .childrenDelegate
+              .estimatedChildCount,
+          6 * 2 - 1,
+        );
         expect(
           tester
               .widgetList<PortfolioTile>(find.byType(PortfolioTile))
@@ -671,12 +690,18 @@ void main() {
         );
       });
 
+      // Phase 621 (MED-10) — an independent master and a salon master keep an
+      // EDITABLE personal portfolio on their own master profile.
+      // `salonOwner` is deliberately absent: an owner never reaches
+      // `MasterProfileScreen` (D6) — their rail lives on
+      // `OwnerOwnProfileScreen` (owner_own_profile_screen_test.dart).
       for (final MasterType type in <MasterType>[
-        MasterType.salonOwner,
+        MasterType.independentMaster,
         MasterType.salonMaster,
       ]) {
-        testWidgets('context isolation: a ${type.name} row never requests or '
-            'shows a portfolio (locked rule, D6)', (tester) async {
+        testWidgets('${type.name}: the own rail is editable (add tile + a '
+            'remove badge per photo) and reads the master\'s own portfolio '
+            '(phase 621)', (tester) async {
           final FakeMediaUploadRepository media = FakeMediaUploadRepository(
             masterPortfolio: photos,
           );
@@ -691,8 +716,15 @@ void main() {
           );
           await tester.pumpAndSettle();
 
-          expect(media.masterPortfolioReads, isEmpty);
-          expect(find.byType(PortfolioRail), findsNothing);
+          expect(media.masterPortfolioReads, <String>[_stubMaster.id]);
+          expect(find.byType(PortfolioRail), findsOneWidget);
+          expect(find.byKey(const Key('portfolio-add-tile')), findsOneWidget);
+          for (final PortfolioPhoto p in photos) {
+            expect(
+              find.byKey(Key('portfolio-photo-delete-${p.id}')),
+              findsOneWidget,
+            );
+          }
         });
       }
     });
@@ -4115,13 +4147,14 @@ void main() {
     late Directory scratch;
     late Directory outside;
     late ScriptedPickGateway gw;
-    late _ScriptedPortfolioMedia media;
+    late ScriptedPortfolioMedia media;
 
     setUp(() {
       scratch = Directory.systemTemp.createTempSync('master_portfolio_scr');
       outside = Directory.systemTemp.createTempSync('master_portfolio_out');
-      gw = ScriptedPickGateway(scratch: scratch, outside: outside);
-      media = _ScriptedPortfolioMedia(photos);
+      gw = ScriptedPickGateway(scratch: scratch, outside: outside)
+        ..multiPickCount = 1;
+      media = ScriptedPortfolioMedia(photos);
     });
     tearDown(() {
       deleteScratchDir(scratch);
@@ -4130,7 +4163,12 @@ void main() {
 
     Future<void> pumpOwn(WidgetTester tester) async {
       await tester.pumpApp(
-        const MasterProfileScreen(),
+        // Phase 617: the gallery batch summary is the top pill's job; the app
+        // mounts its host in `main.dart`'s builder, the test here.
+        const Stack(
+          fit: StackFit.expand,
+          children: <Widget>[MasterProfileScreen(), PhotoUploadPillHost()],
+        ),
         overrides: <Object>[
           ..._buildOverrides(
             masterState: const AsyncData<Master>(_stubMaster),
@@ -4186,6 +4224,34 @@ void main() {
       await tester.tap(find.byKey(const Key('image-source-gallery')));
       await realTurnsUntil(tester, () => media.uploaded.isNotEmpty);
       await tester.pump();
+    }
+
+    /// Phase 617 — waits for the pill to show the gallery batch RESULT
+    /// [text], checks its variant and that no batch snack was shown.
+    Future<void> awaitPillResult(
+      WidgetTester tester,
+      String text,
+      VelvetSnackVariant variant,
+    ) async {
+      await realTurnsUntil(tester, () => find.text(text).evaluate().isNotEmpty);
+      await tester.pump(const Duration(milliseconds: 250)); // fade in
+      expect(find.byType(VelvetSnack), findsNothing, reason: 'the pill');
+      expect(
+        tester
+            .widget<PhotoUploadPill>(find.byType(PhotoUploadPill))
+            .progress
+            .result
+            ?.variant,
+        variant,
+      );
+    }
+
+    /// Plays the pill's dwell + fade-out so no timer outlives the test
+    /// (explicit `pump(Duration)`: `pumpAndSettle` never fires a Timer).
+    Future<void> drainPill(WidgetTester tester) async {
+      await tester.pump(kPhotoUploadPillProblemDwell);
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump(const Duration(milliseconds: 300));
     }
 
     Future<void> awaitSnack(WidgetTester tester) async {
@@ -4252,14 +4318,15 @@ void main() {
     }
 
     testWidgets('Q5 — a failed add keeps a failed tile with retry + the '
-        'failure snack', (tester) async {
+        'failure pill', (tester) async {
       await pumpOwn(tester);
       await startUpload(tester);
       media.result.completeError(const UploadNetworkFailure());
-      await awaitSnack(tester);
-      expectVelvetSnack(
-        const UploadNetworkFailure().message(l10n),
-        variant: VelvetSnackVariant.error,
+      // Phase 613 — a gallery batch ends in ONE summary (617: on the pill).
+      await awaitPillResult(
+        tester,
+        l10n.portfolioPhotosAddFailed(1, 1),
+        VelvetSnackVariant.error,
       );
       expect(find.byType(UploadFailedOverlay), findsOneWidget);
       expect(find.byKey(const Key('upload-retry')), findsOneWidget);
@@ -4268,19 +4335,43 @@ void main() {
         findsOneWidget,
         reason: 'the failed upload still counts toward the cap',
       );
-      await pumpPastVelvetSnack(tester);
+      await drainPill(tester);
     });
 
-    testWidgets('Q5 — a server 409 limit → the limit warning snack', (
+    testWidgets('Q5 — a server 409 limit → the limit ERROR pill (MED-39)', (
       tester,
     ) async {
       await pumpOwn(tester);
       await startUpload(tester);
       media.result.completeError(const PortfolioLimitReachedFailure());
+      await awaitPillResult(
+        tester,
+        l10n.uploadErrorPortfolioLimit(kPortfolioMaxPhotos),
+        VelvetSnackVariant.error,
+      );
+      await drainPill(tester);
+    });
+
+    testWidgets('MED-39 — at 30 photos the add tile shows; a tap opens no '
+        'sheet and shows the limit error', (tester) async {
+      media = ScriptedPortfolioMedia(<PortfolioPhoto>[
+        for (int i = 0; i < kPortfolioMaxPhotos; i++)
+          PortfolioPhoto(id: 'c$i', url: 'https://media.test/c$i.webp'),
+      ]);
+      await pumpOwn(tester);
+      final Finder add = find.byKey(const Key('portfolio-add-tile'));
+      expect(add, findsOneWidget);
+      await tester.ensureVisible(add);
+      await tester.pumpAndSettle();
+      await tester.tap(add);
+      await tester.pump();
       await awaitSnack(tester);
+      expect(find.byKey(const Key('image-source-gallery')), findsNothing);
+      expect(gw.lastMultiLimit, isNull);
+      expect(media.uploaded, isEmpty);
       expectVelvetSnack(
         l10n.uploadErrorPortfolioLimit(kPortfolioMaxPhotos),
-        variant: VelvetSnackVariant.warning,
+        variant: VelvetSnackVariant.error,
       );
       await pumpPastVelvetSnack(tester);
     });
@@ -4313,20 +4404,20 @@ void main() {
     });
 
     testWidgets('Q1 — an upload that lands while «Послуги» is open (the rail '
-        'is unmounted) still shows «Фото додано»', (tester) async {
+        'is unmounted) still shows «Фото додано» on the pill', (tester) async {
       await pumpOwn(tester);
       await startUpload(tester);
       await switchTab(tester, 1);
       expect(find.byType(PortfolioRail), findsNothing);
 
       media.result.complete(fresh);
-      await awaitSnack(tester);
-      expect(find.byType(PortfolioRail), findsNothing, reason: 'still away');
-      expectVelvetSnack(
+      await awaitPillResult(
+        tester,
         l10n.portfolioPhotoAdded,
-        variant: VelvetSnackVariant.success,
+        VelvetSnackVariant.success,
       );
-      await pumpPastVelvetSnack(tester);
+      expect(find.byType(PortfolioRail), findsNothing, reason: 'still away');
+      await drainPill(tester);
     });
 
     testWidgets('delete: badge → confirm → request for the OWN portfolio → '
@@ -4424,49 +4515,5 @@ class _HangingMedia extends FakeMediaUploadRepository {
   Future<List<PortfolioPhoto>> getMasterPortfolio(String masterId) async {
     await _never;
     return const <PortfolioPhoto>[];
-  }
-}
-
-/// Phase 405 — scripted portfolio writes over the shared read fake.
-class _ScriptedPortfolioMedia extends FakeMediaUploadRepository {
-  _ScriptedPortfolioMedia(List<PortfolioPhoto> photos)
-    : super(masterPortfolio: photos);
-
-  final List<PortfolioOwner> uploaded = <PortfolioOwner>[];
-  final List<(PortfolioOwner, String)> deletes = <(PortfolioOwner, String)>[];
-  Completer<PortfolioPhoto> result = Completer<PortfolioPhoto>();
-  StreamController<double> progress = StreamController<double>.broadcast();
-  int cancelCalls = 0;
-  UploadFailure? deleteFailure;
-  Completer<void>? holdDelete;
-
-  @override
-  UploadTask<PortfolioPhoto> uploadPortfolioPhoto(
-    PortfolioOwner owner,
-    File file,
-  ) {
-    uploaded.add(owner);
-    final Completer<PortfolioPhoto> c = result = Completer<PortfolioPhoto>();
-    progress = StreamController<double>.broadcast();
-    return UploadTask<PortfolioPhoto>(
-      progress: progress.stream,
-      result: c.future,
-      onCancel: () {
-        cancelCalls++;
-        if (!c.isCompleted) c.completeError(const UploadCancelledFailure());
-      },
-    );
-  }
-
-  @override
-  Future<void> deletePortfolioPhoto(
-    PortfolioOwner owner,
-    String mediaId,
-  ) async {
-    deletes.add((owner, mediaId));
-    final Completer<void>? hold = holdDelete;
-    if (hold != null) await hold.future;
-    final UploadFailure? f = deleteFailure;
-    if (f != null) throw f;
   }
 }

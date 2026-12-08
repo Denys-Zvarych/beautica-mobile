@@ -62,7 +62,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
-import 'package:integration_test/integration_test.dart';
 
 import '../test/helpers/overflow_guard.dart';
 import '../test/helpers/pump_app.dart';
@@ -150,7 +149,7 @@ class _FakeAppointmentRepository implements AppointmentRepository {
 }
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  ensureE2eBinding();
 
   setUp(installOverflowGuard);
   tearDown(AppHarness.tearDownHarness);
@@ -793,6 +792,11 @@ void main() {
     await AppHarness.settle(tester);
     AppHarness.expectLocation(router, RouteNames.clientBookings);
     expect(find.byType(MyBookingsScreen), findsOneWidget);
+    // settle only proves the screen mounted; wait for the re-fetched row.
+    await AppHarness.waitForFirstPage(
+      tester,
+      find.byKey(const ValueKey<String>('service-$newBookingId')),
+    );
 
     // ── 4. THE ASSERTION: the just-booked visit is visible on the mounted
     //       upcoming tab with NO manual refresh — only the confirm screen's

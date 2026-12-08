@@ -224,6 +224,7 @@ class _PerformingMasterStrip extends StatelessWidget {
       child: MasterStrip.fromBooking(
         booking,
         key: const Key('booking-detail-performing-master-strip'),
+        firstNameOnly: true,
         avatarPreviewOnTap: true,
       ),
     );

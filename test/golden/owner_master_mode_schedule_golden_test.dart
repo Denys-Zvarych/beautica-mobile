@@ -12,6 +12,7 @@
 // Matrix: {320, 360, 414} dp × {textScale 1.0, 1.3} = 6 golden PNGs.
 
 import 'package:beautica_mobile/features/auth/domain/auth_session.dart';
+import 'package:beautica_mobile/features/booking/application/bookings_capability.dart';
 import 'package:beautica_mobile/features/auth/domain/user.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
@@ -124,7 +125,10 @@ class _Roster extends SalonManagementProfile {
   );
 }
 
-List<Object> _overrides() => <Object>[
+/// [withAdd] false pins the (+)-less bar: the pre-SCH-79 baselines stay
+/// byte-identical (note writes off hides the owner/admin (+)).
+List<Object> _overrides({bool withAdd = false}) => <Object>[
+  if (!withAdd) timeBlockWriteEnabledProvider.overrideWithValue(false),
   authProvider.overrideWith(_OwnerAuth.new),
   // Booked-slots overlay: pinned empty so this golden never reaches real Dio.
   stubBookingsDayOverride(),
@@ -164,5 +168,39 @@ void main() {
         ),
       );
     }
+  }
+
+  // SCH-79 — the owner master-mode «Графік» top bar WITH the (+).
+  for (final (double width, double scale) in <(double, double)>[
+    (360, 1.0),
+    (360, 1.3),
+    (320, 1.3),
+  ]) {
+    final String suffix = widthScaleSuffix(width, scale);
+    goldenTest(
+      'owner_master_mode_schedule_add $suffix',
+      fileName: 'owner_master_mode_schedule_add_$suffix',
+      constraints: BoxConstraints.tight(Size(width, kGoldenHeight)),
+      textScaleFactor: scale,
+      pumpWidget: goldenPumpWidget(
+        overrides: _overrides(withAdd: true),
+        width: width,
+      ),
+      builder: () => MasterScheduleScreen(
+        clock: () => asClockInstant(_today),
+        scope: const ScheduleScope.salonMaster(
+          salonId: _kSalonId,
+          masterId: _kOwnerRowId,
+        ),
+        bottomNavBar: const VelvetBottomNavBar(
+          activeIndex: 2,
+          servicesRoute: RouteNames.ownerMasterServices,
+          scheduleRoute: RouteNames.ownerMasterSchedule,
+          profileRoute: RouteNames.ownerMasterProfile,
+        ),
+        onBack: () {},
+        onCreateBooking: () {},
+      ),
+    );
   }
 }

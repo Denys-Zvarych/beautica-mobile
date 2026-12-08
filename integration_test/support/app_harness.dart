@@ -98,6 +98,7 @@
 
 import 'package:beautica_mobile/core/diagnostics/install_id.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
+import 'package:beautica_mobile/features/booking/presentation/widgets/master_booking_card.dart';
 import 'package:beautica_mobile/features/location/presentation/widgets/settlement_select_field.dart';
 import 'package:beautica_mobile/routing/app_router.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
@@ -105,6 +106,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:integration_test/integration_test.dart';
 
 import '../../test/helpers/fakes/fake_secure_storage.dart';
 import 'e2e_boot_policy.dart';
@@ -112,6 +114,37 @@ import 'fake_backend.dart';
 
 export 'fake_backend.dart' show FakeBackend, adminSalonIdOverride, kFixedNow;
 import 'package:beautica_mobile/core/errors/failure_retry_policy.dart';
+
+/// `--dart-define=E2E_BINDING=fake`: run on the host fake-clock binding.
+const bool kE2eFakeClock = String.fromEnvironment('E2E_BINDING') == 'fake';
+
+/// Initialises the test binding. Fake clock (`E2E_BINDING=fake`) uses
+/// [AutomatedTestWidgetsFlutterBinding]; otherwise the live
+/// [IntegrationTestWidgetsFlutterBinding].
+WidgetsBinding ensureE2eBinding() => kE2eFakeClock
+    ? AutomatedTestWidgetsFlutterBinding.ensureInitialized()
+    : IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+
+/// Poll deadline: pumped time under the fake clock, wall time otherwise.
+class _PollDeadline {
+  _PollDeadline(this.timeout)
+    // instant-ok: elapsed-wall-time poll deadline (live binding only)
+    : _wallDeadline = DateTime.now().add(timeout);
+
+  final Duration timeout;
+  final DateTime _wallDeadline;
+  Duration _pumped = Duration.zero;
+
+  bool get expired => kE2eFakeClock
+      ? _pumped >= timeout
+      // instant-ok: elapsed-wall-time poll deadline, paired with the read above
+      : DateTime.now().isAfter(_wallDeadline);
+
+  Future<void> pump(WidgetTester tester, Duration step) {
+    _pumped += step;
+    return tester.pump(step);
+  }
+}
 
 /// Shared boot path and convenience helpers for Phase 17.3 E2E tests.
 abstract final class AppHarness {
@@ -232,25 +265,31 @@ abstract final class AppHarness {
     WidgetTester tester, {
     Duration interval = const Duration(milliseconds: 100),
   }) {
-    return tester
-        .pumpAndSettle(interval, EnginePhase.sendSemanticsUpdate, settleTimeout)
-        .timeout(
-          _settleWallClockBound,
-          onTimeout: () {
-            throw TestFailure(
-              'AppHarness.settle: pumpAndSettle did not return within '
-              '${_settleWallClockBound.inSeconds}s (its own internal bound is '
-              '${settleTimeout.inSeconds}s). This means a single pump() call '
-              'inside pumpAndSettle itself never returned — pumpAndSettle can '
-              'only check its own deadline BETWEEN pump() calls, so it could '
-              'not preempt this stall on its own. Wrapped in a real wall-clock '
-              'Future.timeout so the stall fails loudly and attributably '
-              'instead of hanging forever. See settle()\'s doc comment for the '
-              'accepted trade-off (the underlying pumpAndSettle is NOT '
-              'cancelled and may complete later in the background).',
-            );
-          },
+    final Future<int> settled = tester.pumpAndSettle(
+      interval,
+      EnginePhase.sendSemanticsUpdate,
+      settleTimeout,
+    );
+    // Fake clock: `settleTimeout` is already PUMPED time; a wall Future.timeout
+    // would be a fake-async timer that never fires. Skip it.
+    if (kE2eFakeClock) return settled;
+    return settled.timeout(
+      _settleWallClockBound,
+      onTimeout: () {
+        throw TestFailure(
+          'AppHarness.settle: pumpAndSettle did not return within '
+          '${_settleWallClockBound.inSeconds}s (its own internal bound is '
+          '${settleTimeout.inSeconds}s). This means a single pump() call '
+          'inside pumpAndSettle itself never returned — pumpAndSettle can '
+          'only check its own deadline BETWEEN pump() calls, so it could '
+          'not preempt this stall on its own. Wrapped in a real wall-clock '
+          'Future.timeout so the stall fails loudly and attributably '
+          'instead of hanging forever. See settle()\'s doc comment for the '
+          'accepted trade-off (the underlying pumpAndSettle is NOT '
+          'cancelled and may complete later in the background).',
         );
+      },
+    );
   }
 
   // ── Bounded pump-until (spinner-safe) ───────────────────────────────────────
@@ -290,20 +329,47 @@ abstract final class AppHarness {
     // elapsed wall time. The app's injected clock (kFixedNow) has no bearing
     // on it, and anchoring the poll to a FROZEN instant would make the
     // timeout never fire at all.
-    // instant-ok: elapsed-wall-time poll deadline
-    final DateTime deadline = DateTime.now().add(timeout);
+    final _PollDeadline deadline = _PollDeadline(timeout);
     while (finder.evaluate().isEmpty) {
-      // instant-ok: elapsed-wall-time poll deadline, paired with the read above
-      if (DateTime.now().isAfter(deadline)) {
+      if (deadline.expired) {
         throw TestFailure(
           'AppHarness.pumpUntilFound timed out after $timeout waiting for '
           '$finder to appear (polled every $step).',
         );
       }
-      await tester.pump(step);
+      await deadline.pump(tester, step);
     }
     await tester.pump();
   }
+
+  /// Waits for the FIRST `/bookings/me` page of `MasterArchiveScreen` to
+  /// render, after the archive tap + [settle].
+  ///
+  /// `settle` only proves the screen mounted: on a loaded CI emulator the fake
+  /// first page can land after `pumpAndSettle` returns, and an immediate card
+  /// assertion then reads an empty list (the roadmap-594 flake family). Waits
+  /// for [row] (default: any `MasterBookingCard`) for up to [timeout] (30 s —
+  /// longer than [pumpUntilFound]'s 10 s default, which is deliberately left
+  /// untouched). A scenario that seeds NO archive rows must pass [row] with
+  /// its empty-state finder, else this times out by design.
+  static Future<void> waitForArchiveFirstPage(
+    WidgetTester tester, {
+    Finder? row,
+    Duration timeout = const Duration(seconds: 30),
+  }) => waitForFirstPage(
+    tester,
+    row ?? find.byType(MasterBookingCard),
+    timeout: timeout,
+  );
+
+  /// Generic form of [waitForArchiveFirstPage]: after a tab/route tap +
+  /// [settle], waits (default 30 s) for the first fake page's [row] to render.
+  /// `settle` only proves the screen mounted, not that the page landed.
+  static Future<void> waitForFirstPage(
+    WidgetTester tester,
+    Finder row, {
+    Duration timeout = const Duration(seconds: 30),
+  }) => pumpUntilFound(tester, row, timeout: timeout);
 
   /// The counterpart to [pumpUntilFound]: pumps in small, bounded steps until
   /// [finder] resolves to NO widgets, or [timeout] elapses.
@@ -331,17 +397,15 @@ abstract final class AppHarness {
     Duration timeout = const Duration(seconds: 10),
     Duration step = const Duration(milliseconds: 100),
   }) async {
-    // instant-ok: elapsed-wall-time poll deadline — see pumpUntilFound above
-    final DateTime deadline = DateTime.now().add(timeout);
+    final _PollDeadline deadline = _PollDeadline(timeout);
     while (finder.evaluate().isNotEmpty) {
-      // instant-ok: elapsed-wall-time poll deadline, paired with the read above
-      if (DateTime.now().isAfter(deadline)) {
+      if (deadline.expired) {
         throw TestFailure(
           'AppHarness.pumpUntilGone timed out after $timeout waiting for '
           '$finder to disappear (polled every $step).',
         );
       }
-      await tester.pump(step);
+      await deadline.pump(tester, step);
     }
     await tester.pump();
   }
@@ -362,17 +426,15 @@ abstract final class AppHarness {
     Duration timeout = const Duration(seconds: 10),
     Duration step = const Duration(milliseconds: 100),
   }) async {
-    // instant-ok: elapsed-wall-time poll deadline — see pumpUntilFound above
-    final DateTime deadline = DateTime.now().add(timeout);
+    final _PollDeadline deadline = _PollDeadline(timeout);
     while (!condition()) {
-      // instant-ok: elapsed-wall-time poll deadline, paired with the read above
-      if (DateTime.now().isAfter(deadline)) {
+      if (deadline.expired) {
         throw TestFailure(
           'AppHarness.pumpUntilCondition timed out after $timeout waiting for '
           '$description (polled every $step).',
         );
       }
-      await tester.pump(step);
+      await deadline.pump(tester, step);
     }
     await tester.pump();
   }
@@ -814,6 +876,9 @@ abstract final class AppHarness {
     // M542 — mounts the signed-in category-icon prefetch
     // (`categoryIconUrlsProvider`), as `BeauticaApp` does. Off by default.
     bool mountCategoryIconPrefetch = false,
+    // Phase 617 — mounts the background photo-upload pill host in the
+    // MaterialApp.router builder, as `BeauticaApp` does. Off by default.
+    bool mountUploadPill = false,
     // Phase 410 — the `diagnosticsStoreProvider` backing store, passed
     // straight to [e2eProviderOverrides] (NOT via [extraOverrides]: double
     // override). `null` → a fresh in-memory fake per boot.
@@ -854,6 +919,7 @@ abstract final class AppHarness {
           mountPushTapDispatcher: mountPushTapDispatcher,
           mountUpdateGate: mountUpdateGate,
           mountCategoryIconPrefetch: mountCategoryIconPrefetch,
+          mountUploadPill: mountUploadPill,
         ),
       ),
     );
@@ -1220,12 +1286,10 @@ abstract final class AppHarness {
     Duration timeout = const Duration(seconds: 5),
     Duration step = const Duration(milliseconds: 50),
   }) async {
-    // instant-ok: elapsed-wall-time poll deadline — see pumpUntilFound above
-    final DateTime deadline = DateTime.now().add(timeout);
+    final _PollDeadline deadline = _PollDeadline(timeout);
     while (fakeBackend.loginCalls == callsBefore) {
-      // instant-ok: elapsed-wall-time poll deadline, paired with the read above
-      if (DateTime.now().isAfter(deadline)) return false;
-      await tester.pump(step);
+      if (deadline.expired) return false;
+      await deadline.pump(tester, step);
     }
     return true;
   }

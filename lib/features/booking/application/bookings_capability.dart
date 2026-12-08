@@ -133,3 +133,35 @@ bool bookingCreationEnabled(Ref ref) {
     UserRole.salonMaster || UserRole.client || null => false,
   };
 }
+
+/// Phase 612 (SCH-D17) — `true` when the viewer may WRITE a master calendar
+/// note: INDEPENDENT_MASTER, SALON_OWNER, SALON_ADMIN (the same set as
+/// [bookingCreationEnabled]). SALON_MASTER and CLIENT never; an unsettled role
+/// is `false`.
+///
+/// Generated provider name: `timeBlockWriteEnabledProvider`.
+@riverpod
+bool timeBlockWriteEnabled(Ref ref) => timeBlockWriteAllowed(
+  ref.watch(authProvider.select(authUserRoleSettledOrNull)),
+);
+
+/// Phase 612 — `true` when the viewer may SEE master calendar notes: the write
+/// set plus SALON_MASTER (own notes, read-only). Clients never see notes.
+///
+/// Generated provider name: `timeBlockReadEnabledProvider`.
+@riverpod
+bool timeBlockReadEnabled(Ref ref) => timeBlockReadAllowed(
+  ref.watch(authProvider.select(authUserRoleSettledOrNull)),
+);
+
+/// Pure role mapping behind [timeBlockWriteEnabled].
+bool timeBlockWriteAllowed(UserRole? role) => switch (role) {
+  UserRole.independentMaster ||
+  UserRole.salonOwner ||
+  UserRole.salonAdmin => true,
+  UserRole.salonMaster || UserRole.client || null => false,
+};
+
+/// Pure role mapping behind [timeBlockReadEnabled].
+bool timeBlockReadAllowed(UserRole? role) =>
+    timeBlockWriteAllowed(role) || role == UserRole.salonMaster;

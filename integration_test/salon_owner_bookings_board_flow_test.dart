@@ -74,6 +74,7 @@ import 'package:beautica_mobile/features/booking/presentation/widgets/bookings_t
 import 'package:beautica_mobile/features/booking/presentation/widgets/master_booking_card.dart';
 import 'package:beautica_mobile/features/booking/presentation/widgets/master_column_strip.dart';
 import 'package:beautica_mobile/features/booking/presentation/widgets/master_strip.dart';
+import 'package:beautica_mobile/features/booking/presentation/widgets/time_block_sheet.dart';
 import 'package:beautica_mobile/features/booking/presentation/widgets/timeline_density.dart';
 import 'package:beautica_mobile/features/booking/presentation/widgets/timeline_hour_ruler.dart';
 import 'package:beautica_mobile/features/salon/presentation/salon_bookings_screen.dart';
@@ -82,11 +83,11 @@ import 'package:beautica_mobile/l10n/app_localizations_uk.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/time/kyiv_day.dart';
 import 'package:beautica_mobile/shared/time/time_zones.dart';
+import 'package:beautica_mobile/shared/widgets/period_range_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
-import 'package:integration_test/integration_test.dart';
 import 'package:network_image_mock/network_image_mock.dart';
 
 import '../test/helpers/fake_media_cache.dart';
@@ -111,6 +112,23 @@ DateTime _atKyivHour(int hour, int minute) {
   // Kyiv wall clock -> UTC through the tz database, never a hard-coded
   // offset: the offset is UTC+3 or UTC+2 depending on the day's DST state.
   return kyivWallClockUtc(kyivToday(() => kFixedNow), hour, minute);
+}
+
+/// Opens the velvet time picker behind [fieldKey] and moves its hours wheel
+/// one step forward (+1 h), then confirms.
+Future<void> _bumpTimeByOneHour(WidgetTester tester, Key fieldKey) async {
+  await tester.ensureVisible(find.byKey(fieldKey));
+  await AppHarness.settle(tester);
+  await tester.tap(find.byKey(fieldKey));
+  await AppHarness.settle(tester);
+  final Finder hoursWheel = find.byType(ListWheelScrollView).at(0);
+  final double extent = tester
+      .widget<ListWheelScrollView>(hoursWheel)
+      .itemExtent;
+  await tester.drag(hoursWheel, Offset(0, -extent));
+  await AppHarness.settle(tester);
+  await tester.tap(find.byKey(const Key('btn-velvet-time-picker-confirm')));
+  await AppHarness.settle(tester);
 }
 
 /// Opens `BookingsFilterSheet` from the board's own toolbar and gates on it.
@@ -314,7 +332,8 @@ RenderParagraph _paragraphIn(WidgetTester tester, Finder card, String data) =>
 // ── Performing-master strip on «Деталі запису» (debug fix 2026-10-08) ────────
 //
 // Fixture DATA (the seeded booking's master), not UI copy.
-const String _kPerformingMasterFull = 'Софія Бондар';
+const String _kPerformingMasterFirst = 'Софія';
+const String _kPerformingMasterLast = 'Бондар';
 const String _kSeededSalonName = 'Салон Камелія';
 const Key _kPerformingMasterStrip = Key(
   'booking-detail-performing-master-strip',
@@ -397,7 +416,7 @@ FakeBackend _salonBookingBackend(UserRole role, {String? ownMasterRowId}) =>
       ..bookingProviderCanReviewClient = false;
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  ensureE2eBinding();
 
   // [_atKyivHour] reads `beauticaZone` (via `kyivToday`) BEFORE boot in the
   // pending-actions badge flows; without this a `--plain-name` run of one of
@@ -660,6 +679,17 @@ void main() {
           ..salonBoardBookings = <Map<String, dynamic>>[];
 
         final GoRouter router = await AppHarness.boot(tester, fb);
+        // Phase 612 — one master note on the board's day. Seeded after boot
+        // (the tz database is primed there); seeded for master-aaa ONLY
+        // (column 0) — every other roster master answers `[]`.
+        fb.seedTimeBlocks('master-aaa', <Map<String, dynamic>>[
+          <String, dynamic>{
+            'id': 'board-note-1',
+            'startsAt': _atKyivHour(10, 0).toIso8601String(),
+            'endsAt': _atKyivHour(11, 0).toIso8601String(),
+            'description': 'Лікар',
+          },
+        ]);
         await AppHarness.loginAs(tester, fb, UserRole.salonOwner);
         await AppHarness.pumpUntilFound(
           tester,
@@ -694,8 +724,292 @@ void main() {
           findsOneWidget,
         );
         expect(find.byType(BookingsTimelineGrid), findsOneWidget);
+
+        // The board's per-master notes read lands and draws the seeded note
+        // as a band in the roster master's column (index 0).
+        final Finder note = find.byKey(
+          const ValueKey<String>('timeline-note-0-board-note-1'),
+        );
+        await AppHarness.pumpUntilFound(tester, note);
+        expect(note, findsOneWidget);
+        // SCH-75: the note stays in its own master's column — exactly one
+        // band on the board, none in any other roster master's column.
+        expect(
+          find.byWidgetPredicate(
+            (Widget w) =>
+                w.key is ValueKey<String> &&
+                (w.key! as ValueKey<String>).value.startsWith('timeline-note-'),
+          ),
+          findsOneWidget,
+        );
+        await AppHarness.settle(tester);
       });
     },
+  );
+
+  testWidgets(
+    'SALON_OWNER on the board: tap a master\'s note → edit (description + '
+    'date range widened to two days) → PUT carries the new range → band stays; '
+    'tap → delete → confirm → DELETE sent and the band is gone',
+    (tester) async {
+      await mockNetworkImagesFor(() async {
+        final FakeBackend fb = FakeBackend()
+          ..currentRole = UserRole.salonOwner
+          ..salonBoardBookings = <Map<String, dynamic>>[];
+        final GoRouter router = await AppHarness.boot(tester, fb);
+        // 17:00–18:00: still in the future of the pinned clock (15:00 Kyiv),
+        // so the sheet's end-in-the-future check lets the edit through.
+        fb.seedTimeBlocks('master-aaa', <Map<String, dynamic>>[
+          <String, dynamic>{
+            'id': 'board-note-1',
+            'startsAt': _atKyivHour(17, 0).toIso8601String(),
+            'endsAt': _atKyivHour(18, 0).toIso8601String(),
+            'description': 'Лікар',
+          },
+        ]);
+        await AppHarness.loginAs(tester, fb, UserRole.salonOwner);
+        await AppHarness.pumpUntilFound(
+          tester,
+          find.byType(SalonShellScreen),
+          timeout: const Duration(seconds: 20),
+        );
+        AppHarness.expectLocation(router, RouteNames.salonShell(_kSalonId));
+        final Finder bookingsTab = find.byKey(const Key('salon-nav-tile-1'));
+        await AppHarness.pumpUntilFound(
+          tester,
+          bookingsTab.hitTestable(),
+          timeout: const Duration(seconds: 20),
+        );
+        await tester.tap(bookingsTab);
+        await tester.pump();
+        await AppHarness.pumpUntilFound(
+          tester,
+          find.byType(MasterColumnStrip),
+          timeout: const Duration(seconds: 20),
+        );
+        final DateTime today = kyivToday(() => kFixedNow);
+        final DateTime tomorrow = kyivAddDays(today, 1);
+
+        final Finder note = find.byKey(
+          const ValueKey<String>('timeline-note-0-board-note-1'),
+        );
+        await AppHarness.pumpUntilFound(tester, note);
+
+        // ── edit ──────────────────────────────────────────────────────────
+        await AppHarness.tapVisible(tester, note);
+        await AppHarness.settle(tester);
+        expect(find.byKey(TimeBlockSheet.saveKey), findsOneWidget);
+        await tester.enterText(
+          find.descendant(
+            of: find.byKey(TimeBlockSheet.descriptionKey),
+            matching: find.byType(EditableText),
+          ),
+          'Навчання',
+        );
+        await tester.pump();
+        await tester.ensureVisible(find.byKey(TimeBlockSheet.datesKey));
+        await AppHarness.settle(tester);
+        await tester.tap(find.byKey(TimeBlockSheet.datesKey));
+        await AppHarness.settle(tester);
+        await tester.tap(find.byKey(periodDayCellKey(today)));
+        await tester.pump();
+        await tester.tap(find.byKey(periodDayCellKey(tomorrow)));
+        await tester.pump();
+        await tester.tap(find.byKey(const Key('btn-range-picker-save')));
+        await AppHarness.settle(tester);
+        expect(find.byType(PeriodRangePicker), findsNothing);
+        await tester.ensureVisible(find.byKey(TimeBlockSheet.saveKey));
+        await AppHarness.settle(tester);
+        await tester.tap(find.byKey(TimeBlockSheet.saveKey));
+        await AppHarness.settle(tester);
+
+        expect(fb.putTimeBlockCalls, 1);
+        final Map<String, dynamic> sent = fb.lastPutTimeBlockBody!;
+        expect(sent['description'], 'Навчання');
+        expect(
+          kyivDayOf(DateTime.parse(sent['startsAt'] as String)),
+          today,
+          reason: 'start day kept',
+        );
+        expect(
+          kyivDayOf(DateTime.parse(sent['endsAt'] as String)),
+          tomorrow,
+          reason: 'the edit widened the note to a second day',
+        );
+        expect(find.byKey(TimeBlockSheet.saveKey), findsNothing);
+        await AppHarness.pumpUntilCondition(
+          tester,
+          () => note.evaluate().isNotEmpty,
+          description: 'the edited note band',
+        );
+
+        // ── delete ────────────────────────────────────────────────────────
+        // The widened band now runs to the end of the day: its centre can sit
+        // off-screen, so scroll its top into view and tap just inside it.
+        await tester.ensureVisible(note);
+        await AppHarness.settle(tester);
+        await tester.tapAt(tester.getTopLeft(note) + const Offset(24, 24));
+        await AppHarness.settle(tester);
+        await tester.ensureVisible(find.byKey(TimeBlockSheet.deleteKey));
+        await AppHarness.settle(tester);
+        await tester.tap(find.byKey(TimeBlockSheet.deleteKey));
+        await AppHarness.settle(tester);
+        await tester.tap(find.byKey(TimeBlockSheet.deleteConfirmKey));
+        await AppHarness.settle(tester);
+        expect(fb.deleteTimeBlockCalls, 1);
+        await AppHarness.pumpUntilGone(tester, note);
+        expect(note, findsNothing);
+      });
+    },
+  );
+
+  testWidgets(
+    'SCH-75 SALON_ADMIN on the board: the OWNER\'s own-row column shows the '
+    'owner\'s note; edit → PUT and delete → DELETE both go to the OWNER\'s '
+    'masterId',
+    (tester) async {
+      await mockNetworkImagesFor(() async {
+        const String ownerRowId = 'master-row-owner-sch75';
+        // The admin's own salon (kAdminSalonId) carries the owner's row via
+        // masterSalonId + listOwnerRowWhenBookable — no process-global.
+        final FakeBackend fb =
+            FakeBackend(
+                masterRowId: ownerRowId,
+                masterSalonId: FakeBackend.kAdminSalonId,
+                wireOwnRowServices: true,
+                wireOwnRowSchedule: true,
+              )
+              ..currentRole = UserRole.salonAdmin
+              ..salonBoardBookings = <Map<String, dynamic>>[];
+        // Bookable owner row (≥1 active service + hours) → it joins the
+        // board roster as a column after the static masters.
+        fb.ownRowServices.add(<String, dynamic>{
+          'id': 'own-svc-1',
+          'isActive': true,
+        });
+        fb.ownRowWeeklySchedule.add(<String, dynamic>{
+          'id': 'own-weekly-1',
+          'validFrom': '2026-01-01',
+          'validTo': null,
+          'days': <Map<String, dynamic>>[
+            for (int dow = 1; dow <= 7; dow++)
+              <String, dynamic>{
+                'dayOfWeek': dow,
+                'intervals': <Map<String, dynamic>>[
+                  <String, dynamic>{'startTime': '09:00', 'endTime': '19:00'},
+                ],
+              },
+          ],
+        });
+        final GoRouter router = await AppHarness.boot(tester, fb);
+        fb.seedTimeBlocks(ownerRowId, <Map<String, dynamic>>[
+          <String, dynamic>{
+            'id': 'owner-note-1',
+            'startsAt': _atKyivHour(17, 0).toIso8601String(),
+            'endsAt': _atKyivHour(18, 0).toIso8601String(),
+            'description': 'Власна нотатка',
+          },
+        ]);
+        await AppHarness.loginAs(tester, fb, UserRole.salonAdmin);
+        await AppHarness.pumpUntilFound(
+          tester,
+          find.byType(SalonShellScreen),
+          timeout: const Duration(seconds: 20),
+        );
+        AppHarness.expectLocation(
+          router,
+          RouteNames.salonShell(FakeBackend.kAdminSalonId),
+        );
+        final Finder bookingsTab = find.byKey(const Key('salon-nav-tile-1'));
+        await AppHarness.pumpUntilFound(
+          tester,
+          bookingsTab.hitTestable(),
+          timeout: const Duration(seconds: 20),
+        );
+        await tester.tap(bookingsTab);
+        await tester.pump();
+        await AppHarness.pumpUntilFound(
+          tester,
+          find.byType(MasterColumnStrip),
+          timeout: const Duration(seconds: 20),
+        );
+        final Finder note = find.byWidgetPredicate(
+          (Widget w) =>
+              w.key is ValueKey<String> &&
+              (w.key! as ValueKey<String>).value.startsWith('timeline-note-') &&
+              (w.key! as ValueKey<String>).value.endsWith('-owner-note-1'),
+        );
+        await AppHarness.pumpUntilFound(tester, note);
+        expect(note, findsOneWidget, reason: 'drawn once, in the owner column');
+
+        // ── edit (description + dates + start/end time) ──────────────────
+        await AppHarness.tapVisible(tester, note);
+        await AppHarness.settle(tester);
+        expect(find.byKey(TimeBlockSheet.saveKey), findsOneWidget);
+        await tester.enterText(
+          find.descendant(
+            of: find.byKey(TimeBlockSheet.descriptionKey),
+            matching: find.byType(EditableText),
+          ),
+          'Правка адміна',
+        );
+        await tester.pump();
+        // Date span: today -> tomorrow.
+        final DateTime today = kyivToday(() => kFixedNow);
+        final DateTime tomorrow = kyivAddDays(today, 1);
+        await tester.ensureVisible(find.byKey(TimeBlockSheet.datesKey));
+        await AppHarness.settle(tester);
+        await tester.tap(find.byKey(TimeBlockSheet.datesKey));
+        await AppHarness.settle(tester);
+        await tester.tap(find.byKey(periodDayCellKey(today)));
+        await tester.pump();
+        await tester.tap(find.byKey(periodDayCellKey(tomorrow)));
+        await tester.pump();
+        await tester.tap(find.byKey(const Key('btn-range-picker-save')));
+        await AppHarness.settle(tester);
+        // End first (18 -> 19), then start (17 -> 18), so from < to throughout.
+        await _bumpTimeByOneHour(tester, TimeBlockSheet.endKey);
+        await _bumpTimeByOneHour(tester, TimeBlockSheet.startKey);
+        await tester.ensureVisible(find.byKey(TimeBlockSheet.saveKey));
+        await AppHarness.settle(tester);
+        await tester.tap(find.byKey(TimeBlockSheet.saveKey));
+        await AppHarness.settle(tester);
+        expect(fb.putTimeBlockCalls, 1);
+        expect(fb.lastPutTimeBlockMasterId, ownerRowId);
+        final Map<String, dynamic> sent = fb.lastPutTimeBlockBody!;
+        expect(sent['description'], 'Правка адміна');
+        final DateTime sentStart = toBeauticaTime(
+          DateTime.parse(sent['startsAt'] as String),
+        );
+        final DateTime sentEnd = toBeauticaTime(
+          DateTime.parse(sent['endsAt'] as String),
+        );
+        expect(kyivDayOf(DateTime.parse(sent['startsAt'] as String)), today);
+        expect(kyivDayOf(DateTime.parse(sent['endsAt'] as String)), tomorrow);
+        expect(<int>[sentStart.hour, sentStart.minute], <int>[18, 0]);
+        expect(<int>[sentEnd.hour, sentEnd.minute], <int>[19, 0]);
+        await AppHarness.pumpUntilFound(tester, note);
+
+        // ── delete ───────────────────────────────────────────────────────
+        // The widened band runs to the end of the day: its centre can sit
+        // off-screen, so scroll it into view and tap just inside its top.
+        await tester.ensureVisible(note);
+        await AppHarness.settle(tester);
+        await tester.tapAt(tester.getTopLeft(note) + const Offset(24, 24));
+        await AppHarness.settle(tester);
+        await tester.ensureVisible(find.byKey(TimeBlockSheet.deleteKey));
+        await AppHarness.settle(tester);
+        await tester.tap(find.byKey(TimeBlockSheet.deleteKey));
+        await AppHarness.settle(tester);
+        await tester.tap(find.byKey(TimeBlockSheet.deleteConfirmKey));
+        await AppHarness.settle(tester);
+        expect(fb.deleteTimeBlockCalls, 1);
+        expect(fb.lastDeleteTimeBlockMasterId, ownerRowId);
+        await AppHarness.pumpUntilGone(tester, note);
+        expect(note, findsNothing);
+      });
+    },
+    timeout: const Timeout(Duration(seconds: 120)),
   );
 
   // ══════════════════════════════════════════════════════════════════════
@@ -811,6 +1125,10 @@ void main() {
           find.byKey(const ValueKey<String>('timeline-card-board-midday')),
           findsOneWidget,
         );
+
+        // The board's per-master notes read is still in flight here; let it
+        // land so no timer outlives the test.
+        await AppHarness.settle(tester);
       });
     },
   );
@@ -1069,6 +1387,12 @@ void main() {
           find.descendant(of: chip, matching: find.text(entry.name)),
           findsOneWidget,
           reason: 'the chip still carries the master identity it exists for',
+        );
+        // Regression: the roster chip shows the FIRST name only — no surname.
+        expect(
+          entry.name.trim().contains(' '),
+          isFalse,
+          reason: 'the chip name is a first name, never "First Last"',
         );
         // mobile-qa STRENGTHENING (2026-09-18) — the name alone is a weak
         // positive control: it is the chip's FIRST `Text`, drawn by a
@@ -2575,10 +2899,19 @@ void main() {
         expect(
           find.descendant(
             of: strip,
-            matching: find.text(_kPerformingMasterFull),
+            matching: find.text(_kPerformingMasterFirst),
           ),
           findsOneWidget,
           reason: 'the strip names the PERFORMING master, read off the render',
+        );
+        // Salon viewer sees the FIRST name only — never the surname.
+        expect(
+          find.descendant(
+            of: strip,
+            matching: find.textContaining(_kPerformingMasterLast),
+          ),
+          findsNothing,
+          reason: 'the salon strip shows the first name only',
         );
         expect(
           find.descendant(
@@ -2614,7 +2947,7 @@ void main() {
         expect(
           find.descendant(
             of: find.byKey(_kPerformingMasterStrip),
-            matching: find.text(_kPerformingMasterFull),
+            matching: find.text(_kPerformingMasterFirst),
           ),
           findsOneWidget,
         );
@@ -2647,7 +2980,7 @@ void main() {
         expect(
           find.descendant(
             of: strip,
-            matching: find.text(_kPerformingMasterFull),
+            matching: find.text(_kPerformingMasterFirst),
           ),
           findsOneWidget,
         );

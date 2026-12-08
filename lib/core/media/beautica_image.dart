@@ -49,6 +49,7 @@
 // ===========================================================================
 
 import 'dart:async';
+import 'dart:collection';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
@@ -60,6 +61,7 @@ import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart';
 
+import 'decode_guard.dart';
 import 'media_config.dart';
 
 // ---------------------------------------------------------------------------
@@ -123,6 +125,16 @@ final class MediaResponseTooLargeException implements Exception {
   String toString() => 'MediaResponseTooLargeException(> $maxBytes B)';
 }
 
+/// Largest photo body the app downloads (phase 616, MED-44): the 5 MB upload
+/// max (MED-13) plus headroom.
+const int kMaxImageDownloadBytes = 6 * 1024 * 1024;
+
+/// What an over-[kMaxImageDownloadBytes] photo download throws — the same
+/// exception the capped [MediaHttpClient] always threw, under the phase-616
+/// name. The cache manager writes nothing to disk and the widget's
+/// `errorBuilder` shows the placeholder.
+typedef ImageDownloadTooLargeException = MediaResponseTooLargeException;
+
 /// Media transport guard (M542 sec).
 ///
 /// 1. Redirects are disabled on every request: [isAllowedMediaUrl] vets only
@@ -132,14 +144,17 @@ final class MediaResponseTooLargeException implements Exception {
 ///    widget's local fallback.
 /// 2. Optional [maxResponseBytes]: a declared `Content-Length` above it is
 ///    refused before the body is read, and an undeclared/lying body is cut
-///    off as soon as it crosses the ceiling — never fully buffered.
+///    off as soon as it crosses the ceiling. A capped body (<= the ceiling) is
+///    buffered fully BEFORE the response is returned, so an over-cap download
+///    throws before the cache manager writes a single byte to disk.
 @visibleForTesting
 final class MediaHttpClient extends http.BaseClient {
   MediaHttpClient(this._inner, {this.maxResponseBytes});
 
   final http.Client _inner;
 
-  /// Byte ceiling for one response body; `null` = uncapped (avatars/photos).
+  /// Byte ceiling for one response body; `null` = uncapped. Photos pass
+  /// [kMaxImageDownloadBytes].
   final int? maxResponseBytes;
 
   @override
@@ -153,10 +168,17 @@ final class MediaHttpClient extends http.BaseClient {
       unawaited(response.stream.listen(null).cancel());
       throw MediaResponseTooLargeException(cap);
     }
+    // Buffer the capped body (<= cap) BEFORE returning, so an over-cap or
+    // lying stream aborts here, before flutter_cache_manager opens its cache
+    // file sink: no partial file is ever left on disk.
+    final ({List<List<int>> chunks, int length}) body = await _readCapped(
+      response.stream,
+      cap,
+    );
     return http.StreamedResponse(
-      _capped(response.stream, cap),
+      Stream<List<int>>.fromIterable(body.chunks),
       response.statusCode,
-      contentLength: response.contentLength,
+      contentLength: body.length,
       request: response.request,
       headers: response.headers,
       isRedirect: response.isRedirect,
@@ -165,13 +187,22 @@ final class MediaHttpClient extends http.BaseClient {
     );
   }
 
-  static Stream<List<int>> _capped(Stream<List<int>> source, int cap) async* {
-    int total = 0;
+  /// Collects the chunks WITHOUT concatenating them (no ~2x peak copy); the
+  /// caller replays them with `Stream.fromIterable`.
+  static Future<({List<List<int>> chunks, int length})> _readCapped(
+    Stream<List<int>> source,
+    int cap,
+  ) async {
+    final List<List<int>> chunks = <List<int>>[];
+    int length = 0;
     await for (final List<int> chunk in source) {
-      total += chunk.length;
-      if (total > cap) throw MediaResponseTooLargeException(cap);
-      yield chunk;
+      if (length + chunk.length > cap) {
+        throw MediaResponseTooLargeException(cap);
+      }
+      length += chunk.length;
+      chunks.add(chunk);
     }
+    return (chunks: chunks, length: length);
   }
 
   @override
@@ -196,7 +227,9 @@ final CacheManager beauticaImageCacheManager = CacheManager(
     'beauticaImages',
     stalePeriod: const Duration(days: 7),
     maxNrOfCacheObjects: 200,
-    fileService: HttpFileService(httpClient: buildMediaClient()),
+    fileService: HttpFileService(
+      httpClient: buildMediaClient(maxResponseBytes: kMaxImageDownloadBytes),
+    ),
   ),
 );
 
@@ -299,7 +332,7 @@ ImageProvider beauticaMediaProvider(String url) =>
 /// tiny disc. Both axes are bound so the decode ceiling is `w*h*4` bytes
 /// regardless of source shape.
 ImageProvider beauticaResizedProvider(String url, int width, int height) =>
-    ResizeImage(
+    GuardedResizeImage(
       beauticaMediaProvider(url),
       width: width,
       height: height,
@@ -447,6 +480,11 @@ class _CoverResizeImage extends ImageProvider<_CoverResizeKey> {
     _CoverResizeKey key,
     ImageDecoderCallback decode,
   ) {
+    // Guard the ENGINE decode, not `decodeCover`: the guard always forwards a
+    // non-null `getTargetSize`, which `decodeCover` must never receive (it
+    // asserts null and would discard it, skipping the MED-44 header check).
+    final ImageDecoderCallback guardedDecode = guardDecode(decode);
+
     Future<ui.Codec> decodeCover(
       ui.ImmutableBuffer buffer, {
       ui.TargetImageSizeCallback? getTargetSize,
@@ -455,13 +493,23 @@ class _CoverResizeImage extends ImageProvider<_CoverResizeKey> {
         getTargetSize == null,
         '_CoverResizeImage cannot be composed with another resizing provider.',
       );
-      return decode(
+      return guardedDecode(
         buffer,
         getTargetSize: (int w, int h) => coverDecodeSize(w, h, width, height),
       );
     }
 
-    return imageProvider.loadImage(key.inner, decodeCover);
+    final ImageStreamCompleter completer = imageProvider.loadImage(
+      key.inner,
+      decodeCover,
+    );
+    // Phase 619 (MED-55): like Flutter's `ResizeImage`, evict THIS key on a
+    // failed load — otherwise the failure stays in the `ImageCache` and every
+    // rebuild of the same URL keeps getting the error.
+    completer.addEphemeralErrorListener((Object _, StackTrace? _) {
+      scheduleMicrotask(() => PaintingBinding.instance.imageCache.evict(key));
+    });
+    return completer;
   }
 
   // Hand-written (not freezed): an `ImageProvider` subclass, like Flutter's
@@ -548,7 +596,7 @@ enum RemoteImageShape {
 /// change intrinsic sizing. The box is always [width]×[height]. A site may opt
 /// in to a plain [loadingPlaceholder] (no fade, same box) — the favourites
 /// marks show their own fallback there.
-class RemoteImage extends StatelessWidget {
+class RemoteImage extends StatefulWidget {
   const RemoteImage({
     super.key,
     required this.url,
@@ -561,6 +609,7 @@ class RemoteImage extends StatelessWidget {
     this.excludeFromSemantics = false,
     this.decodeToCover = false,
     this.loadingPlaceholder,
+    this.autoRetry = false,
   }) : assert(
          shape != RemoteImageShape.roundedRect || borderRadius != null,
          'roundedRect requires a borderRadius',
@@ -602,8 +651,93 @@ class RemoteImage extends StatelessWidget {
   /// the long-standing no-placeholder behaviour described on the class.
   final Widget? loadingPlaceholder;
 
+  /// Phase 619 (MED-55), ADDITIVE: on the first load error, wait
+  /// [kRemoteImageRetryDelay], drop the failed entry and load once more with
+  /// a fresh `Image` key; a second error shows [fallback]. `false` (the
+  /// default) keeps the long-standing "one failure → fallback" behaviour.
+  final bool autoRetry;
+
+  @override
+  State<RemoteImage> createState() => _RemoteImageState();
+}
+
+/// Delay before a [RemoteImage.autoRetry] reload.
+const Duration kRemoteImageRetryDelay = Duration(seconds: 2);
+
+/// Most URLs remembered as "already auto-retried".
+const int kRemoteImageRetriedCap = 200;
+
+/// URLs whose [RemoteImage.autoRetry] reload already fired this app session
+/// (insertion-ordered LRU, capped at [kRemoteImageRetriedCap]). A tile that
+/// scrolls off and back remounts with a fresh state, so the per-mount attempt
+/// counter alone would retry again on every remount. An entry is removed when
+/// the URL later paints.
+final LinkedHashSet<String> _retriedUrls = LinkedHashSet<String>();
+
+void _markRetried(String url) {
+  _retriedUrls
+    ..remove(url)
+    ..add(url);
+  while (_retriedUrls.length > kRemoteImageRetriedCap) {
+    _retriedUrls.remove(_retriedUrls.first);
+  }
+}
+
+/// Test seam: forgets every auto-retried URL.
+@visibleForTesting
+void debugResetRemoteImageRetried() => _retriedUrls.clear();
+
+/// Test seam: whether [url] is recorded as auto-retried.
+@visibleForTesting
+bool debugRemoteImageWasRetried(String url) => _retriedUrls.contains(url);
+
+class _RemoteImageState extends State<RemoteImage> {
+  int _attempt = 0;
+  Timer? _retryTimer;
+  ImageProvider? _failed;
+
+  @override
+  void dispose() {
+    _retryTimer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  void didUpdateWidget(RemoteImage old) {
+    super.didUpdateWidget(old);
+    if (old.url != widget.url) {
+      _retryTimer?.cancel();
+      _retryTimer = null;
+      _attempt = 0;
+      _failed = null;
+    }
+  }
+
+  /// Called from the error builder (during build): arms the single reload.
+  void _armRetry(ImageProvider provider, String url) {
+    if (!widget.autoRetry ||
+        _attempt > 0 ||
+        _retryTimer != null ||
+        _retriedUrls.contains(url)) {
+      return;
+    }
+    _failed = provider;
+    _retryTimer = Timer(kRemoteImageRetryDelay, () {
+      _retryTimer = null;
+      if (!mounted) return;
+      _markRetried(url);
+      _failed?.evict();
+      _failed = null;
+      setState(() => _attempt = 1);
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
+    final String? url = widget.url;
+    final double width = widget.width;
+    final double height = widget.height;
+    final Widget fallback = widget.fallback;
     if (!isAllowedMediaUrl(url)) {
       return SizedBox(width: width, height: height, child: fallback);
     }
@@ -612,19 +746,28 @@ class RemoteImage extends StatelessWidget {
     final double dpr = MediaQuery.devicePixelRatioOf(context);
     final int w = (width * dpr).round();
     final int h = (height * dpr).round();
+    final ImageProvider provider = widget.decodeToCover
+        ? beauticaCoverResizedProvider(allowed, w, h)
+        : beauticaResizedProvider(allowed, w, h);
 
     Widget image = Image(
-      image: decodeToCover
-          ? beauticaCoverResizedProvider(allowed, w, h)
-          : beauticaResizedProvider(allowed, w, h),
-      fit: fit,
-      excludeFromSemantics: excludeFromSemantics,
-      errorBuilder: (_, _, _) => fallback,
-      frameBuilder: switch (loadingPlaceholder) {
-        null => null,
-        final Widget placeholder =>
-          (BuildContext _, Widget child, int? frame, bool wasSyncLoaded) =>
-              wasSyncLoaded || frame != null ? child : placeholder,
+      key: widget.autoRetry ? ValueKey<int>(_attempt) : null,
+      image: provider,
+      fit: widget.fit,
+      excludeFromSemantics: widget.excludeFromSemantics,
+      errorBuilder: (_, _, _) {
+        _armRetry(provider, allowed);
+        return fallback;
+      },
+      frameBuilder: switch ((widget.loadingPlaceholder, widget.autoRetry)) {
+        (null, false) => null,
+        (final Widget? placeholder, _) =>
+          (BuildContext _, Widget child, int? frame, bool wasSyncLoaded) {
+            final bool painted = wasSyncLoaded || frame != null;
+            // A painted frame ends the URL's retry record.
+            if (painted) _retriedUrls.remove(allowed);
+            return painted || placeholder == null ? child : placeholder;
+          },
       },
     );
     // Pin animated WebP to frame 0 — see the class doc and _ClientAvatarMark's
@@ -635,8 +778,8 @@ class RemoteImage extends StatelessWidget {
     // the paint to the [width]×[height] box (`paintImage` crops the SOURCE
     // rect for `cover`), so a `ClipRRect(BorderRadius.zero)` only cost a
     // full-size clip on full-bleed sites (the salon cover).
-    final BorderRadius? radius = borderRadius;
-    final Widget clipped = switch (shape) {
+    final BorderRadius? radius = widget.borderRadius;
+    final Widget clipped = switch (widget.shape) {
       RemoteImageShape.circle => ClipOval(child: image),
       RemoteImageShape.roundedRect when radius == BorderRadius.zero => image,
       RemoteImageShape.roundedRect => ClipRRect(

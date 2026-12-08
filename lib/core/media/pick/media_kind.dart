@@ -32,6 +32,7 @@ final class MediaSpec {
     required this.maxWidth,
     required this.maxHeight,
     this.finalQuality = kFinalQuality,
+    this.crop = true,
   });
 
   final int aspectX;
@@ -46,6 +47,11 @@ final class MediaSpec {
   /// retry is shared). ADDITIVE: defaults to [kFinalQuality], so every
   /// pre-369 kind encodes exactly as before.
   final int finalQuality;
+
+  /// Phase 613 — whether the pick runs through the native crop screen.
+  /// ADDITIVE: defaults to `true`, so avatar / logo / cover crop by
+  /// construction; only [MediaKind.portfolio] opts out.
+  final bool crop;
 }
 
 enum MediaKind {
@@ -98,9 +104,9 @@ enum MediaKind {
     ),
   ),
 
-  /// Phase 403 (D6) — a portfolio photo (salon or independent master): 1:1
-  /// locked square (the rail tile is a 72dp square), final ≤ 1600×1600 at the
-  /// default q85.
+  /// Phase 403 (D6) — a portfolio photo (salon or master). Phase 613: NO crop
+  /// (MED-33) — the photo is uploaded as framed, bounded to ≤ 1600×1600 at the
+  /// default q85. The aspect fields are unused while [MediaSpec.crop] is false.
   portfolio(
     MediaSpec(
       aspectX: 1,
@@ -108,6 +114,7 @@ enum MediaKind {
       circle: false,
       maxWidth: 1600,
       maxHeight: 1600,
+      crop: false,
     ),
   );
 

@@ -84,6 +84,33 @@ class ScriptedPickGateway implements ImagePickGateway {
     return path;
   }
 
+  /// Phase 613 — what `pickMultiImage` returns: that many scratch files (or
+  /// `[]` when 0 / [cancelPick]). Recorded `limit` / `maxDimension`.
+  int multiPickCount = 0;
+
+  /// Thrown (as-is, not an UploadFailure) by `pickMultiImage` when set.
+  Object? throwOnMulti;
+  int? lastMultiLimit;
+  int? lastMultiMaxDimension;
+  final List<String> multiPicked = <String>[];
+
+  @override
+  Future<List<String>> pickMultiImage({
+    required int maxDimension,
+    required int limit,
+  }) async {
+    lastMultiLimit = limit;
+    lastMultiMaxDimension = maxDimension;
+    multiPicked.clear();
+    if (throwOnMulti != null) throw throwOnMulti!;
+    if (cancelPick) return <String>[];
+    for (var i = 0; i < multiPickCount; i++) {
+      multiPicked.add(_make(pickIn, 'multi_$i.jpg', 10).path);
+    }
+    await holdPick?.future;
+    return List<String>.of(multiPicked);
+  }
+
   @override
   Future<String?> cropImage(
     String sourcePath, {
@@ -129,8 +156,8 @@ class ScriptedPickGateway implements ImagePickGateway {
   }
 
   @override
-  Future<String?> retrieveLostData() async {
-    if (lost == null) return null;
-    return pickedPath = _make(pickIn, 'lost.jpg', 10).path;
+  Future<List<String>> retrieveLostData() async {
+    if (lost == null) return const <String>[];
+    return <String>[pickedPath = _make(pickIn, 'lost.jpg', 10).path];
   }
 }

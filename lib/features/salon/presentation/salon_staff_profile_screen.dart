@@ -115,6 +115,7 @@ import '../../master/presentation/widgets/master_profile_tabs.dart';
 import '../../master/presentation/widgets/master_reviews_body.dart';
 import '../../master/presentation/widgets/profile_avatar.dart';
 import '../../master/presentation/widgets/profile_scaffold.dart';
+import '../../master/presentation/widgets/public_portfolio_rail.dart';
 import '../../master/presentation/widgets/service_category_cards.dart';
 import '../../master/presentation/widgets/services_stat_tile.dart';
 
@@ -308,6 +309,9 @@ class _SalonStaffProfileScreenState
         member.userId != currentUserId;
 
     return ProfileScaffold(
+      // Phase 621 (MED-60) — the «Про майстра» portfolio rail is full-bleed;
+      // every other section re-applies the gutter itself ([ProfileGutter]).
+      bodyPadding: ProfileScaffold.fullBleedBodyPadding,
       title: async.maybeWhen(
         data: (SalonStaffMemberProfileData data) =>
             data.$1.role == SalonStaffRole.admin
@@ -343,11 +347,13 @@ class _SalonStaffProfileScreenState
             )
           : null,
       child: async.when(
-        loading: () => const _StaffProfileSkeleton(),
-        error: (Object e, _) => ErrorState(
-          failure: e is Failure ? e : UnknownFailure(cause: e),
-          onRetry: () => ref.invalidate(
-            salonStaffMemberProfileProvider(widget.salonId, widget.memberId),
+        loading: () => const ProfileGutter(child: _StaffProfileSkeleton()),
+        error: (Object e, _) => ProfileGutter(
+          child: ErrorState(
+            failure: e is Failure ? e : UnknownFailure(cause: e),
+            onRetry: () => ref.invalidate(
+              salonStaffMemberProfileProvider(widget.salonId, widget.memberId),
+            ),
           ),
         ),
         data: (SalonStaffMemberProfileData data) {
@@ -495,42 +501,44 @@ class _StaffProfileBody extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         // 1 — identity card.
-        RevealTransition(
-          key: const Key('salon-staff-profile-reveal-0'),
-          fade: anim0,
-          slide: slide0,
-          child: NeumorphicCard(
-            color: BrandColors.baseEmphasis,
-            padding: const EdgeInsets.all(VelvetSpacing.md),
-            clipContent: true,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: <Widget>[
-                ProfileAvatar(imageUrl: member.avatarUrl, previewOnTap: true),
-                const SizedBox(width: VelvetSpacing.md),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
-                      Text(
-                        displayName,
-                        key: const Key('salon-staff-profile-name'),
-                        style: VelvetText.displayName(),
-                        maxLines: 2,
-                        softWrap: true,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      const SizedBox(height: VelvetSpacing.xs + 2),
-                      RoleChip(
-                        key: const Key('salon-staff-profile-role-chip'),
-                        label: roleLabel,
-                        icon: Icons.auto_awesome_rounded,
-                      ),
-                    ],
+        ProfileGutter(
+          child: RevealTransition(
+            key: const Key('salon-staff-profile-reveal-0'),
+            fade: anim0,
+            slide: slide0,
+            child: NeumorphicCard(
+              color: BrandColors.baseEmphasis,
+              padding: const EdgeInsets.all(VelvetSpacing.md),
+              clipContent: true,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: <Widget>[
+                  ProfileAvatar(imageUrl: member.avatarUrl, previewOnTap: true),
+                  const SizedBox(width: VelvetSpacing.md),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        Text(
+                          displayName,
+                          key: const Key('salon-staff-profile-name'),
+                          style: VelvetText.displayName(),
+                          maxLines: 2,
+                          softWrap: true,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        const SizedBox(height: VelvetSpacing.xs + 2),
+                        RoleChip(
+                          key: const Key('salon-staff-profile-role-chip'),
+                          label: roleLabel,
+                          icon: Icons.auto_awesome_rounded,
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -539,57 +547,63 @@ class _StaffProfileBody extends StatelessWidget {
         // 2 — stats row: rating / reviews / services / experience. Suppressed
         // for admins — they have no service metrics.
         if (!isAdmin) ...<Widget>[
-          RevealTransition(
-            key: const Key('salon-staff-profile-reveal-1'),
-            fade: anim1,
-            slide: slide1,
-            child: IntrinsicHeight(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: <Widget>[
-                  Expanded(
-                    child: StatTile(
-                      icon: Icons.star_rounded,
-                      iconWidget: RatingStar(
-                        rating: hasReviews ? member.avgRating : null,
-                        size: 18,
-                        showLabel: false,
+          ProfileGutter(
+            child: RevealTransition(
+              key: const Key('salon-staff-profile-reveal-1'),
+              fade: anim1,
+              slide: slide1,
+              child: IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[
+                    Expanded(
+                      child: StatTile(
+                        icon: Icons.star_rounded,
+                        iconWidget: RatingStar(
+                          rating: hasReviews ? member.avgRating : null,
+                          size: 18,
+                          showLabel: false,
+                        ),
+                        value: hasReviews
+                            ? (member.avgRating?.toStringAsFixed(1) ?? '—')
+                            : '—',
+                        caption: l10n.masterRatingLabel,
+                        valueKey: const Key('salon-staff-profile-rating-value'),
                       ),
-                      value: hasReviews
-                          ? (member.avgRating?.toStringAsFixed(1) ?? '—')
-                          : '—',
-                      caption: l10n.masterRatingLabel,
-                      valueKey: const Key('salon-staff-profile-rating-value'),
                     ),
-                  ),
-                  const SizedBox(width: VelvetSpacing.sm),
-                  Expanded(
-                    child: StatTile(
-                      icon: Icons.reviews_outlined,
-                      value: hasReviews ? member.reviewCount.toString() : '—',
-                      caption: l10n.masterStatsReviewsLabel,
-                      valueKey: const Key('salon-staff-profile-reviews-value'),
+                    const SizedBox(width: VelvetSpacing.sm),
+                    Expanded(
+                      child: StatTile(
+                        icon: Icons.reviews_outlined,
+                        value: hasReviews ? member.reviewCount.toString() : '—',
+                        caption: l10n.masterStatsReviewsLabel,
+                        valueKey: const Key(
+                          'salon-staff-profile-reviews-value',
+                        ),
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: VelvetSpacing.sm),
-                  Expanded(
-                    child: ServicesStatTile(
-                      count: services.length,
-                      valueKey: const Key('salon-staff-profile-services-value'),
+                    const SizedBox(width: VelvetSpacing.sm),
+                    Expanded(
+                      child: ServicesStatTile(
+                        count: services.length,
+                        valueKey: const Key(
+                          'salon-staff-profile-services-value',
+                        ),
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: VelvetSpacing.sm),
-                  Expanded(
-                    child: StatTile(
-                      icon: Icons.workspace_premium_outlined,
-                      // No tenure field on the domain model yet — show a dash,
-                      // mirrors every other experience tile in the app.
-                      value: '—',
-                      caption: l10n.publicMasterExperienceLabel,
-                      iconColor: BrandColors.accentDeep,
+                    const SizedBox(width: VelvetSpacing.sm),
+                    Expanded(
+                      child: StatTile(
+                        icon: Icons.workspace_premium_outlined,
+                        // No tenure field on the domain model yet — show a dash,
+                        // mirrors every other experience tile in the app.
+                        value: '—',
+                        caption: l10n.publicMasterExperienceLabel,
+                        iconColor: BrandColors.accentDeep,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
@@ -607,15 +621,17 @@ class _StaffProfileBody extends StatelessWidget {
               children: <Widget>[
                 // 3 — Tab bar. The only way to switch tabs — the stat cards
                 // above are display-only.
-                RevealTransition(
-                  key: const Key('salon-staff-profile-reveal-2'),
-                  fade: anim2,
-                  slide: slide2,
-                  child: ProfileTabBar(
-                    tabs: masterProfileTabLabels(l10n),
-                    selected: tab,
-                    onSelect: onSelectTab,
-                    keyPrefix: 'salon-staff-profile',
+                ProfileGutter(
+                  child: RevealTransition(
+                    key: const Key('salon-staff-profile-reveal-2'),
+                    fade: anim2,
+                    slide: slide2,
+                    child: ProfileTabBar(
+                      tabs: masterProfileTabLabels(l10n),
+                      selected: tab,
+                      onSelect: onSelectTab,
+                      keyPrefix: 'salon-staff-profile',
+                    ),
                   ),
                 ),
                 const SizedBox(height: VelvetSpacing.lg),
@@ -635,9 +651,22 @@ class _StaffProfileBody extends StatelessWidget {
                   child: KeyedSubtree(
                     key: ValueKey<int>(tab),
                     child: switch (tab) {
-                      0 => _StaffAboutTab(bio: bio, phone: phone),
-                      1 =>
-                        services.isEmpty
+                      0 => _StaffAboutTab(
+                        bio: bio,
+                        phone: phone,
+                        // Phase 621 (MED-60) — read-only portfolio rail for
+                        // every master type with a personal portfolio; a
+                        // missing `masterId` (Phase 318 anomaly) → no rail,
+                        // no request.
+                        masterId:
+                            (member.masterType?.hasPersonalPortfolio ??
+                                    false) &&
+                                (member.masterId?.isNotEmpty ?? false)
+                            ? member.masterId
+                            : null,
+                      ),
+                      1 => ProfileGutter(
+                        child: services.isEmpty
                             ? const SizedBox.shrink()
                             // 2026-09-26 (user request) — make the category
                             // cards tappable for the owner/admin viewer too,
@@ -706,9 +735,12 @@ class _StaffProfileBody extends StatelessWidget {
                                   );
                                 },
                               ),
-                      _ => MasterReviewsBody(
-                        masterId: member.masterId,
-                        reportable: true,
+                      ),
+                      _ => ProfileGutter(
+                        child: MasterReviewsBody(
+                          masterId: member.masterId,
+                          reportable: true,
+                        ),
                       ),
                     },
                   ),
@@ -738,159 +770,160 @@ class _StaffProfileBody extends StatelessWidget {
           // SAME `IntrinsicHeight` > `Row(stretch)` > `Expanded` idiom the
           // stats row above already uses. Destination/gating for BOTH cards
           // are unchanged.
-          RevealTransition(
-            key: const Key('salon-staff-profile-reveal-5'),
-            fade: anim5,
-            slide: slide5,
-            child: Consumer(
-              builder: (BuildContext context, WidgetRef ref, _) {
-                // Phase 371 — an admin (any non-owner viewer) on the OWNER's
-                // row: backend 345 403s every services/schedule write, so
-                // neither card is drawn — only the explanation.
-                if (ownerRowLocked) {
-                  if (ownerCapabilityPending) {
-                    return const LoadingSkeleton.card(
-                      key: Key('salon-staff-profile-owner-row-pending'),
+          ProfileGutter(
+            child: RevealTransition(
+              key: const Key('salon-staff-profile-reveal-5'),
+              fade: anim5,
+              slide: slide5,
+              child: Consumer(
+                builder: (BuildContext context, WidgetRef ref, _) {
+                  // Phase 371 — an admin (any non-owner viewer) on the OWNER's
+                  // row: backend 345 403s every services/schedule write, so
+                  // neither card is drawn — only the explanation.
+                  if (ownerRowLocked) {
+                    if (ownerCapabilityPending) {
+                      return const LoadingSkeleton.card(
+                        key: Key('salon-staff-profile-owner-row-pending'),
+                      );
+                    }
+                    return SalonNoticeCard(
+                      key: const Key('salon-staff-profile-owner-row-read-only'),
+                      icon: Icons.lock_outline,
+                      title: l10n.staffOwnerRowReadOnlyTitle,
+                      body: l10n.staffOwnerRowReadOnlyBody,
                     );
                   }
-                  return SalonNoticeCard(
-                    key: const Key('salon-staff-profile-owner-row-read-only'),
-                    icon: Icons.lock_outline,
-                    title: l10n.staffOwnerRowReadOnlyTitle,
-                    body: l10n.staffOwnerRowReadOnlyBody,
+                  final String masterId = member.masterId ?? '';
+                  final bool hasMasterId = masterId.isNotEmpty;
+                  final ScheduleScope scope = ScheduleScope.salonMaster(
+                    salonId: salonId,
+                    masterId: masterId,
                   );
-                }
-                final String masterId = member.masterId ?? '';
-                final bool hasMasterId = masterId.isNotEmpty;
-                final ScheduleScope scope = ScheduleScope.salonMaster(
-                  salonId: salonId,
-                  masterId: masterId,
-                );
-                final AsyncValue<List<WeeklySchedule>> asyncWeekly = ref.watch(
-                  weeklyScheduleProvider(scope),
-                );
+                  final AsyncValue<List<WeeklySchedule>> asyncWeekly = ref
+                      .watch(weeklyScheduleProvider(scope));
 
-                // D11 — switch on the CONCRETE AsyncValue SUBTYPE, never
-                // `.hasError` (an `AsyncLoading(retrying: true)` mid-retry
-                // satisfies `hasError` without meaning failure — see
-                // `project_asyncvalue_haserror_retrying_trap`) and never
-                // `value == null` (would read a genuinely-empty schedule the
-                // same as "still loading").
-                final String value;
-                final bool rowLoading;
-                if (asyncWeekly is AsyncData<List<WeeklySchedule>>) {
-                  value = weeklyScheduleSummary(
-                    asyncWeekly.value,
-                    kyivToday(ref.watch(clockProvider)),
-                    l10n.staffProfileScheduleNotSet,
-                    // Qase defect #36 — without this the row reduces a week of
-                    // DIFFERING hours to one min-max span, reading as hours the
-                    // owner never set. See `weeklyScheduleSummary`'s doc.
-                    variedHoursLabel: l10n.staffProfileScheduleVariedHours,
-                  );
-                  rowLoading = false;
-                } else if (asyncWeekly is AsyncError<List<WeeklySchedule>>) {
-                  // AsyncError → '—', NOT «Не задано» — that would assert a
-                  // fact ("no schedule set") the app does not actually have.
-                  value = '—';
-                  rowLoading = false;
-                } else {
-                  value = '';
-                  rowLoading = true;
-                }
+                  // D11 — switch on the CONCRETE AsyncValue SUBTYPE, never
+                  // `.hasError` (an `AsyncLoading(retrying: true)` mid-retry
+                  // satisfies `hasError` without meaning failure — see
+                  // `project_asyncvalue_haserror_retrying_trap`) and never
+                  // `value == null` (would read a genuinely-empty schedule the
+                  // same as "still loading").
+                  final String value;
+                  final bool rowLoading;
+                  if (asyncWeekly is AsyncData<List<WeeklySchedule>>) {
+                    value = weeklyScheduleSummary(
+                      asyncWeekly.value,
+                      kyivToday(ref.watch(clockProvider)),
+                      l10n.staffProfileScheduleNotSet,
+                      // Qase defect #36 — without this the row reduces a week of
+                      // DIFFERING hours to one min-max span, reading as hours the
+                      // owner never set. See `weeklyScheduleSummary`'s doc.
+                      variedHoursLabel: l10n.staffProfileScheduleVariedHours,
+                    );
+                    rowLoading = false;
+                  } else if (asyncWeekly is AsyncError<List<WeeklySchedule>>) {
+                    // AsyncError → '—', NOT «Не задано» — that would assert a
+                    // fact ("no schedule set") the app does not actually have.
+                    value = '—';
+                    rowLoading = false;
+                  } else {
+                    value = '';
+                    rowLoading = true;
+                  }
 
-                // D3 — a genuinely-resolved empty catalogue («Ще немає») is
-                // distinct from a failed load. A failed load of THIS data
-                // never reaches here: `services` comes from the SAME
-                // `salonStaffMemberProfileProvider` future that gates the
-                // whole screen (see `_SalonStaffProfileScreenState.build`'s
-                // `async.when`) — if fetching the master's services throws,
-                // the WHOLE provider throws (`salonStaffMemberProfile`'s
-                // single `await ... getMasterServices(masterId)`), so the
-                // screen renders `ErrorState` instead of `_StaffProfileBody`
-                // and this card is never built with a stale/wrong count.
-                // `services.isEmpty` here can therefore only ever mean a
-                // real empty catalogue, never a failure.
-                final String servicesValue = services.isEmpty
-                    ? l10n.staffProfileServicesEmpty
-                    : l10n.staffProfileServicesCount(services.length);
+                  // D3 — a genuinely-resolved empty catalogue («Ще немає») is
+                  // distinct from a failed load. A failed load of THIS data
+                  // never reaches here: `services` comes from the SAME
+                  // `salonStaffMemberProfileProvider` future that gates the
+                  // whole screen (see `_SalonStaffProfileScreenState.build`'s
+                  // `async.when`) — if fetching the master's services throws,
+                  // the WHOLE provider throws (`salonStaffMemberProfile`'s
+                  // single `await ... getMasterServices(masterId)`), so the
+                  // screen renders `ErrorState` instead of `_StaffProfileBody`
+                  // and this card is never built with a stale/wrong count.
+                  // `services.isEmpty` here can therefore only ever mean a
+                  // real empty catalogue, never a failure.
+                  final String servicesValue = services.isEmpty
+                      ? l10n.staffProfileServicesEmpty
+                      : l10n.staffProfileServicesCount(services.length);
 
-                // 2026-09-26 (owner/admin master-card polish) — flag the two
-                // genuinely-empty values («Не задано» / «Ще немає») in
-                // [BrandColors.error] so an operator spots an unconfigured
-                // master at a glance. `value` equals `notSetLabel`
-                // byte-for-byte ONLY via `weeklyScheduleSummary`'s two
-                // `return notSetLabel;` paths (never for a resolved
-                // schedule, and never for the '—'/'' AsyncError/loading
-                // sentinels — see the comments above), so the string
-                // comparison is exact, not a heuristic.
-                final Color? scheduleValueColor =
-                    value == l10n.staffProfileScheduleNotSet
-                    ? BrandColors.error
-                    : null;
-                final Color? servicesValueColor = services.isEmpty
-                    ? BrandColors.error
-                    : null;
+                  // 2026-09-26 (owner/admin master-card polish) — flag the two
+                  // genuinely-empty values («Не задано» / «Ще немає») in
+                  // [BrandColors.error] so an operator spots an unconfigured
+                  // master at a glance. `value` equals `notSetLabel`
+                  // byte-for-byte ONLY via `weeklyScheduleSummary`'s two
+                  // `return notSetLabel;` paths (never for a resolved
+                  // schedule, and never for the '—'/'' AsyncError/loading
+                  // sentinels — see the comments above), so the string
+                  // comparison is exact, not a heuristic.
+                  final Color? scheduleValueColor =
+                      value == l10n.staffProfileScheduleNotSet
+                      ? BrandColors.error
+                      : null;
+                  final Color? servicesValueColor = services.isEmpty
+                      ? BrandColors.error
+                      : null;
 
-                return IntrinsicHeight(
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: <Widget>[
-                      Expanded(
-                        child: ManagementActionCard(
-                          key: const Key('salon-staff-profile-schedule-row'),
-                          icon: Icons.calendar_month_rounded,
-                          label: l10n.scheduleTitle,
-                          value: value,
-                          valueColor: scheduleValueColor,
-                          loading: rowLoading,
-                          // D2-mirrored data-anomaly guard
-                          // (`staff_settings_screen.dart`'s identical
-                          // `enabled: member.masterId != null`) — a resolved
-                          // master entry with no `masterId` never sends a
-                          // guessed id.
-                          enabled: hasMasterId,
-                          onTap: !hasMasterId
-                              ? () {}
-                              : () => context.pushOnce(
-                                  RouteNames.salonManageStaffSchedule(
-                                    salonId,
-                                    memberId,
+                  return IntrinsicHeight(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: <Widget>[
+                        Expanded(
+                          child: ManagementActionCard(
+                            key: const Key('salon-staff-profile-schedule-row'),
+                            icon: Icons.calendar_month_rounded,
+                            label: l10n.scheduleTitle,
+                            value: value,
+                            valueColor: scheduleValueColor,
+                            loading: rowLoading,
+                            // D2-mirrored data-anomaly guard
+                            // (`staff_settings_screen.dart`'s identical
+                            // `enabled: member.masterId != null`) — a resolved
+                            // master entry with no `masterId` never sends a
+                            // guessed id.
+                            enabled: hasMasterId,
+                            onTap: !hasMasterId
+                                ? () {}
+                                : () => context.pushOnce(
+                                    RouteNames.salonManageStaffSchedule(
+                                      salonId,
+                                      memberId,
+                                    ),
+                                    extra: scope,
                                   ),
-                                  extra: scope,
-                                ),
+                          ),
                         ),
-                      ),
-                      const SizedBox(width: VelvetSpacing.md),
-                      // Phase 325 (D1) — «Послуги» sibling card, same
-                      // guard as the schedule card above. `emphasis: true`
-                      // is the ONE camel-washed card in the pair (approved
-                      // design's own "spend the boldness in one place"
-                      // rule). The value is the active-service count
-                      // ALREADY loaded for the services stat tile (D2) — no
-                      // second fetch, no new provider.
-                      Expanded(
-                        child: ManagementActionCard(
-                          key: const Key('salon-staff-profile-services-row'),
-                          icon: Icons.design_services_rounded,
-                          label: l10n.masterServicesLabel,
-                          value: servicesValue,
-                          valueColor: servicesValueColor,
-                          emphasis: true,
-                          enabled: hasMasterId,
-                          // Shares `_openStaffServices` with the «Послуги»
-                          // tab's category cards above — see that method's
-                          // doc for the push→await→revision-gated-invalidate
-                          // rationale.
-                          onTap: !hasMasterId
-                              ? () {}
-                              : () => _openStaffServices(context, ref),
+                        const SizedBox(width: VelvetSpacing.md),
+                        // Phase 325 (D1) — «Послуги» sibling card, same
+                        // guard as the schedule card above. `emphasis: true`
+                        // is the ONE camel-washed card in the pair (approved
+                        // design's own "spend the boldness in one place"
+                        // rule). The value is the active-service count
+                        // ALREADY loaded for the services stat tile (D2) — no
+                        // second fetch, no new provider.
+                        Expanded(
+                          child: ManagementActionCard(
+                            key: const Key('salon-staff-profile-services-row'),
+                            icon: Icons.design_services_rounded,
+                            label: l10n.masterServicesLabel,
+                            value: servicesValue,
+                            valueColor: servicesValueColor,
+                            emphasis: true,
+                            enabled: hasMasterId,
+                            // Shares `_openStaffServices` with the «Послуги»
+                            // tab's category cards above — see that method's
+                            // doc for the push→await→revision-gated-invalidate
+                            // rationale.
+                            onTap: !hasMasterId
+                                ? () {}
+                                : () => _openStaffServices(context, ref),
+                          ),
                         ),
-                      ),
-                    ],
-                  ),
-                );
-              },
+                      ],
+                    ),
+                  );
+                },
+              ),
             ),
           ),
         ],
@@ -901,34 +934,36 @@ class _StaffProfileBody extends StatelessWidget {
         // above) — an admin has no tabs at all (D4), so it keeps its own
         // top-level section, omitted when unset.
         if (isAdmin && phone != null) ...<Widget>[
-          RevealTransition(
-            key: const Key('salon-staff-profile-reveal-4'),
-            fade: anim4,
-            slide: slide4,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Padding(
-                  padding: const EdgeInsets.only(
-                    left: 4,
-                    bottom: VelvetSpacing.xs,
+          ProfileGutter(
+            child: RevealTransition(
+              key: const Key('salon-staff-profile-reveal-4'),
+              fade: anim4,
+              slide: slide4,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Padding(
+                    padding: const EdgeInsets.only(
+                      left: 4,
+                      bottom: VelvetSpacing.xs,
+                    ),
+                    child: Text(
+                      l10n.masterContactsLabel,
+                      style: VelvetText.sectionLabel(),
+                    ),
                   ),
-                  child: Text(
-                    l10n.masterContactsLabel,
-                    style: VelvetText.sectionLabel(),
+                  ContactTile(
+                    key: const Key('salon-staff-profile-contact-phone'),
+                    icon: Icons.phone_outlined,
+                    value: phone,
+                    semanticLabel: l10n.phoneLabel,
+                    // Dialing out is not in this phase's scope — mirrors
+                    // `_AboutReadView`'s identical phone tile on the salon's own
+                    // management profile.
+                    onTap: () {},
                   ),
-                ),
-                ContactTile(
-                  key: const Key('salon-staff-profile-contact-phone'),
-                  icon: Icons.phone_outlined,
-                  value: phone,
-                  semanticLabel: l10n.phoneLabel,
-                  // Dialing out is not in this phase's scope — mirrors
-                  // `_AboutReadView`'s identical phone tile on the salon's own
-                  // management profile.
-                  onTap: () {},
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ],
@@ -987,14 +1022,21 @@ class _StaffProfileBody extends StatelessWidget {
 /// copy) rather than omitting the whole section when empty — this screen's
 /// pre-354 behaviour omitted the bio section entirely for an empty bio; the
 /// tab now shows something on every open, matching the other three master
-/// profiles. No portfolio rail here (INDEPENDENT_MASTER-only elsewhere, and
-/// out of this screen's scope) and the contact is phone, not Instagram — an
-/// owner/admin management view, not the public client one.
+/// profiles. Phase 621 (MED-60): the master's portfolio shows READ-ONLY below
+/// the bio (the promoted [PublicPortfolioRail] — no add tile, no delete; empty
+/// → nothing) when [masterId] is set; the rail is full-bleed, so this tab
+/// applies the page gutter to its other sections itself ([ProfileGutter]).
+/// The contact is phone, not Instagram — an owner/admin management view, not
+/// the public client one.
 class _StaffAboutTab extends StatelessWidget {
-  const _StaffAboutTab({required this.bio, required this.phone});
+  const _StaffAboutTab({required this.bio, required this.phone, this.masterId});
 
   final String? bio;
   final String? phone;
+
+  /// Phase 621 (MED-60) — when non-null the read-only [PublicPortfolioRail]
+  /// of this master renders below the bio. `null` → no rail, no request.
+  final String? masterId;
 
   @override
   Widget build(BuildContext context) {
@@ -1007,49 +1049,71 @@ class _StaffAboutTab extends StatelessWidget {
         // the tab label verbatim, so the tab itself is the heading (same fix
         // as `PublicMasterProfileScreen`'s `_AboutTab`).
         if (bio != null)
-          Column(
-            key: const Key('salon-staff-profile-bio'),
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              NeumorphicInset(
-                radius: VelvetRadii.card,
-                child: Padding(
-                  padding: const EdgeInsets.all(VelvetSpacing.md + 2),
-                  child: Text(bio!, style: VelvetText.bodyStrong()),
+          ProfileGutter(
+            child: Column(
+              key: const Key('salon-staff-profile-bio'),
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                NeumorphicInset(
+                  radius: VelvetRadii.card,
+                  child: Padding(
+                    padding: const EdgeInsets.all(VelvetSpacing.md + 2),
+                    child: Text(bio!, style: VelvetText.bodyStrong()),
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           )
         else
           // D3 — reuses `PublicMasterProfileScreen`'s own empty-about copy
           // (`l10n.publicMasterAboutEmpty`) verbatim; this screen is a
           // read-only THIRD-PERSON view of the master too, so the same
           // wording applies unchanged.
-          Text(
-            l10n.publicMasterAboutEmpty,
-            key: const Key('salon-staff-profile-about-empty'),
-            style: VelvetText.feedback(BrandColors.muted),
+          ProfileGutter(
+            child: Text(
+              l10n.publicMasterAboutEmpty,
+              key: const Key('salon-staff-profile-about-empty'),
+              style: VelvetText.feedback(BrandColors.muted),
+            ),
+          ),
+
+        // Phase 621 (MED-60) — the master's portfolio, read-only. Brings its
+        // own leading section gap; renders nothing when empty or failed.
+        if (masterId case final String id)
+          PublicPortfolioRail(
+            masterId: id,
+            railKey: const Key('staff-profile-portfolio'),
           ),
 
         // Contacts (phone only; omitted when unset).
         if (phone != null) ...<Widget>[
           const SizedBox(height: VelvetSpacing.xl),
-          Padding(
-            padding: const EdgeInsets.only(left: 4, bottom: VelvetSpacing.xs),
-            child: Text(
-              l10n.masterContactsLabel,
-              style: VelvetText.sectionLabel(),
+          ProfileGutter(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Padding(
+                  padding: const EdgeInsets.only(
+                    left: 4,
+                    bottom: VelvetSpacing.xs,
+                  ),
+                  child: Text(
+                    l10n.masterContactsLabel,
+                    style: VelvetText.sectionLabel(),
+                  ),
+                ),
+                ContactTile(
+                  key: const Key('salon-staff-profile-contact-phone'),
+                  icon: Icons.phone_outlined,
+                  value: phone!,
+                  semanticLabel: l10n.phoneLabel,
+                  // Dialing out is not in this phase's scope — mirrors this
+                  // screen's pre-354 top-level phone tile and the admin
+                  // branch's identical one below.
+                  onTap: () {},
+                ),
+              ],
             ),
-          ),
-          ContactTile(
-            key: const Key('salon-staff-profile-contact-phone'),
-            icon: Icons.phone_outlined,
-            value: phone!,
-            semanticLabel: l10n.phoneLabel,
-            // Dialing out is not in this phase's scope — mirrors this
-            // screen's pre-354 top-level phone tile and the admin branch's
-            // identical one below.
-            onTap: () {},
           ),
         ],
       ],

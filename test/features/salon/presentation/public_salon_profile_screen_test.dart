@@ -37,6 +37,10 @@ import 'package:beautica_mobile/features/favorites/data/favorite_repository.dart
 import 'package:beautica_mobile/features/favorites/data/favorite_repository_provider.dart';
 import 'package:beautica_mobile/features/favorites/domain/favorite_item.dart';
 import 'package:beautica_mobile/features/favorites/domain/favorite_target.dart';
+import 'package:beautica_mobile/features/location/domain/city.dart';
+import 'package:beautica_mobile/features/location/domain/city_district.dart';
+import 'package:beautica_mobile/features/location/domain/resolved_locality.dart';
+import 'package:beautica_mobile/features/location/state/resolved_locality_provider.dart';
 import 'package:beautica_mobile/features/master/domain/master.dart';
 import 'package:beautica_mobile/features/review/presentation/widgets/rating_summary_card.dart';
 import 'package:beautica_mobile/features/salon/application/public_salon_profile_notifier.dart';
@@ -831,7 +835,7 @@ void main() {
         expect(
           find.descendant(
             of: tileFinder,
-            matching: find.byIcon(Icons.broken_image_outlined),
+            matching: find.byIcon(Icons.photo_outlined),
           ),
           findsOneWidget,
           reason:
@@ -873,10 +877,10 @@ void main() {
         expect(
           find.descendant(
             of: tile,
-            matching: find.byIcon(Icons.broken_image_outlined),
+            matching: find.byIcon(Icons.photo_outlined),
           ),
           findsOneWidget,
-          reason: 'the raised-photo fallback tile renders instead',
+          reason: 'the gradient fallback tile renders instead',
         );
       },
     );
@@ -910,17 +914,12 @@ void main() {
       expect(find.byType(ErrorState), findsNothing);
     });
 
-    // Initial-batch cap (mirrors the masters-tab precedent above,
-    // `'more than 6 masters renders only the first 6 plus a show-all
-    // button...'`). Phase 406 — the rail is the shared lazy [PortfolioRail]
-    // with `initialVisibleCount: kSalonPortfolioInitialCount` (D1); with more
-    // fixture photos than `kSalonPortfolioInitialCount` (8) this pins that
-    // only the first 8 tiles build up front, a "show all" tile appears with
-    // the correct remaining count, and tapping it reveals the rest while the
-    // affordance itself disappears.
+    // Phase 591 — the portfolio is ONE full-bleed swipeable row (3 squares per
+    // screen); the former initial-batch cap + «+N» show-all tile are gone, so
+    // every photo is reachable by swiping.
     testWidgets(
-      'more than 8 photos renders only the first 8 plus a show-all tile, '
-      'which reveals the rest on tap',
+      'more than 8 photos is ONE lazy row, no show-all tile; swiping reaches '
+      'the last photo',
       (tester) async {
         final List<PortfolioPhoto> tenPhotos = List.generate(
           10,
@@ -940,68 +939,27 @@ void main() {
           );
           await tester.pumpAndSettle();
 
-          for (int i = 1; i <= 8; i++) {
-            expect(
-              find.byKey(Key('portfolio-photo-photo-$i')),
-              findsOneWidget,
-              reason: 'the first 8 photos must render up front',
-            );
-          }
-          for (int i = 9; i <= 10; i++) {
-            expect(
-              find.byKey(Key('portfolio-photo-photo-$i')),
-              findsNothing,
-              reason:
-                  'photos beyond the initial batch of 8 must NOT be built '
-                  'until the user explicitly reveals them',
-            );
-          }
-
-          final Finder showAll = find.byKey(const Key('portfolio-show-all'));
+          expect(find.byKey(const Key('portfolio-show-all')), findsNothing);
           expect(
-            showAll,
+            find.byKey(const Key('portfolio-photo-photo-1')),
             findsOneWidget,
-            reason:
-                'a show-all affordance must appear when the gallery '
-                'exceeds the initial batch',
           );
           expect(
-            find.descendant(of: showAll, matching: find.text('+2')),
-            findsOneWidget,
-            reason: 'the show-all tile must report the remaining count',
+            find.byKey(const Key('portfolio-photo-photo-10')),
+            findsNothing,
+            reason: 'the last photo is off-screen — the row is lazy',
           );
 
-          await tester.tap(showAll);
-          await tester.pumpAndSettle();
-
-          // The rail is LAZY (shared PortfolioRail, phase 406): the revealed
-          // tail builds as it scrolls into view — swipe the rail to its end.
           final Finder rail = find.descendant(
             of: find.byKey(const Key('salon-about-portfolio')),
             matching: find.byType(ListView),
           );
-          for (int i = 1; i <= 8; i++) {
-            expect(
-              find.byKey(Key('portfolio-photo-photo-$i')),
-              findsOneWidget,
-              reason: 'the first 8 photos stay after tapping show-all',
-            );
-          }
           await tester.drag(rail, const Offset(-20000, 0));
           await tester.pumpAndSettle();
-          for (int i = 9; i <= 10; i++) {
-            expect(
-              find.byKey(Key('portfolio-photo-photo-$i')),
-              findsOneWidget,
-              reason: 'the revealed photos render after tapping show-all',
-            );
-          }
           expect(
-            showAll,
-            findsNothing,
-            reason:
-                'the show-all tile must disappear once everything is '
-                'revealed',
+            find.byKey(const Key('portfolio-photo-photo-10')),
+            findsOneWidget,
+            reason: 'swiping to the end reaches every photo',
           );
         });
       },
@@ -1090,9 +1048,7 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        final addressFinder = find.byKey(
-          const Key('salon-profile-address-text'),
-        );
+        final addressFinder = find.byKey(const Key('salon-profile-address'));
         expect(addressFinder, findsOneWidget);
         final Text addressWidget = tester.widget<Text>(addressFinder);
         expect(addressWidget.data, isNotNull);
@@ -1103,40 +1059,41 @@ void main() {
 
     // Phase-330 — the locality line reads as the «Населений пункт» picker
     // labels it, not the bare `salon.city`.
-    testWidgets('a typed saved settlement renders the PICKER label', (
-      tester,
-    ) async {
-      final AppLocalizations uk = lookupAppLocalizations(const Locale('uk'));
-      await _pumpTall(tester);
-      const typedSalon = Salon(
-        id: _kSalonId,
-        name: 'Салон «Вельвет»',
-        city: 'Бориспіль',
-        region: 'Київська',
-        citySettlementType: 'CITY',
-        avgRating: 4.9,
-        reviewCount: 128,
-      );
-      await tester.pumpApp(
-        const PublicSalonProfileScreen(salonId: _kSalonId),
-        overrides: _overrides(
-          repo: _FakeSalonRepository(salon: () async => typedSalon),
-        ),
-      );
-      await tester.pumpAndSettle();
+    testWidgets(
+      'a typed saved settlement renders the owner-profile settlement label',
+      (tester) async {
+        final AppLocalizations uk = lookupAppLocalizations(const Locale('uk'));
+        await _pumpTall(tester);
+        const typedSalon = Salon(
+          id: _kSalonId,
+          name: 'Салон «Вельвет»',
+          city: 'Бориспіль',
+          region: 'Київська',
+          citySettlementType: 'CITY',
+          avgRating: 4.9,
+          reviewCount: 128,
+        );
+        await tester.pumpApp(
+          const PublicSalonProfileScreen(salonId: _kSalonId),
+          overrides: _overrides(
+            repo: _FakeSalonRepository(salon: () async => typedSalon),
+          ),
+        );
+        await tester.pumpAndSettle();
 
-      expect(
-        tester
-            .widget<Text>(find.byKey(const Key('salon-profile-locality-text')))
-            .data,
-        '${uk.settlementCityPrefix} Бориспіль, Київська ${uk.settlementOblastAbbrev}',
-      );
-    });
+        // Same short label the owner's own profile shows (no oblast).
+        expect(
+          tester
+              .widget<Text>(find.byKey(const Key('salon-profile-address')))
+              .data,
+          '${uk.settlementCityPrefix} Бориспіль',
+        );
+      },
+    );
 
     testWidgets(
-      'legacy-only salon (city/address set, no taxonomy fields) renders '
-      'the city on its own locality line and the address on its own '
-      'street line (backward compat, Phase 223 (b) two-line split)',
+      'legacy-only salon (untyped city, address set, no taxonomy fields) '
+      'renders the legacy address exactly as the owner profile does',
       (tester) async {
         await _pumpTall(tester);
         const legacySalon = Salon(
@@ -1156,20 +1113,14 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        final localityFinder = find.byKey(
-          const Key('salon-profile-locality-text'),
+        // Owner parity: the untyped legacy `city` is never read; the legacy
+        // `address` is the last-resort single line.
+        final combinedFinder = find.byKey(const Key('salon-profile-address'));
+        expect(combinedFinder, findsOneWidget);
+        expect(
+          tester.widget<Text>(combinedFinder).data,
+          'вул. Велика Васильківська, 44',
         );
-        final addressFinder = find.byKey(
-          const Key('salon-profile-address-text'),
-        );
-        expect(localityFinder, findsOneWidget);
-        expect(addressFinder, findsOneWidget);
-        final Text localityWidget = tester.widget<Text>(localityFinder);
-        final Text addressWidget = tester.widget<Text>(addressFinder);
-        expect(localityWidget.data, 'Київ');
-        expect(addressWidget.data, isNotNull);
-        expect(addressWidget.data, isNotEmpty);
-        expect(addressWidget.data, contains('вул. Велика Васильківська, 44'));
       },
     );
 
@@ -1185,6 +1136,7 @@ void main() {
           description: 'Затишний салон краси в серці Печерська.',
           city: 'Львів',
           address: 'вул. Стара, 1',
+          citySettlementType: 'CITY',
           cityId: 'city-uuid-1',
           street: 'вул. Хрещатик',
           buildingNo: '22',
@@ -1199,26 +1151,91 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        final addressFinder = find.byKey(
-          const Key('salon-profile-address-text'),
-        );
-        expect(addressFinder, findsOneWidget);
-        final Text addressWidget = tester.widget<Text>(addressFinder);
+        // LOC-18 — the locality is shown, not hidden, when a street is set.
+        final combinedFinder = find.byKey(const Key('salon-profile-address'));
+        expect(combinedFinder, findsOneWidget);
+        final String? text = tester.widget<Text>(combinedFinder).data;
+        expect(text, 'м. Львів, вул. Хрещатик, 22', reason: 'locality renders');
         expect(
-          addressWidget.data,
-          contains('вул. Хрещатик'),
-          reason: 'the taxonomy street must win over the legacy pair',
-        );
-        expect(
-          addressWidget.data,
-          isNot(contains('Львів')),
-          reason: 'the stale legacy city must NOT leak into the rendered line',
-        );
-        expect(
-          addressWidget.data,
+          text,
           isNot(contains('вул. Стара')),
-          reason:
-              'the stale legacy address must NOT leak into the rendered line',
+          reason: 'the legacy address must NOT leak beside a taxonomy street',
+        );
+      },
+    );
+
+    // 2026-12-08 — the client view shows the location EXACTLY as the salon's
+    // own (owner) profile does: ONE line «місто, район, вулиця, будинок»
+    // (the district resolved by the same `resolvedLocalityProvider`), then
+    // the note beneath it. LOC-18 inverted-bug test: locality still shown
+    // when a street exists.
+    testWidgets(
+      'city + district + street + building render as ONE owner-profile line, '
+      'with the note beneath it',
+      (tester) async {
+        await _pumpTall(tester);
+        const salon = Salon(
+          id: _kSalonId,
+          name: 'Салон «Вельвет»',
+          oblastId: 'ob-1',
+          cityId: 'city-uuid-1',
+          districtId: 'district-1',
+          citySettlementType: 'CITY',
+          city: 'Київ',
+          street: 'вул. Хрещатик',
+          buildingNo: '22',
+          locationNote: 'вхід з двору',
+          avgRating: 4.9,
+          reviewCount: 128,
+        );
+        await tester.pumpApp(
+          const PublicSalonProfileScreen(salonId: _kSalonId),
+          overrides: <Object>[
+            ..._overrides(repo: _FakeSalonRepository(salon: () async => salon)),
+            resolvedLocalityProvider(
+              oblastId: 'ob-1',
+              cityId: 'city-uuid-1',
+              districtId: 'district-1',
+            ).overrideWith(
+              (ref) async => const ResolvedLocality(
+                city: City(
+                  id: 'city-uuid-1',
+                  oblastId: 'ob-1',
+                  name: 'Київ',
+                  katotthCode: 'UA80',
+                  hasDistricts: true,
+                ),
+                district: CityDistrict(
+                  id: 'district-1',
+                  cityId: 'city-uuid-1',
+                  name: 'Печерський',
+                  katotthCode: 'UA80000',
+                ),
+              ),
+            ),
+          ],
+        );
+        await tester.pumpAndSettle();
+
+        final Finder address = find.byKey(const Key('salon-profile-address'));
+        expect(address, findsOneWidget);
+        expect(
+          tester.widget<Text>(address).data,
+          'м. Київ, Печерський, вул. Хрещатик, 22',
+        );
+        final Finder note = find.byKey(
+          const Key('salon-profile-location-note'),
+        );
+        expect(note, findsOneWidget);
+        expect(
+          tester.getTopLeft(note).dy,
+          greaterThan(tester.getBottomLeft(address).dy - 1),
+          reason: 'the note sits beneath the address line',
+        );
+        expect(
+          tester.getTopLeft(note).dx,
+          closeTo(tester.getTopLeft(address).dx, 0.5),
+          reason: 'the note is aligned under the address TEXT',
         );
       },
     );
@@ -1243,10 +1260,7 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(
-          find.byKey(const Key('salon-profile-address-text')),
-          findsNothing,
-        );
+        expect(find.byKey(const Key('salon-profile-address')), findsNothing);
         expect(
           find.byIcon(Icons.location_on_outlined),
           findsNothing,
@@ -1274,7 +1288,7 @@ void main() {
 
     RenderParagraph localityParagraph(WidgetTester tester) =>
         tester.renderObject<RenderParagraph>(
-          find.byKey(const Key('salon-profile-locality-text')),
+          find.byKey(const Key('salon-profile-address')),
         );
 
     int lineCount(RenderParagraph p) {
@@ -1290,17 +1304,15 @@ void main() {
       return lines;
     }
 
-    testWidgets('a SHORT (bare, untyped) locality still renders on one line at '
-        '320dp (unchanged rendering)', (tester) async {
+    testWidgets('a SHORT address line renders on one line at 320dp', (
+      tester,
+    ) async {
       await pumpNarrow(tester);
-      // No `citySettlementType` — renders the bare legacy city, never a
-      // composed "м. …, … обл." label (the hero card's ~132px column is
-      // narrow enough that even a short composed label already needs 2
-      // lines — see the two tests below).
       const bareSalon = Salon(
         id: _kSalonId,
         name: 'Салон «Вельвет»',
         city: 'Одеса',
+        citySettlementType: 'CITY',
         avgRating: 4.9,
         reviewCount: 128,
       );
@@ -1317,17 +1329,18 @@ void main() {
     });
 
     testWidgets(
-      'a moderately-long composed city+oblast label wraps to two lines at '
-      '320dp, FULLY shown — under the pre-fix maxLines: 1 this was '
-      'silently collapsed to one ellipsised line',
+      'a moderately-long city + street line wraps to two lines at 320dp, '
+      'FULLY shown — under a reverted maxLines: 1 this was silently '
+      'collapsed to one ellipsised line',
       (tester) async {
         await pumpNarrow(tester);
         const typedSalon = Salon(
           id: _kSalonId,
           name: 'Салон «Вельвет»',
-          city: 'Новомосковськ',
-          region: 'Дніпропетровська',
+          city: 'Одеса',
           citySettlementType: 'CITY',
+          cityId: 'city-uuid-1',
+          street: 'вул. Дерибасівська',
           avgRating: 4.9,
           reviewCount: 128,
         );
@@ -1341,11 +1354,9 @@ void main() {
 
         expect(
           tester
-              .widget<Text>(
-                find.byKey(const Key('salon-profile-locality-text')),
-              )
+              .widget<Text>(find.byKey(const Key('salon-profile-address')))
               .data,
-          'м. Новомосковськ, Дніпропетровська обл.',
+          'м. Одеса, вул. Дерибасівська',
         );
 
         final RenderParagraph paragraph = localityParagraph(tester);
@@ -1364,7 +1375,7 @@ void main() {
       },
     );
 
-    testWidgets('a long legacy-city locality string uses BOTH allowed lines at '
+    testWidgets('a long legacy address string uses BOTH allowed lines at '
         '320dp — never collapsed back to one', (tester) async {
       await pumpNarrow(tester);
       // Long enough that, at this hero card's narrow ~132px column, even
@@ -1377,7 +1388,7 @@ void main() {
       const longCitySalon = Salon(
         id: _kSalonId,
         name: 'Салон «Вельвет»',
-        city: longCity,
+        address: longCity,
         avgRating: 4.9,
         reviewCount: 128,
       );
@@ -1391,7 +1402,7 @@ void main() {
 
       expect(
         tester
-            .widget<Text>(find.byKey(const Key('salon-profile-locality-text')))
+            .widget<Text>(find.byKey(const Key('salon-profile-address')))
             .data,
         longCity,
       );
@@ -1460,19 +1471,8 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(
-          find.byKey(const Key('salon-profile-locality-text')),
-          findsNothing,
-          reason:
-              'a city of three spaces used to occupy a whole row and render '
-              'nothing — it must now be absent, not blank',
-        );
-
-        // The address is promoted to the primary (icon-bearing) row, exactly
-        // as it is for a null city.
-        final addressFinder = find.byKey(
-          const Key('salon-profile-address-text'),
-        );
+        // The address is the single line, exactly as for a null city.
+        final addressFinder = find.byKey(const Key('salon-profile-address'));
         expect(addressFinder, findsOneWidget);
         final Text addressWidget = tester.widget<Text>(addressFinder);
         expect(addressWidget.data, 'вул. Велика Васильківська, 44');
@@ -1489,6 +1489,7 @@ void main() {
           name: 'Салон «Вельвет»',
           description: 'Затишний салон краси в серці Печерська.',
           city: 'Київ',
+          citySettlementType: 'CITY',
           address: zwsp,
           avgRating: 4.9,
           reviewCount: 128,
@@ -1503,18 +1504,13 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        final localityFinder = find.byKey(
-          const Key('salon-profile-locality-text'),
-        );
-        expect(localityFinder, findsOneWidget);
+        final addressFinder = find.byKey(const Key('salon-profile-address'));
+        expect(addressFinder, findsOneWidget);
         // i18n-finder-ok: salon.city fixture value, not localised UI copy.
-        expect(tester.widget<Text>(localityFinder).data, 'Київ');
         expect(
-          find.byKey(const Key('salon-profile-address-text')),
-          findsNothing,
-          reason:
-              'a zero-width-only address must not claim a second row that '
-              'renders as nothing',
+          tester.widget<Text>(addressFinder).data,
+          'м. Київ',
+          reason: 'a zero-width-only address adds no segment to the line',
         );
       },
     );
@@ -1555,23 +1551,13 @@ void main() {
               'street as absent and returned null for the street line too',
         );
 
-        final localityFinder = find.byKey(
-          const Key('salon-profile-locality-text'),
-        );
-        expect(localityFinder, findsOneWidget);
-        // i18n-finder-ok: salon.city fixture value, not localised UI copy.
-        expect(tester.widget<Text>(localityFinder).data, 'Київ');
-
-        // With no visible taxonomy street, the legacy address is the salon's
-        // only street data and must be used rather than silently dropped.
-        final addressFinder = find.byKey(
-          const Key('salon-profile-address-text'),
-        );
-        expect(addressFinder, findsOneWidget);
-        final Text addressWidget = tester.widget<Text>(addressFinder);
+        final combinedFinder = find.byKey(const Key('salon-profile-address'));
+        expect(combinedFinder, findsOneWidget);
+        // i18n-finder-ok: fixture values, not localised UI copy.
+        final Text addressWidget = tester.widget<Text>(combinedFinder);
+        // With no visible taxonomy street, the legacy address is used; the
+        // orphaned building number never appears without a street.
         expect(addressWidget.data, 'вул. Велика Васильківська, 44');
-        // The orphaned building number must never appear on its own — it had
-        // no visible street to attach to.
         expect(addressWidget.data, isNot(contains('22')));
       },
     );
@@ -1633,14 +1619,7 @@ void main() {
         // i18n-finder-ok: salon.name fixture value, not localised UI copy.
         expect(tester.widget<Text>(nameFinder).data, 'Салон «Вельвет»');
 
-        expect(
-          find.byKey(const Key('salon-profile-locality-text')),
-          findsNothing,
-        );
-        expect(
-          find.byKey(const Key('salon-profile-address-text')),
-          findsNothing,
-        );
+        expect(find.byKey(const Key('salon-profile-address')), findsNothing);
         expect(
           find.byIcon(Icons.location_on_outlined),
           findsNothing,
@@ -1674,9 +1653,7 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        final addressFinder = find.byKey(
-          const Key('salon-profile-address-text'),
-        );
+        final addressFinder = find.byKey(const Key('salon-profile-address'));
         expect(addressFinder, findsOneWidget);
         final String? rendered = tester.widget<Text>(addressFinder).data;
         expect(rendered, 'вул. Хрещатик, 22');
@@ -2032,7 +2009,11 @@ void main() {
           name: 'Салон «Вельвет»',
           description: 'Затишний салон краси в серці Печерська.',
           city: 'Київ',
+          citySettlementType: 'CITY',
           address: 'вул. Велика Васильківська, 44',
+          street: 'вул. Велика Васильківська',
+          buildingNo: '44',
+          cityId: 'city-uuid-1',
           locationNote: longNote,
           avgRating: 4.9,
           reviewCount: 128,
@@ -2045,26 +2026,18 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        final Finder localityFinder = find.byKey(
-          const Key('salon-profile-locality-text'),
-        );
-        final Finder addressFinder = find.byKey(
-          const Key('salon-profile-address-text'),
+        final Finder combinedFinder = find.byKey(
+          const Key('salon-profile-address'),
         );
         expect(
-          localityFinder,
+          combinedFinder,
           findsOneWidget,
-          reason: 'a 1000-char locationNote must not evict the locality line',
+          reason: 'a 1000-char locationNote must not evict the address',
         );
         expect(
-          addressFinder,
-          findsOneWidget,
-          reason: 'a 1000-char locationNote must not evict the street line',
+          tester.widget<Text>(combinedFinder).data,
+          'м. Київ, вул. Велика Васильківська, 44',
         );
-        final Text localityWidget = tester.widget<Text>(localityFinder);
-        final Text addressWidget = tester.widget<Text>(addressFinder);
-        expect(localityWidget.data, 'Київ');
-        expect(addressWidget.data, contains('вул. Велика Васильківська, 44'));
         // Phase 224 — the note now DOES render on the hero card, as its own
         // `ExpandableNote` (clamped to 3 lines when collapsed), never merged
         // into the address lines above.

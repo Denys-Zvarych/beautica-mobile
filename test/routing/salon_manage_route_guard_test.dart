@@ -61,6 +61,12 @@ import 'package:beautica_mobile/features/auth/domain/auth_session.dart';
 import 'package:beautica_mobile/features/auth/domain/user.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
+import 'package:beautica_mobile/features/free_hours/application/free_hours_providers.dart';
+import 'package:beautica_mobile/features/free_hours/data/free_hours_repository.dart';
+import 'package:beautica_mobile/features/free_hours/domain/free_hours_day.dart';
+import 'package:beautica_mobile/features/free_hours/presentation/free_hours_screen.dart';
+import 'package:beautica_mobile/features/schedule/domain/schedule_scope.dart';
+import 'package:beautica_mobile/core/time/clock_provider.dart';
 import 'package:beautica_mobile/features/home/application/client_edit_profile_notifier.dart';
 import 'package:beautica_mobile/features/home/application/home_hub_notifier.dart';
 import 'package:beautica_mobile/features/home/presentation/client_personal_info_edit_screen.dart';
@@ -107,6 +113,7 @@ import 'package:go_router/go_router.dart';
 import 'package:beautica_mobile/features/booking_links/presentation/booking_link_setup_hints_provider.dart';
 import 'package:beautica_mobile/features/booking_links/presentation/master_nav_setup_hints_provider.dart';
 
+import '../features/free_hours/support/free_hours_fakes.dart';
 import '../helpers/fakes/fake_auth_repository.dart';
 import '../helpers/fakes/fake_secure_storage.dart';
 import '../helpers/fakes/fake_service_repository.dart';
@@ -959,6 +966,163 @@ void main() {
           },
         );
       }
+    });
+
+    // Phase 610 (security LOW) — the «Вільні години» child of the staff
+    // schedule page reuses `salonManageGuard`; this pins that it is WIRED on
+    // the new leaf (a literal child, so a dynamic sibling must not absorb it)
+    // and the page TYPE, not just the URL, for the bounced roles.
+    group('/salons/:salonId/manage/staff/:memberId/schedule/free-hours '
+        '(Phase 610)', () {
+      final String path = RouteNames.salonManageStaffFreeHours(
+        _kSalonId,
+        _kMemberId,
+      );
+      const ScheduleScope scope = ScheduleScope.salonMaster(
+        salonId: _kSalonId,
+        masterId: 'master-row-guard-1',
+      );
+      final DateTime today = DateTime(2026, 12, 5);
+
+      // Settles everything the ADMITTED screen reads, so no Dio request or
+      // timer outlives the test (same reason as every override above).
+      List<Object> freeHoursOverrides() => <Object>[
+        clockProvider.overrideWithValue(() => DateTime.utc(2026, 12, 5, 8)),
+        freeHoursRepositoryProvider.overrideWithValue(
+          FakeFreeHoursRepository(),
+        ),
+        freeHoursSourceProvider.overrideWith(
+          (Ref ref, ScheduleScope? _) async => kFreeHoursTestSource,
+        ),
+        freeHoursCalendarProvider.overrideWith(
+          (Ref ref, ScheduleScope? _) async => FreeHoursCalendar(
+            today: today,
+            days: <DateTime, FreeHoursDayInfo>{
+              for (int i = 0; i < kFreeHoursWindowDays; i++)
+                DateTime(2026, 12, 5 + i): const FreeHoursDayInfo(
+                  block: FreeHoursDayBlock.none,
+                ),
+            },
+          ),
+        ),
+      ];
+
+      void expectNoFreeHoursScreen() {
+        expect(find.byType(FreeHoursScreen), findsNothing);
+      }
+
+      testWidgets('SALON_OWNER is ADMITTED and the page mounts', (
+        tester,
+      ) async {
+        final router = await pumpRouterAs(
+          tester,
+          _ownerSession,
+          extraOverrides: freeHoursOverrides(),
+        );
+
+        router.go(path, extra: scope);
+        await tester.pumpAndSettle();
+
+        expect(locationOf(router), equals(path));
+        expect(find.byType(FreeHoursScreen), findsOneWidget);
+        expect(
+          tester.widget<FreeHoursScreen>(find.byType(FreeHoursScreen)).scope,
+          scope,
+        );
+      });
+
+      testWidgets('SALON_ADMIN is ADMITTED on their OWN salonId', (
+        tester,
+      ) async {
+        final router = await pumpRouterAs(
+          tester,
+          _adminSession,
+          extraOverrides: freeHoursOverrides(),
+        );
+
+        router.go(path, extra: scope);
+        await tester.pumpAndSettle();
+
+        expect(locationOf(router), equals(path));
+        expect(find.byType(FreeHoursScreen), findsOneWidget);
+      });
+
+      testWidgets(
+        'SALON_ADMIN of ANOTHER salon is redirected to roleHomePath, never '
+        'admitted',
+        (tester) async {
+          final router = await pumpRouterAs(
+            tester,
+            _otherSalonAdminSession,
+            extraOverrides: freeHoursOverrides(),
+          );
+
+          router.go(path, extra: scope);
+          await tester.pumpAndSettle();
+
+          expectBouncedTo(router, RouteNames.salonShell('salon-guard-2'));
+          expectNoFreeHoursScreen();
+        },
+      );
+
+      testWidgets('SALON_MASTER is redirected to roleHomePath '
+          '(RouteNames.salonMasterProfile), never admitted', (tester) async {
+        final router = await pumpRouterAs(
+          tester,
+          _salonMasterSession,
+          extraOverrides: freeHoursOverrides(),
+        );
+
+        router.go(path, extra: scope);
+        await tester.pumpAndSettle();
+
+        expectBouncedTo(router, RouteNames.salonMasterProfile);
+        expectNoFreeHoursScreen();
+      });
+
+      testWidgets('INDEPENDENT_MASTER is redirected to roleHomePath, never '
+          'admitted', (tester) async {
+        final router = await pumpRouterAs(
+          tester,
+          _independentSession,
+          extraOverrides: freeHoursOverrides(),
+        );
+
+        router.go(path, extra: scope);
+        await tester.pumpAndSettle();
+
+        expectBouncedTo(router, RouteNames.masterProfile);
+        expectNoFreeHoursScreen();
+      });
+
+      testWidgets('CLIENT is redirected to roleHomePath '
+          '(RouteNames.clientHome), never admitted', (tester) async {
+        final router = await pumpRouterAs(
+          tester,
+          _clientSession,
+          extraOverrides: freeHoursOverrides(),
+        );
+
+        router.go(path, extra: scope);
+        await tester.pumpAndSettle();
+
+        expectBouncedTo(router, RouteNames.clientHome);
+        expectNoFreeHoursScreen();
+      });
+
+      testWidgets('unauthenticated is redirected to /login', (tester) async {
+        final router = await pumpRouterAs(
+          tester,
+          _unauthenticatedSession,
+          extraOverrides: freeHoursOverrides(),
+        );
+
+        router.go(path, extra: scope);
+        await tester.pumpAndSettle();
+
+        expectBouncedTo(router, RouteNames.login);
+        expectNoFreeHoursScreen();
+      });
     });
 
     group('/salons/:salonId/manage/settings', () {

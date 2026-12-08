@@ -22,6 +22,13 @@ import 'package:beautica_mobile/features/booking/application/bookings_capability
 import 'package:beautica_mobile/features/booking/application/master_bookings_view_mode.dart';
 import 'package:beautica_mobile/features/booking/data/booking_providers.dart';
 import 'package:beautica_mobile/features/booking/data/booking_repository.dart';
+import 'package:beautica_mobile/features/booking/data/time_block_providers.dart';
+import 'package:beautica_mobile/features/booking/data/time_block_repository.dart';
+import 'package:beautica_mobile/features/booking/domain/time_block.dart';
+import 'package:beautica_mobile/features/booking/presentation/widgets/booking_add_chooser.dart';
+import 'package:beautica_mobile/features/booking/presentation/widgets/time_block_sheet.dart';
+import 'package:beautica_mobile/features/schedule/application/own_schedule_scope.dart';
+import 'package:dio/dio.dart' show CancelToken;
 import 'package:beautica_mobile/features/booking/domain/booking.dart';
 import 'package:beautica_mobile/features/booking/domain/booking_create_seed.dart';
 import 'package:beautica_mobile/features/booking/domain/booking_sort.dart';
@@ -53,6 +60,47 @@ import '../../../../integration_test/support/week_grid_driver.dart';
 import '../../../helpers/pump_app.dart';
 
 class _MockBookingRepository extends Mock implements BookingRepository {}
+
+/// Phase 612 — serves one fixed note and records nothing else.
+class _NotesRepo implements TimeBlockRepository {
+  _NotesRepo(this.notes);
+  final List<TimeBlock> notes;
+
+  /// SCH-80 — how many times the notes window was read.
+  int lists = 0;
+
+  @override
+  Future<List<TimeBlock>> list({
+    required String masterId,
+    required DateTime from,
+    required DateTime to,
+    CancelToken? cancelToken,
+  }) async {
+    lists++;
+    return notes;
+  }
+
+  @override
+  Future<TimeBlock> create({
+    required String masterId,
+    required DateTime startsAt,
+    required DateTime endsAt,
+    required String description,
+  }) => throw UnimplementedError();
+
+  @override
+  Future<TimeBlock> update({
+    required String masterId,
+    required String id,
+    required DateTime startsAt,
+    required DateTime endsAt,
+    required String description,
+  }) => throw UnimplementedError();
+
+  @override
+  Future<void> delete({required String masterId, required String id}) =>
+      throw UnimplementedError();
+}
 
 class _NoOpScreenProtection extends ScreenProtectionManager {
   @override
@@ -192,6 +240,7 @@ void main() {
     bool canCreate = true,
     DateTime Function()? clock,
     void Function(BookingCreateSeed seed)? onSeeded,
+    List<Object> extraOverrides = const <Object>[],
   }) async {
     final GoRouter router = GoRouter(
       initialLocation: '/',
@@ -247,6 +296,7 @@ void main() {
         ),
         effectiveScheduleProvider.overrideWith2((_) => _WeekHoursFake()),
         if (clock != null) clockProvider.overrideWithValue(clock),
+        ...extraOverrides,
       ],
     );
     await tester.pumpAndSettle();
@@ -453,6 +503,238 @@ void main() {
 
     expect(find.byKey(_createMarker), findsOne);
     expect(createAts, <String?>[null]);
+  });
+
+  group('phase 612 — calendar notes', () {
+    List<Object> notesOverrides({
+      required bool write,
+      List<TimeBlock> notes = const <TimeBlock>[],
+      _NotesRepo? repo,
+    }) => <Object>[
+      ownScheduleScopeProvider.overrideWithValue(
+        const ScheduleScope.own(masterId: 'm1'),
+      ),
+      timeBlockWriteEnabledProvider.overrideWithValue(write),
+      timeBlockReadEnabledProvider.overrideWithValue(true),
+      timeBlockRepositoryProvider.overrideWithValue(repo ?? _NotesRepo(notes)),
+    ];
+
+    TimeBlock todayNote() => TimeBlock(
+      id: 'n1',
+      startsAt: kyivInstant(_kyivToday, 10, 0),
+      endsAt: kyivInstant(_kyivToday, 11, 0),
+      description: 'Лікар',
+    );
+
+    testWidgets('(+) for a note writer opens the chooser; «Запис» creates', (
+      WidgetTester tester,
+    ) async {
+      await pump(tester, extraOverrides: notesOverrides(write: true));
+      await tester.tap(find.byKey(const Key('master-bookings-add')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(bookingAddChooserNoteKey), findsOneWidget);
+      await tester.tap(find.byKey(bookingAddChooserBookingKey));
+      await tester.pumpAndSettle();
+      expect(find.byKey(_createMarker), findsOne);
+      expect(createAts, <String?>[null]);
+    });
+
+    testWidgets('(+) → «Нотатка» opens the note sheet', (
+      WidgetTester tester,
+    ) async {
+      await pump(tester, extraOverrides: notesOverrides(write: true));
+      await tester.tap(find.byKey(const Key('master-bookings-add')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(bookingAddChooserNoteKey));
+      await tester.pumpAndSettle();
+      expect(find.byKey(TimeBlockSheet.descriptionKey), findsOneWidget);
+      expect(find.byKey(TimeBlockSheet.saveKey), findsOneWidget);
+      expect(find.byKey(_createMarker), findsNothing);
+    });
+
+    testWidgets('SCH-74 writer: an empty Wed 14:40 tap opens the chooser, '
+        'and «Запис» pushes create seeded with the tapped slot', (
+      WidgetTester tester,
+    ) async {
+      await pump(tester, extraOverrides: notesOverrides(write: true));
+      await tapEmptyGridAt(
+        tester,
+        dayIndex: 2,
+        hour: 14,
+        minute: 40,
+        pickBooking: false,
+      );
+      expect(find.byKey(bookingAddChooserNoteKey), findsOneWidget);
+      expect(find.byKey(_createMarker), findsNothing);
+      await tester.tap(find.byKey(bookingAddChooserBookingKey));
+      await tester.pumpAndSettle();
+      expect(find.byKey(_createMarker), findsOne);
+      expect(createAts.single, endsWith('T14:30'));
+    });
+
+    // MUTATION: dropped the `timeBlockWriteEnabledProvider` guard in
+    // `_openAddChooser` -> the chooser opened with the flag off. Restored.
+    testWidgets('SCH-74 flag off / non-writer: an empty-slot tap goes straight '
+        'to booking create, no chooser', (WidgetTester tester) async {
+      await pump(tester, extraOverrides: notesOverrides(write: false));
+      await tapEmptyGridAt(
+        tester,
+        dayIndex: 2,
+        hour: 14,
+        minute: 40,
+        pickBooking: false,
+      );
+      expect(find.byKey(bookingAddChooserBookingKey), findsNothing);
+      expect(find.byKey(bookingAddChooserNoteKey), findsNothing);
+      expect(find.byKey(TimeBlockSheet.saveKey), findsNothing);
+      expect(find.byKey(_createMarker), findsOne);
+      expect(createAts.single, endsWith('T14:30'));
+    });
+
+    testWidgets('a note draws a band; tapping it opens the edit sheet', (
+      WidgetTester tester,
+    ) async {
+      await pump(
+        tester,
+        extraOverrides: notesOverrides(
+          write: true,
+          notes: <TimeBlock>[todayNote()],
+        ),
+      );
+      final int today = kyivDaysBetween(_weekMonday, _kyivToday);
+      final Finder band = find.byKey(WeekTimeGrid.noteKey(today, 'n1'));
+      await tester.ensureVisible(band);
+      await tester.pumpAndSettle();
+      await tester.tap(band);
+      await tester.pumpAndSettle();
+      expect(find.byKey(TimeBlockSheet.deleteKey), findsOneWidget);
+      // i18n-finder-ok: the note description is user data, not UI copy.
+      expect(find.text('Лікар'), findsWidgets);
+    });
+
+    // ── SCH-80 — resume + pull-to-refresh re-read bookings and notes ──────
+    void sendResume(WidgetTester tester) {
+      for (final AppLifecycleState s in <AppLifecycleState>[
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.paused,
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(s);
+      }
+    }
+
+    testWidgets('SCH-80 resume past 30 s refetches the week bookings and the '
+        'notes week; a second resume inside 30 s does not', (
+      WidgetTester tester,
+    ) async {
+      // Pinned to Wednesday 12:00 Kyiv of the fixtures' week (`_weekMonday`).
+      DateTime now = kyivMidnight(
+        kyivAddDays(_weekMonday, 2),
+      ).add(const Duration(hours: 12)).toUtc();
+      final _NotesRepo notes = _NotesRepo(const <TimeBlock>[]);
+      await pump(
+        tester,
+        clock: () => now,
+        extraOverrides: notesOverrides(write: true, repo: notes),
+      );
+      final int bookings0 = calls.length;
+      final int notes0 = notes.lists;
+      expect(bookings0, greaterThan(0));
+      expect(notes0, greaterThan(0));
+
+      sendResume(tester);
+      await tester.pumpAndSettle();
+      final int bookings1 = calls.length;
+      final int notes1 = notes.lists;
+      expect(bookings1, greaterThan(bookings0), reason: 'bookings re-read');
+      expect(notes1, greaterThan(notes0), reason: 'notes re-read');
+
+      now = now.add(const Duration(seconds: 10));
+      sendResume(tester);
+      await tester.pumpAndSettle();
+      expect(calls.length, bookings1, reason: 'throttled: inside 30 s');
+      expect(notes.lists, notes1, reason: 'throttled: inside 30 s');
+
+      now = now.add(const Duration(seconds: 31));
+      sendResume(tester);
+      await tester.pumpAndSettle();
+      expect(calls.length, greaterThan(bookings1), reason: 'past the throttle');
+      expect(notes.lists, greaterThan(notes1));
+    });
+
+    testWidgets('SCH-80 no refetch while another route covers «Записи»', (
+      WidgetTester tester,
+    ) async {
+      final _NotesRepo notes = _NotesRepo(const <TimeBlock>[]);
+      final GoRouter router = await pump(
+        tester,
+        extraOverrides: notesOverrides(write: true, repo: notes),
+      );
+      unawaited(router.push(RouteNames.masterBookingNew));
+      await tester.pumpAndSettle();
+      expect(find.byKey(_createMarker), findsOne);
+      final int bookings0 = calls.length;
+      final int notes0 = notes.lists;
+
+      sendResume(tester);
+      await tester.pumpAndSettle();
+
+      expect(calls.length, bookings0);
+      expect(notes.lists, notes0);
+    });
+
+    testWidgets('SCH-80 week pull-to-refresh also re-reads the notes week', (
+      WidgetTester tester,
+    ) async {
+      final _NotesRepo notes = _NotesRepo(const <TimeBlock>[]);
+      await pump(
+        tester,
+        extraOverrides: notesOverrides(write: true, repo: notes),
+      );
+      final int bookings0 = calls.length;
+      final int notes0 = notes.lists;
+
+      // `show()` runs the indicator's own `onRefresh` deterministically (a
+      // drag over the time grid is a scroll, not a reliable overscroll).
+      unawaited(
+        tester
+            .state<RefreshIndicatorState>(
+              find.byKey(const Key('master-bookings-week-refresh')),
+            )
+            .show(),
+      );
+      await tester.pumpAndSettle();
+
+      expect(calls.length, greaterThan(bookings0));
+      expect(notes.lists, greaterThan(notes0));
+    });
+
+    testWidgets('read-only viewer: no (+), band opens a sheet with no save', (
+      WidgetTester tester,
+    ) async {
+      await pump(
+        tester,
+        mount: _Mount.staff,
+        canCreate: false,
+        extraOverrides: notesOverrides(
+          write: false,
+          notes: <TimeBlock>[todayNote()],
+        ),
+      );
+      expect(find.byKey(const Key('master-bookings-add')), findsNothing);
+      final int today = kyivDaysBetween(_weekMonday, _kyivToday);
+      final Finder band = find.byKey(WeekTimeGrid.noteKey(today, 'n1'));
+      await tester.ensureVisible(band);
+      await tester.pumpAndSettle();
+      await tester.tap(band);
+      await tester.pumpAndSettle();
+      expect(find.byKey(TimeBlockSheet.descriptionKey), findsOneWidget);
+      expect(find.byKey(TimeBlockSheet.saveKey), findsNothing);
+      expect(find.byKey(TimeBlockSheet.deleteKey), findsNothing);
+    });
   });
 
   // MUTATION: passed `onTapEmpty` regardless of `canCreateBooking` → the tap

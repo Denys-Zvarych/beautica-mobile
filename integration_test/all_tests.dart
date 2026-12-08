@@ -132,6 +132,8 @@ import 'edit_profile_flow_test.dart' as edit_profile;
 import 'edit_profile_redirect_flow_test.dart' as edit_profile_redirect;
 import 'harness_retry_policy_flow_test.dart' as harness_retry_policy;
 import 'forgot_password_otp_flow_test.dart' as forgot_password_otp;
+import 'free_hours_salon_share_flow_test.dart' as free_hours_salon_share;
+import 'free_hours_share_flow_test.dart' as free_hours_share;
 import 'forgot_password_rate_limited_flow_test.dart'
     as forgot_password_rate_limited;
 import 'forgot_password_by_phone_flow_test.dart' as forgot_password_by_phone;
@@ -157,6 +159,7 @@ import 'guest_phone_tap_to_call_flow_test.dart' as guest_phone_tap_to_call;
 import 'master_bookings_month_step_flow_test.dart'
     as master_bookings_month_step;
 import 'master_bookings_week_flow_test.dart' as master_bookings_week;
+import 'master_calendar_notes_flow_test.dart' as master_calendar_notes;
 import 'master_bookings_week_reschedule_return_flow_test.dart'
     as master_bookings_week_reschedule_return;
 import 'salon_board_reschedule_return_flow_test.dart'
@@ -289,7 +292,11 @@ import 'wishlist_flow_test.dart' as wishlist;
 import 'wishlist_rebook_flow_test.dart' as wishlist_rebook;
 import 'wishlist_remove_failure_flow_test.dart' as wishlist_remove_failure;
 import 'portfolio_render_flow_test.dart' as portfolio_render;
+import 'portfolio_multi_pick_flow_test.dart' as portfolio_multi_pick;
+import 'salon_owner_view_master_portfolio_flow_test.dart'
+    as salon_owner_view_master_portfolio;
 import 'portfolio_upload_flow_test.dart' as portfolio_upload;
+import 'portfolio_upload_cap_flow_test.dart' as portfolio_upload_cap;
 import 'portfolio_photo_viewer_flow_test.dart' as portfolio_photo_viewer;
 import 'ugc_report_content_flow_test.dart' as ugc_report_content;
 import 'ugc_profile_report_block_flow_test.dart' as ugc_profile_report_block;
@@ -524,6 +531,10 @@ void main() {
   group('edit_profile_redirect_flow', edit_profile_redirect.main);
   // Beautica OTP task Phase B6 — forgot-password email → OTP → new password.
   group('forgot_password_otp_flow', forgot_password_otp.main);
+  // Phase 608 — «Вільні години»: schedule icon → pick days → × / restore →
+  // share one PNG + caption (?s=s); A7 re-check; no icon without a live link.
+  group('free_hours_salon_share_flow', free_hours_salon_share.main);
+  group('free_hours_share_flow', free_hours_share.main);
   group('forgot_password_rate_limited_flow', forgot_password_rate_limited.main);
   // Phone-first hardening — forgot-password by phone end to end, plus the
   // App Check 403 / 503 answers on the SMS send.
@@ -603,6 +614,8 @@ void main() {
   // injected clock's week, a fling rests on a day boundary, the booking
   // detail round trip and «День» read the same week (one request).
   group('master_bookings_week_flow', master_bookings_week.main);
+  // Phase 612 — (+) chooser, calendar-note create/edit/delete, 409, SALON_MASTER.
+  group('master_calendar_notes_flow', master_calendar_notes.main);
   // Prod hotfix 1.9.0+12 — «Записи» week header after reschedule → home →
   // back (KeepAliveLru dead-link closed-subscription crash).
   group(
@@ -980,6 +993,13 @@ void main() {
   // Phase 405 — add / delete portfolio photos: master, owner + admin on one
   // salon, cap / 409, 503 retry / discard, 403 re-read, tab-switch survival.
   group('portfolio_upload_flow', portfolio_upload.main);
+  group('portfolio_upload_cap_flow', portfolio_upload_cap.main);
+  // Phase 613 — gallery multi-pick (no crop), salon-master portfolio, cap error.
+  group('portfolio_multi_pick_flow', portfolio_multi_pick.main);
+  group(
+    'salon_owner_view_master_portfolio_flow',
+    salon_owner_view_master_portfolio.main,
+  );
   // Phase 407 — full-screen portfolio photo viewer: public salon (12 photos,
   // «n / N», swipe, close, «+N»), public master, editor rail, forced logout.
   group('portfolio_photo_viewer_flow', portfolio_photo_viewer.main);

@@ -1,0 +1,614 @@
+// Phase 608 — «Вільні години»: pick up to three days, optionally take single
+// times off, and share a 1080×1920 Story picture + caption through the system
+// share sheet. Beautica never posts anything itself.
+//
+// PORT of the approved preview's `FreeSlotsComposeScreen`
+// (`docs/signup-designs/FreeSlotsTodayEntry/lib/screens/
+// free_slots_compose_screen.dart`) onto Riverpod + go_router. Post-builder
+// pattern: the RESULT (the card) comes first and updates live; below it one
+// row of three equal day buttons («Сьогодні» / «Завтра» / «Інший день»); one CTA.
+//
+// Composed from existing widgets: `VelvetTopBar`, `NeumorphicButton`,
+// `ErrorState`, `LoadingSkeleton`, the velvet snacks.
+//
+// Share (A2/A4/A7): the picked days are re-read from the public link first
+// (`refreshForShare`) — if anything changed nothing is shared; otherwise the
+// export card is rendered off screen to a PNG, the caption is copied to the
+// clipboard (Instagram drops shared text) and both go to the share sheet.
+// The caption carries only app-built text (the dates line) and the validated
+// canonical link + `?s=s` — no master-supplied text ever reaches it.
+
+import 'dart:async';
+import 'dart:developer';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:path/path.dart' as p;
+import 'package:share_plus/share_plus.dart' show XFile;
+
+import 'package:beautica_mobile/core/config/app_config.dart';
+import 'package:beautica_mobile/core/errors/failures.dart';
+import 'package:beautica_mobile/core/share/clipboard_service.dart';
+import 'package:beautica_mobile/core/share/share_service.dart';
+import 'package:beautica_mobile/core/share/widget_png_renderer.dart';
+import 'package:beautica_mobile/core/theme/brand_colors.dart';
+import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
+import 'package:beautica_mobile/core/theme/velvet_text.dart';
+import 'package:beautica_mobile/core/widgets/neumorphic.dart';
+import 'package:beautica_mobile/features/booking_links/domain/booking_link_url.dart';
+import 'package:beautica_mobile/features/schedule/domain/schedule_scope.dart';
+import 'package:beautica_mobile/l10n/app_localizations.dart';
+import 'package:beautica_mobile/routing/route_names.dart';
+import 'package:beautica_mobile/shared/feedback/show_velvet_snack.dart';
+import 'package:beautica_mobile/shared/time/kyiv_day.dart';
+import 'package:beautica_mobile/shared/widgets/error_state.dart';
+import 'package:beautica_mobile/shared/widgets/loading_skeleton.dart';
+import 'package:beautica_mobile/shared/widgets/velvet_top_bar.dart';
+
+import '../application/free_hours_controller.dart';
+import '../application/free_hours_providers.dart';
+import '../domain/free_hours_dates_line.dart';
+import '../domain/free_hours_day.dart';
+import '../domain/free_hours_selection.dart';
+import '../domain/free_hours_source.dart';
+import 'widgets/free_hours_day_chip.dart';
+import 'widgets/free_hours_day_picker_sheet.dart';
+import 'widgets/free_hours_post_card.dart';
+
+const String _logName = 'feature.free_hours.screen';
+
+/// The export card's logical size (9:16) — at pixel ratio 3 it is 1080×1920.
+const Size kFreeHoursExportSize = Size(360, 640);
+
+/// Pixel ratio of the export: 360×640 → 1080×1920.
+const double kFreeHoursExportPixelRatio = 3;
+
+/// File name of the shared picture.
+const String kFreeHoursExportFileName = 'beautica-vilni-hodyny.png';
+
+/// Test contract keys (rule C).
+abstract final class FreeHoursKeys {
+  static const Key back = Key('free-hours-back');
+  static const Key explainer = Key('free-hours-explainer');
+  static const Key card = Key('free-hours-card');
+  static const Key share = Key('free-hours-share');
+  static const Key otherDay = Key('free-hours-other-day');
+  static const Key restoreAll = Key('free-hours-restore-all');
+  static const Key chipRow = Key('free-hours-chip-row');
+  static const Key chipToday = Key('free-hours-chip-today');
+  static const Key chipTomorrow = Key('free-hours-chip-tomorrow');
+}
+
+class FreeHoursScreen extends ConsumerStatefulWidget {
+  /// [scope] `null` = the independent master's own link (unchanged); a salon
+  /// master scope (phase 610) reads the salon link narrowed to that master.
+  /// [backRoute] is where back goes when nothing can be popped; `null` = the
+  /// independent «Графік».
+  const FreeHoursScreen({super.key, this.scope, this.backRoute});
+
+  final ScheduleScope? scope;
+  final String? backRoute;
+
+  @override
+  ConsumerState<FreeHoursScreen> createState() => _FreeHoursScreenState();
+}
+
+class _FreeHoursScreenState extends ConsumerState<FreeHoursScreen> {
+  ProviderSubscription<AsyncValue<FreeHoursCalendar>>? _seedSub;
+
+  /// The booking counts are fetched while the page shows (the day sheet
+  /// fills its digits from them); auto-disposed with the page.
+
+  /// Keeps every day's free times alive for the page's lifetime, so toggling a
+  /// day off and on does not re-read the public link. Closed in [dispose].
+  final Map<DateTime, ProviderSubscription<AsyncValue<List<String>>>>
+  _timeSubs = <DateTime, ProviderSubscription<AsyncValue<List<String>>>>{};
+
+  /// The last fully loaded card days — shown while a newly picked day's times
+  /// load, instead of a spinner.
+  List<FreeHoursCardDay>? _lastDays;
+
+  @override
+  void initState() {
+    super.initState();
+    // Seeding changes provider state, which must never happen while the widget
+    // tree builds: listen for the calendar settling, and re-check once after
+    // the first frame for a calendar that was already cached.
+    _seedSub = ref.listenManual<AsyncValue<FreeHoursCalendar>>(
+      freeHoursCalendarProvider(scope: widget.scope),
+      (_, AsyncValue<FreeHoursCalendar> next) => _seed(next.value),
+    );
+    // Keep each picked day's times alive for the page: subscribe from a
+    // selection-change listener, never from build.
+    ref.listenManual<FreeHoursSelection>(
+      freeHoursControllerProvider(scope: widget.scope),
+      (_, FreeHoursSelection next) => _keepTimes(next.selected),
+      fireImmediately: true,
+    );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _seed(ref.read(freeHoursCalendarProvider(scope: widget.scope)).value);
+    });
+  }
+
+  void _keepTimes(List<DateTime> days) {
+    for (final DateTime day in days) {
+      _timeSubs.putIfAbsent(
+        day,
+        () => ref.listenManual<AsyncValue<List<String>>>(
+          freeHoursDayTimesProvider(day, scope: widget.scope),
+          (_, _) {},
+        ),
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    _seedSub?.close();
+    for (final ProviderSubscription<AsyncValue<List<String>>> sub
+        in _timeSubs.values) {
+      sub.close();
+    }
+    _timeSubs.clear();
+    // The share path decodes the backdrop at full size; never keep it.
+    unawaited(_evictBackdrop());
+    super.dispose();
+  }
+
+  /// Drops the full-size export backdrop from the image cache — the same
+  /// provider instance the export precaches, so the eviction hits its key.
+  Future<void> _evictBackdrop() async {
+    try {
+      await kFreeHoursBackground.evict();
+    } on Object catch (e) {
+      log(
+        'backdrop evict failed: ${e.runtimeType}',
+        name: _logName,
+        level: 900,
+      );
+    }
+  }
+
+  FreeHoursController get _controller =>
+      ref.read(freeHoursControllerProvider(scope: widget.scope).notifier);
+
+  FreeHoursSelection get _selection =>
+      ref.read(freeHoursControllerProvider(scope: widget.scope));
+
+  void _seed(FreeHoursCalendar? calendar) {
+    if (calendar == null || !mounted) return;
+    _controller.seed(calendar);
+  }
+
+  void _back() {
+    if (context.canPop()) {
+      context.pop();
+    } else {
+      context.go(widget.backRoute ?? RouteNames.masterSchedule);
+    }
+  }
+
+  void _retry() {
+    ref.invalidate(freeHoursShortestServiceProvider);
+    ref.invalidate(freeHoursSalonMastersProvider);
+    ref.invalidate(freeHoursSourceProvider);
+    ref.invalidate(freeHoursCalendarProvider);
+  }
+
+  // ── chips ──────────────────────────────────────────────────────────────
+
+  String? _reason(AppLocalizations l10n, FreeHoursDayInfo info) =>
+      switch (info.block) {
+        FreeHoursDayBlock.none => null,
+        FreeHoursDayBlock.dayOff => l10n.freeHoursDayOff,
+        FreeHoursDayBlock.full => l10n.freeHoursNoFree,
+        FreeHoursDayBlock.ended => l10n.freeHoursDayEnded,
+        FreeHoursDayBlock.past => l10n.freeHoursNoFree,
+      };
+
+  void _toggle(AppLocalizations l10n, DateTime day, FreeHoursDayInfo info) {
+    final FreeHoursToggle result = _controller.toggleQuickDay(
+      day,
+      selectable: info.selectable,
+    );
+    if (result == FreeHoursToggle.full) {
+      showWarningSnack(context, l10n.freeHoursMaxDaysHint);
+    }
+  }
+
+  Future<void> _openCalendar() async {
+    final Set<DateTime>? picked = await showModalBottomSheet<Set<DateTime>>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: BrandColors.base,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(VelvetRadii.card),
+        ),
+      ),
+      // The sheet loads, refreshes and pages its own months (GST-D15).
+      builder: (BuildContext context) => FreeHoursDayPickerSheet(
+        initial: <DateTime>{..._selection.selected},
+        scope: widget.scope,
+      ),
+    );
+    if (picked == null || !mounted) return;
+    _controller.setPicked(picked);
+  }
+
+  /// Three fixed, equal buttons in a plain Row (GST-D15): no scrolling, no
+  /// clipping. Extra days picked in the sheet live only on the card; «Інший
+  /// день» wears the selected face while at least one is picked.
+  Widget _chipRow(
+    AppLocalizations l10n,
+    FreeHoursCalendar calendar,
+    List<DateTime> selected,
+  ) {
+    final DateTime today = calendar.today;
+    final DateTime tomorrow = kyivAddDays(today, 1);
+    final FreeHoursDayInfo todayInfo = calendar.infoFor(today);
+    final FreeHoursDayInfo tomorrowInfo = calendar.infoFor(tomorrow);
+    final bool hasExtra = selected.any((d) => d != today && d != tomorrow);
+    // Vertical padding keeps the raised shadows inside the row's box.
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        VelvetSpacing.md,
+        VelvetSpacing.xs,
+        VelvetSpacing.md,
+        VelvetSpacing.sm,
+      ),
+      child: Row(
+        key: FreeHoursKeys.chipRow,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Expanded(
+            child: FreeHoursDayChip(
+              key: FreeHoursKeys.chipToday,
+              label: l10n.relativeDateToday,
+              selected: selected.contains(today),
+              reason: _reason(l10n, todayInfo),
+              onTap: () => _toggle(l10n, today, todayInfo),
+            ),
+          ),
+          const SizedBox(width: VelvetSpacing.sm),
+          Expanded(
+            child: FreeHoursDayChip(
+              key: FreeHoursKeys.chipTomorrow,
+              label: l10n.freeHoursTomorrow,
+              selected: selected.contains(tomorrow),
+              reason: _reason(l10n, tomorrowInfo),
+              onTap: () => _toggle(l10n, tomorrow, tomorrowInfo),
+            ),
+          ),
+          const SizedBox(width: VelvetSpacing.sm),
+          Expanded(
+            child: FreeHoursDayChip(
+              key: FreeHoursKeys.otherDay,
+              label: l10n.freeHoursOtherDay,
+              icon: Icons.calendar_month_outlined,
+              selected: hasExtra,
+              onTap: _openCalendar,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ── card data ──────────────────────────────────────────────────────────
+
+  /// The card's days with their times, or `null` while a day's times load.
+  /// Throws the first error so the page can show the retry state.
+  List<FreeHoursCardDay>? _cardDays(
+    WidgetRef watcher,
+    AppLocalizations l10n,
+    FreeHoursCalendar calendar,
+    FreeHoursSelection sel,
+  ) {
+    final List<FreeHoursCardDay> out = <FreeHoursCardDay>[];
+    for (final DateTime day in sel.selected) {
+      final AsyncValue<List<String>> times = watcher.watch(
+        freeHoursDayTimesProvider(day, scope: widget.scope),
+      );
+      final Object? error = times.error;
+      if (error != null && !times.hasValue) throw error;
+      final List<String>? all = times.value;
+      if (all == null) return null;
+      out.add(
+        FreeHoursCardDay(
+          day: day,
+          header: freeHoursDayHeader(
+            day,
+            calendar.today,
+            todayLabel: l10n.relativeDateToday,
+            tomorrowLabel: l10n.freeHoursTomorrow,
+          ),
+          times: sel.shownTimes(day, all),
+        ),
+      );
+    }
+    return out;
+  }
+
+  // ── share ──────────────────────────────────────────────────────────────
+
+  Future<void> _share(FreeHoursCalendar calendar) async {
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    final FreeHoursController controller = _controller;
+    try {
+      // A7 / GST-93: every exported time is one the link offers right now.
+      final bool changed = await controller.refreshForShare();
+      if (!mounted) return;
+      if (changed) {
+        showWarningSnack(context, l10n.freeHoursChanged);
+        return;
+      }
+
+      final FreeHoursSelection sel = _selection;
+      final FreeHoursSource source = await ref.read(
+        freeHoursSourceProvider(scope: widget.scope).future,
+      );
+      final List<FreeHoursCardDay> days = <FreeHoursCardDay>[];
+      for (final DateTime day in sel.selected) {
+        final List<String> all = await ref.read(
+          freeHoursDayTimesProvider(day, scope: widget.scope).future,
+        );
+        days.add(
+          FreeHoursCardDay(
+            day: day,
+            header: freeHoursDayHeader(
+              day,
+              calendar.today,
+              todayLabel: l10n.relativeDateToday,
+              tomorrowLabel: l10n.freeHoursTomorrow,
+            ),
+            times: sel.shownTimes(day, all),
+          ),
+        );
+      }
+      if (!mounted) return;
+      if (days.isEmpty) return;
+
+      final String datesLine = freeHoursDatesLine(sel.selected);
+      final String url = BookingLinkUrl.forSharing(
+        source.url,
+        origin: AppConfig.publicWebOrigin,
+        channel: BookingLinkChannel.share,
+      );
+      final String caption = l10n.freeHoursCaption(datesLine, url);
+
+      final Uint8List png = await renderWidgetToPng(
+        FreeHoursPostCard(days: days, masterName: source.masterName),
+        logicalSize: kFreeHoursExportSize,
+        pixelRatio: kFreeHoursExportPixelRatio,
+        context: context,
+        precache: const <ImageProvider>[kFreeHoursBackground],
+      );
+      if (!mounted) return;
+
+      // Instagram drops shared text, so the caption is on the clipboard too.
+      final bool copied = await ref
+          .read(clipboardServiceProvider)
+          .copyText(caption);
+      if (!mounted) return;
+      if (copied) showInfoSnack(context, l10n.freeHoursCaptionCopied);
+
+      // One fixed file in the temp dir, overwritten on every share — never a
+      // new uuid folder per share (what `XFile.fromData` would leave behind).
+      final Directory tmp = await ref.read(freeHoursTempDirProvider)();
+      final Directory dir = Directory(p.join(tmp.path, 'free_hours'));
+      await dir.create(recursive: true);
+      final File file = File(p.join(dir.path, kFreeHoursExportFileName));
+      if (await file.exists()) await file.delete();
+      await file.writeAsBytes(png, flush: true);
+      if (!mounted) return;
+
+      final ShareOutcome outcome = await ref
+          .read(shareServiceProvider)
+          .shareFiles(<XFile>[
+            XFile(file.path, mimeType: 'image/png'),
+          ], text: caption);
+      log('share outcome: ${outcome.name}', name: _logName, level: 800);
+      if (!mounted) return;
+      if (outcome == ShareOutcome.failed) {
+        showErrorSnack(context, l10n.freeHoursShareFailed);
+      }
+    } on Failure catch (e) {
+      if (!mounted) return;
+      showErrorSnack(context, e.userMessage(context));
+    } on ArgumentError {
+      // The link failed the canonical-url check — never share it.
+      if (!mounted) return;
+      showErrorSnack(context, l10n.freeHoursShareFailed);
+    } on Object catch (e, st) {
+      log(
+        'share failed: ${e.runtimeType}',
+        name: _logName,
+        level: 1000,
+        stackTrace: st,
+      );
+      if (!mounted) return;
+      showErrorSnack(context, l10n.freeHoursShareFailed);
+    } finally {
+      unawaited(_evictBackdrop());
+    }
+  }
+
+  // ── build ──────────────────────────────────────────────────────────────
+
+  @override
+  Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    final AsyncValue<FreeHoursCalendar> calendarAsync = ref.watch(
+      freeHoursCalendarProvider(scope: widget.scope),
+    );
+    final FreeHoursCalendar? calendar = calendarAsync.value;
+
+    return Scaffold(
+      backgroundColor: BrandColors.base,
+      bottomNavigationBar: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(
+            VelvetSpacing.md,
+            VelvetSpacing.sm,
+            VelvetSpacing.md,
+            VelvetSpacing.md,
+          ),
+          // Only the CTA rebuilds when «a day is picked» flips.
+          child: Consumer(
+            builder: (BuildContext context, WidgetRef ref, _) {
+              final bool nothingPicked = ref.watch(
+                freeHoursControllerProvider(
+                  scope: widget.scope,
+                ).select((FreeHoursSelection s) => s.selected.isEmpty),
+              );
+              return NeumorphicButton(
+                key: FreeHoursKeys.share,
+                label: l10n.freeHoursShare,
+                icon: Icons.ios_share_rounded,
+                onPressed: null,
+                onPressedAsync: calendar == null || nothingPicked
+                    ? null
+                    : () => _share(calendar),
+              );
+            },
+          ),
+        ),
+      ),
+      body: SafeArea(
+        bottom: false,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            VelvetTopBar(
+              title: l10n.freeHoursTitle,
+              backKey: FreeHoursKeys.back,
+              onBack: _back,
+              backSemanticLabel: l10n.registerBackStep,
+              fitWholeTitle: true,
+            ),
+            Expanded(
+              child: calendarAsync.when(
+                loading: () => const LoadingSkeleton.card(),
+                error: (Object e, StackTrace st) => ErrorState(
+                  failure: e is Failure ? e : UnknownFailure(cause: e),
+                  message: l10n.freeHoursLoadError,
+                  onRetry: _retry,
+                ),
+                data: (FreeHoursCalendar c) => _body(l10n, c),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _body(AppLocalizations l10n, FreeHoursCalendar calendar) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+            VelvetSpacing.md + VelvetSpacing.xs,
+            VelvetSpacing.sm,
+            VelvetSpacing.md + VelvetSpacing.xs,
+            VelvetSpacing.md,
+          ),
+          child: Text(
+            l10n.freeHoursExplainer,
+            key: FreeHoursKeys.explainer,
+            style: VelvetText.body(),
+          ),
+        ),
+        // Each section watches only what it draws: a «×» on a time rebuilds
+        // the card (and the «Повернути всі» link), never the chip row or CTA.
+        Expanded(child: _cardSection(l10n, calendar)),
+        Consumer(
+          builder: (BuildContext context, WidgetRef ref, _) {
+            final bool anyRemoved = ref.watch(
+              freeHoursControllerProvider(
+                scope: widget.scope,
+              ).select((FreeHoursSelection s) => s.anyRemoved),
+            );
+            if (!anyRemoved) return const SizedBox(height: VelvetSpacing.md);
+            return Center(
+              child: TextButton.icon(
+                key: FreeHoursKeys.restoreAll,
+                onPressed: _controller.restoreAll,
+                icon: const Icon(
+                  Icons.undo_rounded,
+                  size: 16,
+                  color: BrandColors.accentDeep,
+                ),
+                label: Text(l10n.freeHoursRestoreAll, style: VelvetText.link()),
+              ),
+            );
+          },
+        ),
+        Consumer(
+          builder: (BuildContext context, WidgetRef ref, _) => _chipRow(
+            l10n,
+            calendar,
+            ref.watch(
+              freeHoursControllerProvider(
+                scope: widget.scope,
+              ).select((FreeHoursSelection s) => s.selected),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _cardSection(AppLocalizations l10n, FreeHoursCalendar calendar) {
+    return Consumer(
+      builder: (BuildContext context, WidgetRef ref, _) {
+        final FreeHoursSelection sel = ref.watch(
+          freeHoursControllerProvider(scope: widget.scope),
+        );
+        final List<FreeHoursCardDay>? loaded;
+        try {
+          loaded = _cardDays(ref, l10n, calendar, sel);
+        } on Object catch (e) {
+          return ErrorState(
+            failure: e is Failure ? e : UnknownFailure(cause: e),
+            message: l10n.freeHoursLoadError,
+            onRetry: () {
+              for (final DateTime d in sel.selected) {
+                ref.invalidate(
+                  freeHoursDayTimesProvider(d, scope: widget.scope),
+                );
+              }
+            },
+          );
+        }
+        // A newly picked day's times still loading: keep the previous card
+        // on screen (a spinner only on the very first load).
+        final List<FreeHoursCardDay>? days = loaded ?? _lastDays;
+        if (loaded != null) _lastDays = loaded;
+        return Padding(
+          padding: const EdgeInsets.symmetric(horizontal: VelvetSpacing.md),
+          child: days == null
+              ? const Center(child: CircularProgressIndicator())
+              : FreeHoursPostCard(
+                  key: FreeHoursKeys.card,
+                  editing: true,
+                  days: days,
+                  // The source is already loaded (the calendar awaits it).
+                  masterName: ref
+                      .watch(freeHoursSourceProvider(scope: widget.scope))
+                      .value
+                      ?.masterName,
+                  onRemoveTime: _controller.removeTime,
+                ),
+        );
+      },
+    );
+  }
+}

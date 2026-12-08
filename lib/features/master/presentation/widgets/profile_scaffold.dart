@@ -44,7 +44,22 @@ class ProfileScaffold extends StatelessWidget {
     this.backKey,
     this.fitWholeTitle = false,
     this.slivers,
+    this.bodyPadding,
   });
+
+  /// Phase 591 — the body's scroll padding. `null` (the default) → the
+  /// unchanged `lg / md / lg / xxl` every pre-existing caller renders. A
+  /// screen hosting a FULL-BLEED section (the portfolio rail) passes
+  /// [fullBleedBodyPadding] and wraps its OTHER sections in a [ProfileGutter]
+  /// (a descendant can never paint outside its ancestors' bounds, so the
+  /// gutter has to leave the ancestors, not the rail).
+  final EdgeInsetsGeometry? bodyPadding;
+
+  /// The default body padding minus the horizontal gutter.
+  static const EdgeInsets fullBleedBodyPadding = EdgeInsets.only(
+    top: VelvetSpacing.md,
+    bottom: VelvetSpacing.xxl,
+  );
 
   /// Optional LAZY body tail (M510). When non-null the body is a
   /// [CustomScrollView] — [child] as its first box, then these slivers — with
@@ -174,12 +189,14 @@ class ProfileScaffold extends StatelessWidget {
     final ScrollPhysics physics = onRefresh != null
         ? const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics())
         : const BouncingScrollPhysics();
-    const EdgeInsets padding = EdgeInsets.fromLTRB(
-      VelvetSpacing.lg,
-      VelvetSpacing.md,
-      VelvetSpacing.lg,
-      VelvetSpacing.xxl,
-    );
+    final EdgeInsetsGeometry padding =
+        bodyPadding ??
+        const EdgeInsets.fromLTRB(
+          VelvetSpacing.lg,
+          VelvetSpacing.md,
+          VelvetSpacing.lg,
+          VelvetSpacing.xxl,
+        );
     final List<Widget>? tail = slivers;
     final Widget scrollable = tail == null
         ? SingleChildScrollView(
@@ -207,4 +224,19 @@ class ProfileScaffold extends StatelessWidget {
 
     return AppRefreshIndicator(onRefresh: refresh, child: scrollable);
   }
+}
+
+/// The horizontal page gutter ([VelvetSpacing.lg]) a section re-applies itself
+/// when its screen passes [ProfileScaffold.fullBleedBodyPadding] — so every
+/// section sits exactly where the scaffold's own padding used to put it.
+class ProfileGutter extends StatelessWidget {
+  const ProfileGutter({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: VelvetSpacing.lg),
+    child: child,
+  );
 }

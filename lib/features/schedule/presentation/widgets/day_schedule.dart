@@ -114,6 +114,9 @@ List<SlotCell> buildDayCells(
     int gridStartMin,
     int gridEndMin,
   ) = day.mergedIntervals.isEmpty && spans.isNotEmpty
+      // `(1440, 0)` is an INVERTED seed (start = end-of-day, end = start-of-day)
+      // so widenForBookings floors start / raises end to the spans alone. Safe
+      // ONLY behind `spans.isNotEmpty`: with no span it would stay inverted.
       ? widenForBookings((1440, 0), spans)
       : widenForBookings(_gridBounds(day.mergedIntervals), spans);
 
@@ -154,17 +157,19 @@ List<SlotCell> buildDayCells(
 /// identical [bookings] list + its length) so repeated calls on the same
 /// inputs skip the per-booking timezone work. Hits come mainly on grid
 /// rebuilds; the selected-day [hasGridBookings] call usually misses. The
-/// result must be treated as read-only.
+/// result is unmodifiable (shared with the memo).
 List<(int, int)> bookedSpans(DateTime date, List<Booking> bookings) {
   if (bookings.isEmpty) return const <(int, int)>[];
   final List<(int, int)>? hit = _memoSpans(date, bookings);
   if (hit != null) return hit;
   final tz.TZDateTime midnight = _kyivMidnight(date);
-  final List<(int, int)> spans = <(int, int)>[];
+  final List<(int, int)> built = <(int, int)>[];
   for (final Booking b in bookings) {
     final (int, int)? span = _gridSpan(midnight, b);
-    if (span != null) spans.add(span);
+    if (span != null) built.add(span);
   }
+  // Shared via the memo — unmodifiable so a caller cannot corrupt the cache.
+  final List<(int, int)> spans = List<(int, int)>.unmodifiable(built);
   _spansMemo = (
     year: date.year,
     month: date.month,

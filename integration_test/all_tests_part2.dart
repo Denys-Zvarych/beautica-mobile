@@ -26,6 +26,7 @@ import 'guest_phone_tap_to_call_flow_test.dart' as guest_phone_tap_to_call;
 import 'master_bookings_month_step_flow_test.dart'
     as master_bookings_month_step;
 import 'master_bookings_week_flow_test.dart' as master_bookings_week;
+import 'master_calendar_notes_flow_test.dart' as master_calendar_notes;
 import 'master_bookings_week_reschedule_return_flow_test.dart'
     as master_bookings_week_reschedule_return;
 import 'salon_board_reschedule_return_flow_test.dart'
@@ -125,7 +126,11 @@ import 'owner_delete_account_flow_test.dart' as owner_delete_account;
 import 'velvet_snack_flow_test.dart' as velvet_snack;
 import 'media_avatar_upload_flow_test.dart' as media_avatar_upload;
 import 'portfolio_data_layer_flow_test.dart' as portfolio_data_layer;
+import 'portfolio_multi_pick_flow_test.dart' as portfolio_multi_pick;
+import 'salon_owner_view_master_portfolio_flow_test.dart'
+    as salon_owner_view_master_portfolio;
 import 'portfolio_upload_flow_test.dart' as portfolio_upload;
+import 'portfolio_upload_cap_flow_test.dart' as portfolio_upload_cap;
 import 'notification_bell_flow_test.dart' as notification_bell;
 import 'notification_tap_to_detail_flow_test.dart'
     as notification_tap_to_detail;
@@ -212,6 +217,8 @@ void main() {
   // injected clock's week, a fling rests on a day boundary, the booking
   // detail round trip and «День» read the same week (one request).
   group('master_bookings_week_flow', master_bookings_week.main);
+  // Phase 612 — (+) chooser, calendar-note create/edit/delete, 409, SALON_MASTER.
+  group('master_calendar_notes_flow', master_calendar_notes.main);
   // Prod hotfix 1.9.0+12 — «Записи» week header after reschedule → home →
   // back (KeepAliveLru dead-link closed-subscription crash).
   group(
@@ -525,6 +532,13 @@ void main() {
   // Phase 405 — add / delete portfolio photos: master, owner + admin on one
   // salon, cap / 409, 503 retry / discard, 403 re-read, tab-switch survival.
   group('portfolio_upload_flow', portfolio_upload.main);
+  group('portfolio_upload_cap_flow', portfolio_upload_cap.main);
+  // Phase 613 — gallery multi-pick (no crop), salon-master portfolio, cap error.
+  group('portfolio_multi_pick_flow', portfolio_multi_pick.main);
+  group(
+    'salon_owner_view_master_portfolio_flow',
+    salon_owner_view_master_portfolio.main,
+  );
   // Phase 438 — forced-update gate in the MaterialApp.router builder:
   // build < min → gate only + market:// launch; transport error / 404 →
   // fail-open.

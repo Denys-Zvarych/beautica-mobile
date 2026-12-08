@@ -2017,11 +2017,6 @@
     }
   },
 
-  "masterAllPhotos": "All photos",
-  "@masterAllPhotos": {
-    "description": "Link label in the master profile portfolio section header that navigates to the full portfolio gallery."
-  },
-
   "masterPhoneSemantics": "Phone",
   "@masterPhoneSemantics": {
     "description": "Accessibility semantic label for the phone ContactTile on the master profile screen."
@@ -5328,10 +5323,6 @@
   "@salonServiceFilterClearHint": {
     "description": "Accessibility hint on the currently-selected service row — tapping it clears the service filter."
   },
-  "salonPortfolioShowAll": "Show all photos",
-  "@salonPortfolioShowAll": {
-    "description": "Accessibility label for the trailing '+N' reveal tile appended to the salon portfolio photo rail on the \"About\" tab when the gallery exceeds the initially-rendered batch (kSalonPortfolioInitialCount); tapping it expands the rail to show the rest."
-  },
   "salonAboutEmpty": "No description added yet",
   "@salonAboutEmpty": {
     "description": "Empty state on the \"About\" tab when the salon has no description yet."
@@ -7190,6 +7181,33 @@
   "@portfolioPhotoAdded": {
     "description": "Phase 405 (9.10, D4) — success snack after a portfolio photo upload."
   },
+  "portfolioPhotosAdded": "Photos added: {count}",
+  "@portfolioPhotosAdded": {
+    "description": "Phase 613 — success snack after a multi-photo portfolio batch.",
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "portfolioPhotosAddFailed": "Couldn't add photos: {failed} of {total}",
+  "@portfolioPhotosAddFailed": {
+    "description": "Phase 613 — error snack when some photos of a portfolio batch failed.",
+    "placeholders": {
+      "failed": { "type": "int" },
+      "total": { "type": "int" }
+    }
+  },
+  "photoUploadPillProgress": "Uploading {current} of {total}…",
+  "@photoUploadPillProgress": {
+    "description": "Phase 617 (MED-49) — top pill text while a portfolio gallery batch uploads in the background.",
+    "placeholders": {
+      "current": { "type": "int" },
+      "total": { "type": "int" }
+    }
+  },
+  "photoUploadPillSemantics": "Uploading photos",
+  "@photoUploadPillSemantics": {
+    "description": "Phase 617 (D7) — screen-reader label of the background photo-upload pill; its value is the progress text."
+  },
   "portfolioPhotoDeleted": "Photo deleted",
   "@portfolioPhotoDeleted": {
     "description": "Phase 405 (9.10, D5) — success snack after a portfolio photo delete."
@@ -7820,5 +7838,83 @@
   "@scheduleOverrideMasterSubtitle": {
     "description": "M559 — add-hours editor subtitle on a salon master: whose schedule is edited.",
     "placeholders": {"masterName": {"type": "String", "example": "Олена Кравець"}}
-  }
+  },
+  "freeHoursTitle": "Free hours",
+  "@freeHoursTitle": {"description": "Phase 608 — page title of the free-hours share page and the headline on the shared picture."},
+  "freeHoursTomorrow": "Tomorrow",
+  "@freeHoursTomorrow": {"description": "Phase 608 — quick day chip and day header on the free-hours card. («Сьогодні» reuses relativeDateToday.)"},
+  "freeHoursEntrySemantic": "Share free hours",
+  "@freeHoursEntrySemantic": {"description": "Phase 608 — screen-reader label of the share icon in the top bar of the master's schedule."},
+  "freeHoursExplainer": "Share your free hours on Instagram or Telegram — clients book through your link.",
+  "@freeHoursExplainer": {"description": "Phase 608 — one-sentence explainer under the title of the free-hours page."},
+  "freeHoursOtherDay": "Another day",
+  "@freeHoursOtherDay": {"description": "Phase 608 — pinned button that opens the day calendar sheet."},
+  "freeHoursShare": "Share",
+  "@freeHoursShare": {"description": "Phase 608 — primary button that opens the system share sheet with the picture."},
+  "freeHoursRestoreAll": "Restore all",
+  "@freeHoursRestoreAll": {"description": "Phase 608 — link under the card that puts every removed time back."},
+  "freeHoursPickDayHint": "Pick a day below",
+  "@freeHoursPickDayHint": {"description": "Phase 608 — placeholder on the card while no day is picked."},
+  "freeHoursSheetTitle": "Pick days",
+  "@freeHoursSheetTitle": {"description": "Phase 608 — title of the day calendar sheet."},
+  "freeHoursMaxDaysHint": "At most 3 days on one picture",
+  "@freeHoursMaxDaysHint": {"description": "Phase 608 — hint in the calendar sheet and snackbar once three days are picked."},
+  "freeHoursUpToDaysHint": "Up to 3 days on one picture",
+  "@freeHoursUpToDaysHint": {"description": "Phase 608 — hint in the calendar sheet while fewer than three days are picked."},
+  "freeHoursDone": "Done",
+  "@freeHoursDone": {"description": "Phase 608 — confirm button of the calendar sheet."},
+  "freeHoursMore": "+ {count} more",
+  "@freeHoursMore": {"description": "Phase 608 — last chip of a crowded day on the card; {count} is how many times are not drawn.", "placeholders": {"count": {"type": "int", "example": "5"}}},
+  "freeHoursRemoveTime": "Remove {time}",
+  "@freeHoursRemoveTime": {"description": "Phase 608 — screen-reader label of the × on a time of the card.", "placeholders": {"time": {"type": "String", "example": "14:30"}}},
+  "freeHoursDayOff": "Day off",
+  "@freeHoursDayOff": {"description": "Phase 608 — reason under a day chip that cannot be picked."},
+  "freeHoursNoFree": "No free hours",
+  "@freeHoursNoFree": {"description": "Phase 608 — reason under a fully booked day chip."},
+  "freeHoursDayEnded": "Working day is over",
+  "@freeHoursDayEnded": {"description": "Phase 608 — reason under today's chip after the last working hour."},
+  "freeHoursDayChipSemantics": "{day}, {reason}",
+  "@freeHoursDayChipSemantics": {"description": "Phase 608 — screen-reader label of a day chip that cannot be picked.", "placeholders": {"day": {"type": "String", "example": "Завтра"}, "reason": {"type": "String", "example": "Вихідний"}}},
+  "freeHoursCaption": "Free hours: {dates}. Book online: {url}",
+  "@freeHoursCaption": {"description": "Phase 608 — text sent with the picture and copied to the clipboard; {dates} is the card's dates line, {url} the master's booking link, or the plain salon link for a salon master (phase 610).", "placeholders": {"dates": {"type": "String", "example": "12–15 листопада"}, "url": {"type": "String", "example": "https://beautica.app/book/anna?s=s"}}},
+  "freeHoursCaptionCopied": "The text with the link is copied — paste it into the caption",
+  "@freeHoursCaptionCopied": {"description": "Phase 608 — snackbar before the share sheet opens (Instagram drops shared text)."},
+  "freeHoursChanged": "Free hours changed — check the picture",
+  "@freeHoursChanged": {"description": "Phase 608 — snackbar when a time vanished while sharing; nothing is shared."},
+  "freeHoursShareFailed": "Could not share. Try again",
+  "@freeHoursShareFailed": {"description": "Phase 608 — snackbar when the share sheet could not be opened."},
+  "freeHoursLoadError": "Could not load free hours",
+  "@freeHoursLoadError": {"description": "Phase 608 — error state of the free-hours page (with the retry action)."},
+  "timeBlockChooserTitle": "What to add?",
+  "timeBlockChooserBooking": "Booking",
+  "timeBlockChooserNote": "Note",
+  "timeBlockSheetTitleNew": "New note",
+  "timeBlockSheetTitleEdit": "Note",
+  "timeBlockDescriptionLabel": "Description",
+  "timeBlockDescriptionHint": "For example, vacation",
+  "timeBlockDatesLabel": "Dates",
+  "timeBlockStartLabel": "Start",
+  "timeBlockEndLabel": "End",
+  "timeBlockStartTitle": "Note start",
+  "timeBlockEndTitle": "Note end",
+  "timeBlockDelete": "Delete",
+  "timeBlockDeleteTitle": "Delete the note?",
+  "timeBlockDeleteMessage": "The note disappears from the calendar and this time can be booked again.",
+  "timeBlockDeleteKeep": "Keep",
+  "timeBlockErrDescriptionRequired": "Add a description",
+  "timeBlockErrDescriptionTooLong": "The description can be at most 200 characters",
+  "timeBlockErrEndNotAfterStart": "The end must be after the start",
+  "timeBlockErrEndInPast": "The note end has already passed",
+  "timeBlockErrEndTooFar": "A note can end at most 730 days ahead",
+  "timeBlockConflictTitle": "There are bookings in this time",
+  "timeBlockConflictMessage": "The note was not saved and no booking changed. Move or cancel these bookings separately:",
+  "timeBlockConflictDismiss": "Got it",
+  "timeBlockBandSemantics": "Note: {description}, {start}–{end}",
+  "timeBlockConflictLine": "{when} · {who}",
+  "timeBlockErrDescriptionInvalid": "The description cannot contain control characters",
+  "timeBlockErrStartTooEarly": "The note start is too early",
+  "timeBlockLimitReached": "The note limit is reached. Delete old notes to add a new one",
+  "timeBlockTooManyRequests": "Too many changes in a row. Try again in a minute",
+  "timeBlockHintOwn": "Only you can see this note. Clients can't book you during this time.",
+  "timeBlockHintStaff": "Only the master and salon staff can see this note. Clients can't book this master during this time."
 }

@@ -75,21 +75,17 @@ import 'package:beautica_mobile/features/auth/domain/auth_session.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
 import 'package:beautica_mobile/features/booking_links/presentation/booking_links_provider.dart';
-import 'package:beautica_mobile/features/location/domain/resolved_locality.dart';
-import 'package:beautica_mobile/features/location/presentation/saved_settlement_label.dart';
 import 'package:beautica_mobile/features/location/state/resolved_locality_provider.dart';
 import 'package:beautica_mobile/features/master/domain/master.dart';
 import 'package:beautica_mobile/features/master/presentation/master_role_label.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/role_home.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
-import 'package:beautica_mobile/shared/formatters/address_lines.dart';
 import 'package:beautica_mobile/shared/utils/instagram_url.dart';
 import 'package:beautica_mobile/shared/utils/open_external_uri.dart';
 import 'package:beautica_mobile/shared/widgets/add_link.dart';
 import 'package:beautica_mobile/shared/widgets/contact_tile.dart';
 import 'package:beautica_mobile/shared/widgets/error_state.dart';
-import 'package:beautica_mobile/shared/widgets/expandable_note.dart';
 import 'package:beautica_mobile/shared/widgets/notification_bell_button.dart';
 import 'package:beautica_mobile/shared/widgets/portfolio_photo_viewer.dart';
 import 'package:beautica_mobile/shared/widgets/portfolio_rail.dart';
@@ -104,6 +100,7 @@ import '../domain/salon.dart';
 import '../domain/salon_service_catalog.dart';
 import '../domain/salon_staff_member.dart';
 import 'widgets/salon_cover_widgets.dart';
+import 'widgets/salon_hero_location.dart';
 import 'widgets/salon_master_card.dart';
 import 'widgets/salon_media_editors.dart';
 import 'widgets/salon_reviews_section.dart';
@@ -863,12 +860,6 @@ class _ManagementHeroCard extends ConsumerWidget {
 
   static const double _logoDiameter = 68;
 
-  /// Icon width (15) + the gap after it (`VelvetSpacing.xs + 1`) — the exact
-  /// horizontal offset the address row's `Icon` + `SizedBox` already produce
-  /// below, reused here so the location note lines up under the address
-  /// TEXT, not under its leading pin icon.
-  static const double _addressTextIndent = 15 + VelvetSpacing.xs + 1;
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
@@ -916,48 +907,11 @@ class _ManagementHeroCard extends ConsumerWidget {
     // rebuild once the provider resolves. A salon whose lookup never
     // resolves (or fails) still shows its street/building line (or the
     // legacy `address` fallback below) — never nothing, never an error.
-    final ResolvedLocality? resolved = ref
-        .watch(
-          resolvedLocalityProvider(
-            oblastId: salon.oblastId,
-            cityId: salon.cityId,
-            districtId: salon.districtId,
-          ),
-        )
-        .value;
-    final String? addressLine =
-        buildFullAddressLine(
-          // A phase-330 read's own settlement label wins (the taxonomy
-          // lookup resolves CITY-type settlements only — a village salon
-          // rendered no locality); the lookup stays for the district and a
-          // type-less read.
-          cityName:
-              savedSettlementShortLabel(l10n, salon.savedSettlement) ??
-              resolved?.city?.name,
-          districtName: resolved?.district?.name,
-          street: salon.street,
-          buildingNo: salon.buildingNo,
-        ) ??
-        // Last resort: a salon that predates Phase 10.6 (or was never
-        // re-saved since) has no taxonomy fields at all — only the legacy
-        // pre-composed `address` string is left. Mirrors the identical
-        // fallback `public_salon_profile_screen.dart`'s `_streetLine` uses,
-        // for the same reason (that field is frozen, not stale — it was
-        // never overwritten because the salon was never re-saved).
-        //
-        // mobile-security MEDIUM fix — this used to assign `salon.address`
-        // RAW, the same sanitizer bypass closed on `SalonHubCard` via
-        // `buildLegacyAddressLine` (see that builder's doc). Routing through
-        // it here closes the identical gap on this screen's hero card.
-        buildLegacyAddressLine(salon.address);
-    // Sanitization happens INSIDE `ExpandableNote` (must run on the exact
-    // same string the widget measures for overflow AND renders) — mirrors
-    // `public_master_profile_screen.dart`'s identical convention; not
-    // pre-sanitized here.
-    final String? noteText = (salon.locationNote?.trim().isNotEmpty ?? false)
-        ? salon.locationNote
-        : null;
-
+    // The shared location composition (city → district → street/building,
+    // legacy `address` fallback, note) lives in `salon_hero_location.dart`,
+    // promoted from here so the public salon profile renders it identically.
+    final String? addressLine = watchSalonHeroAddressLine(ref, l10n, salon);
+    final String? noteText = salonHeroNoteText(salon);
     return NeumorphicCard(
       key: const Key('salon-manage-hero-card'),
       color: const Color(0xFFEDE4D5),
@@ -1023,45 +977,18 @@ class _ManagementHeroCard extends ConsumerWidget {
                 ),
                 if (addressLine != null) ...<Widget>[
                   const SizedBox(height: 5),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      const Padding(
-                        padding: EdgeInsets.only(top: 1),
-                        child: Icon(
-                          Icons.location_on_outlined,
-                          size: 15,
-                          color: BrandColors.accentDeep,
-                        ),
-                      ),
-                      const SizedBox(width: VelvetSpacing.xs + 1),
-                      Expanded(
-                        child: Text(
-                          addressLine,
-                          key: const Key('salon-manage-address'),
-                          style: VelvetText.bookFeedbackSec13,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ],
+                  SalonHeroAddressRow(
+                    addressLine: addressLine,
+                    textKey: const Key('salon-manage-address'),
                   ),
                 ],
-                // Phase 21.14 — `locationNote` on its own row beneath the
-                // address, never folded into the address line itself
-                // (mirrors `public_salon_profile_screen.dart`'s identical
-                // separation). Gated independently of `addressLine != null`
-                // — a salon with a note but no resolvable address (or no
-                // address at all) must still show the note, not silently
-                // drop it.
+                // `locationNote` on its own row beneath the address (shared
+                // [SalonHeroLocationNote] — same widget the public profile uses).
                 if (noteText != null) ...<Widget>[
                   SizedBox(height: addressLine != null ? 2 : 5),
-                  Padding(
-                    padding: const EdgeInsets.only(left: _addressTextIndent),
-                    child: ExpandableNote(
-                      key: const Key('salon-manage-location-note'),
-                      text: noteText,
-                    ),
+                  SalonHeroLocationNote(
+                    noteKey: const Key('salon-manage-location-note'),
+                    text: noteText,
                   ),
                 ],
               ],
@@ -1112,6 +1039,9 @@ class _SalonManagePortfolioRailState
   /// Stored photos whose delete is in flight (optimistic hide, D5).
   final Set<String> _hidden = <String>{};
 
+  /// Phase 613 — a gallery pick + compress is running (no pending tile yet).
+  bool _picking = false;
+
   PortfolioOwner get _owner => _salonPortfolioOwner(widget.salonId);
 
   @override
@@ -1128,6 +1058,7 @@ class _SalonManagePortfolioRailState
         // Phase 407 (D3) — the read-only rail opens the viewer too.
         onPhotoTap: (int i) => showPortfolioPhotoViewer(
           context,
+          heroTagOf: PortfolioRail.heroTag,
           async.value ?? const <PortfolioPhoto>[],
           i,
         ),
@@ -1144,6 +1075,10 @@ class _SalonManagePortfolioRailState
       setHidden: (String id, {required bool hidden}) {
         if (!mounted) return;
         setState(() => hidden ? _hidden.add(id) : _hidden.remove(id));
+      },
+      setPicking: ({required bool picking}) {
+        if (!mounted) return;
+        setState(() => _picking = picking);
       },
       // Snacks outlive the rail (a tab switch mid-upload): the SCREEN keeps
       // the controller alive, so its context carries the result. No
@@ -1169,9 +1104,11 @@ class _SalonManagePortfolioRailState
       onRetryPending: actions.retry,
       onDiscardPending: actions.discard,
       showCount: true,
+      busy: _picking,
       // Phase 407 (D3/D5) — the viewer gets the list this rail SHOWS.
       onPhotoTap: (int i) => showPortfolioPhotoViewer(
         context,
+        heroTagOf: PortfolioRail.heroTag,
         shown.value ?? const <PortfolioPhoto>[],
         i,
       ),
@@ -1228,96 +1165,114 @@ class _AboutReadView extends StatelessWidget {
     // exact two-term behaviour — section hidden when both are empty.
     final bool showAddInstagram = canEdit && instagram == null;
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: VelvetSpacing.lg),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          if (description != null)
-            Text(
-              description,
-              key: const Key('salon-manage-about-text'),
-              style: VelvetText.bodyStrong(),
-            )
-          else if (canEdit)
-            // The muted «Опис салону поки не додано» placeholder was dead
-            // text on an editable screen — an empty state is an invitation to
-            // act, so the owner gets the action instead of the observation.
-            AddLink(
-              key: const Key('salon-manage-add-description'),
-              label: l10n.salonManageAddDescriptionLink,
-              onTap: onAddDescription,
-            )
-          else
-            Text(
-              l10n.salonAboutEmpty,
-              key: const Key('salon-manage-about-text'),
-              style: VelvetText.feedback(BrandColors.muted),
-            ),
-          // Phase 404 (9.9) — the SALON's real portfolio (locked rule: salon
-          // photos show only in salon contexts). Owner and bound admin alike.
-          // REUSE-FIRST — [PortfolioRail] (shared/widgets/portfolio_rail.dart);
-          // no «Всі фото» link (viewer = 407), no add tile yet (405).
-          const SizedBox(height: VelvetSpacing.xl),
-          _SalonManagePortfolioRail(
-            salonId: salon.id,
-            editable: canEditPortfolio,
+    // Phase 591 — the portfolio rail is FULL-BLEED, so this tab pads its OTHER
+    // sections itself (same gutter as before) and leaves the rail unpadded.
+    const EdgeInsets gutter = EdgeInsets.symmetric(
+      horizontal: VelvetSpacing.lg,
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Padding(
+          padding: gutter,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              if (description != null)
+                Text(
+                  description,
+                  key: const Key('salon-manage-about-text'),
+                  style: VelvetText.bodyStrong(),
+                )
+              else if (canEdit)
+                // The muted «Опис салону поки не додано» placeholder was dead
+                // text on an editable screen — an empty state is an invitation to
+                // act, so the owner gets the action instead of the observation.
+                AddLink(
+                  key: const Key('salon-manage-add-description'),
+                  label: l10n.salonManageAddDescriptionLink,
+                  onTap: onAddDescription,
+                )
+              else
+                Text(
+                  l10n.salonAboutEmpty,
+                  key: const Key('salon-manage-about-text'),
+                  style: VelvetText.feedback(BrandColors.muted),
+                ),
+            ],
           ),
-          if (phone != null ||
-              instagram != null ||
-              showAddInstagram) ...<Widget>[
-            const SizedBox(height: VelvetSpacing.xl),
-            Padding(
-              padding: const EdgeInsets.only(left: 4, bottom: VelvetSpacing.xs),
-              child: Text(
-                l10n.masterContactsLabel,
-                style: VelvetText.sectionLabel(),
-              ),
+        ),
+        // Phase 404 (9.9) — the SALON's real portfolio (locked rule: salon
+        // photos show only in salon contexts). Owner and bound admin alike.
+        // REUSE-FIRST — [PortfolioRail] (shared/widgets/portfolio_rail.dart);
+        // no «Всі фото» link (viewer = 407), no add tile yet (405).
+        const SizedBox(height: VelvetSpacing.xl),
+        _SalonManagePortfolioRail(
+          salonId: salon.id,
+          editable: canEditPortfolio,
+        ),
+        if (phone != null || instagram != null || showAddInstagram)
+          Padding(
+            padding: gutter,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                const SizedBox(height: VelvetSpacing.xl),
+                Padding(
+                  padding: const EdgeInsets.only(
+                    left: 4,
+                    bottom: VelvetSpacing.xs,
+                  ),
+                  child: Text(
+                    l10n.masterContactsLabel,
+                    style: VelvetText.sectionLabel(),
+                  ),
+                ),
+                if (phone != null)
+                  ContactTile(
+                    key: const Key('salon-manage-contact-phone'),
+                    icon: Icons.phone_outlined,
+                    value: phone,
+                    semanticLabel: l10n.phoneLabel,
+                    // Dialing out is not in this phase's Implementation Steps —
+                    // editing (not calling) is the affordance this tab offers.
+                    onTap: () {},
+                  ),
+                if (phone != null && (instagram != null || showAddInstagram))
+                  const SizedBox(height: VelvetSpacing.sm + 2),
+                if (instagram != null)
+                  ContactTile(
+                    key: const Key('salon-manage-contact-instagram'),
+                    icon: Icons.alternate_email,
+                    label: l10n.masterInstagramLabel,
+                    value: instagram,
+                    semanticLabel: l10n.masterInstagramLabel,
+                    onTap: () => _openInstagram(context, instagram),
+                  )
+                else if (showAddInstagram)
+                  // Renders as the SAME ContactTile row shape the populated
+                  // Instagram value uses (glyph well + «Instagram» caption +
+                  // chevron) so the empty state reads as "this field, unset"
+                  // rather than a disconnected inline link. `valueIsPlaceholder`
+                  // swaps the value slot to the link-weight mocha style so
+                  // «Додати посилання» still reads as an invitation, not as a
+                  // real handle.
+                  ContactTile(
+                    key: const Key('salon-manage-add-instagram'),
+                    icon: Icons.alternate_email,
+                    label: l10n.masterInstagramLabel,
+                    value: l10n.salonManageAddInstagramLink,
+                    valueIsPlaceholder: true,
+                    // Distinct from the populated tile's semantic label — a
+                    // screen-reader user must hear that this ADDS a link, not
+                    // that it opens an existing Instagram.
+                    semanticLabel: l10n.salonManageAddInstagramLink,
+                    onTap: onAddInstagram,
+                  ),
+              ],
             ),
-            if (phone != null)
-              ContactTile(
-                key: const Key('salon-manage-contact-phone'),
-                icon: Icons.phone_outlined,
-                value: phone,
-                semanticLabel: l10n.phoneLabel,
-                // Dialing out is not in this phase's Implementation Steps —
-                // editing (not calling) is the affordance this tab offers.
-                onTap: () {},
-              ),
-            if (phone != null && (instagram != null || showAddInstagram))
-              const SizedBox(height: VelvetSpacing.sm + 2),
-            if (instagram != null)
-              ContactTile(
-                key: const Key('salon-manage-contact-instagram'),
-                icon: Icons.alternate_email,
-                label: l10n.masterInstagramLabel,
-                value: instagram,
-                semanticLabel: l10n.masterInstagramLabel,
-                onTap: () => _openInstagram(context, instagram),
-              )
-            else if (showAddInstagram)
-              // Renders as the SAME ContactTile row shape the populated
-              // Instagram value uses (glyph well + «Instagram» caption +
-              // chevron) so the empty state reads as "this field, unset"
-              // rather than a disconnected inline link. `valueIsPlaceholder`
-              // swaps the value slot to the link-weight mocha style so
-              // «Додати посилання» still reads as an invitation, not as a
-              // real handle.
-              ContactTile(
-                key: const Key('salon-manage-add-instagram'),
-                icon: Icons.alternate_email,
-                label: l10n.masterInstagramLabel,
-                value: l10n.salonManageAddInstagramLink,
-                valueIsPlaceholder: true,
-                // Distinct from the populated tile's semantic label — a
-                // screen-reader user must hear that this ADDS a link, not
-                // that it opens an existing Instagram.
-                semanticLabel: l10n.salonManageAddInstagramLink,
-                onTap: onAddInstagram,
-              ),
-          ],
-        ],
-      ),
+          ),
+      ],
     );
   }
 

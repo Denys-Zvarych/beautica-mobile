@@ -45,6 +45,7 @@ import 'package:beautica_mobile/core/errors/failure_retry_policy.dart';
 import 'package:beautica_mobile/core/media/portfolio/portfolio_notifier.dart';
 import 'package:beautica_mobile/features/salon/application/salon_management_profile_notifier.dart';
 
+import 'no_free_hours_entry.dart';
 import 'no_pending_booking_actions.dart';
 import 'no_reported_targets.dart';
 import 'no_unread_notifications.dart';
@@ -63,7 +64,9 @@ ProviderContainer makeTestContainer({
     overrides: withDefaultNoPendingActions(
       withDefaultNoPortfolioCacheTtl(
         withDefaultNoSalonProfileCacheWindow(
-          withDefaultNoReportedTargets(withDefaultNoUnread(overrides)),
+          withDefaultNoFreeHoursEntry(
+            withDefaultNoReportedTargets(withDefaultNoUnread(overrides)),
+          ),
         ),
       ),
     ).cast<Override>(),

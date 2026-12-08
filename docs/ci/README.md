@@ -28,12 +28,14 @@ points here with `# why: docs/ci/<topic>.md#<anchor>`.
 | `unit` | Unit tests (shard N) | plan | full, or selective with units | [unit](#job-unit) |
 | `tz-sweeps` | TZ sweep (zone) | plan | full, or selective with tz files | [tz-sweeps.md](tz-sweeps.md#job-tz-sweeps) |
 | `goldens` | Golden regression tests | plan | full, or selective with goldens | [goldens](#goldens-step) |
-| `apk` | Build APKs (variant) | plan, gates-fast | full, or a native-surface PR; draft PR = release leg only | [apk](#job-apk), [apk-pr-release-only](#apk-pr-release-only) |
+| `apk` | Build APKs (variant) | plan | full, or a native-surface PR; draft PR = release leg only | [apk](#job-apk), [apk-pr-release-only](#apk-pr-release-only) |
 | `coverage` | Coverage (merge shards) | plan, unit | whole-suite runs; non-blocking | [coverage](#job-coverage) |
 | `test` | Test & Build (aggregate) | unit, tz-sweeps, goldens, apk | always (bootstrap bridge) | [test](#job-test-aggregate) |
 | `tests-ran` | Tests actually ran | plan, unit, tz-sweeps, goldens | plan ok, mode != none | [tests-ran](#job-tests-ran) |
 | `integration` | Integration entry + selected flows (emulator) | plan | full (entry only), or selected flows | [emulator-integration.md](emulator-integration.md#job-integration) |
 | `integration-shard` | Integration shard K/8 (emulator) | plan, integration | entry = parts (full suite); `deferred` skips; shards balanced by measured seconds when `it_timings.json` exists, else by `testWidgets` count; each attempt keeps its filtered events in `it-diag-shard-K` (`IT_EVENTS_KEEP`) for the [refresh](emulator-integration.md#integration-shards-timings-refresh); bound rule per [D6](emulator-integration.md#integration-shards) | [emulator-integration.md](emulator-integration.md#integration-shards), [it-fanout](#it-fanout) |
+| `integration-host` | Integration tests (host, fake clock, shard K/2) | plan, integration | entry = parts; a `ci-gate` need: gate.sh demands `success` by default (`host_tier=required`, 603 WP10); only the opt-out `CI_HOST_TIER=shadow` ignores it and sets `continue-on-error` | [host-tier](#host-tier) |
+| `parity-check` | Parity ledger (host vs emulator) | plan, integration, integration-shard, integration-host | both tiers ran; a report only: always `continue-on-error`, a mismatch is a `::warning::` + job summary (exit 0), never a `ci-gate` need and never listed by `dev-red-report` | [parity-check](#parity-check) |
 | `integration-verify` | Integration tests (emulator) | plan, integration, integration-shard | integration ran | [emulator-integration.md](emulator-integration.md#integration-verdict) |
 | `integration-profile` | Integration profile drive (emulator) | none | dispatch, or `run-patrol` | [emulator-integration.md](emulator-integration.md#job-integration-profile) |
 | `patrol` | Patrol native E2E (emulator) (API N) | plan | dispatch, `run-patrol`, native PR | [patrol.md](patrol.md#job-patrol) |
@@ -63,7 +65,7 @@ points here with `# why: docs/ci/<topic>.md#<anchor>`.
 
 - A comment in `pr-validate.yml` is at most 3 lines: what / why, then
   `# why: docs/ci/<topic>.md#<anchor>`.
-- `workflow_wiring_test.dart` fails on any run of more than 4 consecutive comment lines.
+- `workflow_wiring_hygiene_test.dart` fails on any run of more than 4 consecutive comment lines.
 - Longer narratives, incident notes and measurements go in this folder, verbatim, under a stable
   `<a id="…"></a>` anchor. Renaming an anchor means updating every pointer to it.
 - Do not edit the `run:` bodies of the pre-400-pinned steps (unit `Test`, goldens, DST, Tokyo,
@@ -93,7 +95,7 @@ Phase 396 — NO `schedule:` here, deliberately. A `schedule` event always runs
 the workflow file from the DEFAULT branch (main) while the nightly then
 tested dev's code; the resulting workflow/code skew broke the patrol job for
 four nights running. The nightly is now `.github/workflows/nightly.yml`,
-which dispatches THIS workflow on `main` (retargeted from `dev` 2026-11-16)
+which dispatches THIS workflow on `main` and, since 603 WP8, `dev` (main only from 2026-11-16)
 so workflow and code come from the same branch, then waits for the dispatched
 run (found by its `dispatch:nightly:<token>` run title) and fails when it
 fails. Guarded by scripts/forbid_schedule_in_pr_validate.sh.
@@ -101,6 +103,47 @@ fails. Guarded by scripts/forbid_schedule_in_pr_validate.sh.
 pull_request types (phase 566): `opened, synchronize, reopened, labeled,
 ready_for_review`. `ready_for_review` is the event that fans a draft's head
 out to the full integration suite ([it-fanout](#it-fanout)).
+
+<a id="dev-red-report"></a>
+
+### Red `dev` safety net (phase 603 WP8)
+
+Pushes to `dev` and both nightlies run FULL; PRs may be lighter, so these are what catches a miss.
+
+  * `nightly.yml` dispatches pr-validate on `dev` AND `main` (matrix over the ref), waits for each run,
+    and fails when either is red. A `report` job (the only holder of `issues: write` there) then runs
+    `scripts/ci/report_dev_red.sh` with each run's verdict.
+  * Job `dev-red-report` (pr-validate, push to `dev` only, after `ci-gate`, never one of its needs) does
+    the same for the push run. Red: ONE issue per branch, opened or updated in place, titled
+    `dev red @ <sha7> — PR #N`, labelled `ci-dev-red` (`ci-main-red` for main; `ci-parity` when the
+    `Parity ledger` job failed), with a comment on PR #N (the PR that merged the commit; none = no comment).
+    Green: the next run on the branch comments on the open issue and closes it. A cancelled run changes nothing.
+  * Promotion block: step `Block promotion while dev is red` in `ci-gate` fails a dev -> main PR while any
+    `ci-dev-red` issue is open (an unreadable issue list is red). `ci-main-red` never blocks.
+  * Runbook: fix forward or revert on `dev` the same day; the next green push to `dev` closes the issue, then
+    re-run the promotion PR's `ci-gate`.
+  * Proof: `bash scripts/test/report_dev_red_test.sh` (stubbed `gh`) and the 603 WP8 pins in
+    `tool/ci/affected_tests/test/workflow_wiring_603_safety_net_test.dart`.
+
+<a id="patrol-tiering"></a>
+
+### Patrol tiering (phase 603 WP9 / 599)
+
+`plan` emits `patrol_matrix` (JSON include list); the `patrol` job runs `matrix.include: fromJSON(...)`.
+
+| Event | `patrol_matrix` |
+|---|---|
+| PR, `native=true`, no `run-patrol` label | API 34 only |
+| PR with the `run-patrol` label | 34 + 36 |
+| Promotion PR `dev` -> `main` | 34 + 36 |
+| Push to `dev`, `workflow_dispatch` (nightly on `dev` and `main`) | 34 + 36 |
+| PR not native and no label; push to any other branch | `[]` (job skipped) |
+
+  * Fail closed: an unset label input (unreadable), an unrecognised event or an empty `patrol_matrix`
+    output yields 34 + 36 (the job carries the same fallback literal).
+  * `ci-gate`: a skipped `patrol` is green (only `failure` / `cancelled` are red), so an API 34-only PR
+    and a no-leg PR pass. A red leg on `dev` fails `ci-gate`, which `dev-red-report` turns into the issue.
+  * Proof: the 603 WP9 block in `scripts/test/plan_sh_test.sh` and the WP9 pins in `workflow_wiring_603_patrol_test.dart`.
 
 <a id="concurrency"></a>
 
@@ -170,13 +213,27 @@ from `trusted/` = the BASE commit, against the PR tree in `pr/`.
 with CODEOWNERS / required review on .github/**.)
 For push / workflow_dispatch both checkouts are the same trusted ref.
 
+<a id="plan-diff-base"></a>
+
+### plan diff base (phase 593)
+
+On `pull_request` the tree under test is GitHub's merge commit `M`. The plan, the guard and the
+selector diff `M^1..M` (`M^1` = the CURRENT base tip), emitted as `base` by the `tree` step. They do
+NOT use `github.event.pull_request.base.sha`: it stays at the fork point after the base moves, so the
+base's later commits (e.g. `tool/ci/**`) were charged to the PR and forced FULL (PR #224).
+Fail closed: `base` is empty unless `M` has exactly 2 parents and parent 2 == `pull_request.head.sha`
+(plus 40-hex validation). Empty => planner `full` + native, guard `full`; there is deliberately no
+`|| base.sha` fallback. `trusted/` still checks out `base.sha` (open question Q1, phase 593).
+The selector's `--base-ref` is the plan's `base` output, i.e. the same `M^1`. Push is unchanged
+(`EVENT_BEFORE`).
+
 <a id="plan-guard"></a>
 
 ### plan guard: `tool/ci/ci_paths_guard.sh` (phase 402 D14)
 
 Independent of the planner/selector (which a PR could try to subvert):
 plain workflow shell, base-owned diff. Any change to CI machinery forces
-FULL regardless of what the planner decided.
+FULL regardless of what the planner decided. Diff base: see [plan diff base](#plan-diff-base).
 
 Phase 402 D14 moved the step body into `tool/ci/ci_paths_guard.sh`. The step keeps its name and
 `id: guard`. Like the planner and the selector in the same job, the guard is **base-owned**: the
@@ -221,7 +278,7 @@ under-select) with a ::warning::. In SELECTIVE (and none) mode the
 expression is false: a failed Dart setup stays a hard failure, because a
 selector that cannot run must never be papered over there. `guard` only
 exists on pull_request; elsewhere its output is empty and the plan's own
-mode decides. Both expressions are pinned in workflow_wiring_test.dart.
+mode decides. Both expressions are pinned in workflow_wiring_core_test.dart.
 
 <a id="plan-selector-pubget"></a>
 
@@ -296,7 +353,7 @@ pass nothing, so their key is unchanged. This cache is never in `plan` or `selec
 ### selector-tests (phase 400 L1, audit F6)
 
 Selector tests (phase 400 audit L1): `dart test` for the affected-test
-selector package, including the D8 wiring pins in workflow_wiring_test.dart
+selector package, including the D8 wiring pins in workflow_wiring_core_test.dart
 (no actions/cache in `plan`, exact selector-step conditions). Own job, off
 the `plan` critical path (needs nothing), so a red here never delays the
 selection. Runs on EVERY non-noop event like `gates` (no path gate:
@@ -333,7 +390,7 @@ is RED: the parity test fails on CI instead of skipping.
 Test & build, split (phase 402 D1; was the single `test` job): `unit`,
 `tz-sweeps`, `goldens` and `apk` run in parallel, each `needs: plan`
 (run_all / the selection / `native`), each with the shared flutter-setup.
-`apk` also needs `gates-fast`, an ordering-only dependency (audit cycle 2 N2).
+`apk` needs `plan` only (the audit cycle 2 N2 `gates-fast` ordering edge was dropped, see [apk-needs-gates-fast](#apk-needs-gates-fast)).
 mode=none (docs-only) skips all but `apk`, which a native-surface PR still
 needs (phase 400 D4/D5).
 
@@ -395,15 +452,12 @@ events only: the debug leg never touches them.
 
 <a id="apk-needs-gates-fast"></a>
 
-### apk: ordering dependency on gates-fast (audit cycle 2 N2)
+### apk: no gates-fast edge (audit cycle 2 N2, dropped in PR #226 audit 2)
 
-Audit cycle 2 N2: `gates-fast` (checkout + greps, ~1 min) is a cheap
-ordering dependency. ~16 jobs start at once and the account caps
-concurrent runners at 20, so without it the off-critical-path APK legs
-compete with the unit shards for the first runners; with it they are
-claimed only after the unit shards (which need `plan`, ~2 min) are
-already running. `apk` stays required by ci-gate (gate.sh), and a failed
-gates-fast skips it, which is RED through gates-fast anyway.
+Audit cycle 2 N2 made `apk` wait for `gates-fast` (~1 min) so the off-critical-path APK legs would not take
+the first runners from the unit shards. That edge delayed the release APK for no gain, so `apk` now has
+`needs: [plan]` and starts with the other lanes. `apk` stays required by ci-gate (gate.sh). The anchor name is
+kept because the YAML `# why:` pointer references it.
 
 <a id="apk-environment"></a>
 
@@ -428,7 +482,7 @@ happens only on push (dev/main) and workflow_dispatch. The keystore is
 decoded to `$RUNNER_TEMP/beautica-release.jks` (mode 600, never the
 workspace) and removed by the `if: always()` "Remove release keystore" step,
 so a persistent self-hosted runner never keeps it (mirrors `release-aab.yml`).
-Test: `workflow_wiring_test.dart` — every base64 decode in pr-validate writes
+Test: `workflow_wiring_566_test.dart` — every base64 decode in pr-validate writes
 under `$RUNNER_TEMP` and has a later `always()` `rm -f`.
 
 <a id="apk-build-debug"></a>
@@ -603,7 +657,8 @@ would otherwise leave a green PR: the gate turns that red. `skipped` jobs
 (patrol off, selective jobs with an empty list) are NOT failures, EXCEPT
 when EXPECT_TESTS=true: then `tests-ran`, `gates-fast` and `gates` must be
 success and, in a FULL run, so must unit / tz-sweeps / goldens / apk (phase
-402). `coverage` is non-blocking (audit F2): a failed one is a warning. The
+402). `coverage` is non-blocking (audit F2) and, since PR #226 audit 3, no longer a `ci-gate` need at all
+(its tail time delayed the verdict; it is still a visible job, and gate.sh warns if a failed one is present). The
 `test` aggregator exists only for an old base gate.sh and is not consulted
 by the new one. Phase 566 L7: `selector-tests` is ALWAYS required (its fast
 leg runs on every event; `selector_needed` only trims the e2e leg from its
@@ -642,6 +697,32 @@ This is fail-closed: "Verify the shard passed on some attempt" reads
 `steps.*.outcome` only and exits 1 unless some attempt's outcome is `success`.
 
 <a id="phase-566"></a>
+
+### Gradle Maven Central mirror (429 hardening)
+
+`Build APKs (release)` kept failing with `429 Too Many Requests` from
+`repo.maven.apache.org` (e.g. `groovy:3.0.22` in `:add_2_calendar` lintVital). A 429 is
+a hard error: Gradle never falls through to the next repository, and the 6-attempt
+network retry does not help. The composite `.github/actions/gradle-network-retry`
+(already the first Gradle-related step of apk / integration / integration-shard /
+integration-profile / patrol) therefore also writes
+`~/.gradle/init.d/maven-central-mirror.init.gradle`, which puts Google's Maven Central
+mirror `https://maven-central.storage-download.googleapis.com/maven2/` ahead of Maven
+Central in every repository list: settings `pluginManagement` (moved to index 0),
+settings `dependencyResolutionManagement`, and every project's `buildscript` and
+`repositories` (init scripts run first, so the mirror precedes `google()` /
+`mavenCentral()`). `google()` is untouched. The mirror carries a content filter,
+`excludeGroupByRegex('androidx(\\..*)?|com\\.android(\\..*)?|com\\.google\\.android(\\..*)?|com\\.google\\.firebase(\\..*)?|com\\.google\\.gms(\\..*)?|com\\.google\\.testing\\.platform(\\..*)?|io\\.flutter(\\..*)?')`
+(bare and dotted groups), so only groups served by Google's repository (dl.google.com, derived
+from the resolved graph's `--info` log) skip it and resolve from `google()` exactly as before.
+It deliberately does NOT exclude all of `com.google`: guava, protobuf, `com.google.errorprone`
+etc. exist only on Maven Central and must use the mirror (the first 429 seen was
+`error_prone_annotations`). CI only: `android/` build files are unchanged,
+local builds never see it. Traps handled in the script: Flutter's included
+`flutter_tools/gradle` build is `FAIL_ON_PROJECT_REPOS` (mirror goes through the
+settings repositories only), and a settings file with no plugin repositories keeps its
+Plugin Portal fallback. Pinned by `workflow_wiring_gradle_retry_test.dart` (incl. the
+exclude filter naming `androidx`, `com.android`, `com.google.android`, `com.google.firebase`, `com.google.gms`, `io.flutter`, and having no bare `com\.google(` catch-all).
 
 ## Phase 566: CI-minutes levers (on top of the planner)
 
@@ -692,7 +773,7 @@ draft run (red) can never be mirrored green.
 Safety model: every non-draft PR head fans out before merge (drafts cannot
 merge; `gh pr ready` fires `ready_for_review` on the same head); push runs the
 selector on the merge diff; the promotion PR fans out over the accumulated dev
-diff; the main nightly stays full. No dev nightly (owner OD-2).
+diff; the nightly stays full on `main` and, since 603 WP8, on `dev` (supersedes OD-2).
 
 <a id="selector-needed"></a>
 
@@ -710,7 +791,7 @@ unreadable), on a promotion PR, when `ci_paths_guard.sh` forces full (incl. its
 bootstrap branch), and when the selector itself returns FULL (incl. a selector
 failure, D7). `gate.sh` always requires `selector-tests` = success; the single
 job result covers every leg the matrix scheduled. TC-9 in
-`workflow_wiring_test.dart` fails if the fast leg becomes conditional or if an
+`workflow_wiring_566_test.dart` fails if the fast leg becomes conditional or if an
 e2e-leg file (or anything it imports) reads a repo path outside `.github/**` +
 `tool/ci/**`.
 
@@ -748,7 +829,7 @@ Every expression is fork-guarded (Q9, security HIGH):
 PR always lands on GitHub-hosted runners. The guard keys on `pull_request`
 only, so a `pull_request_target` workflow (`promotion-source.yml`) must use
 literal GitHub-hosted labels, never a variable (pinned in
-`workflow_wiring_test.dart`).
+`workflow_wiring_566_test.dart`).
 
 <a id="promotion-full"></a>
 
@@ -792,3 +873,122 @@ resolves `selective`, narrowed to the `lib/` seeds; plus its guard script it is
 
 `forbid_host_local_instant_anchor.sh` deliberately has NO allow-list (its
 "NO LEGACY BASELINE" block): never create `scripts/.host_local_instant_allow`.
+
+<a id="host-tier"></a>
+
+### Host tier (phase 603 WP6, shadow)
+
+Job `integration-host`: 2 matrix shards (defined once as `matrix.shards`; the parity-check `--host-shards` literal is pinned equal by `workflow_wiring_603_host_tier_test.dart`, because Actions cannot feed a matrix or a job name from `env`) of the FULL suite minus `tool/ci/host_exclude_flows.txt`, on the
+fake-clock binding (`--dart-define=E2E_BINDING=fake`), plain `flutter test` (no `-d`, no emulator).
+`gen_integration_entry.dart --shard K/N --binding fake --exclude <list>` writes
+`test_host/host_shard_K_test.dart` (git-ignored; outside `integration_test/` because
+`flutter test integration_test/...` force-inits the live binding). The aggregator fails closed when the
+binding is an `IntegrationTestWidgetsFlutterBinding`.
+
+`tool/ci/run_host_flow.sh` runs it under coreutils `timeout` (`HOST_SHARD_TIMEOUT`, 900 s) and writes
+`verdict.json` through `tool/ci/host_verdict.sh`: one `{file, verdict, cases, detail}` per flow. A
+fake-clock hang fails the hung test (watchdog, 60 s of wall time) and ends the process: that file is
+`fail (hang)`, every later file `fail (not run)`. A hang is never a skip and never a stuck job.
+
+Local repro of one flow: `bash tool/ci/run_host_flow.sh <flow_file_test.dart>`.
+
+Shadow (the opt-out `CI_HOST_TIER=shadow`, or an unknown value) means: `continue-on-error: needs.plan.outputs.host_tier == 'shadow'` and `gate.sh` ignores the job,
+so a red shard changes neither the gate nor the run conclusion (the job is in `ci-gate`'s `needs` since
+WP10, but its verdict counts only when `host_tier=required`, the default). The emulator suite runs exactly as before.
+A flow that fails or hangs under the fake clock (or needs a device) is listed in `host_exclude_flows.txt`
+with a `# why:` line; it keeps running on the emulator.
+
+<a id="emulator-scope"></a>
+
+### Emulator scope (phase 603 WP10, the flip)
+
+`plan.sh` output `emu_scope` (`full` | `narrow`; `skip` is never emitted since PR #226 audit 14, the shard job has no `skip` condition; gate.sh still rejects a stray `skip` outside a required-tier PR into `dev`) decides what the 8-shard `integration-shard` run
+executes. It is **`narrow` only** for a `pull_request` into `dev` (not a promotion) with
+`vars.CI_HOST_TIER` unset, empty or `required` (ON by default since 2026-12-05; `shadow` or any unknown value gives `full`), readable labels, a computed diff, and no `.github/**` /
+`tool/ci/**` change, and no change under `integration_test/support/**`, `test/helpers/**` or
+`scripts/forbid_direct_it_binding.sh` (the test harness: audit 8), and no changed non-`_test.dart` Dart file anywhere under `test/**` or `integration_test/**` (a helper a flow imports, e.g. `test/features/*/support/fake_*.dart`: audit 17). It is **never narrow** when the diff touches a path the trusted `ci_paths_guard.sh` `is_forced` lists (`pubspec.lock`, `dart_test.yaml`, `build.yaml`, `analysis_options.yaml`, `test/flutter_test_config.dart`, `test/ci/*`, `test_driver/*`, `android/gradle/wrapper/*`, `android/gradle.properties`, top-level `scripts/*`; a version-only `pubspec.yaml` bump is exempt), or when `native=true` or `device=true` (those always get the full emulator scope). Everything else is `full`: shadow (`CI_HOST_TIER=shadow` or an unknown value), promotion, push to `dev` / `main`,
+dispatch / nightly, other bases, merge-base failure, unreadable label input, unreadable or empty flow lists.
+
+| `emu_scope` | When | Emulator shards run |
+|---|---|---|
+| `narrow` | eligible PR (incl. `device=false` and `native=false`) | ONLY `device_smoke_flows.txt` + `host_exclude_flows.txt` + the PR's own changed flows (`gen_integration_entry.dart --shard K/8 --include <smoke> --include <exclude> [--include <emu_extra_flows>]`) |
+| `full` | all other cases; an empty value (old base planner) counts as `full` | the whole suite, as before |
+
+Decisions: the shard count stays 8 (the 603 estimate assumes it; the smoke list has >= 8 flows); the
+`full-ci` label does not widen the emulator lane (the host tier already runs every non-excluded flow);
+`parity-check` is skipped on `narrow` (no emulator rows to join).
+
+`emu_extra_flows` (plan output, `narrow` only, empty otherwise): comma-joined basenames of the PR's added or changed `integration_test/<name>_test.dart` files (new name of a rename, never a deletion), read from the trusted merge-base diff and regex-validated twice (`plan.sh`, then the shard step). They join the narrow emulator run, so a flow edited to no-op under the fake binding still meets the real binding. `scripts/forbid_direct_it_binding.sh` additionally rejects `E2E_BINDING` / `fromEnvironment` / `hasEnvironment` / `Platform.is*` / `Platform.environment` / `runtimeType` / `is *Binding` in top-level flow files (comments and `integration_test/support/**` exempt; audit 17).
+
+`integration_test/all_tests.dart`, `all_tests_part1.dart` and `all_tests_part2.dart` (the three flow index files; round 4, PR #227): each is not a harness input when its status is `M` and the trusted base..head `git diff -U0` of that file holds ONLY added / removed blank lines, `//` comment lines, `import '<name>_test.dart' as <id>;` lines (incl. the wrapped `import '...'` + `as <id>;` form) and `group('<name>', <id>.main);` lines, so adding or removing a flow no longer forces `full`. Any other changed line, an empty diff, a rename / add / delete, or a failed git diff keeps it a harness input (fails closed to `full`). The flows named by ADDED import lines join `emu_extra_flows`. A REMOVED flow import is exempt only when that flow file is deleted (status `D`) in the same PR; a removed import whose file still exists forces `full`, and so does any ADDED `//` line containing `_test.dart` or `.main` (a commented-out import / registration). Why: CI builds its shards from the `^import` lines of `all_tests.dart` (`gen_integration_entry.dart`), NOT from the `group()` lines, so a commented-out import silently drops the flow from every CI tier. `test/integration_aggregator_meta_test.dart` strips comments before its substring checks and asserts the on-disk flow set equals what the generator's `partFlows` parses from the three index files.
+
+More than 15 distinct `emu_extra_flows` -> `plan.sh` sets `emu_scope=full` (15 stays `narrow`): past that a narrow run saves nothing.
+
+`lib/routing/**` counts as native (so `device=true` and `emu_scope=full`) on purpose, kept broad as the safer choice (user decision 2026-12-05).
+
+| `CI_HOST_TIER` | `host_tier` | `emu_scope` (PR to dev) | Host job |
+|---|---|---|---|
+| unset / empty / `required` | `required` | `narrow` | blocks (`ci-gate`) |
+| `shadow` | `shadow` | `full` | non-blocking |
+| anything else | `shadow` + `::warning::` naming the value | `full` | non-blocking |
+
+`gate.sh` (base-owned): with `host_tier=required` and entry `parts`, `integration-host` must be `success`
+(skipped / missing is RED); `emu_scope` `narrow` / `skip` is RED anywhere but a required-tier PR into `dev`;
+a promotion PR must be `full`. Pins: `workflow_wiring_603_host_tier_test.dart` group `603 WP10`,
+`scripts/test/plan_sh_test.sh`.
+
+<a id="parity-check"></a>
+
+### Parity check (phase 603 WP6)
+
+Job `parity-check` joins, per flow file, the host verdict with the emulator verdict of the SAME run
+(`tool/ci/parity_ledger.sh`: `match`, `excluded`, `emulator-infra`, `mismatch:<reason>`) and uploads
+`parity-ledger`. It is a **report only** everywhere (also on `dev` pushes): a mismatch prints a `::warning::` and the job summary, exits 0, and `report_dev_red.sh` never lists the job as a failing job. On a **push to `dev` only**, job `parity-report` (not a `ci-gate` need) runs `report_dev_red.sh` with `REPORT_KIND=parity`: a `mismatch` opens or updates ONE `ci-parity` issue, a `clean` ledger closes it; a crashed ledger step (empty status, job `failure`) is reported as `unknown` (title `dev parity ledger crashed (unknown)`), and the Join step writes every verdict (`clean` / `mismatch` / `void`) to the job summary; parity mode never edits or closes an issue that also carries `ci-dev-red`; it never uses the `ci-dev-red` label, so it is non-blocking and can never feed the promotion gate. Real host / emulator test failures still go red. No 5-run window gates anything. `tool/ci/parity_report.sh --check <run-ids>` counts clean runs on the current parity
+surface (window: 5 clean runs over >= 2 distinct UTC dates; see phase 603 § Parity surface) and writes `docs/ci/evidence/2026-12/parity-603.md`. Fixture tests:
+`bash scripts/test/parity_report_test.sh`.
+
+<a id="host-tier-kill-switch"></a>
+
+### Host tier kill switch (phase 603 WP12, runbook)
+
+The host tier and the narrowed emulator lane are **ON by default** (since 2026-12-05); turning them off is a
+repo-variable change, no PR and no revert.
+
+  * **Who:** the repo admin, in GitHub: Settings → Secrets and variables → Actions → Variables.
+  * **When:** host-shard flakes, or a `ci-dev-red` issue caused by the host tier. Do it the same day.
+  * **How:** set `CI_HOST_TIER` to the exact value `shadow`. Unset / empty / `required` = on. Any other value
+    is treated as `shadow` and `plan.sh` prints a `::warning::` naming it.
+  * **Effect (next plan run):** `host_tier=shadow`, so `emu_scope` is `full` (the 8 emulator shards run the whole
+    suite again, see [emulator-scope](#emulator-scope)); `integration-host` gets `continue-on-error`, and
+    `gate.sh` stops requiring it. Host shards stay in the run as a non-blocking signal. `parity-check` is a
+    report in every mode.
+  * **Already-running PRs:** the variable is read when `plan` runs, so re-run (or push to) an open PR to pick it up.
+  * **After the switch:** fix the problem forward, then delete the variable (or set it to `required`).
+  * Pins: `workflow_wiring_603_host_tier_test.dart` group `603 WP10`, `scripts/test/plan_sh_test.sh`.
+
+<a id="device-flag"></a>
+
+### `device` output of `plan.sh` (phase 598 / 603 WP10)
+
+`plan.sh` emits `device` (`true` | `false`). It is `true` when ANY of these holds:
+
+  * `native=true` (a native path changed; a promotion PR and a push to `dev` are always native);
+  * a changed `lib/**` file mentions `Platform.is`, `MethodChannel`, `EventChannel`, `fromEnvironment`, `hasEnvironment` or `E2E_BINDING`, in the checked-out tree OR
+    at the diff base (so removing such a call still counts);
+  * the diff is unknown: merge-base or diff failed (`device_unknown`, fail closed);
+  * the event is neither `pull_request` nor `push` (dispatch / nightly: no computed diff, fail closed).
+
+What it does: it does NOT widen the emulator lane to `full` (phase 598's earlier design said it would;
+WP10 changed that). It only decides what a narrowed lane does when the exclude list is empty. For an
+eligible PR (`emu_scope` conditions in [emulator-scope](#emulator-scope)):
+
+| `device` | `host_exclude_flows.txt` | `emu_scope` |
+|---|---|---|
+| `true` | any | `narrow`: smoke list + exclude list run |
+| `false` | non-empty | `narrow`: only the exclude list's flows plus the smoke list |
+| `false` | empty | `narrow`: the smoke list only (never `skip`, audit 14) |
+
+The flow lists are read from the base-commit copy under `trusted/tool/ci` when present (audit 15).
+(The smoke list `device_smoke_flows.txt` is part of every `narrow` run; `plan.sh` falls back to `full` if it
+is empty or unreadable.) `device` has no other consumer in `pr-validate.yml`; it is only forwarded as a job
+output. Pins: `scripts/test/plan_sh_test.sh`.

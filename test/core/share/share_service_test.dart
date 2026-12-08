@@ -66,4 +66,47 @@ void main() {
 
     expect(await service.shareText('t'), ShareOutcome.failed);
   });
+
+  group('shareFiles (phase 608)', () {
+    test('passes files + text + subject through; never a uri', () async {
+      when(() => sharePlus.share(any())).thenAnswer(
+        (_) async => const ShareResult('x', ShareResultStatus.success),
+      );
+      final XFile file = XFile.fromData(
+        Uint8List.fromList(<int>[1, 2, 3]),
+        mimeType: 'image/png',
+        name: 'free-hours.png',
+      );
+
+      final ShareOutcome out = await service.shareFiles(
+        <XFile>[file],
+        text: 'caption',
+        subject: 'Вільні години',
+      );
+
+      final ShareParams params =
+          verify(() => sharePlus.share(captureAny())).captured.single
+              as ShareParams;
+      expect(params.files, <XFile>[file]);
+      expect(params.text, 'caption');
+      expect(params.subject, 'Вільні години');
+      expect(params.uri, isNull);
+      expect(out, ShareOutcome.shared);
+    });
+
+    test(
+      'dismissed → dismissed; platform failure → failed, never throws',
+      () async {
+        when(() => sharePlus.share(any())).thenAnswer(
+          (_) async => const ShareResult('', ShareResultStatus.dismissed),
+        );
+        expect(await service.shareFiles(<XFile>[]), ShareOutcome.dismissed);
+
+        when(
+          () => sharePlus.share(any()),
+        ).thenAnswer((_) async => throw PlatformException(code: 'boom'));
+        expect(await service.shareFiles(<XFile>[]), ShareOutcome.failed);
+      },
+    );
+  });
 }

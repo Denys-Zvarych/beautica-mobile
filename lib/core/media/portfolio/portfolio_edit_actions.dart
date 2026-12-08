@@ -43,6 +43,9 @@ import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/shared/feedback/show_velvet_snack.dart';
 import 'package:beautica_mobile/shared/widgets/portfolio_dialogs.dart';
 
+export 'package:beautica_mobile/core/media/portfolio/portfolio_batch_summary.dart'
+    show PortfolioBatchSummary, summarize;
+
 /// Where a flow's result lands: captured while the editor is mounted, both
 /// outlive it (the screen's context as long as the screen; the container as
 /// long as the [ProviderScope]).
@@ -62,6 +65,7 @@ final class PortfolioEditActions {
     required this.readController,
     required this.setHidden,
     this.resultHost,
+    this.setPicking,
   });
 
   /// The editor's state: `mounted` / `context` (checked after every await
@@ -87,21 +91,52 @@ final class PortfolioEditActions {
   /// dropped it from the cached list).
   final void Function(String id, {required bool hidden}) setHidden;
 
+  /// Phase 613 — told when a gallery pick (+ compress) starts / ends, so the
+  /// host can show its add tile busy before any pending tile exists. `null`
+  /// (default) → nothing. Only called while [host] is mounted.
+  final void Function({required bool picking})? setPicking;
+
   /// The add tile: source sheet → pick / crop / upload. Ignored while a pick
   /// or an upload is already running (the controller runs one at a time).
   Future<void> add() async {
     if (!host.mounted || !readController().canAdd) return;
+    if (readController().isFull) {
+      // Phase 613 (MED-39): the tile stays at the cap; a tap says why — no
+      // source sheet, no picker.
+      showErrorSnack(
+        host.context,
+        const PortfolioLimitReachedFailure().message(
+          AppLocalizations.of(host.context),
+        ),
+      );
+      return;
+    }
     final ImageSourceChoice? choice = await showImageSourceSheet(host.context);
     if (choice == null || !host.mounted) return;
     final _ResultSink sink = _sink();
+    if (choice != ImageSourceChoice.camera) {
+      // Phase 613 (MED-33..35): multi-pick, no crop. Phase 617 (MED-49): the
+      // summary is the top pill's job (the controller feeds it) — no snack here.
+      setPicking?.call(picking: true);
+      final PortfolioBatchResult batch;
+      try {
+        batch = await readController().addFromGallery();
+      } finally {
+        if (host.mounted) setPicking?.call(picking: false);
+      }
+      // The 403 side effect stays here: re-read the list (the backend is the
+      // gate); the message went to the pill.
+      if (batch.stop is UploadForbiddenFailure) {
+        sink.container.invalidate(portfolioProvider(owner));
+      }
+      return;
+    }
     final CropLabels labels = CropLabels.forKind(
       AppLocalizations.of(host.context),
       MediaKind.portfolio,
     );
     final AvatarChangeResult result = await readController().add(
-      choice == ImageSourceChoice.camera
-          ? MediaPickSource.camera
-          : MediaPickSource.gallery,
+      MediaPickSource.camera,
       labels: labels,
     );
     _show(sink, result, deleted: false);
@@ -162,8 +197,8 @@ final class PortfolioEditActions {
           deleted ? l10n.portfolioPhotoDeleted : l10n.portfolioPhotoAdded,
         );
       case AvatarChangeFailed(failure: final PortfolioLimitReachedFailure f):
-        // D4 — the cap: a warning, not an error (nothing broke).
-        showWarningSnack(context, f.message(l10n));
+        // MED-39 — the cap (server 409 on add / retry) is an error snack.
+        showErrorSnack(context, f.message(l10n));
       case AvatarChangeFailed(failure: final UploadForbiddenFailure f):
         // D7 — the role changed mid-session: say so and re-read the list
         // (the backend is the gate; the UI never relies on its own).

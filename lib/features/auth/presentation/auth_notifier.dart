@@ -40,6 +40,7 @@ import '../../../core/errors/auth_rejection.dart';
 import '../../../core/errors/failures.dart';
 import '../../../core/media/beautica_image.dart';
 import '../../../core/media/pick/media_pick_service.dart';
+import '../../../core/media/portfolio/photo_upload_progress.dart';
 import '../../../core/push/push_session_hooks.dart';
 import '../../../core/security/screen_protection.dart';
 import '../../../core/state/settled_value.dart';
@@ -58,6 +59,7 @@ import '../../../shared/util/mask_email.dart';
 // NOTE further down in [logout] warns about.
 import '../../booking/application/bookings_day_notifier.dart';
 import '../../booking/application/bookings_week_notifier.dart';
+import '../../booking/application/time_blocks_week_notifier.dart';
 import '../../booking/application/master_bookings_view_mode.dart';
 // Deliberate, narrow exception to "auth never imports another feature"
 // (phase 347 audit, security LOW) — same shape as the two above:
@@ -1599,6 +1601,24 @@ class AuthNotifier extends _$AuthNotifier {
     // without reaching the final state flip (see the finally block's comment)
     // — it does not otherwise change this method's existing control flow.
     _logoutInFlight = true;
+    // Phase 617 (MED-50) — stop a running portfolio upload NOW (the in-flight
+    // request is cancelled, the rest never starts, the pill hides), not after
+    // the up-to-8 s push + server logout below. Plain method call, no
+    // `ref.invalidate`; `portfolioUploadAbortsProvider` watches nothing, so
+    // this adds no cycle (the progress notifier itself watches auth).
+    try {
+      ref.read(portfolioUploadAbortsProvider).abortAll();
+    } on Object catch (e) {
+      // Best effort: nothing may stop the wipe below (M5).
+      if (kDebugMode) {
+        log(
+          'Portfolio upload abort on logout failed (tolerated): '
+          '${e.runtimeType}',
+          name: 'auth',
+          level: 900,
+        );
+      }
+    }
     final bool forced = _forcedLogout;
     // Tracks whether `deleteAll()` below actually completed — the `finally`
     // gates the flag reset on THIS, not on `state`. See the `finally`'s
@@ -1736,6 +1756,8 @@ class AuthNotifier extends _$AuthNotifier {
       // Phase 480 — the week view's LRU (`bookings_week_notifier.dart`) is the
       // same `KeepAliveLru` class with the same zombie-entry reasoning.
       ref.read(weekKeepAliveLruProvider).clear();
+      // Phase 612 — the calendar-notes week LRU (same zombie-entry reasoning).
+      ref.read(timeBlocksKeepAliveLruProvider).clear();
       // Phase 485 — the «День / 3 дні» choice is session-scoped: the next
       // account on this device opens on the default «3 дні».
       // keepalive-safe: session-boundary sweep (logout) — a plain keepAlive Notifier with no dependencies; invalidate resets it to its build() default on next read

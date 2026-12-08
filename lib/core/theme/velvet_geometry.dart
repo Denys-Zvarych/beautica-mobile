@@ -75,6 +75,11 @@ abstract final class VelvetSizes {
   /// read as a draining bar, thin enough to stay below the spine in rank.
   static const double snackCountdownBar = 3;
 
+  /// Phase 617 — height of the top background-upload pill
+  /// (`shared/feedback/photo_upload_pill.dart`): a one-line chip, shorter than
+  /// a [VelvetSnack] so it never reads as a second toast.
+  static const double photoUploadPill = 40;
+
   /// Extra bottom clearance a [VelvetSnack] (`shared/feedback/`) must pass as
   /// `bottomInset` on a screen sitting behind the MASTER's own 4-tile
   /// `VelvetBottomNavBar` (`shared/widgets/velvet_bottom_nav_bar.dart`) — a

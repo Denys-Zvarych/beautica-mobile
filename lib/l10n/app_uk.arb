@@ -2017,11 +2017,6 @@
     }
   },
 
-  "masterAllPhotos": "Усі фото",
-  "@masterAllPhotos": {
-    "description": "Link label in the master profile portfolio section header that navigates to the full portfolio gallery."
-  },
-
   "masterPhoneSemantics": "Телефон",
   "@masterPhoneSemantics": {
     "description": "Accessibility semantic label for the phone ContactTile on the master profile screen."
@@ -5334,10 +5329,6 @@
   "@salonServiceFilterClearHint": {
     "description": "Accessibility hint on the currently-selected service row — tapping it clears the service filter."
   },
-  "salonPortfolioShowAll": "Показати всі фото",
-  "@salonPortfolioShowAll": {
-    "description": "Accessibility label for the trailing '+N' reveal tile appended to the salon portfolio photo rail on the \"Про салон\" tab when the gallery exceeds the initially-rendered batch (kSalonPortfolioInitialCount); tapping it expands the rail to show the rest."
-  },
   "salonAboutEmpty": "Опис салону поки не додано",
   "@salonAboutEmpty": {
     "description": "Empty state on the \"Про салон\" tab when the salon has no description yet."
@@ -7196,6 +7187,33 @@
   "@portfolioPhotoAdded": {
     "description": "Phase 405 (9.10, D4) — success snack after a portfolio photo upload."
   },
+  "portfolioPhotosAdded": "Додано фото: {count}",
+  "@portfolioPhotosAdded": {
+    "description": "Phase 613 — success snack after a multi-photo portfolio batch.",
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "portfolioPhotosAddFailed": "Не вдалося додати фото: {failed} з {total}",
+  "@portfolioPhotosAddFailed": {
+    "description": "Phase 613 — error snack when some photos of a portfolio batch failed.",
+    "placeholders": {
+      "failed": { "type": "int" },
+      "total": { "type": "int" }
+    }
+  },
+  "photoUploadPillProgress": "Завантаження {current} з {total}…",
+  "@photoUploadPillProgress": {
+    "description": "Phase 617 (MED-49) — top pill text while a portfolio gallery batch uploads in the background.",
+    "placeholders": {
+      "current": { "type": "int" },
+      "total": { "type": "int" }
+    }
+  },
+  "photoUploadPillSemantics": "Завантаження фото",
+  "@photoUploadPillSemantics": {
+    "description": "Phase 617 (D7) — screen-reader label of the background photo-upload pill; its value is the progress text."
+  },
   "portfolioPhotoDeleted": "Фото видалено",
   "@portfolioPhotoDeleted": {
     "description": "Phase 405 (9.10, D5) — success snack after a portfolio photo delete."
@@ -8031,5 +8049,115 @@
   "@scheduleOverrideMasterSubtitle": {
     "description": "M559 — add-hours editor subtitle on a salon master: whose schedule is edited.",
     "placeholders": {"masterName": {"type": "String", "example": "Олена Кравець"}}
-  }
+  },
+  "freeHoursTitle": "Вільні години",
+  "@freeHoursTitle": {"description": "Phase 608 — page title of the free-hours share page and the headline on the shared picture."},
+  "freeHoursTomorrow": "Завтра",
+  "@freeHoursTomorrow": {"description": "Phase 608 — quick day chip and day header on the free-hours card. («Сьогодні» reuses relativeDateToday.)"},
+  "freeHoursEntrySemantic": "Поділитися вільними годинами",
+  "@freeHoursEntrySemantic": {"description": "Phase 608 — screen-reader label of the share icon in the top bar of the master's schedule."},
+  "freeHoursExplainer": "Поділіться вільними годинами в Instagram чи Telegram — клієнти запишуться за посиланням.",
+  "@freeHoursExplainer": {"description": "Phase 608 — one-sentence explainer under the title of the free-hours page."},
+  "freeHoursOtherDay": "Інший день",
+  "@freeHoursOtherDay": {"description": "Phase 608 — pinned button that opens the day calendar sheet."},
+  "freeHoursShare": "Поділитися",
+  "@freeHoursShare": {"description": "Phase 608 — primary button that opens the system share sheet with the picture."},
+  "freeHoursRestoreAll": "Повернути всі",
+  "@freeHoursRestoreAll": {"description": "Phase 608 — link under the card that puts every removed time back."},
+  "freeHoursPickDayHint": "Оберіть день нижче",
+  "@freeHoursPickDayHint": {"description": "Phase 608 — placeholder on the card while no day is picked."},
+  "freeHoursSheetTitle": "Оберіть дні",
+  "@freeHoursSheetTitle": {"description": "Phase 608 — title of the day calendar sheet."},
+  "freeHoursMaxDaysHint": "Максимум 3 дні на одній картинці",
+  "@freeHoursMaxDaysHint": {"description": "Phase 608 — hint in the calendar sheet and snackbar once three days are picked."},
+  "freeHoursUpToDaysHint": "До 3 днів на одній картинці",
+  "@freeHoursUpToDaysHint": {"description": "Phase 608 — hint in the calendar sheet while fewer than three days are picked."},
+  "freeHoursDone": "Готово",
+  "@freeHoursDone": {"description": "Phase 608 — confirm button of the calendar sheet."},
+  "freeHoursMore": "+ ще {count}",
+  "@freeHoursMore": {"description": "Phase 608 — last chip of a crowded day on the card; {count} is how many times are not drawn.", "placeholders": {"count": {"type": "int", "example": "5"}}},
+  "freeHoursRemoveTime": "Прибрати {time}",
+  "@freeHoursRemoveTime": {"description": "Phase 608 — screen-reader label of the × on a time of the card.", "placeholders": {"time": {"type": "String", "example": "14:30"}}},
+  "freeHoursDayOff": "Вихідний",
+  "@freeHoursDayOff": {"description": "Phase 608 — reason under a day chip that cannot be picked."},
+  "freeHoursNoFree": "Немає вільних годин",
+  "@freeHoursNoFree": {"description": "Phase 608 — reason under a fully booked day chip."},
+  "freeHoursDayEnded": "Робочий день завершено",
+  "@freeHoursDayEnded": {"description": "Phase 608 — reason under today's chip after the last working hour."},
+  "freeHoursDayChipSemantics": "{day}, {reason}",
+  "@freeHoursDayChipSemantics": {"description": "Phase 608 — screen-reader label of a day chip that cannot be picked.", "placeholders": {"day": {"type": "String", "example": "Завтра"}, "reason": {"type": "String", "example": "Вихідний"}}},
+  "freeHoursCaption": "Вільні години для запису: {dates}. Записуйтесь онлайн: {url}",
+  "@freeHoursCaption": {"description": "Phase 608 — text sent with the picture and copied to the clipboard; {dates} is the card's dates line, {url} the master's booking link, or the plain salon link for a salon master (phase 610).", "placeholders": {"dates": {"type": "String", "example": "12–15 листопада"}, "url": {"type": "String", "example": "https://beautica.app/book/anna?s=s"}}},
+  "freeHoursCaptionCopied": "Текст із посиланням скопійовано — вставте його в підпис",
+  "@freeHoursCaptionCopied": {"description": "Phase 608 — snackbar before the share sheet opens (Instagram drops shared text)."},
+  "freeHoursChanged": "Вільні години змінились — перевірте картинку",
+  "@freeHoursChanged": {"description": "Phase 608 — snackbar when a time vanished while sharing; nothing is shared."},
+  "freeHoursShareFailed": "Не вдалося поділитися. Спробуйте ще раз",
+  "@freeHoursShareFailed": {"description": "Phase 608 — snackbar when the share sheet could not be opened."},
+  "freeHoursLoadError": "Не вдалося завантажити вільні години",
+  "@freeHoursLoadError": {"description": "Phase 608 — error state of the free-hours page (with the retry action)."},
+  "timeBlockChooserTitle": "Що додати?",
+  "@timeBlockChooserTitle": {"description": "Phase 612 — title of the (+) chooser on «Записи»."},
+  "timeBlockChooserBooking": "Запис",
+  "@timeBlockChooserBooking": {"description": "Phase 612 — (+) chooser row: create a booking."},
+  "timeBlockChooserNote": "Нотатка",
+  "@timeBlockChooserNote": {"description": "Phase 612 — (+) chooser row: add a calendar note."},
+  "timeBlockSheetTitleNew": "Нова нотатка",
+  "@timeBlockSheetTitleNew": {"description": "Phase 612 — note sheet title (create)."},
+  "timeBlockSheetTitleEdit": "Нотатка",
+  "@timeBlockSheetTitleEdit": {"description": "Phase 612 — note sheet title (edit / read-only)."},
+  "timeBlockDescriptionLabel": "Опис",
+  "@timeBlockDescriptionLabel": {"description": "Phase 612 — note description field label."},
+  "timeBlockDescriptionHint": "Наприклад, відпустка",
+  "@timeBlockDescriptionHint": {"description": "Phase 612 — note description hint."},
+  "timeBlockDatesLabel": "Дати",
+  "@timeBlockDatesLabel": {"description": "Phase 612 — note date-range well label."},
+  "timeBlockStartLabel": "Початок",
+  "@timeBlockStartLabel": {"description": "Phase 612 — note start-time label."},
+  "timeBlockEndLabel": "Кінець",
+  "@timeBlockEndLabel": {"description": "Phase 612 — note end-time label."},
+  "timeBlockStartTitle": "Початок нотатки",
+  "@timeBlockStartTitle": {"description": "Phase 612 — time picker title for the note start."},
+  "timeBlockEndTitle": "Кінець нотатки",
+  "@timeBlockEndTitle": {"description": "Phase 612 — time picker title for the note end."},
+  "timeBlockDelete": "Видалити",
+  "@timeBlockDelete": {"description": "Phase 612 — note sheet delete action."},
+  "timeBlockDeleteTitle": "Видалити нотатку?",
+  "@timeBlockDeleteTitle": {"description": "Phase 612 — delete confirm title."},
+  "timeBlockDeleteMessage": "Нотатка зникне з календаря, а цей час знову стане доступним для записів.",
+  "@timeBlockDeleteMessage": {"description": "Phase 612 — delete confirm message."},
+  "timeBlockDeleteKeep": "Залишити",
+  "@timeBlockDeleteKeep": {"description": "Phase 612 — delete confirm back-out."},
+  "timeBlockErrDescriptionRequired": "Додайте опис нотатки",
+  "@timeBlockErrDescriptionRequired": {"description": "Phase 612 — validation: blank description."},
+  "timeBlockErrDescriptionTooLong": "Опис — не більше 200 символів",
+  "@timeBlockErrDescriptionTooLong": {"description": "Phase 612 — validation: description over 200."},
+  "timeBlockErrEndNotAfterStart": "Кінець має бути пізніше за початок",
+  "@timeBlockErrEndNotAfterStart": {"description": "Phase 612 — validation: end <= start."},
+  "timeBlockErrEndInPast": "Кінець нотатки вже минув",
+  "@timeBlockErrEndInPast": {"description": "Phase 612 — validation: end in the past."},
+  "timeBlockErrEndTooFar": "Нотатка може закінчуватися не пізніше ніж за 730 днів",
+  "@timeBlockErrEndTooFar": {"description": "Phase 612 — validation: end beyond the horizon."},
+  "timeBlockConflictTitle": "На цей час є записи",
+  "@timeBlockConflictTitle": {"description": "Phase 612 — 409 conflict dialog title."},
+  "timeBlockConflictMessage": "Нотатку не збережено, записи не змінено. Перенесіть або скасуйте ці записи окремо:",
+  "@timeBlockConflictMessage": {"description": "Phase 612 — 409 conflict dialog lead-in; the bookings follow."},
+  "timeBlockConflictDismiss": "Зрозуміло",
+  "@timeBlockConflictDismiss": {"description": "Phase 612 — 409 conflict dialog dismiss."},
+  "timeBlockBandSemantics": "Нотатка: {description}, {start}–{end}",
+  "@timeBlockBandSemantics": {"description": "Phase 612 — screen-reader label of a calendar-note band; times are Kyiv.", "placeholders": {"description": {"type": "String"}, "start": {"type": "String"}, "end": {"type": "String"}}},
+  "timeBlockConflictLine": "{when} · {who}",
+  "@timeBlockConflictLine": {"description": "Phase 612 — one conflicting booking line (date+time · service, client).", "placeholders": {"when": {"type": "String"}, "who": {"type": "String"}}},
+  "timeBlockErrDescriptionInvalid": "Опис не може містити службових символів",
+  "@timeBlockErrDescriptionInvalid": {"description": "Phase 612 — validation: control characters in the description."},
+  "timeBlockErrStartTooEarly": "Початок нотатки занадто ранній",
+  "@timeBlockErrStartTooEarly": {"description": "Phase 612 — server field error on startsAt (lower bound)."},
+  "timeBlockLimitReached": "Досягнуто ліміт нотаток. Видаліть застарілі, щоб додати нову",
+  "@timeBlockLimitReached": {"description": "Phase 612 / SCH-D19 — 409 TIME_BLOCK_LIMIT_REACHED (500 future notes)."},
+  "timeBlockTooManyRequests": "Забагато змін поспіль. Спробуйте за хвилину",
+  "@timeBlockTooManyRequests": {"description": "Phase 612 / SCH-D19 — 429 on note writes."},
+  "timeBlockHintOwn": "Цю нотатку бачите лише ви. На цей час записатися до вас неможливо.",
+  "@timeBlockHintOwn": {"description": "Phase 612 — note sheet helper: own calendar (independent / salon master)."},
+  "timeBlockHintStaff": "Нотатку бачать лише майстер і адміністрація салону. На цей час запис до майстра недоступний.",
+  "@timeBlockHintStaff": {"description": "Phase 612 — note sheet helper: salon owner / admin writing for a master."}
 }

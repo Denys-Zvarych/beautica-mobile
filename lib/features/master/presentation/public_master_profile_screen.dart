@@ -46,8 +46,9 @@
 // this for the rebook CTA: services load via the public, type-agnostic
 // `GET /masters/{id}/services`, and `CreateAppointmentRequest` needs only
 // `masterId` + `masterServiceIds`) — only the visibility gate on THIS screen
-// was wrong. Instagram/portfolio stay independent-only — unchanged, see
-// `_AboutTab`.
+// was wrong. Instagram stays independent-only — unchanged, see `_AboutTab`.
+// Phase 613 (MED-10): the PORTFOLIO shows for an independent AND a salon
+// master (never a salon owner); salon photos still never show here (MED-38).
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -60,7 +61,6 @@ import 'package:beautica_mobile/features/master/domain/master_review.dart';
 import 'package:beautica_mobile/features/master/application/master_reviews_notifier.dart';
 import 'package:beautica_mobile/features/master/application/master_review_summary_notifier.dart';
 import 'package:beautica_mobile/core/media/portfolio/portfolio_owner.dart';
-import 'package:beautica_mobile/core/media/portfolio/portfolio_photo.dart';
 import 'package:beautica_mobile/core/navigation/single_flight.dart';
 import 'package:beautica_mobile/core/security/screen_protection.dart';
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
@@ -74,7 +74,6 @@ import 'package:beautica_mobile/features/master/application/public_master_profil
 import 'package:beautica_mobile/features/location/presentation/saved_settlement_label.dart';
 import 'package:beautica_mobile/features/master/domain/master.dart';
 import 'package:beautica_mobile/features/services/domain/master_service.dart';
-import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
 import 'package:beautica_mobile/features/auth/presentation/auth_selectors.dart';
 import 'package:beautica_mobile/features/moderation/domain/content_report.dart';
 import 'package:beautica_mobile/features/moderation/presentation/widgets/report_sheet.dart';
@@ -87,8 +86,6 @@ import 'package:beautica_mobile/shared/utils/instagram_url.dart';
 import 'package:beautica_mobile/shared/utils/open_external_uri.dart';
 import 'package:beautica_mobile/shared/widgets/error_state.dart';
 import 'package:beautica_mobile/shared/widgets/expandable_note.dart';
-import 'package:beautica_mobile/shared/widgets/portfolio_photo_viewer.dart';
-import 'package:beautica_mobile/shared/widgets/portfolio_rail.dart';
 import 'package:beautica_mobile/shared/widgets/profile_tab_bar.dart';
 import 'package:beautica_mobile/shared/widgets/profile_tab_selection.dart';
 import 'package:beautica_mobile/shared/widgets/rating_star.dart';
@@ -99,6 +96,7 @@ import 'widgets/master_profile_tabs.dart';
 import 'widgets/master_reviews_body.dart';
 import 'widgets/profile_avatar.dart';
 import 'widgets/profile_scaffold.dart';
+import 'widgets/public_portfolio_rail.dart';
 import 'widgets/service_category_cards.dart';
 import 'widgets/services_stat_tile.dart';
 
@@ -283,6 +281,9 @@ class _PublicMasterProfileScreenState
         !watchIsReported(ref, ReportTargetType.masterProfile, widget.masterId);
     return ProfileScaffold(
       title: l10n.publicMasterProfileTitle,
+      // Phase 591 — the portfolio rail is full-bleed; every other section
+      // re-applies the gutter itself ([ProfileGutter]).
+      bodyPadding: ProfileScaffold.fullBleedBodyPadding,
       onRefresh: _refreshAll,
       // Phase 425 — with [heart, «⋯»] the title yields to the trailing pair
       // instead of being painted over at 320–360 dp (centred when it fits).
@@ -340,11 +341,13 @@ class _PublicMasterProfileScreenState
               orElse: () => null,
             ),
       child: async.when(
-        loading: () => const PublicProfileSkeleton(),
-        error: (Object e, _) => ErrorState(
-          failure: e is Failure ? e : UnknownFailure(cause: e),
-          onRetry: () =>
-              ref.invalidate(publicMasterProfileProvider(widget.masterId)),
+        loading: () => const ProfileGutter(child: PublicProfileSkeleton()),
+        error: (Object e, _) => ProfileGutter(
+          child: ErrorState(
+            failure: e is Failure ? e : UnknownFailure(cause: e),
+            onRetry: () =>
+                ref.invalidate(publicMasterProfileProvider(widget.masterId)),
+          ),
         ),
         data: (PublicMasterProfileData data) {
           _startReveal();
@@ -476,100 +479,102 @@ class _PublicProfileBody extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         // 1 — Identity card.
-        RevealTransition(
-          key: const Key('public-master-profile-reveal-0'),
-          fade: anim0,
-          slide: slide0,
-          child: NeumorphicCard(
-            color: const Color(0xFFEDE4D5),
-            padding: const EdgeInsets.all(VelvetSpacing.md),
-            clipContent: true,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: <Widget>[
-                // MOD-39 — a client reports the photo as the master profile,
-                // the same gate as the «⋯» (MOD-35: a non-client here is the
-                // viewer's OWN profile — no report).
-                Consumer(
-                  builder: (BuildContext _, WidgetRef ref, Widget? _) =>
-                      ProfileAvatar(
-                        imageUrl: master.avatarUrl,
-                        previewOnTap: true,
-                        previewReport: ref.watch(isClientProvider)
-                            ? profilePhotoReport(
-                                targetType: ReportTargetType.masterProfile,
-                                targetId: masterId,
-                                name: displayName,
-                              )
-                            : null,
-                      ),
-                ),
-                const SizedBox(width: VelvetSpacing.md),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
-                      Text(
-                        displayName,
-                        key: const Key('public-master-profile-name'),
-                        style: VelvetText.displayName(),
-                        maxLines: 2,
-                        softWrap: true,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      const SizedBox(height: VelvetSpacing.xs + 2),
-                      RoleChip(
-                        key: (master.professionalTitle?.isNotEmpty == true)
-                            ? const Key(
-                                'public-master-profile-professional-title',
-                              )
-                            : null,
-                        label: (master.professionalTitle?.isNotEmpty == true)
-                            ? master.professionalTitle!
-                            : roleLabel,
-                        icon: Icons.auto_awesome_rounded,
-                      ),
-                      // Equivalent to the old `localityLine != null ||
-                      // streetLine != null` gate (see the own-profile screen
-                      // for why), and it promotes the local to non-nullable.
-                      if (combinedAddressLine != null) ...<Widget>[
-                        const SizedBox(height: VelvetSpacing.xs),
-                        // Phase 220 (C) + Phase 224 — same address block as
-                        // the own-profile screen: locality (city) first, then
-                        // street + building, collapsed onto ONE row when the
-                        // whole string fits, then the note. Composition lives
-                        // in `shared/formatters/address_lines.dart`, the
-                        // measure-and-choose in
-                        // `widgets/master_address_block.dart`.
-                        MasterAddressBlock(
-                          keyPrefix: 'public-master-profile',
-                          icon: const Icon(
-                            Icons.location_on_outlined,
-                            size: MasterAddressBlock.iconSize,
-                            color: BrandColors.muted,
-                          ),
-                          localityLine: localityLine,
-                          streetLine: streetLine,
-                          combinedLine: combinedAddressLine,
+        ProfileGutter(
+          child: RevealTransition(
+            key: const Key('public-master-profile-reveal-0'),
+            fade: anim0,
+            slide: slide0,
+            child: NeumorphicCard(
+              color: const Color(0xFFEDE4D5),
+              padding: const EdgeInsets.all(VelvetSpacing.md),
+              clipContent: true,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: <Widget>[
+                  // MOD-39 — a client reports the photo as the master profile,
+                  // the same gate as the «⋯» (MOD-35: a non-client here is the
+                  // viewer's OWN profile — no report).
+                  Consumer(
+                    builder: (BuildContext _, WidgetRef ref, Widget? _) =>
+                        ProfileAvatar(
+                          imageUrl: master.avatarUrl,
+                          previewOnTap: true,
+                          previewReport: ref.watch(isClientProvider)
+                              ? profilePhotoReport(
+                                  targetType: ReportTargetType.masterProfile,
+                                  targetId: masterId,
+                                  name: displayName,
+                                )
+                              : null,
                         ),
-                        if (noteText != null) ...<Widget>[
-                          const SizedBox(height: 2),
-                          Padding(
-                            padding: const EdgeInsets.only(left: 16),
-                            child: ExpandableNote(
-                              key: const Key(
-                                'public-master-profile-location-note',
-                              ),
-                              text: noteText,
+                  ),
+                  const SizedBox(width: VelvetSpacing.md),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        Text(
+                          displayName,
+                          key: const Key('public-master-profile-name'),
+                          style: VelvetText.displayName(),
+                          maxLines: 2,
+                          softWrap: true,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        const SizedBox(height: VelvetSpacing.xs + 2),
+                        RoleChip(
+                          key: (master.professionalTitle?.isNotEmpty == true)
+                              ? const Key(
+                                  'public-master-profile-professional-title',
+                                )
+                              : null,
+                          label: (master.professionalTitle?.isNotEmpty == true)
+                              ? master.professionalTitle!
+                              : roleLabel,
+                          icon: Icons.auto_awesome_rounded,
+                        ),
+                        // Equivalent to the old `localityLine != null ||
+                        // streetLine != null` gate (see the own-profile screen
+                        // for why), and it promotes the local to non-nullable.
+                        if (combinedAddressLine != null) ...<Widget>[
+                          const SizedBox(height: VelvetSpacing.xs),
+                          // Phase 220 (C) + Phase 224 — same address block as
+                          // the own-profile screen: locality (city) first, then
+                          // street + building, collapsed onto ONE row when the
+                          // whole string fits, then the note. Composition lives
+                          // in `shared/formatters/address_lines.dart`, the
+                          // measure-and-choose in
+                          // `widgets/master_address_block.dart`.
+                          MasterAddressBlock(
+                            keyPrefix: 'public-master-profile',
+                            icon: const Icon(
+                              Icons.location_on_outlined,
+                              size: MasterAddressBlock.iconSize,
+                              color: BrandColors.muted,
                             ),
+                            localityLine: localityLine,
+                            streetLine: streetLine,
+                            combinedLine: combinedAddressLine,
                           ),
+                          if (noteText != null) ...<Widget>[
+                            const SizedBox(height: 2),
+                            Padding(
+                              padding: const EdgeInsets.only(left: 16),
+                              child: ExpandableNote(
+                                key: const Key(
+                                  'public-master-profile-location-note',
+                                ),
+                                text: noteText,
+                              ),
+                            ),
+                          ],
                         ],
                       ],
-                    ],
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -581,56 +586,62 @@ class _PublicProfileBody extends StatelessWidget {
         // «Рейтинг» and «Відгуки» switch to the «Відгуки» tab, «Послуги» to
         // the «Послуги» tab — via `onSelectTab`, the same path a tab-bar tap
         // takes. Own-profile screens keep these tiles display-only.
-        RevealTransition(
-          key: const Key('public-master-profile-reveal-1'),
-          fade: anim1,
-          slide: slide1,
-          child: IntrinsicHeight(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                Expanded(
-                  child: StatTile(
-                    key: const Key('public-master-profile-rating-tile'),
-                    icon: Icons.star_rounded,
-                    // `displayRating` folds all three "no rating yet" shapes
-                    // (null average, a stale 0.0, zero reviews) onto null, so
-                    // the star and the readout cannot disagree.
-                    iconWidget: RatingStar(
-                      rating: master.displayRating,
-                      size: 18,
-                      showLabel: false,
+        ProfileGutter(
+          child: RevealTransition(
+            key: const Key('public-master-profile-reveal-1'),
+            fade: anim1,
+            slide: slide1,
+            child: IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  Expanded(
+                    child: StatTile(
+                      key: const Key('public-master-profile-rating-tile'),
+                      icon: Icons.star_rounded,
+                      // `displayRating` folds all three "no rating yet" shapes
+                      // (null average, a stale 0.0, zero reviews) onto null, so
+                      // the star and the readout cannot disagree.
+                      iconWidget: RatingStar(
+                        rating: master.displayRating,
+                        size: 18,
+                        showLabel: false,
+                      ),
+                      value: master.displayRating?.toStringAsFixed(1) ?? '—',
+                      caption: l10n.masterRatingLabel,
+                      valueKey: const Key('public-master-profile-rating-value'),
+                      onTap: () => onSelectTab(MasterProfileTab.reviews.index),
+                      tapHint: l10n.statTileOpenTabHint(l10n.salonTabReviews),
                     ),
-                    value: master.displayRating?.toStringAsFixed(1) ?? '—',
-                    caption: l10n.masterRatingLabel,
-                    valueKey: const Key('public-master-profile-rating-value'),
-                    onTap: () => onSelectTab(MasterProfileTab.reviews.index),
-                    tapHint: l10n.statTileOpenTabHint(l10n.salonTabReviews),
                   ),
-                ),
-                const SizedBox(width: VelvetSpacing.sm),
-                Expanded(
-                  child: ServicesStatTile(
-                    key: const Key('public-master-profile-services-tile'),
-                    count: services.length,
-                    valueKey: const Key('public-master-profile-services-value'),
-                    onTap: () => onSelectTab(MasterProfileTab.services.index),
-                    tapHint: l10n.statTileOpenTabHint(l10n.salonTabServices),
+                  const SizedBox(width: VelvetSpacing.sm),
+                  Expanded(
+                    child: ServicesStatTile(
+                      key: const Key('public-master-profile-services-tile'),
+                      count: services.length,
+                      valueKey: const Key(
+                        'public-master-profile-services-value',
+                      ),
+                      onTap: () => onSelectTab(MasterProfileTab.services.index),
+                      tapHint: l10n.statTileOpenTabHint(l10n.salonTabServices),
+                    ),
                   ),
-                ),
-                const SizedBox(width: VelvetSpacing.sm),
-                Expanded(
-                  child: StatTile(
-                    key: const Key('public-master-profile-reviews-tile'),
-                    icon: Icons.reviews_outlined,
-                    value: hasReviews ? master.reviewCount.toString() : '—',
-                    caption: l10n.masterStatsReviewsLabel,
-                    valueKey: const Key('public-master-profile-reviews-value'),
-                    onTap: () => onSelectTab(MasterProfileTab.reviews.index),
-                    tapHint: l10n.statTileOpenTabHint(l10n.salonTabReviews),
+                  const SizedBox(width: VelvetSpacing.sm),
+                  Expanded(
+                    child: StatTile(
+                      key: const Key('public-master-profile-reviews-tile'),
+                      icon: Icons.reviews_outlined,
+                      value: hasReviews ? master.reviewCount.toString() : '—',
+                      caption: l10n.masterStatsReviewsLabel,
+                      valueKey: const Key(
+                        'public-master-profile-reviews-value',
+                      ),
+                      onTap: () => onSelectTab(MasterProfileTab.reviews.index),
+                      tapHint: l10n.statTileOpenTabHint(l10n.salonTabReviews),
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -650,15 +661,17 @@ class _PublicProfileBody extends StatelessWidget {
               // (`public-master-profile-tab-0` etc.), not borrowed from the
               // salon's `salon-tab-*`. The stat cards above switch tabs through
               // the same `onSelectTab` (user decision 2026-11-17).
-              RevealTransition(
-                key: const Key('public-master-profile-reveal-2'),
-                fade: anim2,
-                slide: slide2,
-                child: ProfileTabBar(
-                  tabs: masterProfileTabLabels(l10n),
-                  selected: tab,
-                  onSelect: onSelectTab,
-                  keyPrefix: 'public-master-profile',
+              ProfileGutter(
+                child: RevealTransition(
+                  key: const Key('public-master-profile-reveal-2'),
+                  fade: anim2,
+                  slide: slide2,
+                  child: ProfileTabBar(
+                    tabs: masterProfileTabLabels(l10n),
+                    selected: tab,
+                    onSelect: onSelectTab,
+                    keyPrefix: 'public-master-profile',
+                  ),
                 ),
               ),
               const SizedBox(height: VelvetSpacing.lg),
@@ -686,14 +699,18 @@ class _PublicProfileBody extends StatelessWidget {
                       isIndependent: isIndependent,
                       instagram: instagram,
                     ),
-                    1 => ServiceCategoryCardList(
-                      services: services,
-                      keyPrefix: 'public-master-profile-category',
-                      interactive: false,
+                    1 => ProfileGutter(
+                      child: ServiceCategoryCardList(
+                        services: services,
+                        keyPrefix: 'public-master-profile-category',
+                        interactive: false,
+                      ),
                     ),
-                    _ => MasterReviewsBody(
-                      masterId: masterId,
-                      reportable: true,
+                    _ => ProfileGutter(
+                      child: MasterReviewsBody(
+                        masterId: masterId,
+                        reportable: true,
+                      ),
                     ),
                   },
                 ),
@@ -718,61 +735,9 @@ class _PublicProfileBody extends StatelessWidget {
 }
 
 // ---------------------------------------------------------------------------
-// _PublicPortfolioRail — phase 404 (9.9, D2): an INDEPENDENT master's
-// portfolio as a client sees it. A client never sees an empty section: empty
-// or failed → nothing at all (incl. the section gap); loading → placeholder
-// tiles (D2, existing look); data → the real tiles.
-// ---------------------------------------------------------------------------
-
-class _PublicPortfolioRail extends ConsumerWidget {
-  const _PublicPortfolioRail({required this.masterId});
-
-  final String masterId;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    // D2: the public read keys the SAME family entry the master's own
-    // profile uses, so a master previewing their public page shares one
-    // cache (and 405's write patches reach both). Only the read path uses
-    // [masterId]; nothing here can write.
-    final AsyncValue<List<PortfolioPhoto>> async = ref.watch(
-      portfolioProvider(PortfolioOwner.masterSelf(masterId)),
-    );
-    // Phase 428 add-on — ANY signed-in viewer may report a photo (backend 395:
-    // every authenticated user except the author; providers included), so
-    // the hide-once-reported check applies to every signed-in role. An
-    // anonymous viewer has no reported set and never triggers
-    // `GET /reports/mine`.
-    final bool signedIn =
-        ref.watch(authProvider.select(authUserIdOrNull)) != null;
-    final List<PortfolioPhoto>? photos = async.value;
-    final bool hidden = photos == null ? async.hasError : photos.isEmpty;
-    if (hidden) return const SizedBox.shrink();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        const SizedBox(height: VelvetSpacing.xl),
-        PortfolioRail.fromAsync(
-          async,
-          railKey: const Key('public-master-profile-portfolio'),
-          hideWhenEmpty: true,
-          // Phase 407 (D3/D5) — this master's photos only.
-          onPhotoTap: (int i) => showPortfolioPhotoViewer(
-            context,
-            photos ?? const <PortfolioPhoto>[],
-            i,
-            onReport: reportPortfolioPhoto,
-            isReported: signedIn ? isPortfolioPhotoReported : null,
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-// ---------------------------------------------------------------------------
 // _AboutTab — "Про майстра": bio (or the empty-state text) + portfolio +
-// Instagram contact, the last two INDEPENDENT_MASTER-only.
+// Instagram contact. Instagram is INDEPENDENT_MASTER-only; the portfolio shows
+// for every master type, owner-as-master included (phase 621, MED-10).
 // ---------------------------------------------------------------------------
 
 class _AboutTab extends StatelessWidget {
@@ -809,45 +774,59 @@ class _AboutTab extends StatelessWidget {
         // No inner «Про майстра» section heading above the bio: it repeated
         // the tab label verbatim, so the tab itself is the heading.
         if (hasBio)
-          NeumorphicInset(
-            radius: VelvetRadii.card,
-            child: Padding(
-              padding: const EdgeInsets.all(VelvetSpacing.md + 2),
-              child: Text(master.bio!, style: VelvetText.bodyStrong()),
+          ProfileGutter(
+            child: NeumorphicInset(
+              radius: VelvetRadii.card,
+              child: Padding(
+                padding: const EdgeInsets.all(VelvetSpacing.md + 2),
+                child: Text(master.bio!, style: VelvetText.bodyStrong()),
+              ),
             ),
           )
         else
-          Text(
-            l10n.publicMasterAboutEmpty,
-            key: const Key('public-master-profile-about-empty'),
-            style: VelvetText.feedback(BrandColors.muted),
+          ProfileGutter(
+            child: Text(
+              l10n.publicMasterAboutEmpty,
+              key: const Key('public-master-profile-about-empty'),
+              style: VelvetText.feedback(BrandColors.muted),
+            ),
           ),
 
-        // Portfolio rail — phase 404 (9.9): the independent master's real
-        // portfolio. INDEPENDENT_MASTER only (D6) — a salon owner's or salon
-        // master's public profile never requests or shows any portfolio
-        // (locked rule: salon photos belong to the salon). REUSE-FIRST —
-        // [PortfolioRail] (shared/widgets/portfolio_rail.dart); no
-        // `onSeeAll` (the viewer arrives with 407).
-        if (isIndependent) _PublicPortfolioRail(masterId: master.id),
+        // Portfolio rail — phase 404 (9.9) / 613 / 621 (MED-10): a master's
+        // own portfolio — independent, salon master AND owner-as-master.
+        // Salon photos belong to the salon and never show here (MED-38).
+        // REUSE-FIRST — [PublicPortfolioRail] wraps [PortfolioRail]; no
+        // `onSeeAll`.
+        if (master.type.hasPersonalPortfolio)
+          PublicPortfolioRail(masterId: master.id),
 
         // Contacts (Instagram only; omitted when not set).
         if (instagram != null) ...<Widget>[
           const SizedBox(height: VelvetSpacing.xl),
-          Padding(
-            padding: const EdgeInsets.only(left: 4, bottom: VelvetSpacing.xs),
-            child: Text(
-              l10n.masterContactsLabel,
-              style: VelvetText.sectionLabel(),
+          ProfileGutter(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Padding(
+                  padding: const EdgeInsets.only(
+                    left: 4,
+                    bottom: VelvetSpacing.xs,
+                  ),
+                  child: Text(
+                    l10n.masterContactsLabel,
+                    style: VelvetText.sectionLabel(),
+                  ),
+                ),
+                ContactTile(
+                  key: const Key('public-master-contact-instagram'),
+                  icon: Icons.alternate_email,
+                  label: l10n.masterInstagramLabel,
+                  value: instagram!,
+                  semanticLabel: l10n.masterInstagramLabel,
+                  onTap: () => _openInstagram(context, instagram),
+                ),
+              ],
             ),
-          ),
-          ContactTile(
-            key: const Key('public-master-contact-instagram'),
-            icon: Icons.alternate_email,
-            label: l10n.masterInstagramLabel,
-            value: instagram!,
-            semanticLabel: l10n.masterInstagramLabel,
-            onTap: () => _openInstagram(context, instagram),
           ),
         ],
       ],

@@ -1,0 +1,90 @@
+name: Gradle network retry
+description: >-
+  Gradle dependency-download hardening. (1) Retry: Gradle 8.14
+  NetworkOperationBackOffAndRetry retries 429/5xx/timeouts (6 attempts, 2000 ms).
+  (2) Mirror: a 429 from Maven Central is a hard error, so an init script puts
+  Google's Maven Central mirror ahead of every repository list. One copy for
+  every job that runs Gradle (apk, integration, integration-shard,
+  integration-profile, patrol); phase 596 / 603.
+
+# Loaded from the PR head like every local `uses: ./…`: never use it in plan,
+# tests-ran or ci-gate. why: docs/ci/README.md#trust
+runs:
+  using: composite
+  steps:
+    - name: Gradle network retry
+      shell: bash
+      run: |
+        mkdir -p ~/.gradle
+        printf '%s\n' 'systemProp.org.gradle.internal.network.retry.max.attempts=6' 'systemProp.org.gradle.internal.network.retry.initial.backOff=2000' >>~/.gradle/gradle.properties
+    - name: Gradle Maven Central mirror
+      shell: bash
+      run: |
+        mkdir -p ~/.gradle/init.d
+        cat >~/.gradle/init.d/maven-central-mirror.init.gradle <<'INIT'
+        // CI only. Init scripts run before the settings / build script, so a
+        // repository added here is tried before the project's own Google and
+        // Maven Central declarations. dl.google.com stays untouched.
+        def mirrorUrl = 'https://maven-central.storage-download.googleapis.com/maven2/'
+        // Every repository container gets the mirror at index 0 (structural, not
+        // dependent on init-script timing). Only groups served by Google's repository
+        // (dl.google.com) are excluded, so they still resolve from the Google repository exactly
+        // as before. NOT all of com.google: guava, protobuf, errorprone etc. live
+        // only on Maven Central and must use the mirror (they 429 otherwise).
+        // Patterns match the bare group and every dotted sub-group, EXCEPT
+        // com.google.android: only its dotted sub-groups (.gms, .material, .play, ...)
+        // are Google-repo-only. The bare group holds com.google.android:annotations
+        // (AGP -> grpc-core) and :android, which live ONLY on Maven Central, so it
+        // must use the mirror (excluding it hit Central directly and failed on 429).
+        def prependMirror = { repos ->
+          if (repos.findByName('MavenCentralMirror') != null) return
+          def mirror = repos.maven {
+            name = 'MavenCentralMirror'
+            url = mirrorUrl
+            content {
+              excludeGroupByRegex('androidx(\\..*)?|com\\.android(\\..*)?|com\\.google\\.android\\..*|com\\.google\\.firebase(\\..*)?|com\\.google\\.gms(\\..*)?|com\\.google\\.testing\\.platform(\\..*)?|io\\.flutter(\\..*)?')
+            }
+          }
+          repos.remove(mirror)
+          repos.add(0, mirror)
+        }
+        // A settings file with NO pluginManagement repositories (Flutter's
+        // included flutter_tools/gradle) falls back to the Gradle Plugin Portal;
+        // adding a repo there would drop that fallback, so only prepend where
+        // the build already declares repositories.
+        // The settings `plugins {}` block resolves the plugin classpath (AGP and its
+        // guava / errorprone / protobuf closure) while the settings script runs, BEFORE
+        // settingsEvaluated fires. So the mirror is also added the moment the first
+        // pluginManagement repository is declared (one-shot; idempotent by name).
+        beforeSettings { settings ->
+          def pluginRepos = settings.pluginManagement.repositories
+          def armed = true
+          pluginRepos.whenObjectAdded { r ->
+            if (armed && r.name != 'MavenCentralMirror') {
+              armed = false
+              prependMirror(pluginRepos)
+            }
+          }
+        }
+        settingsEvaluated { settings ->
+          if (!settings.pluginManagement.repositories.isEmpty()) {
+            prependMirror(settings.pluginManagement.repositories)
+          }
+        }
+        beforeSettings { settings ->
+          // Pinned: touching the settings repositories must not flip Gradle to
+          // PREFER_SETTINGS, which rejects this build's project repositories.
+          settings.dependencyResolutionManagement.repositoriesMode.set(RepositoriesMode.PREFER_PROJECT)
+          prependMirror(settings.dependencyResolutionManagement.repositories)
+        }
+        // Project repositories: skipped where the settings forbid them (Flutter's
+        // included flutter_tools/gradle build is FAIL_ON_PROJECT_REPOS and gets
+        // the mirror through the settings repositories above instead).
+        allprojects {
+          prependMirror(buildscript.repositories)
+          def mode = gradle.settings.dependencyResolutionManagement.repositoriesMode.get()
+          if (mode != RepositoriesMode.FAIL_ON_PROJECT_REPOS) {
+            prependMirror(repositories)
+          }
+        }
+        INIT

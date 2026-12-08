@@ -259,33 +259,33 @@ void main() {
       );
     });
 
-    test(
-      'capped: an undeclared body is aborted once it crosses the cap',
-      () async {
-        int emitted = 0;
-        Stream<List<int>> chunks() async* {
-          for (int i = 0; i < 100; i++) {
-            emitted++;
-            yield List<int>.filled(4, 1);
-          }
+    test('capped: an undeclared body aborts send once it crosses the cap, '
+        'emitting zero bytes downstream', () async {
+      int emitted = 0;
+      Stream<List<int>> chunks() async* {
+        for (int i = 0; i < 100; i++) {
+          emitted++;
+          yield List<int>.filled(4, 1);
         }
+      }
 
-        final MediaHttpClient client = MediaHttpClient(
-          MockClient.streaming(
-            (_, _) async => http.StreamedResponse(chunks(), 200),
-          ),
-          maxResponseBytes: 10,
-        );
-        final http.StreamedResponse res = await client.send(
+      final MediaHttpClient client = MediaHttpClient(
+        MockClient.streaming(
+          (_, _) async => http.StreamedResponse(chunks(), 200),
+        ),
+        maxResponseBytes: 10,
+      );
+      http.StreamedResponse? res;
+      await expectLater(() async {
+        res = await client.send(
           http.Request('GET', Uri.parse('https://$_kHost/i.svg')),
         );
-        await expectLater(
-          res.stream.toBytes(),
-          throwsA(isA<MediaResponseTooLargeException>()),
-        );
-        expect(emitted, lessThan(10));
-      },
-    );
+      }(), throwsA(isA<MediaResponseTooLargeException>()));
+      // send itself threw: no response (hence zero bytes) reached downstream.
+      expect(res, isNull);
+      // Reading was aborted near the cap, not drained to the end.
+      expect(emitted, lessThan(10));
+    });
 
     test('capped: a body at or under the cap passes', () async {
       final MediaHttpClient client = MediaHttpClient(

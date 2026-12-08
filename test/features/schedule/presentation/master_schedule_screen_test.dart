@@ -18,8 +18,13 @@
 // requests today's month), so each fake covers the visible week Mon→Sun with a
 // known per-day source. Selecting a specific weekday taps the week strip.
 
+import '../../free_hours/support/free_hours_fakes.dart';
+import 'package:beautica_mobile/features/free_hours/data/free_hours_repository.dart';
+import 'package:beautica_mobile/features/free_hours/domain/free_hours_source.dart';
 import 'dart:async';
 
+import 'package:beautica_mobile/features/booking_links/domain/booking_link.dart';
+import 'package:beautica_mobile/features/booking_links/presentation/booking_links_provider.dart';
 import 'package:beautica_mobile/features/booking_links/presentation/booking_link_setup_hints_provider.dart';
 import 'package:beautica_mobile/features/booking_links/presentation/master_nav_setup_hints_provider.dart';
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
@@ -41,6 +46,7 @@ import 'package:beautica_mobile/features/calendar/data/working_hours_repository.
 import 'package:beautica_mobile/features/calendar/data/working_hours_repository_provider.dart';
 import 'package:beautica_mobile/features/calendar/domain/working_hours.dart';
 import 'package:beautica_mobile/features/calendar/presentation/working_hours_screen.dart';
+import 'package:beautica_mobile/features/free_hours/application/free_hours_providers.dart';
 import 'package:beautica_mobile/features/schedule/domain/schedule_model.dart';
 import 'package:beautica_mobile/features/schedule/domain/weekly_schedule.dart';
 import 'package:beautica_mobile/features/salon/application/my_salons_notifier.dart';
@@ -63,6 +69,11 @@ import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/auth_redirect.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/widgets/velvet_bottom_nav_bar.dart';
+import 'package:beautica_mobile/features/booking/data/time_block_providers.dart';
+import 'package:beautica_mobile/features/booking/data/time_block_repository.dart';
+import 'package:beautica_mobile/features/booking/domain/time_block.dart';
+import 'package:beautica_mobile/features/booking/presentation/widgets/booking_add_chooser.dart';
+import 'package:beautica_mobile/features/booking/presentation/widgets/time_block_sheet.dart';
 import 'package:beautica_mobile/shared/widgets/velvet_top_bar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -1042,6 +1053,7 @@ Future<void> _pump(
         ),
         kNoPendingBookingActionsOverride,
         _fakeWorkingHours(),
+        _noFreeHoursEntry(),
         _noBookings(bookings),
         stubBookedDaysOverride(bookings),
       ].cast(),
@@ -1055,6 +1067,13 @@ Future<void> _pump(
   );
   await tester.pumpAndSettle();
 }
+
+/// Phase 608 — the free-hours share icon is hidden (no bookable link), so this
+/// suite never reaches the real booking-links API through its visibility
+/// provider. The icon itself is covered by its own group at the end of the file.
+Object _noFreeHoursEntry() => freeHoursEntryVisibleProvider.overrideWith(
+  (Ref ref, ScheduleScope? _) => false,
+);
 
 /// The working-hours repository override (CTA destination isolation). Typed as
 /// [Object] to mirror the existing override lists (which `.cast()` to the
@@ -1267,6 +1286,7 @@ Future<void> _pumpWithBookingRepo(
           (_) => _SettledSalonRosterWithMaster(),
         ),
         _fakeWorkingHours(),
+        _noFreeHoursEntry(),
         bookingRepositoryProvider.overrideWithValue(repo),
       ].cast(),
       child: MaterialApp.router(
@@ -1301,6 +1321,7 @@ Future<ProviderContainer> _pumpGuarded(
       // screen suite never reaches the real schedule/catalogue APIs through them.
       masterNavSetupHintsProvider.overrideWithValue(BookingLinkSetupHints.none),
       _fakeWorkingHours(),
+      _noFreeHoursEntry(),
       _noBookings(),
       stubBookedDaysOverride(),
     ].cast(),
@@ -2073,6 +2094,7 @@ void main() {
             overrides: <Object>[
               ..._editableData(days),
               _fakeWorkingHours(),
+              _noFreeHoursEntry(),
               _noBookings(),
             ].cast(),
             child: MaterialApp.router(
@@ -2178,6 +2200,7 @@ void main() {
             ),
             scheduleRepositoryProvider.overrideWith((ref, scope) => repo),
             _fakeWorkingHours(),
+            _noFreeHoursEntry(),
             _noBookings(),
           ].cast(),
         );
@@ -2645,6 +2668,7 @@ void main() {
                 _template(),
               ]),
               _fakeWorkingHours(),
+              _noFreeHoursEntry(),
               _noBookings(),
               stubBookedDaysOverride(),
             ].cast(),
@@ -3104,6 +3128,7 @@ void main() {
                 BookingLinkSetupHints.none,
               ),
               kNoPendingBookingActionsOverride,
+              _noFreeHoursEntry(),
               authProvider.overrideWith(
                 () => _FixedAuth(UserRole.independentMaster),
               ),
@@ -3175,6 +3200,7 @@ void main() {
               BookingLinkSetupHints.none,
             ),
             kNoPendingBookingActionsOverride,
+            _noFreeHoursEntry(),
             authProvider.overrideWith(
               () => _FixedAuth(UserRole.independentMaster),
             ),
@@ -4866,6 +4892,7 @@ void main() {
             overrides: <Object>[
               ..._editableData(days),
               _fakeWorkingHours(),
+              _noFreeHoursEntry(),
               _noBookings(),
             ].cast(),
             child: MaterialApp.router(
@@ -4978,6 +5005,7 @@ void main() {
             overrides: <Object>[
               ..._editableData(boundaryDays),
               _fakeWorkingHours(),
+              _noFreeHoursEntry(),
               _noBookings(),
             ].cast(),
             child: MaterialApp.router(
@@ -5206,6 +5234,7 @@ void main() {
               (_) => _WeeklyData(<WeeklySchedule>[_template()]),
             ),
             _fakeWorkingHours(),
+            _noFreeHoursEntry(),
             _noBookings(),
           ],
         );
@@ -5241,6 +5270,7 @@ void main() {
               (_) => _WeeklyData(<WeeklySchedule>[_template()]),
             ),
             _fakeWorkingHours(),
+            _noFreeHoursEntry(),
             _noBookings(),
           ],
         );
@@ -5278,6 +5308,7 @@ void main() {
             (_) => _WeeklyData(<WeeklySchedule>[_template()]),
           ),
           _fakeWorkingHours(),
+          _noFreeHoursEntry(),
           _noBookings(),
         ],
       );
@@ -5354,6 +5385,7 @@ void main() {
               (_) => _SettledSalonRosterWithMaster(),
             ),
             _fakeWorkingHours(),
+            _noFreeHoursEntry(),
             bookingRepositoryProvider.overrideWithValue(repo),
           ].cast(),
           child: MaterialApp.router(
@@ -5988,6 +6020,7 @@ void main() {
               (_) => _SettledSalonRosterWithMaster(),
             ),
             _fakeWorkingHours(),
+            _noFreeHoursEntry(),
             _noBookings(),
           ].cast(),
           child: MaterialApp.router(
@@ -6098,6 +6131,448 @@ void main() {
       );
     });
   });
+
+  // ── Phase 608 — the «Вільні години» share icon (A6, GST-91) ────────────────
+
+  group('MasterScheduleScreen — free-hours share icon (phase 608)', () {
+    const BookingLink master = BookingLink(
+      kind: BookingLinkKind.master,
+      slug: 'olena-koval-x7k2',
+      url: 'https://beautica.app/book/olena-koval-x7k2',
+      displayName: 'Олена Коваль',
+      bookable: true,
+    );
+
+    Future<void> pumpIcon(
+      WidgetTester tester, {
+      required UserRole role,
+      required BookingLinks links,
+      ScheduleScope? scope,
+      String? freeHoursRoute,
+      Set<String> listedMasters = const <String>{},
+      List<Object?>? pushedExtras,
+      VoidCallback? onCreateBooking,
+    }) async {
+      final FakeFreeHoursRepository fhRepo = FakeFreeHoursRepository()
+        ..salonMastersAnswer = <String, FreeHoursSalonMaster>{
+          for (final String id in listedMasters)
+            id: FreeHoursSalonMaster(
+              masterId: id,
+              name: 'Майстер $id',
+              serviceId: 'ms-$id',
+            ),
+        };
+      final days = _weekWith(todayDay: _working, filler: _working);
+      final router = GoRouter(
+        initialLocation: '/s',
+        routes: <RouteBase>[
+          GoRoute(
+            path: '/s',
+            builder: (context, state) => MasterScheduleScreen(
+              clock: () => asClockInstant(_today),
+              scope: scope,
+              freeHoursRoute: freeHoursRoute,
+              onCreateBooking: onCreateBooking,
+            ),
+          ),
+          GoRoute(
+            path: '/salon-free-hours',
+            builder: (context, state) {
+              pushedExtras?.add(state.extra);
+              return const Scaffold(
+                body: SizedBox(key: Key('stub-salon-free-hours')),
+              );
+            },
+          ),
+          GoRoute(
+            path: RouteNames.scheduleFreeHours,
+            builder: (context, state) =>
+                const Scaffold(body: SizedBox(key: Key('stub-free-hours'))),
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+      await tester.pumpWidget(
+        ProviderScope(
+          retry: beauticaProviderRetry,
+          overrides: <Object>[
+            ..._withWeekly(role, days, <WeeklySchedule>[_template()]),
+            bookingLinksProvider.overrideWith((Ref ref) async => links),
+            freeHoursRepositoryProvider.overrideWithValue(fhRepo),
+            masterNavSetupHintsProvider.overrideWithValue(
+              BookingLinkSetupHints.none,
+            ),
+            kNoPendingBookingActionsOverride,
+            _fakeWorkingHours(),
+            _noBookings(),
+            stubBookedDaysOverride(),
+            timeBlockRepositoryProvider.overrideWithValue(_NoNotesRepo()),
+          ].cast(),
+          child: MaterialApp.router(
+            routerConfig: router,
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            locale: const Locale('uk'),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    final Finder icon = find.byKey(MasterScheduleScreen.freeHoursKey);
+
+    testWidgets('INDEPENDENT_MASTER with an active bookable link → shown; tap '
+        'opens the page', (tester) async {
+      await pumpIcon(
+        tester,
+        role: UserRole.independentMaster,
+        links: const BookingLinks(
+          shareEnabled: true,
+          links: <BookingLink>[master],
+        ),
+      );
+      expect(icon, findsOneWidget);
+      expect(
+        find.bySemanticsLabel(_l10n(tester).freeHoursEntrySemantic),
+        findsOneWidget,
+      );
+      await tester.tap(icon);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('stub-free-hours')), findsOneWidget);
+    });
+
+    testWidgets('SALON_MASTER → absent', (tester) async {
+      await pumpIcon(
+        tester,
+        role: UserRole.salonMaster,
+        links: const BookingLinks(
+          shareEnabled: true,
+          links: <BookingLink>[master],
+        ),
+      );
+      expect(find.byType(MasterScheduleScreen), findsOneWidget);
+      expect(icon, findsNothing);
+    });
+
+    testWidgets('a scope owner viewing a staff schedule → absent', (
+      tester,
+    ) async {
+      await pumpIcon(
+        tester,
+        role: UserRole.independentMaster,
+        links: const BookingLinks(
+          shareEnabled: true,
+          links: <BookingLink>[master],
+        ),
+        scope: const ScheduleScope.salonMaster(
+          salonId: 'salon-1',
+          masterId: 'staff-1',
+        ),
+      );
+      expect(icon, findsNothing);
+    });
+
+    testWidgets('revoked link, sharing off or no link → absent', (
+      tester,
+    ) async {
+      const BookingLink revoked = BookingLink(
+        kind: BookingLinkKind.master,
+        slug: null,
+        url: null,
+        displayName: 'Олена',
+        bookable: false,
+        status: BookingLinkStatus.revoked,
+      );
+      await pumpIcon(
+        tester,
+        role: UserRole.independentMaster,
+        links: const BookingLinks(
+          shareEnabled: true,
+          links: <BookingLink>[revoked],
+        ),
+      );
+      expect(icon, findsNothing);
+
+      await pumpIcon(
+        tester,
+        role: UserRole.independentMaster,
+        links: const BookingLinks(
+          shareEnabled: false,
+          links: <BookingLink>[master],
+        ),
+      );
+      expect(icon, findsNothing);
+    });
+
+    // ── phase 610 — owner / admin on a salon master ────────────────────────
+    const ScheduleScope anna = ScheduleScope.salonMaster(
+      salonId: 'salon-1',
+      masterId: 'master-anna',
+    );
+    const BookingLink salonLink = BookingLink(
+      kind: BookingLinkKind.salon,
+      slug: 'studio-kyiv-ab12',
+      url: 'https://beautica.app/book/s/studio-kyiv-ab12',
+      displayName: 'Studio',
+      salonId: 'salon-1',
+      bookable: true,
+    );
+    const BookingLinks salonLinks = BookingLinks(
+      shareEnabled: true,
+      links: <BookingLink>[salonLink],
+    );
+
+    for (final UserRole role in <UserRole>[
+      UserRole.salonOwner,
+      UserRole.salonAdmin,
+    ]) {
+      testWidgets('${role.name} on a listed salon master → shown; tap pushes '
+          'the scoped route with the scope as extra', (tester) async {
+        final List<Object?> extras = <Object?>[];
+        await pumpIcon(
+          tester,
+          role: role,
+          links: salonLinks,
+          scope: anna,
+          freeHoursRoute: '/salon-free-hours',
+          listedMasters: <String>{'master-anna'},
+          pushedExtras: extras,
+        );
+        expect(icon, findsOneWidget);
+        await tester.tap(icon);
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('stub-salon-free-hours')), findsOneWidget);
+        expect(extras.single, anna);
+      });
+    }
+
+    for (final UserRole role in <UserRole>[
+      UserRole.salonMaster,
+      UserRole.client,
+    ]) {
+      testWidgets('${role.name} never gets the icon', (tester) async {
+        await pumpIcon(
+          tester,
+          role: role,
+          links: salonLinks,
+          scope: anna,
+          freeHoursRoute: '/salon-free-hours',
+          listedMasters: <String>{'master-anna'},
+        );
+        expect(icon, findsNothing);
+      });
+    }
+
+    testWidgets('SALON_MASTER on his own /staff/schedule (no scope, no route) '
+        'never gets the icon even with a salon link listing him', (
+      tester,
+    ) async {
+      await pumpIcon(
+        tester,
+        role: UserRole.salonMaster,
+        links: const BookingLinks(
+          shareEnabled: true,
+          // BOTH links present: only the role gates (screen slot + entry
+          // provider) keep the icon away, never a missing link.
+          links: <BookingLink>[master, salonLink],
+        ),
+        listedMasters: <String>{'master-anna'},
+      );
+      expect(find.byType(MasterScheduleScreen), findsOneWidget);
+      expect(icon, findsNothing);
+    });
+
+    testWidgets('a master the salon page does not list → absent', (
+      tester,
+    ) async {
+      await pumpIcon(
+        tester,
+        role: UserRole.salonOwner,
+        links: salonLinks,
+        scope: anna,
+        freeHoursRoute: '/salon-free-hours',
+      );
+      expect(icon, findsNothing);
+    });
+
+    testWidgets('sharing off → absent', (tester) async {
+      await pumpIcon(
+        tester,
+        role: UserRole.salonOwner,
+        links: const BookingLinks(
+          shareEnabled: false,
+          links: <BookingLink>[salonLink],
+        ),
+        scope: anna,
+        freeHoursRoute: '/salon-free-hours',
+        listedMasters: <String>{'master-anna'},
+      );
+      expect(icon, findsNothing);
+    });
+
+    testWidgets('only the master link, no salon link → absent', (tester) async {
+      await pumpIcon(
+        tester,
+        role: UserRole.salonOwner,
+        links: const BookingLinks(
+          shareEnabled: true,
+          links: <BookingLink>[master],
+        ),
+        scope: anna,
+        freeHoursRoute: '/salon-free-hours',
+        listedMasters: <String>{'master-anna'},
+      );
+      expect(icon, findsNothing);
+    });
+
+    testWidgets('a salon scope without a free-hours route → absent', (
+      tester,
+    ) async {
+      await pumpIcon(
+        tester,
+        role: UserRole.salonOwner,
+        links: salonLinks,
+        scope: anna,
+        listedMasters: <String>{'master-anna'},
+      );
+      expect(icon, findsNothing);
+    });
+
+    // ── SCH-79 — the owner/admin (+) on a salon master's «Графік» ─────────
+    final Finder add = find.byKey(MasterScheduleScreen.addKey);
+
+    for (final UserRole role in <UserRole>[
+      UserRole.salonOwner,
+      UserRole.salonAdmin,
+    ]) {
+      testWidgets('${role.name} on a salon master: (+) shown next to the '
+          'share icon; the bar trailing is a Row', (tester) async {
+        await pumpIcon(
+          tester,
+          role: role,
+          links: salonLinks,
+          scope: anna,
+          freeHoursRoute: '/salon-free-hours',
+          listedMasters: <String>{'master-anna'},
+          onCreateBooking: () {},
+        );
+        expect(add, findsOneWidget);
+        expect(icon, findsOneWidget);
+        expect(
+          tester.widget<VelvetTopBar>(find.byType(VelvetTopBar)).trailing,
+          isA<Row>(),
+        );
+      });
+    }
+
+    testWidgets('(+) hidden: own scope, SALON_MASTER, CLIENT; the bar keeps '
+        'its non-Row trailing', (tester) async {
+      for (final (UserRole role, ScheduleScope? scope)
+          in <(UserRole, ScheduleScope?)>[
+            (UserRole.independentMaster, null),
+            (UserRole.salonMaster, anna),
+            (UserRole.client, anna),
+          ]) {
+        await pumpIcon(
+          tester,
+          role: role,
+          links: salonLinks,
+          scope: scope,
+          freeHoursRoute: '/salon-free-hours',
+          listedMasters: <String>{'master-anna'},
+        );
+        expect(add, findsNothing, reason: role.name);
+        expect(
+          tester.widget<VelvetTopBar>(find.byType(VelvetTopBar)).trailing,
+          isNot(isA<Row>()),
+          reason: role.name,
+        );
+      }
+    });
+
+    testWidgets('(+) hidden for an empty masterId scope', (tester) async {
+      await pumpIcon(
+        tester,
+        role: UserRole.salonOwner,
+        links: salonLinks,
+        scope: const ScheduleScope.salonMaster(
+          salonId: 'salon-1',
+          masterId: '',
+        ),
+        freeHoursRoute: '/salon-free-hours',
+      );
+      expect(add, findsNothing);
+    });
+
+    testWidgets('(+) with a «Запис» target opens the chooser: «Нотатка» → '
+        'note sheet for the scope master with the staff hint; «Запис» calls '
+        'the callback', (tester) async {
+      int created = 0;
+      await pumpIcon(
+        tester,
+        role: UserRole.salonOwner,
+        links: salonLinks,
+        scope: anna,
+        freeHoursRoute: '/salon-free-hours',
+        onCreateBooking: () => created++,
+      );
+      final AppLocalizations l10n = AppLocalizations.of(
+        tester.element(find.byType(MasterScheduleScreen)),
+      );
+      await tester.tap(add);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(bookingAddChooserNoteKey));
+      await tester.pumpAndSettle();
+      expect(find.byKey(TimeBlockSheet.saveKey), findsOneWidget);
+      expect(
+        tester.widget<Text>(find.byKey(TimeBlockSheet.hintKey)).data,
+        l10n.timeBlockHintStaff,
+      );
+      expect(created, 0);
+
+      // Close the sheet (barrier tap), then pick «Запис».
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+      expect(find.byKey(TimeBlockSheet.saveKey), findsNothing);
+      await tester.tap(add);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(bookingAddChooserBookingKey));
+      await tester.pumpAndSettle();
+      expect(created, 1);
+      expect(find.byKey(TimeBlockSheet.saveKey), findsNothing);
+    });
+
+    testWidgets('(+) without a «Запис» target opens the note sheet directly', (
+      tester,
+    ) async {
+      await pumpIcon(
+        tester,
+        role: UserRole.salonAdmin,
+        links: salonLinks,
+        scope: anna,
+        freeHoursRoute: '/salon-free-hours',
+      );
+      await tester.tap(add);
+      await tester.pumpAndSettle();
+      expect(find.byKey(bookingAddChooserNoteKey), findsNothing);
+      expect(find.byKey(TimeBlockSheet.saveKey), findsOneWidget);
+    });
+  });
+}
+
+/// A notes repository with no notes; writes are never reached by these tests.
+class _NoNotesRepo implements TimeBlockRepository {
+  @override
+  Future<List<TimeBlock>> list({
+    required String masterId,
+    required DateTime from,
+    required DateTime to,
+    CancelToken? cancelToken,
+  }) async => const <TimeBlock>[];
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw UnimplementedError('${invocation.memberName}');
 }
 
 /// Reads the `HH:MM` rendered inside a keyed [TimeWell] in the override sheet.

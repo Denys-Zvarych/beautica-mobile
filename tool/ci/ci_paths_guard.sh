@@ -8,7 +8,8 @@
 # the plan step runs the trusted/ (base commit) copy, and the PR copy only while
 # the base lacks this file (bootstrap, with a ::warning::). cwd = the PR checkout.
 #
-# Inputs (env): BASE_SHA, HEAD_SHA (the checked-out commit), RUNNER_TEMP,
+# Inputs (env): BASE_SHA (first parent of the PR merge commit on pull_request, phase 593; plan base on push),
+#   HEAD_SHA (the checked-out commit), RUNNER_TEMP,
 #   GITHUB_OUTPUT. The working directory is the PR checkout. Phase 566: also
 #   runs on push, BASE_SHA = the plan's push base (an unusable one forces full).
 # Outputs: `mode=full` + `run_all=true` + `selector_needed=true` (566 L7) to

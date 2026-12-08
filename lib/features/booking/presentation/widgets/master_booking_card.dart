@@ -2257,17 +2257,16 @@ class _MasterBookingCardState extends State<MasterBookingCard> {
     }
     // Phase 343 — the master-attribution row's own text, resolved ONCE here
     // rather than inside the `if` below so the "is there anything to show"
-    // test and the string rendered can never disagree. `masterName` is the
-    // shared `BookingDisplayX` join (`'$masterFirstName $masterLastName'
-    // .trim()`) — NOT a second hand-rolled interpolation; it is what
-    // `cancel_booking_dialog.dart` and the salon board already print.
+    // test and the string rendered can never disagree. `masterFirstNameOnly` is the
+    // shared `BookingDisplayX` first-name label (full-name fallback when the
+    // first name is blank) — salon owner/admin show no surname.
     //
     // EMPTY IS A REAL CASE, not defensive padding: `booking_mapper.dart`
     // maps both name fields through `?? ''`, so a wire row that omitted them
     // joins to the empty string. Rendering the row anyway would print a lone
     // muted glyph against blank space — worse than the honest absence, and
     // it would spend 17dp of a card whose budget is already exact.
-    final String masterName = b.masterName;
+    final String masterName = b.masterFirstNameOnly;
     final bool showAttribution = attribute && masterName.isNotEmpty;
     // Row 2 (full body) — hoisted so the [MasterBookingCard.fillServices]
     // path can wrap the SAME row in an `Expanded`; see its comment below.
@@ -3164,20 +3163,11 @@ class _ClientAvatarMark extends StatelessWidget {
             // non-square avatar. Spelling the provider out is the only way to
             // reach `fit`.
             child: Image(
-              image: ResizeImage(
-                // Disk-cached, TLS-controlled shared provider — the ONLY change
-                // from the hand-built NetworkImage: same ResizeImage wrapper,
-                // same policy/bounds, so the decode shape and the full body's
-                // natural height (115dp as of the 2026-08-15 font-size pass,
-                // 118dp when this comment was written — see
-                // [MasterBookingCard.fullLayoutNaturalHeight]) are
-                // mathematically unchanged BY THIS media-provider swap; the
-                // later, unrelated font-size pass is what moved the number.
-                beauticaMediaProvider(url),
-                width: side,
-                height: side,
-                policy: ResizeImagePolicy.fit,
-              ),
+              // Disk-cached, TLS-controlled, decode-guarded shared provider:
+              // a `fit` ResizeImage bounded on BOTH axes (see
+              // `beauticaResizedProvider`), so the decode shape and the full
+              // body's natural height are unchanged by the media-provider swap.
+              image: beauticaResizedProvider(url, side, side),
               fit: BoxFit.cover,
               excludeFromSemantics: true,
               // Rebuilt on every press (`_pressed` toggles `setState`), but

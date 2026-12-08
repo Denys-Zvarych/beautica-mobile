@@ -40,6 +40,8 @@ import 'package:beautica_mobile/core/media/pick/crop_labels.dart';
 import 'package:beautica_mobile/core/media/pick/media_kind.dart';
 import 'package:beautica_mobile/core/media/pick/media_pick_service.dart';
 import 'package:beautica_mobile/core/media/pick/pending_pick_store.dart';
+import 'package:beautica_mobile/core/media/portfolio/photo_upload_progress.dart';
+import 'package:beautica_mobile/core/media/portfolio/portfolio_batch_summary.dart';
 import 'package:beautica_mobile/core/media/portfolio/portfolio_notifier.dart';
 import 'package:beautica_mobile/core/media/portfolio/portfolio_owner.dart';
 import 'package:beautica_mobile/core/media/portfolio/portfolio_photo.dart';
@@ -57,6 +59,7 @@ import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter_riverpod/flutter_riverpod.dart'
     show ProviderListenableSelect;
+import 'package:flutter_riverpod/misc.dart' show KeepAliveLink;
 import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
@@ -67,6 +70,9 @@ export 'package:beautica_mobile/core/media/upload/media_upload_flow.dart'
         AvatarChangeResult,
         AvatarChangeSucceeded;
 
+export 'package:beautica_mobile/core/media/portfolio/portfolio_batch_summary.dart'
+    show PortfolioBatchResult;
+
 part 'portfolio_edit_controller.freezed.dart';
 part 'portfolio_edit_controller.g.dart';
 
@@ -75,6 +81,26 @@ part 'portfolio_edit_controller.g.dart';
 /// to ~100 times per upload, so the list moves in 5 % steps (plus a final
 /// 100 %, always emitted).
 const double kPortfolioProgressStep = 0.05;
+
+/// Phase 619 (MED-54) — a gallery-batch photo answered 429 is resent at most
+/// this many times in total (first send + resends).
+const int kRateLimitMaxAttempts = 3;
+
+/// Longest wait honoured from a `Retry-After`.
+const Duration kRateLimitMaxWait = Duration(seconds: 60);
+
+/// Wait when `Retry-After` is missing / unparsable / not positive (one token
+/// of the per-user upload bucket).
+const Duration kRateLimitDefaultWait = Duration(seconds: 20);
+
+/// The wait for [failure]: `Retry-After` capped at [kRateLimitMaxWait], else
+/// [kRateLimitDefaultWait].
+Duration rateLimitWait(UploadRateLimitedFailure failure) {
+  final int? s = failure.retryAfterSeconds;
+  if (s == null || s <= 0) return kRateLimitDefaultWait;
+  final Duration d = Duration(seconds: s);
+  return d > kRateLimitMaxWait ? kRateLimitMaxWait : d;
+}
 
 /// One upload that is not (yet) part of the stored portfolio.
 ///
@@ -123,6 +149,32 @@ final class _Deps {
   final String? ownerId;
 }
 
+/// The sleep behind a 429 wait: completes after `d`, or as soon as [cancelled]
+/// completes.
+typedef RateLimitSleep =
+    Future<void> Function(Duration d, Future<void> cancelled);
+
+/// Default [RateLimitSleep]: a real [Timer] that is CANCELLED when the wait is
+/// ended, so no up-to-60 s timer lingers after logout / dispose.
+Future<void> cancellableRateLimitSleep(Duration d, Future<void> cancelled) {
+  final Completer<void> done = Completer<void>();
+  final Timer timer = Timer(d, () {
+    if (!done.isCompleted) done.complete();
+  });
+  unawaited(
+    cancelled.then((_) {
+      timer.cancel();
+      if (!done.isCompleted) done.complete();
+    }),
+  );
+  return done.future;
+}
+
+/// Phase 619 — the sleep behind the gallery batch's 429 wait; a seam so tests
+/// run without real time.
+@Riverpod(keepAlive: true)
+RateLimitSleep rateLimitSleep(Ref ref) => cancellableRateLimitSleep;
+
 /// Adds / deletes photos of [owner]'s portfolio. See the file header.
 @riverpod
 class PortfolioEditController extends _$PortfolioEditController {
@@ -132,6 +184,24 @@ class PortfolioEditController extends _$PortfolioEditController {
   int _gen = 0;
   int _seq = 0;
   UploadTask<PortfolioPhoto>? _task;
+
+  /// Phase 617 (D1) — held while this controller owns pending entries or a
+  /// gallery batch runs, so the queue outlives the profile screen that started
+  /// it. Closed when idle; also closed by dispose.
+  KeepAliveLink? _keep;
+
+  /// The generation of the gallery batch between its start and its end (incl.
+  /// the pick), `null` = none: the link stays held even while [state] is
+  /// momentarily empty. Tied to [_gen] so an OLD batch's `finally` (after an
+  /// account switch rebuilt this instance) can never release a NEW batch.
+  int? _batchGen;
+
+  /// Phase 619 — the rate-limit wait in flight (gallery batch), so logout /
+  /// dispose can end it at once. `null` when not waiting.
+  Completer<void>? _rateWait;
+
+  PhotoUploadProgressNotifier get _progress =>
+      ref.read(photoUploadProgressProvider.notifier);
 
   /// Every pending entry's file, by entry id (uploading AND failed) — what
   /// dispose deletes. Mirrors [state].
@@ -149,6 +219,14 @@ class PortfolioEditController extends _$PortfolioEditController {
     ref.onDispose(() {
       _disposed = true;
       _gen++;
+      _keep?.close();
+      _keep = null;
+      // The pill is NOT touched here: Riverpod forbids mutating another
+      // provider in onDispose, and a finished batch's summary must outlive
+      // this controller (MED-49). Sign-out hides it via the progress
+      // notifier's own auth watch (MED-50).
+      _batchGen = null;
+      _endRateWait();
       // Resolves the task with UploadCancelledFailure → a quiet cancel.
       _task?.cancel();
       final List<PickedImage> files = _files.values.toList();
@@ -175,6 +253,50 @@ class PortfolioEditController extends _$PortfolioEditController {
   /// flight.
   bool get canAdd => !_picking && !_uploading;
 
+  /// Phase 613 — a pick (and, for the gallery, its compress pass) is running:
+  /// no tile exists yet, so a host shows its add tile busy meanwhile.
+  bool get isPicking => _picking;
+
+  /// Logout started: ends the current generation (every `_alive` guard turns
+  /// false, so the queue stops) and cancels the request in flight.
+  void _abort() {
+    if (_disposed || !ref.mounted) return;
+    _gen++;
+    _endRateWait();
+    _task?.cancel();
+    _task = null;
+    _progress.cancel(owner);
+    // The bumped generation turns the aborted work's own `_remove` calls into
+    // no-ops, so clear its in-flight entries here: if logout then fails before
+    // the auth flip the user must not keep phantom uploading tiles (canAdd
+    // stuck false). FAILED tiles stay (MED-48); their files are discarded by
+    // the upload's own `finally` / the batch cleanup.
+    state = List<PendingPortfolioUpload>.unmodifiable(
+      state.where((PendingPortfolioUpload p) => !p.isUploading),
+    );
+    _releaseIfIdle();
+  }
+
+  /// Ends a running rate-limit wait early (logout / dispose).
+  void _endRateWait() {
+    final Completer<void>? w = _rateWait;
+    _rateWait = null;
+    if (w != null && !w.isCompleted) w.complete();
+  }
+
+  /// Sleeps [d] via [rateLimitSleepProvider]; returns early when
+  /// [_endRateWait] fires.
+  Future<void> _waitRateLimit(Duration d, RateLimitSleep sleep) {
+    final Completer<void> c = Completer<void>();
+    _rateWait = c;
+    return Future.any<void>(<Future<void>>[
+      sleep(d, c.future),
+      c.future,
+    ]).whenComplete(() {
+      if (identical(_rateWait, c)) _rateWait = null;
+    });
+  }
+
   bool _alive(int gen) => !_disposed && gen == _gen;
 
   _Deps _deps() => _Deps(
@@ -188,13 +310,20 @@ class PortfolioEditController extends _$PortfolioEditController {
   /// fetch; 0 when nothing is cached) PLUS every pending entry still in the
   /// list (a failed upload not yet discarded will land on retry), so a user
   /// can't queue past the cap. The server's 409 stays authoritative.
-  bool _atCap() {
+  bool _atCap() => _freeSlots() <= 0;
+
+  /// How many more photos fit: the cap minus the cached stored count minus
+  /// every pending entry (same counting as the cap pre-check).
+  int _freeSlots() {
     final provider = portfolioProvider(owner);
     final int stored = ref.exists(provider)
         ? (ref.read(provider).value?.length ?? 0)
         : 0;
-    return stored + state.length >= kPortfolioMaxPhotos;
+    return kPortfolioMaxPhotos - stored - state.length;
   }
+
+  /// Phase 613 (MED-39): the portfolio is full (stored + pending == cap).
+  bool get isFull => _atCap();
 
   /// Picks from [source], crops to [MediaKind.portfolio], uploads.
   ///
@@ -236,7 +365,200 @@ class PortfolioEditController extends _$PortfolioEditController {
       await deps.pick.discard(picked);
       return const AvatarChangeCancelled();
     }
-    return _upload(picked, deps, gen, 'p${_seq++}');
+    return _uploadRegistered(picked, deps, gen, 'p${_seq++}');
+  }
+
+  /// [_upload] registered with [PortfolioUploadAborts] for its duration, so
+  /// logout (MED-50) cancels it. A distinct closure per call: an older call's
+  /// `finally` can never unregister a newer one on the same owner.
+  Future<AvatarChangeResult> _uploadRegistered(
+    PickedImage picked,
+    _Deps deps,
+    int gen,
+    String id,
+  ) async {
+    final PortfolioUploadAborts aborts = ref.read(
+      portfolioUploadAbortsProvider,
+    );
+    void abort() => _abort();
+    aborts.register(owner, abort);
+    try {
+      return await _upload(picked, deps, gen, id);
+    } finally {
+      aborts.unregister(owner, abort);
+    }
+  }
+
+  /// Phase 613 — gallery multi-pick (MED-33..35): picks up to [_freeSlots]
+  /// photos with NO crop, shows every one as a pending tile at once, then
+  /// uploads them one at a time in pick order. A failed photo keeps its failed
+  /// tile and the queue goes on; a 409 / 403 / cancel stops it and drops the
+  /// unsent tiles and files. No `PendingPickStore.begin`: a lost multi-pick is
+  /// drained, not resumed (MED-E08). [add] stays the camera's single pick.
+  Future<PortfolioBatchResult> addFromGallery() async {
+    final int gen = _gen;
+    final _Deps deps = _deps();
+    await _recoveryProbe?.future;
+    if (!_alive(gen) || !canAdd) return const PortfolioBatchResult();
+    if (_atCap()) {
+      return const PortfolioBatchResult(stop: PortfolioLimitReachedFailure());
+    }
+    _batchGen = gen;
+    _holdAlive();
+    // Logout (MED-50) calls [_abort] first thing: the request in flight is
+    // cancelled and the rest of the queue never starts.
+    final PortfolioUploadAborts aborts = ref.read(
+      portfolioUploadAbortsProvider,
+    );
+    void abort() => _abort();
+    aborts.register(owner, abort);
+    try {
+      return await _runGalleryBatch(gen, deps);
+    } finally {
+      aborts.unregister(owner, abort);
+      if (_batchGen == gen) {
+        _batchGen = null;
+        _releaseIfIdle();
+      }
+    }
+  }
+
+  Future<PortfolioBatchResult> _runGalleryBatch(int gen, _Deps deps) async {
+    _picking = true;
+    final PickManyResult picked;
+    try {
+      picked = await deps.pick.pickMany(
+        MediaKind.portfolio,
+        limit: _freeSlots(),
+      );
+    } on UploadFailure catch (f) {
+      return f is UploadCancelledFailure
+          ? const PortfolioBatchResult()
+          : PortfolioBatchResult(failed: 1, total: 1, stop: f);
+    } on Object {
+      // pickMany already removed its scratch files; report it like any other
+      // pick failure so the actions layer shows a snack, not an unhandled
+      // async error.
+      return const PortfolioBatchResult(
+        failed: 1,
+        total: 1,
+        stop: UploadUnknownFailure(),
+      );
+    } finally {
+      _picking = false;
+    }
+    if (!_alive(gen)) {
+      for (final PickedImage image in picked.images) {
+        await deps.pick.discard(image);
+      }
+      return const PortfolioBatchResult();
+    }
+    final int total = picked.images.length + picked.skipped;
+    // All tiles at once (pending, progress 0), registered for cleanup.
+    final List<String> ids = <String>[];
+    for (final PickedImage image in picked.images) {
+      final String id = 'p${_seq++}';
+      ids.add(id);
+      _files[id] = image;
+      _put(gen, PendingPortfolioUpload(id: id, file: image.file));
+    }
+    if (ids.isNotEmpty) {
+      _progress.begin(owner, ids.length);
+    }
+    var added = 0;
+    var failed = picked.skipped;
+    var done = 0;
+    UploadFailure? stop;
+    // MED-54 breaker: once one photo spent all its attempts on 429, the rest
+    // of the batch is sent once each, without a wait.
+    var rateLimitTripped = false;
+    for (; done < ids.length; done++) {
+      if (!_alive(gen)) break;
+      final AvatarChangeResult r = await _uploadWithRateLimitRetry(
+        picked.images[done],
+        deps,
+        gen,
+        ids[done],
+        maxAttempts: rateLimitTripped ? 1 : kRateLimitMaxAttempts,
+      );
+      if (_alive(gen)) _progress.step(owner);
+      if (r is AvatarChangeSucceeded) {
+        added++;
+      } else if (r is AvatarChangeFailed) {
+        final UploadFailure f = r.failure;
+        if (f is UploadRateLimitedFailure) rateLimitTripped = true;
+        if (f is PortfolioLimitReachedFailure || f is UploadForbiddenFailure) {
+          stop = f;
+          done++;
+          break;
+        }
+        failed++;
+      } else {
+        // Cancelled (dispose / sign-out): stop quietly.
+        done++;
+        break;
+      }
+    }
+    // Drop the not-yet-sent entries and their files.
+    for (var i = done; i < ids.length; i++) {
+      _files.remove(ids[i]);
+      _remove(gen, ids[i]);
+      await deps.pick.discard(picked.images[i]);
+    }
+    final PortfolioBatchResult result = PortfolioBatchResult(
+      added: added,
+      failed: failed,
+      total: total,
+      truncated: picked.truncated,
+      stop: stop,
+    );
+    // MED-49: the pill carries the summary, not a snack. A cancelled queue
+    // (dispose / sign-out) shows nothing (MED-50).
+    if (_alive(gen)) _progress.finish(owner, summarize(result));
+    return result;
+  }
+
+  /// Phase 619 (MED-54) — [_upload] for a gallery-batch photo: a 429 waits
+  /// `Retry-After` (see [rateLimitWait]) and resends the same file, at most
+  /// [maxAttempts] sends. The tile stays uploading meanwhile; the
+  /// last 429 becomes the normal failed tile. Logout ends the wait (the
+  /// `_alive` re-check) and the photo's file is dropped.
+  Future<AvatarChangeResult> _uploadWithRateLimitRetry(
+    PickedImage picked,
+    _Deps deps,
+    int gen,
+    String id, {
+    required int maxAttempts,
+  }) async {
+    var attempt = 1;
+    while (true) {
+      final bool lastAttempt = attempt >= maxAttempts;
+      final AvatarChangeResult r = await _upload(
+        picked,
+        deps,
+        gen,
+        id,
+        holdOnRateLimit: !lastAttempt,
+      );
+      if (lastAttempt ||
+          r is! AvatarChangeFailed ||
+          r.failure is! UploadRateLimitedFailure) {
+        return r;
+      }
+      // _upload kept the file + an uploading tile for us.
+      if (_alive(gen)) {
+        await _waitRateLimit(
+          rateLimitWait(r.failure as UploadRateLimitedFailure),
+          ref.read(rateLimitSleepProvider),
+        );
+      }
+      if (!_alive(gen)) {
+        _files.remove(id);
+        await deps.pick.discard(picked);
+        return const AvatarChangeCancelled();
+      }
+      attempt++;
+    }
   }
 
   /// Re-sends the failed upload [id] — the same photo, no picker.
@@ -254,7 +576,7 @@ class PortfolioEditController extends _$PortfolioEditController {
       _remove(gen, id);
       return const AvatarChangeFailed(UploadUnknownFailure());
     }
-    return _upload(kept, deps, gen, id);
+    return _uploadRegistered(kept, deps, gen, id);
   }
 
   /// Drops the failed upload [id] and deletes its file. No-op while it is
@@ -338,15 +660,16 @@ class PortfolioEditController extends _$PortfolioEditController {
       await deps.pick.discard(picked);
       return const AvatarChangeCancelled();
     }
-    return _upload(picked, deps, gen, 'p${_seq++}');
+    return _uploadRegistered(picked, deps, gen, 'p${_seq++}');
   }
 
   Future<AvatarChangeResult> _upload(
     PickedImage picked,
     _Deps deps,
     int gen,
-    String id,
-  ) async {
+    String id, {
+    bool holdOnRateLimit = false,
+  }) async {
     _files[id] = picked;
     _put(gen, PendingPortfolioUpload(id: id, file: picked.file));
     StreamSubscription<double>? sub;
@@ -371,11 +694,20 @@ class PortfolioEditController extends _$PortfolioEditController {
       _prependStored(gen, photo);
       return const AvatarChangeSucceeded();
     } on UploadFailure catch (f) {
-      // A 403 (the role changed mid-session) keeps NO failed tile: its retry
-      // could only 403 again (405 audit S3) — the entry and file are dropped
-      // like a cancel; the caller shows the snack and re-reads the list.
+      if (holdOnRateLimit && f is UploadRateLimitedFailure && _alive(gen)) {
+        // Phase 619: the caller waits and resends — keep the file and show
+        // the tile as uploading (progress 0), not failed.
+        keepFile = true;
+        _put(gen, PendingPortfolioUpload(id: id, file: picked.file));
+        return _asResult(f);
+      }
+      // A 403 (the role changed mid-session) or a 409 (the cap) keeps NO
+      // failed tile: a retry could only fail again (405 audit S3; MED-E05) —
+      // the entry and file are dropped like a cancel; the caller shows the
+      // snack (and re-reads the list on 403).
       if (f is! UploadCancelledFailure &&
           f is! UploadForbiddenFailure &&
+          f is! PortfolioLimitReachedFailure &&
           _alive(gen)) {
         keepFile = true;
         _put(
@@ -409,6 +741,7 @@ class PortfolioEditController extends _$PortfolioEditController {
     );
     if (i == -1) {
       list.add(next);
+      _holdAlive();
     } else {
       list[i] = next;
     }
@@ -422,6 +755,24 @@ class PortfolioEditController extends _$PortfolioEditController {
     state = List<PendingPortfolioUpload>.unmodifiable(
       state.where((PendingPortfolioUpload p) => p.id != id),
     );
+    _releaseIfIdle();
+  }
+
+  /// Phase 617 (D1): pending entries (or a running batch) keep this controller
+  /// — and so the upload — alive after the screen that started it is gone.
+  void _holdAlive() {
+    if (_disposed) return;
+    _keep ??= ref.keepAlive();
+  }
+
+  /// Lets go once nothing is pending, no upload runs and no batch is between
+  /// its start and end.
+  void _releaseIfIdle() {
+    if (_disposed || _batchGen != null) return;
+    if (state.isEmpty && _task == null) {
+      _keep?.close();
+      _keep = null;
+    }
   }
 
   /// Prepends [photo] to the cached stored list; invalidates only when there

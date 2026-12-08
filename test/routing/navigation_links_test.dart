@@ -271,6 +271,8 @@ void main() {
     const String kSampleId = 'sample-id';
     final Map<String, String> allRoutes = <String, String>{
       'splash': RouteNames.splash,
+      // Phase 608 — registered `/schedule/free-hours` (pushed from the schedule).
+      'scheduleFreeHours': RouteNames.scheduleFreeHours,
       'login': RouteNames.login,
       'registerRole': RouteNames.registerRole,
       'register': RouteNames.register,
@@ -353,6 +355,11 @@ void main() {
       // Phase 312 (D9) — the PARAMETERISED weekly-template editor under the
       // same subtree; always pushed with `extra:` carrying the resolved
       // `ScheduleScope` (see `app_router.dart`'s own doc).
+      // Phase 610 — «Вільні години» of a salon master (share icon on the page).
+      'salonManageStaffFreeHours()': RouteNames.salonManageStaffFreeHours(
+        kSampleId,
+        kSampleId,
+      ),
       'salonManageStaffScheduleWeekly()':
           RouteNames.salonManageStaffScheduleWeekly(kSampleId, kSampleId),
       // Phase 312 (D9) — registered for symmetry with the root
@@ -449,6 +456,8 @@ void main() {
       ),
       // Phase 381 (24.1d) — the owner master-mode «Графік» tab.
       'ownerMasterSchedule': RouteNames.ownerMasterSchedule,
+      // Phase 610 — «Вільні години» of the owner master-mode schedule.
+      'ownerMasterFreeHours': RouteNames.ownerMasterFreeHours,
       // Phase 383 (24.1f) — the owner master-mode «Записи» tab + «Архів».
       'ownerMasterBookings': RouteNames.ownerMasterBookings,
       'ownerMasterBookingsArchive': RouteNames.ownerMasterBookingsArchive,

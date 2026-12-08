@@ -12,6 +12,7 @@ import 'dart:math' as math;
 import 'dart:typed_data' show Float32List;
 import 'dart:ui' show PointMode;
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
@@ -86,6 +87,20 @@ List<MinuteRange> weekOffBands(
   return out;
 }
 
+/// Phase 612 — [notes] (minute ranges since the day's Kyiv midnight) clipped to
+/// the shown window `[windowStart, windowEnd)`; a note wholly outside it
+/// yields nothing. Index-aligned output is NOT promised — fully clipped notes
+/// are dropped. The window is never widened to fit a note (SCH-39, SCH-75).
+List<MinuteRange> clipNotesToWindow(
+  List<MinuteRange> notes,
+  int windowStart,
+  int windowEnd,
+) => <MinuteRange>[
+  for (final MinuteRange n in notes)
+    if (math.min(n.end, windowEnd) > math.max(n.start, windowStart))
+      (start: math.max(n.start, windowStart), end: math.min(n.end, windowEnd)),
+];
+
 /// Column background: optional today wash, hour + half-hour hairlines,
 /// recessed hatched non-working bands, and the column divider.
 class WeekColumnPainter extends CustomPainter {
@@ -97,7 +112,14 @@ class WeekColumnPainter extends CustomPainter {
     required this.hourHeight,
     required this.isToday,
     this.topPad = TimelineHourRuler.labelCenteringNudge,
+    this.notes = const <MinuteRange>[],
   });
+
+  /// Phase 612 — calendar notes of the day (minutes since Kyiv midnight),
+  /// shaded exactly like a «Перерва» band and clipped to the shown hours.
+  /// Empty (the default) paints nothing extra — every pre-612 caller is
+  /// unchanged.
+  final List<MinuteRange> notes;
 
   /// The column's Kyiv date token.
   final DateTime day;
@@ -151,6 +173,16 @@ class WeekColumnPainter extends CustomPainter {
       Rect.fromLTRB(0, _y(b.start), size.width, _y(b.end)),
   ];
 
+  /// The note bands for a column of [size], clipped to the shown hours.
+  List<Rect> noteBandRects(Size size) => <Rect>[
+    for (final MinuteRange b in clipNotesToWindow(
+      notes,
+      firstHour * 60,
+      lastHour * 60,
+    ))
+      Rect.fromLTRB(0, _y(b.start), size.width, _y(b.end)),
+  ];
+
   /// The 45° hatch of band [r] as `(x0, y0, x1, y1)` segment quadruples for
   /// ONE `drawRawPoints(PointMode.lines, …)` call — clipped to [r]
   /// ANALYTICALLY, so the band needs no `save()` / `clipRect()` layer and no
@@ -179,7 +211,9 @@ class WeekColumnPainter extends CustomPainter {
     return Float32List.sublistView(points, 0, n);
   }
 
-  void _offBand(Canvas canvas, Rect r) {
+  /// The recessed hatched band — shared by the week columns and the salon
+  /// board's per-master note bands so both read as one shading.
+  static void paintOffBand(Canvas canvas, Rect r) {
     if (r.height <= 0 || r.width <= 0) return;
     canvas
       ..drawRect(r, _offHours)
@@ -216,7 +250,12 @@ class WeekColumnPainter extends CustomPainter {
     }
 
     for (final Rect r in offBandRects(size)) {
-      _offBand(canvas, r);
+      paintOffBand(canvas, r);
+    }
+    if (notes.isNotEmpty) {
+      for (final Rect r in noteBandRects(size)) {
+        paintOffBand(canvas, r);
+      }
     }
 
     canvas.drawLine(Offset(0, top), Offset(0, bottom), _divider);
@@ -233,5 +272,6 @@ class WeekColumnPainter extends CustomPainter {
       old.lastHour != lastHour ||
       old.hourHeight != hourHeight ||
       old.topPad != topPad ||
+      !listEquals(old.notes, notes) ||
       old.isToday != isToday;
 }

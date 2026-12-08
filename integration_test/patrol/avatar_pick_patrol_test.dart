@@ -49,6 +49,28 @@ AppLocalizations _l10n(PatrolIntegrationTester $) =>
 /// are localised, so try each known locale's prefix; the picker closes on a
 /// single-select tap.
 Future<void> _pickFirstPhoto(PatrolIntegrationTester $) async {
+  // On API 36 a slow Photo Picker can open its PREVIEW instead of returning the
+  // photo, so uCrop never launches. Wait up to ~15 s for uCrop's Done; if it is
+  // missing, press back ONCE (closes the preview), then tap + confirm again.
+  await _tapPhotoCell($);
+  if (await _cropDoneAppears($)) return;
+  await $.platform.android.pressBack();
+  await _tapPhotoCell($);
+}
+
+Future<bool> _cropDoneAppears(PatrolIntegrationTester $) async {
+  try {
+    await $.platform.android.waitUntilVisible(
+      _cropDone,
+      timeout: const Duration(seconds: 15),
+    );
+    return true;
+  } on Object {
+    return false;
+  }
+}
+
+Future<void> _tapPhotoCell(PatrolIntegrationTester $) async {
   const List<String> photoLabelParts = <String>['Photo taken on', 'знято'];
   Object? last;
   for (final String part in photoLabelParts) {

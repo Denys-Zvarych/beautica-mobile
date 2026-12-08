@@ -12,6 +12,7 @@ import 'dart:io';
 import 'package:beautica_mobile/core/media/pick/media_kind.dart';
 import 'package:beautica_mobile/core/media/pick/media_pick_service.dart';
 import 'package:beautica_mobile/core/media/pick/pending_pick_store.dart';
+import 'package:beautica_mobile/core/media/portfolio/photo_upload_progress.dart';
 import 'package:beautica_mobile/core/media/portfolio/portfolio_edit_controller.dart';
 import 'package:beautica_mobile/core/media/portfolio/portfolio_notifier.dart';
 import 'package:beautica_mobile/core/media/portfolio/portfolio_owner.dart';
@@ -20,6 +21,7 @@ import 'package:beautica_mobile/core/media/upload/media_upload_repository.dart';
 import 'package:beautica_mobile/core/media/upload/upload_failure.dart';
 import 'package:beautica_mobile/core/media/upload/upload_task.dart';
 import 'package:beautica_mobile/core/storage/secure_storage_provider.dart';
+import 'package:beautica_mobile/features/auth/data/auth_repository_provider.dart';
 import 'package:beautica_mobile/features/auth/domain/auth_session.dart';
 import 'package:beautica_mobile/features/auth/domain/user.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
@@ -27,9 +29,11 @@ import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
 import 'package:beautica_mobile/features/salon/application/salon_portfolio_notifier.dart';
 import 'package:beautica_mobile/features/salon/data/salon_repository.dart';
 import 'package:beautica_mobile/features/salon/domain/salon.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../../helpers/fakes/fake_auth_repository.dart';
 import '../../../helpers/fakes/fake_salon_repository.dart';
 import '../../../helpers/fakes/fake_secure_storage.dart';
 import '../../../helpers/scratch_dir.dart';
@@ -67,6 +71,10 @@ class _Uploads implements MediaUploadRepository {
   int cancelCalls = 0;
   UploadFailure? deleteFailure;
 
+  /// Phase 619: when set, every upload settles AT ONCE — with the returned
+  /// failure, or (null) a new photo. Gets the file and the 0-based call index.
+  UploadFailure? Function(File file, int call)? script;
+
   /// When set, the NEXT delete parks on it (taken once, then cleared).
   Completer<void>? holdDelete;
   List<PortfolioPhoto> masterPhotos = const <PortfolioPhoto>[_stored];
@@ -81,6 +89,20 @@ class _Uploads implements MediaUploadRepository {
     final StreamController<double> p = StreamController<double>.broadcast();
     results.add(c);
     progress.add(p);
+    final UploadFailure? Function(File, int)? scripted = script;
+    if (scripted != null) {
+      final UploadFailure? f = scripted(file, uploaded.length - 1);
+      if (f != null) {
+        c.completeError(f);
+      } else {
+        c.complete(
+          PortfolioPhoto(
+            id: 'n${uploaded.length}',
+            url: 'https://m.test/n${uploaded.length}',
+          ),
+        );
+      }
+    }
     return UploadTask<PortfolioPhoto>(
       progress: p.stream,
       result: c.future.whenComplete(p.close),
@@ -153,6 +175,9 @@ class _Auth extends AuthNotifier {
 
   void switchTo(String id) => state = AsyncData<AuthSession>(session(id));
 
+  void signOut() =>
+      state = const AsyncData<AuthSession>(AuthSession.unauthenticated());
+
   static AuthSession session(String id) => AuthSession.authenticated(
     user: User(id: id, email: '$id@beautica.ua', role: UserRole.salonOwner),
     accessToken: 't',
@@ -167,8 +192,14 @@ void main() {
   late _Salons salons;
   late FakeSecureStorage storage;
   late ProviderContainer container;
+  late List<Duration> sleeps;
+  Completer<void>? holdSleep;
+  late List<Future<void>> cancelSignals;
 
   setUp(() async {
+    sleeps = <Duration>[];
+    cancelSignals = <Future<void>>[];
+    holdSleep = null;
     scratch = Directory.systemTemp.createTempSync('portfolio_ctrl_scratch');
     outside = Directory.systemTemp.createTempSync('portfolio_ctrl_out');
     gw = ScriptedPickGateway(scratch: scratch, outside: outside);
@@ -181,9 +212,15 @@ void main() {
           MediaPickService(gw, tempDir: () async => scratch),
         ),
         mediaUploadRepositoryProvider.overrideWithValue(uploads),
+        rateLimitSleepProvider.overrideWithValue((Duration d, Future<void> c) {
+          sleeps.add(d);
+          cancelSignals.add(c);
+          return holdSleep?.future ?? Future<void>.value();
+        }),
         salonRepositoryProvider.overrideWithValue(salons),
         secureStorageProvider.overrideWithValue(storage),
         authProvider.overrideWith(_Auth.new),
+        authRepositoryProvider.overrideWith((_) => FakeAuthRepository()),
       ],
     );
     addTearDown(() {
@@ -227,7 +264,7 @@ void main() {
     expect(pending(o).single.isUploading, isFalse);
   }
 
-  test('add: picks a SQUARE portfolio crop, uploads to THIS owner, shows '
+  test('add: compresses (no crop) to 1600, uploads to THIS owner, shows '
       'progress; success drops the entry, deletes the file and puts the '
       'returned photo FIRST in the stored portfolio', () async {
     await loadStored(_salonA);
@@ -235,9 +272,11 @@ void main() {
     final Future<AvatarChangeResult> f = c.add(MediaPickSource.gallery);
     await until(() => uploads.uploaded.isNotEmpty);
 
-    expect(gw.cropSpecs.single.aspectX, 1);
-    expect(gw.cropSpecs.single.aspectY, 1);
-    expect(gw.cropSpecs.single.circle, isFalse);
+    expect(
+      gw.cropSpecs,
+      isEmpty,
+      reason: 'phase 613: portfolio is not cropped',
+    );
     expect(gw.compressDims.single, (1600, 1600));
     expect(uploads.uploaded.single.$1, _salonA);
     final File file = uploads.uploaded.single.$2;
@@ -392,8 +431,8 @@ void main() {
     expect(failed.file.existsSync(), isFalse);
   });
 
-  test('a server 409 limit surfaces as PortfolioLimitReachedFailure on the '
-      'entry and the result', () async {
+  test('a server 409 limit (MED-E05) surfaces on the result and keeps NO '
+      'failed tile: entry and file dropped, nothing to retry', () async {
     final PortfolioEditController c = ctrl(_salonA);
     final Future<AvatarChangeResult> f = c.add(MediaPickSource.gallery);
     await until(() => uploads.uploaded.isNotEmpty);
@@ -403,10 +442,8 @@ void main() {
       (r as AvatarChangeFailed).failure,
       isA<PortfolioLimitReachedFailure>(),
     );
-    expect(
-      pending(_salonA).single.failure,
-      isA<PortfolioLimitReachedFailure>(),
-    );
+    expect(pending(_salonA), isEmpty);
+    expect(uploads.uploaded, hasLength(1), reason: 'no retry request');
   });
 
   test(
@@ -470,16 +507,16 @@ void main() {
     expect(uploads.uploaded, hasLength(1));
   });
 
-  test('dispose mid-upload cancels the task and deletes the file', () async {
-    final ProviderSubscription<List<PendingPortfolioUpload>> sub = container
-        .listen(portfolioEditControllerProvider(_salonA), (_, _) {});
+  test('sign-out mid-upload cancels the task and deletes the file (phase 617: '
+      'closing the screen listener no longer does)', () async {
+    container.listen(portfolioEditControllerProvider(_salonA), (_, _) {});
     final Future<AvatarChangeResult> f = container
         .read(portfolioEditControllerProvider(_salonA).notifier)
         .add(MediaPickSource.gallery);
     await until(() => uploads.uploaded.isNotEmpty);
     final File file = uploads.uploaded.single.$2;
 
-    sub.close();
+    (container.read(authProvider.notifier) as _Auth).signOut();
     await until(() => uploads.cancelCalls == 1);
     expect(await f, isA<AvatarChangeCancelled>());
     expect(file.existsSync(), isFalse);
@@ -732,6 +769,746 @@ void main() {
       gw.lost = 'x';
       expect(await ctrl(_salonA).recoverLost(), isA<AvatarChangeCancelled>());
       expect(uploads.uploaded, isEmpty);
+    });
+  });
+
+  group('Phase 613 — isFull', () {
+    List<PortfolioPhoto> stored(int n) => List<PortfolioPhoto>.generate(
+      n,
+      (int i) => PortfolioPhoto(id: 'p$i', url: 'https://m.test/$i.jpg'),
+    );
+
+    test('true at 30 stored', () async {
+      uploads.masterPhotos = stored(kPortfolioMaxPhotos);
+      await loadStored(_master);
+      expect(ctrl(_master).isFull, isTrue);
+    });
+
+    test('true at 29 stored + 1 failed pending', () async {
+      uploads.masterPhotos = stored(kPortfolioMaxPhotos - 1);
+      await loadStored(_master);
+      await leaveOneFailed(_master);
+      expect(ctrl(_master).isFull, isTrue);
+    });
+
+    test('false at 29', () async {
+      uploads.masterPhotos = stored(kPortfolioMaxPhotos - 1);
+      await loadStored(_master);
+      expect(ctrl(_master).isFull, isFalse);
+    });
+  });
+
+  group('Phase 613 — addFromGallery', () {
+    Future<void> completeNext(int index, [PortfolioPhoto? photo]) async {
+      await until(() => uploads.uploaded.length > index);
+      uploads.results[index].complete(photo ?? _fresh);
+    }
+
+    test('all N pending tiles appear before the first upload completes; one '
+        'upload in flight, in pick order', () async {
+      gw.multiPickCount = 3;
+      final Future<PortfolioBatchResult> f = ctrl(_salonA).addFromGallery();
+      await until(() => uploads.uploaded.isNotEmpty);
+      expect(pending(_salonA), hasLength(3));
+      expect(pending(_salonA).every((p) => p.isUploading), isTrue);
+      expect(uploads.uploaded, hasLength(1), reason: 'one at a time');
+      expect(ctrl(_salonA).canAdd, isFalse);
+
+      await completeNext(0);
+      await until(() => uploads.uploaded.length == 2);
+      expect(pending(_salonA), hasLength(2));
+      await completeNext(1);
+      await completeNext(2);
+      final PortfolioBatchResult r = await f;
+
+      expect(r.added, 3);
+      expect(r.failed, 0);
+      expect(r.total, 3);
+      expect(r.truncated, isFalse);
+      expect(r.stop, isNull);
+      expect(pending(_salonA), isEmpty);
+      expect(gw.cropSpecs, isEmpty);
+      expect(
+        <String>[
+          for (final (PortfolioOwner, File) u in uploads.uploaded) u.$2.path,
+        ],
+        <String>[for (final CompressCall c in gw.compressCalls) c.target],
+      );
+    });
+
+    test(
+      'a failure keeps its failed tile and the next photo continues',
+      () async {
+        gw.multiPickCount = 3;
+        final Future<PortfolioBatchResult> f = ctrl(_salonA).addFromGallery();
+        await until(() => uploads.uploaded.isNotEmpty);
+        uploads.results[0].completeError(const UploadNetworkFailure());
+        await completeNext(1);
+        await completeNext(2);
+        final PortfolioBatchResult r = await f;
+        expect(r.added, 2);
+        expect(r.failed, 1);
+        expect(r.total, 3);
+        expect(pending(_salonA).single.isUploading, isFalse);
+      },
+    );
+
+    test('409 stops the queue and drops the unsent tiles and files', () async {
+      gw.multiPickCount = 3;
+      final Future<PortfolioBatchResult> f = ctrl(_salonA).addFromGallery();
+      await completeNext(0);
+      await until(() => uploads.uploaded.length == 2);
+      final List<PendingPortfolioUpload> before = pending(_salonA);
+      final File unsent = before.last.file;
+      uploads.results[1].completeError(const PortfolioLimitReachedFailure());
+      final PortfolioBatchResult r = await f;
+      expect(r.stop, isA<PortfolioLimitReachedFailure>());
+      expect(r.failed, 0, reason: 'a limit stop is not a failed photo');
+      expect(r.added, 1);
+      expect(uploads.uploaded, hasLength(2));
+      expect(pending(_salonA), isEmpty, reason: 'the 409 tile is dropped too');
+      expect(unsent.existsSync(), isFalse);
+    });
+
+    test('403 stops the queue and drops everything', () async {
+      gw.multiPickCount = 3;
+      final Future<PortfolioBatchResult> f = ctrl(_salonA).addFromGallery();
+      await until(() => uploads.uploaded.isNotEmpty);
+      final List<File> files = <File>[
+        for (final PendingPortfolioUpload p in pending(_salonA)) p.file,
+      ];
+      uploads.results[0].completeError(const UploadForbiddenFailure());
+      final PortfolioBatchResult r = await f;
+      expect(r.stop, isA<UploadForbiddenFailure>());
+      expect(pending(_salonA), isEmpty);
+      for (final File file in files) {
+        expect(file.existsSync(), isFalse);
+      }
+    });
+
+    test(
+      'limit == free slots (stored + pending counted); extras truncated',
+      () async {
+        uploads.masterPhotos = List<PortfolioPhoto>.generate(
+          kPortfolioMaxPhotos - 3,
+          (int i) => PortfolioPhoto(id: 'p$i', url: 'https://m.test/$i.jpg'),
+        );
+        await loadStored(_master);
+        await leaveOneFailed(_master);
+        gw.multiPickCount = 5;
+        final Future<PortfolioBatchResult> f = ctrl(_master).addFromGallery();
+        await completeNext(1);
+        await completeNext(2);
+        final PortfolioBatchResult r = await f;
+        expect(gw.lastMultiLimit, 2);
+        expect(r.truncated, isTrue);
+        expect(r.total, 2);
+        expect(r.added, 2);
+      },
+    );
+
+    test('at the cap no picker opens', () async {
+      uploads.masterPhotos = List<PortfolioPhoto>.generate(
+        kPortfolioMaxPhotos,
+        (int i) => PortfolioPhoto(id: 'p$i', url: 'https://m.test/$i.jpg'),
+      );
+      await loadStored(_master);
+      gw.multiPickCount = 2;
+      final PortfolioBatchResult r = await ctrl(_master).addFromGallery();
+      expect(r.stop, isA<PortfolioLimitReachedFailure>());
+      expect(gw.lastMultiLimit, isNull);
+      expect(uploads.uploaded, isEmpty);
+    });
+
+    test('no PendingPickStore.begin for the gallery batch', () async {
+      gw.multiPickCount = 2;
+      final Future<PortfolioBatchResult> f = ctrl(_salonA).addFromGallery();
+      await until(() => uploads.uploaded.isNotEmpty);
+      expect(await PendingPickStore(storage).read(), isNull);
+      await completeNext(0);
+      await completeNext(1);
+      await f;
+      expect(await PendingPickStore(storage).read(), isNull);
+    });
+
+    test('cancel (empty pick) is a quiet empty result', () async {
+      gw.cancelPick = true;
+      final PortfolioBatchResult r = await ctrl(_salonA).addFromGallery();
+      expect(r.total, 0);
+      expect(r.stop, isNull);
+      expect(pending(_salonA), isEmpty);
+    });
+
+    test('a non-UploadFailure pick error becomes a stop result, no throw, '
+        'and the controller can pick again', () async {
+      gw.throwOnMulti = StateError('boom');
+      final PortfolioBatchResult r = await ctrl(_salonA).addFromGallery();
+      expect(r.stop, isA<UploadUnknownFailure>());
+      expect(r.failed, 1);
+      expect(r.total, 1);
+      expect(pending(_salonA), isEmpty);
+      expect(ctrl(_salonA).isPicking, isFalse);
+      expect(ctrl(_salonA).canAdd, isTrue);
+    });
+
+    test('isPicking is true while the picker runs', () async {
+      gw.holdPick = Completer<void>();
+      gw.multiPickCount = 1;
+      final Future<PortfolioBatchResult> f = ctrl(_salonA).addFromGallery();
+      await until(() => ctrl(_salonA).isPicking);
+      gw.holdPick!.complete();
+      await completeNext(0);
+      await f;
+      expect(ctrl(_salonA).isPicking, isFalse);
+    });
+
+    test('sign-out mid-queue deletes the queued files', () async {
+      container.listen(portfolioEditControllerProvider(_salonA), (_, _) {});
+      gw.multiPickCount = 3;
+      final Future<PortfolioBatchResult> f = container
+          .read(portfolioEditControllerProvider(_salonA).notifier)
+          .addFromGallery();
+      await until(() => uploads.uploaded.isNotEmpty);
+      final List<File> files = <File>[
+        for (final PendingPortfolioUpload p in pending(_salonA)) p.file,
+      ];
+      (container.read(authProvider.notifier) as _Auth).signOut();
+      await f;
+      await until(() => files.every((File x) => !x.existsSync()));
+    });
+
+    test('camera add is unchanged: single pick, no multi picker', () async {
+      final Future<AvatarChangeResult> f = ctrl(
+        _salonA,
+      ).add(MediaPickSource.camera);
+      await completeNext(0);
+      expect(await f, isA<AvatarChangeSucceeded>());
+      expect(gw.pickSources, <MediaPickSource>[MediaPickSource.camera]);
+      expect(gw.lastMultiLimit, isNull);
+    });
+  });
+  group('Phase 617 — background queue (keep-alive + progress)', () {
+    Future<void> completeNext(int index, [PortfolioPhoto? photo]) async {
+      await until(() => uploads.uploaded.length > index);
+      uploads.results[index].complete(
+        photo ?? PortfolioPhoto(id: 'new$index', url: 'https://m.test/n$index'),
+      );
+    }
+
+    PhotoUploadProgress progress() =>
+        container.read(photoUploadProgressProvider);
+
+    test('the only listener closed mid-queue: every upload still completes '
+        'and the stored list holds N new photos; the controller then '
+        'disposes with no entry left (MED-48)', () async {
+      await loadStored(_salonA);
+      final ProviderSubscription<List<PendingPortfolioUpload>> sub = container
+          .listen(portfolioEditControllerProvider(_salonA), (_, _) {});
+      gw.multiPickCount = 3;
+      final Future<PortfolioBatchResult> f = container
+          .read(portfolioEditControllerProvider(_salonA).notifier)
+          .addFromGallery();
+      await until(() => uploads.uploaded.isNotEmpty);
+      sub.close();
+      await Future<void>.delayed(Duration.zero);
+      expect(uploads.cancelCalls, 0, reason: 'the screen left; queue stays');
+
+      await completeNext(0);
+      await completeNext(1);
+      await completeNext(2);
+      final PortfolioBatchResult r = await f;
+
+      expect(r.added, 3);
+      expect(uploads.uploaded, hasLength(3));
+      expect(await storedIds(_salonA), <String>[
+        'new2',
+        'new1',
+        'new0',
+        'stored',
+        'older',
+      ]);
+      await until(
+        () => !container.exists(portfolioEditControllerProvider(_salonA)),
+      );
+    });
+
+    test(
+      'a failed entry keeps the controller alive until it is discarded',
+      () async {
+        final ProviderSubscription<List<PendingPortfolioUpload>> sub = container
+            .listen(portfolioEditControllerProvider(_salonA), (_, _) {});
+        final PortfolioEditController c = container.read(
+          portfolioEditControllerProvider(_salonA).notifier,
+        );
+        final Future<AvatarChangeResult> f = c.add(MediaPickSource.gallery);
+        await until(() => uploads.uploaded.isNotEmpty);
+        uploads.results.single.completeError(const UploadNetworkFailure());
+        await f;
+        final String id = pending(_salonA).single.id;
+
+        sub.close();
+        await Future<void>.delayed(Duration.zero);
+        await Future<void>.delayed(Duration.zero);
+        expect(
+          container.exists(portfolioEditControllerProvider(_salonA)),
+          isTrue,
+          reason: 'a failed tile pins the controller',
+        );
+
+        await c.discard(id);
+        await until(
+          () => !container.exists(portfolioEditControllerProvider(_salonA)),
+        );
+      },
+    );
+
+    test(
+      'progress mirrors the batch: 1 of 3 → 2 of 3 → result, one pill',
+      () async {
+        gw.multiPickCount = 3;
+        final Future<PortfolioBatchResult> f = ctrl(_salonA).addFromGallery();
+        await until(() => uploads.uploaded.isNotEmpty);
+        expect(progress().total, 3);
+        expect(progress().done, 0);
+        expect(progress().current, 1);
+        await completeNext(0);
+        await until(() => progress().done == 1);
+        expect(progress().current, 2);
+        await completeNext(1);
+        await completeNext(2);
+        await f;
+        expect(progress().result, isNotNull);
+        expect(progress().isActive, isFalse);
+        expect(progress().result!.added, 3);
+      },
+    );
+
+    test('sign-out mid-queue: the in-flight request is cancelled, no further '
+        'POST, files deleted, progress idle with NO result (MED-50)', () async {
+      gw.multiPickCount = 3;
+      final Future<PortfolioBatchResult> f = ctrl(_salonA).addFromGallery();
+      await completeNext(0);
+      await until(() => uploads.uploaded.length == 2);
+      final List<File> files = <File>[
+        for (final PendingPortfolioUpload p in pending(_salonA)) p.file,
+      ];
+
+      (container.read(authProvider.notifier) as _Auth).signOut();
+      await f;
+      await until(() => files.every((File x) => !x.existsSync()));
+
+      expect(uploads.cancelCalls, 1);
+      expect(uploads.uploaded, hasLength(2), reason: 'no further POST');
+      expect(progress().isIdle, isTrue);
+      expect(progress().result, isNull);
+    });
+
+    test(
+      'screen closed → batch finishes → the summary stays on the pill '
+      'AFTER the controller is disposed, until its dismiss (MED-49)',
+      () async {
+        await loadStored(_salonA);
+        final ProviderSubscription<List<PendingPortfolioUpload>> sub = container
+            .listen(portfolioEditControllerProvider(_salonA), (_, _) {});
+        gw.multiPickCount = 2;
+        final Future<PortfolioBatchResult> f = container
+            .read(portfolioEditControllerProvider(_salonA).notifier)
+            .addFromGallery();
+        await until(() => uploads.uploaded.isNotEmpty);
+        sub.close();
+        await completeNext(0);
+        await completeNext(1);
+        await f;
+        await until(
+          () => !container.exists(portfolioEditControllerProvider(_salonA)),
+        );
+
+        expect(
+          progress().result,
+          isNotNull,
+          reason: 'controller gone, pill stays',
+        );
+        expect(progress().result!.added, 2);
+        container.read(photoUploadProgressProvider.notifier).dismissResult();
+        expect(progress().isIdle, isTrue);
+      },
+    );
+
+    test('logout tapped mid-batch: the request in flight is cancelled AT the '
+        'start of logout and no further upload POST starts (MED-50)', () async {
+      gw.multiPickCount = 3;
+      final Future<PortfolioBatchResult> f = ctrl(_salonA).addFromGallery();
+      await completeNext(0);
+      await until(() => uploads.uploaded.length == 2);
+
+      final Future<void> logout = container
+          .read(authProvider.notifier)
+          .logout();
+      expect(uploads.cancelCalls, 1, reason: 'cancelled synchronously');
+      expect(progress().isIdle, isTrue);
+      await f;
+      await logout;
+      expect(uploads.uploaded, hasLength(2), reason: 'no further POST');
+      expect(progress().result, isNull);
+    });
+
+    test('logout during a camera upload cancels the request in flight '
+        '(MED-50)', () async {
+      final Future<AvatarChangeResult> f = ctrl(
+        _master,
+      ).add(MediaPickSource.camera);
+      await until(() => uploads.uploaded.isNotEmpty);
+      final Future<void> logout = container
+          .read(authProvider.notifier)
+          .logout();
+      expect(uploads.cancelCalls, 1, reason: 'cancelled synchronously');
+      await f;
+      await logout;
+    });
+
+    test(
+      'logout during a retry cancels the request in flight (MED-50)',
+      () async {
+        await leaveOneFailed(_master);
+        final PortfolioEditController c = ctrl(_master);
+        final Future<AvatarChangeResult> again = c.retry(
+          pending(_master).single.id,
+        );
+        await until(() => uploads.uploaded.length == 2);
+        expect(uploads.cancelCalls, 0);
+        final Future<void> logout = container
+            .read(authProvider.notifier)
+            .logout();
+        expect(uploads.cancelCalls, 1, reason: 'cancelled synchronously');
+        await again;
+        await logout;
+      },
+    );
+
+    test('an OLD batch\'s finally does not unregister a NEWER batch on the '
+        'same owner: logout still cancels the new upload', () async {
+      final ProviderSubscription<List<PendingPortfolioUpload>> sub = container
+          .listen(portfolioEditControllerProvider(_salonA), (_, _) {});
+      gw.multiPickCount = 2;
+      final Future<PortfolioBatchResult> f1 = container
+          .read(portfolioEditControllerProvider(_salonA).notifier)
+          .addFromGallery();
+      await until(() => uploads.uploaded.isNotEmpty);
+
+      (container.read(authProvider.notifier) as _Auth).switchTo('user-2');
+      await container.pump();
+      final Future<PortfolioBatchResult> f2 = container
+          .read(portfolioEditControllerProvider(_salonA).notifier)
+          .addFromGallery();
+      sub.close();
+      await f1; // the old batch's finally runs now
+      await until(() => uploads.uploaded.length == 2);
+      final int cancelsBefore = uploads.cancelCalls;
+
+      final Future<void> logout = container
+          .read(authProvider.notifier)
+          .logout();
+      expect(uploads.cancelCalls, cancelsBefore + 1);
+      await f2;
+      await logout;
+    });
+
+    test('an OLD batch\'s finally (account switch) does not release a NEW '
+        'batch\'s keep-alive', () async {
+      final ProviderSubscription<List<PendingPortfolioUpload>> sub = container
+          .listen(portfolioEditControllerProvider(_salonA), (_, _) {});
+      gw.multiPickCount = 2;
+      final Future<PortfolioBatchResult> f1 = container
+          .read(portfolioEditControllerProvider(_salonA).notifier)
+          .addFromGallery();
+      await until(() => uploads.uploaded.isNotEmpty);
+
+      (container.read(authProvider.notifier) as _Auth).switchTo('user-2');
+      await container.pump();
+      // The new batch parks in its pick (no tile, no task yet).
+      gw.holdPick = Completer<void>();
+      final Future<PortfolioBatchResult> f2 = container
+          .read(portfolioEditControllerProvider(_salonA).notifier)
+          .addFromGallery();
+      sub.close();
+      await f1; // the old batch's finally runs now
+      await Future<void>.delayed(Duration.zero);
+      await Future<void>.delayed(Duration.zero);
+      expect(
+        container.exists(portfolioEditControllerProvider(_salonA)),
+        isTrue,
+        reason: 'the new batch still holds the controller',
+      );
+
+      gw.holdPick!.complete();
+      // Upload 0 was the old batch's (cancelled); the new batch sends 1, 2.
+      await completeNext(1);
+      await completeNext(2);
+      final PortfolioBatchResult r2 = await f2;
+      expect(r2.added, 2);
+    });
+
+    test(
+      'dispose closes the keep-alive link (container teardown is clean)',
+      () async {
+        gw.multiPickCount = 2;
+        final Future<PortfolioBatchResult> f = ctrl(_salonA).addFromGallery();
+        await until(() => uploads.uploaded.isNotEmpty);
+        container.dispose();
+        await f;
+      },
+    );
+
+    test('logout during a recoverLost upload cancels the request in flight '
+        '(MED-50)', () async {
+      await PendingPickStore(
+        storage,
+      ).begin('user-1', MediaKind.portfolio, scope: 'portfolio:salon:salon-a');
+      gw.lost = 'x';
+      final Future<AvatarChangeResult> f = ctrl(_salonA).recoverLost();
+      await until(() => uploads.uploaded.isNotEmpty);
+      final Future<void> logout = container
+          .read(authProvider.notifier)
+          .logout();
+      expect(uploads.cancelCalls, 1, reason: 'cancelled synchronously');
+      await f;
+      await logout;
+    });
+
+    test('an abort with no auth flip (logout failed) leaves no phantom '
+        'uploading tile: canAdd is true and the keep-alive is released '
+        '(MED-50)', () async {
+      final ProviderSubscription<List<PendingPortfolioUpload>> sub = container
+          .listen(portfolioEditControllerProvider(_salonA), (_, _) {});
+      final PortfolioEditController c = container.read(
+        portfolioEditControllerProvider(_salonA).notifier,
+      );
+      final Future<AvatarChangeResult> f = c.add(MediaPickSource.gallery);
+      await until(() => uploads.uploaded.isNotEmpty);
+      expect(c.canAdd, isFalse);
+
+      container.read(portfolioUploadAbortsProvider).abortAll();
+      expect(uploads.cancelCalls, 1);
+      expect(
+        pending(_salonA).any((PendingPortfolioUpload p) => p.isUploading),
+        isFalse,
+      );
+      expect(c.canAdd, isTrue);
+      await f;
+
+      sub.close();
+      await until(
+        () => !container.exists(portfolioEditControllerProvider(_salonA)),
+      );
+    });
+  });
+
+  group('Phase 619 — gallery batch rides out 429 (MED-54)', () {
+    PhotoUploadProgress progress() =>
+        container.read(photoUploadProgressProvider);
+
+    /// Per-file send counter, so "429 once" is per photo, not per call.
+    Map<String, int> sends() => <String, int>{};
+
+    test('429 once on photos 11..30, then 200: 30 added, 0 failed, the pill '
+        'steps 30 times, one wait per limited photo', () async {
+      final Map<String, int> seen = sends();
+      uploads.script = (File f, int _) {
+        final int n = seen[f.path] = (seen[f.path] ?? 0) + 1;
+        final int index = gw.compressCalls.indexWhere(
+          (CompressCall c) => c.target == f.path,
+        );
+        return index >= 10 && n == 1
+            ? const UploadRateLimitedFailure(retryAfterSeconds: 5)
+            : null;
+      };
+      gw.multiPickCount = 30;
+      final Set<int> steps = <int>{};
+      container.listen(photoUploadProgressProvider, (_, PhotoUploadProgress n) {
+        if (n.total > 0) steps.add(n.done);
+      });
+
+      final PortfolioBatchResult r = await ctrl(_salonA).addFromGallery();
+
+      expect(r.added, 30);
+      expect(r.failed, 0);
+      expect(uploads.uploaded, hasLength(50));
+      expect(sleeps, hasLength(20));
+      expect(
+        sleeps.every((Duration d) => d == const Duration(seconds: 5)),
+        isTrue,
+      );
+      expect(steps, containsAll(<int>[for (var i = 0; i <= 29; i++) i]));
+      expect(pending(_salonA), isEmpty);
+    });
+
+    test('Retry-After above 60 s waits 60 s; missing waits 20 s', () async {
+      var n = 0;
+      uploads.script = (File _, int call) {
+        n++;
+        return switch (call) {
+          0 => const UploadRateLimitedFailure(retryAfterSeconds: 900),
+          1 => const UploadRateLimitedFailure(),
+          _ => null,
+        };
+      };
+      gw.multiPickCount = 1;
+      final PortfolioBatchResult r = await ctrl(_salonA).addFromGallery();
+      expect(r.added, 1);
+      expect(n, 3);
+      expect(sleeps, <Duration>[
+        const Duration(seconds: 60),
+        const Duration(seconds: 20),
+      ]);
+    });
+
+    test('the tile stays UPLOADING (not failed) while it waits', () async {
+      uploads.script = (File _, int call) => call == 0
+          ? const UploadRateLimitedFailure(retryAfterSeconds: 1)
+          : null;
+      holdSleep = Completer<void>();
+      gw.multiPickCount = 1;
+      final Future<PortfolioBatchResult> f = ctrl(_salonA).addFromGallery();
+      await until(() => sleeps.isNotEmpty);
+      expect(pending(_salonA).single.isUploading, isTrue);
+      expect(progress().done, 0);
+      holdSleep!.complete();
+      expect((await f).added, 1);
+    });
+
+    test('three 429s on one photo: a failed tile, the queue goes on', () async {
+      uploads.script = (File _, int call) => call < 3
+          ? const UploadRateLimitedFailure(retryAfterSeconds: 1)
+          : null;
+      gw.multiPickCount = 2;
+      final PortfolioBatchResult r = await ctrl(_salonA).addFromGallery();
+      expect(r.added, 1);
+      expect(r.failed, 1);
+      expect(uploads.uploaded, hasLength(4));
+      expect(sleeps, hasLength(2), reason: 'no wait after the last attempt');
+      final PendingPortfolioUpload tile = pending(_salonA).single;
+      expect(tile.failure, isA<UploadRateLimitedFailure>());
+    });
+
+    test(
+      'logout during the wait: no failed tile, no resend, queue stopped',
+      () async {
+        uploads.script = (File _, int _) =>
+            const UploadRateLimitedFailure(retryAfterSeconds: 30);
+        holdSleep = Completer<void>(); // never completes: only logout ends it
+        gw.multiPickCount = 3;
+        final Future<PortfolioBatchResult> f = ctrl(_salonA).addFromGallery();
+        await until(() => sleeps.isNotEmpty);
+
+        container.read(portfolioUploadAbortsProvider).abortAll();
+        final PortfolioBatchResult r = await f;
+
+        expect(uploads.uploaded, hasLength(1), reason: 'no resend, no next');
+        expect(pending(_salonA), isEmpty);
+        expect(r.failed, 0);
+        expect(progress().result, isNull);
+      },
+    );
+
+    test(
+      'MED-54 breaker: every send gets 429 — photo 1 is sent 3 times, '
+      'photos 2..30 once each; the sleeper runs exactly twice, failed = 30',
+      () async {
+        uploads.script = (File _, int _) =>
+            const UploadRateLimitedFailure(retryAfterSeconds: 60);
+        gw.multiPickCount = 30;
+        final PortfolioBatchResult r = await ctrl(_salonA).addFromGallery();
+        expect(sleeps, hasLength(2));
+        expect(uploads.uploaded, hasLength(3 + 29));
+        expect(r.added, 0);
+        expect(r.failed, 30);
+        expect(pending(_salonA), hasLength(30));
+      },
+    );
+
+    test('MED-54 breaker: a single 429 then success never trips it — '
+        'added = 30', () async {
+      var n = 0;
+      uploads.script = (File _, int _) => n++ == 0
+          ? const UploadRateLimitedFailure(retryAfterSeconds: 1)
+          : null;
+      gw.multiPickCount = 30;
+      final PortfolioBatchResult r = await ctrl(_salonA).addFromGallery();
+      expect(sleeps, hasLength(1));
+      expect(r.added, 30);
+      expect(r.failed, 0);
+    });
+
+    test(
+      'logout during the wait completes the sleeper\'s cancel signal',
+      () async {
+        uploads.script = (File _, int _) =>
+            const UploadRateLimitedFailure(retryAfterSeconds: 30);
+        holdSleep = Completer<void>();
+        gw.multiPickCount = 1;
+        final Future<PortfolioBatchResult> f = ctrl(_salonA).addFromGallery();
+        await until(() => sleeps.isNotEmpty);
+        var cancelled = false;
+        unawaited(cancelSignals.single.then((_) => cancelled = true));
+        await Future<void>.delayed(Duration.zero);
+        expect(cancelled, isFalse, reason: 'wait still running');
+
+        container.read(portfolioUploadAbortsProvider).abortAll();
+        await f;
+        await until(() => cancelled);
+      },
+    );
+
+    test(
+      'dispose during the wait completes the sleeper\'s cancel signal',
+      () async {
+        uploads.script = (File _, int _) =>
+            const UploadRateLimitedFailure(retryAfterSeconds: 30);
+        holdSleep = Completer<void>();
+        gw.multiPickCount = 1;
+        final Future<PortfolioBatchResult> f = ctrl(_salonA).addFromGallery();
+        await until(() => sleeps.isNotEmpty);
+        var cancelled = false;
+        unawaited(cancelSignals.single.then((_) => cancelled = true));
+
+        container.dispose();
+        await f;
+        await until(() => cancelled);
+      },
+    );
+
+    test('default sleeper: cancelling the wait cancels its Timer — no '
+        'pending timer remains', () {
+      fakeAsync((FakeAsync async) {
+        final Completer<void> cancel = Completer<void>();
+        var done = false;
+        cancellableRateLimitSleep(
+          const Duration(seconds: 60),
+          cancel.future,
+        ).then((_) => done = true);
+        async.flushMicrotasks();
+        expect(async.pendingTimers, hasLength(1));
+        expect(done, isFalse);
+
+        cancel.complete();
+        async.flushMicrotasks();
+        expect(done, isTrue);
+        expect(async.pendingTimers, isEmpty);
+      });
+    });
+
+    test('default sleeper: with no cancel it completes after the delay', () {
+      fakeAsync((FakeAsync async) {
+        var done = false;
+        cancellableRateLimitSleep(
+          const Duration(seconds: 5),
+          Completer<void>().future,
+        ).then((_) => done = true);
+        // fixed-wait-ok: fake_async clock elapse, not a pump
+        async.elapse(const Duration(seconds: 5));
+        expect(done, isTrue);
+        expect(async.pendingTimers, isEmpty);
+      });
     });
   });
 }

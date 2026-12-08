@@ -141,7 +141,8 @@ class MasterStrip extends StatelessWidget {
     this.onTap,
     this.avatarPreviewOnTap = false,
     this.avatarPreviewReport,
-  }) : name = booking.masterName,
+    bool firstNameOnly = false,
+  }) : name = firstNameOnly ? booking.masterFirstNameOnly : booking.masterName,
        type = booking.atSalon
            ? MasterType.salonMaster
            : MasterType.independentMaster,

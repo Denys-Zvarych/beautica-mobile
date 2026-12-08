@@ -35,10 +35,10 @@ import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/time/kyiv_day.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:integration_test/integration_test.dart';
 
 import '../test/helpers/pump_app.dart';
 import 'support/app_harness.dart';
+import 'support/add_booking.dart';
 
 /// Kyiv "today" as the app under test computes it (injected clock).
 final DateTime _kyivToday = kyivToday(() => kFixedNow);
@@ -49,7 +49,7 @@ DateTime _bookingDay() =>
     DateTime(_kyivToday.year, _kyivToday.month, _kyivToday.day + 3);
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  ensureE2eBinding();
 
   testWidgets(
     'M559: walk-in on a no-schedule day → popup → add hours (10:00 prefill) '
@@ -80,8 +80,7 @@ void main() {
       await AppHarness.settle(tester);
 
       // ── «+» → guest → service step ────────────────────────────────────
-      await tester.tap(find.byKey(const Key('master-bookings-add')));
-      await AppHarness.settle(tester);
+      await tapAddBooking(tester);
       expect(find.byType(WalkInGuestStepScreen), findsOneWidget);
       await tester.enterText(
         find.byKey(const Key('master-create-booking-first-name')),

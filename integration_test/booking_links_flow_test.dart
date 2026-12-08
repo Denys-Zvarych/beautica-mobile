@@ -41,34 +41,15 @@ import 'package:beautica_mobile/shared/feedback/velvet_snack.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
-import 'package:integration_test/integration_test.dart';
 import 'package:network_image_mock/network_image_mock.dart';
 
 import '../test/helpers/overflow_guard.dart';
 import '../test/helpers/pump_app.dart';
 import '../test/helpers/velvet_snack_matchers.dart';
 import 'support/app_harness.dart';
+import 'support/fake_clipboard_service.dart';
+import 'support/fake_share_service.dart';
 import 'support/fake_backend.dart' show userJsonForRole;
-
-class _FakeClipboard implements ClipboardService {
-  final List<String> copied = <String>[];
-
-  @override
-  Future<bool> copyText(String text) async {
-    copied.add(text);
-    return true;
-  }
-}
-
-class _FakeShare implements ShareService {
-  final List<String> shared = <String>[];
-
-  @override
-  Future<ShareOutcome> shareText(String text, {String? subject}) async {
-    shared.add(text);
-    return ShareOutcome.shared;
-  }
-}
 
 const Key _row = Key('row-booking-links');
 
@@ -118,8 +99,8 @@ Future<GoRouter> _bootAs(
   WidgetTester tester,
   FakeBackend fb,
   UserRole role, {
-  required _FakeClipboard clipboard,
-  required _FakeShare share,
+  required FakeClipboardService clipboard,
+  required FakeShareService share,
 }) async {
   fb.currentRole = role;
   final GoRouter router = await AppHarness.boot(
@@ -183,7 +164,7 @@ Future<void> _openLinks(WidgetTester tester, GoRouter router) async {
 }
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  ensureE2eBinding();
 
   setUp(installOverflowGuard);
   tearDown(AppHarness.tearDownHarness);
@@ -193,13 +174,13 @@ void main() {
     await mockNetworkImagesFor(() async {
       final FakeBackend fb = FakeBackend()
         ..bookingLinksMine = _enabled(<Map<String, dynamic>>[_masterLink]);
-      final _FakeClipboard clipboard = _FakeClipboard();
+      final FakeClipboardService clipboard = FakeClipboardService();
       final GoRouter router = await _bootAs(
         tester,
         fb,
         UserRole.independentMaster,
         clipboard: clipboard,
-        share: _FakeShare(),
+        share: FakeShareService(),
       );
 
       await _openHub(tester, router, RouteNames.masterMenu);
@@ -228,12 +209,12 @@ void main() {
     await mockNetworkImagesFor(() async {
       final FakeBackend fb = FakeBackend()
         ..bookingLinksMine = _enabled(<Map<String, dynamic>>[_masterLink]);
-      final _FakeShare share = _FakeShare();
+      final FakeShareService share = FakeShareService();
       final GoRouter router = await _bootAs(
         tester,
         fb,
         UserRole.independentMaster,
-        clipboard: _FakeClipboard(),
+        clipboard: FakeClipboardService(),
         share: share,
       );
 
@@ -257,8 +238,8 @@ void main() {
     await mockNetworkImagesFor(() async {
       final FakeBackend fb = FakeBackend()
         ..bookingLinksMine = _enabled(<Map<String, dynamic>>[_salonA]);
-      final _FakeClipboard clipboard = _FakeClipboard();
-      final _FakeShare share = _FakeShare();
+      final FakeClipboardService clipboard = FakeClipboardService();
+      final FakeShareService share = FakeShareService();
       final GoRouter router = await _bootAs(
         tester,
         fb,
@@ -307,8 +288,8 @@ void main() {
         tester,
         fb,
         UserRole.independentMaster,
-        clipboard: _FakeClipboard(),
-        share: _FakeShare(),
+        clipboard: FakeClipboardService(),
+        share: FakeShareService(),
       );
 
       await _openHub(tester, router, RouteNames.masterMenu);
@@ -354,8 +335,8 @@ void main() {
         tester,
         fb,
         UserRole.independentMaster,
-        clipboard: _FakeClipboard(),
-        share: _FakeShare(),
+        clipboard: FakeClipboardService(),
+        share: FakeShareService(),
       );
 
       await _openHub(tester, router, RouteNames.masterMenu);
@@ -450,8 +431,8 @@ void main() {
         tester,
         fb,
         UserRole.salonOwner,
-        clipboard: _FakeClipboard(),
-        share: _FakeShare(),
+        clipboard: FakeClipboardService(),
+        share: FakeShareService(),
       );
 
       // The owner's master-mode hub no longer carries the row.
@@ -502,8 +483,8 @@ void main() {
         tester,
         fb,
         UserRole.salonOwner,
-        clipboard: _FakeClipboard(),
-        share: _FakeShare(),
+        clipboard: FakeClipboardService(),
+        share: FakeShareService(),
       );
 
       await _openSalonSettings(tester, router, fb, UserRole.salonOwner);
@@ -571,8 +552,8 @@ void main() {
         tester,
         fb,
         UserRole.salonAdmin,
-        clipboard: _FakeClipboard(),
-        share: _FakeShare(),
+        clipboard: FakeClipboardService(),
+        share: FakeShareService(),
       );
 
       await _openSalonSettings(tester, router, fb, UserRole.salonAdmin);
@@ -601,8 +582,8 @@ void main() {
         tester,
         fb,
         UserRole.salonAdmin,
-        clipboard: _FakeClipboard(),
-        share: _FakeShare(),
+        clipboard: FakeClipboardService(),
+        share: FakeShareService(),
       );
 
       // The admin's personal hub no longer carries the row.
@@ -637,8 +618,8 @@ void main() {
         tester,
         fb,
         UserRole.salonMaster,
-        clipboard: _FakeClipboard(),
-        share: _FakeShare(),
+        clipboard: FakeClipboardService(),
+        share: FakeShareService(),
       );
 
       await _openHub(tester, router, RouteNames.salonMasterSettings);
@@ -664,8 +645,8 @@ void main() {
           tester,
           fb,
           role,
-          clipboard: _FakeClipboard(),
-          share: _FakeShare(),
+          clipboard: FakeClipboardService(),
+          share: FakeShareService(),
         );
 
         router.go(RouteNames.bookingLinks);
@@ -685,8 +666,8 @@ void main() {
         tester,
         fb,
         UserRole.independentMaster,
-        clipboard: _FakeClipboard(),
-        share: _FakeShare(),
+        clipboard: FakeClipboardService(),
+        share: FakeShareService(),
       );
 
       await _openHub(tester, router, RouteNames.masterMenu);
@@ -714,13 +695,13 @@ void main() {
     await mockNetworkImagesFor(() async {
       final FakeBackend fb = FakeBackend()
         ..bookingLinksMine = _enabled(<Map<String, dynamic>>[_masterLink]);
-      final _FakeClipboard clipboard = _FakeClipboard();
+      final FakeClipboardService clipboard = FakeClipboardService();
       final GoRouter router = await _bootAs(
         tester,
         fb,
         UserRole.independentMaster,
         clipboard: clipboard,
-        share: _FakeShare(),
+        share: FakeShareService(),
       );
       await _openHub(tester, router, RouteNames.masterMenu);
       await _openLinks(tester, router);
@@ -777,8 +758,8 @@ void main() {
         tester,
         fb,
         UserRole.independentMaster,
-        clipboard: _FakeClipboard(),
-        share: _FakeShare(),
+        clipboard: FakeClipboardService(),
+        share: FakeShareService(),
       );
       // D5: a revoked link keeps the settings row visible.
       await _openHub(tester, router, RouteNames.masterMenu);
@@ -826,8 +807,8 @@ void main() {
         tester,
         fb,
         UserRole.salonAdmin,
-        clipboard: _FakeClipboard(),
-        share: _FakeShare(),
+        clipboard: FakeClipboardService(),
+        share: FakeShareService(),
       );
       await _openSalonSettings(tester, router, fb, UserRole.salonAdmin);
       await _openLinks(tester, router);
@@ -867,13 +848,13 @@ void main() {
         <String, dynamic>{..._salonA, 'salonId': _uuidA},
         <String, dynamic>{..._salonB, 'salonId': _uuidB},
       ]);
-      final _FakeClipboard clipboard = _FakeClipboard();
+      final FakeClipboardService clipboard = FakeClipboardService();
       final GoRouter router = await _bootAs(
         tester,
         fb,
         UserRole.salonOwner,
         clipboard: clipboard,
-        share: _FakeShare(),
+        share: FakeShareService(),
       );
       await _openSalonSettings(tester, router, fb, UserRole.salonOwner);
       await _openLinks(tester, router);
@@ -932,8 +913,8 @@ void main() {
         tester,
         fb,
         UserRole.independentMaster,
-        clipboard: _FakeClipboard(),
-        share: _FakeShare(),
+        clipboard: FakeClipboardService(),
+        share: FakeShareService(),
       );
       await _openHub(tester, router, RouteNames.masterMenu);
       await _openLinks(tester, router);
@@ -978,8 +959,8 @@ void main() {
         tester,
         fb,
         UserRole.independentMaster,
-        clipboard: _FakeClipboard(),
-        share: _FakeShare(),
+        clipboard: FakeClipboardService(),
+        share: FakeShareService(),
       );
       await _openHub(tester, router, RouteNames.masterMenu);
       await _openLinks(tester, router);
@@ -1008,13 +989,13 @@ void main() {
       final FakeBackend fb = FakeBackend()
         ..bookingLinksMine = _enabled(<Map<String, dynamic>>[_masterLink])
         ..wireBookingLinkRegenerateRateLimited();
-      final _FakeClipboard clipboard = _FakeClipboard();
+      final FakeClipboardService clipboard = FakeClipboardService();
       final GoRouter router = await _bootAs(
         tester,
         fb,
         UserRole.independentMaster,
         clipboard: clipboard,
-        share: _FakeShare(),
+        share: FakeShareService(),
       );
       await _openHub(tester, router, RouteNames.masterMenu);
       await _openLinks(tester, router);
