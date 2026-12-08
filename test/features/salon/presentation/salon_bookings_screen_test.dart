@@ -556,7 +556,33 @@ void main() {
             'an unreviewed master must reach the chip as null so it renders '
             'MasterStrip.noRatingLabel, never a damning 0.0',
       );
-      expect(columns.single.header.name, 'Оля Коваль');
+      expect(columns.single.header.name, 'Оля');
+    });
+
+    test('the column header and filter label show the FIRST name only, never '
+        'the surname; a blank first name falls back to the full value', () {
+      final List<TimelineBoardColumn> columns = SalonBookingsScreen.columnsFor(
+        const <Booking>[],
+        <SalonMasterSummary>[
+          const SalonMasterSummary(
+            masterId: 'm1',
+            firstName: 'Оля',
+            lastName: 'Коваль',
+            type: MasterType.salonMaster,
+            reviewCount: 0,
+          ),
+          const SalonMasterSummary(
+            masterId: 'm2',
+            firstName: '',
+            lastName: 'Бойко',
+            type: MasterType.salonMaster,
+            reviewCount: 0,
+          ),
+        ],
+      );
+
+      expect(columns[0].header.name, 'Оля');
+      expect(columns[1].header.name, 'Бойко');
     });
   });
 

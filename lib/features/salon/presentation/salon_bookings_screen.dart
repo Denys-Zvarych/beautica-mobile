@@ -102,6 +102,7 @@ import '../../booking/application/booking_calendar_invalidation.dart';
 import '../../booking/application/bookings_capability.dart';
 import '../../booking/application/pending_booking_actions_count.dart';
 import '../../booking/domain/booking.dart';
+import '../../booking/domain/booking_display_x.dart';
 import '../../booking/domain/bookings_day_query.dart';
 import '../../booking/presentation/bookings_discovery_view.dart';
 import '../../booking/presentation/widgets/bookings_filter_sheet.dart';
@@ -273,7 +274,7 @@ class SalonBookingsScreen extends ConsumerStatefulWidget {
           bookings: byMaster[m.masterId] ?? const <Booking>[],
           header: MasterColumnEntry(
             masterId: m.masterId,
-            name: '${m.firstName} ${m.lastName}'.trim(),
+            name: firstNameOrFull(m.firstName, m.lastName),
             type: m.type,
             professionalTitle: m.professionalTitle,
             // The roster's own "unrated" convention: `avgRating` is already
@@ -489,12 +490,12 @@ class _SalonBookingsScreenState extends ConsumerState<SalonBookingsScreen> {
     _cachedOptionsRoster = _roster;
     _cachedOptions = <MasterFilterOption>[
       for (final SalonMasterSummary m in _roster)
-        // The SAME joined display name the roster chip above the column shows
+        // The SAME first-name label the roster chip above the column shows
         // (`columnsFor`'s `MasterColumnEntry.name`), so the owner ticks the
         // name they just read off the board.
         MasterFilterOption(
           id: m.masterId,
-          name: '${m.firstName} ${m.lastName}'.trim(),
+          name: firstNameOrFull(m.firstName, m.lastName),
         ),
     ];
     return _cachedOptions;

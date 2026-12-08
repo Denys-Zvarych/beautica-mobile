@@ -39,9 +39,23 @@ bool canSeeClientPhone(UserRole? role) => switch (role) {
   UserRole.salonMaster || UserRole.client || null => false,
 };
 
+/// FIRST name only for salon owner/admin surfaces; falls back to the joined
+/// full name when [first] is blank so the label is never empty.
+String firstNameOrFull(String first, String last) {
+  final String f = first.trim();
+  return f.isNotEmpty ? f : '$first $last'.trim();
+}
+
 extension BookingDisplayX on Booking {
   /// Joined display name — "Марія Іванюк".
   String get masterName => '$masterFirstName $masterLastName'.trim();
+
+  /// The master's FIRST name only — the salon owner/admin surfaces show no
+  /// surname. Falls back to the full [masterName] when the first name is
+  /// blank, so a label is never empty when any name is known. Client-facing
+  /// screens keep [masterName].
+  String get masterFirstNameOnly =>
+      firstNameOrFull(masterFirstName, masterLastName);
 
   /// Phase 7.2 — the joined CLIENT display name for the provider view, or
   /// `null` when the booking carries no client name at all.

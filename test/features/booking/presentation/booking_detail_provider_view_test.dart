@@ -50,7 +50,9 @@ import '../../../helpers/asset_star_finder.dart';
 const String _clientFirst = 'Олена';
 const String _clientLast = 'Ковальчук';
 const String _clientFull = '$_clientFirst $_clientLast';
-const String _masterFull = 'Марія Іванюк';
+const String _masterFirst = 'Марія';
+const String _masterLast = 'Іванюк';
+const String _masterFull = '$_masterFirst $_masterLast';
 const String _masterTitle = 'Майстриня манікюру';
 const String _guestFirst = 'Ірина';
 const String _guestLast = 'Гість';
@@ -1382,9 +1384,17 @@ void main() {
       expect(
         find.descendant(
           of: find.byKey(strip),
-          matching: find.text(_masterFull),
+          matching: find.text(_masterFirst),
         ),
         findsOne,
+      ); // i18n-finder-ok: test fixture name, not app copy
+      // Salon viewer sees the FIRST name only — never the surname.
+      expect(
+        find.descendant(
+          of: find.byKey(strip),
+          matching: find.textContaining(_masterLast),
+        ),
+        findsNothing,
       ); // i18n-finder-ok: test fixture name, not app copy
       expect(find.byKey(const Key('booking-detail-client-strip')), findsOne);
     });
@@ -1402,9 +1412,17 @@ void main() {
       expect(
         find.descendant(
           of: find.byKey(strip),
-          matching: find.text(_masterFull),
+          matching: find.text(_masterFirst),
         ),
         findsOne,
+      ); // i18n-finder-ok: test fixture name, not app copy
+      // Salon viewer sees the FIRST name only — never the surname.
+      expect(
+        find.descendant(
+          of: find.byKey(strip),
+          matching: find.textContaining(_masterLast),
+        ),
+        findsNothing,
       ); // i18n-finder-ok: test fixture name, not app copy
       expect(find.byKey(const Key('booking-detail-client-strip')), findsOne);
       expect(calls.builds, 0);

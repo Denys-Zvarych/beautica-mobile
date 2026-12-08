@@ -72,6 +72,32 @@ void main() {
       );
     });
 
+    test('masterFirstNameOnly drops the surname; masterName keeps it '
+        '(client surfaces)', () {
+      final Booking b = _booking(status: BookingStatus.confirmed);
+      expect(b.masterFirstNameOnly, 'Марія');
+      expect(b.masterName, 'Марія Іванюк');
+    });
+
+    test('masterFirstNameOnly falls back to the full value when the first '
+        'name is blank, and is empty only when both are', () {
+      expect(
+        _booking(
+          status: BookingStatus.confirmed,
+          masterFirstName: '  ',
+        ).masterFirstNameOnly,
+        'Іванюк',
+      );
+      expect(
+        _booking(
+          status: BookingStatus.confirmed,
+          masterFirstName: '',
+          masterLastName: '',
+        ).masterFirstNameOnly,
+        isEmpty,
+      );
+    });
+
     test('initials take the first letter of each name, upper-cased', () {
       expect(_booking(status: BookingStatus.confirmed).masterInitials, 'МІ');
     });

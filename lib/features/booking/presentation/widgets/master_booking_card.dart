@@ -2257,17 +2257,16 @@ class _MasterBookingCardState extends State<MasterBookingCard> {
     }
     // Phase 343 — the master-attribution row's own text, resolved ONCE here
     // rather than inside the `if` below so the "is there anything to show"
-    // test and the string rendered can never disagree. `masterName` is the
-    // shared `BookingDisplayX` join (`'$masterFirstName $masterLastName'
-    // .trim()`) — NOT a second hand-rolled interpolation; it is what
-    // `cancel_booking_dialog.dart` and the salon board already print.
+    // test and the string rendered can never disagree. `masterFirstNameOnly` is the
+    // shared `BookingDisplayX` first-name label (full-name fallback when the
+    // first name is blank) — salon owner/admin show no surname.
     //
     // EMPTY IS A REAL CASE, not defensive padding: `booking_mapper.dart`
     // maps both name fields through `?? ''`, so a wire row that omitted them
     // joins to the empty string. Rendering the row anyway would print a lone
     // muted glyph against blank space — worse than the honest absence, and
     // it would spend 17dp of a card whose budget is already exact.
-    final String masterName = b.masterName;
+    final String masterName = b.masterFirstNameOnly;
     final bool showAttribution = attribute && masterName.isNotEmpty;
     // Row 2 (full body) — hoisted so the [MasterBookingCard.fillServices]
     // path can wrap the SAME row in an `Expanded`; see its comment below.
