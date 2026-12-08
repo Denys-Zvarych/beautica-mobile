@@ -520,7 +520,7 @@ flutter:
 
     # Phase 608 — «Вільні години» card backdrop: the website plate without the
     # phone (top 1080×1350 crop), see lib/features/free_hours/.
-    - assets/share/
+    - assets/share/free_hours_post_bg.jpg
 
     # Monochrome SVG icons — drop free line SVGs here, register a const in
     # BeauticaAssetIcons (lib/core/icons/beautica_asset_icons.dart), then
