@@ -30,6 +30,13 @@ import 'package:flutter/material.dart'
         Scrollable,
         Size,
         Text;
+import 'package:flutter/widgets.dart'
+    show
+        ImageCache,
+        ImageConfiguration,
+        ImageStreamListener,
+        PaintingBinding,
+        SizedBox;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -490,6 +497,37 @@ void main() {
         await tester.pump(const Duration(milliseconds: 50));
       }
     }
+
+    testWidgets('the full-size backdrop is evicted from the image cache after '
+        'the share, and a never-shared page leaves none behind', (
+      tester,
+    ) async {
+      final ImageCache cache = PaintingBinding.instance.imageCache;
+      final Object key = (await tester.runAsync(
+        () => kFreeHoursBackground.obtainKey(ImageConfiguration.empty),
+      ))!;
+      await pump(tester);
+      await tapShare(tester);
+      expect(share.sharedFiles, hasLength(1));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      expect(cache.containsKey(key), isFalse, reason: 'evicted after share');
+
+      // Re-warm, then leave the page: dispose evicts it too.
+      await tester.runAsync<void>(() async {
+        kFreeHoursBackground
+            .resolve(ImageConfiguration.empty)
+            .addListener(ImageStreamListener((_, _) {}));
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      });
+      expect(cache.containsKey(key), isTrue, reason: 'warmed (non-vacuous)');
+      await tester.pumpWidget(const SizedBox());
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      expect(cache.containsKey(key), isFalse, reason: 'evicted on dispose');
+    });
 
     testWidgets('one picture + the caption with /book/{slug}?s=s; caption '
         'copied first', (tester) async {

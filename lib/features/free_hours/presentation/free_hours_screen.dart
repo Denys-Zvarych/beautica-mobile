@@ -18,6 +18,7 @@
 // The caption carries only app-built text (the dates line) and the validated
 // canonical link + `?s=s` — no master-supplied text ever reaches it.
 
+import 'dart:async';
 import 'dart:developer';
 import 'dart:io';
 import 'dart:typed_data';
@@ -153,7 +154,23 @@ class _FreeHoursScreenState extends ConsumerState<FreeHoursScreen> {
       sub.close();
     }
     _timeSubs.clear();
+    // The share path decodes the backdrop at full size; never keep it.
+    unawaited(_evictBackdrop());
     super.dispose();
+  }
+
+  /// Drops the full-size export backdrop from the image cache — the same
+  /// provider instance the export precaches, so the eviction hits its key.
+  Future<void> _evictBackdrop() async {
+    try {
+      await kFreeHoursBackground.evict();
+    } on Object catch (e) {
+      log(
+        'backdrop evict failed: ${e.runtimeType}',
+        name: _logName,
+        level: 900,
+      );
+    }
   }
 
   FreeHoursController get _controller =>
@@ -416,6 +433,8 @@ class _FreeHoursScreenState extends ConsumerState<FreeHoursScreen> {
       );
       if (!mounted) return;
       showErrorSnack(context, l10n.freeHoursShareFailed);
+    } finally {
+      unawaited(_evictBackdrop());
     }
   }
 
