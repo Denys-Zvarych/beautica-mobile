@@ -81,10 +81,9 @@ import 'package:beautica_mobile/features/clients/presentation/client_photo_repor
 import 'package:beautica_mobile/features/clients/presentation/widgets/blocked_tag.dart';
 import 'package:beautica_mobile/features/clients/presentation/widgets/client_avatar.dart';
 import 'package:beautica_mobile/features/clients/presentation/widgets/client_removed_snack.dart';
+import 'package:beautica_mobile/features/clients/presentation/widgets/master_chips.dart';
 import 'package:beautica_mobile/features/clients/presentation/widgets/phone_link.dart';
 import 'package:beautica_mobile/features/clients/presentation/widgets/rating_readout.dart';
-import 'package:beautica_mobile/features/favorites/presentation/widgets/favorites_filter.dart'
-    show FavoriteCategoryChip;
 import 'package:beautica_mobile/features/master/presentation/widgets/profile_scaffold.dart';
 import 'package:beautica_mobile/features/moderation/application/my_reported_targets_notifier.dart';
 import 'package:beautica_mobile/features/moderation/domain/content_report.dart';
@@ -154,10 +153,9 @@ class ClientCardScreen extends ConsumerStatefulWidget {
   static Key visitKey(String visitKey) => Key('client-visit-$visitKey');
 
   /// CLI-73 — the master chip row and its chips.
-  static const Key masterChipsKey = Key('client-master-chips');
-  static const Key masterChipAllKey = Key('client-master-chip-all');
-  static Key masterChipKey(String masterId) =>
-      Key('client-master-chip-$masterId');
+  static const Key masterChipsKey = MasterChips.rowKey;
+  static const Key masterChipAllKey = MasterChips.allKey;
+  static Key masterChipKey(String masterId) => MasterChips.chipKey(masterId);
 
   @override
   ConsumerState<ClientCardScreen> createState() => _ClientCardScreenState();
@@ -338,8 +336,9 @@ class _ClientCardScreenState extends ConsumerState<ClientCardScreen> {
     },
   };
 
-  /// M623 / CLI-117 — «Нотатки про клієнта» left of «⋯», INDEPENDENT_MASTER
-  /// only; every other role keeps the bare «⋯». Navigation only (CLI-108).
+  /// M623 / CLI-117 / M625 — «Нотатки про клієнта» left of «⋯» for every
+  /// provider role; a non-provider keeps the bare «⋯». Navigation only
+  /// (CLI-108).
   Widget _trailing({
     required UserRole? role,
     required AppLocalizations l10n,
@@ -356,7 +355,15 @@ class _ClientCardScreenState extends ConsumerState<ClientCardScreen> {
             key: ClientCardScreen.notesKey,
             icon: Symbols.clinical_notes_rounded,
             semanticLabel: l10n.clientNotesTitle,
-            onTap: () => openClientNotes(context, widget.client),
+            onTap: () => openClientNotes(
+              context,
+              widget.client,
+              // M625 (D1) — owner / admin open the salon-wide page.
+              salonId: switch (widget.scope) {
+                SalonClientListScope(:final String salonId) => salonId,
+                _ => null,
+              },
+            ),
           ),
         ),
         const SizedBox(width: VelvetSpacing.sm + 4),
@@ -599,7 +606,7 @@ class _ClientCardScreenState extends ConsumerState<ClientCardScreen> {
               child: ValueListenableBuilder<String?>(
                 valueListenable: _filterMasterId,
                 builder: (BuildContext context, String? selected, Widget? _) =>
-                    _MasterChips(
+                    MasterChips(
                       masters: c.servedByMasters,
                       selectedId: selected,
                       onSelect: _selectMaster,
@@ -808,68 +815,6 @@ class _CardHeader extends StatelessWidget {
         ],
         const SizedBox(height: 22),
       ],
-    );
-  }
-}
-
-/// CLI-73 — «Усі майстри» + one chip per served master, one horizontal row.
-/// Reuses the app's filter chip ([FavoriteCategoryChip]: raised at rest,
-/// pressed in when selected).
-class _MasterChips extends StatelessWidget {
-  const _MasterChips({
-    required this.masters,
-    required this.selectedId,
-    required this.onSelect,
-  });
-
-  final List<ClientServedMaster> masters;
-  final String? selectedId;
-  final ValueChanged<String?> onSelect;
-
-  @override
-  Widget build(BuildContext context) {
-    final AppLocalizations l10n = AppLocalizations.of(context);
-    // The row scrolls sideways, so a chip gets unbounded width and its
-    // one-line label would never ellipsise: cap each master chip at the row's
-    // own width. Normal names sit far below the cap and lay out as before.
-    return LayoutBuilder(
-      builder: (BuildContext context, BoxConstraints constraints) =>
-          _row(l10n, constraints.maxWidth),
-    );
-  }
-
-  Widget _row(AppLocalizations l10n, double maxChipWidth) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: VelvetSpacing.sm),
-      child: SingleChildScrollView(
-        key: ClientCardScreen.masterChipsKey,
-        scrollDirection: Axis.horizontal,
-        // The raised chips' shadows must not be cut at the row's edges.
-        clipBehavior: Clip.none,
-        padding: const EdgeInsets.symmetric(vertical: VelvetSpacing.xs),
-        child: Row(
-          children: <Widget>[
-            FavoriteCategoryChip(
-              key: ClientCardScreen.masterChipAllKey,
-              label: l10n.clientMastersFilterAll,
-              selected: selectedId == null,
-              onTap: () => onSelect(null),
-            ),
-            for (final ClientServedMaster m in masters) ...<Widget>[
-              const SizedBox(width: VelvetSpacing.sm),
-              ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: maxChipWidth),
-                child: FavoriteCategoryChip(
-                  key: ClientCardScreen.masterChipKey(m.masterId),
-                  label: m.name,
-                  selected: selectedId == m.masterId,
-                  onTap: () => onSelect(m.masterId),
-                ),
-              ),
-            ],
-          ],
-        ),
-      ),
     );
   }
 }

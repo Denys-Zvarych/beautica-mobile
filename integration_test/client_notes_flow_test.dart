@@ -26,6 +26,7 @@ import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/features/booking/presentation/booking_detail_screen.dart';
 import 'package:beautica_mobile/features/client_notes/data/client_note_repository.dart';
 import 'package:beautica_mobile/features/client_notes/domain/client_note.dart';
+import 'package:beautica_mobile/features/client_notes/domain/client_note_failure.dart';
 import 'package:beautica_mobile/features/clients/domain/client_summary.dart';
 import 'package:beautica_mobile/features/clients/presentation/client_card_screen.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
@@ -85,6 +86,7 @@ final class _ServerNotes implements ClientNoteRepository {
           startsAt: startsAt,
           serviceName: 'Манікюр з покриттям',
           categoryKey: 'nails',
+          editable: true,
         );
     return note = edit(base).copyWith(version: ++_version);
   }
@@ -104,12 +106,13 @@ final class _ServerNotes implements ClientNoteRepository {
   }
 
   @override
-  Future<List<ClientNote>> listForClient(
+  Future<ClientNotesList> listForClient(
     ClientRef client, {
+    String? salonId,
     CancelToken? cancelToken,
   }) async {
     listedFor.add(client);
-    return <ClientNote>[?note];
+    return ClientNotesList(items: <ClientNote>[?note]);
   }
 
   @override
@@ -119,6 +122,10 @@ final class _ServerNotes implements ClientNoteRepository {
     int? version,
   ) async {
     calls.add('text:$text@$version');
+    // The server's CLI-105 rule: a note needs text or at least one photo.
+    if (text == null && (note?.photos.isEmpty ?? true)) {
+      throw const ClientNoteEmpty();
+    }
     return _write((ClientNote b) => b.copyWith(text: text));
   }
 
@@ -172,6 +179,7 @@ Future<(_ServerNotes, GoRouter)> _openDetail(
   WidgetTester tester, {
   required String status,
   required DateTime startsAt,
+  bool seedTextOnlyNote = false,
 }) async {
   final String start = startsAt.toUtc().toIso8601String();
   final FakeBackend fb = FakeBackend()
@@ -191,6 +199,19 @@ Future<(_ServerNotes, GoRouter)> _openDetail(
     writable: writable,
     startsAt: startsAt,
   );
+  if (seedTextOnlyNote) {
+    notes.note = ClientNote(
+      id: 'note-1',
+      bookingId: _bookingId,
+      startsAt: startsAt,
+      serviceName: 'Манікюр з покриттям',
+      categoryKey: 'nails',
+      text: _firstText,
+      editable: true,
+      version: 1,
+    );
+    notes._version = 1;
+  }
   final FixtureAvatarGateway gateway = FixtureAvatarGateway();
   final Directory scratch = Directory.systemTemp.createTempSync('cn_flow');
   addTearDown(() => scratch.deleteSync(recursive: true));
@@ -358,6 +379,37 @@ void main() {
   );
 
   testWidgets(
+    'INDEPENDENT_MASTER: text-only note + add a photo + clear the text → the '
+    'save succeeds (add BEFORE the clearing PUT) and the editor closes',
+    (tester) async {
+      await mockNetworkImagesFor(() async {
+        final (_ServerNotes server, _) = await _openDetail(
+          tester,
+          status: 'COMPLETED',
+          startsAt: kFixedNow.subtract(const Duration(days: 2)),
+          seedTextOnlyNote: true,
+        );
+        await _tap(tester, _cardKey);
+        expect(find.byKey(_viewKey), findsOneWidget);
+        await _tap(tester, _editKey);
+        await tester.tap(find.byKey(_addPhotoKey));
+        await _waitForPickedPhoto(tester);
+        await _type(tester, '');
+        await _tap(tester, _saveKey);
+
+        expect(server.calls, <String>['add@1', 'text:null@2']);
+        await AppHarness.pumpUntilFound(tester, find.byKey(_viewKey));
+        expect(find.byKey(_saveKey), findsNothing, reason: 'editor closed');
+        expect(server.note?.text, isNull);
+        expect(server.note?.photos, hasLength(1));
+        expect(find.byKey(_viewTextKey), findsNothing);
+        expect(find.byKey(_photo0Key), findsOneWidget);
+      });
+    },
+    timeout: const Timeout(Duration(seconds: 120)),
+  );
+
+  testWidgets(
     'a started CONFIRMED booking offers «+ Додати нотатку»',
     (tester) async {
       await mockNetworkImagesFor(() async {
@@ -407,6 +459,7 @@ void main() {
                 serviceName: 'Манікюр з покриттям',
                 categoryKey: 'nails',
                 text: _firstText,
+                editable: true,
                 version: 1,
               );
         final GoRouter router = await AppHarness.boot(

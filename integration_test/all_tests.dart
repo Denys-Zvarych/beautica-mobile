@@ -294,6 +294,7 @@ import 'wishlist_remove_failure_flow_test.dart' as wishlist_remove_failure;
 import 'portfolio_render_flow_test.dart' as portfolio_render;
 import 'portfolio_multi_pick_flow_test.dart' as portfolio_multi_pick;
 import 'client_notes_flow_test.dart' as client_notes;
+import 'client_notes_salon_flow_test.dart' as client_notes_salon;
 import 'salon_owner_view_master_portfolio_flow_test.dart'
     as salon_owner_view_master_portfolio;
 import 'portfolio_upload_flow_test.dart' as portfolio_upload;
@@ -999,6 +1000,8 @@ void main() {
   group('portfolio_multi_pick_flow', portfolio_multi_pick.main);
   // Phase 623 — independent master's client notes: add → list → view → edit → delete.
   group('client_notes_flow', client_notes.main);
+  // Phase 625 — salon roles: read-only owner/admin view, master filter, owner-as-master add.
+  group('client_notes_salon_flow', client_notes_salon.main);
   group(
     'salon_owner_view_master_portfolio_flow',
     salon_owner_view_master_portfolio.main,

@@ -8237,5 +8237,21 @@
   "clientNoteNotWritable": "Нотатку до цього запису додати не можна",
   "@clientNoteNotWritable": {"description": "Phase 623 — Snack on 409 not writable."},
   "clientNoteLoadError": "Не вдалося завантажити нотатки",
-  "@clientNoteLoadError": {"description": "Phase 623 — List/view error."}
+  "@clientNoteLoadError": {"description": "Phase 623 — List/view error."},
+  "clientNoteAuthorFormerSuffix": "· колишній",
+  "@clientNoteAuthorFormerSuffix": {"description": "Phase 625 — Card author row: muted suffix of a former master."},
+  "clientNoteAuthorLeftSuffix": "(більше не працює)",
+  "@clientNoteAuthorLeftSuffix": {"description": "Phase 625 — View «Майстер» row: muted suffix of a former master."},
+  "clientNoteAuthorChipLeft": "{name} (більше не працює)",
+  "@clientNoteAuthorChipLeft": {"description": "Phase 625 — Master filter chip of a former master.", "placeholders": {"name": {"type": "String"}}},
+  "clientNotesFilterAll": "Усі",
+  "@clientNotesFilterAll": {"description": "Phase 625 — Master filter: the «all» chip."},
+  "clientNoteRowMaster": "Майстер",
+  "@clientNoteRowMaster": {"description": "Phase 625 — View / editor row label: who wrote the note."},
+  "clientNoteAuthorSemantics": "Автор нотатки: {name}",
+  "@clientNoteAuthorSemantics": {"description": "Phase 625 — Card author row semantics.", "placeholders": {"name": {"type": "String"}}},
+  "clientNotesPageOwnerSemantics": "Нотатки про клієнта: перегляд власника салону",
+  "@clientNotesPageOwnerSemantics": {"description": "Phase 625 — List page semantics for the owner (viewerRole OWNER)."},
+  "clientNotesPageAdminSemantics": "Нотатки про клієнта: перегляд адміністратора салону",
+  "@clientNotesPageAdminSemantics": {"description": "Phase 625 — List page semantics for the admin (viewerRole ADMIN)."}
 }

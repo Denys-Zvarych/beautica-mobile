@@ -46,14 +46,22 @@ Future<NoteEditorResult?> openNoteEditorWithFeedback(
 Future<void> openNoteView(BuildContext context, String bookingId) =>
     context.pushOnce<void>(RouteNames.masterBookingNote(bookingId));
 
-/// «Усі нотатки (N) ›» → the list for [client].
-Future<void> openClientNotes(BuildContext context, ClientRef client) =>
-    context.pushOnce<void>(switch (client) {
-      RegisteredClientRef(:final String userId) =>
-        RouteNames.masterClientNotesUser(userId),
-      GuestClientRef(:final String bookingId) =>
-        RouteNames.masterClientNotesGuest(bookingId),
-    });
+/// «Усі нотатки (N) ›» → the list for [client]. [salonId] non-null = an owner
+/// / admin's salon-wide page (M625 D1); null = the master's own list.
+Future<void> openClientNotes(
+  BuildContext context,
+  ClientRef client, {
+  String? salonId,
+}) => context.pushOnce<void>(switch ((client, salonId)) {
+  (RegisteredClientRef(:final String userId), null) =>
+    RouteNames.masterClientNotesUser(userId),
+  (GuestClientRef(:final String bookingId), null) =>
+    RouteNames.masterClientNotesGuest(bookingId),
+  (RegisteredClientRef(:final String userId), final String s) =>
+    RouteNames.salonClientNotesUser(s, userId),
+  (GuestClientRef(:final String bookingId), final String s) =>
+    RouteNames.salonClientNotesGuest(s, bookingId),
+});
 
 /// The note's photos as the shared viewer's model (cache key = photo id, D6).
 List<PortfolioPhoto> notePortfolioPhotos(ClientNote note) => <PortfolioPhoto>[

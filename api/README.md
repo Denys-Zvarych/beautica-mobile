@@ -115,6 +115,8 @@ Class | Method | HTTP request | Description
 [*ClientNotesApi*](doc/ClientNotesApi.md) | [**getClientNoteBlock**](doc/ClientNotesApi.md#getclientnoteblock) | **GET** /api/v1/bookings/{bookingId}/client-note | The note block of a booking (own booking only)
 [*ClientNotesApi*](doc/ClientNotesApi.md) | [**listClientNotesOfGuest**](doc/ClientNotesApi.md#listclientnotesofguest) | **GET** /api/v1/masters/me/clients/guests/{bookingId}/notes | The caller&#39;s notes about a guest client
 [*ClientNotesApi*](doc/ClientNotesApi.md) | [**listClientNotesOfUser**](doc/ClientNotesApi.md#listclientnotesofuser) | **GET** /api/v1/masters/me/clients/users/{userId}/notes | The caller&#39;s notes about a registered client
+[*ClientNotesApi*](doc/ClientNotesApi.md) | [**listSalonClientNotesOfGuest**](doc/ClientNotesApi.md#listsalonclientnotesofguest) | **GET** /api/v1/salons/{salonId}/clients/guests/{bookingId}/notes | The salon&#39;s readable notes about a guest client
+[*ClientNotesApi*](doc/ClientNotesApi.md) | [**listSalonClientNotesOfUser**](doc/ClientNotesApi.md#listsalonclientnotesofuser) | **GET** /api/v1/salons/{salonId}/clients/users/{userId}/notes | The salon&#39;s readable notes about a registered client
 [*ClientNotesApi*](doc/ClientNotesApi.md) | [**putClientNote**](doc/ClientNotesApi.md#putclientnote) | **PUT** /api/v1/bookings/{bookingId}/client-note | Set the note text of a booking (own booking only)
 [*ClientReviewControllerApi*](doc/ClientReviewControllerApi.md) | [**create**](doc/ClientReviewControllerApi.md#create) | **POST** /api/v1/client-reviews | 
 [*ClientReviewControllerApi*](doc/ClientReviewControllerApi.md) | [**deleteOwn**](doc/ClientReviewControllerApi.md#deleteown) | **DELETE** /api/v1/client-reviews/{reviewId} | 

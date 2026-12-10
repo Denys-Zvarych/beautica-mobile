@@ -1633,6 +1633,78 @@ void main() {
       },
     );
   });
+
+  // M625 (D1) — the `/master/*` gate carves out ONLY the client-note screens
+  // for the salon provider roles; everything else under `/master/` stays
+  // INDEPENDENT_MASTER-only.
+  group('M625 client-note carve-out of the /master/* gate', () {
+    AsyncData<AuthSession> sessionOf(UserRole role) => AsyncData<AuthSession>(
+      AuthSession.authenticated(
+        user: User(
+          id: 'u-notes-${role.name}',
+          email: '${role.name}@example.com',
+          role: role,
+          firstName: 'N',
+          lastName: 'N',
+        ),
+        accessToken: 'token',
+      ),
+    );
+    final List<String> notePaths = <String>[
+      RouteNames.masterBookingNote('b-1'),
+      RouteNames.masterBookingNoteEdit('b-1'),
+      RouteNames.masterClientNotesUser('u-1'),
+      RouteNames.masterClientNotesGuest('b-1'),
+    ];
+
+    for (final UserRole role in <UserRole>[
+      UserRole.salonMaster,
+      UserRole.salonOwner,
+      UserRole.salonAdmin,
+      UserRole.independentMaster,
+    ]) {
+      for (final String path in notePaths) {
+        test('${role.name} is admitted at $path', () {
+          expect(authRedirectForLocation(sessionOf(role), path), isNull);
+        });
+      }
+    }
+
+    for (final String path in notePaths) {
+      test('CLIENT is still bounced from $path', () {
+        expect(
+          authRedirectForLocation(sessionOf(UserRole.client), path),
+          isNotNull,
+        );
+      });
+    }
+
+    for (final String path in <String>[
+      RouteNames.masterBookings,
+      RouteNames.masterBookingDetail('b-1'),
+      '${RouteNames.masterBookingDetail('b-1')}/notes',
+      '${RouteNames.masterBookingNote('b-1')}/x',
+      RouteNames.masterClientNotesUser('u-1').replaceFirst('/notes', ''),
+    ]) {
+      test('SALON_OWNER stays fenced from $path', () {
+        expect(
+          authRedirectForLocation(sessionOf(UserRole.salonOwner), path),
+          isNotNull,
+        );
+      });
+    }
+
+    test('isClientNotesLocation matches only the four note screens', () {
+      for (final String p in notePaths) {
+        expect(RouteNames.isClientNotesLocation(p), isTrue, reason: p);
+      }
+      expect(RouteNames.isClientNotesLocation('/master/profile'), isFalse);
+      expect(
+        RouteNames.isClientNotesLocation('/master/bookings/a/b/note'),
+        isFalse,
+      );
+    });
+  });
 }
 
 /// A [ChangeNotifier] that captures its first [notifyListeners] callback so

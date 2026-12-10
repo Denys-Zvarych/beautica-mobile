@@ -8,6 +8,12 @@
 //                                           view (15-17) and editor (19, 21, 24)
 //   • client_notes_screen_{list,empty,loading}_360 — design states 8, 10, 11
 //
+// Phase 625 — the salon states (NEW baselines only; 623 baselines untouched):
+//   • client_note_card_salon_360          — author row, former master dimmed
+//   • client_notes_section_salon_state{3,6,7}_360 — block (owner / admin)
+//   • note_detail_view_salon_18_360 / note_detail_editor_master_row_360
+//   • client_notes_screen_salon_{12,13,14}_360 — list + «Усі» / author chips
+//
 // CI golden mode obscures text, so these pin geometry, photo slots, the
 // indicator, counters and colours — not glyphs.
 
@@ -26,7 +32,9 @@ import 'package:beautica_mobile/features/client_notes/presentation/widgets/clien
 import 'package:beautica_mobile/features/client_notes/presentation/widgets/note_detail_card.dart';
 import 'package:beautica_mobile/features/client_notes/presentation/widgets/note_privacy_hint.dart';
 import 'package:beautica_mobile/features/clients/domain/client_summary.dart';
+import 'package:beautica_mobile/features/clients/presentation/widgets/master_chips.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
 import '../features/client_notes/helpers/fake_client_note_repository.dart';
@@ -85,15 +93,34 @@ Widget _cards() => SizedBox(
   ),
 );
 
-Widget _section(ClientNoteBlock block) => SizedBox(
+Widget _section(ClientNoteBlock block, {bool showAuthor = false}) => SizedBox(
   width: 328,
   child: ClientNotesBlockView(
     bookingId: 'b1',
     client: const ClientRef.guest('b1'),
     block: block,
+    showAuthor: showAuthor,
     onRefresh: () {},
   ),
 );
+
+const ClientNoteAuthor _anna = ClientNoteAuthor(
+  userId: 'u-anna',
+  fullName: 'Анна Литвин',
+);
+const ClientNoteAuthor _marta = ClientNoteAuthor(
+  userId: 'u-marta',
+  fullName: 'Марта Гнатюк',
+  left: true,
+);
+const ClientNoteAuthor _oleh = ClientNoteAuthor(
+  userId: 'u-oleh',
+  fullName: 'Олег Ткаченко',
+  isOwner: true,
+);
+
+ClientNote _by(ClientNoteAuthor a, ClientNote n) =>
+    n.copyWith(author: a, editable: false);
 
 List<NoteEditorPhoto> _stored(int n) => <NoteEditorPhoto>[
   for (int i = 0; i < n; i++)
@@ -105,12 +132,14 @@ Widget _detail({
   int photos = 0,
   bool editable = false,
   String editorText = '',
+  ClientNoteAuthor? author,
 }) => SizedBox(
   width: 328,
   child: NoteDetailCard(
     serviceName: 'Манікюр з покриттям',
     categoryKey: 'nails',
     visitLabel: '7 грудня 2026, 14:00',
+    author: author,
     text: text,
     photos: _stored(photos),
     editable: editable,
@@ -133,6 +162,29 @@ Widget _screen() => const SizedBox(
   height: 780,
   child: ClientNotesScreen(client: ClientRef.guest('b1')),
 );
+
+Widget _salonScreen() => const SizedBox(
+  width: 360,
+  height: 780,
+  child: ClientNotesScreen(client: ClientRef.guest('b1'), salonId: 's-1'),
+);
+
+List<Object> _salonScreenOverrides(ClientNoteRepository repo, UserRole role) =>
+    <Object>[
+      ..._clock,
+      screenProtectionProvider.overrideWithValue(_NoOpScreenProtection()),
+      authProvider.overrideWith(() => FixedRoleAuth(role)),
+      clientNoteRepositoryProvider.overrideWithValue(repo),
+    ];
+
+FakeClientNoteRepository _salonRepo({
+  required ClientNotesViewerRole role,
+  required List<ClientNote> notes,
+  required List<ClientNoteAuthor> authors,
+}) => FakeClientNoteRepository()
+  ..list = notes
+  ..authors = authors
+  ..viewerRole = role;
 
 void main() {
   registerFallbackValue(const ClientRef.guest('x'));
@@ -238,13 +290,144 @@ void main() {
   // Loading never resolves: pump one fixed frame (no settle).
   final _MockNotes hanging = _MockNotes();
   when(
-    () => hanging.listForClient(any(), cancelToken: any(named: 'cancelToken')),
-  ).thenAnswer((_) => Completer<List<ClientNote>>().future);
+    () => hanging.listForClient(
+      any(),
+      salonId: any(named: 'salonId'),
+      cancelToken: any(named: 'cancelToken'),
+    ),
+  ).thenAnswer((_) => Completer<ClientNotesList>().future);
   photoGolden(
     'client_notes_screen_loading_360',
     _screen,
     size: const Size(360, 780),
     settle: false,
     overrides: _screenOverrides(hanging),
+  );
+
+  // ── Phase 625 — the salon states ────────────────────────────────────────
+  photoGolden(
+    'client_note_card_salon_360',
+    () => SizedBox(
+      width: 328,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 8,
+        children: <Widget>[
+          for (final (ClientNoteAuthor, ClientNote) e
+              in <(ClientNoteAuthor, ClientNote)>[
+                (_anna, _note(bookingId: 'a1', text: 'Лише текст', photos: 1)),
+                (_marta, _note(bookingId: 'a2', photos: 2)),
+                (_oleh, _note(bookingId: 'a3', text: 'Власна нотатка')),
+              ])
+            ClientNoteCard(
+              note: _by(e.$1, e.$2),
+              author: e.$1,
+              onOpen: () {},
+              onOpenPhoto: (int _) {},
+            ),
+        ],
+      ),
+    ),
+    size: const Size(360, 400),
+    overrides: _clock,
+  );
+  // State 3: owner-as-master, not writable yet: the newest note, no add row,
+  // no author row.
+  photoGolden(
+    'client_notes_section_salon_state3_360',
+    () => _section(
+      ClientNoteBlock(
+        latestNote: _note(bookingId: 'l3', text: 'Минула нотатка'),
+        notesCount: 4,
+      ),
+    ),
+    size: const Size(360, 150),
+    overrides: _clock,
+  );
+  // State 6: owner / admin on a master's booking WITH a note: read-only.
+  photoGolden(
+    'client_notes_section_salon_state6_360',
+    () => _section(
+      ClientNoteBlock(
+        note: _by(_anna, _note(bookingId: 'b1', text: _longText, photos: 2)),
+        notesCount: 5,
+      ),
+      showAuthor: true,
+    ),
+    size: const Size(360, 170),
+    overrides: _clock,
+  );
+  // State 7: owner / admin, no note on this visit: the newest readable one.
+  photoGolden(
+    'client_notes_section_salon_state7_360',
+    () => _section(
+      ClientNoteBlock(
+        latestNote: _by(_marta, _note(bookingId: 'l7', text: 'Стара')),
+        notesCount: 5,
+      ),
+      showAuthor: true,
+    ),
+    size: const Size(360, 150),
+    overrides: _clock,
+  );
+  photoGolden(
+    'note_detail_view_salon_18_360',
+    () => _detail(text: _longText, photos: 2, author: _anna),
+    size: const Size(360, 620),
+  );
+  photoGolden(
+    'note_detail_editor_master_row_360',
+    () => _detail(editable: true, editorText: _longText, author: _oleh),
+    size: const Size(360, 640),
+  );
+
+  final List<ClientNote> salonNotes = <ClientNote>[
+    _by(_anna, _note(bookingId: 'x1', text: 'Алергія на гель-лак', photos: 2)),
+    _by(_marta, _note(bookingId: 'x2', text: 'Любить нюд', photos: 1)),
+    _by(_anna, _note(bookingId: 'x3', text: 'Лише текст без фото')),
+  ];
+  photoGolden(
+    'client_notes_screen_salon_12_360',
+    _salonScreen,
+    size: const Size(360, 780),
+    overrides: _salonScreenOverrides(
+      _salonRepo(
+        role: ClientNotesViewerRole.admin,
+        notes: salonNotes,
+        authors: <ClientNoteAuthor>[_anna, _marta],
+      ),
+      UserRole.salonAdmin,
+    ),
+  );
+  photoGolden(
+    'client_notes_screen_salon_13_360',
+    _salonScreen,
+    size: const Size(360, 780),
+    overrides: _salonScreenOverrides(
+      _salonRepo(
+        role: ClientNotesViewerRole.admin,
+        notes: salonNotes,
+        authors: <ClientNoteAuthor>[_anna, _marta],
+      ),
+      UserRole.salonAdmin,
+    ),
+    afterSettle: (WidgetTester tester) =>
+        tester.tap(find.byKey(MasterChips.chipKey('u-marta'))),
+  );
+  photoGolden(
+    'client_notes_screen_salon_14_360',
+    _salonScreen,
+    size: const Size(360, 780),
+    overrides: _salonScreenOverrides(
+      _salonRepo(
+        role: ClientNotesViewerRole.owner,
+        notes: <ClientNote>[
+          _by(_oleh, _note(bookingId: 'y1', text: 'Моя нотатка', photos: 1)),
+          ...salonNotes,
+        ],
+        authors: <ClientNoteAuthor>[_oleh, _anna, _marta],
+      ),
+      UserRole.salonOwner,
+    ),
   );
 }

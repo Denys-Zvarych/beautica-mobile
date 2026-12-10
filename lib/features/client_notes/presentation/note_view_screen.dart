@@ -7,6 +7,7 @@
 import 'package:beautica_mobile/core/security/screen_protection.dart';
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/core/widgets/neumorphic.dart';
+import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
 import 'package:beautica_mobile/features/booking/presentation/widgets/my_bookings_states.dart';
 import 'package:beautica_mobile/features/client_notes/application/client_note_providers.dart';
 import 'package:beautica_mobile/features/client_notes/application/note_editor_state.dart';
@@ -100,6 +101,13 @@ class _NoteViewScreenState extends ConsumerState<NoteViewScreen> {
                 categoryKey: note.categoryKey,
                 visitLabel: noteVisitLabel(note.startsAt),
                 text: note.text,
+                // M625 (D3) — salon roles see who wrote the note.
+                author:
+                    showsNoteAuthorRow(
+                      ref.watch(authProvider.select(authUserRoleOrNull)),
+                    )
+                    ? note.author
+                    : null,
                 photos: <NoteEditorPhoto>[
                   for (final ClientNotePhoto p in note.photos)
                     StoredNotePhoto(p),

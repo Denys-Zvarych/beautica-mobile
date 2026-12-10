@@ -2,7 +2,7 @@
 // ProfileAvatar, ServicePhotoSlot, PhotoThumbnail): one PNG per scenario, so a
 // later scenario can never move an earlier baseline.
 
-import 'package:alchemist/alchemist.dart' show PumpWidget;
+import 'package:alchemist/alchemist.dart' show PumpAction, PumpWidget;
 import 'package:beautica_mobile/core/media/beautica_image.dart';
 import 'package:beautica_mobile/core/media/media_config.dart';
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
@@ -72,13 +72,24 @@ void photoGolden(
   // Phase 367 — ADDITIVE: provider overrides for a scene that reads providers
   // (e.g. `SelfAvatarEditor` reads the session user). Empty = unchanged.
   List<Object> overrides = const <Object>[],
+  // M625 — ADDITIVE: an interaction run once the scene settled (e.g. tap a
+  // filter chip), followed by one more settle. Null = unchanged.
+  Future<void> Function(WidgetTester tester)? afterSettle,
 }) {
+  final PumpAction base = settle ? onlyPumpAndSettle : pumpOnce;
+  final Future<void> Function(WidgetTester tester)? after = afterSettle;
   goldenTest(
     fileName,
     fileName: fileName,
     constraints: BoxConstraints.tight(size),
     textScaleFactor: textScale,
-    pumpBeforeTest: settle ? onlyPumpAndSettle : pumpOnce,
+    pumpBeforeTest: after == null
+        ? base
+        : (WidgetTester tester) async {
+            await base(tester);
+            await after(tester);
+            await tester.pumpAndSettle();
+          },
     pumpWidget: _pumpWithImages(settle, overrides: overrides),
     builder: () => ColoredBox(
       color: BrandColors.base,

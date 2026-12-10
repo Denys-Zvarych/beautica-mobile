@@ -28,7 +28,7 @@ abstract class ClientNotesListResponse
 
   @BuiltValueField(wireName: r'viewerRole')
   ClientNotesListResponseViewerRoleEnum? get viewerRole;
-  // enum viewerRoleEnum {  MASTER,  };
+  // enum viewerRoleEnum {  MASTER,  OWNER,  ADMIN,  };
 
   ClientNotesListResponse._();
 
@@ -165,6 +165,12 @@ class ClientNotesListResponseViewerRoleEnum extends EnumClass {
   @BuiltValueEnumConst(wireName: r'MASTER')
   static const ClientNotesListResponseViewerRoleEnum MASTER =
       _$clientNotesListResponseViewerRoleEnum_MASTER;
+  @BuiltValueEnumConst(wireName: r'OWNER')
+  static const ClientNotesListResponseViewerRoleEnum OWNER =
+      _$clientNotesListResponseViewerRoleEnum_OWNER;
+  @BuiltValueEnumConst(wireName: r'ADMIN')
+  static const ClientNotesListResponseViewerRoleEnum ADMIN =
+      _$clientNotesListResponseViewerRoleEnum_ADMIN;
   @BuiltValueEnumConst(wireName: r'unknown_default_open_api', fallback: true)
   static const ClientNotesListResponseViewerRoleEnum unknownDefaultOpenApi =
       _$clientNotesListResponseViewerRoleEnum_unknownDefaultOpenApi;

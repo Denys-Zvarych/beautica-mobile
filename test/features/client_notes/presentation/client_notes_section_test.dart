@@ -22,9 +22,12 @@ Future<void> _pump(
   WidgetTester t,
   ClientNoteRepository repo, {
   UserRole role = UserRole.independentMaster,
+  bool showAuthor = false,
 }) async {
   await t.pumpApp(
-    const SingleChildScrollView(child: ClientNotesSection(bookingId: 'b1')),
+    SingleChildScrollView(
+      child: ClientNotesSection(bookingId: 'b1', showAuthor: showAuthor),
+    ),
     overrides: <Object>[
       authProvider.overrideWith(() => FixedRoleAuth(role)),
       clientNoteRepositoryProvider.overrideWithValue(repo),
@@ -97,12 +100,7 @@ void main() {
     expect(find.byType(ClientNotesBlockView), findsNothing);
   });
 
-  for (final UserRole role in <UserRole>[
-    UserRole.salonOwner,
-    UserRole.salonAdmin,
-    UserRole.salonMaster,
-    UserRole.client,
-  ]) {
+  for (final UserRole role in <UserRole>[UserRole.client]) {
     testWidgets(
       '${role.name}: renders nothing and never calls the repository',
       (t) async {
@@ -114,8 +112,11 @@ void main() {
           () => repo.getBlock('b1', cancelToken: any(named: 'cancelToken')),
         );
         verifyNever(
-          () =>
-              repo.listForClient(any(), cancelToken: any(named: 'cancelToken')),
+          () => repo.listForClient(
+            any(),
+            salonId: any(named: 'salonId'),
+            cancelToken: any(named: 'cancelToken'),
+          ),
         );
       },
     );
@@ -185,5 +186,71 @@ void main() {
         expect(await pumpScope(t, n, now, loadErrors: 3), 1);
       },
     );
+  });
+
+  group('salon roles (M625 D1–D3)', () {
+    final ClientNote masterNote = noteOf().copyWith(
+      editable: false,
+      author: const ClientNoteAuthor(userId: 'u-anna', fullName: 'Анна Литвин'),
+    );
+    final Finder authorRow = find.byKey(const Key('client-note-author-row'));
+
+    for (final UserRole role in <UserRole>[
+      UserRole.salonOwner,
+      UserRole.salonAdmin,
+    ]) {
+      testWidgets('${role.name} on a master\'s noted booking: read-only card '
+          'with the author row, never an add row', (t) async {
+        final FakeClientNoteRepository repo = FakeClientNoteRepository(
+          block: ClientNoteBlock(note: masterNote, notesCount: 5),
+        );
+        await _pump(t, repo, role: role, showAuthor: true);
+        expect(repo.blockReads, 1);
+        expect(_card, findsOneWidget);
+        expect(authorRow, findsOneWidget);
+        expect(_addRow, findsNothing);
+      });
+
+      testWidgets('${role.name}, no note here: the newest readable note, '
+          'author row, no add row', (t) async {
+        await _pump(
+          t,
+          FakeClientNoteRepository(
+            block: ClientNoteBlock(latestNote: masterNote, notesCount: 5),
+          ),
+          role: role,
+          showAuthor: true,
+        );
+        expect(_card, findsOneWidget);
+        expect(authorRow, findsOneWidget);
+        expect(_addRow, findsNothing);
+      });
+    }
+
+    testWidgets('the add row follows the SERVER `writable`, not the role: an '
+        'owner-as-master booking (writable, no author row)', (t) async {
+      await _pump(
+        t,
+        FakeClientNoteRepository(
+          block: ClientNoteBlock(
+            latestNote: noteOf(),
+            notesCount: 4,
+            writable: true,
+          ),
+        ),
+        role: UserRole.salonOwner,
+      );
+      expect(_addRow, findsOneWidget);
+      expect(authorRow, findsNothing);
+    });
+
+    testWidgets('SALON_MASTER writes on own visits (D7)', (t) async {
+      await _pump(
+        t,
+        FakeClientNoteRepository(block: const ClientNoteBlock(writable: true)),
+        role: UserRole.salonMaster,
+      );
+      expect(_addRow, findsOneWidget);
+    });
   });
 }

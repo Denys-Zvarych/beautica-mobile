@@ -8,8 +8,9 @@
 //   4. chevron — the «opens» cue.
 // Thin «|» hairlines separate photo|text and text|when. The whole card is the
 // tap target → the note view; there is no edit control here.
-// (Stage 1: no author row — a master sees only their own notes.)
+// Salon views (M625, owner / admin) add a third text line: the author.
 
+import 'package:beautica_mobile/core/icons/beautica_asset_icons.dart';
 import 'package:beautica_mobile/core/icons/category_icon_glyph.dart';
 import 'package:beautica_mobile/core/icons/category_icons.dart';
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
@@ -32,9 +33,14 @@ class ClientNoteCard extends ConsumerWidget {
     required this.note,
     required this.onOpen,
     required this.onOpenPhoto,
+    this.author,
   });
 
   final ClientNote note;
+
+  /// M625 (D3) — salon views only: a third text line (team icon + full name,
+  /// a former master dimmed + «· колишній»). `null` = the 623 layout, unchanged.
+  final ClientNoteAuthor? author;
 
   /// Tap anywhere but the photo: the note view page.
   final VoidCallback onOpen;
@@ -73,16 +79,21 @@ class ClientNoteCard extends ConsumerWidget {
           overflow: TextOverflow.ellipsis,
           style: text == null ? body.copyWith(color: BrandColors.muted) : body,
         ),
+        if (author case final ClientNoteAuthor a) ...<Widget>[
+          const SizedBox(height: 7),
+          _AuthorRow(author: a),
+        ],
       ],
     );
 
+    final String? authorName = author?.fullName;
     return Semantics(
       button: true,
-      label: l10n.clientNoteCardSemantics(
-        dateLabel,
-        timeLabel,
-        note.serviceName,
-      ),
+      label: [
+        l10n.clientNoteCardSemantics(dateLabel, timeLabel, note.serviceName),
+        if (authorName != null && authorName.isNotEmpty)
+          l10n.clientNoteAuthorSemantics(authorName),
+      ].join(', '),
       child: NeumorphicCard(
         padding: const EdgeInsets.fromLTRB(
           VelvetSpacing.sm + 2,
@@ -126,6 +137,58 @@ class ClientNoteCard extends ConsumerWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Row 3 (salon views): a small team icon + the full name; a former master's
+/// icon and name are dimmed and a muted «· колишній» follows.
+class _AuthorRow extends StatelessWidget {
+  const _AuthorRow({required this.author});
+
+  final ClientNoteAuthor author;
+
+  @override
+  Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    final bool left = author.left;
+    return Row(
+      key: const Key('client-note-author-row'),
+      children: <Widget>[
+        CategoryIconGlyph(
+          BeauticaAssetIcons.teamOutline,
+          size: 14,
+          color: left ? BrandColors.faint : BrandColors.muted,
+        ),
+        const SizedBox(width: 5),
+        Flexible(
+          child: Text.rich(
+            TextSpan(
+              children: <InlineSpan>[
+                TextSpan(
+                  text: author.fullName ?? '',
+                  style: left
+                      ? const TextStyle(color: BrandColors.muted)
+                      : null,
+                ),
+                if (left)
+                  TextSpan(
+                    text: ' ${l10n.clientNoteAuthorFormerSuffix}',
+                    style: VelvetText.feedbackMutedXs.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+              ],
+            ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: VelvetText.feedbackMutedXs.copyWith(
+              color: BrandColors.textSecondary,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

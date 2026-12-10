@@ -93,6 +93,10 @@ abstract class ClientServedMaster with _$ClientServedMaster {
     required String masterId,
     required String name,
     String? avatarUrl,
+
+    /// M625 — a master who left the salon (client-note authors only): the
+    /// shared [MasterChips] marks the chip «(більше не працює)».
+    @Default(false) bool left,
   }) = _ClientServedMaster;
 
   const ClientServedMaster._();

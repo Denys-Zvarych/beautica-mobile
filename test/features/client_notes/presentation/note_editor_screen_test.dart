@@ -43,6 +43,7 @@ Future<FakeClientNoteRepository> _open(
   WidgetTester tester,
   ClientNoteBlock block, {
   List<Object> extra = const <Object>[],
+  UserRole role = UserRole.independentMaster,
 }) async {
   final FakeClientNoteRepository repo = FakeClientNoteRepository(block: block)
     ..current = block.note;
@@ -74,9 +75,7 @@ Future<FakeClientNoteRepository> _open(
   await tester.pumpRoutedApp(
     router,
     overrides: <Object>[
-      authProvider.overrideWith(
-        () => FixedRoleAuth(UserRole.independentMaster),
-      ),
+      authProvider.overrideWith(() => FixedRoleAuth(role)),
       clientNoteRepositoryProvider.overrideWithValue(repo),
       ...extra,
     ],
@@ -238,5 +237,59 @@ void main() {
     await tester.pumpAndSettle();
     expect(repo.calls, <String>['text:Нове@1']);
     expect(_result, NoteEditorResult.saved);
+  });
+
+  group('salon roles (M625 D2, D3)', () {
+    testWidgets('a deep link to a note with editable=false is refused: the '
+        'error state shows, no field, no save', (tester) async {
+      await _open(
+        tester,
+        ClientNoteBlock(note: noteOf(editable: false), notesCount: 1),
+        role: UserRole.salonAdmin,
+      );
+      expect(find.byKey(const Key('client-note-editor-error')), findsOne);
+      expect(_field, findsNothing);
+      expect(find.byKey(const Key('client-note-save')), findsNothing);
+    });
+
+    testWidgets('no note and writable=false (owner/admin deep link) is '
+        'refused: error state, no field', (tester) async {
+      await _open(tester, const ClientNoteBlock(), role: UserRole.salonOwner);
+      expect(find.byKey(const Key('client-note-editor-error')), findsOne);
+      expect(_field, findsNothing);
+      expect(find.byKey(const Key('client-note-save')), findsNothing);
+    });
+
+    testWidgets('the owner edits his OWN note: «Майстер» row with his name', (
+      tester,
+    ) async {
+      await _open(
+        tester,
+        ClientNoteBlock(
+          note: noteOf().copyWith(
+            author: const ClientNoteAuthor(
+              userId: 'u-oleh',
+              fullName: 'Олег Ткаченко',
+              isOwner: true,
+            ),
+          ),
+          notesCount: 1,
+        ),
+        role: UserRole.salonOwner,
+      );
+      expect(_field, findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('client-note-master-row')),
+          matching: find.textContaining('Олег Ткаченко', findRichText: true),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('an independent master: no «Майстер» row', (tester) async {
+      await _open(tester, ClientNoteBlock(note: noteOf(), notesCount: 1));
+      expect(find.byKey(const Key('client-note-master-row')), findsNothing);
+    });
   });
 }

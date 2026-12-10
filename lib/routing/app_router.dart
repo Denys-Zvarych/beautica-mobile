@@ -1944,6 +1944,37 @@ GoRouter appRouter(Ref ref) {
           ),
         ),
       ),
+      // M625 (D1) — «Нотатки про клієнта» of the salon-wide page (owner /
+      // admin), STANDALONE siblings of the card like `/rating`, guarded by the
+      // SAME [salonManageGuard]. Whether the viewer may read is the server's
+      // verdict; the screen sends `salonId` so the salon route is called.
+      GoRoute(
+        path: '/salons/:salonId/clients/user/:userId/notes',
+        redirect: salonManageGuard,
+        builder: (context, state) => pathIdsGuarded(
+          state,
+          <String>['salonId', 'userId'],
+          (ids) => ClientNotesScreen(
+            client: ClientRef.registered(ids[1]),
+            salonId: ids[0],
+          ),
+        ),
+      ),
+      GoRoute(
+        path: '/salons/:salonId/clients/guest/:bookingId/notes',
+        redirect: salonManageGuard,
+        builder: (context, state) => bookingIdGuarded(
+          state,
+          (bookingId) => pathIdsGuarded(
+            state,
+            <String>['salonId'],
+            (ids) => ClientNotesScreen(
+              client: ClientRef.guest(bookingId),
+              salonId: ids[0],
+            ),
+          ),
+        ),
+      ),
       GoRoute(
         path: '/salons/:salonId/clients/user/:userId/rating',
         redirect: salonManageGuard,
@@ -2357,6 +2388,8 @@ GoRouter appRouter(Ref ref) {
       // list. The `/master/*` prefix gate in `auth_redirect.dart` fences all
       // of these to INDEPENDENT_MASTER (D4): a salon role is bounced home and
       // never reaches the screen, hence never the repository.
+      // M625 (D1): the gate carves these paths out for the salon provider
+      // roles ([RouteNames.isClientNotesLocation]).
       GoRoute(
         path: '${RouteNames.masterClients}/user/:userId/notes',
         builder: (context, state) => pathIdsGuarded(state, <String>[
@@ -2841,8 +2874,8 @@ GoRouter appRouter(Ref ref) {
       // siblings of the detail route (the `review` route's reasoning: a nested
       // child would mount a shadow `BookingDetailScreen` underneath). The
       // literal `note` / `note/edit` tails are longer than `:bookingId`, so
-      // nothing shadows them. Fenced to INDEPENDENT_MASTER by the `/master/*`
-      // prefix gate (D4).
+      // nothing shadows them. Reachable by the M625 carve-out in the `/master/*`
+      // gate (`RouteNames.isClientNotesLocation`), not the prefix fence alone.
       GoRoute(
         path: '/master/bookings/:bookingId/note',
         builder: (context, state) => bookingIdGuarded(

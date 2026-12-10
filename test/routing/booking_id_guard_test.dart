@@ -56,6 +56,8 @@ final Map<String, Type> _guardedRoutes = <String, Type>{
   '/staff/bookings/b-1/review': LeaveClientFeedbackScreen,
   '/salons/s-1/clients/guest/b-1': ClientCardScreen,
   '/salons/s-1/clients/guest/b-1/rating': ClientRatingScreen,
+  // M625 (D1): the salon-wide notes page (owner / admin).
+  '/salons/s-1/clients/guest/b-1/notes': ClientNotesScreen,
   '/master/clients/guest/b-1': ClientCardScreen,
   '/master/clients/guest/b-1/rating': ClientRatingScreen,
   '/staff/clients/guest/b-1': ClientCardScreen,
@@ -94,6 +96,8 @@ const List<String> _idRoutes = <String>[
   '/salons/{salonId}/clients/user/{userId}/rating',
   '/salons/{salonId}/clients/guest/b-1',
   '/salons/{salonId}/clients/guest/b-1/rating',
+  '/salons/{salonId}/clients/user/{userId}/notes',
+  '/salons/{salonId}/clients/guest/b-1/notes',
   '/master/clients/user/{userId}',
   '/master/clients/user/{userId}/rating',
   '/master/clients/user/{userId}/notes',

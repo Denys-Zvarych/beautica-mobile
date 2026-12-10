@@ -31,13 +31,17 @@ abstract class ClientNotePhoto with _$ClientNotePhoto {
   String toString() => 'ClientNotePhoto(<redacted>)';
 }
 
-/// Who wrote the note (stage 1: always the viewer).
+/// Who wrote the note (an independent master: always the viewer; in a salon
+/// the performing master, possibly a former one).
 @Freezed(toStringOverride: false)
 abstract class ClientNoteAuthor with _$ClientNoteAuthor {
   const factory ClientNoteAuthor({
     String? userId,
     String? fullName,
     @Default(false) bool left,
+
+    /// The author is the salon owner (the owner-as-master row, CLI-123).
+    @Default(false) bool isOwner,
   }) = _ClientNoteAuthor;
 
   const ClientNoteAuthor._();
@@ -61,7 +65,7 @@ abstract class ClientNote with _$ClientNote {
     /// When the signed photo URLs stop working.
     DateTime? photoUrlsExpireAt,
     ClientNoteAuthor? author,
-    @Default(true) bool editable,
+    @Default(false) bool editable,
 
     /// The optimistic-lock version each write must echo.
     @Default(0) int version,
@@ -99,4 +103,27 @@ abstract class ClientNoteBlock with _$ClientNoteBlock {
 
   @override
   String toString() => 'ClientNoteBlock(count: $notesCount)';
+}
+
+/// Who the notes page speaks to (the response's `viewerRole`, D5): a master
+/// (own notes) or the salon-wide owner / admin page (M625).
+enum ClientNotesViewerRole { master, owner, admin }
+
+/// The list of one client (CLI-108): the viewer's readable notes, the distinct
+/// authors (incl. former masters on the salon page) and the page's role.
+@Freezed(toStringOverride: false)
+abstract class ClientNotesList with _$ClientNotesList {
+  const factory ClientNotesList({
+    @Default(<ClientNote>[]) List<ClientNote> items,
+    @Default(<ClientNoteAuthor>[]) List<ClientNoteAuthor> authors,
+    @Default(ClientNotesViewerRole.master) ClientNotesViewerRole viewerRole,
+  }) = _ClientNotesList;
+
+  const ClientNotesList._();
+
+  /// Owner / admin see the salon-wide page: author rows + the master filter.
+  bool get showsAuthors => viewerRole != ClientNotesViewerRole.master;
+
+  @override
+  String toString() => 'ClientNotesList(count: ${items.length})';
 }

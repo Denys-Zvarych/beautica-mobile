@@ -35,7 +35,11 @@ const Key _retryKey = Key('error_state_retry_button');
 /// Fixture note text shared by the seed and the finder (not localised copy).
 const String _kNoteText = 'Old note text';
 
-Future<void> _pump(WidgetTester tester, ClientNoteRepository repo) async {
+Future<void> _pump(
+  WidgetTester tester,
+  ClientNoteRepository repo, {
+  UserRole role = UserRole.independentMaster,
+}) async {
   tester.view.physicalSize = const Size(800, 1600);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
@@ -44,9 +48,7 @@ Future<void> _pump(WidgetTester tester, ClientNoteRepository repo) async {
     retry: (_, _) => null,
     overrides: <Object>[
       screenProtectionProvider.overrideWithValue(_NoOpScreenProtection()),
-      authProvider.overrideWith(
-        () => FixedRoleAuth(UserRole.independentMaster),
-      ),
+      authProvider.overrideWith(() => FixedRoleAuth(role)),
       clientNoteRepositoryProvider.overrideWithValue(repo),
     ],
   );
@@ -181,5 +183,101 @@ void main() {
 
     expect(find.byKey(_viewKey), findsOneWidget);
     expect(find.byKey(_editKey), findsNothing);
+  });
+
+  group('«Майстер» row + read-only (M625 D2, D3)', () {
+    const Key masterRow = Key('client-note-master-row');
+    ClientNote salonNote({bool left = false, bool editable = false}) =>
+        noteOf().copyWith(
+          editable: editable,
+          author: ClientNoteAuthor(
+            userId: 'u-anna',
+            fullName: 'Анна Литвин',
+            left: left,
+          ),
+        );
+
+    for (final UserRole role in <UserRole>[
+      UserRole.salonOwner,
+      UserRole.salonAdmin,
+      UserRole.salonMaster,
+    ]) {
+      testWidgets('${role.name}: the row shows the full name', (tester) async {
+        await _pump(
+          tester,
+          FakeClientNoteRepository(
+            block: ClientNoteBlock(note: salonNote(), notesCount: 1),
+          ),
+          role: role,
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.descendant(
+            of: find.byKey(masterRow),
+            matching: find.textContaining('Анна Литвин', findRichText: true),
+          ),
+          findsOneWidget,
+        );
+      });
+    }
+
+    testWidgets('owner/admin on a master note (editable=false): no edit', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        FakeClientNoteRepository(
+          block: ClientNoteBlock(note: salonNote(), notesCount: 1),
+        ),
+        role: UserRole.salonAdmin,
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(_editKey), findsNothing);
+    });
+
+    testWidgets('read-only comes from the server flag, not the role: an '
+        'owner on his OWN note (editable=true) may edit', (tester) async {
+      await _pump(
+        tester,
+        FakeClientNoteRepository(
+          block: ClientNoteBlock(
+            note: salonNote(editable: true),
+            notesCount: 1,
+          ),
+        ),
+        role: UserRole.salonOwner,
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(_editKey), findsOneWidget);
+    });
+
+    testWidgets('a former master: «(більше не працює)»', (tester) async {
+      await _pump(
+        tester,
+        FakeClientNoteRepository(
+          block: ClientNoteBlock(note: salonNote(left: true), notesCount: 1),
+        ),
+        role: UserRole.salonOwner,
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('(більше не працює)', findRichText: true),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('an independent master sees no «Майстер» row', (tester) async {
+      await _pump(
+        tester,
+        FakeClientNoteRepository(
+          block: ClientNoteBlock(
+            note: salonNote(editable: true),
+            notesCount: 1,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(masterRow), findsNothing);
+    });
   });
 }

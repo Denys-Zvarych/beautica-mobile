@@ -2,16 +2,20 @@
 // the SAVE QUEUE. The user taps «Зберегти» once; the controller then sends a
 // sequence of calls, each carrying the `version` of the previous response
 // (`null` while no note exists):
-//   1. the text `PUT`, only if it changed (or the note is new and the text is
-//      non-blank); a photo-only new note skips it;
+//   1. the text `PUT`, only for NON-BLANK text that changed (or a new note);
+//      a photo-only new note skips it;
 //   2. each new photo `POST` in editor order, one per request, a removed photo
 //      `DELETE`d first whenever the server note already holds 2;
-//   3. the remaining removals.
-// This order never empties the note nor exceeds 2 photos while every call
-// succeeds. A 429 follows MED-54 (the shared `retryOnRateLimit`); a failed
-// photo call does not stop the queue; a failed text save, a 409, a 403 / 404 /
-// 401 does. If anything failed the editor stays open, rebased on the last
-// server note: what was saved is the baseline, the rest stays pending.
+//   3. the remaining removals;
+//   4. a text-CLEARING `PUT` (`text: null`) LAST — the server refuses a note
+//      with neither text nor a stored photo (CLI-105), so the old text keeps
+//      the note non-empty while the photo calls run. If every add failed the
+//      clearing PUT is refused (`ClientNoteEmpty`): the save ends `partial`
+//      with the text change still pending.
+// A 429 follows MED-54 (the shared `retryOnRateLimit`); a failed photo call
+// does not stop the queue; a failed text save, a 409, a 403 / 404 / 401 does.
+// If anything failed the editor stays open, rebased on the last server note:
+// what was saved is the baseline, the rest stays pending.
 //
 // PII: nothing here logs text, ids or `$e`.
 
@@ -76,7 +80,16 @@ class NoteEditorController extends _$NoteEditorController {
       final ClientNoteBlock block = await ref.read(
         clientNoteBlockProvider(bookingId).future,
       );
-      return _fromNote(block.note);
+      final ClientNote? note = block.note;
+      // M625 (D2) — read-only comes ONLY from the server's `editable` flag: a
+      // deep link to the editor of a note the viewer cannot edit is refused.
+      // No note yet: only a viewer allowed to write one (`writable`) may open
+      // the editor — an owner/admin deep-linking to a note-less booking is
+      // refused. Fail closed.
+      if (note == null ? !block.writable : !note.editable) {
+        throw const ClientNoteAccessDenied(status: 403);
+      }
+      return _fromNote(note);
     } finally {
       hold.close();
     }
@@ -252,12 +265,13 @@ class NoteEditorController extends _$NoteEditorController {
         if (p is NewNotePhoto) p,
     ];
 
-    // 1. Text.
+    // 1. Text — non-blank only; a clearing PUT waits for step 4.
     final bool doText = current == null
         ? s0.text.trim().isNotEmpty
         : noteTextNorm(s0.text) != noteTextNorm(current?.text);
-    if (doText) {
-      final String? text = s0.text.trim().isEmpty ? null : s0.text;
+    final String? text = s0.text.trim().isEmpty ? null : s0.text;
+    final bool clearText = doText && text == null;
+    if (doText && !clearText) {
       final _Res r = await call((int? v) => repo.saveText(bookingId, text, v));
       if (r.failure != null) {
         stop = r.failure; // a failed text PUT stops the queue, whatever it is
@@ -339,6 +353,24 @@ class NoteEditorController extends _$NoteEditorController {
             stop = df;
             break;
           }
+        }
+      }
+    }
+
+    // 4. Text-clearing PUT, last: the old text kept the note non-empty until
+    // now. `ClientNoteEmpty` = every add failed, so no photo remains: the
+    // clear stays pending (partial), the queue does not crash.
+    if (stop == null && clearText) {
+      if (_cancelled || !ref.mounted) {
+        stop = const ClientNoteCancelled();
+      } else {
+        final _Res r = await call(
+          (int? v) => repo.saveText(bookingId, null, v),
+        );
+        final ClientNoteFailure? tf = r.failure;
+        if (tf != null) {
+          failed = true;
+          if (tf is! ClientNoteEmpty) stop = tf;
         }
       }
     }
