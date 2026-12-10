@@ -27,6 +27,7 @@ import 'package:beautica_mobile/features/booking/presentation/booking_detail_scr
 import 'package:beautica_mobile/features/client_notes/data/client_note_repository.dart';
 import 'package:beautica_mobile/features/client_notes/domain/client_note.dart';
 import 'package:beautica_mobile/features/clients/domain/client_summary.dart';
+import 'package:beautica_mobile/features/clients/presentation/client_card_screen.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:dio/dio.dart' show CancelToken, ProgressCallback;
@@ -38,6 +39,7 @@ import 'package:network_image_mock/network_image_mock.dart';
 import '../test/helpers/fake_media_cache.dart';
 import '../test/helpers/overflow_guard.dart';
 import 'support/app_harness.dart';
+import 'support/clients_flow_support.dart';
 import 'support/fixture_avatar_gateway.dart';
 
 const String _bookingId = 'booking-1';
@@ -68,6 +70,7 @@ final class _ServerNotes implements ClientNoteRepository {
   final bool writable;
   final DateTime startsAt;
   final List<String> calls = <String>[];
+  final List<ClientRef> listedFor = <ClientRef>[];
   ClientNote? note;
   int blockReads = 0;
   int _version = 0;
@@ -104,7 +107,10 @@ final class _ServerNotes implements ClientNoteRepository {
   Future<List<ClientNote>> listForClient(
     ClientRef client, {
     CancelToken? cancelToken,
-  }) async => <ClientNote>[?note];
+  }) async {
+    listedFor.add(client);
+    return <ClientNote>[?note];
+  }
 
   @override
   Future<ClientNote> saveText(
@@ -378,6 +384,62 @@ void main() {
         expect(find.byType(BookingDetailScreen), findsOneWidget);
         expect(find.byKey(_addRowKey), findsNothing);
         expect(find.byKey(_cardKey), findsNothing);
+      });
+    },
+    timeout: const Timeout(Duration(seconds: 60)),
+  );
+
+  testWidgets(
+    'INDEPENDENT_MASTER: the client card «Нотатки про клієнта» icon opens '
+    "that client's notes list (CLI-119)",
+    (tester) async {
+      await mockNetworkImagesFor(() async {
+        final FakeBackend fb = FakeBackend()..wireClientList();
+        seedClientsRoster(fb);
+        seedEdgeClientCards(fb);
+        final DateTime startsAt = kFixedNow.subtract(const Duration(days: 2));
+        final _ServerNotes server =
+            _ServerNotes(writable: true, startsAt: startsAt)
+              ..note = ClientNote(
+                id: 'note-1',
+                bookingId: _bookingId,
+                startsAt: startsAt,
+                serviceName: 'Манікюр з покриттям',
+                categoryKey: 'nails',
+                text: _firstText,
+                version: 1,
+              );
+        final GoRouter router = await AppHarness.boot(
+          tester,
+          fb,
+          extraOverrides: <Object>[
+            clientNoteRepositoryProvider.overrideWithValue(server),
+          ],
+        );
+        await AppHarness.loginAs(tester, fb, UserRole.independentMaster);
+        unawaited(
+          router.push(
+            RouteNames.clientCardUser(RouteNames.masterClients, 'u-2'),
+          ),
+        );
+        await AppHarness.pumpUntilFound(
+          tester,
+          find.byKey(ClientCardScreen.nameKey),
+        );
+        await AppHarness.settle(tester);
+        expect(find.byKey(_listKey), findsNothing);
+
+        await _tap(tester, ClientCardScreen.notesKey);
+
+        await AppHarness.pumpUntilFound(tester, find.byKey(_listKey));
+        final AppLocalizations l10n = AppLocalizations.of(
+          tester.element(find.byKey(_listKey)),
+        );
+        expect(find.text(l10n.clientNotesTitle), findsOneWidget);
+        expect(find.byKey(_cardKey), findsOneWidget);
+        expect(server.listedFor, <ClientRef>[
+          const ClientRef.registered('u-2'),
+        ]);
       });
     },
     timeout: const Timeout(Duration(seconds: 60)),
