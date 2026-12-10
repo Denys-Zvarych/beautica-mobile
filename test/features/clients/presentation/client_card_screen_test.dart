@@ -18,6 +18,7 @@ import 'package:beautica_mobile/core/share/clipboard_service.dart';
 import 'package:beautica_mobile/core/time/clock_provider.dart';
 import 'package:beautica_mobile/core/widgets/neumorphic.dart';
 import 'package:beautica_mobile/core/network/page_response.dart';
+import 'package:beautica_mobile/features/auth/domain/auth_session.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
 import 'package:beautica_mobile/features/booking/application/booking_detail_notifier.dart';
@@ -238,6 +239,7 @@ class _Harness {
     this.repo, {
     this.client = _reg,
     this.role,
+    this.loggedOut = false,
     this.extra = const <Object>[],
     this.scope = const ClientListScope.me(),
     this.onBook,
@@ -251,6 +253,7 @@ class _Harness {
   final List<Object> extra;
   final ClientRef client;
   final UserRole? role;
+  final bool loggedOut;
   final _FakeClipboard clipboard = _FakeClipboard();
   final List<String> opened = <String>[];
 
@@ -285,6 +288,20 @@ class _Harness {
         },
       ),
       GoRoute(
+        path: '${RouteNames.masterClients}/user/:userId/notes',
+        builder: (BuildContext context, GoRouterState state) {
+          opened.add(state.uri.toString());
+          return const Scaffold(body: Text('notes-page'));
+        },
+      ),
+      GoRoute(
+        path: '${RouteNames.masterClients}/guest/:bookingId/notes',
+        builder: (BuildContext context, GoRouterState state) {
+          opened.add(state.uri.toString());
+          return const Scaffold(body: Text('notes-page'));
+        },
+      ),
+      GoRoute(
         path: '${RouteNames.masterBookings}/:id',
         builder: (BuildContext context, GoRouterState state) {
           opened.add(state.uri.toString());
@@ -297,7 +314,9 @@ class _Harness {
   List<Object> get overrides => <Object>[
     clientRepositoryProvider.overrideWithValue(repo),
     authProvider.overrideWith(
-      () => FixedRoleAuth(role ?? UserRole.independentMaster),
+      () => loggedOut
+          ? _LoggedOutAuth()
+          : FixedRoleAuth(role ?? UserRole.independentMaster),
     ),
     clockProvider.overrideWithValue(() => now),
     clipboardServiceProvider.overrideWithValue(clipboard),
@@ -305,11 +324,18 @@ class _Harness {
   ];
 }
 
+/// A logged-out session: `role == null` on the card.
+class _LoggedOutAuth extends AuthNotifier {
+  @override
+  Future<AuthSession> build() async => const AuthSession.unauthenticated();
+}
+
 Future<_Harness> _pump(
   WidgetTester tester,
   _Repo repo, {
   ClientRef client = _reg,
   UserRole? role,
+  bool loggedOut = false,
   double width = 360,
   double? textScale,
   List<Object> extra = const <Object>[],
@@ -328,6 +354,7 @@ Future<_Harness> _pump(
     repo,
     client: client,
     role: role,
+    loggedOut: loggedOut,
     extra: extra,
     scope: scope,
     onBook: onBook,
@@ -556,6 +583,68 @@ void main() {
         expect(launched, 'tel:$_phone');
         expect(find.byKey(kPhoneSheetCallKey), findsNothing);
       });
+    });
+  });
+
+  group('notes entry (M623, CLI-117)', () {
+    testWidgets('independent master: icon left of «⋯», tap → notes list', (
+      tester,
+    ) async {
+      final _Harness h = await _pump(tester, _Repo(card: (ref) => _card(ref)));
+      final Finder notes = find.byKey(ClientCardScreen.notesKey);
+      expect(notes, findsOneWidget);
+      expect(
+        tester.getCenter(notes).dx,
+        lessThan(tester.getCenter(find.byKey(ClientCardScreen.moreKey)).dx),
+      );
+      expect(find.byTooltip(_l10n(tester).clientNotesTitle), findsOneWidget);
+      await tester.tap(notes);
+      await tester.pumpAndSettle();
+      expect(h.opened, <String>['/master/clients/user/u-1/notes']);
+      expect(find.text('notes-page'), findsOneWidget);
+    });
+
+    testWidgets('a guest card shows it too → the guest notes route', (
+      tester,
+    ) async {
+      final _Harness h = await _pump(
+        tester,
+        _Repo(card: (ref) => _card(ref)),
+        client: _gst,
+      );
+      await tester.tap(find.byKey(ClientCardScreen.notesKey));
+      await tester.pumpAndSettle();
+      expect(h.opened, <String>['/master/clients/guest/b-1/notes']);
+    });
+
+    for (final UserRole role in <UserRole>[
+      UserRole.salonOwner,
+      UserRole.salonAdmin,
+      UserRole.salonMaster,
+    ]) {
+      testWidgets('$role sees no notes icon, «⋯» stays', (tester) async {
+        await _pump(tester, _Repo(card: (ref) => _card(ref)), role: role);
+        expect(find.byKey(ClientCardScreen.notesKey), findsNothing);
+        expect(find.byKey(ClientCardScreen.moreKey), findsOneWidget);
+      });
+    }
+
+    testWidgets('CLIENT sees no trailing area at all', (tester) async {
+      await _pump(
+        tester,
+        _Repo(card: (ref) => _card(ref)),
+        role: UserRole.client,
+      );
+      expect(find.byKey(ClientCardScreen.notesKey), findsNothing);
+      expect(find.byKey(ClientCardScreen.moreKey), findsNothing);
+    });
+
+    testWidgets('a logged-out (null role) session sees no trailing area', (
+      tester,
+    ) async {
+      await _pump(tester, _Repo(card: (ref) => _card(ref)), loggedOut: true);
+      expect(find.byKey(ClientCardScreen.notesKey), findsNothing);
+      expect(find.byKey(ClientCardScreen.moreKey), findsNothing);
     });
   });
 

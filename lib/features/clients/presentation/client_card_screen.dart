@@ -49,6 +49,7 @@ import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_symbols_icons/symbols.dart';
 
 import 'package:beautica_mobile/core/errors/failures.dart';
 import 'package:beautica_mobile/core/navigation/single_flight.dart';
@@ -65,6 +66,8 @@ import 'package:beautica_mobile/features/booking/domain/booking.dart';
 import 'package:beautica_mobile/features/booking/domain/booking_display_x.dart';
 import 'package:beautica_mobile/features/booking/presentation/widgets/booking_status_badge.dart';
 import 'package:beautica_mobile/features/booking/presentation/widgets/my_bookings_states.dart';
+import 'package:beautica_mobile/features/client_notes/application/client_note_providers.dart';
+import 'package:beautica_mobile/features/client_notes/presentation/client_note_navigation.dart';
 import 'package:beautica_mobile/features/clients/application/client_card_controller.dart';
 import 'package:beautica_mobile/features/clients/application/client_list_removal.dart';
 import 'package:beautica_mobile/features/clients/application/client_visits_controller.dart';
@@ -135,6 +138,7 @@ class ClientCardScreen extends ConsumerStatefulWidget {
   /// The top bar's «⋯» — report / block / unblock (R3), the same flow as the
   /// provider «Деталі запису» client strip.
   static const Key moreKey = Key('client-card-more');
+  static const Key notesKey = Key('client-card-notes');
   static const Key bookKey = Key('client-card-book');
   static const Key nameKey = Key('client-card-name');
   static const Key phoneChipKey = Key('phone-link');
@@ -333,6 +337,33 @@ class _ClientCardScreenState extends ConsumerState<ClientCardScreen> {
       _ => null,
     },
   };
+
+  /// M623 / CLI-117 — «Нотатки про клієнта» left of «⋯», INDEPENDENT_MASTER
+  /// only; every other role keeps the bare «⋯». Navigation only (CLI-108).
+  Widget _trailing({
+    required UserRole? role,
+    required AppLocalizations l10n,
+    required Widget more,
+  }) {
+    if (!canUseClientNotes(role)) return more;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        Tooltip(
+          message: l10n.clientNotesTitle,
+          excludeFromSemantics: true,
+          child: NeumorphicIconButton(
+            key: ClientCardScreen.notesKey,
+            icon: Symbols.clinical_notes_rounded,
+            semanticLabel: l10n.clientNotesTitle,
+            onTap: () => openClientNotes(context, widget.client),
+          ),
+        ),
+        const SizedBox(width: VelvetSpacing.sm + 4),
+        more,
+      ],
+    );
+  }
 
   /// Whether the «⋯» has anything to offer [role] before the anchor read.
   /// Since M544 every provider role may remove the client from the list
@@ -598,15 +629,20 @@ class _ClientCardScreenState extends ConsumerState<ClientCardScreen> {
         backKey: ClientCardScreen.backKey,
         backSemanticLabel: l10n.registerBackStep,
         trailing: card.hasValue && _showMore(role)
-            ? _MoreButton(
-                client: widget.client,
-                filterMasterId: _filterMasterId,
-                visitsFor: (String? masterId) => clientVisitsControllerProvider(
-                  _visitsScopeFor(masterId),
-                  widget.client,
+            ? _trailing(
+                role: role,
+                l10n: l10n,
+                more: _MoreButton(
+                  client: widget.client,
+                  filterMasterId: _filterMasterId,
+                  visitsFor: (String? masterId) =>
+                      clientVisitsControllerProvider(
+                        _visitsScopeFor(masterId),
+                        widget.client,
+                      ),
+                  semanticLabel: l10n.clientMoreActions,
+                  onTap: () => _onMore(role),
                 ),
-                semanticLabel: l10n.clientMoreActions,
-                onTap: () => _onMore(role),
               )
             : null,
         onRefresh: _refresh,
