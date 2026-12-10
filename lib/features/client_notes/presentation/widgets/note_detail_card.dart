@@ -43,6 +43,7 @@ class NoteDetailCard extends StatelessWidget {
     this.categoryKey,
     this.text,
     this.editable = false,
+    this.fieldFooter,
     this.controller,
     this.onAddPhoto,
     this.addPhotoBusy = false,
@@ -62,6 +63,9 @@ class NoteDetailCard extends StatelessWidget {
 
   /// Editor mode: the «Нотатка» row becomes a field + editable photos.
   final bool editable;
+
+  /// Editor only: rendered right under the field + its counter. Null = none.
+  final Widget? fieldFooter;
   final TextEditingController? controller;
   final VoidCallback? onAddPhoto;
   final bool addPhotoBusy;
@@ -132,6 +136,10 @@ class NoteDetailCard extends StatelessWidget {
                     // Private client data: keep it out of the IME's learning.
                     enableIMEPersonalizedLearning: false,
                   ),
+                  if (fieldFooter != null) ...<Widget>[
+                    const SizedBox(height: VelvetSpacing.xs),
+                    fieldFooter!,
+                  ],
                 ] else if (text != null) ...<Widget>[
                   const SizedBox(height: 3),
                   // Clamped so text + photos + the edit CTA fit one 360x640

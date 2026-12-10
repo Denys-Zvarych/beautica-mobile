@@ -24,6 +24,7 @@ import 'package:beautica_mobile/features/client_notes/presentation/client_notes_
 import 'package:beautica_mobile/features/client_notes/presentation/widgets/client_note_card.dart';
 import 'package:beautica_mobile/features/client_notes/presentation/widgets/client_notes_section.dart';
 import 'package:beautica_mobile/features/client_notes/presentation/widgets/note_detail_card.dart';
+import 'package:beautica_mobile/features/client_notes/presentation/widgets/note_privacy_hint.dart';
 import 'package:beautica_mobile/features/clients/domain/client_summary.dart';
 import 'package:flutter/material.dart';
 import 'package:mocktail/mocktail.dart';
@@ -113,6 +114,7 @@ Widget _detail({
     text: text,
     photos: _stored(photos),
     editable: editable,
+    fieldFooter: editable ? const NotePrivacyHint() : null,
     controller: editable ? TextEditingController(text: editorText) : null,
     onAddPhoto: editable ? () {} : null,
     onRemovePhoto: editable ? (int _) {} : null,
@@ -200,7 +202,7 @@ void main() {
   photoGolden(
     'note_detail_editor_new_empty_360',
     () => _detail(editable: true),
-    size: const Size(360, 480),
+    size: const Size(360, 520),
   );
   photoGolden(
     'note_detail_editor_edit_2_photos_360',
@@ -210,7 +212,7 @@ void main() {
   photoGolden(
     'note_detail_editor_limit_2000_360',
     () => _detail(editable: true, editorText: 'а' * kClientNoteMaxChars),
-    size: const Size(360, 560),
+    size: const Size(360, 600),
   );
 
   photoGolden(

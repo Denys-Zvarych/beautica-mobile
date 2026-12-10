@@ -7,6 +7,7 @@ import 'package:beautica_mobile/features/client_notes/data/client_note_repositor
 import 'package:beautica_mobile/features/client_notes/domain/client_note.dart';
 import 'package:beautica_mobile/features/client_notes/presentation/client_note_navigation.dart';
 import 'package:beautica_mobile/features/client_notes/presentation/note_editor_screen.dart';
+import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -94,7 +95,40 @@ String _counter(WidgetTester t) =>
 
 Finder get _field => find.byKey(const Key('client-note-text-field'));
 
+void _expectHint(WidgetTester tester) {
+  final AppLocalizations l10n = AppLocalizations.of(
+    tester.element(find.byType(NoteEditorScreen)),
+  );
+  expect(
+    tester
+        .widget<Text>(find.byKey(const Key('client-note-hint-visibility')))
+        .data,
+    l10n.clientNoteHintVisibility,
+  );
+  expect(
+    tester.widget<Text>(find.byKey(const Key('client-note-hint-purpose'))).data,
+    l10n.clientNoteHintPurpose,
+  );
+  expect(find.byKey(const Key('client-note-hint-lock')), findsOneWidget);
+}
+
 void main() {
+  testWidgets('privacy hint shows in edit mode', (WidgetTester tester) async {
+    await _open(tester, ClientNoteBlock(note: noteOf()));
+    _expectHint(tester);
+  });
+
+  testWidgets('privacy hint shows in create mode', (WidgetTester tester) async {
+    await _open(
+      tester,
+      const ClientNoteBlock(writable: true),
+      extra: <Object>[
+        bookingDetailProvider('b1').overrideWith((_) async => _booking),
+      ],
+    );
+    _expectHint(tester);
+  });
+
   testWidgets(
     'edit mode: delete icon shown, field prefilled, no photos tile at 2',
     (WidgetTester tester) async {

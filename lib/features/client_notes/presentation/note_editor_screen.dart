@@ -27,6 +27,7 @@ import 'package:beautica_mobile/features/client_notes/domain/client_note_failure
 import 'package:beautica_mobile/features/client_notes/presentation/client_note_navigation.dart';
 import 'package:beautica_mobile/features/client_notes/presentation/note_labels.dart';
 import 'package:beautica_mobile/features/client_notes/presentation/widgets/note_detail_card.dart';
+import 'package:beautica_mobile/features/client_notes/presentation/widgets/note_privacy_hint.dart';
 import 'package:beautica_mobile/features/master/presentation/widgets/profile_scaffold.dart';
 import 'package:beautica_mobile/features/services/presentation/widgets/unsaved_changes_dialog.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
@@ -320,6 +321,7 @@ class _EditorFormState extends ConsumerState<_EditorForm> {
               visitLabel: noteVisitLabel(widget.startsAt),
               photos: s.photos,
               editable: true,
+              fieldFooter: const NotePrivacyHint(),
               controller: _text,
               addPhotoBusy: _picking,
               onAddPhoto: s.saving ? null : _addPhoto,
