@@ -1,6 +1,8 @@
-// M623 (D4/D8) — the four client-note routes live under `/master/…`, so the
-// existing prefix gate must bounce every non-INDEPENDENT_MASTER role. A role
-// that never lands on the screen never reaches the repository.
+// M623 (D4/D8) + M625 (D1, R-F3) — the four client-note routes live under
+// `/master/…`. The prefix gate admits the provider roles (INDEPENDENT_MASTER,
+// SALON_MASTER, SALON_OWNER, SALON_ADMIN) to exactly these four paths and still
+// bounces CLIENT, and bounces the salon roles from every other `/master/*`
+// path. A role that never lands on the screen never reaches the repository.
 import 'package:beautica_mobile/features/auth/domain/auth_session.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/routing/auth_redirect.dart';
@@ -30,15 +32,31 @@ void main() {
     }
   });
 
-  for (final UserRole role in UserRole.values) {
-    if (role == UserRole.independentMaster) continue;
+  const List<UserRole> salonRoles = <UserRole>[
+    UserRole.salonMaster,
+    UserRole.salonOwner,
+    UserRole.salonAdmin,
+  ];
+
+  for (final UserRole role in salonRoles) {
     for (final String p in paths) {
-      test('${role.name} is bounced from $p', () {
-        final String? r = authRedirectForLocation(_session(role), p);
-        expect(r, isNotNull);
-        expect(r, isNot(startsWith('/master/')));
+      test('${role.name} is admitted to $p', () {
+        expect(authRedirectForLocation(_session(role), p), isNull);
       });
     }
+    test('${role.name} is still bounced from a non-note /master path', () {
+      final String? r = authRedirectForLocation(_session(role), '/master/edit');
+      expect(r, isNotNull);
+      expect(r, isNot(startsWith('/master/')));
+    });
+  }
+
+  for (final String p in paths) {
+    test('client is bounced from $p', () {
+      final String? r = authRedirectForLocation(_session(UserRole.client), p);
+      expect(r, isNotNull);
+      expect(r, isNot(startsWith('/master/')));
+    });
   }
 
   for (final String p in paths) {
