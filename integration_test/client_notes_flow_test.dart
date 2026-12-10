@@ -20,8 +20,6 @@ import 'dart:io';
 
 import 'package:beautica_mobile/core/media/beautica_image.dart';
 import 'package:beautica_mobile/core/media/media_config.dart';
-import 'package:beautica_mobile/core/media/pick/image_pick_gateway.dart';
-import 'package:beautica_mobile/core/media/pick/media_pick_service.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/features/booking/presentation/booking_detail_screen.dart';
 import 'package:beautica_mobile/features/client_notes/data/client_note_repository.dart';
@@ -40,8 +38,8 @@ import 'package:network_image_mock/network_image_mock.dart';
 import '../test/helpers/fake_media_cache.dart';
 import '../test/helpers/overflow_guard.dart';
 import 'support/app_harness.dart';
+import 'support/client_notes_flow_support.dart';
 import 'support/clients_flow_support.dart';
-import 'support/fixture_avatar_gateway.dart';
 
 const String _bookingId = 'booking-1';
 const String _firstText = 'Алергія на гель-лак';
@@ -50,9 +48,7 @@ const String _editedText = 'Алергія на гель-лак, брати бе
 const Key _addRowKey = Key('client-note-add');
 const Key _allLinkKey = Key('client-notes-all-link');
 const Key _cardKey = Key('client-note-card-$_bookingId');
-const Key _textFieldKey = Key('client-note-text-field');
 const Key _addPhotoKey = Key('client-note-add-photo');
-const Key _photo0Key = Key('client-note-photo-0');
 const Key _removePhoto0Key = Key('client-note-remove-photo-0');
 const Key _saveKey = Key('client-note-save');
 const Key _editKey = Key('client-note-edit');
@@ -119,8 +115,9 @@ final class _ServerNotes implements ClientNoteRepository {
   Future<ClientNote> saveText(
     String bookingId,
     String? text,
-    int? version,
-  ) async {
+    int? version, {
+    CancelToken? cancelToken,
+  }) async {
     calls.add('text:$text@$version');
     // The server's CLI-105 rule: a note needs text or at least one photo.
     if (text == null && (note?.photos.isEmpty ?? true)) {
@@ -153,8 +150,9 @@ final class _ServerNotes implements ClientNoteRepository {
   Future<ClientNote> deletePhoto(
     String bookingId,
     String photoId,
-    int version,
-  ) async {
+    int version, {
+    CancelToken? cancelToken,
+  }) async {
     calls.add('del:$photoId@$version');
     return _write(
       (ClientNote b) => b.copyWith(
@@ -181,15 +179,6 @@ Future<(_ServerNotes, GoRouter)> _openDetail(
   required DateTime startsAt,
   bool seedTextOnlyNote = false,
 }) async {
-  final String start = startsAt.toUtc().toIso8601String();
-  final FakeBackend fb = FakeBackend()
-    ..currentRole = UserRole.independentMaster
-    ..bookingStatus = status
-    ..bookingStartsAt = start
-    ..bookingEndsAt = startsAt
-        .add(const Duration(minutes: 90))
-        .toUtc()
-        .toIso8601String();
   // What the server answers for `writable` (CLI-109): the visit has started
   // and is COMPLETED or CONFIRMED. The app adds no rule of its own (D5).
   final bool writable =
@@ -212,68 +201,19 @@ Future<(_ServerNotes, GoRouter)> _openDetail(
     );
     notes._version = 1;
   }
-  final FixtureAvatarGateway gateway = FixtureAvatarGateway();
-  final Directory scratch = Directory.systemTemp.createTempSync('cn_flow');
-  addTearDown(() => scratch.deleteSync(recursive: true));
-  final GoRouter router = await AppHarness.boot(
+  final GoRouter router = await openClientNoteBookingDetail(
     tester,
-    fb,
-    extraOverrides: <Object>[
-      clientNoteRepositoryProvider.overrideWithValue(notes),
-      imagePickGatewayProvider.overrideWithValue(gateway),
-      mediaPickServiceProvider.overrideWithValue(
-        MediaPickService(gateway, tempDir: () async => scratch),
-      ),
-    ],
+    repo: notes,
+    blockReads: () => notes.blockReads,
+    bookingId: _bookingId,
+    status: status,
+    startsAt: startsAt,
   );
-  await AppHarness.loginAs(tester, fb, UserRole.independentMaster);
-  unawaited(router.push(RouteNames.masterBookingDetail(_bookingId)));
-  await AppHarness.settle(tester);
-  await AppHarness.pumpUntilFound(tester, find.byType(BookingDetailScreen));
-  // The block is an add-on: wait until the server was asked, then settle.
-  for (int i = 0; i < 600 && notes.blockReads == 0; i++) {
-    await tester.pump();
-  }
-  expect(notes.blockReads, greaterThan(0), reason: 'the block was requested');
-  await AppHarness.settle(tester);
   return (notes, router);
 }
 
 AppLocalizations _l10n(WidgetTester t) =>
     AppLocalizations.of(t.element(find.byType(BookingDetailScreen)));
-
-Future<void> _tap(WidgetTester tester, Key key) async {
-  final Finder f = find.byKey(key);
-  await tester.ensureVisible(f);
-  await AppHarness.settle(tester);
-  await tester.tap(f);
-  await AppHarness.settle(tester);
-}
-
-/// The pick -> re-encode pipeline does real file I/O and image decoding: on
-/// the host fake-clock binding it only advances in real time, so poll it with
-/// `runAsync` (a no-op wrapper on the live emulator binding).
-Future<void> _waitForPickedPhoto(WidgetTester tester) async {
-  for (int i = 0; i < 200 && find.byKey(_photo0Key).evaluate().isEmpty; i++) {
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 50)),
-    );
-    // fixed-wait-ok: the re-encode is real async (runAsync); one frame step per poll
-    await tester.pump(const Duration(milliseconds: 50));
-  }
-  await AppHarness.pumpUntilFound(tester, find.byKey(_photo0Key));
-}
-
-Future<void> _type(WidgetTester tester, String text) async {
-  await tester.enterText(
-    find.descendant(
-      of: find.byKey(_textFieldKey),
-      matching: find.byType(EditableText),
-    ),
-    text,
-  );
-  await tester.pump();
-}
 
 void main() {
   ensureE2eBinding();
@@ -307,12 +247,12 @@ void main() {
         expect(find.text(l10n.clientNoteLabelThisVisit), findsNothing);
 
         // ── add: text + one photo, one «Зберегти» ─────────────────────────
-        await _tap(tester, _addRowKey);
+        await tapNoteKey(tester, _addRowKey);
         expect(find.byKey(_saveKey), findsOneWidget);
-        await _type(tester, _firstText);
+        await typeNoteText(tester, _firstText);
         await tester.tap(find.byKey(_addPhotoKey));
-        await _waitForPickedPhoto(tester);
-        await _tap(tester, _saveKey);
+        await waitForPickedNotePhoto(tester);
+        await tapNoteKey(tester, _saveKey);
 
         // text PUT creates the note (no version yet); the photo POST carries
         // the version the PUT returned.
@@ -324,9 +264,9 @@ void main() {
         expect(find.text(l10n.clientNotesAllLink(1)), findsOneWidget);
 
         // ── «Усі нотатки (1) ›» → the list → the card → the view ──────────
-        await _tap(tester, _allLinkKey);
+        await tapNoteKey(tester, _allLinkKey);
         expect(find.byKey(_listKey), findsOneWidget);
-        await _tap(tester, _cardKey);
+        await tapNoteKey(tester, _cardKey);
         expect(find.byKey(_viewKey), findsOneWidget);
         expect(
           find.descendant(
@@ -337,13 +277,13 @@ void main() {
         );
 
         // ── edit: remove the photo, change the text ───────────────────────
-        await _tap(tester, _editKey);
-        expect(find.byKey(_photo0Key), findsOneWidget);
+        await tapNoteKey(tester, _editKey);
+        expect(find.byKey(kNotePhoto0Key), findsOneWidget);
         await tester.tap(find.byKey(_removePhoto0Key));
         await tester.pump();
-        expect(find.byKey(_photo0Key), findsNothing);
-        await _type(tester, _editedText);
-        await _tap(tester, _saveKey);
+        expect(find.byKey(kNotePhoto0Key), findsNothing);
+        await typeNoteText(tester, _editedText);
+        await tapNoteKey(tester, _saveKey);
 
         expect(server.calls.skip(2), <String>[
           'text:$_editedText@2',
@@ -359,9 +299,9 @@ void main() {
         );
 
         // ── delete from the editor's app bar, after the confirm ───────────
-        await _tap(tester, _editKey);
-        await _tap(tester, _deleteKey);
-        await _tap(tester, _deleteConfirmKey);
+        await tapNoteKey(tester, _editKey);
+        await tapNoteKey(tester, _deleteKey);
+        await tapNoteKey(tester, _deleteConfirmKey);
 
         expect(server.calls.last, 'delete');
         expect(server.note, isNull);
@@ -389,13 +329,13 @@ void main() {
           startsAt: kFixedNow.subtract(const Duration(days: 2)),
           seedTextOnlyNote: true,
         );
-        await _tap(tester, _cardKey);
+        await tapNoteKey(tester, _cardKey);
         expect(find.byKey(_viewKey), findsOneWidget);
-        await _tap(tester, _editKey);
+        await tapNoteKey(tester, _editKey);
         await tester.tap(find.byKey(_addPhotoKey));
-        await _waitForPickedPhoto(tester);
-        await _type(tester, '');
-        await _tap(tester, _saveKey);
+        await waitForPickedNotePhoto(tester);
+        await typeNoteText(tester, '');
+        await tapNoteKey(tester, _saveKey);
 
         expect(server.calls, <String>['add@1', 'text:null@2']);
         await AppHarness.pumpUntilFound(tester, find.byKey(_viewKey));
@@ -403,7 +343,7 @@ void main() {
         expect(server.note?.text, isNull);
         expect(server.note?.photos, hasLength(1));
         expect(find.byKey(_viewTextKey), findsNothing);
-        expect(find.byKey(_photo0Key), findsOneWidget);
+        expect(find.byKey(kNotePhoto0Key), findsOneWidget);
       });
     },
     timeout: const Timeout(Duration(seconds: 120)),
@@ -482,7 +422,7 @@ void main() {
         await AppHarness.settle(tester);
         expect(find.byKey(_listKey), findsNothing);
 
-        await _tap(tester, ClientCardScreen.notesKey);
+        await tapNoteKey(tester, ClientCardScreen.notesKey);
 
         await AppHarness.pumpUntilFound(tester, find.byKey(_listKey));
         final AppLocalizations l10n = AppLocalizations.of(

@@ -20,6 +20,7 @@ import 'package:beautica_mobile/core/time/clock_provider.dart';
 import 'package:beautica_mobile/core/widgets/neumorphic.dart';
 import 'package:beautica_mobile/features/auth/presentation/widgets/sub_step_indicator.dart';
 import 'package:beautica_mobile/features/booking/presentation/widgets/my_bookings_states.dart';
+import 'package:beautica_mobile/features/client_notes/application/client_note_display_provider.dart';
 import 'package:beautica_mobile/features/client_notes/domain/client_note.dart';
 import 'package:beautica_mobile/features/client_notes/presentation/widgets/note_thumb.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
@@ -86,6 +87,22 @@ class ClientNoteCard extends ConsumerWidget {
       ],
     );
 
+    // M626 — a photo a background job is removing is hidden at once; the card
+    // adds no pending / failed tile (stored photos only).
+    final ClientNoteDisplay display = ref.watch(
+      clientNoteDisplayProvider(note.bookingId),
+    );
+    final ClientNote shown = display.hiddenIds.isEmpty
+        ? note
+        : note.copyWith(photos: display.visible(note.photos));
+    void openShown(int i) => onOpenPhoto(
+      shown.photos.length == note.photos.length
+          ? i
+          : note.photos.indexWhere(
+              (ClientNotePhoto p) => p.id == shown.photos[i].id,
+            ),
+    );
+
     final String? authorName = author?.fullName;
     return Semantics(
       button: true,
@@ -120,7 +137,7 @@ class ClientNoteCard extends ConsumerWidget {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.center,
                 children: <Widget>[
-                  _PhotoColumn(note: note, onOpenPhoto: onOpenPhoto),
+                  _PhotoColumn(note: shown, onOpenPhoto: openShown),
                   const _ColumnDivider(),
                   Expanded(
                     child: Padding(

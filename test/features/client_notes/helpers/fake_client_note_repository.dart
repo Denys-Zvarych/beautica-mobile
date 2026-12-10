@@ -44,6 +44,20 @@ final class FakeClientNoteRepository implements ClientNoteRepository {
   int _ver = 1;
   ClientNote? current;
   int blockReads = 0;
+
+  /// M626: awaited at the start of every [addPhoto] (a test's gate: the call
+  /// stays in flight until it completes; a throw is the call's failure).
+  Future<void> Function()? addGate;
+
+  /// The `CancelToken` of the last [addPhoto] (a test cancels through it).
+  CancelToken? lastCancelToken;
+
+  /// The booking of every [addPhoto], in call order.
+  final List<String> addBookings = <String>[];
+
+  /// `false` turns the optimistic-lock check off (a test that drives several
+  /// bookings through this one note).
+  bool lockVersions = true;
   int listReads = 0;
   List<ClientNote> list = const <ClientNote>[];
   List<ClientNoteAuthor> authors = const <ClientNoteAuthor>[];
@@ -68,7 +82,9 @@ final class FakeClientNoteRepository implements ClientNoteRepository {
     CancelToken? cancelToken,
   }) async {
     blockReads++;
-    return block;
+    // Honest: once a write happened the block shows the note the server holds.
+    final ClientNote? c = current;
+    return c == null ? block : block.copyWith(note: c);
   }
 
   @override
@@ -90,10 +106,15 @@ final class FakeClientNoteRepository implements ClientNoteRepository {
   Future<ClientNote> saveText(
     String bookingId,
     String? text,
-    int? version,
-  ) async {
+    int? version, {
+    CancelToken? cancelToken,
+  }) async {
     calls.add('text:$text@$version');
     _maybeThrow('text');
+    final ClientNote? cur = current;
+    if (cur != null && version != cur.version) {
+      throw const ClientNoteConflict();
+    }
     // The server's CLI-105 rule: a note needs text or at least one photo.
     if (text == null && _base().photos.isEmpty) throw const ClientNoteEmpty();
     return current = _base().copyWith(text: text, version: ++_ver);
@@ -108,8 +129,19 @@ final class FakeClientNoteRepository implements ClientNoteRepository {
     CancelToken? cancelToken,
   }) async {
     calls.add('add@$version');
+    addBookings.add(bookingId);
+    lastCancelToken = cancelToken;
+    await addGate?.call();
     _maybeThrow('add');
     final ClientNote b = _base();
+    // The server's version lock and photo cap (B622): a stale version or a
+    // third photo is a 409.
+    if (lockVersions && current != null && version != b.version) {
+      throw const ClientNoteConflict();
+    }
+    if (b.photos.length >= kClientNoteMaxPhotos) {
+      throw const ClientNoteConflict();
+    }
     return current = b.copyWith(
       photos: <ClientNotePhoto>[
         ...b.photos,
@@ -123,11 +155,15 @@ final class FakeClientNoteRepository implements ClientNoteRepository {
   Future<ClientNote> deletePhoto(
     String bookingId,
     String photoId,
-    int version,
-  ) async {
+    int version, {
+    CancelToken? cancelToken,
+  }) async {
     calls.add('del:$photoId@$version');
     _maybeThrow('del');
     final ClientNote b = _base();
+    if (version != b.version) throw const ClientNoteConflict();
+    // CLI-105: the last photo of a text-less note cannot go.
+    if (b.text == null && b.photos.length <= 1) throw const ClientNoteEmpty();
     return current = b.copyWith(
       photos: <ClientNotePhoto>[
         for (final ClientNotePhoto p in b.photos)

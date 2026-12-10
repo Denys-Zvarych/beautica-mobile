@@ -9,6 +9,8 @@ import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/core/widgets/neumorphic.dart';
 import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
 import 'package:beautica_mobile/features/booking/presentation/widgets/my_bookings_states.dart';
+import 'package:beautica_mobile/features/client_notes/application/client_note_display_provider.dart';
+import 'package:beautica_mobile/features/client_notes/application/client_note_photo_queue.dart';
 import 'package:beautica_mobile/features/client_notes/application/client_note_providers.dart';
 import 'package:beautica_mobile/features/client_notes/application/note_editor_state.dart';
 import 'package:beautica_mobile/features/client_notes/domain/client_note.dart';
@@ -89,6 +91,12 @@ class _NoteViewScreenState extends ConsumerState<NoteViewScreen> {
             body: l10n.clientNotesEmptyBody,
           );
         }
+        // M626 — photos a background job removes are hidden at once; the
+        // author's pending / failed adds are the portfolio's tiles.
+        final ClientNoteDisplay display = ref.watch(
+          clientNoteDisplayProvider(bookingId),
+        );
+        final List<ClientNotePhoto> stored = display.visible(note.photos);
         return NotePhotoRefreshScope(
           note: note,
           onRefresh: () => ref.invalidate(clientNoteBlockProvider(bookingId)),
@@ -109,10 +117,19 @@ class _NoteViewScreenState extends ConsumerState<NoteViewScreen> {
                     ? note.author
                     : null,
                 photos: <NoteEditorPhoto>[
-                  for (final ClientNotePhoto p in note.photos)
-                    StoredNotePhoto(p),
+                  for (final ClientNotePhoto p in stored) StoredNotePhoto(p),
                 ],
-                onOpenPhoto: (int i) => openNotePhotos(context, note, i),
+                jobAdds: note.editable
+                    ? display.adds
+                    : const <PendingNotePhoto>[],
+                onRetryJobAdd: (String id) => ref
+                    .read(clientNotePhotoQueueProvider.notifier)
+                    .retry(bookingId, id),
+                onDiscardJobAdd: (String id) => ref
+                    .read(clientNotePhotoQueueProvider.notifier)
+                    .discard(bookingId, id),
+                onOpenPhoto: (int i) =>
+                    openNotePhotos(context, note.copyWith(photos: stored), i),
               ),
               if (note.editable) ...<Widget>[
                 const SizedBox(height: VelvetSpacing.lg),

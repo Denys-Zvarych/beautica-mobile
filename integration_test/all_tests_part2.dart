@@ -127,6 +127,8 @@ import 'velvet_snack_flow_test.dart' as velvet_snack;
 import 'media_avatar_upload_flow_test.dart' as media_avatar_upload;
 import 'portfolio_data_layer_flow_test.dart' as portfolio_data_layer;
 import 'portfolio_multi_pick_flow_test.dart' as portfolio_multi_pick;
+import 'client_note_background_photo_flow_test.dart'
+    as client_note_background_photo;
 import 'client_notes_flow_test.dart' as client_notes;
 import 'client_notes_salon_flow_test.dart' as client_notes_salon;
 import 'salon_owner_view_master_portfolio_flow_test.dart'
@@ -541,6 +543,8 @@ void main() {
   group('client_notes_flow', client_notes.main);
   // Phase 625 — salon roles: read-only owner/admin view, master filter, owner-as-master add.
   group('client_notes_salon_flow', client_notes_salon.main);
+  // Phase 626 — save closes the editor at once; photos upload in the background.
+  group('client_note_background_photo_flow', client_note_background_photo.main);
   group(
     'salon_owner_view_master_portfolio_flow',
     salon_owner_view_master_portfolio.main,

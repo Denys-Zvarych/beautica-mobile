@@ -18,14 +18,19 @@
 // indicator, counters and colours — not glyphs.
 
 import 'dart:async';
+import 'dart:io';
 
+import 'package:beautica_mobile/core/media/pick/media_pick_service.dart'
+    show PickedImage;
 import 'package:beautica_mobile/core/security/screen_protection.dart';
 import 'package:beautica_mobile/core/time/clock_provider.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
 import 'package:beautica_mobile/features/client_notes/application/note_editor_state.dart';
+import 'package:beautica_mobile/features/client_notes/application/note_photo_job.dart';
 import 'package:beautica_mobile/features/client_notes/data/client_note_repository.dart';
 import 'package:beautica_mobile/features/client_notes/domain/client_note.dart';
+import 'package:beautica_mobile/features/client_notes/domain/client_note_failure.dart';
 import 'package:beautica_mobile/features/client_notes/presentation/client_notes_screen.dart';
 import 'package:beautica_mobile/features/client_notes/presentation/widgets/client_note_card.dart';
 import 'package:beautica_mobile/features/client_notes/presentation/widgets/client_notes_section.dart';
@@ -133,6 +138,7 @@ Widget _detail({
   bool editable = false,
   String editorText = '',
   ClientNoteAuthor? author,
+  List<PendingNotePhoto> jobAdds = const <PendingNotePhoto>[],
 }) => SizedBox(
   width: 328,
   child: NoteDetailCard(
@@ -142,6 +148,9 @@ Widget _detail({
     author: author,
     text: text,
     photos: _stored(photos),
+    jobAdds: jobAdds,
+    onRetryJobAdd: jobAdds.isEmpty ? null : (String _) {},
+    onDiscardJobAdd: jobAdds.isEmpty ? null : (String _) {},
     editable: editable,
     fieldFooter: editable ? const NotePrivacyHint() : null,
     controller: editable ? TextEditingController(text: editorText) : null,
@@ -369,6 +378,34 @@ void main() {
     ),
     size: const Size(360, 150),
     overrides: _clock,
+  );
+  // M626 — the author's background uploads: the portfolio's own pending and
+  // failed tile (composition only; the tiles' pixels are the portfolio's).
+  photoGolden(
+    'note_detail_editor_job_uploading_failed_360',
+    () => _detail(
+      editable: true,
+      editorText: 'Алергія на гель-лак',
+      jobAdds: <PendingNotePhoto>[
+        PendingNotePhoto(
+          id: 'a1',
+          image: PickedImage(
+            file: File('/nonexistent/media_upload/a1.jpg'),
+            bytes: 1,
+          ),
+          progress: 0.4,
+        ),
+        PendingNotePhoto(
+          id: 'a2',
+          image: PickedImage(
+            file: File('/nonexistent/media_upload/a2.jpg'),
+            bytes: 1,
+          ),
+          failure: const ClientNoteNetworkFailure(),
+        ),
+      ],
+    ),
+    size: const Size(360, 560),
   );
   photoGolden(
     'note_detail_view_salon_18_360',

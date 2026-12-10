@@ -56,7 +56,12 @@ abstract interface class ClientNoteRepository {
   });
 
   /// Sets the text only. [version] `null` = "I expect no note yet".
-  Future<ClientNote> saveText(String bookingId, String? text, int? version);
+  Future<ClientNote> saveText(
+    String bookingId,
+    String? text,
+    int? version, {
+    CancelToken? cancelToken,
+  });
 
   /// Adds ONE photo. [version] `null` creates a photo-only note.
   Future<ClientNote> addPhoto(
@@ -68,7 +73,12 @@ abstract interface class ClientNoteRepository {
   });
 
   /// Removes one photo; [version] is required.
-  Future<ClientNote> deletePhoto(String bookingId, String photoId, int version);
+  Future<ClientNote> deletePhoto(
+    String bookingId,
+    String photoId,
+    int version, {
+    CancelToken? cancelToken,
+  });
 
   /// Removes the whole note.
   Future<void> delete(String bookingId);
@@ -168,19 +178,23 @@ final class HttpClientNoteRepository implements ClientNoteRepository {
   });
 
   @override
-  Future<ClientNote> saveText(String bookingId, String? text, int? version) =>
-      _guard('saveText', () async {
-        final Response<ApiResponseClientNoteResponse> r = await _api
-            .putClientNote(
-              bookingId: _id(bookingId, 'bookingId'),
-              clientNoteTextRequest: ClientNoteTextRequest(
-                (ClientNoteTextRequestBuilder b) => b
-                  ..text = text
-                  ..version = version,
-              ),
-            );
-        return _requireNote(r.data?.data);
-      });
+  Future<ClientNote> saveText(
+    String bookingId,
+    String? text,
+    int? version, {
+    CancelToken? cancelToken,
+  }) => _guard('saveText', () async {
+    final Response<ApiResponseClientNoteResponse> r = await _api.putClientNote(
+      bookingId: _id(bookingId, 'bookingId'),
+      cancelToken: cancelToken,
+      clientNoteTextRequest: ClientNoteTextRequest(
+        (ClientNoteTextRequestBuilder b) => b
+          ..text = text
+          ..version = version,
+      ),
+    );
+    return _requireNote(r.data?.data);
+  });
 
   @override
   Future<ClientNote> addPhoto(
@@ -237,13 +251,15 @@ final class HttpClientNoteRepository implements ClientNoteRepository {
   Future<ClientNote> deletePhoto(
     String bookingId,
     String photoId,
-    int version,
-  ) => _guard('deletePhoto', () async {
+    int version, {
+    CancelToken? cancelToken,
+  }) => _guard('deletePhoto', () async {
     final Response<ApiResponseClientNoteResponse> r = await _api
         .deleteClientNotePhoto(
           bookingId: _id(bookingId, 'bookingId'),
           photoId: _id(photoId, 'photoId'),
           version: version,
+          cancelToken: cancelToken,
         );
     return _requireNote(r.data?.data);
   });

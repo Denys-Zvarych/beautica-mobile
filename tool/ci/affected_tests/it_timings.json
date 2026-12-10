@@ -24,6 +24,7 @@
     "integration_test/client_my_bookings_cancel_flow_test.dart": 9,
     "integration_test/client_my_bookings_pagination_sort_flow_test.dart": 16,
     "integration_test/client_my_bookings_partition_flow_test.dart": 58,
+    "integration_test/client_note_background_photo_flow_test.dart": 21,
     "integration_test/client_notes_flow_test.dart": 30,
     "integration_test/client_notes_salon_flow_test.dart": 38,
     "integration_test/client_profile_location_save_overrides_search_touch_flow_test.dart": 18,

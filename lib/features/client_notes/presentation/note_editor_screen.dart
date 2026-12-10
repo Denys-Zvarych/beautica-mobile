@@ -4,8 +4,10 @@
 // `editable: true`; «Зберегти» is a `NeumorphicButton`, disabled until text OR
 // a photo exists; edit mode only: a top-right app-bar delete action → a
 // `ConfirmDialogShell`; leaving with changes → `UnsavedChangesDialog` with the
-// note body. «Зберегти» runs the D7 save queue in `NoteEditorController`;
-// system back is held while it runs. Pops with a `NoteEditorResult`.
+// note body. «Зберегти» sends the non-blank text, hands the photos to the
+// background queue (M626) and pops with a `NoteEditorResult`; system back is
+// held while the text call runs. A booking's pending / failed background photos
+// show as the portfolio's tiles with retry + remove.
 
 import 'package:beautica_mobile/core/errors/failures.dart';
 import 'package:beautica_mobile/core/media/pick/media_pick_service.dart'
@@ -21,6 +23,8 @@ import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
 import 'package:beautica_mobile/features/booking/application/booking_detail_notifier.dart';
 import 'package:beautica_mobile/features/booking/domain/booking.dart';
 import 'package:beautica_mobile/features/booking/presentation/widgets/my_bookings_states.dart';
+import 'package:beautica_mobile/features/client_notes/application/client_note_display_provider.dart';
+import 'package:beautica_mobile/features/client_notes/application/client_note_photo_queue.dart';
 import 'package:beautica_mobile/features/client_notes/application/client_note_providers.dart'
     show showsNoteAuthorRow;
 import 'package:beautica_mobile/features/client_notes/application/note_editor_controller.dart';
@@ -290,6 +294,13 @@ class _EditorFormState extends ConsumerState<_EditorForm> {
         ref.watch(noteEditorControllerProvider(widget.bookingId)).value ??
         widget.initial;
     final ClientNote? note = s.baseline;
+    // M626 — the booking's background-upload photos, as the portfolio's tiles.
+    final ClientNoteDisplay display = ref.watch(
+      clientNoteDisplayProvider(widget.bookingId),
+    );
+    final ClientNotePhotoQueue queue = ref.read(
+      clientNotePhotoQueueProvider.notifier,
+    );
     return PopScope(
       canPop: !s.dirty && !s.saving,
       onPopInvokedWithResult: (bool didPop, Object? _) {
@@ -323,6 +334,10 @@ class _EditorFormState extends ConsumerState<_EditorForm> {
               categoryKey: widget.categoryKey,
               visitLabel: noteVisitLabel(widget.startsAt),
               photos: s.photos,
+              jobAdds: display.adds,
+              onRetryJobAdd: (String id) => queue.retry(widget.bookingId, id),
+              onDiscardJobAdd: (String id) =>
+                  queue.discard(widget.bookingId, id),
               // M625 (D3) — salon roles see who wrote the note.
               author:
                   showsNoteAuthorRow(
@@ -359,7 +374,9 @@ class _EditorFormState extends ConsumerState<_EditorForm> {
               key: const Key('client-note-save'),
               label: l10n.clientNoteSaveCta,
               loading: s.saving,
-              onPressed: s.canSave ? _save : null,
+              onPressed: s.canSave || (!s.saving && display.adds.isNotEmpty)
+                  ? _save
+                  : null,
             ),
           ],
         ),
