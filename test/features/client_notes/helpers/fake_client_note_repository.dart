@@ -94,6 +94,8 @@ final class FakeClientNoteRepository implements ClientNoteRepository {
   ) async {
     calls.add('text:$text@$version');
     _maybeThrow('text');
+    // The server's CLI-105 rule: a note needs text or at least one photo.
+    if (text == null && _base().photos.isEmpty) throw const ClientNoteEmpty();
     return current = _base().copyWith(text: text, version: ++_ver);
   }
 

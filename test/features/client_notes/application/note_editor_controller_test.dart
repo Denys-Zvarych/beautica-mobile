@@ -135,6 +135,56 @@ void main() {
     expect(repo.calls[1], startsWith('add'));
   });
 
+  test(
+    'clear text + new photo: the add goes BEFORE the clearing PUT',
+    () async {
+      final (ProviderContainer c, FakeClientNoteRepository repo, _) =
+          await _open(ClientNoteBlock(note: noteOf(text: 'x')));
+      _ctl(c).addPicked(<PickedImage>[_img()]);
+      _ctl(c).setText('');
+      expect(await _ctl(c).save(), NoteSaveOutcome.saved);
+      expect(repo.calls, hasLength(2));
+      expect(repo.calls[0], startsWith('add'));
+      expect(repo.calls[1], startsWith('text:null'));
+    },
+  );
+
+  test(
+    'clear text + remove a photo: the DELETE goes BEFORE text:null',
+    () async {
+      final (
+        ProviderContainer c,
+        FakeClientNoteRepository repo,
+        _,
+      ) = await _open(
+        ClientNoteBlock(
+          note: noteOf(text: 'x', photoIds: <String>['p1', 'p2']),
+        ),
+      );
+      _ctl(c).removePhoto(0);
+      _ctl(c).setText('');
+      expect(await _ctl(c).save(), NoteSaveOutcome.saved);
+      expect(repo.calls[0], startsWith('del:p1'));
+      expect(repo.calls.last, startsWith('text:null'));
+    },
+  );
+
+  test(
+    'clear text + the only add fails: partial, clear stays pending',
+    () async {
+      final (ProviderContainer c, FakeClientNoteRepository repo, _) =
+          await _open(ClientNoteBlock(note: noteOf(text: 'x')));
+      repo.failNext('add', const ClientNoteNetworkFailure());
+      _ctl(c).addPicked(<PickedImage>[_img()]);
+      _ctl(c).setText('');
+      expect(await _ctl(c).save(), NoteSaveOutcome.partial);
+      expect(repo.calls.last, startsWith('text:null'));
+      expect(_st(c).saving, isFalse);
+      expect(_st(c).text, '');
+      expect(_st(c).baseline?.text, 'x');
+    },
+  );
+
   test('unchanged text is not re-sent', () async {
     final (ProviderContainer c, FakeClientNoteRepository repo, _) = await _open(
       ClientNoteBlock(note: noteOf(photoIds: <String>['p1'])),
