@@ -84,6 +84,9 @@ import '../features/booking/presentation/widgets/booking_wizard_steps.dart'
     show walkInGuestFromPrefill;
 import '../features/clients/domain/client_summary.dart';
 import '../shared/validators/uuid_validator.dart';
+import '../features/client_notes/presentation/client_notes_screen.dart';
+import '../features/client_notes/presentation/note_editor_screen.dart';
+import '../features/client_notes/presentation/note_view_screen.dart';
 import '../features/clients/presentation/client_card_screen.dart';
 import '../features/clients/presentation/client_rating_screen.dart';
 import '../features/clients/presentation/clients_screen.dart';
@@ -2349,6 +2352,24 @@ GoRouter appRouter(Ref ref) {
           ),
         ),
       ),
+      // M623 (D8, CLI-114) — «Нотатки про клієнта». STANDALONE siblings of the
+      // card (like `/rating`), so no hidden card screen is mounted under the
+      // list. The `/master/*` prefix gate in `auth_redirect.dart` fences all
+      // of these to INDEPENDENT_MASTER (D4): a salon role is bounced home and
+      // never reaches the screen, hence never the repository.
+      GoRoute(
+        path: '${RouteNames.masterClients}/user/:userId/notes',
+        builder: (context, state) => pathIdsGuarded(state, <String>[
+          'userId',
+        ], (ids) => ClientNotesScreen(client: ClientRef.registered(ids[0]))),
+      ),
+      GoRoute(
+        path: '${RouteNames.masterClients}/guest/:bookingId/notes',
+        builder: (context, state) => bookingIdGuarded(
+          state,
+          (bookingId) => ClientNotesScreen(client: ClientRef.guest(bookingId)),
+        ),
+      ),
       GoRoute(
         path: '${RouteNames.masterClients}/guest/:bookingId/rating',
         builder: (context, state) => bookingIdGuarded(
@@ -2816,6 +2837,26 @@ GoRouter appRouter(Ref ref) {
       // or unexpected `extra` falls back to [ClientReviewEntry.bookingDetail],
       // the direction whose failure mode is one wasted fetch rather than a
       // resurrected stale CTA.
+      // M623 (D8, CLI-115/116) — the client-note view and editor: STANDALONE
+      // siblings of the detail route (the `review` route's reasoning: a nested
+      // child would mount a shadow `BookingDetailScreen` underneath). The
+      // literal `note` / `note/edit` tails are longer than `:bookingId`, so
+      // nothing shadows them. Fenced to INDEPENDENT_MASTER by the `/master/*`
+      // prefix gate (D4).
+      GoRoute(
+        path: '/master/bookings/:bookingId/note',
+        builder: (context, state) => bookingIdGuarded(
+          state,
+          (bookingId) => NoteViewScreen(bookingId: bookingId),
+        ),
+      ),
+      GoRoute(
+        path: '/master/bookings/:bookingId/note/edit',
+        builder: (context, state) => bookingIdGuarded(
+          state,
+          (bookingId) => NoteEditorScreen(bookingId: bookingId),
+        ),
+      ),
       GoRoute(
         path: '/master/bookings/:bookingId/review',
         builder: (context, state) => bookingIdGuarded(

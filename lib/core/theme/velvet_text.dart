@@ -756,6 +756,15 @@ abstract final class VelvetText {
     fontSize: 11,
   );
 
+  /// M623 — a client-note card's service name: Nunito 13/700, primary text
+  /// (transcribed from the approved ClientNotes design).
+  static final TextStyle clientNoteService = _bodyStrongStyle.copyWith(
+    fontSize: 13,
+  );
+
+  /// M623 — a client-note card's one-line note: Nunito 12/600, secondary.
+  static final TextStyle clientNoteText = _bodyStyle.copyWith(fontSize: 12);
+
   /// Strong body at 14.5 sp — Nunito 14.5/700, primary text.
   static final TextStyle bodyStrong145 = _bodyStrongStyle.copyWith(
     fontSize: 11.5,

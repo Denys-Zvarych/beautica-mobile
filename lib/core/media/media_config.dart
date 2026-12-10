@@ -64,6 +64,39 @@ abstract final class MediaConfig {
   /// access; the source [_rawOrigins] is still a compile-time constant.
   static final Set<String> allowedHosts = _parse(_rawOrigins);
 
+  /// M623 (D6) — raw comma-separated host list of the PRIVATE client-note
+  /// bucket (the R2 S3 endpoint the backend presigns note-photo URLs on,
+  /// `<accountId>.eu.r2.cloudflarestorage.com`). Same shape and the same
+  /// fail-closed default (empty) as `BEAUTICA_MEDIA_ORIGIN`: a build without
+  /// it renders every note photo as its fallback and fetches nothing.
+  static const String _rawNoteOrigins = String.fromEnvironment(
+    'BEAUTICA_NOTE_MEDIA_ORIGIN',
+    defaultValue: '',
+  );
+
+  /// Exact hosts (lower-cased) allowed to serve client-note photos. Empty =
+  /// closed. Consulted by [isAllowedMediaUrl] through
+  /// [effectiveAllowedHosts], so the one https + exact-host + port-443 choke
+  /// point covers note photos too — nothing else widens.
+  static final Set<String> noteMediaHosts = _parse(_rawNoteOrigins);
+
+  static Set<String>? _debugNoteHostsOverride;
+
+  /// The note hosts in force: [noteMediaHosts], or the test override.
+  static Set<String> get effectiveNoteHosts =>
+      _debugNoteHostsOverride ?? noteMediaHosts;
+
+  /// Test-only override for [effectiveNoteHosts] (a `--dart-define` cannot be
+  /// varied under `flutter test`). Clear with `null`.
+  @visibleForTesting
+  static set debugNoteHosts(Set<String>? hosts) => _debugNoteHostsOverride =
+      hosts?.map((String h) => h.toLowerCase()).toSet();
+
+  static final Set<String> _combinedHosts = <String>{
+    ...allowedHosts,
+    ...noteMediaHosts,
+  };
+
   /// Test-only override for [effectiveAllowedHosts].
   ///
   /// [String.fromEnvironment] cannot be varied under `flutter test`, so the
@@ -77,7 +110,7 @@ abstract final class MediaConfig {
   /// The host set actually consulted by [isAllowedMediaUrl] — the test
   /// override when set, otherwise the build-time [allowedHosts].
   static Set<String> get effectiveAllowedHosts =>
-      _debugAllowedHostsOverride ?? allowedHosts;
+      _debugAllowedHostsOverride ?? _combinedHosts;
 
   /// Test-only: replace (or clear, with `null`) the allowed-host set.
   @visibleForTesting

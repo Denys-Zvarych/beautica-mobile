@@ -256,4 +256,45 @@ void main() {
       expect(withToken(EnvBuildMode.release, '').ok, isTrue);
     });
   });
+
+  group('BEAUTICA_NOTE_MEDIA_ORIGIN exact pin (M623 D6)', () {
+    const String pinned =
+        '70cea10b7e343c304306e7265c2dad96.eu.r2.cloudflarestorage.com';
+    EnvCheckResult note(String flavor, Set<String> hosts, EnvBuildMode m) =>
+        checkEnvConsistency(
+          flavor: flavor,
+          env: flavor,
+          baseUrl: flavor == 'prod' ? _prodUrl : _stagingUrl,
+          mode: m,
+          noteMediaHosts: hosts,
+        );
+
+    for (final String f in <String>['staging', 'prod']) {
+      test('$f release: the pinned host passes', () {
+        expect(note(f, <String>{pinned}, EnvBuildMode.release).ok, isTrue);
+      });
+      test('$f release: empty (fail-closed) passes', () {
+        expect(note(f, <String>{}, EnvBuildMode.release).ok, isTrue);
+      });
+      test('$f release: another r2 host is refused', () {
+        final r = note(f, <String>{
+          '0123.eu.r2.cloudflarestorage.com',
+        }, EnvBuildMode.release);
+        expect(r.ok, isFalse);
+        expect(r.errors.single, contains('BEAUTICA_NOTE_MEDIA_ORIGIN'));
+      });
+      test('$f release: a non-r2 host is refused', () {
+        expect(
+          note(f, <String>{'media.beautica.app'}, EnvBuildMode.release).ok,
+          isFalse,
+        );
+      });
+    }
+
+    test('prod flavor refuses a wrong host even in debug (fatal)', () {
+      final r = note('prod', <String>{'evil.example.com'}, EnvBuildMode.debug);
+      expect(r.ok, isFalse);
+      expect(r.fatalInEveryMode, isTrue);
+    });
+  });
 }

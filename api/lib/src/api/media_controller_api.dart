@@ -65,7 +65,7 @@ class MediaControllerApi {
     return _response;
   }
 
-  /// Remove a photo from the caller&#39;s own master portfolio (INDEPENDENT_MASTER only)
+  /// Remove a photo from the caller&#39;s own master portfolio (INDEPENDENT_MASTER, SALON_MASTER or SALON_OWNER)
   /// Only rows of the caller&#39;s own master portfolio; a salon photo is 404 here (use DELETE /api/v1/salons/{salonId}/portfolio/{mediaId}).
   ///
   /// Parameters:
@@ -369,7 +369,7 @@ class MediaControllerApi {
     );
   }
 
-  /// Add a photo to the caller&#39;s own master portfolio (INDEPENDENT_MASTER only)
+  /// Add a photo to the caller&#39;s own master portfolio (INDEPENDENT_MASTER, SALON_MASTER or SALON_OWNER)
   /// Multipart field &#x60;file&#x60;: JPEG, PNG or WebP (detected by magic bytes), max 5 MB. A portfolio holds at most 30 photos; the next upload is rejected with 409 (&#x60;data.code&#x60; &#x3D; &#x60;PORTFOLIO_LIMIT_REACHED&#x60;). Salon portfolios use POST /api/v1/salons/{salonId}/portfolio.
   ///
   /// Parameters:

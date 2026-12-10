@@ -65,6 +65,9 @@
 
 import 'dart:async';
 
+import 'package:beautica_mobile/features/client_notes/application/client_note_providers.dart';
+import 'package:beautica_mobile/features/client_notes/domain/client_note.dart';
+import 'package:beautica_mobile/features/client_notes/presentation/widgets/client_notes_section.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -641,6 +644,17 @@ class _BookingDetailScreenState extends ConsumerState<BookingDetailScreen> {
       bookingTransitionsEnabledProvider,
     );
 
+    // M623 (D4/D5) — the client-note block exists only for an independent
+    // master with something to show: no other role triggers a request, and
+    // with no block there is NO recap entry (no scaffold gap).
+    final bool showClientNotes =
+        canUseClientNotes(ref.watch(authProvider.select(authUserRoleOrNull))) &&
+        ref.watch(
+          clientNoteBlockProvider(widget.bookingId).select(
+            (AsyncValue<ClientNoteBlock> v) => v.value?.visible ?? false,
+          ),
+        );
+
     return async.when(
       loading: () => const _DetailLoading(),
       error: (Object e, StackTrace _) {
@@ -665,6 +679,7 @@ class _BookingDetailScreenState extends ConsumerState<BookingDetailScreen> {
         return _DetailBody(
           booking: booking,
           viewer: viewer,
+          showClientNotes: showClientNotes,
           // A salon owner/admin ALWAYS sees the performing-master card on a
           // salon booking — including one the owner performs themselves
           // (product decision; no own-master comparison, no `/masters/me`).
@@ -703,6 +718,7 @@ class _DetailBody extends StatelessWidget {
   const _DetailBody({
     required this.booking,
     required this.viewer,
+    required this.showClientNotes,
     required this.showPerformingMaster,
     required this.hideClientReview,
     required this.transitionsEnabled,
@@ -721,6 +737,10 @@ class _DetailBody extends StatelessWidget {
 
   final Booking booking;
   final BookingViewerRole viewer;
+
+  /// M623: the client-note block has something to render (independent
+  /// master only).
+  final bool showClientNotes;
 
   /// Salon owner/admin viewing a salon booking performed by SOMEONE ELSE —
   /// adds the performing-master strip under the client strip.
@@ -901,6 +921,16 @@ class _DetailBody extends StatelessWidget {
         // section; this is a framing fix, NOT a visibility one.
         if (BookingNotes.has(booking, l10n, viewer: viewer))
           BookingNotes(booking: booking, viewer: viewer),
+
+        // ── M623 (D5, CLI-112) — the client-note block: after the booking
+        //    notes, before the client review. Independent master only: the
+        //    section renders nothing, and its provider makes no request, for
+        //    any other role (D4). Always the provider's own surface.
+        if (showClientNotes)
+          ClientNotesSection(
+            bookingId: booking.id,
+            client: clientRefOfBooking(booking),
+          ),
 
         // ── Phase 334 — «Відгук клієнта»: the review the CLIENT left about
         //    the master, read-only.

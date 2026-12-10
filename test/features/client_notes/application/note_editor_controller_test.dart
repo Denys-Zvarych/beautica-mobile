@@ -1,0 +1,216 @@
+import 'dart:io';
+
+import 'package:beautica_mobile/core/media/pick/media_pick_service.dart'
+    show PickedImage;
+import 'package:beautica_mobile/core/media/portfolio/portfolio_edit_controller.dart'
+    show rateLimitSleepProvider;
+import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
+import 'package:beautica_mobile/features/auth/domain/user_role.dart';
+import 'package:beautica_mobile/features/client_notes/application/client_note_providers.dart';
+import 'package:beautica_mobile/features/client_notes/application/note_editor_controller.dart';
+import 'package:beautica_mobile/features/client_notes/application/note_editor_state.dart';
+import 'package:beautica_mobile/features/client_notes/data/client_note_repository.dart';
+import 'package:beautica_mobile/features/client_notes/domain/client_note.dart';
+import 'package:beautica_mobile/features/client_notes/domain/client_note_failure.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import '../../../helpers/fakes/fake_notification_repository.dart';
+import '../../../helpers/test_container.dart';
+import '../helpers/fake_client_note_repository.dart';
+
+PickedImage _img() => PickedImage(file: File('/nonexistent/x.jpg'), bytes: 1);
+
+Future<(ProviderContainer, FakeClientNoteRepository, List<Duration>)> _open(
+  ClientNoteBlock block,
+) async {
+  final FakeClientNoteRepository repo = FakeClientNoteRepository(block: block)
+    ..current = block.note;
+  final List<Duration> waits = <Duration>[];
+  final ProviderContainer c = makeTestContainer(
+    overrides: <Object>[
+      authProvider.overrideWith(
+        () => FixedRoleAuth(UserRole.independentMaster),
+      ),
+      clientNoteRepositoryProvider.overrideWithValue(repo),
+      rateLimitSleepProvider.overrideWithValue((
+        Duration d,
+        Future<void> _,
+      ) async {
+        waits.add(d);
+      }),
+    ],
+  );
+  await c.read(authProvider.future);
+  c.listen(noteEditorControllerProvider('b1'), (_, _) {});
+  await c.read(noteEditorControllerProvider('b1').future);
+  return (c, repo, waits);
+}
+
+NoteEditorController _ctl(ProviderContainer c) =>
+    c.read(noteEditorControllerProvider('b1').notifier);
+
+NoteEditorState _st(ProviderContainer c) =>
+    c.read(noteEditorControllerProvider('b1')).requireValue;
+
+void main() {
+  test(
+    'Save rules: blank + no photo disabled; text or photo enables',
+    () async {
+      final (ProviderContainer c, _, _) = await _open(ClientNoteBlock.none);
+      expect(_st(c).canSave, isFalse);
+      _ctl(c).setText('   ');
+      expect(_st(c).canSave, isFalse);
+      _ctl(c).setText('hi');
+      expect(_st(c).canSave, isTrue);
+      _ctl(c).setText('');
+      _ctl(c).addPicked(<PickedImage>[_img()]);
+      expect(_st(c).canSave, isTrue);
+    },
+  );
+
+  test('add: at most 2 photos; extras dropped', () async {
+    final (ProviderContainer c, _, _) = await _open(ClientNoteBlock.none);
+    _ctl(c).addPicked(<PickedImage>[_img(), _img(), _img()]);
+    expect(_st(c).photos, hasLength(2));
+    expect(_st(c).freeSlots, 0);
+    _ctl(c).removePhoto(0);
+    expect(_st(c).freeSlots, 1);
+  });
+
+  test(
+    'D7 order: text PUT, then photo POSTs, each with the last version',
+    () async {
+      final (ProviderContainer c, FakeClientNoteRepository repo, _) =
+          await _open(ClientNoteBlock.none);
+      _ctl(c).setText('новий');
+      _ctl(c).addPicked(<PickedImage>[_img(), _img()]);
+      expect(await _ctl(c).save(), NoteSaveOutcome.saved);
+      expect(repo.calls, <String>['text:новий@null', 'add@2', 'add@3']);
+    },
+  );
+
+  test('photo-only new note skips the text PUT', () async {
+    final (ProviderContainer c, FakeClientNoteRepository repo, _) = await _open(
+      ClientNoteBlock.none,
+    );
+    _ctl(c).addPicked(<PickedImage>[_img()]);
+    await _ctl(c).save();
+    expect(repo.calls, <String>['add@null']);
+  });
+
+  test('2 stored + 1 swapped: the removal goes BEFORE the add', () async {
+    final (ProviderContainer c, FakeClientNoteRepository repo, _) = await _open(
+      ClientNoteBlock(note: noteOf(photoIds: <String>['p1', 'p2'])),
+    );
+    _ctl(c).removePhoto(0);
+    _ctl(c).addPicked(<PickedImage>[_img()]);
+    await _ctl(c).save();
+    expect(repo.calls.first, startsWith('del:p1'));
+    expect(repo.calls[1], startsWith('add'));
+  });
+
+  test('unchanged text is not re-sent', () async {
+    final (ProviderContainer c, FakeClientNoteRepository repo, _) = await _open(
+      ClientNoteBlock(note: noteOf(photoIds: <String>['p1'])),
+    );
+    _ctl(c).addPicked(<PickedImage>[_img()]);
+    await _ctl(c).save();
+    expect(repo.calls.where((String s) => s.startsWith('text')), isEmpty);
+  });
+
+  test('429 waits Retry-After (fake clock) and retries once', () async {
+    final (
+      ProviderContainer c,
+      FakeClientNoteRepository repo,
+      List<Duration> w,
+    ) = await _open(
+      ClientNoteBlock.none,
+    );
+    repo.failNext('text', const ClientNoteRateLimited(retryAfterSeconds: 7));
+    _ctl(c).setText('a');
+    expect(await _ctl(c).save(), NoteSaveOutcome.saved);
+    expect(w, <Duration>[const Duration(seconds: 7)]);
+    expect(repo.calls, hasLength(2));
+  });
+
+  test(
+    '429 with no header waits the default 20 s; 3 attempts then fail',
+    () async {
+      final (
+        ProviderContainer c,
+        FakeClientNoteRepository repo,
+        List<Duration> w,
+      ) = await _open(
+        ClientNoteBlock.none,
+      );
+      for (var i = 0; i < 3; i++) {
+        repo.failNext('text', const ClientNoteRateLimited());
+      }
+      _ctl(c).setText('a');
+      expect(await _ctl(c).save(), isNot(NoteSaveOutcome.saved));
+      expect(w, everyElement(const Duration(seconds: 20)));
+      expect(repo.calls, hasLength(3));
+    },
+  );
+
+  test('failed text PUT stops the queue; editor stays dirty', () async {
+    final (ProviderContainer c, FakeClientNoteRepository repo, _) = await _open(
+      ClientNoteBlock.none,
+    );
+    repo.failNext('text', const ClientNoteNetworkFailure());
+    _ctl(c).setText('a');
+    _ctl(c).addPicked(<PickedImage>[_img()]);
+    expect(
+      await _ctl(c).save(),
+      isIn(<NoteSaveOutcome>[NoteSaveOutcome.partial, NoteSaveOutcome.stopped]),
+    );
+    expect(repo.calls, hasLength(1));
+    expect(_st(c).dirty, isTrue);
+    expect(_st(c).saving, isFalse);
+  });
+
+  test('failed photo POST continues; failed item stays pending', () async {
+    final (ProviderContainer c, FakeClientNoteRepository repo, _) = await _open(
+      ClientNoteBlock.none,
+    );
+    repo.failNext('add', const ClientNoteNetworkFailure());
+    _ctl(c).setText('a');
+    _ctl(c).addPicked(<PickedImage>[_img(), _img()]);
+    expect(await _ctl(c).save(), NoteSaveOutcome.partial);
+    expect(repo.calls.where((String s) => s.startsWith('add')), hasLength(2));
+    expect(_st(c).photos.whereType<NewNotePhoto>(), hasLength(1));
+    expect(_st(c).baseline, isNotNull);
+  });
+
+  test('409 stops and reports conflict', () async {
+    final (ProviderContainer c, FakeClientNoteRepository repo, _) = await _open(
+      ClientNoteBlock(note: noteOf()),
+    );
+    repo.failNext('text', const ClientNoteConflict());
+    _ctl(c).setText('b');
+    expect(await _ctl(c).save(), NoteSaveOutcome.conflict);
+    expect(repo.calls, hasLength(1));
+  });
+
+  test('delete calls the repository once', () async {
+    final (ProviderContainer c, FakeClientNoteRepository repo, _) = await _open(
+      ClientNoteBlock(note: noteOf()),
+    );
+    await _ctl(c).delete();
+    expect(repo.calls, <String>['delete']);
+  });
+
+  test('successful write invalidates the block read', () async {
+    final (ProviderContainer c, FakeClientNoteRepository repo, _) = await _open(
+      ClientNoteBlock.none,
+    );
+    c.listen(clientNoteBlockProvider('b1'), (_, _) {});
+    await c.read(clientNoteBlockProvider('b1').future);
+    final int before = repo.blockReads;
+    _ctl(c).setText('a');
+    await _ctl(c).save();
+    await c.read(clientNoteBlockProvider('b1').future);
+    expect(repo.blockReads, greaterThan(before));
+  });
+}

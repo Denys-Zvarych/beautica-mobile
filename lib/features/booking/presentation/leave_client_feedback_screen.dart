@@ -83,7 +83,6 @@
 // / `BookingDetailScreen`.
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -96,6 +95,7 @@ import 'package:beautica_mobile/core/widgets/neumorphic.dart';
 import 'package:beautica_mobile/features/clients/application/client_views_invalidation.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/shared/feedback/show_velvet_snack.dart';
+import 'package:beautica_mobile/shared/widgets/counted_text_field.dart';
 import 'package:beautica_mobile/shared/formatters/booking_date_labels.dart';
 
 import '../application/booking_calendar_invalidation.dart'
@@ -804,11 +804,6 @@ class _CommentCard extends StatelessWidget {
   final TextEditingController controller;
   final int maxChars;
 
-  static final TextStyle _fieldStyle = VelvetText.bodyStrong14.copyWith(
-    height: 1.45,
-  );
-  static final TextStyle _hintStyle = VelvetText.bookCommentHint;
-
   @override
   Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
@@ -824,41 +819,14 @@ class _CommentCard extends StatelessWidget {
             tag: l10n.clientReviewCommentOptionalTag,
           ),
           const SizedBox(height: VelvetSpacing.sm),
-          NeumorphicInset(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: VelvetSpacing.md,
-                vertical: VelvetSpacing.sm,
-              ),
-              child: TextField(
-                key: const Key('leave-client-feedback-comment'),
-                controller: controller,
-                maxLines: 5,
-                minLines: 4,
-                maxLength: maxChars,
-                inputFormatters: <TextInputFormatter>[
-                  LengthLimitingTextInputFormatter(maxChars),
-                ],
-                cursorColor: BrandColors.accentDeep,
-                style: _fieldStyle,
-                buildCounter:
-                    (
-                      BuildContext context, {
-                      required int currentLength,
-                      required int? maxLength,
-                      required bool isFocused,
-                    }) => null,
-                decoration: InputDecoration(
-                  isDense: true,
-                  border: InputBorder.none,
-                  hintText: l10n.clientReviewCommentHint,
-                  hintStyle: _hintStyle,
-                ),
-              ),
-            ),
+          CountedTextField(
+            fieldKey: const Key('leave-client-feedback-comment'),
+            controller: controller,
+            maxLength: maxChars,
+            minLines: 4,
+            maxLines: 5,
+            hint: l10n.clientReviewCommentHint,
           ),
-          const SizedBox(height: VelvetSpacing.xs),
-          _CommentFooterRow(controller: controller, maxChars: maxChars),
           // M545 (CLI-93) — other providers read the comment anonymously.
           const SizedBox(height: VelvetSpacing.xs),
           Text(
@@ -868,46 +836,6 @@ class _CommentCard extends StatelessWidget {
           ),
         ],
       ),
-    );
-  }
-}
-
-/// The live `$length / 2000` counter, right-aligned under the field. The
-/// privacy reminder lives once, in `clientReviewCommentAnonNotice` below it
-/// (CLI-93). Scoped to a [ValueListenableBuilder] on the
-/// shared [TextEditingController] so a keystroke rebuilds only this leaf row —
-/// never the client card, star input, or submit CTA (mobile-perf, mirrors
-/// `LeaveReviewScreen._CommentCounter`).
-class _CommentFooterRow extends StatelessWidget {
-  const _CommentFooterRow({required this.controller, required this.maxChars});
-
-  final TextEditingController controller;
-  final int maxChars;
-
-  static final TextStyle _fullStyle = VelvetText.feedbackCounter.copyWith(
-    color: BrandColors.error,
-  );
-  static final TextStyle _activeStyle = VelvetText.feedbackCounter.copyWith(
-    color: BrandColors.textSecondary,
-  );
-  static final TextStyle _emptyStyle = VelvetText.feedbackCounter.copyWith(
-    color: BrandColors.muted,
-  );
-
-  @override
-  Widget build(BuildContext context) {
-    return ValueListenableBuilder<TextEditingValue>(
-      valueListenable: controller,
-      builder: (BuildContext context, TextEditingValue value, _) {
-        final int length = value.text.characters.length;
-        final TextStyle counterStyle = length >= maxChars
-            ? _fullStyle
-            : (length > 0 ? _activeStyle : _emptyStyle);
-        return Align(
-          alignment: AlignmentDirectional.centerEnd,
-          child: Text('$length / $maxChars', style: counterStyle),
-        );
-      },
     );
   }
 }

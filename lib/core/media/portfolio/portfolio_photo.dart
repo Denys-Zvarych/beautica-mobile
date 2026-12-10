@@ -24,8 +24,15 @@ part 'portfolio_photo.freezed.dart';
 /// One photo in a salon's or an independent master's portfolio.
 @Freezed(toStringOverride: false)
 abstract class PortfolioPhoto with _$PortfolioPhoto {
-  const factory PortfolioPhoto({required String id, required String url}) =
-      _PortfolioPhoto;
+  const factory PortfolioPhoto({
+    required String id,
+    required String url,
+
+    /// M623 (D6), additive: the image-cache key to use instead of the URL
+    /// (a signed client-note photo URL changes on every fetch). `null` = key
+    /// on the URL, as for every portfolio photo.
+    String? cacheKey,
+  }) = _PortfolioPhoto;
 
   const PortfolioPhoto._();
 

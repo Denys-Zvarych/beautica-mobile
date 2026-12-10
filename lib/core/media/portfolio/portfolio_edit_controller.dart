@@ -45,6 +45,7 @@ import 'package:beautica_mobile/core/media/portfolio/portfolio_batch_summary.dar
 import 'package:beautica_mobile/core/media/portfolio/portfolio_notifier.dart';
 import 'package:beautica_mobile/core/media/portfolio/portfolio_owner.dart';
 import 'package:beautica_mobile/core/media/portfolio/portfolio_photo.dart';
+import 'package:beautica_mobile/core/media/rate_limit_retry.dart';
 import 'package:beautica_mobile/core/media/upload/media_upload_flow.dart'
     show
         AvatarChangeCancelled,
@@ -70,6 +71,15 @@ export 'package:beautica_mobile/core/media/upload/media_upload_flow.dart'
         AvatarChangeResult,
         AvatarChangeSucceeded;
 
+export 'package:beautica_mobile/core/media/rate_limit_retry.dart'
+    show
+        RateLimitSleep,
+        cancellableRateLimitSleep,
+        kRateLimitDefaultWait,
+        kRateLimitMaxAttempts,
+        kRateLimitMaxWait,
+        rateLimitWait;
+
 export 'package:beautica_mobile/core/media/portfolio/portfolio_batch_summary.dart'
     show PortfolioBatchResult;
 
@@ -81,26 +91,6 @@ part 'portfolio_edit_controller.g.dart';
 /// to ~100 times per upload, so the list moves in 5 % steps (plus a final
 /// 100 %, always emitted).
 const double kPortfolioProgressStep = 0.05;
-
-/// Phase 619 (MED-54) — a gallery-batch photo answered 429 is resent at most
-/// this many times in total (first send + resends).
-const int kRateLimitMaxAttempts = 3;
-
-/// Longest wait honoured from a `Retry-After`.
-const Duration kRateLimitMaxWait = Duration(seconds: 60);
-
-/// Wait when `Retry-After` is missing / unparsable / not positive (one token
-/// of the per-user upload bucket).
-const Duration kRateLimitDefaultWait = Duration(seconds: 20);
-
-/// The wait for [failure]: `Retry-After` capped at [kRateLimitMaxWait], else
-/// [kRateLimitDefaultWait].
-Duration rateLimitWait(UploadRateLimitedFailure failure) {
-  final int? s = failure.retryAfterSeconds;
-  if (s == null || s <= 0) return kRateLimitDefaultWait;
-  final Duration d = Duration(seconds: s);
-  return d > kRateLimitMaxWait ? kRateLimitMaxWait : d;
-}
 
 /// One upload that is not (yet) part of the stored portfolio.
 ///
@@ -147,27 +137,6 @@ final class _Deps {
 
   /// The signed-in user (the pending-pick tag's owner).
   final String? ownerId;
-}
-
-/// The sleep behind a 429 wait: completes after `d`, or as soon as [cancelled]
-/// completes.
-typedef RateLimitSleep =
-    Future<void> Function(Duration d, Future<void> cancelled);
-
-/// Default [RateLimitSleep]: a real [Timer] that is CANCELLED when the wait is
-/// ended, so no up-to-60 s timer lingers after logout / dispose.
-Future<void> cancellableRateLimitSleep(Duration d, Future<void> cancelled) {
-  final Completer<void> done = Completer<void>();
-  final Timer timer = Timer(d, () {
-    if (!done.isCompleted) done.complete();
-  });
-  unawaited(
-    cancelled.then((_) {
-      timer.cancel();
-      if (!done.isCompleted) done.complete();
-    }),
-  );
-  return done.future;
 }
 
 /// Phase 619 — the sleep behind the gallery batch's 429 wait; a seam so tests
@@ -530,35 +499,23 @@ class PortfolioEditController extends _$PortfolioEditController {
     String id, {
     required int maxAttempts,
   }) async {
-    var attempt = 1;
-    while (true) {
-      final bool lastAttempt = attempt >= maxAttempts;
-      final AvatarChangeResult r = await _upload(
-        picked,
-        deps,
-        gen,
-        id,
-        holdOnRateLimit: !lastAttempt,
-      );
-      if (lastAttempt ||
-          r is! AvatarChangeFailed ||
-          r.failure is! UploadRateLimitedFailure) {
-        return r;
-      }
+    return retryOnRateLimit<AvatarChangeResult>(
+      maxAttempts: maxAttempts,
+      send: (bool hold) =>
+          _upload(picked, deps, gen, id, holdOnRateLimit: hold),
+      retryAfterOf: (AvatarChangeResult r) =>
+          r is AvatarChangeFailed && r.failure is UploadRateLimitedFailure
+          ? rateLimitWait(r.failure as UploadRateLimitedFailure)
+          : null,
       // _upload kept the file + an uploading tile for us.
-      if (_alive(gen)) {
-        await _waitRateLimit(
-          rateLimitWait(r.failure as UploadRateLimitedFailure),
-          ref.read(rateLimitSleepProvider),
-        );
-      }
-      if (!_alive(gen)) {
+      wait: (Duration d) => _waitRateLimit(d, ref.read(rateLimitSleepProvider)),
+      alive: () => _alive(gen),
+      onCancelled: () async {
         _files.remove(id);
         await deps.pick.discard(picked);
         return const AvatarChangeCancelled();
-      }
-      attempt++;
-    }
+      },
+    );
   }
 
   /// Re-sends the failed upload [id] — the same photo, no picker.

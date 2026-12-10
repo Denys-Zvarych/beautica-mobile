@@ -1403,6 +1403,28 @@ abstract final class RouteNames {
   static String clientCardUser(String listRoute, String userId) =>
       '$listRoute/user/${Uri.encodeComponent(userId)}';
 
+  /// M623 (D8) — «Нотатки про клієнта» of a registered client (independent
+  /// master only): `/master/clients/user/:userId/notes`. Literal `notes`
+  /// after the dynamic id, a sibling of the card — nothing shadows it.
+  static String masterClientNotesUser(String userId) =>
+      '${clientCardUser(masterClients, userId)}/notes';
+
+  /// See [masterClientNotesUser]; the id is the guest's latest `bookingId`.
+  static String masterClientNotesGuest(String bookingId) =>
+      '${clientCardGuest(masterClients, bookingId)}/notes';
+
+  /// M623 (D8) — the note view `/master/bookings/:bookingId/note`.
+  /// Registered as a STANDALONE sibling (not a child of the detail route, so
+  /// no shadow `BookingDetailScreen` is mounted under it — the `review` route's
+  /// reasoning). `note` has two segments after the id; `:bookingId` has none.
+  static String masterBookingNote(String bookingId) =>
+      '${masterBookingDetail(bookingId)}/note';
+
+  /// M623 (D8) — the note editor `/master/bookings/:bookingId/note/edit`
+  /// (add vs edit comes from the block payload).
+  static String masterBookingNoteEdit(String bookingId) =>
+      '${masterBookingNote(bookingId)}/edit';
+
   /// See [clientCardUser]; the id is the guest's latest `bookingId`.
   static String clientCardGuest(String listRoute, String bookingId) =>
       '$listRoute/guest/${Uri.encodeComponent(bookingId)}';

@@ -351,10 +351,15 @@ class _ClampedNoteState extends State<ClampedNote> {
   TextStyle? _measuredStyle;
   int? _measuredMaxLines;
   double? _measuredWidth;
+  TextScaler? _measuredScaler;
 
   bool _measureOverflow(BuildContext context, double maxWidth) {
     final bool? cached = _overflows;
+    // D3 (M623): the measurement must use the ambient text scale, else a long
+    // note at 1.3x is measured as fitting while the real Text clamps it.
+    final TextScaler scaler = MediaQuery.textScalerOf(context);
     if (cached != null &&
+        _measuredScaler == scaler &&
         _measuredText == widget.text &&
         _measuredStyle == widget.style &&
         _measuredMaxLines == widget.maxLines &&
@@ -367,6 +372,7 @@ class _ClampedNoteState extends State<ClampedNote> {
     final TextPainter painter = TextPainter(
       text: TextSpan(text: widget.text, style: widget.style),
       maxLines: widget.maxLines,
+      textScaler: scaler,
       textDirection: Directionality.of(context),
     )..layout(maxWidth: maxWidth);
     final bool overflows = painter.didExceedMaxLines;
@@ -377,6 +383,7 @@ class _ClampedNoteState extends State<ClampedNote> {
     _measuredStyle = widget.style;
     _measuredMaxLines = widget.maxLines;
     _measuredWidth = maxWidth;
+    _measuredScaler = scaler;
     return overflows;
   }
 
