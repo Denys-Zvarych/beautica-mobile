@@ -61,6 +61,7 @@ import 'package:beautica_mobile/features/booking/presentation/booking_detail_scr
 import 'package:beautica_mobile/features/booking/presentation/leave_client_feedback_screen.dart';
 import 'package:beautica_mobile/features/booking/presentation/master_archive_screen.dart';
 import 'package:beautica_mobile/features/booking/presentation/master_bookings_screen.dart';
+import 'package:beautica_mobile/features/client_notes/data/client_note_repository.dart';
 import 'package:beautica_mobile/features/master/application/salon_master_own_profile_notifier.dart';
 import 'package:beautica_mobile/features/master/data/master_repository.dart';
 import 'package:beautica_mobile/features/master/domain/master.dart';
@@ -86,6 +87,7 @@ import 'package:go_router/go_router.dart';
 import 'package:beautica_mobile/features/booking_links/presentation/booking_link_setup_hints_provider.dart';
 import 'package:beautica_mobile/features/booking_links/presentation/master_nav_setup_hints_provider.dart';
 
+import '../features/client_notes/helpers/fake_client_note_repository.dart';
 import '../helpers/fakes/fake_auth_repository.dart';
 import '../helpers/fakes/fake_master_repository.dart';
 import '../helpers/fakes/fake_media_upload_repository.dart';
@@ -427,6 +429,11 @@ void main() {
         ),
         // Phase 404 — timer-free portfolio (the real notifier's keep-alive timer / Dio read would outlive the test).
         portfolioProvider.overrideWith2((_) => FixedPortfolioNotifier()),
+        // M625 (D1): SALON_MASTER now reads the client-note block on the
+        // booking detail; a real Dio read would leave a pending timer behind.
+        clientNoteRepositoryProvider.overrideWithValue(
+          FakeClientNoteRepository(),
+        ),
       ],
     );
     return container;
