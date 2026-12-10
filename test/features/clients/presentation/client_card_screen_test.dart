@@ -302,6 +302,13 @@ class _Harness {
         },
       ),
       GoRoute(
+        path: '/salons/:salonId/clients/user/:userId/notes',
+        builder: (BuildContext context, GoRouterState state) {
+          opened.add(state.uri.toString());
+          return const Scaffold(body: Text('notes-page'));
+        },
+      ),
+      GoRoute(
         path: '${RouteNames.masterBookings}/:id',
         builder: (BuildContext context, GoRouterState state) {
           opened.add(state.uri.toString());
@@ -622,12 +629,31 @@ void main() {
       UserRole.salonAdmin,
       UserRole.salonMaster,
     ]) {
-      testWidgets('$role sees no notes icon, «⋯» stays', (tester) async {
+      testWidgets('$role sees the notes icon left of «⋯» (M625 D1)', (
+        tester,
+      ) async {
         await _pump(tester, _Repo(card: (ref) => _card(ref)), role: role);
-        expect(find.byKey(ClientCardScreen.notesKey), findsNothing);
-        expect(find.byKey(ClientCardScreen.moreKey), findsOneWidget);
+        final Finder notes = find.byKey(ClientCardScreen.notesKey);
+        expect(notes, findsOneWidget);
+        expect(
+          tester.getCenter(notes).dx,
+          lessThan(tester.getCenter(find.byKey(ClientCardScreen.moreKey)).dx),
+        );
       });
     }
+
+    testWidgets('a salon-scoped card (owner / admin) opens the SALON notes '
+        'route', (tester) async {
+      final _Harness h = await _pump(
+        tester,
+        _Repo(card: (ref) => _card(ref)),
+        role: UserRole.salonOwner,
+        scope: const ClientListScope.salon(salonId: 's-1'),
+      );
+      await tester.tap(find.byKey(ClientCardScreen.notesKey));
+      await tester.pumpAndSettle();
+      expect(h.opened, <String>['/salons/s-1/clients/user/u-1/notes']);
+    });
 
     testWidgets('CLIENT sees no trailing area at all', (tester) async {
       await _pump(

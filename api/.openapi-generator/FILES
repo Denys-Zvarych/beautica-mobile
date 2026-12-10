@@ -723,13 +723,3 @@ lib/src/model/working_hours_request.dart
 lib/src/model/working_hours_response.dart
 lib/src/serializers.dart
 pubspec.yaml
-test/api_response_client_note_block_response_test.dart
-test/api_response_client_note_response_test.dart
-test/api_response_client_notes_list_response_test.dart
-test/client_note_author_response_test.dart
-test/client_note_block_response_test.dart
-test/client_note_photo_response_test.dart
-test/client_note_response_test.dart
-test/client_note_text_request_test.dart
-test/client_notes_api_test.dart
-test/client_notes_list_response_test.dart

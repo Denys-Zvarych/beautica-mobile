@@ -17,9 +17,12 @@ import 'package:beautica_mobile/core/security/screen_protection.dart';
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/core/widgets/neumorphic.dart';
+import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
 import 'package:beautica_mobile/features/booking/application/booking_detail_notifier.dart';
 import 'package:beautica_mobile/features/booking/domain/booking.dart';
 import 'package:beautica_mobile/features/booking/presentation/widgets/my_bookings_states.dart';
+import 'package:beautica_mobile/features/client_notes/application/client_note_providers.dart'
+    show showsNoteAuthorRow;
 import 'package:beautica_mobile/features/client_notes/application/note_editor_controller.dart';
 import 'package:beautica_mobile/features/client_notes/application/note_editor_state.dart';
 import 'package:beautica_mobile/features/client_notes/domain/client_note.dart';
@@ -320,6 +323,13 @@ class _EditorFormState extends ConsumerState<_EditorForm> {
               categoryKey: widget.categoryKey,
               visitLabel: noteVisitLabel(widget.startsAt),
               photos: s.photos,
+              // M625 (D3) — salon roles see who wrote the note.
+              author:
+                  showsNoteAuthorRow(
+                    ref.watch(authProvider.select(authUserRoleOrNull)),
+                  )
+                  ? note?.author
+                  : null,
               editable: true,
               fieldFooter: const NotePrivacyHint(),
               controller: _text,

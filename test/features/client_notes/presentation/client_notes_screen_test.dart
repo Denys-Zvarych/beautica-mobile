@@ -10,6 +10,7 @@ import 'package:beautica_mobile/features/client_notes/domain/client_note.dart';
 import 'package:beautica_mobile/features/client_notes/domain/client_note_failure.dart';
 import 'package:beautica_mobile/features/client_notes/presentation/client_notes_screen.dart';
 import 'package:beautica_mobile/features/clients/domain/client_summary.dart';
+import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -34,7 +35,12 @@ const Key _errorKey = Key('client-notes-error');
 const Key _retryKey = Key('error_state_retry_button');
 const Key _cardKey = Key('client-note-card-b1');
 
-Future<void> _pump(WidgetTester tester, ClientNoteRepository repo) async {
+Future<void> _pump(
+  WidgetTester tester,
+  ClientNoteRepository repo, {
+  UserRole role = UserRole.independentMaster,
+  String? salonId,
+}) async {
   tester.view.physicalSize = const Size(800, 1600);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
@@ -42,7 +48,7 @@ Future<void> _pump(WidgetTester tester, ClientNoteRepository repo) async {
     routes: <RouteBase>[
       GoRoute(
         path: '/',
-        builder: (_, _) => const ClientNotesScreen(client: _client),
+        builder: (_, _) => ClientNotesScreen(client: _client, salonId: salonId),
       ),
       GoRoute(
         path: RouteNames.masterBookingNote('b1'),
@@ -56,9 +62,7 @@ Future<void> _pump(WidgetTester tester, ClientNoteRepository repo) async {
     retry: (_, _) => null,
     overrides: <Object>[
       screenProtectionProvider.overrideWithValue(_NoOpScreenProtection()),
-      authProvider.overrideWith(
-        () => FixedRoleAuth(UserRole.independentMaster),
-      ),
+      authProvider.overrideWith(() => FixedRoleAuth(role)),
       clientNoteRepositoryProvider.overrideWithValue(repo),
     ],
   );
@@ -75,8 +79,12 @@ void main() {
   ) async {
     final _MockRepo repo = _repo();
     when(
-      () => repo.listForClient(any(), cancelToken: any(named: 'cancelToken')),
-    ).thenAnswer((_) => Completer<List<ClientNote>>().future);
+      () => repo.listForClient(
+        any(),
+        salonId: any(named: 'salonId'),
+        cancelToken: any(named: 'cancelToken'),
+      ),
+    ).thenAnswer((_) => Completer<ClientNotesList>().future);
 
     await _pump(tester, repo);
     await tester.pump();
@@ -91,11 +99,15 @@ void main() {
     final _MockRepo repo = _repo();
     int calls = 0;
     when(
-      () => repo.listForClient(any(), cancelToken: any(named: 'cancelToken')),
+      () => repo.listForClient(
+        any(),
+        salonId: any(named: 'salonId'),
+        cancelToken: any(named: 'cancelToken'),
+      ),
     ).thenAnswer((_) async {
       calls++;
       if (calls == 1) throw const ClientNoteNetworkFailure();
-      return <ClientNote>[noteOf()];
+      return ClientNotesList(items: <ClientNote>[noteOf()]);
     });
 
     await _pump(tester, repo);
@@ -135,5 +147,193 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('note-view-stub')), findsOneWidget);
+  });
+
+  group('salon-wide page (M625 D3–D5)', () {
+    const ClientNoteAuthor anna = ClientNoteAuthor(
+      userId: 'u-anna',
+      fullName: 'Анна Литвин',
+    );
+    const ClientNoteAuthor marta = ClientNoteAuthor(
+      userId: 'u-marta',
+      fullName: 'Марта Гнатюк',
+      left: true,
+    );
+    ClientNote by(String booking, ClientNoteAuthor a) => noteOf().copyWith(
+      id: 'n-$booking',
+      bookingId: booking,
+      author: a,
+      editable: false,
+    );
+    const Key chipAll = Key('client-master-chip-all');
+    const Key chipMarta = Key('client-master-chip-u-marta');
+    const Key chipAnna = Key('client-master-chip-u-anna');
+
+    FakeClientNoteRepository repoWith(
+      List<ClientNoteAuthor> authors, {
+      ClientNotesViewerRole role = ClientNotesViewerRole.admin,
+    }) => FakeClientNoteRepository()
+      ..viewerRole = role
+      ..authors = authors
+      ..list = <ClientNote>[
+        by('b1', anna),
+        if (authors.length > 1) by('b2', marta),
+      ];
+
+    testWidgets('the salon route is read with the salonId (owner)', (
+      tester,
+    ) async {
+      final FakeClientNoteRepository repo = repoWith(<ClientNoteAuthor>[
+        anna,
+        marta,
+      ], role: ClientNotesViewerRole.owner);
+      await _pump(tester, repo, role: UserRole.salonOwner, salonId: 's-1');
+      await tester.pumpAndSettle();
+      expect(repo.lastListSalonId, 's-1');
+    });
+
+    testWidgets('one author: no chips, but the author row shows', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        repoWith(<ClientNoteAuthor>[anna]),
+        role: UserRole.salonAdmin,
+        salonId: 's-1',
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(chipAll), findsNothing);
+      expect(find.byKey(const Key('client-note-author-row')), findsOneWidget);
+    });
+
+    testWidgets('2+ authors: «Усі» + a chip per author, a former master '
+        'marked; a chip filters on the device; «Усі» restores', (tester) async {
+      final FakeClientNoteRepository repo = repoWith(<ClientNoteAuthor>[
+        anna,
+        marta,
+      ]);
+      await _pump(tester, repo, role: UserRole.salonAdmin, salonId: 's-1');
+      await tester.pumpAndSettle();
+      expect(find.byKey(chipAll), findsOneWidget);
+      expect(find.byKey(chipAnna), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(chipMarta),
+          matching: find.text(
+            AppLocalizations.of(
+              tester.element(find.byType(ClientNotesScreen)),
+            ).clientNoteAuthorChipLeft('Марта Гнатюк'),
+          ),
+        ),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('client-note-card-b1')), findsOneWidget);
+      expect(find.byKey(const Key('client-note-card-b2')), findsOneWidget);
+
+      await tester.tap(find.byKey(chipMarta));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('client-note-card-b1')), findsNothing);
+      expect(find.byKey(const Key('client-note-card-b2')), findsOneWidget);
+      expect(repo.listReads, 1, reason: 'filtered on device, no refetch');
+
+      await tester.tap(find.byKey(chipAll));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('client-note-card-b1')), findsOneWidget);
+      expect(find.byKey(const Key('client-note-card-b2')), findsOneWidget);
+    });
+
+    testWidgets('an author with a null userId (account deleted): keyed '
+        '`left:<name>`, shown as former, filters only its own notes', (
+      tester,
+    ) async {
+      const ClientNoteAuthor ghost = ClientNoteAuthor(fullName: 'Олена Коваль');
+      const Key chipGhost = Key('client-master-chip-left:Олена Коваль');
+      final FakeClientNoteRepository repo = FakeClientNoteRepository()
+        ..viewerRole = ClientNotesViewerRole.admin
+        ..authors = <ClientNoteAuthor>[anna, ghost]
+        ..list = <ClientNote>[by('b1', anna), by('b2', ghost)];
+      await _pump(tester, repo, role: UserRole.salonAdmin, salonId: 's-1');
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(chipGhost), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(chipGhost),
+          matching: find.text(
+            AppLocalizations.of(
+              tester.element(find.byType(ClientNotesScreen)),
+            ).clientNoteAuthorChipLeft('Олена Коваль'),
+          ),
+        ),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(chipGhost));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('client-note-card-b1')), findsNothing);
+      expect(find.byKey(const Key('client-note-card-b2')), findsOneWidget);
+
+      await tester.tap(find.byKey(chipAnna));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('client-note-card-b1')), findsOneWidget);
+      expect(find.byKey(const Key('client-note-card-b2')), findsNothing);
+    });
+
+    testWidgets('a former master\'s card carries the «· колишній» mark', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        repoWith(<ClientNoteAuthor>[anna, marta]),
+        role: UserRole.salonAdmin,
+        salonId: 's-1',
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('колишній', findRichText: true), findsOne);
+    });
+
+    for (final (ClientNotesViewerRole, String) c
+        in <(ClientNotesViewerRole, String)>[
+          (ClientNotesViewerRole.owner, 'власника'),
+          (ClientNotesViewerRole.admin, 'адміністратора'),
+        ]) {
+      testWidgets('viewerRole ${c.$1.name}: the page semantics say ${c.$2}', (
+        tester,
+      ) async {
+        await _pump(
+          tester,
+          repoWith(<ClientNoteAuthor>[anna], role: c.$1),
+          role: UserRole.salonOwner,
+          salonId: 's-1',
+        );
+        await tester.pumpAndSettle();
+        final SemanticsHandle h = tester.ensureSemantics();
+        expect(
+          find.byWidgetPredicate(
+            (Widget w) =>
+                w is Semantics &&
+                w.key == const Key('client-notes-page-role') &&
+                (w.properties.label ?? '').contains(c.$2),
+          ),
+          findsOneWidget,
+        );
+        h.dispose();
+      });
+    }
+
+    testWidgets('a master\'s own page (viewerRole MASTER): no author row, no '
+        'chips', (tester) async {
+      await _pump(
+        tester,
+        repoWith(<ClientNoteAuthor>[
+          anna,
+          marta,
+        ], role: ClientNotesViewerRole.master),
+        role: UserRole.salonMaster,
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(chipAll), findsNothing);
+      expect(find.byKey(const Key('client-note-author-row')), findsNothing);
+    });
   });
 }

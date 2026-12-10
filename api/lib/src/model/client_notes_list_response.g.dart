@@ -10,6 +10,12 @@ const ClientNotesListResponseViewerRoleEnum
     _$clientNotesListResponseViewerRoleEnum_MASTER =
     const ClientNotesListResponseViewerRoleEnum._('MASTER');
 const ClientNotesListResponseViewerRoleEnum
+    _$clientNotesListResponseViewerRoleEnum_OWNER =
+    const ClientNotesListResponseViewerRoleEnum._('OWNER');
+const ClientNotesListResponseViewerRoleEnum
+    _$clientNotesListResponseViewerRoleEnum_ADMIN =
+    const ClientNotesListResponseViewerRoleEnum._('ADMIN');
+const ClientNotesListResponseViewerRoleEnum
     _$clientNotesListResponseViewerRoleEnum_unknownDefaultOpenApi =
     const ClientNotesListResponseViewerRoleEnum._('unknownDefaultOpenApi');
 
@@ -18,6 +24,10 @@ ClientNotesListResponseViewerRoleEnum
   switch (name) {
     case 'MASTER':
       return _$clientNotesListResponseViewerRoleEnum_MASTER;
+    case 'OWNER':
+      return _$clientNotesListResponseViewerRoleEnum_OWNER;
+    case 'ADMIN':
+      return _$clientNotesListResponseViewerRoleEnum_ADMIN;
     case 'unknownDefaultOpenApi':
       return _$clientNotesListResponseViewerRoleEnum_unknownDefaultOpenApi;
     default:
@@ -29,6 +39,8 @@ final BuiltSet<ClientNotesListResponseViewerRoleEnum>
     _$clientNotesListResponseViewerRoleEnumValues = BuiltSet<
         ClientNotesListResponseViewerRoleEnum>(const <ClientNotesListResponseViewerRoleEnum>[
   _$clientNotesListResponseViewerRoleEnum_MASTER,
+  _$clientNotesListResponseViewerRoleEnum_OWNER,
+  _$clientNotesListResponseViewerRoleEnum_ADMIN,
   _$clientNotesListResponseViewerRoleEnum_unknownDefaultOpenApi,
 ]);
 
@@ -40,10 +52,14 @@ class _$ClientNotesListResponseViewerRoleEnumSerializer
     implements PrimitiveSerializer<ClientNotesListResponseViewerRoleEnum> {
   static const Map<String, Object> _toWire = const <String, Object>{
     'MASTER': 'MASTER',
+    'OWNER': 'OWNER',
+    'ADMIN': 'ADMIN',
     'unknownDefaultOpenApi': 'unknown_default_open_api',
   };
   static const Map<Object, String> _fromWire = const <Object, String>{
     'MASTER': 'MASTER',
+    'OWNER': 'OWNER',
+    'ADMIN': 'ADMIN',
     'unknown_default_open_api': 'unknownDefaultOpenApi',
   };
 

@@ -102,24 +102,23 @@ void main() {
   // A block that WOULD render if the role were allowed: any leak shows.
   const ClientNoteBlock writable = ClientNoteBlock(writable: true);
 
+  // M625 (D1): the salon provider roles reach the block like the independent
+  // master: it is requested, and a visible block pushes the footer down.
   for (final UserRole role in <UserRole>[
     UserRole.salonOwner,
     UserRole.salonAdmin,
   ]) {
-    testWidgets(
-      '$role: footer sits at the no-section position and the repository is '
-      'never called',
-      (tester) async {
-        final _MockNotes repo = _repoAnswering(writable);
+    testWidgets('$role: the block is requested and a visible one pushes the '
+        'footer down', (tester) async {
+      final _MockNotes repo = _repoAnswering(writable);
 
-        final double gap = await _gap(tester, role, repo);
+      final double gap = await _gap(tester, role, repo);
 
-        expect(gap, closeTo(_footerGap, 0.5));
-        verifyNever(
-          () => repo.getBlock(any(), cancelToken: any(named: 'cancelToken')),
-        );
-      },
-    );
+      verify(
+        () => repo.getBlock('b1', cancelToken: any(named: 'cancelToken')),
+      ).called(1);
+      expect(gap, greaterThan(_footerGap + 16));
+    });
   }
 
   testWidgets(

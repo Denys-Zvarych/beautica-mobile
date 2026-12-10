@@ -85,6 +85,7 @@ final class _ServerNotes implements ClientNoteRepository {
           startsAt: startsAt,
           serviceName: 'Манікюр з покриттям',
           categoryKey: 'nails',
+          editable: true,
         );
     return note = edit(base).copyWith(version: ++_version);
   }
@@ -104,12 +105,13 @@ final class _ServerNotes implements ClientNoteRepository {
   }
 
   @override
-  Future<List<ClientNote>> listForClient(
+  Future<ClientNotesList> listForClient(
     ClientRef client, {
+    String? salonId,
     CancelToken? cancelToken,
   }) async {
     listedFor.add(client);
-    return <ClientNote>[?note];
+    return ClientNotesList(items: <ClientNote>[?note]);
   }
 
   @override
@@ -407,6 +409,7 @@ void main() {
                 serviceName: 'Манікюр з покриттям',
                 categoryKey: 'nails',
                 text: _firstText,
+                editable: true,
                 version: 1,
               );
         final GoRouter router = await AppHarness.boot(

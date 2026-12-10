@@ -27,6 +27,7 @@
 import 'package:beautica_mobile/features/auth/domain/auth_session.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/features/booking_links/domain/booking_link_access.dart';
+import 'package:beautica_mobile/features/client_notes/domain/client_note_access.dart';
 import 'package:beautica_mobile/features/moderation/domain/client_block_access.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -361,9 +362,18 @@ String? authRedirectForLocation(
   // edit, etc.) is redirected to the home shell which renders the "coming
   // soon" surface. SALON_MASTER has a read-only calendar but that surface is
   // under /calendar, not /master — so no /master/* role is carved out for it.
+  //
+  // M625 (D1) — the ONE carve-out: the client-note screens (view, editor, the
+  // master's own list) are shared by every provider role, so they admit
+  // SALON_MASTER / SALON_OWNER / SALON_ADMIN too ([isClientNotesLocation]).
+  // Whether a role may READ or WRITE is the server's verdict (D2), not this
+  // gate's: a role that is not a provider (CLIENT) is still bounced.
   if (isAuthenticated && location.startsWith('/master/')) {
     final Authenticated auth = session.value! as Authenticated;
-    if (auth.user.role != UserRole.independentMaster) {
+    final bool notesCarveOut =
+        RouteNames.isClientNotesLocation(location) &&
+        canUseClientNotes(auth.user.role);
+    if (auth.user.role != UserRole.independentMaster && !notesCarveOut) {
       return roleHomePath(auth.user.role);
     }
   }

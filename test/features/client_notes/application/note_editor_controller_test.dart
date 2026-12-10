@@ -47,6 +47,10 @@ Future<(ProviderContainer, FakeClientNoteRepository, List<Duration>)> _open(
   return (c, repo, waits);
 }
 
+/// A note-less block the viewer MAY write to (add mode); `ClientNoteBlock.none`
+/// is `writable=false`, which the editor now refuses (M625 D2).
+const ClientNoteBlock _addable = ClientNoteBlock(writable: true);
+
 NoteEditorController _ctl(ProviderContainer c) =>
     c.read(noteEditorControllerProvider('b1').notifier);
 
@@ -55,9 +59,30 @@ NoteEditorState _st(ProviderContainer c) =>
 
 void main() {
   test(
+    'no note and writable=false: the editor build is refused (403)',
+    () async {
+      final FakeClientNoteRepository repo = FakeClientNoteRepository(
+        block: ClientNoteBlock.none,
+      );
+      final ProviderContainer c = makeTestContainer(
+        overrides: <Object>[
+          authProvider.overrideWith(() => FixedRoleAuth(UserRole.salonOwner)),
+          clientNoteRepositoryProvider.overrideWithValue(repo),
+        ],
+      );
+      await c.read(authProvider.future);
+      c.listen(noteEditorControllerProvider('b1'), (_, _) {});
+      await expectLater(
+        c.read(noteEditorControllerProvider('b1').future),
+        throwsA(isA<ClientNoteAccessDenied>()),
+      );
+    },
+  );
+
+  test(
     'Save rules: blank + no photo disabled; text or photo enables',
     () async {
-      final (ProviderContainer c, _, _) = await _open(ClientNoteBlock.none);
+      final (ProviderContainer c, _, _) = await _open(_addable);
       expect(_st(c).canSave, isFalse);
       _ctl(c).setText('   ');
       expect(_st(c).canSave, isFalse);
@@ -70,7 +95,7 @@ void main() {
   );
 
   test('add: at most 2 photos; extras dropped', () async {
-    final (ProviderContainer c, _, _) = await _open(ClientNoteBlock.none);
+    final (ProviderContainer c, _, _) = await _open(_addable);
     _ctl(c).addPicked(<PickedImage>[_img(), _img(), _img()]);
     expect(_st(c).photos, hasLength(2));
     expect(_st(c).freeSlots, 0);
@@ -82,7 +107,7 @@ void main() {
     'D7 order: text PUT, then photo POSTs, each with the last version',
     () async {
       final (ProviderContainer c, FakeClientNoteRepository repo, _) =
-          await _open(ClientNoteBlock.none);
+          await _open(_addable);
       _ctl(c).setText('новий');
       _ctl(c).addPicked(<PickedImage>[_img(), _img()]);
       expect(await _ctl(c).save(), NoteSaveOutcome.saved);
@@ -92,7 +117,7 @@ void main() {
 
   test('photo-only new note skips the text PUT', () async {
     final (ProviderContainer c, FakeClientNoteRepository repo, _) = await _open(
-      ClientNoteBlock.none,
+      _addable,
     );
     _ctl(c).addPicked(<PickedImage>[_img()]);
     await _ctl(c).save();
@@ -125,7 +150,7 @@ void main() {
       FakeClientNoteRepository repo,
       List<Duration> w,
     ) = await _open(
-      ClientNoteBlock.none,
+      _addable,
     );
     repo.failNext('text', const ClientNoteRateLimited(retryAfterSeconds: 7));
     _ctl(c).setText('a');
@@ -142,7 +167,7 @@ void main() {
         FakeClientNoteRepository repo,
         List<Duration> w,
       ) = await _open(
-        ClientNoteBlock.none,
+        _addable,
       );
       for (var i = 0; i < 3; i++) {
         repo.failNext('text', const ClientNoteRateLimited());
@@ -156,7 +181,7 @@ void main() {
 
   test('failed text PUT stops the queue; editor stays dirty', () async {
     final (ProviderContainer c, FakeClientNoteRepository repo, _) = await _open(
-      ClientNoteBlock.none,
+      _addable,
     );
     repo.failNext('text', const ClientNoteNetworkFailure());
     _ctl(c).setText('a');
@@ -172,7 +197,7 @@ void main() {
 
   test('failed photo POST continues; failed item stays pending', () async {
     final (ProviderContainer c, FakeClientNoteRepository repo, _) = await _open(
-      ClientNoteBlock.none,
+      _addable,
     );
     repo.failNext('add', const ClientNoteNetworkFailure());
     _ctl(c).setText('a');
@@ -203,7 +228,7 @@ void main() {
 
   test('successful write invalidates the block read', () async {
     final (ProviderContainer c, FakeClientNoteRepository repo, _) = await _open(
-      ClientNoteBlock.none,
+      _addable,
     );
     c.listen(clientNoteBlockProvider('b1'), (_, _) {});
     await c.read(clientNoteBlockProvider('b1').future);

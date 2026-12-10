@@ -13,12 +13,15 @@ class _$ClientNoteAuthorResponse extends ClientNoteAuthorResponse {
   final String? fullName;
   @override
   final bool? left;
+  @override
+  final bool? isOwner;
 
   factory _$ClientNoteAuthorResponse(
           [void Function(ClientNoteAuthorResponseBuilder)? updates]) =>
       (ClientNoteAuthorResponseBuilder()..update(updates))._build();
 
-  _$ClientNoteAuthorResponse._({this.userId, this.fullName, this.left})
+  _$ClientNoteAuthorResponse._(
+      {this.userId, this.fullName, this.left, this.isOwner})
       : super._();
   @override
   ClientNoteAuthorResponse rebuild(
@@ -35,7 +38,8 @@ class _$ClientNoteAuthorResponse extends ClientNoteAuthorResponse {
     return other is ClientNoteAuthorResponse &&
         userId == other.userId &&
         fullName == other.fullName &&
-        left == other.left;
+        left == other.left &&
+        isOwner == other.isOwner;
   }
 
   @override
@@ -44,6 +48,7 @@ class _$ClientNoteAuthorResponse extends ClientNoteAuthorResponse {
     _$hash = $jc(_$hash, userId.hashCode);
     _$hash = $jc(_$hash, fullName.hashCode);
     _$hash = $jc(_$hash, left.hashCode);
+    _$hash = $jc(_$hash, isOwner.hashCode);
     _$hash = $jf(_$hash);
     return _$hash;
   }
@@ -53,7 +58,8 @@ class _$ClientNoteAuthorResponse extends ClientNoteAuthorResponse {
     return (newBuiltValueToStringHelper(r'ClientNoteAuthorResponse')
           ..add('userId', userId)
           ..add('fullName', fullName)
-          ..add('left', left))
+          ..add('left', left)
+          ..add('isOwner', isOwner))
         .toString();
   }
 }
@@ -75,6 +81,10 @@ class ClientNoteAuthorResponseBuilder
   bool? get left => _$this._left;
   set left(bool? left) => _$this._left = left;
 
+  bool? _isOwner;
+  bool? get isOwner => _$this._isOwner;
+  set isOwner(bool? isOwner) => _$this._isOwner = isOwner;
+
   ClientNoteAuthorResponseBuilder() {
     ClientNoteAuthorResponse._defaults(this);
   }
@@ -85,6 +95,7 @@ class ClientNoteAuthorResponseBuilder
       _userId = $v.userId;
       _fullName = $v.fullName;
       _left = $v.left;
+      _isOwner = $v.isOwner;
       _$v = null;
     }
     return this;
@@ -109,6 +120,7 @@ class ClientNoteAuthorResponseBuilder
           userId: userId,
           fullName: fullName,
           left: left,
+          isOwner: isOwner,
         );
     replace(_$result);
     return _$result;

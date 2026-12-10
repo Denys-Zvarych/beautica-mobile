@@ -7,8 +7,10 @@
 //                               нотатки (N) ›», then the newest card;
 //   * no notes, writable      → the «+ Додати нотатку» row alone;
 //   * no notes, not writable  → nothing.
-// D4: independent masters only — any other role renders nothing and the block
-// provider makes NO request. Tapping a card opens the note view; a photo tap
+// M625 (D1): every provider role; any other role renders nothing and the block
+// provider makes NO request. Owner / admin (D2) get the server's flags: no add
+// row when `writable` is false, no edit on a note with `editable` false. The
+// author row (D3) shows when [showAuthor]. Tapping a card opens the note view; a photo tap
 // opens the shared `PortfolioPhotoViewer` («Фото з нотатки»).
 
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
@@ -27,17 +29,31 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 class ClientNotesSection extends ConsumerWidget {
-  const ClientNotesSection({super.key, required this.bookingId, this.client});
+  const ClientNotesSection({
+    super.key,
+    required this.bookingId,
+    this.client,
+    this.showAuthor = false,
+    this.salonId,
+  });
 
   final String bookingId;
+
+  /// Owner / admin: the salon whose salon-wide list «Усі нотатки» opens (M625
+  /// D1). `null` = the master's own list.
+  final String? salonId;
 
   /// The booking's client (`null` = no client card, e.g. an anonymised
   /// client): the list links are then hidden.
   final ClientRef? client;
 
+  /// M625 (D3) — owner / admin reading a salon master's notes: the cards carry
+  /// their author row. `false` = the 623 card, unchanged.
+  final bool showAuthor;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    // D4: the role gate — salon roles / clients never even watch the provider.
+    // D1: the role gate — salon roles / clients never even watch the provider.
     final bool allowed = canUseClientNotes(
       ref.watch(authProvider.select(authUserRoleOrNull)),
     );
@@ -52,6 +68,8 @@ class ClientNotesSection extends ConsumerWidget {
       bookingId: bookingId,
       client: client,
       block: block,
+      showAuthor: showAuthor,
+      salonId: salonId,
       onRefresh: () => ref.invalidate(clientNoteBlockProvider(bookingId)),
     );
   }
@@ -66,7 +84,16 @@ class ClientNotesBlockView extends StatelessWidget {
     required this.block,
     required this.onRefresh,
     this.client,
+    this.showAuthor = false,
+    this.salonId,
   });
+
+  /// See [ClientNotesSection.showAuthor].
+  final bool showAuthor;
+
+  /// Owner / admin: the salon whose salon-wide list «Усі нотатки» opens
+  /// (M625 D1). `null` = the master's own list.
+  final String? salonId;
 
   final String bookingId;
   final ClientRef? client;
@@ -83,7 +110,7 @@ class ClientNotesBlockView extends StatelessWidget {
     final ClientRef? client = this.client;
     final VoidCallback? openAll = client == null
         ? null
-        : () => openClientNotes(context, client);
+        : () => openClientNotes(context, client, salonId: salonId);
     final Widget? addRow = canAdd
         ? NeumorphicCard(
             padding: const EdgeInsets.symmetric(
@@ -135,6 +162,7 @@ class ClientNotesBlockView extends StatelessWidget {
           onRefresh: onRefresh,
           child: ClientNoteCard(
             note: shown,
+            author: showAuthor ? shown.author : null,
             onOpen: () => openNoteView(context, shown.bookingId),
             onOpenPhoto: (int i) => openNotePhotos(context, shown, i),
           ),

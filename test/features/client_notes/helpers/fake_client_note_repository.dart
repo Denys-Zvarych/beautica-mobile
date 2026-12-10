@@ -46,6 +46,11 @@ final class FakeClientNoteRepository implements ClientNoteRepository {
   int blockReads = 0;
   int listReads = 0;
   List<ClientNote> list = const <ClientNote>[];
+  List<ClientNoteAuthor> authors = const <ClientNoteAuthor>[];
+  ClientNotesViewerRole viewerRole = ClientNotesViewerRole.master;
+
+  /// The `salonId` of the last list read (`null` = the master's own route).
+  String? lastListSalonId;
 
   void failNext(String kind, ClientNoteFailure f) =>
       failures.putIfAbsent(kind, () => <ClientNoteFailure>[]).add(f);
@@ -67,12 +72,18 @@ final class FakeClientNoteRepository implements ClientNoteRepository {
   }
 
   @override
-  Future<List<ClientNote>> listForClient(
+  Future<ClientNotesList> listForClient(
     ClientRef client, {
+    String? salonId,
     CancelToken? cancelToken,
   }) async {
     listReads++;
-    return list;
+    lastListSalonId = salonId;
+    return ClientNotesList(
+      items: list,
+      authors: authors,
+      viewerRole: viewerRole,
+    );
   }
 
   @override

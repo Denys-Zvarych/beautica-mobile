@@ -7,7 +7,7 @@
 // View: the full text, then the photos. Editor (`editable: true`): the same
 // place holds the shared `CountedTextField` (no hint — W075 D6) and the
 // same-size photos gain a × each plus a «Додати фото» slot.
-// (Stage 1: no «Майстер» row — a master sees only their own notes.)
+// Salon views (M625) add a «Майстер» row (team icon · full name) after «Дата».
 
 import 'package:beautica_mobile/core/icons/beautica_asset_icons.dart';
 import 'package:beautica_mobile/core/icons/category_icon_glyph.dart';
@@ -49,6 +49,7 @@ class NoteDetailCard extends StatelessWidget {
     this.addPhotoBusy = false,
     this.onRemovePhoto,
     this.onOpenPhoto,
+    this.author,
   }) : assert(!editable || controller != null);
 
   final String serviceName;
@@ -73,6 +74,11 @@ class NoteDetailCard extends StatelessWidget {
 
   /// Tap on a STORED photo (by slot index) → the full-screen viewer.
   final ValueChanged<int>? onOpenPhoto;
+
+  /// M625 (D3) — salon views only: the «Майстер» row (team icon, full name; a
+  /// former master adds a muted «(більше не працює)»). `null` hides the row —
+  /// the 623 card, unchanged.
+  final ClientNoteAuthor? author;
 
   @override
   Widget build(BuildContext context) {
@@ -113,6 +119,17 @@ class NoteDetailCard extends StatelessWidget {
               value: visitLabel,
             ),
           ),
+          if (author case final ClientNoteAuthor a) ...<Widget>[
+            const SectionRule(),
+            _InfoRow(
+              icon: const CategoryIconGlyph(
+                BeauticaAssetIcons.teamOutline,
+                size: _InfoRow.iconSize,
+                color: BrandColors.accentDeep,
+              ),
+              child: _MasterValue(author: a),
+            ),
+          ],
           const SectionRule(),
           _InfoRow(
             icon: const CategoryIconGlyph(
@@ -190,6 +207,43 @@ class NoteDetailCard extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// «Майстер» · full name; a former master adds a muted «(більше не працює)».
+class _MasterValue extends StatelessWidget {
+  const _MasterValue({required this.author});
+
+  final ClientNoteAuthor author;
+
+  @override
+  Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    return Column(
+      key: const Key('client-note-master-row'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        Text(l10n.clientNoteRowMaster, style: VelvetText.label11),
+        const SizedBox(height: 3),
+        Text.rich(
+          TextSpan(
+            children: <InlineSpan>[
+              TextSpan(text: author.fullName ?? ''),
+              if (author.left)
+                TextSpan(
+                  text: ' ${l10n.clientNoteAuthorLeftSuffix}',
+                  style: VelvetText.bookCardValue135.copyWith(
+                    color: BrandColors.muted,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+            ],
+          ),
+          style: VelvetText.bookCardValue135,
+        ),
+      ],
     );
   }
 }

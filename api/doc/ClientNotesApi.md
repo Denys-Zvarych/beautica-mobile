@@ -15,6 +15,8 @@ Method | HTTP request | Description
 [**getClientNoteBlock**](ClientNotesApi.md#getclientnoteblock) | **GET** /api/v1/bookings/{bookingId}/client-note | The note block of a booking (own booking only)
 [**listClientNotesOfGuest**](ClientNotesApi.md#listclientnotesofguest) | **GET** /api/v1/masters/me/clients/guests/{bookingId}/notes | The caller&#39;s notes about a guest client
 [**listClientNotesOfUser**](ClientNotesApi.md#listclientnotesofuser) | **GET** /api/v1/masters/me/clients/users/{userId}/notes | The caller&#39;s notes about a registered client
+[**listSalonClientNotesOfGuest**](ClientNotesApi.md#listsalonclientnotesofguest) | **GET** /api/v1/salons/{salonId}/clients/guests/{bookingId}/notes | The salon&#39;s readable notes about a guest client
+[**listSalonClientNotesOfUser**](ClientNotesApi.md#listsalonclientnotesofuser) | **GET** /api/v1/salons/{salonId}/clients/users/{userId}/notes | The salon&#39;s readable notes about a registered client
 [**putClientNote**](ClientNotesApi.md#putclientnote) | **PUT** /api/v1/bookings/{bookingId}/client-note | Set the note text of a booking (own booking only)
 
 
@@ -266,6 +268,96 @@ try {
 
 Name | Type | Description  | Notes
 ------------- | ------------- | ------------- | -------------
+ **userId** | **String**|  | 
+
+### Return type
+
+[**ApiResponseClientNotesListResponse**](ApiResponseClientNotesListResponse.md)
+
+### Authorization
+
+No authorization required
+
+### HTTP request headers
+
+ - **Content-Type**: Not defined
+ - **Accept**: */*
+
+[[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
+
+# **listSalonClientNotesOfGuest**
+> ApiResponseClientNotesListResponse listSalonClientNotesOfGuest(salonId, bookingId)
+
+The salon's readable notes about a guest client
+
+Same as the registered-client route; the guest is identified by any of their bookings in the salon. Sent with `Cache-Control: no-store`.
+
+### Example
+```dart
+import 'package:beautica_api/api.dart';
+
+final api = BeauticaApi().getClientNotesApi();
+final String salonId = 38400000-8cf0-11bd-b23e-10b96e4ef00d; // String | 
+final String bookingId = 38400000-8cf0-11bd-b23e-10b96e4ef00d; // String | 
+
+try {
+    final response = api.listSalonClientNotesOfGuest(salonId, bookingId);
+    print(response);
+} catch on DioException (e) {
+    print('Exception when calling ClientNotesApi->listSalonClientNotesOfGuest: $e\n');
+}
+```
+
+### Parameters
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+ **salonId** | **String**|  | 
+ **bookingId** | **String**|  | 
+
+### Return type
+
+[**ApiResponseClientNotesListResponse**](ApiResponseClientNotesListResponse.md)
+
+### Authorization
+
+No authorization required
+
+### HTTP request headers
+
+ - **Content-Type**: Not defined
+ - **Accept**: */*
+
+[[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
+
+# **listSalonClientNotesOfUser**
+> ApiResponseClientNotesListResponse listSalonClientNotesOfUser(salonId, userId)
+
+The salon's readable notes about a registered client
+
+SALON_OWNER: every note of the salon's masters (incl. former masters) and the owner's own (`editable` only on own); SALON_ADMIN: the same without the owner's own notes, never editable. Newest booking first, unpaged, at most 200; no master filter (the app filters on the device). `authors` = the distinct authors incl. former masters, `viewerRole` = OWNER | ADMIN. Sent with `Cache-Control: no-store`.
+
+### Example
+```dart
+import 'package:beautica_api/api.dart';
+
+final api = BeauticaApi().getClientNotesApi();
+final String salonId = 38400000-8cf0-11bd-b23e-10b96e4ef00d; // String | 
+final String userId = 38400000-8cf0-11bd-b23e-10b96e4ef00d; // String | 
+
+try {
+    final response = api.listSalonClientNotesOfUser(salonId, userId);
+    print(response);
+} catch on DioException (e) {
+    print('Exception when calling ClientNotesApi->listSalonClientNotesOfUser: $e\n');
+}
+```
+
+### Parameters
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+ **salonId** | **String**|  | 
  **userId** | **String**|  | 
 
 ### Return type

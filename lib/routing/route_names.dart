@@ -1413,6 +1413,26 @@ abstract final class RouteNames {
   static String masterClientNotesGuest(String bookingId) =>
       '${clientCardGuest(masterClients, bookingId)}/notes';
 
+  /// M625 (D1) — «Нотатки про клієнта» of the salon-wide page (owner / admin):
+  /// `/salons/:salonId/clients/user/:userId/notes`. A sibling of the card
+  /// route — the literal `notes` is one segment longer, nothing shadows it.
+  static String salonClientNotesUser(String salonId, String userId) =>
+      '${clientCardUser(salonClients(salonId), userId)}/notes';
+
+  /// See [salonClientNotesUser]; the id is the guest's latest `bookingId`.
+  static String salonClientNotesGuest(String salonId, String bookingId) =>
+      '${clientCardGuest(salonClients(salonId), bookingId)}/notes';
+
+  /// M625 (D1) — the client-note screens living under the `/master/` prefix
+  /// that every provider role shares (view, editor, the master's own list):
+  /// the router's `/master/*` gate admits them to the salon provider roles.
+  static bool isClientNotesLocation(String location) =>
+      _clientNotesLocation.hasMatch(location);
+
+  static final RegExp _clientNotesLocation = RegExp(
+    r'^/master/(bookings/[^/]+/note(/edit)?|clients/(user|guest)/[^/]+/notes)/?$',
+  );
+
   /// M623 (D8) — the note view `/master/bookings/:bookingId/note`.
   /// Registered as a STANDALONE sibling (not a child of the detail route, so
   /// no shadow `BookingDetailScreen` is mounted under it — the `review` route's

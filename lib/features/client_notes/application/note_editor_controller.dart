@@ -76,7 +76,16 @@ class NoteEditorController extends _$NoteEditorController {
       final ClientNoteBlock block = await ref.read(
         clientNoteBlockProvider(bookingId).future,
       );
-      return _fromNote(block.note);
+      final ClientNote? note = block.note;
+      // M625 (D2) — read-only comes ONLY from the server's `editable` flag: a
+      // deep link to the editor of a note the viewer cannot edit is refused.
+      // No note yet: only a viewer allowed to write one (`writable`) may open
+      // the editor — an owner/admin deep-linking to a note-less booking is
+      // refused. Fail closed.
+      if (note == null ? !block.writable : !note.editable) {
+        throw const ClientNoteAccessDenied(status: 403);
+      }
+      return _fromNote(note);
     } finally {
       hold.close();
     }

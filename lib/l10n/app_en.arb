@@ -7994,5 +7994,21 @@
   "clientNoteNotWritable": "A note cannot be added to this booking",
   "@clientNoteNotWritable": {"description": "Phase 623 — Snack on 409 not writable."},
   "clientNoteLoadError": "Could not load the notes",
-  "@clientNoteLoadError": {"description": "Phase 623 — List/view error."}
+  "@clientNoteLoadError": {"description": "Phase 623 — List/view error."},
+  "clientNoteAuthorFormerSuffix": "· former",
+  "@clientNoteAuthorFormerSuffix": {"description": "Phase 625 — Card author row: muted suffix of a former master."},
+  "clientNoteAuthorLeftSuffix": "(no longer works here)",
+  "@clientNoteAuthorLeftSuffix": {"description": "Phase 625 — View «Master» row: muted suffix of a former master."},
+  "clientNoteAuthorChipLeft": "{name} (no longer works here)",
+  "@clientNoteAuthorChipLeft": {"description": "Phase 625 — Master filter chip of a former master.", "placeholders": {"name": {"type": "String"}}},
+  "clientNotesFilterAll": "All",
+  "@clientNotesFilterAll": {"description": "Phase 625 — Master filter: the «all» chip."},
+  "clientNoteRowMaster": "Master",
+  "@clientNoteRowMaster": {"description": "Phase 625 — View / editor row label: who wrote the note."},
+  "clientNoteAuthorSemantics": "Note author: {name}",
+  "@clientNoteAuthorSemantics": {"description": "Phase 625 — Card author row semantics.", "placeholders": {"name": {"type": "String"}}},
+  "clientNotesPageOwnerSemantics": "Client notes: salon owner view",
+  "@clientNotesPageOwnerSemantics": {"description": "Phase 625 — List page semantics for the owner (viewerRole OWNER)."},
+  "clientNotesPageAdminSemantics": "Client notes: salon admin view",
+  "@clientNotesPageAdminSemantics": {"description": "Phase 625 — List page semantics for the admin (viewerRole ADMIN)."}
 }

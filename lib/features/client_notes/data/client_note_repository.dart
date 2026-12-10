@@ -46,9 +46,12 @@ abstract interface class ClientNoteRepository {
     CancelToken? cancelToken,
   });
 
-  /// Every note the viewer may read about [client], newest first.
-  Future<List<ClientNote>> listForClient(
+  /// Every note the viewer may read about [client], newest first, with the
+  /// authors and the page role. [salonId] non-null = the salon-wide page of an
+  /// owner / admin (M625 D1); null = the viewer's own notes (`/masters/me`).
+  Future<ClientNotesList> listForClient(
     ClientRef client, {
+    String? salonId,
     CancelToken? cancelToken,
   });
 
@@ -109,27 +112,59 @@ final class HttpClientNoteRepository implements ClientNoteRepository {
   });
 
   @override
-  Future<List<ClientNote>> listForClient(
+  Future<ClientNotesList> listForClient(
     ClientRef client, {
+    String? salonId,
     CancelToken? cancelToken,
   }) => _guard('listForClient', () async {
-    final Response<ApiResponseClientNotesListResponse> r = switch (client) {
-      RegisteredClientRef(:final String userId) =>
+    final String? salon = salonId == null ? null : _id(salonId, 'salonId');
+    final Response<ApiResponseClientNotesListResponse> r = switch ((
+      client,
+      salon,
+    )) {
+      (RegisteredClientRef(:final String userId), null) =>
         await _api.listClientNotesOfUser(
           userId: _id(userId, 'userId'),
           cancelToken: cancelToken,
         ),
-      GuestClientRef(:final String bookingId) =>
+      (GuestClientRef(:final String bookingId), null) =>
         await _api.listClientNotesOfGuest(
           bookingId: _id(bookingId, 'bookingId'),
           cancelToken: cancelToken,
         ),
+      (RegisteredClientRef(:final String userId), final String s) =>
+        await _api.listSalonClientNotesOfUser(
+          salonId: s,
+          userId: _id(userId, 'userId'),
+          cancelToken: cancelToken,
+        ),
+      (GuestClientRef(:final String bookingId), final String s) =>
+        await _api.listSalonClientNotesOfGuest(
+          salonId: s,
+          bookingId: _id(bookingId, 'bookingId'),
+          cancelToken: cancelToken,
+        ),
     };
-    final Iterable<ClientNoteResponse> items =
-        r.data?.data?.items ?? const <ClientNoteResponse>[];
-    return <ClientNote>[
-      for (final ClientNoteResponse i in items) ?_noteOrNull(i),
-    ];
+    final ClientNotesListResponse? d = r.data?.data;
+    return ClientNotesList(
+      items: <ClientNote>[
+        for (final ClientNoteResponse i
+            in d?.items ?? const <ClientNoteResponse>[])
+          ?_noteOrNull(i),
+      ],
+      authors: <ClientNoteAuthor>[
+        for (final ClientNoteAuthorResponse a
+            in d?.authors ?? const <ClientNoteAuthorResponse>[])
+          _authorOf(a),
+      ],
+      viewerRole: switch (d?.viewerRole) {
+        ClientNotesListResponseViewerRoleEnum.OWNER =>
+          ClientNotesViewerRole.owner,
+        ClientNotesListResponseViewerRoleEnum.ADMIN =>
+          ClientNotesViewerRole.admin,
+        _ => ClientNotesViewerRole.master,
+      },
+    );
   });
 
   @override
@@ -247,6 +282,14 @@ final class HttpClientNoteRepository implements ClientNoteRepository {
     return n;
   }
 
+  static ClientNoteAuthor _authorOf(ClientNoteAuthorResponse a) =>
+      ClientNoteAuthor(
+        userId: a.userId,
+        fullName: a.fullName,
+        left: a.left ?? false,
+        isOwner: a.isOwner ?? false,
+      );
+
   /// A row the app cannot read (no id / booking / start) is dropped.
   static ClientNote? _noteOrNull(ClientNoteResponse? r) {
     if (r == null) return null;
@@ -269,14 +312,8 @@ final class HttpClientNoteRepository implements ClientNoteRepository {
             ClientNotePhoto(id: p.id!, url: p.url!),
       ],
       photoUrlsExpireAt: r.photoUrlsExpireAt,
-      author: a == null
-          ? null
-          : ClientNoteAuthor(
-              userId: a.userId,
-              fullName: a.fullName,
-              left: a.left ?? false,
-            ),
-      editable: r.editable ?? true,
+      author: a == null ? null : _authorOf(a),
+      editable: r.editable ?? false,
       version: r.version ?? 0,
     );
   }

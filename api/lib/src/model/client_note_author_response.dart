@@ -13,7 +13,8 @@ part 'client_note_author_response.g.dart';
 /// Properties:
 /// * [userId] - null once the author's account is gone
 /// * [fullName]
-/// * [left] - true when the author has left the salon (always false in this release)
+/// * [left] - true when the author has left the salon (detached, deactivated or moved away)
+/// * [isOwner] - true when the author is the salon owner (the owner-as-master row)
 @BuiltValue()
 abstract class ClientNoteAuthorResponse
     implements
@@ -25,9 +26,13 @@ abstract class ClientNoteAuthorResponse
   @BuiltValueField(wireName: r'fullName')
   String? get fullName;
 
-  /// true when the author has left the salon (always false in this release)
+  /// true when the author has left the salon (detached, deactivated or moved away)
   @BuiltValueField(wireName: r'left')
   bool? get left;
+
+  /// true when the author is the salon owner (the owner-as-master row)
+  @BuiltValueField(wireName: r'isOwner')
+  bool? get isOwner;
 
   ClientNoteAuthorResponse._();
 
@@ -80,6 +85,13 @@ class _$ClientNoteAuthorResponseSerializer
         specifiedType: const FullType(bool),
       );
     }
+    if (object.isOwner != null) {
+      yield r'isOwner';
+      yield serializers.serialize(
+        object.isOwner,
+        specifiedType: const FullType(bool),
+      );
+    }
   }
 
   @override
@@ -125,6 +137,13 @@ class _$ClientNoteAuthorResponseSerializer
             specifiedType: const FullType(bool),
           ) as bool;
           result.left = valueDes;
+          break;
+        case r'isOwner':
+          final valueDes = serializers.deserialize(
+            value,
+            specifiedType: const FullType(bool),
+          ) as bool;
+          result.isOwner = valueDes;
           break;
         default:
           unhandled.add(key);

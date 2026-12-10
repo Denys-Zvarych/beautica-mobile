@@ -18,5 +18,7 @@ String noteVisitLabel(DateTime startsAt) {
 Failure asScreenFailure(Object error) => switch (error) {
   final Failure f => f,
   ClientNoteNetworkFailure() => const NetworkFailure(),
+  // M625 (D2): a note the viewer may not edit is refused like a missing one.
+  ClientNoteAccessDenied() => const NotFoundFailure(),
   _ => const UnknownFailure(),
 };

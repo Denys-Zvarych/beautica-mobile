@@ -138,6 +138,22 @@ void main() {
       expect(b.note?.photoUrlsExpireAt, DateTime.utc(2026, 12, 7, 12, 15));
     });
 
+    test('getBlock: a missing `editable` fails closed (false)', () async {
+      adapter.onGet(
+        _base,
+        (s) => s.reply(
+          200,
+          _ok(<String, Object?>{
+            'note': (_note()..remove('editable')),
+            'notesCount': 1,
+            'writable': true,
+          }),
+        ),
+      );
+      final ClientNoteBlock b = await repo.getBlock(_booking);
+      expect(b.note?.editable, isFalse);
+    });
+
     test('getBlock: an absent envelope body is an unknown failure', () async {
       adapter.onGet(_base, (s) => s.reply(200, _ok(null)));
       await expectLater(
@@ -167,10 +183,15 @@ void main() {
           }),
         ),
       );
-      final List<ClientNote> out = await repo.listForClient(
+      final ClientNotesList out = await repo.listForClient(
         const ClientRef.registered(_user),
       );
-      expect(out.single.bookingId, _booking, reason: 'unreadable row dropped');
+      expect(
+        out.items.single.bookingId,
+        _booking,
+        reason: 'unreadable row dropped',
+      );
+      expect(out.viewerRole, ClientNotesViewerRole.master);
     });
 
     test('listForClient (guest): GET guests/{bookingId}/notes', () async {
@@ -179,9 +200,87 @@ void main() {
         (s) => s.reply(200, _ok(<String, Object?>{'items': <Object?>[]})),
       );
       expect(
-        await repo.listForClient(const ClientRef.guest(_booking)),
+        (await repo.listForClient(const ClientRef.guest(_booking))).items,
         isEmpty,
       );
+    });
+  });
+
+  group('salon-wide list (M625 D1)', () {
+    const String salon = '3f0c9a52-0000-4000-8000-000000000009';
+
+    Map<String, Object?> page(String role) => <String, Object?>{
+      'items': <Object?>[_note()],
+      'authors': <Object?>[
+        <String, Object?>{
+          'userId': _user,
+          'fullName': 'Анна Литвин',
+          'left': false,
+          'isOwner': false,
+        },
+        <String, Object?>{
+          'userId': null,
+          'fullName': 'Марта Гнатюк',
+          'left': true,
+          'isOwner': true,
+        },
+      ],
+      'viewerRole': role,
+    };
+
+    test('registered: GET salons/{salonId}/clients/users/{id}/notes → '
+        'authors + viewerRole', () async {
+      adapter.onGet(
+        '/api/v1/salons/$salon/clients/users/$_user/notes',
+        (s) => s.reply(200, _ok(page('OWNER'))),
+      );
+      final ClientNotesList out = await repo.listForClient(
+        const ClientRef.registered(_user),
+        salonId: salon,
+      );
+      expect(out.viewerRole, ClientNotesViewerRole.owner);
+      expect(out.showsAuthors, isTrue);
+      expect(out.authors.map((ClientNoteAuthor a) => a.fullName), <String?>[
+        'Анна Литвин',
+        'Марта Гнатюк',
+      ]);
+      expect(out.authors.last.left, isTrue);
+      expect(out.authors.last.isOwner, isTrue);
+      expect(out.authors.last.userId, isNull);
+    });
+
+    test(
+      'guest: GET salons/{salonId}/clients/guests/{bookingId}/notes',
+      () async {
+        adapter.onGet(
+          '/api/v1/salons/$salon/clients/guests/$_booking/notes',
+          (s) => s.reply(200, _ok(page('ADMIN'))),
+        );
+        final ClientNotesList out = await repo.listForClient(
+          const ClientRef.guest(_booking),
+          salonId: salon,
+        );
+        expect(out.viewerRole, ClientNotesViewerRole.admin);
+      },
+    );
+
+    test('a non-UUID salonId never opens a request', () async {
+      await expectLater(
+        repo.listForClient(const ClientRef.guest(_booking), salonId: '../x'),
+        throwsA(isA<ClientNoteUnknownFailure>()),
+      );
+    });
+
+    test('no salonId + no viewerRole: MASTER, no author rows', () async {
+      adapter.onGet(
+        '/api/v1/masters/me/clients/guests/$_booking/notes',
+        (s) => s.reply(200, _ok(<String, Object?>{'items': <Object?>[]})),
+      );
+      final ClientNotesList out = await repo.listForClient(
+        const ClientRef.guest(_booking),
+      );
+      expect(out.viewerRole, ClientNotesViewerRole.master);
+      expect(out.showsAuthors, isFalse);
     });
   });
 
