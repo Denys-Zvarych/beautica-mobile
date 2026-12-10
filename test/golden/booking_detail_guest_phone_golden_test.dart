@@ -12,6 +12,8 @@
 import 'package:beautica_mobile/core/security/screen_protection.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
+import 'package:beautica_mobile/features/client_notes/application/client_note_providers.dart';
+import 'package:beautica_mobile/features/client_notes/domain/client_note.dart';
 import 'package:beautica_mobile/features/booking/application/booking_detail_notifier.dart';
 import 'package:beautica_mobile/features/booking/domain/booking.dart';
 import 'package:beautica_mobile/features/booking/domain/booking_status.dart';
@@ -95,6 +97,10 @@ void main() {
           () => FixedRoleAuth(UserRole.independentMaster),
         ),
         bookingDetailProvider('b1').overrideWith((ref) async => _ratedGuest),
+        // M623: no golden may reach the real notes repository.
+        clientNoteBlockProvider(
+          'b1',
+        ).overrideWith((ref) async => ClientNoteBlock.none),
       ],
     ),
     builder: () => const BookingDetailScreen(bookingId: 'b1'),
@@ -128,6 +134,10 @@ void main() {
             () => FixedRoleAuth(UserRole.independentMaster),
           ),
           bookingDetailProvider('b1').overrideWith((ref) async => booking),
+          // M623: no golden may reach the real notes repository.
+          clientNoteBlockProvider(
+            'b1',
+          ).overrideWith((ref) async => ClientNoteBlock.none),
         ],
       ),
       builder: () => const LeaveClientFeedbackScreen(bookingId: 'b1'),
@@ -146,6 +156,10 @@ void main() {
           () => FixedRoleAuth(UserRole.independentMaster),
         ),
         bookingDetailProvider('b1').overrideWith((ref) async => _guest),
+        // M623: no golden may reach the real notes repository.
+        clientNoteBlockProvider(
+          'b1',
+        ).overrideWith((ref) async => ClientNoteBlock.none),
       ],
     ),
     builder: () => const BookingDetailScreen(bookingId: 'b1'),
@@ -169,6 +183,10 @@ void main() {
           screenProtectionProvider.overrideWithValue(_NoOpScreenProtection()),
           authProvider.overrideWith(() => FixedRoleAuth(role)),
           bookingDetailProvider('b1').overrideWith((ref) async => booking),
+          // M623: no golden may reach the real notes repository.
+          clientNoteBlockProvider(
+            'b1',
+          ).overrideWith((ref) async => ClientNoteBlock.none),
         ],
       ),
       builder: () => const BookingDetailScreen(bookingId: 'b1'),

@@ -45,6 +45,7 @@
 // fail on that reorder would be worthless — this one does.
 
 import 'package:beautica_mobile/core/media/portfolio/portfolio_notifier.dart';
+import 'package:beautica_mobile/features/client_notes/data/client_note_repository.dart';
 import 'package:beautica_mobile/features/booking/domain/pending_actions_scope.dart';
 import 'dart:async';
 
@@ -86,6 +87,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
+import '../features/client_notes/helpers/fake_client_note_repository.dart';
 import '../helpers/fakes/fake_auth_repository.dart';
 import '../helpers/fakes/fake_master_repository.dart';
 import '../helpers/fakes/fake_secure_storage.dart';
@@ -297,6 +299,11 @@ void main() {
           ),
           bookingRepositoryProvider.overrideWith(
             (_) => _FakeBookingRepository(),
+          ),
+          // M623: the booking detail reads the client-note block; a real Dio
+          // read would leave a pending timer behind.
+          clientNoteRepositoryProvider.overrideWithValue(
+            FakeClientNoteRepository(),
           ),
         ],
       );

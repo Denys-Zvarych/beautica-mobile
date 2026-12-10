@@ -616,8 +616,8 @@ String? _errorCode(DioException e) {
 /// The `Retry-After` of a 429 (integer seconds — the backend never sends the
 /// HTTP-date form), then the `data.retryAfterSeconds` envelope field; `null`
 /// when absent, unparsable, non-positive or above [kMaxUxCooldownSeconds] (a
-/// rogue value never reaches the UI as a number). Exposed for tests.
-@visibleForTesting
+/// rogue value never reaches the UI as a number). Shared with the client-note
+/// repository (M623); tests use it too.
 int? uploadRetryAfterSeconds(DioException e) {
   int? raw;
   final String? header = e.response?.headers.value('retry-after');

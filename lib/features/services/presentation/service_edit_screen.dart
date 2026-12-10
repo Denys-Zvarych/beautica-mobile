@@ -39,6 +39,7 @@ import 'package:beautica_mobile/features/services/presentation/widgets/service_f
 import 'package:beautica_mobile/features/services/presentation/widgets/unsaved_changes_dialog.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/shared/feedback/show_velvet_snack.dart';
+import 'package:beautica_mobile/shared/widgets/app_bar_delete_action.dart';
 import 'package:beautica_mobile/shared/widgets/error_state.dart';
 import 'package:beautica_mobile/shared/widgets/salon_notice_card.dart';
 import 'package:beautica_mobile/core/security/screen_protection.dart';
@@ -574,10 +575,9 @@ class _EditBodyState extends State<_EditBody>
                       if (widget.writable)
                         Align(
                           alignment: Alignment.centerRight,
-                          child: IconButton(
+                          child: appBarDeleteAction(
+                            context,
                             key: const Key('btn-delete-service'),
-                            icon: const Icon(Icons.delete_outline),
-                            color: Theme.of(context).colorScheme.error,
                             tooltip: l10n.deleteServiceTitle,
                             onPressed: () => widget.onDelete(widget.service),
                           ),

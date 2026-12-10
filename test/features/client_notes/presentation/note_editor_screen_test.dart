@@ -1,0 +1,242 @@
+import 'package:beautica_mobile/features/auth/domain/user_role.dart';
+import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
+import 'package:beautica_mobile/features/booking/application/booking_detail_notifier.dart';
+import 'package:beautica_mobile/features/booking/domain/booking.dart';
+import 'package:beautica_mobile/features/booking/domain/booking_status.dart';
+import 'package:beautica_mobile/features/client_notes/data/client_note_repository.dart';
+import 'package:beautica_mobile/features/client_notes/domain/client_note.dart';
+import 'package:beautica_mobile/features/client_notes/presentation/client_note_navigation.dart';
+import 'package:beautica_mobile/features/client_notes/presentation/note_editor_screen.dart';
+import 'package:beautica_mobile/l10n/app_localizations.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../../helpers/fakes/fake_notification_repository.dart';
+import '../../../helpers/pump_app.dart';
+import '../helpers/fake_client_note_repository.dart';
+
+NoteEditorResult? _result;
+
+final DateTime _start = DateTime.utc(2099, 3, 14, 10);
+final Booking _booking = Booking(
+  id: 'b1',
+  masterId: 'm1',
+  masterFirstName: 'Марія',
+  masterLastName: 'Іванюк',
+  masterType: 'INDEPENDENT_MASTER',
+  clientFirstName: 'Ірина',
+  clientLastName: 'Коваль',
+  serviceId: 's1',
+  serviceName: 'Манікюр',
+  categoryName: 'NAIL_SERVICE',
+  cityLabel: 'Львів',
+  durationMinutes: 90,
+  price: 650,
+  startAt: _start,
+  endAt: _start.add(const Duration(minutes: 90)),
+  status: BookingStatus.confirmed,
+  canReview: false,
+);
+
+Future<FakeClientNoteRepository> _open(
+  WidgetTester tester,
+  ClientNoteBlock block, {
+  List<Object> extra = const <Object>[],
+}) async {
+  final FakeClientNoteRepository repo = FakeClientNoteRepository(block: block)
+    ..current = block.note;
+  _result = null;
+  tester.view.physicalSize = const Size(800, 1600);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  final GoRouter router = GoRouter(
+    routes: <RouteBase>[
+      GoRoute(
+        path: '/',
+        builder: (_, _) => Scaffold(
+          body: Builder(
+            builder: (BuildContext c) => TextButton(
+              key: const Key('open'),
+              onPressed: () async =>
+                  _result = await c.push<NoteEditorResult>('/e'),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      ),
+      GoRoute(
+        path: '/e',
+        builder: (_, _) => const NoteEditorScreen(bookingId: 'b1'),
+      ),
+    ],
+  );
+  await tester.pumpRoutedApp(
+    router,
+    overrides: <Object>[
+      authProvider.overrideWith(
+        () => FixedRoleAuth(UserRole.independentMaster),
+      ),
+      clientNoteRepositoryProvider.overrideWithValue(repo),
+      ...extra,
+    ],
+  );
+  await tester.pumpAndSettle(); // the session settles before the editor opens
+  await tester.tap(find.byKey(const Key('open')));
+  await tester.pumpAndSettle();
+  return repo;
+}
+
+Finder _text(String t) =>
+    find.byWidgetPredicate((Widget w) => w is Text && w.data == t);
+
+String _counter(WidgetTester t) =>
+    t.widget<Text>(find.byKey(const Key('client-note-photo-counter'))).data!;
+
+Finder get _field => find.byKey(const Key('client-note-text-field'));
+
+void _expectHint(WidgetTester tester) {
+  final AppLocalizations l10n = AppLocalizations.of(
+    tester.element(find.byType(NoteEditorScreen)),
+  );
+  expect(
+    tester
+        .widget<Text>(find.byKey(const Key('client-note-hint-visibility')))
+        .data,
+    l10n.clientNoteHintVisibility,
+  );
+  expect(
+    tester.widget<Text>(find.byKey(const Key('client-note-hint-purpose'))).data,
+    l10n.clientNoteHintPurpose,
+  );
+  expect(find.byKey(const Key('client-note-hint-lock')), findsOneWidget);
+}
+
+void main() {
+  testWidgets('privacy hint shows in edit mode', (WidgetTester tester) async {
+    await _open(tester, ClientNoteBlock(note: noteOf()));
+    _expectHint(tester);
+  });
+
+  testWidgets('privacy hint shows in create mode', (WidgetTester tester) async {
+    await _open(
+      tester,
+      const ClientNoteBlock(writable: true),
+      extra: <Object>[
+        bookingDetailProvider('b1').overrideWith((_) async => _booking),
+      ],
+    );
+    _expectHint(tester);
+  });
+
+  testWidgets(
+    'edit mode: delete icon shown, field prefilled, no photos tile at 2',
+    (WidgetTester tester) async {
+      await _open(
+        tester,
+        ClientNoteBlock(note: noteOf(photoIds: <String>['p1', 'p2'])),
+      );
+      expect(find.byKey(const Key('btn-delete-client-note')), findsOneWidget);
+      expect(
+        tester.widget<EditableText>(find.byType(EditableText)).controller.text,
+        'Старий текст',
+      );
+      expect(find.byKey(const Key('client-note-add-photo')), findsNothing);
+      expect(_counter(tester), contains('2 / 2'));
+      await tester.tap(find.byKey(const Key('client-note-remove-photo-0')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('client-note-add-photo')), findsOneWidget);
+      expect(_counter(tester), contains('1 / 2'));
+    },
+  );
+
+  testWidgets('add mode: no delete icon, visit from the booking, save off', (
+    WidgetTester tester,
+  ) async {
+    await _open(
+      tester,
+      const ClientNoteBlock(writable: true),
+      extra: <Object>[
+        bookingDetailProvider('b1').overrideWith((_) async => _booking),
+      ],
+    );
+    expect(find.byKey(const Key('btn-delete-client-note')), findsNothing);
+    expect(_text('Манікюр'), findsOneWidget);
+    expect(_counter(tester), contains('0 / 2'));
+    // Save is disabled until text or a photo exists: tapping does nothing.
+    await tester.tap(find.byKey(const Key('client-note-save')));
+    await tester.pumpAndSettle();
+    expect(_result, isNull);
+    expect(find.byKey(const Key('client-note-save')), findsOneWidget);
+  });
+
+  testWidgets('2001st character is blocked', (WidgetTester tester) async {
+    await _open(tester, ClientNoteBlock(note: noteOf(text: 'a')));
+    await tester.enterText(_field, 'x' * 2005);
+    await tester.pump();
+    final TextField tf = tester.widget<TextField>(
+      find
+              .descendant(of: _field, matching: find.byType(TextField))
+              .evaluate()
+              .isEmpty
+          ? _field
+          : find.descendant(of: _field, matching: find.byType(TextField)),
+    );
+    expect(tf.controller!.text.length, 2000);
+  });
+
+  testWidgets('clean back pops with no dialog', (WidgetTester tester) async {
+    await _open(tester, ClientNoteBlock(note: noteOf()));
+    await tester.tap(find.byIcon(Icons.arrow_back_ios_new_rounded));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('unsaved-changes-dialog')), findsNothing);
+    expect(find.byKey(const Key('open')), findsOneWidget);
+  });
+
+  testWidgets('dirty back asks with the note body; discard leaves', (
+    WidgetTester tester,
+  ) async {
+    await _open(tester, ClientNoteBlock(note: noteOf()));
+    await tester.enterText(_field, 'змінено');
+    await tester.pump();
+    await tester.tap(find.byIcon(Icons.arrow_back_ios_new_rounded));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('unsaved-changes-dialog')), findsOneWidget);
+    expect(find.textContaining('нотатк'), findsWidgets);
+    await tester.tap(find.byKey(const Key('btn-discard-changes')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('open')), findsOneWidget);
+    expect(_result, isNull);
+  });
+
+  testWidgets('delete asks, confirm deletes and returns deleted', (
+    WidgetTester tester,
+  ) async {
+    final FakeClientNoteRepository repo = await _open(
+      tester,
+      ClientNoteBlock(note: noteOf()),
+    );
+    await tester.tap(find.byKey(const Key('btn-delete-client-note')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('delete-client-note-dialog')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('delete-client-note-confirm')));
+    await tester.pumpAndSettle();
+    expect(repo.calls, <String>['delete']);
+    expect(_result, NoteEditorResult.deleted);
+  });
+
+  testWidgets('save sends the edited text and returns saved', (
+    WidgetTester tester,
+  ) async {
+    final FakeClientNoteRepository repo = await _open(
+      tester,
+      ClientNoteBlock(note: noteOf()),
+    );
+    await tester.enterText(_field, 'Нове');
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('client-note-save')));
+    await tester.pumpAndSettle();
+    expect(repo.calls, <String>['text:Нове@1']);
+    expect(_result, NoteEditorResult.saved);
+  });
+}

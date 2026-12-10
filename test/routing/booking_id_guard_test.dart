@@ -4,6 +4,9 @@
 // the id interpolated unencoded into the path).
 
 import 'package:beautica_mobile/core/storage/secure_storage_provider.dart';
+import 'package:beautica_mobile/features/client_notes/presentation/client_notes_screen.dart';
+import 'package:beautica_mobile/features/client_notes/presentation/note_editor_screen.dart';
+import 'package:beautica_mobile/features/client_notes/presentation/note_view_screen.dart';
 import 'package:beautica_mobile/features/auth/data/auth_repository_provider.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
@@ -57,6 +60,10 @@ final Map<String, Type> _guardedRoutes = <String, Type>{
   '/master/clients/guest/b-1/rating': ClientRatingScreen,
   '/staff/clients/guest/b-1': ClientCardScreen,
   '/staff/clients/guest/b-1/rating': ClientRatingScreen,
+  // M623 (D8): the client notes list and the booking's note view / editor.
+  '/master/clients/guest/b-1/notes': ClientNotesScreen,
+  '/master/bookings/b-1/note': NoteViewScreen,
+  '/master/bookings/b-1/note/edit': NoteEditorScreen,
 };
 
 /// Every non-booking route taking an id path param. `{x}` placeholders are
@@ -89,6 +96,7 @@ const List<String> _idRoutes = <String>[
   '/salons/{salonId}/clients/guest/b-1/rating',
   '/master/clients/user/{userId}',
   '/master/clients/user/{userId}/rating',
+  '/master/clients/user/{userId}/notes',
   '/staff/clients/user/{userId}',
   '/staff/clients/user/{userId}/rating',
 ];

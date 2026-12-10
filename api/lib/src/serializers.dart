@@ -28,6 +28,9 @@ import 'package:beautica_api/src/model/api_response_booking_link_response.dart';
 import 'package:beautica_api/src/model/api_response_booking_links_response.dart';
 import 'package:beautica_api/src/model/api_response_category_request_response.dart';
 import 'package:beautica_api/src/model/api_response_client_card_response.dart';
+import 'package:beautica_api/src/model/api_response_client_note_block_response.dart';
+import 'package:beautica_api/src/model/api_response_client_note_response.dart';
+import 'package:beautica_api/src/model/api_response_client_notes_list_response.dart';
 import 'package:beautica_api/src/model/api_response_client_review_response.dart';
 import 'package:beautica_api/src/model/api_response_contact_support_response.dart';
 import 'package:beautica_api/src/model/api_response_effective_day_response.dart';
@@ -143,6 +146,12 @@ import 'package:beautica_api/src/model/client_authored_review_response.dart';
 import 'package:beautica_api/src/model/client_card_response.dart';
 import 'package:beautica_api/src/model/client_list_item_response.dart';
 import 'package:beautica_api/src/model/client_list_removal_request.dart';
+import 'package:beautica_api/src/model/client_note_author_response.dart';
+import 'package:beautica_api/src/model/client_note_block_response.dart';
+import 'package:beautica_api/src/model/client_note_photo_response.dart';
+import 'package:beautica_api/src/model/client_note_response.dart';
+import 'package:beautica_api/src/model/client_note_text_request.dart';
+import 'package:beautica_api/src/model/client_notes_list_response.dart';
 import 'package:beautica_api/src/model/client_own_rating_response.dart';
 import 'package:beautica_api/src/model/client_review_comment_response.dart';
 import 'package:beautica_api/src/model/client_review_response.dart';
@@ -337,6 +346,9 @@ part 'serializers.g.dart';
   ApiResponseBookingLinksResponse,
   ApiResponseCategoryRequestResponse,
   ApiResponseClientCardResponse,
+  ApiResponseClientNoteBlockResponse,
+  ApiResponseClientNoteResponse,
+  ApiResponseClientNotesListResponse,
   ApiResponseClientReviewResponse,
   ApiResponseContactSupportResponse,
   ApiResponseEffectiveDayResponse,
@@ -452,6 +464,12 @@ part 'serializers.g.dart';
   ClientCardResponse,
   ClientListItemResponse,
   ClientListRemovalRequest,
+  ClientNoteAuthorResponse,
+  ClientNoteBlockResponse,
+  ClientNotePhotoResponse,
+  ClientNoteResponse,
+  ClientNoteTextRequest,
+  ClientNotesListResponse,
   ClientOwnRatingResponse,
   ClientReviewCommentResponse,
   ClientReviewResponse,

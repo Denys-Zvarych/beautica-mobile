@@ -233,6 +233,24 @@ final CacheManager beauticaImageCacheManager = CacheManager(
   ),
 );
 
+/// M623 (D6) — the cache key prefix of a private client-note photo. Such a
+/// photo is client PII behind a presigned URL: it gets its OWN short-lived disk
+/// cache instead of the shared 7-day one.
+const String kClientNoteCacheKeyPrefix = 'client-note-photo:';
+
+/// The client-note photo disk cache: ≤ 1 day stale, small, same hardened
+/// client. Emptied on sign-out with the shared one ([purgeBeauticaMediaCache]).
+final CacheManager beauticaNoteImageCacheManager = CacheManager(
+  Config(
+    'beauticaNoteImages',
+    stalePeriod: const Duration(days: 1),
+    maxNrOfCacheObjects: 50,
+    fileService: HttpFileService(
+      httpClient: buildMediaClient(maxResponseBytes: kMaxImageDownloadBytes),
+    ),
+  ),
+);
+
 /// Test-only cache-manager override.
 ///
 /// The real [beauticaImageCacheManager] needs path_provider + sqflite, which
@@ -241,11 +259,26 @@ final CacheManager beauticaImageCacheManager = CacheManager(
 /// Set in `setUp`, clear (`= null`) in `tearDown`.
 BaseCacheManager? _debugMediaCacheManager;
 
-/// The cache manager the media providers actually use — the test fake when
-/// set, otherwise the real [beauticaImageCacheManager]. Reading this in
-/// production never touches [_debugMediaCacheManager] beyond a null check.
-BaseCacheManager get _activeMediaCacheManager =>
-    _debugMediaCacheManager ?? beauticaImageCacheManager;
+/// Whether an image belongs in the short-lived client-note cache: it has a
+/// `client-note-photo:` cache key, OR its URL is on a configured note host —
+/// whatever the key — so a future caller that forgets the key can never write
+/// client PII into the shared 7-day cache.
+bool usesNoteImageCache({String? url, String? cacheKey}) {
+  if (cacheKey != null && cacheKey.startsWith(kClientNoteCacheKeyPrefix)) {
+    return true;
+  }
+  final String host = (url == null ? null : Uri.tryParse(url)?.host) ?? '';
+  return host.isNotEmpty &&
+      MediaConfig.effectiveNoteHosts.contains(host.toLowerCase());
+}
+
+/// The manager for an image: client-note photos use the short note cache; the
+/// test fake (when set) replaces both.
+BaseCacheManager _managerFor({String? url, String? cacheKey}) =>
+    _debugMediaCacheManager ??
+    (usesNoteImageCache(url: url, cacheKey: cacheKey)
+        ? beauticaNoteImageCacheManager
+        : beauticaImageCacheManager);
 
 /// Test-only: install (or clear, with `null`) a fake cache manager.
 @visibleForTesting
@@ -266,7 +299,36 @@ set debugMediaCacheManager(BaseCacheManager? manager) =>
 /// account viewed are cached on disk for 7 days and are PII (client faces), so
 /// they must not survive the auth boundary onto a shared/reassigned device.
 /// The caller is expected to treat this as best-effort and tolerate any error.
-Future<void> purgeBeauticaMediaCache() => _activeMediaCacheManager.emptyCache();
+Future<void> purgeBeauticaMediaCache() async {
+  final BaseCacheManager? fake = _debugMediaCacheManager;
+  if (fake != null) return fake.emptyCache();
+  // Both disks, each emptied even if the other throws.
+  Object? error;
+  for (final BaseCacheManager m in <BaseCacheManager>[
+    beauticaImageCacheManager,
+    beauticaNoteImageCacheManager,
+  ]) {
+    try {
+      await m.emptyCache();
+    } on Object catch (e) {
+      error ??= e;
+    }
+  }
+  if (error != null) throw error;
+}
+
+/// M623 (D6) — drops ONE client-note photo ([cacheKey], `client-note-photo:id`)
+/// from disk and the decoded in-memory cache after it is deleted server-side.
+/// The in-memory entries are keyed by resize wrappers we cannot rebuild here,
+/// so the decoded cache is cleared (cheap; repaints re-decode). Best-effort.
+Future<void> evictClientNotePhoto(String cacheKey) async {
+  try {
+    await _managerFor(cacheKey: cacheKey).removeFile(cacheKey);
+  } on Object {
+    // best-effort
+  }
+  purgeBeauticaDecodedImages();
+}
 
 /// Drops every DECODED image from Flutter's in-memory [ImageCache] — the
 /// pending, completed AND live-tracked entries.
@@ -321,8 +383,12 @@ bool isAllowedMediaUrl(String? url) {
 /// `(cacheKey ?? url, scale, maxHeight, maxWidth)`), so two cards for the same
 /// avatar resolve to ONE cache entry and ONE fetch — the same dedup the old
 /// `NetworkImage` gave, now with a disk tier underneath.
-ImageProvider beauticaMediaProvider(String url) =>
-    CachedNetworkImageProvider(url, cacheManager: _activeMediaCacheManager);
+ImageProvider beauticaMediaProvider(String url, {String? cacheKey}) =>
+    CachedNetworkImageProvider(
+      url,
+      cacheKey: cacheKey,
+      cacheManager: _managerFor(url: url, cacheKey: cacheKey),
+    );
 
 /// [beauticaMediaProvider] with the decode bounded to a [width]×[height] box.
 ///
@@ -331,13 +397,17 @@ ImageProvider beauticaMediaProvider(String url) =>
 /// correctly-shaped bitmap — a full-res R2 object is never decoded into a
 /// tiny disc. Both axes are bound so the decode ceiling is `w*h*4` bytes
 /// regardless of source shape.
-ImageProvider beauticaResizedProvider(String url, int width, int height) =>
-    GuardedResizeImage(
-      beauticaMediaProvider(url),
-      width: width,
-      height: height,
-      policy: ResizeImagePolicy.fit,
-    );
+ImageProvider beauticaResizedProvider(
+  String url,
+  int width,
+  int height, {
+  String? cacheKey,
+}) => GuardedResizeImage(
+  beauticaMediaProvider(url, cacheKey: cacheKey),
+  width: width,
+  height: height,
+  policy: ResizeImagePolicy.fit,
+);
 
 /// Longest side of a [beauticaCoverResizedProvider] decode, as a multiple of
 /// the box's longer side. Bounds the bitmap for extreme aspect ratios (a
@@ -403,8 +473,16 @@ ui.TargetImageSize coverDecodeSize(
 /// inner provider is (mirroring `ResizeImage`), so a rebuild that constructs a
 /// fresh provider with the same arguments does NOT make `Image` re-resolve —
 /// which, with `gaplessPlayback: false`, would blank the tile for a frame.
-ImageProvider beauticaCoverResizedProvider(String url, int width, int height) =>
-    _CoverResizeImage(beauticaMediaProvider(url), width: width, height: height);
+ImageProvider beauticaCoverResizedProvider(
+  String url,
+  int width,
+  int height, {
+  String? cacheKey,
+}) => _CoverResizeImage(
+  beauticaMediaProvider(url, cacheKey: cacheKey),
+  width: width,
+  height: height,
+);
 
 /// Test seam: the cover-decode wrapper over an arbitrary [inner] provider, so
 /// `obtainKey`'s synchronous and asynchronous paths can be pinned with an
@@ -538,8 +616,9 @@ Future<void> precacheRemoteImage(
   BuildContext context,
   String? url,
   double width,
-  double height,
-) async {
+  double height, {
+  String? cacheKey,
+}) async {
   if (!isAllowedMediaUrl(url)) return;
   final double dpr = MediaQuery.devicePixelRatioOf(context);
   try {
@@ -548,6 +627,7 @@ Future<void> precacheRemoteImage(
         url!,
         (width * dpr).round(),
         (height * dpr).round(),
+        cacheKey: cacheKey,
       ),
       context,
       onError: (Object _, StackTrace? _) {},
@@ -610,6 +690,7 @@ class RemoteImage extends StatefulWidget {
     this.decodeToCover = false,
     this.loadingPlaceholder,
     this.autoRetry = false,
+    this.cacheKey,
   }) : assert(
          shape != RemoteImageShape.roundedRect || borderRadius != null,
          'roundedRect requires a borderRadius',
@@ -656,6 +737,11 @@ class RemoteImage extends StatefulWidget {
   /// a fresh `Image` key; a second error shows [fallback]. `false` (the
   /// default) keeps the long-standing "one failure → fallback" behaviour.
   final bool autoRetry;
+
+  /// M623 (D6), ADDITIVE: the image-cache key to use instead of the URL — for
+  /// a URL that changes on every fetch (a signed client-note photo URL). `null`
+  /// (the default) keys on the URL, as before.
+  final String? cacheKey;
 
   @override
   State<RemoteImage> createState() => _RemoteImageState();
@@ -705,7 +791,7 @@ class _RemoteImageState extends State<RemoteImage> {
   @override
   void didUpdateWidget(RemoteImage old) {
     super.didUpdateWidget(old);
-    if (old.url != widget.url) {
+    if (old.url != widget.url || old.cacheKey != widget.cacheKey) {
       _retryTimer?.cancel();
       _retryTimer = null;
       _attempt = 0;
@@ -747,8 +833,8 @@ class _RemoteImageState extends State<RemoteImage> {
     final int w = (width * dpr).round();
     final int h = (height * dpr).round();
     final ImageProvider provider = widget.decodeToCover
-        ? beauticaCoverResizedProvider(allowed, w, h)
-        : beauticaResizedProvider(allowed, w, h);
+        ? beauticaCoverResizedProvider(allowed, w, h, cacheKey: widget.cacheKey)
+        : beauticaResizedProvider(allowed, w, h, cacheKey: widget.cacheKey);
 
     Widget image = Image(
       key: widget.autoRetry ? ValueKey<int>(_attempt) : null,

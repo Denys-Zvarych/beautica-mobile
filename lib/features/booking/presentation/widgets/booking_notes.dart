@@ -329,11 +329,20 @@ class ClampedNote extends StatefulWidget {
     required this.text,
     required this.style,
     this.maxLines = 6,
+    this.selectable = false,
+    this.textKey,
   });
 
   final String text;
   final TextStyle style;
   final int maxLines;
+
+  /// Render the text as a [SelectableText] (copy support) instead of a plain
+  /// [Text]. Default `false`: every existing caller renders as before.
+  final bool selectable;
+
+  /// Key for the rendered text widget; default `null` (none).
+  final Key? textKey;
 
   @override
   State<ClampedNote> createState() => _ClampedNoteState();
@@ -351,10 +360,15 @@ class _ClampedNoteState extends State<ClampedNote> {
   TextStyle? _measuredStyle;
   int? _measuredMaxLines;
   double? _measuredWidth;
+  TextScaler? _measuredScaler;
 
   bool _measureOverflow(BuildContext context, double maxWidth) {
     final bool? cached = _overflows;
+    // D3 (M623): the measurement must use the ambient text scale, else a long
+    // note at 1.3x is measured as fitting while the real Text clamps it.
+    final TextScaler scaler = MediaQuery.textScalerOf(context);
     if (cached != null &&
+        _measuredScaler == scaler &&
         _measuredText == widget.text &&
         _measuredStyle == widget.style &&
         _measuredMaxLines == widget.maxLines &&
@@ -367,6 +381,7 @@ class _ClampedNoteState extends State<ClampedNote> {
     final TextPainter painter = TextPainter(
       text: TextSpan(text: widget.text, style: widget.style),
       maxLines: widget.maxLines,
+      textScaler: scaler,
       textDirection: Directionality.of(context),
     )..layout(maxWidth: maxWidth);
     final bool overflows = painter.didExceedMaxLines;
@@ -377,6 +392,7 @@ class _ClampedNoteState extends State<ClampedNote> {
     _measuredStyle = widget.style;
     _measuredMaxLines = widget.maxLines;
     _measuredWidth = maxWidth;
+    _measuredScaler = scaler;
     return overflows;
   }
 
@@ -394,14 +410,22 @@ class _ClampedNoteState extends State<ClampedNote> {
               duration: const Duration(milliseconds: 190),
               curve: Curves.easeOutCubic,
               alignment: Alignment.topLeft,
-              child: Text(
-                widget.text,
-                style: widget.style,
-                maxLines: _expanded ? null : widget.maxLines,
-                overflow: _expanded
-                    ? TextOverflow.visible
-                    : TextOverflow.ellipsis,
-              ),
+              child: widget.selectable
+                  ? SelectableText(
+                      widget.text,
+                      key: widget.textKey,
+                      style: widget.style,
+                      maxLines: _expanded ? null : widget.maxLines,
+                    )
+                  : Text(
+                      widget.text,
+                      key: widget.textKey,
+                      style: widget.style,
+                      maxLines: _expanded ? null : widget.maxLines,
+                      overflow: _expanded
+                          ? TextOverflow.visible
+                          : TextOverflow.ellipsis,
+                    ),
             ),
             if (overflows) ...<Widget>[
               const SizedBox(height: 2),

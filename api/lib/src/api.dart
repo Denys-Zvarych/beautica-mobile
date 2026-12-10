@@ -17,6 +17,7 @@ import 'package:beautica_api/src/api/booking_controller_api.dart';
 import 'package:beautica_api/src/api/booking_links_api.dart';
 import 'package:beautica_api/src/api/category_request_controller_api.dart';
 import 'package:beautica_api/src/api/client_controller_api.dart';
+import 'package:beautica_api/src/api/client_notes_api.dart';
 import 'package:beautica_api/src/api/client_review_controller_api.dart';
 import 'package:beautica_api/src/api/dashboard_controller_api.dart';
 import 'package:beautica_api/src/api/device_controller_api.dart';
@@ -164,6 +165,12 @@ class BeauticaApi {
   /// by doing that all interceptors will not be executed
   ClientControllerApi getClientControllerApi() {
     return ClientControllerApi(dio, serializers);
+  }
+
+  /// Get ClientNotesApi instance, base route and serializer can be overridden by a given but be careful,
+  /// by doing that all interceptors will not be executed
+  ClientNotesApi getClientNotesApi() {
+    return ClientNotesApi(dio, serializers);
   }
 
   /// Get ClientReviewControllerApi instance, base route and serializer can be overridden by a given but be careful,

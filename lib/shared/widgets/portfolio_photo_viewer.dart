@@ -38,6 +38,9 @@ typedef PortfolioPhotoHeroTag = Object Function(PortfolioPhoto photo);
 /// [heroTagOf] (ADDITIVE, phase 591) — non-null → each page's photo is a
 /// `Hero` with this tag, so the photo flies from the tapped rail tile (which
 /// carries the same tag). `null` (the default) → no Hero, as before.
+///
+/// [semanticPrefix] (ADDITIVE, M623) is forwarded to the viewer; `null` keeps
+/// the portfolio's «Фото n» page label.
 Future<void> showPortfolioPhotoViewer(
   BuildContext context,
   List<PortfolioPhoto> photos,
@@ -45,6 +48,7 @@ Future<void> showPortfolioPhotoViewer(
   PortfolioPhotoReportCallback? onReport,
   PortfolioPhotoReportedCheck? isReported,
   PortfolioPhotoHeroTag? heroTagOf,
+  String? semanticPrefix,
 }) {
   final List<PortfolioPhoto> shown = List<PortfolioPhoto>.unmodifiable(
     photos.take(kPortfolioMaxPhotos),
@@ -57,6 +61,7 @@ Future<void> showPortfolioPhotoViewer(
       onReport: onReport,
       isReported: isReported,
       heroTagOf: heroTagOf,
+      semanticPrefix: semanticPrefix,
     ),
   );
   // Single-flight: a double-tapped tile opens ONE viewer. The probe lets a
@@ -200,6 +205,7 @@ class PortfolioPhotoViewer extends StatefulWidget {
     this.pageSemanticsLabel,
     this.heroTagOf,
     this.onChangePhoto,
+    this.semanticPrefix,
   }) : assert(
          onChangePhoto == null || onReport == null,
          'own photo (onChangePhoto) never carries a report',
@@ -232,6 +238,11 @@ class PortfolioPhotoViewer extends StatefulWidget {
   /// ADDITIVE (2026-11-21): the spoken label of every page. `null` (the
   /// default) keeps the portfolio's «Фото n» label.
   final String? pageSemanticsLabel;
+
+  /// ADDITIVE (M623): non-null → each page is spoken «`<prefix>` n» (the note
+  /// photos: «Фото з нотатки n»). `null` (the default) keeps «Фото n». A
+  /// [pageSemanticsLabel] wins over it.
+  final String? semanticPrefix;
 
   /// ADDITIVE (2026-11-21, own profile photo): non-null → «Змінити фото» in
   /// the action slot; a tap calls this, then closes the viewer
@@ -283,7 +294,8 @@ class _PortfolioPhotoViewerState extends State<PortfolioPhotoViewer> {
   /// a built page or a precached neighbour — that is still in the cache.
   /// Trimmed to the shown page ±1 on every page turn / box change, emptied on
   /// dispose.
-  final Set<(String, int, int)> _decodes = <(String, int, int)>{};
+  final Set<(String, int, int, String?)> _decodes =
+      <(String, int, int, String?)>{};
 
   /// A post-frame neighbour refresh is already queued (R2: never queue two).
   bool _refreshQueued = false;
@@ -329,9 +341,9 @@ class _PortfolioPhotoViewerState extends State<PortfolioPhotoViewer> {
 
   /// The same provider (hence the same ImageCache key) RemoteImage and
   /// precacheRemoteImage resolve; evicting an absent key is a no-op.
-  static void _evict((String, int, int) key) {
-    final (String url, int w, int h) = key;
-    beauticaResizedProvider(url, w, h).evict();
+  static void _evict((String, int, int, String?) key) {
+    final (String url, int w, int h, String? cacheKey) = key;
+    beauticaResizedProvider(url, w, h, cacheKey: cacheKey).evict();
   }
 
   /// R1 — keeps only the decodes page [i] ±1 can show at the CURRENT box and
@@ -349,11 +361,12 @@ class _PortfolioPhotoViewerState extends State<PortfolioPhotoViewer> {
       for (int n = i - 1; n <= i + 1; n++)
         if (n >= 0 && n < widget.photos.length) widget.photos[n].url,
     };
-    final List<(String, int, int)> stale = <(String, int, int)>[
-      for (final (String, int, int) key in _decodes)
-        if (!window.contains(key.$1) || key.$2 != w || key.$3 != h) key,
-    ];
-    for (final (String, int, int) key in stale) {
+    final List<(String, int, int, String?)> stale =
+        <(String, int, int, String?)>[
+          for (final (String, int, int, String?) key in _decodes)
+            if (!window.contains(key.$1) || key.$2 != w || key.$3 != h) key,
+        ];
+    for (final (String, int, int, String?) key in stale) {
       _evict(key);
       _decodes.remove(key);
     }
@@ -361,9 +374,14 @@ class _PortfolioPhotoViewerState extends State<PortfolioPhotoViewer> {
 
   /// Records the decode key RemoteImage will request for [url] in [box]
   /// (mirrors its `(logical × DPR).round()`), for the dispose-time eviction.
-  void _track(String url, Size box, double dpr) {
+  void _track(String url, Size box, double dpr, {String? cacheKey}) {
     if (!isAllowedMediaUrl(url)) return;
-    _decodes.add((url, (box.width * dpr).round(), (box.height * dpr).round()));
+    _decodes.add((
+      url,
+      (box.width * dpr).round(),
+      (box.height * dpr).round(),
+      cacheKey,
+    ));
   }
 
   /// Warms the two neighbours of page [i] at the pages' own decode key.
@@ -373,9 +391,15 @@ class _PortfolioPhotoViewerState extends State<PortfolioPhotoViewer> {
     final double dpr = MediaQuery.devicePixelRatioOf(context);
     for (final int n in <int>[i - 1, i + 1]) {
       if (n < 0 || n >= widget.photos.length) continue;
-      final String url = widget.photos[n].url;
-      _track(url, box, dpr);
-      precacheRemoteImage(context, url, box.width, box.height);
+      final PortfolioPhoto photo = widget.photos[n];
+      _track(photo.url, box, dpr, cacheKey: photo.cacheKey);
+      precacheRemoteImage(
+        context,
+        photo.url,
+        box.width,
+        box.height,
+        cacheKey: photo.cacheKey,
+      );
     }
   }
 
@@ -432,15 +456,23 @@ class _PortfolioPhotoViewerState extends State<PortfolioPhotoViewer> {
                     itemCount: total,
                     onPageChanged: _onPageChanged,
                     itemBuilder: (BuildContext _, int i) {
-                      _track(photos[i].url, box, dpr);
+                      _track(
+                        photos[i].url,
+                        box,
+                        dpr,
+                        cacheKey: photos[i].cacheKey,
+                      );
                       return _ZoomablePhoto(
                         key: PortfolioPhotoViewer.pageKey(photos[i].id),
                         url: photos[i].url,
                         box: box,
                         heroTag: widget.heroTagOf?.call(photos[i]),
+                        cacheKey: photos[i].cacheKey,
                         semanticLabel:
                             widget.pageSemanticsLabel ??
-                            l10n.portfolioPhotoSemantics(i + 1),
+                            (widget.semanticPrefix == null
+                                ? l10n.portfolioPhotoSemantics(i + 1)
+                                : '${widget.semanticPrefix} ${i + 1}'),
                         onZoomChanged: _onZoomChanged,
                       );
                     },
@@ -641,9 +673,11 @@ class _ZoomablePhoto extends StatefulWidget {
     required this.semanticLabel,
     required this.onZoomChanged,
     this.heroTag,
+    this.cacheKey,
   });
 
   final String url;
+  final String? cacheKey;
   final Size box;
   final Object? heroTag;
   final String semanticLabel;
@@ -713,6 +747,7 @@ class _ZoomablePhotoState extends State<_ZoomablePhoto> {
     final Object? heroTag = widget.heroTag;
     final Widget image = RemoteImage(
       url: widget.url,
+      cacheKey: widget.cacheKey,
       // Decode cap = the page box (the screen) × device pixel ratio,
       // aspect preserved (RemoteImage's fit decode) — a 12 MP camera
       // original never decodes at full resolution.

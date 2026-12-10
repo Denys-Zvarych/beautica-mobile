@@ -24,6 +24,8 @@ void main() {
     'BEAUTICA_ENV',
     'BEAUTICA_BASE_URL',
     'BEAUTICA_MEDIA_ORIGIN',
+    // M623 (D6): the private client-note bucket host; empty = fail-closed.
+    'BEAUTICA_NOTE_MEDIA_ORIGIN',
   };
   final Map<String, String> staging = _load('staging');
   final Map<String, String> prod = _load('prod');
@@ -36,7 +38,7 @@ void main() {
     group('config/env/${e.key}.json', () {
       final Map<String, String> m = e.value;
 
-      test('has exactly the three keys', () {
+      test('has exactly the four keys', () {
         expect(m.keys.toSet(), keys);
       });
 
@@ -50,6 +52,14 @@ void main() {
         expect(AppConfig.normalizeBaseUrl(url), url, reason: 'not normalised');
         expect(Uri.parse(url).host, kEnvApiHosts[e.key]);
         expect(Uri.parse(url).path, isEmpty);
+      });
+
+      test('note media origin is the pinned R2 host', () {
+        final String raw = m['BEAUTICA_NOTE_MEDIA_ORIGIN']!;
+        expect(raw, isNot(contains('://')));
+        expect(MediaConfig.parseForTest(raw).join(','), raw);
+        // M623 (D6): set, and exactly the env's pinned R2 endpoint.
+        expect(MediaConfig.parseForTest(raw), kEnvNoteMediaHosts[e.key]);
       });
 
       test('media origin parses via MediaConfig to non-empty bare hosts', () {
