@@ -70,6 +70,9 @@ class NotePhotoRefreshScopeState extends ConsumerState<NotePhotoRefreshScope> {
     WidgetsBinding.instance.addPostFrameCallback((Duration _) {
       if (mounted) widget.onRefresh();
     });
+    // An idle screen schedules no frame of its own: without one the callback
+    // above would wait for the next unrelated frame.
+    WidgetsBinding.instance.scheduleFrame();
   }
 
   @override

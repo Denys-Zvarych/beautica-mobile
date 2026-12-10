@@ -258,8 +258,11 @@ void main() {
   });
 
   group('BEAUTICA_NOTE_MEDIA_ORIGIN exact pin (M623 D6)', () {
-    const String pinned =
-        '70cea10b7e343c304306e7265c2dad96.eu.r2.cloudflarestorage.com';
+    // Prod bucket is EU-jurisdiction; the staging bucket is not.
+    const Map<String, String> pinnedByEnv = <String, String>{
+      'staging': '70cea10b7e343c304306e7265c2dad96.r2.cloudflarestorage.com',
+      'prod': '70cea10b7e343c304306e7265c2dad96.eu.r2.cloudflarestorage.com',
+    };
     EnvCheckResult note(String flavor, Set<String> hosts, EnvBuildMode m) =>
         checkEnvConsistency(
           flavor: flavor,
@@ -271,7 +274,14 @@ void main() {
 
     for (final String f in <String>['staging', 'prod']) {
       test('$f release: the pinned host passes', () {
-        expect(note(f, <String>{pinned}, EnvBuildMode.release).ok, isTrue);
+        expect(
+          note(f, <String>{pinnedByEnv[f]!}, EnvBuildMode.release).ok,
+          isTrue,
+        );
+      });
+      test('$f release: the OTHER env\'s jurisdiction host is refused', () {
+        final String other = pinnedByEnv[f == 'prod' ? 'staging' : 'prod']!;
+        expect(note(f, <String>{other}, EnvBuildMode.release).ok, isFalse);
       });
       test('$f release: empty (fail-closed) passes', () {
         expect(note(f, <String>{}, EnvBuildMode.release).ok, isTrue);

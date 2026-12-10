@@ -223,6 +223,20 @@ Future<void> _tap(WidgetTester tester, Key key) async {
   await AppHarness.settle(tester);
 }
 
+/// The pick -> re-encode pipeline does real file I/O and image decoding: on
+/// the host fake-clock binding it only advances in real time, so poll it with
+/// `runAsync` (a no-op wrapper on the live emulator binding).
+Future<void> _waitForPickedPhoto(WidgetTester tester) async {
+  for (int i = 0; i < 200 && find.byKey(_photo0Key).evaluate().isEmpty; i++) {
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 50)),
+    );
+    // fixed-wait-ok: the re-encode is real async (runAsync); one frame step per poll
+    await tester.pump(const Duration(milliseconds: 50));
+  }
+  await AppHarness.pumpUntilFound(tester, find.byKey(_photo0Key));
+}
+
 Future<void> _type(WidgetTester tester, String text) async {
   await tester.enterText(
     find.descendant(
@@ -270,7 +284,7 @@ void main() {
         expect(find.byKey(_saveKey), findsOneWidget);
         await _type(tester, _firstText);
         await tester.tap(find.byKey(_addPhotoKey));
-        await AppHarness.pumpUntilFound(tester, find.byKey(_photo0Key));
+        await _waitForPickedPhoto(tester);
         await _tap(tester, _saveKey);
 
         // text PUT creates the note (no version yet); the photo POST carries

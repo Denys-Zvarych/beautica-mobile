@@ -126,6 +126,48 @@ void main() {
     expect(find.byKey(_editKey), findsOneWidget);
   });
 
+  testWidgets('a long note is clamped with a toggle; a short one has none', (
+    tester,
+  ) async {
+    final String long = List<String>.filled(120, 'word word word').join(' ');
+    await _pump(
+      tester,
+      FakeClientNoteRepository(
+        block: ClientNoteBlock(note: noteOf(text: long)),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final Finder toggle = find.byWidgetPredicate(
+      (Widget w) => w.runtimeType.toString() == '_NoteToggle',
+    );
+    final Finder text = find.byKey(const Key('client-note-text'));
+    expect(text, findsOneWidget);
+    expect(tester.widget<SelectableText>(text).maxLines, 6);
+    expect(toggle, findsOneWidget);
+
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(tester.widget<SelectableText>(text).maxLines, isNull);
+  });
+
+  testWidgets('a short note shows no expand toggle', (tester) async {
+    await _pump(
+      tester,
+      FakeClientNoteRepository(
+        block: ClientNoteBlock(note: noteOf(text: _kNoteText)),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byWidgetPredicate(
+        (Widget w) => w.runtimeType.toString() == '_NoteToggle',
+      ),
+      findsNothing,
+    );
+  });
+
   testWidgets('read-only note (editable: false): no «Змінити нотатку»', (
     tester,
   ) async {

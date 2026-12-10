@@ -177,6 +177,10 @@ const Set<String> _portfolioWriteAllowed = <String>{
   // Phase 621 D6/D7 (MAS-48) — the owner-as-master's OWN profile writes to
   // its personal master portfolio.
   'lib/features/salon/presentation/owner_own_profile_screen.dart',
+  // M623 (CLI-115/116) — the client-note card: the note EDITOR owns its (max
+  // 2) photos and reuses the rail's `PortfolioAddTile` as the add slot. It
+  // writes only the author's own private note photos, never a portfolio.
+  'lib/features/client_notes/presentation/widgets/note_detail_card.dart',
 };
 
 /// Phase 405 — the rail's EDITOR affordances. A read-only / public screen
@@ -508,6 +512,8 @@ void main() {
       expect(found, <String>{
         'lib/features/master/presentation/widgets/own_portfolio_rail.dart',
         'lib/features/salon/presentation/salon_management_profile_screen.dart',
+        // M623: the note editor's add slot (`PortfolioAddTile`) + remove badge.
+        'lib/features/client_notes/presentation/widgets/note_detail_card.dart',
       });
       expect(found.difference(_portfolioWriteAllowed), isEmpty);
     });

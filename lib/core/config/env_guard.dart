@@ -50,12 +50,13 @@ const Map<String, Set<String>> kEnvMediaHosts = <String, Set<String>>{
 };
 
 /// M623 (D6) — the EXACT client-note bucket host per env (the Cloudflare R2 S3
-/// endpoint of the account; staging and prod share the account). A non-empty
+/// endpoint of the account; staging and prod share the account but not the
+/// jurisdiction: the staging bucket is non-EU, prod is EU). A non-empty
 /// `BEAUTICA_NOTE_MEDIA_ORIGIN` must equal it in release / profile builds and
 /// for the prod flavor in every mode; empty stays fail-closed and passes.
 const Map<String, Set<String>> kEnvNoteMediaHosts = <String, Set<String>>{
   'staging': <String>{
-    '70cea10b7e343c304306e7265c2dad96.eu.r2.cloudflarestorage.com',
+    '70cea10b7e343c304306e7265c2dad96.r2.cloudflarestorage.com',
   },
   'prod': <String>{
     '70cea10b7e343c304306e7265c2dad96.eu.r2.cloudflarestorage.com',

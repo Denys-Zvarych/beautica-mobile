@@ -2,5 +2,5 @@
   "BEAUTICA_ENV": "staging",
   "BEAUTICA_BASE_URL": "https://beautica-backend-staging.up.railway.app",
   "BEAUTICA_MEDIA_ORIGIN": "media-staging.beautica.app",
-  "BEAUTICA_NOTE_MEDIA_ORIGIN": "70cea10b7e343c304306e7265c2dad96.eu.r2.cloudflarestorage.com"
+  "BEAUTICA_NOTE_MEDIA_ORIGIN": "70cea10b7e343c304306e7265c2dad96.r2.cloudflarestorage.com"
 }

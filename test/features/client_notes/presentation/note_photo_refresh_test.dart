@@ -36,6 +36,24 @@ final class _KeyRecordingCache extends FakeMediaCacheManager {
   }
 }
 
+/// Records every URL an image fetch asks for.
+final class _UrlRecordingCache extends FakeMediaCacheManager {
+  _UrlRecordingCache(this.urls, super.responder);
+
+  final List<String> urls;
+
+  @override
+  Stream<FileResponse> getFileStream(
+    String url, {
+    String? key,
+    Map<String, String>? headers,
+    bool withProgress = false,
+  }) {
+    urls.add(url);
+    return super.getFileStream(url, key: key, headers: headers);
+  }
+}
+
 Widget _thumb(ClientNotePhoto photo) => NoteThumbImage(
   photo: photo,
   size: 56,
@@ -140,6 +158,58 @@ void main() {
       await t.pump();
 
       expect(cache.keys, contains('client-note-photo:p9'));
+    });
+
+    testWidgets('a failed photo recovers when the refetch swaps in a fresh '
+        'signed URL for the same photo id', (WidgetTester t) async {
+      const String u1 = 'https://media.test/p1.jpg?sig=FIRST';
+      const String u2 = 'https://media.test/p1.jpg?sig=SECOND';
+      final List<String> urls = <String>[];
+      debugMediaCacheManager = _UrlRecordingCache(urls, (String url) {
+        return url == u1 ? mediaFetchError(url) : mediaLoadingForever(url);
+      });
+      ClientNote noteFor(String url, DateTime exp) => ClientNote(
+        id: 'n1',
+        bookingId: 'b1',
+        startsAt: DateTime.utc(2026, 12, 1, 10),
+        serviceName: 'Манікюр',
+        photos: <ClientNotePhoto>[ClientNotePhoto(id: 'p1', url: url)],
+        photoUrlsExpireAt: exp,
+      );
+      final DateTime exp = _now.add(const Duration(minutes: 15));
+      final ValueNotifier<ClientNote> note = ValueNotifier<ClientNote>(
+        noteFor(u1, exp),
+      );
+      int refreshes = 0;
+
+      await t.pumpApp(
+        ValueListenableBuilder<ClientNote>(
+          valueListenable: note,
+          builder: (BuildContext context, ClientNote n, Widget? child) =>
+              NotePhotoRefreshScope(
+                note: n,
+                onRefresh: () {
+                  refreshes++;
+                  note.value = noteFor(u2, exp.add(const Duration(minutes: 1)));
+                },
+                child: _thumb(n.photos.single),
+              ),
+        ),
+        overrides: <Object>[clockProvider.overrideWithValue(() => _now)],
+      );
+      // Plain pumps only: the refetch must fire on an idle screen.
+      for (var i = 0; i < 6; i++) {
+        await t.pump();
+      }
+
+      expect(refreshes, 1);
+      expect(urls, contains(u2));
+      expect(
+        find.byWidgetPredicate(
+          (Widget w) => w.runtimeType.toString() == '_LoadErrorProbe',
+        ),
+        findsNothing,
+      );
     });
 
     testWidgets('a photo that fails to load makes its scope invalidate once', (

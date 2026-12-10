@@ -17,6 +17,8 @@ import 'package:beautica_mobile/core/theme/brand_colors.dart';
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/core/theme/velvet_text.dart';
 import 'package:beautica_mobile/core/widgets/neumorphic.dart';
+import 'package:beautica_mobile/features/booking/presentation/widgets/booking_notes.dart'
+    show ClampedNote;
 import 'package:beautica_mobile/features/booking/presentation/widgets/labelled_row.dart';
 import 'package:beautica_mobile/features/booking/presentation/widgets/section_rule.dart';
 import 'package:beautica_mobile/features/client_notes/application/note_editor_state.dart';
@@ -28,6 +30,9 @@ import 'package:beautica_mobile/shared/widgets/photo_remove_badge.dart';
 import 'package:beautica_mobile/shared/widgets/portfolio_rail.dart'
     show PortfolioAddTile;
 import 'package:flutter/material.dart';
+
+/// Collapsed line budget of the view-mode note text.
+const int _kViewMaxLines = 6;
 
 class NoteDetailCard extends StatelessWidget {
   const NoteDetailCard({
@@ -129,10 +134,14 @@ class NoteDetailCard extends StatelessWidget {
                   ),
                 ] else if (text != null) ...<Widget>[
                   const SizedBox(height: 3),
-                  SelectableText(
-                    text,
-                    key: const Key('client-note-text'),
+                  // Clamped so text + photos + the edit CTA fit one 360x640
+                  // screen without scrolling; «Показати більше» expands it.
+                  ClampedNote(
+                    text: text,
+                    textKey: const Key('client-note-text'),
                     style: VelvetText.body().copyWith(height: 1.45),
+                    maxLines: _kViewMaxLines,
+                    selectable: true,
                   ),
                 ],
                 if (editable) ...<Widget>[

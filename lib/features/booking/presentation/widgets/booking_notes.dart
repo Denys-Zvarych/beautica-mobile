@@ -329,11 +329,20 @@ class ClampedNote extends StatefulWidget {
     required this.text,
     required this.style,
     this.maxLines = 6,
+    this.selectable = false,
+    this.textKey,
   });
 
   final String text;
   final TextStyle style;
   final int maxLines;
+
+  /// Render the text as a [SelectableText] (copy support) instead of a plain
+  /// [Text]. Default `false`: every existing caller renders as before.
+  final bool selectable;
+
+  /// Key for the rendered text widget; default `null` (none).
+  final Key? textKey;
 
   @override
   State<ClampedNote> createState() => _ClampedNoteState();
@@ -401,14 +410,22 @@ class _ClampedNoteState extends State<ClampedNote> {
               duration: const Duration(milliseconds: 190),
               curve: Curves.easeOutCubic,
               alignment: Alignment.topLeft,
-              child: Text(
-                widget.text,
-                style: widget.style,
-                maxLines: _expanded ? null : widget.maxLines,
-                overflow: _expanded
-                    ? TextOverflow.visible
-                    : TextOverflow.ellipsis,
-              ),
+              child: widget.selectable
+                  ? SelectableText(
+                      widget.text,
+                      key: widget.textKey,
+                      style: widget.style,
+                      maxLines: _expanded ? null : widget.maxLines,
+                    )
+                  : Text(
+                      widget.text,
+                      key: widget.textKey,
+                      style: widget.style,
+                      maxLines: _expanded ? null : widget.maxLines,
+                      overflow: _expanded
+                          ? TextOverflow.visible
+                          : TextOverflow.ellipsis,
+                    ),
             ),
             if (overflows) ...<Widget>[
               const SizedBox(height: 2),

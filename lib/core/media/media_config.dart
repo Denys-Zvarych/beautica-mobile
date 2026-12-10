@@ -66,7 +66,9 @@ abstract final class MediaConfig {
 
   /// M623 (D6) — raw comma-separated host list of the PRIVATE client-note
   /// bucket (the R2 S3 endpoint the backend presigns note-photo URLs on,
-  /// `<accountId>.eu.r2.cloudflarestorage.com`). Same shape and the same
+  /// `<accountId>.r2.cloudflarestorage.com` on staging, with the `.eu.`
+  /// jurisdiction segment on prod; see `kEnvNoteMediaHosts` in
+  /// `env_guard.dart`). Same shape and the same
   /// fail-closed default (empty) as `BEAUTICA_MEDIA_ORIGIN`: a build without
   /// it renders every note photo as its fallback and fetches nothing.
   static const String _rawNoteOrigins = String.fromEnvironment(

@@ -79,6 +79,9 @@ class NoteThumbImage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return RemoteImage(
+      // A refetched signed URL for the SAME photo id must mount a fresh Image
+      // and a fresh load-error probe, else a first failed load never recovers.
+      key: ValueKey<String>(photo.url),
       url: photo.url,
       cacheKey: photo.cacheKey,
       width: size,
