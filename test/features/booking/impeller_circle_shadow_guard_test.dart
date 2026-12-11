@@ -111,6 +111,9 @@ void main() {
     // guard-list edit.
     'lib/features/home/presentation/widgets/beauty_timeline_section.dart',
     'lib/features/shell/presentation/widgets/client_bottom_nav.dart',
+    // 2026-12-11 — shared client-review card + its gradient avatar (white
+    // corner square on the master's completed-booking details).
+    'lib/features/review/presentation/widgets/review_card.dart',
   ];
 
   // The SECOND Impeller-GLES artifact, same backend, different trigger: a
@@ -448,6 +451,10 @@ void main() {
       // `_kTileLift` pair — the latter invisible to the recipe check above,
       // hence the inline-`BoxShadow(` check below.
       'lib/shared/widgets/portfolio_rail.dart',
+      // 2026-12-11 — review card avatar + shared master avatar badge moved
+      // off extrudedSmall onto borderedButton.
+      'lib/features/review/presentation/widgets/review_card.dart',
+      'lib/features/booking/presentation/widgets/master_avatar_badge.dart',
     ];
 
     Map<String, String> recipes() => _shadowRecipes(_readStripped(tokensFile));

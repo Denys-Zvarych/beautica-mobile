@@ -51,7 +51,74 @@ Widget _host(ReviewCard card) => Scaffold(body: Center(child: card));
 Future<int> _filledStars(WidgetTester tester) =>
     countFilledAssetStars(tester, findAssetStar());
 
+/// Every [BoxDecoration] painted by a [DecoratedBox] under [root] (inclusive of
+/// descendants), read off the RENDERED widgets — not constructor fields.
+List<BoxDecoration> _decorations(WidgetTester tester, Finder root) => tester
+    .widgetList<DecoratedBox>(
+      find.descendant(of: root, matching: find.byType(DecoratedBox)),
+    )
+    .map((DecoratedBox d) => d.decoration)
+    .whereType<BoxDecoration>()
+    .toList();
+
+/// Impeller-GLES paints a white corner square for an OPAQUE (alpha 0xFF)
+/// shadow with a non-zero offset on a rounded/circle decoration. Hue-independent
+/// rule: no shadow in [decorations] may be both.
+void _expectNoOpaqueOffsetShadow(List<BoxDecoration> decorations) {
+  for (final BoxDecoration d in decorations) {
+    for (final BoxShadow s in d.boxShadow ?? const <BoxShadow>[]) {
+      expect(
+        s.offset != Offset.zero && (s.color.a * 255).round() == 0xFF,
+        isFalse,
+        reason: 'opaque + offset shadow $s reintroduces the Impeller square',
+      );
+    }
+  }
+}
+
 void main() {
+  group('Impeller corner-square regression (client review card)', () {
+    for (final bool dense in <bool>[false, true]) {
+      testWidgets('${dense ? 'dense' : 'classic'} card paints '
+          'borderedCard shadow + hairline border, no opaque offset shadow', (
+        tester,
+      ) async {
+        await tester.pumpApp(
+          _host(ReviewCard(data: _data(), keyPrefix: 'rc', dense: dense)),
+        );
+
+        final Finder card = find.byKey(const Key('rc-r-1'));
+        final List<BoxDecoration> all = _decorations(tester, card);
+        final BoxDecoration outer = tester
+            .widgetList<DecoratedBox>(
+              find.descendant(of: card, matching: find.byType(DecoratedBox)),
+            )
+            .map((DecoratedBox d) => d.decoration as BoxDecoration)
+            .first;
+
+        expect(outer.boxShadow, VelvetShadows.borderedCard);
+        expect(outer.border, isNotNull);
+        _expectNoOpaqueOffsetShadow(all);
+      });
+    }
+
+    testWidgets('ReviewAvatar is an RRect with borderedButton shadow, never '
+        'BoxShape.circle', (tester) async {
+      await tester.pumpApp(_host(ReviewCard(data: _data(), keyPrefix: 'rc')));
+
+      final List<BoxDecoration> avatar = _decorations(
+        tester,
+        find.byType(ReviewAvatar),
+      );
+      expect(avatar, isNotEmpty);
+      final BoxDecoration d = avatar.first;
+      expect(d.shape, isNot(BoxShape.circle));
+      expect(d.borderRadius, BorderRadius.circular(20));
+      expect(d.boxShadow, VelvetShadows.borderedButton);
+      _expectNoOpaqueOffsetShadow(avatar);
+    });
+  });
+
   testWidgets('renders under the composed keyPrefix-id key', (tester) async {
     await tester.pumpApp(
       _host(

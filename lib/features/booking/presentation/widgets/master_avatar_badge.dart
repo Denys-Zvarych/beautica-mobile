@@ -127,7 +127,7 @@ class MasterAvatarBadge extends StatelessWidget {
           end: Alignment.bottomRight,
           colors: gradient ?? _defaultGradient,
         ),
-        boxShadow: VelvetShadows.extrudedSmall,
+        boxShadow: VelvetShadows.borderedButton,
         border: bordered
             ? Border.all(
                 color: BrandColors.white.withValues(alpha: 0.35),
