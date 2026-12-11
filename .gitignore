@@ -58,6 +58,11 @@ android/app/*.jks
 # "Decode keystore" step) — ignore at the repo root so it can never be committed.
 *.jks
 beautica-release.jks
+# iOS signing material (certs, keys, provisioning profiles) — never commit.
+*.p12
+*.p8
+*.mobileprovision
+*.cer
 build/symbols/
 .env
 .env.*

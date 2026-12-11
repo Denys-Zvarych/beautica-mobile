@@ -1,0 +1,5 @@
+PRODUCT_BUNDLE_IDENTIFIER = com.beautica.app.staging
+APP_DISPLAY_NAME = Beautica
+APP_LINK_HOST = staging.beautica.app
+DEVELOPMENT_TEAM = $(BEAUTICA_DEVELOPMENT_TEAM)
+CODE_SIGN_STYLE = Automatic

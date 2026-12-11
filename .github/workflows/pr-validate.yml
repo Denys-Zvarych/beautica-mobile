@@ -417,6 +417,12 @@ jobs:
         shell: bash
         run: ./scripts/forbid_google_services_json.sh
 
+      # Phase 630 — iOS staging/prod flavor wiring (xcconfig includes, bundle ids,
+      # Runner target configs, schemes, APS env). Linux twin of the macOS ios-build asserts.
+      - name: Forbid iOS flavor wiring drift
+        shell: bash
+        run: ./scripts/forbid_ios_flavor_drift.sh
+
       # 603 WP5/S8: flows init the test binding only through ensureE2eBinding().
       - name: Forbid direct integration binding init
         shell: bash

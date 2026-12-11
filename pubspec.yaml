@@ -426,7 +426,7 @@ patrol:
   android:
     package_name: com.beautica.app.staging
   ios:
-    bundle_id: com.beautica.beauticaMobile
+    bundle_id: com.beautica.app.staging
 
 # Launcher icon configuration — read by `dart run flutter_launcher_icons`.
 # Lives at the TOP level (not under `flutter:`) because the dev tool — not the
