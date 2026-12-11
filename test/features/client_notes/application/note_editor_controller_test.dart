@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:beautica_mobile/core/media/pick/media_pick_service.dart'
@@ -6,6 +7,7 @@ import 'package:beautica_mobile/core/media/portfolio/portfolio_edit_controller.d
     show rateLimitSleepProvider;
 import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
+import 'package:beautica_mobile/features/client_notes/application/client_note_photo_queue.dart';
 import 'package:beautica_mobile/features/client_notes/application/client_note_providers.dart';
 import 'package:beautica_mobile/features/client_notes/application/note_editor_controller.dart';
 import 'package:beautica_mobile/features/client_notes/application/note_editor_state.dart';
@@ -53,6 +55,18 @@ const ClientNoteBlock _addable = ClientNoteBlock(writable: true);
 
 NoteEditorController _ctl(ProviderContainer c) =>
     c.read(noteEditorControllerProvider('b1').notifier);
+
+ClientNotePhotoQueue _q(ProviderContainer c) =>
+    c.read(clientNotePhotoQueueProvider.notifier);
+
+int _c(ProviderContainer c) =>
+    c.read(clientNotePhotoQueueProvider)['b1']?.length ?? 0;
+
+Future<void> _idle(ProviderContainer c) async {
+  for (var i = 0; i < 400 && _q(c).isRunning; i++) {
+    await Future<void>.delayed(Duration.zero);
+  }
+}
 
 NoteEditorState _st(ProviderContainer c) =>
     c.read(noteEditorControllerProvider('b1')).requireValue;
@@ -103,34 +117,63 @@ void main() {
     expect(_st(c).freeSlots, 1);
   });
 
-  test(
-    'D7 order: text PUT, then photo POSTs, each with the last version',
-    () async {
-      final (ProviderContainer c, FakeClientNoteRepository repo, _) =
-          await _open(_addable);
-      _ctl(c).setText('новий');
-      _ctl(c).addPicked(<PickedImage>[_img(), _img()]);
-      expect(await _ctl(c).save(), NoteSaveOutcome.saved);
-      expect(repo.calls, <String>['text:новий@null', 'add@2', 'add@3']);
-    },
-  );
-
-  test('photo-only new note skips the text PUT', () async {
+  test('M626: the non-blank text PUT is the only sync call; photos are queued, '
+      'then the save reports saved (the pop signal)', () async {
     final (ProviderContainer c, FakeClientNoteRepository repo, _) = await _open(
       _addable,
     );
+    final Completer<void> gate = Completer<void>();
+    repo.addGate = () => gate.future;
+    _ctl(c).setText('новий');
+    _ctl(c).addPicked(<PickedImage>[_img(), _img()]);
+    expect(await _ctl(c).save(), NoteSaveOutcome.saved);
+    expect(repo.calls.where((String s) => !s.startsWith('add')), <String>[
+      'text:новий@null',
+    ]);
+    gate.complete();
+    expect(_q(c).hasJobs('b1'), isTrue);
+    expect(_st(c).photos, isEmpty, reason: 'the queue owns the new photos');
+    expect(_st(c).dirty, isFalse);
+    await _idle(c);
+    expect(repo.calls, <String>['text:новий@null', 'add@2', 'add@3']);
+  });
+
+  test('photo-only new note: zero sync calls', () async {
+    final (ProviderContainer c, FakeClientNoteRepository repo, _) = await _open(
+      _addable,
+    );
+    final Completer<void> gate = Completer<void>();
+    repo.addGate = () => gate.future;
     _ctl(c).addPicked(<PickedImage>[_img()]);
-    await _ctl(c).save();
+    expect(await _ctl(c).save(), NoteSaveOutcome.saved);
+    expect(repo.calls, <String>['add@null'], reason: 'no text PUT, only a add');
+    gate.complete();
+    await _idle(c);
     expect(repo.calls, <String>['add@null']);
   });
 
-  test('2 stored + 1 swapped: the removal goes BEFORE the add', () async {
+  test('unchanged text: zero sync calls, only the queue works', () async {
+    final (ProviderContainer c, FakeClientNoteRepository repo, _) = await _open(
+      ClientNoteBlock(note: noteOf(photoIds: <String>['p1'])),
+    );
+    final Completer<void> gate = Completer<void>();
+    repo.addGate = () => gate.future;
+    _ctl(c).addPicked(<PickedImage>[_img()]);
+    expect(await _ctl(c).save(), NoteSaveOutcome.saved);
+    expect(repo.calls, <String>['add@1'], reason: 'no text PUT, only an add');
+    gate.complete();
+    await _idle(c);
+    expect(repo.calls.where((String s) => s.startsWith('text')), isEmpty);
+  });
+
+  test('2 stored + 1 swapped: the removal is queued BEFORE the add', () async {
     final (ProviderContainer c, FakeClientNoteRepository repo, _) = await _open(
       ClientNoteBlock(note: noteOf(photoIds: <String>['p1', 'p2'])),
     );
     _ctl(c).removePhoto(0);
     _ctl(c).addPicked(<PickedImage>[_img()]);
     await _ctl(c).save();
+    await _idle(c);
     expect(repo.calls.first, startsWith('del:p1'));
     expect(repo.calls[1], startsWith('add'));
   });
@@ -140,9 +183,18 @@ void main() {
     () async {
       final (ProviderContainer c, FakeClientNoteRepository repo, _) =
           await _open(ClientNoteBlock(note: noteOf(text: 'x')));
+      final Completer<void> gate = Completer<void>();
+      repo.addGate = () => gate.future;
       _ctl(c).addPicked(<PickedImage>[_img()]);
       _ctl(c).setText('');
       expect(await _ctl(c).save(), NoteSaveOutcome.saved);
+      expect(
+        repo.calls.where((String s) => s.startsWith('text')),
+        isEmpty,
+        reason: 'a clear is never synchronous (R1)',
+      );
+      gate.complete();
+      await _idle(c);
       expect(repo.calls, hasLength(2));
       expect(repo.calls[0], startsWith('add'));
       expect(repo.calls[1], startsWith('text:null'));
@@ -164,34 +216,60 @@ void main() {
       _ctl(c).removePhoto(0);
       _ctl(c).setText('');
       expect(await _ctl(c).save(), NoteSaveOutcome.saved);
+      await _idle(c);
       expect(repo.calls[0], startsWith('del:p1'));
       expect(repo.calls.last, startsWith('text:null'));
     },
   );
 
-  test(
-    'clear text + the only add fails: partial, clear stays pending',
-    () async {
-      final (ProviderContainer c, FakeClientNoteRepository repo, _) =
-          await _open(ClientNoteBlock(note: noteOf(text: 'x')));
-      repo.failNext('add', const ClientNoteNetworkFailure());
-      _ctl(c).addPicked(<PickedImage>[_img()]);
-      _ctl(c).setText('');
-      expect(await _ctl(c).save(), NoteSaveOutcome.partial);
-      expect(repo.calls.last, startsWith('text:null'));
-      expect(_st(c).saving, isFalse);
-      expect(_st(c).text, '');
-      expect(_st(c).baseline?.text, 'x');
-    },
-  );
-
-  test('unchanged text is not re-sent', () async {
+  test('clear text + the only add fails: no clear is sent, the old text stays '
+      'and the failed photo waits in the queue', () async {
     final (ProviderContainer c, FakeClientNoteRepository repo, _) = await _open(
-      ClientNoteBlock(note: noteOf(photoIds: <String>['p1'])),
+      ClientNoteBlock(note: noteOf(text: 'x')),
     );
+    repo.failNext('add', const ClientNoteNetworkFailure());
+    _ctl(c).addPicked(<PickedImage>[_img()]);
+    _ctl(c).setText('');
+    expect(await _ctl(c).save(), NoteSaveOutcome.saved);
+    await _idle(c);
+    expect(repo.calls.where((String s) => s.startsWith('text:null')), isEmpty);
+    expect(repo.current?.text, 'x');
+    expect(_q(c).addCount('b1'), 1);
+    expect(_st(c).saving, isFalse);
+  });
+
+  test('save while the booking has a job: zero sync calls, the text goes into '
+      'a follow-up job', () async {
+    final (ProviderContainer c, FakeClientNoteRepository repo, _) = await _open(
+      _addable,
+    );
+    final Completer<void> gate = Completer<void>();
+    repo.addGate = () => gate.future;
+    _ctl(c).setText('a');
+    _ctl(c).addPicked(<PickedImage>[_img()]);
+    expect(await _ctl(c).save(), NoteSaveOutcome.saved);
+    await Future<void>.delayed(Duration.zero);
+    expect(repo.calls, <String>['text:a@null', 'add@2']);
+    _ctl(c).setText('b');
+    expect(await _ctl(c).save(), NoteSaveOutcome.saved);
+    expect(repo.calls, <String>['text:a@null', 'add@2'], reason: 'no sync');
+    expect(_c(c), 2, reason: 'the save became a follow-up job');
+    gate.complete();
+    await _idle(c);
+    expect(repo.calls, <String>['text:a@null', 'add@2', 'text:b@3']);
+  });
+
+  test('the photo cap counts the queue\'s pending and failed adds', () async {
+    final (ProviderContainer c, FakeClientNoteRepository repo, _) = await _open(
+      ClientNoteBlock(note: noteOf(text: 'x')),
+    );
+    repo.failNext('add', const ClientNoteNetworkFailure());
     _ctl(c).addPicked(<PickedImage>[_img()]);
     await _ctl(c).save();
-    expect(repo.calls.where((String s) => s.startsWith('text')), isEmpty);
+    await _idle(c);
+    expect(_q(c).addCount('b1'), 1, reason: 'a failed tile holds its slot');
+    _ctl(c).addPicked(<PickedImage>[_img(), _img()]);
+    expect(_st(c).photos, hasLength(1), reason: '1 failed + 1 new = the cap');
   });
 
   test('429 waits Retry-After (fake clock) and retries once', () async {
@@ -243,19 +321,8 @@ void main() {
     expect(repo.calls, hasLength(1));
     expect(_st(c).dirty, isTrue);
     expect(_st(c).saving, isFalse);
-  });
-
-  test('failed photo POST continues; failed item stays pending', () async {
-    final (ProviderContainer c, FakeClientNoteRepository repo, _) = await _open(
-      _addable,
-    );
-    repo.failNext('add', const ClientNoteNetworkFailure());
-    _ctl(c).setText('a');
-    _ctl(c).addPicked(<PickedImage>[_img(), _img()]);
-    expect(await _ctl(c).save(), NoteSaveOutcome.partial);
-    expect(repo.calls.where((String s) => s.startsWith('add')), hasLength(2));
+    expect(_q(c).hasJobs('b1'), isFalse, reason: 'nothing was handed over');
     expect(_st(c).photos.whereType<NewNotePhoto>(), hasLength(1));
-    expect(_st(c).baseline, isNotNull);
   });
 
   test('409 stops and reports conflict', () async {

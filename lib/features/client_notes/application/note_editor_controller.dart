@@ -1,21 +1,12 @@
-// M623 (D7, MED-68) — the client-note editor controller: dirty tracking and
-// the SAVE QUEUE. The user taps «Зберегти» once; the controller then sends a
-// sequence of calls, each carrying the `version` of the previous response
-// (`null` while no note exists):
-//   1. the text `PUT`, only for NON-BLANK text that changed (or a new note);
-//      a photo-only new note skips it;
-//   2. each new photo `POST` in editor order, one per request, a removed photo
-//      `DELETE`d first whenever the server note already holds 2;
-//   3. the remaining removals;
-//   4. a text-CLEARING `PUT` (`text: null`) LAST — the server refuses a note
-//      with neither text nor a stored photo (CLI-105), so the old text keeps
-//      the note non-empty while the photo calls run. If every add failed the
-//      clearing PUT is refused (`ClientNoteEmpty`): the save ends `partial`
-//      with the text change still pending.
-// A 429 follows MED-54 (the shared `retryOnRateLimit`); a failed photo call
-// does not stop the queue; a failed text save, a 409, a 403 / 404 / 401 does.
-// If anything failed the editor stays open, rebased on the last server note:
-// what was saved is the baseline, the rest stays pending.
+// M623 (D7, MED-68) / M626 — the client-note editor controller: dirty tracking
+// and «Зберегти». Save makes ONE blocking call at most: the text `PUT`, only
+// for NON-BLANK text that changed (or a new note); a photo-only new note skips
+// it. Everything else — each new photo `POST`, the removals, the text-CLEARING
+// `PUT` — is handed to `ClientNotePhotoQueue` (CLI-129), which keeps the
+// CLI-105 order, so the editor closes at once. A failed text save, a 409, a
+// 403 / 404 / 401 keep the editor open and hand nothing over. A save made
+// while a job of the same booking is still queued sends nothing synchronously:
+// its text goes into a follow-up job (CLI-131). A 429 follows MED-54.
 //
 // PII: nothing here logs text, ids or `$e`.
 
@@ -29,12 +20,13 @@ import 'package:beautica_mobile/core/media/portfolio/portfolio_edit_controller.d
     show rateLimitSleepProvider;
 import 'package:beautica_mobile/core/media/rate_limit_retry.dart';
 import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
+import 'package:beautica_mobile/features/client_notes/application/client_note_display_provider.dart';
+import 'package:beautica_mobile/features/client_notes/application/client_note_photo_queue.dart';
 import 'package:beautica_mobile/features/client_notes/application/client_note_providers.dart';
 import 'package:beautica_mobile/features/client_notes/application/note_editor_state.dart';
 import 'package:beautica_mobile/features/client_notes/data/client_note_repository.dart';
 import 'package:beautica_mobile/features/client_notes/domain/client_note.dart';
 import 'package:beautica_mobile/features/client_notes/domain/client_note_failure.dart';
-import 'package:dio/dio.dart' show CancelToken;
 import 'package:flutter_riverpod/flutter_riverpod.dart'
     show ProviderListenableSelect, ProviderSubscription;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
@@ -47,7 +39,6 @@ typedef _Res = ({ClientNote? note, ClientNoteFailure? failure});
 class NoteEditorController extends _$NoteEditorController {
   bool _cancelled = false;
   Completer<void>? _rateWait;
-  CancelToken? _token;
   int _seq = 0;
   NoteEditorState? _last;
 
@@ -89,7 +80,7 @@ class NoteEditorController extends _$NoteEditorController {
       if (note == null ? !block.writable : !note.editable) {
         throw const ClientNoteAccessDenied(status: 403);
       }
-      return _fromNote(note);
+      return _fromNote(_withoutHidden(note));
     } finally {
       hold.close();
     }
@@ -106,7 +97,6 @@ class NoteEditorController extends _$NoteEditorController {
 
   void _abort() {
     _cancelled = true;
-    _token?.cancel();
     final Completer<void>? w = _rateWait;
     _rateWait = null;
     if (w != null && !w.isCompleted) w.complete();
@@ -138,12 +128,12 @@ class NoteEditorController extends _$NoteEditorController {
   /// re-encode pipeline, no crop) and adds what came back.
   Future<PickManyResult> pickPhotos() async {
     final NoteEditorState? s = state.value;
-    if (s == null || s.saving || s.freeSlots <= 0) {
+    if (s == null || s.saving || s.freeSlots - _jobAdds <= 0) {
       return const PickManyResult();
     }
     final PickManyResult r = await ref
         .read(mediaPickServiceProvider)
-        .pickMany(MediaKind.portfolio, limit: s.freeSlots);
+        .pickMany(MediaKind.portfolio, limit: s.freeSlots - _jobAdds);
     addPicked(r.images);
     return r;
   }
@@ -155,7 +145,7 @@ class NoteEditorController extends _$NoteEditorController {
     final List<NoteEditorPhoto> next = <NoteEditorPhoto>[...s.photos];
     for (final PickedImage img in images) {
       final NewNotePhoto p = NewNotePhoto(localId: 'n${_seq++}', image: img);
-      if (next.length < kClientNoteMaxPhotos && !s.saving) {
+      if (next.length + _jobAdds < kClientNoteMaxPhotos && !s.saving) {
         next.add(p);
       } else {
         unawaited(_discard(p));
@@ -192,6 +182,8 @@ class NoteEditorController extends _$NoteEditorController {
       }
       rethrow;
     }
+    // The note is gone: its background jobs must not outlive it (M626).
+    ref.read(clientNotePhotoQueueProvider.notifier).purge(bookingId);
     _invalidateReads();
   }
 
@@ -200,56 +192,21 @@ class NoteEditorController extends _$NoteEditorController {
     ref.invalidate(clientNotesProvider);
   }
 
-  // ── the save queue (D7) ───────────────────────────────────────────────
+  // ── save (M626: text leg + hand-off) ──────────────────────────────────
+
+  /// The queue's photo adds (pending or failed) of this booking: they hold
+  /// photo slots until retried or removed.
+  int get _jobAdds =>
+      ref.read(clientNotePhotoQueueProvider.notifier).addCount(bookingId);
 
   Future<NoteSaveOutcome> save() async {
     final NoteEditorState? s0 = state.value;
-    if (s0 == null || !s0.canSave) return NoteSaveOutcome.stopped;
-    _cancelled = false;
-    state = AsyncData<NoteEditorState>(s0.copyWith(saving: true));
-
-    final ClientNoteRepository repo = ref.read(clientNoteRepositoryProvider);
-    final RateLimitSleep sleep = ref.read(rateLimitSleepProvider);
-    final CancelToken token = _token = CancelToken();
-
-    ClientNote? current = s0.baseline;
-    var any = false;
-    var failed = false;
-    var tripped = false; // MED-54 breaker
-    ClientNoteFailure? stop;
-    final Map<String, ClientNotePhoto> replaced = <String, ClientNotePhoto>{};
-    final List<ClientNotePhoto> keepBack = <ClientNotePhoto>[];
-
-    Future<_Res> attempt(Future<ClientNote> Function(int? v) op) async {
-      try {
-        return (note: await op(current?.version), failure: null);
-      } on ClientNoteFailure catch (f) {
-        return (note: null, failure: f);
-      }
-    }
-
-    /// One call with the MED-54 429 retry; updates [current] / flags.
-    Future<_Res> call(Future<ClientNote> Function(int? v) op) async {
-      final _Res r = await retryOnRateLimit<_Res>(
-        maxAttempts: tripped ? 1 : kRateLimitMaxAttempts,
-        send: (_) => attempt(op),
-        retryAfterOf: (_Res r) => switch (r.failure) {
-          ClientNoteRateLimited(:final int? retryAfterSeconds) =>
-            rateLimitWaitSeconds(retryAfterSeconds),
-          _ => null,
-        },
-        wait: (Duration d) => _wait(d, sleep),
-        alive: () => !_cancelled && ref.mounted,
-        onCancelled: () async =>
-            (note: null, failure: const ClientNoteCancelled()),
-      );
-      final ClientNote? n = r.note;
-      if (n != null) {
-        current = n;
-        any = true;
-      }
-      if (r.failure is ClientNoteRateLimited) tripped = true;
-      return r;
+    final ClientNotePhotoQueue queue = ref.read(
+      clientNotePhotoQueueProvider.notifier,
+    );
+    final bool jobBusy = queue.hasJobs(bookingId);
+    if (s0 == null || s0.saving || !(s0.canSave || _jobAdds > 0)) {
+      return NoteSaveOutcome.stopped;
     }
 
     final List<ClientNotePhoto> removed = <ClientNotePhoto>[
@@ -260,126 +217,99 @@ class NoteEditorController extends _$NoteEditorController {
         ))
           p,
     ];
-    final List<NewNotePhoto> adds = <NewNotePhoto>[
+    final List<PickedImage> adds = <PickedImage>[
       for (final NoteEditorPhoto p in s0.photos)
-        if (p is NewNotePhoto) p,
+        if (p is NewNotePhoto) p.image,
     ];
-
-    // 1. Text — non-blank only; a clearing PUT waits for step 4.
-    final bool doText = current == null
+    final bool doText = s0.baseline == null
         ? s0.text.trim().isNotEmpty
-        : noteTextNorm(s0.text) != noteTextNorm(current?.text);
+        : noteTextNorm(s0.text) != noteTextNorm(s0.baseline?.text);
     final String? text = s0.text.trim().isEmpty ? null : s0.text;
     final bool clearText = doText && text == null;
-    if (doText && !clearText) {
-      final _Res r = await call((int? v) => repo.saveText(bookingId, text, v));
-      if (r.failure != null) {
-        stop = r.failure; // a failed text PUT stops the queue, whatever it is
-        failed = true;
-      }
+    final bool syncText = doText && !clearText && !jobBusy;
+
+    // 1. The only blocking call: a non-blank text PUT. A job of this booking
+    // still in the queue takes it as a follow-up instead (CLI-131).
+    ClientNote? server = s0.baseline;
+    if (syncText) {
+      _cancelled = false;
+      state = AsyncData<NoteEditorState>(s0.copyWith(saving: true));
+      final RateLimitSleep sleep = ref.read(rateLimitSleepProvider);
+      final ClientNoteRepository repo = ref.read(clientNoteRepositoryProvider);
+      final _Res r = await retryOnRateLimit<_Res>(
+        maxAttempts: kRateLimitMaxAttempts,
+        send: (_) async {
+          try {
+            return (
+              note: await repo.saveText(bookingId, text, server?.version),
+              failure: null,
+            );
+          } on ClientNoteFailure catch (f) {
+            return (note: null, failure: f);
+          }
+        },
+        retryAfterOf: (_Res r) => switch (r.failure) {
+          ClientNoteRateLimited(:final int? retryAfterSeconds) =>
+            rateLimitWaitSeconds(retryAfterSeconds),
+          _ => null,
+        },
+        wait: (Duration d) => _wait(d, sleep),
+        alive: () => !_cancelled && ref.mounted,
+        onCancelled: () async =>
+            (note: null, failure: const ClientNoteCancelled()),
+      );
+      if (!ref.mounted) return NoteSaveOutcome.stopped;
+      final ClientNoteFailure? failure = r.failure;
+      if (failure != null) return _textFailed(s0, failure);
+      server = r.note;
+      _invalidateReads();
     }
 
-    // 2. Adds, interleaved with removals so the cap and D5 hold.
-    if (stop == null) {
-      for (final NewNotePhoto add in adds) {
-        if (_cancelled || !ref.mounted) {
-          stop = const ClientNoteCancelled();
-          break;
-        }
-        if ((current?.photos.length ?? 0) >= kClientNoteMaxPhotos &&
-            removed.isNotEmpty) {
-          final ClientNotePhoto rp = removed.removeAt(0);
-          final _Res d = await call(
-            (int? v) => v == null
-                ? Future<ClientNote>.error(const ClientNoteConflict())
-                : repo.deletePhoto(bookingId, rp.id, v),
-          );
-          final ClientNoteFailure? df = d.failure;
-          if (df == null) unawaited(evictClientNotePhoto(rp.cacheKey));
-          if (df != null) {
-            failed = true;
-            if (df is ClientNoteEmpty) keepBack.add(rp);
-            if (df.stopsQueue) {
-              stop = df;
-              break;
-            }
-          }
-        }
-        final Set<String> before = <String>{
-          for (final ClientNotePhoto p
-              in current?.photos ?? const <ClientNotePhoto>[])
-            p.id,
-        };
-        final _Res r = await call(
-          (int? v) =>
-              repo.addPhoto(bookingId, add.image.file, v, cancelToken: token),
-        );
-        final ClientNoteFailure? f = r.failure;
-        if (f != null) {
-          failed = true;
-          if (f.stopsQueue) {
-            stop = f;
-            break;
-          }
-        } else {
-          for (final ClientNotePhoto p
-              in r.note?.photos ?? const <ClientNotePhoto>[]) {
-            if (!before.contains(p.id)) replaced[add.localId] = p;
-          }
-          unawaited(_discard(add));
-        }
-      }
-    }
-
-    // 3. Remaining removals.
-    if (stop == null) {
-      for (final ClientNotePhoto rp in removed) {
-        if (_cancelled || !ref.mounted) {
-          stop = const ClientNoteCancelled();
-          break;
-        }
-        final _Res d = await call(
-          (int? v) => v == null
-              ? Future<ClientNote>.error(const ClientNoteConflict())
-              : repo.deletePhoto(bookingId, rp.id, v),
-        );
-        final ClientNoteFailure? df = d.failure;
-        if (df == null) unawaited(evictClientNotePhoto(rp.cacheKey));
-        if (df != null) {
-          failed = true;
-          // The matching add failed: the note would be empty — keep it.
-          if (df is ClientNoteEmpty) keepBack.add(rp);
-          if (df.stopsQueue) {
-            stop = df;
-            break;
-          }
-        }
-      }
-    }
-
-    // 4. Text-clearing PUT, last: the old text kept the note non-empty until
-    // now. `ClientNoteEmpty` = every add failed, so no photo remains: the
-    // clear stays pending (partial), the queue does not crash.
-    if (stop == null && clearText) {
-      if (_cancelled || !ref.mounted) {
-        stop = const ClientNoteCancelled();
-      } else {
-        final _Res r = await call(
-          (int? v) => repo.saveText(bookingId, null, v),
-        );
-        final ClientNoteFailure? tf = r.failure;
-        if (tf != null) {
-          failed = true;
-          if (tf is! ClientNoteEmpty) stop = tf;
-        }
-      }
-    }
-
-    _token = null;
+    // 2. Everything else — adds, removals, a text clear, a follow-up's text —
+    // leaves with the queue, so the editor closes at once.
+    final bool followUpText = doText && !clearText && jobBusy;
+    queue.enqueue(
+      bookingId: bookingId,
+      baseVersion: server?.version,
+      baseCount: server?.photos.length ?? 0,
+      adds: adds,
+      deletes: removed,
+      clearText: clearText,
+      text: followUpText ? text : null,
+    );
     if (!ref.mounted) return NoteSaveOutcome.stopped;
-    if (any) _invalidateReads();
 
-    // A 409: the note moved under the editor — reload and reset to it.
+    // The queue owns the new photos' scratch files now; the editor rebases on
+    // what is saved, so it is clean and can close.
+    final List<NoteEditorPhoto> kept = <NoteEditorPhoto>[
+      for (final NoteEditorPhoto p in s0.photos)
+        if (p is StoredNotePhoto) p,
+    ];
+    final ClientNote? b0 = server;
+    state = AsyncData<NoteEditorState>(
+      s0.copyWith(
+        baseline: b0?.copyWith(
+          text: text,
+          photos: <ClientNotePhoto>[
+            for (final NoteEditorPhoto p in kept)
+              if (p is StoredNotePhoto) p.photo,
+          ],
+        ),
+        text: s0.text,
+        photos: kept,
+        saving: false,
+        savedSomething: true,
+      ),
+    );
+    return NoteSaveOutcome.saved;
+  }
+
+  /// The text PUT failed: nothing was handed to the queue and the editor stays
+  /// open, unchanged (a 409 reloads it from the server).
+  Future<NoteSaveOutcome> _textFailed(
+    NoteEditorState s0,
+    ClientNoteFailure stop,
+  ) async {
     if (stop is ClientNoteConflict) {
       try {
         ref.invalidate(clientNoteBlockProvider(bookingId));
@@ -390,61 +320,30 @@ class NoteEditorController extends _$NoteEditorController {
           _discardAll(s0.photos);
           state = AsyncData<NoteEditorState>(
             _fromNote(
-              b.note,
-            ).copyWith(savedSomething: s0.savedSomething || any),
+              _withoutHidden(b.note),
+            ).copyWith(savedSomething: s0.savedSomething),
           );
         }
       } on Object {
         if (ref.mounted) {
-          state = AsyncData<NoteEditorState>(
-            s0.copyWith(
-              saving: false,
-              savedSomething: s0.savedSomething || any,
-            ),
-          );
+          state = AsyncData<NoteEditorState>(s0.copyWith(saving: false));
         }
       }
       return NoteSaveOutcome.conflict;
     }
-
-    // Rebase on the last server note: saved parts become the baseline,
-    // failed adds / removals stay pending.
-    final ClientNote? server = current;
-    final Map<String, ClientNotePhoto> fresh = <String, ClientNotePhoto>{
-      for (final ClientNotePhoto p
-          in server?.photos ?? const <ClientNotePhoto>[])
-        p.id: p,
-    };
-    final List<NoteEditorPhoto> photos = <NoteEditorPhoto>[
-      for (final NoteEditorPhoto p in s0.photos)
-        switch (p) {
-          StoredNotePhoto(:final ClientNotePhoto photo) => StoredNotePhoto(
-            fresh[photo.id] ?? photo,
-          ),
-          NewNotePhoto(:final String localId) =>
-            replaced[localId] != null ? StoredNotePhoto(replaced[localId]!) : p,
-        },
-    ];
-    // An empty-guard 400 means a matching add failed: the removal is not
-    // applied, so the photo is shown again (while a slot is free).
-    for (final ClientNotePhoto k in keepBack) {
-      if (photos.length < kClientNoteMaxPhotos) {
-        photos.add(StoredNotePhoto(fresh[k.id] ?? k));
-      }
+    if (ref.mounted) {
+      state = AsyncData<NoteEditorState>(s0.copyWith(saving: false));
     }
-    state = AsyncData<NoteEditorState>(
-      s0.copyWith(
-        baseline: server,
-        text: s0.text,
-        photos: photos,
-        saving: false,
-        savedSomething: s0.savedSomething || any,
-      ),
-    );
+    return stop is ClientNoteNotWritable
+        ? NoteSaveOutcome.notWritable
+        : NoteSaveOutcome.stopped;
+  }
 
-    if (stop is ClientNoteNotWritable) return NoteSaveOutcome.notWritable;
-    if (stop != null) return NoteSaveOutcome.stopped;
-    return failed ? NoteSaveOutcome.partial : NoteSaveOutcome.saved;
+  /// [note] without the stored photos a background job is removing.
+  ClientNote? _withoutHidden(ClientNote? note) {
+    if (note == null) return null;
+    final ClientNoteDisplay d = ref.read(clientNoteDisplayProvider(bookingId));
+    return note.copyWith(photos: d.visible(note.photos));
   }
 
   Future<void> _wait(Duration d, RateLimitSleep sleep) {

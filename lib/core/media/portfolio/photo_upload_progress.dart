@@ -62,16 +62,16 @@ class _OwnerEntry {
 /// watches `authProvider`, and `authProvider` reading it would be a provider
 /// cycle (Riverpod's debug assert). This holder watches nothing.
 final class PortfolioUploadAborts {
-  final Map<PortfolioOwner, void Function()> _aborts =
-      <PortfolioOwner, void Function()>{};
+  final Map<Object, void Function()> _aborts = <Object, void Function()>{};
 
-  /// [abort] stops [owner]'s queue (replaces an older registration).
-  void register(PortfolioOwner owner, void Function() abort) =>
-      _aborts[owner] = abort;
+  /// [abort] stops [owner]'s queue (replaces an older registration). [owner]
+  /// is a [PortfolioOwner], or any other stable key (M626: the client-note
+  /// photo queue registers itself here, so logout stops it too).
+  void register(Object owner, void Function() abort) => _aborts[owner] = abort;
 
   /// Drops [owner]'s registration, only if it is still [abort] (an old batch
   /// must not unregister a newer one).
-  void unregister(PortfolioOwner owner, void Function() abort) {
+  void unregister(Object owner, void Function() abort) {
     if (_aborts[owner] == abort) _aborts.remove(owner);
   }
 
@@ -101,8 +101,7 @@ PortfolioUploadAborts portfolioUploadAborts(Ref ref) => PortfolioUploadAborts();
 
 @Riverpod(keepAlive: true)
 class PhotoUploadProgressNotifier extends _$PhotoUploadProgressNotifier {
-  final Map<PortfolioOwner, _OwnerEntry> _entries =
-      <PortfolioOwner, _OwnerEntry>{};
+  final Map<Object, _OwnerEntry> _entries = <Object, _OwnerEntry>{};
 
   @override
   PhotoUploadProgress build() {
@@ -113,15 +112,17 @@ class PhotoUploadProgressNotifier extends _$PhotoUploadProgressNotifier {
   }
 
   /// A batch of [total] uploads for [owner] starts. Drops a result still
-  /// showing from an earlier batch.
-  void begin(PortfolioOwner owner, int total) {
+  /// showing from an earlier batch. [owner] is a [PortfolioOwner] or, for
+  /// client-note photo batches (M626), a per-batch key: batches under
+  /// different keys that overlap add up into ONE pill.
+  void begin(Object owner, int total) {
     _entries.removeWhere((_, _OwnerEntry e) => e.summary != null);
     _entries[owner] = _OwnerEntry(total: total);
     _publish();
   }
 
   /// One upload of [owner]'s batch settled.
-  void step(PortfolioOwner owner) {
+  void step(Object owner) {
     final _OwnerEntry? e = _entries[owner];
     if (e == null || e.summary != null) return;
     if (e.done < e.total) e.done++;
@@ -130,7 +131,7 @@ class PhotoUploadProgressNotifier extends _$PhotoUploadProgressNotifier {
 
   /// [owner]'s batch ended with [summary] (`null` = nothing to say). Works
   /// without a prior [begin] (a batch whose photos were all skipped).
-  void finish(PortfolioOwner owner, PortfolioBatchSummary? summary) {
+  void finish(Object owner, PortfolioBatchSummary? summary) {
     final _OwnerEntry? e = _entries[owner];
     if (summary == null) {
       _entries.remove(owner);
@@ -146,7 +147,7 @@ class PhotoUploadProgressNotifier extends _$PhotoUploadProgressNotifier {
   /// [owner]'s UNFINISHED queue was cancelled: no result shown. A finished
   /// entry (its summary still on the pill, MED-49) is never removed here — only
   /// the pill's own dismiss clears it.
-  void cancel(PortfolioOwner owner) {
+  void cancel(Object owner) {
     final _OwnerEntry? e = _entries[owner];
     if (e == null || e.summary != null) return;
     _entries.remove(owner);

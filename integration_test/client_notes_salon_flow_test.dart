@@ -174,8 +174,9 @@ final class _SalonNotesServer implements ClientNoteRepository {
   Future<ClientNote> saveText(
     String bookingId,
     String? text,
-    int? version,
-  ) async {
+    int? version, {
+    CancelToken? cancelToken,
+  }) async {
     calls.add('text:$text@$version');
     final ClientNote created = ClientNote(
       id: 'note-$bookingId',
@@ -207,8 +208,9 @@ final class _SalonNotesServer implements ClientNoteRepository {
   Future<ClientNote> deletePhoto(
     String bookingId,
     String photoId,
-    int version,
-  ) => throw UnimplementedError('no photo in the salon flow');
+    int version, {
+    CancelToken? cancelToken,
+  }) => throw UnimplementedError('no photo in the salon flow');
 
   @override
   Future<void> delete(String bookingId) =>

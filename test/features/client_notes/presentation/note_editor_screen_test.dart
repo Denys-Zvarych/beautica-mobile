@@ -1,3 +1,15 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:beautica_mobile/core/media/pick/media_pick_service.dart'
+    show PickedImage;
+import 'package:beautica_mobile/core/widgets/neumorphic.dart';
+import 'package:beautica_mobile/features/client_notes/application/client_note_photo_queue.dart';
+import 'package:beautica_mobile/features/client_notes/domain/client_note_failure.dart';
+import 'package:beautica_mobile/shared/widgets/portfolio_rail.dart'
+    show PortfolioTile;
+import 'package:flutter_riverpod/flutter_riverpod.dart'
+    show ProviderContainer, ProviderScope;
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
 import 'package:beautica_mobile/features/booking/application/booking_detail_notifier.dart';
@@ -237,6 +249,85 @@ void main() {
     await tester.pumpAndSettle();
     expect(repo.calls, <String>['text:Нове@1']);
     expect(_result, NoteEditorResult.saved);
+  });
+
+  group('background photos (M626)', () {
+    ProviderContainer container(WidgetTester tester) =>
+        ProviderScope.containerOf(
+          tester.element(find.byType(NoteEditorScreen)),
+        );
+
+    void enqueue(WidgetTester tester) => container(tester)
+        .read(clientNotePhotoQueueProvider.notifier)
+        .enqueue(
+          bookingId: 'b1',
+          baseVersion: 1,
+          baseCount: 0,
+          adds: <PickedImage>[
+            PickedImage(
+              file: File('/nonexistent/media_upload/a.jpg'),
+              bytes: 1,
+            ),
+          ],
+        );
+
+    testWidgets('a pending job photo is the portfolio tile; edit and save '
+        'stay enabled; the slot counts', (WidgetTester tester) async {
+      final FakeClientNoteRepository repo = await _open(
+        tester,
+        ClientNoteBlock(note: noteOf()),
+      );
+      final Completer<void> gate = Completer<void>();
+      repo.addGate = () => gate.future;
+      enqueue(tester);
+      await tester.pump();
+      await tester.pump();
+      expect(find.byType(PortfolioTile), findsOneWidget);
+      expect(_counter(tester), contains('1 / 2'));
+      await tester.enterText(_field, 'Нове');
+      await tester.pump();
+      final NeumorphicButton save = tester.widget<NeumorphicButton>(
+        find.byKey(const Key('client-note-save')),
+      );
+      expect(save.onPressed, isNotNull);
+      gate.complete();
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('a failed job photo: retry re-sends it, remove drops it with '
+        'no server call', (WidgetTester tester) async {
+      final FakeClientNoteRepository repo = await _open(
+        tester,
+        ClientNoteBlock(note: noteOf()),
+      );
+      repo.failNext('add', const ClientNoteNetworkFailure());
+      enqueue(tester);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('upload-retry')), findsOneWidget);
+      final int calls = repo.calls.length;
+      await tester.tap(find.byKey(const Key('upload-retry')));
+      await tester.pumpAndSettle();
+      expect(repo.calls.length, greaterThan(calls), reason: 'sent again');
+      expect(find.byType(PortfolioTile), findsNothing, reason: 'stored now');
+
+      repo.failNext('add', const ClientNoteNetworkFailure());
+      repo.current = noteOf(); // a clean note for the second photo
+      enqueue(tester);
+      await tester.pumpAndSettle();
+      final int before = repo.calls.length;
+      await tester.tap(
+        find.byWidgetPredicate(
+          (Widget w) =>
+              w.key is ValueKey<String> &&
+              (w.key! as ValueKey<String>).value.startsWith(
+                'client-note-pending-discard-',
+              ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(PortfolioTile), findsNothing);
+      expect(repo.calls.length, before, reason: 'remove calls no server');
+    });
   });
 
   group('salon roles (M625 D2, D3)', () {

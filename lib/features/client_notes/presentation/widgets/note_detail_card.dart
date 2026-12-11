@@ -22,13 +22,15 @@ import 'package:beautica_mobile/features/booking/presentation/widgets/booking_no
 import 'package:beautica_mobile/features/booking/presentation/widgets/labelled_row.dart';
 import 'package:beautica_mobile/features/booking/presentation/widgets/section_rule.dart';
 import 'package:beautica_mobile/features/client_notes/application/note_editor_state.dart';
+import 'package:beautica_mobile/features/client_notes/application/note_photo_job.dart'
+    show PendingNotePhoto;
 import 'package:beautica_mobile/features/client_notes/domain/client_note.dart';
 import 'package:beautica_mobile/features/client_notes/presentation/widgets/note_thumb.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/shared/widgets/counted_text_field.dart';
 import 'package:beautica_mobile/shared/widgets/photo_remove_badge.dart';
 import 'package:beautica_mobile/shared/widgets/portfolio_rail.dart'
-    show PortfolioAddTile;
+    show PortfolioAddTile, PortfolioTile;
 import 'package:flutter/material.dart';
 
 /// Collapsed line budget of the view-mode note text.
@@ -50,6 +52,9 @@ class NoteDetailCard extends StatelessWidget {
     this.onRemovePhoto,
     this.onOpenPhoto,
     this.author,
+    this.jobAdds = const <PendingNotePhoto>[],
+    this.onRetryJobAdd,
+    this.onDiscardJobAdd,
   }) : assert(!editable || controller != null);
 
   final String serviceName;
@@ -79,6 +84,17 @@ class NoteDetailCard extends StatelessWidget {
   /// former master adds a muted «(більше не працює)»). `null` hides the row —
   /// the 623 card, unchanged.
   final ClientNoteAuthor? author;
+
+  /// M626 (D7) — the author's background-upload photos of this note: shown
+  /// after [photos] as the portfolio's own `PortfolioTile` (uploading / failed
+  /// with retry + remove). Empty (default) = the card as before.
+  final List<PendingNotePhoto> jobAdds;
+
+  /// A failed [jobAdds] photo's retry (by its id).
+  final ValueChanged<String>? onRetryJobAdd;
+
+  /// A failed [jobAdds] photo's remove (by its id).
+  final ValueChanged<String>? onDiscardJobAdd;
 
   @override
   Widget build(BuildContext context) {
@@ -176,17 +192,21 @@ class NoteDetailCard extends StatelessWidget {
                   Align(
                     alignment: AlignmentDirectional.centerEnd,
                     child: Text(
-                      l10n.clientNotePhotoCounter(photos.length),
+                      l10n.clientNotePhotoCounter(
+                        photos.length + jobAdds.length,
+                      ),
                       key: const Key('client-note-photo-counter'),
                       style: VelvetText.feedbackCounter.copyWith(
-                        color: photos.isEmpty
+                        color: photos.isEmpty && jobAdds.isEmpty
                             ? BrandColors.muted
                             : BrandColors.textSecondary,
                       ),
                     ),
                   ),
                 ],
-                if (editable || photos.isNotEmpty) ...<Widget>[
+                if (editable ||
+                    photos.isNotEmpty ||
+                    jobAdds.isNotEmpty) ...<Widget>[
                   SizedBox(
                     height: editable
                         ? VelvetSpacing.xs + 2
@@ -194,6 +214,9 @@ class NoteDetailCard extends StatelessWidget {
                   ),
                   _Photos(
                     photos: photos,
+                    jobAdds: jobAdds,
+                    onRetryJobAdd: onRetryJobAdd,
+                    onDiscardJobAdd: onDiscardJobAdd,
                     editable: editable,
                     fallbackIcon: glyph,
                     busy: addPhotoBusy,
@@ -281,12 +304,18 @@ class _Photos extends StatelessWidget {
     required this.editable,
     required this.fallbackIcon,
     required this.busy,
+    this.jobAdds = const <PendingNotePhoto>[],
+    this.onRetryJobAdd,
+    this.onDiscardJobAdd,
     this.onAdd,
     this.onRemove,
     this.onOpen,
   });
 
   final List<NoteEditorPhoto> photos;
+  final List<PendingNotePhoto> jobAdds;
+  final ValueChanged<String>? onRetryJobAdd;
+  final ValueChanged<String>? onDiscardJobAdd;
   final bool editable;
   final String fallbackIcon;
   final bool busy;
@@ -302,17 +331,18 @@ class _Photos extends StatelessWidget {
         const double gap = VelvetSpacing.sm + 2;
         // ~78 % of a half-width square.
         final double side = (c.maxWidth - gap) / 2 * 0.78;
+        final int held = photos.length + jobAdds.length;
         final int slots = editable
-            ? (photos.length < kClientNoteMaxPhotos
-                  ? photos.length + 1
-                  : kClientNoteMaxPhotos)
-            : photos.length.clamp(0, kClientNoteMaxPhotos);
+            ? (held < kClientNoteMaxPhotos ? held + 1 : kClientNoteMaxPhotos)
+            : held.clamp(0, kClientNoteMaxPhotos);
         return Row(
           children: <Widget>[
             for (int i = 0; i < slots; i++) ...<Widget>[
               if (i > 0) const SizedBox(width: gap),
               if (i < photos.length)
                 _slot(l10n, i, side)
+              else if (i < held)
+                _jobSlot(l10n, i, side, jobAdds[i - photos.length])
               else
                 PortfolioAddTile(
                   key: const Key('client-note-add-photo'),
@@ -324,6 +354,30 @@ class _Photos extends StatelessWidget {
           ],
         );
       },
+    );
+  }
+
+  /// A background-upload photo: the portfolio's own pending / failed tile.
+  Widget _jobSlot(
+    AppLocalizations l10n,
+    int i,
+    double side,
+    PendingNotePhoto add,
+  ) {
+    return PortfolioTile(
+      key: Key('client-note-job-photo-${add.id}'),
+      index: i,
+      size: side,
+      previewFile: add.file,
+      uploading: add.isUploading,
+      progress: add.progress,
+      uploadFailed: !add.isUploading,
+      onRetry: onRetryJobAdd == null ? null : () => onRetryJobAdd!(add.id),
+      onRemove: add.isUploading || onDiscardJobAdd == null
+          ? null
+          : () => onDiscardJobAdd!(add.id),
+      removeKey: Key('client-note-pending-discard-${add.id}'),
+      removeSemanticLabel: l10n.portfolioDiscardUploadSemantics,
     );
   }
 

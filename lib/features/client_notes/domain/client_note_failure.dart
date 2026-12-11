@@ -53,6 +53,15 @@ final class ClientNoteAccessDenied extends ClientNoteFailure {
   bool get stopsQueue => true;
 }
 
+/// R12 — a retry found the note deleted elsewhere; nothing is sent and the
+/// job is discarded (a domain type, not UI).
+final class ClientNoteGone extends ClientNoteFailure {
+  const ClientNoteGone();
+
+  @override
+  bool get stopsQueue => true;
+}
+
 /// A photo the server refused (400 / 413 / unsupported).
 final class ClientNoteFileRejected extends ClientNoteFailure {
   const ClientNoteFileRejected();
