@@ -1,0 +1,138 @@
+name: iOS build
+
+# Phase 628. Compile-only iOS proof on a GitHub-hosted Apple Silicon runner (no signing, no
+# secrets). Separate from pr-validate.yml on purpose: the Android PR critical path and the
+# `ci-gate` required check are untouched; this workflow only reports and is never required.
+#
+# Triggers: workflow_dispatch (only works once this file is on the default branch; until then
+# the PR run is the proof, the file is inside its own path filter), nightly 02:40 UTC, and
+# path-filtered PRs. GitHub runs `schedule:` from the DEFAULT branch, so the scheduled run
+# checks out `dev` explicitly.
+#
+# Cost guard (D7): a scheduled run first runs a ~20 s ubuntu job; the macOS job starts only
+# when `dev` had a commit in the last 24 h. Idle nights never allocate a Mac.
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '40 2 * * *'
+  pull_request:
+    branches: [dev, main]
+    paths:
+      - 'ios/**'
+      - 'pubspec.yaml'
+      - 'pubspec.lock'
+      - 'lib/core/push/**'
+      - 'lib/core/app_version/**'
+      - 'config/env/**'
+      - 'scripts/ios/**'
+      - '.github/workflows/ios-build.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    name: Recent commits (nightly guard)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.recent.outputs.run }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4
+        with:
+          ref: ${{ github.event_name == 'schedule' && 'dev' || '' }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Any commit in the last 24 h?
+        id: recent
+        run: |
+          if [ "$GITHUB_EVENT_NAME" != "schedule" ]; then
+            echo "run=true" >>"$GITHUB_OUTPUT"; exit 0
+          fi
+          n="$(git log --since=24.hours --oneline | wc -l)"
+          echo "commits in last 24h on dev: $n"
+          if [ "$n" -gt 0 ]; then echo "run=true" >>"$GITHUB_OUTPUT"; else echo "run=false" >>"$GITHUB_OUTPUT"; fi
+
+  ios-build:
+    name: flutter build ios --no-codesign
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4
+        with:
+          ref: ${{ github.event_name == 'schedule' && 'dev' || '' }}
+          persist-credentials: false
+
+      # D3: the exact Xcode version on the image is not verifiable offline, so select the
+      # newest stable /Applications/Xcode_*.app and print it. Phase 651 installs the same
+      # version on the Mac on day 1; keep them in step.
+      - name: Select Xcode
+        run: |
+          app="$(printf '%s\n' /Applications/Xcode_[0-9]*.app | grep -viE 'beta|_rc|release_candidate' | sort -V | tail -1)"
+          test -n "$app"
+          echo "Selecting $app"
+          sudo xcode-select -s "$app/Contents/Developer"
+          xcodebuild -version
+
+      - name: Flutter setup (pub get + build_runner)
+        uses: ./.github/actions/flutter-setup
+
+      - name: Gen l10n
+        run: flutter gen-l10n
+
+      # Temporary bridge: pubspec.yaml `default-flavor: staging` (phase 408, Android) makes a bare
+      # `flutter build ios` implicitly use flavor `staging`, but iOS has only the `Runner` scheme
+      # until phase 630 adds `staging`/`prod`. Edits the runner's working copy only (never
+      # committed). Phase 630 deletes this step and switches the build to `--flavor staging`.
+      # Fails loudly if the line is gone so the bridge cannot silently rot.
+      - name: Drop default-flavor until iOS schemes exist (phase 630)
+        run: |
+          grep -q '^[[:space:]]*default-flavor: staging' pubspec.yaml || { echo "::error::default-flavor line not found in pubspec.yaml - update or delete this step"; exit 1; }
+          sed -i.bak '/^[[:space:]]*default-flavor: staging/d' pubspec.yaml
+          rm -f pubspec.yaml.bak
+          if grep -q 'default-flavor' pubspec.yaml; then echo "::error::default-flavor still present"; exit 1; fi
+
+      - name: Build iOS (no codesign)
+        run: flutter build ios --no-codesign --release
+
+      - name: xcodebuild -list
+        run: xcodebuild -list -workspace ios/Runner.xcworkspace
+
+      - name: plutil lint
+        run: |
+          n=0
+          while IFS= read -r -d '' f; do
+            plutil -lint "$f"; n=$((n+1))
+          done < <(find ios \( -path ios/Pods -o -path '*/Pods/*' -o -path '*/build/*' \) -prune -o \
+                   \( -name '*.plist' -o -name '*.entitlements' -o -name '*.xcprivacy' \) -type f -print0)
+          echo "linted $n files"
+
+      - name: Collect Pods privacy manifest list
+        if: always()
+        run: |
+          mkdir -p ios-artifacts
+          cp ios/Podfile ios-artifacts/Podfile
+          if [ -f ios/Podfile.lock ]; then
+            cp ios/Podfile.lock ios-artifacts/Podfile.lock
+          else
+            echo "Podfile.lock is missing: pod install did not complete in this run." > ios-artifacts/README.txt
+          fi
+          find ios/Pods -name PrivacyInfo.xcprivacy 2>/dev/null | sort > ios-artifacts/pods-privacy-manifests.txt || true
+
+      - name: Upload Podfile artifacts
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        with:
+          name: ios-podfile
+          path: ios-artifacts/
+          retention-days: 7
+          if-no-files-found: error
