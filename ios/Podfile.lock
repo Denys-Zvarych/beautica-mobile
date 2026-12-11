@@ -276,7 +276,7 @@ SPEC CHECKSUMS:
   CocoaAsyncSocket: 065fd1e645c7abab64f7a6a2007a48038fdc6a99
   DKImagePickerController: 946cec48c7873164274ecc4624d19e3da4c1ef3c
   DKPhotoGallery: b3834fecb755ee09a593d7c9e389d8b5d6deed60
-  file_picker: b159e0c068aef54932bb15dc9fd1571818edaf49
+  file_picker: 41ba05caf092cb827be6191f8e92f490260cf84f
   Firebase: 7ca191e43724142f79fae653547b3382c45413cc
   firebase_app_check: 96a7412f26a8743d70f633772dcb7fd205d56a0c
   firebase_core: 7ed66bd750bf2b7a29268b21d63eec7bc6799ee8
@@ -315,6 +315,6 @@ SPEC CHECKSUMS:
   TOCropViewController: a916930c465b5d9445a74d95e0c0da931771b4df
   url_launcher_ios: bb13df5870e8c4234ca12609d04010a21be43dfa
 
-PODFILE CHECKSUM: b7a73add5172777f905261c711c1aa53d00d0e27
+PODFILE CHECKSUM: f997e0f82047665aefe57e10457204e31bcd1c92
 
 COCOAPODS: 1.17.0
