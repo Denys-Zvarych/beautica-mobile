@@ -1,0 +1,6 @@
+#include? "Pods/Target Support Files/Pods-Runner/Pods-Runner.profile-staging.xcconfig"
+#include "Generated.xcconfig"
+#include "Flavor-staging.xcconfig"
+#include? "Team.xcconfig"
+APS_ENVIRONMENT = production
+APP_ATTEST_ENVIRONMENT = production

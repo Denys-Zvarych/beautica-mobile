@@ -60,11 +60,16 @@ jobs:
           if [ "$n" -gt 0 ]; then echo "run=true" >>"$GITHUB_OUTPUT"; else echo "run=false" >>"$GITHUB_OUTPUT"; fi
 
   ios-build:
-    name: flutter build ios --no-codesign
+    name: flutter build ios --no-codesign (${{ matrix.flavor }})
     needs: changes
     if: needs.changes.outputs.run == 'true'
     runs-on: macos-15
     timeout-minutes: 45
+    # Phase 630 (D8): both flavors, mirroring Android phase 408. Each leg builds its own flavor.
+    strategy:
+      fail-fast: false
+      matrix:
+        flavor: [staging, prod]
     steps:
       - name: Checkout
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4
@@ -89,20 +94,29 @@ jobs:
       - name: Gen l10n
         run: flutter gen-l10n
 
-      # Temporary bridge: pubspec.yaml `default-flavor: staging` (phase 408, Android) makes a bare
-      # `flutter build ios` implicitly use flavor `staging`, but iOS has only the `Runner` scheme
-      # until phase 630 adds `staging`/`prod`. Edits the runner's working copy only (never
-      # committed). Phase 630 deletes this step and switches the build to `--flavor staging`.
-      # Fails loudly if the line is gone so the bridge cannot silently rot.
-      - name: Drop default-flavor until iOS schemes exist (phase 630)
-        run: |
-          grep -q '^[[:space:]]*default-flavor: staging' pubspec.yaml || { echo "::error::default-flavor line not found in pubspec.yaml - update or delete this step"; exit 1; }
-          sed -i.bak '/^[[:space:]]*default-flavor: staging/d' pubspec.yaml
-          rm -f pubspec.yaml.bak
-          if grep -q 'default-flavor' pubspec.yaml; then echo "::error::default-flavor still present"; exit 1; fi
+      # D14: cache only the CocoaPods download cache, never ios/Pods.
+      - name: Cache CocoaPods
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684  # v4.2.3
+        with:
+          path: ~/Library/Caches/CocoaPods
+          key: cocoapods-${{ runner.os }}-${{ hashFiles('ios/Podfile.lock') }}
+          restore-keys: cocoapods-${{ runner.os }}-
 
       - name: Build iOS (no codesign)
-        run: flutter build ios --no-codesign --release
+        run: flutter build ios --no-codesign --release --flavor ${{ matrix.flavor }} --dart-define-from-file=config/env/${{ matrix.flavor }}.json
+
+      # D9: pod install has run by now; the per-flavor Pods xcconfig must exist (lowercased
+      # CocoaPods config name, see the Podfile config map).
+      - name: Assert Pods xcconfig per flavor
+        env:
+          FLAVOR: ${{ matrix.flavor }}
+        run: |
+          f="ios/Pods/Target Support Files/Pods-Runner/Pods-Runner.release-${FLAVOR}.xcconfig"
+          if [ ! -f "$f" ]; then
+            echo "::error::missing $f"
+            ls "ios/Pods/Target Support Files/Pods-Runner/" || true
+            exit 1
+          fi
 
       - name: Podfile.lock drift check
         run: |
@@ -111,12 +125,34 @@ jobs:
             exit 1
           fi
           if ! git diff --exit-code -I '^COCOAPODS: ' ios/Podfile.lock; then
-            echo "::error file=ios/Podfile.lock::Podfile.lock is out of date. Regenerate it from the ios-podfile artifact of a same-repo run (dev workflow_dispatch or scheduled; never a fork PR), review the diff (trunk sources only, no :git/:path/:http pods) and commit it."
+            echo "::error file=ios/Podfile.lock::Podfile.lock is out of date. Regenerate it from the ios-podfile-staging artifact of a same-repo run (dev workflow_dispatch or scheduled; never a fork PR), review the diff (trunk sources only, no :git/:path/:http pods) and commit it."
             exit 1
           fi
 
-      - name: xcodebuild -list
-        run: xcodebuild -list -workspace ios/Runner.xcworkspace
+      - name: xcodebuild -list (both flavor schemes must exist)
+        run: |
+          out="$(xcodebuild -list -workspace ios/Runner.xcworkspace)"
+          echo "$out"
+          for scheme in staging prod; do
+            printf '%s\n' "$out" | grep -qE "^[[:space:]]+$scheme$" || { echo "::error::scheme '$scheme' missing from xcodebuild -list"; exit 1; }
+          done
+
+      - name: Assert bundle id per flavor
+        env:
+          FLAVOR: ${{ matrix.flavor }}
+        run: |
+          case "$FLAVOR" in
+            prod) expected="com.beautica.app" ;;
+            staging) expected="com.beautica.app.staging" ;;
+            *) echo "::error::unknown flavor $FLAVOR"; exit 1 ;;
+          esac
+          actual="$(xcodebuild -showBuildSettings -workspace ios/Runner.xcworkspace -scheme "$FLAVOR" -configuration "Release-$FLAVOR" 2>/dev/null \
+            | awk -F' = ' '$1 ~ /^[[:space:]]*PRODUCT_BUNDLE_IDENTIFIER$/ {print $2; exit}')"
+          echo "PRODUCT_BUNDLE_IDENTIFIER($FLAVOR) = '$actual' (expected '$expected')"
+          if [ "$actual" != "$expected" ]; then
+            echo "::error::bundle id mismatch for $FLAVOR: got '$actual', expected '$expected'"
+            exit 1
+          fi
 
       - name: plutil lint
         run: |
@@ -143,7 +179,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         with:
-          name: ios-podfile
+          name: ios-podfile-${{ matrix.flavor }}
           path: ios-artifacts/
           retention-days: 7
           if-no-files-found: error
