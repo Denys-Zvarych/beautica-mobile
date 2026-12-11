@@ -89,6 +89,18 @@ jobs:
       - name: Gen l10n
         run: flutter gen-l10n
 
+      # Temporary bridge: pubspec.yaml `default-flavor: staging` (phase 408, Android) makes a bare
+      # `flutter build ios` implicitly use flavor `staging`, but iOS has only the `Runner` scheme
+      # until phase 630 adds `staging`/`prod`. Edits the runner's working copy only (never
+      # committed). Phase 630 deletes this step and switches the build to `--flavor staging`.
+      # Fails loudly if the line is gone so the bridge cannot silently rot.
+      - name: Drop default-flavor until iOS schemes exist (phase 630)
+        run: |
+          grep -q '^[[:space:]]*default-flavor: staging' pubspec.yaml || { echo "::error::default-flavor line not found in pubspec.yaml - update or delete this step"; exit 1; }
+          sed -i.bak '/^[[:space:]]*default-flavor: staging/d' pubspec.yaml
+          rm -f pubspec.yaml.bak
+          if grep -q 'default-flavor' pubspec.yaml; then echo "::error::default-flavor still present"; exit 1; fi
+
       - name: Build iOS (no codesign)
         run: flutter build ios --no-codesign --release
 
