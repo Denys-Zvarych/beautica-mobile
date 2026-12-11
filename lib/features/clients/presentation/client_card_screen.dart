@@ -49,6 +49,7 @@ import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_symbols_icons/symbols.dart';
 
 import 'package:beautica_mobile/core/errors/failures.dart';
 import 'package:beautica_mobile/core/navigation/single_flight.dart';
@@ -65,6 +66,8 @@ import 'package:beautica_mobile/features/booking/domain/booking.dart';
 import 'package:beautica_mobile/features/booking/domain/booking_display_x.dart';
 import 'package:beautica_mobile/features/booking/presentation/widgets/booking_status_badge.dart';
 import 'package:beautica_mobile/features/booking/presentation/widgets/my_bookings_states.dart';
+import 'package:beautica_mobile/features/client_notes/application/client_note_providers.dart';
+import 'package:beautica_mobile/features/client_notes/presentation/client_note_navigation.dart';
 import 'package:beautica_mobile/features/clients/application/client_card_controller.dart';
 import 'package:beautica_mobile/features/clients/application/client_list_removal.dart';
 import 'package:beautica_mobile/features/clients/application/client_visits_controller.dart';
@@ -78,10 +81,9 @@ import 'package:beautica_mobile/features/clients/presentation/client_photo_repor
 import 'package:beautica_mobile/features/clients/presentation/widgets/blocked_tag.dart';
 import 'package:beautica_mobile/features/clients/presentation/widgets/client_avatar.dart';
 import 'package:beautica_mobile/features/clients/presentation/widgets/client_removed_snack.dart';
+import 'package:beautica_mobile/features/clients/presentation/widgets/master_chips.dart';
 import 'package:beautica_mobile/features/clients/presentation/widgets/phone_link.dart';
 import 'package:beautica_mobile/features/clients/presentation/widgets/rating_readout.dart';
-import 'package:beautica_mobile/features/favorites/presentation/widgets/favorites_filter.dart'
-    show FavoriteCategoryChip;
 import 'package:beautica_mobile/features/master/presentation/widgets/profile_scaffold.dart';
 import 'package:beautica_mobile/features/moderation/application/my_reported_targets_notifier.dart';
 import 'package:beautica_mobile/features/moderation/domain/content_report.dart';
@@ -135,6 +137,7 @@ class ClientCardScreen extends ConsumerStatefulWidget {
   /// The top bar's «⋯» — report / block / unblock (R3), the same flow as the
   /// provider «Деталі запису» client strip.
   static const Key moreKey = Key('client-card-more');
+  static const Key notesKey = Key('client-card-notes');
   static const Key bookKey = Key('client-card-book');
   static const Key nameKey = Key('client-card-name');
   static const Key phoneChipKey = Key('phone-link');
@@ -150,10 +153,9 @@ class ClientCardScreen extends ConsumerStatefulWidget {
   static Key visitKey(String visitKey) => Key('client-visit-$visitKey');
 
   /// CLI-73 — the master chip row and its chips.
-  static const Key masterChipsKey = Key('client-master-chips');
-  static const Key masterChipAllKey = Key('client-master-chip-all');
-  static Key masterChipKey(String masterId) =>
-      Key('client-master-chip-$masterId');
+  static const Key masterChipsKey = MasterChips.rowKey;
+  static const Key masterChipAllKey = MasterChips.allKey;
+  static Key masterChipKey(String masterId) => MasterChips.chipKey(masterId);
 
   @override
   ConsumerState<ClientCardScreen> createState() => _ClientCardScreenState();
@@ -333,6 +335,42 @@ class _ClientCardScreenState extends ConsumerState<ClientCardScreen> {
       _ => null,
     },
   };
+
+  /// M623 / CLI-117 / M625 — «Нотатки про клієнта» left of «⋯» for every
+  /// provider role; a non-provider keeps the bare «⋯». Navigation only
+  /// (CLI-108).
+  Widget _trailing({
+    required UserRole? role,
+    required AppLocalizations l10n,
+    required Widget more,
+  }) {
+    if (!canUseClientNotes(role)) return more;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        Tooltip(
+          message: l10n.clientNotesTitle,
+          excludeFromSemantics: true,
+          child: NeumorphicIconButton(
+            key: ClientCardScreen.notesKey,
+            icon: Symbols.clinical_notes_rounded,
+            semanticLabel: l10n.clientNotesTitle,
+            onTap: () => openClientNotes(
+              context,
+              widget.client,
+              // M625 (D1) — owner / admin open the salon-wide page.
+              salonId: switch (widget.scope) {
+                SalonClientListScope(:final String salonId) => salonId,
+                _ => null,
+              },
+            ),
+          ),
+        ),
+        const SizedBox(width: VelvetSpacing.sm + 4),
+        more,
+      ],
+    );
+  }
 
   /// Whether the «⋯» has anything to offer [role] before the anchor read.
   /// Since M544 every provider role may remove the client from the list
@@ -568,7 +606,7 @@ class _ClientCardScreenState extends ConsumerState<ClientCardScreen> {
               child: ValueListenableBuilder<String?>(
                 valueListenable: _filterMasterId,
                 builder: (BuildContext context, String? selected, Widget? _) =>
-                    _MasterChips(
+                    MasterChips(
                       masters: c.servedByMasters,
                       selectedId: selected,
                       onSelect: _selectMaster,
@@ -598,15 +636,20 @@ class _ClientCardScreenState extends ConsumerState<ClientCardScreen> {
         backKey: ClientCardScreen.backKey,
         backSemanticLabel: l10n.registerBackStep,
         trailing: card.hasValue && _showMore(role)
-            ? _MoreButton(
-                client: widget.client,
-                filterMasterId: _filterMasterId,
-                visitsFor: (String? masterId) => clientVisitsControllerProvider(
-                  _visitsScopeFor(masterId),
-                  widget.client,
+            ? _trailing(
+                role: role,
+                l10n: l10n,
+                more: _MoreButton(
+                  client: widget.client,
+                  filterMasterId: _filterMasterId,
+                  visitsFor: (String? masterId) =>
+                      clientVisitsControllerProvider(
+                        _visitsScopeFor(masterId),
+                        widget.client,
+                      ),
+                  semanticLabel: l10n.clientMoreActions,
+                  onTap: () => _onMore(role),
                 ),
-                semanticLabel: l10n.clientMoreActions,
-                onTap: () => _onMore(role),
               )
             : null,
         onRefresh: _refresh,
@@ -772,68 +815,6 @@ class _CardHeader extends StatelessWidget {
         ],
         const SizedBox(height: 22),
       ],
-    );
-  }
-}
-
-/// CLI-73 — «Усі майстри» + one chip per served master, one horizontal row.
-/// Reuses the app's filter chip ([FavoriteCategoryChip]: raised at rest,
-/// pressed in when selected).
-class _MasterChips extends StatelessWidget {
-  const _MasterChips({
-    required this.masters,
-    required this.selectedId,
-    required this.onSelect,
-  });
-
-  final List<ClientServedMaster> masters;
-  final String? selectedId;
-  final ValueChanged<String?> onSelect;
-
-  @override
-  Widget build(BuildContext context) {
-    final AppLocalizations l10n = AppLocalizations.of(context);
-    // The row scrolls sideways, so a chip gets unbounded width and its
-    // one-line label would never ellipsise: cap each master chip at the row's
-    // own width. Normal names sit far below the cap and lay out as before.
-    return LayoutBuilder(
-      builder: (BuildContext context, BoxConstraints constraints) =>
-          _row(l10n, constraints.maxWidth),
-    );
-  }
-
-  Widget _row(AppLocalizations l10n, double maxChipWidth) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: VelvetSpacing.sm),
-      child: SingleChildScrollView(
-        key: ClientCardScreen.masterChipsKey,
-        scrollDirection: Axis.horizontal,
-        // The raised chips' shadows must not be cut at the row's edges.
-        clipBehavior: Clip.none,
-        padding: const EdgeInsets.symmetric(vertical: VelvetSpacing.xs),
-        child: Row(
-          children: <Widget>[
-            FavoriteCategoryChip(
-              key: ClientCardScreen.masterChipAllKey,
-              label: l10n.clientMastersFilterAll,
-              selected: selectedId == null,
-              onTap: () => onSelect(null),
-            ),
-            for (final ClientServedMaster m in masters) ...<Widget>[
-              const SizedBox(width: VelvetSpacing.sm),
-              ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: maxChipWidth),
-                child: FavoriteCategoryChip(
-                  key: ClientCardScreen.masterChipKey(m.masterId),
-                  label: m.name,
-                  selected: selectedId == m.masterId,
-                  onTap: () => onSelect(m.masterId),
-                ),
-              ),
-            ],
-          ],
-        ),
-      ),
     );
   }
 }

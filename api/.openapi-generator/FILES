@@ -15,6 +15,9 @@ doc/ApiResponseBookingLinkResponse.md
 doc/ApiResponseBookingLinksResponse.md
 doc/ApiResponseCategoryRequestResponse.md
 doc/ApiResponseClientCardResponse.md
+doc/ApiResponseClientNoteBlockResponse.md
+doc/ApiResponseClientNoteResponse.md
+doc/ApiResponseClientNotesListResponse.md
 doc/ApiResponseClientReviewResponse.md
 doc/ApiResponseContactSupportResponse.md
 doc/ApiResponseEffectiveDayResponse.md
@@ -138,6 +141,13 @@ doc/ClientCardResponse.md
 doc/ClientControllerApi.md
 doc/ClientListItemResponse.md
 doc/ClientListRemovalRequest.md
+doc/ClientNoteAuthorResponse.md
+doc/ClientNoteBlockResponse.md
+doc/ClientNotePhotoResponse.md
+doc/ClientNoteResponse.md
+doc/ClientNoteTextRequest.md
+doc/ClientNotesApi.md
+doc/ClientNotesListResponse.md
 doc/ClientOwnRatingResponse.md
 doc/ClientReviewCommentResponse.md
 doc/ClientReviewControllerApi.md
@@ -356,6 +366,7 @@ lib/src/api/booking_controller_api.dart
 lib/src/api/booking_links_api.dart
 lib/src/api/category_request_controller_api.dart
 lib/src/api/client_controller_api.dart
+lib/src/api/client_notes_api.dart
 lib/src/api/client_review_controller_api.dart
 lib/src/api/dashboard_controller_api.dart
 lib/src/api/device_controller_api.dart
@@ -409,6 +420,9 @@ lib/src/model/api_response_booking_link_response.dart
 lib/src/model/api_response_booking_links_response.dart
 lib/src/model/api_response_category_request_response.dart
 lib/src/model/api_response_client_card_response.dart
+lib/src/model/api_response_client_note_block_response.dart
+lib/src/model/api_response_client_note_response.dart
+lib/src/model/api_response_client_notes_list_response.dart
 lib/src/model/api_response_client_review_response.dart
 lib/src/model/api_response_contact_support_response.dart
 lib/src/model/api_response_effective_day_response.dart
@@ -524,6 +538,12 @@ lib/src/model/client_authored_review_response.dart
 lib/src/model/client_card_response.dart
 lib/src/model/client_list_item_response.dart
 lib/src/model/client_list_removal_request.dart
+lib/src/model/client_note_author_response.dart
+lib/src/model/client_note_block_response.dart
+lib/src/model/client_note_photo_response.dart
+lib/src/model/client_note_response.dart
+lib/src/model/client_note_text_request.dart
+lib/src/model/client_notes_list_response.dart
 lib/src/model/client_own_rating_response.dart
 lib/src/model/client_review_comment_response.dart
 lib/src/model/client_review_response.dart

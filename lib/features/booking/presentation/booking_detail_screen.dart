@@ -65,6 +65,9 @@
 
 import 'dart:async';
 
+import 'package:beautica_mobile/features/client_notes/application/client_note_providers.dart';
+import 'package:beautica_mobile/features/client_notes/domain/client_note.dart';
+import 'package:beautica_mobile/features/client_notes/presentation/widgets/client_notes_section.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -88,6 +91,8 @@ import 'package:beautica_mobile/shared/time/kyiv_day.dart';
 
 import '../../auth/domain/user_role.dart';
 import '../../auth/presentation/auth_notifier.dart';
+import '../../master/domain/master.dart';
+import '../../master/presentation/master_profile_notifier.dart';
 import '../application/booking_calendar_invalidation.dart';
 import '../application/booking_detail_notifier.dart';
 import '../application/booking_reschedule_in_flight_notifier.dart';
@@ -602,6 +607,16 @@ class _BookingDetailScreenState extends ConsumerState<BookingDetailScreen> {
   String? _clientCardBaseFor(Booking booking) =>
       widget.clientCardBase?.call(widget.salonId ?? booking.salonId);
 
+  /// M625 (R-F2) — does the signed-in owner's own master row equal
+  /// [bookingMasterId]? Called from `build` only for an owner-typed booking
+  /// viewed by a salon owner. Null (unresolved) counts as a match.
+  bool _ownMasterIdMatches(String bookingMasterId) {
+    final String? ownMasterId = ref.watch(
+      masterProfileProvider.select((AsyncValue<Master> a) => a.value?.id),
+    );
+    return ownMasterId == null || ownMasterId == bookingMasterId;
+  }
+
   @override
   Widget build(BuildContext context) {
     final AsyncValue<Booking> async = ref.watch(
@@ -641,6 +656,17 @@ class _BookingDetailScreenState extends ConsumerState<BookingDetailScreen> {
       bookingTransitionsEnabledProvider,
     );
 
+    // M623 (D4/D5) — the client-note block exists only for an independent
+    // master with something to show: no other role triggers a request, and
+    // with no block there is NO recap entry (no scaffold gap).
+    final bool showClientNotes =
+        canUseClientNotes(role) &&
+        ref.watch(
+          clientNoteBlockProvider(widget.bookingId).select(
+            (AsyncValue<ClientNoteBlock> v) => v.value?.visible ?? false,
+          ),
+        );
+
     return async.when(
       loading: () => const _DetailLoading(),
       error: (Object e, StackTrace _) {
@@ -662,14 +688,31 @@ class _BookingDetailScreenState extends ConsumerState<BookingDetailScreen> {
         );
       },
       data: (Booking booking) {
+        // M625 (R-F2) — the viewer IS the performing master: a salon owner
+        // on his own owner-typed row. `GET /masters/me` is read ONLY in that
+        // one case (an admin 403s on it; every other booking needs no read).
+        // Unresolved id: treated as his own, so the strip never flashes.
+        final bool viewerIsPerformingMaster =
+            role == UserRole.salonOwner &&
+            booking.performedByOwner &&
+            _ownMasterIdMatches(booking.masterId);
         return _DetailBody(
           booking: booking,
           viewer: viewer,
-          // A salon owner/admin ALWAYS sees the performing-master card on a
-          // salon booking — including one the owner performs themselves
-          // (product decision; no own-master comparison, no `/masters/me`).
+          showClientNotes: showClientNotes,
+          showSalonNotes: salonViewer,
+          viewerIsPerformingMaster: viewerIsPerformingMaster,
+          // A salon owner/admin sees the performing-master card on a salon
+          // booking — EXCEPT when the VIEWER is the performing master (M625
+          // R-F2 / CLI-122, design states 3, 5): the owner on his own row. An
+          // admin viewing the owner's booking still sees it. While the
+          // owner's own master id is unresolved the owner-typed row is
+          // treated as his own (no flash of the strip).
           showPerformingMaster:
-              salonViewer && booking.atSalon && booking.masterId.isNotEmpty,
+              salonViewer &&
+              booking.atSalon &&
+              booking.masterId.isNotEmpty &&
+              !viewerIsPerformingMaster,
           // Phase 390 — the same owner/admin read also hides the client's
           // review: they read it in the salon «Відгуки» tab instead.
           hideClientReview: hideClientReview,
@@ -703,6 +746,9 @@ class _DetailBody extends StatelessWidget {
   const _DetailBody({
     required this.booking,
     required this.viewer,
+    required this.showClientNotes,
+    required this.showSalonNotes,
+    required this.viewerIsPerformingMaster,
     required this.showPerformingMaster,
     required this.hideClientReview,
     required this.transitionsEnabled,
@@ -721,6 +767,17 @@ class _DetailBody extends StatelessWidget {
 
   final Booking booking;
   final BookingViewerRole viewer;
+
+  /// M623: the client-note block has something to render (independent
+  /// master only).
+  final bool showClientNotes;
+
+  /// M625 — the viewer is a salon owner / admin (author rows, salon list).
+  final bool showSalonNotes;
+
+  /// M625 (R-F2) — the VIEWER is the performing master (owner on his own
+  /// row); shared by the performing-master strip and the notes author rows.
+  final bool viewerIsPerformingMaster;
 
   /// Salon owner/admin viewing a salon booking performed by SOMEONE ELSE —
   /// adds the performing-master strip under the client strip.
@@ -901,6 +958,22 @@ class _DetailBody extends StatelessWidget {
         // section; this is a framing fix, NOT a visibility one.
         if (BookingNotes.has(booking, l10n, viewer: viewer))
           BookingNotes(booking: booking, viewer: viewer),
+
+        // ── M623 (D5, CLI-112) — the client-note block: after the booking
+        //    notes, before the client review. Independent master only: the
+        //    section renders nothing, and its provider makes no request, for
+        //    any other role (D4). Always the provider's own surface.
+        if (showClientNotes)
+          ClientNotesSection(
+            bookingId: booking.id,
+            client: clientRefOfBooking(booking),
+            // M625 (D1, D3) — owner / admin read a salon master's notes: the
+            // author row, and the salon-wide list behind «Усі нотатки». The
+            // owner on his OWN visit (owner-as-master) is a master here: no
+            // author row (design states 3, 5).
+            showAuthor: showSalonNotes && !viewerIsPerformingMaster,
+            salonId: showSalonNotes ? booking.salonId : null,
+          ),
 
         // ── Phase 334 — «Відгук клієнта»: the review the CLIENT left about
         //    the master, read-only.

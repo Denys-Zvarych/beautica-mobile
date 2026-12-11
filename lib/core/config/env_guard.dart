@@ -49,6 +49,24 @@ const Map<String, Set<String>> kEnvMediaHosts = <String, Set<String>>{
   'prod': <String>{'media.beautica.app'},
 };
 
+/// M623 (D6) — the EXACT client-note bucket host per env (the Cloudflare R2 S3
+/// endpoint of the account; staging and prod share the account but not the
+/// jurisdiction: the staging bucket is non-EU, prod is EU). A non-empty
+/// `BEAUTICA_NOTE_MEDIA_ORIGIN` must equal it in release / profile builds and
+/// for the prod flavor in every mode; empty stays fail-closed and passes.
+const Map<String, Set<String>> kEnvNoteMediaHosts = <String, Set<String>>{
+  'staging': <String>{
+    '70cea10b7e343c304306e7265c2dad96.r2.cloudflarestorage.com',
+  },
+  'prod': <String>{
+    '70cea10b7e343c304306e7265c2dad96.eu.r2.cloudflarestorage.com',
+  },
+};
+
+/// M623 (D6) — the only host family a client-note bucket may be on (the R2 S3
+/// endpoint the backend presigns on).
+const String kNoteMediaHostSuffix = '.r2.cloudflarestorage.com';
+
 /// Outcome of [checkEnvConsistency].
 @immutable
 final class EnvCheckResult {
@@ -71,6 +89,7 @@ EnvCheckResult checkEnvConsistency({
   required String baseUrl,
   required EnvBuildMode mode,
   Set<String> mediaHosts = const <String>{},
+  Set<String> noteMediaHosts = const <String>{},
   String appCheckDebugToken = '',
 }) {
   final List<String> errors = <String>[];
@@ -83,6 +102,28 @@ EnvCheckResult checkEnvConsistency({
     errors.add(
       'APP_CHECK_DEBUG_TOKEN is set in a ${mode.name} build — debug builds only',
     );
+  }
+  // M623 (D6) — the private client-note bucket host(s): the R2 S3 endpoint
+  // only. Release / profile (and the prod flavor in every mode) refuse any
+  // other host; an empty set is fail-closed (no note photo is fetched).
+  if (strict || flavor == 'prod') {
+    final Set<String>? pinned = kEnvNoteMediaHosts[flavor];
+    final List<String> offNote =
+        noteMediaHosts
+            .where(
+              (String h) =>
+                  !h.endsWith(kNoteMediaHostSuffix) ||
+                  (pinned != null && !pinned.contains(h)),
+            )
+            .toList()
+          ..sort();
+    if (offNote.isNotEmpty) {
+      errors.add(
+        'BEAUTICA_NOTE_MEDIA_ORIGIN host(s) ${offNote.join(', ')} are not the pinned '
+        '*$kNoteMediaHostSuffix host for this env',
+      );
+      if (flavor == 'prod') fatal = true;
+    }
   }
   final String host = Uri.tryParse(baseUrl)?.host.toLowerCase() ?? '';
 
@@ -190,6 +231,7 @@ abstract final class EnvGuard {
         baseUrl: AppConfig.baseUrl,
         mode: mode,
         mediaHosts: MediaConfig.allowedHosts,
+        noteMediaHosts: MediaConfig.noteMediaHosts,
         appCheckDebugToken: kAppCheckDebugToken,
       ),
       mode,

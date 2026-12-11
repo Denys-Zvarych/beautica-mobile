@@ -162,6 +162,11 @@ extension BookingDisplayX on Booking {
   /// see `booking_notes.dart`.
   bool get atSalon => salonName != null;
 
+  /// M625 (D6) — the salon OWNER performs this booking himself (the
+  /// owner-as-master row): the wire `masterType` is `SALON_OWNER`. A salon
+  /// master / independent master carries their own value.
+  bool get performedByOwner => masterType == 'SALON_OWNER';
+
   /// The provider in the genitive, for a note heading: «Коментар **салону**»
   /// vs «Коментар **майстра**». The ONLY axis the provider's note heading
   /// varies on — it names who actually wrote the words, never the status.

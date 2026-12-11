@@ -416,7 +416,9 @@ void main() {
       // Scoped to the comment card (the Column holding the field + notes).
       final Finder commentCard = find
           .ancestor(
-            of: find.byKey(const Key('leave-client-feedback-comment')),
+            // M623: the field now lives in the shared `CountedTextField`'s own
+            // Column, so anchor on the anon notice's (card-level) Column.
+            of: find.byKey(const Key('leave-client-feedback-anon-notice')),
             matching: find.byType(Column),
           )
           .first;

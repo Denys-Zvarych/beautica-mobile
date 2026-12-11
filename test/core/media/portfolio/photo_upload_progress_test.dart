@@ -115,6 +115,39 @@ void main() {
     expect(state().result?.variant, VelvetSnackVariant.success);
   });
 
+  test('M626: a client-note batch (any key) overlapping a portfolio batch adds '
+      'up; a problem result wins', () {
+    notifier().begin(_a, 2);
+    notifier().begin('client-note-batch-1', 2);
+    notifier().begin('client-note-batch-2', 1);
+    expect(state().total, 5);
+    notifier().finish(
+      _a,
+      _summary(const PortfolioBatchResult(added: 2, total: 2)),
+    );
+    notifier().finish(
+      'client-note-batch-1',
+      _summary(const PortfolioBatchResult(failed: 1, added: 1, total: 2)),
+    );
+    expect(state().result, isNull, reason: 'one batch still runs');
+    notifier().finish(
+      'client-note-batch-2',
+      _summary(const PortfolioBatchResult(added: 1, total: 1)),
+    );
+    expect(state().result?.variant, VelvetSnackVariant.error);
+    expect(state().result?.text(_l10n), _l10n.portfolioPhotosAddFailed(1, 2));
+  });
+
+  test('M626: abortAll also stops a registration under a non-owner key', () {
+    final PortfolioUploadAborts aborts = container.read(
+      portfolioUploadAbortsProvider,
+    );
+    var stopped = 0;
+    aborts.register('client-note-photo-queue', () => stopped++);
+    aborts.abortAll();
+    expect(stopped, 1);
+  });
+
   test('worst outcome wins with ITS OWN text (failed 1 of 2)', () {
     notifier().begin(_a, 3);
     notifier().begin(_b, 2);

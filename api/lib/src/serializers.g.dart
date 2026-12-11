@@ -23,6 +23,9 @@ Serializers _$serializers = (Serializers().toBuilder()
       ..add(ApiResponseBookingLinksResponse.serializer)
       ..add(ApiResponseCategoryRequestResponse.serializer)
       ..add(ApiResponseClientCardResponse.serializer)
+      ..add(ApiResponseClientNoteBlockResponse.serializer)
+      ..add(ApiResponseClientNoteResponse.serializer)
+      ..add(ApiResponseClientNotesListResponse.serializer)
       ..add(ApiResponseClientReviewResponse.serializer)
       ..add(ApiResponseContactSupportResponse.serializer)
       ..add(ApiResponseEffectiveDayResponse.serializer)
@@ -157,6 +160,13 @@ Serializers _$serializers = (Serializers().toBuilder()
       ..add(ClientListItemResponse.serializer)
       ..add(ClientListItemResponseKindEnum.serializer)
       ..add(ClientListRemovalRequest.serializer)
+      ..add(ClientNoteAuthorResponse.serializer)
+      ..add(ClientNoteBlockResponse.serializer)
+      ..add(ClientNotePhotoResponse.serializer)
+      ..add(ClientNoteResponse.serializer)
+      ..add(ClientNoteTextRequest.serializer)
+      ..add(ClientNotesListResponse.serializer)
+      ..add(ClientNotesListResponseViewerRoleEnum.serializer)
       ..add(ClientOwnRatingResponse.serializer)
       ..add(ClientReviewCommentResponse.serializer)
       ..add(ClientReviewResponse.serializer)
@@ -462,6 +472,17 @@ Serializers _$serializers = (Serializers().toBuilder()
           const FullType(
               BuiltList, const [const FullType(ClientListItemResponse)]),
           () => ListBuilder<ClientListItemResponse>())
+      ..addBuilderFactory(
+          const FullType(
+              BuiltList, const [const FullType(ClientNotePhotoResponse)]),
+          () => ListBuilder<ClientNotePhotoResponse>())
+      ..addBuilderFactory(
+          const FullType(BuiltList, const [const FullType(ClientNoteResponse)]),
+          () => ListBuilder<ClientNoteResponse>())
+      ..addBuilderFactory(
+          const FullType(
+              BuiltList, const [const FullType(ClientNoteAuthorResponse)]),
+          () => ListBuilder<ClientNoteAuthorResponse>())
       ..addBuilderFactory(
           const FullType(
               BuiltList, const [const FullType(ClientOwnRatingResponse)]),
@@ -879,6 +900,18 @@ Serializers _$serializers = (Serializers().toBuilder()
           const FullType(
               BuiltList, const [const FullType(WorkingHoursResponse)]),
           () => ListBuilder<WorkingHoursResponse>())
+      ..addBuilderFactory(
+          const FullType(
+              BuiltMap, const [const FullType(String), const FullType(String)]),
+          () => MapBuilder<String, String>())
+      ..addBuilderFactory(
+          const FullType(
+              BuiltMap, const [const FullType(String), const FullType(String)]),
+          () => MapBuilder<String, String>())
+      ..addBuilderFactory(
+          const FullType(
+              BuiltMap, const [const FullType(String), const FullType(String)]),
+          () => MapBuilder<String, String>())
       ..addBuilderFactory(
           const FullType(
               BuiltMap, const [const FullType(String), const FullType(String)]),

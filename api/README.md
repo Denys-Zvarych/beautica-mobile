@@ -109,6 +109,15 @@ Class | Method | HTTP request | Description
 [*CategoryRequestControllerApi*](doc/CategoryRequestControllerApi.md) | [**submitRequest**](doc/CategoryRequestControllerApi.md#submitrequest) | **POST** /api/v1/service-categories/requests | 
 [*ClientControllerApi*](doc/ClientControllerApi.md) | [**getPassport**](doc/ClientControllerApi.md#getpassport) | **GET** /api/v1/clients/me/passport | 
 [*ClientControllerApi*](doc/ClientControllerApi.md) | [**getTimeline**](doc/ClientControllerApi.md#gettimeline) | **GET** /api/v1/clients/me/timeline | 
+[*ClientNotesApi*](doc/ClientNotesApi.md) | [**addClientNotePhoto**](doc/ClientNotesApi.md#addclientnotephoto) | **POST** /api/v1/bookings/{bookingId}/client-note/photos | Add one photo to the note of a booking (own booking only)
+[*ClientNotesApi*](doc/ClientNotesApi.md) | [**deleteClientNote**](doc/ClientNotesApi.md#deleteclientnote) | **DELETE** /api/v1/bookings/{bookingId}/client-note | Delete the note of a booking (own booking only)
+[*ClientNotesApi*](doc/ClientNotesApi.md) | [**deleteClientNotePhoto**](doc/ClientNotesApi.md#deleteclientnotephoto) | **DELETE** /api/v1/bookings/{bookingId}/client-note/photos/{photoId} | Remove one photo of the note of a booking
+[*ClientNotesApi*](doc/ClientNotesApi.md) | [**getClientNoteBlock**](doc/ClientNotesApi.md#getclientnoteblock) | **GET** /api/v1/bookings/{bookingId}/client-note | The note block of a booking (own booking only)
+[*ClientNotesApi*](doc/ClientNotesApi.md) | [**listClientNotesOfGuest**](doc/ClientNotesApi.md#listclientnotesofguest) | **GET** /api/v1/masters/me/clients/guests/{bookingId}/notes | The caller&#39;s notes about a guest client
+[*ClientNotesApi*](doc/ClientNotesApi.md) | [**listClientNotesOfUser**](doc/ClientNotesApi.md#listclientnotesofuser) | **GET** /api/v1/masters/me/clients/users/{userId}/notes | The caller&#39;s notes about a registered client
+[*ClientNotesApi*](doc/ClientNotesApi.md) | [**listSalonClientNotesOfGuest**](doc/ClientNotesApi.md#listsalonclientnotesofguest) | **GET** /api/v1/salons/{salonId}/clients/guests/{bookingId}/notes | The salon&#39;s readable notes about a guest client
+[*ClientNotesApi*](doc/ClientNotesApi.md) | [**listSalonClientNotesOfUser**](doc/ClientNotesApi.md#listsalonclientnotesofuser) | **GET** /api/v1/salons/{salonId}/clients/users/{userId}/notes | The salon&#39;s readable notes about a registered client
+[*ClientNotesApi*](doc/ClientNotesApi.md) | [**putClientNote**](doc/ClientNotesApi.md#putclientnote) | **PUT** /api/v1/bookings/{bookingId}/client-note | Set the note text of a booking (own booking only)
 [*ClientReviewControllerApi*](doc/ClientReviewControllerApi.md) | [**create**](doc/ClientReviewControllerApi.md#create) | **POST** /api/v1/client-reviews | 
 [*ClientReviewControllerApi*](doc/ClientReviewControllerApi.md) | [**deleteOwn**](doc/ClientReviewControllerApi.md#deleteown) | **DELETE** /api/v1/client-reviews/{reviewId} | 
 [*DashboardControllerApi*](doc/DashboardControllerApi.md) | [**getRevenueSummary**](doc/DashboardControllerApi.md#getrevenuesummary) | **GET** /api/v1/dashboard/revenue | 
@@ -159,11 +168,11 @@ Class | Method | HTTP request | Description
 [*MasterExtraHoursControllerApi*](doc/MasterExtraHoursControllerApi.md) | [**previewExtraHoursConflicts**](doc/MasterExtraHoursControllerApi.md#previewextrahoursconflicts) | **POST** /api/v1/masters/{masterId}/extra-hours/conflicts | 
 [*MasterExtraHoursControllerApi*](doc/MasterExtraHoursControllerApi.md) | [**replaceExtraHours**](doc/MasterExtraHoursControllerApi.md#replaceextrahours) | **PUT** /api/v1/masters/{masterId}/extra-hours/{date} | 
 [*MediaControllerApi*](doc/MediaControllerApi.md) | [**deleteAvatar**](doc/MediaControllerApi.md#deleteavatar) | **DELETE** /api/v1/media/avatar | 
-[*MediaControllerApi*](doc/MediaControllerApi.md) | [**deletePortfolioPhoto**](doc/MediaControllerApi.md#deleteportfoliophoto) | **DELETE** /api/v1/media/portfolio/{mediaId} | Remove a photo from the caller&#39;s own master portfolio (INDEPENDENT_MASTER only)
+[*MediaControllerApi*](doc/MediaControllerApi.md) | [**deletePortfolioPhoto**](doc/MediaControllerApi.md#deleteportfoliophoto) | **DELETE** /api/v1/media/portfolio/{mediaId} | Remove a photo from the caller&#39;s own master portfolio (INDEPENDENT_MASTER, SALON_MASTER or SALON_OWNER)
 [*MediaControllerApi*](doc/MediaControllerApi.md) | [**getMasterPortfolio**](doc/MediaControllerApi.md#getmasterportfolio) | **GET** /api/v1/masters/{masterId}/portfolio | 
 [*MediaControllerApi*](doc/MediaControllerApi.md) | [**getSalonPortfolio**](doc/MediaControllerApi.md#getsalonportfolio) | **GET** /api/v1/salons/{salonId}/portfolio | 
 [*MediaControllerApi*](doc/MediaControllerApi.md) | [**uploadAvatar**](doc/MediaControllerApi.md#uploadavatar) | **POST** /api/v1/media/avatar | 
-[*MediaControllerApi*](doc/MediaControllerApi.md) | [**uploadPortfolioPhoto**](doc/MediaControllerApi.md#uploadportfoliophoto) | **POST** /api/v1/media/portfolio | Add a photo to the caller&#39;s own master portfolio (INDEPENDENT_MASTER only)
+[*MediaControllerApi*](doc/MediaControllerApi.md) | [**uploadPortfolioPhoto**](doc/MediaControllerApi.md#uploadportfoliophoto) | **POST** /api/v1/media/portfolio | Add a photo to the caller&#39;s own master portfolio (INDEPENDENT_MASTER, SALON_MASTER or SALON_OWNER)
 [*NotificationsApi*](doc/NotificationsApi.md) | [**listFeed**](doc/NotificationsApi.md#listfeed) | **GET** /api/v1/notifications | The recipient&#39;s own notification feed, newest first
 [*NotificationsApi*](doc/NotificationsApi.md) | [**markAllRead**](doc/NotificationsApi.md#markallread) | **PATCH** /api/v1/notifications/read-all | Marks every still-unread item created at or before the given cutoff (default: now) read
 [*NotificationsApi*](doc/NotificationsApi.md) | [**markRead**](doc/NotificationsApi.md#markread) | **PATCH** /api/v1/notifications/{id}/read | Marks one item read — idempotent; 404 for a missing or foreign id (never 403)
@@ -286,6 +295,9 @@ Class | Method | HTTP request | Description
  - [ApiResponseBookingLinksResponse](doc/ApiResponseBookingLinksResponse.md)
  - [ApiResponseCategoryRequestResponse](doc/ApiResponseCategoryRequestResponse.md)
  - [ApiResponseClientCardResponse](doc/ApiResponseClientCardResponse.md)
+ - [ApiResponseClientNoteBlockResponse](doc/ApiResponseClientNoteBlockResponse.md)
+ - [ApiResponseClientNoteResponse](doc/ApiResponseClientNoteResponse.md)
+ - [ApiResponseClientNotesListResponse](doc/ApiResponseClientNotesListResponse.md)
  - [ApiResponseClientReviewResponse](doc/ApiResponseClientReviewResponse.md)
  - [ApiResponseContactSupportResponse](doc/ApiResponseContactSupportResponse.md)
  - [ApiResponseEffectiveDayResponse](doc/ApiResponseEffectiveDayResponse.md)
@@ -401,6 +413,12 @@ Class | Method | HTTP request | Description
  - [ClientCardResponse](doc/ClientCardResponse.md)
  - [ClientListItemResponse](doc/ClientListItemResponse.md)
  - [ClientListRemovalRequest](doc/ClientListRemovalRequest.md)
+ - [ClientNoteAuthorResponse](doc/ClientNoteAuthorResponse.md)
+ - [ClientNoteBlockResponse](doc/ClientNoteBlockResponse.md)
+ - [ClientNotePhotoResponse](doc/ClientNotePhotoResponse.md)
+ - [ClientNoteResponse](doc/ClientNoteResponse.md)
+ - [ClientNoteTextRequest](doc/ClientNoteTextRequest.md)
+ - [ClientNotesListResponse](doc/ClientNotesListResponse.md)
  - [ClientOwnRatingResponse](doc/ClientOwnRatingResponse.md)
  - [ClientReviewCommentResponse](doc/ClientReviewCommentResponse.md)
  - [ClientReviewResponse](doc/ClientReviewResponse.md)

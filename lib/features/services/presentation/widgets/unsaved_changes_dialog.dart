@@ -38,7 +38,11 @@ import 'package:flutter/material.dart';
 /// by tapping outside returns `null`, which callers MUST treat as "stay" — the
 /// edit is the thing at risk, so anything short of an explicit choice keeps it.
 class UnsavedChangesDialog extends StatelessWidget {
-  const UnsavedChangesDialog({super.key});
+  /// [body] (M623, additive): the content text. `null` keeps the service
+  /// form's text, so every existing caller renders exactly as before.
+  const UnsavedChangesDialog({super.key, this.body});
+
+  final String? body;
 
   @override
   Widget build(BuildContext context) {
@@ -50,7 +54,7 @@ class UnsavedChangesDialog extends StatelessWidget {
       // header. The tester is told to expect «Незбережені зміни» and that is
       // exactly what both surfaces now say.
       title: Text(l10n.serviceUnsavedChanges),
-      content: Text(l10n.serviceUnsavedChangesBody),
+      content: Text(body ?? l10n.serviceUnsavedChangesBody),
       actions: <Widget>[
         TextButton(
           key: const Key('btn-stay-on-form'),

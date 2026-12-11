@@ -491,6 +491,20 @@ void main() {
         RouteNames.masterClients,
         kSampleId,
       ),
+      // M623 (D8) — «Нотатки про клієнта» and the booking's note view/editor.
+      'masterClientNotesUser()': RouteNames.masterClientNotesUser(kSampleId),
+      'masterClientNotesGuest()': RouteNames.masterClientNotesGuest(kSampleId),
+      // M625 (D1) — the salon-wide «Нотатки про клієнта» page.
+      'salonClientNotesUser()': RouteNames.salonClientNotesUser(
+        kSampleId,
+        kSampleId,
+      ),
+      'salonClientNotesGuest()': RouteNames.salonClientNotesGuest(
+        kSampleId,
+        kSampleId,
+      ),
+      'masterBookingNote()': RouteNames.masterBookingNote(kSampleId),
+      'masterBookingNoteEdit()': RouteNames.masterBookingNoteEdit(kSampleId),
       // Phase 21.8 — the salon-scoped bottom-nav shell.
       'salonShell()': RouteNames.salonShell(kSampleId),
       'bookingNew': RouteNames.bookingNew,

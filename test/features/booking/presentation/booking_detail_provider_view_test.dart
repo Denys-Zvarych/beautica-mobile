@@ -18,6 +18,8 @@ import 'package:beautica_mobile/features/auth/domain/user.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
 import 'package:beautica_mobile/features/booking/application/booking_detail_notifier.dart';
+import 'package:beautica_mobile/features/client_notes/data/client_note_repository.dart';
+import 'package:beautica_mobile/features/client_notes/domain/client_note.dart';
 import 'package:beautica_mobile/features/master/domain/master.dart';
 import 'package:beautica_mobile/features/master/presentation/master_profile_notifier.dart';
 import 'package:beautica_mobile/features/booking/application/booking_viewer_role.dart';
@@ -42,6 +44,7 @@ import '../../../helpers/dim_probe.dart';
 import '../../../helpers/fake_media_cache.dart';
 import '../../../helpers/pump_app.dart';
 import '../../../helpers/asset_star_finder.dart';
+import '../../client_notes/helpers/fake_client_note_repository.dart';
 
 // Fixture identities injected BY these tests — NOT app copy. They are
 // locale-invariant by construction (a person's name is not translated), which
@@ -90,6 +93,8 @@ Booking _booking({
   int? clientReviewCount,
   String? salonName,
   DateTime? startAt,
+  // M625 — the wire `masterType`; null = derived from [salonName] (as before).
+  String? masterType,
 }) {
   final DateTime start = startAt ?? futureBookingStart();
   return Booking(
@@ -98,7 +103,9 @@ Booking _booking({
     salonId: salonId,
     masterFirstName: 'Марія',
     masterLastName: 'Іванюк',
-    masterType: salonName != null ? 'SALON_MASTER' : 'INDEPENDENT_MASTER',
+    masterType:
+        masterType ??
+        (salonName != null ? 'SALON_MASTER' : 'INDEPENDENT_MASTER'),
     salonName: salonName,
     clientId: clientId,
     clientFirstName: clientFirstName,
@@ -140,6 +147,7 @@ Future<void> _pump(
   Booking booking, {
   required UserRole role,
   MasterMeCallCounter? masterMeCalls,
+  ClientNoteRepository? clientNotes,
 }) async {
   await tester.pumpApp(
     BookingDetailScreen(bookingId: booking.id),
@@ -147,6 +155,8 @@ Future<void> _pump(
       screenProtectionProvider.overrideWithValue(_NoOpScreenProtection()),
       bookingRepositoryProvider.overrideWithValue(_MockBookingRepository()),
       bookingDetailProvider(booking.id).overrideWith((ref) async => booking),
+      if (clientNotes != null)
+        clientNoteRepositoryProvider.overrideWithValue(clientNotes),
       // Spy: `GET /masters/me` must never be read by this screen.
       if (masterMeCalls != null)
         masterProfileProvider.overrideWith(
@@ -1372,6 +1382,112 @@ void main() {
 
   group('performing-master strip (salon viewer)', () {
     const Key strip = Key('booking-detail-performing-master-strip');
+
+    // M625 R-F2 / CLI-122: hidden ONLY when the viewer IS the performing
+    // master (owner on his own row, design states 3, 5).
+    testWidgets('an OWNER viewing his OWN booking (masterType SALON_OWNER, '
+        'his own master row): no strip; the client strip stays', (
+      tester,
+    ) async {
+      final MasterMeCallCounter calls = MasterMeCallCounter();
+      await _pump(
+        tester,
+        _booking(
+          salonName: 'Салон',
+          masterType: 'SALON_OWNER',
+          masterId: 'owner-master',
+        ),
+        role: UserRole.salonOwner,
+        masterMeCalls: calls,
+      );
+      expect(find.byKey(strip), findsNothing);
+      expect(find.byKey(const Key('booking-detail-client-strip')), findsOne);
+    });
+
+    testWidgets('an ADMIN viewing the OWNER\'s booking (masterType '
+        'SALON_OWNER) STILL sees the strip, and makes NO /masters/me call', (
+      tester,
+    ) async {
+      final MasterMeCallCounter calls = MasterMeCallCounter();
+      await _pump(
+        tester,
+        _booking(
+          salonName: 'Салон',
+          masterType: 'SALON_OWNER',
+          masterId: 'owner-master',
+        ),
+        role: UserRole.salonAdmin,
+        masterMeCalls: calls,
+      );
+      expect(find.byKey(strip), findsOne);
+      expect(find.byKey(const Key('booking-detail-client-strip')), findsOne);
+      expect(calls.builds, 0);
+    });
+
+    // M625 R-F2 (CLI-122): author rows follow the SAME viewer-is-performing-
+    // master check as the strip, not `masterType` alone.
+    FakeClientNoteRepository notesWithAuthor() => FakeClientNoteRepository(
+      block: ClientNoteBlock(
+        note: noteOf(editable: false).copyWith(
+          author: const ClientNoteAuthor(
+            userId: 'u-owner',
+            fullName: 'Олег Ткаченко',
+            isOwner: true,
+          ),
+        ),
+        notesCount: 1,
+      ),
+    );
+
+    testWidgets('an ADMIN on the OWNER\'s booking sees the note author row', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        _booking(
+          salonName: 'Салон',
+          masterType: 'SALON_OWNER',
+          masterId: 'owner-master',
+        ),
+        role: UserRole.salonAdmin,
+        clientNotes: notesWithAuthor(),
+      );
+      expect(find.byKey(const Key('client-note-author-row')), findsOne);
+    });
+
+    testWidgets('an OWNER on his OWN booking: no note author row', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        _booking(
+          salonName: 'Салон',
+          masterType: 'SALON_OWNER',
+          masterId: 'owner-master',
+        ),
+        role: UserRole.salonOwner,
+        masterMeCalls: MasterMeCallCounter(),
+        clientNotes: notesWithAuthor(),
+      );
+      expect(find.byKey(const Key('client-note-card-b1')), findsOne);
+      expect(find.byKey(const Key('client-note-author-row')), findsNothing);
+    });
+
+    testWidgets('an OWNER viewing an owner-typed row that is NOT his own '
+        'master row (another salon\'s owner) sees the strip', (tester) async {
+      final MasterMeCallCounter calls = MasterMeCallCounter();
+      await _pump(
+        tester,
+        _booking(
+          salonName: 'Салон',
+          masterType: 'SALON_OWNER',
+          masterId: 'someone-elses-owner-row',
+        ),
+        role: UserRole.salonOwner,
+        masterMeCalls: calls,
+      );
+      expect(find.byKey(strip), findsOne);
+    });
 
     testWidgets('an OWNER sees the strip with the master name on another '
         'master\'s salon booking', (tester) async {

@@ -48,6 +48,6 @@ void main() {
 
   test('current versions equal the website legal docs (phase 443 D5)', () {
     expect(kTermsVersion, '2026-11-21');
-    expect(kPrivacyPolicyVersion, '2026-11-21');
+    expect(kPrivacyPolicyVersion, '2026-12-11');
   });
 }

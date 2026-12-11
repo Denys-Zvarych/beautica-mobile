@@ -17,4 +17,4 @@ const String kTermsVersion = '2026-11-21';
 
 /// Version of «Політика конфіденційності» accepted at registration / invite
 /// accept.
-const String kPrivacyPolicyVersion = '2026-11-21';
+const String kPrivacyPolicyVersion = '2026-12-11';
