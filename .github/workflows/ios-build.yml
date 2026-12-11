@@ -117,13 +117,19 @@ jobs:
           echo "linted $n files"
 
       - name: Collect Pods privacy manifest list
+        if: always()
         run: |
           mkdir -p ios-artifacts
           cp ios/Podfile ios-artifacts/Podfile
-          cp ios/Podfile.lock ios-artifacts/Podfile.lock
+          if [ -f ios/Podfile.lock ]; then
+            cp ios/Podfile.lock ios-artifacts/Podfile.lock
+          else
+            echo "Podfile.lock is missing: pod install did not complete in this run." > ios-artifacts/README.txt
+          fi
           find ios/Pods -name PrivacyInfo.xcprivacy 2>/dev/null | sort > ios-artifacts/pods-privacy-manifests.txt || true
 
       - name: Upload Podfile artifacts
+        if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         with:
           name: ios-podfile
