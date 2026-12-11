@@ -7,7 +7,7 @@ Usage:
 The headline's line break may be a real newline or the two characters ``\\n``.
 Output: 1080x1920 RGB PNG (no alpha).
 
-Layout (calibrated against ../framed/0*.png):
+Layout (calibrated against store-assets/<role>/play-store-live/NN-<screen>.png):
   * background  - assets/background.png (warm-beige blurred plate + phone shadow,
                   extracted from the original set); procedural fallback if missing
   * headline    - Comfortaa Bold, two lines centred, line 1 #4A3322, line 2 #6A4A28
