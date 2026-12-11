@@ -33,6 +33,9 @@ require File.expand_path(File.join('packages', 'flutter_tools', 'bin', 'podhelpe
 
 flutter_ios_podfile_setup
 
+# file_picker.podspec:28 flag: app uses only FileType.custom, so skip the audio picker code/permission surface.
+Pod::PICKER_AUDIO = false
+
 target 'Runner' do
   use_frameworks!
 

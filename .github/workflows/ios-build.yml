@@ -160,8 +160,11 @@ jobs:
           while IFS= read -r -d '' f; do
             plutil -lint "$f"; n=$((n+1))
           done < <(find ios \( -path ios/Pods -o -path '*/Pods/*' -o -path '*/build/*' \) -prune -o \
-                   \( -name '*.plist' -o -name '*.entitlements' -o -name '*.xcprivacy' \) -type f -print0)
+                   \( -name '*.plist' -o -name '*.entitlements' -o -name '*.xcprivacy' -o -name '*.strings' \) -type f -print0)
           echo "linted $n files"
+
+      - name: Check usage strings (Info.plist vs uk/en InfoPlist.strings)
+        run: bash scripts/ios/check_usage_strings.sh
 
       - name: Collect Pods privacy manifest list
         if: always()
