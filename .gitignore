@@ -51,6 +51,9 @@ test/**/failures/
 # Beautica — secrets and signing material (never commit).
 **/*google-services*.json
 **/*GoogleService-Info*.plist
+# Phase 633: per-flavor iOS Firebase config is injected at build time.
+ios/config/*
+!ios/config/.gitkeep
 android/key.properties
 android/app/upload-keystore.jks
 android/app/*.jks

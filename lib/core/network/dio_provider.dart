@@ -135,6 +135,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../app_version/app_version_info.dart';
 import '../config/app_config.dart';
+import '../push/firebase_bootstrap.dart' show appCheckActive;
 import 'app_check_prefetch.dart';
 import 'app_check_interceptor.dart';
 import 'app_version_interceptor.dart';
@@ -263,14 +264,19 @@ const Duration kAppCheckTokenTimeout = Duration(seconds: 5);
 /// The whole fetch is capped by [timeout]; a timeout or any error yields
 /// `null` (request proceeds without the header). [firebaseReady] and
 /// [getToken] are seams — production passes the push-available future and
-/// leaves [getToken] to the SDK.
+/// leaves [getToken] to the SDK. Phase 633 (D7): the token is fetched
+/// only once App Check activation has started ([appCheckActive]), whether or
+/// not [getToken] is supplied; iOS stays header-less until phase 636.
+/// [isActive] overrides that gate (test seam).
 Future<String?> appCheckToken({
   required Future<bool> Function() firebaseReady,
   Future<String?> Function()? getToken,
+  bool Function()? isActive,
   Duration timeout = kAppCheckTokenTimeout,
 }) async {
   Future<String?> fetch() async {
     if (!await firebaseReady()) return null;
+    if (!(isActive ?? () => appCheckActive)()) return null;
     return (getToken ?? FirebaseAppCheck.instance.getLimitedUseToken)();
   }
 

@@ -15,6 +15,12 @@ import '../config/app_check_config.dart';
 /// on purpose; only a true hang reaches it.
 const Duration kFirebaseInitTimeout = Duration(seconds: 30);
 
+/// Phase 633 (D4): iOS initialises Firebase only when the build was made with a
+/// `GoogleService-Info.plist` and `--dart-define=BEAUTICA_IOS_FIREBASE=true`.
+/// Default false: an iOS build without the plist never calls
+/// `Firebase.initializeApp()`.
+const bool kIosFirebaseEnabled = bool.fromEnvironment('BEAUTICA_IOS_FIREBASE');
+
 /// Phase 066 — initialises Firebase WITHOUT options (Android reads its config
 /// from the git-ignored `android/app/google-services.json` through the Google
 /// Services Gradle plugin; no `firebase_options.dart`).
@@ -31,16 +37,25 @@ const Duration kFirebaseInitTimeout = Duration(seconds: 30);
 /// outside the [timeout] budget: a slow or failing activation never turns
 /// push off.
 ///
-/// [initializer], [appCheckActivator], [isAndroid] and [timeout] are test
-/// seams.
+/// Phase 633: on iOS the same flow runs only when [iosFirebaseEnabled] (default
+/// [kIosFirebaseEnabled]) is true. App Check is NOT started on iOS (phase 636
+/// owns the App Attest provider).
+///
+/// [initializer], [appCheckActivator], [isAndroid], [isIOS],
+/// [iosFirebaseEnabled] and [timeout] are test seams.
 Future<bool> initFirebaseSafely({
   Future<void> Function()? initializer,
   Future<void> Function()? appCheckActivator,
   bool? isAndroid,
+  bool? isIOS,
+  bool? iosFirebaseEnabled,
   Duration timeout = kFirebaseInitTimeout,
 }) async {
   final bool android = isAndroid ?? (!kIsWeb && Platform.isAndroid);
-  if (!android) return false;
+  final bool ios = !android && (isIOS ?? (!kIsWeb && Platform.isIOS));
+  if (!android && !(ios && (iosFirebaseEnabled ?? kIosFirebaseEnabled))) {
+    return false;
+  }
   try {
     await (initializer ?? Firebase.initializeApp)().timeout(timeout);
   } on Object {
@@ -51,13 +66,27 @@ Future<bool> initFirebaseSafely({
     );
     return false;
   }
-  _startAppCheck(appCheckActivator ?? activateAppCheckSafely);
+  if (android) _startAppCheck(appCheckActivator ?? activateAppCheckSafely);
   return true;
 }
+
+bool _appCheckActive = false;
+
+/// Phase 633 (D7): app-wide "App Check activation has been started" flag, the
+/// single source of truth for whether a token may be fetched. Set the moment
+/// activation STARTS (not on success: activation is unawaited, and waiting for
+/// it would strip the header from early requests). Stays false on iOS until
+/// phase 636 starts its providers.
+bool get appCheckActive => _appCheckActive;
+
+/// Test seam: resets [appCheckActive] between tests.
+@visibleForTesting
+void resetAppCheckActiveForTest() => _appCheckActive = false;
 
 /// Fire-and-forget App Check activation with its own guard: a synchronous or
 /// asynchronous failure is logged and swallowed, never surfaced.
 void _startAppCheck(Future<void> Function() activate) {
+  _appCheckActive = true;
   unawaited(
     Future<void>.sync(activate).catchError((Object e) {
       developer.log(

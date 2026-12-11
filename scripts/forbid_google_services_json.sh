@@ -7,7 +7,9 @@
 # nothing Firebase-specific may be committed. `.gitignore` already covers the
 # names, but `git add -f` bypasses it — this gate checks the index itself, by
 # name (incl. renamed copies such as "google-services (1).json") and by content
-# (a tracked file holding both "project_info" and an api key field).
+# (a tracked file holding both "project_info" and an api key field, or a plist
+# holding both <key>GOOGLE_APP_ID</key> and <key>API_KEY</key>; the CI dummy-plist
+# writer and its shell test legitimately spell those keys and are excluded).
 #
 # Usage:
 #   ./scripts/forbid_google_services_json.sh              check tracked files
@@ -34,6 +36,19 @@ scan() {
       fi
     done <<<"$with_info"
   fi
+  # Content tell-tale (iOS): a plist-shaped file with GOOGLE_APP_ID AND API_KEY.
+  local with_app_id
+  with_app_id="$(git -C "$repo" grep -l --cached -e '<key>GOOGLE_APP_ID</key>' -- \
+    ':!scripts/forbid_google_services_json.sh' ':!test/ci' \
+    ':!.github/workflows/ios-build.yml' ':!scripts/ios/tests/' 2>/dev/null || true)"
+  if [ -n "$with_app_id" ]; then
+    local g
+    while IFS= read -r g; do
+      if git -C "$repo" grep -q --cached -e '<key>API_KEY</key>' -- "$g" 2>/dev/null; then
+        printf '%s\n' "$g"
+      fi
+    done <<<"$with_app_id"
+  fi
 }
 
 if [ "${1:-}" = "--self-test" ]; then
@@ -56,6 +71,7 @@ if [ "${1:-}" = "--self-test" ]; then
   stage_and_expect_fail 'ios/Runner/GoogleService-Info.plist' '<plist/>'
   stage_and_expect_fail 'android/app/google-services (1).json' '{}'
   stage_and_expect_fail 'docs/innocent.txt' '{"project_info":{},"api_key":[{"current_key":"x"}]}'
+  stage_and_expect_fail 'docs/innocent2.txt' '<dict><key>API_KEY</key><string>x</string><key>GOOGLE_APP_ID</key><string>y</string></dict>'
   echo "SELF-TEST OK: $(basename "$0")"
   exit 0
 fi
