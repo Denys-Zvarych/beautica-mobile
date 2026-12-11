@@ -75,8 +75,15 @@ Future<void> _idle(ProviderContainer c) async {
 }
 
 Future<void> _gone(File f) async {
-  for (var i = 0; i < 50 && f.existsSync(); i++) {
-    await Future<void>.delayed(Duration.zero);
+  final watch = Stopwatch()..start();
+  while (f.existsSync()) {
+    if (watch.elapsed > const Duration(seconds: 5)) {
+      fail(
+        'scratch file ${f.path} still exists after 5s — unawaited discard in '
+        'client_note_photo_queue.dart:628-635 never completed',
+      );
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 1));
   }
 }
 
