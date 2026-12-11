@@ -104,6 +104,17 @@ jobs:
       - name: Build iOS (no codesign)
         run: flutter build ios --no-codesign --release
 
+      - name: Podfile.lock drift check
+        run: |
+          if ! git ls-files --error-unmatch ios/Podfile.lock >/dev/null 2>&1; then
+            echo "::error file=ios/Podfile.lock::ios/Podfile.lock is not tracked by git; commit it (see phase 629)."
+            exit 1
+          fi
+          if ! git diff --exit-code -I '^COCOAPODS: ' ios/Podfile.lock; then
+            echo "::error file=ios/Podfile.lock::Podfile.lock is out of date. Regenerate it from the ios-podfile artifact of a same-repo run (dev workflow_dispatch or scheduled; never a fork PR), review the diff (trunk sources only, no :git/:path/:http pods) and commit it."
+            exit 1
+          fi
+
       - name: xcodebuild -list
         run: xcodebuild -list -workspace ios/Runner.xcworkspace
 
