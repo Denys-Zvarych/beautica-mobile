@@ -102,8 +102,67 @@ jobs:
           key: cocoapods-${{ runner.os }}-${{ hashFiles('ios/Podfile.lock') }}
           restore-keys: cocoapods-${{ runner.os }}-
 
+      # Phase 633 (D5): dummy plist (fake values, real shape, BUNDLE_ID = flavor id) so the Firebase
+      # path compiles and links. Git-ignored (ios/config/**), never committed; no real credentials.
+      - name: Write dummy GoogleService-Info.plist
+        env:
+          FLAVOR: ${{ matrix.flavor }}
+        run: |
+          case "$FLAVOR" in
+            prod) bundle="com.beautica.app" ;;
+            staging) bundle="com.beautica.app.staging" ;;
+            *) echo "::error::unknown flavor $FLAVOR"; exit 1 ;;
+          esac
+          mkdir -p "ios/config/$FLAVOR"
+          cat > "ios/config/$FLAVOR/GoogleService-Info.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+          	<key>API_KEY</key>
+          	<string>fake-ci-dummy-key-not-real</string>
+          	<key>GCM_SENDER_ID</key>
+          	<string>000000000000</string>
+          	<key>PLIST_VERSION</key>
+          	<string>1</string>
+          	<key>BUNDLE_ID</key>
+          	<string>${bundle}</string>
+          	<key>PROJECT_ID</key>
+          	<string>beautica-ci-dummy</string>
+          	<key>STORAGE_BUCKET</key>
+          	<string>beautica-ci-dummy.appspot.com</string>
+          	<key>IS_GCM_ENABLED</key>
+          	<true/>
+          	<key>GOOGLE_APP_ID</key>
+          	<string>1:000000000000:ios:0000000000000000</string>
+          </dict>
+          </plist>
+          PLIST
+
       - name: Build iOS (no codesign)
-        run: flutter build ios --no-codesign --release --flavor ${{ matrix.flavor }} --dart-define-from-file=config/env/${{ matrix.flavor }}.json
+        env:
+          FLAVOR: ${{ matrix.flavor }}
+        run: flutter build ios --no-codesign --release --flavor "$FLAVOR" --dart-define-from-file="config/env/${FLAVOR}.json" --dart-define=BEAUTICA_IOS_FIREBASE=true
+
+      - name: Assert dummy plist copied into the built app
+        env:
+          FLAVOR: ${{ matrix.flavor }}
+        run: |
+          case "$FLAVOR" in
+            prod) expected="com.beautica.app" ;;
+            staging) expected="com.beautica.app.staging" ;;
+            *) echo "::error::unknown flavor $FLAVOR"; exit 1 ;;
+          esac
+          plist="$(find build/ios -path '*Runner.app/GoogleService-Info.plist' | head -n 1)"
+          if [ -z "$plist" ]; then
+            echo "::error::GoogleService-Info.plist is not in Runner.app (check the Copy GoogleService-Info.plist build phase)"
+            exit 1
+          fi
+          actual="$(/usr/libexec/PlistBuddy -c 'Print :BUNDLE_ID' "$plist")"
+          if [ "$actual" != "$expected" ]; then
+            echo "::error::bundled plist BUNDLE_ID mismatch for $FLAVOR: got '$actual', expected '$expected'"
+            exit 1
+          fi
 
       # Phase 632 (D1-e): the app privacy manifest must be inside the built bundle (both flavors).
       - name: Assert PrivacyInfo.xcprivacy in the built app
@@ -171,6 +230,10 @@ jobs:
           done < <(find ios \( -path ios/Pods -o -path '*/Pods/*' -o -path '*/build/*' \) -prune -o \
                    \( -name '*.plist' -o -name '*.entitlements' -o -name '*.xcprivacy' -o -name '*.strings' \) -type f -print0)
           echo "linted $n files"
+
+      # Phase 633: behavioural test of the Copy GoogleService-Info.plist build-phase script.
+      - name: Test copy_google_service_info.sh (phase 633)
+        run: bash scripts/ios/tests/test_copy_google_service_info.sh
 
       - name: Check usage strings (Info.plist vs uk/en InfoPlist.strings)
         run: bash scripts/ios/check_usage_strings.sh
