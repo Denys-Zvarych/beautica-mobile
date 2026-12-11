@@ -16,7 +16,9 @@ import 'package:beautica_mobile/features/notifications/domain/push_registration_
 import 'package:beautica_mobile/features/notifications/presentation/push_registration_notifier.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
@@ -198,6 +200,142 @@ class _H {
 }
 
 void main() {
+  group('iOS APNs token (phase 634 D4)', () {
+    tearDown(() => debugDefaultTargetPlatformOverride = null);
+
+    // Runs [body] in a fake-async zone: no real seconds are slept.
+    void iosRun(
+      void Function(_H h, FakeAsync async) body, {
+      List<String?> apns = const <String?>['apns-1'],
+    }) {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      fakeAsync((FakeAsync async) {
+        final h = _H();
+        var call = 0;
+        when(() => h.messaging.getAPNSToken()).thenAnswer((_) async {
+          final String? v = apns[call < apns.length ? call : apns.length - 1];
+          call++;
+          return v;
+        });
+        h.container.listen(pushRegistrationProvider, (_, _) {});
+        async.elapse(Duration.zero);
+        body(h, async);
+      });
+    }
+
+    test('APNs token present: awaited once, then FCM token registered', () {
+      iosRun((h, async) {
+        async.elapse(const Duration(milliseconds: 100));
+        verify(() => h.messaging.getAPNSToken()).called(1);
+        expect(h.repo.registered, ['tok-1']);
+        expect(h.state, const PushRegistrationState.registered());
+      });
+    });
+
+    test(
+      'APNs token null twice: retried after 1 s and 2 s, then registers',
+      () {
+        iosRun(apns: <String?>[null, null, 'apns-1'], (h, async) {
+          async.elapse(const Duration(milliseconds: 500));
+          verify(() => h.messaging.getAPNSToken()).called(1);
+          verifyNever(() => h.messaging.getToken());
+          async.elapse(const Duration(milliseconds: 600)); // t = 1.1 s
+          verify(() => h.messaging.getAPNSToken()).called(1);
+          verifyNever(() => h.messaging.getToken());
+          async.elapse(const Duration(seconds: 2)); // t = 3.1 s
+          verify(() => h.messaging.getAPNSToken()).called(1);
+          expect(h.repo.registered, ['tok-1']);
+        });
+      },
+    );
+
+    test(
+      'auth wiped during the APNs retry wait: no further poll, no register',
+      () {
+        iosRun(apns: <String?>[null], (h, async) {
+          async.elapse(const Duration(milliseconds: 500));
+          verify(() => h.messaging.getAPNSToken()).called(1);
+
+          h.auth.set(const AuthSession.unauthenticated());
+          async.elapse(const Duration(seconds: 30));
+
+          verifyNever(() => h.messaging.getAPNSToken());
+          verifyNever(() => h.messaging.getToken());
+          expect(h.repo.registered, isEmpty);
+        });
+      },
+    );
+
+    test(
+      'user switched during the APNs retry wait: stale start never registers',
+      () {
+        iosRun(apns: <String?>[null, null, 'apns-1'], (h, async) {
+          async.elapse(const Duration(milliseconds: 500));
+          h.auth.set(_user('u2'));
+          async.elapse(const Duration(seconds: 30));
+
+          // Only the NEW user's start may register: exactly one register.
+          expect(h.repo.registered, ['tok-1']);
+        });
+      },
+    );
+
+    test('APNs token stays null: registration skipped this session', () {
+      iosRun(apns: <String?>[null], (h, async) {
+        async.elapse(const Duration(seconds: 30));
+        verify(() => h.messaging.getAPNSToken()).called(4);
+        verifyNever(() => h.messaging.getToken());
+        expect(h.repo.registered, isEmpty);
+        expect(h.state, const PushRegistrationState.idle());
+      });
+    });
+
+    test('iOS: logout during the APNs wait (getToken throws) → deleteToken '
+        'called, revoke flag handled', () {
+      iosRun(apns: <String?>[null], (h, async) {
+        // apns-token-not-set (plugin throws a platform exception on iOS).
+        when(
+          () => h.messaging.getToken(),
+        ).thenThrow(StateError('apns-token-not-set'));
+        async.elapse(const Duration(milliseconds: 500)); // inside the wait
+        verifyNever(() => h.messaging.getToken());
+
+        var done = false;
+        h.container
+            .read(pushRegistrationProvider.notifier)
+            .unregisterForLogout()
+            .then((_) => done = true);
+        async.elapse(const Duration(seconds: 30));
+
+        expect(done, isTrue);
+        verify(() => h.messaging.deleteToken()).called(1);
+        expect(h.repo.unregistered, isEmpty);
+        // deleteToken succeeded -> the owed-revoke flag is cleared.
+        var flag = true;
+        h.storage.readPushRevokePending().then((v) => flag = v);
+        async.flushMicrotasks();
+        expect(flag, isFalse);
+      });
+    });
+  });
+
+  group('Android: no APNs call', () {
+    late _H h;
+
+    setUp(() {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      h = _H(); // fresh mocks: nothing verified or stubbed by other tests
+    });
+    tearDown(() => debugDefaultTargetPlatformOverride = null);
+
+    test('registration unchanged, getAPNSToken never called', () async {
+      await h.start();
+      verifyNever(() => h.messaging.getAPNSToken());
+      expect(h.repo.registered, ['tok-1']);
+      expect(h.state, const PushRegistrationState.registered());
+    });
+  });
+
   test('anonymous: no Firebase call, state idle', () async {
     final h = _H(auth: const AuthSession.unauthenticated());
     await h.start();

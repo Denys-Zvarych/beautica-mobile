@@ -8,6 +8,7 @@
 
 import 'package:beautica_api/beautica_api.dart' as api;
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../../../core/errors/failures.dart';
@@ -15,8 +16,11 @@ import '../../../core/network/api_client_provider.dart';
 
 part 'device_token_repository.g.dart';
 
-/// Wire value of the only platform push supports (backend `DevicePlatform`).
+/// Wire value for Android (backend `DevicePlatform`).
 const String kDevicePlatformAndroid = 'ANDROID';
+
+/// Wire value for iOS (backend `DevicePlatform`, phase 634).
+const String kDevicePlatformIos = 'IOS';
 
 /// A register POST aborted through its own [CancelToken] (logout / user
 /// switch). An intentional outcome, NOT a server fault: deliberately not a
@@ -46,6 +50,17 @@ final class HttpDeviceTokenRepository implements DeviceTokenRepository {
 
   @override
   Future<void> register(String token, {CancelToken? cancelToken}) async {
+    // Exhaustive: a platform with no backend `DevicePlatform` value registers
+    // nothing (D8) instead of being mislabelled ANDROID.
+    final String? platform = switch (defaultTargetPlatform) {
+      TargetPlatform.android => kDevicePlatformAndroid,
+      TargetPlatform.iOS => kDevicePlatformIos,
+      TargetPlatform.fuchsia ||
+      TargetPlatform.linux ||
+      TargetPlatform.macOS ||
+      TargetPlatform.windows => null,
+    };
+    if (platform == null) return;
     try {
       await _guard(() async {
         await _api.registerToken(
@@ -53,7 +68,7 @@ final class HttpDeviceTokenRepository implements DeviceTokenRepository {
           registerDeviceTokenRequest: api.RegisterDeviceTokenRequest(
             (b) => b
               ..token = token
-              ..platform = kDevicePlatformAndroid,
+              ..platform = platform,
           ),
         );
       });

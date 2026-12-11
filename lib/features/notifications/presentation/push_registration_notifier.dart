@@ -1,4 +1,4 @@
-// Phase 067 — FCM token registration (Android only).
+// Phase 067 — FCM token registration (Android; iOS since phase 634).
 //
 // One keepAlive notifier, built eagerly at app start (see `BeauticaApp`).
 // Locked rules:
@@ -30,6 +30,7 @@ import 'dart:developer';
 
 import 'package:dio/dio.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
@@ -52,6 +53,15 @@ const Duration kPushUnregisterTimeout = Duration(seconds: 5);
 /// ONE overall bound on all push work performed inside a logout — logout never
 /// waits longer than this on push, however many steps hang.
 const Duration kPushLogoutBudget = Duration(seconds: 3);
+
+/// Phase 634 (D4) — iOS only: waits between `getAPNSToken()` retries (the APNs
+/// token arrives asynchronously after launch). Initial attempt + one retry per
+/// entry; still null after the last → registration is skipped this session.
+const List<Duration> kApnsTokenRetryDelays = <Duration>[
+  Duration(seconds: 1),
+  Duration(seconds: 2),
+  Duration(seconds: 4),
+];
 
 @Riverpod(keepAlive: true)
 class PushRegistration extends _$PushRegistration {
@@ -136,6 +146,14 @@ class PushRegistration extends _$PushRegistration {
       final bool denied = await _resolvePermissionDenied(messaging);
       if (!_current(generation)) return;
 
+      // Phase 634 (D4): on iOS the FCM token needs the APNs token first. Android
+      // makes no APNs call.
+      if (defaultTargetPlatform == TargetPlatform.iOS &&
+          !await _awaitApnsToken(messaging, generation)) {
+        return;
+      }
+      if (!_current(generation)) return;
+
       final String? token = await messaging.getToken();
       if (!_current(generation) || token == null || token.isEmpty) return;
       _token = token;
@@ -165,6 +183,23 @@ class PushRegistration extends _$PushRegistration {
           : const PushRegistrationState.registered();
     } on Object catch (e) {
       _logFailure('start', e);
+    }
+  }
+
+  /// iOS only (D4): polls `getAPNSToken()` with [kApnsTokenRetryDelays]. Returns
+  /// `false` when it is still null (or the start was superseded) — the caller
+  /// skips registration this session.
+  Future<bool> _awaitApnsToken(
+    FirebaseMessaging messaging,
+    int generation,
+  ) async {
+    for (var i = 0; ; i++) {
+      final String? apns = await messaging.getAPNSToken();
+      if (!_current(generation)) return false;
+      if (apns != null && apns.isNotEmpty) return true;
+      if (i >= kApnsTokenRetryDelays.length) return false;
+      await Future<void>.delayed(kApnsTokenRetryDelays[i]);
+      if (!_current(generation)) return false;
     }
   }
 
@@ -447,7 +482,15 @@ class PushRegistration extends _$PushRegistration {
       await _markRevokePending();
       if (stale()) return;
       final FirebaseMessaging messaging = ref.read(firebaseMessagingProvider);
-      final String? token = await messaging.getToken();
+      // iOS: logout during the APNs wait makes getToken() throw
+      // (apns-token-not-set). No token is resolvable then, but the local
+      // deleteToken() below must still run. Type-only log: never the token.
+      String? token;
+      try {
+        token = await messaging.getToken();
+      } on Object catch (e) {
+        _logFailure('cleanupGetToken', e);
+      }
       if (stale()) return;
       if (!forced && token != null && token.isNotEmpty) {
         await _unregisterQuietly(token, canSend: canSend);
