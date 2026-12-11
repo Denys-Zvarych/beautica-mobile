@@ -13,7 +13,7 @@ Python 3 + Pillow (`python3 -m pip install pillow`). Nothing else.
 ```bash
 cd beautica-mobile/tools/store-assets   # images live in the monorepo root: ../../../store-assets (S below)
 S=../../../store-assets
-python3 frame.py $S/raw4/pick-time.png "Ваші записи —\nзавжди під рукою" $S/store-v2/01-pick-time.png
+python3 frame.py $S/client/screens/04-pick-time.png "Ваші записи —\nзавжди під рукою" $S/client/play-store/01-pick-time.png
 ```
 
 - Arg 1: raw screenshot. Arg 2: headline, `\n` = line break (2 lines expected). Arg 3: output PNG.
@@ -22,16 +22,16 @@ python3 frame.py $S/raw4/pick-time.png "Ваші записи —\nзавжди 
   `--size store` (1080x1920 Google Play), which is unchanged.
 
 ```bash
-python3 frame.py --size insta $S/raw4/salon-board.png "Майстрам:\nтри дні на одному екрані" $S/instagram/17-master-3day.png
+python3 frame.py --size insta $S/salon/screens/01-board.png "Майстрам:\nтри дні на одному екрані" $S/master/instagram/17-master-3day.png
 ```
 
 - Line 1 is drawn in `#4A3322`, line 2 in mocha `#6A4A28`. Keep each line under ~1000 px
   (about 18 characters); the script warns on stderr when a line is wider.
 
 Render the current store set (phase 606) from `headlines.uk.json`: `python3 render_all.py`
-(defaults: raw captures `store-assets/raw4/`, output `store-assets/store-v2/`).
+(default root `store-assets/`: raw captures `<role>/screens/`, output `<role>/play-store/`).
 
-`headlines.v1.json` / `headlines.v1.unblurred.json` record the first live set (`store-assets/framed/`,
+`headlines.v1.json` / `headlines.v1.unblurred.json` record the first live set (now `store-assets/<role>/play-store-live/`,
 01–18 + Instagram); their raw captures were deleted on 2026-12-05, so they are history only.
 
 ## Blurring names
@@ -59,6 +59,6 @@ python3 blur_names.py   # paths in blur_boxes.json are relative to the root stor
 
 ## Calibration
 
-Against the original `framed/*.png`, the mean absolute pixel difference is 0.07–0.11
+Against the original v1 posters (`<role>/play-store-live/`), the mean absolute pixel difference is 0.07–0.11
 (on a 0–255 scale), and 99.6 % of pixels are identical. The only remaining differences
 are glyph-edge anti-aliasing in the headline and about 40 px per screen corner.
