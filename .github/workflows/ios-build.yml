@@ -105,6 +105,15 @@ jobs:
       - name: Build iOS (no codesign)
         run: flutter build ios --no-codesign --release --flavor ${{ matrix.flavor }} --dart-define-from-file=config/env/${{ matrix.flavor }}.json
 
+      # Phase 632 (D1-e): the app privacy manifest must be inside the built bundle (both flavors).
+      - name: Assert PrivacyInfo.xcprivacy in the built app
+        run: |
+          if ! find build/ios -path '*Runner.app/PrivacyInfo.xcprivacy' | grep -q .; then
+            echo "::error::PrivacyInfo.xcprivacy is not in Runner.app (check the Runner target Copy Bundle Resources phase)"
+            find build/ios -maxdepth 4 -name 'Runner.app' || true
+            exit 1
+          fi
+
       # D9: pod install has run by now; the per-flavor Pods xcconfig must exist (lowercased
       # CocoaPods config name, see the Podfile config map).
       - name: Assert Pods xcconfig per flavor
@@ -166,6 +175,10 @@ jobs:
       - name: Check usage strings (Info.plist vs uk/en InfoPlist.strings)
         run: bash scripts/ios/check_usage_strings.sh
 
+      # Phase 632 (D2): every pod on Apple's third-party SDK list must ship a privacy manifest.
+      - name: Audit pod privacy manifests (phase 632)
+        run: bash scripts/ios/check_pod_privacy_manifests.sh
+
       - name: Collect Pods privacy manifest list
         if: always()
         run: |
@@ -176,7 +189,9 @@ jobs:
           else
             echo "Podfile.lock is missing: pod install did not complete in this run." > ios-artifacts/README.txt
           fi
-          find ios/Pods -name PrivacyInfo.xcprivacy 2>/dev/null | sort > ios-artifacts/pods-privacy-manifests.txt || true
+          # Same list the audit step used (phase 632 D2-h); a failure is reported, not hidden.
+          bash scripts/ios/check_pod_privacy_manifests.sh --list-only > ios-artifacts/pods-privacy-manifests.txt \
+            || echo "::warning::could not gather the privacy manifest list"
 
       - name: Upload Podfile artifacts
         if: always()

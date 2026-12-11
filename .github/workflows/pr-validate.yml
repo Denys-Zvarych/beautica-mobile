@@ -617,6 +617,18 @@ jobs:
         shell: bash
         run: ./scripts/test/test_raw_network_image_guard.sh
 
+      # Phase 632: pod privacy manifest audit (ios-build.yml runs the real thing); falsification harness.
+      - name: Self-test pod privacy manifest audit (harness)
+        shell: bash
+        run: ./scripts/test/test_check_pod_privacy_manifests.sh
+
+      # Phase 632 QA: app manifest well-formed (tracking false, Apple constants, purposes) + in the Runner Resources phase.
+      - name: Check app privacy manifest + falsification harness
+        shell: bash
+        run: |
+          python3 -I scripts/ios/check_app_privacy_manifest.py
+          ./scripts/test/test_check_app_privacy_manifest.sh
+
       # Phase 409: release scripts used by release-aab.yml. Table for the tag check
       # (T1) and per-rule falsification of the AAB verifier on crafted input (T3).
       # Phase 423: release-notes check table (rules 1-4, previous-tag selection).
