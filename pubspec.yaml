@@ -167,6 +167,7 @@ dependencies:
   # Add2Calendar.addEvent2Cal → Future<bool>) is identical to what the
   # addBookingToCalendar helper uses. Revisit ^3.1.x only after the project's
   # Android toolchain moves to AGP 9 / Gradle 9.
+  # Lifting the pin requires re-auditing the iOS calendar access usage keys in Info.plist.
   add_2_calendar: ">=3.0.1 <3.1.0"
 
   # UUID v4 idempotency-key generation for booking submits (Phase 14.2).

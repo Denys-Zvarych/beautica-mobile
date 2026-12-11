@@ -5,7 +5,12 @@
 		<key>CADisableMinimumFrameDurationOnPhone</key>
 		<true/>
 		<key>CFBundleDevelopmentRegion</key>
-		<string>$(DEVELOPMENT_LANGUAGE)</string>
+		<string>uk</string>
+		<key>CFBundleLocalizations</key>
+		<array>
+			<string>uk</string>
+			<string>en</string>
+		</array>
 		<key>CFBundleDisplayName</key>
 		<string>$(APP_DISPLAY_NAME)</string>
 		<key>CFBundleExecutable</key>
@@ -24,6 +29,9 @@
 		<string>????</string>
 		<key>CFBundleVersion</key>
 		<string>$(FLUTTER_BUILD_NUMBER)</string>
+		<!-- Phase 631 D3: standard encryption only (TLS via OS stack + Flutter's bundled BoringSSL, OS keychain) — exempt; no per-upload export-compliance prompt. -->
+		<key>ITSAppUsesNonExemptEncryption</key>
+		<false/>
 		<key>LSRequiresIPhoneOS</key>
 		<true/>
 		<key>UIApplicationSceneManifest</key>
@@ -65,18 +73,18 @@
 		<true/>
 		<key>UIViewControllerBasedStatusBarAppearance</key>
 		<false/>
-		<!-- add_2_calendar (Додати в календар): its iOS path uses only EventKit
-		     (EKEventEditViewController), which requires this usage-description
-		     string to present the "new event" editor. It never touches the
-		     Contacts framework, so no NSContactsUsageDescription is declared —
-		     an unused Contacts purpose string broadens the privacy footprint and
-		     is a common App Store rejection reason. iOS isn't shipping yet, but
-		     the key is declared here so we don't re-touch the plist when it does. -->
+		<!-- Phase 631 D1: add_2_calendar (Додати в календар) uses only EventKit and never touches
+		     Contacts, so no NSContactsUsageDescription (an unused purpose string is a common App
+		     Store rejection reason). On iOS 17+ add_2_calendar 3.0.1 presents EKEventEditViewController
+		     without requesting access, so the Full/WriteOnly keys are NOT declared; below iOS 17 the
+		     legacy requestAccess reads NSCalendarsUsageDescription only. Base (uk) copies here;
+		     localized in uk.lproj/en.lproj InfoPlist.strings. No location/contacts/microphone/
+		     tracking/Face ID keys: no plugin triggers them. -->
 		<key>NSCalendarsUsageDescription</key>
 		<string>Beautica додає ваш запис до календаря, щоб ви не пропустили візит.</string>
 		<key>NSPhotoLibraryUsageDescription</key>
-		<string>Beautica використовує фото, щоб ви могли додати фото профілю та послуг.</string>
+		<string>Beautica використовує ваші фото, щоб ви могли додати фото профілю, портфоліо, послуг і нотаток про клієнта.</string>
 		<key>NSCameraUsageDescription</key>
-		<string>Beautica використовує камеру, щоб ви могли зробити фото профілю чи послуги.</string>
+		<string>Beautica використовує камеру, щоб ви могли зробити фото профілю, портфоліо, послуги чи нотатки про клієнта.</string>
 	</dict>
 </plist>
