@@ -266,7 +266,8 @@ const Duration kAppCheckTokenTimeout = Duration(seconds: 5);
 /// [getToken] are seams — production passes the push-available future and
 /// leaves [getToken] to the SDK. Phase 633 (D7): the token is fetched
 /// only once App Check activation has started ([appCheckActive]), whether or
-/// not [getToken] is supplied; iOS stays header-less until phase 636.
+/// not [getToken] is supplied; iOS attaches it too since phase 636 (when iOS
+/// Firebase is enabled).
 /// [isActive] overrides that gate (test seam).
 Future<String?> appCheckToken({
   required Future<bool> Function() firebaseReady,
