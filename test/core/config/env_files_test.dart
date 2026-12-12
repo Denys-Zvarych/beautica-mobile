@@ -26,6 +26,8 @@ void main() {
     'BEAUTICA_MEDIA_ORIGIN',
     // M623 (D6): the private client-note bucket host; empty = fail-closed.
     'BEAUTICA_NOTE_MEDIA_ORIGIN',
+    // Phase 639 (D3): App Store listing id; empty until phase 652 fills it.
+    'BEAUTICA_APP_STORE_ID',
   };
   final Map<String, String> staging = _load('staging');
   final Map<String, String> prod = _load('prod');
@@ -38,7 +40,7 @@ void main() {
     group('config/env/${e.key}.json', () {
       final Map<String, String> m = e.value;
 
-      test('has exactly the four keys', () {
+      test('has exactly the five keys', () {
         expect(m.keys.toSet(), keys);
       });
 
@@ -52,6 +54,10 @@ void main() {
         expect(AppConfig.normalizeBaseUrl(url), url, reason: 'not normalised');
         expect(Uri.parse(url).host, kEnvApiHosts[e.key]);
         expect(Uri.parse(url).path, isEmpty);
+      });
+
+      test('app store id is empty or digits only', () {
+        expect(m['BEAUTICA_APP_STORE_ID'], matches(RegExp(r'^\d*$')));
       });
 
       test('note media origin is the pinned R2 host', () {

@@ -28,6 +28,7 @@ import 'package:flutter/services.dart' show appFlavor;
 import '../media/media_config.dart';
 import 'app_check_config.dart';
 import 'app_config.dart';
+import 'app_store_config.dart';
 
 /// Build mode as seen by the guard (mirrors `kDebugMode` / `kProfileMode` /
 /// `kReleaseMode`, injectable for tests).
@@ -91,6 +92,7 @@ EnvCheckResult checkEnvConsistency({
   Set<String> mediaHosts = const <String>{},
   Set<String> noteMediaHosts = const <String>{},
   String appCheckDebugToken = '',
+  String appStoreId = '',
 }) {
   final List<String> errors = <String>[];
   var fatal = false;
@@ -102,6 +104,14 @@ EnvCheckResult checkEnvConsistency({
     errors.add(
       'APP_CHECK_DEBUG_TOKEN is set in a ${mode.name} build — debug builds only',
     );
+  }
+  // Phase 639 (D3) — `BEAUTICA_APP_STORE_ID` is empty or digits only; anything
+  // else would silently never match an App Store link, so release / profile
+  // refuse it.
+  if (strict &&
+      appStoreId.isNotEmpty &&
+      !kAppStoreIdPattern.hasMatch(appStoreId)) {
+    errors.add('BEAUTICA_APP_STORE_ID must be empty or digits only');
   }
   // M623 (D6) — the private client-note bucket host(s): the R2 S3 endpoint
   // only. Release / profile (and the prod flavor in every mode) refuse any
@@ -233,6 +243,7 @@ abstract final class EnvGuard {
         mediaHosts: MediaConfig.allowedHosts,
         noteMediaHosts: MediaConfig.noteMediaHosts,
         appCheckDebugToken: kAppCheckDebugToken,
+        appStoreId: kAppStoreIdDefine,
       ),
       mode,
     );

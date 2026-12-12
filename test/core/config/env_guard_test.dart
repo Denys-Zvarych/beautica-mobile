@@ -307,4 +307,37 @@ void main() {
       expect(r.fatalInEveryMode, isTrue);
     });
   });
+
+  group('BEAUTICA_APP_STORE_ID digits or empty (phase 639 D3)', () {
+    EnvCheckResult withId(EnvBuildMode m, String id) => checkEnvConsistency(
+      flavor: 'staging',
+      env: 'staging',
+      baseUrl: _stagingUrl,
+      mode: m,
+      appStoreId: id,
+    );
+
+    for (final EnvBuildMode m in <EnvBuildMode>[
+      EnvBuildMode.release,
+      EnvBuildMode.profile,
+    ]) {
+      for (final String bad in <String>['abc', '12a', '-1', ' 123', '1.5']) {
+        test('${m.name}: non-digit id "$bad" is refused and throws', () {
+          final r = withId(m, bad);
+          expect(r.ok, isFalse);
+          expect(r.errors.single, contains('BEAUTICA_APP_STORE_ID'));
+          expect(() => _run(r, m), throwsStateError);
+        });
+      }
+
+      test('${m.name}: digits and empty pass', () {
+        expect(withId(m, '1234567890').ok, isTrue);
+        expect(withId(m, '').ok, isTrue);
+      });
+    }
+
+    test('debug: a non-digit id is tolerated', () {
+      expect(withId(EnvBuildMode.debug, 'abc').ok, isTrue);
+    });
+  });
 }

@@ -9,6 +9,7 @@ import 'package:beautica_mobile/core/app_version/update_gate_provider.dart';
 import 'package:beautica_mobile/core/app_version/update_mark.dart';
 import 'package:beautica_mobile/core/app_version/update_required_screen.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -232,6 +233,79 @@ void main() {
       await tester.tap(find.byKey(UpdateRequiredScreen.buttonKey));
       await tester.pumpAndSettle();
       expect(find.byKey(UpdateRequiredScreen.playErrorKey), findsNothing);
+    });
+  });
+
+  group('iPhone copy and store error (phase 639)', () {
+    testWidgets('body names the App Store, not Google Play', (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      await tester.pumpWidget(_app(_required));
+      await tester.pumpAndSettle();
+      final bool bodyShown = find
+          .text(uk.updateRequiredBodyAppStore)
+          .evaluate()
+          .isNotEmpty;
+      final bool androidBodyShown = find
+          .text(uk.updateRequiredBody)
+          .evaluate()
+          .isNotEmpty;
+      // testWidgets checks foundation vars before tearDown: reset in the body.
+      debugDefaultTargetPlatformOverride = null;
+
+      expect(bodyShown, isTrue);
+      expect(androidBodyShown, isFalse);
+      expect(uk.updateRequiredBodyAppStore, contains('App Store'));
+    });
+
+    testWidgets('no allow-listed id → nothing launches and the App Store '
+        'error shows', (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      final List<Uri> calls = <Uri>[];
+      await tester.pumpWidget(
+        _screen((
+          Uri uri, {
+          LaunchMode mode = LaunchMode.platformDefault,
+        }) async {
+          calls.add(uri);
+          return true;
+        }),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(UpdateRequiredScreen.buttonKey));
+      await tester.pumpAndSettle();
+      final bool storeErrorShown = find
+          .text(uk.updateRequiredAppStoreError)
+          .evaluate()
+          .isNotEmpty;
+      final bool playErrorShown = find
+          .text(uk.updateRequiredPlayError)
+          .evaluate()
+          .isNotEmpty;
+      debugDefaultTargetPlatformOverride = null;
+
+      expect(calls, isEmpty, reason: 'the shipped allow-list is empty');
+      expect(find.byKey(UpdateRequiredScreen.playErrorKey), findsOneWidget);
+      expect(storeErrorShown, isTrue);
+      expect(playErrorShown, isFalse);
+    });
+
+    testWidgets('Android body and error copy stay Google Play', (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      await tester.pumpWidget(_app(_required));
+      await tester.pumpAndSettle();
+      final bool androidBodyShown = find
+          .text(uk.updateRequiredBody)
+          .evaluate()
+          .isNotEmpty;
+      final bool appStoreBodyShown = find
+          .text(uk.updateRequiredBodyAppStore)
+          .evaluate()
+          .isNotEmpty;
+      debugDefaultTargetPlatformOverride = null;
+
+      expect(androidBodyShown, isTrue);
+      expect(appStoreBodyShown, isFalse);
     });
   });
 

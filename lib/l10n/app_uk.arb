@@ -7748,6 +7748,14 @@
   "@updateRequiredPlayError": {
     "description": "Phase 438 — inline notice when neither the market:// link nor the Play web URL could be opened."
   },
+  "updateRequiredBodyAppStore": "Ця версія Beautica більше не підтримується. Оновіть її в App Store, щоб і далі користуватися записами. Ваш акаунт і записи збережуться.",
+  "@updateRequiredBodyAppStore": {
+    "description": "Phase 639 — forced-update gate body on iPhone (names the App Store)."
+  },
+  "updateRequiredAppStoreError": "Не вдалося відкрити App Store. Відкрийте App Store і знайдіть «Beautica» вручну.",
+  "@updateRequiredAppStoreError": {
+    "description": "Phase 639 — inline notice on iPhone when neither the itms-apps:// link nor the App Store web URL could be opened."
+  },
   "updateRequiredInstalledVersion": "Встановлена версія {version}",
   "@updateRequiredInstalledVersion": {
     "description": "Phase 438 — muted label under the CTA. version = pubspec semver.",
@@ -7833,6 +7841,8 @@
   "@errPhoneCodeRateLimited": {"description": "M515 — 429 on the registration SMS code send."},
   "errAppCheckFailed": "Не вдалося підтвердити, що запит надіслано із застосунку Beautica. Оновіть застосунок із Google Play і спробуйте ще раз.",
   "@errAppCheckFailed": {"description": "M515 (AUTH-54) — 403 APP_CHECK_FAILED."},
+  "errAppCheckFailedAppStore": "Не вдалося підтвердити, що запит надіслано із застосунку Beautica. Оновіть застосунок з App Store і спробуйте ще раз.",
+  "@errAppCheckFailedAppStore": {"description": "Phase 639 (AUTH-D14) — 403 APP_CHECK_FAILED on iPhone; names the App Store."},
   "errAppCheckUnavailable": "Перевірка тимчасово недоступна. Спробуйте за хвилину.",
   "@errAppCheckUnavailable": {"description": "M515 (AUTH-54) — 503 APP_CHECK_UNAVAILABLE."},
   "registerPhoneHelper": "Надішлемо SMS з кодом підтвердження",

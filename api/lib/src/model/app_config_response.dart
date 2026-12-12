@@ -3,6 +3,7 @@
 //
 
 // ignore_for_file: unused_element
+import 'package:beautica_api/src/model/ios_app_config.dart';
 import 'package:beautica_api/src/model/android_app_config.dart';
 import 'package:built_value/built_value.dart';
 import 'package:built_value/serializer.dart';
@@ -13,11 +14,16 @@ part 'app_config_response.g.dart';
 ///
 /// Properties:
 /// * [android]
+/// * [ios] - iOS version window; null until configured
 @BuiltValue()
 abstract class AppConfigResponse
     implements Built<AppConfigResponse, AppConfigResponseBuilder> {
   @BuiltValueField(wireName: r'android')
   AndroidAppConfig get android;
+
+  /// iOS version window; null until configured
+  @BuiltValueField(wireName: r'ios')
+  IosAppConfig? get ios;
 
   AppConfigResponse._();
 
@@ -50,6 +56,13 @@ class _$AppConfigResponseSerializer
       object.android,
       specifiedType: const FullType(AndroidAppConfig),
     );
+    if (object.ios != null) {
+      yield r'ios';
+      yield serializers.serialize(
+        object.ios,
+        specifiedType: const FullType(IosAppConfig),
+      );
+    }
   }
 
   @override
@@ -81,6 +94,13 @@ class _$AppConfigResponseSerializer
             specifiedType: const FullType(AndroidAppConfig),
           ) as AndroidAppConfig;
           result.android.replace(valueDes);
+          break;
+        case r'ios':
+          final valueDes = serializers.deserialize(
+            value,
+            specifiedType: const FullType(IosAppConfig),
+          ) as IosAppConfig;
+          result.ios.replace(valueDes);
           break;
         default:
           unhandled.add(key);

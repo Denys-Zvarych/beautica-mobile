@@ -108,7 +108,7 @@ class _UpdateRequiredScreenState extends State<UpdateRequiredScreen>
     begin: const Offset(0, 0.15),
     end: Offset.zero,
   ).animate(_textIn);
-  bool _playError = false;
+  bool _storeError = false;
   bool _opening = false;
 
   @override
@@ -146,7 +146,7 @@ class _UpdateRequiredScreenState extends State<UpdateRequiredScreen>
   Future<void> _openPlay() async {
     setState(() {
       _opening = true;
-      _playError = false;
+      _storeError = false;
     });
     final bool launched = await openStoreListing(
       storeUrl: widget.storeUrl,
@@ -155,7 +155,7 @@ class _UpdateRequiredScreenState extends State<UpdateRequiredScreen>
     if (!mounted) return;
     setState(() {
       _opening = false;
-      _playError = !launched;
+      _storeError = !launched;
     });
   }
 
@@ -206,7 +206,9 @@ class _UpdateRequiredScreenState extends State<UpdateRequiredScreen>
                                         maxWidth: 300,
                                       ),
                                       child: Text(
-                                        l10n.updateRequiredBody,
+                                        isAppStorePlatform
+                                            ? l10n.updateRequiredBodyAppStore
+                                            : l10n.updateRequiredBody,
                                         textAlign: TextAlign.center,
                                         style: VelvetText.updateGateBody,
                                       ),
@@ -217,9 +219,11 @@ class _UpdateRequiredScreenState extends State<UpdateRequiredScreen>
                             ),
                             const Spacer(flex: 4),
                             const SizedBox(height: VelvetSpacing.xl),
-                            _PlayErrorNotice(
-                              visible: _playError && !_opening,
-                              text: l10n.updateRequiredPlayError,
+                            _StoreErrorNotice(
+                              visible: _storeError && !_opening,
+                              text: isAppStorePlatform
+                                  ? l10n.updateRequiredAppStoreError
+                                  : l10n.updateRequiredPlayError,
                             ),
                             // dim-decorative: one-shot intro fade; rests at 1.
                             FadeTransition(
@@ -258,8 +262,8 @@ class _UpdateRequiredScreenState extends State<UpdateRequiredScreen>
 
 /// Inline, recessed notice above the CTA for when Play cannot be opened.
 /// Color is always paired with an icon + text. Announced as a live region.
-class _PlayErrorNotice extends StatelessWidget {
-  const _PlayErrorNotice({required this.visible, required this.text});
+class _StoreErrorNotice extends StatelessWidget {
+  const _StoreErrorNotice({required this.visible, required this.text});
 
   final bool visible;
   final String text;

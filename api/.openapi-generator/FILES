@@ -201,6 +201,7 @@ doc/InviteAcceptRequest.md
 doc/InvitePreviewResponse.md
 doc/InviteRequest.md
 doc/InviteResponse.md
+doc/IosAppConfig.md
 doc/Item.md
 doc/LocationControllerApi.md
 doc/LocationFilter.md
@@ -591,6 +592,7 @@ lib/src/model/invite_accept_request.dart
 lib/src/model/invite_preview_response.dart
 lib/src/model/invite_request.dart
 lib/src/model/invite_response.dart
+lib/src/model/ios_app_config.dart
 lib/src/model/item.dart
 lib/src/model/location_filter.dart
 lib/src/model/login_request.dart
@@ -723,3 +725,4 @@ lib/src/model/working_hours_request.dart
 lib/src/model/working_hours_response.dart
 lib/src/serializers.dart
 pubspec.yaml
+test/ios_app_config_test.dart

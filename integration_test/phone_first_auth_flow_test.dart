@@ -18,7 +18,7 @@
 //   9. 409 PHONE_ALREADY_REGISTERED — back to the phone step, «Увійти» → /login.
 //  10. Expired ticket (400 REGISTRATION_TICKET_INVALID) at submit — back to the
 //      phone step, which re-sends the code.
-//  11. 403 APP_CHECK_FAILED on send — «update from Google Play» banner.
+//  11. 403 APP_CHECK_FAILED on send — «update the app from the store» banner.
 //  12. Phone-first hardening M1 (AUTH-D27 a) — a 429 on the code RESEND,
 //      through the production mapper and its real `Retry-After` header:
 //      0 → the full 60 s cooldown, 45 → 45 s, over the 600 s ceiling →
@@ -532,7 +532,7 @@ void main() {
     expect(fb.lastRegistrationCodePhone, '+380671234567');
   });
 
-  testWidgets('403 APP_CHECK_FAILED on send shows the update-from-Play '
+  testWidgets('403 APP_CHECK_FAILED on send shows the update-the-app '
       'banner and stays on the phone step', (tester) async {
     final fb = FakeBackend(
       registrationCodeSendFailure: (403, 'APP_CHECK_FAILED'),
