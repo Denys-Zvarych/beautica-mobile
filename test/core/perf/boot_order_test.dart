@@ -161,4 +161,66 @@ void main() {
       );
     });
   });
+
+  // Phase 641 (D4): the iOS reinstall guard must run after EnvGuard and before
+  // initCrashReporting (which reads diagnostics.install_id / enabled), and
+  // before runApp. Source pin, comments stripped; the checker is proven red.
+  group('iOS reinstall guard boot order (source pin)', () {
+    String stripped(String src) => src
+        .split('\n')
+        .map((String l) => l.replaceFirst(RegExp(r'//.*$'), ''))
+        .join('\n');
+
+    const String guardCall = 'clearStaleKeychainOnFreshInstall(';
+
+    List<String> orderViolations(String raw) {
+      final String src = stripped(raw);
+      final int mainStart = src.indexOf('Future<void> main()');
+      if (mainStart < 0) return <String>['main() not found'];
+      final String body = src.substring(mainStart);
+      final int env = body.indexOf('EnvGuard.assertConsistent()');
+      final int guard = body.indexOf(guardCall);
+      final int crash = body.indexOf('initCrashReporting');
+      final int runApp = body.indexOf('runApp(');
+      if (guard < 0) return <String>['reinstall guard call missing'];
+      final List<String> v = <String>[];
+      if (env < 0 || guard < env) v.add('guard before EnvGuard');
+      if (crash < 0 || guard > crash) v.add('guard after initCrashReporting');
+      if (runApp < 0 || guard > runApp) v.add('guard after runApp');
+      if (guardCall.allMatches(body).length != 1) {
+        v.add('not exactly one call site');
+      }
+      return v;
+    }
+
+    final String real = File('lib/main.dart').readAsStringSync();
+
+    test('real main(): guard after EnvGuard, before initCrashReporting / '
+        'runApp, single call site', () {
+      expect(orderViolations(real), isEmpty);
+    });
+
+    test('checker goes red when the guard follows initCrashReporting', () {
+      final int start = real.indexOf('await clearStaleKeychainOnFreshInstall(');
+      final int end = real.indexOf(');\n', real.indexOf('storage:', start)) + 3;
+      final String call = real.substring(start, end);
+      final String mutated = real
+          .replaceFirst(call, '')
+          .replaceFirst(
+            'AppConfig.assertSecureUrl();',
+            'AppConfig.assertSecureUrl();\n  $call',
+          );
+      expect(
+        orderViolations(mutated),
+        contains('guard after initCrashReporting'),
+      );
+    });
+
+    test('checker goes red when the guard is removed', () {
+      expect(
+        orderViolations(real.replaceFirst(guardCall, 'noop(')),
+        contains('reinstall guard call missing'),
+      );
+    });
+  });
 }

@@ -95,6 +95,12 @@ abstract interface class SecureStorage {
   /// Deletes all keys managed by this storage (called on logout), EXCEPT the
   /// per-device flags in [StorageKeys.deviceScoped].
   Future<void> deleteAll();
+
+  /// Wipes EVERY key in the namespace, including [StorageKeys.deviceScoped],
+  /// and writes nothing back. Only for the iOS first-launch-after-reinstall
+  /// guard (phase 641): the Keychain outlives the app on iOS, so the device
+  /// flags are stale too. Logout must keep using [deleteAll].
+  Future<void> wipeForReinstall();
 }
 
 /// The ONE [FlutterSecureStorage] configuration of the app. Shared by
@@ -197,6 +203,9 @@ final class FlutterSecureStorageImpl implements SecureStorage {
   @override
   Future<void> clearPushRevokePending() =>
       _storage.delete(key: StorageKeys.pushRevokePending);
+
+  @override
+  Future<void> wipeForReinstall() => _storage.deleteAll();
 
   // deleteAll() wipes every key managed by this storage — including
   // [StorageKeys.pendingLocality] and [StorageKeys.lastSalon] — so logout
