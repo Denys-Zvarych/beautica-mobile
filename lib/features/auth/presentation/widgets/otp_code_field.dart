@@ -12,12 +12,23 @@
 // new callers (the password-reset OTP screen) supply their own key + l10n
 // string instead of inheriting email-verification-specific copy.
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/core/theme/velvet_text.dart';
+
+/// Autofill hints for the SMS-code input (phase 640 D3). iOS offers the
+/// domain-bound code from Messages via `oneTimeCode`; Android keeps its
+/// pre-phase behaviour (no hints, `null`). Reads [defaultTargetPlatform] so
+/// tests can override it.
+@visibleForTesting
+Iterable<String>? otpAutofillHints() =>
+    defaultTargetPlatform == TargetPlatform.iOS
+    ? const <String>[AutofillHints.oneTimeCode]
+    : null;
 
 /// A row of [length] neumorphic OTP cells backed by a single hidden
 /// [TextField] that owns the real text input + system keyboard.
@@ -83,6 +94,7 @@ class OtpCodeField extends StatelessWidget {
                   focusNode: focusNode,
                   autofocus: true,
                   keyboardType: TextInputType.number,
+                  autofillHints: otpAutofillHints(),
                   maxLength: length,
                   showCursor: false,
                   // Prevent IME from training on OTP digits (MASVS-PLATFORM).
