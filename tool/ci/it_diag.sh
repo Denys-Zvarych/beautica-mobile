@@ -22,13 +22,20 @@
 #       `adb logcat` waits for the device forever ("- waiting for device -")
 #       once the emulator is offline, which hung all 8 shards of PR #137 run
 #       42230622003 for 52 min after their verdict.
+#   it_diag.sh stop-emulator
+#       Stops the emulator itself, bounded, so the emulator-runner action's own
+#       post-step `emu kill` finds nothing left to hang on (phase 660,
+#       docs/ci/emulator-integration.md#emulator-teardown-hang). `adb emu kill`
+#       (bounded), poll for qemu to exit (IT_DIAG_EMU_EXIT_WAIT, default 30 s),
+#       then SIGKILL qemu + netsimd. Never fails.
 #   it_diag.sh host <dir>
 #       Prints (and saves to <dir>/host.txt) free -m, the kernel OOM-killer
 #       lines and the top RSS processes. Never fails.
 #
 # env: ADB (default `adb`), IT_DIAG_INTERVAL (seconds, default 15),
 #      IT_DIAG_ADB_TIMEOUT (seconds per post-run adb call, default 20),
-#      IT_DIAG_ANDROID_DIR (Gradle project for --stop, default `android`),
+#      IT_DIAG_EMU_EXIT_WAIT (seconds to wait for qemu after `emu kill`,
+#      default 30), IT_DIAG_ANDROID_DIR (Gradle project for --stop, default `android`),
 #      IT_DIAG_CRASH_GLOB (emulator crash dumps to keep, default
 #      /tmp/android-runner/emu-crash-*.db).
 set -uo pipefail
@@ -119,8 +126,33 @@ case "${1:-}" in
     } 2>&1 | tee "$dir/host.txt" || true
     exit 0
     ;;
+  stop-emulator)
+    # Exact-name match (-x): qemu-system-x86_64 shows in comm truncated to 15
+    # chars. Never `pgrep -f` -- it matches its own command line.
+    wait_s="${IT_DIAG_EMU_EXIT_WAIT:-30}"
+    [[ "$wait_s" =~ ^[1-9][0-9]*$ ]] || wait_s=30
+    kill_rc=0
+    adb_bounded -s emulator-5554 emu kill >/dev/null 2>&1 </dev/null || kill_rc=$?
+    waited=0
+    gone=0
+    while :; do
+      if ! pgrep -x qemu-system-x86 >/dev/null 2>&1; then gone=1; break; fi
+      [ "$waited" -lt "$wait_s" ] || break
+      sleep 1
+      waited=$((waited + 1))
+    done
+    # netsimd can outlive qemu and keep the action's stdio open: always kill.
+    pkill -KILL -x qemu-system-x86 2>/dev/null || true
+    pkill -KILL -x netsimd 2>/dev/null || true
+    if [ "$gone" = 1 ]; then
+      echo "it_diag: emulator stopped (emu kill rc=${kill_rc}, qemu gone after ${waited}s)"
+    else
+      echo "it_diag: emulator stopped (emu kill rc=${kill_rc}, still alive -> killed)"
+    fi
+    exit 0
+    ;;
   *)
-    echo "::error::it_diag: unknown subcommand '${1:-}' (stop-build-daemons | run | host)"
+    echo "::error::it_diag: unknown subcommand '${1:-}' (stop-build-daemons | run | host | stop-emulator)"
     exit 2
     ;;
 esac

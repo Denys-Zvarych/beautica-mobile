@@ -1387,6 +1387,11 @@ exec "$jq" "\$@"
             'if [ "\$2" = "-d" ]; then echo "TAIL-LINE"; exit 0; fi\n'
             'echo "STREAM-LINE"; exec sleep 300',
       );
+      // pgrep: default = qemu already gone (exit 1); tests override via env.
+      fake(
+        'pgrep',
+        'echo "pgrep \$*" >>"${calls.path}"; exit \${FAKE_PGREP_RC:-1}',
+      );
       fake('pkill', 'echo "pkill \$*" >>"${calls.path}"; exit 1');
       fake('free', 'echo "Mem: 15990 14000 120"');
       fake('ps', 'echo "4300000 qemu-system-x86"');
@@ -1405,15 +1410,71 @@ exec "$jq" "\$@"
     });
     tearDown(() => w.deleteSync(recursive: true));
 
-    ProcessResult go(List<String> args) => Process.runSync(
-      'bash',
-      [script, ...args],
-      workingDirectory: w.path,
-      environment: {
-        'PATH': '${p.join(w.path, 'bin')}:${Platform.environment['PATH']}',
-        'IT_DIAG_INTERVAL': '1',
-      },
-    );
+    ProcessResult go(List<String> args, {Map<String, String> env = const {}}) =>
+        Process.runSync(
+          'bash',
+          [script, ...args],
+          workingDirectory: w.path,
+          environment: {
+            'PATH': '${p.join(w.path, 'bin')}:${Platform.environment['PATH']}',
+            'IT_DIAG_INTERVAL': '1',
+            ...env,
+          },
+        );
+
+    void fakeBin(String name, String body) {
+      final f = File(p.join(w.path, 'bin', name))
+        ..writeAsStringSync('#!/usr/bin/env bash\n$body\n');
+      Process.runSync('chmod', ['+x', f.path]);
+    }
+
+    // Phase 660: stop-emulator is bounded and never fails.
+    // why: docs/ci/emulator-integration.md#emulator-teardown-hang
+    test('stop-emulator: emu kill, qemu poll, both pkill -KILL, exit 0, '
+        'no 30 s wait when qemu is already gone', () {
+      fakeBin('adb', 'echo "adb \$*" >>"${calls.path}"; exit 0');
+      final sw = Stopwatch()..start();
+      final r = go(['stop-emulator']);
+      expect(r.exitCode, 0, reason: '${r.stdout}${r.stderr}');
+      expect(sw.elapsed, lessThan(const Duration(seconds: 5)));
+      expect(calls.readAsLinesSync(), [
+        'adb -s emulator-5554 emu kill',
+        'pgrep -x qemu-system-x86',
+        'pkill -KILL -x qemu-system-x86',
+        'pkill -KILL -x netsimd',
+      ]);
+      expect('${r.stdout}', contains('it_diag: emulator stopped'));
+    });
+
+    test('stop-emulator: adb blocks forever and qemu never exits -> bounded, '
+        'exit 0 (not 137), both pkill -KILL calls, no adb left', () {
+      fakeBin('adb', 'echo "adb \$*" >>"${calls.path}"; exec sleep 300');
+      fakeBin('pgrep', 'echo "pgrep \$*" >>"${calls.path}"; exit 0');
+      final sw = Stopwatch()..start();
+      final r = Process.runSync(
+        'timeout',
+        ['--signal=KILL', '60', 'bash', script, 'stop-emulator'],
+        workingDirectory: w.path,
+        environment: {
+          'PATH': '${p.join(w.path, 'bin')}:${Platform.environment['PATH']}',
+          'IT_DIAG_ADB_TIMEOUT': '2',
+          'IT_DIAG_EMU_EXIT_WAIT': '2',
+        },
+      );
+      expect(r.exitCode, 0, reason: '${r.stdout}${r.stderr}');
+      expect(sw.elapsed, lessThan(const Duration(seconds: 15)));
+      final c = calls.readAsStringSync();
+      expect(c, contains('pkill -KILL -x qemu-system-x86'));
+      expect(c, contains('pkill -KILL -x netsimd'));
+      expect('${r.stdout}', contains('still alive -> killed'));
+      expect(_leftSleep300(), isEmpty, reason: 'adb left running');
+    });
+
+    test('stop-emulator never fails (adb and both pkill exit 1)', () {
+      fakeBin('adb', 'exit 1');
+      final r = go(['stop-emulator']);
+      expect(r.exitCode, 0, reason: '${r.stdout}${r.stderr}');
+    });
 
     test('stop-build-daemons: gradlew --stop in android/ + pkill the Kotlin '
         'daemon; exit 0 even when both fail', () {
@@ -1556,6 +1617,7 @@ exec "$jq" "\$@"
       expect(go(['run', d, 'bash', '-c', 'true']).exitCode, 2);
       expect(go(['run', d, '--']).exitCode, 2);
       expect(go(['nope']).exitCode, 2);
+      expect('${go(['nope']).stdout}', contains('stop-emulator'));
       expect(go([]).exitCode, 2);
     });
   });
