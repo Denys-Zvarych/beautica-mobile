@@ -555,6 +555,46 @@ Run 42248335898 (2026-11-06) — `-feature -Vulkan` was a no-op:
   the diag directory (artifact `it-diag-shard-K`).
 - **Fallback if still failing:** `-gpu swiftshader_indirect` on the shard
   `emulator-options`.
+- Related: the hang AFTER a green verdict is a different failure, see
+  [Emulator teardown hang](#emulator-teardown-hang).
+
+<a id="emulator-teardown-hang"></a>
+
+### Emulator teardown hang (phase 660, 2026-12-12)
+
+- **Symptom:** an emulator-runner step passes its tests, then hangs in the
+  action's own teardown until the step cap. The cap makes the outcome
+  `failure`, so the next attempt runs and the shard goes red with every test
+  green.
+- **Evidence:** run 48990564495, shard 6/9: 3 attempts, each 92/92 tests
+  passed, each hung after `emu kill` until `timeout-minutes: 35`. The same
+  hang in the selected-flow, profile and patrol steps had no step cap and
+  ate the job ceiling (120 / 60 / 45 min).
+- **Mechanism:** the action's `post` runs `adb emu kill`, then waits on the
+  emulator's stdio. `netsimd` (or qemu) can outlive the kill and keep it open.
+  The action only logs a failed `emu kill` (`killEmulator` catches and logs at
+  the pinned SHA), so the hang is the wait, not the kill.
+- **Fix:** the script stops the emulator itself, after the verdict and while
+  the step is still running: `bash tool/ci/it_diag.sh stop-emulator`
+  (`adb emu kill` bounded by `IT_DIAG_ADB_TIMEOUT`, poll
+  `pgrep -x qemu-system-x86` up to `IT_DIAG_EMU_EXIT_WAIT` = 30 s, then
+  `pkill -KILL -x` qemu + netsimd; always exit 0). Never `pgrep -f` (matches
+  its own command line).
+- **The wrapper:** the runner runs each script line in its own `sh -c`, so the
+  last line captures the code and exits with it:
+  `...; rc=$?; bash tool/ci/it_diag.sh stop-emulator; exit $rc`. Profile and
+  patrol lines keep `RC`. Patrol's two early exits (build failure, gallery
+  seed failure) are wrapped too. For shards it runs after `it_diag.sh run`
+  returns, so the run diagnostics still see the live emulator. A wiring test
+  requires all 9 emulator-runner steps to end with it.
+- **Selected flows (D3):** they use the base-owned copy
+  (`trusted/tool/ci/it_diag.sh`) behind a `test ! -f` guard, like their attempt
+  script. On the phase's own PR the base has no `stop-emulator`: one
+  `::error::unknown subcommand` annotation, exit ignored (`rc` is kept).
+- **Step caps (D5):** selected flows 35 (5 + (1500 + 60) / 60 < 35;
+  15 + 3 x 35 = 120); patrol 32 (job ceiling 45 minus ~8 min setup); shards
+  stay 35; profile has none (last step, job ceiling 60).
+- See also [device loss](#emulator-device-loss).
 
 <a id="integration-verdict"></a>
 

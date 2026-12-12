@@ -408,7 +408,8 @@ void main() {
         'bash tool/ci/it_diag.sh stop-build-daemons\n'
         'bash tool/ci/it_diag.sh run "\$RUNNER_TEMP/it-diag/attempt-\$IT_ATTEMPT" '
         '-- bash tool/ci/run_it_attempt.sh integration_test/ci_shard_tests.dart '
-        'shard.log 1500 "\$RUNNER_TEMP/it-shard" "SHARD \$IT_SHARD"',
+        'shard.log 1500 "\$RUNNER_TEMP/it-shard" "SHARD \$IT_SHARD"; '
+        'rc=\$?; bash tool/ci/it_diag.sh stop-emulator; exit \$rc',
       );
       for (var k = 1; k <= 3; k++) {
         final st = shardById('it-shard-attempt-$k');
@@ -651,7 +652,9 @@ void main() {
     const attemptScript =
         r'bash "$GITHUB_WORKSPACE/trusted/tool/ci/run_it_attempt.sh" '
         r'integration_test/ci_selected_tests.dart selected.log '
-        r'"$SEL_BOUND" "$RUNNER_TEMP/it-sel"';
+        r'"$SEL_BOUND" "$RUNNER_TEMP/it-sel"; rc=$?; '
+        r't="$GITHUB_WORKSPACE/trusted/tool/ci/it_diag.sh"; '
+        r'test ! -f "$t" || bash "$t" stop-emulator; exit $rc';
 
     test('P7/S5: the three selected attempts are ONE base-owned script call '
         '(no inline copy of the timeout/success logic)', () {
@@ -678,6 +681,67 @@ void main() {
       // The script lives under tool/ci (forced FULL when edited) and is run
       // from the BASE checkout.
       expect(File('../run_it_attempt.sh').existsSync(), isTrue);
+    });
+
+    // Phase 660 (run 48990564495): all attempts passed 92/92, then hung in the
+    // emulator-runner's own `emu kill` until the step cap. Each script stops
+    // the emulator itself, bounded, on its last line.
+    // why: docs/ci/emulator-integration.md#emulator-teardown-hang
+    test('phase 660: every emulator-runner step ends with stop-emulator', () {
+      final all = <String, YamlMap>{};
+      for (final job in jobs.keys) {
+        for (final st in steps(job as String)) {
+          final uses = st['uses']?.toString() ?? '';
+          if (uses.startsWith('reactivecircus/android-emulator-runner@')) {
+            all['$job/${st['id'] ?? st['name']}'] = st;
+          }
+        }
+      }
+      // Exactly 9: guards a vacuous pass and a 10th step without the wrapper.
+      expect(all.length, 9, reason: all.keys.join(', '));
+      final last = RegExp(r'(rc|RC)=\$\?;.*stop-emulator; exit "?\$(rc|RC)"?$');
+      final bare = 'bash tool/ci/it_diag.sh stop-emulator';
+      const guarded =
+          r't="$GITHUB_WORKSPACE/trusted/tool/ci/it_diag.sh"; '
+          r'test ! -f "$t" || bash "$t" stop-emulator; exit $rc';
+      for (final e in all.entries) {
+        final lines = ((e.value['with'] as YamlMap)['script'] as String)
+            .split('\n')
+            .where((l) => l.trim().isNotEmpty && !l.trim().startsWith('#'))
+            .toList();
+        expect(lines.last, matches(last), reason: e.key);
+        for (final l in lines) {
+          for (final m in RegExp(r'\bexit\b').allMatches(l)) {
+            expect(
+              l.substring(0, m.start),
+              anyOf(
+                endsWith('stop-emulator; '),
+                endsWith(r'bash "$t" stop-emulator; '),
+              ),
+              reason: '${e.key}: exit without stop-emulator in: $l',
+            );
+          }
+        }
+        if (e.key.contains('it-sel-attempt-')) {
+          expect(lines.last, contains(guarded), reason: e.key);
+        } else {
+          expect(lines.last, contains(bare), reason: e.key);
+          expect(lines.last, isNot(contains('trusted/')), reason: e.key);
+        }
+      }
+      for (var k = 1; k <= 3; k++) {
+        final st = all['integration/it-sel-attempt-$k']!;
+        expect(st['timeout-minutes'], 35, reason: 'it-sel-attempt-$k');
+        expect(5 + (1500 + 60) / 60, lessThan(35));
+        expect(15 + 3 * 35, lessThanOrEqualTo(120));
+        expect(
+          all['integration-shard/it-shard-attempt-$k']!['timeout-minutes'],
+          35,
+        );
+      }
+      for (final id in ['patrol-attempt-1', 'patrol-attempt-2']) {
+        expect(all['patrol/$id']!['timeout-minutes'], 32, reason: id);
+      }
     });
 
     test('P5: attempt 2 needs 1 failed; attempt 3 needs 1 and 2 failed and '
