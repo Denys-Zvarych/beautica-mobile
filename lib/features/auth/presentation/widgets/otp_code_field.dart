@@ -22,13 +22,15 @@ import 'package:beautica_mobile/core/theme/velvet_text.dart';
 
 /// Autofill hints for the SMS-code input (phase 640 D3). iOS offers the
 /// domain-bound code from Messages via `oneTimeCode`; Android keeps its
-/// pre-phase behaviour (no hints, `null`). Reads [defaultTargetPlatform] so
-/// tests can override it.
+/// pre-phase behaviour: an empty list, which is [TextField]'s own default and
+/// leaves Android autofill enabled. Never `null` — passing `null` switches
+/// Android to `AutofillConfiguration.disabled`. Reads [defaultTargetPlatform]
+/// so tests can override it.
 @visibleForTesting
-Iterable<String>? otpAutofillHints() =>
+Iterable<String> otpAutofillHints() =>
     defaultTargetPlatform == TargetPlatform.iOS
     ? const <String>[AutofillHints.oneTimeCode]
-    : null;
+    : const <String>[];
 
 /// A row of [length] neumorphic OTP cells backed by a single hidden
 /// [TextField] that owns the real text input + system keyboard.
