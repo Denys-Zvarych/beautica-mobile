@@ -394,6 +394,11 @@ class PushRegistration extends _$PushRegistration {
       if (!stale()) state = const PushRegistrationState.idle();
     } on Object catch (e) {
       _logFailure('revokeLocal', e);
+    } finally {
+      // Security L1: a push in flight to the old user can land while the
+      // token deletion above ran; clear again once it settles (never for the
+      // NEXT user's session — see stale()).
+      if (!stale()) await _clearTray();
     }
   }
 
@@ -499,6 +504,11 @@ class PushRegistration extends _$PushRegistration {
       await _deleteLocalToken();
     } on Object catch (e) {
       _logFailure('logoutCleanup', e);
+    } finally {
+      // Security L1: a push in flight to the old user can land while the
+      // DELETE / deleteToken() ran; clear again once the cleanup settles
+      // (skipped if the next session already started). Never throws.
+      if (!stale()) await _clearTray();
     }
   }
 

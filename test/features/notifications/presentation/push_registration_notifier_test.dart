@@ -540,22 +540,78 @@ void main() {
     expect(h.repo.cancelledRegisters, 1);
   });
 
-  test('logout clears the notification tray once', () async {
+  test('logout clears the notification tray early AND again after cleanup '
+      '(audit L1)', () async {
     final h = _H();
     await h.start();
     await h.container
         .read(pushRegistrationProvider.notifier)
         .unregisterForLogout();
-    expect(h.trayClears, 1);
+    expect(h.trayClears, 2);
   });
 
-  test('forced logout clears the notification tray', () async {
+  test('forced logout clears the notification tray early and again', () async {
     final h = _H();
     await h.start();
     await h.container
         .read(pushRegistrationProvider.notifier)
         .unregisterForLogout(forced: true);
+    expect(h.trayClears, 2);
+  });
+
+  test(
+    'logout: second tray clear happens only AFTER deleteToken completes',
+    () async {
+      final h = _H();
+      await h.start();
+      final gate = Completer<void>();
+      when(() => h.messaging.deleteToken()).thenAnswer((_) => gate.future);
+      final logout = h.container
+          .read(pushRegistrationProvider.notifier)
+          .unregisterForLogout();
+      await _settle();
+      expect(h.trayClears, 1);
+      gate.complete();
+      await logout;
+      await _settle();
+      expect(h.trayClears, 2);
+    },
+  );
+
+  test(
+    'forced logout: second tray clear only AFTER deleteToken completes',
+    () async {
+      final h = _H();
+      await h.start();
+      final gate = Completer<void>();
+      when(() => h.messaging.deleteToken()).thenAnswer((_) => gate.future);
+      final logout = h.container
+          .read(pushRegistrationProvider.notifier)
+          .unregisterForLogout(forced: true);
+      await _settle();
+      expect(h.trayClears, 1);
+      gate.complete();
+      await logout;
+      await _settle();
+      expect(h.trayClears, 2);
+    },
+  );
+
+  test('logout: second tray clear still runs when deleteToken FAILS', () async {
+    final h = _H();
+    await h.start();
+    final gate = Completer<void>();
+    when(() => h.messaging.deleteToken()).thenAnswer((_) => gate.future);
+    final logout = h.container
+        .read(pushRegistrationProvider.notifier)
+        .unregisterForLogout();
+    await _settle();
     expect(h.trayClears, 1);
+    gate.completeError(StateError('boom'));
+    await logout;
+    await _settle();
+    expect(h.trayClears, 2);
+    expect(h.state, const PushRegistrationState.idle());
   });
 
   test('logout still completes when the tray clear throws', () async {
@@ -564,7 +620,7 @@ void main() {
     await h.container
         .read(pushRegistrationProvider.notifier)
         .unregisterForLogout();
-    expect(h.trayClears, 1);
+    expect(h.trayClears, 2);
     verify(() => h.messaging.deleteToken()).called(1);
     expect(h.state, const PushRegistrationState.idle());
   });
@@ -575,7 +631,68 @@ void main() {
     h.auth.set(const AuthSession.unauthenticated());
     await _settle();
     await h.container.read(pushRegistrationProvider.notifier).revokeLocal();
+    expect(h.trayClears, 2);
+  });
+
+  test(
+    'revokeLocal: second tray clear only AFTER deleteToken completes',
+    () async {
+      final h = _H();
+      await h.start();
+      h.auth.set(const AuthSession.unauthenticated());
+      await _settle();
+      final gate = Completer<void>();
+      when(() => h.messaging.deleteToken()).thenAnswer((_) => gate.future);
+      final revoke = h.container
+          .read(pushRegistrationProvider.notifier)
+          .revokeLocal();
+      await _settle();
+      expect(h.trayClears, 1);
+      gate.complete();
+      await revoke;
+      expect(h.trayClears, 2);
+    },
+  );
+
+  test('logout: second tray clear is SKIPPED when a new session starts before '
+      'deleteToken completes', () async {
+    final h = _H();
+    await h.start();
+    final gate = Completer<void>();
+    when(() => h.messaging.deleteToken()).thenAnswer((_) => gate.future);
+    final logout = h.container
+        .read(pushRegistrationProvider.notifier)
+        .unregisterForLogout();
+    await _settle();
     expect(h.trayClears, 1);
+    h.auth.set(_user('u2'));
+    await _settle();
+    final beforeRelease = h.trayClears;
+    gate.complete();
+    await logout;
+    await _settle();
+    expect(h.trayClears, beforeRelease);
+  });
+
+  test('revokeLocal: second tray clear is SKIPPED when a new user signs in '
+      'before deleteToken completes', () async {
+    final h = _H();
+    await h.start();
+    h.auth.set(const AuthSession.unauthenticated());
+    await _settle();
+    final gate = Completer<void>();
+    when(() => h.messaging.deleteToken()).thenAnswer((_) => gate.future);
+    final revoke = h.container
+        .read(pushRegistrationProvider.notifier)
+        .revokeLocal();
+    await _settle();
+    h.auth.set(_user('u2'));
+    await _settle();
+    final beforeRelease = h.trayClears;
+    gate.complete();
+    await revoke;
+    await _settle();
+    expect(h.trayClears, beforeRelease);
   });
 
   test('forced logout: NO DELETE, only the local deleteToken', () async {
