@@ -25,11 +25,22 @@ void main() {
       expect(appCheckActive, isTrue);
     });
 
-    test('iOS with the define true: flag stays false', () async {
+    test('iOS with the define true: flag set (phase 636)', () async {
       await initFirebaseSafely(
         isAndroid: false,
         isIOS: true,
         iosFirebaseEnabled: true,
+        initializer: () async {},
+        appCheckActivator: _noAppCheck,
+      );
+      expect(appCheckActive, isTrue);
+    });
+
+    test('iOS with the define false: flag stays false', () async {
+      await initFirebaseSafely(
+        isAndroid: false,
+        isIOS: true,
+        iosFirebaseEnabled: false,
         initializer: () async {},
         appCheckActivator: _noAppCheck,
       );
@@ -191,7 +202,7 @@ void main() {
       expect(called, isFalse);
     });
 
-    test('define true: init called once, App Check not started', () async {
+    test('define true: init called once, App Check started', () async {
       var calls = 0;
       var appCheck = 0;
       final ok = await initFirebaseSafely(
@@ -204,7 +215,7 @@ void main() {
       await Future<void>.delayed(Duration.zero);
       expect(ok, isTrue);
       expect(calls, 1);
-      expect(appCheck, 0);
+      expect(appCheck, 1);
     });
 
     test('define true: hung init times out to false, App Check off', () async {
@@ -250,6 +261,7 @@ void main() {
     test('debug build → debug provider carrying the define token', () async {
       AndroidAppCheckProvider? used;
       await activateAppCheckSafely(
+        isIOS: false,
         debug: true,
         debugToken: 'uuid-1',
         activator: (AndroidAppCheckProvider p) async => used = p,
@@ -262,6 +274,7 @@ void main() {
     test('debug build without a token → debug provider, null token', () async {
       AndroidAppCheckProvider? used;
       await activateAppCheckSafely(
+        isIOS: false,
         debug: true,
         debugToken: '',
         activator: (AndroidAppCheckProvider p) async => used = p,
@@ -273,12 +286,66 @@ void main() {
     test('profile / release → Play Integrity', () async {
       AndroidAppCheckProvider? used;
       await activateAppCheckSafely(
+        isIOS: false,
         debug: false,
         debugToken: '',
         activator: (AndroidAppCheckProvider p) async => used = p,
         setAutoRefresh: _noAutoRefresh,
       );
       expect(used, isA<AndroidPlayIntegrityProvider>());
+    });
+
+    test('iOS debug build → Apple debug provider carrying the token', () async {
+      AppleAppCheckProvider? used;
+      var androidCalled = false;
+      await activateAppCheckSafely(
+        isIOS: true,
+        debug: true,
+        debugToken: 'uuid-2',
+        activator: (_) async => androidCalled = true,
+        appleActivator: (AppleAppCheckProvider p) async => used = p,
+        setAutoRefresh: _noAutoRefresh,
+      );
+      expect(androidCalled, isFalse);
+      expect(used, isA<AppleDebugProvider>());
+      expect((used! as AppleDebugProvider).debugToken, 'uuid-2');
+    });
+
+    test('iOS debug build without a token → null token', () async {
+      AppleAppCheckProvider? used;
+      await activateAppCheckSafely(
+        isIOS: true,
+        debug: true,
+        debugToken: '',
+        appleActivator: (AppleAppCheckProvider p) async => used = p,
+        setAutoRefresh: _noAutoRefresh,
+      );
+      expect((used! as AppleDebugProvider).debugToken, isNull);
+    });
+
+    test(
+      'iOS profile / release → App Attest with DeviceCheck fallback',
+      () async {
+        AppleAppCheckProvider? used;
+        await activateAppCheckSafely(
+          isIOS: true,
+          debug: false,
+          appleActivator: (AppleAppCheckProvider p) async => used = p,
+          setAutoRefresh: _noAutoRefresh,
+        );
+        expect(used, isA<AppleAppAttestWithDeviceCheckFallbackProvider>());
+      },
+    );
+
+    test('iOS: auto-refresh is turned OFF after activating', () async {
+      final List<String> calls = <String>[];
+      await activateAppCheckSafely(
+        isIOS: true,
+        debug: false,
+        appleActivator: (_) async => calls.add('activate'),
+        setAutoRefresh: (bool e) async => calls.add('autoRefresh=$e'),
+      );
+      expect(calls, <String>['activate', 'autoRefresh=false']);
     });
 
     test('an activation failure never throws (push stays on)', () async {

@@ -38,8 +38,8 @@ const bool kIosFirebaseEnabled = bool.fromEnvironment('BEAUTICA_IOS_FIREBASE');
 /// push off.
 ///
 /// Phase 633: on iOS the same flow runs only when [iosFirebaseEnabled] (default
-/// [kIosFirebaseEnabled]) is true. App Check is NOT started on iOS (phase 636
-/// owns the App Attest provider).
+/// [kIosFirebaseEnabled]) is true. Phase 636 (D3): on that same path iOS starts
+/// App Check too (App Attest; debug provider in debug builds).
 ///
 /// [initializer], [appCheckActivator], [isAndroid], [isIOS],
 /// [iosFirebaseEnabled] and [timeout] are test seams.
@@ -66,7 +66,7 @@ Future<bool> initFirebaseSafely({
     );
     return false;
   }
-  if (android) _startAppCheck(appCheckActivator ?? activateAppCheckSafely);
+  _startAppCheck(appCheckActivator ?? activateAppCheckSafely);
   return true;
 }
 
@@ -75,8 +75,8 @@ bool _appCheckActive = false;
 /// Phase 633 (D7): app-wide "App Check activation has been started" flag, the
 /// single source of truth for whether a token may be fetched. Set the moment
 /// activation STARTS (not on success: activation is unawaited, and waiting for
-/// it would strip the header from early requests). Stays false on iOS until
-/// phase 636 starts its providers.
+/// it would strip the header from early requests). Stays false on iOS when iOS
+/// Firebase is disabled (phase 636 D3).
 bool get appCheckActive => _appCheckActive;
 
 /// Test seam: resets [appCheckActive] between tests.
@@ -107,19 +107,36 @@ void _startAppCheck(Future<void> Function() activate) {
 /// After activation, background token auto-refresh is turned OFF: tokens are
 /// only needed on the SMS-sending paths, where `getToken()` fetches one on
 /// demand — proactive refresh would only burn Play Integrity quota.
-/// [activator] and [setAutoRefresh] are injectable for tests.
+/// Phase 636 (D1): on iOS, debug builds use [AppleDebugProvider] (same define
+/// token) and profile / release use App Attest with DeviceCheck fallback.
+/// [activator], [appleActivator], [setAutoRefresh] and [isIOS] are injectable
+/// for tests.
 @visibleForTesting
 Future<void> activateAppCheckSafely({
   Future<void> Function(AndroidAppCheckProvider provider)? activator,
   Future<void> Function(bool enabled)? setAutoRefresh,
   bool debug = kDebugMode,
   String debugToken = kAppCheckDebugToken,
+  Future<void> Function(AppleAppCheckProvider provider)? appleActivator,
+  bool? isIOS,
 }) async {
-  final AndroidAppCheckProvider provider = debug
-      ? AndroidDebugProvider(debugToken: debugToken.isEmpty ? null : debugToken)
-      : const AndroidPlayIntegrityProvider();
+  final bool ios = isIOS ?? (!kIsWeb && Platform.isIOS);
   try {
-    await (activator ?? _activateAppCheck)(provider);
+    if (ios) {
+      final AppleAppCheckProvider provider = debug
+          ? AppleDebugProvider(
+              debugToken: debugToken.isEmpty ? null : debugToken,
+            )
+          : const AppleAppAttestWithDeviceCheckFallbackProvider();
+      await (appleActivator ?? _activateAppleAppCheck)(provider);
+    } else {
+      final AndroidAppCheckProvider provider = debug
+          ? AndroidDebugProvider(
+              debugToken: debugToken.isEmpty ? null : debugToken,
+            )
+          : const AndroidPlayIntegrityProvider();
+      await (activator ?? _activateAppCheck)(provider);
+    }
   } on Object catch (e) {
     developer.log(
       'App Check activation failed (${e.runtimeType}); SMS calls go without '
@@ -143,6 +160,9 @@ Future<void> activateAppCheckSafely({
 
 Future<void> _activateAppCheck(AndroidAppCheckProvider provider) =>
     FirebaseAppCheck.instance.activate(providerAndroid: provider);
+
+Future<void> _activateAppleAppCheck(AppleAppCheckProvider provider) =>
+    FirebaseAppCheck.instance.activate(providerApple: provider);
 
 Future<void> _setAppCheckAutoRefresh(bool enabled) =>
     FirebaseAppCheck.instance.setTokenAutoRefreshEnabled(enabled);
