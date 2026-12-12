@@ -465,6 +465,7 @@ Class | Method | HTTP request | Description
  - [InvitePreviewResponse](doc/InvitePreviewResponse.md)
  - [InviteRequest](doc/InviteRequest.md)
  - [InviteResponse](doc/InviteResponse.md)
+ - [IosAppConfig](doc/IosAppConfig.md)
  - [Item](doc/Item.md)
  - [LocationFilter](doc/LocationFilter.md)
  - [LoginRequest](doc/LoginRequest.md)

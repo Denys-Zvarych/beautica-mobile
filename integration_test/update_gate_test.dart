@@ -14,11 +14,16 @@
 //      the backend then answers min > build → the 3 s cold-start retry shows
 //      the gate with NO lifecycle resume.
 //
+//   6. Phase 639 (iPhone): `data.ios` is read, not `data.android`; no `ios`
+//      block never blocks; below `minBuildNumber` shows the App Store copy.
+//
 // Runs headless: `flutter test integration_test/update_gate_test.dart
 // -d flutter-tester`.
 
 import 'package:beautica_mobile/core/app_version/app_version_info.dart';
 import 'package:beautica_mobile/core/app_version/update_required_screen.dart';
+import 'package:beautica_mobile/l10n/app_localizations.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -202,5 +207,56 @@ void main() {
     expect(fb.appConfigCalls, 1, reason: 'one retry, no double request');
     expect(find.byKey(UpdateRequiredScreen.screenKey), findsOneWidget);
     expect(find.byKey(_loginEmail), findsNothing);
+  });
+
+  group('iPhone (phase 639)', () {
+    final AppLocalizations uk = lookupAppLocalizations(const Locale('uk'));
+
+    setUp(() => debugDefaultTargetPlatformOverride = TargetPlatform.iOS);
+    tearDown(() => debugDefaultTargetPlatformOverride = null);
+
+    testWidgets('ios build < minBuildNumber → only the gate with the App '
+        'Store copy; no allow-listed id → nothing launches, store error', (
+      tester,
+    ) async {
+      // android min 0 would never block: only the `ios` block can gate.
+      final FakeBackend fb = FakeBackend()
+        ..wireAppConfig(minVersionCode: 0, iosMinBuildNumber: 8);
+      await _boot(tester, fb);
+      await AppHarness.pumpUntilFound(
+        tester,
+        find.byKey(UpdateRequiredScreen.screenKey),
+      );
+      expect(find.byKey(_loginEmail), findsNothing);
+      final bool body = find
+          .text(uk.updateRequiredBodyAppStore)
+          .evaluate()
+          .isNotEmpty;
+
+      await tester.tap(find.byKey(UpdateRequiredScreen.buttonKey));
+      await AppHarness.settle(tester);
+      final bool storeError = find
+          .text(uk.updateRequiredAppStoreError)
+          .evaluate()
+          .isNotEmpty;
+      // testWidgets checks foundation vars before tearDown: reset in the body.
+      debugDefaultTargetPlatformOverride = null;
+
+      expect(body, isTrue);
+      expect(launcher.launched, isEmpty, reason: 'BEAUTICA_APP_STORE_ID empty');
+      expect(find.byKey(UpdateRequiredScreen.playErrorKey), findsOneWidget);
+      expect(storeError, isTrue);
+    });
+
+    testWidgets('no ios block → the normal app, even though android would '
+        'block', (tester) async {
+      final FakeBackend fb = FakeBackend()..wireAppConfig(minVersionCode: 99);
+      await _boot(tester, fb);
+      debugDefaultTargetPlatformOverride = null;
+
+      expect(fb.appConfigCalls, 1);
+      expect(find.byKey(_loginEmail), findsOneWidget);
+      expect(find.byKey(UpdateRequiredScreen.screenKey), findsNothing);
+    });
   });
 }

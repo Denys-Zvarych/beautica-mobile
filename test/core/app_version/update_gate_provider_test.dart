@@ -8,20 +8,22 @@
 
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:beautica_api/beautica_api.dart';
 import 'package:beautica_mobile/core/app_version/app_version_info.dart';
+import 'package:beautica_mobile/core/app_version/store_link.dart';
 import 'package:beautica_mobile/core/app_version/update_gate_provider.dart';
 import 'package:beautica_mobile/core/network/api_client_provider.dart';
 import 'package:beautica_mobile/core/time/clock_provider.dart';
 import 'package:dio/dio.dart';
 import 'package:fake_async/fake_async.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 /// One scripted reply: a JSON body + status, or a transport error.
 final class _Reply {
@@ -156,6 +158,30 @@ class _NoopTransport implements Transport {
 
 /// Drains microtasks and zero-length timers inside fakeAsync.
 void _settle(FakeAsync async) => async.elapse(Duration.zero);
+
+/// A config body with an `ios` block (or `ios: null`) next to android.
+Map<String, Object?> _configWithIos({
+  required int androidMin,
+  Map<String, Object?>? ios,
+  bool omitIos = false,
+}) => <String, Object?>{
+  'success': true,
+  'data': <String, Object?>{
+    'android': <String, Object?>{
+      'minVersionCode': androidMin,
+      'latestVersionCode': androidMin,
+      'storeUrl':
+          'https://play.google.com/store/apps/details?id=com.beautica.app',
+    },
+    if (!omitIos) 'ios': ios,
+  },
+};
+
+Map<String, Object?> _ios(int min, {String? storeUrl}) => <String, Object?>{
+  'minBuildNumber': min,
+  'latestBuildNumber': min,
+  'storeUrl': storeUrl ?? 'https://apps.apple.com/ua/app/beautica/id123',
+};
 
 const _Reply _timeout = _Reply.error(DioExceptionType.connectionTimeout);
 
@@ -818,6 +844,151 @@ void main() {
       await _resume();
 
       expect(h.adapter.calls, 1);
+    });
+  });
+
+  group('platform pick (phase 639 D1/D4)', () {
+    tearDown(() => debugDefaultTargetPlatformOverride = null);
+
+    group('iPhone', () {
+      setUp(() => debugDefaultTargetPlatformOverride = TargetPlatform.iOS);
+
+      test(
+        'ios below minBuildNumber → required with the ios storeUrl',
+        () async {
+          final _Harness h = _Harness(<_Reply>[
+            _Reply.json(_configWithIos(androidMin: 0, ios: _ios(8))),
+          ]);
+          expect(
+            await h.boot(),
+            const UpdateGateState.required(
+              packageName: 'com.beautica.app',
+              installedVersion: '1.5.0',
+              storeUrl: 'https://apps.apple.com/ua/app/beautica/id123',
+            ),
+          );
+        },
+      );
+
+      test(
+        'non-allow-listed ios id with one allowed id opens the allowed id',
+        () async {
+          final _Harness h = _Harness(<_Reply>[
+            _Reply.json(
+              _configWithIos(
+                androidMin: 0,
+                ios: _ios(8, storeUrl: 'https://apps.apple.com/app/id999'),
+              ),
+            ),
+          ]);
+          final UpdateGateState state = await h.boot();
+          final String? storeUrl = state.mapOrNull(required: (r) => r.storeUrl);
+          expect(storeUrl, 'https://apps.apple.com/app/id999');
+          final List<Uri> opened = <Uri>[];
+          final bool ok = await openStoreListing(
+            storeUrl: storeUrl,
+            allowedAppStoreIds: const <String>{'123'},
+            launcher:
+                (
+                  Uri uri, {
+                  LaunchMode mode = LaunchMode.platformDefault,
+                }) async {
+                  opened.add(uri);
+                  return true;
+                },
+          );
+          expect(ok, isTrue);
+          expect(
+            opened.single.toString(),
+            'itms-apps://apps.apple.com/app/id123',
+          );
+        },
+      );
+
+      test('ios == null → ok, even when android would block', () async {
+        final _Harness h = _Harness(<_Reply>[
+          _Reply.json(_configWithIos(androidMin: 99)),
+        ]);
+        expect(await h.boot(), const UpdateGateState.ok());
+        expect(h.adapter.calls, 1, reason: 'a success: no cold-start retry');
+      });
+
+      test('ios field absent → ok', () async {
+        final _Harness h = _Harness(<_Reply>[
+          _Reply.json(_configWithIos(androidMin: 99, omitIos: true)),
+        ]);
+        expect(await h.boot(), const UpdateGateState.ok());
+      });
+
+      test(
+        'build == min and build > min → ok; android min is ignored',
+        () async {
+          final _Harness equal = _Harness(<_Reply>[
+            _Reply.json(_configWithIos(androidMin: 99, ios: _ios(7))),
+          ]);
+          expect(await equal.boot(), const UpdateGateState.ok());
+          final _Harness above = _Harness(<_Reply>[
+            _Reply.json(_configWithIos(androidMin: 99, ios: _ios(1))),
+          ]);
+          expect(await above.boot(), const UpdateGateState.ok());
+        },
+      );
+
+      test('unparsable build number never blocks', () async {
+        final _Harness h = _Harness(<_Reply>[
+          _Reply.json(_configWithIos(androidMin: 0, ios: _ios(99))),
+        ], build: 'dev');
+        expect(await h.boot(), const UpdateGateState.ok());
+      });
+    });
+
+    group('Android (pre-phase behaviour unchanged)', () {
+      setUp(() => debugDefaultTargetPlatformOverride = TargetPlatform.android);
+
+      test('android below min → required; the ios block is ignored', () async {
+        final _Harness h = _Harness(<_Reply>[
+          _Reply.json(_configWithIos(androidMin: 8, ios: _ios(1))),
+        ]);
+        expect(
+          await h.boot(),
+          const UpdateGateState.required(
+            packageName: 'com.beautica.app',
+            installedVersion: '1.5.0',
+            storeUrl:
+                'https://play.google.com/store/apps/details?id=com.beautica.app',
+          ),
+        );
+      });
+
+      test(
+        'real backend shape `"ios": null` parses; android gate unchanged',
+        (() async {
+          // AppConfigControllerIT serialises an unconfigured iOS as `null`.
+          final _Harness blocked = _Harness(<_Reply>[
+            _Reply.json(_configWithIos(androidMin: 8)),
+          ]);
+          expect(
+            await blocked.boot(),
+            const UpdateGateState.required(
+              packageName: 'com.beautica.app',
+              installedVersion: '1.5.0',
+              storeUrl:
+                  'https://play.google.com/store/apps/details?id=com.beautica.app',
+            ),
+          );
+          final _Harness fine = _Harness(<_Reply>[
+            _Reply.json(_configWithIos(androidMin: 7)),
+          ]);
+          expect(await fine.boot(), const UpdateGateState.ok());
+        }),
+      );
+
+      test('ios would block but android is fine → ok', () async {
+        final _Harness h = _Harness(<_Reply>[
+          _Reply.json(_configWithIos(androidMin: 1, ios: _ios(99))),
+        ]);
+        expect(await h.boot(), const UpdateGateState.ok());
+      });
     });
   });
 }

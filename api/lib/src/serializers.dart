@@ -198,6 +198,7 @@ import 'package:beautica_api/src/model/invite_accept_request.dart';
 import 'package:beautica_api/src/model/invite_preview_response.dart';
 import 'package:beautica_api/src/model/invite_request.dart';
 import 'package:beautica_api/src/model/invite_response.dart';
+import 'package:beautica_api/src/model/ios_app_config.dart';
 import 'package:beautica_api/src/model/item.dart';
 import 'package:beautica_api/src/model/location_filter.dart';
 import 'package:beautica_api/src/model/login_request.dart';
@@ -516,6 +517,7 @@ part 'serializers.g.dart';
   InvitePreviewResponse,
   InviteRequest,
   InviteResponse,
+  IosAppConfig,
   Item,
   LocationFilter,
   LoginRequest,

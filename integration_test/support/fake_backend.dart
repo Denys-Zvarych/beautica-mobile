@@ -14779,11 +14779,16 @@ final class FakeBackend {
   /// [storeUrl] (status [statusCode]). NOT wired by default: an unwired route
   /// fails in the mock adapter, which the gate treats as fail-open, so every
   /// other flow is unaffected. Call BEFORE boot.
+  ///
+  /// Phase 639 — [iosMinBuildNumber] adds the `ios` block (null = the backend
+  /// has no iOS values yet, the `ios` key is absent), served with [iosStoreUrl].
   void wireAppConfig({
     required int minVersionCode,
     int statusCode = 200,
     String storeUrl =
         'https://play.google.com/store/apps/details?id=com.beautica.app',
+    int? iosMinBuildNumber,
+    String iosStoreUrl = 'https://apps.apple.com/ua/app/beautica/id123',
   }) {
     _adapter.onGet(
       '/api/v1/app/config',
@@ -14797,6 +14802,12 @@ final class FakeBackend {
               'latestVersionCode': minVersionCode,
               'storeUrl': storeUrl,
             },
+            if (iosMinBuildNumber != null)
+              'ios': <String, dynamic>{
+                'minBuildNumber': iosMinBuildNumber,
+                'latestBuildNumber': iosMinBuildNumber,
+                'storeUrl': iosStoreUrl,
+              },
           },
         };
       }),

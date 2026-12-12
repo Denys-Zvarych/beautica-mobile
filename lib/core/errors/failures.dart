@@ -13,6 +13,8 @@
 // `context` through only when constructing the SnackBar/dialog — not stored
 // inside the notifier itself (see flutter skill § Forbidden Patterns).
 
+import 'package:beautica_mobile/core/app_version/store_link.dart'
+    show isAppStorePlatform;
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/shared/formatters/booking_date_labels.dart';
 import 'package:beautica_mobile/core/network/request_id_interceptor.dart'
@@ -532,7 +534,10 @@ final class PhoneIdentityFailure extends Failure {
       PhoneIdentityErrorCode.registrationTicketInvalid =>
         l10n.errRegistrationTicketInvalid,
       PhoneIdentityErrorCode.rateLimited => l10n.errPhoneCodeRateLimited,
-      PhoneIdentityErrorCode.appCheckFailed => l10n.errAppCheckFailed,
+      PhoneIdentityErrorCode.appCheckFailed =>
+        isAppStorePlatform
+            ? l10n.errAppCheckFailedAppStore
+            : l10n.errAppCheckFailed,
       PhoneIdentityErrorCode.appCheckUnavailable => l10n.errAppCheckUnavailable,
       PhoneIdentityErrorCode.invitePhoneMismatch => l10n.errInvitePhoneMismatch,
       PhoneIdentityErrorCode.inviteSmsLimit => l10n.errInviteSmsLimit,

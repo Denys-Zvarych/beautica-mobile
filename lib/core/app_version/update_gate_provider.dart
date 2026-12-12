@@ -25,6 +25,9 @@
 //    already off the frame path, and a post-frame callback registered while no
 //    frame is scheduled (provider first read in the background) would never
 //    fire — breaking "once per launch".
+// Phase 639 (D1/D4): on iPhone the gate reads `data.ios` and compares
+//    `minBuildNumber` against the `CFBundleVersion` (`buildNumber`); `ios ==
+//    null` (backend not configured) never blocks. Android is untouched.
 // D4 placement: read by `UpdateGateOverlay` in the `MaterialApp.router`
 //    builder — no route, no router rebuild, no auth watch.
 
@@ -33,6 +36,7 @@ import 'dart:developer';
 
 import 'package:beautica_api/beautica_api.dart';
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -159,25 +163,37 @@ class UpdateGate extends _$UpdateGate {
       final Response<ApiResponseAppConfigResponse> response = await ref
           .read(appConfigApiProvider)
           .getConfig();
-      final AndroidAppConfig? android = response.data?.data?.android;
-      if (response.statusCode != 200 || android == null) return null;
+      final AppConfigResponse? config = response.data?.data;
+      if (response.statusCode != 200 || config == null) return null;
+      final ({int minBuild, String storeUrl})? window;
+      if (defaultTargetPlatform == TargetPlatform.iOS) {
+        // Phase 639 (D1): no `ios` block yet → a successful check that never
+        // blocks (same rule as an unparsable build number, REL-03).
+        final IosAppConfig? ios = config.ios;
+        window = ios == null
+            ? null
+            : (minBuild: ios.minBuildNumber, storeUrl: ios.storeUrl);
+      } else {
+        final AndroidAppConfig android = config.android;
+        window = (minBuild: android.minVersionCode, storeUrl: android.storeUrl);
+      }
       _lastSuccessAt = ref.read(clockProvider)();
-      if (!isUpdateRequired(
-        buildNumber: info.buildNumber,
-        minVersionCode: android.minVersionCode,
-      )) {
+      if (window == null ||
+          !isUpdateRequired(
+            buildNumber: info.buildNumber,
+            minVersionCode: window.minBuild,
+          )) {
         return const UpdateGateState.ok();
       }
       log(
-        'Update required: build ${info.buildNumber} < '
-        'min ${android.minVersionCode}',
+        'Update required: build ${info.buildNumber} < min ${window.minBuild}',
         name: 'core.update_gate',
         level: 800,
       );
       return UpdateGateState.required(
         packageName: info.packageName,
         installedVersion: info.version,
-        storeUrl: android.storeUrl,
+        storeUrl: window.storeUrl,
       );
     } on Object catch (error) {
       // Fail OPEN (D2). The type only — never a URL or response body.

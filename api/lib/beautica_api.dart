@@ -236,6 +236,7 @@ export 'package:beautica_api/src/model/invite_accept_request.dart';
 export 'package:beautica_api/src/model/invite_preview_response.dart';
 export 'package:beautica_api/src/model/invite_request.dart';
 export 'package:beautica_api/src/model/invite_response.dart';
+export 'package:beautica_api/src/model/ios_app_config.dart';
 export 'package:beautica_api/src/model/item.dart';
 export 'package:beautica_api/src/model/location_filter.dart';
 export 'package:beautica_api/src/model/login_request.dart';
