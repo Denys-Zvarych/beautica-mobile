@@ -8,6 +8,8 @@ import 'package:beautica_mobile/core/media/pick/image_pick_gateway.dart';
 import 'package:beautica_mobile/core/media/pick/media_kind.dart';
 import 'package:beautica_mobile/core/media/pick/media_pick_service.dart';
 import 'package:beautica_mobile/core/media/upload/upload_failure.dart';
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, debugDefaultTargetPlatformOverride;
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_image_compress/flutter_image_compress.dart'
     show CompressError;
@@ -497,6 +499,268 @@ void main() {
     );
     await s.pick(MediaKind.avatar, MediaPickSource.gallery);
     expect(original.existsSync(), isTrue);
+  });
+
+  group('phase 642 iOS picker tmp cleanup', () {
+    tearDown(() => debugDefaultTargetPlatformOverride = null);
+
+    Future<void> pickFrom(Directory tmpRoot, String picked) => MediaPickService(
+      _OutsideGateway(tmp, picked),
+      tempDir: () async => tmp,
+      iosTmpRoot: tmpRoot,
+    ).pick(MediaKind.avatar, MediaPickSource.gallery);
+
+    late Directory fakeTmp;
+    late File inTmp;
+    setUp(() {
+      fakeTmp = Directory.systemTemp.createTempSync('ios_tmp');
+      addTearDown(() => fakeTmp.deleteSync(recursive: true));
+      inTmp = File('${fakeTmp.path}/picked.jpg')..writeAsBytesSync(<int>[1]);
+    });
+
+    test('iOS: picker copy under the iOS tmp root is deleted', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      await pickFrom(fakeTmp, inTmp.path);
+      expect(inTmp.existsSync(), isFalse);
+    });
+
+    test('iOS: file outside both roots is kept', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      final Directory other = Directory.systemTemp.createTempSync('orig');
+      addTearDown(() => other.deleteSync(recursive: true));
+      final File original = File('${other.path}/g.jpg')
+        ..writeAsBytesSync(<int>[1]);
+      await pickFrom(fakeTmp, original.path);
+      expect(original.existsSync(), isTrue);
+    });
+
+    test('iOS: sibling dir sharing the root name prefix is kept', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      final Directory sibling = Directory('${fakeTmp.path}_foo')..createSync();
+      addTearDown(() => sibling.deleteSync(recursive: true));
+      final File f = File('${sibling.path}/g.jpg')..writeAsBytesSync(<int>[1]);
+      await pickFrom(fakeTmp, f.path);
+      expect(f.existsSync(), isTrue);
+    });
+
+    test('Android: file under the fake tmp root is kept', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      await pickFrom(fakeTmp, inTmp.path);
+      expect(inTmp.existsSync(), isTrue);
+    });
+
+    // --- audit-fix cycle 1: D2 symlinks + root guard, D3 sweep / wipe ---
+    Future<MediaPickService> svc({DateTime? now, Directory? root}) async =>
+        MediaPickService(
+          _FakeGateway(tmp),
+          tempDir: () async => tmp,
+          iosTmpRoot: root ?? fakeTmp,
+          now: now == null ? null : () => now,
+        );
+
+    test('iOS: symlink inside tmp pointing outside keeps the target', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      final Directory other = Directory.systemTemp.createTempSync('orig');
+      addTearDown(() => other.deleteSync(recursive: true));
+      final File target = File('${other.path}/g.jpg')
+        ..writeAsBytesSync(<int>[1]);
+      final Link link = Link('${fakeTmp.path}/l.jpg')..createSync(target.path);
+      await pickFrom(fakeTmp, link.path);
+      expect(target.existsSync(), isTrue);
+    });
+
+    test('iOS: symlink outside pointing into tmp deletes the resolved '
+        'in-tmp target only', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      final Directory other = Directory.systemTemp.createTempSync('orig');
+      addTearDown(() => other.deleteSync(recursive: true));
+      final Link link = Link('${other.path}/l.jpg')..createSync(inTmp.path);
+      await pickFrom(fakeTmp, link.path);
+      expect(inTmp.existsSync(), isFalse);
+      expect(
+        FileSystemEntity.typeSync(link.path, followLinks: false),
+        FileSystemEntityType.link,
+      );
+    });
+
+    test('iOS: a root of 1 path segment deletes nothing', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      final String name = 'image_picker_guard_${pid}_${tmp.hashCode}.jpg';
+      final File f = File('/tmp/$name')..writeAsBytesSync(<int>[1]);
+      addTearDown(() {
+        if (f.existsSync()) f.deleteSync();
+      });
+      final MediaPickService s = await svc(root: Directory('/tmp'));
+      await s.wipeAll();
+      expect(f.existsSync(), isTrue);
+      await pickFrom(Directory('/tmp'), f.path);
+      expect(f.existsSync(), isTrue);
+    });
+
+    test('iOS: root "/" deletes nothing', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      final MediaPickService s = await svc(root: Directory('/'));
+      await s.wipeAll(); // would list "/" if the guard were absent
+      expect(Directory('/').existsSync(), isTrue);
+    });
+
+    test('iOS: wipeAll with a missing tmp root never throws', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      final MediaPickService s = await svc(
+        root: Directory('${fakeTmp.path}/does/not/exist'),
+      );
+      await s.wipeAll();
+      expect(inTmp.existsSync(), isTrue);
+    });
+
+    group('lost-pick copies in the iOS tmp root', () {
+      Future<_FakeGateway> lostGateway({required int extra}) async =>
+          _FakeGateway(fakeTmp)
+            ..lost = 'x'
+            ..lostExtra = extra;
+
+      MediaPickService build(_FakeGateway g) =>
+          MediaPickService(g, tempDir: () async => tmp, iosTmpRoot: fakeTmp);
+
+      test('iOS drainLost deletes the lost copies', () async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+        final _FakeGateway g = await lostGateway(extra: 1);
+        await build(g).drainLost();
+        expect(g.lostPaths, hasLength(2));
+        for (final String path in g.lostPaths) {
+          expect(File(path).existsSync(), isFalse);
+        }
+      });
+
+      test('iOS recoverLost deletes the extra lost copy', () async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+        final _FakeGateway g = await lostGateway(extra: 1);
+        await build(g).recoverLost(MediaKind.avatar);
+        expect(File(g.lostPaths[1]).existsSync(), isFalse);
+      });
+
+      test(
+        'Android recoverLost / drainLost keep copies outside scratch',
+        () async {
+          debugDefaultTargetPlatformOverride = TargetPlatform.android;
+          final _FakeGateway g = await lostGateway(extra: 1);
+          await build(g).recoverLost(MediaKind.avatar);
+          await build(g).drainLost();
+          expect(File(g.lostPaths[1]).existsSync(), isTrue);
+        },
+      );
+    });
+
+    group('top-level plugin temp files', () {
+      late File pickerFile;
+      late File cropperFile;
+      late File other;
+      late File inSub;
+      late Directory sub;
+      late File outside;
+      late Link link;
+      final DateTime now = DateTime.now(); // instant-ok: test file ages
+
+      setUp(() {
+        pickerFile = File('${fakeTmp.path}/image_picker_X.jpg')
+          ..writeAsBytesSync(<int>[1]);
+        cropperFile = File('${fakeTmp.path}/image_cropper_Y.png')
+          ..writeAsBytesSync(<int>[1]);
+        other = File('${fakeTmp.path}/other.jpg')..writeAsBytesSync(<int>[1]);
+        sub = Directory('${fakeTmp.path}/image_picker_dir')..createSync();
+        inSub = File('${sub.path}/image_picker_inner.jpg')
+          ..writeAsBytesSync(<int>[1]);
+        final Directory o = Directory.systemTemp.createTempSync('orig');
+        addTearDown(() => o.deleteSync(recursive: true));
+        outside = File('${o.path}/image_picker_target.jpg')
+          ..writeAsBytesSync(<int>[1]);
+        link = Link('${fakeTmp.path}/image_picker_link')
+          ..createSync(outside.path);
+      });
+
+      void age(File f, Duration d) => f.setLastModifiedSync(now.subtract(d));
+
+      void expectBystandersKept() {
+        expect(other.existsSync(), isTrue);
+        expect(inSub.existsSync(), isTrue);
+        expect(outside.existsSync(), isTrue);
+        expect(
+          FileSystemEntity.typeSync(link.path, followLinks: false),
+          FileSystemEntityType.link,
+        );
+      }
+
+      test('iOS sweep deletes old plugin files only', () async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+        final Duration old = kScratchMaxAge + const Duration(hours: 1);
+        for (final File f in <File>[pickerFile, cropperFile, other, inSub]) {
+          age(f, old);
+        }
+        await pickFrom(fakeTmp, inTmp.path); // first pick triggers the sweep
+        // inTmp was age-fresh but is the picked file (deleted by the pick).
+        expect(pickerFile.existsSync(), isFalse);
+        expect(cropperFile.existsSync(), isFalse);
+        expectBystandersKept();
+      });
+
+      test('iOS sweep keeps fresh plugin files', () async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+        await pickFrom(fakeTmp, inTmp.path);
+        expect(pickerFile.existsSync(), isTrue);
+        expect(cropperFile.existsSync(), isTrue);
+        expectBystandersKept();
+      });
+
+      test('iOS wipeAll deletes every plugin file, any age', () async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+        await (await svc()).wipeAll();
+        expect(pickerFile.existsSync(), isFalse);
+        expect(cropperFile.existsSync(), isFalse);
+        expectBystandersKept();
+      });
+
+      test('Android never touches the iOS tmp root', () async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.android;
+        final Duration old = kScratchMaxAge + const Duration(hours: 1);
+        age(pickerFile, old);
+        age(cropperFile, old);
+        await pickFrom(fakeTmp, other.path);
+        await (await svc()).wipeAll();
+        expect(pickerFile.existsSync(), isTrue);
+        expect(cropperFile.existsSync(), isTrue);
+        expectBystandersKept();
+      });
+
+      test('Android wipeAll and the sweep leave the fixture intact', () async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.android;
+        final Duration old = kScratchMaxAge + const Duration(hours: 1);
+        for (final File f in <File>[pickerFile, cropperFile, other, inSub]) {
+          age(f, old);
+        }
+        final MediaPickService s = await svc();
+        await s.wipeAll();
+        await s.pick(MediaKind.avatar, MediaPickSource.gallery); // sweeps
+        expect(pickerFile.existsSync(), isTrue);
+        expect(cropperFile.existsSync(), isTrue);
+        expectBystandersKept();
+      });
+    });
+
+    test(
+      'iOS: missing tmp root, pick outside scratch does not throw',
+      () async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+        final Directory other = Directory.systemTemp.createTempSync('orig');
+        addTearDown(() => other.deleteSync(recursive: true));
+        final File original = File('${other.path}/g.jpg')
+          ..writeAsBytesSync(<int>[1]);
+        await pickFrom(
+          Directory('${fakeTmp.path}/does/not/exist'),
+          original.path,
+        );
+        expect(original.existsSync(), isTrue);
+      },
+    );
   });
 
   test('discard deletes the file and is idempotent', () async {
