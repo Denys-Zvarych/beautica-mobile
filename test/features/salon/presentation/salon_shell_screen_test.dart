@@ -360,6 +360,8 @@ class _InstrumentedSecureStorage implements SecureStorage {
   Future<void> writePushRevokePending() => _backing.writePushRevokePending();
   @override
   Future<void> clearPushRevokePending() => _backing.clearPushRevokePending();
+  @override
+  Future<void> wipeForReinstall() => _backing.wipeForReinstall();
 
   @override
   Future<void> writeLastSalon(String json) {

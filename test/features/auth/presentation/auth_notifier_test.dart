@@ -113,6 +113,8 @@ final class _DeleteAllThrowsStorage implements SecureStorage {
   Future<void> writePushRevokePending() => _inner.writePushRevokePending();
   @override
   Future<void> clearPushRevokePending() => _inner.clearPushRevokePending();
+  @override
+  Future<void> wipeForReinstall() => _inner.wipeForReinstall();
 
   @override
   Future<void> deleteAll() async => throw StateError('keystore wedged');
@@ -233,6 +235,9 @@ final class _ThrowingWriteStorage implements SecureStorage {
   Future<void> writePushRevokePending() => _backing.writePushRevokePending();
   @override
   Future<void> clearPushRevokePending() => _backing.clearPushRevokePending();
+
+  @override
+  Future<void> wipeForReinstall() => _backing.wipeForReinstall();
 
   @override
   Future<void> writeRefreshToken(String token) async {
