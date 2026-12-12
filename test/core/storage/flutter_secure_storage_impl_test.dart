@@ -185,6 +185,27 @@ void main() {
       });
     });
 
+    test(
+      'wipeForReinstall removes device-scoped flags; deleteAll keeps them',
+      () async {
+        final storage = FlutterSecureStorageImpl();
+        await storage.writePushPermissionAsked();
+        await storage.writePushRevokePending();
+        store[StorageKeys.refreshToken] = 'rt';
+
+        await storage.deleteAll();
+        expect(store.keys.toSet(), {
+          StorageKeys.pushPermissionAsked,
+          StorageKeys.pushRevokePending,
+        });
+
+        await storage.wipeForReinstall();
+        expect(store, isEmpty);
+        expect(await storage.readPushPermissionAsked(), isFalse);
+        expect(await storage.readPushRevokePending(), isFalse);
+      },
+    );
+
     test('deleteAll leaves the flag absent when it was never set', () async {
       final storage = FlutterSecureStorageImpl();
       store[StorageKeys.refreshToken] = 'rt';
