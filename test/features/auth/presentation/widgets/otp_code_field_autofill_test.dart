@@ -36,10 +36,15 @@ void main() {
     expect(otpAutofillHints(), <String>[AutofillHints.oneTimeCode]);
   });
 
-  test('otpAutofillHints: Android -> null (pre-phase behaviour)', () {
-    debugDefaultTargetPlatformOverride = TargetPlatform.android;
-    expect(otpAutofillHints(), isNull);
-  });
+  test(
+    'otpAutofillHints: Android -> non-null empty list (autofill stays on)',
+    () {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      final hints = otpAutofillHints();
+      expect(hints, isNotNull);
+      expect(hints, isEmpty);
+    },
+  );
 
   testWidgets('code field autofillHints == [oneTimeCode] on iOS', (
     tester,
@@ -51,13 +56,14 @@ void main() {
     expect(field.autofillHints, <String>[AutofillHints.oneTimeCode]);
   });
 
-  testWidgets('code field autofillHints unchanged (null) on Android', (
+  testWidgets('code field autofillHints == const [] (non-null) on Android', (
     tester,
   ) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     await _pump(tester);
     final field = tester.widget<TextField>(find.byKey(_kFieldKey));
     debugDefaultTargetPlatformOverride = null;
-    expect(field.autofillHints, isNull);
+    expect(field.autofillHints, isNotNull);
+    expect(field.autofillHints, const <String>[]);
   });
 }
