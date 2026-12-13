@@ -373,10 +373,50 @@ jobs:
           xcrun simctl boot "$udid"
           xcrun simctl bootstatus "$udid" -b
 
+      - name: Start simulator log capture
+        env:
+          SIM_UDID: ${{ steps.sim.outputs.udid }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/ios-diag"
+          nohup xcrun simctl spawn "$SIM_UDID" log stream --level debug --style compact --predicate 'process == "Runner" OR subsystem == "com.apple.runningboard" OR eventMessage CONTAINS[c] "com.beautica.app.staging"' > "$RUNNER_TEMP/ios-diag/sim-log.txt" 2>&1 &
+          echo $! > "$RUNNER_TEMP/ios-diag/log-stream.pid"
+
       - name: Run iOS smoke test
         env:
           SIM_UDID: ${{ steps.sim.outputs.udid }}
-        run: flutter test integration_test/ios/ios_smoke_test.dart -d "$SIM_UDID" --flavor staging --dart-define-from-file=config/env/staging.json
+        # --no-dds is TEMPORARY diagnostics (phase 645 debug, 2026-12-13); decide keep/drop after the next run.
+        run: |
+          set -o pipefail
+          flutter test integration_test/ios/ios_smoke_test.dart -d "$SIM_UDID" --flavor staging --dart-define-from-file=config/env/staging.json --verbose --no-dds 2>&1 | tee "$RUNNER_TEMP/ios-diag/flutter-verbose.log"
+
+      - name: Stop simulator log capture
+        if: failure()
+        run: |
+          if [ -f "$RUNNER_TEMP/ios-diag/log-stream.pid" ]; then
+            kill "$(cat "$RUNNER_TEMP/ios-diag/log-stream.pid")" || true
+          fi
+
+      - name: Collect simulator crash reports and logs
+        if: failure()
+        env:
+          SIM_UDID: ${{ steps.sim.outputs.udid }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/ios-diag"
+          cp -R ~/Library/Logs/DiagnosticReports/*Runner* "$RUNNER_TEMP/ios-diag/" || true
+          sim_home="$(xcrun simctl getenv "$SIM_UDID" HOME || true)"
+          if [ -n "$sim_home" ]; then
+            cp -R "$sim_home/Library/Logs/DiagnosticReports/." "$RUNNER_TEMP/ios-diag/" || true
+          fi
+          xcrun simctl spawn "$SIM_UDID" log show --last 15m --style compact --predicate 'process == "Runner"' > "$RUNNER_TEMP/ios-diag/log-show.txt" || true
+
+      - name: Upload simulator diagnostics
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        with:
+          name: ios-sim-smoke-diag
+          path: ${{ runner.temp }}/ios-diag
+          retention-days: 7
+          if-no-files-found: ignore
 
       - name: Shut down Simulator
         if: always()
