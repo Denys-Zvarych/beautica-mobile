@@ -120,7 +120,7 @@ jobs:
           <plist version="1.0">
           <dict>
           	<key>API_KEY</key>
-          	<string>fake-ci-dummy-key-not-real</string>
+          	<string>A-fake-ci-dummy-key-not-real-0000000000</string>
           	<key>GCM_SENDER_ID</key>
           	<string>000000000000</string>
           	<key>PLIST_VERSION</key>
@@ -313,8 +313,9 @@ jobs:
           restore-keys: cocoapods-${{ runner.os }}-
 
       # Phase 633: same dummy staging plist as the ios-build job (fake values, git-ignored). The
-      # test run does NOT pass BEAUTICA_IOS_FIREBASE, so Firebase stays off (push-less boot);
-      # the plist only keeps the bundle shape identical to the compile job.
+      # native firebase_core plugin configures Firebase at launch whenever the plist exists, so the
+      # dummy must pass FirebaseInstallations' format checks (API_KEY 39 chars, starts with `A`);
+      # the Dart gate (BEAUTICA_IOS_FIREBASE, not passed here) only controls messaging/App Check setup.
       - name: Write dummy GoogleService-Info.plist (staging)
         run: |
           mkdir -p ios/config/staging
@@ -324,7 +325,7 @@ jobs:
           <plist version="1.0">
           <dict>
           	<key>API_KEY</key>
-          	<string>fake-ci-dummy-key-not-real</string>
+          	<string>A-fake-ci-dummy-key-not-real-0000000000</string>
           	<key>GCM_SENDER_ID</key>
           	<string>000000000000</string>
           	<key>PLIST_VERSION</key>
