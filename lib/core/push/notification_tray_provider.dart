@@ -13,7 +13,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 part 'notification_tray_provider.g.dart';
 
-const MethodChannel _kTrayChannel = MethodChannel(
+const MethodChannel kNotificationTrayChannel = MethodChannel(
   'com.beautica.beautica_mobile/notification_tray',
 );
 
@@ -26,7 +26,7 @@ Future<void> Function() notificationTrayClearer(Ref ref) => () async {
     return;
   }
   try {
-    await _kTrayChannel.invokeMethod<void>('cancelAll');
+    await kNotificationTrayChannel.invokeMethod<void>('cancelAll');
   } on Object catch (e) {
     log(
       'notification tray clear failed: ${e.runtimeType}',
@@ -48,7 +48,9 @@ Future<void> Function() notificationSettingsOpener(Ref ref) => () async {
     return;
   }
   try {
-    await _kTrayChannel.invokeMethod<void>('openNotificationSettings');
+    await kNotificationTrayChannel.invokeMethod<void>(
+      'openNotificationSettings',
+    );
   } on Object catch (e) {
     log(
       'open notification settings failed: ${e.runtimeType}',
