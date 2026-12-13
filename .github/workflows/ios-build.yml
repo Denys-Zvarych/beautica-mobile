@@ -268,3 +268,121 @@ jobs:
           path: ios-artifacts/
           retention-days: 7
           if-no-files-found: error
+
+  # Phase 645 (D1): nightly iOS Simulator runtime smoke. Compile proof does not prove the app
+  # launches; this boots the fake-backed app on an iPhone 16 Simulator (plugin registration, the
+  # tray channel, flavor/env guard, first frames). Schedule + workflow_dispatch only, never on PRs
+  # (D3: the test lives in integration_test/ios/, outside every Android shard/ledger). Reuses the
+  # `changes` cost guard, so an idle night allocates no Mac.
+  ios-sim-smoke:
+    name: iOS Simulator smoke (iPhone 16, staging)
+    needs: changes
+    if: needs.changes.outputs.run == 'true' && github.event_name != 'pull_request'
+    runs-on: macos-15
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    env:
+      SIM_NAME: iPhone 16
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4
+        with:
+          ref: ${{ github.event_name == 'schedule' && 'dev' || '' }}
+          persist-credentials: false
+
+      - name: Select Xcode
+        run: |
+          app="$(printf '%s\n' /Applications/Xcode_[0-9]*.app | grep -viE 'beta|_rc|release_candidate' | sort -V | tail -1)"
+          test -n "$app"
+          echo "Selecting $app"
+          sudo xcode-select -s "$app/Contents/Developer"
+          xcodebuild -version
+
+      - name: Flutter setup (pub get + build_runner)
+        uses: ./.github/actions/flutter-setup
+
+      - name: Gen l10n
+        run: flutter gen-l10n
+
+      - name: Cache CocoaPods
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684  # v4.2.3
+        with:
+          path: ~/Library/Caches/CocoaPods
+          key: cocoapods-${{ runner.os }}-${{ hashFiles('ios/Podfile.lock') }}
+          restore-keys: cocoapods-${{ runner.os }}-
+
+      # Phase 633: same dummy staging plist as the ios-build job (fake values, git-ignored). The
+      # test run does NOT pass BEAUTICA_IOS_FIREBASE, so Firebase stays off (push-less boot);
+      # the plist only keeps the bundle shape identical to the compile job.
+      - name: Write dummy GoogleService-Info.plist (staging)
+        run: |
+          mkdir -p ios/config/staging
+          cat > ios/config/staging/GoogleService-Info.plist <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+          	<key>API_KEY</key>
+          	<string>fake-ci-dummy-key-not-real</string>
+          	<key>GCM_SENDER_ID</key>
+          	<string>000000000000</string>
+          	<key>PLIST_VERSION</key>
+          	<string>1</string>
+          	<key>BUNDLE_ID</key>
+          	<string>com.beautica.app.staging</string>
+          	<key>PROJECT_ID</key>
+          	<string>beautica-ci-dummy</string>
+          	<key>STORAGE_BUCKET</key>
+          	<string>beautica-ci-dummy.appspot.com</string>
+          	<key>IS_GCM_ENABLED</key>
+          	<true/>
+          	<key>GOOGLE_APP_ID</key>
+          	<string>1:000000000000:ios:0000000000000000</string>
+          </dict>
+          </plist>
+          PLIST
+
+      # Resolve the udid by NAME on the newest available iOS runtime; fail clearly if absent.
+      - name: Boot iPhone 16 Simulator
+        id: sim
+        run: |
+          udid="$(xcrun simctl list devices available -j | python3 -c '
+          import json, os, re, sys
+          name = os.environ["SIM_NAME"]
+          best = None
+          for runtime, devs in json.load(sys.stdin)["devices"].items():
+              m = re.search(r"SimRuntime\.iOS-(\d+(?:-\d+)*)$", runtime)
+              if not m:
+                  continue
+              ver = tuple(int(p) for p in m.group(1).split("-"))
+              for d in devs:
+                  if d.get("name") == name and d.get("isAvailable", True):
+                      if best is None or ver > best[0]:
+                          best = (ver, d["udid"])
+          if best:
+              print(best[1])
+          ')"
+          if [ -z "$udid" ]; then
+            echo "::error::no available '$SIM_NAME' simulator on an iOS runtime"
+            xcrun simctl list devices available
+            exit 1
+          fi
+          echo "udid=$udid" >>"$GITHUB_OUTPUT"
+          echo "Booting $SIM_NAME ($udid)"
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b
+
+      - name: Run iOS smoke test
+        env:
+          SIM_UDID: ${{ steps.sim.outputs.udid }}
+        run: flutter test integration_test/ios/ios_smoke_test.dart -d "$SIM_UDID" --flavor staging --dart-define-from-file=config/env/staging.json
+
+      - name: Shut down Simulator
+        if: always()
+        env:
+          SIM_UDID: ${{ steps.sim.outputs.udid }}
+        run: |
+          if [ -n "$SIM_UDID" ]; then
+            xcrun simctl shutdown "$SIM_UDID" || true
+          fi
