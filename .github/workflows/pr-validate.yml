@@ -707,6 +707,19 @@ jobs:
         # Update both locations together to avoid spec-drift between local and CI.
         run: dart pub global activate openapi_generator_cli 6.1.0
 
+      # The 6.1.0 wrapper downloads the JAR from Maven Central on every run with no
+      # timeout/retry; cache it and fetch with curl (timeouts, retries, sha1) on a miss.
+      # why: docs/ci/static-guards.md#openapi-check-timeout
+      - name: Cache openapi-generator JAR
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684  # v4.2.3
+        with:
+          path: .dart_tool/openapi_generator_cache
+          key: openapi-generator-cli-7.9.0-jar
+
+      - name: Fetch generator JAR
+        timeout-minutes: 5
+        run: ./scripts/fetch_openapi_jar.sh
+
       - name: Verify built_value codegen is internally consistent
         # Incident 2026-07-02: built_value codegen consistency, before the slower JAR check.
         # why: docs/ci/static-guards.md#builtvalue-codegen
