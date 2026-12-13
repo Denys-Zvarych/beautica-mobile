@@ -32,3 +32,6 @@ Runner/GeneratedPluginRegistrant.*
 !default.mode2v3
 !default.pbxuser
 !default.perspectivev3
+
+# Release build outputs (build_ipa.sh symbols / obfuscation maps live under build/)
+build/
