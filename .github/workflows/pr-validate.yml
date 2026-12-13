@@ -645,6 +645,12 @@ jobs:
         shell: bash
         run: ./scripts/ci/patrol_retry_gate.sh --self-test
 
+      # Harness for the nightly iOS smoke watchdog (fake flutter; needs perl, preinstalled on ubuntu runners).
+      # why: docs/mobile-phases/phase-645-ios-simulator-smoke-nightly.md (Rulings 2026-12-13)
+      - name: Self-test iOS smoke watchdog
+        shell: bash
+        run: bash scripts/tests/ios_sim_smoke.test.sh
+
       # Identity error-code contract: app copy == backend golden on backend `dev`.
       # A 404 (backend change not on dev yet; backend PR merges first) warns and passes.
       # why: docs/ci/static-guards.md#error-codes-contract

@@ -398,17 +398,18 @@ jobs:
           nohup xcrun simctl spawn "$SIM_UDID" log stream --level debug --style compact --predicate 'process == "Runner" OR subsystem == "com.apple.runningboard" OR eventMessage CONTAINS[c] "com.beautica.app.staging"' > "$RUNNER_TEMP/ios-diag/sim-log.txt" 2>&1 &
           echo $! > "$RUNNER_TEMP/ios-diag/log-stream.pid"
 
-      # Step-level timeout: a hang fails THIS step and leaves job time for the diagnostics steps.
+      # Phase 645: the script wraps flutter test with a VM-service-discovery watchdog (flutter/flutter#181771):
+      # one retry on that hang only, test/build failures fail at once. Per-attempt logs: flutter-verbose.N.log.
       - name: Run iOS smoke test
-        timeout-minutes: 25
+        id: smoke
+        timeout-minutes: 32
         env:
           SIM_UDID: ${{ steps.sim.outputs.udid }}
-        run: |
-          set -o pipefail
-          flutter test integration_test/ios/ios_smoke_test.dart -d "$SIM_UDID" --flavor staging --dart-define-from-file=config/env/staging.json --verbose 2>&1 | tee "$RUNNER_TEMP/ios-diag/flutter-verbose.log"
+          DIAG_DIR: ${{ runner.temp }}/ios-diag
+        run: ./scripts/ios_sim_smoke.sh
 
       - name: Stop simulator log capture
-        if: failure() || cancelled()
+        if: failure() || cancelled() || steps.smoke.outputs.watchdog_fired == 'true'
         run: |
           if [ -f "$RUNNER_TEMP/ios-diag/log-stream.pid" ]; then
             kill "$(cat "$RUNNER_TEMP/ios-diag/log-stream.pid")" || true
@@ -433,8 +434,9 @@ jobs:
           fi
           xcrun simctl spawn "$SIM_UDID" log show --last 40m --style compact --predicate 'process == "Runner" OR subsystem == "com.apple.runningboard" OR process == "SpringBoard"' > "$RUNNER_TEMP/ios-diag/log-show.txt" || true
 
+      # Not on every green run (public repo); a watchdog hang that passed on retry keeps its per-attempt logs.
       - name: Upload simulator diagnostics
-        if: failure() || cancelled()
+        if: failure() || cancelled() || steps.smoke.outputs.watchdog_fired == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         with:
           name: ios-sim-smoke-diag
