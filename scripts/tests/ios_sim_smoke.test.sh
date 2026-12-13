@@ -5,7 +5,9 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 SCRIPT="${SCRIPT_UNDER_TEST:-$ROOT/scripts/ios_sim_smoke.sh}"
 TMP="$(mktemp -d)"
-trap 'rm -rf "$TMP"' EXIT
+# reap: kill what a case left behind in its own process group (fake flutter + child sleep, recorded in pids).
+reap() { local p; for p in $(cat "$TMP/pids" 2>/dev/null); do kill -KILL "$p" 2>/dev/null; done; }
+trap 'reap; rm -rf "$TMP"' EXIT
 
 pass=0
 fail=0
@@ -35,12 +37,20 @@ chmod +x "$TMP/simctl"
 # run <plan> [extra env assignments...] -> sets rc, out, attempts, simctl_calls
 run() {
   local plan="$1"; shift
+  reap
   rm -rf "$TMP/diag"; : > "$TMP/pids"; : > "$TMP/count"; : > "$TMP/gh_output"; : > "$TMP/simctl.log"
-  out="$(env SIM_UDID=FAKE-UDID DIAG_DIR="$TMP/diag" WATCHDOG_SECONDS=2 POLL_SECONDS=1 \
+  # Own process group, output to a file, group killed after: a KILLed script's orphans (its `tail -f`)
+  # must not hold a pipe open. Never rely on `timeout` for that: uutils timeout (ubuntu-26.04 runners)
+  # signals only the direct child under --signal=KILL.
+  env SIM_UDID=FAKE-UDID DIAG_DIR="$TMP/diag" WATCHDOG_SECONDS=2 POLL_SECONDS=1 \
     FLUTTER_BIN="$TMP/flutter" SIMCTL_BIN="$TMP/simctl" FAKE_PLAN="$plan" \
     GITHUB_OUTPUT="$TMP/gh_output" FAKE_COUNT="$TMP/count" FAKE_SIMCTL="$TMP/simctl.log" FAKE_PIDS="$TMP/pids" LATE_DELAY="${LATE_DELAY:-3}" "$@" \
-    timeout --signal=KILL "${OUTER_TIMEOUT:-60}" bash "$SCRIPT" 2>&1)"
-  rc=$?
+    perl -e 'setpgrp(0, 0); exec @ARGV or die "exec failed: $!"' \
+    timeout --signal=KILL "${OUTER_TIMEOUT:-60}" bash "$SCRIPT" >"$TMP/out" 2>&1 &
+  local leader=$!
+  wait "$leader"; rc=$?
+  kill -KILL -- "-$leader" 2>/dev/null
+  out="$(cat "$TMP/out")"
   attempts="$(cat "$TMP/count" 2>/dev/null)"; attempts="${attempts:-0}"
   simctl_calls="$(grep -c terminate "$TMP/simctl.log" 2>/dev/null)"
 }
@@ -125,6 +135,24 @@ run "hang ok" WATCHDOG_DISABLED=1
 OUTER_TIMEOUT=60
 # shellcheck disable=SC2154
 check "falsify: watchdog disabled => case a fails" "$([ "$rc" -ne 0 ] && [ "$attempts" -eq 1 ]; echo $?)"
+
+# Regression (ubuntu-26.04 CI hang): a `timeout` that kills only the direct child (--foreground == uutils
+# --signal=KILL behaviour) orphans the script's `tail -f`; run() must still return and leave nothing alive.
+mkdir -p "$TMP/shim"
+printf '#!/usr/bin/env bash\nexec /usr/bin/timeout --foreground "$@"\n' > "$TMP/shim/timeout"
+chmod +x "$TMP/shim/timeout"
+start=$SECONDS
+OUTER_TIMEOUT=3
+run "hang ok" PATH="$TMP/shim:$PATH" WATCHDOG_DISABLED=1
+OUTER_TIMEOUT=60
+elapsed=$((SECONDS - start))
+check "h: child-only-kill timeout => run() returns within 15 s" "$([ "$elapsed" -lt 15 ]; echo $?)"
+check "h: child-only-kill timeout => outer timeout fired (rc 124)" "$([ "$rc" -eq 124 ]; echo $?)"
+tail_left=0; pgrep -f "tail -n +1 -f $TMP/" >/dev/null 2>&1 && tail_left=1
+# The killed script cannot reap its own setsid'd flutter+sleep (run()/EXIT reap does); the pipe-holding tail must be gone.
+check "h: no orphan tail -f left (pipe holder)" "$([ "$tail_left" -eq 0 ]; echo $?)"
+reap
+check "h: reap() clears every recorded pid" "$([ -s "$TMP/pids" ] && none_alive; echo $?)"
 
 echo "passed=$pass failed=$fail"
 [ "$fail" -eq 0 ]

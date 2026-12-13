@@ -646,7 +646,7 @@ jobs:
         run: ./scripts/ci/patrol_retry_gate.sh --self-test
 
       # Harness for the nightly iOS smoke watchdog (fake flutter; needs perl, preinstalled on ubuntu runners).
-      # why: docs/mobile-phases/phase-645-ios-simulator-smoke-nightly.md (Rulings 2026-12-13)
+      # why: docs/ci/static-guards.md#ios-sim-smoke-harness
       - name: Self-test iOS smoke watchdog
         shell: bash
         run: bash scripts/tests/ios_sim_smoke.test.sh

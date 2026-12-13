@@ -639,3 +639,17 @@ It requires every discovered guard to BOTH exit 0 AND print
 `SELF-TEST OK: <basename>` (exit 0 alone is exactly the failure mode
 being retired), asserts sentinel count == discovered count, and
 names any guard that produced no sentinel.
+
+<a id="ios-sim-smoke-harness"></a>
+
+### iOS sim smoke watchdog harness (phase 645, 2026-12-13)
+
+`scripts/tests/ios_sim_smoke.test.sh` (job step "Self-test iOS smoke watchdog") drives
+`scripts/ios_sim_smoke.sh` against a fake `flutter` and proves: a VM-service hang →
+process group killed, `::warning::`, one retry; a test failure → exactly one attempt and
+the exit code passed through; two hangs → red; a clean pass → no warning; a late URL
+inside the window is not killed; the hung attempt's process group is reaped. It is
+falsified with the watchdog disabled (case a must fail) and with a leader-only kill. It
+guards the workaround for flutter/flutter#181771. Each case runs in its own process group
+with output to a file, so a `timeout` that kills only the script (uutils, ubuntu-26.04)
+cannot leave a `tail -f` holding the harness pipe open (regression case h).
