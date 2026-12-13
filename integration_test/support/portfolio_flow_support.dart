@@ -79,6 +79,12 @@ void registerPortfolioFlowHooks() {
     debugMediaCacheManager = FakeMediaCacheManager(mediaLoadingForever);
     // The decoded-image cache outlives a test, and URLs repeat across FakeBackends.
     purgeBeauticaDecodedImages();
+    // The auto-retry URL set in beautica_image.dart is process-global and
+    // FakeBackend reuses the same URLs (master-aaa/N.jpg) across tests: a URL
+    // left by a previous test (its 2 s retry timer fired on a slow emulator)
+    // would block the one-time retry for pf-2. Reset it here —
+    // flutter_test_config.dart does not apply to on-device integration runs.
+    debugResetRemoteImageRetried();
   });
   tearDown(() async {
     debugMediaCacheManager = null;
