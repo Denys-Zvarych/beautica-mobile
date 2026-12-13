@@ -107,7 +107,7 @@ run_codegen() {
       -g dart-dio \
       -o "${output_dir}" \
       --additional-properties="${CODEGEN_PROPERTIES}" \
-      2>&1 | grep -v "^\[main\] INFO" || true
+      2>&1 | grep --line-buffered -v "^\[main\] INFO" || true
   )
 }
 
