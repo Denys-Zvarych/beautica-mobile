@@ -120,7 +120,7 @@ jobs:
           <plist version="1.0">
           <dict>
           	<key>API_KEY</key>
-          	<string>fake-ci-dummy-key-not-real</string>
+          	<string>A-fake-ci-dummy-key-not-real-0000000000</string>
           	<key>GCM_SENDER_ID</key>
           	<string>000000000000</string>
           	<key>PLIST_VERSION</key>
@@ -161,6 +161,22 @@ jobs:
           actual="$(/usr/libexec/PlistBuddy -c 'Print :BUNDLE_ID' "$plist")"
           if [ "$actual" != "$expected" ]; then
             echo "::error::bundled plist BUNDLE_ID mismatch for $FLAVOR: got '$actual', expected '$expected'"
+            exit 1
+          fi
+
+      # Phase 633 D9: FCM auto-init must stay off in the built bundle (a bundled plist makes native FIRMessaging configure at launch).
+      - name: Assert FirebaseMessagingAutoInitEnabled is false in the built app
+        env:
+          FLAVOR: ${{ matrix.flavor }}
+        run: |
+          info="$(find build/ios -path '*Runner.app/Info.plist' | head -n 1)"
+          if [ -z "$info" ]; then
+            echo "::error::Runner.app/Info.plist not found for $FLAVOR"
+            exit 1
+          fi
+          actual="$(/usr/libexec/PlistBuddy -c 'Print :FirebaseMessagingAutoInitEnabled' "$info" 2>/dev/null || echo missing)"
+          if [ "$actual" != "false" ]; then
+            echo "::error::FirebaseMessagingAutoInitEnabled must be false in the built Info.plist for $FLAVOR (got '$actual'); see phase 633 D9"
             exit 1
           fi
 
@@ -279,7 +295,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.run == 'true' && github.event_name != 'pull_request'
     runs-on: macos-15
-    timeout-minutes: 40
+    timeout-minutes: 45
     permissions:
       contents: read
     env:
@@ -313,8 +329,9 @@ jobs:
           restore-keys: cocoapods-${{ runner.os }}-
 
       # Phase 633: same dummy staging plist as the ios-build job (fake values, git-ignored). The
-      # test run does NOT pass BEAUTICA_IOS_FIREBASE, so Firebase stays off (push-less boot);
-      # the plist only keeps the bundle shape identical to the compile job.
+      # native firebase_core plugin configures Firebase at launch whenever the plist exists, so the
+      # dummy must pass FirebaseInstallations' format checks (API_KEY 39 chars, starts with `A`);
+      # the Dart gate (BEAUTICA_IOS_FIREBASE, not passed here) only controls messaging/App Check setup.
       - name: Write dummy GoogleService-Info.plist (staging)
         run: |
           mkdir -p ios/config/staging
@@ -324,7 +341,7 @@ jobs:
           <plist version="1.0">
           <dict>
           	<key>API_KEY</key>
-          	<string>fake-ci-dummy-key-not-real</string>
+          	<string>A-fake-ci-dummy-key-not-real-0000000000</string>
           	<key>GCM_SENDER_ID</key>
           	<string>000000000000</string>
           	<key>PLIST_VERSION</key>
@@ -373,10 +390,59 @@ jobs:
           xcrun simctl boot "$udid"
           xcrun simctl bootstatus "$udid" -b
 
-      - name: Run iOS smoke test
+      - name: Start simulator log capture
         env:
           SIM_UDID: ${{ steps.sim.outputs.udid }}
-        run: flutter test integration_test/ios/ios_smoke_test.dart -d "$SIM_UDID" --flavor staging --dart-define-from-file=config/env/staging.json
+        run: |
+          mkdir -p "$RUNNER_TEMP/ios-diag"
+          nohup xcrun simctl spawn "$SIM_UDID" log stream --level debug --style compact --predicate 'process == "Runner" OR subsystem == "com.apple.runningboard" OR eventMessage CONTAINS[c] "com.beautica.app.staging"' > "$RUNNER_TEMP/ios-diag/sim-log.txt" 2>&1 &
+          echo $! > "$RUNNER_TEMP/ios-diag/log-stream.pid"
+
+      # Phase 645: the script wraps flutter test with a VM-service-discovery watchdog (flutter/flutter#181771):
+      # one retry on that hang only, test/build failures fail at once. Per-attempt logs: flutter-verbose.N.log.
+      - name: Run iOS smoke test
+        id: smoke
+        timeout-minutes: 32
+        env:
+          SIM_UDID: ${{ steps.sim.outputs.udid }}
+          DIAG_DIR: ${{ runner.temp }}/ios-diag
+        run: ./scripts/ios_sim_smoke.sh
+
+      - name: Stop simulator log capture
+        if: failure() || cancelled() || steps.smoke.outputs.watchdog_fired == 'true'
+        run: |
+          if [ -f "$RUNNER_TEMP/ios-diag/log-stream.pid" ]; then
+            kill "$(cat "$RUNNER_TEMP/ios-diag/log-stream.pid")" || true
+          fi
+
+      - name: Collect simulator crash reports and logs
+        if: failure() || cancelled()
+        env:
+          SIM_UDID: ${{ steps.sim.outputs.udid }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/ios-diag"
+          # Hang probe: main-thread stack if the app is hung rather than crashed.
+          pgrep -fl 'Runner.app/Runner' > "$RUNNER_TEMP/ios-diag/runner-ps.txt" || true
+          for pid in $(pgrep -f 'Runner.app/Runner' || true); do
+            sample "$pid" 5 -file "$RUNNER_TEMP/ios-diag/runner-sample-$pid.txt" || true
+          done
+          xcrun simctl spawn "$SIM_UDID" launchctl list > "$RUNNER_TEMP/ios-diag/launchctl.txt" || true
+          cp -R ~/Library/Logs/DiagnosticReports/*Runner* "$RUNNER_TEMP/ios-diag/" || true
+          sim_home="$(xcrun simctl getenv "$SIM_UDID" HOME || true)"
+          if [ -n "$sim_home" ]; then
+            cp -R "$sim_home/Library/Logs/DiagnosticReports/." "$RUNNER_TEMP/ios-diag/" || true
+          fi
+          xcrun simctl spawn "$SIM_UDID" log show --last 40m --style compact --predicate 'process == "Runner" OR subsystem == "com.apple.runningboard" OR process == "SpringBoard"' > "$RUNNER_TEMP/ios-diag/log-show.txt" || true
+
+      # Not on every green run (public repo); a watchdog hang that passed on retry keeps its per-attempt logs.
+      - name: Upload simulator diagnostics
+        if: failure() || cancelled() || steps.smoke.outputs.watchdog_fired == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        with:
+          name: ios-sim-smoke-diag
+          path: ${{ runner.temp }}/ios-diag
+          retention-days: 7
+          if-no-files-found: ignore
 
       - name: Shut down Simulator
         if: always()
