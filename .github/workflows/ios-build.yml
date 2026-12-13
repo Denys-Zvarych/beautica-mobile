@@ -279,7 +279,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.run == 'true' && github.event_name != 'pull_request'
     runs-on: macos-15
-    timeout-minutes: 40
+    timeout-minutes: 45
     permissions:
       contents: read
     env:
@@ -381,36 +381,43 @@ jobs:
           nohup xcrun simctl spawn "$SIM_UDID" log stream --level debug --style compact --predicate 'process == "Runner" OR subsystem == "com.apple.runningboard" OR eventMessage CONTAINS[c] "com.beautica.app.staging"' > "$RUNNER_TEMP/ios-diag/sim-log.txt" 2>&1 &
           echo $! > "$RUNNER_TEMP/ios-diag/log-stream.pid"
 
+      # Step-level timeout: a hang fails THIS step and leaves job time for the diagnostics steps.
       - name: Run iOS smoke test
+        timeout-minutes: 25
         env:
           SIM_UDID: ${{ steps.sim.outputs.udid }}
-        # --no-dds is TEMPORARY diagnostics (phase 645 debug, 2026-12-13); decide keep/drop after the next run.
         run: |
           set -o pipefail
-          flutter test integration_test/ios/ios_smoke_test.dart -d "$SIM_UDID" --flavor staging --dart-define-from-file=config/env/staging.json --verbose --no-dds 2>&1 | tee "$RUNNER_TEMP/ios-diag/flutter-verbose.log"
+          flutter test integration_test/ios/ios_smoke_test.dart -d "$SIM_UDID" --flavor staging --dart-define-from-file=config/env/staging.json --verbose 2>&1 | tee "$RUNNER_TEMP/ios-diag/flutter-verbose.log"
 
       - name: Stop simulator log capture
-        if: failure()
+        if: failure() || cancelled()
         run: |
           if [ -f "$RUNNER_TEMP/ios-diag/log-stream.pid" ]; then
             kill "$(cat "$RUNNER_TEMP/ios-diag/log-stream.pid")" || true
           fi
 
       - name: Collect simulator crash reports and logs
-        if: failure()
+        if: failure() || cancelled()
         env:
           SIM_UDID: ${{ steps.sim.outputs.udid }}
         run: |
           mkdir -p "$RUNNER_TEMP/ios-diag"
+          # Hang probe: main-thread stack if the app is hung rather than crashed.
+          pgrep -fl 'Runner.app/Runner' > "$RUNNER_TEMP/ios-diag/runner-ps.txt" || true
+          for pid in $(pgrep -f 'Runner.app/Runner' || true); do
+            sample "$pid" 5 -file "$RUNNER_TEMP/ios-diag/runner-sample-$pid.txt" || true
+          done
+          xcrun simctl spawn "$SIM_UDID" launchctl list > "$RUNNER_TEMP/ios-diag/launchctl.txt" || true
           cp -R ~/Library/Logs/DiagnosticReports/*Runner* "$RUNNER_TEMP/ios-diag/" || true
           sim_home="$(xcrun simctl getenv "$SIM_UDID" HOME || true)"
           if [ -n "$sim_home" ]; then
             cp -R "$sim_home/Library/Logs/DiagnosticReports/." "$RUNNER_TEMP/ios-diag/" || true
           fi
-          xcrun simctl spawn "$SIM_UDID" log show --last 15m --style compact --predicate 'process == "Runner"' > "$RUNNER_TEMP/ios-diag/log-show.txt" || true
+          xcrun simctl spawn "$SIM_UDID" log show --last 40m --style compact --predicate 'process == "Runner" OR subsystem == "com.apple.runningboard" OR process == "SpringBoard"' > "$RUNNER_TEMP/ios-diag/log-show.txt" || true
 
       - name: Upload simulator diagnostics
-        if: failure()
+        if: failure() || cancelled()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         with:
           name: ios-sim-smoke-diag
