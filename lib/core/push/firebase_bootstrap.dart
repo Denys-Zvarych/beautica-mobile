@@ -15,10 +15,13 @@ import '../config/app_check_config.dart';
 /// on purpose; only a true hang reaches it.
 const Duration kFirebaseInitTimeout = Duration(seconds: 30);
 
-/// Phase 633 (D4): iOS initialises Firebase only when the build was made with a
-/// `GoogleService-Info.plist` and `--dart-define=BEAUTICA_IOS_FIREBASE=true`.
-/// Default false: an iOS build without the plist never calls
-/// `Firebase.initializeApp()`.
+/// Phase 633 (D4): gates only the Dart side on iOS (`Firebase.initializeApp()`,
+/// App Check, token registration); it runs only with
+/// `--dart-define=BEAUTICA_IOS_FIREBASE=true`, default false. It does NOT stop
+/// native init: a bundled `GoogleService-Info.plist` makes firebase_core
+/// configure natively at launch regardless. With
+/// `FirebaseMessagingAutoInitEnabled=false` (Info.plist, D9) that native
+/// configure makes no messaging/token network calls.
 const bool kIosFirebaseEnabled = bool.fromEnvironment('BEAUTICA_IOS_FIREBASE');
 
 /// Phase 066 — initialises Firebase WITHOUT options (Android reads its config

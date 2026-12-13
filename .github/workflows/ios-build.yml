@@ -164,6 +164,22 @@ jobs:
             exit 1
           fi
 
+      # Phase 633 D9: FCM auto-init must stay off in the built bundle (a bundled plist makes native FIRMessaging configure at launch).
+      - name: Assert FirebaseMessagingAutoInitEnabled is false in the built app
+        env:
+          FLAVOR: ${{ matrix.flavor }}
+        run: |
+          info="$(find build/ios -path '*Runner.app/Info.plist' | head -n 1)"
+          if [ -z "$info" ]; then
+            echo "::error::Runner.app/Info.plist not found for $FLAVOR"
+            exit 1
+          fi
+          actual="$(/usr/libexec/PlistBuddy -c 'Print :FirebaseMessagingAutoInitEnabled' "$info" 2>/dev/null || echo missing)"
+          if [ "$actual" != "false" ]; then
+            echo "::error::FirebaseMessagingAutoInitEnabled must be false in the built Info.plist for $FLAVOR (got '$actual'); see phase 633 D9"
+            exit 1
+          fi
+
       # Phase 632 (D1-e): the app privacy manifest must be inside the built bundle (both flavors).
       - name: Assert PrivacyInfo.xcprivacy in the built app
         run: |

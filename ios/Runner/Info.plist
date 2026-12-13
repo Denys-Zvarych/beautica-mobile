@@ -31,6 +31,9 @@
 		<string>????</string>
 		<key>CFBundleVersion</key>
 		<string>$(FLUTTER_BUILD_NUMBER)</string>
+		<!-- Phase 633 D9: FCM auto-init off (mirrors Android firebase_messaging_auto_init_enabled=false, phase 066 D5); the token is fetched explicitly after login. -->
+		<key>FirebaseMessagingAutoInitEnabled</key>
+		<false/>
 		<!-- Phase 631 D3: standard encryption only (TLS via OS stack + Flutter's bundled BoringSSL, OS keychain) — exempt; no per-upload export-compliance prompt. -->
 		<key>ITSAppUsesNonExemptEncryption</key>
 		<false/>
