@@ -235,6 +235,10 @@ jobs:
       - name: Test copy_google_service_info.sh (phase 633)
         run: bash scripts/ios/tests/test_copy_google_service_info.sh
 
+      # Phase 644: behavioural test of the Sentry symbols upload script (dart stubbed, no network).
+      - name: Test upload_sentry_symbols.sh (phase 644)
+        run: bash scripts/ios/tests/test_upload_sentry_symbols.sh
+
       - name: Check usage strings (Info.plist vs uk/en InfoPlist.strings)
         run: bash scripts/ios/check_usage_strings.sh
 
