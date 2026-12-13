@@ -6,7 +6,7 @@
 # The wrapper resolves: <jarCacheDir>/openapi-generator-cli-<version>.jar
 # (openapi_generator_cli-6.1.0/bin/main.dart:173). No-op if that file exists.
 # Keep VERSION in sync with scripts/regenerate_api.sh (openapiGeneratorVersion)
-# and the actions/cache key in .github/workflows/pr-validate.yml.
+# and the actions/cache/restore key in .github/workflows/pr-validate.yml.
 # Usage: scripts/fetch_openapi_jar.sh [cache-dir]
 set -euo pipefail
 
