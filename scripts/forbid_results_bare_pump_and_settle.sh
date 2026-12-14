@@ -72,6 +72,9 @@
 # Self-test:  ./scripts/forbid_results_bare_pump_and_settle.sh --self-test
 
 set -euo pipefail
+# shellcheck source=scripts/_portable.sh
+source "$(dirname "${BASH_SOURCE[0]}")/_portable.sh"
+pt_require_bash4   # mapfile
 
 # Results-screen controls whose tap puts the (spinner-bearing) results screen on
 # screen or re-keys its data.

@@ -5,13 +5,15 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=scripts/_portable.sh
+source "$HERE/../../_portable.sh"
 SCRIPT="$(dirname "$HERE")/upload_sentry_symbols.sh"
 ROOT="$(cd "$HERE/../../.." && pwd)"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 PASS=0; FAIL=0
 FAKE_TOKEN='sntrys_fake_not_a_real_token_123'
-PUBSPEC_SHA_BEFORE="$(sha256sum "$ROOT/pubspec.yaml" | cut -d' ' -f1)"
+PUBSPEC_SHA_BEFORE="$(pt_sha256sum "$ROOT/pubspec.yaml" | cut -d' ' -f1)"
 VERSION="$(sed -n -E 's/^version:[[:space:]]*//p' "$ROOT/pubspec.yaml" | tr -d '[:space:]')"
 
 mkdir -p "$TMP/bin" "$TMP/dsyms/App.framework.dSYM" "$TMP/symbols" "$TMP/secrets-empty" "$TMP/secrets"
@@ -109,7 +111,7 @@ if grep -aqF -- "--sentry-define=symbols_path=$TMP/symbols" "$TMP/stub.log" \
 SYMS="$TMP/no-symbols" run_case missing_dart_symbols_dir 1 "Dart symbols directory not found" - "$TMP/secrets" "" "$TMP/dsyms" no
 STUB_OUT='Failed to upload symbols' run_case plugin_failed_upload_line 1 "reported a failed upload" - "$TMP/secrets" "" "$TMP/dsyms" yes
 # Git-free (works after commit / shallow checkout): hash recorded at start must match after every case incl. stubbed uploads.
-if [ "$(sha256sum "$ROOT/pubspec.yaml" | cut -d' ' -f1)" = "$PUBSPEC_SHA_BEFORE" ]; then ok; else bad "pubspec.yaml modified (sentry block must stay untouched)"; fi
+if [ "$(pt_sha256sum "$ROOT/pubspec.yaml" | cut -d' ' -f1)" = "$PUBSPEC_SHA_BEFORE" ]; then ok; else bad "pubspec.yaml modified (sentry block must stay untouched)"; fi
 
 printf 'upload_sentry_symbols tests: %d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

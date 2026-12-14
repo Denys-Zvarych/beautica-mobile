@@ -1,0 +1,139 @@
+name: scripts-macos
+
+# Real macOS proof of the vendored portability scripts and the mobile shell tests (phase 659 D7, R9, R24): BSD userland,
+# /bin/bash 3.2. Never a required check: it runs on PRs touching the portability surface or an input of a test it runs (R38),
+# and on demand; the monthly schedule is a convenience, never coverage (it fires only from main). No push trigger.
+# Public repo: standard macOS minutes are free (D7). If macOS queue time ever delays PRs, drop pull_request and keep workflow_dispatch + schedule.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 5 1 * *'
+  pull_request:
+    paths:
+      - '.shellcheckrc'
+      - '.github/workflows/scripts-macos.yml'
+      # inputs of tests this job runs (R38): the promotion-guard --self-test copies and hash-checks this file. A test
+      # this job runs that reads a new file adds that file here in the same PR.
+      - '.github/workflows/promotion-source.yml'
+      # the job's subjects, tests, fixtures and guard config inputs (R39), globbed because the loops below glob (R50); public repo,
+      # macOS minutes free (D7), the literal-only rule is root's (R44)
+      - 'scripts/**'
+      - 'tool/ci/**'
+      # inputs of tests this job runs (R38), outside scripts/** and tool/ci/**: pr-validate.yml is read by report_dev_red_test.sh,
+      # ios/** by the flavor-drift guard self-test and the privacy-manifest tests, pubspec.yaml and release-notes/whatsnew-uk by the
+      # release-version and release-notes tests.
+      - '.github/workflows/pr-validate.yml'
+      - 'ios/**'
+      - 'pubspec.yaml'
+      - 'release-notes/whatsnew-uk'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scripts-macos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scripts-macos:
+    # Fork PRs never burn macOS minutes (same gate as pr-validate.yml).
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: macos-15
+    timeout-minutes: 12
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: 1
+      HOMEBREW_NO_INSTALL_CLEANUP: 1
+      HOMEBREW_NO_ANALYTICS: 1
+      HOMEBREW_NO_ENV_HINTS: 1
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+          # plan_sh_test.sh and the base-commit fixtures walk git history and tags.
+          fetch-depth: 0
+
+      - name: Guard self-test and scan under /bin/bash 3.2
+        timeout-minutes: 3
+        run: |
+          /bin/bash --version | head -n 1
+          /bin/bash scripts/forbid_gnu_only.sh --self-test
+          /bin/bash scripts/forbid_gnu_only.sh
+
+      - name: Syntax of the 3.2-safe set under /bin/bash 3.2
+        timeout-minutes: 3
+        if: ${{ !cancelled() }}
+        run: |
+          # Every entry of scripts/.bash32_manifest must parse under /bin/bash 3.2.
+          while IFS= read -r f; do
+            case "$f" in ''|'#'*) continue ;; esac
+            echo "/bin/bash -n $f"
+            /bin/bash -n "$f"
+          done < scripts/.bash32_manifest
+
+      - name: Test tools (bash 4, jq, PyYAML in a hash-pinned venv)
+        timeout-minutes: 5
+        if: ${{ !cancelled() }}
+        run: |
+          # The bash-4 guards and tests call pt_require_bash4, so they need the brew bash first on PATH. The runner python3
+          # is brew-managed (PEP 668) and ships no PyYAML, so a venv stays: pinned + hash-checked (macOS arm64 wheels
+          # cp310-cp315 of PyYAML 6.0.4; --only-binary=:all: forbids an sdist build with unpinned build deps); any mismatch or
+          # install failure fails the step.
+          set -eu
+          brew list bash >/dev/null 2>&1 || brew install bash
+          brew list coreutils >/dev/null 2>&1 || brew install coreutils
+          command -v jq >/dev/null || brew install jq
+          cat > "$RUNNER_TEMP/req.txt" <<'REQ'
+          pyyaml==6.0.4 \
+            --hash=sha256:e39017e1cef43d03b2ba427f60213e4b36dbc6fb092235fa3de3a510ce064d3c \
+            --hash=sha256:730788375056c43d3ac15bd894c9cd2fb7a931a38b302f408620c64b3ef176ed \
+            --hash=sha256:4d30c2f186612bd2f9f07c08a4c96721af59cfc8da3ec7cb27dfa2834e8bb019 \
+            --hash=sha256:9d4211f080920629a90c9e31c51e326fb70cfae38f18d4128b9913c23642bace \
+            --hash=sha256:7335809813ec838d9cd334b1744cda33deb141c9ef23a9c0df371c37980d3851 \
+            --hash=sha256:93da48af92c84c4236578e330a514ca324362c0bb62894d8d2343363ed57ff03 \
+            --hash=sha256:070c22b6f490d6cc30912be9fb9ab1af9c752769b39b53616f6510c3f038ee6a \
+            --hash=sha256:18ea9bda247857fc0de05181675dc116b54c1b04ca3db71de5d2108c882823b7
+          REQ
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet --require-hashes --only-binary=:all: --no-deps -r "$RUNNER_TEMP/req.txt"
+          # GITHUB_PATH entries are prepended in file order, so the LAST line wins PATH: brew first, venv last, otherwise brew's
+          # own python3 (no PyYAML) shadows the venv python3 and the promotion guard dies with "PyYAML required".
+          echo "$(brew --prefix)/bin" >> "$GITHUB_PATH"
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+
+      - name: Guard self-tests (every scripts/forbid_*.sh) under brew bash
+        timeout-minutes: 3
+        if: ${{ !cancelled() }}
+        run: |
+          python3 -c 'import yaml; print("PyYAML", yaml.__version__, "via", __import__("sys").executable)'
+          bash --version | head -n 1
+          rc=0
+          for g in scripts/forbid_*.sh; do
+            case "$g" in
+              # proven under /bin/bash 3.2 in the first step
+              scripts/forbid_gnu_only.sh) continue ;;
+              # R43: runs `dart tool/lints/...`; the Flutter/Dart SDK is not on the macOS runner (Linux proves it every PR)
+              scripts/forbid_raw_ui_strings.sh) echo "skip - $g (needs Flutter/Dart SDK, R43)"; continue ;;
+            esac
+            echo "== $g"
+            out="$(bash "$g" --self-test 2>&1)" || { printf '%s\n' "$out" | tail -n 20; echo "FAIL: $g --self-test exited non-zero"; rc=1; continue; }
+            printf '%s\n' "$out" | grep -q "^SELF-TEST OK: ${g##*/}\$" || { printf '%s\n' "$out" | tail -n 20; echo "FAIL: $g printed no SELF-TEST OK sentinel"; rc=1; }
+          done
+          exit "$rc"
+
+      - name: Shell tests (scripts/test, scripts/tests, scripts/ios/tests, scripts/perf/tests) under brew bash
+        timeout-minutes: 5
+        if: ${{ !cancelled() }}
+        run: |
+          rc=0
+          for t in scripts/test/*.sh scripts/tests/*.test.sh scripts/ios/tests/*.sh scripts/perf/tests/*.test.sh; do
+            case "$t" in
+              # R43: needs the Flutter SDK (a real `flutter pub get` + `flutter test`); not on the runner (Linux proves it every PR)
+              scripts/test/run_list_test.sh) echo "skip - $t (needs Flutter/Dart SDK, R43)"; continue ;;
+              # R43: needs the Dart SDK (its real-selector half runs `dart pub get` + `dart run`); not on the runner
+              scripts/test/shard_scripts_test.sh) echo "skip - $t (needs Flutter/Dart SDK, R43)"; continue ;;
+            esac
+            echo "== $t"
+            bash "$t" || { echo "FAIL: $t"; rc=1; }
+          done
+          exit "$rc"

@@ -98,6 +98,9 @@
 # Self-test:  ./scripts/forbid_bare_keepalive_family_invalidation.sh --self-test
 
 set -euo pipefail
+# shellcheck source=scripts/_portable.sh
+source "$(dirname "${BASH_SOURCE[0]}")/_portable.sh"
+pt_require_bash4   # local -A
 
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/.." && pwd)"
@@ -597,7 +600,7 @@ EOF
     printf '%s\n' "$out"
     exit 1
   fi
-  if grep -q -- "probePlainProvider\|probe_writer.dart:17:" <<< "$out"; then
+  if grep -qE -- "probePlainProvider|probe_writer.dart:17:" <<< "$out"; then
     echo "SELF-TEST FAIL: the PLAIN-autoDispose family's bare invalidate"
     echo "                (probe_writer.dart:17, plainFamilyBareInvalidate)"
     echo "                was flagged — is_keepalive_owner must exclude a"

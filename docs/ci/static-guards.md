@@ -653,3 +653,16 @@ falsified with the watchdog disabled (case a must fail) and with a leader-only k
 guards the workaround for flutter/flutter#181771. Each case runs in its own process group
 with output to a file, so a `timeout` that kills only the script (uutils, ubuntu-26.04)
 cannot leave a `tail -f` holding the harness pipe open (regression case h).
+
+<a id="portability-guard"></a>
+
+### Portability guard (phase 659, 2026-12-14)
+
+`scripts/forbid_gnu_only.sh` (a byte-identical vendored copy of the root's canonical guard, with `scripts/_portable.sh`) fails
+the `gates-fast` job on a GNU-only construct (`sed -i`, `grep -P`, `timeout`, `stat -c`, `sha256sum`, `date -d`, bash 4 syntax
+in a bash-3.2-safe file, `/home/<user>` literals ...). Fix it with a `pt_*` helper or the BSD-safe idiom; a justified exception
+goes in `scripts/.gnu_only_allow` as `<path>:<line>:<fingerprint>` plus a `#` rationale. `scripts/.bash32_manifest` lists the
+files that must run under macOS `/bin/bash` 3.2 (the Xcode Run Script, the guard, the helper). The guard's `--self-test` runs
+through `verify_guards.sh --self-test`, which accepts its own success line (`forbid_gnu_only --self-test: OK`) in place of the
+mobile `SELF-TEST OK:` sentinel because the copy cannot differ from the root's. `scripts-macos.yml` proves the same scripts on
+real macOS (BSD userland, bash 3.2); it is never a required check.

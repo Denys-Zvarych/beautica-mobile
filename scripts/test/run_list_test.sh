@@ -19,6 +19,8 @@
 # Prints `SELF-TEST OK: run_list_test.sh` on success.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=scripts/_portable.sh
+source "$here/../_portable.sh"
 repo="$(cd "$here/../.." && pwd)"
 run_list="$repo/tool/ci/run_list.sh"
 tmp="$(mktemp -d)"
@@ -100,7 +102,7 @@ printf '%s\n' "$real_file" >"$tmp/one.txt"
 
 # The clean stream's suite must be the listed file (report_failures checks
 # every listed file loaded as a suite).
-sed -i "s#test/a_test.dart#$real_file#g" "$ok_stream" "$trunc_stream" "$lie_stream"
+sed -i.bak -e "s#test/a_test.dart#$real_file#g" "$ok_stream" "$trunc_stream" "$lie_stream" && rm -f "$ok_stream.bak" "$trunc_stream.bak" "$lie_stream.bak"
 skip_stream="$tmp/skip.json"
 sed 's/"skipped":false,"hidden":false/"skipped":true,"hidden":false/' "$ok_stream" >"$skip_stream"
 nosuite_stream="$tmp/nosuite.json"
@@ -214,13 +216,13 @@ void main() {
   test('run_list selftest PLANTED FAILURE', () => expect(1 + 1, 3));
 }
 EOT
-  if ! (cd "$pkg" && { timeout --signal=KILL 120 flutter pub get --offline >"$tmp/pub.out" 2>&1 ||
-        timeout --signal=KILL 120 flutter pub get >>"$tmp/pub.out" 2>&1; }); then
+  if ! (cd "$pkg" && { pt_timeout --kill 120 flutter pub get --offline >"$tmp/pub.out" 2>&1 ||
+        pt_timeout --kill 120 flutter pub get >>"$tmp/pub.out" 2>&1; }); then
     fail "fixture package pub get"; sed 's/^/        /' "$tmp/pub.out" | tail -20
   fi
   printf 'test/pass_test.dart\n' >"$tmp/t1.txt"
   got=0
-  (cd "$pkg" && timeout --signal=KILL 170 bash "$run_list" "$tmp/t1.txt" t1) >"$tmp/t1.out" 2>&1 || got=$?
+  (cd "$pkg" && pt_timeout --kill 170 bash "$run_list" "$tmp/t1.txt" t1) >"$tmp/t1.out" 2>&1 || got=$?
   if [ "$got" -eq 0 ] && grep -q "report_failures green: 1 passed" "$tmp/t1.out"; then
     pass "T1 one passing file -> 0"
   else
@@ -230,7 +232,7 @@ EOT
   printf 'test/pass_test.dart\ntest/planted_fail_test.dart\n' >"$tmp/t2.txt"
   got=0
   set +o pipefail
-  (cd "$pkg" && timeout --signal=KILL 170 bash "$run_list" "$tmp/t2.txt" t2) 2>&1 | cat >"$tmp/t2.out"
+  (cd "$pkg" && pt_timeout --kill 170 bash "$run_list" "$tmp/t2.txt" t2) 2>&1 | cat >"$tmp/t2.out"
   got="${PIPESTATUS[0]}"
   set -o pipefail
   if [ "$got" -ne 0 ] && grep -q "^FAILED: .*planted_fail_test.dart: run_list selftest PLANTED FAILURE" "$tmp/t2.out"; then
@@ -250,7 +252,7 @@ void main() {
 EOT
   printf 'test/all_skipped_test.dart\n' >"$tmp/t5.txt"
   got=0
-  (cd "$pkg" && timeout --signal=KILL 170 bash "$run_list" "$tmp/t5.txt" t5) >"$tmp/t5.out" 2>&1 || got=$?
+  (cd "$pkg" && pt_timeout --kill 170 bash "$run_list" "$tmp/t5.txt" t5) >"$tmp/t5.out" 2>&1 || got=$?
   if [ "$got" -ne 0 ] && grep -q "0 non-skipped tests passed" "$tmp/t5.out"; then
     pass "T5 all-skipped file -> != 0"
   else

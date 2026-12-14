@@ -3,6 +3,8 @@
 # Prints `SELF-TEST OK: ensure_adb_test.sh` on success.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=scripts/_portable.sh
+source "$here/../_portable.sh"
 script="$(cd "$here/../.." && pwd)/tool/ci/ensure_adb.sh"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 rc=0
@@ -45,7 +47,7 @@ check() {
   local name="$1" want="$2" calls="$3" msg="$4" out got=0 n; shift 4
   : >"$tmp/sdkm.log"; : >"$tmp/sleep.log"
   out="$(env -i PATH="$tmp/bin:/usr/bin:/bin" HOME="$tmp/home" SDKM_LOG="$tmp/sdkm.log" SLEEP_LOG="$tmp/sleep.log" \
-    "$@" timeout --signal=KILL 60 bash "$script" 2>&1)" || got=$?
+    "$@" bash -c 'source "$1"; shift; pt_timeout --kill "$@"' _ "$here/../_portable.sh" 60 bash "$script" 2>&1)" || got=$?
   n="$(wc -l <"$tmp/sdkm.log" | tr -d ' ')"
   if [ "$got" -eq "$want" ] && [ "$n" = "$calls" ] && { [ -z "$msg" ] || grep -qE "$msg" <<<"$out"; }; then
     printf '  PASS  %s\n' "$name"
@@ -100,7 +102,7 @@ check "adb present on self-hosted -> 0, no-op" 0 0 "" ANDROID_HOME="$sdk" RUNNER
 fake_sdk "$sdk" none fail
 start="$(date +%s)"
 env -i PATH="/usr/bin:/bin" HOME="$tmp/home" SDKM_LOG=/dev/null ANDROID_HOME="$sdk" RUNNER_ENVIRONMENT=github-hosted ENSURE_ADB_BACKOFF=1 \
-  timeout --signal=KILL 120 bash "$script" >/dev/null 2>&1 && got=0 || got=$?
+  bash -c 'source "$1"; shift; pt_timeout --kill "$@"' _ "$here/../_portable.sh" 120 bash "$script" >/dev/null 2>&1 && got=0 || got=$?
 el=$(( $(date +%s) - start ))
 if [ "$got" -eq 1 ] && [ "$el" -lt 120 ]; then echo "  PASS  repair fails -> exit 1 in ${el}s (real sleep, backoff 1)"
 else echo "  FAIL  real run rc=$got in ${el}s"; rc=1; fi

@@ -7,6 +7,8 @@
 set -u
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=scripts/_portable.sh
+source "$SCRIPT_DIR/../../_portable.sh"
 TARGET="${MEASURE_SCRIPT:-$SCRIPT_DIR/../measure_startup.sh}"
 [ -f "$TARGET" ] || { echo "FAIL: script under test not found: $TARGET"; exit 2; }
 bash -n "$TARGET" || { echo "FAIL: bash -n"; exit 2; }
@@ -127,7 +129,7 @@ fn write_history 1900 700 'Pixel 6,evil
 x'; check "write ok" '[ $RC -eq 0 ]'
 check "header has model column" '[ "$(sed -n 1p "$H/startup-history-v2.csv")" = "date,sha,model,cold_ms,warm_ms" ]'
 check "row has sanitized model, cold, warm" 'sed -n 2p "$H/startup-history-v2.csv" | grep -Eq "^[0-9-]+,[^,]+,Pixel 6evilx,1900,700$"'
-check "dir 700 / file 600" '[ "$(stat -c %a "$H")" = 700 ] && [ "$(stat -c %a "$H/startup-history-v2.csv")" = 600 ]'
+check "dir 700 / file 600" '[ "$(pt_stat_mode "$H")" = 700 ] && [ "$(pt_stat_mode "$H/startup-history-v2.csv")" = 600 ]'
 mkdir -p "$ROOT/target"; ln -s "$ROOT/target" "$ROOT/linkdir"; EXTRA=(HOME="$ROOT/home" STARTUP_HISTORY_DIR="$ROOT/linkdir")
 fn write_history 1 1 m; check "symlinked dir: warns, rc 0, wrote nothing" '[ $RC -eq 0 ] && grep -q "symlink" <<<"$OUT" && [ -z "$(ls -A "$ROOT/target")" ]'
 mkdir -p "$ROOT/h2"; : >"$ROOT/victim"; ln -s "$ROOT/victim" "$ROOT/h2/startup-history-v2.csv"; EXTRA=(HOME="$ROOT/home" STARTUP_HISTORY_DIR="$ROOT/h2")
@@ -151,7 +153,7 @@ case "$*" in
       hang) sleep 120 ;;
       esc) printf 'Error: \033[31mevil\033]0;x\a\r\n' ;;
       fail) printf 'Starting: Intent\r\nError type 3\r\nError: Activity class does not exist.\r\n' ;;
-      *) n=$(head -n1 "$FAKE_TIMES"); sed -i 1d "$FAKE_TIMES"
+      *) n=$(head -n1 "$FAKE_TIMES"); sed -i.bak -e 1d "$FAKE_TIMES" && rm -f "$FAKE_TIMES.bak"
          printf 'Starting: Intent { cmp=x }\r\nStatus: ok\r\nTotalTime: %s\r\nWaitTime: 9\r\n' "$n" ;;
     esac ;;
 esac
@@ -206,9 +208,14 @@ EXTRA=(HOME="$ROOT/home" PATH="$ROOT/bin:$PATH" FAKE_LOG="$FAKE_LOG" FAKE_TIMES=
 run --device dev-1
 check "getprop rc 127 -> 1 with ERROR (not silently empty)" '[ $RC -eq 1 ] && grep -q "^ERROR: adb getprop ro.product.model failed (exit 127" <<<"$OUT"'
 FARM="$ROOT/farm"; mkdir -p "$FARM"
-for t in /usr/bin/*; do n="${t##*/}"; case "$n" in adb|flutter|timeout) ;; *) ln -sf "$t" "$FARM/$n" ;; esac; done
+# every executable on the host PATH except the tools under test (not only /usr/bin: macOS keeps tools elsewhere)
+TIMEOUT_BIN="$(command -v timeout || command -v gtimeout)"
+IFS=: read -r -a _pdirs <<<"$PATH"
+for d in "${_pdirs[@]}"; do
+  for t in "$d"/*; do n="${t##*/}"; case " adb flutter timeout gtimeout " in *" $n "*) ;; *) [ -x "$t" ] && [ -f "$t" ] && { [ -e "$FARM/$n" ] || ln -s "$t" "$FARM/$n"; } ;; esac; done
+done
 for missing in adb flutter timeout; do
-  mkdir -p "$ROOT/fp-$missing"; cp "$ROOT/bin/adb" "$ROOT/bin/flutter" "$ROOT/fp-$missing/"; ln -sf /usr/bin/timeout "$ROOT/fp-$missing/timeout"
+  mkdir -p "$ROOT/fp-$missing"; cp "$ROOT/bin/adb" "$ROOT/bin/flutter" "$ROOT/fp-$missing/"; ln -sf "$TIMEOUT_BIN" "$ROOT/fp-$missing/timeout"
   rm -f "$ROOT/fp-$missing/$missing"
   EXTRA=(HOME="$ROOT/home" PATH="$ROOT/fp-$missing:$FARM" FAKE_LOG="$FAKE_LOG" FAKE_TIMES="$FAKE_TIMES")
   run --device dev-1
@@ -266,7 +273,7 @@ check "slice-less --timeline with ESC in name: no ESC byte" '! grep -q "$ESC" <<
 echo "[15] N5 history append is symlink-safe (mv -T, no write-through) and keeps rows"
 H5="$ROOT/h5"; EXTRA=(HOME="$ROOT/home" STARTUP_HISTORY_DIR="$H5")
 fn write_history 1 2 m; fn write_history 3 4 m
-check "two writes -> header + 2 rows, 600, no .tmp leftovers" '[ "$(wc -l <"$H5/startup-history-v2.csv")" -eq 3 ] && [ "$(sed -n 1p "$H5/startup-history-v2.csv")" = "date,sha,model,cold_ms,warm_ms" ] && [ "$(stat -c %a "$H5/startup-history-v2.csv")" = 600 ] && ! ls -A "$H5" | grep -q "^\.tmp"'
+check "two writes -> header + 2 rows, 600, no .tmp leftovers" '[ "$(wc -l <"$H5/startup-history-v2.csv")" -eq 3 ] && [ "$(sed -n 1p "$H5/startup-history-v2.csv")" = "date,sha,model,cold_ms,warm_ms" ] && [ "$(pt_stat_mode "$H5/startup-history-v2.csv")" = 600 ] && ! ls -A "$H5" | grep -q "^\.tmp"'
 FD="$ROOT/fakedate"; mkdir -p "$FD"
 printf '#!/bin/sh\nrm -f "$PLANT"; ln -s "$VICTIM" "$PLANT"\nexec /bin/date "$@"\n' >"$FD/date"; chmod +x "$FD/date"
 : >"$ROOT/victim2"

@@ -1,3 +1,8 @@
+/// Linux only (phase 659 R48): execs the linux-ci-only it_diag/run_it_attempt/run_host_flow scripts (R3), which are
+/// GNU-only by design. CI runs it in the Linux `selector-tests` job; a macOS `dart test` must skip it.
+@TestOn('linux')
+library;
+
 import 'dart:convert';
 import 'dart:io';
 

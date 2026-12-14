@@ -16,6 +16,9 @@
 set -u
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=scripts/_portable.sh
+PT_SH="$SCRIPT_DIR/../../_portable.sh"; export PT_SH
+source "$PT_SH"
 TARGET="${MEASURE_SCRIPT:-$SCRIPT_DIR/../measure_download_size.sh}"
 [ -f "$TARGET" ] || { echo "FAIL: script under test not found: $TARGET"; exit 2; }
 bash -n "$TARGET" || { echo "FAIL: bash -n"; exit 2; }
@@ -49,6 +52,7 @@ new_case() {
     W="$ROOT/c$N"; MONO="$W/mono"; FAKE="$MONO/beautica-mobile"; H="$W/home"; BIN="$W/bin"; LOGD="$W/log"
     mkdir -p "$FAKE/scripts/perf" "$H" "$BIN" "$LOGD" "$W/aab" "$W/out"
     cp "$TARGET" "$FAKE/scripts/perf/measure_download_size.sh"
+    cp "$PT_SH" "$FAKE/scripts/_portable.sh"
     printf 'name: x\nversion: 1.2.3+45\n' >"$FAKE/pubspec.yaml"
     SIZES_F="$W/sizes.csv"; printf '%s\n' "$SIZES_OK" >"$SIZES_F"
     JARSRC="$W/jarsrc.bin"; printf 'FAKE-BUNDLETOOL-JAR' >"$JARSRC"
@@ -59,7 +63,8 @@ new_case() {
     cat >"$BIN/flutter" <<'EOF'
 #!/usr/bin/env bash
 echo "flutter $* (cwd=$PWD)" >>"$STUB_LOG/flutter.log"
-for a in "$@"; do case "$a" in --split-debug-info=*) d="${a#*=}"; [ -d "$d" ] && stat -c %a "$d" >"$STUB_LOG/symbols.mode";; esac; done
+. "$PT_SH"
+for a in "$@"; do case "$a" in --split-debug-info=*) d="${a#*=}"; [ -d "$d" ] && pt_stat_mode "$d" >"$STUB_LOG/symbols.mode";; esac; done
 [ -n "${STUB_SWAP_JAR:-}" ] && printf 'EVIL' >"$STUB_SWAP_JAR"
 # the real script builds into the default location, relative to beautica-mobile (cwd)
 d=build/app/outputs/bundle/prodRelease; mkdir -p "$d"; : >"$d/app-prod-release.aab"
@@ -69,7 +74,7 @@ EOF
     cat >"$BIN/java" <<'EOF'
 #!/usr/bin/env bash
 echo "java $*" >>"$STUB_LOG/java.log"
-sha256sum "$2" | cut -d' ' -f1 >>"$STUB_LOG/java.jarsha"
+. "$PT_SH"; pt_sha256sum "$2" | cut -d' ' -f1 >>"$STUB_LOG/java.jarsha"
 [ -n "${STUB_JAVA_FAIL:-}" ] && { echo "bundletool boom" >&2; exit 1; }
 case "$3" in
   build-apks) for a in "$@"; do case "$a" in --output=*) : >"${a#--output=}";; esac; done ;;
@@ -99,8 +104,8 @@ EOF
 }
 
 pin_sha() { # make the script copy trust JARSRC's hash (a "valid pinned jar")
-    local s; s="$(sha256sum "$JARSRC" | cut -d' ' -f1)"; PINNED="$s"
-    sed -i "s/^BUNDLETOOL_SHA256=.*/BUNDLETOOL_SHA256=\"$s\"/" "$FAKE/scripts/perf/measure_download_size.sh"
+    local s; s="$(pt_sha256sum "$JARSRC" | cut -d' ' -f1)"; PINNED="$s"
+    sed -i.bak -e "s/^BUNDLETOOL_SHA256=.*/BUNDLETOOL_SHA256=\"$s\"/" "$FAKE/scripts/perf/measure_download_size.sh" && rm -f "$FAKE/scripts/perf/measure_download_size.sh.bak"
 }
 
 run() { # run [script args...]  -> OUT (stdout+stderr), RC
@@ -117,6 +122,9 @@ run() { # run [script args...]  -> OUT (stdout+stderr), RC
     RC=$?
 }
 flutter_calls() { [ -f "$LOGD/flutter.log" ] && wc -l <"$LOGD/flutter.log" || echo 0; }
+
+# touch_rel <seconds from now> <file>: set the mtime relative to now (BSD touch -d does not take "30 days ago")
+touch_rel() { perl -e 'my $t = time + $ARGV[0]; utime $t, $t, $ARGV[1] or die "utime: $!"' "$1" "$2"; }
 
 # ───────────── budget gate ─────────────
 new_case "default budget, healthy sizes -> exit 0, size line printed, build invoked with obfuscation"
@@ -247,7 +255,7 @@ check ok "exit 0" '[ $RC -eq 0 ]'
 check ok "cached jar exists" '[ -f "$H/.cache/beautica/bundletool-1.18.1.jar" ]'
 check ok "bundletool executed from cache" 'grep -q "java -jar .*/bundletool-1.18.1.jar" "$LOGD/java.log"'
 check ok "executed jar bytes == pinned SHA (private copy is the verified one)" '[ "$(sort -u "$LOGD/java.jarsha")" = "$PINNED" ]'
-check ok "no stray temp jar files in cache" '[ "$(ls "$H/.cache/beautica" | wc -l)" = 1 ]'
+check ok "no stray temp jar files in cache" '[ "$(ls "$H/.cache/beautica" | wc -l)" -eq 1 ]'
 
 new_case "cached valid jar -> no re-download"
 JAROVR=""; pin_sha; mkdir -p "$H/.cache/beautica"; cp "$JARSRC" "$H/.cache/beautica/bundletool-1.18.1.jar"; run
@@ -260,7 +268,7 @@ check ok "exit 1, not executed, removed" '[ $RC -eq 1 ] && [ ! -e "$LOGD/java.lo
 new_case "curl failure -> exit 1, no jar, no temp leftovers"
 JAROVR=""; EXTRA_ENV=(STUB_CURL_FAIL=1); run
 check ok "exit 1 + message" '[ $RC -eq 1 ] && grep -q "download failed" <<<"$OUT"'
-check ok "cache dir has no leftovers" '[ "$(ls -A "$H/.cache/beautica" | wc -l)" = 0 ]'
+check ok "cache dir has no leftovers" '[ "$(ls -A "$H/.cache/beautica" | wc -l)" -eq 0 ]'
 
 new_case "BUNDLETOOL_JAR pointing at a missing file -> exit 1"
 JAROVR="$W/nope.jar"; run
@@ -274,7 +282,7 @@ new_case "[guard] armeabi-v7a smaller than arm64 stays PASS (keeps the gap fix h
 run; check ok "exit 0" '[ $RC -eq 0 ]'
 
 new_case "[gap] --skip-build on a stale AAB must warn (not current for HEAD / not built with --obfuscate)"
-: >"$AABP"; touch -d '30 days ago' "$AABP"; run --skip-build
+: >"$AABP"; touch_rel -2592000 "$AABP"; run --skip-build
 check ok "stale/unverified AAB warning printed" 'grep -Eqi "stale|older than|not current|outdated|may not be obfuscated" <<<"$OUT"'
 
 new_case "[gap] symbols dir must be created mode 700 (umask 022)"
@@ -283,7 +291,7 @@ check ok "mode 700" '[ "$(cat "$LOGD/symbols.mode" 2>/dev/null)" = 700 ]'
 
 new_case "[gap] bundletool cache dir must not be group/other-writable (umask 002)"
 JAROVR=""; pin_sha; UMASK=002; run
-check ok "cache dir mode & 022 == 0" '[ $(( 8#$(stat -c %a "$H/.cache/beautica") & 8#022 )) -eq 0 ]'
+check ok "cache dir mode & 022 == 0" '[ $(( 8#$(pt_stat_mode "$H/.cache/beautica") & 8#022 )) -eq 0 ]'
 
 new_case "[gap] TOCTOU: jar swapped between SHA check and execution must not be executed"
 JAROVR=""; pin_sha; EXTRA_ENV=(STUB_SWAP_JAR="$H/.cache/beautica/bundletool-1.18.1.jar"); run
@@ -300,7 +308,7 @@ check ok "--proto =https and --tlsv1.2" 'grep -q -- "--proto =https" "$LOGD/curl
 
 new_case "[gap] temp jar cleaned when interrupted mid-download"
 JAROVR=""; pin_sha; EXTRA_ENV=(STUB_CURL_KILL_PARENT=1); run; sleep 0.5
-check ok "no leftover bundletool*.XXXXXX in cache" '[ "$(ls -A "$H/.cache/beautica" 2>/dev/null | wc -l)" = 0 ]'
+check ok "no leftover bundletool*.XXXXXX in cache" '[ "$(ls -A "$H/.cache/beautica" 2>/dev/null | wc -l)" -eq 0 ]'
 
 new_case "BUNDLETOOL_JAR + CI set -> REFUSED, nothing executed or built"
 EXTRA_ENV=(CI=true); run
@@ -312,8 +320,8 @@ check ok "exit 0" '[ $RC -eq 0 ]'
 
 # ───────────── audit-fix cycle 2 (stamp / history / AAB_PATH / cp) ─────────────
 VER_ENV=(FAKE_HEAD_SHORT=abc1234 FAKE_HEAD_FULL=abc1234deadbeef)
-EMPTY_SHA="$(: | sha256sum | cut -d' ' -f1)"
-fresh_aab() { : >"$AABP"; touch -d '+1 minute' "$AABP"; } # newer than HEAD/pubspec, so only stamp checks can warn
+EMPTY_SHA="$(: | pt_sha256sum | cut -d' ' -f1)"
+fresh_aab() { : >"$AABP"; touch_rel 60 "$AABP"; } # newer than HEAD/pubspec, so only stamp checks can warn
 
 new_case "AAB_PATH without --skip-build -> exit 64, no build, nothing measured"
 FORCE_AABPATH=1; : >"$AABP"; run
@@ -351,7 +359,7 @@ dirty=0
 aabsha=%s
 obfuscate=1
 ' "$EMPTY_SHA"
-check ok "exit 0, no WARNING" '[ $RC -eq 0 ] && ! grep -q "^WARNING:.*\(stale\|DIRTY\|sha256\|obfuscated\)" <<<"$OUT"'
+check ok "exit 0, no WARNING" '[ $RC -eq 0 ] && ! grep -qE "^WARNING:.*(stale|DIRTY|sha256|obfuscated)" <<<"$OUT"'
 check ok "positive control: consistent stamp + pinned jar -> row verified=1" 'grep -q ",abc1234,$ARM64_MAX,9600000,1$" "$HIST"'
 new_case "skip-build: stamp full sha != HEAD -> stale warning"
 JAROVR=""; pin_sha
@@ -389,7 +397,7 @@ full=abc1234deadbeef
 dirty=0
 aabsha=%s
 obfuscate=1
-' "$(printf x | sha256sum | cut -d' ' -f1)"
+' "$(printf x | pt_sha256sum | cut -d' ' -f1)"
 check ok "sha256 mismatch warning, exit 0" '[ $RC -eq 0 ] && grep -q "AAB sha256 does not match the build stamp" <<<"$OUT"'
 check ok "history row recorded verified=0 (pinned jar, so only the stamp can cause it)" 'grep -q ",abc1234,$ARM64_MAX,9600000,0$" "$HIST"'
 new_case "skip-build: stamp is data, never executed (command substitution in a field)"
@@ -405,18 +413,18 @@ new_case "history: first run creates header + row (verified=1), no delta line"
 JAROVR=""; pin_sha; EXTRA_ENV=("${VER_ENV[@]}"); run
 check ok "header + row" '[ "$(sed -n 1p "$HIST")" = "date,sha,arm64,v7a,verified" ] && grep -q ",abc1234,$ARM64_MAX,9600000,1$" "$HIST"'
 check ok "no delta on first row" '! grep -q "^delta vs previous" <<<"$OUT"'
-check ok "file 600, dir 700" '[ "$(stat -c %a "$HIST")" = 600 ] && [ "$(stat -c %a "$(dirname "$HIST")")" = 700 ]'
-check ok "no temp leftovers" '[ "$(ls -A "$(dirname "$HIST")" | wc -l)" = 1 ]'
+check ok "file 600, dir 700" '[ "$(pt_stat_mode "$HIST")" = 600 ] && [ "$(pt_stat_mode "$(dirname "$HIST")")" = 700 ]'
+check ok "no temp leftovers" '[ "$(ls -A "$(dirname "$HIST")" | wc -l)" -eq 1 ]'
 new_case "history: same sha + sizes rerun does NOT add a row"
 JAROVR=""; pin_sha; EXTRA_ENV=("${VER_ENV[@]}"); run; run
-check ok "one data row (+header)" '[ "$(wc -l <"$HIST")" = 2 ]'
+check ok "one data row (+header)" '[ "$(wc -l <"$HIST")" -eq 2 ]'
 check ok "says not appended" 'grep -q "not appended" <<<"$OUT"'
 new_case "history: new sha appends and prints delta vs previous different-sha row"
 JAROVR=""; pin_sha; EXTRA_ENV=("${VER_ENV[@]}"); run
 printf '%s
 ' "$SIZES_OK" | sed 's/10852693/10852700/' >"$SIZES_F"; EXTRA_ENV=(FAKE_HEAD_SHORT=bbb2222 FAKE_HEAD_FULL=bbb2222f); run
 check ok "delta line vs abc1234: +7 / 0" 'grep -q "delta vs previous (abc1234): arm64 7 bytes, v7a 0 bytes" <<<"$OUT"'
-check ok "two data rows" '[ "$(wc -l <"$HIST")" = 3 ]'
+check ok "two data rows" '[ "$(wc -l <"$HIST")" -eq 3 ]'
 new_case "history: delta skips same-sha rows and unverified rows (baseline = last verified different sha)"
 mkdir -p "$(dirname "$HIST")"
 printf 'date,sha,arm64,v7a,verified
@@ -430,13 +438,13 @@ new_case "history: leading-zero legacy row -> decimal delta, no arithmetic error
 mkdir -p "$(dirname "$HIST")"; printf '2026-01-01,old0001,010000000,009600000
 ' >"$HIST"
 JAROVR=""; pin_sha; EXTRA_ENV=("${VER_ENV[@]}"); run
-check ok "exit 0, correct delta" '[ $RC -eq 0 ] && grep -q "delta vs previous (old0001): arm64 852693 bytes, v7a 0 bytes" <<<"$OUT" && ! grep -qi "value too great\|syntax error" <<<"$OUT"'
-check ok "legacy row preserved, new row appended" '[ "$(wc -l <"$HIST")" = 2 ]'
+check ok "exit 0, correct delta" '[ $RC -eq 0 ] && grep -q "delta vs previous (old0001): arm64 852693 bytes, v7a 0 bytes" <<<"$OUT" && ! grep -qiE "value too great|syntax error" <<<"$OUT"'
+check ok "legacy row preserved, new row appended" '[ "$(wc -l <"$HIST")" -eq 2 ]'
 new_case "history: override-jar run is recorded verified=0"
 EXTRA_ENV=("${VER_ENV[@]}"); run
 check ok "row ends ,0" 'grep -q ",abc1234,$ARM64_MAX,9600000,0$" "$HIST"'
 new_case "history: stale skip-build run is recorded verified=0"
-JAROVR=""; pin_sha; : >"$AABP"; touch -d '30 days ago' "$AABP"; EXTRA_ENV=("${VER_ENV[@]}"); run --skip-build
+JAROVR=""; pin_sha; : >"$AABP"; touch_rel -2592000 "$AABP"; EXTRA_ENV=("${VER_ENV[@]}"); run --skip-build
 check ok "row ends ,0" 'grep -q ",abc1234,$ARM64_MAX,9600000,0$" "$HIST"'
 new_case "history: HIST is a symlink -> skipped with warning, target untouched, exit 0"
 mkdir -p "$(dirname "$HIST")" "$W/victim"; printf 'KEEP
@@ -444,10 +452,10 @@ mkdir -p "$(dirname "$HIST")" "$W/victim"; printf 'KEEP
 run
 check ok "exit 0" '[ $RC -eq 0 ]'
 check ok "symlink warning" 'grep -q "history path is a symlink" <<<"$OUT"'
-check ok "target not written or chmodded" '[ "$(cat "$W/victim/target")" = KEEP ] && [ "$(stat -c %a "$W/victim/target")" = 644 ] && [ -L "$HIST" ]'
+check ok "target not written or chmodded" '[ "$(cat "$W/victim/target")" = KEEP ] && [ "$(pt_stat_mode "$W/victim/target")" = 644 ] && [ -L "$HIST" ]'
 new_case "history: pre-existing loose dir is tightened to 700 with a warning"
 mkdir -p "$(dirname "$HIST")"; chmod 755 "$(dirname "$HIST")"; run
-check ok "dir 700 + warning" '[ "$(stat -c %a "$(dirname "$HIST")")" = 700 ] && grep -q "history dir .* tightening to 700" <<<"$OUT"'
+check ok "dir 700 + warning" '[ "$(pt_stat_mode "$(dirname "$HIST")")" = 700 ] && grep -q "history dir .* tightening to 700" <<<"$OUT"'
 
 # ───────────── audit-fix cycle 3 ─────────────
 CLEAN_STAMP='sha=abc1234
@@ -469,7 +477,7 @@ check ok "no warning" '! grep -q "uncommitted changes since the AAB" <<<"$OUT"'
 new_case "full build: dirty state is recomputed AFTER the build (tree dirtied during build -> stamp dirty=1)"
 JAROVR=""; pin_sha
 # git stub reports clean until flutter has run, then dirty
-sed -i 's|\*"status --porcelain"\*) \[ -n "${FAKE_DIRTY:-}" \]|*"status --porcelain"*) [ -n "${FAKE_DIRTY:-}" ] \|\| [ -e "$STUB_LOG/flutter.log" ]|' "$BIN/git"
+sed -i.bak -e 's#\*"status --porcelain"\*) \[ -n "${FAKE_DIRTY:-}" \]#*"status --porcelain"*) [ -n "${FAKE_DIRTY:-}" ] || [ -e "$STUB_LOG/flutter.log" ]#' "$BIN/git" && rm -f "$BIN/git.bak"
 EXTRA_ENV=("${VER_ENV[@]}"); run
 check ok "stamp dirty=1" 'grep -qx "dirty=1" "$DEFAULT_AAB.measure-stamp"'
 check ok "dirty warning + verified=0 row" 'grep -q "working tree is dirty" <<<"$OUT" && grep -q ",abc1234,$ARM64_MAX,9600000,0$" "$HIST"'

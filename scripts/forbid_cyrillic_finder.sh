@@ -43,14 +43,16 @@
 # Self-test:  ./scripts/forbid_cyrillic_finder.sh --self-test
 
 set -euo pipefail
+# shellcheck source=scripts/_portable.sh
+source "$(dirname "${BASH_SOURCE[0]}")/_portable.sh"
+pt_require_bash4   # declare -A / mapfile
 
 here="$(cd "$(dirname "$0")" && pwd)"
 allow_file="$here/.cyrillic_finder_allow"
 
 # Cyrillic block U+0400–U+04FF inside a find.text('…') / find.text("…") arg.
-# grep -P (PCRE) is required for \x{…} code-point classes. The `[^)]*` keeps
-# the match on the same find.text(...) call.
-pattern="find\\.text\\([^)]*[\\x{0400}-\\x{04FF}]"
+# perl -CSD (not grep -P, GNU-only) is used for the \x{…} code-point class. The `[^)]*` keeps
+# the match on the same find.text(...) call. The pattern lives in scan_file.
 # Annotation: `// i18n-finder-ok:` (any leading whitespace before the `//`).
 annotation='//[[:space:]]*i18n-finder-ok:'
 
@@ -61,7 +63,7 @@ annotation='//[[:space:]]*i18n-finder-ok:'
 #   token is `//`) or carries the `// i18n-finder-ok:` annotation on itself,
 #   or anywhere in the unbroken run of `//` comment lines immediately above it.
 #
-#   Two-pass design: `grep -nP` (PCRE, for the \x{…} code-point class) yields
+#   Two-pass design: `perl -CSD` (for the \x{…} code-point class) yields
 #   the set of OFFENDING line numbers; a single awk pass over the WHOLE file
 #   then applies the comment/annotation filter — awk sees every line so the
 #   "annotation anywhere in the comment run above" check can walk back through
@@ -76,7 +78,7 @@ annotation='//[[:space:]]*i18n-finder-ok:'
 scan_file() {
   local f="$1"
   local hits
-  hits="$(grep -nP "$pattern" "$f" 2>/dev/null | cut -d: -f1 | tr '\n' ' ')"
+  hits="$(perl -CSD -ne 'print "$.\n" if /find\.text\([^)]*[\N{U+0400}-\N{U+04FF}]/' "$f" 2>/dev/null | tr '\n' ' ')"
   [ -z "$hits" ] && return 0
   awk -v file="$f" -v ann="$annotation" -v hits=" $hits " '
     {

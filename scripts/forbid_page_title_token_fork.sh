@@ -59,6 +59,9 @@
 # Self-test: ./scripts/forbid_page_title_token_fork.sh --self-test
 
 set -euo pipefail
+# shellcheck source=scripts/_portable.sh
+source "$(dirname "${BASH_SOURCE[0]}")/_portable.sh"
+pt_require_bash4   # local -A
 
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/.." && pwd)"
@@ -119,7 +122,7 @@ scan() {
         printf 'RULE-B (title call site not on VelvetText.pageTitle — found VelvetText.%s): %s\n' \
           "$token" "$f"
       fi
-    done < <(grep -Pzo 'title,[ \t]*\n?[ \t]*style:[ \t]*VelvetText\.[A-Za-z_][A-Za-z0-9_]*' "$tree_root/$f" 2>/dev/null | tr '\0' '\n')
+    done < <(perl -0777 -ne 'while (/(title,[ \t]*\n?[ \t]*style:[ \t]*VelvetText\.[A-Za-z_][A-Za-z0-9_]*)/g) { print "$1\n" }' "$tree_root/$f" 2>/dev/null)
   done
 }
 

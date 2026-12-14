@@ -68,6 +68,9 @@
 # Self-test:  ./scripts/forbid_naive_router_location.sh --self-test
 
 set -euo pipefail
+# shellcheck source=scripts/_portable.sh
+source "$(dirname "${BASH_SOURCE[0]}")/_portable.sh"
+pt_require_bash4   # declare -A / mapfile
 
 here="$(cd "$(dirname "$0")" && pwd)"
 allow_file="$here/.naive_router_location_allow"

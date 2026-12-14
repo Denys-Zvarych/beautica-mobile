@@ -19,6 +19,9 @@
 #   * the check passes iff counted >= --min-runs AND the counted runs span >= --min-dates UTC dates
 #     AND there is no unexplained mismatch. Exit 0 pass, 1 fail, 2 usage.
 set -uo pipefail
+# shellcheck source=scripts/_portable.sh
+source "$(dirname "${BASH_SOURCE[0]}")/../../scripts/_portable.sh"
+pt_require_bash4   # declare -A / mapfile
 min_runs=5; min_dates=2; report=""; repo="."; ids=()
 while [ $# -gt 0 ]; do
   case "$1" in

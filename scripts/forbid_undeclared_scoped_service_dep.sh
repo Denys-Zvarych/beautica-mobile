@@ -584,7 +584,7 @@ EOF
     fail "EVASION 3 — a declaration that JOINS the cascade without enrolling
                 in SCOPED_PROVIDERS was not flagged. Without this the list
                 rots and the NEXT provider to read it goes unchecked:"
-  ! grep -q -- "probe_evasions.dart:7:UNRELATED\|probe_evasions.dart:7:UNDECLARED" <<< "$out" ||
+  ! grep -qE -- "probe_evasions.dart:7:UNRELATED|probe_evasions.dart:7:UNDECLARED" <<< "$out" ||
     fail "the DRIFT probe declares [serviceRepository], so it must NOT also be
                 reported as UNRELATED/UNDECLARED — an intersecting list is a
                 valid declaration:"
@@ -592,7 +592,7 @@ EOF
     fail "EVASION 2 — a hand-rolled, non-codegen provider reading a scoped
                 provider was not flagged. It carries no annotation, so nothing
                 else in this gate looks at it:"
-  ! grep -q -- "probe_handrolled.dart:6\|probe_handrolled.dart:7\|probe_handrolled.dart:8" <<< "$out" ||
+  ! grep -qE -- "probe_handrolled.dart:6|probe_handrolled.dart:7|probe_handrolled.dart:8" <<< "$out" ||
     fail "a FAMILY READ ('cityListProvider(id)') or a 'ProviderScope(' was
                 mistaken for a hand-rolled provider CONSTRUCTION — the
                 constructor set must be closed and word-anchored:"
@@ -600,7 +600,7 @@ EOF
   # [serviceRepository, ServicesList] and IS enrolled, so it must be silent on
   # both the UNRELATED and the DRIFT axis. Without this a gate that flagged
   # every declaration would satisfy the two positives above.
-  ! grep -q -- "probe_b.dart:9:DRIFT\|probe_b.dart:9:UNRELATED" <<< "$out" ||
+  ! grep -qE -- "probe_b.dart:9:DRIFT|probe_b.dart:9:UNRELATED" <<< "$out" ||
     fail "an ENROLLED provider with a RELATED 'dependencies:' list was flagged
                 — the UNRELATED/DRIFT checks must be silent on the real chain:"
 

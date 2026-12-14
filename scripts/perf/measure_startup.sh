@@ -64,6 +64,8 @@
 # models and emulators get a warning.
 # ================================================
 set -euo pipefail
+# shellcheck source=scripts/_portable.sh
+source "$(dirname "${BASH_SOURCE[0]}")/../_portable.sh"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 MOBILE_REPO_DIR="$(cd "$SCRIPT_DIR/../.." && pwd -P)"
@@ -207,7 +209,7 @@ write_history() {
     {
       if [[ -f "$hist" && ! -L "$hist" ]]; then cat -- "$hist"; else echo "date,sha,model,cold_ms,warm_ms"; fi
       printf '%s,%s,%s,%s,%s\n' "$(date +%F)" "$sha" "$model" "$1" "$2"
-    } >"$tmp" && chmod 600 "$tmp" && mv -T -- "$tmp" "$hist" || { rm -f -- "$tmp"; false; }
+    } >"$tmp" && chmod 600 "$tmp" && pt_mv_T "$tmp" "$hist" || { rm -f -- "$tmp"; false; }
   } || echo "WARNING: could not update history file $hist" >&2
   return 0
 }
@@ -215,7 +217,7 @@ write_history() {
 # adb_t <adb args...>: adb under the launch timeout; a timeout prints a clear message and returns 124.
 adb_t() {
   local rc=0
-  timeout --kill-after=5 "$LAUNCH_TIMEOUT" adb "$@" || rc=$?
+  pt_timeout --kill-after 5 "$LAUNCH_TIMEOUT" adb "$@" || rc=$?
   if [[ "$rc" == 124 || "$rc" == 137 ]]; then
     echo "ERROR: adb ${*} timed out after ${LAUNCH_TIMEOUT}s (device hung or adb stalled)" >&2
     return 124
@@ -244,7 +246,7 @@ scrub_raw() { tr -cd '\11\12\40-\176'; }
 # launch_ms <serial> -> echoes TotalTime ms; on failure prints raw am output, returns 1.
 launch_ms() {
   local raw t rc=0
-  raw="$(timeout --kill-after=5 "$LAUNCH_TIMEOUT" adb -s "$1" shell am start -W -n "$PKG/.MainActivity" 2>&1)" || rc=$?
+  raw="$(pt_timeout --kill-after 5 "$LAUNCH_TIMEOUT" adb -s "$1" shell am start -W -n "$PKG/.MainActivity" 2>&1)" || rc=$?
   raw="$(printf '%s' "$raw" | tr -d '\r')"
   if [[ "$rc" == 124 || "$rc" == 137 ]]; then
     echo "ERROR: launch failed: am start -W timed out after ${LAUNCH_TIMEOUT}s (device hung or adb stalled). Raw am output:" >&2
@@ -264,7 +266,9 @@ launch_ms() {
 preflight() {
   local t st rc=0
   for t in adb flutter timeout; do
-    command -v "$t" >/dev/null 2>&1 || { echo "ERROR: required tool not found on PATH: $t" >&2; exit 1; }
+    # `timeout` is GNU coreutils; on macOS it is `gtimeout` (Brewfile coreutils), which pt_timeout also accepts.
+    command -v "$t" >/dev/null 2>&1 || { [[ "$t" == timeout ]] && command -v gtimeout >/dev/null 2>&1; } \
+      || { echo "ERROR: required tool not found on PATH: $t" >&2; exit 1; }
   done
   st="$(adb_t -s "$1" get-state 2>/dev/null | tr -d '\r' | scrub_raw)" || rc=$?
   if (( rc != 0 )) || [[ "$st" != device ]]; then
@@ -320,9 +324,9 @@ install_profile_no_trace() {
   local serial="$1" apk="$MOBILE_DIR/build/app/outputs/flutter-apk/app-staging-profile.apk"
   set_sentry_args
   echo "==> Build + install profile APK (--no-trace) on $serial"
-  ( cd "$MOBILE_DIR" && timeout --kill-after=10 900 flutter build apk --profile --flavor staging --dart-define-from-file=config/env/staging.json "${SENTRY_ARGS[@]}" ) || { echo "ERROR: flutter build apk --profile failed" >&2; exit 1; }
+  ( cd "$MOBILE_DIR" && pt_timeout --kill-after 10 900 flutter build apk --profile --flavor staging --dart-define-from-file=config/env/staging.json "${SENTRY_ARGS[@]}" ) || { echo "ERROR: flutter build apk --profile failed" >&2; exit 1; }
   [[ -f "$apk" ]] || { echo "ERROR: $apk not produced" >&2; exit 1; }
-  timeout --kill-after=10 300 adb -s "$serial" install -r "$apk" || { echo "ERROR: adb install failed" >&2; exit 1; }
+  pt_timeout --kill-after 10 300 adb -s "$serial" install -r "$apk" || { echo "ERROR: adb install failed" >&2; exit 1; }
 }
 
 # set_sentry_args -> sets SENTRY_ARGS to the extra flutter args for the opt-in

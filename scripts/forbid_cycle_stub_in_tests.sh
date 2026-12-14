@@ -54,6 +54,9 @@
 #   (or run the shared harness: ./scripts/test/test_cycle_gates.sh)
 
 set -euo pipefail
+# shellcheck source=scripts/_portable.sh
+source "$(dirname "${BASH_SOURCE[0]}")/_portable.sh"
+pt_require_bash4   # mapfile
 
 # ---------------------------------------------------------------------------
 # Self-test mode (finding 5): run the gate logic against pinned fixture

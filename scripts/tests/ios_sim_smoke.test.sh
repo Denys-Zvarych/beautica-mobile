@@ -46,7 +46,7 @@ run() {
     FLUTTER_BIN="$TMP/flutter" SIMCTL_BIN="$TMP/simctl" FAKE_PLAN="$plan" \
     GITHUB_OUTPUT="$TMP/gh_output" FAKE_COUNT="$TMP/count" FAKE_SIMCTL="$TMP/simctl.log" FAKE_PIDS="$TMP/pids" LATE_DELAY="${LATE_DELAY:-3}" "$@" \
     perl -e 'setpgrp(0, 0); exec @ARGV or die "exec failed: $!"' \
-    timeout --signal=KILL "${OUTER_TIMEOUT:-60}" bash "$SCRIPT" >"$TMP/out" 2>&1 &
+    bash -c 'source "$1"; shift; pt_timeout --kill "$@"' _ "$ROOT/scripts/_portable.sh" "${OUTER_TIMEOUT:-60}" bash "$SCRIPT" >"$TMP/out" 2>&1 &
   local leader=$!
   wait "$leader"; rc=$?
   kill -KILL -- "-$leader" 2>/dev/null
@@ -139,7 +139,8 @@ check "falsify: watchdog disabled => case a fails" "$([ "$rc" -ne 0 ] && [ "$att
 # Regression (ubuntu-26.04 CI hang): a `timeout` that kills only the direct child (--foreground == uutils
 # --signal=KILL behaviour) orphans the script's `tail -f`; run() must still return and leave nothing alive.
 mkdir -p "$TMP/shim"
-printf '#!/usr/bin/env bash\nexec /usr/bin/timeout --foreground "$@"\n' > "$TMP/shim/timeout"
+REAL_TIMEOUT="$(command -v timeout || command -v gtimeout)"   # resolved BEFORE the shim is first on PATH
+printf '#!/usr/bin/env bash\nexec "%s" --foreground "$@"\n' "$REAL_TIMEOUT" > "$TMP/shim/timeout"
 chmod +x "$TMP/shim/timeout"
 start=$SECONDS
 OUTER_TIMEOUT=3
@@ -147,7 +148,8 @@ run "hang ok" PATH="$TMP/shim:$PATH" WATCHDOG_DISABLED=1
 OUTER_TIMEOUT=60
 elapsed=$((SECONDS - start))
 check "h: child-only-kill timeout => run() returns within 15 s" "$([ "$elapsed" -lt 15 ]; echo $?)"
-check "h: child-only-kill timeout => outer timeout fired (rc 124)" "$([ "$rc" -eq 124 ]; echo $?)"
+# pt_timeout --kill returns 137 (--preserve-status, phase 659 R29); a bare `timeout --signal=KILL` returned 124.
+check "h: child-only-kill timeout => outer timeout fired (rc 137)" "$([ "$rc" -eq 137 ]; echo $?)"
 tail_left=0; pgrep -f "tail -n +1 -f $TMP/" >/dev/null 2>&1 && tail_left=1
 # The killed script cannot reap its own setsid'd flutter+sleep (run()/EXIT reap does); the pipe-holding tail must be gone.
 check "h: no orphan tail -f left (pipe holder)" "$([ "$tail_left" -eq 0 ]; echo $?)"
