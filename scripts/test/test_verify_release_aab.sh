@@ -157,7 +157,7 @@ if [ "$(pt_os)" = darwin ]; then
   # R55: Apple ld cannot build the 4K/16K-aligned ELF fixtures; Linux runs this row on every PR (not a capability probe: a
   # broken Linux toolchain must fail, not skip).
   echo "skip - test_verify_release_aab.sh rule 7c (needs ELF linker, R55)"
-  skip "rule 7c 4K/16K (needs ELF linker, R55)"
+  # Deliberate platform ruling, not a missing tool: no skip() call, so it never feeds the CI=true missing-tool failure.
 elif command -v gcc > /dev/null; then
   printf 'int f(void){return 1;}\n' > "$TMP/f.c"
   gcc -shared -fPIC -Wl,-z,max-page-size=4096 -Wl,-z,common-page-size=4096 -o "$TMP/lib4k.so" "$TMP/f.c"
