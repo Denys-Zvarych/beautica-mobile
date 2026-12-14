@@ -1142,7 +1142,7 @@ scan_file() {
       # (4a) Genuine whole-comment line? First non-space token is `//`.
       firsttok = $0
       sub(/^[[:space:]]+/, "", firsttok)
-      if (firsttok ~ /^[/][/]/) { prev = $0; next }
+      if (firsttok ~ /^\/\//) { prev = $0; next }
 
       codeonly = strip_strings($0)
       cs = comment_start(codeonly)
@@ -1496,7 +1496,7 @@ scan_file_rule4() {
       code = strip_strings(raw)
       cs = comment_start(code)
       if (cs > 0) { code = substr(code, 1, cs - 1) }
-      if (firsttok ~ /^[/][/]/) { code = "" }
+      if (firsttok ~ /^\/\//) { code = "" }
 
       # instant-ok on this line or the line directly above suppresses a read
       # found on THIS line (same placement rule as Rules 1-3).
@@ -1683,7 +1683,7 @@ scan_file_rule6() {
       firsttok = raw; sub(/^[[:space:]]+/, "", firsttok)
       code = strip_strings(raw)
       cs = comment_start(code); if (cs > 0) { code = substr(code, 1, cs - 1) }
-      if (firsttok ~ /^[/][/]/) { code = "" }
+      if (firsttok ~ /^\/\//) { code = "" }
       annotated = (raw ~ tok_ann || prev ~ tok_ann)
       hit = 0
 
@@ -1850,7 +1850,7 @@ scan_file_rule7() {
       firsttok = raw; sub(/^[[:space:]]+/, "", firsttok)
       code = strip_strings(raw)
       cs = comment_start(code); if (cs > 0) { code = substr(code, 1, cs - 1) }
-      if (firsttok ~ /^[/][/]/) { code = "" }
+      if (firsttok ~ /^\/\//) { code = "" }
       annotated = (raw ~ tok_ann || prev ~ tok_ann)
       hit = 0
       n = length(code)

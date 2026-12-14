@@ -84,7 +84,7 @@ scan_file() {
     {
       trimmed = $0
       sub(/^[[:space:]]+/, "", trimmed)
-      is_comment_line = (trimmed ~ /^[/][/]/)
+      is_comment_line = (trimmed ~ /^\/\//)
       key = " " NR " "
 
       if (index(hits, key) > 0) {           # this line is a Cyrillic-finder hit

@@ -146,7 +146,7 @@ pass1_scan() {
     {
       trimmed = $0
       sub(/^[[:space:]]+/, "", trimmed)
-      is_comment_line = (trimmed ~ /^[/][/]/)
+      is_comment_line = (trimmed ~ /^\/\//)
       if (is_comment_line) next
 
       line = $0
@@ -168,7 +168,7 @@ pass1_scan() {
       famwhere = match(codeonly, /[A-Za-z_][A-Za-z0-9_]*Provider[(]/)
       if (famwhere == 0) next
       before = substr(codeonly, 1, famwhere - 1)
-      if (before ~ /[/][/]/) next
+      if (before ~ /\/\//) next
 
       famtext = substr(codeonly, famwhere, RLENGTH)
       famname = famtext
@@ -244,7 +244,7 @@ pass2_scan() {
     {
       trimmed = $0
       sub(/^[[:space:]]+/, "", trimmed)
-      is_comment_line = (trimmed ~ /^[/][/]/)
+      is_comment_line = (trimmed ~ /^\/\//)
 
       line = $0
       openerNR = FNR
@@ -261,20 +261,20 @@ pass2_scan() {
 
       if (line ~ /ref[.](invalidate|refresh)[(]/) {
         if (is_comment_line) {
-          if (trimmed ~ /^[/][/][[:space:]]*keepalive-safe:/) comment_run_annotated = 1
+          if (trimmed ~ /^\/\/[[:space:]]*keepalive-safe:/) comment_run_annotated = 1
           next
         }
         codeonly = strip_strings(line)
         where = match(codeonly, /ref[.](invalidate|refresh)[(]/)
         if (where > 0) {
           before = substr(codeonly, 1, where - 1)
-          if (before ~ /[/][/]/) { comment_run_annotated = 0; next }
+          if (before ~ /\/\//) { comment_run_annotated = 0; next }
         }
 
         hit = matching_family(codeonly)
         if (hit == "") { comment_run_annotated = 0; next }
 
-        if (line ~ /[/][/][[:space:]]*keepalive-safe:/ || comment_run_annotated) {
+        if (line ~ /\/\/[[:space:]]*keepalive-safe:/ || comment_run_annotated) {
           comment_run_annotated = 0
           next
         }
@@ -284,7 +284,7 @@ pass2_scan() {
       }
 
       if (is_comment_line) {
-        if (trimmed ~ /^[/][/][[:space:]]*keepalive-safe:/) comment_run_annotated = 1
+        if (trimmed ~ /^\/\/[[:space:]]*keepalive-safe:/) comment_run_annotated = 1
       } else {
         comment_run_annotated = 0
       }

@@ -306,7 +306,7 @@ scan() {
       raw = $0
       trimmed = raw
       sub(/^[[:space:]]+/, "", trimmed)
-      is_comment = (trimmed ~ /^[/][/]/)
+      is_comment = (trimmed ~ /^\/\//)
 
       if (state == 0) {
         if (is_comment) next

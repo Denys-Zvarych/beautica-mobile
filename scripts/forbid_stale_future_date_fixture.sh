@@ -244,14 +244,14 @@ scan_file() {
       # (1a) Genuine comment line? First non-space token is `//`.
       firsttok = $0
       sub(/^[[:space:]]+/, "", firsttok)
-      if (firsttok ~ /^[/][/]/) { prev = $0; next }
+      if (firsttok ~ /^\/\//) { prev = $0; next }
 
       codeonly = strip_strings($0)
       where = match(codeonly, pat)
       if (where > 0) {
         # (1b) `//` comment after CODE masking the call?
         before = substr(codeonly, 1, where - 1)
-        if (before ~ /[/][/]/) { prev = $0; next }
+        if (before ~ /\/\//) { prev = $0; next }
 
         matched = substr(codeonly, where, RLENGTH)
         yr = matched
@@ -381,13 +381,13 @@ scan_file_past() {
     {
       firsttok = $0
       sub(/^[[:space:]]+/, "", firsttok)
-      if (firsttok ~ /^[/][/]/) { prev = $0; next }
+      if (firsttok ~ /^\/\//) { prev = $0; next }
 
       codeonly = strip_strings($0)
       where = match(codeonly, pat)
       if (where > 0) {
         before = substr(codeonly, 1, where - 1)
-        if (before ~ /[/][/]/) { prev = $0; next }
+        if (before ~ /\/\//) { prev = $0; next }
 
         matched = substr(codeonly, where, RLENGTH)
         yr = matched
@@ -432,7 +432,7 @@ scan_file_imminent() {
     {
       firsttok = $0
       sub(/^[[:space:]]+/, "", firsttok)
-      if (firsttok ~ /^[/][/]/) { prev = $0; next }
+      if (firsttok ~ /^\/\//) { prev = $0; next }
 
       codeonly = strip_strings($0)
       rest = codeonly; consumed = 0; hit = 0
@@ -442,7 +442,7 @@ scan_file_imminent() {
         consumed += RSTART + RLENGTH - 1
         rest = substr(rest, RSTART + RLENGTH)
         # Everything from a `//` on is a trailing comment.
-        if (substr(codeonly, 1, pos - 1) ~ /[/][/]/) { break }
+        if (substr(codeonly, 1, pos - 1) ~ /\/\//) { break }
         # `TZDateTime(`, `MyDateTime(` … are not this constructor.
         if (pos > 1 && substr(codeonly, pos - 1, 1) ~ /[A-Za-z0-9_$]/) { continue }
         sub(/^DateTime([.]utc)?[(]/, "", m)

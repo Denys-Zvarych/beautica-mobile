@@ -90,7 +90,7 @@ scan_file() {
     {
       trimmed = $0
       sub(/^[[:space:]]+/, "", trimmed)
-      is_comment_line = (trimmed ~ /^[/][/]/)
+      is_comment_line = (trimmed ~ /^\/\//)
 
       if ($0 ~ pat) {
         # (1a) Genuine comment line (commented-out code)? Not a real call —
@@ -104,7 +104,7 @@ scan_file() {
         where = match(codeonly, pat)
         if (where > 0) {
           before = substr(codeonly, 1, where - 1)
-          if (before ~ /[/][/]/) {
+          if (before ~ /\/\//) {
             comment_run_annotated = 0   # real code line — breaks the run
             next
           }

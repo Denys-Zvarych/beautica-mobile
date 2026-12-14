@@ -19,6 +19,7 @@
 #   uname  shebang (#!/bin/bash)      regex-esc  \s \d \w \+ \? \| in grep/sed without -E/-F
 #   regex-bound  a regex repeat bound above 255 (BSD regcomp limit)
 #   sed-zero-addr  sed '0,/re/' address   sed-repl-newline  \n in an s/…/…/ replacement ('/' delimiter only)   touch-d  touch -d / --date
+#   awk-slash-class  `/` inside [...] in an awk /regex/ literal (escape as \/)   grep-Z  grep -Z (BSD: decompress; use --null)
 #   home-path  /home/<user> or /Users/<user> literal
 #   bash4  declare -A/-n, local -n, mapfile, readarray, ${x,,} ${x^^}, &>>, |&, wait -n, coproc, ${x@Q}, ${a[-1]}
 #          in a file that does not call pt_require_bash4 / _require_bash4, or that is listed in scripts/.bash32_manifest
@@ -193,6 +194,18 @@ def r_sed_repl_newline(line):
 def r_touch_d(line):
     return any_call(line, "touch", lambda tl: any(
         re.fullmatch(r"-[A-Za-z]*d([\"'$@].*)?", t) or re.fullmatch(r"--date(=.*)?", t) for t in tl))
+
+
+@rule("awk-slash-class", "awk '$0 ~ /^[/][/]/ { next }' f")
+def r_awk_slash_class(line):
+    # one-true-awk (macOS) ends a /regex/ literal at a `/` inside `[...]`; gawk/mawk accept it. Fix: escape it as `\\/`.
+    return bool(re.search(r"(?:~\s|\(\s*|,\s*|^\s*)/[^/\s']*?\[\^?[^\]\s\\]*?/[^\]\s]*?\][^/\s]*?/", line))
+
+
+@rule("grep-Z", "grep -rlZ x .")
+def r_grep_z(line):
+    # BSD grep -Z means decompress (GNU: --null). `git grep`, zgrep and rg are not command-position `grep`.
+    return any_call(line, "e?grep", lambda tl: any(re.fullmatch(r"-[A-Za-z]*Z[A-Za-z]*", t) for t in tl))
 
 
 @rule("readlink-f", "p=$(readlink -f /tmp/x)")
@@ -678,6 +691,8 @@ def self_test():
             "sed -i.bak -e 's/a/b/' f; rm -f f.bak",
             "sed -n '10,/re/p' f; sed '/a/,/b/d' f; sed 's/\\n/ /' f",
             "perl -pi -e 's/a/b\\nc/' f",
+            "awk '$0 ~ /^\\/\\// { next }' f; grep '[/]' f; sed 's|[^/]*$||' f",
+            "grep --null -l x .; git grep -z x; zgrep -l x f.gz",
             "touch -t 202001010000 f; touch f; perl -e 'utime 1,1,$ARGV[0]' f",
             "tr '[:upper:]' '[:lower:]' <<<\"$x\"",
             "d=$(mktemp \"${TMPDIR:-/tmp}/x.XXXXXX\")",

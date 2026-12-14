@@ -406,7 +406,7 @@ esac
 # condition holds. why: docs/ci/README.md#emulator-scope
 flow_count() { # <file>: entries (comments / blanks stripped); unreadable -> non-zero exit
   [ -f "$1" ] && [ -r "$1" ] || return 1
-  sed 's/#.*//; s/[[:space:]]//g' -- "$1" | grep -c . || true
+  sed -e 's/#.*//; s/[[:space:]]//g' -- "$1" | grep -c . || true
 }
 emu_scope="full"
 if [ "$EVENT_NAME" = pull_request ] && [ "$promotion" -eq 0 ] && [ "$PR_BASE_REF" = dev ] &&

@@ -121,7 +121,7 @@ scan_file() {
         # (1a) Genuine comment line? First non-space token is `//` (covers `///`).
         firsttok = $0
         sub(/^[[:space:]]+/, "", firsttok)
-        if (firsttok ~ /^[/][/]/) { prev = $0; next }
+        if (firsttok ~ /^\/\//) { prev = $0; next }
         # (1b) A `//` comment earlier on the line masking the match? Compare the
         #      position of the first `//` in string-stripped text against the
         #      position of the call itself.

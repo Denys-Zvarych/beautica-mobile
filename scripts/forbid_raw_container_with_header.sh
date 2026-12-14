@@ -60,7 +60,7 @@ scan_file() {
     {
       trimmed = $0
       sub(/^[[:space:]]+/, "", trimmed)
-      if (trimmed ~ /^[/][/]/) next
+      if (trimmed ~ /^\/\//) next
       if ($0 ~ pat) printf "%s:%d:%s\n", file, NR, $0
     }
   ' "$1"

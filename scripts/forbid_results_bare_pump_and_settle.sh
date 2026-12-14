@@ -113,7 +113,7 @@ scan_file() {
       # which is exactly the comment we want people to write.
       firsttok = line
       sub(/^[[:space:]]+/, "", firsttok)
-      if (firsttok ~ /^[/][/]/) {
+      if (firsttok ~ /^\/\//) {
         if (line ~ ann) annblock = 1
         prev = line
         next

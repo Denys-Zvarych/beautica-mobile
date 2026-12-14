@@ -23,7 +23,7 @@ TARGET="${MEASURE_SCRIPT:-$SCRIPT_DIR/../measure_download_size.sh}"
 [ -f "$TARGET" ] || { echo "FAIL: script under test not found: $TARGET"; exit 2; }
 bash -n "$TARGET" || { echo "FAIL: bash -n"; exit 2; }
 
-ROOT="$(mktemp -d)"
+ROOT="$(mktemp -d)" || exit 2; ROOT="$(cd "$ROOT" && pwd -P)" || exit 2
 trap 'rm -rf "$ROOT"' EXIT
 PASS=0; FAIL=0; XFAIL=0; XPASS=0; N=0
 
@@ -124,7 +124,7 @@ run() { # run [script args...]  -> OUT (stdout+stderr), RC
 flutter_calls() { [ -f "$LOGD/flutter.log" ] && wc -l <"$LOGD/flutter.log" || echo 0; }
 
 # touch_rel <seconds from now> <file>: set the mtime relative to now (BSD touch -d does not take "30 days ago")
-touch_rel() { perl -e 'my $t = time + $ARGV[0]; utime $t, $t, $ARGV[1] or die "utime: $!"' "$1" "$2"; }
+touch_rel() { perl -e 'my $t = time + $ARGV[0]; utime $t, $t, $ARGV[1] or die "utime: $!"' -- "$1" "$2"; }
 
 # ───────────── budget gate ─────────────
 new_case "default budget, healthy sizes -> exit 0, size line printed, build invoked with obfuscation"

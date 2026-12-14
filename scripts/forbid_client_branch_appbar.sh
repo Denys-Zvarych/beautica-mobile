@@ -90,13 +90,13 @@ scan_file() {
         # (1a) Genuine comment line? First non-space token is `//`.
         firsttok = $0
         sub(/^[[:space:]]+/, "", firsttok)
-        if (firsttok ~ /^[/][/]/) { prev = $0; next }
+        if (firsttok ~ /^\/\//) { prev = $0; next }
         # (1b) `//` comment after CODE masking the match? Test string-free text.
         codeonly = strip_strings($0)
         where = match(codeonly, pat)
         if (where > 0) {
           before = substr(codeonly, 1, where - 1)
-          if (before ~ /[/][/]/) { prev = $0; next }
+          if (before ~ /\/\//) { prev = $0; next }
         }
         # (2) Annotated client-chrome-ok on this line or the line directly above.
         if ($0 ~ ann) { prev = $0; next }

@@ -144,7 +144,7 @@ scan_file() {
       # Whole-comment-line skip: first non-space token is `//`.
       firsttok = $0
       sub(/^[[:space:]]+/, "", firsttok)
-      if (firsttok ~ /^[/][/]/) { prev = $0; next }
+      if (firsttok ~ /^\/\//) { prev = $0; next }
 
       # The hard-coded clock-seam exemption — file AND shape together.
       # Embedded as a regex literal (not passed via -v) so the backslash-dot
@@ -208,7 +208,7 @@ scan_file() {
 # recursive walk removes both the `find` traversal and the per-file spawn
 # overhead). `-F` (fixed string, not `-E`) is safe here — the needle has no
 # regex metacharacters — and faster than a regex engine for a plain substring
-# scan. `-Z`/`-z` (GNU grep) null-delimit so a path containing whitespace
+# scan. `--null` (grep, not `-Z`: BSD `grep -Z` means decompress) and `sort -z` null-delimit so a path containing whitespace
 # still round-trips correctly, matching the `-print0`/`read -d ''` convention
 # used elsewhere in this repo's guard scripts.
 #
@@ -229,7 +229,7 @@ run_scan() {
       [ -z "$f" ] && continue
       relpath="${f#"$tree_root"/}"
       scan_file "$f" "$relpath"
-    done < <(grep -rlZF --include='*.dart' 'DateTime.now' "$tree_root/$d" 2>/dev/null | sort -z)
+    done < <(grep -rlF --null --include='*.dart' 'DateTime.now' "$tree_root/$d" 2>/dev/null | sort -z)
   done
 }
 
