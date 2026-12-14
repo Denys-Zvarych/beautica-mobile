@@ -651,6 +651,15 @@ jobs:
           python3 -I scripts/ios/check_app_privacy_manifest.py
           ./scripts/test/test_check_app_privacy_manifest.sh
 
+      # Phase 631 QA: Info.plist usage strings / export-compliance gate + falsification harness.
+      - name: Check iOS usage strings + falsification harness
+        shell: bash
+        run: |
+          bash scripts/ios/check_usage_strings.sh
+          ./scripts/test/test_check_usage_strings.sh
+          # Phase 628 M10: ios-build.yml wiring contract (runner, triggers, matrix, key steps, smoke never on PRs).
+          ./scripts/test/ios_build_workflow_test.sh
+
       # Phase 409: release scripts used by release-aab.yml. Table for the tag check
       # (T1) and per-rule falsification of the AAB verifier on crafted input (T3).
       # Phase 423: release-notes check table (rules 1-4, previous-tag selection).
