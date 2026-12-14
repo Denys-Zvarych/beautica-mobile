@@ -349,6 +349,28 @@ jobs:
         with:
           persist-credentials: false
 
+      # Phase 659 (D6/D8): portable shell. shellcheck -S error over every tracked *.sh (.shellcheckrc: shell=bash). The runner
+      # image ships shellcheck; a runner without it installs it. scripts/test/fixtures/ holds frozen verbatim copies of old
+      # scripts (a shebang on line 4 is the point of them), so it is out of the lint.
+      - name: shellcheck (errors block)
+        shell: bash
+        timeout-minutes: 3
+        run: |
+          command -v shellcheck >/dev/null 2>&1 || { sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck; }
+          files=()
+          while IFS= read -r -d '' f; do
+            case "$f" in scripts/test/fixtures/*) continue ;; esac
+            files+=("$f")
+          done < <(git ls-files -z '*.sh')
+          [ "${#files[@]}" -eq 0 ] || shellcheck -S error "${files[@]}"
+
+      # Phase 659 (D6): no GNU-only constructs or home-path literals in scripts. Its --self-test runs in the
+      # verify_guards.sh --self-test step (gates job) like every other scripts/forbid_*.sh gate.
+      # why: docs/ci/static-guards.md#portability-guard
+      - name: Portability guard (no GNU-only constructs, no home-path literals)
+        shell: bash
+        run: ./scripts/forbid_gnu_only.sh
+
       # Phase 1.2: every padding literal uses AppSpacing.*.
       # why: docs/ci/static-guards.md#magic-padding
       - name: Forbid magic padding numbers
@@ -638,6 +660,14 @@ jobs:
           ./scripts/test/test_check_release_version.sh
           ./scripts/test/test_verify_release_aab.sh
           ./scripts/test/test_check_release_notes.sh
+
+      # Phase 659 R54/R36: regenerate_api.sh post-codegen fail-closed checks (extracted functions, no generator needed) and the
+      # scripts-macos.yml contract (runner literal, fork gate, paths coverage R38/R39, loop globs R50).
+      - name: Self-test regenerate_api patches + scripts-macos workflow contract
+        shell: bash
+        run: |
+          ./scripts/test/regenerate_api_patches_test.sh
+          ./scripts/test/scripts_macos_workflow_test.sh
 
       # Self-test of the patrol retry gate (fail-closed matrix on log fixtures).
       # why: docs/ci/patrol.md#patrol-retry

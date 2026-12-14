@@ -33,9 +33,10 @@ repo="$(cd "$here/.." && pwd)"
 scan() {
   local root="$1"
   [ -d "$root/lib" ] || return 0
+  # No -r (GNU-only): the trailing /dev/null keeps awk off stdin when find lists nothing, and adds no record.
   find "$root/lib" -type f -name '*.dart' ! -name '*.g.dart' \
     ! -name '*.freezed.dart' -print0 |
-    xargs -0 -r awk '
+    xargs -0 awk '
       function flush() {
         if (domain && pending != "") printf "%s", pending
         pending = ""; domain = 0
@@ -61,7 +62,7 @@ scan() {
           if (started && depth <= 0) { inside = 0; flush() }
         }
       }
-      END { if (inside) flush() }'
+      END { if (inside) flush() }' /dev/null
 }
 
 if [ "${1:-}" = "--self-test" ]; then

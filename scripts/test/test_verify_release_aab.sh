@@ -22,6 +22,8 @@ set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SCRIPT="$(dirname "$HERE")/verify_release_aab.sh"
+# shellcheck source=scripts/_portable.sh
+source "$(dirname "$HERE")/_portable.sh"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 PASS=0; FAIL=0; SKIP=0; SKIPPED=()
@@ -151,7 +153,12 @@ run "rule 7b: zipalign missing fails closed" 1 "zipalign not found" --check-zipa
   -- ZIPALIGN= ANDROID_HOME="$TMP/nosdk" ANDROID_SDK_ROOT="$TMP/nosdk" HOME="$TMP"
 
 echo "== rule 7c: --check-elf =="
-if command -v gcc > /dev/null; then
+if [ "$(pt_os)" = darwin ]; then
+  # R55: Apple ld cannot build the 4K/16K-aligned ELF fixtures; Linux runs this row on every PR (not a capability probe: a
+  # broken Linux toolchain must fail, not skip).
+  echo "skip - test_verify_release_aab.sh rule 7c (needs ELF linker, R55)"
+  skip "rule 7c 4K/16K (needs ELF linker, R55)"
+elif command -v gcc > /dev/null; then
   printf 'int f(void){return 1;}\n' > "$TMP/f.c"
   gcc -shared -fPIC -Wl,-z,max-page-size=4096 -Wl,-z,common-page-size=4096 -o "$TMP/lib4k.so" "$TMP/f.c"
   gcc -shared -fPIC -Wl,-z,max-page-size=16384 -o "$TMP/lib16k.so" "$TMP/f.c"

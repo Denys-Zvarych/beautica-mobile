@@ -232,33 +232,41 @@ if [ "${1:-}" = "--self-test" ]; then
     fi
     if [ -n "${SELF_TEST_VERBOSE:-}" ]; then echo "[$1]"; sed 's/^/    /' "$tmp/err"; fi
   }
-  mutate "1 drop Flavor include"      "sed -i '/Flavor-prod.xcconfig/d' $F/Debug-prod.xcconfig"
-  mutate "1 uppercase Pods include"   "sed -i 's/Pods-Runner.debug-prod/Pods-Runner.Debug-prod/' $F/Debug-prod.xcconfig"
-  mutate "1 Pods #include? -> #include" "sed -i 's/^#include? \"Pods/#include \"Pods/' $F/Release-staging.xcconfig"
-  mutate "1 drop Team include"        "sed -i '/Team.xcconfig/d' $F/Profile-staging.xcconfig"
+  # BSD-safe editors for the eval'd mutation strings (phase 659): `sed -i` without a suffix, `0,/re/` addresses and `\n` in a
+  # replacement are GNU-only, so the single-edit cases go through sedi (suffix + cleanup) and the first-match / multi-line
+  # ones through perl, which behaves the same on Ubuntu and macOS.
+  sedi() { sed -i.bak -e "$1" "$2" && rm -f "$2.bak"; }
+  # first_sub <file> <perl-regex> <replacement>: replace the FIRST match in the whole file (sed `0,/re/s//new/`)
+  first_sub() { RE="$2" NEW="$3" perl -0pi -e 's/$ENV{RE}/$ENV{NEW}/' "$1"; }
+  # add_setting <file> <config-id-comment> <line>: add `<line>;` right after the first `buildSettings = {` of that configuration
+  add_setting() { CFG="$2" LINE="$3" perl -0pi -e 's{(\Q$ENV{CFG}\E.*?buildSettings = \{)}{$1\n\t\t\t\t$ENV{LINE};}s' "$1"; }
+  mutate "1 drop Flavor include"      "sedi '/Flavor-prod.xcconfig/d' $F/Debug-prod.xcconfig"
+  mutate "1 uppercase Pods include"   "sedi 's/Pods-Runner.debug-prod/Pods-Runner.Debug-prod/' $F/Debug-prod.xcconfig"
+  mutate "1 Pods #include? -> #include" "sedi 's/^#include? \"Pods/#include \"Pods/' $F/Release-staging.xcconfig"
+  mutate "1 drop Team include"        "sedi '/Team.xcconfig/d' $F/Profile-staging.xcconfig"
   mutate "1 missing xcconfig"         "rm $F/Release-prod.xcconfig"
-  mutate "2 prod bundle id"           "sed -i 's/= com.beautica.app\$/= com.beautica.app.staging/' $F/Flavor-prod.xcconfig"
-  mutate "2 staging bundle id"        "sed -i 's/= com.beautica.app.staging\$/= com.beautica.app/' $F/Flavor-staging.xcconfig"
+  mutate "2 prod bundle id"           "sedi 's/= com.beautica.app\$/= com.beautica.app.staging/' $F/Flavor-prod.xcconfig"
+  mutate "2 staging bundle id"        "sedi 's/= com.beautica.app.staging\$/= com.beautica.app/' $F/Flavor-staging.xcconfig"
   mutate "3 Runner lacks Release-prod" "python3 -I -c \"import re;p='$P';s=open(p).read();s=re.sub(r'\\t\\t\\t\\t3D97366C12C206DB7B4C2E5B /\\* Release-prod \\*/,\\n','',s);open(p,'w').write(s)\""
   mutate "3 Runner wrong base xcconfig" "python3 -I -c \"p='$P';s=open(p).read();i=s.index('2137351A9E98183FFE537878 /* Debug-prod */ = {');j=s.index('Debug-prod.xcconfig */;',i);s=s[:j]+'Debug-staging.xcconfig */;'+s[j+len('Debug-prod.xcconfig */;'):];open(p,'w').write(s)\""
   for key in "PRODUCT_BUNDLE_IDENTIFIER = com.beautica.app" "DEVELOPMENT_TEAM = ABC123" "CODE_SIGN_STYLE = Automatic"; do
-    mutate "3 Runner target sets ${key%% *}" "sed -i '/2137351A9E98183FFE537878 \\/\\* Debug-prod \\*\\/ = {/,/buildSettings = {/ s/buildSettings = {/&\\n\\t\\t\\t\\t$key;/' $P"
+    mutate "3 Runner target sets ${key%% *}" "add_setting $P '2137351A9E98183FFE537878 /* Debug-prod */ = {' '$key'"
   done
   mutate "4 staging scheme missing"   "rm $S/staging.xcscheme"
-  mutate "4 prod scheme foreign cfg"  "sed -i '0,/Debug-prod/s//Debug-staging/' $S/prod.xcscheme"
+  mutate "4 prod scheme foreign cfg"  "first_sub $S/prod.xcscheme 'Debug-prod' 'Debug-staging'"
   mutate "5 beauticaMobile in ios"    "echo beauticaMobile >> ios/Runner/Info.plist"
   mutate "5 beauticaMobile in pubspec" "echo '# beauticaMobile' >> pubspec.yaml"
-  mutate "6 Debug APS production"     "sed -i 's/APS_ENVIRONMENT = development/APS_ENVIRONMENT = production/' $F/Debug-staging.xcconfig"
-  mutate "6 Release APS development"  "sed -i 's/APS_ENVIRONMENT = production/APS_ENVIRONMENT = development/' $F/Release-prod.xcconfig"
-  mutate "6 Profile APS development"  "sed -i 's/APS_ENVIRONMENT = production/APS_ENVIRONMENT = development/' $F/Profile-staging.xcconfig"
-  mutate "7 Debug.xcconfig drops Flavor-staging" "sed -i '/Flavor-staging.xcconfig/d' $F/Debug.xcconfig"
-  mutate "7 Release.xcconfig points at prod"    "sed -i 's/Flavor-staging/Flavor-prod/' $F/Release.xcconfig"
-  mutate "8 Podfile map lacks Release-prod"     "sed -i \"/'Release-prod' =>/d\" ios/Podfile"
-  mutate "8 Podfile map Debug-prod wrong kind"  "sed -i \"s/'Debug-prod' => :debug/'Debug-prod' => :release/\" ios/Podfile"
-  mutate "9 RunnerTests bundle id changed"      "sed -i '0,/PRODUCT_BUNDLE_IDENTIFIER = com.beautica.app.RunnerTests/s//PRODUCT_BUNDLE_IDENTIFIER = com.beautica.app/' $P"
-  mutate "9 RunnerTests bundle id removed"      "sed -i '0,/PRODUCT_BUNDLE_IDENTIFIER = com.beautica.app.RunnerTests;/{/PRODUCT_BUNDLE_IDENTIFIER = com.beautica.app.RunnerTests;/d}' $P"
+  mutate "6 Debug APS production"     "sedi 's/APS_ENVIRONMENT = development/APS_ENVIRONMENT = production/' $F/Debug-staging.xcconfig"
+  mutate "6 Release APS development"  "sedi 's/APS_ENVIRONMENT = production/APS_ENVIRONMENT = development/' $F/Release-prod.xcconfig"
+  mutate "6 Profile APS development"  "sedi 's/APS_ENVIRONMENT = production/APS_ENVIRONMENT = development/' $F/Profile-staging.xcconfig"
+  mutate "7 Debug.xcconfig drops Flavor-staging" "sedi '/Flavor-staging.xcconfig/d' $F/Debug.xcconfig"
+  mutate "7 Release.xcconfig points at prod"    "sedi 's/Flavor-staging/Flavor-prod/' $F/Release.xcconfig"
+  mutate "8 Podfile map lacks Release-prod"     "sedi \"/'Release-prod' =>/d\" ios/Podfile"
+  mutate "8 Podfile map Debug-prod wrong kind"  "sedi \"s/'Debug-prod' => :debug/'Debug-prod' => :release/\" ios/Podfile"
+  mutate "9 RunnerTests bundle id changed"      "first_sub $P 'PRODUCT_BUNDLE_IDENTIFIER = com.beautica.app.RunnerTests' 'PRODUCT_BUNDLE_IDENTIFIER = com.beautica.app'"
+  mutate "9 RunnerTests bundle id removed"      "first_sub $P '[^\\n]*PRODUCT_BUNDLE_IDENTIFIER = com.beautica.app.RunnerTests;[^\\n]*\\n' ''"
   for key in "PRODUCT_BUNDLE_IDENTIFIER = com.beautica.app" "DEVELOPMENT_TEAM = ABC123" "CODE_SIGN_STYLE = Automatic"; do
-    mutate "10 PBXProject config sets ${key%% *}" "sed -i '/878F29CC6C9DFC0499450264 \\/\\* Debug-staging \\*\\/ = {/,/buildSettings = {/ s/buildSettings = {/&\\n\\t\\t\\t\\t$key;/' $P"
+    mutate "10 PBXProject config sets ${key%% *}" "add_setting $P '878F29CC6C9DFC0499450264 /* Debug-staging */ = {' '$key'"
   done
   echo "SELF-TEST OK: $(basename "$0")"
   exit 0

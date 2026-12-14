@@ -8,6 +8,8 @@
 # `--all` path against a real tree is covered by the pipeline_e2e_*_test.dart files.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=scripts/_portable.sh
+source "$here/../_portable.sh"
 repo="$(cd "$here/../.." && pwd)"
 su="$repo/tool/ci/shard_units.sh"
 vs="$repo/tool/ci/verify_shards.sh"
@@ -76,7 +78,7 @@ run_su "full: 4 shards"            ok SHARD_MODE=full
 expect "full: 4 shards"            'unit_shards=[1,2,3,4]' 'unit_shard_count=4'
 all="$(sort "$OUTDIR/unit-all.txt" | wc -l)"
 joined="$(cat "$OUTDIR"/unit-shard-*.txt | sort | uniq | wc -l)"
-if [ "$all" = 10 ] && [ "$joined" = 10 ] && [ "$(cat "$OUTDIR"/unit-shard-*.txt | wc -l)" = 10 ]; then pass "full: shard lists partition unit-all.txt"; else fail "full: partition ($all/$joined)"; fi
+if [ "$all" = 10 ] && [ "$joined" = 10 ] && [ "$(cat "$OUTDIR"/unit-shard-*.txt | wc -l)" -eq 10 ]; then pass "full: shard lists partition unit-all.txt"; else fail "full: partition ($all/$joined)"; fi
 for fm in crash_count bad_count crash_all empty_all crash_shard empty_shard overlap; do
   run_su "full/$fm" "$fm" SHARD_MODE=full
   expect "full/$fm: fail-safe -> [\"whole\"], no lists left" 'unit_shards=["whole"]' 'unit_shard_count=1'
@@ -92,18 +94,18 @@ for row in "s5:5:1" "s80:80:1" "s81:81:2" "s161:161:3" "s400:400:4"; do
   run_su "selective $c" ok SHARD_MODE=selective SHARD_UNIT_COUNT="$c" SHARD_THRESHOLD=80 SHARD_SEL_DIR="$tmp/$d"
   want="[$(seq -s, 1 "$n")]"
   expect "selective $c -> $n shard(s)" "unit_shards=$want" "unit_shard_count=$n"
-  got="$(cat "$OUTDIR"/unit-shard-*.txt | sort | md5sum)"; exp="$(sort "$tmp/$d/unit.txt" | md5sum)"
+  got="$(cat "$OUTDIR"/unit-shard-*.txt | sort | pt_sha256sum)"; exp="$(sort "$tmp/$d/unit.txt" | pt_sha256sum)"
   [ "$got" = "$exp" ] && pass "selective $c: shards partition the list" || fail "selective $c: partition"
 done
 run_su "selective: threshold is passed through" ok SHARD_MODE=selective SHARD_UNIT_COUNT=81 SHARD_THRESHOLD=100 SHARD_SEL_DIR="$tmp/s81"
 expect "selective 81 @ threshold 100 -> 1 shard" 'unit_shards=[1]' 'unit_shard_count=1'
 run_su "selective: threshold missing" ok SHARD_MODE=selective SHARD_UNIT_COUNT=81 SHARD_SEL_DIR="$tmp/s81"
 expect "selective: no threshold -> selector refuses -> ONE shard, whole list" 'unit_shards=[1]' 'unit_shard_count=1'
-[ "$(wc -l <"$OUTDIR/unit-shard-1.txt")" = 81 ] && pass "selective fallback shard holds the whole list" || fail "selective fallback list"
+[ "$(wc -l <"$OUTDIR/unit-shard-1.txt")" -eq 81 ] && pass "selective fallback shard holds the whole list" || fail "selective fallback list"
 for fm in crash_count bad_count crash_shard overlap; do
   run_su "selective/$fm" "$fm" SHARD_MODE=selective SHARD_UNIT_COUNT=161 SHARD_THRESHOLD=80 SHARD_SEL_DIR="$tmp/s161"
   expect "selective/$fm: fail-safe -> ONE shard" 'unit_shards=[1]' 'unit_shard_count=1'
-  [ "$(cat "$OUTDIR"/unit-shard-*.txt | wc -l)" = 161 ] && pass "selective/$fm: that shard holds all 161" || fail "selective/$fm: list"
+  [ "$(cat "$OUTDIR"/unit-shard-*.txt | wc -l)" -eq 161 ] && pass "selective/$fm: that shard holds all 161" || fail "selective/$fm: list"
 done
 run_su "selective: zero units" ok SHARD_MODE=selective SHARD_UNIT_COUNT=0 SHARD_THRESHOLD=80 SHARD_SEL_DIR="$tmp/s5"
 expect "selective 0 -> count 0" 'unit_shards=[1]' 'unit_shard_count=0'
@@ -118,7 +120,7 @@ mk_list "$tmp/real" 170
 OUT="$(env -u GITHUB_OUTPUT SHARD_MODE=selective SHARD_UNIT_COUNT=170 SHARD_THRESHOLD=80 SHARD_SEL_DIR="$tmp/real" \
   SHARD_SELECTOR_DIR="$repo/tool/ci/affected_tests" SHARD_OUT_DIR="$tmp/real-out" bash "$su" 2>&1)" || fail "real selector run: $OUT"
 expect "real selector: 170 @80 -> 3 shards" 'unit_shards=[1,2,3]' 'unit_shard_count=3'
-[ "$(cat "$tmp"/real-out/unit-shard-*.txt | sort | md5sum)" = "$(sort "$tmp/real/unit.txt" | md5sum)" ] && pass "real selector: partition" || fail "real selector: partition"
+[ "$(cat "$tmp"/real-out/unit-shard-*.txt | sort | pt_sha256sum)" = "$(sort "$tmp/real/unit.txt" | pt_sha256sum)" ] && pass "real selector: partition" || fail "real selector: partition"
 
 # verify_shards ------------------------------------------------------------
 ev_stream() { # ev_stream <file> <passes> <suite paths...>
@@ -152,7 +154,7 @@ setup_v "$tmp/v"; ev_stream "$V/ev/unit-2-events.json" 4 test/b_test.dart; v_red
 setup_v "$tmp/v"; ev_stream "$V/ev/unit-2-events.json" 4 test/b_test.dart test/e_test.dart test/zzz_test.dart; v_red "verify: an unlisted suite is RED" '1 suite(s) ran that are not in its list'
 setup_v "$tmp/v"; ev_stream "$V/ev/unit-2-events.json" 4 test/b_test.dart test/e_test.dart test/e_test.dart; v_red "verify: a doubled suite is RED" 'loaded more than once'
 setup_v "$tmp/v"; ev_stream "$V/ev/unit-2-events.json" 4 test/b_test.dart test/c_test.dart; v_red "verify: shard 2 ran shard 3's file instead of its own" 'never loaded as a suite'
-setup_v "$tmp/v"; sed -i '$d' "$V/sh/unit-all.txt"; v_red "verify: a file dropped from unit-all.txt (shards disagree) is RED" 'do not add up'
+setup_v "$tmp/v"; sed -i.bak -e '$d' "$V/sh/unit-all.txt" && rm -f "$V/sh/unit-all.txt.bak"; v_red "verify: a file dropped from unit-all.txt (shards disagree) is RED" 'do not add up'
 setup_v "$tmp/v"; echo test/g_test.dart >>"$V/sh/unit-all.txt"; v_red "verify: a file only in unit-all.txt (dropped by every shard) is RED" 'do not add up'
 setup_v "$tmp/v"; echo test/a_test.dart >>"$V/sh/unit-shard-3.txt"; echo test/a_test.dart >>"$V/sh/unit-all.txt"; v_red "verify: a file in two shards is RED" 'more than one shard'
 setup_v "$tmp/v"; cp "$V/ev/unit-3-events.json" "$V/ev/unit-9-events.json"; v_red "verify: a planted out-of-range stream is RED" 'unexpected stream unit-9-events.json'
@@ -163,7 +165,7 @@ setup_v "$tmp/v"; N=x v_red "verify: non-numeric shard count is RED" 'not a posi
 setup_v "$tmp/v"; printf 'garbage{' >"$V/ev/unit-1-events.json"; v_red "verify: unparseable stream is RED" 'shard 1: 0 non-skipped'
 # ---- QA additions (phase 402) ----------------------------------------------
 setup_v "$tmp/v"; ev_stream "$V/ev/unit-2-events.json" 4 xtest/b_test.dart test/e_test.dart; v_red "verify: a suite whose path merely ENDS WITH the listed name (no / boundary) is RED" 'never loaded as a suite'
-setup_v "$tmp/v"; { ev_stream "$V/ev/unit-2-events.json" 0 test/b_test.dart test/e_test.dart; sed -i '$d' "$V/ev/unit-2-events.json"
+setup_v "$tmp/v"; { ev_stream "$V/ev/unit-2-events.json" 0 test/b_test.dart test/e_test.dart; sed -i.bak -e '$d' "$V/ev/unit-2-events.json" && rm -f "$V/ev/unit-2-events.json.bak"
   printf '{"testID":100,"result":"success","skipped":true,"hidden":false,"type":"testDone"}\n{"testID":101,"result":"success","skipped":false,"hidden":true,"type":"testDone"}\n{"testID":102,"result":"error","skipped":false,"hidden":false,"type":"testDone"}\n' >>"$V/ev/unit-2-events.json"; }
 v_red "verify: only skipped / hidden / failed testDone events count as 0 passes -> RED" 'shard 2: 0 non-skipped'
 setup_v "$tmp/v"; printf '\n\n' >>"$V/sh/unit-shard-1.txt"; o="$(bash "$vs" "$V/ev" "$V/sh" 3 2>&1)" || true

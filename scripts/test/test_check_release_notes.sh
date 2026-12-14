@@ -8,7 +8,9 @@
 #
 # USAGE: ./scripts/test/test_check_release_notes.sh
 set -uo pipefail
-export LC_ALL=C.UTF-8
+# shellcheck source=scripts/_portable.sh
+source "$(dirname "${BASH_SOURCE[0]}")/../_portable.sh"
+LC_ALL="$(pt_utf8_locale)"; export LC_ALL
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SRC="$(dirname "$HERE")/check_release_notes.sh"
@@ -24,6 +26,7 @@ repo() {
   local r="$TMP/$1"
   mkdir -p "$r/scripts" "$r/release-notes"
   cp "$SRC" "$r/scripts/check_release_notes.sh"
+  cp "$(dirname "$SRC")/_portable.sh" "$r/scripts/_portable.sh"
   (cd "$r" && git init -q -b main . && g commit -q --allow-empty -m root)
   printf '%s' "$r"
 }

@@ -42,6 +42,9 @@
 # suite below instead of scanning the repo.
 
 set -euo pipefail
+# shellcheck source=scripts/_portable.sh
+source "$(dirname "${BASH_SOURCE[0]}")/_portable.sh"
+pt_require_bash4   # mapfile
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo_root="$(cd "$here/.." && pwd)"

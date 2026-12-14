@@ -107,7 +107,7 @@ run_codegen() {
       -g dart-dio \
       -o "${output_dir}" \
       --additional-properties="${CODEGEN_PROPERTIES}" \
-      2>&1 | grep --line-buffered -v "^\[main\] INFO" || true
+      2>&1 | { grep --line-buffered -v "^\[main\] INFO" || true; }
   )
 }
 
@@ -126,15 +126,31 @@ apply_security_patches() {
     return
   fi
 
-  # MEDIUM-1: Replace any cleartext localhost basePath with empty string.
+  # MEDIUM-1: Replace any cleartext http:// basePath with empty string.
   # The generator emits whatever server URL is in the spec; match the whole
   # r'...' literal so future spec changes don't silently leave a bad URL.
-  sed -i "s|static const String basePath = r'http://localhost[^']*';|static const String basePath = r'';|g" "${api_dart}"
+  sed -i.bak -e "s|static const String basePath = r'http://[^']*';|static const String basePath = r'';|g" "${api_dart}"
+  rm -f "${api_dart}.bak"
 
   # MEDIUM-2: Add @Deprecated annotation above the BeauticaApi class declaration.
   # Guard with a check so repeated runs don't double-insert.
-  if ! grep -q '@Deprecated("Never instantiate BeauticaApi' "${api_dart}"; then
-    sed -i '/^class BeauticaApi {/i @Deprecated("Never instantiate BeauticaApi() directly. Use individual API class constructors with ref.watch(dioProvider) instead to ensure auth interceptors and cert-pinning apply. See lib\/core\/network\/dio_provider.dart.")\n// ignore: deprecated_member_use_from_same_package' "${api_dart}"
+  if ! grep -q 'Never instantiate BeauticaApi' "${api_dart}"; then
+    # POSIX `i\` + backslash-newline text: the one-line `i text\n...` form is GNU-only (BSD sed needs the newline).
+    sed -i.bak -e '/^class BeauticaApi {/i\
+@Deprecated("Never instantiate BeauticaApi() directly. Use individual API class constructors with ref.watch(dioProvider) instead to ensure auth interceptors and cert-pinning apply. See lib/core/network/dio_provider.dart.")\
+// ignore: deprecated_member_use_from_same_package' "${api_dart}"
+    rm -f "${api_dart}.bak"
+  fi
+
+  # Post-conditions: sed exits 0 when nothing matched, so verify the patches actually landed (fail closed).
+  if grep -Eq "basePath = r?['\"]http://" "${api_dart}"; then
+    echo "ERROR: cleartext http basePath still present in ${api_dart} after patching" >&2
+    exit 1
+  fi
+  n="$(grep -c 'Never instantiate BeauticaApi' "${api_dart}" || true)"
+  if [[ "${n}" != 1 ]]; then
+    echo "ERROR: expected exactly 1 @Deprecated BeauticaApi annotation in ${api_dart}, found ${n}" >&2
+    exit 1
   fi
 
   echo "  Security patches applied to ${api_dart}"

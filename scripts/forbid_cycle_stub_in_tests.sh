@@ -54,6 +54,9 @@
 #   (or run the shared harness: ./scripts/test/test_cycle_gates.sh)
 
 set -euo pipefail
+# shellcheck source=scripts/_portable.sh
+source "$(dirname "${BASH_SOURCE[0]}")/_portable.sh"
+pt_require_bash4   # mapfile
 
 # ---------------------------------------------------------------------------
 # Self-test mode (finding 5): run the gate logic against pinned fixture
@@ -121,13 +124,13 @@ scan_file() {
         # (1a) Genuine comment line? First non-space token is `//`.
         firsttok = $0
         sub(/^[[:space:]]+/, "", firsttok)
-        if (firsttok ~ /^[/][/]/) { prev = $0; next }
+        if (firsttok ~ /^\/\//) { prev = $0; next }
         # (1b) `//` comment after CODE masking the stub? Test string-free text.
         codeonly = strip_strings($0)
         where = match(codeonly, pat)
         if (where > 0) {
           before = substr(codeonly, 1, where - 1)
-          if (before ~ /[/][/]/) { prev = $0; next }
+          if (before ~ /\/\//) { prev = $0; next }
         }
         # (2) Annotated cycle-stub-ok on this line or the line directly above.
         if ($0 ~ ann) { prev = $0; next }

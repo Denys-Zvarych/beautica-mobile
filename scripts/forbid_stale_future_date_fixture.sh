@@ -163,6 +163,9 @@
 # Self-test:  ./scripts/forbid_stale_future_date_fixture.sh --self-test
 
 set -euo pipefail
+# shellcheck source=scripts/_portable.sh
+source "$(dirname "${BASH_SOURCE[0]}")/_portable.sh"
+pt_require_bash4   # declare -A
 
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/.." && pwd)"
@@ -170,13 +173,13 @@ allow_file="$here/.stale_future_date_allow"
 
 # TODAY (UTC). `STALE_DATE_TODAY=YYYY-MM-DD` overrides the system date.
 today="${STALE_DATE_TODAY:-$(date -u +%F)}"
-if ! [[ "$today" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || ! date -u -d "$today" +%F >/dev/null 2>&1; then
+if ! [[ "$today" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || [ "$(TZ=UTC pt_date_offset "$today" 0 +%F 2>/dev/null)" != "$today" ]; then
   echo "forbid_stale_future_date_fixture.sh: invalid STALE_DATE_TODAY '$today' (want YYYY-MM-DD)" >&2
   exit 2
 fi
 # Rule (a2)'s window: [today, today + imminent_days].
 imminent_days=45
-horizon="$(date -u -d "$today +$imminent_days days" +%F)"
+horizon="$(TZ=UTC pt_date_offset "$today" "$imminent_days" +%F)"
 
 # Repo-relative directories scanned. Both tiers render booking affordances off
 # `BookingDisplayX.isPast`, so both can carry the time bomb; `integration_test/`
@@ -241,14 +244,14 @@ scan_file() {
       # (1a) Genuine comment line? First non-space token is `//`.
       firsttok = $0
       sub(/^[[:space:]]+/, "", firsttok)
-      if (firsttok ~ /^[/][/]/) { prev = $0; next }
+      if (firsttok ~ /^\/\//) { prev = $0; next }
 
       codeonly = strip_strings($0)
       where = match(codeonly, pat)
       if (where > 0) {
         # (1b) `//` comment after CODE masking the call?
         before = substr(codeonly, 1, where - 1)
-        if (before ~ /[/][/]/) { prev = $0; next }
+        if (before ~ /\/\//) { prev = $0; next }
 
         matched = substr(codeonly, where, RLENGTH)
         yr = matched
@@ -378,13 +381,13 @@ scan_file_past() {
     {
       firsttok = $0
       sub(/^[[:space:]]+/, "", firsttok)
-      if (firsttok ~ /^[/][/]/) { prev = $0; next }
+      if (firsttok ~ /^\/\//) { prev = $0; next }
 
       codeonly = strip_strings($0)
       where = match(codeonly, pat)
       if (where > 0) {
         before = substr(codeonly, 1, where - 1)
-        if (before ~ /[/][/]/) { prev = $0; next }
+        if (before ~ /\/\//) { prev = $0; next }
 
         matched = substr(codeonly, where, RLENGTH)
         yr = matched
@@ -429,7 +432,7 @@ scan_file_imminent() {
     {
       firsttok = $0
       sub(/^[[:space:]]+/, "", firsttok)
-      if (firsttok ~ /^[/][/]/) { prev = $0; next }
+      if (firsttok ~ /^\/\//) { prev = $0; next }
 
       codeonly = strip_strings($0)
       rest = codeonly; consumed = 0; hit = 0
@@ -439,7 +442,7 @@ scan_file_imminent() {
         consumed += RSTART + RLENGTH - 1
         rest = substr(rest, RSTART + RLENGTH)
         # Everything from a `//` on is a trailing comment.
-        if (substr(codeonly, 1, pos - 1) ~ /[/][/]/) { break }
+        if (substr(codeonly, 1, pos - 1) ~ /\/\//) { break }
         # `TZDateTime(`, `MyDateTime(` … are not this constructor.
         if (pos > 1 && substr(codeonly, pos - 1, 1) ~ /[A-Za-z0-9_$]/) { continue }
         sub(/^DateTime([.]utc)?[(]/, "", m)
@@ -765,10 +768,10 @@ EOF
   a2="$tmp/a2"
   a2_probe="test/features/booking/presentation/imminent_test.dart"
   mkdir -p "$a2/$(dirname "$a2_probe")"
-  ymd_args() { date -u -d "$today $1 days" '+%-Y, %-m, %-d'; }
-  soon="$(ymd_args +10)"
-  edge="$(ymd_args +$imminent_days)"
-  far="$(ymd_args +400)"
+  ymd_args() { TZ=UTC pt_date_offset "$today" "$1" '+%-Y, %-m, %-d'; }
+  soon="$(ymd_args 10)"
+  edge="$(ymd_args "$imminent_days")"
+  far="$(ymd_args 400)"
   past="$(ymd_args -1)"
   cat > "$a2/$a2_probe" <<EOF
 // today+10d, allow-listed file — MUST be flagged by (a2).

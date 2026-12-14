@@ -55,6 +55,8 @@
 # keystore is created or committed. Temp .apks live in a mktemp dir removed on exit.
 # ================================================
 set -euo pipefail
+# shellcheck source=scripts/_portable.sh
+source "$(dirname "${BASH_SOURCE[0]}")/../_portable.sh"
 
 BUNDLETOOL_VERSION="1.18.1"
 BUNDLETOOL_SHA256="675786493983787ffa11550bdb7c0715679a44e1643f3ff980a529e9c822595c"
@@ -111,13 +113,13 @@ SYMBOLS_DIR="${BEAUTICA_SYMBOLS_DIR:-$HOME/.beautica-symbols/$version_line}"
 # --- refuse symbols inside a git work tree (before anything else) ------------
 # realpath -m resolves symlinks in existing components and relative segments
 # even when the leaf does not exist yet.
-SYMBOLS_ABS="$(realpath -m -- "$SYMBOLS_DIR")"
+SYMBOLS_ABS="$(pt_realpath -m "$SYMBOLS_DIR")"
 # Refuse inside this repo, and inside the parent monorepo work tree when there is one
 # (the parent dir's git toplevel; absent when this repo is checked out standalone, e.g. CI).
 tree_roots=("$MOBILE_DIR")
 for d in "$MOBILE_DIR" "$MOBILE_DIR/.."; do
   top="$(git -C "$d" rev-parse --show-toplevel 2>/dev/null || true)"
-  [[ -n "$top" ]] && tree_roots+=("$(realpath -m -- "$top")")
+  [[ -n "$top" ]] && tree_roots+=("$(pt_realpath -m "$top")")
 done
 for t in "${tree_roots[@]}"; do
   t="${t%/}"
@@ -150,7 +152,7 @@ else
   if [[ ! -f "$SRC_JAR" ]]; then
     dl="$WORK/download.jar"
     curl --proto '=https' --tlsv1.2 -fsSL -o "$dl" "$BUNDLETOOL_URL" || { echo "bundletool download failed" >&2; exit 1; }
-    actual="$(sha256sum "$dl" | cut -d' ' -f1)"
+    actual="$(pt_sha256sum "$dl" | cut -d' ' -f1)"
     if [[ "$actual" != "$BUNDLETOOL_SHA256" ]]; then
       echo "bundletool SHA-256 mismatch: expected $BUNDLETOOL_SHA256, got $actual" >&2
       echo "Refusing to cache or run the downloaded jar." >&2
@@ -161,7 +163,7 @@ else
     mv -f "$CACHE_TMP" "$SRC_JAR"
     CACHE_TMP=""
   fi
-  actual="$(sha256sum "$SRC_JAR" | cut -d' ' -f1)"
+  actual="$(pt_sha256sum "$SRC_JAR" | cut -d' ' -f1)"
   if [[ "$actual" != "$BUNDLETOOL_SHA256" ]]; then
     echo "bundletool SHA-256 mismatch: expected $BUNDLETOOL_SHA256, got $actual" >&2
     echo "Removing $SRC_JAR; refusing to run it." >&2
@@ -191,7 +193,7 @@ if (( SKIP_BUILD )); then
 else
   # Symbols: private (700) dir, outside any repo (checked above).
   if [[ -d "$SYMBOLS_ABS" ]]; then
-    pre_mode="$(stat -c %a "$SYMBOLS_ABS")"
+    pre_mode="$(pt_stat_mode "$SYMBOLS_ABS")"
     (( (8#$pre_mode & 8#077) == 0 )) || warn "symbols dir '$SYMBOLS_ABS' was group/world-accessible (mode $pre_mode); tightening to 700"
   else
     (umask 077; mkdir -p "$SYMBOLS_ABS")
@@ -206,13 +208,13 @@ else
   head_full="$(git -C "$MOBILE_DIR" rev-parse HEAD 2>/dev/null || true)"
   [[ -n "$head_full" ]] || head_full="unknown"
   if [[ -f "$AAB" ]]; then
-    built_sha="$(sha256sum "$AAB" | cut -d' ' -f1)"
-    # temp file + atomic mv -T (GNU; the script is GNU-only anyway: stat -c, date -d, realpath -m):
+    built_sha="$(pt_sha256sum "$AAB" | cut -d' ' -f1)"
+    # temp file + atomic pt_mv_T (mv -T on Linux):
     # a pre-planted symlink (even to a directory) at $STAMP is replaced, never followed.
     write_stamp() {
       STAMP_TMP="$(umask 077; mktemp "$(dirname "$STAMP")/.stamp.XXXXXX" 2>/dev/null)" || { STAMP_TMP=""; return 1; }
       printf 'sha=%s\nfull=%s\ndirty=%s\naabsha=%s\nobfuscate=1\n' "$head_sha" "$head_full" "$dirty" "$built_sha" >"$STAMP_TMP" \
-        && mv -fT -- "$STAMP_TMP" "$STAMP" || { rm -f "$STAMP_TMP"; STAMP_TMP=""; return 1; }
+        && pt_mv_T "$STAMP_TMP" "$STAMP" || { rm -f "$STAMP_TMP"; STAMP_TMP=""; return 1; }
       STAMP_TMP=""
     }
     write_stamp \
@@ -225,9 +227,9 @@ else
 fi
 [[ -f "$AAB" ]] || { echo "AAB not found: $AAB" >&2; exit 1; }
 
-aab_mtime="$(stat -c %Y "$AAB")"
+aab_mtime="$(pt_stat_mtime "$AAB")"
 echo "AAB:   $AAB"
-echo "mtime: $(date -d "@$aab_mtime" '+%F %T') | HEAD: $head_sha"
+echo "mtime: $(pt_date_from_epoch "$aab_mtime" '+%F %T') | HEAD: $head_sha"
 
 if (( SKIP_BUILD )); then
   compute_dirty
@@ -239,7 +241,7 @@ if (( SKIP_BUILD )); then
   if [[ "$head_ct" =~ ^[0-9]+$ ]] && (( aab_mtime < head_ct )); then
     warn "AAB is stale: older than the HEAD commit ($head_sha); it may not reflect the current source."; MEAS_OK=0
   fi
-  pub_mt="$(stat -c %Y "$MOBILE_DIR/pubspec.yaml" 2>/dev/null || echo 0)"
+  pub_mt="$(pt_stat_mtime "$MOBILE_DIR/pubspec.yaml" 2>/dev/null || echo 0)"
   if (( aab_mtime < pub_mt )); then
     warn "AAB is stale: older than pubspec.yaml; it may predate the current version/dependencies."; MEAS_OK=0
   fi
@@ -259,7 +261,7 @@ if (( SKIP_BUILD )); then
       [[ "$stamp_sha" == "$head_sha" ]] || { warn "AAB is stale: built at '$(san "${stamp_sha:-?}")', HEAD is '$(san "$head_sha")'."; MEAS_OK=0; }
     fi
     [[ "$stamp_dirty" != "1" ]] || { warn "AAB was built from a DIRTY beautica-mobile tree (stamp dirty=1); HEAD does not identify its source."; MEAS_OK=0; }
-    cur_aabsha="$(sha256sum "$AAB" | cut -d' ' -f1)"
+    cur_aabsha="$(pt_sha256sum "$AAB" | cut -d' ' -f1)"
     if [[ -z "$stamp_aabsha" ]]; then
       warn "build stamp has no AAB sha256; cannot confirm the AAB is the one that was built."; MEAS_OK=0
     elif [[ "$stamp_aabsha" != "$cur_aabsha" ]]; then
@@ -274,7 +276,7 @@ JAR="$WORK/bundletool-${BUNDLETOOL_VERSION}.jar"
 cp -- "$SRC_JAR" "$JAR" || { echo "could not copy bundletool jar '$SRC_JAR' to a private temp dir; nothing executed." >&2; exit 1; }
 chmod 400 "$JAR"
 if (( VERIFIED )); then
-  actual="$(sha256sum "$JAR" | cut -d' ' -f1)"
+  actual="$(pt_sha256sum "$JAR" | cut -d' ' -f1)"
   if [[ "$actual" != "$BUNDLETOOL_SHA256" ]]; then
     echo "bundletool SHA-256 mismatch at execution time: expected $BUNDLETOOL_SHA256, got $actual" >&2
     echo "Removing $SRC_JAR; refusing to run it." >&2
@@ -361,7 +363,7 @@ update_history() {
     return 0
   fi
   (umask 077; mkdir -p "$HIST_DIR") || return 1
-  local dmode; dmode="$(stat -c %a "$HIST_DIR")" || return 1
+  local dmode; dmode="$(pt_stat_mode "$HIST_DIR")" || return 1
   (( (8#$dmode & 8#077) == 0 )) || warn "history dir '$HIST_DIR' was group/world-accessible (mode $dmode); tightening to 700"
   chmod 700 "$HIST_DIR" || return 1
   local tmp; tmp="$(umask 077; mktemp "$HIST_DIR/.history.XXXXXX")" || return 1

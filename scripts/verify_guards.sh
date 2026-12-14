@@ -68,6 +68,9 @@
 # guards; any guard that produced none is named in the summary.
 
 set -euo pipefail
+# shellcheck source=scripts/_portable.sh
+source "$(dirname "${BASH_SOURCE[0]}")/_portable.sh"
+pt_require_bash4   # mapfile / wait -n
 
 here="$(cd "$(dirname "$0")" && pwd)"
 self="$(basename "$0")"
@@ -118,7 +121,7 @@ fi
 
 # Degree of parallelism: machine core count, sane fallback if nproc is
 # missing or returns something non-numeric.
-jobs_max="$(nproc 2>/dev/null || true)"
+jobs_max="$(pt_nproc 2>/dev/null || true)"
 case "$jobs_max" in
   '' | *[!0-9]*) jobs_max=4 ;;
 esac
@@ -190,7 +193,10 @@ run_one() {
 
   if [ "$selftest" = "1" ]; then
     if bash "$g" --self-test >"$out" 2>&1; then
-      if grep -q "^SELF-TEST OK: $base\$" "$out"; then
+      # forbid_gnu_only.sh is a byte-identical vendored copy (phase 659 D4): it cannot print the mobile sentinel, so its own
+      # final success line (printed only after every planted pattern failed and the clean tree passed) is the proof.
+      if grep -q "^SELF-TEST OK: $base\$" "$out" \
+        || { [ "$base" = forbid_gnu_only.sh ] && grep -q '^forbid_gnu_only --self-test: OK ' "$out"; }; then
         printf '0\n' >"$rc"
       else
         printf '2\n' >"$rc"

@@ -27,7 +27,9 @@
 # history and tags (actions/checkout fetch-depth: 0).
 # Exit 0 = pass. Exit 1 = fail, with a `::error::` line naming the rule. Exit 2 = usage.
 set -euo pipefail
-export LC_ALL=C.UTF-8
+# shellcheck source=scripts/_portable.sh
+source "$(dirname "${BASH_SOURCE[0]}")/_portable.sh"
+LC_ALL="$(pt_utf8_locale)"; export LC_ALL
 
 NOTES_DIR='release-notes'
 NOTES_PATH="$NOTES_DIR/whatsnew-uk"

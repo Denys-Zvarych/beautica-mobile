@@ -9,6 +9,8 @@
 set -u
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=scripts/_portable.sh
+source "$SCRIPT_DIR/../../_portable.sh"
 TARGET="${MEASURE_SCRIPT:-$SCRIPT_DIR/../measure_jank.sh}"
 [ -f "$TARGET" ] || { echo "FAIL: script under test not found: $TARGET"; exit 2; }
 bash -n "$TARGET" || { echo "FAIL: bash -n"; exit 2; }
@@ -208,7 +210,7 @@ H="$ROOT/hist"; EXTRA=(HOME="$ROOT/home" JANK_HISTORY_DIR="$H")
 fn write_history "$ROOT/ok.json" abc1234; check "write ok" '[ $RC -eq 0 ]'
 F1="$(ls "$H" | sed -n 1p)"
 check "named <date>-<sha>.json" 'grep -Eq "^[0-9]{4}-[0-9]{2}-[0-9]{2}-abc1234\.json$" <<<"$F1"'
-check "dir 700 / file 600" '[ "$(stat -c %a "$H")" = 700 ] && [ "$(stat -c %a "$H/$F1")" = 600 ]'
+check "dir 700 / file 600" '[ "$(pt_stat_mode "$H")" = 700 ] && [ "$(pt_stat_mode "$H/$F1")" = 600 ]'
 check "content copied verbatim" 'cmp -s "$H/$F1" "$ROOT/ok.json"'
 fn write_history "$ROOT/p90.json" abc1234
 check "second run does not overwrite (-2 suffix)" '[ "$(ls "$H" | wc -l)" -eq 2 ] && ls "$H" | grep -Eq -- "-abc1234-2\.json$" && cmp -s "$H/$F1" "$ROOT/ok.json"'
@@ -264,7 +266,7 @@ rm -rf "$ROOT/devhist"; : >"$FAKE_LOG"; base_env
 run --device emulator-5554
 check "device run within budget -> 0" '[ $RC -eq 0 ] && grep -q "^PASS" <<<"$OUT"'
 check "flutter drive invoked from the mobile dir, profile, driver+target+serial" 'grep -q "^flutter drive --profile --driver=test_driver/integration_test.dart --target=integration_test/perf/scroll_jank_test.dart --dart-define=JANK_ENFORCE=false -d emulator-5554 \[cwd=$ROOT/mobile\]$" "$FAKE_LOG"'
-check "history file written and 600" '[ "$(ls "$ROOT/devhist" | wc -l)" -eq 1 ] && [ "$(stat -c %a "$ROOT/devhist/$(ls "$ROOT/devhist" | sed -n 1p)")" = 600 ]'
+check "history file written and 600" '[ "$(ls "$ROOT/devhist" | wc -l)" -eq 1 ] && [ "$(pt_stat_mode "$ROOT/devhist/$(ls "$ROOT/devhist" | sed -n 1p)")" = 600 ]'
 check "model sanitised in the banner (no ESC byte)" '! grep -q "$ESC" <<<"$OUT" && grep -q "model: Pixel 31m60x" <<<"$OUT"'
 check "table printed" 'grep -Eq "^my-bookings " <<<"$OUT"'
 rm -rf "$ROOT/devhist"; : >"$FAKE_LOG"; run --device emulator-5554 --enforce
@@ -382,9 +384,14 @@ check "offline -> 1 with clear message, no getprop/flutter" '[ $RC -eq 1 ] && gr
 base_env FAKE_GETPROP_RC=127; run --device emulator-5554
 check "getprop rc 127 -> 1 with ERROR" '[ $RC -eq 1 ] && grep -q "^ERROR: adb getprop ro.product.model failed (exit 127" <<<"$OUT"'
 FARM="$ROOT/farm"; mkdir -p "$FARM"
-for t in /usr/bin/*; do n="${t##*/}"; case "$n" in adb|flutter|timeout) ;; *) ln -sf "$t" "$FARM/$n" ;; esac; done
+# every executable on the host PATH except the tools under test (not only /usr/bin: macOS keeps tools elsewhere)
+TIMEOUT_BIN="$(command -v timeout || command -v gtimeout)"
+IFS=: read -r -a _pdirs <<<"$PATH"
+for d in "${_pdirs[@]}"; do
+  for t in "$d"/*; do n="${t##*/}"; case " adb flutter timeout gtimeout " in *" $n "*) ;; *) [ -x "$t" ] && [ -f "$t" ] && { [ -e "$FARM/$n" ] || ln -s "$t" "$FARM/$n"; } ;; esac; done
+done
 for missing in adb flutter timeout; do
-  mkdir -p "$ROOT/fp-$missing"; cp "$ROOT/bin/adb" "$ROOT/bin/flutter" "$ROOT/fp-$missing/"; ln -sf /usr/bin/timeout "$ROOT/fp-$missing/timeout"
+  mkdir -p "$ROOT/fp-$missing"; cp "$ROOT/bin/adb" "$ROOT/bin/flutter" "$ROOT/fp-$missing/"; ln -sf "$TIMEOUT_BIN" "$ROOT/fp-$missing/timeout"
   rm -f "$ROOT/fp-$missing/$missing"
   base_env PATH="$ROOT/fp-$missing:$FARM"; run --device emulator-5554
   check "missing $missing -> 1 naming the tool" '[ $RC -eq 1 ] && grep -q "required tool not found on PATH: '"$missing"'" <<<"$OUT"'
@@ -404,9 +411,9 @@ echo "[19] N1 history: ln always fails -> cp fallback / bounded give-up; mktemp 
 FB="$ROOT/fakeln"; mkdir -p "$FB"; printf '#!/bin/sh\nexit 1\n' >"$FB/ln"; chmod +x "$FB/ln"
 H4="$ROOT/h4"; EXTRA=(HOME="$ROOT/home" JANK_HISTORY_DIR="$H4" PATH="$FB:$PATH")
 S0=$SECONDS; fn write_history "$ROOT/ok.json" sha; S1=$SECONDS
-check "ln fails everywhere: cp -n fallback writes the file, rc 0, 600, no .tmp" '[ $RC -eq 0 ] && [ "$(ls -A "$H4" | wc -l)" -eq 1 ] && ! ls -A "$H4" | grep -q "^\.tmp" && [ "$(stat -c %a "$H4"/*.json)" = 600 ] && cmp -s "$ROOT/ok.json" "$H4"/*.json'
+check "ln fails everywhere: cp -n fallback writes the file, rc 0, 600, no .tmp" '[ $RC -eq 0 ] && [ "$(ls -A "$H4" | wc -l)" -eq 1 ] && ! ls -A "$H4" | grep -q "^\.tmp" && [ "$(pt_stat_mode "$H4"/*.json)" = 600 ] && cmp -s "$ROOT/ok.json" "$H4"/*.json'
 printf '#!/bin/sh\nexit 1\n' >"$FB/cp"; chmod +x "$FB/cp"; rm -rf "$H4"
-OUT="$(env "${EXTRA[@]}" JANK_HISTORY_MAX_TRIES=20 timeout --signal=KILL 30 bash -c 'source "$1"; set +eu; shift; "$@"' _ "$TARGET" write_history "$ROOT/ok.json" sha 2>&1)"; RC=$?
+OUT="$(export "${EXTRA[@]}" JANK_HISTORY_MAX_TRIES=20; pt_timeout --kill 30 bash -c 'source "$1"; set +eu; shift; "$@"' _ "$TARGET" write_history "$ROOT/ok.json" sha 2>&1)"; RC=$?
 check "ln AND cp always fail: gives up after the 20-try cap (not killed by the 30 s guard), rc 0, prints the warning" '[ $RC -eq 0 ] && grep -q "WARNING: gave up after 20 attempts" <<<"$OUT" && ! ls -A "$H4" | grep -q "^\.tmp"'
 rm -rf "$FB/ln" "$FB/cp"; printf '#!/bin/sh\nexit 1\n' >"$FB/mktemp"; chmod +x "$FB/mktemp"
 fn write_history "$ROOT/ok.json" sha
@@ -468,6 +475,8 @@ rm -rf "$ROOT/devhist"; : >"$FAKE_LOG"; base_env; run --device emulator-5554
 check "default: no --host-vmservice-port, no relay" '[ $RC -eq 0 ] && ! grep -q -- "--host-vmservice-port" "$FAKE_LOG" && ! grep -q "vm-service relay" <<<"$OUT"'
 rm -rf "$ROOT/devhist"; : >"$FAKE_LOG"; base_env JANK_VMSERVICE_PORT=47123; run --device emulator-5554
 check "JANK_VMSERVICE_PORT passed to flutter drive" '[ $RC -eq 0 ] && grep -q -- "--dart-define=JANK_ENFORCE=false --host-vmservice-port 47123 -d emulator-5554" "$FAKE_LOG"'
+# The relay lifetime cases need /proc (port_owned_by is Linux-only and fails closed elsewhere) and the 127.0.0.2 loopback alias.
+if [ -r /proc/net/tcp ]; then
 RPORT="$(python3 -I -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
 listening() { python3 -I -c 'import socket, sys; s = socket.socket(); s.settimeout(1); sys.exit(s.connect_ex(("127.0.0.1", int(sys.argv[1]))) != 0)' "$1"; }
 # 127.0.0.2: loopback, but the relay binds 127.0.0.1 only, so a probe never loops back into it.
@@ -499,6 +508,9 @@ fn port_owned_by "$RPORT" "$FOREIGN"; check "port_owned_by: nobody listening -> 
 rm -rf "$ROOT/devhist"; : >"$FAKE_LOG"; base_env JANK_VMSERVICE_PORT="$RPORT" JANK_RELAY_HOST=127.0.0.2 FAKE_PROBE_PORT="$RPORT"
 run --device emulator-5554
 check "free port -> relay owned by its pid, drive runs" '[ $RC -eq 0 ] && grep -q "^relay=up" "$FAKE_LOG" && grep -q "vm-service relay 127.0.0.1:$RPORT" <<<"$OUT" && ! listening "$RPORT"'
+else
+  echo "  skip   - relay lifetime cases (no /proc: the opt-in relay is Linux-only, see .gnu_only_allow)"
+fi
 EXTRA=(HOME="$ROOT/home")
 
 echo

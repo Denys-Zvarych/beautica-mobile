@@ -37,6 +37,9 @@
 # DRY_RUN_MARKER; release-aab.yml dispatch dry runs). Needs java, keytool, jarsigner,
 # python3, curl.
 set -euo pipefail
+# shellcheck source=scripts/_portable.sh
+source "$(dirname "${BASH_SOURCE[0]}")/_portable.sh"
+pt_require_bash4   # declare -A / mapfile
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 
@@ -144,7 +147,7 @@ bundletool_jar() {
     mv "$jar.part" "$jar"
   fi
   local got
-  got="$(sha256sum "$jar" | cut -d' ' -f1)"
+  got="$(pt_sha256sum "$jar" | cut -d' ' -f1)"
   if [ "$got" != "$BUNDLETOOL_SHA256" ]; then
     echo "::error::bundletool checksum mismatch ($got), refusing to run it" >&2
     [ -n "${BUNDLETOOL_JAR:-}" ] || rm -f "$jar"

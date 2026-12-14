@@ -68,6 +68,9 @@
 # Self-test:  ./scripts/forbid_naive_router_location.sh --self-test
 
 set -euo pipefail
+# shellcheck source=scripts/_portable.sh
+source "$(dirname "${BASH_SOURCE[0]}")/_portable.sh"
+pt_require_bash4   # declare -A / mapfile
 
 here="$(cd "$(dirname "$0")" && pwd)"
 allow_file="$here/.naive_router_location_allow"
@@ -114,7 +117,7 @@ scan_file() {
         # (1a) Genuine comment line? First non-space token is `//`.
         firsttok = $0
         sub(/^[[:space:]]+/, "", firsttok)
-        if (firsttok ~ /^[/][/]/) { prev = $0; next }
+        if (firsttok ~ /^\/\//) { prev = $0; next }
         # (1b) `//` comment after CODE masking the match?
         codeonly = strip_strings($0)
         if (codeonly !~ /currentConfiguration\.(uri|fullPath)/) { prev = $0; next }

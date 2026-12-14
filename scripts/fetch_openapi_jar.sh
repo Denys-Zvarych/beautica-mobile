@@ -31,7 +31,8 @@ curl -fsSL --retry 5 --retry-all-errors --connect-timeout 20 --max-time 180 -o "
 
 EXPECTED="$(curl -fsSL --retry 5 --retry-all-errors --connect-timeout 20 --max-time 60 "${URL}.sha1")"
 EXPECTED="${EXPECTED%% *}"
-ACTUAL="$(sha1sum "${PART}" | cut -d' ' -f1)"
+# python3 hashlib: no pt_* helper for SHA-1 and sha1sum is GNU-only (phase 659 R30 pattern)
+ACTUAL="$(python3 -c 'import hashlib,sys;print(hashlib.sha1(open(sys.argv[1],"rb").read()).hexdigest())' "${PART}")"
 if [[ -z "${EXPECTED}" || "${EXPECTED}" != "${ACTUAL}" ]]; then
   echo "ERROR: sha1 mismatch for ${JAR} (expected '${EXPECTED}', got '${ACTUAL}')." >&2
   exit 1

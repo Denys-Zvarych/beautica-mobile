@@ -24,6 +24,8 @@
 # even in dry-run).
 # Exit: 0 uploaded/skipped/dry-run, 1 failure (missing inputs with a token, plugin error), 2 usage.
 set -euo pipefail
+# shellcheck source=scripts/_portable.sh
+source "$(dirname "${BASH_SOURCE[0]}")/../_portable.sh"
 
 dry_run=0
 for arg in "$@"; do
@@ -64,13 +66,11 @@ if [ -z "$token" ]; then
   if [ ! -f "$env_file" ]; then
     token_note="sentry.env not found"
   else
-    # Portable stat: GNU (Linux) `-c`, BSD (macOS) `-f`.
-    if ! file_info="$(stat -c '%a %u' "$env_file" 2>/dev/null || stat -f '%Lp %u' "$env_file" 2>/dev/null)"; then
+    # Portable stat (pt_stat_*: GNU `-c` on Linux, BSD `-f` on macOS).
+    if ! file_mode="$(pt_stat_mode "$env_file" 2>/dev/null)" || ! file_uid="$(pt_stat_uid "$env_file" 2>/dev/null)"; then
       echo "error: cannot stat $env_file" >&2
       exit 1
     fi
-    file_mode="${file_info%% *}"
-    file_uid="${file_info##* }"
     if [ "$file_uid" != "$(id -u)" ] || [ $(( 8#$file_mode & 8#077 )) -ne 0 ]; then
       echo "error: refusing $env_file: must be owned by the current user and not group/world accessible (chmod 600); token not used" >&2
       exit 1

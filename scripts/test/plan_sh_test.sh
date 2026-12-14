@@ -181,7 +181,7 @@ qg() { git -C "$qr" -c user.email=t@t -c user.name=t -c commit.gpgsign=false "$@
 printf 'name: x\nversion: 1.0.0+1\n' >"$qr/pubspec.yaml"; mkdir -p "$qr/lib"; echo a >"$qr/lib/a.dart"
 qg add -A; qg commit -qm base; qbase="$(qg rev-parse HEAD)"
 qg checkout -qb feat; echo b >"$qr/lib/a.dart"; mkdir -p "$qr/tool/ci"; echo x >"$qr/tool/ci/x.sh"
-sed -i 's/1.0.0+1/1.0.1+2/' "$qr/pubspec.yaml"; qg add -A; qg commit -qm feat; qhead="$(qg rev-parse HEAD)"
+sed -i.bak -e 's/1.0.0+1/1.0.1+2/' "$qr/pubspec.yaml" && rm -f "$qr/pubspec.yaml.bak"; qg add -A; qg commit -qm feat; qhead="$(qg rev-parse HEAD)"
 qg checkout -q "$qbase"; echo c >"$qr/other.txt"; qg add -A; qg commit -qm moved; qmoved="$(qg rev-parse HEAD)"
 pr_parity "real git diff, version-only bump"  "$qr" BASE_SHA="$qbase" HEAD_SHA="$qhead"
 pr_parity "real git diff, base moved on"      "$qr" BASE_SHA="$qmoved" HEAD_SHA="$qhead"
@@ -636,36 +636,36 @@ vo_case() {
 }
 FULL="mode=full run_all=true selector_needed=true "
 vo_case "(a) version-only bump -> not forced, not native" "" false \
-  "sed -i 's/^version: 1.4.0+12$/version: 1.4.1+13/' pubspec.yaml"
+  "perl -pi -e 's/^version: 1.4.0\\+12\$/version: 1.4.1+13/' pubspec.yaml"
 vo_case "(a2) version-only bump + release notes -> not forced, not native" "" false \
-  "sed -i 's/^version: .*/version: 1.5.0+14/' pubspec.yaml; mkdir -p release-notes; echo 'Нове' >release-notes/whatsnew-uk"
+  "perl -pi -e 's/^version: .*/version: 1.5.0+14/' pubspec.yaml; mkdir -p release-notes; echo 'Нове' >release-notes/whatsnew-uk"
 vo_case "(b) version + dependency change -> forced, native" "$FULL" true \
-  "sed -i 's/^version: .*/version: 1.4.1+13/; \$a\\  other_pkg: ^2.0.0' pubspec.yaml"
+  "perl -pi -e 's/^version: .*/version: 1.4.1+13/; \$_ .= qq{  other_pkg: ^2.0.0\\n} if eof' pubspec.yaml"
 vo_case "(c) dependency-only change -> forced, native" "$FULL" true \
   "printf '  other_pkg: ^2.0.0\n' >>pubspec.yaml"
 vo_case "(d) pubspec unchanged -> not forced, not native" "" false \
   "echo b >lib/a.dart"
 vo_case "(f) indented dependency 'version:' line -> forced, native" "$FULL" true \
-  "sed -i 's/^    version: \\^1.0.0$/    version: ^1.1.0/' pubspec.yaml"
+  "perl -pi -e 's/^    version: \\^1.0.0$/    version: ^1.1.0/' pubspec.yaml"
 vo_case "(f2) sdk constraint change -> forced, native" "$FULL" true \
-  "sed -i 's/^  sdk: .*/  sdk: ^3.12.0/' pubspec.yaml"
+  "perl -pi -e 's/^  sdk: .*/  sdk: ^3.12.0/' pubspec.yaml"
 vo_case "(f3) second top-level version: line added -> forced, native" "$FULL" true \
   "printf 'version: 9.9.9+99\n' >>pubspec.yaml"
 vo_case "(f4) version line removed -> forced, native" "$FULL" true \
-  "sed -i '/^version:/d' pubspec.yaml"
+  "perl -ni -e 'print unless /^version:/' pubspec.yaml"
 vo_case "(f5) version bump + trailing newline dropped -> forced, native" "$FULL" true \
-  "sed -i 's/^version: .*/version: 1.4.1+13/' pubspec.yaml; printf '%s' \"\$(cat pubspec.yaml)\" >pubspec.yaml"
+  "perl -pi -e 's/^version: .*/version: 1.4.1+13/' pubspec.yaml; printf '%s' \"\$(cat pubspec.yaml)\" >pubspec.yaml"
 vo_case "(f6) version bump + mode change -> forced, native" "$FULL" true \
-  "sed -i 's/^version: .*/version: 1.4.1+13/' pubspec.yaml; chmod +x pubspec.yaml"
+  "perl -pi -e 's/^version: .*/version: 1.4.1+13/' pubspec.yaml; chmod +x pubspec.yaml"
 vo_case "(f7) version: moved into a comment-only edit (# version:) -> forced, native" "$FULL" true \
-  "sed -i 's/^name: beautica_mobile$/# version: 2.0.0\nname: beautica_mobile/' pubspec.yaml"
+  "perl -pi -e 's/^name: beautica_mobile\$/# version: 2.0.0\\nname: beautica_mobile/' pubspec.yaml"
 # The exemption is pubspec.yaml-only: another forced / native path in the same PR still counts.
 vo_case "(g) version-only bump + tool/ci change -> forced (guard), not native" "$FULL" false \
-  "sed -i 's/^version: .*/version: 1.4.1+13/' pubspec.yaml; mkdir -p tool/ci; echo x >tool/ci/x.sh"
+  "perl -pi -e 's/^version: .*/version: 1.4.1+13/' pubspec.yaml; mkdir -p tool/ci; echo x >tool/ci/x.sh"
 vo_case "(g2) version-only bump + lib/routing change -> not forced, native" "" true \
-  "sed -i 's/^version: .*/version: 1.4.1+13/' pubspec.yaml; mkdir -p lib/routing; echo x >lib/routing/r.dart"
+  "perl -pi -e 's/^version: .*/version: 1.4.1+13/' pubspec.yaml; mkdir -p lib/routing; echo x >lib/routing/r.dart"
 # (e) fail closed: no merge-base / unresolvable base / missing helper.
-vg checkout -q "$vbase"; sed -i 's/^version: .*/version: 1.4.1+13/' "$vrepo/pubspec.yaml"
+vg checkout -q "$vbase"; sed -i.bak -e 's/^version: .*/version: 1.4.1+13/' "$vrepo/pubspec.yaml" && rm -f "$vrepo/pubspec.yaml.bak"
 vg add -A; vg commit -qm vonly; vhead="$(vg rev-parse HEAD)"
 : >"$tmp/vo-guard-out.txt"; grc=0
 (cd "$vrepo" && BASE_SHA=deadbeef HEAD_SHA="$vhead" RUNNER_TEMP="$tmp" GITHUB_OUTPUT="$tmp/vo-guard-out.txt" \
@@ -934,7 +934,7 @@ if [ -f "$guard" ] && [ -f "$wf" ]; then
   pout="$(plan_sel "$plan" "$r593" EVENT_NAME=pull_request BASE_SHA="$(g593 rev-parse "$m593^1")" HEAD_SHA="$m593")"
   ok593 "(b) M^1 base: plan mode selective" "$(sed -n 's/^mode=//p' <<<"$pout")" selective
   ok593 "(b) M^1 base: plan base = M^1" "$(sed -n 's/^base=//p' <<<"$pout")" "$d593"
-  ok593 "(b) M^1 base: changes.txt = exactly the PR's paths" "$(grep -P '^[A-Z]\d*\t' <<<"$pout" | sort | tr '\n' ' ')" "$(printf 'A\tlib/a.dart\nA\ttest/a_test.dart\n' | tr '\n' ' ')"
+  ok593 "(b) M^1 base: changes.txt = exactly the PR's paths" "$(grep -E $'^[A-Z][0-9]*\t' <<<"$pout" | sort | tr '\n' ' ')" "$(printf 'A\tlib/a.dart\nA\ttest/a_test.dart\n' | tr '\n' ' ')"
   # (c) the PR itself touching tool/ci still forces full with the right base.
   ok593 "(c) PR touching tool/ci/z.sh, base M^1 -> guard full" "$(guard593 "$(g593 rev-parse "$m2593^1")" "$m2593")" full
   # (d) empty base on a PR -> fail closed.

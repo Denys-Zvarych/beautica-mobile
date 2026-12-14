@@ -24,6 +24,7 @@ mk() {
   local r="$TMP/$1"
   mkdir -p "$r/scripts" "$r/lib/f" "$r/test"
   cp "$GATE_SRC" "$r/scripts/forbid_unclassified_layer_dim.sh"
+  cp "$(dirname "$GATE_SRC")/_portable.sh" "$r/scripts/_portable.sh"   # the gate sources it (phase 659)
   printf '%s\n' "$PROBE_BODY" > "$r/test/foo_test.dart"
   printf '%s' "$r"
 }

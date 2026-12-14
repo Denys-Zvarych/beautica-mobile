@@ -84,7 +84,7 @@ List<String> _parseListOutput(String stdout) =>
       ..sort();
 
 /// Builds an isolated fixture directory containing a COPY of the real
-/// `verify_guards.sh` plus the given synthetic guard scripts (name -> body),
+/// `verify_guards.sh` (and its sourced `_portable.sh`) plus the given synthetic guard scripts (name -> body),
 /// each written executable-content-only (the real runner invokes guards via
 /// `bash "$g"`, so no execute bit is required). Returns the directory; the
 /// caller is responsible for deleting it (`addTearDown`).
@@ -95,6 +95,10 @@ Directory _buildFixture(Map<String, String> guardBodies) {
   File(
     '${dir.path}/verify_guards.sh',
   ).writeAsStringSync(_runnerScript.readAsStringSync());
+  // The runner sources its sibling `_portable.sh` (phase 659: pt_require_bash4, pt_nproc).
+  File(
+    '${dir.path}/_portable.sh',
+  ).writeAsStringSync(File('scripts/_portable.sh').readAsStringSync());
   guardBodies.forEach((name, body) {
     File('${dir.path}/$name').writeAsStringSync(body);
   });
