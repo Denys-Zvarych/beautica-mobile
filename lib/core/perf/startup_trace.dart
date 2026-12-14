@@ -5,6 +5,8 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 /// Compile-time slice names for [StartupTrace]. Constants only: no PII, no
 /// dynamic strings. Each shows up in the DevTools timeline as `boot:<name>`.
 abstract final class StartupSlice {
+  /// Phase 641 (M3): iOS reinstall keychain wipe; an immediate no-op on Android.
+  static const String reinstallWipe = 'reinstall_wipe';
   static const String crashReporting = 'crashReporting';
   static const String timezones = 'timezones';
   static const String fonts = 'fonts';

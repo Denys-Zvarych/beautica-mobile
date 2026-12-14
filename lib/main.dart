@@ -81,12 +81,17 @@ Future<void> main() async {
   // factory builds the same default FlutterSecureStorageImpl that
   // secureStorageProvider builds. Android returns on the first line (no
   // factory call, no path_provider); iOS pays one support-dir lookup + one
-  // file stat. Never throws.
-  await clearStaleKeychainOnFreshInstall(
-    marker: FileInstallMarker(
-      () async => (await getApplicationSupportDirectory()).path,
+  // file stat. Never throws. Wrapped in a `boot:reinstall_wipe` slice for
+  // measurement only (phase 641 M3): it must stay here, awaited, before any
+  // secure-storage read — never lazy, never moved.
+  await StartupTrace.async<void>(
+    StartupSlice.reinstallWipe,
+    () => clearStaleKeychainOnFreshInstall(
+      marker: FileInstallMarker(
+        () async => (await getApplicationSupportDirectory()).path,
+      ),
+      storage: FlutterSecureStorageImpl.new,
     ),
-    storage: FlutterSecureStorageImpl.new,
   );
 
   // Phase 410 (R.3 D3) — crash reporting right after the (synchronous,

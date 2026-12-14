@@ -31,6 +31,7 @@ import 'dart:developer';
 import 'package:dio/dio.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
@@ -56,7 +57,8 @@ const Duration kPushLogoutBudget = Duration(seconds: 3);
 
 /// Phase 634 (D4) — iOS only: waits between `getAPNSToken()` retries (the APNs
 /// token arrives asynchronously after launch). Initial attempt + one retry per
-/// entry; still null after the last → registration is skipped this session.
+/// entry; still null after the last → registration is skipped until the next
+/// app resume (M7: each resume reruns the start sequence until a token lands).
 const List<Duration> kApnsTokenRetryDelays = <Duration>[
   Duration(seconds: 1),
   Duration(seconds: 2),
@@ -81,6 +83,13 @@ class PushRegistration extends _$PushRegistration {
 
   /// The token a logout already DELETEd — `_start` must not DELETE it twice.
   String? _unregisteredByLogout;
+
+  /// iOS only (M7): the APNs token was still missing after the bounded backoff,
+  /// so registration was skipped. Set per authenticated build; each
+  /// `AppLifecycleState.resumed` while set (and the same user signed in) reruns
+  /// [_start] once, which clears it and re-sets it if the token is still absent.
+  bool _apnsSkipped = false;
+  AppLifecycleListener? _resumeListener;
 
   @override
   PushRegistrationState build() {
@@ -108,8 +117,12 @@ class PushRegistration extends _$PushRegistration {
       // continuation woken by the cancel below would still look current.
       _generation++;
       _cancelRegisters();
+      _resumeListener?.dispose();
+      _resumeListener = null;
+      _apnsSkipped = false;
     });
     _token = null;
+    _apnsSkipped = false;
     if (userId == null) {
       // While auth is still resolving the user may turn out signed in, whose
       // `_start` reads the flag itself — skip the read (one read per cold start).
@@ -119,8 +132,22 @@ class PushRegistration extends _$PushRegistration {
       return const PushRegistrationState.idle();
     }
     _sessionEpoch++;
+    if (defaultTargetPlatform == TargetPlatform.iOS) {
+      _resumeListener = AppLifecycleListener(
+        onResume: () => _onResumeRetryApns(generation),
+      );
+    }
     unawaited(_start(generation));
     return const PushRegistrationState.idle();
+  }
+
+  /// M7: once per resume, retry a registration that was skipped for a missing
+  /// APNs token. No-op unless this build is still current and a user is signed in.
+  void _onResumeRetryApns(int generation) {
+    if (!_apnsSkipped || !_current(generation)) return;
+    if (authUserIdOrNull(ref.read(authProvider)) == null) return;
+    _apnsSkipped = false;
+    unawaited(_start(generation));
   }
 
   bool _current(int generation) => ref.mounted && generation == _generation;
@@ -150,6 +177,8 @@ class PushRegistration extends _$PushRegistration {
       // makes no APNs call.
       if (defaultTargetPlatform == TargetPlatform.iOS &&
           !await _awaitApnsToken(messaging, generation)) {
+        // Exhausted backoff (not superseded): retry on the next app resume.
+        if (_current(generation)) _apnsSkipped = true;
         return;
       }
       if (!_current(generation)) return;

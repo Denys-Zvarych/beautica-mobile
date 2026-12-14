@@ -71,7 +71,10 @@ void main() {
     // Phase 410 (R.3 D3) — crash reporting is the first timed slice (after
     // the await-free EnvGuard), and the secure-URL guard runs right after it,
     // before every other slice.
-    expect(events.take(3).toList(), <String>[
+    // Phase 641 (M3): the reinstall wipe slice precedes it (Android/VM: no-op).
+    expect(events.take(5).toList(), <String>[
+      '+boot:reinstall_wipe',
+      '-boot:reinstall_wipe',
       '+boot:crashReporting',
       '-boot:crashReporting',
       '+$kAssertSecureUrlEvent',
@@ -80,7 +83,7 @@ void main() {
       events.where((String e) => e.contains(kAssertSecureUrlEvent)).length,
       1,
     );
-    expect(events.skip(3).toList(), <String>[
+    expect(events.skip(5).toList(), <String>[
       '+boot:timezones',
       '-boot:timezones',
       '+boot:fonts',
@@ -201,8 +204,10 @@ void main() {
     });
 
     test('checker goes red when the guard follows initCrashReporting', () {
-      final int start = real.indexOf('await clearStaleKeychainOnFreshInstall(');
-      final int end = real.indexOf(');\n', real.indexOf('storage:', start)) + 3;
+      final int start = real.indexOf(
+        'await StartupTrace.async<void>(\n    StartupSlice.reinstallWipe',
+      );
+      final int end = real.indexOf('\n  );\n', start) + 6;
       final String call = real.substring(start, end);
       final String mutated = real
           .replaceFirst(call, '')
@@ -213,6 +218,17 @@ void main() {
       expect(
         orderViolations(mutated),
         contains('guard after initCrashReporting'),
+      );
+    });
+
+    test('the guard runs inside the reinstall_wipe slice, awaited', () {
+      final int slice = real.indexOf('StartupSlice.reinstallWipe');
+      final int call = real.indexOf(guardCall);
+      expect(slice, greaterThan(0));
+      expect(call, greaterThan(slice));
+      expect(
+        real.substring(real.lastIndexOf('\n', slice - 30), slice),
+        contains('await StartupTrace.async'),
       );
     });
 

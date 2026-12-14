@@ -93,9 +93,10 @@ void main() {
     });
   });
 
-  test('slice names are the five boot steps', () {
+  test('slice names are the six boot steps', () {
     expect(
       <String>[
+        StartupSlice.reinstallWipe,
         StartupSlice.crashReporting,
         StartupSlice.timezones,
         StartupSlice.fonts,
@@ -103,6 +104,7 @@ void main() {
         StartupSlice.container,
       ],
       <String>[
+        'reinstall_wipe',
         'crashReporting',
         'timezones',
         'fonts',

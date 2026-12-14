@@ -17,6 +17,7 @@ import 'package:beautica_mobile/features/notifications/presentation/push_registr
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -199,7 +200,117 @@ class _H {
   }
 }
 
+/// Simulates the app going to the background and coming back (the notifier's
+/// `AppLifecycleListener` fires `onResume` on the final transition).
+void _backgroundThenResume() {
+  final WidgetsBinding b = WidgetsBinding.instance;
+  for (final AppLifecycleState st in <AppLifecycleState>[
+    AppLifecycleState.inactive,
+    AppLifecycleState.hidden,
+    AppLifecycleState.paused,
+    AppLifecycleState.hidden,
+    AppLifecycleState.inactive,
+    AppLifecycleState.resumed,
+  ]) {
+    b.handleAppLifecycleStateChanged(st);
+  }
+}
+
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  group('iOS APNs token resume retry (phase 634 M7)', () {
+    tearDown(() => debugDefaultTargetPlatformOverride = null);
+
+    /// [nullsBeforeToken] getAPNSToken() calls answer null, then 'apns-1'.
+    void iosRun(
+      void Function(_H h, FakeAsync async) body, {
+      required int nullsBeforeToken,
+    }) {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      fakeAsync((FakeAsync async) {
+        final h = _H();
+        var call = 0;
+        when(() => h.messaging.getAPNSToken()).thenAnswer((_) async {
+          return call++ < nullsBeforeToken ? null : 'apns-1';
+        });
+        h.container.listen(pushRegistrationProvider, (_, _) {});
+        async.elapse(const Duration(seconds: 30)); // backoff exhausted: skipped
+        body(h, async);
+      });
+    }
+
+    test(
+      'null -> resume -> token: exactly 1 POST, further resumes are no-ops',
+      () {
+        iosRun(nullsBeforeToken: 4, (h, async) {
+          verify(() => h.messaging.getAPNSToken()).called(4);
+          expect(h.repo.registered, isEmpty);
+
+          _backgroundThenResume();
+          async.elapse(const Duration(seconds: 1));
+          expect(h.repo.registered, ['tok-1']);
+          expect(h.state, const PushRegistrationState.registered());
+          verify(() => h.messaging.getAPNSToken()).called(1);
+
+          _backgroundThenResume();
+          async.elapse(const Duration(seconds: 30));
+          expect(h.repo.registered, ['tok-1']);
+          verifyNever(() => h.messaging.getAPNSToken());
+        });
+      },
+    );
+
+    test('resume while logged out: no call', () {
+      iosRun(nullsBeforeToken: 4, (h, async) {
+        clearInteractions(h.messaging);
+        h.auth.set(const AuthSession.unauthenticated());
+        async.elapse(const Duration(seconds: 30));
+
+        _backgroundThenResume();
+        async.elapse(const Duration(seconds: 30));
+
+        verifyNever(() => h.messaging.getAPNSToken());
+        verifyNever(() => h.messaging.getToken());
+        expect(h.repo.registered, isEmpty);
+      });
+    });
+
+    test(
+      'user switch between skip and resume: only the new user posts, once',
+      () {
+        // u1 skips (4 nulls), u2 skips too (4 nulls); the resume then succeeds.
+        iosRun(nullsBeforeToken: 8, (h, async) {
+          h.auth.set(_user('u2'));
+          async.elapse(const Duration(seconds: 30));
+          expect(h.repo.registered, isEmpty);
+
+          _backgroundThenResume();
+          async.elapse(const Duration(seconds: 1));
+
+          expect(h.repo.registered, ['tok-1']);
+        });
+      },
+    );
+  });
+
+  group('Android: resume never retries APNs (phase 634 M7)', () {
+    setUp(() => debugDefaultTargetPlatformOverride = TargetPlatform.android);
+    tearDown(() => debugDefaultTargetPlatformOverride = null);
+
+    test('resume gives no getAPNSToken and no extra POST', () async {
+      final h = _H();
+      await h.start();
+      expect(h.repo.registered, ['tok-1']);
+
+      _backgroundThenResume();
+      await _settle();
+
+      verifyNever(() => h.messaging.getAPNSToken());
+      expect(h.repo.registered, ['tok-1']);
+    });
+  });
+
   group('iOS APNs token (phase 634 D4)', () {
     tearDown(() => debugDefaultTargetPlatformOverride = null);
 
