@@ -58,6 +58,15 @@ hung emulator burns six hours of runner time before anyone notices. On
 died; a healthy run is well under 30. 45 gives generous headroom for a
 cold native compile without letting a hang run away.
 
+2026-12 update: 55 min = setup + bounded attempt 1 + full attempt 2. Each
+`patrol build android` is wrapped in `timeout --kill-after=60 900` (one value,
+no knob) because the API 34 leg hung inside Gradle for 31 min with no output
+(about 4-8% of runs: 49604296602, 49006567617), the step cap killed it, and the
+gate refused a retry on the empty log. Do not lower 55 until 10+ green runs
+with the restored Gradle cache. The patrol job restores the `gradle-it-` cache
+(restore only, no save, no new key) so the build resolves from cache instead of
+cold-downloading.
+
 <a id="patrol-matrix"></a>
 
 ### patrol: API 34 + API 36
@@ -265,7 +274,11 @@ patrol_cli itself crashing on a dead adb link, which is infrastructure noise.
 (`device 'emulator-N' not found` or `AdbCommandRejectedException`, nothing else:
 not `device offline`) is also present: then the emulator died (ColorBuffer
 crash) and patrol hung on the dead link, so it is retried. A timeout alone, or
-timeout plus a hard assertion marker, is never retried. Attempt 2 is a fresh emulator-runner step. The
+timeout plus a hard assertion marker, is never retried. `PATROL BUILD TIMED OUT` (written by the
+workflow when `patrol build` hits its 900s bound, followed by a `jstack` of each
+Gradle daemon) means a build-phase hang: no test ran, so it is retried, but only
+when the log has no `seeded` line; hard assertion markers still veto first and
+an empty log stays fail-closed. Attempt 2 is a fresh emulator-runner step. The
 `Verify patrol passed` step judges attempt 2 when it ran, else attempt 1.
 The gate's fixture matrix is `scripts/ci/patrol_retry_gate.sh --self-test`,
 run in the `gates-fast` job. The step log is replayed with `cat` after each
