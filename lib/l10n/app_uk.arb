@@ -2998,6 +2998,33 @@
   "@serviceSetupPriceInvalid": {
     "description": "Fallback inline price-field error used when the backend's own message is absent, blank, or unreasonably long. Untrusted server strings never reach a UI label unbounded."
   },
+  "durationQuickPick30": "30 хв",
+  "@durationQuickPick30": {
+    "description": "Phase 662 — add-services duration quick-pick chip label (tap fills the duration field)."
+  },
+  "durationQuickPick45": "45 хв",
+  "@durationQuickPick45": {
+    "description": "Phase 662 — add-services duration quick-pick chip label (tap fills the duration field)."
+  },
+  "durationQuickPick60": "1 год",
+  "@durationQuickPick60": {
+    "description": "Phase 662 — add-services duration quick-pick chip label (tap fills the duration field)."
+  },
+  "durationQuickPick90": "1,5 год",
+  "@durationQuickPick90": {
+    "description": "Phase 662 — add-services duration quick-pick chip label (tap fills the duration field)."
+  },
+  "durationQuickPick120": "2 год",
+  "@durationQuickPick120": {
+    "description": "Phase 662 — add-services duration quick-pick chip label (tap fills the duration field)."
+  },
+  "durationQuickPickSemantics": "Тривалість {label}",
+  "@durationQuickPickSemantics": {
+    "description": "Semantics label of a duration quick-pick chip.",
+    "placeholders": {
+      "label": {"type": "String"}
+    }
+  },
   "settingsHubMenuButton": "Налаштування",
   "@settingsHubMenuButton": {
     "description": "Semantic label for the menu icon on the master profile screen that opens the settings hub."

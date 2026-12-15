@@ -145,6 +145,8 @@ import 'salon_owner_edit_master_schedule_flow_test.dart'
     as salon_owner_edit_master_schedule;
 import 'tap_reentrancy_flow_test.dart' as tap_reentrancy;
 import 'staff_invite_by_phone_flow_test.dart' as staff_invite_by_phone;
+import 'schedule_weekly_quick_fill_flow_test.dart'
+    as schedule_weekly_quick_fill;
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -453,4 +455,6 @@ void main() {
   group('tap_reentrancy_flow', tap_reentrancy.main);
   // M521 — staff invite by phone (SMS link) for owner/admin.
   group('staff_invite_by_phone_flow', staff_invite_by_phone.main);
+  // Phase 661 — weekly editor quick-fill.
+  group('schedule_weekly_quick_fill_flow', schedule_weekly_quick_fill.main);
 }

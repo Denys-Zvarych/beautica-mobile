@@ -265,6 +265,8 @@ import 'client_booking_service_copy_flow_test.dart'
 import 'salon_booking_service_copy_flow_test.dart'
     as salon_booking_service_copy;
 import 'service_copy_row_flow_test.dart' as service_copy_row;
+import 'services_duration_quick_pick_flow_test.dart'
+    as services_duration_quick_pick;
 import 'service_crud_flow_test.dart' as service_crud;
 import 'service_delete_flow_test.dart' as service_delete;
 import 'service_duplicate_flow_test.dart' as service_duplicate;
@@ -931,6 +933,7 @@ void main() {
   // Phase 471 — «+ додати ще» adds a copy row to the same add-services save:
   // free-duration seed, blank-name collision, «Прибрати» drops the copy.
   group('service_copy_row_flow', service_copy_row.main);
+  group('services_duration_quick_pick_flow', services_duration_quick_pick.main);
   group('service_crud_flow', service_crud.main);
   group('service_delete_flow', service_delete.main);
   // Service-create 409 DUPLICATE_SERVICE → inline service-type error, form stays

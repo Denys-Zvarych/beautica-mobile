@@ -1292,6 +1292,7 @@ class _ServiceTypeRowCardState extends State<ServiceTypeRowCard> {
                             // compact=true: label-less wells, tight padding so
                             // duration + price always share one line at ~320 dp.
                             compact: true,
+                            showDurationQuickPicks: true,
                             durationController: row.duration,
                             durationError: durationError,
                             // Phase 472: lets the screen focus a new copy.
