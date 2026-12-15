@@ -221,6 +221,8 @@ import 'schedule_apply_range_error_flow_test.dart'
     as schedule_apply_range_error;
 import 'schedule_edit_flow_test.dart' as schedule_edit;
 import 'schedule_first_create_flow_test.dart' as schedule_first_create;
+import 'schedule_weekly_quick_fill_flow_test.dart'
+    as schedule_weekly_quick_fill;
 import 'schedule_override_conflict_flow_test.dart'
     as schedule_override_conflict;
 import 'schedule_reset_day_to_template_flow_test.dart'
@@ -803,6 +805,8 @@ void main() {
   group('salon_service_filter_flow', salon_service_filter.main);
   group('schedule_edit_flow', schedule_edit.main);
   group('schedule_first_create_flow', schedule_first_create.main);
+  // SCH-85 (phase 661) — weekly editor quick-fill on a first-create.
+  group('schedule_weekly_quick_fill_flow', schedule_weekly_quick_fill.main);
   // Phase M586 (Step 2.7 Rule 3b) — a rejected weekly-schedule save shows its
   // own copy keyed on the 400 `data.code` (apply sheet + editor Save).
   group('schedule_apply_range_error_flow', schedule_apply_range_error.main);

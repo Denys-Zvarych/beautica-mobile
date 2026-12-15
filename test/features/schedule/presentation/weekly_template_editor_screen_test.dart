@@ -45,6 +45,7 @@ import 'package:beautica_mobile/features/schedule/presentation/effective_schedul
 import 'package:beautica_mobile/features/schedule/presentation/overrides_revision_provider.dart';
 import 'package:beautica_mobile/features/schedule/presentation/schedule_range.dart';
 import 'package:beautica_mobile/features/schedule/presentation/weekly_schedule_notifier.dart';
+import 'package:beautica_mobile/features/schedule/presentation/schedule_capability.dart';
 import 'package:beautica_mobile/features/schedule/presentation/weekly_template_editor_screen.dart';
 import 'package:beautica_mobile/features/schedule/presentation/widgets/discrete_times_editor.dart';
 import 'package:beautica_mobile/features/schedule/presentation/widgets/interval_editor.dart';
@@ -761,7 +762,7 @@ void main() {
 
         // Save is ENABLED immediately (the validity range is not in the enable
         // gate — it is enforced at submit time). No window pick needed for the
-        // button to enable; the windowUnset hint is never shown.
+        // button to enable; no window hint is ever shown.
         expect(
           _saveButton(tester).onPressedAsync,
           isNotNull,
@@ -943,8 +944,7 @@ void main() {
   // SINGLE commit point, and the validity window is now REQUIRED to persist it.
   // Two-layer contract:
   //   • ENABLE GATE — a dirty first-create with ≥1 valid working day ENABLES
-  //     Save immediately (the validity range is NOT in the enable gate; the old
-  //     `_SaveGate.windowUnset` gate is gone).
+  //     Save immediately (the validity range is NOT in the enable gate).
   //   • SUBMIT GATE — pressing Save with no window chosen (`_draftWindow ==
   //     null`) surfaces the inline `error-validity-window` error and persists
   //     NOTHING. Choosing a window (via the «Період дії графіка» sheet, which
@@ -973,7 +973,7 @@ void main() {
         await tester.tap(find.byKey(const Key('weekly-toggle-1')));
         await tester.pumpAndSettle();
 
-        // NEW: Save is ENABLED — the windowUnset gate is gone (Bug 2 fix).
+        // NEW: Save is ENABLED — the validity range is not in the enable gate.
         // Reverting the fix re-introduces the gate and this fails.
         expect(
           _saveButton(tester).onPressedAsync,
@@ -983,7 +983,7 @@ void main() {
               'directly — there is no validity-window pre-gate',
         );
         // Neither hint is shown: the draft is dirty (no no-changes hint) and
-        // the windowUnset hint is retired.
+        // the window hint is retired.
         expect(find.byKey(const Key('weekly-no-changes-hint')), findsNothing);
         expect(
           find.byKey(const Key('weekly-window-unset-hint')),
@@ -1219,14 +1219,12 @@ void main() {
 
   // ── Bug 2(a) — first-create Save-enable gate (focused regression) ─────────
   //
-  // BUG: `_saveGate` returned `_SaveGate.windowUnset` for a dirty first-create
-  // whose validity window was unset, so `onPressed` stayed null even when the
-  // master had toggled a valid working day on — the Save button looked dead.
-  // FIX: `_saveGate` no longer returns `windowUnset`; a dirty first-create with
-  // ≥1 valid working day is `saveable`. This focused test pins exactly that: ONE
+  // A dirty first-create with ≥1 valid working day is `saveable` even though
+  // its validity window is unset (the window is enforced at submit, not by
+  // disabling Save). This focused test pins exactly that: ONE
   // open day, a valid interval, NO second day, and NO Apply-window interaction →
-  // `btn-save-weekly-template` has a non-null `onPressed`. Restoring the
-  // `windowUnset` gate flips this back to null and the test fails.
+  // `btn-save-weekly-template` has a non-null `onPressed`. A gate on the
+  // window would flip this back to null and fail the test.
   group('WeeklyTemplateEditorScreen — Bug 2(a) first-create Save-enable', () {
     testWidgets(
       'a first-create with exactly ONE open day (valid interval) ENABLES Save '
@@ -1268,20 +1266,209 @@ void main() {
         );
 
         // THE BUG-2(a) ASSERTION: Save is ENABLED with one open day, no second
-        // day, no Apply-window pick. If the windowUnset gate were restored this
+        // day, no Apply-window pick. If Save were gated on the window this
         // is null and the test fails.
         expect(
           _saveButton(tester).onPressedAsync,
           isNotNull,
           reason:
               'a dirty first-create with one valid working day must enable '
-              'Save directly — the windowUnset gate is removed (Bug 2 fix)',
+              'Save directly — the validity window is not an enable gate',
         );
         // And no gate hint of either kind is shown.
         expect(find.byKey(const Key('weekly-no-changes-hint')), findsNothing);
         expect(find.byKey(const Key('weekly-window-unset-hint')), findsNothing);
       },
     );
+  });
+
+  // ── Phase 661 — «Заповнити Пн–Пт 9:00–18:00» quick-fill ───────────────────
+
+  group('WeeklyTemplateEditorScreen — quick-fill (SCH-85)', () {
+    const Key quickFill = Key('weekly-quick-fill');
+
+    testWidgets(
+      'no template + all off: shown; tap stages Mon–Fri 09:00–18:00, Sat/Sun '
+      'stay off, action hides, nothing is written, Save enabled',
+      (tester) async {
+        final _RecordingWeekly weekly = _RecordingWeekly(
+          const <WeeklySchedule>[],
+        );
+        final ProviderContainer c = await _pump(
+          tester,
+          overrides: _overridesFor(weekly),
+        );
+        addTearDown(c.dispose);
+
+        expect(find.byKey(quickFill), findsOneWidget);
+        expect(_saveButton(tester).onPressedAsync, isNull);
+
+        await tester.tap(find.byKey(quickFill));
+        await tester.pumpAndSettle();
+
+        // Days beyond the viewport are built lazily — scroll each into view.
+        for (int d = 1; d <= 7; d++) {
+          await tester.scrollUntilVisible(
+            find.byKey(Key('weekly-toggle-$d')),
+            200,
+            scrollable: find.byType(Scrollable).first,
+          );
+          await tester.pumpAndSettle();
+          if (d <= 5) {
+            expect(
+              _workEndText(tester, d),
+              '18:00',
+              reason: 'day $d ends 18:00',
+            );
+          } else {
+            expect(
+              find.byKey(Key('weekly-day-$d-work-end')),
+              findsNothing,
+              reason: 'day $d stays off',
+            );
+          }
+        }
+        await tester.drag(find.byType(Scrollable).first, const Offset(0, 3000));
+        await tester.pumpAndSettle();
+        expect(
+          find.text(_l10n(tester).weeklyEditorOpenCount(5)),
+          findsOneWidget,
+        );
+        expect(find.byKey(quickFill), findsNothing);
+        expect(weekly.saveCalled, isFalse);
+        expect(_saveButton(tester).onPressedAsync, isNotNull);
+      },
+    );
+
+    testWidgets('toggling every filled day off again re-shows the action', (
+      tester,
+    ) async {
+      final ProviderContainer c = await _pumpEmpty(tester);
+      addTearDown(c.dispose);
+
+      await tester.tap(find.byKey(quickFill));
+      await tester.pumpAndSettle();
+      for (int d = 1; d <= 5; d++) {
+        await tester.scrollUntilVisible(
+          find.byKey(Key('weekly-toggle-$d')),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.tap(find.byKey(Key('weekly-toggle-$d')));
+        await tester.pumpAndSettle();
+      }
+      await tester.scrollUntilVisible(
+        find.byKey(quickFill),
+        -200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.byKey(quickFill), findsOneWidget);
+    });
+
+    testWidgets('quick-fill then Save without a period: inline period error, '
+        'no write', (tester) async {
+      final _RecordingWeekly weekly = _RecordingWeekly(
+        const <WeeklySchedule>[],
+      );
+      final ProviderContainer c = await _pump(
+        tester,
+        overrides: _overridesFor(weekly),
+      );
+      addTearDown(c.dispose);
+
+      await tester.tap(find.byKey(quickFill));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('btn-save-weekly-template')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('error-validity-window')), findsOneWidget);
+      expect(weekly.saveCalled, isFalse);
+    });
+
+    testWidgets('quick-fill + «Постійно» + Save: one create, Mon–Fri 540–1080, '
+        'Sat/Sun off, validTo null', (tester) async {
+      final _RecordingWeekly weekly = _RecordingWeekly(
+        const <WeeklySchedule>[],
+      );
+      final ProviderContainer c = await _pump(
+        tester,
+        overrides: _overridesFor(weekly),
+      );
+      addTearDown(c.dispose);
+
+      await tester.tap(find.byKey(quickFill));
+      await tester.pumpAndSettle();
+      await _pickOpenEndedViaCard(tester);
+      await tester.tap(find.byKey(const Key('btn-save-weekly-template')));
+      await tester.pumpAndSettle();
+
+      expect(weekly.saveCalled, isTrue);
+      final WeeklySchedule saved = weekly.savedSchedule!;
+      expect(saved.validTo, isNull);
+      for (final TemplateDay d in saved.days) {
+        if (d.dayOfWeek <= 5) {
+          expect(d.intervals, hasLength(1), reason: 'day ${d.dayOfWeek}');
+          expect(d.intervals.single.startMinutes, 540);
+          expect(d.intervals.single.endMinutes, 1080);
+        } else {
+          expect(d.intervals, isEmpty, reason: 'day ${d.dayOfWeek}');
+        }
+      }
+    });
+
+    testWidgets('an existing template (with hours) hides the action', (
+      tester,
+    ) async {
+      final ProviderContainer c = await _pumpLoaded(tester, _template());
+      addTearDown(c.dispose);
+      expect(find.byKey(quickFill), findsNothing);
+    });
+
+    testWidgets(
+      'an existing template whose days are all off hides the action',
+      (tester) async {
+        final WeeklySchedule allOff = WeeklySchedule(
+          id: 'sched-off',
+          validFrom: _clock,
+          validTo: null,
+          days: <TemplateDay>[
+            for (int dow = 1; dow <= 7; dow++)
+              TemplateDay(
+                dayOfWeek: dow,
+                label: 'd$dow',
+                intervals: const <WorkInterval>[],
+              ),
+          ],
+        );
+        final ProviderContainer c = await _pumpLoaded(tester, allOff);
+        addTearDown(c.dispose);
+        expect(find.byKey(quickFill), findsNothing);
+      },
+    );
+
+    testWidgets('a read-only viewer never sees the action', (tester) async {
+      final ProviderContainer c = await _pump(
+        tester,
+        overrides: <Object>[
+          ..._overridesFor(_RecordingWeekly(const <WeeklySchedule>[])),
+          scheduleEditableProvider.overrideWith((ref, scope) => false),
+        ],
+      );
+      addTearDown(c.dispose);
+      expect(
+        find.byKey(const Key('weekly-editor-read-only-notice')),
+        findsOneWidget,
+      );
+      expect(find.byKey(quickFill), findsNothing);
+    });
+
+    testWidgets('the retired window-unset hint never renders', (tester) async {
+      final ProviderContainer c = await _pumpEmpty(tester);
+      addTearDown(c.dispose);
+      await tester.tap(find.byKey(quickFill));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('weekly-window-unset-hint')), findsNothing);
+    });
   });
 
   // ── Save → correct CRUD (M4: exact call assertion) ────────────────────────
