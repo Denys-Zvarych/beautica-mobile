@@ -1,0 +1,42 @@
+name: scripts-macos-retry
+
+# Phase 659 R58: re-run the scripts-macos job when GitHub never assigned it a macOS runner (the macos-15 pool outage that starved
+# PR #304/#305). The listener fires when a scripts-macos run completes; scripts/ci/retry_starved_macos.sh re-runs ONLY that job, and
+# only on the starvation fingerprint (null runner, 0 steps, queued >= 900 s, newest run on its branch), at most 2 times, 600 s
+# apart. A real failure or timeout is never retried. workflow_run listeners are live only once this file is on main (the default
+# branch), so it does nothing until the dev -> main promotion. It covers starvation blips up to about 1 h, not long outages.
+# Safety: never checks out PR code (no ref:, no head_sha), never uses pull_request_target; actions: write is scoped to the job.
+on:
+  workflow_run:
+    workflows: [scripts-macos]
+    types: [completed]
+
+permissions: {}
+
+concurrency:
+  group: scripts-macos-retry-${{ github.event.workflow_run.head_repository.full_name }}-${{ github.event.workflow_run.head_branch }}
+  cancel-in-progress: true
+
+jobs:
+  retry:
+    if: github.event.workflow_run.conclusion == 'cancelled' && github.event.workflow_run.run_attempt < 3 && github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ${{ (github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.full_name == github.repository) && vars.CI_RUNNER_LINUX || 'ubuntu-latest' }}
+    timeout-minutes: 15
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+
+      - name: Wait before retrying
+        run: sleep 600
+
+      - name: Re-run a starved scripts-macos job
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          REPO: ${{ github.repository }}
+        run: bash scripts/ci/retry_starved_macos.sh

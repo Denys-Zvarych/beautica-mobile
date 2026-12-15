@@ -671,12 +671,14 @@ jobs:
           ./scripts/test/test_check_release_notes.sh
 
       # Phase 659 R54/R36: regenerate_api.sh post-codegen fail-closed checks (extracted functions, no generator needed) and the
-      # scripts-macos.yml contract (runner literal, fork gate, paths coverage R38/R39, loop globs R50).
+      # scripts-macos.yml contract (runner literal, fork gate, paths coverage R38/R39, loop globs R50, R58 retry listener) and the
+      # starvation-retry decision table.
       - name: Self-test regenerate_api patches + scripts-macos workflow contract
         shell: bash
         run: |
           ./scripts/test/regenerate_api_patches_test.sh
           ./scripts/test/scripts_macos_workflow_test.sh
+          bash scripts/test/retry_starved_macos_test.sh
 
       # Self-test of the patrol retry gate (fail-closed matrix on log fixtures).
       # why: docs/ci/patrol.md#patrol-retry
