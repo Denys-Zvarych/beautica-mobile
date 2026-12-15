@@ -85,6 +85,7 @@
     "integration_test/master_own_profile_reviews_tab_flow_test.dart": 19,
     "integration_test/master_profile_address_block_flow_test.dart": 10,
     "integration_test/master_setup_hint_dots_flow_test.dart": 19,
+    "integration_test/master_setup_hub_flow_test.dart": 60,
     "integration_test/master_walk_in_add_hours_flow_test.dart": 12,
     "integration_test/media_avatar_upload_flow_test.dart": 1,
     "integration_test/notification_bell_flow_test.dart": 50,

@@ -99,6 +99,8 @@ import '../features/master/domain/master.dart';
 import '../features/master/presentation/contacts_edit_screen.dart';
 import '../features/master/presentation/location_edit_screen.dart';
 import '../features/master/presentation/master_profile_screen.dart';
+import '../features/master/presentation/setup/setup_hub_screen.dart';
+import '../features/master/presentation/setup/widgets/setup_task_intro.dart';
 import '../features/master/presentation/personal_info_edit_screen.dart';
 import '../features/master/presentation/public_master_profile_screen.dart';
 import '../features/master/presentation/public_master_reviews_screen.dart';
@@ -2318,6 +2320,17 @@ GoRouter appRouter(Ref ref) {
         path: RouteNames.masterProfile,
         builder: (context, state) => const MasterProfileScreen(),
       ),
+      // Phase 663 — INDEPENDENT_MASTER setup hub. A literal path, registered
+      // before any dynamic `/master/:x` sibling; the `/master/` prefix fence in
+      // `auth_redirect.dart` admits INDEPENDENT_MASTER only (D1).
+      GoRoute(
+        path: RouteNames.masterSetup,
+        builder: (context, state) => SetupHubScreen(
+          fromRegistration:
+              state.uri.queryParameters[RouteNames.setupEntryParam] ==
+              RouteNames.setupEntryRegistration,
+        ),
+      ),
       // M509 — the independent master's «Клієнти» (tab 3 of the master bar):
       // `GET /masters/me/clients`. A flat tab root like its siblings
       // (`VelvetBottomNavBar` navigates by `context.go`); the `/master/*`
@@ -3720,7 +3733,21 @@ GoRouter appRouter(Ref ref) {
       // Uses MaterialPage so swipe-back works on the push stack.
       GoRoute(
         path: RouteNames.serviceSetup,
-        builder: (context, state) => const ServiceSetupScreen(),
+        builder: (context, state) {
+          // Phase 663 (D4) — `?from=setup`: the setup hub opened this screen;
+          // success pops `true` and the hub's headline/lead sits under the bar.
+          final bool fromSetup = RouteNames.isFromSetup(state.uri);
+          final AppLocalizations l10n = AppLocalizations.of(context);
+          return ServiceSetupScreen(
+            fromSetup: fromSetup,
+            intro: fromSetup
+                ? SetupTaskIntro(
+                    title: l10n.setupHubServicesIntroTitle,
+                    lead: l10n.setupHubServicesIntroLead,
+                  )
+                : null,
+          );
+        },
       ),
       // Phase 5.4 — Service edit form (INDEPENDENT_MASTER).
       // Parameterised route — extracts `id` from the path. go_router compiles
@@ -3802,7 +3829,9 @@ GoRouter appRouter(Ref ref) {
       // from MasterScheduleScreen.
       GoRoute(
         path: RouteNames.scheduleWeeklyEditor,
-        builder: (context, state) => const WeeklyTemplateEditorScreen(),
+        builder: (context, state) => WeeklyTemplateEditorScreen(
+          fromSetup: RouteNames.isFromSetup(state.uri),
+        ),
       ),
       // Phase 15.4 — the per-date override surface graduated to the modal
       // [DayHoursSheet] (opened by the day pencil on `master_schedule_screen`),

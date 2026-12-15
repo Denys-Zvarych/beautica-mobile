@@ -100,9 +100,14 @@ class _DoneScreenState extends ConsumerState<DoneScreen> {
         label: l10n.registerDoneCtaPrimary,
         onPressed: () {
           final role = ref.read(currentUserProvider)?.role;
-          final destination = role == null
-              ? RouteNames.home
-              : roleHomePath(role);
+          // Phase 663 (D5 / MAS-50) — an INDEPENDENT_MASTER opens the setup
+          // hub once, from here; every other role keeps its AUTH-39 home.
+          final destination = switch (role) {
+            null => RouteNames.home,
+            UserRole.independentMaster =>
+              RouteNames.masterSetupFromRegistration,
+            _ => roleHomePath(role),
+          };
           context.go(destination);
         },
       ),

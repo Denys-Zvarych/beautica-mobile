@@ -1,0 +1,285 @@
+// Phase 663 (D9) — the setup hub's progress ring. Ported literally from
+// `docs/signup-designs/MasterOnboarding/lib/widgets/setup_hub_widgets.dart`
+// (`SetupRing` + `RingCenter`), fed by the derived [SetupHubState] instead of
+// the preview's draft, with production tokens and ARB copy.
+//
+// A raised disc → recessed groove ([NeumorphicInset]) → raised centre disc.
+// Five arc segments (one per [HubTask]) live in the groove, clockwise from
+// 12 o'clock: the two required ones heavier with a mocha gradient, the three
+// optional ones thinner and flat camel. Each segment fills with its own
+// implicit tween (620 + i × 110 ms, easeOutCubic), so returning from a task
+// animates exactly the segment that changed. No animation when the platform
+// asks for reduced motion.
+
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+
+import 'package:beautica_mobile/core/theme/brand_colors.dart';
+import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
+import 'package:beautica_mobile/core/theme/velvet_text.dart';
+import 'package:beautica_mobile/core/widgets/neumorphic.dart';
+import 'package:beautica_mobile/l10n/app_localizations.dart';
+
+import '../../../domain/setup_hub.dart';
+
+class SetupRing extends StatelessWidget {
+  const SetupRing({
+    super.key,
+    required this.state,
+    required this.size,
+    this.center,
+  });
+
+  final SetupHubState state;
+  final double size;
+  final Widget? center;
+
+  static const double _gapDeg = 9;
+
+  @override
+  Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    final bool reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final double rim = size * 0.07;
+    final double groove = size * 0.13;
+    final double grooveDiameter = size - rim * 2;
+    final double innerDiameter = grooveDiameter - groove * 2;
+    const List<HubTask> tasks = HubTask.values;
+    final double seg = (360 - _gapDeg * tasks.length) / tasks.length;
+    final int done = state.doneCount;
+
+    return Semantics(
+      // One announcement for the whole ring — the centre's «N з 5 виконано»
+      // would only repeat it.
+      excludeSemantics: true,
+      label: state.bookable
+          ? l10n.setupHubRingSemanticsReady(done, tasks.length)
+          : l10n.setupHubRingSemantics(done, tasks.length),
+      child: SizedBox(
+        width: size,
+        height: size,
+        child: Stack(
+          alignment: Alignment.center,
+          children: <Widget>[
+            // Static layers: the extruded shadows must not re-rasterise on
+            // every arc-tween frame.
+            RepaintBoundary(
+              child: Stack(
+                alignment: Alignment.center,
+                children: <Widget>[
+                  Container(
+                    width: size,
+                    height: size,
+                    decoration: BoxDecoration(
+                      color: BrandColors.base,
+                      shape: BoxShape.circle,
+                      boxShadow: size > 100
+                          ? VelvetShadows.extrudedCard
+                          : VelvetShadows.extrudedSmall,
+                    ),
+                  ),
+                  SizedBox(
+                    width: grooveDiameter,
+                    height: grooveDiameter,
+                    child: NeumorphicInset(
+                      radius: grooveDiameter / 2,
+                      child: const SizedBox.expand(),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            // Own layer: the tweening arcs repaint every frame without
+            // re-rasterising the centre disc's blur shadow.
+            RepaintBoundary(
+              child: Stack(
+                alignment: Alignment.center,
+                children: <Widget>[
+                  for (int i = 0; i < tasks.length; i++)
+                    TweenAnimationBuilder<double>(
+                      tween: Tween<double>(
+                        begin: 0,
+                        end: state.isDone(tasks[i]) ? 1 : 0,
+                      ),
+                      duration: reduceMotion
+                          ? Duration.zero
+                          : Duration(milliseconds: 620 + i * 110),
+                      curve: Curves.easeOutCubic,
+                      builder: (BuildContext context, double t, Widget? _) =>
+                          CustomPaint(
+                            size: Size.square(grooveDiameter),
+                            painter: _SegmentPainter(
+                              startDeg: -90 + _gapDeg / 2 + i * (seg + _gapDeg),
+                              sweepDeg: seg,
+                              fill: t,
+                              required: tasks[i].isRequired,
+                              radius: (grooveDiameter - groove) / 2,
+                              stroke:
+                                  groove * (tasks[i].isRequired ? 0.56 : 0.38),
+                            ),
+                          ),
+                    ),
+                ],
+              ),
+            ),
+            Container(
+              width: innerDiameter,
+              height: innerDiameter,
+              decoration: const BoxDecoration(
+                color: BrandColors.base,
+                shape: BoxShape.circle,
+                boxShadow: VelvetShadows.extrudedSmall,
+              ),
+              alignment: Alignment.center,
+              child: center,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SegmentPainter extends CustomPainter {
+  _SegmentPainter({
+    required this.startDeg,
+    required this.sweepDeg,
+    required this.fill,
+    required this.required,
+    required this.radius,
+    required this.stroke,
+  });
+
+  final double startDeg;
+  final double sweepDeg;
+  final double fill;
+  final bool required;
+  final double radius;
+  final double stroke;
+
+  static double _rad(double d) => d * math.pi / 180;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final Rect r = Rect.fromCircle(
+      center: size.center(Offset.zero),
+      radius: radius,
+    );
+    // Slot — always visible so the 5 parts read before anything is done.
+    canvas.drawArc(
+      r,
+      _rad(startDeg),
+      _rad(sweepDeg),
+      false,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeCap = StrokeCap.round
+        ..strokeWidth = stroke * 0.42
+        ..color = BrandColors.faint.withValues(alpha: required ? 0.75 : 0.5),
+    );
+    if (fill <= 0.001) return;
+    canvas.drawArc(
+      r,
+      _rad(startDeg),
+      _rad(sweepDeg * fill),
+      false,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeCap = StrokeCap.round
+        ..strokeWidth = stroke
+        ..shader =
+            (required
+                    ? const LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: <Color>[
+                          BrandColors.accentLatte,
+                          BrandColors.accentDeep,
+                        ],
+                      )
+                    : const LinearGradient(
+                        colors: <Color>[BrandColors.accent, BrandColors.accent],
+                      ))
+                .createShader(r),
+    );
+  }
+
+  @override
+  bool shouldRepaint(_SegmentPainter old) =>
+      old.fill != fill ||
+      old.radius != radius ||
+      old.stroke != stroke ||
+      old.startDeg != startDeg ||
+      old.sweepDeg != sweepDeg ||
+      old.required != required;
+}
+
+/// Ring centre: «2 з 5» while setting up, a mocha check disc once bookable.
+class RingCenter extends StatelessWidget {
+  const RingCenter({super.key, required this.state, this.large = true});
+
+  final SetupHubState state;
+  final bool large;
+
+  @override
+  Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    final bool reduceMotion = MediaQuery.disableAnimationsOf(context);
+    return AnimatedSwitcher(
+      duration: reduceMotion
+          ? Duration.zero
+          : const Duration(milliseconds: 420),
+      switchInCurve: Curves.easeOutBack,
+      transitionBuilder: (Widget c, Animation<double> a) => ScaleTransition(
+        scale: a,
+        // dim-decorative: ring-centre swap fade; 1 at rest
+        child: FadeTransition(opacity: a, child: c),
+      ),
+      child: state.bookable
+          ? Container(
+              key: const ValueKey<String>('ready'),
+              width: large ? 64 : 28,
+              height: large ? 64 : 28,
+              decoration: const BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: <Color>[
+                    BrandColors.accentLatte,
+                    BrandColors.accentDeep,
+                  ],
+                ),
+                boxShadow: VelvetShadows.extrudedButtonAccent,
+              ),
+              child: Icon(
+                Icons.event_available_rounded,
+                size: large ? 30 : 15,
+                color: BrandColors.white,
+              ),
+            )
+          : large
+          ? Column(
+              key: const ValueKey<String>('count'),
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Text(
+                  l10n.setupHubRingCount(
+                    state.doneCount,
+                    HubTask.values.length,
+                  ),
+                  style: VelvetText.heading(),
+                ),
+                const SizedBox(height: 2),
+                Text(l10n.setupHubRingCaption, style: VelvetText.label()),
+              ],
+            )
+          : Text(
+              '${state.doneCount}',
+              key: const ValueKey<String>('count-s'),
+              style: VelvetText.subheading(),
+            ),
+    );
+  }
+}

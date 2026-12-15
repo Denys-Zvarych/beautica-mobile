@@ -79,6 +79,11 @@ const Map<String, int> _masterSites = <String, int>{
   // Phase 621 D6/D7 (MAS-48) — the owner-as-master's OWN profile builds its
   // personal portfolio owner (gated on `hasPersonalPortfolio`).
   'lib/features/salon/presentation/owner_own_profile_screen.dart': 1,
+  // Phase 663 — the master setup hub (INDEPENDENT_MASTER only, fenced by the
+  // `/master/` gate in `auth_redirect.dart`): ONE read-only construction for
+  // the «Портфоліо» task count. `master.id` comes from `masterProfileProvider`
+  // (`GET /masters/me`), i.e. the signed-in master's OWN id; no write path.
+  'lib/features/master/presentation/setup/setup_hub_provider.dart': 1,
 };
 
 final RegExp _salonRe = RegExp(
