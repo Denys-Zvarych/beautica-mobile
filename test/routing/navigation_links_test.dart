@@ -533,6 +533,9 @@ void main() {
         kSampleId,
       ),
       'masterProfile': RouteNames.masterProfile,
+      // Phase 663 — the INDEPENDENT_MASTER setup hub + its registration entry.
+      'masterSetup': RouteNames.masterSetup,
+      'masterSetupFromRegistration': RouteNames.masterSetupFromRegistration,
       'masterBookings': RouteNames.masterBookings,
       'masterBookingNew': RouteNames.masterBookingNew,
       'masterBookingNewServices': RouteNames.masterBookingNewServices,
@@ -639,6 +642,15 @@ void main() {
       // there is no GoRoute for the bare base — only for the two card leaves
       // (`test/routing/clients_routes_test.dart`).
       'salonClients',
+      // Phase 663 — setup-hub query vocabulary, not paths: the `entry` /
+      // `from` keys + values, and `fromSetup(route)` which only appends
+      // `?from=setup` to an already-registered route. The two real paths
+      // (`masterSetup`, `masterSetupFromRegistration`) are in `allRoutes`.
+      'setupEntryParam',
+      'setupEntryRegistration',
+      'setupFromParam',
+      'setupFromValue',
+      'fromSetup',
     };
 
     test('NL-R01: every RouteNames constant resolves to a registered GoRoute '
