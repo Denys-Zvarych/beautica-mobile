@@ -775,6 +775,51 @@ void main() {
       },
     );
 
+    test('every non-master role at /master/setup/portfolio are redirected '
+        'to their role home', () {
+      AsyncData<AuthSession> sessionOf(UserRole role) => AsyncData<AuthSession>(
+        AuthSession.authenticated(
+          user: User(id: 'u-$role', email: '$role@example.com', role: role),
+          accessToken: 'token',
+        ),
+      );
+      expect(
+        authRedirectForLocation(
+          sessionOf(UserRole.client),
+          RouteNames.masterSetupPortfolio,
+        ),
+        equals(RouteNames.clientHome),
+      );
+      expect(
+        authRedirectForLocation(
+          sessionOf(UserRole.salonMaster),
+          RouteNames.masterSetupPortfolio,
+        ),
+        equals(RouteNames.salonMasterProfile),
+      );
+      expect(
+        authRedirectForLocation(
+          sessionOf(UserRole.salonOwner),
+          RouteNames.masterSetupPortfolio,
+        ),
+        equals(roleHomePath(UserRole.salonOwner)),
+      );
+      expect(
+        authRedirectForLocation(
+          sessionOf(UserRole.salonAdmin),
+          RouteNames.masterSetupPortfolio,
+        ),
+        equals(roleHomePath(UserRole.salonAdmin)),
+      );
+      expect(
+        authRedirectForLocation(
+          _authenticatedSession,
+          RouteNames.masterSetupPortfolio,
+        ),
+        isNull,
+      );
+    });
+
     test('a signed-out visitor at /master/setup is sent to login', () {
       expect(
         authRedirectForLocation(

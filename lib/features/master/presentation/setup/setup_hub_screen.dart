@@ -61,13 +61,18 @@ class _SetupHubScreenState extends ConsumerState<SetupHubScreen> {
   /// Opens [task]'s screen; on a successful save (`true` pop) refreshes the
   /// readiness the hub derives from (D4).
   Future<void> _open(HubTask task) async {
-    final String? route = switch (task) {
+    final String route = switch (task) {
       HubTask.schedule => RouteNames.fromSetup(RouteNames.scheduleWeeklyEditor),
       HubTask.services => RouteNames.fromSetup(RouteNames.serviceSetup),
-      // Photo / about / portfolio routes land in phase 664 (D7).
-      HubTask.photo || HubTask.about || HubTask.portfolio => null,
+      // Phase 664 — the optional tasks.
+      HubTask.photo => RouteNames.masterEditPersonalFromSetup(
+        RouteNames.setupSectionPhoto,
+      ),
+      HubTask.about => RouteNames.masterEditPersonalFromSetup(
+        RouteNames.setupSectionAbout,
+      ),
+      HubTask.portfolio => RouteNames.masterSetupPortfolio,
     };
-    if (route == null) return;
     final bool? saved = await context.pushOnce<bool>(route);
     if (!mounted || saved != true) return;
     // The hints notifier keeps its previous value across a refresh

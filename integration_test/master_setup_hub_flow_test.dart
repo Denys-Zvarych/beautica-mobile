@@ -11,12 +11,27 @@
 //   5. «Пізніше» from 0 of 5 → /master/profile.
 //   6. A plain sign-in of the same master lands on /master/profile, not the hub
 //      (AUTH-39).
+//   7. Phase 664 — a BOOKABLE master finishes the three optional tasks: photo
+//      (avatar POST) → about (bio PATCH) → portfolio (pick 3) → hub «5 з 5» /
+//      «Профіль повністю налаштовано»; a client then sees the bio + 3 photos
+//      on the public master profile.
+//
+// Headless: `flutter test integration_test/master_setup_hub_flow_test.dart
+// -d flutter-tester` (native picker replaced by `FixtureAvatarGateway`).
 //
 // KEY POLICY: every finder is a source Key; copy is read from
 // AppLocalizations, never re-typed. Scroll first; settled end states only —
 // no animation-timing asserts (integration_test/ rule 2026-12-04).
 
+import 'dart:io';
+
 import 'package:beautica_mobile/core/config/app_config.dart';
+import 'package:beautica_mobile/core/media/beautica_image.dart';
+import 'package:beautica_mobile/core/media/media_config.dart';
+import 'package:beautica_mobile/core/media/pick/image_pick_gateway.dart';
+import 'package:beautica_mobile/core/media/pick/media_pick_service.dart';
+import 'package:beautica_mobile/core/media/upload/upload_failure.dart'
+    show kPortfolioMaxPhotos;
 import 'package:beautica_mobile/core/share/clipboard_service.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
@@ -25,13 +40,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
+import '../test/helpers/fake_media_cache.dart';
 import '../test/helpers/overflow_guard.dart';
 import '../test/helpers/pump_app.dart';
 import 'support/app_harness.dart';
 import 'support/fake_clipboard_service.dart';
+import 'support/fixture_avatar_gateway.dart';
 
 const String _slug = 'olena-koval-x7k2';
 const String _typeId = 'type-nails-gel';
+const String _kBio = 'Манікюр і педикюр, 5 років досвіду';
 
 /// A MASTER booking link, as `GET /booking-links/mine` serves it.
 Map<String, dynamic> _masterLinks() => <String, dynamic>{
@@ -347,5 +365,220 @@ void main() {
       expect(find.byKey(const Key('hub-later')), findsNothing);
     },
     timeout: const Timeout(Duration(seconds: 45)),
+  );
+
+  testWidgets(
+    'bookable master: photo → about → portfolio (pick 3) → all five done / '
+    '«Профіль повністю налаштовано»; a client sees the bio + 3 photos',
+    (tester) async {
+      MediaConfig.debugAllowedHosts = <String>{'media.test'};
+      debugMediaCacheManager = FakeMediaCacheManager(mediaLoadingForever);
+      addTearDown(() {
+        debugMediaCacheManager = null;
+        MediaConfig.debugAllowedHosts = null;
+      });
+      final Directory scratch = Directory.systemTemp.createTempSync('hub_664');
+      addTearDown(() => scratch.deleteSync(recursive: true));
+      final FixtureAvatarGateway gateway = FixtureAvatarGateway()
+        ..multiPickCount = 3;
+
+      // The default persona is bookable (schedule + services); no bio, no photo.
+      final FakeBackend fb = FakeBackend(wirePortfolio: true)
+        ..currentRole = UserRole.independentMaster
+        ..bookingLinksMine = _masterLinks()
+        ..masterBio = ''
+        // Schedule done: an open-ended template, effective read derived from it.
+        ..seedUniformWeeklyTemplate(start: '09:00:00', end: '18:00:00');
+      final GoRouter router = await AppHarness.boot(
+        tester,
+        fb,
+        extraOverrides: <Object>[
+          imagePickGatewayProvider.overrideWithValue(gateway),
+          mediaPickServiceProvider.overrideWithValue(
+            MediaPickService(gateway, tempDir: () async => scratch),
+          ),
+        ],
+      );
+      await AppHarness.loginAs(tester, fb, UserRole.independentMaster);
+      router.go(RouteNames.masterSetup);
+      await tester.pumpUntilFound(find.byKey(const Key('hub-ring')));
+      await AppHarness.settle(tester);
+      expect(
+        _statusTitle(tester, _l10n(tester).setupHubReadyTitle),
+        findsOneWidget,
+        reason: 'both required tasks done → bookable before the optional ones',
+      );
+
+      // The hub list is lazy (800x600): scroll the card in, then tap it.
+      Future<void> openTask(WidgetTester tester, String key) async {
+        final Finder card = find.byKey(Key(key));
+        await tester.scrollUntilVisible(
+          card,
+          200,
+          scrollable: find
+              .descendant(
+                of: find.byKey(const Key('hub-list')),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        );
+        await AppHarness.tapVisible(tester, card);
+      }
+
+      // Back on the hub once the task's card flips to its done [summary]. (A
+      // bookable master's ring shows the ready medal, not «n з 5».)
+      Future<void> backOnHub(String summary) async {
+        await AppHarness.pumpUntilCondition(
+          tester,
+          () => AppHarness.location(router) == RouteNames.masterSetup,
+          description: 'the task screen to pop back to the hub',
+        );
+        await AppHarness.settle(tester);
+        await tester.pumpUntilFound(find.text(summary));
+      }
+
+      // ── 1. Фото профілю: pick → avatar POST → «Зберегти» → «Фото додано» ───
+      await openTask(tester, 'hub-task-photo');
+      await tester.pumpUntilFound(find.byKey(const Key('avatar-edit-badge')));
+      await AppHarness.tapVisible(
+        tester,
+        find.byKey(const Key('avatar-edit-badge')),
+      );
+      await AppHarness.tapVisible(
+        tester,
+        find.byKey(const Key('image-source-gallery')),
+      );
+      await AppHarness.pumpUntilRealAsync(
+        tester,
+        () => fb.mediaAvatarUploadCalls == 1,
+        description: 'the avatar POST to reach the fake backend',
+      );
+      final String avatarUpdated = _l10n(tester).avatarUpdated;
+      await AppHarness.pumpUntilRealAsync(
+        tester,
+        () => find.text(avatarUpdated).evaluate().isNotEmpty,
+        description: 'the «Фото оновлено» snack',
+      );
+      await AppHarness.tapVisible(
+        tester,
+        find.byKey(const Key('btn-save-personal')),
+      );
+      await backOnHub(_l10n(tester).setupHubSummaryPhoto);
+      expect(
+        fb.patchProfileCalls,
+        0,
+        reason: 'an unchanged name sends no PATCH',
+      );
+      expect(find.text(_l10n(tester).setupHubSummaryPhoto), findsOneWidget);
+
+      // ── 2. Про себе: bio → «Зберегти» → PATCH carries the bio ──────────────
+      await openTask(tester, 'hub-task-about');
+      await tester.pumpUntilFound(find.byKey(const Key('field-bio')));
+      await _enter(tester, 'field-bio', _kBio);
+      await AppHarness.tapVisible(
+        tester,
+        find.byKey(const Key('btn-save-personal')),
+      );
+      await backOnHub(_kBio);
+      expect(fb.patchProfileCalls, 1);
+      expect(
+        fb.lastPatchBody?['bio'],
+        _kBio,
+        reason: 'the PATCH carries the typed bio',
+      );
+
+      // ── 3. Портфоліо: pick 3 → «3/30» → «Зберегти» → «3 фото», 5 з 5 ───────
+      await openTask(tester, 'hub-task-portfolio');
+      await tester.pumpUntilFound(
+        find.byKey(const Key('portfolio-task-empty')),
+      );
+      await AppHarness.tapVisible(
+        tester,
+        find.byKey(const Key('portfolio-task-empty')),
+      );
+      await AppHarness.tapVisible(
+        tester,
+        find.byKey(const Key('image-source-gallery')),
+      );
+      final String threeOfMax = _l10n(
+        tester,
+      ).portfolioLabelWithCount(3, kPortfolioMaxPhotos);
+      await AppHarness.pumpUntilRealAsync(
+        tester,
+        () => find.text(threeOfMax).evaluate().isNotEmpty,
+        description: 'the «3/30» portfolio label',
+      );
+      await AppHarness.pumpUntilRealAsync(
+        tester,
+        () => fb.portfolioUploadUris.length == 3,
+        description: 'the three portfolio POSTs',
+      );
+      final Finder pendingTiles = find.byWidgetPredicate(
+        (Widget w) =>
+            w.key is ValueKey<String> &&
+            (w.key! as ValueKey<String>).value.startsWith('portfolio-pending-'),
+      );
+      await AppHarness.pumpUntilRealAsync(
+        tester,
+        () => pendingTiles.evaluate().isEmpty,
+        description: 'the three pending tiles to settle into saved photos',
+      );
+      await AppHarness.tapVisible(
+        tester,
+        find.byKey(const Key('portfolio-done')),
+      );
+      final AppLocalizations l10n = _l10n(tester);
+      await backOnHub(l10n.setupHubSummaryPortfolio(3));
+      expect(find.text(l10n.setupHubSummaryPortfolio(3)), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('hub-status-title')),
+        -200,
+        scrollable: find
+            .descendant(
+              of: find.byKey(const Key('hub-list')),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      expect(
+        _statusTitle(tester, l10n.setupHubAllDoneTitle),
+        findsOneWidget,
+        reason: 'all five tasks done',
+      );
+
+      // ── 4. A client opens the public profile: the bio + the 3 photos ───────
+      router.go(RouteNames.masterMenu);
+      await AppHarness.settle(tester);
+      final Finder logoutRow = find.byKey(const Key('row-logout'));
+      await tester.ensureVisible(logoutRow);
+      await tester.pumpAndSettle();
+      await tester.tap(logoutRow);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('btn-logout-confirm')));
+      await AppHarness.pumpUntilCondition(
+        tester,
+        () => AppHarness.location(router) == RouteNames.login,
+        description: 'logout to land on /login',
+      );
+      await AppHarness.settle(tester);
+      await AppHarness.loginAs(tester, fb, UserRole.client);
+      router.go(RouteNames.masterPublicProfile(fb.masterRowId));
+      await tester.pumpUntilFound(
+        find.byKey(const Key('public-master-profile-about-tab')),
+      );
+      await AppHarness.settle(tester);
+      expect(find.text(_kBio), findsOneWidget, reason: 'the saved bio shows');
+      final Finder photos = find.byWidgetPredicate(
+        (Widget w) =>
+            w.key is ValueKey<String> &&
+            (w.key! as ValueKey<String>).value.startsWith('portfolio-photo-'),
+      );
+      await AppHarness.pumpUntilCondition(
+        tester,
+        () => tester.widgetList(photos).length == 3,
+        description: 'the 3 picked photos on the public rail',
+      );
+    },
+    timeout: const Timeout(Duration(seconds: 150)),
   );
 }

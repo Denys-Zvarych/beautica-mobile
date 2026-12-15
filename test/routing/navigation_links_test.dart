@@ -536,6 +536,12 @@ void main() {
       // Phase 663 — the INDEPENDENT_MASTER setup hub + its registration entry.
       'masterSetup': RouteNames.masterSetup,
       'masterSetupFromRegistration': RouteNames.masterSetupFromRegistration,
+      // Phase 664 — the hub's «Портфоліо» task leaf, and `masterEditPersonal`
+      // opened by the hub as the «Фото профілю» / «Про себе» task.
+      'masterSetupPortfolio': RouteNames.masterSetupPortfolio,
+      'masterEditPersonalFromSetup()': RouteNames.masterEditPersonalFromSetup(
+        RouteNames.setupSectionPhoto,
+      ),
       'masterBookings': RouteNames.masterBookings,
       'masterBookingNew': RouteNames.masterBookingNew,
       'masterBookingNewServices': RouteNames.masterBookingNewServices,
@@ -651,6 +657,11 @@ void main() {
       'setupFromParam',
       'setupFromValue',
       'fromSetup',
+      // Phase 664 — the `section` query key + its two values on
+      // `masterEditPersonalFromSetup` (covered in `allRoutes`).
+      'setupSectionParam',
+      'setupSectionPhoto',
+      'setupSectionAbout',
     };
 
     test('NL-R01: every RouteNames constant resolves to a registered GoRoute '

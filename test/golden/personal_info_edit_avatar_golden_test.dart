@@ -24,6 +24,9 @@ import 'package:beautica_mobile/features/master/data/master_repository.dart';
 import 'package:beautica_mobile/features/master/domain/master.dart';
 import 'package:beautica_mobile/features/master/presentation/master_profile_notifier.dart';
 import 'package:beautica_mobile/features/master/presentation/personal_info_edit_screen.dart';
+import 'package:beautica_mobile/features/master/presentation/setup/widgets/setup_task_intro.dart';
+import 'package:beautica_mobile/l10n/app_localizations.dart';
+import 'package:flutter/widgets.dart' show Builder, BuildContext, Widget;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
@@ -100,4 +103,51 @@ void main() {
     ),
     builder: () => const PersonalInfoEditScreen(),
   );
+
+  // Phase 664 (D1, R1) — the setup-hub sections. Compared with the approved
+  // preview `?s=7` (photo: avatar editor + «Змінити ім'я» collapsed) and `?s=8`
+  // (about: title + bio only). The `all` baselines above must not move.
+  goldenTest(
+    'master personal info — setup photo section (name collapsed)',
+    fileName: 'personal_info_edit_setup_photo_360_1x',
+    constraints: BoxConstraints.tight(const Size(360, kGoldenHeight)),
+    pumpWidget: _pump(const AvatarUploadState.idle()),
+    builder: () => Builder(
+      builder: (BuildContext context) => _section(
+        context,
+        PersonalInfoSection.photo,
+        (AppLocalizations l) => SetupTaskIntro(
+          title: l.setupHubPhotoIntroTitle,
+          lead: l.setupHubPhotoIntroLead,
+        ),
+      ),
+    ),
+  );
+
+  goldenTest(
+    'master personal info — setup about section (title + bio)',
+    fileName: 'personal_info_edit_setup_about_360_1x',
+    constraints: BoxConstraints.tight(const Size(360, kGoldenHeight)),
+    pumpWidget: _pump(const AvatarUploadState.idle()),
+    builder: () => Builder(
+      builder: (BuildContext context) => _section(
+        context,
+        PersonalInfoSection.about,
+        (AppLocalizations l) => SetupTaskIntro(
+          title: l.setupHubAboutIntroTitle,
+          lead: l.setupHubAboutIntroLead,
+        ),
+      ),
+    ),
+  );
 }
+
+Widget _section(
+  BuildContext context,
+  PersonalInfoSection section,
+  SetupTaskIntro Function(AppLocalizations) intro,
+) => PersonalInfoEditScreen(
+  fromSetup: true,
+  section: section,
+  intro: intro(AppLocalizations.of(context)),
+);

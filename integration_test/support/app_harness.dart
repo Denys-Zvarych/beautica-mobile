@@ -439,6 +439,34 @@ abstract final class AppHarness {
     await tester.pump();
   }
 
+  /// [pumpUntilCondition] for work that does real file I/O / image decoding
+  /// (pick -> re-encode -> multipart). On the host fake-clock binding such
+  /// work only advances in real time, so first let real time pass with
+  /// `runAsync` between frames (a no-op wrapper on the live emulator binding),
+  /// then finish with [pumpUntilCondition] (same [timeout]/[step] contract).
+  static Future<void> pumpUntilRealAsync(
+    WidgetTester tester,
+    bool Function() condition, {
+    required String description,
+    Duration timeout = const Duration(seconds: 10),
+    Duration step = const Duration(milliseconds: 100),
+  }) async {
+    for (int i = 0; i < 200 && !condition(); i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      // fixed-wait-ok: the work is real async (runAsync); one frame step per poll
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    await pumpUntilCondition(
+      tester,
+      condition,
+      description: description,
+      timeout: timeout,
+      step: step,
+    );
+  }
+
   /// Phase 472 — pumps until the add-services «+ додати ще» reveal has
   /// settled: the new [card] is laid out, its scrollable is no longer
   /// scrolling, the card sits fully inside that scrollable's viewport, and
