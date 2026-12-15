@@ -16,7 +16,7 @@ bad() { FAIL=$((FAIL + 1)); echo "FAIL $1"; }
 [ -f "$WF" ] || { echo "FAIL: $WF missing"; exit 1; }
 
 CODE="$(grep -Ev '^[[:space:]]*#' "$WF")"
-code_has() { printf '%s\n' "$CODE" | grep -Fqx -- "$1"; }
+code_has() { grep -Fqx -- "$1" <<< "$CODE"; }
 # Lines of one job: from "  <job>:" up to the next top-level job (or EOF).
 job_block() { printf '%s\n' "$CODE" | awk -v j="  $1:" '
   $0 == j { on = 1; next }
@@ -25,8 +25,8 @@ job_block() { printf '%s\n' "$CODE" | awk -v j="  $1:" '
 
 BUILD="$(job_block ios-build)"
 SMOKE="$(job_block ios-sim-smoke)"
-build_has() { printf '%s\n' "$BUILD" | grep -Fqx -- "$1"; }
-smoke_has() { printf '%s\n' "$SMOKE" | grep -Fqx -- "$1"; }
+build_has() { grep -Fqx -- "$1" <<< "$BUILD"; }
+smoke_has() { grep -Fqx -- "$1" <<< "$SMOKE"; }
 [ -n "$BUILD" ] && ok "ios-build job found" || bad "ios-build job missing"
 [ -n "$SMOKE" ] && ok "ios-sim-smoke job found" || bad "ios-sim-smoke job missing"
 
@@ -40,11 +40,11 @@ code_has '  schedule:' && ok "schedule trigger" || bad "schedule trigger missing
 code_has "    - cron: '40 2 * * *'" && ok "nightly cron 02:40 UTC" || bad "nightly cron '40 2 * * *' missing or altered"
 code_has '  pull_request:' && ok "pull_request trigger" || bad "pull_request trigger missing"
 code_has '    branches: [dev, main]' && ok "pull_request branches [dev, main]" || bad "pull_request branches [dev, main] missing"
-printf '%s\n' "$CODE" | grep -Eq '^[[:space:]]*(push|pull_request_target):' && bad "push / pull_request_target trigger present (never allowed)" || ok "no push / pull_request_target trigger"
+grep -Eq '^[[:space:]]*(push|pull_request_target):' <<< "$CODE" && bad "push / pull_request_target trigger present (never allowed)" || ok "no push / pull_request_target trigger"
 PATHS="$(printf '%s\n' "$CODE" | sed -n '/^  pull_request:/,/^permissions:/p' | sed -n "s/^[[:space:]]*- '\(.*\)'[[:space:]]*$/\1/p")"
 for p in 'ios/**' 'pubspec.yaml' 'pubspec.lock' 'lib/core/push/**' 'lib/core/app_version/**' 'config/env/**' 'scripts/ios/**' \
          '.github/workflows/ios-build.yml'; do
-  printf '%s\n' "$PATHS" | grep -Fqx -- "$p" && ok "pull_request.paths has $p" || bad "pull_request.paths is missing $p"
+  grep -Fqx -- "$p" <<< "$PATHS" && ok "pull_request.paths has $p" || bad "pull_request.paths is missing $p"
 done
 
 # Flavor matrix (phase 630 D8). Both legs stay on PRs until the 628 M4 follow-up changes this deliberately.
@@ -69,6 +69,14 @@ smoke_has "    if: needs.changes.outputs.run == 'true' && github.event_name != '
   && ok "ios-sim-smoke if: excludes pull_request" || bad "ios-sim-smoke if: no longer excludes pull_request"
 [ "$(printf '%s\n' "$SMOKE" | grep -c '^    if:')" = 1 ] && ok "ios-sim-smoke has exactly one job-level if:" || bad "ios-sim-smoke job-level if: count is not 1"
 smoke_has '    needs: changes' && ok "ios-sim-smoke needs: changes (cost guard)" || bad "ios-sim-smoke lost needs: changes"
+
+# Regression (SIGPIPE): a `grep -q` existence check must not false-fail under pipefail when the match is on
+# line 1 of a large variable (the producer would get SIGPIPE; old `printf | grep -q` form). Loop: the race is timing-dependent.
+BIG="needle"; _chunk=$(printf 'x%.0s' $(seq 1 1000)); _i=0
+while [ "$_i" -lt 200 ]; do BIG="$BIG"$'\n'"$_chunk"; _i=$((_i + 1)); done
+_miss=0; _i=0
+while [ "$_i" -lt 50 ]; do grep -Fqx -- "needle" <<< "$BIG" || _miss=$((_miss + 1)); _i=$((_i + 1)); done
+[ "$_miss" = 0 ] && ok "grep -q here-string survives 200 KB input with line-1 match (50 runs)" || bad "grep -q here-string false-failed $_miss/50 times on large input"
 
 echo "ios_build_workflow_test: $PASS ok, $FAIL failed"
 [ "$FAIL" = 0 ]

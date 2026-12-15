@@ -64,7 +64,7 @@ scan() {
   if [ -n "$with_app_id" ]; then
     local g
     while IFS= read -r g; do
-      if printf '%s\n' "$allowed_fixtures" | grep -qxF -e "$g"; then
+      if grep -qxF -e "$g" <<< "$allowed_fixtures"; then
         continue
       fi
       if [ "$g" = "$ci_workflow" ] && only_dummy_api_keys "$g"; then

@@ -58,7 +58,7 @@ run() {
 run "hang ok"
 check "a: hang then pass -> exit 0" "$([ "$rc" -eq 0 ]; echo $?)"
 check "a: 2 attempts" "$([ "$attempts" -eq 2 ]; echo $?)"
-check "a: warning emitted" "$(echo "$out" | grep -qF '::warning::VM-service discovery hang (flutter/flutter#181771), retrying (attempt 2)'; echo $?)"
+check "a: warning emitted" "$(grep -qF '::warning::VM-service discovery hang (flutter/flutter#181771), retrying (attempt 2)' <<< "$out"; echo $?)"
 check "a: simctl terminate called once" "$([ "$simctl_calls" -eq 1 ]; echo $?)"
 check "a: watchdog_fired=true written to GITHUB_OUTPUT" "$(grep -qx 'watchdog_fired=true' "$TMP/gh_output"; echo $?)"
 check "a: per-attempt logs kept" "$([ -f "$TMP/diag/flutter-verbose.1.log" ] && [ -f "$TMP/diag/flutter-verbose.2.log" ]; echo $?)"
@@ -70,14 +70,14 @@ check "b: exit code propagated" "$([ "$rc" -eq 1 ]; echo $?)"
 
 run "hang hang"
 check "c: two hangs -> non-zero" "$([ "$rc" -ne 0 ]; echo $?)"
-check "c: error line" "$(echo "$out" | grep -qF '::error::VM-service discovery hang twice'; echo $?)"
+check "c: error line" "$(grep -qF '::error::VM-service discovery hang twice' <<< "$out"; echo $?)"
 check "c: 2 attempts" "$([ "$attempts" -eq 2 ]; echo $?)"
 
 run "ok ok"
 check "d: clean pass -> exit 0" "$([ "$rc" -eq 0 ]; echo $?)"
 check "d: 1 attempt" "$([ "$attempts" -eq 1 ]; echo $?)"
 check "d: watchdog_fired not written" "$([ ! -s "$TMP/gh_output" ]; echo $?)"
-check "d: no warning" "$(echo "$out" | grep -qF '::warning::'; [ $? -ne 0 ]; echo $?)"
+check "d: no warning" "$(grep -qF '::warning::' <<< "$out"; [ $? -ne 0 ]; echo $?)"
 
 # Log content: attempt 1 keeps the hang evidence, attempt 2 carries the URL line.
 run "hang ok"
@@ -88,7 +88,7 @@ check "a: attempt-2 log has the URL line" "$(grep -qF 'VM Service URL on device'
 # Late URL (arrives after most of the watchdog window) must NOT be killed or retried.
 run "late ok" WATCHDOG_SECONDS=5 LATE_DELAY=3
 check "g: late URL -> rc 0, 1 attempt" "$([ "$rc" -eq 0 ] && [ "$attempts" -eq 1 ]; echo $?)"
-check "g: late URL -> no simctl, no GITHUB_OUTPUT, no warning" "$([ "$simctl_calls" -eq 0 ] && [ ! -s "$TMP/gh_output" ] && ! echo "$out" | grep -qF '::warning::'; echo $?)"
+check "g: late URL -> no simctl, no GITHUB_OUTPUT, no warning" "$([ "$simctl_calls" -eq 0 ] && [ ! -s "$TMP/gh_output" ] && ! grep -qF '::warning::' <<< "$out"; echo $?)"
 run "late ok" WATCHDOG_SECONDS=5 LATE_DELAY=1
 check "g: quick late URL -> rc 0, 1 attempt, no simctl" "$([ "$rc" -eq 0 ] && [ "$attempts" -eq 1 ] && [ "$simctl_calls" -eq 0 ]; echo $?)"
 # Falsification: window shorter than the URL delay => killed and retried (case g can go red).
