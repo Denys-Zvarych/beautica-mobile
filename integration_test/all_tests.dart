@@ -221,6 +221,8 @@ import 'schedule_apply_range_error_flow_test.dart'
     as schedule_apply_range_error;
 import 'schedule_edit_flow_test.dart' as schedule_edit;
 import 'schedule_first_create_flow_test.dart' as schedule_first_create;
+import 'schedule_weekly_quick_fill_flow_test.dart'
+    as schedule_weekly_quick_fill;
 import 'schedule_override_conflict_flow_test.dart'
     as schedule_override_conflict;
 import 'schedule_reset_day_to_template_flow_test.dart'
@@ -263,6 +265,8 @@ import 'client_booking_service_copy_flow_test.dart'
 import 'salon_booking_service_copy_flow_test.dart'
     as salon_booking_service_copy;
 import 'service_copy_row_flow_test.dart' as service_copy_row;
+import 'services_duration_quick_pick_flow_test.dart'
+    as services_duration_quick_pick;
 import 'service_crud_flow_test.dart' as service_crud;
 import 'service_delete_flow_test.dart' as service_delete;
 import 'service_duplicate_flow_test.dart' as service_duplicate;
@@ -803,6 +807,8 @@ void main() {
   group('salon_service_filter_flow', salon_service_filter.main);
   group('schedule_edit_flow', schedule_edit.main);
   group('schedule_first_create_flow', schedule_first_create.main);
+  // SCH-85 (phase 661) — weekly editor quick-fill on a first-create.
+  group('schedule_weekly_quick_fill_flow', schedule_weekly_quick_fill.main);
   // Phase M586 (Step 2.7 Rule 3b) — a rejected weekly-schedule save shows its
   // own copy keyed on the 400 `data.code` (apply sheet + editor Save).
   group('schedule_apply_range_error_flow', schedule_apply_range_error.main);
@@ -927,6 +933,7 @@ void main() {
   // Phase 471 — «+ додати ще» adds a copy row to the same add-services save:
   // free-duration seed, blank-name collision, «Прибрати» drops the copy.
   group('service_copy_row_flow', service_copy_row.main);
+  group('services_duration_quick_pick_flow', services_duration_quick_pick.main);
   group('service_crud_flow', service_crud.main);
   group('service_delete_flow', service_delete.main);
   // Service-create 409 DUPLICATE_SERVICE → inline service-type error, form stays

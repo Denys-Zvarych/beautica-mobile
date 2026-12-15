@@ -24,6 +24,7 @@
 
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
 import 'package:beautica_mobile/core/widgets/neumorphic.dart';
+import 'package:beautica_mobile/features/services/presentation/widgets/duration_quick_picks.dart';
 import 'package:beautica_mobile/features/services/presentation/widgets/pricing_field.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
@@ -921,6 +922,55 @@ void main() {
             'Key(\'service-setup-duration\'); the TextField inside must still '
             'have textAlign: TextAlign.center',
       );
+    });
+  });
+
+  group('phase 662 — showDurationQuickPicks (additive)', () {
+    Future<void> pumpWith(
+      WidgetTester tester, {
+      required bool picks,
+      required bool withDuration,
+    }) async {
+      final c = List.generate(4, (_) => TextEditingController());
+      for (final x in c) {
+        addTearDown(x.dispose);
+      }
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          locale: const Locale('uk'),
+          home: Scaffold(
+            body: PricingField(
+              mode: ServicePriceType.fixed,
+              onModeChanged: (_) {},
+              fixedController: c[0],
+              minController: c[1],
+              maxController: c[2],
+              durationController: withDuration ? c[3] : null,
+              compact: true,
+              showDurationQuickPicks: picks,
+            ),
+          ),
+        ),
+      );
+    }
+
+    testWidgets('default (edit form / legacy callers): no chips', (
+      tester,
+    ) async {
+      await pumpWith(tester, picks: false, withDuration: true);
+      expect(find.byType(DurationQuickPicks), findsNothing);
+    });
+
+    testWidgets('true + duration controller: chips shown', (tester) async {
+      await pumpWith(tester, picks: true, withDuration: true);
+      expect(find.byType(DurationQuickPicks), findsOneWidget);
+    });
+
+    testWidgets('true without a duration controller: no chips', (tester) async {
+      await pumpWith(tester, picks: true, withDuration: false);
+      expect(find.byType(DurationQuickPicks), findsNothing);
     });
   });
 }

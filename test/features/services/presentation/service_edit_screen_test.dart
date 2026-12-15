@@ -30,6 +30,7 @@ import 'package:beautica_mobile/features/services/domain/service_target.dart';
 import 'package:beautica_mobile/features/services/presentation/service_edit_screen.dart';
 import 'package:beautica_mobile/features/services/presentation/service_types_provider.dart';
 import 'package:beautica_mobile/features/services/presentation/services_list_notifier.dart';
+import 'package:beautica_mobile/features/services/presentation/widgets/duration_quick_picks.dart';
 import 'package:beautica_mobile/features/services/presentation/widgets/service_photo_slot.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/shared/feedback/velvet_snack.dart';
@@ -606,6 +607,8 @@ void main() {
       reason: 'anti-vacuity: the loaded form must be on screen',
     );
     expect(find.byType(ServicePhotoSlot), findsNothing);
+    // Phase 662: the edit form never gets the add-services duration chips.
+    expect(find.byType(DurationQuickPicks), findsNothing);
   });
 
   // ── 7. Tapping btn-delete-service opens the dialog ───────────────────────

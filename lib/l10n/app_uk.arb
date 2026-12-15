@@ -2385,9 +2385,9 @@
   "@weeklyEditorNoChangesHint": {
     "description": "Hint shown above the Save button on the weekly-template editor when the draft matches the saved schedule (a clean no-op), explaining why Save is disabled. Covers the all-days-off, no-existing-template case so a day-off selection never looks broken."
   },
-  "weeklyEditorWindowUnsetHint": "Спочатку оберіть період «Графік діє з…»",
-  "@weeklyEditorWindowUnsetHint": {
-    "description": "Hint shown above the Save button on the weekly-template editor for a first-time create when the validity window («Графік діє з…») has not yet been explicitly chosen. Explains why Save is disabled and invites the user to tap the active-window card to pick the effective-from period before the first schedule can be saved."
+  "weeklyEditorQuickFillWeekdays": "Заповнити Пн–Пт 9:00–18:00",
+  "@weeklyEditorQuickFillWeekdays": {
+    "description": "Quiet action on the weekly-template editor, shown only while no template exists and every day is off. Stages Monday to Friday as 09:00-18:00 (no breaks, Saturday and Sunday off); writes nothing."
   },
   "scheduleValidityRangeRequired": "Оберіть період дії графіка",
   "@scheduleValidityRangeRequired": {
@@ -2997,6 +2997,33 @@
   "serviceSetupPriceInvalid": "Перевірте ціну",
   "@serviceSetupPriceInvalid": {
     "description": "Fallback inline price-field error used when the backend's own message is absent, blank, or unreasonably long. Untrusted server strings never reach a UI label unbounded."
+  },
+  "durationQuickPick30": "30 хв",
+  "@durationQuickPick30": {
+    "description": "Phase 662 — add-services duration quick-pick chip label (tap fills the duration field)."
+  },
+  "durationQuickPick45": "45 хв",
+  "@durationQuickPick45": {
+    "description": "Phase 662 — add-services duration quick-pick chip label (tap fills the duration field)."
+  },
+  "durationQuickPick60": "1 год",
+  "@durationQuickPick60": {
+    "description": "Phase 662 — add-services duration quick-pick chip label (tap fills the duration field)."
+  },
+  "durationQuickPick90": "1,5 год",
+  "@durationQuickPick90": {
+    "description": "Phase 662 — add-services duration quick-pick chip label (tap fills the duration field)."
+  },
+  "durationQuickPick120": "2 год",
+  "@durationQuickPick120": {
+    "description": "Phase 662 — add-services duration quick-pick chip label (tap fills the duration field)."
+  },
+  "durationQuickPickSemantics": "Тривалість {label}",
+  "@durationQuickPickSemantics": {
+    "description": "Semantics label of a duration quick-pick chip.",
+    "placeholders": {
+      "label": {"type": "String"}
+    }
   },
   "settingsHubMenuButton": "Налаштування",
   "@settingsHubMenuButton": {

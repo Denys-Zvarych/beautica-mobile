@@ -52,6 +52,7 @@ import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/feedback/show_velvet_snack.dart';
 import 'package:beautica_mobile/shared/time/kyiv_day.dart';
+import 'package:beautica_mobile/shared/widgets/destructive_action.dart';
 import 'package:beautica_mobile/shared/widgets/salon_notice_card.dart';
 import 'package:beautica_mobile/shared/widgets/velvet_top_bar.dart';
 
@@ -71,6 +72,9 @@ import 'widgets/interval_editor.dart';
 /// Number of ISO days in a week.
 const int _kDaysInWeek = 7;
 
+/// Weekdays (Mon..Fri) the quick-fill stages.
+const int _kQuickFillDays = 5;
+
 /// Why the Save button is in its current state — drives both the button's
 /// enabled flag and the inline hint that explains a disabled Save, so a day-off
 /// selection never leaves the user staring at a silently-dead button.
@@ -88,12 +92,6 @@ enum _SaveGate {
   /// per-field inline validation already explains the error in-card; tapping
   /// Save would surface the errors banner).
   hasErrors,
-
-  /// First-time create where the validity window («Графік діє з…») has NOT yet
-  /// been explicitly chosen → Save is disabled and the inline hint routes the
-  /// user to the «Період дії графіка» sheet. Prevents the editor from silently
-  /// persisting a `validFrom = today` the master never picked.
-  windowUnset,
 
   /// A save/delete is in flight → Save shows its loading state.
   saving,
@@ -501,9 +499,9 @@ class _WeeklyTemplateEditorScreenState
     if (!_isDirty) return _SaveGate.noChanges;
     // A dirty draft (days, or for an existing template a staged range) is
     // saveable. The «Період дії графіка» sheet only STAGES the window into
-    // `_draftWindow`; Save is the single commit point. An unchosen first-create
-    // window defaults to open-ended at build time. `_SaveGate.windowUnset` is
-    // retained for the informational hint only and is never returned here.
+    // `_draftWindow`; Save is the single commit point. An unset first-create
+    // window does NOT disable Save: the button stays enabled on a dirty draft
+    // and `_save` refuses the tap with the inline window-required error.
     return _SaveGate.saveable;
   }
 
@@ -569,6 +567,23 @@ class _WeeklyTemplateEditorScreenState
       mode: td?.mode ?? WeekdayMode.interval,
       times: td?.times ?? const <TimeOfDay>[],
     );
+  }
+
+  /// «Заповнити Пн–Пт 9:00–18:00»: stages Mon–Fri as the default day
+  /// (09:00–18:00, interval, no breaks) through the same [_toggleDay] path a
+  /// manual toggle uses, so dirty tracking and validation behave identically.
+  /// Writes nothing and leaves the validity window untouched (SCH-57).
+  void _quickFillWeekdays() {
+    setState(() {
+      for (int i = 0; i < _kQuickFillDays; i++) {
+        // Reset the stash so a day previously edited then switched off does
+        // not leak its old hours into the fill.
+        _stash[i] = DayHours.defaultDay();
+        _modeStash[i] = WeekdayMode.interval;
+        _timesStash[i] = <TimeOfDay>[];
+        _toggleDay(i, true);
+      }
+    });
   }
 
   /// Called by `_DayCard` when the mode toggle is flipped. Updates the
@@ -937,6 +952,7 @@ class _WeeklyTemplateEditorScreenState
       onTimesChanged: _onTimesChanged,
       onSave: _save,
       onTapWindow: _openApplyWindowSheet,
+      onQuickFill: _serverTemplate == null ? _quickFillWeekdays : null,
     );
   }
 
@@ -1023,6 +1039,7 @@ class _LoadedBody extends StatelessWidget {
     required this.onTimesChanged,
     required this.onSave,
     required this.onTapWindow,
+    this.onQuickFill,
   });
 
   /// Filled active-window label style — committed value (Nunito 13/700, text).
@@ -1080,6 +1097,10 @@ class _LoadedBody extends StatelessWidget {
 
   /// Opens the «Період дії графіка» sheet to set the validity window.
   final Future<void> Function() onTapWindow;
+
+  /// Quick-fill Mon–Fri action; `null` hides it (a template already exists).
+  /// When set, it is shown only while every day is off.
+  final VoidCallback? onQuickFill;
 
   /// `IntervalEditorStrings` is invariant for the screen's lifetime — resolve
   /// it once instead of rebuilding it on every `build`.
@@ -1181,6 +1202,24 @@ class _LoadedBody extends StatelessWidget {
                   ),
                 ),
               ],
+              if (onQuickFill != null)
+                ValueListenableBuilder<int>(
+                  valueListenable: openCountListenable,
+                  builder: (BuildContext context, int openCount, _) {
+                    if (openCount != 0) return const SizedBox.shrink();
+                    return Padding(
+                      padding: const EdgeInsets.only(top: VelvetSpacing.sm),
+                      child: Center(
+                        child: QuietAction(
+                          key: const Key('weekly-quick-fill'),
+                          label: l10n.weeklyEditorQuickFillWeekdays,
+                          icon: Icons.auto_fix_high_outlined,
+                          onPressed: onQuickFill!,
+                        ),
+                      ),
+                    );
+                  },
+                ),
               const SizedBox(height: VelvetSpacing.lg),
               for (int i = 0; i < _kDaysInWeek; i++) ...<Widget>[
                 _DayCard(
@@ -1235,23 +1274,6 @@ class _LoadedBody extends StatelessWidget {
                       l10n.weeklyEditorNoChangesHint,
                       style: VelvetText.feedback(BrandColors.muted),
                       textAlign: TextAlign.center,
-                    ),
-                    const SizedBox(height: VelvetSpacing.xs),
-                  ],
-                  // First-time create with working days but no chosen validity
-                  // window: explain why Save is disabled and route the tap to the
-                  // «Період дії графіка» sheet so the dead button becomes an
-                  // actionable affordance.
-                  if (gate == _SaveGate.windowUnset) ...<Widget>[
-                    GestureDetector(
-                      key: const Key('weekly-window-unset-hint'),
-                      onTap: onTapWindow,
-                      behavior: HitTestBehavior.opaque,
-                      child: Text(
-                        l10n.weeklyEditorWindowUnsetHint,
-                        style: VelvetText.feedback(BrandColors.accentDeep),
-                        textAlign: TextAlign.center,
-                      ),
                     ),
                     const SizedBox(height: VelvetSpacing.xs),
                   ],
