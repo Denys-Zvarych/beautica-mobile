@@ -99,6 +99,7 @@ import '../features/master/domain/master.dart';
 import '../features/master/presentation/contacts_edit_screen.dart';
 import '../features/master/presentation/location_edit_screen.dart';
 import '../features/master/presentation/master_profile_screen.dart';
+import '../features/master/presentation/setup/portfolio_task_screen.dart';
 import '../features/master/presentation/setup/setup_hub_screen.dart';
 import '../features/master/presentation/setup/widgets/setup_task_intro.dart';
 import '../features/master/presentation/personal_info_edit_screen.dart';
@@ -2331,6 +2332,13 @@ GoRouter appRouter(Ref ref) {
               RouteNames.setupEntryRegistration,
         ),
       ),
+      // Phase 664 — the hub's «Портфоліо» task. A literal path (no dynamic
+      // `/master/setup/:x` sibling exists); the `/master/` prefix fence admits
+      // INDEPENDENT_MASTER only.
+      GoRoute(
+        path: RouteNames.masterSetupPortfolio,
+        builder: (context, state) => const PortfolioTaskScreen(),
+      ),
       // M509 — the independent master's «Клієнти» (tab 3 of the master bar):
       // `GET /masters/me/clients`. A flat tab root like its siblings
       // (`VelvetBottomNavBar` navigates by `context.go`); the `/master/*`
@@ -2931,7 +2939,35 @@ GoRouter appRouter(Ref ref) {
       ),
       GoRoute(
         path: RouteNames.masterEditPersonal,
-        builder: (context, state) => const PersonalInfoEditScreen(),
+        builder: (context, state) {
+          // Phase 664 — `?from=setup&section=photo|about`: a setup-hub task.
+          // Anything else renders today's full form.
+          final bool fromSetup = RouteNames.isFromSetup(state.uri);
+          final PersonalInfoSection section = fromSetup
+              ? switch (state.uri.queryParameters[RouteNames
+                    .setupSectionParam]) {
+                  RouteNames.setupSectionPhoto => PersonalInfoSection.photo,
+                  RouteNames.setupSectionAbout => PersonalInfoSection.about,
+                  _ => PersonalInfoSection.all,
+                }
+              : PersonalInfoSection.all;
+          final AppLocalizations l10n = AppLocalizations.of(context);
+          return PersonalInfoEditScreen(
+            fromSetup: fromSetup,
+            section: section,
+            intro: switch (section) {
+              PersonalInfoSection.photo => SetupTaskIntro(
+                title: l10n.setupHubPhotoIntroTitle,
+                lead: l10n.setupHubPhotoIntroLead,
+              ),
+              PersonalInfoSection.about => SetupTaskIntro(
+                title: l10n.setupHubAboutIntroTitle,
+                lead: l10n.setupHubAboutIntroLead,
+              ),
+              PersonalInfoSection.all => null,
+            },
+          );
+        },
       ),
       GoRoute(
         path: RouteNames.masterEditContacts,

@@ -8300,5 +8300,37 @@
   "setupHubServicesIntroLead": "Start with 1–3 services. You can add the rest any time in «Services».",
   "@setupHubServicesIntroLead": {
     "description": "Lead under the service-setup headline when opened from the hub."
+  },
+  "personalInfoChangeName": "Change name",
+  "@personalInfoChangeName": {
+    "description": "«Змінити ім’я» — quiet action on the setup-hub photo task that expands the first/last name fields."
+  },
+  "setupHubPhotoIntroTitle": "How clients will see you",
+  "@setupHubPhotoIntroTitle": {
+    "description": "Headline of the personal-info screen when opened from the hub as the photo task."
+  },
+  "setupHubPhotoIntroLead": "A clear photo of your face builds more trust.",
+  "@setupHubPhotoIntroLead": {
+    "description": "Lead under the hub photo-task headline."
+  },
+  "setupHubAboutIntroTitle": "Tell us about yourself",
+  "@setupHubAboutIntroTitle": {
+    "description": "Headline of the personal-info screen when opened from the hub as the about task."
+  },
+  "setupHubAboutIntroLead": "A few sentences about your experience and specialty.",
+  "@setupHubAboutIntroLead": {
+    "description": "Lead under the hub about-task headline."
+  },
+  "setupHubPortfolioIntroTitle": "Show your work",
+  "@setupHubPortfolioIntroTitle": {
+    "description": "Headline of the hub portfolio task screen."
+  },
+  "setupHubPortfolioIntroLead": "A few photos of your work help clients choose you. You can add them later.",
+  "@setupHubPortfolioIntroLead": {
+    "description": "Lead under the hub portfolio-task headline."
+  },
+  "setupHubPortfolioEmptyHint": "You can pick several photos at once",
+  "@setupHubPortfolioEmptyHint": {
+    "description": "Second line of the hub portfolio-task empty state (under «Додайте перші фото робіт»)."
   }
 }

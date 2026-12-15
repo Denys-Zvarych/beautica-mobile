@@ -50,6 +50,14 @@
 //
 // Design source: `docs/signup-designs/ProfileSettingsHub/lib/screens/
 // personal_info_edit_screen.dart` — ported with the real notifier + repository.
+//
+// Phase 664 — setup-hub tasks «Фото профілю» / «Про себе» REUSE this screen
+// through three additive params ([intro], [section], [fromSetup]); the
+// defaults render and behave exactly as before. `photo`: the avatar editor on
+// top, the name behind «Змінити ім'я»; `about`: only the title + bio fields.
+// A save with `fromSetup` pops `true` back to the hub (663 D4); a save with
+// nothing changed pops `true` without a PATCH (the avatar commits on pick,
+// MED-01..03).
 
 import 'dart:developer';
 
@@ -77,12 +85,26 @@ import 'package:beautica_mobile/routing/role_home.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/feedback/show_velvet_snack.dart';
 import 'package:beautica_mobile/shared/validators/name_validator.dart';
+import 'package:beautica_mobile/shared/widgets/destructive_action.dart';
 import 'package:beautica_mobile/shared/widgets/error_state.dart';
 
 import 'master_profile_notifier.dart';
 import 'master_role_routes.dart';
 import 'widgets/master_own_avatar.dart';
+import 'setup/widgets/setup_task_intro.dart';
 import 'widgets/section_scaffold.dart';
+
+/// Which part of the personal info a [PersonalInfoEditScreen] shows (664).
+enum PersonalInfoSection {
+  /// Today's full form: avatar, both names, title and bio.
+  all,
+
+  /// Setup-hub «Фото профілю»: avatar + the name behind «Змінити ім'я».
+  photo,
+
+  /// Setup-hub «Про себе»: professional title + bio only.
+  about,
+}
 
 /// Personal-info edit page (firstName + lastName + professionalTitle + bio).
 ///
@@ -94,7 +116,21 @@ class PersonalInfoEditScreen extends ConsumerStatefulWidget {
     super.key,
     this.doneRoute,
     this.backFallbackRoute,
+    this.intro,
+    this.section = PersonalInfoSection.all,
+    this.fromSetup = false,
   });
+
+  /// Phase 664 — headline + lead under the top bar (setup-hub tasks). `null`
+  /// renders nothing.
+  final SetupTaskIntro? intro;
+
+  /// Which fields to show; [PersonalInfoSection.all] is today's screen.
+  final PersonalInfoSection section;
+
+  /// Opened by the setup hub (`?from=setup`): a save (or a save with nothing
+  /// to save, for a non-`all` [section]) pops `true` back to the hub.
+  final bool fromSetup;
 
   /// Route to `go` to after a successful save. `null` →
   /// `masterHomeRouteFor(type)`.
@@ -129,6 +165,9 @@ class _PersonalInfoEditScreenState extends ConsumerState<PersonalInfoEditScreen>
 
   Map<String, String> _fieldErrors = const <String, String>{};
   bool _saving = false;
+
+  /// `photo` section: the name fields are expanded («Змінити ім'я» tapped).
+  bool _editName = false;
 
   String? _errFirstName;
   String? _errLastName;
@@ -348,6 +387,20 @@ class _PersonalInfoEditScreenState extends ConsumerState<PersonalInfoEditScreen>
       _errBio = null;
     });
 
+    // `photo`: the name fields are not in the tree while collapsed, so the form
+    // cannot validate them — expand them instead of saving an invalid name.
+    if (widget.section == PersonalInfoSection.photo &&
+        !_editName &&
+        (_validateFirstName(_firstName.text) != null ||
+            _validateLastName(_lastName.text) != null)) {
+      setState(() => _editName = true);
+      showErrorSnack(
+        context,
+        AppLocalizations.of(context).editValidationSummary,
+      );
+      return;
+    }
+
     if (!_validateAndUpdateErrors()) {
       if (mounted) {
         showErrorSnack(
@@ -355,6 +408,13 @@ class _PersonalInfoEditScreenState extends ConsumerState<PersonalInfoEditScreen>
           AppLocalizations.of(context).editValidationSummary,
         );
       }
+      return;
+    }
+
+    // A setup-hub task with nothing changed (the avatar already committed on
+    // pick, MED-01..03): no PATCH, just back to the hub.
+    if (widget.section != PersonalInfoSection.all && !_isDirty) {
+      _leaveAfterSave(cached);
       return;
     }
 
@@ -388,7 +448,7 @@ class _PersonalInfoEditScreenState extends ConsumerState<PersonalInfoEditScreen>
       ref.invalidate(masterProfileProvider);
       if (identityChanged) invalidateOwnIdentity(ref);
       showSuccessSnack(context, AppLocalizations.of(context).savedSnackbar);
-      context.go(widget.doneRoute ?? masterHomeRouteFor(cached.type));
+      _leaveAfterSave(cached);
     } on ValidationFailure catch (f) {
       if (!mounted) return;
       setState(() {
@@ -423,6 +483,16 @@ class _PersonalInfoEditScreenState extends ConsumerState<PersonalInfoEditScreen>
     } finally {
       if (mounted && _saving) setState(() => _saving = false);
     }
+  }
+
+  /// Post-save destination: back to the setup hub (`pop(true)`, 663 D4) or the
+  /// screen's usual `go`.
+  void _leaveAfterSave(Master cached) {
+    if (widget.fromSetup && context.canPop()) {
+      context.pop(true);
+      return;
+    }
+    context.go(widget.doneRoute ?? masterHomeRouteFor(cached.type));
   }
 
   String _buildInitials() {
@@ -496,10 +566,21 @@ class _PersonalInfoEditScreenState extends ConsumerState<PersonalInfoEditScreen>
       );
     }
 
+    final PersonalInfoSection section = widget.section;
+    final String title = switch (section) {
+      PersonalInfoSection.all => l10n.personalInfoTitle,
+      PersonalInfoSection.photo => l10n.setupHubTaskPhotoTitle,
+      PersonalInfoSection.about => l10n.setupHubTaskAboutTitle,
+    };
+    // `all`: Save needs a change (today). A setup-hub task is always savable —
+    // an unchanged save just returns to the hub (D2).
+    final bool alwaysSavable = section != PersonalInfoSection.all;
+
     return SectionScaffold(
-      title: l10n.personalInfoTitle,
+      title: title,
       backKey: const Key('btn-back-personal'),
       backSemanticLabel: l10n.masterCancelButton,
+      intro: widget.intro,
       onBack: () {
         if (context.canPop()) {
           context.pop();
@@ -519,7 +600,9 @@ class _PersonalInfoEditScreenState extends ConsumerState<PersonalInfoEditScreen>
             icon: Icons.check_rounded,
             loading: _saving,
             onPressed: null,
-            onPressedAsync: (!_saving && dirty) ? () => _save(cached) : null,
+            onPressedAsync: (!_saving && (dirty || alwaysSavable))
+                ? () => _save(cached)
+                : null,
           ),
         ),
       ),
@@ -527,155 +610,215 @@ class _PersonalInfoEditScreenState extends ConsumerState<PersonalInfoEditScreen>
         key: _formKey,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            _reveal(
-              _anim0,
-              Column(
-                children: <Widget>[
-                  Center(
-                    // PERF (P2): only the avatar initials need to follow the
-                    // name keystrokes, so listen to just the two name
-                    // controllers here instead of rebuilding the whole form.
-                    child: ListenableBuilder(
-                      listenable: Listenable.merge(<Listenable>[
-                        _firstName,
-                        _lastName,
-                      ]),
-                      builder: (context, _) => buildAvatarEditor(
-                        initials: _buildInitials,
-                        watchImageUrl: watchMasterAvatarUrl,
-                      ),
+          children: switch (section) {
+            PersonalInfoSection.all => <Widget>[
+              _reveal(
+                _anim0,
+                Column(
+                  children: <Widget>[
+                    Center(child: _avatarEditor()),
+                    const SizedBox(height: VelvetSpacing.sm),
+                    Text(
+                      l10n.changePhotoCaption,
+                      style: _changePhotoStyle,
+                      textAlign: TextAlign.center,
                     ),
-                  ),
-                  const SizedBox(height: VelvetSpacing.sm),
-                  Text(
-                    l10n.changePhotoCaption,
-                    style: _changePhotoStyle,
-                    textAlign: TextAlign.center,
-                  ),
-                  const SizedBox(height: VelvetSpacing.sm),
-                  Divider(
-                    thickness: 0.6,
-                    color: BrandColors.accent.withValues(alpha: 0.25),
-                  ),
-                  const SizedBox(height: VelvetSpacing.md),
-                ],
+                    const SizedBox(height: VelvetSpacing.sm),
+                    Divider(
+                      thickness: 0.6,
+                      color: BrandColors.accent.withValues(alpha: 0.25),
+                    ),
+                    const SizedBox(height: VelvetSpacing.md),
+                  ],
+                ),
               ),
-            ),
-            _reveal(
-              _anim1,
-              FormField<String>(
-                key: const Key('field-firstName'),
-                initialValue: _firstName.text,
-                validator: (_) => _validateFirstName(_firstName.text),
-                builder: (FormFieldState<String> field) {
-                  return VelvetField(
-                    label: l10n.firstNameLabel,
-                    controller: _firstName,
-                    enabled: !_saving,
-                    hint: l10n.registerFirstNamePlaceholder,
-                    errorText: _errFirstName,
-                    onChanged: (v) {
-                      _clearServerError('firstName');
-                      field.didChange(v);
-                      final next = _validateFirstName(_firstName.text);
-                      if (next != _errFirstName) {
-                        setState(() => _errFirstName = next);
-                      }
-                    },
-                  );
-                },
-              ),
-            ),
-            const SizedBox(height: VelvetSpacing.lg),
-            _reveal(
-              _anim2,
-              FormField<String>(
-                key: const Key('field-lastName'),
-                initialValue: _lastName.text,
-                validator: (_) => _validateLastName(_lastName.text),
-                builder: (FormFieldState<String> field) {
-                  return VelvetField(
-                    label: l10n.lastNameLabel,
-                    controller: _lastName,
-                    enabled: !_saving,
-                    hint: l10n.registerLastNamePlaceholder,
-                    errorText: _errLastName,
-                    onChanged: (v) {
-                      _clearServerError('lastName');
-                      field.didChange(v);
-                      final next = _validateLastName(_lastName.text);
-                      if (next != _errLastName) {
-                        setState(() => _errLastName = next);
-                      }
-                    },
-                  );
-                },
-              ),
-            ),
-            const SizedBox(height: VelvetSpacing.lg),
-            _reveal(
-              _anim3,
-              FormField<String>(
-                key: const Key('field-professionalTitle'),
-                initialValue: _professionalTitle.text,
-                validator: (_) =>
-                    _validateProfessionalTitle(_professionalTitle.text),
-                builder: (FormFieldState<String> field) {
-                  return VelvetField(
-                    label: l10n.professionalTitleLabel,
-                    controller: _professionalTitle,
-                    enabled: !_saving,
-                    hint: l10n.professionalTitleHint,
-                    maxLength: 100,
-                    showCounter: true,
-                    errorText: _errProfessionalTitle,
-                    onChanged: (v) {
-                      _clearServerError('professionalTitle');
-                      field.didChange(v);
-                      final next = _validateProfessionalTitle(
-                        _professionalTitle.text,
-                      );
-                      if (next != _errProfessionalTitle) {
-                        setState(() => _errProfessionalTitle = next);
-                      }
-                    },
-                  );
-                },
-              ),
-            ),
-            const SizedBox(height: VelvetSpacing.lg),
-            _reveal(
-              _anim4,
-              FormField<String>(
-                key: const Key('field-bio'),
-                initialValue: _bio.text,
-                validator: (_) => _validateBio(_bio.text),
-                builder: (FormFieldState<String> field) {
-                  return VelvetField(
-                    label: l10n.bioLabel,
-                    controller: _bio,
-                    enabled: !_saving,
-                    hint: l10n.masterEditBioHint,
-                    maxLines: 5,
-                    maxLength: _bioMax,
-                    showCounter: true,
-                    errorText: _errBio,
-                    onChanged: (v) {
-                      _clearServerError('bio');
-                      field.didChange(v);
-                      final next = _validateBio(_bio.text);
-                      if (next != _errBio) {
-                        setState(() => _errBio = next);
-                      }
-                    },
-                  );
-                },
-              ),
-            ),
-          ],
+              _reveal(_anim1, _firstNameField(l10n)),
+              const SizedBox(height: VelvetSpacing.lg),
+              _reveal(_anim2, _lastNameField(l10n)),
+              const SizedBox(height: VelvetSpacing.lg),
+              _reveal(_anim3, _titleField(l10n)),
+              const SizedBox(height: VelvetSpacing.lg),
+              _reveal(_anim4, _bioField(l10n)),
+            ],
+            PersonalInfoSection.photo => <Widget>[
+              _reveal(_anim0, _photoBlock(l10n)),
+            ],
+            PersonalInfoSection.about => <Widget>[
+              _reveal(_anim3, _titleField(l10n, optional: true)),
+              const SizedBox(height: VelvetSpacing.lg),
+              _reveal(_anim4, _bioField(l10n, optional: true)),
+            ],
+          },
         ),
       ),
+    );
+  }
+
+  /// PERF (P2): only the avatar initials need to follow the name keystrokes,
+  /// so listen to just the two name controllers here instead of rebuilding
+  /// the whole form.
+  Widget _avatarEditor() => ListenableBuilder(
+    listenable: Listenable.merge(<Listenable>[_firstName, _lastName]),
+    builder: (context, _) => buildAvatarEditor(
+      initials: _buildInitials,
+      watchImageUrl: watchMasterAvatarUrl,
+    ),
+  );
+
+  /// Setup-hub «Фото профілю»: avatar, the current name, and the name fields
+  /// behind «Змінити ім'я» (design `profile_step_screen.dart`).
+  Widget _photoBlock(AppLocalizations l10n) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Center(child: _avatarEditor()),
+        const SizedBox(height: VelvetSpacing.md),
+        Center(
+          child: ListenableBuilder(
+            listenable: Listenable.merge(<Listenable>[_firstName, _lastName]),
+            builder: (context, _) => Text(
+              '${_firstName.text} ${_lastName.text}'.trim(),
+              key: const Key('personal-name-display'),
+              style: VelvetText.displayName(),
+              textAlign: TextAlign.center,
+            ),
+          ),
+        ),
+        if (!_editName)
+          Center(
+            child: QuietAction(
+              key: const Key('btn-change-name'),
+              label: l10n.personalInfoChangeName,
+              icon: Icons.edit_outlined,
+              onPressed: () => setState(() => _editName = true),
+            ),
+          ),
+        AnimatedSize(
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
+          alignment: Alignment.topCenter,
+          child: _editName
+              ? Padding(
+                  padding: const EdgeInsets.only(top: VelvetSpacing.md),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: <Widget>[
+                      _firstNameField(l10n),
+                      const SizedBox(height: VelvetSpacing.md),
+                      _lastNameField(l10n),
+                    ],
+                  ),
+                )
+              : const SizedBox(width: double.infinity),
+        ),
+      ],
+    );
+  }
+
+  Widget _firstNameField(AppLocalizations l10n) {
+    return FormField<String>(
+      key: const Key('field-firstName'),
+      initialValue: _firstName.text,
+      validator: (_) => _validateFirstName(_firstName.text),
+      builder: (FormFieldState<String> field) {
+        return VelvetField(
+          label: l10n.firstNameLabel,
+          controller: _firstName,
+          enabled: !_saving,
+          hint: l10n.registerFirstNamePlaceholder,
+          errorText: _errFirstName,
+          onChanged: (v) {
+            _clearServerError('firstName');
+            field.didChange(v);
+            final next = _validateFirstName(_firstName.text);
+            if (next != _errFirstName) {
+              setState(() => _errFirstName = next);
+            }
+          },
+        );
+      },
+    );
+  }
+
+  Widget _lastNameField(AppLocalizations l10n) {
+    return FormField<String>(
+      key: const Key('field-lastName'),
+      initialValue: _lastName.text,
+      validator: (_) => _validateLastName(_lastName.text),
+      builder: (FormFieldState<String> field) {
+        return VelvetField(
+          label: l10n.lastNameLabel,
+          controller: _lastName,
+          enabled: !_saving,
+          hint: l10n.registerLastNamePlaceholder,
+          errorText: _errLastName,
+          onChanged: (v) {
+            _clearServerError('lastName');
+            field.didChange(v);
+            final next = _validateLastName(_lastName.text);
+            if (next != _errLastName) {
+              setState(() => _errLastName = next);
+            }
+          },
+        );
+      },
+    );
+  }
+
+  Widget _titleField(AppLocalizations l10n, {bool optional = false}) {
+    return FormField<String>(
+      key: const Key('field-professionalTitle'),
+      initialValue: _professionalTitle.text,
+      validator: (_) => _validateProfessionalTitle(_professionalTitle.text),
+      builder: (FormFieldState<String> field) {
+        return VelvetField(
+          label: l10n.professionalTitleLabel,
+          controller: _professionalTitle,
+          enabled: !_saving,
+          hint: l10n.professionalTitleHint,
+          maxLength: 100,
+          showCounter: true,
+          optional: optional,
+          errorText: _errProfessionalTitle,
+          onChanged: (v) {
+            _clearServerError('professionalTitle');
+            field.didChange(v);
+            final next = _validateProfessionalTitle(_professionalTitle.text);
+            if (next != _errProfessionalTitle) {
+              setState(() => _errProfessionalTitle = next);
+            }
+          },
+        );
+      },
+    );
+  }
+
+  Widget _bioField(AppLocalizations l10n, {bool optional = false}) {
+    return FormField<String>(
+      key: const Key('field-bio'),
+      initialValue: _bio.text,
+      validator: (_) => _validateBio(_bio.text),
+      builder: (FormFieldState<String> field) {
+        return VelvetField(
+          label: l10n.bioLabel,
+          controller: _bio,
+          enabled: !_saving,
+          hint: l10n.masterEditBioHint,
+          maxLines: 5,
+          maxLength: _bioMax,
+          showCounter: true,
+          optional: optional,
+          errorText: _errBio,
+          onChanged: (v) {
+            _clearServerError('bio');
+            field.didChange(v);
+            final next = _validateBio(_bio.text);
+            if (next != _errBio) {
+              setState(() => _errBio = next);
+            }
+          },
+        );
+      },
     );
   }
 }

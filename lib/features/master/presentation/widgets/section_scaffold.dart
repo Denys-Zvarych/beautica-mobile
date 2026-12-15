@@ -39,6 +39,7 @@ class SectionScaffold extends StatelessWidget {
     this.backIcon = Icons.arrow_back_ios_new_rounded,
     required this.backSemanticLabel,
     this.backKey,
+    this.intro,
   }) : assert(
          (body == null) != (slivers == null),
          'SectionScaffold takes exactly one of `body` (a box child, scrolled '
@@ -90,6 +91,11 @@ class SectionScaffold extends StatelessWidget {
 
   /// Optional key for the leading icon button (used by widget tests).
   final Key? backKey;
+
+  /// Phase 664 — headline + lead block (`SetupTaskIntro`) pinned between the
+  /// top bar and the scrolling body when the setup hub opened this page.
+  /// `null` (every pre-existing caller) renders nothing: byte-identical.
+  final Widget? intro;
 
   // Hoisted styles / geometry — never recompute in build.
   static final TextStyle _titleStyle = VelvetText.subheading();
@@ -157,6 +163,7 @@ class SectionScaffold extends StatelessWidget {
                 ),
               ),
             ),
+            ?intro,
             Expanded(
               child: slivers == null
                   ? SingleChildScrollView(

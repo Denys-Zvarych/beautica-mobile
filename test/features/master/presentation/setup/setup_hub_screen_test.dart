@@ -131,6 +131,8 @@ void main() {
         ),
         stub(RouteNames.scheduleWeeklyEditor),
         stub(RouteNames.serviceSetup),
+        stub(RouteNames.masterEditPersonal),
+        stub(RouteNames.masterSetupPortfolio),
         stub(RouteNames.masterSchedule),
         stub(RouteNames.masterProfile),
       ],
@@ -416,15 +418,26 @@ void main() {
       expect(visited.last, '${RouteNames.serviceSetup}?from=setup');
     });
 
-    testWidgets('optional cards are inert until phase 664', (tester) async {
+    testWidgets('optional cards open their task routes (phase 664)', (
+      tester,
+    ) async {
       await pump(tester);
-      for (final String t in <String>['photo', 'about', 'portfolio']) {
-        await tester.ensureVisible(find.byKey(Key('hub-task-$t')));
-        await tester.tap(find.byKey(Key('hub-task-$t')));
+      final Map<String, String> expected = <String, String>{
+        'photo': '${RouteNames.masterEditPersonal}?from=setup&section=photo',
+        'about': '${RouteNames.masterEditPersonal}?from=setup&section=about',
+        'portfolio': RouteNames.masterSetupPortfolio,
+      };
+      for (final MapEntry<String, String> e in expected.entries) {
+        await tester.ensureVisible(find.byKey(Key('hub-task-${e.key}')));
+        await tester.tap(find.byKey(Key('hub-task-${e.key}')));
         await tester.pumpAndSettle();
+        expect(visited.last, e.value, reason: e.key);
+        // A plain back leaves the hub where it was.
+        await tester.tap(find.byKey(const Key('stub-back')));
+        await tester.pumpAndSettle();
+        expect(find.byType(SetupHubScreen), findsOneWidget);
       }
-      expect(visited, isEmpty);
-      expect(find.byType(SetupHubScreen), findsOneWidget);
+      expect(visited, hasLength(3));
     });
 
     testWidgets('bookable: Copy writes the share link; calendar CTA goes to '

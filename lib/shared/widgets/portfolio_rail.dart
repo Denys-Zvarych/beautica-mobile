@@ -449,7 +449,13 @@ class PortfolioAddTile extends StatefulWidget {
     required this.onTap,
     this.busy = false,
     this.size = 72,
+    this.radius,
   });
+
+  /// Corner radius of the well, in dp. `null` (default) → the rail's 12 dp
+  /// ([VelvetRadii.snackIcon]); the setup-task grid passes `0` (the grid
+  /// clips the outer corners).
+  final double? radius;
 
   /// Opens the image-source sheet. Never called while [busy].
   final VoidCallback onTap;
@@ -495,7 +501,7 @@ class _PortfolioAddTileState extends State<PortfolioAddTile> {
           height: widget.size,
           width: widget.size,
           child: NeumorphicInset(
-            radius: VelvetRadii.snackIcon,
+            radius: widget.radius ?? VelvetRadii.snackIcon,
             focused: _pressed,
             child: Center(
               child: Column(
@@ -614,9 +620,14 @@ class PortfolioTile extends StatefulWidget {
     this.removeSemanticLabel,
     this.onTap,
     this.heroTag,
+    this.radius,
   });
 
   final int index;
+
+  /// Corner radius of the tile clip, in dp. `null` (default) → the rail's
+  /// 12 dp ([VelvetRadii.snackIcon]); the setup-task grid passes `0`.
+  final double? radius;
 
   /// Phase 591 — non-null → the photo is a `Hero` with this tag (the viewer's
   /// page carries the same tag). `null` (default) → no Hero.
@@ -787,7 +798,9 @@ class _PortfolioTileState extends State<PortfolioTile> {
         onTapUp: (_) => _setPressed(false),
         onTap: widget.onTap,
         child: ClipRRect(
-          borderRadius: BorderRadius.circular(VelvetRadii.snackIcon),
+          borderRadius: BorderRadius.circular(
+            widget.radius ?? VelvetRadii.snackIcon,
+          ),
           child: RepaintBoundary(
             child: DecoratedBox(
               decoration: BoxDecoration(

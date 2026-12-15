@@ -26,6 +26,7 @@ import 'package:beautica_mobile/features/master/domain/master.dart';
 import 'package:beautica_mobile/features/master/domain/master_update.dart';
 import 'package:beautica_mobile/features/master/presentation/master_profile_notifier.dart';
 import 'package:beautica_mobile/features/master/presentation/personal_info_edit_screen.dart';
+import 'package:beautica_mobile/features/master/presentation/setup/widgets/setup_task_intro.dart';
 import 'package:beautica_mobile/features/master/presentation/widgets/section_scaffold.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
@@ -1075,6 +1076,198 @@ void main() {
   // screen to render an error state with retry; and hiding the row would also
   // hide it for a transient failure. Uses the shared [ErrorState]
   // (`error_state_retry_button`) and the screen's existing `btn-back-personal`.
+  // ── Phase 664 — setup-hub tasks «Фото профілю» / «Про себе» ───────────────
+  group('setup tasks (phase 664)', () {
+    bool? popped;
+
+    // The hub stand-in pushes the task route so `pop(true)` is observable.
+    Future<void> pumpTask(
+      WidgetTester tester,
+      PersonalInfoSection section, {
+      Master? master,
+      bool fromSetup = true,
+    }) async {
+      popped = null;
+      final GoRouter router = GoRouter(
+        initialLocation: '/hub',
+        routes: <RouteBase>[
+          GoRoute(
+            path: '/hub',
+            builder: (_, _) => Scaffold(
+              body: Builder(
+                builder: (BuildContext context) => TextButton(
+                  key: const Key('open-task'),
+                  onPressed: () async {
+                    popped = await context.push<bool>('/task');
+                  },
+                  child: const Text('open'),
+                ),
+              ),
+            ),
+          ),
+          GoRoute(
+            path: '/task',
+            builder: (_, _) => PersonalInfoEditScreen(
+              section: section,
+              fromSetup: fromSetup,
+              intro: section == PersonalInfoSection.all
+                  ? null
+                  : const SetupTaskIntro(title: 'intro-title', lead: 'lead'),
+            ),
+          ),
+          GoRoute(
+            path: RouteNames.masterProfile,
+            builder: (_, _) => const Scaffold(body: SizedBox()),
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+      await tester.pumpRoutedApp(
+        router,
+        overrides: _overrides(repo, master: master),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('open-task')));
+      await tester.pumpAndSettle();
+    }
+
+    Finder saveButton() => find.byKey(const Key('btn-save-personal'));
+
+    testWidgets('section all, no intro: today\'s full form (no intro, all '
+        'four fields, no «Змінити ім\'я»)', (tester) async {
+      await pumpTask(tester, PersonalInfoSection.all, fromSetup: false);
+
+      expect(find.byKey(const Key('field-firstName')), findsOneWidget);
+      expect(find.byKey(const Key('field-lastName')), findsOneWidget);
+      expect(find.byKey(const Key('field-professionalTitle')), findsOneWidget);
+      expect(find.byKey(const Key('field-bio')), findsOneWidget);
+      expect(find.byKey(const Key('avatar-editor')), findsOneWidget);
+      expect(find.byKey(const Key('btn-change-name')), findsNothing);
+      expect(find.byKey(const Key('setup-task-intro')), findsNothing);
+      expect(
+        tester.widget<NeumorphicButton>(saveButton()).onPressedAsync,
+        isNull,
+        reason: 'pristine `all` keeps Save disabled',
+      );
+    });
+
+    testWidgets('photo: avatar + the current name; the name fields stay '
+        'collapsed until «Змінити ім\'я»', (tester) async {
+      await pumpTask(tester, PersonalInfoSection.photo);
+      final AppLocalizations l10n = AppLocalizations.of(
+        tester.element(find.byType(PersonalInfoEditScreen)),
+      );
+
+      expect(find.byKey(const Key('setup-task-intro')), findsOneWidget);
+      expect(find.byKey(const Key('avatar-editor')), findsOneWidget);
+      expect(
+        tester
+            .widget<Text>(find.byKey(const Key('personal-name-display')))
+            .data,
+        'Олена Ковальчук',
+      );
+      expect(find.byKey(const Key('field-firstName')), findsNothing);
+      expect(find.byKey(const Key('field-lastName')), findsNothing);
+      expect(find.byKey(const Key('field-bio')), findsNothing);
+      expect(find.text(l10n.personalInfoChangeName), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('btn-change-name')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('field-firstName')), findsOneWidget);
+      expect(find.byKey(const Key('field-lastName')), findsOneWidget);
+      expect(find.byKey(const Key('btn-change-name')), findsNothing);
+    });
+
+    testWidgets('photo: Save with an unchanged name sends NO PATCH and pops '
+        'true', (tester) async {
+      await pumpTask(tester, PersonalInfoSection.photo);
+
+      expect(
+        tester.widget<NeumorphicButton>(saveButton()).onPressedAsync,
+        isNotNull,
+        reason: 'a setup task is always savable (the avatar commits on pick)',
+      );
+      await tester.tap(saveButton());
+      await tester.pumpAndSettle();
+
+      verifyNever(() => repo.updateMyProfile(any()));
+      expect(popped, isTrue);
+    });
+
+    testWidgets('photo: a changed name is PATCHed (siblings preserved) and '
+        'pops true', (tester) async {
+      MasterUpdate? captured;
+      when(() => repo.updateMyProfile(any())).thenAnswer((inv) async {
+        captured = inv.positionalArguments.first as MasterUpdate;
+      });
+      await pumpTask(tester, PersonalInfoSection.photo);
+
+      await tester.tap(find.byKey(const Key('btn-change-name')));
+      await tester.pumpAndSettle();
+      await tester.enterText(_field('field-firstName'), 'Оксана');
+      await tester.pump();
+      await tester.tap(saveButton());
+      await tester.pumpAndSettle();
+
+      expect(captured?.firstName, 'Оксана');
+      expect(captured?.lastName, 'Ковальчук');
+      expect(captured?.instagram, '@olena_nails');
+      expect(popped, isTrue);
+      await pumpPastVelvetSnack(tester);
+    });
+
+    testWidgets('about: only title + bio (optional tags, 2000 counter); no '
+        'avatar, no name fields', (tester) async {
+      await pumpTask(tester, PersonalInfoSection.about);
+
+      expect(find.byKey(const Key('field-professionalTitle')), findsOneWidget);
+      expect(find.byKey(const Key('field-bio')), findsOneWidget);
+      expect(find.byKey(const Key('field-firstName')), findsNothing);
+      expect(find.byKey(const Key('field-lastName')), findsNothing);
+      expect(find.byKey(const Key('avatar-editor')), findsNothing);
+      expect(find.byKey(const Key('btn-change-name')), findsNothing);
+      expect(find.textContaining('/ 2000'), findsOneWidget);
+      // i18n-finder-ok: VelvetField's own hard-coded optional tag (not an ARB string)
+      expect(find.text('необов’язково'), findsNWidgets(2));
+    });
+
+    testWidgets('about: the bio is saved in the PATCH and pops true; EMPTY '
+        'names never block it', (tester) async {
+      MasterUpdate? captured;
+      when(() => repo.updateMyProfile(any())).thenAnswer((inv) async {
+        captured = inv.positionalArguments.first as MasterUpdate;
+      });
+      await pumpTask(
+        tester,
+        PersonalInfoSection.about,
+        master: _cachedMaster.copyWith(firstName: '', lastName: ''),
+      );
+
+      await tester.enterText(_field('field-bio'), 'Десять років досвіду');
+      await tester.pump();
+      await tester.tap(saveButton());
+      await tester.pumpAndSettle();
+
+      expect(captured?.bio, 'Десять років досвіду');
+      expect(find.byType(VelvetSnack), findsOneWidget);
+      expect(popped, isTrue);
+      await pumpPastVelvetSnack(tester);
+    });
+
+    testWidgets('about: Save with nothing typed sends NO PATCH and pops true', (
+      tester,
+    ) async {
+      await pumpTask(tester, PersonalInfoSection.about);
+
+      await tester.tap(saveButton());
+      await tester.pumpAndSettle();
+
+      verifyNever(() => repo.updateMyProfile(any()));
+      expect(popped, isTrue);
+    });
+  });
+
   group('/masters/me 404 for an owner (phase 489)', () {
     GoRouter ownerErrorRouter() => GoRouter(
       initialLocation: RouteNames.ownerEditPersonal,
