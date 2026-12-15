@@ -178,6 +178,19 @@ void main() {
         findsOneWidget,
         reason: 'the newly created service must be listed on /services',
       );
+
+      // The card's staggered entrance arms a `Future.delayed(appearDelay)` in
+      // initState. Under the host tier's fake clock a timer still pending when
+      // the body returns fails the run ("A Timer is still pending"), so wait
+      // until the card's outer entrance fade has completed before ending.
+      final Finder newCardFade = find
+          .descendant(of: newCard, matching: find.byType(FadeTransition))
+          .first;
+      await AppHarness.pumpUntilCondition(
+        tester,
+        () => tester.widget<FadeTransition>(newCardFade).opacity.isCompleted,
+        description: 'the new service card entrance to finish',
+      );
     },
     timeout: const Timeout(Duration(seconds: 45)),
   );
