@@ -304,6 +304,7 @@ void main() {
         () => AppHarness.location(router) == RouteNames.masterSchedule,
         description: 'the hub CTA to open the master calendar',
       );
+      await AppHarness.settle(tester);
       AppHarness.expectLocation(router, RouteNames.masterSchedule);
     },
     timeout: const Timeout(Duration(seconds: 120)),
