@@ -89,7 +89,22 @@ import 'package:beautica_mobile/features/services/presentation/service_catalogue
 /// Service setup — the single "add services" screen, for a master with zero
 /// services (SETUP) and for one adding to an existing catalogue (APPEND).
 class ServiceSetupScreen extends ConsumerStatefulWidget {
-  const ServiceSetupScreen({super.key, this.exitRoute});
+  const ServiceSetupScreen({
+    super.key,
+    this.exitRoute,
+    this.fromSetup = false,
+    this.intro,
+  });
+
+  /// Phase 663 (D4) — additive. `true` when the INDEPENDENT_MASTER setup hub
+  /// opened this screen (`?from=setup`): a SUCCESSFUL save pops `true` back to
+  /// the hub. `false` (every pre-existing caller) leaves [_leave] untouched.
+  final bool fromSetup;
+
+  /// Phase 663 (D4) — additive headline + lead rendered under the top bar
+  /// (the hub's «Що ви пропонуєте?»). `null` renders nothing — the screen is
+  /// byte-identical to before for every existing caller.
+  final Widget? intro;
 
   /// Phase 317 (D3) — the `go` fallback destination when there is nothing to
   /// pop (a genuine deep link / cold start straight onto this route).
@@ -1046,7 +1061,11 @@ class _ServiceSetupScreenState extends ConsumerState<ServiceSetupScreen>
       // Success — refresh the catalogue views and pop back to the list.
       invalidateMasterServiceCatalogues(ref);
       showSuccessSnack(context, l10n.serviceSetupSuccess);
-      _leave();
+      if (widget.fromSetup && context.canPop()) {
+        context.pop(true);
+      } else {
+        _leave();
+      }
       return;
     }
 
@@ -1367,6 +1386,7 @@ class _ServiceSetupScreenState extends ConsumerState<ServiceSetupScreen>
               closeLabel: l10n.serviceSetupClose,
               onClose: _leave,
             ),
+            ?widget.intro,
             Expanded(
               child: categoriesAsync.when(
                 loading: () => const Center(

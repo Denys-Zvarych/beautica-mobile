@@ -8290,5 +8290,265 @@
   "clientNotesPageOwnerSemantics": "Нотатки про клієнта: перегляд власника салону",
   "@clientNotesPageOwnerSemantics": {"description": "Phase 625 — List page semantics for the owner (viewerRole OWNER)."},
   "clientNotesPageAdminSemantics": "Нотатки про клієнта: перегляд адміністратора салону",
-  "@clientNotesPageAdminSemantics": {"description": "Phase 625 — List page semantics for the admin (viewerRole ADMIN)."}
+  "@clientNotesPageAdminSemantics": {"description": "Phase 625 — List page semantics for the admin (viewerRole ADMIN)."},
+  "setupHubTitle": "Налаштування профілю",
+  "@setupHubTitle": {
+    "description": "App-bar title of the INDEPENDENT_MASTER setup hub."
+  },
+  "setupHubLater": "Пізніше",
+  "@setupHubLater": {
+    "description": "Hub top-bar action on the registration entry while not bookable; leaves to the master profile."
+  },
+  "setupHubRequiredHeader": "Потрібно для записів",
+  "@setupHubRequiredHeader": {
+    "description": "Group header over the two required tasks (MAS-02)."
+  },
+  "setupHubRequiredNote": "{done} з 2",
+  "@setupHubRequiredNote": {
+    "description": "Right-hand fact of the required group header.",
+    "placeholders": {
+      "done": {
+        "type": "int"
+      }
+    }
+  },
+  "setupHubOptionalHeader": "Необов’язково",
+  "@setupHubOptionalHeader": {
+    "description": "Group header over the three optional tasks."
+  },
+  "setupHubOptionalNote": "Можна пізніше",
+  "@setupHubOptionalNote": {
+    "description": "Right-hand fact of the optional group header."
+  },
+  "setupHubRingCount": "{done} з {total}",
+  "@setupHubRingCount": {
+    "description": "Progress ring centre while setting up.",
+    "placeholders": {
+      "done": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "setupHubRingCaption": "виконано",
+  "@setupHubRingCaption": {
+    "description": "Caption under the ring count."
+  },
+  "setupHubRingSemantics": "Виконано {done} з {total}",
+  "@setupHubRingSemantics": {
+    "description": "Semantics label of the progress ring.",
+    "placeholders": {
+      "done": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "setupHubRingSemanticsReady": "Виконано {done} з {total}, готово до записів",
+  "@setupHubRingSemanticsReady": {
+    "description": "Semantics label of the ring once bookable.",
+    "placeholders": {
+      "done": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "setupHubTaskScheduleTitle": "Графік",
+  "@setupHubTaskScheduleTitle": {
+    "description": "Task card title."
+  },
+  "setupHubTaskScheduleCaption": "Дні й години, коли ви приймаєте",
+  "@setupHubTaskScheduleCaption": {
+    "description": "Open schedule task caption."
+  },
+  "setupHubTaskServicesTitle": "Послуги",
+  "@setupHubTaskServicesTitle": {
+    "description": "Task card title."
+  },
+  "setupHubTaskServicesCaption": "Хоча б одна, з тривалістю й ціною",
+  "@setupHubTaskServicesCaption": {
+    "description": "Open services task caption."
+  },
+  "setupHubTaskPhotoTitle": "Фото профілю",
+  "@setupHubTaskPhotoTitle": {
+    "description": "Task card title."
+  },
+  "setupHubTaskPhotoCaption": "Клієнти частіше обирають майстра з фото",
+  "@setupHubTaskPhotoCaption": {
+    "description": "Open photo task caption."
+  },
+  "setupHubTaskAboutTitle": "Про себе",
+  "@setupHubTaskAboutTitle": {
+    "description": "Task card title."
+  },
+  "setupHubTaskAboutCaption": "Досвід і спеціалізація",
+  "@setupHubTaskAboutCaption": {
+    "description": "Open about task caption."
+  },
+  "setupHubTaskPortfolioTitle": "Портфоліо",
+  "@setupHubTaskPortfolioTitle": {
+    "description": "Task card title."
+  },
+  "setupHubTaskPortfolioCaption": "Кілька фото ваших робіт",
+  "@setupHubTaskPortfolioCaption": {
+    "description": "Open portfolio task caption."
+  },
+  "setupHubTaskSemanticsDone": "{title}, виконано: {summary}",
+  "@setupHubTaskSemanticsDone": {
+    "description": "Semantics label of a done task card.",
+    "placeholders": {
+      "title": {
+        "type": "String"
+      },
+      "summary": {
+        "type": "String"
+      }
+    }
+  },
+  "setupHubTaskSemanticsOpen": "{title}, не виконано",
+  "@setupHubTaskSemanticsOpen": {
+    "description": "Semantics label of an open task card.",
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "setupHubSummaryPhoto": "Фото додано",
+  "@setupHubSummaryPhoto": {
+    "description": "Done summary of the photo task."
+  },
+  "setupHubSummaryPortfolio": "{count} фото",
+  "@setupHubSummaryPortfolio": {
+    "description": "Done summary of the portfolio task.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "setupHubSummaryScheduleSet": "Графік налаштовано",
+  "@setupHubSummaryScheduleSet": {
+    "description": "Done summary of the schedule task when no weekly template line can be built (e.g. override-only schedule)."
+  },
+  "setupHubSummaryServices": "{count, plural, one{{count} послуга} few{{count} послуги} many{{count} послуг} other{{count} послуг}}",
+  "@setupHubSummaryServices": {
+    "description": "Done summary of the services task, count only.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "setupHubSummaryServicesFrom": "{count, plural, one{{count} послуга} few{{count} послуги} many{{count} послуг} other{{count} послуг}}, від {price}",
+  "@setupHubSummaryServicesFrom": {
+    "description": "Done summary of the services task with the price floor; price is already formatted with the hryvnia sign.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "price": {
+        "type": "String"
+      }
+    }
+  },
+  "setupHubScheduleSummary": "{days} {hours}",
+  "@setupHubScheduleSummary": {
+    "description": "Schedule done summary, e.g. «Пн–Пт 9:00–18:00».",
+    "placeholders": {
+      "days": {
+        "type": "String"
+      },
+      "hours": {
+        "type": "String"
+      }
+    }
+  },
+  "setupHubScheduleDaysRange": "{first}–{last}",
+  "@setupHubScheduleDaysRange": {
+    "description": "Contiguous working days, e.g. «Пн–Пт».",
+    "placeholders": {
+      "first": {
+        "type": "String"
+      },
+      "last": {
+        "type": "String"
+      }
+    }
+  },
+  "setupHubScheduleHoursRange": "{start}–{end}",
+  "@setupHubScheduleHoursRange": {
+    "description": "Working hours, e.g. «9:00–18:00».",
+    "placeholders": {
+      "start": {
+        "type": "String"
+      },
+      "end": {
+        "type": "String"
+      }
+    }
+  },
+  "setupHubScheduleHoursMixed": "різні години",
+  "@setupHubScheduleHoursMixed": {
+    "description": "Working days have different hours."
+  },
+  "setupHubScheduleHoursExplicit": "окремі години",
+  "@setupHubScheduleHoursExplicit": {
+    "description": "A working day uses discrete start times."
+  },
+  "setupHubNotReadyTitle": "Ще не готово до записів",
+  "@setupHubNotReadyTitle": {
+    "description": "Status headline while the profile is not bookable."
+  },
+  "setupHubNotReadyBoth": "Налаштуйте графік і додайте хоча б одну послугу, і клієнти зможуть записатися.",
+  "@setupHubNotReadyBoth": {
+    "description": "Explanation: schedule and services both missing."
+  },
+  "setupHubNotReadySchedule": "Залишилось налаштувати графік, і клієнти зможуть записатися.",
+  "@setupHubNotReadySchedule": {
+    "description": "Explanation: schedule missing."
+  },
+  "setupHubNotReadyServices": "Залишилось додати хоча б одну послугу, і клієнти зможуть записатися.",
+  "@setupHubNotReadyServices": {
+    "description": "Explanation: services missing."
+  },
+  "setupHubReadyTitle": "Готово до записів",
+  "@setupHubReadyTitle": {
+    "description": "Status headline once bookable."
+  },
+  "setupHubAllDoneTitle": "Профіль повністю налаштовано",
+  "@setupHubAllDoneTitle": {
+    "description": "Status headline once all five tasks are done."
+  },
+  "setupHubReadyBody": "Ваш профіль готовий до записів. Поділіться посиланням, щоб перші записи прийшли швидше.",
+  "@setupHubReadyBody": {
+    "description": "Bookable body copy; never claims search visibility (SRCH-30)."
+  },
+  "setupHubCtaSchedule": "Налаштувати графік",
+  "@setupHubCtaSchedule": {
+    "description": "Hub CTA while the schedule is the next open required task."
+  },
+  "setupHubCtaServices": "Додати послуги",
+  "@setupHubCtaServices": {
+    "description": "Hub CTA while services are the next open required task."
+  },
+  "setupHubCtaCalendar": "Перейти до календаря",
+  "@setupHubCtaCalendar": {
+    "description": "Hub CTA once bookable."
+  },
+  "setupHubServicesIntroTitle": "Що ви пропонуєте?",
+  "@setupHubServicesIntroTitle": {
+    "description": "Headline of the service-setup screen when opened from the hub."
+  },
+  "setupHubServicesIntroLead": "Почніть з 1–3 послуг. Решту додасте будь-коли в «Послуги».",
+  "@setupHubServicesIntroLead": {
+    "description": "Lead under the service-setup headline when opened from the hub."
+  }
 }

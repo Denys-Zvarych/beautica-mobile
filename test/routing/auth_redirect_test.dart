@@ -719,6 +719,72 @@ void main() {
       );
     });
 
+    // Phase 663 (D1) — /master/setup (the setup hub) rides the /master/*
+    // fence: INDEPENDENT_MASTER only; every other role bounces to its home and
+    // a signed-out visitor to login. The entry query does not change that.
+
+    test('INDEPENDENT_MASTER at /master/setup is allowed (null), with and '
+        'without the registration entry query', () {
+      expect(
+        authRedirectForLocation(_authenticatedSession, RouteNames.masterSetup),
+        isNull,
+      );
+      expect(
+        authRedirectForLocation(
+          _authenticatedSession,
+          RouteNames.masterSetupFromRegistration,
+        ),
+        isNull,
+      );
+    });
+
+    test(
+      'every other role at /master/setup is redirected to its role home',
+      () {
+        AsyncData<AuthSession> sessionOf(UserRole role) =>
+            AsyncData<AuthSession>(
+              AuthSession.authenticated(
+                user: User(
+                  id: 'u-$role',
+                  email: '$role@example.com',
+                  role: role,
+                ),
+                accessToken: 'token',
+              ),
+            );
+        const expected = <UserRole, String>{
+          UserRole.client: RouteNames.clientHome,
+          UserRole.salonOwner: RouteNames.salonHome,
+          UserRole.salonAdmin: RouteNames.salonHome,
+          UserRole.salonMaster: RouteNames.salonMasterProfile,
+        };
+        for (final MapEntry<UserRole, String> e in expected.entries) {
+          expect(
+            authRedirectForLocation(sessionOf(e.key), RouteNames.masterSetup),
+            equals(e.value),
+            reason: '${e.key} must not reach the setup hub',
+          );
+          expect(
+            authRedirectForLocation(
+              sessionOf(e.key),
+              RouteNames.masterSetupFromRegistration,
+            ),
+            equals(e.value),
+          );
+        }
+      },
+    );
+
+    test('a signed-out visitor at /master/setup is sent to login', () {
+      expect(
+        authRedirectForLocation(
+          _unauthenticatedSession,
+          RouteNames.masterSetup,
+        ),
+        equals(RouteNames.login),
+      );
+    });
+
     // Phase 250 — /salon/* role gate (new prefix guard).
     //
     // `/salon/bookings/new` (the SALON «Новий запис» wizard) is the first

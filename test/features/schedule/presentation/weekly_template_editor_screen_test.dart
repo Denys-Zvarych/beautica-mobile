@@ -403,6 +403,11 @@ Future<ProviderContainer> _pump(
   WidgetTester tester, {
   required List<Object> overrides,
   bool settle = true,
+  // Phase 663 — when non-null the editor is PUSHED over a stub `/hub` page
+  // (as the setup hub does) and every pop result is appended here;
+  // [fromSetup] is the editor's additive `?from=setup` flag.
+  List<Object?>? popResults,
+  bool fromSetup = false,
 }) async {
   final ProviderContainer container = ProviderContainer(
     retry: beauticaProviderRetry,
@@ -431,12 +436,29 @@ Future<ProviderContainer> _pump(
   // was observed to corrupt this suite's state assertions.
   await container.read(masterProfileProvider.future);
   final GoRouter router = GoRouter(
-    initialLocation: RouteNames.scheduleWeeklyEditor,
+    initialLocation: popResults == null
+        ? RouteNames.scheduleWeeklyEditor
+        : '/hub',
     routes: <RouteBase>[
+      GoRoute(
+        path: '/hub',
+        builder: (BuildContext context, GoRouterState state) => Scaffold(
+          body: TextButton(
+            key: const Key('hub-stub-open'),
+            onPressed: () async => popResults?.add(
+              await context.push<bool>(RouteNames.scheduleWeeklyEditor),
+            ),
+            child: const Text('open'),
+          ),
+        ),
+      ),
       GoRoute(
         path: RouteNames.scheduleWeeklyEditor,
         builder: (BuildContext context, GoRouterState state) =>
-            WeeklyTemplateEditorScreen(clock: () => asClockInstant(_clock)),
+            WeeklyTemplateEditorScreen(
+              clock: () => asClockInstant(_clock),
+              fromSetup: fromSetup,
+            ),
       ),
       GoRoute(
         path: RouteNames.masterSchedule,
@@ -456,6 +478,10 @@ Future<ProviderContainer> _pump(
       ),
     ),
   );
+  if (popResults != null) {
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('hub-stub-open')));
+  }
   if (settle) {
     await tester.pumpAndSettle();
   } else {
@@ -1779,6 +1805,76 @@ void main() {
         expect(find.text(l10n.savedSnackbar), findsNothing);
       },
     );
+
+    testWidgets('phase 663: pushed with from=setup, a successful save pops '
+        '`true` back to the caller (not the schedule screen)', (tester) async {
+      final List<Object?> results = <Object?>[];
+      final _RecordingWeekly weekly = _RecordingWeekly(<WeeklySchedule>[
+        _template(id: 'sched-1'),
+      ]);
+      final ProviderContainer c = await _pump(
+        tester,
+        overrides: _overridesFor(weekly),
+        popResults: results,
+        fromSetup: true,
+      );
+      addTearDown(c.dispose);
+
+      await tester.tap(find.byKey(const Key('weekly-toggle-1')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('btn-save-weekly-template')));
+      await tester.pumpAndSettle();
+
+      expect(weekly.saveCalled, isTrue);
+      expect(results, <Object?>[true]);
+      expect(find.byKey(const Key('hub-stub-open')), findsOneWidget);
+      expect(find.byKey(const Key('schedule-stub')), findsNothing);
+    });
+
+    testWidgets('phase 663: pushed WITHOUT from=setup, today\'s pop is '
+        'unchanged (no result)', (tester) async {
+      final List<Object?> results = <Object?>[];
+      final _RecordingWeekly weekly = _RecordingWeekly(<WeeklySchedule>[
+        _template(id: 'sched-1'),
+      ]);
+      final ProviderContainer c = await _pump(
+        tester,
+        overrides: _overridesFor(weekly),
+        popResults: results,
+      );
+      addTearDown(c.dispose);
+
+      await tester.tap(find.byKey(const Key('weekly-toggle-1')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('btn-save-weekly-template')));
+      await tester.pumpAndSettle();
+
+      expect(results, <Object?>[null]);
+    });
+
+    testWidgets('phase 663: from=setup + a FAILED save stays on the editor '
+        'and returns nothing', (tester) async {
+      final List<Object?> results = <Object?>[];
+      final _FailingWeekly weekly = _FailingWeekly(<WeeklySchedule>[
+        _template(id: 'sched-1'),
+      ]);
+      final ProviderContainer c = await _pump(
+        tester,
+        overrides: _failingOverridesFor(weekly),
+        popResults: results,
+        fromSetup: true,
+      );
+      addTearDown(c.dispose);
+
+      await tester.tap(find.byKey(const Key('weekly-toggle-1')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('btn-save-weekly-template')));
+      await tester.pumpAndSettle();
+
+      expect(weekly.saveCalled, isTrue);
+      expect(find.byType(WeeklyTemplateEditorScreen), findsOneWidget);
+      expect(results, isEmpty);
+    });
 
     testWidgets(
       'a failed delete (all-off WITH an existing template) surfaces the error '

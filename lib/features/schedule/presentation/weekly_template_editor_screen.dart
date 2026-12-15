@@ -103,7 +103,15 @@ class WeeklyTemplateEditorScreen extends ConsumerStatefulWidget {
     super.key,
     DateTime Function()? clock,
     this.scope,
+    this.fromSetup = false,
   }) : _clock = clock;
+
+  /// Phase 663 (D4) — additive. `true` when the INDEPENDENT_MASTER setup hub
+  /// opened this editor (`?from=setup`): a SUCCESSFUL save pops `true` back to
+  /// the hub instead of the post-save navigation below. `false` (every
+  /// pre-existing caller) is byte-identical to before; a failed save never
+  /// reaches the pop in either mode.
+  final bool fromSetup;
 
   /// Additive (Phase 312) — `null` (every pre-existing call site, both root
   /// `/schedule/weekly` push sites) resolves through `ownScheduleScopeProvider`,
@@ -736,7 +744,9 @@ class _WeeklyTemplateEditorScreenState
       }
 
       showSuccessSnack(context, l10n.savedSnackbar);
-      if (context.canPop()) {
+      if (widget.fromSetup && context.canPop()) {
+        context.pop(true);
+      } else if (context.canPop()) {
         context.pop();
       } else {
         context.go(RouteNames.masterSchedule);

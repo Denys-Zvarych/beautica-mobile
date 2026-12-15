@@ -147,6 +147,7 @@ import 'tap_reentrancy_flow_test.dart' as tap_reentrancy;
 import 'staff_invite_by_phone_flow_test.dart' as staff_invite_by_phone;
 import 'schedule_weekly_quick_fill_flow_test.dart'
     as schedule_weekly_quick_fill;
+import 'master_setup_hub_flow_test.dart' as master_setup_hub;
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -457,4 +458,6 @@ void main() {
   group('staff_invite_by_phone_flow', staff_invite_by_phone.main);
   // Phase 661 — weekly editor quick-fill.
   group('schedule_weekly_quick_fill_flow', schedule_weekly_quick_fill.main);
+  // Phase 663 — master setup hub.
+  group('master_setup_hub_flow', master_setup_hub.main);
 }

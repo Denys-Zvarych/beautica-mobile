@@ -92,9 +92,11 @@ GoRouter _makeRouter() => GoRouter(
   ],
 );
 
-/// Builds a router that additionally includes a /master/profile placeholder.
+/// Builds a router that additionally includes a /master/setup placeholder
+/// (phase 663: the independentMaster CTA opens the setup hub) and a
+/// /master/profile one (which it must NOT reach).
 ///
-/// Required by Test D — independentMaster CTA navigates to masterProfile.
+/// Required by Test D.
 GoRouter _makeRouterWithMaster() => GoRouter(
   initialLocation: RouteNames.done,
   redirect: (context, state) => null,
@@ -112,6 +114,19 @@ GoRouter _makeRouterWithMaster() => GoRouter(
       path: RouteNames.masterProfile,
       builder: (context, state) =>
           const Scaffold(body: Center(child: Text('master-profile-route'))),
+    ),
+    GoRoute(
+      path: RouteNames.masterSetup,
+      builder: (context, state) => Scaffold(
+        body: Center(
+          child: Text('master-setup-route:${state.uri.queryParameters}'),
+        ),
+      ),
+    ),
+    GoRoute(
+      path: RouteNames.salonHome,
+      builder: (context, state) =>
+          const Scaffold(body: Center(child: Text('salon-home-route'))),
     ),
   ],
 );
@@ -942,11 +957,11 @@ void main() {
     );
 
     // -----------------------------------------------------------------------
-    // Test D — independentMaster CTA navigates to masterProfile
+    // Test D — independentMaster CTA opens the setup hub (phase 663, MAS-50)
     // -----------------------------------------------------------------------
     testWidgets(
-      'D. tapping done_to_app navigates to masterProfile when role is '
-      'independentMaster',
+      'D. tapping done_to_app opens /master/setup?entry=registration when '
+      'role is independentMaster',
       (tester) async {
         // _userWithoutName has role == UserRole.independentMaster.
         final router = _makeRouterWithMaster();
@@ -958,8 +973,7 @@ void main() {
           router: router,
         );
 
-        // masterProfile placeholder must not be visible yet.
-        expect(find.text('master-profile-route'), findsNothing);
+        expect(find.textContaining('master-setup-route'), findsNothing);
 
         await tester.ensureVisible(
           find.byKey(const ValueKey<String>('done_to_app')),
@@ -970,21 +984,44 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(
-          find.text('master-profile-route'),
-          findsOneWidget,
-          reason:
-              'done_to_app must call context.go(RouteNames.masterProfile) '
-              'when the authenticated user has role independentMaster',
+          router.state.uri.toString(),
+          RouteNames.masterSetupFromRegistration,
         );
-        // Home placeholder must not be shown — wrong destination.
         expect(
-          find.text('home-route'),
-          findsNothing,
-          reason:
-              'independentMaster CTA must route to masterProfile, not /home',
+          find.text('master-setup-route:{entry: registration}'),
+          findsOneWidget,
         );
+        expect(find.text('master-profile-route'), findsNothing);
+        expect(find.text('home-route'), findsNothing);
       },
     );
+
+    // -----------------------------------------------------------------------
+    // Test D2 — every other role still goes to its AUTH-39 home
+    // -----------------------------------------------------------------------
+    testWidgets('D2. salonOwner CTA still goes to salonHome, not the hub', (
+      tester,
+    ) async {
+      const owner = User(
+        id: 'u-owner',
+        email: 'owner@salon.test',
+        role: UserRole.salonOwner,
+        firstName: 'Ірина',
+      );
+      final router = _makeRouterWithMaster();
+      addTearDown(router.dispose);
+
+      await _pumpDoneScreen(tester, authenticatedUser: owner, router: router);
+      await tester.ensureVisible(
+        find.byKey(const ValueKey<String>('done_to_app')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey<String>('done_to_app')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('salon-home-route'), findsOneWidget);
+      expect(find.textContaining('master-setup-route'), findsNothing);
+    });
 
     // -----------------------------------------------------------------------
     // Test E — shows registerDoneDescSalonOwner when role is salonOwner

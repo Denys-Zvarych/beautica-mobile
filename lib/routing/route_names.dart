@@ -914,6 +914,34 @@ abstract final class RouteNames {
   // Phase 4.2 — Master profile (read-only).
   static const String masterProfile = '/master/profile';
 
+  /// Phase 663 — the INDEPENDENT_MASTER setup hub «Налаштування профілю».
+  /// A literal `/master/*` path, so the existing `/master/` role fence admits
+  /// INDEPENDENT_MASTER only (D1). Registered BEFORE any dynamic `/master/:x`.
+  static const String masterSetup = '/master/setup';
+
+  /// Query key + value marking the one-time registration entry (D5/D6):
+  /// no back arrow, «Пізніше» visible while not bookable.
+  static const String setupEntryParam = 'entry';
+  static const String setupEntryRegistration = 'registration';
+
+  /// [masterSetup] opened from the registration «Готово» screen (MAS-50).
+  static const String masterSetupFromRegistration =
+      '$masterSetup?$setupEntryParam=$setupEntryRegistration';
+
+  /// Query marking a task screen opened FROM the setup hub: a successful
+  /// save pops `true` back to the hub instead of its usual post-save
+  /// navigation (D4). Absent → the screen behaves exactly as before.
+  static const String setupFromParam = 'from';
+  static const String setupFromValue = 'setup';
+
+  /// [route] opened from the setup hub (`?from=setup`).
+  static String fromSetup(String route) =>
+      '$route?$setupFromParam=$setupFromValue';
+
+  /// True when [uri] carries `from=setup`.
+  static bool isFromSetup(Uri uri) =>
+      uri.queryParameters[setupFromParam] == setupFromValue;
+
   /// Phase 7.6 — the independent master's «Мої записи», the destination of the
   /// master bottom-nav tab at index 1 (which had no route until this phase).
   ///
