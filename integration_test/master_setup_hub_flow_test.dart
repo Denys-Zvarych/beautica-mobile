@@ -448,14 +448,16 @@ void main() {
         tester,
         find.byKey(const Key('image-source-gallery')),
       );
-      await AppHarness.pumpUntilCondition(
+      await AppHarness.pumpUntilRealAsync(
         tester,
         () => fb.mediaAvatarUploadCalls == 1,
         description: 'the avatar POST to reach the fake backend',
       );
-      await AppHarness.pumpUntilFound(
+      final String avatarUpdated = _l10n(tester).avatarUpdated;
+      await AppHarness.pumpUntilRealAsync(
         tester,
-        find.text(_l10n(tester).avatarUpdated),
+        () => find.text(avatarUpdated).evaluate().isNotEmpty,
+        description: 'the «Фото оновлено» snack',
       );
       await AppHarness.tapVisible(
         tester,
@@ -498,17 +500,28 @@ void main() {
         tester,
         find.byKey(const Key('image-source-gallery')),
       );
-      await AppHarness.pumpUntilFound(
+      final String threeOfMax = _l10n(
         tester,
-        find.text(
-          _l10n(tester).portfolioLabelWithCount(3, kPortfolioMaxPhotos),
-        ),
-        timeout: const Duration(seconds: 20),
+      ).portfolioLabelWithCount(3, kPortfolioMaxPhotos);
+      await AppHarness.pumpUntilRealAsync(
+        tester,
+        () => find.text(threeOfMax).evaluate().isNotEmpty,
+        description: 'the «3/30» portfolio label',
       );
-      await AppHarness.pumpUntilCondition(
+      await AppHarness.pumpUntilRealAsync(
         tester,
         () => fb.portfolioUploadUris.length == 3,
         description: 'the three portfolio POSTs',
+      );
+      final Finder pendingTiles = find.byWidgetPredicate(
+        (Widget w) =>
+            w.key is ValueKey<String> &&
+            (w.key! as ValueKey<String>).value.startsWith('portfolio-pending-'),
+      );
+      await AppHarness.pumpUntilRealAsync(
+        tester,
+        () => pendingTiles.evaluate().isEmpty,
+        description: 'the three pending tiles to settle into saved photos',
       );
       await AppHarness.tapVisible(
         tester,
