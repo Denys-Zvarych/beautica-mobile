@@ -33,6 +33,7 @@
 // Icons that are intentionally different per role (e.g. the role-select
 // glyphs) do NOT belong here. This file guards *convergence*, not *identity*.
 
+import '../helpers/setup_hub_overrides.dart';
 import 'package:beautica_mobile/core/media/portfolio/portfolio_notifier.dart';
 import 'package:beautica_mobile/core/theme/beautica_icons.dart';
 import 'package:beautica_mobile/features/auth/domain/auth_session.dart';
@@ -127,6 +128,7 @@ class _FakeServiceRepository extends Fake implements ServiceRepository {
 /// always present (not gated on AsyncValue state), so we only need the
 /// profile and service providers to be non-null.
 List<Object> _masterProfileOverrides() => [
+  ...pendingSetupHubOverrides(),
   // Setup-hint dots (2026-10-30) are covered by
   // `velvet_bottom_nav_bar_setup_hints_test.dart`; pinned off here so the
   // real schedule/catalogue reads (5-min cache timers) never run.

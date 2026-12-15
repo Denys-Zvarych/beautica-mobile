@@ -255,6 +255,12 @@ const Map<String, dynamic> _salonMasterUserJson = <String, dynamic>{
 /// is a top-level function).
 String? adminSalonIdOverride;
 
+/// Phase 665 (mobile-qa) — when non-null, the INDEPENDENT_MASTER fixture's user
+/// `id`, so a flow can sign in as a SECOND master (per-user local state such as
+/// the setup-card hidden flag is keyed by it). Process-global like
+/// [adminSalonIdOverride]: the flow MUST reset it to null in `addTearDown`.
+String? masterUserIdOverride;
+
 /// Mirror of the backend's `ContactMask.invitePhone` (B520, AUTH-21 D3):
 /// `+380663334455` → `+380 •• ••• •• 55` — only the last two digits stay
 /// visible. Anything but `+380` + 9 digits → `null`, exactly as the backend.
@@ -275,7 +281,10 @@ Map<String, dynamic> userJsonForRole(UserRole role) {
               'salonId': adminSalonIdOverride,
             },
     UserRole.salonMaster => _salonMasterUserJson,
-    UserRole.independentMaster => _masterUserJson,
+    UserRole.independentMaster =>
+      masterUserIdOverride == null
+          ? _masterUserJson
+          : <String, dynamic>{..._masterUserJson, 'id': masterUserIdOverride},
   };
 }
 

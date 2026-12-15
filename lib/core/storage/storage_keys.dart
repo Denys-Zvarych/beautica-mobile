@@ -95,6 +95,12 @@ abstract final class StorageKeys {
   /// user ids + a count + an instant, no credential or contact data.
   static const String passwordLockout = 'BEAUTICA_PASSWORD_LOCKOUT';
 
+  /// Phase 665 (D1) — the master home's compact setup card «Сховати» flag, JSON
+  /// `{userId: {"hidden": true}}`. Per-DEVICE ([deviceScoped]): survives logout
+  /// so a re-login keeps it hidden; keyed by user id so another account starts
+  /// unhidden. Never cleared automatically. Opaque user ids + a bool.
+  static const String setupHubHidden = 'BEAUTICA_SETUP_HUB_HIDDEN';
+
   /// Keys that belong to the DEVICE, not the account: [SecureStorage.deleteAll]
   /// restores them after the wipe. ONE mechanism for every such flag.
   static const List<String> deviceScoped = <String>[
@@ -104,5 +110,6 @@ abstract final class StorageKeys {
     diagnosticsEnabled,
     emailPrompts,
     passwordLockout,
+    setupHubHidden,
   ];
 }
