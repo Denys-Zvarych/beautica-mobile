@@ -13,6 +13,7 @@ import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
 import 'package:beautica_mobile/features/booking_links/domain/booking_link.dart';
 import 'package:beautica_mobile/features/booking_links/presentation/booking_link_setup_hints_provider.dart';
 import 'package:beautica_mobile/features/master/domain/setup_hub.dart';
+import 'package:beautica_mobile/features/master/presentation/master_profile_notifier.dart';
 import 'package:beautica_mobile/features/master/presentation/setup/setup_hub_provider.dart';
 import 'package:beautica_mobile/features/schedule/presentation/effective_schedule_notifier.dart';
 import 'package:beautica_mobile/features/services/data/master_service_catalog_provider.dart';
@@ -338,6 +339,54 @@ void main() {
       c.invalidate(effectiveScheduleProvider);
       await Future<void>.delayed(Duration.zero);
       expect((await hub(c)).bookable, isTrue);
+    });
+  });
+
+  // Phase 665 R14 (D4) — the hub reads the master row through
+  // `selectAsync((m) => m)`: it rebuilds exactly when the row VALUE changes, and
+  // not at all when the row is re-fetched equal.
+  group('master row refresh (D4)', () {
+    // One hub rebuild = one `isLoading` notification (the refresh re-enters
+    // loading before settling), counted after the cold build.
+    Future<int> rebuildsAfterInvalidate(ProviderContainer c) async {
+      await hub(c);
+      int rebuilds = 0;
+      c.listen(setupHubProvider('u1'), (_, AsyncValue<SetupHubState> next) {
+        if (next.isLoading) rebuilds++;
+      });
+      c.invalidate(masterProfileProvider);
+      for (int i = 0; i < 20; i++) {
+        await Future<void>.delayed(Duration.zero);
+      }
+      await c.read(setupHubProvider('u1').future);
+      return rebuilds;
+    }
+
+    test('a changed bio rebuilds the hub once and the about task becomes '
+        'done', () async {
+      final ProviderContainer c = await boot();
+      expect((await hub(c)).isDone(HubTask.about), isFalse);
+
+      worlds['u1']!.bio = 'Новий опис';
+      final int rebuilds = await rebuildsAfterInvalidate(c);
+
+      expect(rebuilds, 1);
+      expect(
+        c.read(setupHubProvider('u1')).requireValue.isDone(HubTask.about),
+        isTrue,
+      );
+    });
+
+    test('an equal master row does not rebuild the hub', () async {
+      final ProviderContainer c = await boot();
+
+      final int rebuilds = await rebuildsAfterInvalidate(c);
+
+      expect(rebuilds, 0);
+      expect(
+        c.read(setupHubProvider('u1')).requireValue.isDone(HubTask.about),
+        isFalse,
+      );
     });
   });
 }

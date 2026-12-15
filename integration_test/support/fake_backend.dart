@@ -710,7 +710,18 @@ final class FakeBackend {
     _wirePublicBook();
     _wireDeviceTokens();
     _wireBlocks();
-    if (wirePortfolio) _wirePortfolio();
+    if (wirePortfolio) {
+      _wirePortfolio();
+    } else {
+      // Default: the master's own portfolio read is an empty page, so master
+      // flows (setup hub, own profile) never hit an unmatched route.
+      _adapter.onRoute(
+        '/api/v1/masters/$masterRowId/portfolio',
+        (server) =>
+            server.reply(200, _portfolioPage(const <Map<String, dynamic>>[])),
+        request: const Request(method: RequestMethods.get),
+      );
+    }
   }
 
   /// The Master-ROW UUID that `GET /masters/me` reports for the authenticated

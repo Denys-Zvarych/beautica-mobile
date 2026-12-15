@@ -65,7 +65,17 @@ Future<SetupHubState> setupHub(Ref ref, String userId) async {
   )..ignore();
 
   // The own master row first: the readiness window is keyed on its id.
-  final Master master = await ref.watch(masterProfileProvider.future);
+  // `selectAsync`, NOT `.future` (Phase 367 precedent:
+  // salon/application/owner_own_profile_notifier.dart:123-130,
+  // master/application/salon_master_own_profile_notifier.dart:109-122). A
+  // `.future` watch re-entered `masterProfileProvider`'s resume bookkeeping and
+  // tripped the Riverpod 3.2.1 debug assert `pausedActiveSubscriptionCount`
+  // (element.dart:1086) when `/master/profile` resumes after a save;
+  // `selectAsync` notifies only after the resume completes. Identity selector,
+  // not `masterIgnoringAvatar`, because the hub reads `avatarUrl`.
+  final Master master = await ref.watch(
+    masterProfileProvider.selectAsync((Master m) => m),
+  );
   if (!ref.mounted) return _empty;
 
   final ScheduleScope scope = ref.watch(ownScheduleScopeProvider);
