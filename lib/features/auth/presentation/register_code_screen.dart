@@ -64,6 +64,28 @@ class _RegisterCodeScreenState extends ConsumerState<RegisterCodeScreen> {
         return;
       }
       setState(() => _codeError = f.userMessage(context));
+    } on NetworkFailure catch (f) {
+      if (!mounted) return;
+      if (f.mayHaveReachedServer) {
+        // DC-A: the verify burns the code server-side; a lost response leaves
+        // no way forward but a new code. Inline (no snack), never auto-resent.
+        setState(
+          () => _codeError = AppLocalizations.of(
+            context,
+          ).registerCodeVerifyInterrupted,
+        );
+        return;
+      }
+      showErrorSnack(context, f.userMessage(context));
+    } on ServerFailure catch (f) {
+      if (!mounted) return;
+      if (f.statusCode == 503) {
+        // DC-L (AUTH-96): OTP bookkeeping failed server-side and the code
+        // stays valid — inline, the entered code is kept so a re-tap retries.
+        setState(() => _codeError = f.userMessage(context));
+        return;
+      }
+      showErrorSnack(context, f.userMessage(context));
     } on Failure catch (f) {
       if (!mounted) return;
       showErrorSnack(context, f.userMessage(context));

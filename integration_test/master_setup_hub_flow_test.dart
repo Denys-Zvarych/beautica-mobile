@@ -43,6 +43,7 @@ import 'package:go_router/go_router.dart';
 import '../test/helpers/fake_media_cache.dart';
 import '../test/helpers/overflow_guard.dart';
 import '../test/helpers/pump_app.dart';
+import '../test/helpers/velvet_snack_matchers.dart';
 import 'support/app_harness.dart';
 import 'support/fake_clipboard_service.dart';
 import 'support/fixture_avatar_gateway.dart';
@@ -160,6 +161,83 @@ void main() {
   tearDown(AppHarness.tearDownHarness);
 
   testWidgets(
+    'DC-D: the first schedule create loses its response → retry Save is an '
+    'update (PUT, not a second POST) → back on the hub',
+    (tester) async {
+      final FakeBackend fb = _freshMasterBackend();
+      final FakeClipboardService clipboard = FakeClipboardService();
+      final GoRouter router = await _registerIntoHub(tester, fb, clipboard);
+      await tester.pumpUntilFound(_ringCount(tester, 0));
+
+      await AppHarness.tapVisible(tester, find.byKey(const Key('hub-next')));
+      final Finder quickFill = find.byKey(const Key('weekly-quick-fill'));
+      await tester.pumpUntilFound(quickFill);
+      await AppHarness.tapVisible(tester, quickFill);
+      await tester.pumpAndSettle();
+
+      final Finder windowCard = find.byKey(
+        const Key('weekly-active-window-card'),
+      );
+      await tester.scrollUntilVisible(
+        windowCard,
+        -200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(windowCard);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('preset-open-ended')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('btn-apply-schedule')));
+      await tester.pumpAndSettle();
+
+      final Finder save = find.byKey(const Key('btn-save-weekly-template'));
+      await tester.scrollUntilVisible(
+        save,
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+
+      // ── First Save: persisted server-side, response lost ──────────────────
+      fb.weeklyCreateResponseLost = true;
+      await tester.tap(save);
+      await tester.pump();
+      await tester.pump();
+      await AppHarness.settle(tester);
+      expect(fb.postScheduleCalls, 1);
+      expect(fb.putScheduleCalls, 0);
+      expect(
+        find.byKey(const Key('btn-save-weekly-template')),
+        findsOneWidget,
+        reason: 'SCH-57: the editor stays open after a failed save',
+      );
+      expect(find.byKey(const Key('hub-ring')), findsNothing);
+
+      // Drain the error snack's dwell timer (it overlays the Save button).
+      await pumpPastVelvetSnack(tester);
+
+      // ── Retry Save: an UPDATE of the adopted template, then the hub ───────
+      await tester.scrollUntilVisible(
+        save,
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(save);
+      await tester.pump();
+      await tester.pump();
+      await AppHarness.settle(tester);
+
+      expect(fb.putScheduleCalls, 1, reason: 'retry must PUT the template');
+      expect(fb.postScheduleCalls, 1, reason: 'no second create');
+      await tester.pumpUntilFound(find.byKey(const Key('hub-ring')));
+      await tester.pumpUntilFound(_ringCount(tester, 1));
+      AppHarness.expectLocation(router, RouteNames.masterSetup);
+    },
+  );
+
+  testWidgets(
     'register → hub 0/5 → schedule quick-fill → services → bookable with the '
     'booking link → copy → calendar',
     (tester) async {
@@ -257,12 +335,49 @@ void main() {
             .first,
       );
       await tester.pumpUntilFound(chip60.hitTestable());
+
+      // DC-M: a blocked save flags both fields; each edit drops only its own
+      // hint (the next save re-validates).
+      final Finder saveServices = find.byKey(const Key('btn-setup-save'));
+      await tester.pumpUntilFound(saveServices.hitTestable());
+      await tester.tap(saveServices);
+      await tester.pump();
+      await AppHarness.settle(tester);
+      final AppLocalizations rowL10n = _l10n(tester);
+      expect(fb.bulkCreateCalls, 0, reason: 'empty row blocks the save');
+      expect(find.text(rowL10n.serviceSetupDurationRequired), findsOneWidget);
+      expect(find.text(rowL10n.serviceSetupPriceRequired), findsOneWidget);
+
+      await tester.pumpUntilFound(chip60.hitTestable());
       await tester.tap(chip60);
       await tester.pump();
+      await AppHarness.settle(tester);
+      expect(find.text(rowL10n.serviceSetupDurationRequired), findsNothing);
+      // Price-only header (outside `row-fields`) + inline price hint (inside
+      // `row-pricing`) carry the same copy — pin each slot, not a count.
+      final Finder priceCopy = find.text(rowL10n.serviceSetupPriceRequired);
+      final Finder rowFields = find.byKey(const ValueKey<String>('row-fields'));
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey<String>('row-pricing')),
+          matching: priceCopy,
+        ),
+        findsOneWidget,
+        reason: 'inline price hint stays',
+      );
+      expect(
+        find.descendant(of: rowFields, matching: priceCopy.first),
+        findsNothing,
+        reason: 'the first match is the header, outside the fields',
+      );
+      expect(priceCopy.first, findsOneWidget, reason: 'price-only header');
+      expect(find.text(rowL10n.serviceSetupDurationRequired), findsNothing);
+
       await tester.enterText(priceField, '500');
       await tester.pump();
+      await AppHarness.settle(tester);
+      expect(find.text(rowL10n.serviceSetupPriceRequired), findsNothing);
 
-      final Finder saveServices = find.byKey(const Key('btn-setup-save'));
       await tester.pumpUntilFound(saveServices.hitTestable());
       await tester.tap(saveServices);
       await AppHarness.pumpUntilCondition(

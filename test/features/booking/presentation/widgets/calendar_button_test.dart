@@ -32,11 +32,12 @@
 // resolves it from `AppLocalizations` at the live locale — never a literal, so
 // `forbid_cyrillic_finder` stays satisfied and a copy edit cannot redden it.
 
+import 'package:beautica_mobile/core/icons/app_icon.dart';
+import 'package:beautica_mobile/core/icons/beautica_asset_icons.dart';
 import 'package:beautica_mobile/features/booking/presentation/widgets/calendar_button.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_symbols_icons/symbols.dart';
 
 import '../../../../helpers/pump_app.dart';
 
@@ -130,18 +131,21 @@ void main() {
   );
 
   testWidgets(
-    'the pill renders the Symbols.calendar_add_on_rounded glyph (calendar + «+»)',
+    'the pill renders the calendar_add_on SVG glyph (calendar + «+»)',
     (tester) async {
       // GLYPH GUARD (track 14.x): the leading icon must be the material_symbols
       // «calendar_add_on» rounded-cut glyph — NOT the plain
-      // `Icons.calendar_today_rounded` it replaced. Pins the material_symbols
+      // `Icons.calendar_today_rounded` it replaced. Pins the AppIcon
       // wiring and guards against an accidental revert to the bare calendar.
       await pumpButton(tester, () {});
 
       expect(
         find.descendant(
           of: find.byType(CalendarButton),
-          matching: find.byIcon(Symbols.calendar_add_on_rounded),
+          matching: find.byWidgetPredicate(
+            (Widget w) =>
+                w is AppIcon && w.asset == BeauticaAssetIcons.calendarAddOn,
+          ),
         ),
         findsOneWidget,
       );
@@ -235,7 +239,10 @@ void main() {
       expect(
         find.descendant(
           of: find.byType(CalendarButton),
-          matching: find.byIcon(Symbols.calendar_add_on_rounded),
+          matching: find.byWidgetPredicate(
+            (Widget w) =>
+                w is AppIcon && w.asset == BeauticaAssetIcons.calendarAddOn,
+          ),
         ),
         findsOneWidget,
       );

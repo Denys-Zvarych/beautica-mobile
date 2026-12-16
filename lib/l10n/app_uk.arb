@@ -741,6 +741,10 @@
   "@verificationErrCodeExpired": {
     "description": "Inline error shown when the backend returns CODE_EXPIRED for POST /auth/verify-email (OTP older than 15 min)."
   },
+  "registerCodeVerifyInterrupted": "Не вдалося перевірити код через зв'язок. Надішліть код повторно.",
+  "@registerCodeVerifyInterrupted": {
+    "description": "Inline error under the registration code field when the verify request timed out after it may have reached the server (the code may already be spent). The user must request a new code; never auto-resent (DC-A)."
+  },
   "verificationErrAlreadyVerified": "Цей акаунт вже підтверджено. Увійдіть.",
   "@verificationErrAlreadyVerified": {
     "description": "Inline error shown when the backend returns ALREADY_VERIFIED for POST /auth/verify-email."

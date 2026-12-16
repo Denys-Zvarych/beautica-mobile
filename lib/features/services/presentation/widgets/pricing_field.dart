@@ -709,7 +709,7 @@ class _PricingModeToggle extends StatelessWidget {
                         _Segment(
                           segmentKey: const Key('pricing-toggle-fixed'),
                           label: l10n.pricingModeFixed,
-                          icon: Icons.attach_money_rounded,
+                          icon: Icons.sell_rounded,
                           selected: mode == ServicePriceType.fixed,
                           onTap: enabled
                               ? () => onChanged(ServicePriceType.fixed)

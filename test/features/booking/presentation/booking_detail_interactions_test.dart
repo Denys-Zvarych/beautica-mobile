@@ -27,6 +27,8 @@
 
 import 'dart:async';
 
+import 'package:beautica_mobile/core/icons/app_icon.dart';
+import 'package:beautica_mobile/core/icons/beautica_asset_icons.dart';
 import 'package:beautica_mobile/core/security/screen_protection.dart';
 import 'package:beautica_mobile/features/booking/application/booking_detail_notifier.dart';
 import 'package:beautica_mobile/features/booking/data/booking_providers.dart';
@@ -49,7 +51,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
-import 'package:material_symbols_icons/symbols.dart';
 import 'package:mocktail/mocktail.dart';
 
 import '../../../helpers/booking_fixture_dates.dart';
@@ -997,11 +998,11 @@ void main() {
     );
 
     testWidgets(
-      'the header calendar icon renders the Symbols.calendar_add_on_rounded '
-      'glyph on a CONFIRMED booking',
+      'the header calendar icon renders the calendar_add_on SVG icon (AppIcon) '
+      'on a CONFIRMED booking',
       (tester) async {
         // GLYPH GUARD (track 14.x): the textless header affordance must be the
-        // material_symbols «calendar_add_on» rounded-cut glyph — NOT the plain
+        // «calendar_add_on» SVG glyph (AppIcon) — NOT the plain
         // `Icons.calendar_today_rounded` it replaced — so the icon-only button
         // still reads as "add to calendar". Finder is scoped to the header key
         // so it cannot match any other calendar glyph on the surface.
@@ -1010,7 +1011,10 @@ void main() {
         expect(
           find.descendant(
             of: find.byKey(const Key('booking-detail-add-calendar')),
-            matching: find.byIcon(Symbols.calendar_add_on_rounded),
+            matching: find.byWidgetPredicate(
+              (Widget w) =>
+                  w is AppIcon && w.asset == BeauticaAssetIcons.calendarAddOn,
+            ),
           ),
           findsOneWidget,
         );
