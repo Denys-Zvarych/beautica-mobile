@@ -21,6 +21,7 @@
 import 'dart:developer';
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter_riverpod/flutter_riverpod.dart' show WidgetRef;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import 'package:beautica_mobile/core/media/portfolio/portfolio_notifier.dart';
@@ -64,7 +65,17 @@ Future<SetupHubState> setupHub(Ref ref, String userId) async {
   )..ignore();
 
   // The own master row first: the readiness window is keyed on its id.
-  final Master master = await ref.watch(masterProfileProvider.future);
+  // `selectAsync`, NOT `.future` (Phase 367 precedent:
+  // salon/application/owner_own_profile_notifier.dart:123-130,
+  // master/application/salon_master_own_profile_notifier.dart:109-122). A
+  // `.future` watch re-entered `masterProfileProvider`'s resume bookkeeping and
+  // tripped the Riverpod 3.2.1 debug assert `pausedActiveSubscriptionCount`
+  // (element.dart:1086) when `/master/profile` resumes after a save;
+  // `selectAsync` notifies only after the resume completes. Identity selector,
+  // not `masterIgnoringAvatar`, because the hub reads `avatarUrl`.
+  final Master master = await ref.watch(
+    masterProfileProvider.selectAsync((Master m) => m),
+  );
   if (!ref.mounted) return _empty;
 
   final ScheduleScope scope = ref.watch(ownScheduleScopeProvider);
@@ -120,6 +131,34 @@ Future<SetupHubState> setupHub(Ref ref, String userId) async {
     scheduleSummary: scheduleSummary,
     servicesSummary: summarizeServices(catalog),
   );
+}
+
+/// Pull-to-refresh on the master home (phase 665 R11): re-reads every source
+/// the setup card derives from, so a change made on another device or on the
+/// server shows after the user's explicit "make it fresh" gesture.
+///
+/// Invalidates the readiness window (the same key the nav hints read), the
+/// hints family (they keep a previous value, 663 D4), the own portfolio (when
+/// [masterId] is known) and the hub itself. NOT `weeklyScheduleProvider` (only
+/// feeds the hub's summary line; keepAlive, shared with the schedule screens)
+/// and NOT the all-windows sweep (too wide).
+void invalidateSetupHubSources(
+  WidgetRef ref, {
+  required String userId,
+  String? masterId,
+}) {
+  refreshEffectiveScheduleWindow(
+    ref,
+    ref.read(ownScheduleScopeProvider),
+    masterReadinessRange(kyivToday(ref.read(clockProvider))),
+  );
+  ref.invalidate(
+    bookingLinkSetupHintsProvider(BookingLinkKind.master, '', userId),
+  );
+  if (masterId != null) {
+    ref.invalidate(portfolioProvider(PortfolioOwner.masterSelf(masterId)));
+  }
+  ref.invalidate(setupHubProvider(userId));
 }
 
 /// The state handed back when the provider was disposed mid-build — never

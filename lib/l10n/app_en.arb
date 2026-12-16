@@ -8332,5 +8332,71 @@
   "setupHubPortfolioEmptyHint": "You can pick several photos at once",
   "@setupHubPortfolioEmptyHint": {
     "description": "Second line of the hub portfolio-task empty state (under «Додайте перші фото робіт»)."
+  },
+  "setupHubCardTitleNotReady": "Not ready for bookings yet",
+  "@setupHubCardTitleNotReady": {
+    "description": "Phase 665 — compact setup card title while not bookable."
+  },
+  "setupHubCardTitleReady": "Ready for bookings",
+  "@setupHubCardTitleReady": {
+    "description": "Phase 665 — compact setup card title once bookable."
+  },
+  "setupHubCardNext": "Next: {task}",
+  "@setupHubCardNext": {
+    "description": "Phase 665 — card line while not bookable; {task} is the next task title, lowercased.",
+    "placeholders": {
+      "task": {
+        "type": "String"
+      }
+    }
+  },
+  "setupHubCardOptional": "You can add: {task}",
+  "@setupHubCardOptional": {
+    "description": "Phase 665 — card line once bookable; {task} is the next optional task title, lowercased.",
+    "placeholders": {
+      "task": {
+        "type": "String"
+      }
+    }
+  },
+  "setupHubCardAllDone": "All set up",
+  "@setupHubCardAllDone": {
+    "description": "Phase 665 — card line when every task is done."
+  },
+  "setupHubCardDone": "{done} of {total} done",
+  "@setupHubCardDone": {
+    "description": "Phase 665 — card footer: tasks done.",
+    "placeholders": {
+      "done": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "setupHubCardOpenSemantics": "{title}. {line}. Open setup",
+  "@setupHubCardOpenSemantics": {
+    "description": "Phase 665 — semantics label of the card's open action.",
+    "placeholders": {
+      "title": {
+        "type": "String"
+      },
+      "line": {
+        "type": "String"
+      }
+    }
+  },
+  "setupHubCardRest": "You can add the rest any time",
+  "@setupHubCardRest": {
+    "description": "Phase 665 — caption beside the hide action once bookable."
+  },
+  "setupHubHide": "Hide",
+  "@setupHubHide": {
+    "description": "Phase 665 — hides the compact setup card (only once bookable)."
+  },
+  "settingsHubSetupProfile": "Complete your profile",
+  "@settingsHubSetupProfile": {
+    "description": "Phase 665 — first settings-hub row (INDEPENDENT_MASTER); opens the setup hub."
   }
 }

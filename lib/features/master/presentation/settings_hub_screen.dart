@@ -35,6 +35,10 @@ import 'package:beautica_mobile/features/settings/presentation/logout_action.dar
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 
+import '../../auth/presentation/auth_notifier.dart';
+import '../domain/setup_hub.dart';
+import 'setup/setup_hub_provider.dart';
+import 'widgets/profile_avatar.dart' show StatTile;
 import 'widgets/section_scaffold.dart';
 import 'widgets/settings_row.dart';
 import 'package:beautica_mobile/shared/widgets/app_version_label.dart';
@@ -104,6 +108,7 @@ class SettingsHubScreen extends ConsumerStatefulWidget {
     this.personalInfoRoute = RouteNames.masterEditPersonal,
     this.fallbackHomeRoute = RouteNames.masterProfile,
     this.showBookingLinks = false,
+    this.showSetupRow = false,
   });
 
   /// Whether the «Локація» row renders. Defaults to `true` (INDEPENDENT_
@@ -138,6 +143,12 @@ class SettingsHubScreen extends ConsumerStatefulWidget {
   /// Whether the «Посилання для запису» row MAY render (phase 414) — see the
   /// class doc. Defaults to `false` (no provider read, layout unchanged).
   final bool showBookingLinks;
+
+  /// Phase 665 (MAS-53) — whether the first «Заповнення профілю» «N з 5» row
+  /// renders. Set `true` ONLY by the INDEPENDENT_MASTER (`masterMenu`) route;
+  /// default `false` never reads the setup-hub provider, so every other
+  /// caller renders exactly as before.
+  final bool showSetupRow;
 
   @override
   ConsumerState<SettingsHubScreen> createState() => _SettingsHubScreenState();
@@ -256,6 +267,13 @@ class _SettingsHubScreenState extends ConsumerState<SettingsHubScreen>
               child: Text(l10n.settingsHubSubheading, style: VelvetText.body()),
             ),
           ),
+
+          // Phase 665 (MAS-53) — «Заповнення профілю» «N з 5», first row,
+          // always shown (also at 5/5 and when the home card is hidden).
+          if (widget.showSetupRow) ...<Widget>[
+            _reveal(_anim1, const _SetupProfileRow()),
+            const SizedBox(height: VelvetSpacing.md),
+          ],
 
           // Navigational group. «Особисті дані» is always a live push target
           // — see the class doc's [personalInfoRoute] note.
@@ -398,6 +416,34 @@ class _SettingsHubScreenState extends ConsumerState<SettingsHubScreen>
           const AppVersionLabel(),
         ],
       ),
+    );
+  }
+}
+
+/// Phase 665 (D5) — the «Заповнення профілю» row: the screen's own
+/// [SettingsRow] with the live «N з 5» as its [SettingsRow.value] («—» while
+/// loading; no value on error — the row stays tappable either way).
+class _SetupProfileRow extends ConsumerWidget {
+  const _SetupProfileRow();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    final String userId =
+        ref.watch(authProvider.select(authUserIdOrNull)) ?? '';
+    final AsyncValue<SetupHubState> hub = userId.isEmpty
+        ? const AsyncLoading<SetupHubState>()
+        : ref.watch(setupHubProvider(userId));
+    final SetupHubState? state = hub.value;
+    final String? value = state != null
+        ? l10n.setupHubRingCount(state.doneCount, HubTask.values.length)
+        : (hub.hasError && !hub.isLoading ? null : StatTile.noDataGlyph);
+    return SettingsRow(
+      key: const Key('row-setup-profile'),
+      icon: Icons.checklist_rounded,
+      label: l10n.settingsHubSetupProfile,
+      value: value,
+      onTap: () => context.pushOnce(RouteNames.masterSetup),
     );
   }
 }

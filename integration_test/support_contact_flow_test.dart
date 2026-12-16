@@ -111,7 +111,7 @@ void main() {
 
       // On the hub — drill into the help / contact-us row.
       expect(find.byKey(const Key('row-help')), findsOneWidget);
-      await tester.tap(find.byKey(const Key('row-help')));
+      await AppHarness.tapVisible(tester, find.byKey(const Key('row-help')));
       await tester.pumpAndSettle();
 
       // On the contact screen — the form is editable, Send not yet fired.
@@ -181,7 +181,7 @@ void main() {
       await AppHarness.loginAs(tester, fb, UserRole.independentMaster);
       router.go(RouteNames.masterMenu);
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('row-help')));
+      await AppHarness.tapVisible(tester, find.byKey(const Key('row-help')));
       await tester.pumpAndSettle();
 
       // .webp → rejected, no chip.

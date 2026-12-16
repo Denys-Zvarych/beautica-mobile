@@ -48,7 +48,12 @@ void main() {
         StorageKeys.diagnosticsEnabled,
         StorageKeys.emailPrompts,
         StorageKeys.passwordLockout,
+        StorageKeys.setupHubHidden,
       ]);
+    });
+
+    test('setupHubHidden key has the phase 665 value', () {
+      expect(StorageKeys.setupHubHidden, 'BEAUTICA_SETUP_HUB_HIDDEN');
     });
 
     test('emailPrompts key has the M517 value', () {
