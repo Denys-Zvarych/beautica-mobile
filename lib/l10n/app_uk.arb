@@ -741,6 +741,10 @@
   "@verificationErrCodeExpired": {
     "description": "Inline error shown when the backend returns CODE_EXPIRED for POST /auth/verify-email (OTP older than 15 min)."
   },
+  "registerCodeVerifyInterrupted": "Не вдалося перевірити код через зв'язок. Надішліть код повторно.",
+  "@registerCodeVerifyInterrupted": {
+    "description": "Inline error under the registration code field when the verify request timed out after it may have reached the server (the code may already be spent). The user must request a new code; never auto-resent (DC-A)."
+  },
   "verificationErrAlreadyVerified": "Цей акаунт вже підтверджено. Увійдіть.",
   "@verificationErrAlreadyVerified": {
     "description": "Inline error shown when the backend returns ALREADY_VERIFIED for POST /auth/verify-email."
@@ -8582,71 +8586,5 @@
   "setupHubPortfolioEmptyHint": "Можна обрати кілька фото одразу",
   "@setupHubPortfolioEmptyHint": {
     "description": "Second line of the hub portfolio-task empty state (under «Додайте перші фото робіт»)."
-  },
-  "setupHubCardTitleNotReady": "Ще не готово до записів",
-  "@setupHubCardTitleNotReady": {
-    "description": "Phase 665 — compact setup card title while not bookable."
-  },
-  "setupHubCardTitleReady": "Готово до записів",
-  "@setupHubCardTitleReady": {
-    "description": "Phase 665 — compact setup card title once bookable."
-  },
-  "setupHubCardNext": "Далі: {task}",
-  "@setupHubCardNext": {
-    "description": "Phase 665 — card line while not bookable; {task} is the next task title, lowercased.",
-    "placeholders": {
-      "task": {
-        "type": "String"
-      }
-    }
-  },
-  "setupHubCardOptional": "Можна додати: {task}",
-  "@setupHubCardOptional": {
-    "description": "Phase 665 — card line once bookable; {task} is the next optional task title, lowercased.",
-    "placeholders": {
-      "task": {
-        "type": "String"
-      }
-    }
-  },
-  "setupHubCardAllDone": "Усе налаштовано",
-  "@setupHubCardAllDone": {
-    "description": "Phase 665 — card line when every task is done."
-  },
-  "setupHubCardDone": "Виконано {done} з {total}",
-  "@setupHubCardDone": {
-    "description": "Phase 665 — card footer: tasks done.",
-    "placeholders": {
-      "done": {
-        "type": "int"
-      },
-      "total": {
-        "type": "int"
-      }
-    }
-  },
-  "setupHubCardOpenSemantics": "{title}. {line}. Відкрити налаштування",
-  "@setupHubCardOpenSemantics": {
-    "description": "Phase 665 — semantics label of the card's open action.",
-    "placeholders": {
-      "title": {
-        "type": "String"
-      },
-      "line": {
-        "type": "String"
-      }
-    }
-  },
-  "setupHubCardRest": "Решту можна додати будь-коли",
-  "@setupHubCardRest": {
-    "description": "Phase 665 — caption beside the hide action once bookable."
-  },
-  "setupHubHide": "Сховати",
-  "@setupHubHide": {
-    "description": "Phase 665 — hides the compact setup card (only once bookable)."
-  },
-  "settingsHubSetupProfile": "Заповнення профілю",
-  "@settingsHubSetupProfile": {
-    "description": "Phase 665 — first settings-hub row (INDEPENDENT_MASTER); opens the setup hub."
   }
 }

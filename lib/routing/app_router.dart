@@ -2934,9 +2934,8 @@ GoRouter appRouter(Ref ref) {
       GoRoute(
         path: RouteNames.masterMenu,
         // Phase 414 — INDEPENDENT_MASTER gets the «Посилання для запису» row.
-        // Phase 665 (MAS-53) — plus the first «Заповнення профілю» row.
         builder: (context, state) =>
-            const SettingsHubScreen(showBookingLinks: true, showSetupRow: true),
+            const SettingsHubScreen(showBookingLinks: true),
       ),
       GoRoute(
         path: RouteNames.masterEditPersonal,

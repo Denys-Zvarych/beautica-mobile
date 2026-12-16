@@ -2,7 +2,7 @@
 // FlutterSecureStorageImpl (platform channel mocked, in-memory Keychain) and
 // the real FileInstallMarker on a real temp dir. ios_reinstall_guard_test.dart
 // covers the guard logic over fakes; this pins what it cannot see: the
-// production wipe clears all seven device-scoped keys, the marker lands on the
+// production wipe clears all six device-scoped keys, the marker lands on the
 // real file path, a Keychain failure leaves no marker (retry), and the
 // crash-reporting install id is regenerated afterwards.
 
@@ -72,13 +72,13 @@ void main() {
 
   io.File markerFile() => io.File('${tmp.path}/support/$kIosInstallMarkerName');
 
-  test('first launch wipes the refresh token and all seven device-scoped keys, '
+  test('first launch wipes the refresh token and all six device-scoped keys, '
       'creates the marker on the real path', () async {
     keychain[StorageKeys.refreshToken] = 'stale-rt';
     for (final String k in StorageKeys.deviceScoped) {
       keychain[k] = k == StorageKeys.diagnosticsInstallId ? _staleId : 'x';
     }
-    expect(StorageKeys.deviceScoped, hasLength(7));
+    expect(StorageKeys.deviceScoped, hasLength(6));
 
     await launch();
 

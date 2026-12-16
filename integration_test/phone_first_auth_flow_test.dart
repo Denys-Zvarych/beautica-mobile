@@ -451,6 +451,58 @@ void main() {
     expect(fb.registerCalls, 0);
   });
 
+  testWidgets('DC-A: a verify timeout that may have reached the server shows '
+      'the inline «send the code again» error and stays on the code step', (
+    tester,
+  ) async {
+    final fb = FakeBackend()
+      ..registrationCodeVerifyTimesOut = true
+      ..currentRole = UserRole.client;
+    final GoRouter router = await AppHarness.boot(tester, fb);
+
+    await _submitPhoneStep(tester, router);
+    AppHarness.expectLocation(router, RouteNames.registerCode);
+    await _submitCode(tester);
+
+    AppHarness.expectLocation(router, RouteNames.registerCode);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey<String>('phone_code_error')),
+        matching: find.text(_l10n.registerCodeVerifyInterrupted),
+      ),
+      findsOneWidget,
+    );
+    expect(fb.registrationCodeVerifyCalls, 1);
+    expect(
+      fb.registrationCodeSendCalls,
+      1,
+      reason: 'never auto-resends (only the step-1 send)',
+    );
+    expect(fb.registerCalls, 0);
+  });
+
+  testWidgets('DC-L: a verify 503 (AUTH-96) shows the inline server error and '
+      'stays on the code step', (tester) async {
+    final fb = FakeBackend(
+      registrationCodeVerifyFailure: (503, 'OTP_UNAVAILABLE'),
+    )..currentRole = UserRole.client;
+    final GoRouter router = await AppHarness.boot(tester, fb);
+
+    await _submitPhoneStep(tester, router);
+    await _submitCode(tester);
+
+    AppHarness.expectLocation(router, RouteNames.registerCode);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey<String>('phone_code_error')),
+        matching: find.text(_l10n.errServer),
+      ),
+      findsOneWidget,
+    );
+    expect(fb.registrationCodeVerifyCalls, 1);
+    expect(fb.registerCalls, 0);
+  });
+
   testWidgets('409 PHONE_ALREADY_REGISTERED returns to the phone step and '
       'its sign-in action opens /login', (tester) async {
     final fb = FakeBackend(

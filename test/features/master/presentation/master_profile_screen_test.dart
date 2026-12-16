@@ -39,19 +39,6 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:beautica_mobile/core/time/clock_provider.dart';
-import 'package:beautica_mobile/features/booking_links/domain/booking_link.dart';
-import 'package:beautica_mobile/features/master/data/setup_hub_hidden_store.dart';
-import 'package:beautica_mobile/features/master/domain/setup_hub.dart';
-import 'package:beautica_mobile/features/master/presentation/setup/setup_hub_provider.dart';
-import 'package:beautica_mobile/features/master/presentation/setup/widgets/setup_hub_home_slot.dart';
-import 'package:beautica_mobile/features/master/presentation/setup/widgets/setup_hub_compact_card.dart';
-import 'package:beautica_mobile/features/schedule/application/own_schedule_scope.dart';
-import 'package:beautica_mobile/features/schedule/domain/schedule_scope.dart';
-import 'package:beautica_mobile/features/schedule/domain/weekly_schedule.dart';
-import 'package:beautica_mobile/features/schedule/presentation/effective_schedule_notifier.dart';
-import 'package:beautica_mobile/features/schedule/presentation/schedule_range.dart';
-import 'package:beautica_mobile/shared/time/kyiv_day.dart';
 import 'package:beautica_mobile/features/booking_links/presentation/booking_link_setup_hints_provider.dart';
 import 'package:beautica_mobile/features/booking_links/presentation/master_nav_setup_hints_provider.dart';
 import 'package:beautica_mobile/core/media/pick/media_pick_service.dart';
@@ -69,7 +56,6 @@ import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/core/theme/velvet_text.dart';
 import 'package:beautica_mobile/features/notifications/presentation/unread_notifications_notifier.dart';
 import 'package:beautica_mobile/shared/widgets/notification_bell_button.dart';
-import '../../../helpers/setup_hub_overrides.dart';
 import 'package:beautica_mobile/features/auth/domain/auth_session.dart';
 import 'package:beautica_mobile/features/auth/domain/user.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
@@ -77,7 +63,6 @@ import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
 import 'package:beautica_mobile/features/master/application/master_review_summary_notifier.dart';
 import 'package:beautica_mobile/features/master/application/master_reviews_notifier.dart';
 import 'package:beautica_mobile/features/master/data/master_repository.dart';
-import 'package:beautica_mobile/core/storage/storage_keys.dart';
 import 'package:beautica_mobile/features/master/domain/master.dart';
 import 'package:beautica_mobile/features/master/domain/master_review.dart';
 import 'package:beautica_mobile/features/master/presentation/master_profile_notifier.dart';
@@ -107,7 +92,6 @@ import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 import 'package:url_launcher_platform_interface/url_launcher_platform_interface.dart';
 
 import '../../../core/media/pick/scripted_pick_gateway.dart';
-import '../../../helpers/fakes/fake_diagnostics_store.dart';
 import '../../../helpers/fakes/fake_media_upload_repository.dart';
 import '../../../helpers/fakes/scripted_portfolio_media.dart';
 import '../../../helpers/fakes/fake_secure_storage.dart';
@@ -437,13 +421,8 @@ List<Object> _buildOverrides({
   required _MockServiceRepository serviceRepo,
   List<ServiceCategoryOption> categories = const <ServiceCategoryOption>[],
   FakeMediaUploadRepository? media,
-  // Phase 665 — the setup card's hub + hidden-flag overrides. Default: the hub
-  // never settles (loading → NO card), so every pre-existing test stays free of
-  // the real schedule / catalogue / portfolio reads behind `setupHubProvider`.
-  List<Object>? hubOverrides,
 }) {
   return <Object>[
-    ...(hubOverrides ?? pendingSetupHubOverrides()),
     // The master nav's setup-hint dots (2026-10-30) are covered by
     // `velvet_bottom_nav_bar_setup_hints_test.dart`; pinned off here so this
     // screen suite never reaches the real schedule/catalogue APIs through them.
@@ -464,18 +443,6 @@ List<Object> _buildOverrides({
     // Timer / real API hit.
     approvedCategoriesProvider.overrideWith((ref) async => categories),
   ];
-}
-
-// ---------------------------------------------------------------------------
-// Phase 665 — setup-card helpers
-// ---------------------------------------------------------------------------
-
-FakeDiagnosticsStore _hiddenKv({required bool hidden}) {
-  final FakeDiagnosticsStore kv = FakeDiagnosticsStore();
-  if (hidden) {
-    kv.values[StorageKeys.setupHubHidden] = '{"user-1":{"hidden":true}}';
-  }
-  return kv;
 }
 
 // ---------------------------------------------------------------------------
@@ -535,6 +502,31 @@ void main() {
       expect(find.text('Тест Майстер'), findsOneWidget);
       expect(find.byKey(const Key('master-profile-bio')), findsOneWidget);
       expect(find.text(_stubMaster.bio!), findsOneWidget);
+    });
+
+    // Phase 665 / MAS-54 (DC-Q) — the setup hub lives on the home screen only;
+    // the profile of a NOT-bookable INDEPENDENT_MASTER (no services, no
+    // schedule: the default fixtures) carries no setup card.
+    testWidgets('incomplete-setup INDEPENDENT_MASTER: no setup card on the '
+        'profile (MAS-54)', (tester) async {
+      await tester.pumpApp(
+        const MasterProfileScreen(),
+        overrides: _buildOverrides(
+          masterState: const AsyncData<Master>(_stubMaster),
+          repo: repo,
+          serviceRepo: mockServiceRepo,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Body really rendered — the absence checks below are not vacuous.
+      expect(find.byKey(const Key('master-profile-name')), findsOneWidget);
+      expect(find.byKey(const Key('master-profile-bio')), findsOneWidget);
+
+      expect(find.byKey(const ValueKey('setup-hub-compact')), findsNothing);
+      expect(find.byKey(const ValueKey('setup-hub-hide')), findsNothing);
+      expect(find.textContaining('Виконано'), findsNothing);
+      expect(find.textContaining('Далі'), findsNothing);
     });
 
     // Phase 404 (9.9) — the own rail now renders the master's REAL portfolio
@@ -4222,19 +4214,14 @@ void main() {
       WidgetTester tester,
       bool Function() cond,
     ) async {
-      final Stopwatch clock = Stopwatch()..start();
-      while (!cond() && clock.elapsed < const Duration(seconds: 5)) {
+      for (int i = 0; i < 300 && !cond(); i++) {
         await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 2)),
         );
         // fixed-wait-ok: one frame per real-async turn inside a bounded poll.
         await tester.pump(const Duration(milliseconds: 16));
       }
-      expect(
-        cond(),
-        isTrue,
-        reason: 'condition never held (${clock.elapsedMilliseconds} ms)',
-      );
+      expect(cond(), isTrue, reason: 'condition never held');
     }
 
     testWidgets('own profile: add tile, a remove badge per photo, '
@@ -4525,442 +4512,6 @@ void main() {
       await pumpPastVelvetSnack(tester);
     });
   });
-
-  // ── Phase 665 — compact setup card (MAS-52) ──────────────────────────────
-
-  group('setup card (phase 665)', () {
-    Future<void> pumpScreen(
-      WidgetTester tester,
-      List<Object> hubOverrides, {
-      bool tall = true,
-    }) async {
-      if (tall) {
-        tester.view.physicalSize = const Size(800, 2400);
-        tester.view.devicePixelRatio = 1.0;
-        addTearDown(tester.view.resetPhysicalSize);
-        addTearDown(tester.view.resetDevicePixelRatio);
-      }
-      await tester.pumpApp(
-        const MasterProfileScreen(),
-        overrides: _buildOverrides(
-          masterState: const AsyncData<Master>(_stubMaster),
-          repo: repo,
-          serviceRepo: mockServiceRepo,
-          hubOverrides: hubOverrides,
-        ),
-      );
-      await tester.pumpAndSettle();
-    }
-
-    final Finder card = find.byKey(const Key('setup-hub-compact'));
-    final Finder hide = find.byKey(const Key('setup-hub-hide'));
-
-    testWidgets('not bookable + hidden=false: card, no «Сховати»', (
-      tester,
-    ) async {
-      await pumpScreen(
-        tester,
-        setupHubOverrides(
-          state: setupHubStateFixture(),
-          kv: _hiddenKv(hidden: false),
-        ),
-      );
-      expect(card, findsOneWidget);
-      expect(hide, findsNothing);
-    });
-
-    testWidgets('not bookable + hidden=true: card, no «Сховати» (required '
-        'tasks cannot be hidden)', (tester) async {
-      await pumpScreen(
-        tester,
-        setupHubOverrides(
-          state: setupHubStateFixture(),
-          kv: _hiddenKv(hidden: true),
-        ),
-      );
-      expect(card, findsOneWidget);
-      expect(hide, findsNothing);
-    });
-
-    testWidgets('bookable + hidden=false: card with «Сховати»', (tester) async {
-      await pumpScreen(
-        tester,
-        setupHubOverrides(
-          state: setupHubStateFixture(schedule: true, services: true),
-          kv: _hiddenKv(hidden: false),
-        ),
-      );
-      expect(card, findsOneWidget);
-      expect(hide, findsOneWidget);
-    });
-
-    testWidgets('bookable + hidden=true: no card', (tester) async {
-      await pumpScreen(
-        tester,
-        setupHubOverrides(
-          state: setupHubStateFixture(schedule: true, services: true),
-          kv: _hiddenKv(hidden: true),
-        ),
-      );
-      expect(card, findsNothing);
-    });
-
-    testWidgets('5/5: no card', (tester) async {
-      await pumpScreen(
-        tester,
-        setupHubOverrides(
-          state: setupHubStateFixture(
-            schedule: true,
-            services: true,
-            photo: true,
-            about: true,
-            portfolio: true,
-          ),
-          kv: _hiddenKv(hidden: false),
-        ),
-      );
-      expect(card, findsNothing);
-    });
-
-    testWidgets('hub loading: no card', (tester) async {
-      await pumpScreen(tester, pendingSetupHubOverrides());
-      expect(card, findsNothing);
-    });
-
-    testWidgets('hub error: no card, no error state on the home', (
-      tester,
-    ) async {
-      await pumpScreen(
-        tester,
-        setupHubOverrides(fail: true, kv: _hiddenKv(hidden: false)),
-      );
-      expect(card, findsNothing);
-      expect(find.byType(ErrorState), findsNothing);
-    });
-
-    testWidgets('«Сховати» writes the per-user flag and the card goes away', (
-      tester,
-    ) async {
-      final FakeDiagnosticsStore kv = _hiddenKv(hidden: false);
-      await pumpScreen(
-        tester,
-        setupHubOverrides(
-          state: setupHubStateFixture(schedule: true, services: true),
-          kv: kv,
-        ),
-      );
-
-      await tester.tap(hide);
-      await tester.pumpAndSettle();
-
-      expect(card, findsNothing);
-      expect(kv.values[StorageKeys.setupHubHidden], contains('"user-1"'));
-      expect(kv.values[StorageKeys.setupHubHidden], contains('"hidden":true'));
-    });
-
-    testWidgets('«Сховати» under disableAnimations removes the card at once', (
-      tester,
-    ) async {
-      final FakeDiagnosticsStore kv = _hiddenKv(hidden: false);
-      tester.platformDispatcher.accessibilityFeaturesTestValue =
-          const FakeAccessibilityFeatures(disableAnimations: true);
-      addTearDown(
-        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
-      );
-      await pumpScreen(
-        tester,
-        setupHubOverrides(
-          state: setupHubStateFixture(schedule: true, services: true),
-          kv: kv,
-        ),
-      );
-
-      await tester.tap(hide);
-      await tester.pump();
-      await tester.pump();
-
-      expect(card, findsNothing);
-    });
-
-    testWidgets('tap on the card pushes the hub route', (tester) async {
-      tester.view.physicalSize = const Size(800, 2400);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      final GoRouter router = GoRouter(
-        initialLocation: RouteNames.masterProfile,
-        routes: <RouteBase>[
-          GoRoute(
-            path: RouteNames.masterProfile,
-            builder: (_, _) => const MasterProfileScreen(),
-          ),
-          GoRoute(
-            path: RouteNames.masterSetup,
-            builder: (_, _) =>
-                const Scaffold(body: SizedBox(key: Key('stub-setup-hub'))),
-          ),
-        ],
-      );
-      addTearDown(router.dispose);
-
-      await tester.pumpRoutedApp(
-        router,
-        overrides: _buildOverrides(
-          masterState: const AsyncData<Master>(_stubMaster),
-          repo: repo,
-          serviceRepo: mockServiceRepo,
-          hubOverrides: setupHubOverrides(
-            state: setupHubStateFixture(),
-            kv: _hiddenKv(hidden: false),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      await tester.tap(find.byKey(const Key('setup-hub-compact-open')));
-      await tester.pumpAndSettle();
-
-      expect(find.byKey(const Key('stub-setup-hub')), findsOneWidget);
-    });
-
-    testWidgets('pull-to-refresh refreshes the hub provider once', (
-      tester,
-    ) async {
-      final List<int> builds = <int>[];
-      await pumpScreen(
-        tester,
-        setupHubOverrides(
-          state: setupHubStateFixture(),
-          kv: _hiddenKv(hidden: false),
-          builds: builds,
-        ),
-        // Default 800x600: the page must overflow for the pull to register.
-        tall: false,
-      );
-      expect(builds.length, 1);
-
-      await tester.fling(
-        find
-            .descendant(
-              of: find.byType(Scaffold),
-              matching: find.byType(Scrollable),
-            )
-            .first,
-        const Offset(0, 400),
-        800,
-      );
-      await tester.pump();
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 50));
-      await tester.pump(const Duration(milliseconds: 300));
-      await tester.pumpAndSettle();
-
-      expect(builds.length, 2);
-    });
-
-    // R11 — pull-to-refresh re-reads every source the card derives from: the
-    // readiness window and the hints family, each rebuilt exactly once.
-    testWidgets('pull-to-refresh re-reads the readiness window and the hints '
-        'exactly once each', (tester) async {
-      int hintsBuilds = 0;
-      int readinessBuilds = 0;
-      await pumpScreen(
-        tester,
-        <Object>[
-          ...setupHubOverrides(
-            state: setupHubStateFixture(),
-            kv: _hiddenKv(hidden: false),
-          ),
-          bookingLinkSetupHintsProvider.overrideWith2(
-            (_) => _CountingHints(() => hintsBuilds++),
-          ),
-          effectiveScheduleProvider.overrideWith2(
-            (_) => _CountingSchedule(() => readinessBuilds++),
-          ),
-        ],
-        // Default 800x600: the page must overflow for the pull to register.
-        tall: false,
-      );
-      // The hub is overridden, so nothing else watches the two sources: pin
-      // them the way the nav bar and the real hub do.
-      final ProviderContainer container = ProviderScope.containerOf(
-        tester.element(find.byType(MasterProfileScreen)),
-      );
-      final ScheduleScope scope = container.read(ownScheduleScopeProvider);
-      final ScheduleRange window = masterReadinessRange(
-        kyivToday(container.read(clockProvider)),
-      );
-      final ProviderSubscription<Object?> hintsSub = container.listen(
-        bookingLinkSetupHintsProvider(BookingLinkKind.master, '', 'user-1'),
-        (_, _) {},
-      );
-      final ProviderSubscription<Object?> windowSub = container.listen(
-        effectiveScheduleProvider(scope, window),
-        (_, _) {},
-      );
-      addTearDown(hintsSub.close);
-      addTearDown(windowSub.close);
-      await tester.pumpAndSettle();
-      final int hintsBefore = hintsBuilds;
-      final int readinessBefore = readinessBuilds;
-      expect(hintsBefore, greaterThan(0));
-      expect(readinessBefore, greaterThan(0));
-
-      await tester.fling(
-        find
-            .descendant(
-              of: find.byType(Scaffold),
-              matching: find.byType(Scrollable),
-            )
-            .first,
-        const Offset(0, 400),
-        800,
-      );
-      await tester.pump();
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 50));
-      await tester.pump(const Duration(milliseconds: 300));
-      await tester.pumpAndSettle();
-
-      expect(hintsBuilds, hintsBefore + 1);
-      expect(readinessBuilds, readinessBefore + 1);
-    });
-
-    // R12 — the card appears instantly and only the exit animates.
-    group('slot animation', () {
-      final Finder slot = find.byType(SetupHubHomeSlot);
-
-      testWidgets('first hub load: full height after a single pump()', (
-        tester,
-      ) async {
-        final Completer<SetupHubState> hub = Completer<SetupHubState>();
-        await pumpScreen(tester, <Object>[
-          setupHubProvider.overrideWith((Ref ref, String userId) => hub.future),
-          setupHubHiddenStoreProvider.overrideWithValue(
-            SetupHubHiddenStore(_hiddenKv(hidden: false)),
-          ),
-        ]);
-        expect(card, findsNothing);
-
-        hub.complete(setupHubStateFixture());
-        await tester.idle(); // deliver the value to the provider
-        await tester.pump(); // the single frame that builds the card
-
-        expect(card, findsOneWidget);
-        final double first = tester.getSize(slot).height;
-        await tester.pumpAndSettle();
-        expect(tester.getSize(slot).height, first);
-        expect(first, greaterThan(0));
-      });
-
-      testWidgets(
-        '«Сховати» halfway: slot height strictly between 0 and full',
-        (tester) async {
-          await pumpScreen(
-            tester,
-            setupHubOverrides(
-              state: setupHubStateFixture(schedule: true, services: true),
-              kv: _hiddenKv(hidden: false),
-            ),
-          );
-          final double full = tester.getSize(slot).height;
-          expect(full, greaterThan(0));
-
-          await tester.tap(hide);
-          await tester.pump();
-          await tester.pump();
-          await tester.pump(const Duration(milliseconds: 140));
-
-          final double mid = tester.getSize(slot).height;
-          expect(mid, greaterThan(0));
-          expect(mid, lessThan(full));
-
-          await tester.pumpAndSettle();
-          expect(card, findsNothing);
-        },
-      );
-
-      testWidgets(
-        '«Сховати»: the card element is not remounted when the exit starts',
-        (tester) async {
-          await pumpScreen(
-            tester,
-            setupHubOverrides(
-              state: setupHubStateFixture(schedule: true, services: true),
-              kv: _hiddenKv(hidden: false),
-            ),
-          );
-          final Element before = tester.element(
-            find.byType(SetupHubCompactCard),
-          );
-
-          await tester.tap(hide);
-          await tester.pump();
-          await tester.pump();
-          await tester.pump(const Duration(milliseconds: 140));
-
-          expect(
-            identical(tester.element(find.byType(SetupHubCompactCard)), before),
-            isTrue,
-          );
-          await tester.pumpAndSettle();
-        },
-      );
-
-      testWidgets('disableAnimations: the card is gone after one pump()', (
-        tester,
-      ) async {
-        tester.platformDispatcher.accessibilityFeaturesTestValue =
-            const FakeAccessibilityFeatures(disableAnimations: true);
-        addTearDown(
-          tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
-        );
-        await pumpScreen(
-          tester,
-          setupHubOverrides(
-            state: setupHubStateFixture(schedule: true, services: true),
-            kv: _hiddenKv(hidden: false),
-          ),
-        );
-
-        await tester.tap(hide);
-        await tester.pump();
-
-        expect(card, findsNothing);
-      });
-    });
-  });
-}
-
-/// Counts how often the hints family member is (re)built.
-class _CountingHints extends BookingLinkSetupHintsNotifier {
-  _CountingHints(this._onBuild);
-  final void Function() _onBuild;
-
-  @override
-  BookingLinkSetupHints build(
-    BookingLinkKind kind,
-    String salonId,
-    String userId,
-  ) {
-    _onBuild();
-    return BookingLinkSetupHints.none;
-  }
-}
-
-/// Counts how often an effective-schedule window is (re)built.
-class _CountingSchedule extends EffectiveScheduleNotifier {
-  _CountingSchedule(this._onBuild);
-  final void Function() _onBuild;
-
-  @override
-  Future<List<EffectiveDay>> build(
-    ScheduleScope scope,
-    ScheduleRange range,
-  ) async {
-    _onBuild();
-    return const <EffectiveDay>[];
-  }
 }
 
 // ---------------------------------------------------------------------------

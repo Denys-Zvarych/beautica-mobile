@@ -739,6 +739,12 @@ class _WeeklyTemplateEditorScreenState
         if (result.hasError) {
           final Object? error = result.error;
           showErrorSnack(context, scheduleSaveErrorMessage(error, context));
+          // DC-D: a failed CREATE may have reached the server (lost response).
+          // Look the template up again so the next Save is an update, not a
+          // second create.
+          if (existing == null && !allOff) {
+            await _adoptServerTemplateAfterFailedCreate(scope);
+          }
           return;
         }
       }
@@ -756,6 +762,31 @@ class _WeeklyTemplateEditorScreenState
         setState(() => _saving = false);
         _saveGateNotifier.value = _saveGate;
       }
+    }
+  }
+
+  /// DC-D (same lost-response class as DC-A): after a failed CREATE, refetch
+  /// what [_seed] reads. When a template now exists, adopt it as
+  /// [_serverTemplate] so the next Save PUTs it. [_days] and the staged range
+  /// stay untouched (SCH-57) and [_seed] is NOT re-run. A failed refetch (still
+  /// offline) changes nothing.
+  Future<void> _adoptServerTemplateAfterFailedCreate(
+    ScheduleScope scope,
+  ) async {
+    try {
+      final List<WeeklySchedule> fresh = await ref.refresh(
+        weeklyScheduleProvider(scope).future,
+      );
+      if (!mounted || fresh.isEmpty) return;
+      setState(() => _serverTemplate = fresh.first);
+    } on Object catch (e, st) {
+      log(
+        'save: refetch after failed create failed',
+        name: _tag,
+        level: 900,
+        error: e,
+        stackTrace: st,
+      );
     }
   }
 
@@ -893,9 +924,16 @@ class _WeeklyTemplateEditorScreenState
             ),
             Expanded(
               child: asyncWeekly.when(
-                loading: () => const Center(
-                  child: CircularProgressIndicator(color: BrandColors.accent),
-                ),
+                loading: () {
+                  // DC-E: a refetch (DC-D) or a save in flight keeps the seeded
+                  // editor mounted; only the first load shows the spinner.
+                  if (_days != null) {
+                    return _buildLoaded(l10n, editable: editable);
+                  }
+                  return const Center(
+                    child: CircularProgressIndicator(color: BrandColors.accent),
+                  );
+                },
                 error: (Object e, _) {
                   // SCH-57 — a rejected SAVE keeps the editor (already seeded)
                   // open with its staged range and day edits; only a failed

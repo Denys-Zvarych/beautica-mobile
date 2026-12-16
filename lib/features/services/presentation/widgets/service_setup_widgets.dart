@@ -626,6 +626,33 @@ class ServiceRowState extends ChangeNotifier {
   /// pricing mode changes, giving the master a clean slate before re-saving).
   void clearFlag() => flagReason = RowFlagReason.none;
 
+  /// DC-M: a duration edit drops only the duration part of the client flag
+  /// (the next save re-validates). Never touches [RowFlagReason.alreadyInMenu].
+  void clearDurationFlag() {
+    switch (_flagReason) {
+      case RowFlagReason.missingDuration:
+      case RowFlagReason.durationTooLong:
+        flagReason = RowFlagReason.none;
+      case RowFlagReason.missingBoth:
+        flagReason = RowFlagReason.missingPrice;
+      case _:
+        break;
+    }
+  }
+
+  /// DC-M: a price edit drops only the price part of the client flag.
+  void clearPriceFlag() {
+    switch (_flagReason) {
+      case RowFlagReason.missingPrice:
+      case RowFlagReason.invalidRange:
+        flagReason = RowFlagReason.none;
+      case RowFlagReason.missingBoth:
+        flagReason = RowFlagReason.missingDuration;
+      case _:
+        break;
+    }
+  }
+
   String? _serverDurationError;
 
   /// A backend per-field validation message for this row's duration
@@ -938,6 +965,7 @@ class _ServiceTypeRowCardState extends State<ServiceTypeRowCard> {
     if (text == _lastDurationText) return; // caret / selection only
     _lastDurationText = text;
     widget.row.clearServerDurationError();
+    widget.row.clearDurationFlag();
     // A toggle-on duration re-seed: [_setIncluded] reports the toggle itself
     // through [onChanged], so reporting here too would run the pair check twice.
     if (_settingIncluded) {
@@ -984,6 +1012,7 @@ class _ServiceTypeRowCardState extends State<ServiceTypeRowCard> {
     if (signature == _lastPriceSignature) return; // caret / selection only
     _lastPriceSignature = signature;
     widget.row.clearServerPriceError();
+    widget.row.clearPriceFlag();
     if (mounted) setState(() {});
   }
 

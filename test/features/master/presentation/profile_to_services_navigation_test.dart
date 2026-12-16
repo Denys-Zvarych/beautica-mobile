@@ -30,7 +30,6 @@
 //   • serviceRepo returns an empty list for /services so the empty state
 //     renders (no animated service cards, no shimmer, no stagger timers).
 
-import '../../../helpers/setup_hub_overrides.dart';
 import 'dart:async';
 
 import 'package:beautica_mobile/core/media/portfolio/portfolio_notifier.dart';
@@ -166,7 +165,6 @@ ProviderScope _buildApp({
   return ProviderScope(
     retry: beauticaProviderRetry,
     overrides: [
-      ...pendingSetupHubOverrides(),
       // The master nav's setup-hint dots (2026-10-30) are covered by
       // `velvet_bottom_nav_bar_setup_hints_test.dart`; pinned off here so this
       // suite never reaches the real schedule/catalogue APIs through them.

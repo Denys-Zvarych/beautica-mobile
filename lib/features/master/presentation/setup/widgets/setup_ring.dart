@@ -269,7 +269,7 @@ class RingCenter extends StatelessWidget {
                     state.doneCount,
                     HubTask.values.length,
                   ),
-                  style: VelvetText.heading(),
+                  style: VelvetText.statValue(),
                 ),
                 const SizedBox(height: 2),
                 Text(l10n.setupHubRingCaption, style: VelvetText.label()),

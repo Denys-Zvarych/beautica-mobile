@@ -292,14 +292,14 @@ class _NotYetBlock extends StatelessWidget {
         Text(
           l10n.setupHubNotReadyTitle,
           key: const Key('hub-status-title'),
-          style: VelvetText.headingLg,
+          style: VelvetText.subheadingWizard15,
           textAlign: TextAlign.center,
         ),
         const SizedBox(height: VelvetSpacing.sm),
         Text(
           what,
           key: const Key('hub-status-body'),
-          style: VelvetText.updateGateBody,
+          style: VelvetText.body(),
           textAlign: TextAlign.center,
         ),
       ],
@@ -325,14 +325,16 @@ class _BookableBlock extends ConsumerWidget {
         Text(
           state.complete ? l10n.setupHubAllDoneTitle : l10n.setupHubReadyTitle,
           key: const Key('hub-status-title'),
-          style: VelvetText.headingLg.copyWith(color: BrandColors.accentDeep),
+          style: VelvetText.subheadingWizard15.copyWith(
+            color: BrandColors.accentDeep,
+          ),
           textAlign: TextAlign.center,
         ),
         const SizedBox(height: VelvetSpacing.sm),
         Text(
           l10n.setupHubReadyBody,
           key: const Key('hub-status-body'),
-          style: VelvetText.updateGateBody,
+          style: VelvetText.body(),
           textAlign: TextAlign.center,
         ),
         if (link != null) ...<Widget>[

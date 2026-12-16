@@ -255,12 +255,6 @@ const Map<String, dynamic> _salonMasterUserJson = <String, dynamic>{
 /// is a top-level function).
 String? adminSalonIdOverride;
 
-/// Phase 665 (mobile-qa) — when non-null, the INDEPENDENT_MASTER fixture's user
-/// `id`, so a flow can sign in as a SECOND master (per-user local state such as
-/// the setup-card hidden flag is keyed by it). Process-global like
-/// [adminSalonIdOverride]: the flow MUST reset it to null in `addTearDown`.
-String? masterUserIdOverride;
-
 /// Mirror of the backend's `ContactMask.invitePhone` (B520, AUTH-21 D3):
 /// `+380663334455` → `+380 •• ••• •• 55` — only the last two digits stay
 /// visible. Anything but `+380` + 9 digits → `null`, exactly as the backend.
@@ -281,10 +275,7 @@ Map<String, dynamic> userJsonForRole(UserRole role) {
               'salonId': adminSalonIdOverride,
             },
     UserRole.salonMaster => _salonMasterUserJson,
-    UserRole.independentMaster =>
-      masterUserIdOverride == null
-          ? _masterUserJson
-          : <String, dynamic>{..._masterUserJson, 'id': masterUserIdOverride},
+    UserRole.independentMaster => _masterUserJson,
   };
 }
 
@@ -534,6 +525,36 @@ final class FakeBackend {
     dio.interceptors.add(
       ErrorMapperInterceptor(
         onPhoneNotVerified: () => onPhoneNotVerified?.call(),
+      ),
+    );
+    // DC-A / DC-D (device check 2026-12-16) — opt-in LOST RESPONSE: the handler
+    // ran (state changed, call counted) but the client gives up waiting, i.e. a
+    // `receiveTimeout` → `NetworkFailure(mayHaveReachedServer: true)` through
+    // the production mapper. Inert unless [registrationCodeVerifyTimesOut] /
+    // [weeklyCreateResponseLost] is set, so every other flow is unchanged.
+    dio.interceptors.insert(
+      0,
+      InterceptorsWrapper(
+        onResponse: (Response<dynamic> r, ResponseInterceptorHandler h) {
+          final String path = r.requestOptions.path;
+          final String method = r.requestOptions.method;
+          final bool verify =
+              registrationCodeVerifyTimesOut &&
+              path.endsWith('/auth/register/phone/otp/verify');
+          final bool create =
+              weeklyCreateResponseLost &&
+              method == 'POST' &&
+              path.endsWith('/weekly-schedules');
+          if (!verify && !create) return h.next(r);
+          if (create) weeklyCreateResponseLost = false; // lose ONLY the first
+          h.reject(
+            DioException(
+              requestOptions: r.requestOptions,
+              type: DioExceptionType.receiveTimeout,
+            ),
+            true,
+          );
+        },
       ),
     );
     // Phase 608 (mobile-qa) — the public link's «date too far ahead» refusal:
@@ -2282,6 +2303,16 @@ final class FakeBackend {
   /// /api/v1/auth/register/phone/otp/verify` instead of the ticket (e.g.
   /// `(400, 'INVALID_CODE')`, `(409, 'PHONE_ALREADY_REGISTERED')`).
   final (int, String)? registrationCodeVerifyFailure;
+
+  /// DC-A — `POST /auth/register/phone/otp/verify` is served (the code is
+  /// burned, the ticket minted) but the response never reaches the client: a
+  /// `receiveTimeout` (`NetworkFailure(mayHaveReachedServer: true)`).
+  bool registrationCodeVerifyTimesOut = false;
+
+  /// DC-D — the NEXT weekly-schedule POST is persisted (under id
+  /// `schedule-1`, so the existing PUT route serves the retry) but its response
+  /// is lost (`receiveTimeout`). Self-clears after one lost response.
+  bool weeklyCreateResponseLost = false;
 
   /// M515 QA — `(status, data.code)` answered by `POST /api/v1/auth/register`
   /// (CLIENT / SALON_OWNER) instead of 200 (e.g. `(400,
@@ -8797,7 +8828,9 @@ final class FakeBackend {
           // Build a WeeklyScheduleResponse-shaped envelope from the request.
           // Use a deterministic counter ID — never wall-clock (MEDIUM-1 fix).
           final newEntry = <String, dynamic>{
-            'id': 'schedule-${_scheduleSeq++}',
+            'id': weeklyCreateResponseLost
+                ? 'schedule-1'
+                : 'schedule-${_scheduleSeq++}',
             'validFrom': body['validFrom'] ?? '2026-06-14',
             'validTo': body['validTo'],
             'days': body['days'] ?? <dynamic>[],

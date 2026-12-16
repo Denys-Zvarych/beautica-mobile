@@ -429,4 +429,112 @@ void main() {
 
     await tester.pumpWidget(const SizedBox());
   });
+
+  // ── DC-A — ambiguous verify timeout ────────────────────────────────────
+
+  testWidgets('14. verify timeout that may have reached the server → inline '
+      'text, no snack', (tester) async {
+    final h = _setUp();
+    addTearDown(h.container.dispose);
+    h.repo.verifyRegistrationCodeResult = const NetworkFailure(
+      mayHaveReachedServer: true,
+    );
+    await _pump(tester, h.container);
+
+    await _enterCode(tester, '123456');
+    await _confirm(tester);
+
+    expect(find.text(l10n.registerCodeVerifyInterrupted), findsOneWidget);
+    expect(find.text(l10n.errNetwork), findsNothing);
+    expect(
+      h.repo.sendRegistrationCodeCalls,
+      isEmpty,
+      reason: 'never auto-resend',
+    );
+
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('15. verify failure that never reached the server → snack, no '
+      'inline text', (tester) async {
+    final h = _setUp();
+    addTearDown(h.container.dispose);
+    h.repo.verifyRegistrationCodeResult = const NetworkFailure();
+    await _pump(tester, h.container);
+
+    await _enterCode(tester, '123456');
+    await _confirm(tester);
+
+    expect(find.text(l10n.errNetwork), findsOneWidget);
+    expect(find.text(l10n.registerCodeVerifyInterrupted), findsNothing);
+
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('16. a successful resend clears the interrupted-verify text', (
+    tester,
+  ) async {
+    final h = _setUp();
+    addTearDown(h.container.dispose);
+    h.repo.verifyRegistrationCodeResult = const NetworkFailure(
+      mayHaveReachedServer: true,
+    );
+    await _pump(tester, h.container);
+    await _enterCode(tester, '123456');
+    await _confirm(tester);
+    expect(find.text(l10n.registerCodeVerifyInterrupted), findsOneWidget);
+
+    // fixed-wait-ok: TTL crossing — the arrival cooldown must fully elapse.
+    await tester.pump(const Duration(seconds: kPhoneCodeResendCooldownSeconds));
+    await tester.tap(find.byKey(const ValueKey<String>('phone_code_resend')));
+    await tester.pump();
+    await tester.pump();
+
+    expect(h.repo.sendRegistrationCodeCalls, <String>[_phone]);
+    expect(find.text(l10n.registerCodeVerifyInterrupted), findsNothing);
+
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  // ── DC-L — AUTH-96: verify 503, code stays valid ───────────────────────
+
+  testWidgets('17. verify 503 → inline 503 copy, code kept, no navigation, no '
+      'snack', (tester) async {
+    final h = _setUp();
+    addTearDown(h.container.dispose);
+    h.repo.verifyRegistrationCodeResult = const ServerFailure(statusCode: 503);
+    final GoRouter router = await _pump(tester, h.container);
+
+    await _enterCode(tester, '123456');
+    await _confirm(tester);
+
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey<String>('phone_code_error')),
+        matching: find.text(l10n.errServer),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.byType(SnackBar),
+      findsNothing,
+      reason: 'inline slot, never a snack',
+    );
+    expect(
+      tester
+          .widget<TextField>(
+            find.byKey(const ValueKey<String>('phone_code_input')),
+          )
+          .controller
+          ?.text,
+      '123456',
+      reason: 'entered code kept so a re-tap retries it',
+    );
+    expect(
+      router.routeInformationProvider.value.uri.path,
+      RouteNames.registerCode,
+    );
+
+    await tester.pumpWidget(const SizedBox());
+  });
 }

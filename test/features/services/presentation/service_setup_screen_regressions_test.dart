@@ -1247,4 +1247,108 @@ void main() {
       },
     );
   });
+
+  // ── DC-M — editing a field drops only that field's client flag ─────────────
+
+  group('DC-M: a field edit clears only its own part of the row flag', () {
+    Future<AppLocalizations> blockedSave(
+      WidgetTester tester, {
+      bool typeDuration = false,
+    }) async {
+      await pump(
+        tester,
+        h,
+        overrides: h.overrides(
+          categories: const AsyncData(<ServiceCategoryOption>[manicure]),
+          typesBySlug: <String, List<ServiceTypeOption>>{
+            'MANICURE': <ServiceTypeOption>[typeClassic],
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey<String>('cat_MANICURE')));
+      await tester.pumpAndSettle();
+      await toggleRowOn(tester, 'type-classic');
+      final l10n = await AppLocalizations.delegate.load(const Locale('uk'));
+      if (typeDuration) await _typeField(tester, 0, '60');
+      await tester.tap(find.byKey(const Key('btn-setup-save')));
+      await tester.pumpAndSettle();
+      return l10n;
+    }
+
+    testWidgets('(a) both empty: duration edit drops only the duration hint '
+        'and the header narrows; a price edit clears every hint and the rim', (
+      tester,
+    ) async {
+      final l10n = await blockedSave(tester);
+      expect(find.text(l10n.serviceSetupRowMissingPrice), findsOneWidget);
+      expect(find.text(l10n.serviceSetupDurationRequired), findsOneWidget);
+      expect(find.text(l10n.serviceSetupPriceRequired), findsOneWidget);
+      expect(rowHasErrorRim(tester, 'type-classic'), isTrue);
+
+      await _typeField(tester, 0, '60');
+
+      expect(find.text(l10n.serviceSetupDurationRequired), findsNothing);
+      expect(find.text(l10n.serviceSetupRowMissingPrice), findsNothing);
+      // Header «Вкажіть ціну» (price-only) + the inline price hint.
+      expect(find.text(l10n.serviceSetupRowMissingPriceOnly), findsNWidgets(2));
+      expect(rowHasErrorRim(tester, 'type-classic'), isTrue);
+
+      await _typeField(tester, 1, '500');
+
+      expect(find.text(l10n.serviceSetupRowMissingPriceOnly), findsNothing);
+      expect(find.text(l10n.serviceSetupPriceRequired), findsNothing);
+      expect(find.text(l10n.serviceSetupDurationRequired), findsNothing);
+      expect(rowHasErrorRim(tester, 'type-classic'), isFalse);
+    });
+
+    testWidgets('(b) only the price missing: a duration edit leaves the price '
+        'flag', (tester) async {
+      final l10n = await blockedSave(tester, typeDuration: true);
+      expect(find.text(l10n.serviceSetupRowMissingPriceOnly), findsNWidgets(2));
+
+      await _typeField(tester, 0, '75');
+
+      expect(find.text(l10n.serviceSetupRowMissingPriceOnly), findsNWidgets(2));
+      expect(rowHasErrorRim(tester, 'type-classic'), isTrue);
+
+      // The cleared duration flag must not unblock the save.
+      await tester.tap(find.byKey(const Key('btn-setup-save')));
+      await tester.pumpAndSettle();
+
+      verifyNever(() => h.repo.bulkCreate(any()));
+      expect(find.text(l10n.serviceSetupRowMissingPriceOnly), findsNWidgets(2));
+      expect(rowHasErrorRim(tester, 'type-classic'), isTrue);
+    });
+
+    testWidgets('(c) a re-save with a field still empty re-flags the row', (
+      tester,
+    ) async {
+      final l10n = await blockedSave(tester);
+      await _typeField(tester, 0, '60');
+      expect(find.text(l10n.serviceSetupRowMissingPrice), findsNothing);
+
+      await tester.tap(find.byKey(const Key('btn-setup-save')));
+      await tester.pumpAndSettle();
+
+      expect(find.text(l10n.serviceSetupRowMissingPriceOnly), findsNWidgets(2));
+      expect(rowHasErrorRim(tester, 'type-classic'), isTrue);
+      verifyNever(() => h.repo.bulkCreate(any()));
+    });
+  });
+}
+
+/// Types [text] into the [index]-th text field of the classic row
+/// (0 = duration, 1 = fixed price).
+Future<void> _typeField(WidgetTester tester, int index, String text) async {
+  await tester.enterText(
+    find
+        .descendant(
+          of: find.byKey(const Key('setup_row_type-classic')),
+          matching: find.byType(TextField),
+        )
+        .at(index),
+    text,
+  );
+  await tester.pumpAndSettle();
 }

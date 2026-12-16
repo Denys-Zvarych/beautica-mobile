@@ -32,7 +32,6 @@
 //   link behaves like an always-pending async operation in the widget tree,
 //   preventing settlement. Bounded pumps are used with inline comments (M6).
 
-import 'package:beautica_mobile/core/media/upload/media_upload_repository.dart';
 import 'package:beautica_mobile/features/auth/domain/auth_session.dart';
 import 'package:beautica_mobile/features/auth/domain/user.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
@@ -53,8 +52,6 @@ import 'package:mocktail/mocktail.dart';
 import 'package:beautica_mobile/core/errors/failure_retry_policy.dart';
 import 'package:beautica_mobile/features/booking_links/presentation/booking_link_setup_hints_provider.dart';
 import 'package:beautica_mobile/features/booking_links/presentation/master_nav_setup_hints_provider.dart';
-
-import '../../../helpers/fakes/fake_media_upload_repository.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Mocks
@@ -184,11 +181,6 @@ void main() {
             // Setup-hint dots (2026-10-30) are covered by
             // `velvet_bottom_nav_bar_setup_hints_test.dart`; pinned off here so the
             // real schedule/catalogue reads (5-min cache timers) never run.
-            // R11: the pull now re-reads the setup card's sources, portfolio
-            // included — keep it off the real Dio.
-            mediaUploadRepositoryProvider.overrideWithValue(
-              FakeMediaUploadRepository(),
-            ),
             masterNavSetupHintsProvider.overrideWithValue(
               BookingLinkSetupHints.none,
             ),
@@ -242,11 +234,6 @@ void main() {
             // Setup-hint dots (2026-10-30) are covered by
             // `velvet_bottom_nav_bar_setup_hints_test.dart`; pinned off here so the
             // real schedule/catalogue reads (5-min cache timers) never run.
-            // R11: the pull now re-reads the setup card's sources, portfolio
-            // included — keep it off the real Dio.
-            mediaUploadRepositoryProvider.overrideWithValue(
-              FakeMediaUploadRepository(),
-            ),
             masterNavSetupHintsProvider.overrideWithValue(
               BookingLinkSetupHints.none,
             ),
@@ -331,11 +318,6 @@ void main() {
             // Setup-hint dots (2026-10-30) are covered by
             // `velvet_bottom_nav_bar_setup_hints_test.dart`; pinned off here so the
             // real schedule/catalogue reads (5-min cache timers) never run.
-            // R11: the pull now re-reads the setup card's sources, portfolio
-            // included — keep it off the real Dio.
-            mediaUploadRepositoryProvider.overrideWithValue(
-              FakeMediaUploadRepository(),
-            ),
             masterNavSetupHintsProvider.overrideWithValue(
               BookingLinkSetupHints.none,
             ),

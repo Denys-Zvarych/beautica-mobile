@@ -82,9 +82,6 @@ import 'widgets/master_reviews_body.dart';
 import 'widgets/profile_avatar.dart';
 import 'widgets/profile_scaffold.dart';
 import 'widgets/profile_services_tab.dart';
-import 'setup/setup_hub_provider.dart';
-import 'setup/widgets/setup_hub_home_slot.dart';
-import '../../auth/presentation/auth_notifier.dart';
 import 'widgets/services_stat_tile.dart';
 
 export 'master_profile_notifier.dart' show masterProfileProvider;
@@ -278,12 +275,6 @@ class _MasterProfileScreenState extends ConsumerState<MasterProfileScreen>
         }
         ref.invalidate(masterProfileProvider);
         invalidateMasterServiceCatalogues(ref);
-        // Phase 665 (D6) — the setup card derives from the same sources.
-        final String userId =
-            ref.read(authProvider.select(authUserIdOrNull)) ?? '';
-        if (userId.isNotEmpty) {
-          invalidateSetupHubSources(ref, userId: userId, masterId: masterId);
-        }
         await Future.wait([
           ref.read(masterProfileProvider.future),
           ref.read(servicesListProvider.future),
@@ -529,11 +520,6 @@ class _ProfileBody extends StatelessWidget {
             ),
           ),
         ),
-        // Phase 665 (MAS-52) — the compact setup card, in the slot the removed
-        // M517 email card used (preview `master_home_screen.dart:133-136`).
-        // Renders nothing until the hub is loaded and while it is complete /
-        // hidden; owns its own top gap so an absent card leaves no trace.
-        const ProfileGutter(child: SetupHubHomeSlot()),
         const SizedBox(height: VelvetSpacing.xl),
 
         // 2 — 4-up stat cards: bookings / rating / services / reviews (U5 —

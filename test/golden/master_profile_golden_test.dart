@@ -30,9 +30,6 @@
 //     cell then taps the matching tab.
 
 import 'package:beautica_mobile/core/media/portfolio/portfolio_notifier.dart';
-import 'package:beautica_mobile/features/master/domain/setup_hub.dart';
-import '../helpers/fakes/fake_diagnostics_store.dart';
-import '../helpers/setup_hub_overrides.dart';
 import 'package:alchemist/alchemist.dart' show PumpWidget;
 import 'package:beautica_mobile/core/storage/secure_storage_provider.dart';
 import 'package:beautica_mobile/features/auth/domain/auth_session.dart';
@@ -126,14 +123,9 @@ class _StubAuthNotifier extends AuthNotifier {
 // Override factory
 // ---------------------------------------------------------------------------
 
-List<Object> _overrides({SetupHubState? hub}) {
+List<Object> _overrides() {
   final repo = _MockMasterRepository();
   return <Object>[
-    // Phase 665 — setup card: default = bio set, not bookable («Далі: графік», no «Сховати»).
-    ...setupHubOverrides(
-      state: hub ?? setupHubStateFixture(about: true),
-      kv: FakeDiagnosticsStore(),
-    ),
     // The master nav's setup-hint dots (2026-10-30) are covered by
     // `velvet_bottom_nav_bar_setup_hints_test.dart`; pinned off here so this
     // suite never reaches the real schedule/catalogue APIs through them.
@@ -173,13 +165,9 @@ List<Object> _overrides({SetupHubState? hub}) {
 // Custom pumpWidget — settle, then (for Services/Reviews) tap the tab.
 // ---------------------------------------------------------------------------
 
-PumpWidget _pumpTab({
-  required double width,
-  int? tapTabIndex,
-  SetupHubState? hub,
-}) {
+PumpWidget _pumpTab({required double width, int? tapTabIndex}) {
   final PumpWidget base = goldenPumpWidget(
-    overrides: _overrides(hub: hub),
+    overrides: _overrides(),
     width: width,
   );
   if (tapTabIndex == null) return base;
@@ -195,18 +183,6 @@ PumpWidget _pumpTab({
 // ---------------------------------------------------------------------------
 
 void main() {
-  // Phase 665 — bookable master: the setup card shows «Сховати».
-  goldenTest(
-    'master_profile About bookable setup card',
-    fileName: 'master_profile_about_setup_bookable_360',
-    constraints: BoxConstraints.tight(const Size(360, kGoldenHeight)),
-    pumpWidget: _pumpTab(
-      width: 360,
-      hub: setupHubStateFixture(about: true, schedule: true, services: true),
-    ),
-    builder: () => const MasterProfileScreen(),
-  );
-
   for (final width in kGoldenWidths) {
     for (final scale in kGoldenTextScales) {
       final suffix = widthScaleSuffix(width, scale);

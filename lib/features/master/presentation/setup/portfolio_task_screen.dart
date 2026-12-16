@@ -217,7 +217,7 @@ class _PortfolioBody extends ConsumerWidget {
             kPortfolioMaxPhotos,
           ),
           key: const Key('portfolio-task-count'),
-          style: VelvetText.subheading(),
+          style: VelvetText.sectionLabel(),
         ),
         const SizedBox(height: VelvetSpacing.md),
         LayoutBuilder(

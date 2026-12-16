@@ -317,6 +317,59 @@ class _FailingWeeklyNotifier extends WeeklyScheduleNotifier {
   }
 }
 
+/// DC-D: a CREATE whose response is lost — the first save fails (AsyncError)
+/// but the server DID persist the template, so the next load returns it. The
+/// second save must therefore be an UPDATE against that template's id.
+class _LostResponseWeekly {
+  List<WeeklySchedule> server = const <WeeklySchedule>[];
+  final List<String?> saveIds = <String?>[];
+  final List<WeeklySchedule> saved = <WeeklySchedule>[];
+}
+
+class _LostResponseWeeklyNotifier extends WeeklyScheduleNotifier {
+  _LostResponseWeeklyNotifier(this._delegate);
+
+  final _LostResponseWeekly _delegate;
+
+  @override
+  Future<List<WeeklySchedule>> build(ScheduleScope scope) async =>
+      _delegate.server;
+
+  @override
+  Future<void> save(WeeklySchedule schedule, {String? scheduleId}) async {
+    _delegate.saveIds.add(scheduleId);
+    _delegate.saved.add(schedule);
+    if (_delegate.saveIds.length == 1) {
+      _delegate.server = <WeeklySchedule>[_template(id: 'sched-lost')];
+      state = AsyncError<List<WeeklySchedule>>(
+        const NetworkFailure(mayHaveReachedServer: true),
+        StackTrace.current,
+      );
+      return;
+    }
+    state = AsyncData<List<WeeklySchedule>>(<WeeklySchedule>[schedule]);
+  }
+}
+
+/// DC-E: a save that stays in flight — mirrors the real notifier's
+/// `state = AsyncLoading()` until [gate] completes.
+class _PendingSaveWeeklyNotifier extends WeeklyScheduleNotifier {
+  _PendingSaveWeeklyNotifier(this._gate);
+
+  final Completer<void> _gate;
+
+  @override
+  Future<List<WeeklySchedule>> build(ScheduleScope scope) async =>
+      <WeeklySchedule>[_template()];
+
+  @override
+  Future<void> save(WeeklySchedule schedule, {String? scheduleId}) async {
+    state = const AsyncLoading<List<WeeklySchedule>>();
+    await _gate.future;
+    state = AsyncData<List<WeeklySchedule>>(<WeeklySchedule>[schedule]);
+  }
+}
+
 /// Never-completing weekly load — the loading branch.
 class _LoadingWeekly extends WeeklyScheduleNotifier {
   @override
@@ -1440,6 +1493,77 @@ void main() {
           expect(d.intervals, isEmpty, reason: 'day ${d.dayOfWeek}');
         }
       }
+    });
+
+    testWidgets('DC-D: a create that failed with a lost response adopts the '
+        'server template — the next Save is an update, edits and range kept', (
+      tester,
+    ) async {
+      final _LostResponseWeekly weekly = _LostResponseWeekly();
+      final ProviderContainer c = await _pump(
+        tester,
+        overrides: <Object>[
+          weeklyScheduleProvider.overrideWith2(
+            (_) => _LostResponseWeeklyNotifier(weekly),
+          ),
+          effectiveScheduleProvider.overrideWith2((_) => _CountingEffective()),
+        ],
+      );
+      addTearDown(c.dispose);
+
+      await tester.tap(find.byKey(quickFill));
+      await tester.pumpAndSettle();
+      await _pickOpenEndedViaCard(tester);
+
+      await tester.tap(find.byKey(const Key('btn-save-weekly-template')));
+      await pumpVelvetSnackIn(tester);
+      expect(weekly.saveIds, <String?>[null]);
+      expect(find.byType(WeeklyTemplateEditorScreen), findsOneWidget);
+
+      await pumpPastVelvetSnack(tester);
+      await tester.tap(find.byKey(const Key('btn-save-weekly-template')));
+      await tester.pumpAndSettle();
+
+      expect(weekly.saveIds, <String?>[null, 'sched-lost']);
+      // Staged days survived (quick-fill Mon–Fri 540–1080), not the server's.
+      final WeeklySchedule second = weekly.saved.last;
+      expect(second.days.first.intervals.single.startMinutes, 540);
+      expect(second.days.first.intervals.single.endMinutes, 1080);
+    });
+
+    testWidgets('DC-E: while a save is pending the seeded editor stays '
+        'mounted — no full-page spinner', (tester) async {
+      final Completer<void> gate = Completer<void>();
+      final ProviderContainer c = await _pump(
+        tester,
+        overrides: <Object>[
+          weeklyScheduleProvider.overrideWith2(
+            (_) => _PendingSaveWeeklyNotifier(gate),
+          ),
+          effectiveScheduleProvider.overrideWith2((_) => _CountingEffective()),
+        ],
+      );
+      addTearDown(c.dispose);
+      // Flip a day so the Save is a real edit (existing template → update).
+      await tester.tap(find.byKey(const Key('weekly-toggle-1')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('btn-save-weekly-template')));
+      await tester.pump();
+      await tester.pump();
+
+      expect(
+        c.read(weeklyScheduleProvider(_kOwnScope)).isLoading,
+        isTrue,
+        reason: 'precondition: the save is in flight (AsyncLoading)',
+      );
+      // The editor body is still mounted (the Save button owns its own small
+      // in-button spinner; a full-page spinner would unmount every day card).
+      expect(find.byKey(const Key('weekly-toggle-1')), findsOneWidget);
+      expect(find.byKey(const Key('btn-save-weekly-template')), findsOneWidget);
+
+      gate.complete();
+      await tester.pumpAndSettle();
     });
 
     testWidgets('an existing template (with hours) hides the action', (
