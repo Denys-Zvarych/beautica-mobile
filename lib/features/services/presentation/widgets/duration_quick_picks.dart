@@ -169,12 +169,13 @@ class _DurationQuickPickChip extends StatelessWidget {
               ),
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
               decoration: BoxDecoration(
-                color: selected ? _selectedFill : BrandColors.base,
+                // Phase 666 (D8): a flat hairline pill at rest — no fill, no
+                // shadow (the extruded shadow showed as a halo artefact).
+                color: selected ? _selectedFill : Colors.transparent,
                 borderRadius: BorderRadius.circular(VelvetRadii.pill),
                 border: Border.all(
                   color: selected ? _selectedBorder : _restBorder,
                 ),
-                boxShadow: selected ? null : VelvetShadows.extrudedSmall,
               ),
               child: Text(
                 label,

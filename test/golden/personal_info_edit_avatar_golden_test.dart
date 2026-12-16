@@ -104,26 +104,9 @@ void main() {
     builder: () => const PersonalInfoEditScreen(),
   );
 
-  // Phase 664 (D1, R1) — the setup-hub sections. Compared with the approved
-  // preview `?s=7` (photo: avatar editor + «Змінити ім'я» collapsed) and `?s=8`
-  // (about: title + bio only). The `all` baselines above must not move.
-  goldenTest(
-    'master personal info — setup photo section (name collapsed)',
-    fileName: 'personal_info_edit_setup_photo_360_1x',
-    constraints: BoxConstraints.tight(const Size(360, kGoldenHeight)),
-    pumpWidget: _pump(const AvatarUploadState.idle()),
-    builder: () => Builder(
-      builder: (BuildContext context) => _section(
-        context,
-        PersonalInfoSection.photo,
-        (AppLocalizations l) => SetupTaskIntro(
-          title: l.setupHubPhotoIntroTitle,
-          lead: l.setupHubPhotoIntroLead,
-        ),
-      ),
-    ),
-  );
-
+  // Phase 664 (D1, R1) — the setup-hub «Про себе» section. Compared with the
+  // approved preview `?s=8` (title + bio only). The `all` baselines above must
+  // not move. (Phase 666 removed the `photo` section and its baseline.)
   goldenTest(
     'master personal info — setup about section (title + bio)',
     fileName: 'personal_info_edit_setup_about_360_1x',

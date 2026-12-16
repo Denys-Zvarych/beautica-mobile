@@ -99,7 +99,7 @@ import '../features/master/domain/master.dart';
 import '../features/master/presentation/contacts_edit_screen.dart';
 import '../features/master/presentation/location_edit_screen.dart';
 import '../features/master/presentation/master_profile_screen.dart';
-import '../features/master/presentation/setup/portfolio_task_screen.dart';
+import '../features/master/presentation/setup/photos_task_screen.dart';
 import '../features/master/presentation/setup/setup_hub_screen.dart';
 import '../features/master/presentation/setup/widgets/setup_task_intro.dart';
 import '../features/master/presentation/personal_info_edit_screen.dart';
@@ -2332,12 +2332,12 @@ GoRouter appRouter(Ref ref) {
               RouteNames.setupEntryRegistration,
         ),
       ),
-      // Phase 664 — the hub's «Портфоліо» task. A literal path (no dynamic
-      // `/master/setup/:x` sibling exists); the `/master/` prefix fence admits
-      // INDEPENDENT_MASTER only.
+      // Phase 666 — the hub's one «Фото» task (avatar + portfolio). A literal
+      // path (no dynamic `/master/setup/:x` sibling exists); the `/master/`
+      // prefix fence admits INDEPENDENT_MASTER only.
       GoRoute(
-        path: RouteNames.masterSetupPortfolio,
-        builder: (context, state) => const PortfolioTaskScreen(),
+        path: RouteNames.masterSetupPhotos,
+        builder: (context, state) => const PhotosTaskScreen(),
       ),
       // M509 — the independent master's «Клієнти» (tab 3 of the master bar):
       // `GET /masters/me/clients`. A flat tab root like its siblings
@@ -2940,13 +2940,12 @@ GoRouter appRouter(Ref ref) {
       GoRoute(
         path: RouteNames.masterEditPersonal,
         builder: (context, state) {
-          // Phase 664 — `?from=setup&section=photo|about`: a setup-hub task.
+          // Phase 664 — `?from=setup&section=about`: a setup-hub task.
           // Anything else renders today's full form.
           final bool fromSetup = RouteNames.isFromSetup(state.uri);
           final PersonalInfoSection section = fromSetup
               ? switch (state.uri.queryParameters[RouteNames
                     .setupSectionParam]) {
-                  RouteNames.setupSectionPhoto => PersonalInfoSection.photo,
                   RouteNames.setupSectionAbout => PersonalInfoSection.about,
                   _ => PersonalInfoSection.all,
                 }
@@ -2956,10 +2955,6 @@ GoRouter appRouter(Ref ref) {
             fromSetup: fromSetup,
             section: section,
             intro: switch (section) {
-              PersonalInfoSection.photo => SetupTaskIntro(
-                title: l10n.setupHubPhotoIntroTitle,
-                lead: l10n.setupHubPhotoIntroLead,
-              ),
               PersonalInfoSection.about => SetupTaskIntro(
                 title: l10n.setupHubAboutIntroTitle,
                 lead: l10n.setupHubAboutIntroLead,

@@ -1,7 +1,8 @@
-// Phase 664 (D3, R4) — goldens for the setup hub «Портфоліо» task.
+// Phase 664 / 666 (D3, R4) — goldens for the setup hub «Фото» task (avatar +
+// portfolio grid; was «Портфоліо»).
 //
 // Compared against the approved preview `docs/signup-designs/MasterOnboarding/
-// lib/screens/portfolio_step_screen.dart` (`?s=9`): square cells (radius 0),
+// lib/screens/photos_task_screen.dart`: square cells (radius 0),
 // 1.5 dp hairline gap, the whole grid clipped by `VelvetRadii.field`.
 //
 // Scenarios (each at 360 and 414 dp): empty well, and the 6-photo grid (add
@@ -19,7 +20,7 @@ import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
 import 'package:beautica_mobile/features/master/domain/master.dart';
 import 'package:beautica_mobile/features/master/presentation/master_profile_notifier.dart';
-import 'package:beautica_mobile/features/master/presentation/setup/portfolio_task_screen.dart';
+import 'package:beautica_mobile/features/master/presentation/setup/photos_task_screen.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -96,18 +97,18 @@ void main() {
   for (final double w in <double>[360, 414]) {
     final String suffix = '${w.toInt()}_1x';
     goldenTest(
-      'portfolio task — empty well @${w.toInt()}',
-      fileName: 'portfolio_task_empty_$suffix',
+      'photos task — empty well @${w.toInt()}',
+      fileName: 'photos_task_empty_$suffix',
       constraints: BoxConstraints.tight(Size(w, kGoldenHeight)),
       pumpWidget: _pump(w, 0),
-      builder: () => const PortfolioTaskScreen(),
+      builder: () => const PhotosTaskScreen(),
     );
     goldenTest(
-      'portfolio task — 6-photo grid @${w.toInt()}',
-      fileName: 'portfolio_task_six_photos_$suffix',
+      'photos task — 6-photo grid @${w.toInt()}',
+      fileName: 'photos_task_six_photos_$suffix',
       constraints: BoxConstraints.tight(Size(w, kGoldenHeight)),
       pumpWidget: _pump(w, 6),
-      builder: () => const PortfolioTaskScreen(),
+      builder: () => const PhotosTaskScreen(),
     );
   }
 }

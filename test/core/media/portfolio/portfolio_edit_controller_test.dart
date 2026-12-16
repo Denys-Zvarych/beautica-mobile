@@ -61,6 +61,37 @@ const PortfolioPhoto _fresh = PortfolioPhoto(
   url: 'https://m.test/fresh.jpg',
 );
 
+/// A gateway whose `compress` can be held open (phase 666): the native JPEG
+/// re-encode is the multi-second gap between the pick and the first tile.
+class _GatedGateway extends ScriptedPickGateway {
+  _GatedGateway({required super.scratch, required super.outside});
+
+  /// When set, every `compress` waits for it.
+  Completer<void>? holdCompress;
+
+  @override
+  Future<String?> compress(
+    String sourcePath,
+    String targetPath, {
+    required int maxWidth,
+    required int maxHeight,
+    required int quality,
+    required bool keepExif,
+  }) async {
+    final Completer<void>? hold = holdCompress;
+    final Future<String?> r = super.compress(
+      sourcePath,
+      targetPath,
+      maxWidth: maxWidth,
+      maxHeight: maxHeight,
+      quality: quality,
+      keepExif: keepExif,
+    );
+    if (hold != null) await hold.future;
+    return r;
+  }
+}
+
 /// Scripted portfolio transport. Each upload gets its own result completer
 /// and progress controller.
 class _Uploads implements MediaUploadRepository {
@@ -187,7 +218,7 @@ class _Auth extends AuthNotifier {
 void main() {
   late Directory scratch;
   late Directory outside;
-  late ScriptedPickGateway gw;
+  late _GatedGateway gw;
   late _Uploads uploads;
   late _Salons salons;
   late FakeSecureStorage storage;
@@ -202,7 +233,7 @@ void main() {
     holdSleep = null;
     scratch = Directory.systemTemp.createTempSync('portfolio_ctrl_scratch');
     outside = Directory.systemTemp.createTempSync('portfolio_ctrl_out');
-    gw = ScriptedPickGateway(scratch: scratch, outside: outside);
+    gw = _GatedGateway(scratch: scratch, outside: outside);
     uploads = _Uploads();
     salons = _Salons();
     storage = FakeSecureStorage();
@@ -987,6 +1018,91 @@ void main() {
       expect(gw.lastMultiLimit, isNull);
     });
   });
+  // Phase 666 (D9, MED-35 / MED-49) — the pill is on the PICK frame, not after
+  // the (seconds-long) compress pass. FALSIFIABLE: with `onPicked` unwired the
+  // first test fails (total stays 0 while compression is held).
+  group('Phase 666 — pill on the pick frame', () {
+    PhotoUploadProgress progress() =>
+        container.read(photoUploadProgressProvider);
+
+    test('compression held open: the pill already shows total = n picked, '
+        'no tile yet; after release total = what actually uploads', () async {
+      gw
+        ..multiPickCount = 3
+        ..compressSizes =
+            <int?>[1000, null, 1000] // the 2nd is skipped
+        ..holdCompress = Completer<void>();
+      final Future<PortfolioBatchResult> f = ctrl(_master).addFromGallery();
+      await until(() => gw.compressCalls.isNotEmpty);
+
+      expect(progress().isActive, isTrue);
+      expect(progress().total, 3, reason: 'n picked, before any compress ends');
+      expect(progress().done, 0);
+      expect(pending(_master), isEmpty, reason: 'no tile before compress');
+      expect(uploads.uploaded, isEmpty);
+
+      gw.holdCompress!.complete();
+      await until(() => uploads.uploaded.isNotEmpty);
+      expect(pending(_master), hasLength(2));
+      expect(progress().total, 2, reason: 'reset to the uploadable count');
+      expect(progress().isActive, isTrue);
+
+      uploads.results[0].complete(_fresh);
+      await until(() => uploads.uploaded.length == 2);
+      uploads.results[1].complete(_fresh);
+      final PortfolioBatchResult r = await f;
+      expect(r.added, 2);
+      expect(r.failed, 1);
+      expect(progress().isActive, isFalse);
+      expect(progress().result, isNotNull, reason: 'MED-49 summary');
+    });
+
+    test('every photo skipped: the early pill is dropped (never left '
+        'spinning) and the existing summary path runs', () async {
+      gw
+        ..multiPickCount = 3
+        ..compressSizes = <int?>[null]
+        ..holdCompress = Completer<void>();
+      final Future<PortfolioBatchResult> f = ctrl(_master).addFromGallery();
+      await until(() => gw.compressCalls.isNotEmpty);
+      expect(progress().total, 3);
+
+      gw.holdCompress!.complete();
+      final PortfolioBatchResult r = await f;
+
+      expect(r.added, 0);
+      expect(r.failed, 3);
+      expect(uploads.uploaded, isEmpty);
+      expect(progress().isActive, isFalse, reason: 'no stuck spinner');
+      expect(progress().result, isNotNull, reason: 'the summary still shows');
+    });
+
+    test('sign-out during compression: the early pill is cleared and nothing '
+        'uploads after release', () async {
+      gw
+        ..multiPickCount = 2
+        ..holdCompress = Completer<void>();
+      final Future<PortfolioBatchResult> f = ctrl(_master).addFromGallery();
+      await until(() => gw.compressCalls.isNotEmpty);
+      expect(progress().total, 2);
+
+      (container.read(authProvider.notifier) as _Auth).signOut();
+      await Future<void>.delayed(Duration.zero);
+      gw.holdCompress!.complete();
+      await f;
+
+      expect(progress().isActive, isFalse);
+      expect(progress().total, 0);
+      expect(uploads.uploaded, isEmpty);
+    });
+
+    test('a cancelled pick never shows a pill', () async {
+      gw.cancelPick = true;
+      await ctrl(_master).addFromGallery();
+      expect(progress().isIdle, isTrue);
+    });
+  });
+
   group('Phase 617 — background queue (keep-alive + progress)', () {
     Future<void> completeNext(int index, [PortfolioPhoto? photo]) async {
       await until(() => uploads.uploaded.length > index);

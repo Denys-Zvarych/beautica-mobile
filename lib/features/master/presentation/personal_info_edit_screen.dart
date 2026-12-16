@@ -51,10 +51,10 @@
 // Design source: `docs/signup-designs/ProfileSettingsHub/lib/screens/
 // personal_info_edit_screen.dart` — ported with the real notifier + repository.
 //
-// Phase 664 — setup-hub tasks «Фото профілю» / «Про себе» REUSE this screen
-// through three additive params ([intro], [section], [fromSetup]); the
-// defaults render and behave exactly as before. `photo`: the avatar editor on
-// top, the name behind «Змінити ім'я»; `about`: only the title + bio fields.
+// Phase 664 — the setup-hub task «Про себе» REUSES this screen through three
+// additive params ([intro], [section], [fromSetup]); the defaults render and
+// behave exactly as before. `about`: only the title + bio fields. (Phase 666
+// removed the `photo` section: «Фото» is now its own page, `PhotosTaskScreen`.)
 // A save with `fromSetup` pops `true` back to the hub (663 D4); a save with
 // nothing changed pops `true` without a PATCH (the avatar commits on pick,
 // MED-01..03).
@@ -85,7 +85,6 @@ import 'package:beautica_mobile/routing/role_home.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/feedback/show_velvet_snack.dart';
 import 'package:beautica_mobile/shared/validators/name_validator.dart';
-import 'package:beautica_mobile/shared/widgets/destructive_action.dart';
 import 'package:beautica_mobile/shared/widgets/error_state.dart';
 
 import 'master_profile_notifier.dart';
@@ -98,9 +97,6 @@ import 'widgets/section_scaffold.dart';
 enum PersonalInfoSection {
   /// Today's full form: avatar, both names, title and bio.
   all,
-
-  /// Setup-hub «Фото профілю»: avatar + the name behind «Змінити ім'я».
-  photo,
 
   /// Setup-hub «Про себе»: professional title + bio only.
   about,
@@ -165,9 +161,6 @@ class _PersonalInfoEditScreenState extends ConsumerState<PersonalInfoEditScreen>
 
   Map<String, String> _fieldErrors = const <String, String>{};
   bool _saving = false;
-
-  /// `photo` section: the name fields are expanded («Змінити ім'я» tapped).
-  bool _editName = false;
 
   String? _errFirstName;
   String? _errLastName;
@@ -387,20 +380,6 @@ class _PersonalInfoEditScreenState extends ConsumerState<PersonalInfoEditScreen>
       _errBio = null;
     });
 
-    // `photo`: the name fields are not in the tree while collapsed, so the form
-    // cannot validate them — expand them instead of saving an invalid name.
-    if (widget.section == PersonalInfoSection.photo &&
-        !_editName &&
-        (_validateFirstName(_firstName.text) != null ||
-            _validateLastName(_lastName.text) != null)) {
-      setState(() => _editName = true);
-      showErrorSnack(
-        context,
-        AppLocalizations.of(context).editValidationSummary,
-      );
-      return;
-    }
-
     if (!_validateAndUpdateErrors()) {
       if (mounted) {
         showErrorSnack(
@@ -569,7 +548,6 @@ class _PersonalInfoEditScreenState extends ConsumerState<PersonalInfoEditScreen>
     final PersonalInfoSection section = widget.section;
     final String title = switch (section) {
       PersonalInfoSection.all => l10n.personalInfoTitle,
-      PersonalInfoSection.photo => l10n.setupHubTaskPhotoTitle,
       PersonalInfoSection.about => l10n.setupHubTaskAboutTitle,
     };
     // `all`: Save needs a change (today). A setup-hub task is always savable —
@@ -640,9 +618,6 @@ class _PersonalInfoEditScreenState extends ConsumerState<PersonalInfoEditScreen>
               const SizedBox(height: VelvetSpacing.lg),
               _reveal(_anim4, _bioField(l10n)),
             ],
-            PersonalInfoSection.photo => <Widget>[
-              _reveal(_anim0, _photoBlock(l10n)),
-            ],
             PersonalInfoSection.about => <Widget>[
               _reveal(_anim3, _titleField(l10n, optional: true)),
               const SizedBox(height: VelvetSpacing.lg),
@@ -664,56 +639,6 @@ class _PersonalInfoEditScreenState extends ConsumerState<PersonalInfoEditScreen>
       watchImageUrl: watchMasterAvatarUrl,
     ),
   );
-
-  /// Setup-hub «Фото профілю»: avatar, the current name, and the name fields
-  /// behind «Змінити ім'я» (design `profile_step_screen.dart`).
-  Widget _photoBlock(AppLocalizations l10n) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: <Widget>[
-        Center(child: _avatarEditor()),
-        const SizedBox(height: VelvetSpacing.md),
-        Center(
-          child: ListenableBuilder(
-            listenable: Listenable.merge(<Listenable>[_firstName, _lastName]),
-            builder: (context, _) => Text(
-              '${_firstName.text} ${_lastName.text}'.trim(),
-              key: const Key('personal-name-display'),
-              style: VelvetText.displayName(),
-              textAlign: TextAlign.center,
-            ),
-          ),
-        ),
-        if (!_editName)
-          Center(
-            child: QuietAction(
-              key: const Key('btn-change-name'),
-              label: l10n.personalInfoChangeName,
-              icon: Icons.edit_outlined,
-              onPressed: () => setState(() => _editName = true),
-            ),
-          ),
-        AnimatedSize(
-          duration: const Duration(milliseconds: 220),
-          curve: Curves.easeOutCubic,
-          alignment: Alignment.topCenter,
-          child: _editName
-              ? Padding(
-                  padding: const EdgeInsets.only(top: VelvetSpacing.md),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: <Widget>[
-                      _firstNameField(l10n),
-                      const SizedBox(height: VelvetSpacing.md),
-                      _lastNameField(l10n),
-                    ],
-                  ),
-                )
-              : const SizedBox(width: double.infinity),
-        ),
-      ],
-    );
-  }
 
   Widget _firstNameField(AppLocalizations l10n) {
     return FormField<String>(

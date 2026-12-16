@@ -1,4 +1,5 @@
-// Phase 664 (D3) — the setup hub's «Портфоліо» task (`PortfolioTaskScreen`).
+// Phase 666 (D3) — the setup hub's one «Фото» task (`PhotosTaskScreen`):
+// the own avatar on top, the portfolio grid below, no name field.
 //
 // Real PortfolioEditController + real MediaPickService over the scripted
 // gateway; scripted upload transport + portfolio read. Finders are Keys / ARB
@@ -29,7 +30,7 @@ import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
 import 'package:beautica_mobile/features/master/domain/master.dart';
 import 'package:beautica_mobile/features/master/presentation/master_profile_notifier.dart';
-import 'package:beautica_mobile/features/master/presentation/setup/portfolio_task_screen.dart';
+import 'package:beautica_mobile/features/master/presentation/setup/photos_task_screen.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/feedback/velvet_snack.dart';
@@ -124,8 +125,17 @@ class _Uploads implements MediaUploadRepository {
   Future<List<PortfolioPhoto>> getMasterPortfolio(String masterId) =>
       throw UnimplementedError();
 
+  int avatarUploads = 0;
+
   @override
-  UploadTask<String> uploadAvatar(File file) => throw UnimplementedError();
+  UploadTask<String> uploadAvatar(File file) {
+    avatarUploads++;
+    return UploadTask<String>(
+      progress: StreamController<double>.broadcast().stream,
+      result: Future<String>.value('https://media.test/avatar.jpg'),
+      onCancel: () {},
+    );
+  }
 
   @override
   Future<void> deleteAvatar() => throw UnimplementedError();
@@ -227,7 +237,7 @@ void main() {
                 key: const Key('start'),
                 onPressed: () async {
                   popResult = await context.push<bool>(
-                    RouteNames.masterSetupPortfolio,
+                    RouteNames.masterSetupPhotos,
                   );
                 },
                 child: const Text('open'),
@@ -236,8 +246,8 @@ void main() {
           ),
         ),
         GoRoute(
-          path: RouteNames.masterSetupPortfolio,
-          builder: (_, _) => const PortfolioTaskScreen(),
+          path: RouteNames.masterSetupPhotos,
+          builder: (_, _) => const PhotosTaskScreen(),
         ),
       ],
     );
@@ -275,8 +285,8 @@ void main() {
       await pump(tester);
 
       expect(find.byKey(const Key('setup-task-intro')), findsOneWidget);
-      expect(find.text(_l10n.setupHubPortfolioIntroTitle), findsOneWidget);
-      expect(find.text(_l10n.setupHubPortfolioIntroLead), findsOneWidget);
+      expect(find.text(_l10n.setupHubPhotosIntroTitle), findsOneWidget);
+      expect(find.text(_l10n.setupHubPhotosIntroLead), findsOneWidget);
       expect(find.text(_l10n.portfolioEmptyOwn), findsOneWidget);
       expect(find.text(_l10n.setupHubPortfolioEmptyHint), findsOneWidget);
       expect(find.byKey(const Key('portfolio-task-count')), findsNothing);
@@ -288,6 +298,41 @@ void main() {
     },
   );
 
+  testWidgets('the avatar sits ABOVE the work-photo header; no name field', (
+    tester,
+  ) async {
+    await pump(tester);
+
+    expect(find.byKey(const Key('photos-avatar-row')), findsOneWidget);
+    expect(find.byKey(const Key('photos-avatar-editor')), findsOneWidget);
+    expect(find.text(_l10n.setupHubPhotosAvatarTitle), findsOneWidget);
+    expect(find.text(_l10n.setupHubPhotosAvatarHintEmpty), findsOneWidget);
+    expect(find.text(_l10n.setupHubPhotosWorksTitle), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.byKey(const Key('photos-avatar-row'))).dy,
+      lessThan(tester.getTopLeft(find.text(_l10n.setupHubPhotosWorksTitle)).dy),
+    );
+    expect(find.byType(TextField), findsNothing);
+    expect(find.byType(TextFormField), findsNothing);
+    expect(find.byKey(const Key('btn-change-name')), findsNothing);
+  });
+
+  testWidgets('avatar pick → crop → POST of the avatar (not a portfolio '
+      'photo)', (tester) async {
+    await pump(tester);
+
+    await tester.tap(find.byKey(const Key('photos-avatar-editor')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('image-source-gallery')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('image-source-gallery')));
+    await _pumpUntil(tester, () => uploads.avatarUploads > 0);
+
+    expect(uploads.avatarUploads, 1);
+    expect(uploads.uploaded, isEmpty);
+    await pumpVelvetSnackIn(tester);
+    await pumpPastVelvetSnack(tester);
+  });
+
   testWidgets('multi-pick 3: 3 pending tiles, 3 uploads for MY portfolio, '
       'header «3/30», the add tile stays first', (tester) async {
     await pump(tester);
@@ -298,7 +343,7 @@ void main() {
 
     expect(_anyPendingTile.evaluate(), hasLength(3));
     expect(
-      find.text(_l10n.portfolioLabelWithCount(3, kPortfolioMaxPhotos)),
+      find.text(_l10n.setupHubPhotosWorksCount(3, kPortfolioMaxPhotos)),
       findsOneWidget,
     );
     expect(find.byKey(_addTile), findsOneWidget);
@@ -319,7 +364,7 @@ void main() {
       findsOneWidget,
     );
     expect(
-      find.text(_l10n.portfolioLabelWithCount(3, kPortfolioMaxPhotos)),
+      find.text(_l10n.setupHubPhotosWorksCount(3, kPortfolioMaxPhotos)),
       findsOneWidget,
     );
   });
@@ -331,7 +376,7 @@ void main() {
     await pump(tester);
 
     expect(
-      find.text(_l10n.portfolioLabelWithCount(2, kPortfolioMaxPhotos)),
+      find.text(_l10n.setupHubPhotosWorksCount(2, kPortfolioMaxPhotos)),
       findsOneWidget,
     );
     await tester.tap(find.byKey(const Key('portfolio-photo-delete-p1')));
@@ -343,7 +388,7 @@ void main() {
     expect(uploads.deletes, <(PortfolioOwner, String)>[(_owner, 'p1')]);
     expect(find.byKey(const Key('portfolio-photo-p1')), findsNothing);
     expect(
-      find.text(_l10n.portfolioLabelWithCount(1, kPortfolioMaxPhotos)),
+      find.text(_l10n.setupHubPhotosWorksCount(1, kPortfolioMaxPhotos)),
       findsOneWidget,
     );
     await pumpPastVelvetSnack(tester);
@@ -358,7 +403,7 @@ void main() {
 
     expect(find.byKey(_addTile), findsOneWidget);
     expect(
-      find.text(_l10n.portfolioLabelWithCount(30, kPortfolioMaxPhotos)),
+      find.text(_l10n.setupHubPhotosWorksCount(30, kPortfolioMaxPhotos)),
       findsOneWidget,
     );
     await tester.tap(find.byKey(_addTile));
@@ -384,10 +429,10 @@ void main() {
       find.byKey(const Key('portfolio-task-empty')),
     );
 
-    await tester.tap(find.byKey(const Key('portfolio-done')));
+    await tester.tap(find.byKey(const Key('photos-done')));
     await tester.pumpAndSettle();
     expect(popResult, isTrue);
-    expect(find.byType(PortfolioTaskScreen), findsNothing);
+    expect(find.byType(PhotosTaskScreen), findsNothing);
     final ProviderContainer container = ProviderScope.containerOf(
       tester.element(find.byKey(const Key('start'))),
     );
@@ -418,7 +463,7 @@ void main() {
   ) async {
     await pump(tester);
 
-    await tester.tap(find.byKey(const Key('portfolio-done')));
+    await tester.tap(find.byKey(const Key('photos-done')));
     await tester.pumpAndSettle();
 
     expect(popResult, isTrue);

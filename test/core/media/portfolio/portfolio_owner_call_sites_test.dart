@@ -176,10 +176,11 @@ const Set<String> _portfolioWriteAllowed = <String>{
   // the salon master's OWN profile (keeps the write controller alive).
   'lib/features/master/presentation/widgets/own_portfolio_rail.dart',
   'lib/features/master/presentation/salon_master_profile_screen.dart',
-  // Phase 664 (MAS-51) — the setup hub's «Портфоліо» task: the independent
-  // master's OWN portfolio (id from `masterProfileProvider`; route fenced to
-  // INDEPENDENT_MASTER by the `/master/` gate); reuses the shared editor flows.
-  'lib/features/master/presentation/setup/portfolio_task_screen.dart',
+  // Phase 664 / 666 (MAS-51) — the setup hub's one «Фото» task (was
+  // `portfolio_task_screen.dart`): the independent master's OWN portfolio (id
+  // from `masterProfileProvider`; route fenced to INDEPENDENT_MASTER by the
+  // `/master/` gate); reuses the shared editor flows.
+  'lib/features/master/presentation/setup/photos_task_screen.dart',
   // Phase 405 — salon management «Про салон» (owner of this salon / its
   // admin, D3).
   'lib/features/salon/presentation/salon_management_profile_screen.dart',
@@ -523,8 +524,9 @@ void main() {
         'lib/features/salon/presentation/salon_management_profile_screen.dart',
         // M623: the note editor's add slot (`PortfolioAddTile`) + remove badge.
         'lib/features/client_notes/presentation/widgets/note_detail_card.dart',
-        // Phase 664: the setup hub's «Портфоліо» task grid (add tile + badges).
-        'lib/features/master/presentation/setup/portfolio_task_screen.dart',
+        // Phase 664 / 666: the setup hub's «Фото» task grid (add tile +
+        // badges).
+        'lib/features/master/presentation/setup/photos_task_screen.dart',
       });
       expect(found.difference(_portfolioWriteAllowed), isEmpty);
     });

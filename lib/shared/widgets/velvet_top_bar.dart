@@ -31,7 +31,18 @@ class VelvetTopBar extends StatelessWidget {
     this.titleWidget,
     this.backLabel,
     this.fitWholeTitle = false,
-  });
+    this.trailingEndInset,
+  }) : assert(
+         trailingEndInset == null || !fitWholeTitle,
+         'trailingEndInset is not supported with fitWholeTitle',
+       );
+
+  /// Phase 666 (ruling g) — right inset of the bar. `null` (every pre-existing
+  /// caller) = [VelvetSpacing.lg], the byte-identical tree. When set, the outer
+  /// right padding becomes this value and the title gets a compensating
+  /// right padding of `lg - trailingEndInset` so it stays centred on the
+  /// screen. Not supported with [fitWholeTitle].
+  final double? trailingEndInset;
 
   /// Optional VISIBLE text beside the back chevron (additive, Phase 24.1a —
   /// the owner master-mode «‹ Салон» pill), forwarded to
@@ -201,10 +212,10 @@ class VelvetTopBar extends StatelessWidget {
           )
         : _bar(showLabel: false, titleInset: null);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(
+      padding: EdgeInsets.fromLTRB(
         VelvetSpacing.lg,
         VelvetSpacing.md,
-        VelvetSpacing.lg,
+        trailingEndInset ?? VelvetSpacing.lg,
         VelvetSpacing.xs,
       ),
       child: SizedBox(height: 48, child: bar),
@@ -277,26 +288,40 @@ class VelvetTopBar extends StatelessWidget {
               label: showLabel ? backLabel : null,
             ),
           ),
-        titleWidget ??
-            (titleInset == null
-                ? Text(
-                    title,
-                    style: VelvetText.pageTitle,
-                    textAlign: TextAlign.center,
-                  )
-                : Padding(
-                    padding: EdgeInsets.symmetric(horizontal: titleInset),
-                    child: Text(
-                      title,
-                      style: VelvetText.pageTitle,
-                      textAlign: TextAlign.center,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  )),
+        _centredTitle(titleInset),
         if (trailing != null)
           Align(alignment: Alignment.centerRight, child: trailing),
       ],
+    );
+  }
+
+  /// The title child of [_bar]. With [trailingEndInset] set it is wrapped in a
+  /// right padding that offsets the reduced outer inset (stays screen-centred);
+  /// `null` adds no wrapper.
+  Widget _centredTitle(double? titleInset) {
+    final Widget centred =
+        titleWidget ??
+        (titleInset == null
+            ? Text(
+                title,
+                style: VelvetText.pageTitle,
+                textAlign: TextAlign.center,
+              )
+            : Padding(
+                padding: EdgeInsets.symmetric(horizontal: titleInset),
+                child: Text(
+                  title,
+                  style: VelvetText.pageTitle,
+                  textAlign: TextAlign.center,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ));
+    final double? end = trailingEndInset;
+    if (end == null) return centred;
+    return Padding(
+      padding: EdgeInsets.only(right: VelvetSpacing.lg - end),
+      child: centred,
     );
   }
 }

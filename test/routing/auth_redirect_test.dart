@@ -786,35 +786,35 @@ void main() {
       expect(
         authRedirectForLocation(
           sessionOf(UserRole.client),
-          RouteNames.masterSetupPortfolio,
+          RouteNames.masterSetupPhotos,
         ),
         equals(RouteNames.clientHome),
       );
       expect(
         authRedirectForLocation(
           sessionOf(UserRole.salonMaster),
-          RouteNames.masterSetupPortfolio,
+          RouteNames.masterSetupPhotos,
         ),
         equals(RouteNames.salonMasterProfile),
       );
       expect(
         authRedirectForLocation(
           sessionOf(UserRole.salonOwner),
-          RouteNames.masterSetupPortfolio,
+          RouteNames.masterSetupPhotos,
         ),
         equals(roleHomePath(UserRole.salonOwner)),
       );
       expect(
         authRedirectForLocation(
           sessionOf(UserRole.salonAdmin),
-          RouteNames.masterSetupPortfolio,
+          RouteNames.masterSetupPhotos,
         ),
         equals(roleHomePath(UserRole.salonAdmin)),
       );
       expect(
         authRedirectForLocation(
           _authenticatedSession,
-          RouteNames.masterSetupPortfolio,
+          RouteNames.masterSetupPhotos,
         ),
         isNull,
       );

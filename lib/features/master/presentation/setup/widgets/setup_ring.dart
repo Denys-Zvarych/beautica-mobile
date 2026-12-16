@@ -4,9 +4,10 @@
 // the preview's draft, with production tokens and ARB copy.
 //
 // A raised disc → recessed groove ([NeumorphicInset]) → raised centre disc.
-// Five arc segments (one per [HubTask]) live in the groove, clockwise from
-// 12 o'clock: the two required ones heavier with a mocha gradient, the three
-// optional ones thinner and flat camel. Each segment fills with its own
+// Four arc segments (one per [HubTask]) live in the groove, clockwise from
+// 12 o'clock: the two required ones heavier with a mocha gradient, the two
+// optional ones thinner and flat camel. A segment fills 0 / 0.5 / 1 (phase 666:
+// «Фото» is half full with one of its two parts done). Each segment fills with its own
 // implicit tween (620 + i × 110 ms, easeOutCubic), so returning from a task
 // animates exactly the segment that changed. No animation when the platform
 // asks for reduced motion.
@@ -50,7 +51,7 @@ class SetupRing extends StatelessWidget {
     final int done = state.doneCount;
 
     return Semantics(
-      // One announcement for the whole ring — the centre's «N з 5 виконано»
+      // One announcement for the whole ring — the centre's «N з 4 виконано»
       // would only repeat it.
       excludeSemantics: true,
       label: state.bookable
@@ -98,10 +99,7 @@ class SetupRing extends StatelessWidget {
                 children: <Widget>[
                   for (int i = 0; i < tasks.length; i++)
                     TweenAnimationBuilder<double>(
-                      tween: Tween<double>(
-                        begin: 0,
-                        end: state.isDone(tasks[i]) ? 1 : 0,
-                      ),
+                      tween: Tween<double>(begin: 0, end: state.fill(tasks[i])),
                       duration: reduceMotion
                           ? Duration.zero
                           : Duration(milliseconds: 620 + i * 110),
@@ -166,7 +164,7 @@ class _SegmentPainter extends CustomPainter {
       center: size.center(Offset.zero),
       radius: radius,
     );
-    // Slot — always visible so the 5 parts read before anything is done.
+    // Slot — always visible so the 4 parts read before anything is done.
     canvas.drawArc(
       r,
       _rad(startDeg),
@@ -215,7 +213,7 @@ class _SegmentPainter extends CustomPainter {
       old.required != required;
 }
 
-/// Ring centre: «2 з 5» while setting up, a mocha check disc once bookable.
+/// Ring centre: «2 з 4» while setting up, a mocha check disc once bookable.
 class RingCenter extends StatelessWidget {
   const RingCenter({super.key, required this.state, this.large = true});
 
@@ -239,8 +237,9 @@ class RingCenter extends StatelessWidget {
       child: state.bookable
           ? Container(
               key: const ValueKey<String>('ready'),
-              width: large ? 64 : 28,
-              height: large ? 64 : 28,
+              // 52 (preview) so the disc fits the 96 dp ring's centre.
+              width: large ? 52 : 28,
+              height: large ? 52 : 28,
               decoration: const BoxDecoration(
                 shape: BoxShape.circle,
                 gradient: LinearGradient(
@@ -255,7 +254,7 @@ class RingCenter extends StatelessWidget {
               ),
               child: Icon(
                 Icons.event_available_rounded,
-                size: large ? 30 : 15,
+                size: large ? 26 : 15,
                 color: BrandColors.white,
               ),
             )

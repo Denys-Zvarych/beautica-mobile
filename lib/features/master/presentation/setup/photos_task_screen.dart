@@ -1,20 +1,24 @@
-// Phase 664 (D3) — setup-hub task «Портфоліо» (`/master/setup/portfolio`,
-// MAS-51).
+// Phase 666 (D3) — the setup hub's one «Фото» task (`/master/setup/photos`,
+// MAS-51). Replaces 664's separate «Фото профілю» (a `PersonalInfoEditScreen`
+// section) and «Портфоліо» (the old portfolio-task page) pages.
 //
 // Design source: `docs/signup-designs/MasterOnboarding/lib/screens/
-// portfolio_step_screen.dart` — a 3-column grid with the «Портфоліо · n/30»
-// header, a leading «Додати фото» cell and the empty state. NEW LAYOUT, SAME
-// BEHAVIOUR as the own-profile rail (`OwnPortfolioRail`): every add / delete /
-// retry / limit flow is the shared [PortfolioEditActions] over
+// photos_task_screen.dart` — the avatar on top (96 dp [MasterOwnAvatar] beside
+// its caption; saves on pick with its 1:1 crop, MED-01..03 / MED-14; no name
+// field), a «Фото робіт» header and the 3-column grid below with the leading
+// «Додати фото» cell and the empty state. NEW LAYOUT, SAME BEHAVIOUR as the
+// own-profile rail (`OwnPortfolioRail`): every add / delete / retry / limit
+// flow is the shared [PortfolioEditActions] over
 // `portfolioEditControllerProvider(ownPortfolioOwner(masterId))` (MED-10/11/33/
 // 39), the tiles are the rail's own public [PortfolioTile] / [PortfolioAddTile]
-// (REUSE-FIRST: nothing forked; only an additive `radius` param, 0 here).
+// (REUSE-FIRST: nothing forked). The upload pill is the app-wide host one — it
+// shows on the pick frame (MED-35 / MED-49).
 //
 // Uploads commit per pick, so «Зберегти» is always enabled and just pops
-// `true` (the hub re-reads its portfolio count). An upload started here still
-// lands after the screen pops because of the controller's OWN phase-617
-// keep-alive (`portfolio_edit_controller.dart`: it holds a link while it owns
-// pending entries) — not because of this screen's `ref.watch`.
+// `true` (the hub re-reads its portfolio count and the avatar). An upload
+// started here still lands after the screen pops because of the controller's
+// OWN phase-617 keep-alive (`portfolio_edit_controller.dart`: it holds a link
+// while it owns pending entries) — not because of this screen's `ref.watch`.
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -26,6 +30,7 @@ import 'package:beautica_mobile/core/media/portfolio/portfolio_edit_controller.d
 import 'package:beautica_mobile/core/media/portfolio/portfolio_notifier.dart';
 import 'package:beautica_mobile/core/media/portfolio/portfolio_owner.dart';
 import 'package:beautica_mobile/core/media/portfolio/portfolio_photo.dart';
+import 'package:beautica_mobile/core/media/upload/avatar_editor_binding.dart';
 import 'package:beautica_mobile/core/media/upload/upload_failure.dart';
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
@@ -39,6 +44,7 @@ import 'package:beautica_mobile/shared/widgets/portfolio_rail.dart';
 
 import '../../domain/master.dart';
 import '../master_profile_notifier.dart';
+import '../widgets/master_own_avatar.dart';
 import '../widgets/own_portfolio_rail.dart';
 import '../widgets/section_scaffold.dart';
 import 'widgets/setup_task_intro.dart';
@@ -49,15 +55,14 @@ const int _kColumns = 3;
 /// Gap between grid cells (design `mainAxisSpacing: 1.5`).
 const double _kCellGap = 1.5;
 
-class PortfolioTaskScreen extends ConsumerStatefulWidget {
-  const PortfolioTaskScreen({super.key});
+class PhotosTaskScreen extends ConsumerStatefulWidget {
+  const PhotosTaskScreen({super.key});
 
   @override
-  ConsumerState<PortfolioTaskScreen> createState() =>
-      _PortfolioTaskScreenState();
+  ConsumerState<PhotosTaskScreen> createState() => _PhotosTaskScreenState();
 }
 
-class _PortfolioTaskScreenState extends ConsumerState<PortfolioTaskScreen> {
+class _PhotosTaskScreenState extends ConsumerState<PhotosTaskScreen> {
   /// Stored photos whose delete is in flight (optimistic hide, D5).
   final Set<String> _hidden = <String>{};
 
@@ -113,38 +118,47 @@ class _PortfolioTaskScreenState extends ConsumerState<PortfolioTaskScreen> {
 
     final Widget body;
     if (master != null) {
-      body = _PortfolioBody(
-        owner: ownPortfolioOwner(master.id),
-        actions: _actionsFor(ownPortfolioOwner(master.id), master.id),
-        hidden: _hidden,
-        picking: _picking,
+      body = Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          _AvatarRow(
+            initials: avatarMonogram('${master.firstName} ${master.lastName}'),
+          ),
+          const SizedBox(height: VelvetSpacing.xl),
+          _PortfolioBody(
+            owner: ownPortfolioOwner(master.id),
+            actions: _actionsFor(ownPortfolioOwner(master.id), master.id),
+            hidden: _hidden,
+            picking: _picking,
+          ),
+        ],
       );
     } else if (masterAsync.hasError && !masterAsync.isLoading) {
       final Object error = masterAsync.error ?? const UnknownFailure();
       body = ErrorState(
-        key: const Key('portfolio-task-error'),
+        key: const Key('photos-task-error'),
         failure: error is Failure ? error : UnknownFailure(cause: error),
         onRetry: () => ref.invalidate(masterProfileProvider),
       );
     } else {
       body = const Center(
-        key: Key('portfolio-task-loading'),
+        key: Key('photos-task-loading'),
         child: CircularProgressIndicator(color: BrandColors.accent),
       );
     }
 
     return SectionScaffold(
-      title: l10n.setupHubTaskPortfolioTitle,
-      backKey: const Key('btn-back-portfolio-task'),
+      title: l10n.setupHubTaskPhotosTitle,
+      backKey: const Key('btn-back-photos-task'),
       backIcon: Icons.close_rounded,
       backSemanticLabel: l10n.masterCancelButton,
       onBack: _back,
       intro: SetupTaskIntro(
-        title: l10n.setupHubPortfolioIntroTitle,
-        lead: l10n.setupHubPortfolioIntroLead,
+        title: l10n.setupHubPhotosIntroTitle,
+        lead: l10n.setupHubPhotosIntroLead,
       ),
       footer: NeumorphicButton(
-        key: const Key('portfolio-done'),
+        key: const Key('photos-done'),
         label: l10n.masterSaveButton,
         onPressed: _done,
       ),
@@ -205,20 +219,20 @@ class _PortfolioBody extends ConsumerWidget {
         picking || pending.any((PendingPortfolioUpload p) => p.isUploading);
 
     if (shown.isEmpty && pending.isEmpty) {
-      return _EmptyPortfolio(onAdd: actions.add, busy: busy);
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          const _WorksHeader(),
+          const SizedBox(height: VelvetSpacing.md),
+          _EmptyPortfolio(onAdd: actions.add, busy: busy),
+        ],
+      );
     }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        Text(
-          l10n.portfolioLabelWithCount(
-            shown.length + pending.length,
-            kPortfolioMaxPhotos,
-          ),
-          key: const Key('portfolio-task-count'),
-          style: VelvetText.sectionLabel(),
-        ),
+        _WorksHeader(count: shown.length + pending.length),
         const SizedBox(height: VelvetSpacing.md),
         LayoutBuilder(
           builder: (BuildContext context, BoxConstraints c) {
@@ -281,6 +295,78 @@ class _PortfolioBody extends ConsumerWidget {
               ),
             );
           },
+        ),
+      ],
+    );
+  }
+}
+
+/// «Фото робіт» heading + the `n з 30` count (only once there is a photo).
+class _WorksHeader extends StatelessWidget {
+  const _WorksHeader({this.count = 0});
+
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: <Widget>[
+        Expanded(
+          child: Text(
+            l10n.setupHubPhotosWorksTitle,
+            style: VelvetText.subheading(),
+          ),
+        ),
+        if (count > 0)
+          Text(
+            l10n.setupHubPhotosWorksCount(count, kPortfolioMaxPhotos),
+            key: const Key('portfolio-task-count'),
+            style: VelvetText.label(),
+          ),
+      ],
+    );
+  }
+}
+
+/// The own avatar beside its caption (preview `_AvatarPicker` row). The
+/// editor is [MasterOwnAvatar] AS-IS: its source sheet, 1:1 crop and
+/// save-on-pick are the shared own-avatar flow. The caption follows the photo.
+class _AvatarRow extends ConsumerWidget {
+  const _AvatarRow({required this.initials});
+
+  final String initials;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    final bool has = watchMasterAvatarUrl(ref) != null;
+    return Row(
+      key: const Key('photos-avatar-row'),
+      children: <Widget>[
+        MasterOwnAvatar(
+          initials: initials,
+          editorKey: const Key('photos-avatar-editor'),
+        ),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Text(
+                l10n.setupHubPhotosAvatarTitle,
+                style: VelvetText.subheading(),
+              ),
+              const SizedBox(height: VelvetSpacing.xs),
+              Text(
+                has
+                    ? l10n.setupHubPhotosAvatarHintSet
+                    : l10n.setupHubPhotosAvatarHintEmpty,
+                key: const Key('photos-avatar-hint'),
+                style: VelvetText.body(),
+              ),
+            ],
+          ),
         ),
       ],
     );

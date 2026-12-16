@@ -132,7 +132,17 @@ final class MediaPickService {
   /// Phase 613 — gallery multi-pick for a no-crop kind (portfolio). Keeps the
   /// first [limit] paths in pick order (deleting the extras' scratch copies),
   /// then compresses each; a per-photo [UploadFailure] is counted as skipped.
-  Future<PickManyResult> pickMany(MediaKind kind, {required int limit}) async {
+  ///
+  /// Phase 666 (MED-35 / MED-49) — [onPicked] fires ONCE with the number of
+  /// kept photos, right after the picker returns and BEFORE the compress
+  /// loop, so a host can show its upload progress on the pick frame instead of
+  /// after several seconds of native JPEG re-encoding. Not called when nothing
+  /// was picked. Additive: `null` (every other caller) changes nothing.
+  Future<PickManyResult> pickMany(
+    MediaKind kind, {
+    required int limit,
+    void Function(int count)? onPicked,
+  }) async {
     assert(!kind.spec.crop, 'pickMany is for kinds without a crop step');
     final Directory scratch = await _tempDir();
     await _sweepOnce(scratch);
@@ -153,6 +163,9 @@ final class MediaPickService {
     var handled = 0;
     var completed = false;
     try {
+      // First statement in the try: a throwing host callback still reaches the
+      // finally cleanup of the kept scratch copies (MASVS-STORAGE).
+      onPicked?.call(kept.length);
       for (final String path in kept) {
         handled++;
         try {
