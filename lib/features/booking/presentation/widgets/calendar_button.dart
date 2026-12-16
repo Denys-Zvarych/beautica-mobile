@@ -38,8 +38,8 @@
 
 import 'package:flutter/material.dart';
 
-import 'package:material_symbols_icons/symbols.dart';
-
+import 'package:beautica_mobile/core/icons/app_icon.dart';
+import 'package:beautica_mobile/core/icons/beautica_asset_icons.dart';
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/core/theme/velvet_text.dart';
@@ -107,11 +107,11 @@ class _CalendarButtonState extends State<CalendarButton> {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
-              const Icon(
-                // Same «calendar_add_on» (rounded cut) glyph as the
-                // booking-detail header affordance, so the calendar-with-«+»
-                // reads consistently across every calendar entry point.
-                Symbols.calendar_add_on_rounded,
+              const AppIcon(
+                // Same «calendar_add_on» glyph as the booking-detail header
+                // affordance, so the calendar-with-«+» reads consistently
+                // across every calendar entry point.
+                BeauticaAssetIcons.calendarAddOn,
                 size: 17,
                 color: BrandColors.accentDeep,
               ),

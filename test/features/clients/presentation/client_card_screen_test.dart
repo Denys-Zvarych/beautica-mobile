@@ -49,6 +49,7 @@ import 'package:dio/dio.dart' show CancelToken;
 import 'package:beautica_mobile/shared/widgets/profile_photo_preview.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
+import 'package:flutter_svg/flutter_svg.dart' show SvgPicture;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mocktail/mocktail.dart';
@@ -609,6 +610,18 @@ void main() {
       await tester.pumpAndSettle();
       expect(h.opened, <String>['/master/clients/user/u-1/notes']);
       expect(find.text('notes-page'), findsOneWidget);
+    });
+
+    testWidgets('DC-U: the notes SVG renders at 22x22, not stretched to 48', (
+      tester,
+    ) async {
+      await _pump(tester, _Repo(card: (ref) => _card(ref)));
+      final Finder svg = find.descendant(
+        of: find.byKey(ClientCardScreen.notesKey),
+        matching: find.byType(SvgPicture),
+      );
+      expect(svg, findsOneWidget);
+      expect(tester.getSize(svg), const Size(22, 22));
     });
 
     testWidgets('a guest card shows it too → the guest notes route', (

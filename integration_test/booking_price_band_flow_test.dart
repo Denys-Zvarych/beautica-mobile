@@ -60,6 +60,7 @@ import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/formatters/api_date.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_svg/flutter_svg.dart' show SvgPicture;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
@@ -87,7 +88,8 @@ void main() {
 
   testWidgets(
     'CLIENT — a RANGE booking off the wire renders its frozen band on the '
-    'list card, on «Деталі запису», and in the calendar event it exports',
+    'list card, on «Деталі запису», and in the calendar event it exports '
+    '+ add-to-calendar icon renders 22×22 (DC-U)',
     (tester) async {
       final fb = FakeBackend()
         ..currentRole = UserRole.client
@@ -187,6 +189,15 @@ void main() {
       expect(calendarButton, findsOneWidget);
       await tester.ensureVisible(calendarButton);
       await AppHarness.settle(tester);
+      // Guards the DC-U oversized-icon regression (named in this test's
+      // description): the header calendar SVG keeps its 22dp size
+      // inside the 48dp NeumorphicIconButton face (not stretched).
+      final Finder calendarSvg = find.descendant(
+        of: calendarButton,
+        matching: find.byType(SvgPicture),
+      );
+      expect(calendarSvg, findsOneWidget);
+      expect(tester.getSize(calendarSvg), const Size(22, 22));
       await tester.tap(calendarButton);
       await AppHarness.settle(tester);
 
