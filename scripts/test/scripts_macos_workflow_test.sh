@@ -18,18 +18,18 @@ has() { grep -Fqx -- "$1" "$WF"; }   # whole-line match
 
 # Non-comment lines only, so a commented-out contract line cannot satisfy a check.
 CODE="$(grep -Ev '^[[:space:]]*#' "$WF")"
-code_has() { printf '%s\n' "$CODE" | grep -Fqx -- "$1"; }
+code_has() { grep -Fqx -- "$1" <<< "$CODE"; }
 
 # R36: literal runner and the fork gate.
 code_has '    runs-on: macos-15' && ok "runs-on is the literal macos-15" || bad "runs-on: macos-15 literal missing"
 code_has "    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository" \
   && ok "fork-PR if: gate present on the job" || bad "fork-PR if: gate missing or altered"
-printf '%s\n' "$CODE" | grep -Eq '^[[:space:]]*(push|pull_request_target):' && bad "push / pull_request_target trigger present (never allowed)" || ok "no push / pull_request_target trigger"
+grep -Eq '^[[:space:]]*(push|pull_request_target):' <<< "$CODE" && bad "push / pull_request_target trigger present (never allowed)" || ok "no push / pull_request_target trigger"
 code_has '  workflow_dispatch:' && ok "workflow_dispatch present" || bad "workflow_dispatch missing"
 
 # paths: block of the pull_request trigger.
 PATHS="$(printf '%s\n' "$CODE" | sed -n '/^  pull_request:/,/^permissions:/p' | sed -n "s/^[[:space:]]*- '\(.*\)'[[:space:]]*$/\1/p")"
-in_paths() { printf '%s\n' "$PATHS" | grep -Fqx -- "$1"; }
+in_paths() { grep -Fqx -- "$1" <<< "$PATHS"; }
 
 # R38/R39/R51: filter entries that cover inputs of tests the job runs.
 for p in '.shellcheckrc' '.github/workflows/scripts-macos.yml' '.github/workflows/promotion-source.yml' 'scripts/**' 'tool/ci/**' \
@@ -53,7 +53,7 @@ grep -Fqx 'scripts/ios/upload_sentry_symbols.sh' "$MAN" && ok "upload_sentry_sym
 # The job's steps: the syntax step must read the manifest; the guard step must run the guard under /bin/bash.
 code_has '          /bin/bash scripts/forbid_gnu_only.sh --self-test' && code_has '          /bin/bash scripts/forbid_gnu_only.sh' \
   && ok "guard + self-test run under /bin/bash" || bad "forbid_gnu_only.sh no longer runs under /bin/bash 3.2"
-printf '%s\n' "$CODE" | grep -Fq 'done < scripts/.bash32_manifest' && ok "bash -n loop reads scripts/.bash32_manifest" || bad "bash -n loop no longer reads the manifest"
+grep -Fq 'done < scripts/.bash32_manifest' <<< "$CODE" && ok "bash -n loop reads scripts/.bash32_manifest" || bad "bash -n loop no longer reads the manifest"
 
 # R50/R41(a): every tracked shell test is reached by a loop glob (or is a named, reasoned skip) and every guard by forbid_*.sh.
 LOOP="$(printf '%s\n' "$CODE" | grep -F 'for t in ' | head -n 1)"
@@ -68,10 +68,10 @@ while IFS= read -r t; do
     scripts/perf/tests) g='scripts/perf/tests/*.test.sh'; case "$b" in *.test.sh) ;; *) g='' ;; esac ;;
     *) continue ;;
   esac
-  if [ -z "$g" ] || ! printf '%s\n' "$LOOP" | grep -Fq -- "$g"; then bad "shell test $t is not reached by the job's loop globs"; missing=1; fi
+  if [ -z "$g" ] || ! grep -Fq -- "$g" <<< "$LOOP"; then bad "shell test $t is not reached by the job's loop globs"; missing=1; fi
 done < <(cd "$ROOT" && git ls-files -co --exclude-standard -- 'scripts/test/*.sh' 'scripts/tests/*' 'scripts/ios/tests/*' 'scripts/perf/tests/*' | grep '\.sh$')
 [ "$missing" = 0 ] && ok "every tracked shell test is reached by a loop glob"
-printf '%s\n' "$CODE" | grep -Fq 'for g in scripts/forbid_*.sh; do' && ok "guard loop globs scripts/forbid_*.sh" || bad "guard self-test loop no longer globs scripts/forbid_*.sh"
+grep -Fq 'for g in scripts/forbid_*.sh; do' <<< "$CODE" && ok "guard loop globs scripts/forbid_*.sh" || bad "guard self-test loop no longer globs scripts/forbid_*.sh"
 
 # Every skip in the job is a named file that still exists (a stale skip hides a test).
 for s in $(printf '%s\n' "$CODE" | sed -n 's/^[[:space:]]*\(scripts\/[A-Za-z0-9_./-]*\.sh\)) .*skip.*/\1/p'); do

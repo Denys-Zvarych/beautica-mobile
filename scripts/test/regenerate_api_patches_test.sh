@@ -46,7 +46,7 @@ patch() {
 expect() {
   local name="$1" want="$2" pat="$3" out="$4" rc
   rc="$(printf '%s\n' "$out" | sed -n 's/^RC=//p' | tail -n 1)"
-  if [ "$rc" = "$want" ] && printf '%s\n' "$out" | grep -Eq -- "$pat"; then
+  if [ "$rc" = "$want" ] && grep -Eq -- "$pat" <<< "$out"; then
     PASS=$((PASS + 1)); echo "ok   $name"
   else
     FAIL=$((FAIL + 1)); echo "FAIL $name (want rc=$want /$pat/, got rc=$rc)"; printf '%s\n' "$out" | sed 's/^/     | /'
@@ -104,10 +104,10 @@ codegen() { # <generator script>
 }
 mkgen gen_fail.sh 'echo "[main] INFO noise"; echo "real error" >&2; exit 3'
 out="$(codegen "$TMP/gen_fail.sh")"; expect "generator exit 3 stops the script (no fall-through)" 3 "real error" "$out"
-printf '%s\n' "$out" | grep -q after-codegen && { FAIL=$((FAIL + 1)); echo "FAIL script continued after generator failure"; } || { PASS=$((PASS + 1)); echo "ok   nothing runs after a failed generator"; }
+grep -q after-codegen <<< "$out" && { FAIL=$((FAIL + 1)); echo "FAIL script continued after generator failure"; } || { PASS=$((PASS + 1)); echo "ok   nothing runs after a failed generator"; }
 mkgen gen_info.sh 'echo "[main] INFO only"; echo "[main] INFO more"'
 out="$(codegen "$TMP/gen_info.sh")"; expect "all-INFO output (grep exit 1) still succeeds" 0 "after-codegen" "$out"
-printf '%s\n' "$out" | grep -q "INFO" && { FAIL=$((FAIL + 1)); echo "FAIL INFO lines not filtered"; } || { PASS=$((PASS + 1)); echo "ok   INFO lines filtered"; }
+grep -q "INFO" <<< "$out" && { FAIL=$((FAIL + 1)); echo "FAIL INFO lines not filtered"; } || { PASS=$((PASS + 1)); echo "ok   INFO lines filtered"; }
 
 echo "regenerate_api_patches_test: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
