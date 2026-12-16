@@ -709,6 +709,10 @@ jobs:
       - name: Forbid SharedPreferences in features (MS1)
         run: ./scripts/forbid_shared_preferences.sh
 
+      # DC-F: material_symbols_icons stays removed (SVG AppIcons only).
+      - name: Forbid material_symbols_icons (DC-F)
+        run: ./scripts/forbid_material_symbols.sh
+
   # gates (phase 402 D1; was `validate`): codegen, OpenAPI --check, format, analyze and the
   # guards that need Flutter or *.g.dart. Starts at once (needs nothing).
   # why: docs/ci/README.md#job-gates

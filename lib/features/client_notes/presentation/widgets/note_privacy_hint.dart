@@ -8,7 +8,6 @@ import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/core/theme/velvet_text.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
-import 'package:material_symbols_icons/symbols.dart';
 
 class NotePrivacyHint extends StatelessWidget {
   const NotePrivacyHint({super.key});
@@ -30,7 +29,7 @@ class NotePrivacyHint extends StatelessWidget {
             children: <Widget>[
               const ExcludeSemantics(
                 child: Icon(
-                  Symbols.lock,
+                  Icons.lock_outlined,
                   key: Key('client-note-hint-lock'),
                   size: _iconSize,
                   color: BrandColors.muted,
