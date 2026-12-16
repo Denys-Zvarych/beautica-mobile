@@ -21,7 +21,6 @@
 import 'dart:developer';
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
-import 'package:flutter_riverpod/flutter_riverpod.dart' show WidgetRef;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import 'package:beautica_mobile/core/media/portfolio/portfolio_notifier.dart';
@@ -131,34 +130,6 @@ Future<SetupHubState> setupHub(Ref ref, String userId) async {
     scheduleSummary: scheduleSummary,
     servicesSummary: summarizeServices(catalog),
   );
-}
-
-/// Pull-to-refresh on the master home (phase 665 R11): re-reads every source
-/// the setup card derives from, so a change made on another device or on the
-/// server shows after the user's explicit "make it fresh" gesture.
-///
-/// Invalidates the readiness window (the same key the nav hints read), the
-/// hints family (they keep a previous value, 663 D4), the own portfolio (when
-/// [masterId] is known) and the hub itself. NOT `weeklyScheduleProvider` (only
-/// feeds the hub's summary line; keepAlive, shared with the schedule screens)
-/// and NOT the all-windows sweep (too wide).
-void invalidateSetupHubSources(
-  WidgetRef ref, {
-  required String userId,
-  String? masterId,
-}) {
-  refreshEffectiveScheduleWindow(
-    ref,
-    ref.read(ownScheduleScopeProvider),
-    masterReadinessRange(kyivToday(ref.read(clockProvider))),
-  );
-  ref.invalidate(
-    bookingLinkSetupHintsProvider(BookingLinkKind.master, '', userId),
-  );
-  if (masterId != null) {
-    ref.invalidate(portfolioProvider(PortfolioOwner.masterSelf(masterId)));
-  }
-  ref.invalidate(setupHubProvider(userId));
 }
 
 /// The state handed back when the provider was disposed mid-build — never

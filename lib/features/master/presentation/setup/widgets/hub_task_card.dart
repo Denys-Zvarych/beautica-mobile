@@ -241,7 +241,7 @@ class HubGroupHeader extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.end,
         children: <Widget>[
-          Expanded(child: Text(title, style: VelvetText.subheading())),
+          Expanded(child: Text(title, style: VelvetText.sectionLabel())),
           Text(note, style: VelvetText.label()),
         ],
       ),

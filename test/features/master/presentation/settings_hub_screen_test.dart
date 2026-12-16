@@ -36,15 +36,12 @@ import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
 import 'package:beautica_mobile/features/booking_links/data/booking_links_repository.dart';
 import 'package:beautica_mobile/features/booking_links/domain/booking_link.dart';
-import 'package:beautica_mobile/features/master/domain/setup_hub.dart';
 import 'package:beautica_mobile/features/master/presentation/settings_hub_screen.dart';
-import 'package:beautica_mobile/features/master/presentation/setup/setup_hub_provider.dart';
 import 'package:beautica_mobile/features/master/presentation/widgets/settings_row.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/feedback/velvet_snack.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart' show Ref;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mocktail/mocktail.dart';
@@ -281,153 +278,6 @@ GoRouter _noLocationWithContactsRouter() => GoRouter(
 );
 
 void main() {
-  // ── Phase 665 (MAS-53) — «Заповнення профілю» first row ─────────────────
-
-  group('SettingsHubScreen setup row (phase 665)', () {
-    final l10n = lookupAppLocalizations(const Locale('uk'));
-    GoRouter setupRouter({required bool showSetupRow}) => GoRouter(
-      initialLocation: RouteNames.masterMenu,
-      routes: <RouteBase>[
-        GoRoute(
-          path: RouteNames.masterMenu,
-          builder: (_, _) => SettingsHubScreen(showSetupRow: showSetupRow),
-        ),
-        GoRoute(
-          path: RouteNames.masterSetup,
-          builder: (_, _) =>
-              const Scaffold(body: SizedBox(key: Key('stub-setup-hub'))),
-        ),
-      ],
-    );
-
-    SetupHubState hubState({int done = 3}) => SetupHubState.derive(
-      scheduleDone: done > 0,
-      servicesDone: done > 1,
-      hasAvatar: done > 2,
-      bio: done > 3 ? 'bio' : null,
-      title: null,
-      portfolioCount: done > 4 ? 1 : 0,
-    );
-
-    List<Object> overrides(Future<SetupHubState> Function() hub) => <Object>[
-      authProvider.overrideWith(
-        () => FixedRoleAuth(UserRole.independentMaster),
-      ),
-      setupHubProvider.overrideWith((Ref ref, String userId) => hub()),
-    ];
-
-    final Finder row = find.byKey(const Key('row-setup-profile'));
-
-    testWidgets('showSetupRow: first row «N з 5»; tap opens the hub', (
-      tester,
-    ) async {
-      final GoRouter router = setupRouter(showSetupRow: true);
-      addTearDown(router.dispose);
-      await tester.pumpRoutedApp(
-        router,
-        overrides: overrides(() async => hubState()),
-      );
-      await tester.pumpAndSettle();
-
-      expect(row, findsOneWidget);
-      expect(
-        find.descendant(
-          of: row,
-          matching: find.text(l10n.setupHubRingCount(3, HubTask.values.length)),
-        ),
-        findsOneWidget,
-      );
-      // First row: above «Особисті дані».
-      expect(
-        tester.getTopLeft(row).dy,
-        lessThan(tester.getTopLeft(find.byKey(const Key('row-personal'))).dy),
-      );
-
-      await tester.tap(row);
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('stub-setup-hub')), findsOneWidget);
-    });
-
-    testWidgets('loading: «—» trailing, row still tappable', (tester) async {
-      final GoRouter router = setupRouter(showSetupRow: true);
-      addTearDown(router.dispose);
-      await tester.pumpRoutedApp(
-        router,
-        overrides: overrides(() => Completer<SetupHubState>().future),
-      );
-      await tester.pumpAndSettle();
-
-      expect(
-        find.descendant(of: row, matching: find.text('—')),
-        findsOneWidget,
-      );
-      await tester.tap(row);
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('stub-setup-hub')), findsOneWidget);
-    });
-
-    testWidgets('error: no trailing value, row still tappable', (tester) async {
-      final GoRouter router = setupRouter(showSetupRow: true);
-      addTearDown(router.dispose);
-      await tester.pumpRoutedApp(
-        router,
-        overrides: overrides(() async => throw const UnknownFailure()),
-      );
-      await tester.pumpAndSettle();
-
-      expect(find.descendant(of: row, matching: find.text('—')), findsNothing);
-      expect(
-        find.descendant(
-          of: row,
-          matching: find.text(l10n.setupHubRingCount(3, HubTask.values.length)),
-        ),
-        findsNothing,
-      );
-      await tester.tap(row);
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('stub-setup-hub')), findsOneWidget);
-    });
-
-    testWidgets('shown at 5/5 too', (tester) async {
-      final GoRouter router = setupRouter(showSetupRow: true);
-      addTearDown(router.dispose);
-      await tester.pumpRoutedApp(
-        router,
-        overrides: overrides(() async => hubState(done: 5)),
-      );
-      await tester.pumpAndSettle();
-
-      expect(row, findsOneWidget);
-      expect(
-        find.descendant(
-          of: row,
-          matching: find.text(l10n.setupHubRingCount(5, HubTask.values.length)),
-        ),
-        findsOneWidget,
-      );
-    });
-
-    testWidgets('showSetupRow: false (other callers): row absent, hub never '
-        'read', (tester) async {
-      int reads = 0;
-      final GoRouter router = setupRouter(showSetupRow: false);
-      addTearDown(router.dispose);
-      await tester.pumpRoutedApp(
-        router,
-        overrides: overrides(() async {
-          reads++;
-          return hubState();
-        }),
-      );
-      await tester.pumpAndSettle();
-
-      expect(row, findsNothing);
-      expect(reads, 0);
-      expect(find.byKey(const Key('row-personal')), findsOneWidget);
-      expect(find.byKey(const Key('row-logout')), findsOneWidget);
-    });
-  });
-
   group('SettingsHubScreen navigation rows', () {
     // (rowKey, destinationSentinelKey)
     const cases = <(String, String)>[
@@ -472,6 +322,20 @@ void main() {
       expect(find.byKey(const Key('row-location')), findsOneWidget);
       expect(find.byKey(const Key('row-account')), findsOneWidget);
       expect(find.byKey(const Key('row-logout')), findsOneWidget);
+    });
+
+    // Phase 665 / MAS-54 (DC-Q) — the master hub has no «Заповнення профілю»
+    // row; the setup hub lives on the home screen only.
+    testWidgets('master config: row-help present, row-setup-profile absent '
+        '(MAS-54)', (tester) async {
+      final router = _hubRouter();
+      addTearDown(router.dispose);
+
+      await tester.pumpRoutedApp(router);
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('row-help')), findsOneWidget);
+      expect(find.byKey(const Key('row-setup-profile')), findsNothing);
     });
 
     testWidgets(

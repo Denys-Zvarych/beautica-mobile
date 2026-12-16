@@ -91,7 +91,6 @@ import '../features/client_notes/helpers/fake_client_note_repository.dart';
 import '../helpers/fakes/fake_auth_repository.dart';
 import '../helpers/fakes/fake_master_repository.dart';
 import '../helpers/fakes/fake_media_upload_repository.dart';
-import '../helpers/setup_hub_overrides.dart';
 import '../helpers/fakes/fake_secure_storage.dart';
 import '../helpers/fakes/fake_service_repository.dart';
 import '../helpers/test_container.dart';
@@ -389,7 +388,6 @@ void main() {
         masterNavSetupHintsProvider.overrideWithValue(
           BookingLinkSetupHints.none,
         ),
-        ...pendingSetupHubOverrides(),
         authProvider.overrideWith(() => _FixedAuthNotifier(user)),
         authRepositoryProvider.overrideWith((_) => FakeAuthRepository()),
         secureStorageProvider.overrideWith((_) => FakeSecureStorage()),

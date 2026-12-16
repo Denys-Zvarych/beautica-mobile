@@ -97,7 +97,6 @@ import 'package:beautica_mobile/core/errors/failure_retry_policy.dart';
 import 'package:beautica_mobile/features/booking_links/presentation/booking_link_setup_hints_provider.dart';
 import 'package:beautica_mobile/features/booking_links/presentation/master_nav_setup_hints_provider.dart';
 import '../helpers/fakes/fake_media_upload_repository.dart';
-import '../helpers/setup_hub_overrides.dart';
 
 // ---------------------------------------------------------------------------
 // Fixtures — mirrors app_router_test.dart's authenticated-redirect fixtures.
@@ -276,7 +275,6 @@ void main() {
           masterNavSetupHintsProvider.overrideWithValue(
             BookingLinkSetupHints.none,
           ),
-          ...pendingSetupHubOverrides(),
           // Phase 404 — timer-free portfolio (the real notifier's keep-alive timer / Dio read would outlive the test).
           portfolioProvider.overrideWith2((_) => FixedPortfolioNotifier()),
           authProvider.overrideWith(

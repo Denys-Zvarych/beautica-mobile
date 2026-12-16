@@ -26,9 +26,9 @@ class SetupTaskIntro extends StatelessWidget {
         key: const Key('setup-task-intro'),
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          Text(title, style: VelvetText.heading()),
+          Text(title, style: VelvetText.subheadingWizard15),
           const SizedBox(height: VelvetSpacing.sm),
-          Text(lead, style: VelvetText.updateGateBody),
+          Text(lead, style: VelvetText.body()),
         ],
       ),
     );

@@ -24,6 +24,7 @@ import 'package:beautica_mobile/shared/feedback/velvet_snack.dart'
     show VelvetSnackVariant;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_symbols_icons/symbols.dart';
 
 /// Dwell of a success result before the pill leaves (D7).
 const Duration kPhotoUploadPillSuccessDwell = Duration(seconds: 3);
@@ -162,7 +163,7 @@ class PhotoUploadPill extends StatelessWidget {
     }
     return _PillFrame(
       variant: VelvetSnackVariant.info,
-      icon: Icons.cloud_upload_outlined,
+      icon: Symbols.cloud_upload_rounded,
       text: l10n.photoUploadPillProgress(progress.current, progress.total),
     );
   }

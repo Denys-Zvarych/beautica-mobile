@@ -71,10 +71,9 @@ import 'package:beautica_mobile/features/client_notes/presentation/widgets/clien
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_symbols_icons/symbols.dart';
 
 import 'package:beautica_mobile/core/errors/failures.dart';
-import 'package:beautica_mobile/core/icons/app_icon.dart';
-import 'package:beautica_mobile/core/icons/beautica_asset_icons.dart';
 import 'package:beautica_mobile/core/errors/resource_unavailable.dart';
 import 'package:beautica_mobile/core/navigation/single_flight.dart';
 import 'package:beautica_mobile/core/security/screen_protection.dart';
@@ -1395,11 +1394,15 @@ class _CalendarIconButton extends StatelessWidget {
       message: l10n.bookingSuccessAddCalendarCta,
       child: NeumorphicIconButton(
         key: const Key('booking-detail-add-calendar'),
-        iconWidget: const AppIcon(
-          // «calendar_add_on» — a calendar page with a «+», so the textless
-          // header affordance reads as "add to calendar" on its own. SVG asset
-          // (no Icons.* equivalent; the Symbols font package was dropped).
-          BeauticaAssetIcons.calendarAddOn,
+        iconWidget: const Icon(
+          // Material Symbols «calendar_add_on» (rounded cut) — a calendar page
+          // with a «+», so the textless header affordance reads as "add to
+          // calendar" on its own. The `_rounded` variant is chosen over the
+          // package's default (outlined) `Symbols.calendar_add_on` to sit with
+          // the app's `*_rounded` glyph family (e.g. `arrow_back_ios_new_rounded`
+          // on the paired back button). Default weight 400 / fill 0 keeps it a
+          // const IconData → release icon tree-shaking subsets the font.
+          Symbols.calendar_add_on_rounded,
           color: BrandColors.accentDeep,
           size: 22,
         ),

@@ -83,8 +83,7 @@ const Map<String, int> _masterSites = <String, int>{
   // `/master/` gate in `auth_redirect.dart`): ONE read-only construction for
   // the «Портфоліо» task count. `master.id` comes from `masterProfileProvider`
   // (`GET /masters/me`), i.e. the signed-in master's OWN id; no write path.
-  // +1 = the pull-to-refresh invalidate key in `invalidateSetupHubSources` (phase 665 R11), same own id, no write path.
-  'lib/features/master/presentation/setup/setup_hub_provider.dart': 2,
+  'lib/features/master/presentation/setup/setup_hub_provider.dart': 1,
 };
 
 final RegExp _salonRe = RegExp(

@@ -30,6 +30,8 @@
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 
+import 'package:material_symbols_icons/symbols.dart';
+
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/core/theme/velvet_text.dart';
@@ -49,17 +51,17 @@ enum VelvetSnackVariant {
     // Default weight 400 / fill 0 — a plain const IconData reference, same
     // house style as `calendar_button.dart` (keeps `--tree-shake-icons` and
     // const-folding straightforward).
-    icon: Icons.check_circle_outlined,
+    icon: Symbols.check_circle_rounded,
   ),
 
   /// Something failed and the user must know. «Не вдалося зберегти».
-  error(accent: BrandColors.error, icon: Icons.error_outlined),
+  error(accent: BrandColors.error, icon: Symbols.error_rounded),
 
   /// Neutral acknowledgement, no action needed. «Скоро буде доступно».
-  info(accent: BrandColors.accent, icon: Icons.info_outlined),
+  info(accent: BrandColors.accent, icon: Symbols.info_rounded),
 
   /// A limit or a consequence the user should notice. «Досягнуто ліміт».
-  warning(accent: BrandColors.accentLatte, icon: Icons.warning_outlined);
+  warning(accent: BrandColors.accentLatte, icon: Symbols.warning_rounded);
 
   const VelvetSnackVariant({required this.accent, required this.icon});
 
@@ -405,7 +407,11 @@ class _SnackClose extends StatelessWidget {
         splashColor: BrandColors.accent.withValues(alpha: 0.14),
         child: const Padding(
           padding: EdgeInsets.all(VelvetSpacing.sm),
-          child: Icon(Icons.close_rounded, size: 16, color: BrandColors.muted),
+          child: Icon(
+            Symbols.close_rounded,
+            size: 16,
+            color: BrandColors.muted,
+          ),
         ),
       ),
     );

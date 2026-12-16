@@ -413,20 +413,6 @@ abstract final class BeauticaAssetIcons {
   static const String teamFilled = '$_base/team_filled.svg';
 
   // ---------------------------------------------------------------------------
-  // Material Symbols exports (DC-C, 2026-12-16 — replaces material_symbols_icons)
-  // ---------------------------------------------------------------------------
-
-  /// Calendar page with a «+» (Material Symbols Rounded `calendar_add_on`,
-  /// FILL 0 / wght 400, Apache-2.0). No `Icons.*` equivalent exists. See
-  /// `assets/icons/calendar_add_on.svg`.
-  static const String calendarAddOn = '$_base/calendar_add_on.svg';
-
-  /// Clipboard with a magnifier (Material Symbols Rounded `clinical_notes`,
-  /// FILL 0 / wght 400, Apache-2.0). No `Icons.*` equivalent exists. See
-  /// `assets/icons/clinical_notes.svg`.
-  static const String clinicalNotes = '$_base/clinical_notes.svg';
-
-  // ---------------------------------------------------------------------------
   // Add new icons below, grouped by feature / category.
   // Convention: feature_glyph, e.g. booking_calendar, review_star.
   // ---------------------------------------------------------------------------

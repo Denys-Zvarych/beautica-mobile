@@ -10,7 +10,8 @@
 //   4. Copy → the clipboard holds the link → «Перейти до календаря» → calendar.
 //   5. «Пізніше» from 0 of 5 → /master/profile.
 //   6. A plain sign-in of the same master lands on /master/profile, not the hub
-//      (AUTH-39).
+//      (AUTH-39); the home shows NO setup card and the settings tab NO
+//      `row-setup-profile` (DC-Q / MAS-54; «Пізніше» also leaves a clean home).
 //   7. Phase 664 — a BOOKABLE master finishes the three optional tasks: photo
 //      (avatar POST) → about (bio PATCH) → portfolio (pick 3) → hub «5 з 5» /
 //      «Профіль повністю налаштовано»; a client then sees the bio + 3 photos
@@ -153,6 +154,17 @@ Finder _statusText(String key, String text) => find.byWidgetPredicate(
 
 Finder _statusTitle(WidgetTester tester, String text) =>
     _statusText('hub-status-title', text);
+
+/// DC-Q / MAS-54: the master home carries NO setup surface — no compact card,
+/// no «Виконано N з 5» count, no «Далі: …» next-task line.
+void _expectNoSetupCardOnHome() {
+  expect(find.byKey(const Key('setup-hub-compact')), findsNothing);
+  expect(find.byKey(const Key('setup-hub-hide')), findsNothing);
+  // i18n-finder-ok: absence probe for the REMOVED card copy («Виконано»).
+  expect(find.textContaining('Виконано'), findsNothing);
+  // i18n-finder-ok: absence probe for the REMOVED card copy («Далі»).
+  expect(find.textContaining('Далі'), findsNothing);
+}
 
 void main() {
   ensureE2eBinding();
@@ -463,6 +475,8 @@ void main() {
       await AppHarness.settle(tester);
       AppHarness.expectLocation(router, RouteNames.masterProfile);
       expect(find.byKey(const Key('hub-ring')), findsNothing);
+      // DC-Q / MAS-54: after leaving the hub unfinished, the home stays clean.
+      _expectNoSetupCardOnHome();
     },
     timeout: const Timeout(Duration(seconds: 90)),
   );
@@ -478,6 +492,18 @@ void main() {
       AppHarness.expectLocation(router, RouteNames.masterProfile);
       expect(find.byKey(const Key('hub-ring')), findsNothing);
       expect(find.byKey(const Key('hub-later')), findsNothing);
+
+      // DC-Q / MAS-54: the master is NOT bookable (no schedule, no services),
+      // yet the home shows no setup card.
+      _expectNoSetupCardOnHome();
+
+      // The settings tab has no «Заповнення профілю» row; a sibling row proves
+      // the tab itself rendered.
+      router.go(RouteNames.masterMenu);
+      await AppHarness.settle(tester);
+      AppHarness.expectLocation(router, RouteNames.masterMenu);
+      expect(find.byKey(const Key('row-help')), findsOneWidget);
+      expect(find.byKey(const Key('row-setup-profile')), findsNothing);
     },
     timeout: const Timeout(Duration(seconds: 45)),
   );

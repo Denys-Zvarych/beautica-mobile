@@ -4,6 +4,7 @@
 // shrink-wraps to its widest child and the parent then centres THAT).
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
@@ -39,5 +40,21 @@ void main() {
       tester.getSize(find.byType(Scaffold)).width - 2 * VelvetSpacing.lg,
       reason: 'the column fills the width between the paddings',
     );
+  });
+
+  // DC-T (device check 2026-12-16): the headline was too big (21).
+  testWidgets('the headline renders at 15 or smaller', (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: SetupTaskIntro(title: 'Headline', lead: 'Short'),
+        ),
+      ),
+    );
+
+    final RenderParagraph title = tester.renderObject<RenderParagraph>(
+      find.text('Headline'),
+    );
+    expect(title.text.style!.fontSize!, lessThanOrEqualTo(15));
   });
 }

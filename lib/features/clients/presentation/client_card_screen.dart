@@ -49,10 +49,9 @@ import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_symbols_icons/symbols.dart';
 
 import 'package:beautica_mobile/core/errors/failures.dart';
-import 'package:beautica_mobile/core/icons/app_icon.dart';
-import 'package:beautica_mobile/core/icons/beautica_asset_icons.dart';
 import 'package:beautica_mobile/core/navigation/single_flight.dart';
 import 'package:beautica_mobile/core/security/screen_protection.dart';
 import 'package:beautica_mobile/core/share/clipboard_service.dart';
@@ -354,11 +353,7 @@ class _ClientCardScreenState extends ConsumerState<ClientCardScreen> {
           excludeFromSemantics: true,
           child: NeumorphicIconButton(
             key: ClientCardScreen.notesKey,
-            iconWidget: const AppIcon(
-              BeauticaAssetIcons.clinicalNotes,
-              size: 22,
-              color: BrandColors.textSecondary,
-            ),
+            icon: Symbols.clinical_notes_rounded,
             semanticLabel: l10n.clientNotesTitle,
             onTap: () => openClientNotes(
               context,

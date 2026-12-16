@@ -18,6 +18,7 @@ import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/widgets/velvet_top_bar.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mocktail/mocktail.dart';
@@ -168,6 +169,26 @@ void main() {
 
   String ringLabel(WidgetTester tester) =>
       tester.getSemantics(find.byKey(const Key('hub-ring'))).label.trim();
+
+  // DC-T (device check 2026-12-16): the setup-screen headlines were too big.
+  // Reads the RENDERED paragraph style, not the widget field.
+  group('type scale (DC-T)', () {
+    double renderedFontSize(WidgetTester tester, Key key) {
+      final RenderParagraph p = tester.renderObject<RenderParagraph>(
+        find.byKey(key),
+      );
+      return p.text.style!.fontSize!;
+    }
+
+    testWidgets('the status title renders at 15 or smaller', (tester) async {
+      await pump(tester);
+
+      expect(
+        renderedFontSize(tester, const Key('hub-status-title')),
+        lessThanOrEqualTo(15),
+      );
+    });
+  });
 
   group('states', () {
     testWidgets('0 of 5: not-ready copy, next = schedule', (tester) async {

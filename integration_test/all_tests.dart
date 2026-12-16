@@ -186,7 +186,6 @@ import 'own_avatar_surface_matrix_test.dart' as own_avatar_surface_matrix;
 import 'master_home_add_services_flow_test.dart' as master_home_add_services;
 import 'master_setup_hint_dots_flow_test.dart' as master_setup_hint_dots;
 import 'master_setup_hub_flow_test.dart' as master_setup_hub;
-import 'master_setup_reentry_flow_test.dart' as master_setup_reentry;
 import 'master_leave_client_feedback_flow_test.dart'
     as master_leave_client_feedback;
 import 'master_profile_address_block_flow_test.dart'
@@ -696,7 +695,6 @@ void main() {
   // Phase 663 — the setup hub: register → hub → quick-fill → services →
   // bookable + link card → copy → calendar; «Пізніше»; plain sign-in.
   group('master_setup_hub_flow', master_setup_hub.main);
-  group('master_setup_reentry_flow', master_setup_reentry.main);
   // Track 7.x Wave B — the PROVIDER leave-client-feedback journey (detail →
   // «ВІДГУК ПРО КЛІЄНТА» → submit) against a real HTTP boundary (Step 2.7
   // Rule 3b).
