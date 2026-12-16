@@ -287,6 +287,69 @@ void main() {
       expect(out.listSync(), isEmpty, reason: 'compressed outputs discarded');
     });
 
+    test('phase 666 (D9): onPicked fires ONCE with kept.length BEFORE the '
+        'first compress', () async {
+      gw.multiCount = 4;
+      final List<int> counts = <int>[];
+      final List<int> compressesSeen = <int>[];
+      await service.pickMany(
+        MediaKind.portfolio,
+        limit: 3,
+        onPicked: (int n) {
+          counts.add(n);
+          compressesSeen.add(gw.compressCalls.length);
+        },
+      );
+      // 4 picked, limit 3 → kept 3 (not 4); nothing compressed yet.
+      expect(counts, <int>[3]);
+      expect(compressesSeen, <int>[0]);
+      expect(gw.compressCalls, hasLength(3));
+    });
+
+    test('phase 666: a throwing onPicked deletes every kept scratch copy and '
+        'rethrows', () async {
+      gw.multiCount = 3;
+      await expectLater(
+        service.pickMany(
+          MediaKind.portfolio,
+          limit: 3,
+          onPicked: (_) => throw StateError('host callback failed'),
+        ),
+        throwsA(isA<StateError>()),
+      );
+      for (final String path in gw.multiPaths) {
+        expect(File(path).existsSync(), isFalse, reason: 'picker copy removed');
+      }
+      expect(gw.compressCalls, isEmpty);
+    });
+
+    test('phase 666 (D9): onPicked is NOT called on an empty / cancelled '
+        'pick', () async {
+      gw.multiCount = 0;
+      int calls = 0;
+      final PickManyResult r = await service.pickMany(
+        MediaKind.portfolio,
+        limit: 3,
+        onPicked: (_) => calls++,
+      );
+      expect(r.images, isEmpty);
+      expect(calls, 0);
+    });
+
+    test('phase 666 (D9): a compress failure after onPicked still returns '
+        'normally (counted as skipped)', () async {
+      gw.multiCount = 2;
+      gw.failCompressAt.add(0);
+      int calls = 0;
+      final PickManyResult r = await service.pickMany(
+        MediaKind.portfolio,
+        limit: 3,
+        onPicked: (_) => calls++,
+      );
+      expect(calls, 1);
+      expect(r.skipped, 1);
+    });
+
     test('asserts on a crop kind', () {
       expect(
         () => service.pickMany(MediaKind.avatar, limit: 3),

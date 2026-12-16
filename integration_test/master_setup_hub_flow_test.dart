@@ -1,21 +1,22 @@
-// E2E — Phase 663: the INDEPENDENT_MASTER setup hub `/master/setup`.
+// E2E — Phases 663 / 666: the INDEPENDENT_MASTER setup hub `/master/setup`.
 //
 // Cases (fake backend, real router + real providers):
-//   1. Register an INDEPENDENT_MASTER → «Готово» → done_to_app → hub 0 of 5,
-//      «Ще не готово до записів».
-//   2. «Налаштувати графік» → quick-fill → «Постійно» → Save → back on the hub,
+//   1. Register an INDEPENDENT_MASTER → «Готово» → done_to_app → hub 0 of 4
+//      (four cards, one «Що залишилось» line).
+//   2. «Графік» card → quick-fill → «Постійно» → Save → back on the hub,
 //      Графік done, «1 з 2».
-//   3. «Додати послуги» → category → include a type → 60 min chip → price →
-//      save → hub bookable: ready copy + the booking-link card.
-//   4. Copy → the clipboard holds the link → «Перейти до календаря» → calendar.
-//   5. «Пізніше» from 0 of 5 → /master/profile.
+//   3. «Послуги» card → category → include a type → 60 min chip → price →
+//      save → hub bookable: the compact booking-link row.
+//   4. Copy → the clipboard holds the link → «Перейти до профілю» →
+//      /master/profile (the one CTA in every state, phase 666).
+//   5. «Пізніше» from 0 of 4 → /master/profile.
 //   6. A plain sign-in of the same master lands on /master/profile, not the hub
 //      (AUTH-39); the home shows NO setup card and the settings tab NO
 //      `row-setup-profile` (DC-Q / MAS-54; «Пізніше» also leaves a clean home).
-//   7. Phase 664 — a BOOKABLE master finishes the three optional tasks: photo
-//      (avatar POST) → about (bio PATCH) → portfolio (pick 3) → hub «5 з 5» /
-//      «Профіль повністю налаштовано»; a client then sees the bio + 3 photos
-//      on the public master profile.
+//   7. Phases 664 / 666 — a BOOKABLE master finishes the optional tasks:
+//      «Фото» (avatar POST → half segment) → about (bio PATCH) → «Фото» again
+//      (pick 3 work photos) → hub «Фото» done, 4 of 4; a client then sees the
+//      bio + 3 photos on the public master profile.
 //
 // Headless: `flutter test integration_test/master_setup_hub_flow_test.dart
 // -d flutter-tester` (native picker replaced by `FixtureAvatarGateway`).
@@ -24,18 +25,22 @@
 // AppLocalizations, never re-typed. Scroll first; settled end states only —
 // no animation-timing asserts (integration_test/ rule 2026-12-04).
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:beautica_mobile/core/config/app_config.dart';
 import 'package:beautica_mobile/core/media/beautica_image.dart';
 import 'package:beautica_mobile/core/media/media_config.dart';
+import 'package:beautica_mobile/core/media/pick/crop_labels.dart';
 import 'package:beautica_mobile/core/media/pick/image_pick_gateway.dart';
+import 'package:beautica_mobile/core/media/pick/media_kind.dart';
 import 'package:beautica_mobile/core/media/pick/media_pick_service.dart';
 import 'package:beautica_mobile/core/media/upload/upload_failure.dart'
     show kPortfolioMaxPhotos;
 import 'package:beautica_mobile/core/share/clipboard_service.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
+import 'package:beautica_mobile/shared/feedback/photo_upload_pill.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -52,6 +57,65 @@ import 'support/fixture_avatar_gateway.dart';
 const String _slug = 'olena-koval-x7k2';
 const String _typeId = 'type-nails-gel';
 const String _kBio = 'Манікюр і педикюр, 5 років досвіду';
+
+/// Delegates to [FixtureAvatarGateway] but can hold `compress` open: the native
+/// JPEG re-encode is the multi-second gap between the gallery pick and the
+/// first tile (phase 666 D9). Settled-state probe only — no timing asserts.
+final class _GatedGateway implements ImagePickGateway {
+  _GatedGateway(this.inner);
+
+  final FixtureAvatarGateway inner;
+
+  /// While set, every `compress` waits for it.
+  Completer<void>? hold;
+  int compressCalls = 0;
+
+  @override
+  Future<String?> pickImage(
+    MediaPickSource source, {
+    required int maxDimension,
+  }) => inner.pickImage(source, maxDimension: maxDimension);
+
+  @override
+  Future<List<String>> pickMultiImage({
+    required int maxDimension,
+    required int limit,
+  }) => inner.pickMultiImage(maxDimension: maxDimension, limit: limit);
+
+  @override
+  Future<String?> cropImage(
+    String sourcePath, {
+    required MediaSpec spec,
+    required int quality,
+    CropLabels? labels,
+  }) =>
+      inner.cropImage(sourcePath, spec: spec, quality: quality, labels: labels);
+
+  @override
+  Future<String?> compress(
+    String sourcePath,
+    String targetPath, {
+    required int maxWidth,
+    required int maxHeight,
+    required int quality,
+    required bool keepExif,
+  }) async {
+    compressCalls++;
+    final Completer<void>? h = hold;
+    if (h != null) await h.future;
+    return inner.compress(
+      sourcePath,
+      targetPath,
+      maxWidth: maxWidth,
+      maxHeight: maxHeight,
+      quality: quality,
+      keepExif: keepExif,
+    );
+  }
+
+  @override
+  Future<List<String>> retrieveLostData() => inner.retrieveLostData();
+}
 
 /// A MASTER booking link, as `GET /booking-links/mine` serves it.
 Map<String, dynamic> _masterLinks() => <String, dynamic>{
@@ -141,19 +205,21 @@ Future<GoRouter> _registerIntoHub(
   return router;
 }
 
-/// The ring's centre reads «[done] з 5» (copy from l10n, finder scoped to the
+/// The ring's centre reads «[done] з 4» (copy from l10n, finder scoped to the
 /// ring).
 Finder _ringCount(WidgetTester tester, int done) => find.descendant(
   of: find.byKey(const Key('hub-ring')),
-  matching: find.text(_l10n(tester).setupHubRingCount(done, 5)),
+  matching: find.text(_l10n(tester).setupHubRingCount(done, 4)),
 );
 
-Finder _statusText(String key, String text) => find.byWidgetPredicate(
-  (Widget w) => w is Text && w.key == Key(key) && w.data == text,
+/// The one «what is left» line under the ring (not-bookable states only).
+Finder _statusText(String text) => find.byWidgetPredicate(
+  (Widget w) =>
+      w is Text && w.key == const Key('hub-status-body') && w.data == text,
 );
 
-Finder _statusTitle(WidgetTester tester, String text) =>
-    _statusText('hub-status-title', text);
+/// The bookable hub's compact link row.
+final Finder _compactLink = find.byKey(const Key('booking-link-compact'));
 
 /// DC-Q / MAS-54: the master home carries NO setup surface — no compact card,
 /// no «Виконано N з 5» count, no «Далі: …» next-task line.
@@ -181,7 +247,10 @@ void main() {
       final GoRouter router = await _registerIntoHub(tester, fb, clipboard);
       await tester.pumpUntilFound(_ringCount(tester, 0));
 
-      await AppHarness.tapVisible(tester, find.byKey(const Key('hub-next')));
+      await AppHarness.tapVisible(
+        tester,
+        find.byKey(const Key('hub-task-schedule')),
+      );
       final Finder quickFill = find.byKey(const Key('weekly-quick-fill'));
       await tester.pumpUntilFound(quickFill);
       await AppHarness.tapVisible(tester, quickFill);
@@ -250,8 +319,8 @@ void main() {
   );
 
   testWidgets(
-    'register → hub 0/5 → schedule quick-fill → services → bookable with the '
-    'booking link → copy → calendar',
+    'register → hub 0/4 → schedule quick-fill → services → bookable with the '
+    'compact booking link → copy → «Перейти до профілю»',
     (tester) async {
       final FakeBackend fb = _freshMasterBackend();
       final FakeClipboardService clipboard = FakeClipboardService();
@@ -260,15 +329,26 @@ void main() {
       // ── 1. The hub, nothing done ───────────────────────────────────────────
       expect(find.byKey(const Key('hub-ring')), findsOneWidget);
       await tester.pumpUntilFound(_ringCount(tester, 0));
-      expect(
-        _statusTitle(tester, _l10n(tester).setupHubNotReadyTitle),
-        findsOneWidget,
-      );
+      expect(_statusText(_l10n(tester).setupHubNotReadyBoth), findsOneWidget);
+      expect(find.byKey(const Key('hub-status-title')), findsNothing);
+      for (final String task in <String>[
+        'schedule',
+        'services',
+        'photos',
+        'about',
+      ]) {
+        expect(find.byKey(Key('hub-task-$task')), findsOneWidget);
+      }
       expect(find.byKey(const Key('hub-later')), findsOneWidget);
+      expect(find.byKey(const Key('hub-profile')), findsOneWidget);
+      expect(find.byKey(const Key('hub-next')), findsNothing);
       expect(find.byKey(const Key('hub-calendar')), findsNothing);
 
       // ── 2. Schedule: quick-fill → «Постійно» → Save → back on the hub ──────
-      await AppHarness.tapVisible(tester, find.byKey(const Key('hub-next')));
+      await AppHarness.tapVisible(
+        tester,
+        find.byKey(const Key('hub-task-schedule')),
+      );
       final Finder quickFill = find.byKey(const Key('weekly-quick-fill'));
       await tester.pumpUntilFound(quickFill);
       await AppHarness.tapVisible(tester, quickFill);
@@ -312,13 +392,16 @@ void main() {
         reason: 'Графік done → the required group reads 1 of 2',
       );
       expect(
-        _statusTitle(tester, _l10n(tester).setupHubNotReadyTitle),
+        _statusText(_l10n(tester).setupHubNotReadyServices),
         findsOneWidget,
         reason: 'one required task still open → not ready',
       );
 
       // ── 3. Services: category → type → 60 min chip → price → save ─────────
-      await AppHarness.tapVisible(tester, find.byKey(const Key('hub-next')));
+      await AppHarness.tapVisible(
+        tester,
+        find.byKey(const Key('hub-task-services')),
+      );
       final Finder nailsChip = find.byKey(const ValueKey<String>('cat_NAILS'));
       await AppHarness.tapVisible(tester, nailsChip);
 
@@ -400,35 +483,25 @@ void main() {
       expect(fb.bulkCreateCalls, 1);
 
       // Back on the hub, both required tasks done → bookable.
-      final Finder readyTitle = find.byKey(const Key('hub-status-title'));
-      await tester.pumpUntilFound(readyTitle);
+      await tester.pumpUntilFound(_compactLink);
+      // Settled end state: the status block's swap has finished.
+      await AppHarness.settle(tester);
       final AppLocalizations l10n = _l10n(tester);
-      await AppHarness.pumpUntilCondition(
-        tester,
-        () => tester.any(_statusTitle(tester, l10n.setupHubReadyTitle)),
-        description: 'the hub to flip to the bookable block',
-      );
       expect(
-        _statusText('hub-status-body', l10n.setupHubReadyBody),
+        find.descendant(
+          of: _compactLink,
+          matching: find.text(l10n.setupHubReadyTitle),
+        ),
         findsOneWidget,
       );
-      expect(find.byKey(const Key('hub-calendar')), findsOneWidget);
+      expect(find.byKey(const Key('hub-status-body')), findsNothing);
+      expect(find.byKey(const Key('hub-profile')), findsOneWidget);
+      expect(find.byKey(const Key('hub-calendar')), findsNothing);
       expect(find.byKey(const Key('hub-next')), findsNothing);
       expect(find.byKey(const Key('hub-later')), findsNothing);
 
-      // ── 4. The booking-link card: copy → clipboard → calendar ──────────────
+      // ── 4. The compact link row: copy → clipboard → «Перейти до профілю» ───
       final Finder card = find.byKey(const Key('hub-booking-link'));
-      await tester.scrollUntilVisible(
-        card,
-        200,
-        scrollable: find
-            .descendant(
-              of: find.byKey(const Key('hub-list')),
-              matching: find.byType(Scrollable),
-            )
-            .first,
-      );
-      await tester.pumpAndSettle();
       expect(card, findsOneWidget);
       final Finder copy = find.byKey(const Key('btn-booking-link-copy-$_slug'));
       await tester.ensureVisible(copy);
@@ -442,17 +515,74 @@ void main() {
         reason: 'the clipboard holds the master booking link',
       );
 
-      final Finder calendar = find.byKey(const Key('hub-calendar'));
-      await AppHarness.tapVisible(tester, calendar);
+      await AppHarness.tapVisible(tester, find.byKey(const Key('hub-profile')));
       await AppHarness.pumpUntilCondition(
         tester,
-        () => AppHarness.location(router) == RouteNames.masterSchedule,
-        description: 'the hub CTA to open the master calendar',
+        () => AppHarness.location(router) == RouteNames.masterProfile,
+        description: 'the hub CTA to open the master profile',
       );
       await AppHarness.settle(tester);
-      AppHarness.expectLocation(router, RouteNames.masterSchedule);
+      AppHarness.expectLocation(router, RouteNames.masterProfile);
     },
     timeout: const Timeout(Duration(seconds: 120)),
+  );
+
+  testWidgets(
+    'zero state (not bookable): «Пізніше» shown, «Перейти до профілю» leaves '
+    'to /master/profile',
+    (tester) async {
+      // ── Zero state ────────────────────────────────────────────────────────
+      final FakeBackend fb = _freshMasterBackend();
+      final GoRouter router = await _registerIntoHub(
+        tester,
+        fb,
+        FakeClipboardService(),
+      );
+      await tester.pumpUntilFound(_ringCount(tester, 0));
+      expect(find.byKey(const Key('hub-later')), findsOneWidget);
+      await AppHarness.tapVisible(tester, find.byKey(const Key('hub-profile')));
+      await AppHarness.pumpUntilCondition(
+        tester,
+        () => AppHarness.location(router) == RouteNames.masterProfile,
+        description: 'the zero-state CTA to open the master profile',
+      );
+      await AppHarness.settle(tester);
+      AppHarness.expectLocation(router, RouteNames.masterProfile);
+    },
+    timeout: const Timeout(Duration(seconds: 90)),
+  );
+
+  testWidgets(
+    'partial state (schedule only, not bookable): 1 of 4, «Пізніше» shown, '
+    '«Перейти до профілю» leaves to /master/profile',
+    (tester) async {
+      final FakeBackend partial = _freshMasterBackend()
+        ..currentRole = UserRole.independentMaster
+        ..seedUniformWeeklyTemplate(start: '09:00:00', end: '18:00:00');
+      final GoRouter r2 = await AppHarness.boot(tester, partial);
+      await AppHarness.loginAs(tester, partial, UserRole.independentMaster);
+      r2.go(RouteNames.masterSetup);
+      await tester.pumpUntilFound(find.byKey(const Key('hub-ring')));
+      await tester.pumpUntilFound(_ringCount(tester, 1));
+      await AppHarness.settle(tester);
+      expect(
+        _statusText(_l10n(tester).setupHubNotReadyServices),
+        findsOneWidget,
+        reason: 'not bookable',
+      );
+      // «Пізніше» is registration-only (fromRegistration), absent on a re-open.
+      expect(find.byKey(const Key('hub-later')), findsNothing);
+      expect(_compactLink, findsNothing);
+      await AppHarness.tapVisible(tester, find.byKey(const Key('hub-profile')));
+      await AppHarness.pumpUntilCondition(
+        tester,
+        () => AppHarness.location(r2) == RouteNames.masterProfile,
+        description: 'the partial-state CTA to open the master profile',
+      );
+      await AppHarness.settle(tester);
+      AppHarness.expectLocation(r2, RouteNames.masterProfile);
+    },
+    timeout: const Timeout(Duration(seconds: 90)),
   );
 
   testWidgets(
@@ -509,8 +639,8 @@ void main() {
   );
 
   testWidgets(
-    'bookable master: photo → about → portfolio (pick 3) → all five done / '
-    '«Профіль повністю налаштовано»; a client sees the bio + 3 photos',
+    'bookable master: «Фото» (avatar) → about → «Фото» (pick 3) → all four '
+    'done; a client sees the bio + 3 photos',
     (tester) async {
       MediaConfig.debugAllowedHosts = <String>{'media.test'};
       debugMediaCacheManager = FakeMediaCacheManager(mediaLoadingForever);
@@ -520,8 +650,9 @@ void main() {
       });
       final Directory scratch = Directory.systemTemp.createTempSync('hub_664');
       addTearDown(() => scratch.deleteSync(recursive: true));
-      final FixtureAvatarGateway gateway = FixtureAvatarGateway()
+      final FixtureAvatarGateway fixture = FixtureAvatarGateway()
         ..multiPickCount = 3;
+      final _GatedGateway gateway = _GatedGateway(fixture);
 
       // The default persona is bookable (schedule + services); no bio, no photo.
       final FakeBackend fb = FakeBackend(wirePortfolio: true)
@@ -533,6 +664,7 @@ void main() {
       final GoRouter router = await AppHarness.boot(
         tester,
         fb,
+        mountUploadPill: true,
         extraOverrides: <Object>[
           imagePickGatewayProvider.overrideWithValue(gateway),
           mediaPickServiceProvider.overrideWithValue(
@@ -545,7 +677,7 @@ void main() {
       await tester.pumpUntilFound(find.byKey(const Key('hub-ring')));
       await AppHarness.settle(tester);
       expect(
-        _statusTitle(tester, _l10n(tester).setupHubReadyTitle),
+        _compactLink,
         findsOneWidget,
         reason: 'both required tasks done → bookable before the optional ones',
       );
@@ -566,21 +698,27 @@ void main() {
         await AppHarness.tapVisible(tester, card);
       }
 
-      // Back on the hub once the task's card flips to its done [summary]. (A
-      // bookable master's ring shows the ready medal, not «n з 5».)
-      Future<void> backOnHub(String summary) async {
+      // Back on the hub once [text] shows (a done summary or a caption). (A
+      // bookable master's ring shows the ready medal, not «n з 4».)
+      Future<void> backOnHub(String text) async {
         await AppHarness.pumpUntilCondition(
           tester,
           () => AppHarness.location(router) == RouteNames.masterSetup,
           description: 'the task screen to pop back to the hub',
         );
         await AppHarness.settle(tester);
-        await tester.pumpUntilFound(find.text(summary));
+        await tester.pumpUntilFound(find.text(text));
       }
 
-      // ── 1. Фото профілю: pick → avatar POST → «Зберегти» → «Фото додано» ───
-      await openTask(tester, 'hub-task-photo');
+      // ── 1. «Фото»: avatar pick → POST → «Зберегти» → half segment ──────────
+      await openTask(tester, 'hub-task-photos');
       await tester.pumpUntilFound(find.byKey(const Key('avatar-edit-badge')));
+      // The merged page: avatar on top, work-photo grid below, NO name field.
+      expect(find.byKey(const Key('photos-avatar-row')), findsOneWidget);
+      expect(find.byKey(const Key('portfolio-task-empty')), findsOneWidget);
+      expect(find.byType(TextField), findsNothing);
+      expect(find.byType(TextFormField), findsNothing);
+      expect(find.byKey(const Key('btn-change-name')), findsNothing);
       await AppHarness.tapVisible(
         tester,
         find.byKey(const Key('avatar-edit-badge')),
@@ -600,17 +738,11 @@ void main() {
         () => find.text(avatarUpdated).evaluate().isNotEmpty,
         description: 'the «Фото оновлено» snack',
       );
-      await AppHarness.tapVisible(
-        tester,
-        find.byKey(const Key('btn-save-personal')),
-      );
-      await backOnHub(_l10n(tester).setupHubSummaryPhoto);
-      expect(
-        fb.patchProfileCalls,
-        0,
-        reason: 'an unchanged name sends no PATCH',
-      );
-      expect(find.text(_l10n(tester).setupHubSummaryPhoto), findsOneWidget);
+      await AppHarness.tapVisible(tester, find.byKey(const Key('photos-done')));
+      // Avatar only → «Фото» is HALF done: not counted, the card names what
+      // is missing.
+      await backOnHub(_l10n(tester).setupHubTaskPhotosNeedWorks);
+      expect(fb.patchProfileCalls, 0, reason: 'the avatar saves on pick');
 
       // ── 2. Про себе: bio → «Зберегти» → PATCH carries the bio ──────────────
       await openTask(tester, 'hub-task-about');
@@ -628,8 +760,8 @@ void main() {
         reason: 'the PATCH carries the typed bio',
       );
 
-      // ── 3. Портфоліо: pick 3 → «3/30» → «Зберегти» → «3 фото», 5 з 5 ───────
-      await openTask(tester, 'hub-task-portfolio');
+      // ── 3. «Фото» again: pick 3 → «3 з 30» → «Зберегти» → «Фото» done ─────
+      await openTask(tester, 'hub-task-photos');
       await tester.pumpUntilFound(
         find.byKey(const Key('portfolio-task-empty')),
       );
@@ -637,13 +769,31 @@ void main() {
         tester,
         find.byKey(const Key('portfolio-task-empty')),
       );
+      // Hold the native re-encode open: the pill must already be up (MED-35 /
+      // MED-49, D9) while NO tile exists yet.
+      gateway
+        ..compressCalls = 0
+        ..hold = Completer<void>();
       await AppHarness.tapVisible(
         tester,
         find.byKey(const Key('image-source-gallery')),
       );
+      await AppHarness.pumpUntilRealAsync(
+        tester,
+        () => gateway.compressCalls > 0,
+        description: 'the first compress to start (and block)',
+      );
+      await tester.pump();
+      expect(
+        find.byKey(PhotoUploadPill.pillKey),
+        findsOneWidget,
+        reason: 'the pill shows on the pick frame, before compression ends',
+      );
+      expect(fb.portfolioUploadUris, isEmpty, reason: 'nothing uploaded yet');
+      gateway.hold!.complete();
       final String threeOfMax = _l10n(
         tester,
-      ).portfolioLabelWithCount(3, kPortfolioMaxPhotos);
+      ).setupHubPhotosWorksCount(3, kPortfolioMaxPhotos);
       await AppHarness.pumpUntilRealAsync(
         tester,
         () => find.text(threeOfMax).evaluate().isNotEmpty,
@@ -664,28 +814,11 @@ void main() {
         () => pendingTiles.evaluate().isEmpty,
         description: 'the three pending tiles to settle into saved photos',
       );
-      await AppHarness.tapVisible(
-        tester,
-        find.byKey(const Key('portfolio-done')),
-      );
+      await AppHarness.tapVisible(tester, find.byKey(const Key('photos-done')));
       final AppLocalizations l10n = _l10n(tester);
-      await backOnHub(l10n.setupHubSummaryPortfolio(3));
-      expect(find.text(l10n.setupHubSummaryPortfolio(3)), findsOneWidget);
-      await tester.scrollUntilVisible(
-        find.byKey(const Key('hub-status-title')),
-        -200,
-        scrollable: find
-            .descendant(
-              of: find.byKey(const Key('hub-list')),
-              matching: find.byType(Scrollable),
-            )
-            .first,
-      );
-      expect(
-        _statusTitle(tester, l10n.setupHubAllDoneTitle),
-        findsOneWidget,
-        reason: 'all five tasks done',
-      );
+      await backOnHub(l10n.setupHubSummaryPhotos(3));
+      expect(find.text(l10n.setupHubSummaryPhotos(3)), findsOneWidget);
+      expect(_compactLink, findsOneWidget, reason: 'all four tasks done');
 
       // ── 4. A client opens the public profile: the bio + the 3 photos ───────
       router.go(RouteNames.masterMenu);

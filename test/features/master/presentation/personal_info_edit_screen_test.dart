@@ -1151,70 +1151,13 @@ void main() {
       );
     });
 
-    testWidgets('photo: avatar + the current name; the name fields stay '
-        'collapsed until «Змінити ім\'я»', (tester) async {
-      await pumpTask(tester, PersonalInfoSection.photo);
-      final AppLocalizations l10n = AppLocalizations.of(
-        tester.element(find.byType(PersonalInfoEditScreen)),
-      );
-
-      expect(find.byKey(const Key('setup-task-intro')), findsOneWidget);
-      expect(find.byKey(const Key('avatar-editor')), findsOneWidget);
-      expect(
-        tester
-            .widget<Text>(find.byKey(const Key('personal-name-display')))
-            .data,
-        'Олена Ковальчук',
-      );
-      expect(find.byKey(const Key('field-firstName')), findsNothing);
-      expect(find.byKey(const Key('field-lastName')), findsNothing);
-      expect(find.byKey(const Key('field-bio')), findsNothing);
-      expect(find.text(l10n.personalInfoChangeName), findsOneWidget);
-
-      await tester.tap(find.byKey(const Key('btn-change-name')));
-      await tester.pumpAndSettle();
-
-      expect(find.byKey(const Key('field-firstName')), findsOneWidget);
-      expect(find.byKey(const Key('field-lastName')), findsOneWidget);
-      expect(find.byKey(const Key('btn-change-name')), findsNothing);
-    });
-
-    testWidgets('photo: Save with an unchanged name sends NO PATCH and pops '
-        'true', (tester) async {
-      await pumpTask(tester, PersonalInfoSection.photo);
-
-      expect(
-        tester.widget<NeumorphicButton>(saveButton()).onPressedAsync,
-        isNotNull,
-        reason: 'a setup task is always savable (the avatar commits on pick)',
-      );
-      await tester.tap(saveButton());
-      await tester.pumpAndSettle();
-
-      verifyNever(() => repo.updateMyProfile(any()));
-      expect(popped, isTrue);
-    });
-
-    testWidgets('photo: a changed name is PATCHed (siblings preserved) and '
-        'pops true', (tester) async {
-      MasterUpdate? captured;
-      when(() => repo.updateMyProfile(any())).thenAnswer((inv) async {
-        captured = inv.positionalArguments.first as MasterUpdate;
-      });
-      await pumpTask(tester, PersonalInfoSection.photo);
-
-      await tester.tap(find.byKey(const Key('btn-change-name')));
-      await tester.pumpAndSettle();
-      await tester.enterText(_field('field-firstName'), 'Оксана');
-      await tester.pump();
-      await tester.tap(saveButton());
-      await tester.pumpAndSettle();
-
-      expect(captured?.firstName, 'Оксана');
-      expect(captured?.lastName, 'Ковальчук');
-      expect(captured?.instagram, '@olena_nails');
-      expect(popped, isTrue);
-      await pumpPastVelvetSnack(tester);
+    testWidgets('there is no `photo` section: «Фото» is its own page (666)', (
+      tester,
+    ) async {
+      expect(PersonalInfoSection.values, <PersonalInfoSection>[
+        PersonalInfoSection.all,
+        PersonalInfoSection.about,
+      ]);
     });
 
     testWidgets('about: only title + bio (optional tags, 2000 counter); no '

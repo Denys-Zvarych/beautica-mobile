@@ -536,11 +536,11 @@ void main() {
       // Phase 663 — the INDEPENDENT_MASTER setup hub + its registration entry.
       'masterSetup': RouteNames.masterSetup,
       'masterSetupFromRegistration': RouteNames.masterSetupFromRegistration,
-      // Phase 664 — the hub's «Портфоліо» task leaf, and `masterEditPersonal`
-      // opened by the hub as the «Фото профілю» / «Про себе» task.
-      'masterSetupPortfolio': RouteNames.masterSetupPortfolio,
+      // Phase 664 / 666 — the hub's one «Фото» task leaf, and
+      // `masterEditPersonal` opened by the hub as the «Про себе» task.
+      'masterSetupPhotos': RouteNames.masterSetupPhotos,
       'masterEditPersonalFromSetup()': RouteNames.masterEditPersonalFromSetup(
-        RouteNames.setupSectionPhoto,
+        RouteNames.setupSectionAbout,
       ),
       'masterBookings': RouteNames.masterBookings,
       'masterBookingNew': RouteNames.masterBookingNew,
@@ -657,10 +657,9 @@ void main() {
       'setupFromParam',
       'setupFromValue',
       'fromSetup',
-      // Phase 664 — the `section` query key + its two values on
+      // Phase 664 — the `section` query key + its value on
       // `masterEditPersonalFromSetup` (covered in `allRoutes`).
       'setupSectionParam',
-      'setupSectionPhoto',
       'setupSectionAbout',
     };
 

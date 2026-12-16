@@ -246,6 +246,14 @@ class PortfolioEditController extends _$PortfolioEditController {
     _releaseIfIdle();
   }
 
+  /// Drops [owner]'s unfinished pill entry (an early pick-frame `begin` whose
+  /// batch ended without uploading). A no-op once disposed — sign-out clears
+  /// the pill through the progress notifier's own auth watch (MED-50).
+  void _cancelPill() {
+    if (_disposed || !ref.mounted) return;
+    _progress.cancel(owner);
+  }
+
   /// Ends a running rate-limit wait early (logout / dispose).
   void _endRateWait() {
     final Completer<void>? w = _rateWait;
@@ -399,8 +407,15 @@ class PortfolioEditController extends _$PortfolioEditController {
       picked = await deps.pick.pickMany(
         MediaKind.portfolio,
         limit: _freeSlots(),
+        // MED-35 / MED-49: the pill shows on the pick frame, before the
+        // (seconds-long) compress pass. Re-`begin`ning below with the real
+        // count replaces this entry (same owner key).
+        onPicked: (int n) {
+          if (_alive(gen)) _progress.begin(owner, n);
+        },
       );
     } on UploadFailure catch (f) {
+      _cancelPill();
       return f is UploadCancelledFailure
           ? const PortfolioBatchResult()
           : PortfolioBatchResult(failed: 1, total: 1, stop: f);
@@ -408,6 +423,7 @@ class PortfolioEditController extends _$PortfolioEditController {
       // pickMany already removed its scratch files; report it like any other
       // pick failure so the actions layer shows a snack, not an unhandled
       // async error.
+      _cancelPill();
       return const PortfolioBatchResult(
         failed: 1,
         total: 1,
@@ -417,6 +433,7 @@ class PortfolioEditController extends _$PortfolioEditController {
       _picking = false;
     }
     if (!_alive(gen)) {
+      _cancelPill();
       for (final PickedImage image in picked.images) {
         await deps.pick.discard(image);
       }
@@ -432,7 +449,11 @@ class PortfolioEditController extends _$PortfolioEditController {
       _put(gen, PendingPortfolioUpload(id: id, file: image.file));
     }
     if (ids.isNotEmpty) {
+      // Resets the early pill's total (n picked) to what actually uploads.
       _progress.begin(owner, ids.length);
+    } else {
+      // Nothing to upload: drop the early pill; the summary below says why.
+      _cancelPill();
     }
     var added = 0;
     var failed = picked.skipped;

@@ -20,26 +20,31 @@ import '../../../domain/setup_hub.dart';
 String hubTaskTitle(AppLocalizations l10n, HubTask task) => switch (task) {
   HubTask.schedule => l10n.setupHubTaskScheduleTitle,
   HubTask.services => l10n.setupHubTaskServicesTitle,
-  HubTask.photo => l10n.setupHubTaskPhotoTitle,
+  HubTask.photos => l10n.setupHubTaskPhotosTitle,
   HubTask.about => l10n.setupHubTaskAboutTitle,
-  HubTask.portfolio => l10n.setupHubTaskPortfolioTitle,
 };
 
-/// Caption shown while the task is open.
-String hubTaskCaption(AppLocalizations l10n, HubTask task) => switch (task) {
+/// Caption shown while the task is open. «Фото» names what is still missing
+/// once one of its two parts is done (preview `openCaption`).
+String hubTaskCaption(
+  AppLocalizations l10n,
+  HubTask task,
+  SetupHubState state,
+) => switch (task) {
   HubTask.schedule => l10n.setupHubTaskScheduleCaption,
   HubTask.services => l10n.setupHubTaskServicesCaption,
-  HubTask.photo => l10n.setupHubTaskPhotoCaption,
+  HubTask.photos when state.hasAvatar => l10n.setupHubTaskPhotosNeedWorks,
+  HubTask.photos when state.portfolioCount > 0 =>
+    l10n.setupHubTaskPhotosNeedAvatar,
+  HubTask.photos => l10n.setupHubTaskPhotosCaption,
   HubTask.about => l10n.setupHubTaskAboutCaption,
-  HubTask.portfolio => l10n.setupHubTaskPortfolioCaption,
 };
 
 IconData _iconOf(HubTask task) => switch (task) {
   HubTask.schedule => Icons.calendar_month_outlined,
   HubTask.services => Icons.content_cut_rounded,
-  HubTask.photo => Icons.face_outlined,
+  HubTask.photos => Icons.photo_library_outlined,
   HubTask.about => Icons.notes_rounded,
-  HubTask.portfolio => Icons.photo_library_outlined,
 };
 
 /// One-line fact shown on a DONE card (D11).
@@ -50,9 +55,8 @@ String hubTaskSummary(
 ) => switch (task) {
   HubTask.schedule => _scheduleSummary(l10n, state.scheduleSummary),
   HubTask.services => _servicesSummary(l10n, state.servicesSummary),
-  HubTask.photo => l10n.setupHubSummaryPhoto,
+  HubTask.photos => l10n.setupHubSummaryPhotos(state.portfolioCount),
   HubTask.about => state.aboutSummary ?? '',
-  HubTask.portfolio => l10n.setupHubSummaryPortfolio(state.portfolioCount),
 };
 
 String _scheduleSummary(AppLocalizations l10n, ScheduleSummary? s) {
@@ -119,18 +123,20 @@ class HubTaskCard extends StatelessWidget {
     final bool done = state.isDone(task);
     final String title = hubTaskTitle(l10n, task);
     final String summary = done ? hubTaskSummary(l10n, task, state) : '';
+    // Phase 666 (user 2026-12-16): height 60 = 10 + 40 well + 10, so four
+    // cards and the ring fit a 360x690 phone. Text sizes unchanged (§ 9).
     final Widget content = Padding(
       padding: const EdgeInsets.fromLTRB(
         VelvetSpacing.md,
-        VelvetSpacing.md,
+        VelvetSpacing.sm + 2,
         VelvetSpacing.sm,
-        VelvetSpacing.md,
+        VelvetSpacing.sm + 2,
       ),
       child: Row(
         children: <Widget>[
           SizedBox(
-            width: 42,
-            height: 42,
+            width: 40,
+            height: 40,
             child: done
                 ? const DecoratedBox(
                     decoration: BoxDecoration(
@@ -152,7 +158,7 @@ class HubTaskCard extends StatelessWidget {
                     ),
                   )
                 : NeumorphicInset(
-                    radius: 21,
+                    radius: 20,
                     child: Center(
                       child: Icon(
                         _iconOf(task),
@@ -168,9 +174,9 @@ class HubTaskCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
                 Text(title, style: VelvetText.cardTitle()),
-                const SizedBox(height: 3),
+                const SizedBox(height: 1),
                 Text(
-                  done ? summary : hubTaskCaption(l10n, task),
+                  done ? summary : hubTaskCaption(l10n, task, state),
                   style: done
                       ? VelvetText.bodyStrong().copyWith(
                           color: BrandColors.accentDeep,

@@ -291,6 +291,85 @@ void main() {
     });
   });
 
+  // ── trailingEndInset (phase 666, ruling g) ───────────────────────────────
+
+  group('VelvetTopBar — trailingEndInset', () {
+    final Finder outerPadding = find
+        .descendant(
+          of: find.byType(VelvetTopBar),
+          matching: find.byType(Padding),
+        )
+        .first;
+
+    testWidgets('null default: lg right padding, title not wrapped', (
+      tester,
+    ) async {
+      await _pump(tester, VelvetTopBar(title: _kTitle, onBack: () {}));
+      expect(
+        tester.widget<Padding>(outerPadding).padding,
+        const EdgeInsets.fromLTRB(
+          VelvetSpacing.lg,
+          VelvetSpacing.md,
+          VelvetSpacing.lg,
+          VelvetSpacing.xs,
+        ),
+      );
+      // The title's direct parent is the Stack: no compensating Padding.
+      expect(
+        find
+            .ancestor(of: _titleFinder, matching: find.byType(Padding))
+            .evaluate()
+            .where(
+              (Element e) =>
+                  (e.widget as Padding).padding ==
+                  const EdgeInsets.only(
+                    right: VelvetSpacing.lg - VelvetSpacing.xs,
+                  ),
+            ),
+        isEmpty,
+      );
+      expect(
+        tester.getRect(_titleFinder).center.dx,
+        closeTo(tester.getSize(find.byType(Scaffold)).width / 2, 0.5),
+      );
+    });
+
+    testWidgets('set: right padding = value, title stays screen-centred', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        VelvetTopBar(
+          title: _kTitle,
+          onBack: () {},
+          trailing: const SizedBox(key: Key('t'), width: 48, height: 48),
+          trailingEndInset: VelvetSpacing.xs,
+        ),
+      );
+      expect(
+        tester.widget<Padding>(outerPadding).padding,
+        const EdgeInsets.fromLTRB(
+          VelvetSpacing.lg,
+          VelvetSpacing.md,
+          VelvetSpacing.xs,
+          VelvetSpacing.xs,
+        ),
+      );
+      expect(
+        tester.getRect(_titleFinder).center.dx,
+        closeTo(tester.getSize(find.byType(Scaffold)).width / 2, 0.5),
+      );
+      // Trailing moved right by lg - xs.
+      expect(
+        tester.getRect(find.byKey(const Key('t'))).right,
+        closeTo(
+          tester.getSize(find.byType(Scaffold)).width - VelvetSpacing.xs,
+          0.5,
+        ),
+      );
+    });
+  });
+
   // ── titleWidget (new parameter) ───────────────────────────────────────────
   //
   // Added for MyRatingScreen's "beautica" wordmark (branch-root parity). Must

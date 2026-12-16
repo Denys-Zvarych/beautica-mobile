@@ -101,17 +101,57 @@ void main() {
       expect(_derive(title: 'Стиліст').aboutSummary, isNull);
     });
 
-    test('photo / portfolio rules', () {
-      expect(_derive().isDone(HubTask.photo), isFalse);
-      expect(_derive(avatar: true).isDone(HubTask.photo), isTrue);
-      expect(_derive().isDone(HubTask.portfolio), isFalse);
-      final SetupHubState p = _derive(portfolio: 3);
-      expect(p.isDone(HubTask.portfolio), isTrue);
-      expect(p.portfolioCount, 3);
+    test('«Фото» is done only with BOTH an avatar and a portfolio photo', () {
+      expect(_derive().isDone(HubTask.photos), isFalse);
+      expect(_derive(avatar: true).isDone(HubTask.photos), isFalse);
+      expect(_derive(portfolio: 3).isDone(HubTask.photos), isFalse);
+      final SetupHubState both = _derive(avatar: true, portfolio: 3);
+      expect(both.isDone(HubTask.photos), isTrue);
+      expect(both.portfolioCount, 3);
+      expect(both.hasAvatar, isTrue);
+    });
+
+    test('there are four tasks, «Фото» third and optional', () {
+      expect(HubTask.values, <HubTask>[
+        HubTask.schedule,
+        HubTask.services,
+        HubTask.photos,
+        HubTask.about,
+      ]);
+      expect(HubTask.photos.isRequired, isFalse);
+    });
+
+    test('fill: 0 / 0.5 / 1 — only «Фото» can be half', () {
+      expect(_derive().fill(HubTask.photos), 0);
+      expect(_derive(avatar: true).fill(HubTask.photos), 0.5);
+      expect(_derive(portfolio: 2).fill(HubTask.photos), 0.5);
+      expect(_derive(avatar: true, portfolio: 2).fill(HubTask.photos), 1);
+      for (final HubTask t in <HubTask>[
+        HubTask.schedule,
+        HubTask.services,
+        HubTask.about,
+      ]) {
+        expect(_derive().fill(t), 0);
+      }
+      final SetupHubState all = _derive(
+        schedule: true,
+        services: true,
+        bio: 'b',
+      );
+      expect(all.fill(HubTask.schedule), 1);
+      expect(all.fill(HubTask.services), 1);
+      expect(all.fill(HubTask.about), 1);
+    });
+
+    test('a half «Фото» does not count toward doneCount («N з 4»)', () {
+      expect(_derive(avatar: true).doneCount, 0);
+      expect(_derive(portfolio: 1).doneCount, 0);
+      expect(_derive(avatar: true, portfolio: 1).doneCount, 1);
     });
 
     test('doneCount and complete', () {
       expect(_derive().doneCount, 0);
+      expect(_derive().complete, isFalse);
       final SetupHubState all = _derive(
         schedule: true,
         services: true,
@@ -119,30 +159,8 @@ void main() {
         bio: 'b',
         portfolio: 1,
       );
-      expect(all.doneCount, 5);
+      expect(all.doneCount, 4);
       expect(all.complete, isTrue);
-      expect(all.next, isNull);
-    });
-
-    test('next: first open REQUIRED task, else first open optional', () {
-      expect(_derive().next, HubTask.schedule);
-      expect(_derive(schedule: true).next, HubTask.services);
-      expect(_derive(services: true).next, HubTask.schedule);
-      // Required done → first open optional, in ring order.
-      expect(_derive(schedule: true, services: true).next, HubTask.photo);
-      expect(
-        _derive(schedule: true, services: true, avatar: true).next,
-        HubTask.about,
-      );
-      expect(
-        _derive(schedule: true, services: true, avatar: true, bio: 'b').next,
-        HubTask.portfolio,
-      );
-      // An optional gap never outranks an open required task.
-      expect(
-        _derive(avatar: true, bio: 'b', portfolio: 1).next,
-        HubTask.schedule,
-      );
     });
   });
 

@@ -942,15 +942,15 @@ abstract final class RouteNames {
   static bool isFromSetup(Uri uri) =>
       uri.queryParameters[setupFromParam] == setupFromValue;
 
-  /// Phase 664 — the hub's «Портфоліо» task (INDEPENDENT_MASTER; the
-  /// `/master/` prefix fence in `auth_redirect.dart` admits only that role).
-  /// A literal path; a successful «Зберегти» pops `true` back to the hub.
-  static const String masterSetupPortfolio = '/master/setup/portfolio';
+  /// Phase 666 — the hub's one «Фото» task (avatar + own portfolio;
+  /// INDEPENDENT_MASTER, the `/master/` prefix fence in `auth_redirect.dart`
+  /// admits only that role). Replaces 664's `/master/setup/portfolio`. A
+  /// literal path; a successful «Зберегти» pops `true` back to the hub.
+  static const String masterSetupPhotos = '/master/setup/photos';
 
-  /// Phase 664 — [masterEditPersonal] opened by the hub as the «Фото профілю»
-  /// (`section=photo`) or «Про себе» (`section=about`) task.
+  /// Phase 664 — [masterEditPersonal] opened by the hub as the «Про себе»
+  /// (`section=about`) task.
   static const String setupSectionParam = 'section';
-  static const String setupSectionPhoto = 'photo';
   static const String setupSectionAbout = 'about';
   static String masterEditPersonalFromSetup(String section) =>
       '${fromSetup(masterEditPersonal)}&$setupSectionParam=$section';

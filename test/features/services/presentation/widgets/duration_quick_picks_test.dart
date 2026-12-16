@@ -89,6 +89,40 @@ void main() {
     expect(isSelected(tester, 90), isTrue);
   });
 
+  BoxDecoration pillDecoration(WidgetTester tester, int m) =>
+      tester
+              .widget<AnimatedContainer>(
+                find.descendant(
+                  of: find.byKey(Key('duration_quick_pick_$m')),
+                  matching: find.byType(AnimatedContainer),
+                ),
+              )
+              .decoration!
+          as BoxDecoration;
+
+  testWidgets('phase 666 (D8): a resting chip is a flat hairline pill — '
+      'transparent fill, border, NO shadow; the selected chip is filled', (
+    tester,
+  ) async {
+    await pumpPicks(tester);
+    controller.text = '60';
+    await tester.pump();
+    // Let the 150 ms AnimatedContainer settle on the final decoration.
+    await tester.pumpAndSettle();
+
+    for (final int m in <int>[30, 45, 90, 120]) {
+      final BoxDecoration d = pillDecoration(tester, m);
+      expect(d.color, Colors.transparent, reason: 'rest $m fill');
+      expect(d.boxShadow, isNull, reason: 'rest $m shadow');
+      expect(d.border, isNotNull, reason: 'rest $m hairline');
+    }
+    final BoxDecoration sel = pillDecoration(tester, 60);
+    expect(sel.color, isNot(Colors.transparent));
+    expect(sel.color!.a, greaterThan(0));
+    expect(sel.boxShadow, isNull);
+    expect(sel.border, isNotNull);
+  });
+
   testWidgets('wrapped into 2 runs: 48 dp targets, no overlap (D6)', (
     tester,
   ) async {

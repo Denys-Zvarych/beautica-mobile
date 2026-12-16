@@ -122,11 +122,23 @@ void main() {
   });
 
   group('optional tasks', () {
-    test('photo = avatarUrl present', () async {
+    test('photos = avatar AND a portfolio photo; one part is half', () async {
       worlds['u1'] = HubWorld(avatarUrl: 'https://x.test/a.jpg');
-      expect((await hub(await boot())).isDone(HubTask.photo), isTrue);
+      SetupHubState st = await hub(await boot());
+      expect(st.isDone(HubTask.photos), isFalse);
+      expect(st.fill(HubTask.photos), 0.5);
+      worlds['u1'] = HubWorld(portfolio: 1);
+      st = await hub(await boot());
+      expect(st.isDone(HubTask.photos), isFalse);
+      expect(st.fill(HubTask.photos), 0.5);
+      worlds['u1'] = HubWorld(avatarUrl: 'https://x.test/a.jpg', portfolio: 1);
+      st = await hub(await boot());
+      expect(st.isDone(HubTask.photos), isTrue);
+      expect(st.fill(HubTask.photos), 1);
       worlds['u1'] = HubWorld();
-      expect((await hub(await boot())).isDone(HubTask.photo), isFalse);
+      st = await hub(await boot());
+      expect(st.isDone(HubTask.photos), isFalse);
+      expect(st.fill(HubTask.photos), 0);
     });
 
     test('about = non-blank bio; a title alone does not count', () async {
@@ -143,7 +155,6 @@ void main() {
     test('portfolio = non-empty list, with its count', () async {
       worlds['u1'] = HubWorld(portfolio: 3);
       final SetupHubState st = await hub(await boot());
-      expect(st.isDone(HubTask.portfolio), isTrue);
       expect(st.portfolioCount, 3);
     });
 
@@ -161,26 +172,19 @@ void main() {
     });
   });
 
-  group('doneCount and next', () {
-    test('0 of 5 → next = schedule', () async {
+  group('doneCount', () {
+    test('0 of 4', () async {
       final SetupHubState st = await hub(await boot());
       expect(st.doneCount, 0);
-      expect(st.next, HubTask.schedule);
     });
 
-    test('schedule only → 1 done, next = services', () async {
+    test('schedule only → 1 done', () async {
       worlds['u1'] = HubWorld(hasSchedule: true);
       final SetupHubState st = await hub(await boot());
       expect(st.doneCount, 1);
-      expect(st.next, HubTask.services);
     });
 
-    test('bookable → next = first open optional task', () async {
-      worlds['u1'] = HubWorld(hasSchedule: true, hasServices: true);
-      expect((await hub(await boot())).next, HubTask.photo);
-    });
-
-    test('5 of 5 → complete, no next', () async {
+    test('4 of 4 → complete', () async {
       worlds['u1'] = HubWorld(
         hasSchedule: true,
         hasServices: true,
@@ -189,9 +193,8 @@ void main() {
         portfolio: 1,
       );
       final SetupHubState st = await hub(await boot());
-      expect(st.doneCount, 5);
+      expect(st.doneCount, 4);
       expect(st.complete, isTrue);
-      expect(st.next, isNull);
     });
   });
 
@@ -205,7 +208,6 @@ void main() {
         failWeekly: true,
       );
       final SetupHubState st = await hub(await boot());
-      expect(st.isDone(HubTask.portfolio), isFalse);
       expect(st.portfolioCount, 0);
       expect(st.scheduleSummary, isNull);
       // The required verdicts are untouched.
@@ -223,10 +225,26 @@ void main() {
         hangPortfolio: true,
       );
       final SetupHubState st = await hub(await boot());
-      expect(st.isDone(HubTask.portfolio), isFalse);
       expect(st.portfolioCount, 0);
       expect(st.bookable, isTrue);
       expect(st.scheduleSummary, isNotNull);
+    });
+
+    test('portfolio timeout + avatar → half «Фото», not done', () async {
+      final Duration saved = setupHubOptionalTimeout;
+      setupHubOptionalTimeout = const Duration(milliseconds: 50);
+      addTearDown(() => setupHubOptionalTimeout = saved);
+      worlds['u1'] = HubWorld(
+        hasSchedule: true,
+        hasServices: true,
+        avatarUrl: 'https://x.test/a.jpg',
+        hangPortfolio: true,
+      );
+      final SetupHubState st = await hub(await boot());
+      expect(st.portfolioCount, 0);
+      expect(st.isDone(HubTask.photos), isFalse);
+      expect(st.fill(HubTask.photos), 0.5);
+      expect(st.doneCount, 2);
     });
 
     test('a required-source error (service catalogue) → AsyncError', () async {
@@ -313,13 +331,12 @@ void main() {
       worlds['u2'] = HubWorld();
       final ProviderContainer c = await boot();
       final SetupHubState a = await hub(c, 'u1');
-      expect(a.doneCount, 5);
+      expect(a.doneCount, 4);
 
       (c.read(authProvider.notifier) as FixedRoleAuth).switchUser('u2');
       final SetupHubState b = await hub(c, 'u2');
       expect(b.doneCount, 0);
       expect(b.bookable, isFalse);
-      expect(b.next, HubTask.schedule);
     });
   });
 

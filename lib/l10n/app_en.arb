@@ -8066,14 +8066,6 @@
       }
     }
   },
-  "setupHubOptionalHeader": "Optional",
-  "@setupHubOptionalHeader": {
-    "description": "Group header over the three optional tasks."
-  },
-  "setupHubOptionalNote": "Can wait",
-  "@setupHubOptionalNote": {
-    "description": "Right-hand fact of the optional group header."
-  },
   "setupHubRingCount": "{done} of {total}",
   "@setupHubRingCount": {
     "description": "Progress ring centre while setting up.",
@@ -8130,14 +8122,6 @@
   "@setupHubTaskServicesCaption": {
     "description": "Open services task caption."
   },
-  "setupHubTaskPhotoTitle": "Profile photo",
-  "@setupHubTaskPhotoTitle": {
-    "description": "Task card title."
-  },
-  "setupHubTaskPhotoCaption": "Clients choose a master with a photo more often",
-  "@setupHubTaskPhotoCaption": {
-    "description": "Open photo task caption."
-  },
   "setupHubTaskAboutTitle": "About you",
   "@setupHubTaskAboutTitle": {
     "description": "Task card title."
@@ -8145,14 +8129,6 @@
   "setupHubTaskAboutCaption": "Experience and specialisation",
   "@setupHubTaskAboutCaption": {
     "description": "Open about task caption."
-  },
-  "setupHubTaskPortfolioTitle": "Portfolio",
-  "@setupHubTaskPortfolioTitle": {
-    "description": "Task card title."
-  },
-  "setupHubTaskPortfolioCaption": "A few photos of your work",
-  "@setupHubTaskPortfolioCaption": {
-    "description": "Open portfolio task caption."
   },
   "setupHubTaskSemanticsDone": "{title}, done: {summary}",
   "@setupHubTaskSemanticsDone": {
@@ -8172,19 +8148,6 @@
     "placeholders": {
       "title": {
         "type": "String"
-      }
-    }
-  },
-  "setupHubSummaryPhoto": "Photo added",
-  "@setupHubSummaryPhoto": {
-    "description": "Done summary of the photo task."
-  },
-  "setupHubSummaryPortfolio": "{count, plural, one{{count} photo} other{{count} photos}}",
-  "@setupHubSummaryPortfolio": {
-    "description": "Done summary of the portfolio task.",
-    "placeholders": {
-      "count": {
-        "type": "int"
       }
     }
   },
@@ -8257,10 +8220,6 @@
   "@setupHubScheduleHoursExplicit": {
     "description": "A working day uses discrete start times."
   },
-  "setupHubNotReadyTitle": "Not ready for bookings yet",
-  "@setupHubNotReadyTitle": {
-    "description": "Status headline while the profile is not bookable."
-  },
   "setupHubNotReadyBoth": "Set up your schedule and add at least one service, and clients will be able to book.",
   "@setupHubNotReadyBoth": {
     "description": "Explanation: schedule and services both missing."
@@ -8277,26 +8236,6 @@
   "@setupHubReadyTitle": {
     "description": "Status headline once bookable."
   },
-  "setupHubAllDoneTitle": "Profile fully set up",
-  "@setupHubAllDoneTitle": {
-    "description": "Status headline once all five tasks are done."
-  },
-  "setupHubReadyBody": "Your profile is ready for bookings. Share the link so the first bookings arrive sooner.",
-  "@setupHubReadyBody": {
-    "description": "Bookable body copy; never claims search visibility (SRCH-30)."
-  },
-  "setupHubCtaSchedule": "Set up schedule",
-  "@setupHubCtaSchedule": {
-    "description": "Hub CTA while the schedule is the next open required task."
-  },
-  "setupHubCtaServices": "Add services",
-  "@setupHubCtaServices": {
-    "description": "Hub CTA while services are the next open required task."
-  },
-  "setupHubCtaCalendar": "Go to calendar",
-  "@setupHubCtaCalendar": {
-    "description": "Hub CTA once bookable."
-  },
   "setupHubServicesIntroTitle": "What do you offer?",
   "@setupHubServicesIntroTitle": {
     "description": "Headline of the service-setup screen when opened from the hub."
@@ -8304,18 +8243,6 @@
   "setupHubServicesIntroLead": "Start with 1–3 services. You can add the rest any time in «Services».",
   "@setupHubServicesIntroLead": {
     "description": "Lead under the service-setup headline when opened from the hub."
-  },
-  "personalInfoChangeName": "Change name",
-  "@personalInfoChangeName": {
-    "description": "«Змінити ім’я» — quiet action on the setup-hub photo task that expands the first/last name fields."
-  },
-  "setupHubPhotoIntroTitle": "How clients will see you",
-  "@setupHubPhotoIntroTitle": {
-    "description": "Headline of the personal-info screen when opened from the hub as the photo task."
-  },
-  "setupHubPhotoIntroLead": "A clear photo of your face builds more trust.",
-  "@setupHubPhotoIntroLead": {
-    "description": "Lead under the hub photo-task headline."
   },
   "setupHubAboutIntroTitle": "Tell us about yourself",
   "@setupHubAboutIntroTitle": {
@@ -8325,16 +8252,73 @@
   "@setupHubAboutIntroLead": {
     "description": "Lead under the hub about-task headline."
   },
-  "setupHubPortfolioIntroTitle": "Show your work",
-  "@setupHubPortfolioIntroTitle": {
-    "description": "Headline of the hub portfolio task screen."
-  },
-  "setupHubPortfolioIntroLead": "A few photos of your work help clients choose you. You can add them later.",
-  "@setupHubPortfolioIntroLead": {
-    "description": "Lead under the hub portfolio-task headline."
-  },
   "setupHubPortfolioEmptyHint": "You can pick several photos at once",
   "@setupHubPortfolioEmptyHint": {
     "description": "Second line of the hub portfolio-task empty state (under «Додайте перші фото робіт»)."
+  },
+  "setupHubCtaProfile": "Go to profile",
+  "@setupHubCtaProfile": {
+    "description": "Hub bottom CTA in every state; goes to the master profile (MAS-50)."
+  },
+  "setupHubTaskPhotosTitle": "Photos",
+  "@setupHubTaskPhotosTitle": {
+    "description": "Title of the one hub «Photo» task (avatar + own portfolio)."
+  },
+  "setupHubTaskPhotosCaption": "Your photo and work photos",
+  "@setupHubTaskPhotosCaption": {
+    "description": "Caption of the open «Photo» card, nothing done yet."
+  },
+  "setupHubTaskPhotosNeedWorks": "Work photos still to add",
+  "@setupHubTaskPhotosNeedWorks": {
+    "description": "Open «Photo» card caption: the avatar is set, work photos are missing."
+  },
+  "setupHubTaskPhotosNeedAvatar": "Your own photo still to add",
+  "@setupHubTaskPhotosNeedAvatar": {
+    "description": "Open «Photo» card caption: work photos exist, the avatar is missing."
+  },
+  "setupHubSummaryPhotos": "Profile photo and {n, plural, one{{n} work photo} other{{n} work photos}}",
+  "@setupHubSummaryPhotos": {
+    "description": "Done summary of the «Photo» task.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "setupHubPhotosIntroTitle": "How clients will see you",
+  "@setupHubPhotosIntroTitle": {
+    "description": "Headline of the hub «Photo» task screen."
+  },
+  "setupHubPhotosIntroLead": "Your photo and a few work photos help clients choose you.",
+  "@setupHubPhotosIntroLead": {
+    "description": "Lead under the hub «Photo» task headline."
+  },
+  "setupHubPhotosAvatarTitle": "Profile photo",
+  "@setupHubPhotosAvatarTitle": {
+    "description": "Heading beside the avatar on the hub «Photo» task screen."
+  },
+  "setupHubPhotosAvatarHintEmpty": "A clear face photo builds more trust.",
+  "@setupHubPhotosAvatarHintEmpty": {
+    "description": "Hint beside the avatar when none is set."
+  },
+  "setupHubPhotosAvatarHintSet": "Tap the photo to change it.",
+  "@setupHubPhotosAvatarHintSet": {
+    "description": "Hint beside the avatar when it is set."
+  },
+  "setupHubPhotosWorksTitle": "Work photos",
+  "@setupHubPhotosWorksTitle": {
+    "description": "Heading over the work-photo grid on the hub «Photo» task screen."
+  },
+  "setupHubPhotosWorksCount": "{count} of {max}",
+  "@setupHubPhotosWorksCount": {
+    "description": "Count of own work photos over the cap, next to the work-photo heading.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "max": {
+        "type": "int"
+      }
+    }
   }
 }

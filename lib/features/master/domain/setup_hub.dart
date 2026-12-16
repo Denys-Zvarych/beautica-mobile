@@ -1,6 +1,6 @@
 // Phase 663 — INDEPENDENT_MASTER setup hub: pure domain.
 //
-// The hub's five tasks, the derived [SetupHubState] and the one-line facts
+// The hub's four tasks, the derived [SetupHubState] and the one-line facts
 // shown on a done card (D2 / D11). Everything here is DERIVED from live data
 // the app already reads — there is no server flag (MAS-49). The predicate for
 // the two REQUIRED tasks is the MAS-02 readiness verdict, handed in by the
@@ -17,13 +17,13 @@ import '../../services/domain/master_service.dart';
 
 part 'setup_hub.freezed.dart';
 
-/// The five setup tasks, in ring order (clockwise from 12 o'clock).
+/// The four setup tasks, in ring order (clockwise from 12 o'clock). «Фото» is
+/// ONE task: the avatar plus the master's own portfolio (phase 666, MAS-49).
 enum HubTask {
   schedule(isRequired: true),
   services(isRequired: true),
-  photo(isRequired: false),
-  about(isRequired: false),
-  portfolio(isRequired: false);
+  photos(isRequired: false),
+  about(isRequired: false);
 
   const HubTask({required this.isRequired});
 
@@ -200,13 +200,15 @@ abstract class SetupHubState with _$SetupHubState {
     required Map<HubTask, bool> done,
     required bool bookable,
     required int doneCount,
-    HubTask? next,
     ScheduleSummary? scheduleSummary,
     ServicesSummary? servicesSummary,
 
     /// Professional title if set, else the trimmed bio; `null` when not done.
     String? aboutSummary,
     @Default(0) int portfolioCount,
+
+    /// The master has an avatar — one of the two parts of «Фото».
+    @Default(false) bool hasAvatar,
   }) = _SetupHubState;
 
   /// Derives the state from the raw verdicts (D2).
@@ -230,41 +232,40 @@ abstract class SetupHubState with _$SetupHubState {
     final Map<HubTask, bool> done = <HubTask, bool>{
       HubTask.schedule: scheduleDone,
       HubTask.services: servicesDone,
-      HubTask.photo: hasAvatar,
+      // «Фото» needs BOTH parts; one part fills half its ring segment only.
+      HubTask.photos: hasAvatar && portfolioCount > 0,
       HubTask.about: aboutDone,
-      HubTask.portfolio: portfolioCount > 0,
     };
     return SetupHubState(
       done: Map<HubTask, bool>.unmodifiable(done),
       bookable: scheduleDone && servicesDone,
       doneCount: done.values.where((bool v) => v).length,
-      next: _nextOf(done),
       scheduleSummary: scheduleSummary,
       servicesSummary: servicesSummary,
       aboutSummary: aboutDone
           ? (trimmedTitle.isNotEmpty ? trimmedTitle : trimmedBio)
           : null,
       portfolioCount: portfolioCount,
+      hasAvatar: hasAvatar,
     );
   }
 
-  /// All five tasks done.
+  /// All four tasks done.
   bool get complete => doneCount == HubTask.values.length;
 
   bool isDone(HubTask task) => done[task] ?? false;
 
+  /// Ring-segment fill, 0 / 0.5 / 1. Only «Фото» can be half: one of its two
+  /// parts (avatar, own portfolio photo) is done. Half does NOT count toward
+  /// [doneCount].
+  double fill(HubTask task) {
+    if (task == HubTask.photos) {
+      return (hasAvatar ? 0.5 : 0) + (portfolioCount > 0 ? 0.5 : 0);
+    }
+    return isDone(task) ? 1 : 0;
+  }
+
   /// Done required tasks (of two).
   int get requiredDone =>
       HubTask.values.where((HubTask t) => t.isRequired && isDone(t)).length;
-
-  /// First open required task, else first open optional one, else null.
-  static HubTask? _nextOf(Map<HubTask, bool> done) {
-    for (final HubTask t in HubTask.values) {
-      if (t.isRequired && !(done[t] ?? false)) return t;
-    }
-    for (final HubTask t in HubTask.values) {
-      if (!(done[t] ?? false)) return t;
-    }
-    return null;
-  }
 }

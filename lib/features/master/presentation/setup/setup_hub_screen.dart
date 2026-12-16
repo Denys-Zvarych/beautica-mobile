@@ -14,6 +14,8 @@
 // (no back arrow, «Пізніше» while not bookable, system back leaves to the
 // master profile). Pushed from elsewhere (665): back arrow, no «Пізніше».
 
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -40,8 +42,23 @@ import 'setup_hub_provider.dart';
 import 'widgets/hub_task_card.dart';
 import 'widgets/setup_ring.dart';
 
-/// Hub ring diameter (preview `size: 196`).
-const double _kRingSize = 196;
+/// Ring bounds (preview `setup_hub_screen.dart`, the CODE wins over its
+/// README): the ring takes the height the cards leave, clamped to 96..148 dp.
+const double _kRingMin = 96;
+const double _kRingMax = 148;
+
+/// Ring diameter of the scroll fallback.
+const double _kRingFallback = 112;
+
+/// Below this body height the hub scrolls instead (ring [_kRingFallback]).
+const double _kScrollBelowHeight = 540;
+
+/// Height the body needs below the ring: the bookable worst case (link row
+/// 72 + the required group header + four 60 dp cards + gaps + body padding).
+const double _kRestHeight = 440;
+
+/// Uniform gap between the task cards (preview `VelvetSpacing.sm + 2`).
+const double _kCardGap = VelvetSpacing.sm + 2;
 
 class SetupHubScreen extends ConsumerStatefulWidget {
   const SetupHubScreen({super.key, this.fromRegistration = false});
@@ -64,14 +81,11 @@ class _SetupHubScreenState extends ConsumerState<SetupHubScreen> {
     final String route = switch (task) {
       HubTask.schedule => RouteNames.fromSetup(RouteNames.scheduleWeeklyEditor),
       HubTask.services => RouteNames.fromSetup(RouteNames.serviceSetup),
-      // Phase 664 — the optional tasks.
-      HubTask.photo => RouteNames.masterEditPersonalFromSetup(
-        RouteNames.setupSectionPhoto,
-      ),
+      // Phase 664 / 666 — the optional tasks («Фото» = avatar + portfolio).
+      HubTask.photos => RouteNames.masterSetupPhotos,
       HubTask.about => RouteNames.masterEditPersonalFromSetup(
         RouteNames.setupSectionAbout,
       ),
-      HubTask.portfolio => RouteNames.masterSetupPortfolio,
     };
     final bool? saved = await context.pushOnce<bool>(route);
     if (!mounted || saved != true) return;
@@ -113,6 +127,8 @@ class _SetupHubScreenState extends ConsumerState<SetupHubScreen> {
       body = _HubBody(state: hub, onOpen: _open);
     }
 
+    final bool showLater = widget.fromRegistration && hub?.bookable != true;
+
     return PopScope(
       canPop: !widget.fromRegistration,
       onPopInvokedWithResult: (bool didPop, Object? _) {
@@ -135,7 +151,11 @@ class _SetupHubScreenState extends ConsumerState<SetupHubScreen> {
                           _leaveToProfile();
                         }
                       },
-                trailing: widget.fromRegistration && hub?.bookable != true
+                // Phase 666 (ruling g): «Пізніше» sits further right — the
+                // bar's lg right inset is pulled back to xs (hit-testable,
+                // unlike a Transform.translate).
+                trailingEndInset: showLater ? VelvetSpacing.xs : null,
+                trailing: showLater
                     ? TextButton(
                         key: const Key('hub-later'),
                         onPressed: _leaveToProfile,
@@ -151,7 +171,7 @@ class _SetupHubScreenState extends ConsumerState<SetupHubScreen> {
                     : null,
               ),
               Expanded(child: body),
-              if (hub != null) _HubCta(state: hub, onOpen: _open),
+              if (hub != null) _HubCta(onPressed: _leaveToProfile),
             ],
           ),
         ),
@@ -166,87 +186,126 @@ class _HubBody extends StatelessWidget {
   final SetupHubState state;
   final ValueChanged<HubTask> onOpen;
 
+  List<Widget> _cards({required bool required}) {
+    final List<HubTask> tasks = HubTask.values
+        .where((HubTask t) => t.isRequired == required)
+        .toList();
+    return <Widget>[
+      for (int i = 0; i < tasks.length; i++) ...<Widget>[
+        if (i > 0) const SizedBox(height: _kCardGap),
+        HubTaskCard(
+          task: tasks[i],
+          state: state,
+          onTap: () => onOpen(tasks[i]),
+        ),
+      ],
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
     final Duration swap = MediaQuery.disableAnimationsOf(context)
         ? Duration.zero
         : const Duration(milliseconds: 420);
-    return ListView(
-      key: const Key('hub-list'),
-      physics: const BouncingScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(
-        VelvetSpacing.lg,
-        VelvetSpacing.lg,
-        VelvetSpacing.lg,
-        VelvetSpacing.xl,
+    // Larger system text makes the cards taller than the 60 dp the one-screen
+    // fit is computed for: scroll instead of overflowing.
+    final bool bigText = MediaQuery.textScalerOf(context).scale(16) > 18;
+    final List<Widget> rest = <Widget>[
+      const SizedBox(height: VelvetSpacing.sm),
+      AnimatedSwitcher(
+        duration: swap,
+        // dim-decorative: status-block swap fade; 1 at rest
+        transitionBuilder: (Widget c, Animation<double> a) => FadeTransition(
+          opacity: a,
+          child: SlideTransition(
+            position: Tween<Offset>(
+              begin: const Offset(0, 0.08),
+              end: Offset.zero,
+            ).animate(a),
+            child: c,
+          ),
+        ),
+        child: state.bookable
+            ? const _BookableBlock(key: ValueKey<bool>(true))
+            : _NotYetBlock(key: const ValueKey<bool>(false), state: state),
       ),
-      children: <Widget>[
-        Center(
-          child: SetupRing(
-            key: const Key('hub-ring'),
-            state: state,
-            size: _kRingSize,
-            center: RingCenter(state: state),
-          ),
-        ),
-        const SizedBox(height: VelvetSpacing.lg),
-        AnimatedSwitcher(
-          duration: swap,
-          // dim-decorative: status-block swap fade; 1 at rest
-          transitionBuilder: (Widget c, Animation<double> a) => FadeTransition(
-            opacity: a,
-            child: SlideTransition(
-              position: Tween<Offset>(
-                begin: const Offset(0, 0.08),
-                end: Offset.zero,
-              ).animate(a),
-              child: c,
+      const SizedBox(height: VelvetSpacing.sm + 4),
+      HubGroupHeader(
+        title: l10n.setupHubRequiredHeader,
+        note: l10n.setupHubRequiredNote(state.requiredDone),
+      ),
+      ..._cards(required: true),
+      // user 2026-12-16: no «Необов’язково» header and no group break — the
+      // same gap as between cards.
+      const SizedBox(height: _kCardGap),
+      ..._cards(required: false),
+    ];
+    const EdgeInsets pad = EdgeInsets.fromLTRB(
+      VelvetSpacing.lg,
+      VelvetSpacing.sm,
+      VelvetSpacing.lg,
+      VelvetSpacing.sm,
+    );
+    Widget ring(double size) => Center(
+      child: SetupRing(
+        key: const Key('hub-ring'),
+        state: state,
+        size: size,
+        center: RingCenter(state: state),
+      ),
+    );
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints c) {
+        // ONE tree for both modes: crossing the threshold (rotation, text
+        // scale, height) must not remount the ring and replay its arcs. The
+        // Spacer fills spare height; content taller than the viewport scrolls.
+        // Too short even for the smallest ring (or big text): fallback size.
+        final bool compact = c.maxHeight < _kScrollBelowHeight || bigText;
+        final double ringSize = compact
+            ? _kRingFallback
+            : math.max(
+                _kRingMin,
+                math.min(c.maxHeight - _kRestHeight, _kRingMax),
+              );
+        return CustomScrollView(
+          key: const Key('hub-list'),
+          physics: const BouncingScrollPhysics(),
+          slivers: <Widget>[
+            SliverFillRemaining(
+              hasScrollBody: false,
+              child: Padding(
+                padding: pad,
+                child: Column(
+                  key: const Key('hub-column'),
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[
+                    // The ring is sized, not centred in leftover space — no
+                    // air above or below it; spare height goes under the cards.
+                    ring(ringSize),
+                    ...rest,
+                    const Spacer(),
+                  ],
+                ),
+              ),
             ),
-          ),
-          child: state.bookable
-              ? _BookableBlock(key: const ValueKey<bool>(true), state: state)
-              : _NotYetBlock(key: const ValueKey<bool>(false), state: state),
-        ),
-        const SizedBox(height: VelvetSpacing.xl),
-        HubGroupHeader(
-          title: l10n.setupHubRequiredHeader,
-          note: l10n.setupHubRequiredNote(state.requiredDone),
-        ),
-        for (final HubTask t in HubTask.values.where(
-          (HubTask t) => t.isRequired,
-        )) ...<Widget>[
-          HubTaskCard(task: t, state: state, onTap: () => onOpen(t)),
-          const SizedBox(height: VelvetSpacing.md),
-        ],
-        const SizedBox(height: VelvetSpacing.lg),
-        HubGroupHeader(
-          title: l10n.setupHubOptionalHeader,
-          note: l10n.setupHubOptionalNote,
-        ),
-        for (final HubTask t in HubTask.values.where(
-          (HubTask t) => !t.isRequired,
-        )) ...<Widget>[
-          HubTaskCard(task: t, state: state, onTap: () => onOpen(t)),
-          const SizedBox(height: VelvetSpacing.md),
-        ],
-      ],
+          ],
+        );
+      },
     );
   }
 }
 
-/// Bottom CTA: the next open required task while not bookable, else the
-/// calendar.
+/// Bottom CTA: one «Перейти до профілю» in every state (MAS-50). The task
+/// cards are the only way into a task.
 class _HubCta extends StatelessWidget {
-  const _HubCta({required this.state, required this.onOpen});
+  const _HubCta({required this.onPressed});
 
-  final SetupHubState state;
-  final ValueChanged<HubTask> onOpen;
+  final VoidCallback onPressed;
 
   @override
   Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
-    final HubTask? nextRequired = state.bookable ? null : state.next;
     return Padding(
       padding: const EdgeInsets.fromLTRB(
         VelvetSpacing.lg,
@@ -254,24 +313,19 @@ class _HubCta extends StatelessWidget {
         VelvetSpacing.lg,
         VelvetSpacing.md,
       ),
-      child: nextRequired != null
-          ? NeumorphicButton(
-              key: const Key('hub-next'),
-              label: nextRequired == HubTask.schedule
-                  ? l10n.setupHubCtaSchedule
-                  : l10n.setupHubCtaServices,
-              onPressed: () => onOpen(nextRequired),
-            )
-          : NeumorphicButton(
-              key: const Key('hub-calendar'),
-              label: l10n.setupHubCtaCalendar,
-              icon: Icons.calendar_month_rounded,
-              onPressed: () => context.go(RouteNames.masterSchedule),
-            ),
+      child: NeumorphicButton(
+        key: const Key('hub-profile'),
+        label: l10n.setupHubCtaProfile,
+        icon: Icons.person_outline_rounded,
+        onPressed: onPressed,
+      ),
     );
   }
 }
 
+/// One line under the ring while not bookable. The ring says «not yet»; this
+/// line says what is left (user 2026-12-16: no «Ще не готово до записів»
+/// title).
 class _NotYetBlock extends StatelessWidget {
   const _NotYetBlock({super.key, required this.state});
 
@@ -287,68 +341,38 @@ class _NotYetBlock extends StatelessWidget {
         : scheduleOpen
         ? l10n.setupHubNotReadySchedule
         : l10n.setupHubNotReadyServices;
-    return Column(
-      children: <Widget>[
-        Text(
-          l10n.setupHubNotReadyTitle,
-          key: const Key('hub-status-title'),
-          style: VelvetText.subheadingWizard15,
-          textAlign: TextAlign.center,
-        ),
-        const SizedBox(height: VelvetSpacing.sm),
-        Text(
-          what,
-          key: const Key('hub-status-body'),
-          style: VelvetText.body(),
-          textAlign: TextAlign.center,
-        ),
-      ],
+    return Text(
+      what,
+      key: const Key('hub-status-body'),
+      style: VelvetText.updateGateBody,
+      textAlign: TextAlign.center,
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
     );
   }
 }
 
+/// Bookable: the booking link as ONE compact 72 dp row (MAS-49). While the
+/// link is loading or failed the block renders nothing.
 class _BookableBlock extends ConsumerWidget {
-  const _BookableBlock({super.key, required this.state});
-
-  final SetupHubState state;
+  const _BookableBlock({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final AppLocalizations l10n = AppLocalizations.of(context);
-    // While the link is loading or failed the block renders without the card.
     final BookingLink? link = _masterLink(
       ref.watch(bookingLinksProvider).value,
     );
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: <Widget>[
-        Text(
-          state.complete ? l10n.setupHubAllDoneTitle : l10n.setupHubReadyTitle,
-          key: const Key('hub-status-title'),
-          style: VelvetText.subheadingWizard15.copyWith(
-            color: BrandColors.accentDeep,
-          ),
-          textAlign: TextAlign.center,
-        ),
-        const SizedBox(height: VelvetSpacing.sm),
-        Text(
-          l10n.setupHubReadyBody,
-          key: const Key('hub-status-body'),
-          style: VelvetText.body(),
-          textAlign: TextAlign.center,
-        ),
-        if (link != null) ...<Widget>[
-          const SizedBox(height: VelvetSpacing.lg),
-          BookingLinkCard(
-            key: const Key('hub-booking-link'),
-            // The hub already holds the MAS-02 verdict; the cached link's
-            // `bookable` flag can lag a just-saved task by one refetch.
-            link: link.copyWith(bookable: true),
-            onCopy: () => copyBookingLink(context, ref, link),
-            onShare: () => shareBookingLink(context, ref, link),
-          ),
-        ],
-      ],
+    if (link == null) return const SizedBox.shrink();
+    return BookingLinkCard(
+      key: const Key('hub-booking-link'),
+      // The hub already holds the MAS-02 verdict; the cached link's
+      // `bookable` flag can lag a just-saved task by one refetch.
+      link: link.copyWith(bookable: true),
+      compact: true,
+      compactCaption: l10n.setupHubReadyTitle,
+      onCopy: () => copyBookingLink(context, ref, link),
+      onShare: () => shareBookingLink(context, ref, link),
     );
   }
 

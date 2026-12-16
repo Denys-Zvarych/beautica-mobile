@@ -13,12 +13,12 @@ import 'package:beautica_mobile/features/booking_links/data/booking_links_reposi
 import 'package:beautica_mobile/features/booking_links/domain/booking_link.dart';
 import 'package:beautica_mobile/features/booking_links/presentation/booking_link_setup_hints_provider.dart';
 import 'package:beautica_mobile/features/booking_links/presentation/widgets/booking_link_card.dart';
+import 'package:beautica_mobile/features/master/domain/setup_hub.dart';
 import 'package:beautica_mobile/features/master/presentation/setup/setup_hub_screen.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/widgets/velvet_top_bar.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mocktail/mocktail.dart';
@@ -107,10 +107,11 @@ void main() {
     WidgetTester tester, {
     bool registration = true,
     List<Object> extraOverrides = const <Object>[],
+    Size size = const Size(800, 2600),
   }) async {
-    // Tall surface: the list is lazy, every card must be built.
+    // Tall surface by default; the one-screen-fit tests pass a phone size.
     tester.view
-      ..physicalSize = const Size(800, 2600)
+      ..physicalSize = size
       ..devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final GoRouter router = GoRouter(
@@ -133,7 +134,7 @@ void main() {
         stub(RouteNames.scheduleWeeklyEditor),
         stub(RouteNames.serviceSetup),
         stub(RouteNames.masterEditPersonal),
-        stub(RouteNames.masterSetupPortfolio),
+        stub(RouteNames.masterSetupPhotos),
         stub(RouteNames.masterSchedule),
         stub(RouteNames.masterProfile),
       ],
@@ -162,103 +163,94 @@ void main() {
   AppLocalizations l10nOf(WidgetTester tester) =>
       AppLocalizations.of(tester.element(find.byType(SetupHubScreen)));
 
-  String? titleText(WidgetTester tester) =>
-      tester.widget<Text>(find.byKey(const Key('hub-status-title'))).data;
   String? bodyText(WidgetTester tester) =>
       tester.widget<Text>(find.byKey(const Key('hub-status-body'))).data;
 
   String ringLabel(WidgetTester tester) =>
       tester.getSemantics(find.byKey(const Key('hub-ring'))).label.trim();
 
-  // DC-T (device check 2026-12-16): the setup-screen headlines were too big.
-  // Reads the RENDERED paragraph style, not the widget field.
-  group('type scale (DC-T)', () {
-    double renderedFontSize(WidgetTester tester, Key key) {
-      final RenderParagraph p = tester.renderObject<RenderParagraph>(
-        find.byKey(key),
-      );
-      return p.text.style!.fontSize!;
-    }
-
-    testWidgets('the status title renders at 15 or smaller', (tester) async {
-      await pump(tester);
-
-      expect(
-        renderedFontSize(tester, const Key('hub-status-title')),
-        lessThanOrEqualTo(15),
-      );
-    });
-  });
-
   group('states', () {
-    testWidgets('0 of 5: not-ready copy, next = schedule', (tester) async {
+    testWidgets('0 of 4: one not-ready line, four cards, the one CTA', (
+      tester,
+    ) async {
       await pump(tester);
       final AppLocalizations l10n = l10nOf(tester);
 
-      expect(titleText(tester), l10n.setupHubNotReadyTitle);
       expect(bodyText(tester), l10n.setupHubNotReadyBoth);
-      expect(find.text(l10n.setupHubRingCount(0, 5)), findsOneWidget);
+      expect(find.byKey(const Key('hub-status-title')), findsNothing);
+      // i18n-finder-ok: absence probe for the REMOVED title copy.
+      expect(find.text('Ще не готово до записів'), findsNothing);
+      expect(find.text(l10n.setupHubRingCount(0, 4)), findsOneWidget);
       expect(find.text(l10n.setupHubRequiredNote(0)), findsOneWidget);
-      expect(find.byKey(const Key('hub-next')), findsOneWidget);
+      // user 2026-12-16: no «Необов’язково» header, one CTA in every state.
+      // i18n-finder-ok: absence probe for the REMOVED header copy.
+      expect(find.text('Необов’язково'), findsNothing);
+      expect(find.byKey(const Key('hub-profile')), findsOneWidget);
+      expect(find.text(l10n.setupHubCtaProfile), findsOneWidget);
+      expect(find.byKey(const Key('hub-next')), findsNothing);
       expect(find.byKey(const Key('hub-calendar')), findsNothing);
+      for (final HubTask t in HubTask.values) {
+        expect(find.byKey(Key('hub-task-${t.name}')), findsOneWidget);
+      }
       expect(find.byType(BookingLinkCard), findsNothing);
       // Open cards show their captions, not a done summary.
       expect(find.text(l10n.setupHubTaskScheduleCaption), findsOneWidget);
-      expect(find.text(l10n.setupHubTaskPortfolioCaption), findsOneWidget);
+      expect(find.text(l10n.setupHubTaskPhotosCaption), findsOneWidget);
     });
 
-    testWidgets(
-      'partial (schedule only): services line, 1 of 2, next = services',
-      (tester) async {
-        world.hasSchedule = true;
-        await pump(tester);
-        final AppLocalizations l10n = l10nOf(tester);
+    testWidgets('«Фото» with only the avatar: half ring segment, names the '
+        'missing part, not counted', (tester) async {
+      world.avatarUrl = 'https://x.test/a.jpg';
+      await pump(tester);
+      final AppLocalizations l10n = l10nOf(tester);
 
-        expect(titleText(tester), l10n.setupHubNotReadyTitle);
-        expect(bodyText(tester), l10n.setupHubNotReadyServices);
-        expect(find.text(l10n.setupHubRequiredNote(1)), findsOneWidget);
-        // The done schedule card shows the summary, «Пн–Пт 9:00–18:00».
-        expect(
-          find.text(
-            l10n.setupHubScheduleSummary(
-              l10n.setupHubScheduleDaysRange(
-                l10n.weekdayShortMon,
-                l10n.weekdayShortFri,
-              ),
-              l10n.setupHubScheduleHoursRange('9:00', '18:00'),
-            ),
-          ),
-          findsOneWidget,
-        );
-        expect(
-          tester
-              .widget<Text>(
-                find.descendant(
-                  of: find.byKey(const Key('hub-next')),
-                  matching: find.byType(Text),
-                ),
-              )
-              .data,
-          l10n.setupHubCtaServices,
-        );
-      },
-    );
+      expect(find.text(l10n.setupHubTaskPhotosNeedWorks), findsOneWidget);
+      expect(find.text(l10n.setupHubRingCount(0, 4)), findsOneWidget);
+      expect(ringLabel(tester), l10n.setupHubRingSemantics(0, 4));
+    });
 
-    testWidgets('services only: schedule line, CTA «Налаштувати графік»', (
+    testWidgets('«Фото» with only work photos names the avatar', (
       tester,
     ) async {
+      world.portfolio = 2;
+      await pump(tester);
+      expect(
+        find.text(l10nOf(tester).setupHubTaskPhotosNeedAvatar),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('partial (schedule only): services line, 1 of 2', (
+      tester,
+    ) async {
+      world.hasSchedule = true;
+      await pump(tester);
+      final AppLocalizations l10n = l10nOf(tester);
+
+      expect(bodyText(tester), l10n.setupHubNotReadyServices);
+      expect(find.text(l10n.setupHubRequiredNote(1)), findsOneWidget);
+      // The done schedule card shows the summary, «Пн–Пт 9:00–18:00».
+      expect(
+        find.text(
+          l10n.setupHubScheduleSummary(
+            l10n.setupHubScheduleDaysRange(
+              l10n.weekdayShortMon,
+              l10n.weekdayShortFri,
+            ),
+            l10n.setupHubScheduleHoursRange('9:00', '18:00'),
+          ),
+        ),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('hub-profile')), findsOneWidget);
+    });
+
+    testWidgets('services only: the schedule line', (tester) async {
       world.hasServices = true;
       await pump(tester);
       final AppLocalizations l10n = l10nOf(tester);
 
       expect(bodyText(tester), l10n.setupHubNotReadySchedule);
-      expect(
-        find.descendant(
-          of: find.byKey(const Key('hub-next')),
-          matching: find.text(l10n.setupHubCtaSchedule),
-        ),
-        findsOneWidget,
-      );
       // «N послуга, від X ₴» — the price floor via the ₴ formatter.
       expect(
         find.text(l10n.setupHubSummaryServicesFrom(1, '500 ₴')),
@@ -266,7 +258,7 @@ void main() {
       );
     });
 
-    testWidgets('bookable only: ready copy + booking link card, no setup hints', (
+    testWidgets('bookable only: the compact link row, no setup hints', (
       tester,
     ) async {
       world
@@ -275,25 +267,34 @@ void main() {
       await pump(tester);
       final AppLocalizations l10n = l10nOf(tester);
 
-      expect(titleText(tester), l10n.setupHubReadyTitle);
-      expect(bodyText(tester), l10n.setupHubReadyBody);
-      expect(
-        bodyText(tester),
-        'Ваш профіль готовий до записів. Поділіться посиланням, щоб перші записи прийшли швидше.',
-      );
+      expect(find.byKey(const Key('hub-status-body')), findsNothing);
+      expect(find.byKey(const Key('hub-status-title')), findsNothing);
       expect(find.byType(BookingLinkCard), findsOneWidget);
       final BookingLinkCard card = tester.widget(find.byType(BookingLinkCard));
+      expect(card.compact, isTrue);
+      expect(card.compactCaption, l10n.setupHubReadyTitle);
       expect(card.setupHints, isEmpty);
       expect(card.onSetup, isNull);
       expect(card.onRegenerate, isNull);
+      expect(find.byKey(const Key('booking-link-compact')), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('booking-link-compact')),
+          matching: find.text(l10n.setupHubReadyTitle),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        tester.getSize(find.byKey(const Key('booking-link-compact'))).height,
+        72,
+      );
       // No not-bookable warning even though the cached flag says false.
       expect(find.text(l10n.bookingLinkNotBookableMaster), findsNothing);
-      expect(find.byKey(const Key('hub-calendar')), findsOneWidget);
-      expect(find.byKey(const Key('hub-next')), findsNothing);
-      expect(ringLabel(tester), l10n.setupHubRingSemanticsReady(2, 5));
+      expect(find.byKey(const Key('hub-profile')), findsOneWidget);
+      expect(ringLabel(tester), l10n.setupHubRingSemanticsReady(2, 4));
     });
 
-    testWidgets('5 of 5: «Профіль повністю налаштовано»', (tester) async {
+    testWidgets('4 of 4: the compact row and the summaries', (tester) async {
       world = HubWorld(
         hasSchedule: true,
         hasServices: true,
@@ -304,16 +305,16 @@ void main() {
       await pump(tester);
       final AppLocalizations l10n = l10nOf(tester);
 
-      expect(titleText(tester), l10n.setupHubAllDoneTitle);
-      expect(ringLabel(tester), l10n.setupHubRingSemanticsReady(5, 5));
-      expect(find.text(l10n.setupHubSummaryPortfolio(2)), findsOneWidget);
-      expect(find.text(l10n.setupHubSummaryPhoto), findsOneWidget);
+      expect(ringLabel(tester), l10n.setupHubRingSemanticsReady(4, 4));
+      expect(find.text(l10n.setupHubSummaryPhotos(2)), findsOneWidget);
+      expect(find.byKey(const Key('booking-link-compact')), findsOneWidget);
+      expect(find.byKey(const Key('hub-profile')), findsOneWidget);
     });
 
     testWidgets('ring semantics while setting up', (tester) async {
       world.hasSchedule = true;
       await pump(tester);
-      expect(ringLabel(tester), l10nOf(tester).setupHubRingSemantics(1, 5));
+      expect(ringLabel(tester), l10nOf(tester).setupHubRingSemantics(1, 4));
     });
 
     testWidgets('no hub string claims search visibility (SRCH-30)', (
@@ -341,11 +342,34 @@ void main() {
       world.failCatalog = true;
       await pump(tester);
       expect(find.byKey(const Key('hub-error')), findsOneWidget);
-      expect(find.byKey(const Key('hub-next')), findsNothing);
+      expect(find.byKey(const Key('hub-profile')), findsNothing);
     });
   });
 
   group('chrome', () {
+    testWidgets(
+      '«Пізніше»: right edge is tappable, no Transform.translate ancestor',
+      (tester) async {
+        final GoRouter router = await pump(tester);
+        final Finder later = find.byKey(const Key('hub-later'));
+        expect(
+          find.ancestor(
+            of: later,
+            matching: find.byWidgetPredicate(
+              (Widget w) =>
+                  w.runtimeType.toString() == '_TranslateTransform' ||
+                  (w is Transform && w.transform.getTranslation().x != 0),
+            ),
+          ),
+          findsNothing,
+        );
+        final Rect r = tester.getRect(later);
+        await tester.tapAt(Offset(r.right - 1, r.center.dy));
+        await tester.pumpAndSettle();
+        expect(router.state.uri.path, RouteNames.masterProfile);
+      },
+    );
+
     testWidgets(
       'registration entry: «Пізніше», no back arrow; goes to profile',
       (tester) async {
@@ -395,7 +419,8 @@ void main() {
   });
 
   group('actions', () {
-    testWidgets('CTA opens the weekly editor with ?from=setup; a `true` pop '
+    testWidgets('«Графік» card opens the weekly editor with ?from=setup; a '
+        '`true` pop '
         're-builds the hints exactly once (invalidated)', (tester) async {
       _CountingHints.builds = 0;
       await pump(
@@ -405,7 +430,7 @@ void main() {
         ],
       );
 
-      await tester.tap(find.byKey(const Key('hub-next')));
+      await tester.tap(find.byKey(const Key('hub-task-schedule')));
       await tester.pumpAndSettle();
       expect(visited.last, '${RouteNames.scheduleWeeklyEditor}?from=setup');
 
@@ -422,7 +447,7 @@ void main() {
     ) async {
       await pump(tester);
       final AppLocalizations l10n = l10nOf(tester);
-      await tester.tap(find.byKey(const Key('hub-next')));
+      await tester.tap(find.byKey(const Key('hub-task-schedule')));
       await tester.pumpAndSettle();
       world.hasSchedule = true; // a change the hub must NOT have re-read
       await tester.tap(find.byKey(const Key('stub-back')));
@@ -439,14 +464,13 @@ void main() {
       expect(visited.last, '${RouteNames.serviceSetup}?from=setup');
     });
 
-    testWidgets('optional cards open their task routes (phase 664)', (
+    testWidgets('optional cards open their task routes (phases 664 / 666)', (
       tester,
     ) async {
       await pump(tester);
       final Map<String, String> expected = <String, String>{
-        'photo': '${RouteNames.masterEditPersonal}?from=setup&section=photo',
+        'photos': RouteNames.masterSetupPhotos,
         'about': '${RouteNames.masterEditPersonal}?from=setup&section=about',
-        'portfolio': RouteNames.masterSetupPortfolio,
       };
       for (final MapEntry<String, String> e in expected.entries) {
         await tester.ensureVisible(find.byKey(Key('hub-task-${e.key}')));
@@ -458,33 +482,125 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.byType(SetupHubScreen), findsOneWidget);
       }
-      expect(visited, hasLength(3));
+      expect(visited, hasLength(2));
     });
 
-    testWidgets('bookable: Copy writes the share link; calendar CTA goes to '
-        'the calendar', (tester) async {
+    testWidgets('bookable: the compact copy writes the share link and shows '
+        'the check', (tester) async {
       world
         ..hasSchedule = true
         ..hasServices = true;
-      final GoRouter router = await pump(tester);
+      await pump(tester);
 
-      await tester.ensureVisible(
-        find.byKey(const Key('btn-booking-link-copy-olena-x7k2')),
+      final Finder copy = find.byKey(
+        const Key('btn-booking-link-copy-olena-x7k2'),
       );
-      await tester.tap(
-        find.byKey(const Key('btn-booking-link-copy-olena-x7k2')),
-      );
+      await tester.tap(copy);
       await pumpVelvetSnackIn(tester);
       final String copied =
           verify(() => clipboard.copyText(captureAny())).captured.single
               as String;
       expect(copied, startsWith('https://beautica.app/book/olena-x7k2'));
       expect(copied, contains('s=c'));
+      expect(find.byIcon(Icons.check_rounded), findsWidgets);
       await pumpPastVelvetSnack(tester);
+    });
 
-      await tester.tap(find.byKey(const Key('hub-calendar')));
-      await tester.pumpAndSettle();
-      expect(router.state.uri.path, RouteNames.masterSchedule);
+    testWidgets('«Перейти до профілю» goes to the profile in every state', (
+      tester,
+    ) async {
+      final List<HubWorld> worlds = <HubWorld>[
+        HubWorld(),
+        HubWorld(hasSchedule: true),
+        HubWorld(hasSchedule: true, hasServices: true),
+        HubWorld(
+          hasSchedule: true,
+          hasServices: true,
+          avatarUrl: 'a',
+          bio: 'b',
+          portfolio: 1,
+        ),
+      ];
+      for (final HubWorld w in worlds) {
+        world = w;
+        final GoRouter router = await pump(tester);
+        await tester.tap(find.byKey(const Key('hub-profile')));
+        await tester.pumpAndSettle();
+        expect(router.state.uri.path, RouteNames.masterProfile);
+      }
+    });
+  });
+
+  group('one-screen fit (user 2026-12-16)', () {
+    for (final Size size in const <Size>[Size(360, 800), Size(360, 690)]) {
+      testWidgets('${size.width}x${size.height}: no scrolling, no overflow, '
+          'ring 96..148, 60 dp cards', (tester) async {
+        world = HubWorld(hasSchedule: true, hasServices: true);
+        await pump(tester, size: size);
+
+        // One tree for both modes: the scroll view exists but has nothing to
+        // scroll when the content fits.
+        expect(
+          tester
+              .state<ScrollableState>(find.byType(Scrollable))
+              .position
+              .maxScrollExtent,
+          0,
+        );
+        expect(tester.takeException(), isNull);
+        final double ring = tester
+            .getSize(find.byKey(const Key('hub-ring')))
+            .width;
+        expect(ring, inInclusiveRange(96, 148));
+        for (final HubTask t in HubTask.values) {
+          expect(
+            tester.getSize(find.byKey(Key('hub-task-${t.name}'))).height,
+            60,
+            reason: t.name,
+          );
+        }
+        // The CTA is on screen.
+        final Rect cta = tester.getRect(find.byKey(const Key('hub-profile')));
+        expect(cta.bottom, lessThanOrEqualTo(size.height));
+      });
+    }
+
+    testWidgets('crossing the scroll threshold keeps the ring State (no arc '
+        'replay) and never overflows', (tester) async {
+      world = HubWorld(hasSchedule: true, hasServices: true);
+      await pump(tester, size: const Size(360, 690));
+      final Finder tween = find.descendant(
+        of: find.byKey(const Key('hub-ring')),
+        matching: find.byWidgetPredicate(
+          (Widget w) =>
+              w.runtimeType.toString().startsWith('TweenAnimationBuilder'),
+        ),
+      );
+      expect(tween, findsWidgets);
+      final State<StatefulWidget> before = tester.state(tween.first);
+      final double ringTall = tester
+          .getSize(find.byKey(const Key('hub-ring')))
+          .width;
+
+      tester.view.physicalSize = const Size(360, 520);
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(tester.state(tween.first), same(before));
+      expect(
+        tester.getSize(find.byKey(const Key('hub-ring'))).width,
+        isNot(ringTall),
+      );
+
+      tester.view.physicalSize = const Size(360, 690);
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(tester.state(tween.first), same(before));
+    });
+
+    testWidgets('a short screen falls back to the scroll view', (tester) async {
+      await pump(tester, size: const Size(360, 520));
+      expect(find.byKey(const Key('hub-list')), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
   });
 }

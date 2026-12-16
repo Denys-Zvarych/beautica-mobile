@@ -1,8 +1,11 @@
-// Phase 663 — goldens for the INDEPENDENT_MASTER setup hub (`/master/setup`).
+// Phase 663 / 666 — goldens for the INDEPENDENT_MASTER setup hub
+// (`/master/setup`).
 //
-// States (D2): 0/5, partial (schedule only), bookable-only (both required
-// done, optionals open → booking-link card visible), 5/5 — each at 320 / 360 /
-// 414 dp. Plus `SetupRing` small + large for every progress level.
+// States (D2): 0/4, partial (schedule only), «Фото» half (avatar only —
+// phase 666), bookable-only (both required done, optionals open → the compact
+// booking-link row), 4/4 — each at 320 / 360 / 414 dp on a 690 dp-tall phone
+// (phase 666: the hub fits one screen, ring 96..148). Plus `SetupRing` small +
+// large for every progress level (4 segments, «Фото» half-filled at level 3).
 //
 // REAL setupHubProvider + hints over the shared fake world
 // (`setup_hub_test_world.dart`); the booking link comes from a stubbed
@@ -44,6 +47,10 @@ final List<_Fixture> _states = <_Fixture>[
   (name: 'zero', world: HubWorld.new),
   (name: 'partial', world: () => HubWorld(hasSchedule: true)),
   (
+    name: 'photos_half',
+    world: () => HubWorld(avatarUrl: 'https://x.test/a.jpg'),
+  ),
+  (
     name: 'bookable',
     world: () => HubWorld(hasSchedule: true, hasServices: true),
   ),
@@ -73,18 +80,16 @@ List<Object> _overrides(HubWorld world) {
   ];
 }
 
-SetupHubState _ring(int done) {
-  final bool s = done >= 1;
-  final bool v = done >= 2;
-  return SetupHubState.derive(
-    scheduleDone: s,
-    servicesDone: v,
-    hasAvatar: done >= 3,
-    bio: done >= 4 ? 'bio' : null,
-    title: null,
-    portfolioCount: done >= 5 ? 1 : 0,
-  );
-}
+/// Ring level 0..5: schedule, services, avatar («Фото» half), portfolio
+/// («Фото» full), bio.
+SetupHubState _ring(int level) => SetupHubState.derive(
+  scheduleDone: level >= 1,
+  servicesDone: level >= 2,
+  hasAvatar: level >= 3,
+  bio: level >= 5 ? 'bio' : null,
+  title: null,
+  portfolioCount: level >= 4 ? 1 : 0,
+);
 
 Widget _ringCell(SetupHubState state, {required double size}) => SizedBox(
   width: size + 24,
@@ -98,6 +103,9 @@ Widget _ringCell(SetupHubState state, {required double size}) => SizedBox(
   ),
 );
 
+/// 360x690 is the one-screen-fit target of phase 666.
+const double _kHubHeight = 690;
+
 void main() {
   for (final double width in kGoldenWidths) {
     final String w = width.toInt().toString();
@@ -105,8 +113,8 @@ void main() {
       goldenTest(
         'setup hub — ${f.name} ($w dp)',
         fileName: 'setup_hub_${f.name}_$w',
-        // Tall: the list is lazy, every card must be built.
-        constraints: BoxConstraints.tight(Size(width, 1500)),
+        // The user's target phone: one screen, no scrolling (phase 666).
+        constraints: BoxConstraints.tight(Size(width, _kHubHeight)),
         pumpWidget: _pump(width, _overrides(f.world())),
         builder: () => const SetupHubScreen(fromRegistration: true),
       );
@@ -151,7 +159,7 @@ Future<void> Function(WidgetTester, Widget) _pump(
   );
   return (WidgetTester tester, Widget w) async {
     await base(tester, w);
-    tester.view.physicalSize = Size(width, 1500);
+    tester.view.physicalSize = Size(width, _kHubHeight);
     await tester.pumpAndSettle();
   };
 }
