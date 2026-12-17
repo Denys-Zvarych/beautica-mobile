@@ -830,6 +830,67 @@ void main() {
       );
     });
 
+    // Phase 669 (D1) — /owner/setup (the salon setup hub) is fenced to
+    // SALON_OWNER; every other role bounces to its home, signed-out to login.
+    // The entry query does not change that; neither does a 671-672 sub-route.
+
+    AsyncData<AuthSession> ownerFenceSession(UserRole role) =>
+        AsyncData<AuthSession>(
+          AuthSession.authenticated(
+            user: User(id: 'u-$role', email: '$role@example.com', role: role),
+            accessToken: 'token',
+          ),
+        );
+
+    test('SALON_OWNER at /owner/setup is allowed (null), with and without '
+        'the registration entry query and for a sub-route', () {
+      final AsyncData<AuthSession> owner = ownerFenceSession(
+        UserRole.salonOwner,
+      );
+      expect(authRedirectForLocation(owner, RouteNames.ownerSetup), isNull);
+      expect(
+        authRedirectForLocation(owner, RouteNames.ownerSetupFromRegistration),
+        isNull,
+      );
+      expect(
+        authRedirectForLocation(owner, '${RouteNames.ownerSetup}/photos'),
+        isNull,
+      );
+    });
+
+    test('every other role at /owner/setup is redirected to its role home', () {
+      const expected = <UserRole, String>{
+        UserRole.client: RouteNames.clientHome,
+        UserRole.independentMaster: RouteNames.masterProfile,
+        UserRole.salonAdmin: RouteNames.salonHome,
+        UserRole.salonMaster: RouteNames.salonMasterProfile,
+      };
+      for (final MapEntry<UserRole, String> e in expected.entries) {
+        expect(
+          authRedirectForLocation(
+            ownerFenceSession(e.key),
+            RouteNames.ownerSetup,
+          ),
+          equals(e.value),
+          reason: '${e.key} must not reach the salon setup hub',
+        );
+        expect(
+          authRedirectForLocation(
+            ownerFenceSession(e.key),
+            RouteNames.ownerSetupFromRegistration,
+          ),
+          equals(e.value),
+        );
+      }
+    });
+
+    test('a signed-out visitor at /owner/setup goes to login', () {
+      expect(
+        authRedirectForLocation(_unauthenticatedSession, RouteNames.ownerSetup),
+        equals(RouteNames.login),
+      );
+    });
+
     // Phase 250 — /salon/* role gate (new prefix guard).
     //
     // `/salon/bookings/new` (the SALON «Новий запис» wizard) is the first

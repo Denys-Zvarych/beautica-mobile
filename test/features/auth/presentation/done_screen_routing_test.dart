@@ -88,6 +88,7 @@ const _clientHomeMarker = 'stub-client-home-route';
 const _masterProfileMarker = 'stub-master-profile-route';
 const _masterSetupMarker = 'stub-master-setup-route';
 const _salonHomeMarker = 'stub-salon-home-route';
+const _ownerSetupMarker = 'stub-owner-setup-route';
 
 GoRouter _makeFullRouter() => GoRouter(
   initialLocation: RouteNames.done,
@@ -122,6 +123,19 @@ GoRouter _makeFullRouter() => GoRouter(
         body: Center(
           child: Text(
             '$_masterSetupMarker:'
+            '${state.uri.queryParameters[RouteNames.setupEntryParam]}',
+          ),
+        ),
+      ),
+    ),
+    // Phase 669 — the SALON_OWNER setup hub (SAL-57). The marker embeds the
+    // `entry` query value so the registration variant is pinned.
+    GoRoute(
+      path: RouteNames.ownerSetup,
+      builder: (context, state) => Scaffold(
+        body: Center(
+          child: Text(
+            '$_ownerSetupMarker:'
             '${state.uri.queryParameters[RouteNames.setupEntryParam]}',
           ),
         ),
@@ -311,7 +325,9 @@ void main() {
     // /master/profile).
     // -----------------------------------------------------------------------
     testWidgets('R3. SALON_OWNER: tapping done_to_app navigates to '
-        'RouteNames.salonHome (/salons/home)', (tester) async {
+        'RouteNames.ownerSetup (/owner/setup?entry=registration, Phase 669)', (
+      tester,
+    ) async {
       final router = _makeFullRouter();
       addTearDown(router.dispose);
 
@@ -334,12 +350,14 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(
-        find.text(_salonHomeMarker),
+        find.text('$_ownerSetupMarker:${RouteNames.setupEntryRegistration}'),
         findsOneWidget,
         reason:
-            'SALON_OWNER must land on RouteNames.salonHome (the Phase 21.8 '
-            'Salon Shell landing) — not the bare /home wildcard placeholder',
+            'Phase 669 / AUTH-95: SALON_OWNER finishing registration lands on '
+            'the salon setup hub (entry=registration) — not the bare /home '
+            'wildcard placeholder',
       );
+      expect(find.text(_salonHomeMarker), findsNothing);
       expect(
         find.text(_homeMarker),
         findsNothing,

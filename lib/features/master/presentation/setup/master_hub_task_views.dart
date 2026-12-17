@@ -6,7 +6,7 @@
 import 'package:flutter/material.dart';
 
 import 'package:beautica_mobile/l10n/app_localizations.dart';
-import 'package:beautica_mobile/shared/formatters/service_price_display.dart';
+import 'package:beautica_mobile/shared/widgets/setup_hub/setup_hub_summaries.dart';
 import 'package:beautica_mobile/shared/widgets/setup_hub/setup_hub_view.dart';
 
 import '../../domain/setup_hub.dart';
@@ -48,55 +48,11 @@ String hubTaskSummary(
   HubTask task,
   SetupHubState state,
 ) => switch (task) {
-  HubTask.schedule => _scheduleSummary(l10n, state.scheduleSummary),
-  HubTask.services => _servicesSummary(l10n, state.servicesSummary),
+  HubTask.schedule => hubScheduleSummaryLine(l10n, state.scheduleSummary),
+  HubTask.services => hubServicesSummaryLine(l10n, state.servicesSummary),
   HubTask.photos => l10n.setupHubSummaryPhotos(state.portfolioCount),
   HubTask.about => state.aboutSummary ?? '',
 };
-
-String _scheduleSummary(AppLocalizations l10n, ScheduleSummary? s) {
-  if (s == null) return l10n.setupHubSummaryScheduleSet;
-  final List<String> labels = <String>[
-    l10n.weekdayShortMon,
-    l10n.weekdayShortTue,
-    l10n.weekdayShortWed,
-    l10n.weekdayShortThu,
-    l10n.weekdayShortFri,
-    l10n.weekdayShortSat,
-    l10n.weekdayShortSun,
-  ];
-  final String days = s.isRange
-      ? l10n.setupHubScheduleDaysRange(
-          labels[s.days.first],
-          labels[s.days.last],
-        )
-      : s.days.map((int i) => labels[i]).join(', ');
-  final int? from = s.startMinutes;
-  final int? to = s.endMinutes;
-  final String hours = switch (s.hours) {
-    ScheduleHoursKind.explicitTimes => l10n.setupHubScheduleHoursExplicit,
-    ScheduleHoursKind.mixed => l10n.setupHubScheduleHoursMixed,
-    ScheduleHoursKind.uniform =>
-      from == null || to == null
-          ? l10n.setupHubScheduleHoursMixed
-          : l10n.setupHubScheduleHoursRange(
-              formatHubMinutes(from),
-              formatHubMinutes(to),
-            ),
-  };
-  return l10n.setupHubScheduleSummary(days, hours);
-}
-
-String _servicesSummary(AppLocalizations l10n, ServicesSummary? s) {
-  if (s == null) return l10n.setupHubTaskServicesTitle;
-  final double? floor = s.minPrice;
-  return floor == null
-      ? l10n.setupHubSummaryServices(s.count)
-      : l10n.setupHubSummaryServicesFrom(
-          s.count,
-          ServicePriceDisplay.formatRange(floor, null),
-        );
-}
 
 /// The four master task cards, in [HubTask] order.
 List<HubTaskView> masterHubTaskViews(

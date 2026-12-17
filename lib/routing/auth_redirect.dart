@@ -406,7 +406,14 @@ String? authRedirectForLocation(
   // `/owner/` — `/owner/edit/personal` keeps its own per-route
   // `mySalonsGuard`. Any other authenticated role is redirected to its own
   // landing.
-  if (isAuthenticated && location.startsWith('/owner/master/')) {
+  // Phase 669 — the salon setup hub `/owner/setup` (and its 671-672
+  // sub-routes) sits under the same SALON_OWNER-only fence; every other
+  // authenticated role lands on its own home.
+  if (isAuthenticated &&
+      (location.startsWith('/owner/master/') ||
+          location == RouteNames.ownerSetup ||
+          location.startsWith('${RouteNames.ownerSetup}/') ||
+          location.startsWith('${RouteNames.ownerSetup}?'))) {
     final Authenticated auth = session.value! as Authenticated;
     if (auth.user.role != UserRole.salonOwner) {
       return roleHomePath(auth.user.role);

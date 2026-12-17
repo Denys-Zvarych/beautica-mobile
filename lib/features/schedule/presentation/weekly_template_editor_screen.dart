@@ -104,7 +104,13 @@ class WeeklyTemplateEditorScreen extends ConsumerStatefulWidget {
     DateTime Function()? clock,
     this.scope,
     this.fromSetup = false,
+    this.lead,
   }) : _clock = clock;
+
+  /// Phase 669 (D8) — additive. One line rendered under the top bar (the
+  /// SALON_OWNER setup hub's «Ваші власні години як майстра салону.»). `null`
+  /// (every pre-existing caller) renders nothing, byte-identical to before.
+  final String? lead;
 
   /// Phase 663 (D4) — additive. `true` when the INDEPENDENT_MASTER setup hub
   /// opened this editor (`?from=setup`): a SUCCESSFUL save pops `true` back to
@@ -922,6 +928,23 @@ class _WeeklyTemplateEditorScreenState
                 }
               },
             ),
+            if (widget.lead != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  VelvetSpacing.md + VelvetSpacing.sm,
+                  VelvetSpacing.sm,
+                  VelvetSpacing.md + VelvetSpacing.sm,
+                  0,
+                ),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    widget.lead!,
+                    key: const Key('schedule-owner-lead'),
+                    style: VelvetText.updateGateBody,
+                  ),
+                ),
+              ),
             Expanded(
               child: asyncWeekly.when(
                 loading: () {

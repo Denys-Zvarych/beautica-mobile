@@ -534,6 +534,9 @@ void main() {
       ),
       'masterProfile': RouteNames.masterProfile,
       // Phase 663 — the INDEPENDENT_MASTER setup hub + its registration entry.
+      // Phase 669 — the SALON_OWNER setup hub + its registration entry.
+      'ownerSetup': RouteNames.ownerSetup,
+      'ownerSetupFromRegistration': RouteNames.ownerSetupFromRegistration,
       'masterSetup': RouteNames.masterSetup,
       'masterSetupFromRegistration': RouteNames.masterSetupFromRegistration,
       // Phase 664 / 666 — the hub's one «Фото» task leaf, and

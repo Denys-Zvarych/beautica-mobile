@@ -156,6 +156,8 @@ import '../features/salon/presentation/salon_pending_invites_screen.dart';
 import '../features/salon/presentation/salon_profile_edit_screen.dart';
 import '../features/salon/presentation/salon_settings_screen.dart';
 import '../features/salon/presentation/salon_shell_screen.dart';
+import '../features/salon/domain/primary_salon.dart';
+import '../features/salon/presentation/setup/salon_setup_hub_screen.dart';
 import '../shared/widgets/salon_bottom_nav.dart' show kSalonTeamNavTab;
 import '../features/salon/presentation/salon_staff_profile_screen.dart';
 import '../features/shell/presentation/client_shell.dart';
@@ -1685,8 +1687,15 @@ GoRouter appRouter(Ref ref) {
           }
           return null;
         },
-        builder: (context, state) =>
-            WeeklyTemplateEditorScreen(scope: state.extra as ScheduleScope),
+        builder: (context, state) => WeeklyTemplateEditorScreen(
+          scope: state.extra as ScheduleScope,
+          // Phase 669 (D8) — opened by the SALON_OWNER setup hub: a save pops
+          // `true` back to it. Absent → `false` → today's behaviour.
+          fromSetup: RouteNames.isFromSetup(state.uri),
+          lead: RouteNames.isFromSetup(state.uri)
+              ? AppLocalizations.of(context).salonSetupHubScheduleLead
+              : null,
+        ),
       ),
       // Phase 312 (D9) — registered for symmetry with the root
       // `/schedule/day` immediately below in this file: auth-guarded, but
@@ -2331,6 +2340,13 @@ GoRouter appRouter(Ref ref) {
               state.uri.queryParameters[RouteNames.setupEntryParam] ==
               RouteNames.setupEntryRegistration,
         ),
+      ),
+      // Phase 669 — SALON_OWNER setup hub (SAL-57). A literal `/owner/setup`,
+      // registered before any dynamic `/owner/:x` sibling (none exists); the
+      // `/owner/setup` fence in `auth_redirect.dart` admits SALON_OWNER only.
+      GoRoute(
+        path: RouteNames.ownerSetup,
+        builder: (context, state) => const _SalonSetupHubRoute(),
       ),
       // Phase 666 — the hub's one «Фото» task (avatar + portfolio). A literal
       // path (no dynamic `/master/setup/:x` sibling exists); the `/master/`
@@ -4176,6 +4192,53 @@ class _SalonMasterTabsShell extends ConsumerWidget {
     return ProviderScope(
       overrides: <Override>[serviceTargetProvider.overrideWithValue(target)],
       child: child,
+    );
+  }
+}
+
+/// Phase 669 — the SALON_OWNER setup hub route: resolves the owner's own master
+/// row (`_OwnMasterRowGate`) and mounts the hub inside the SAME
+/// `serviceTargetProvider` scope the owner's `/owner/master/*` pages use, so
+/// the hub's `masterServiceCatalogProvider` reads the OWNER'S own services
+/// (`GET /salons/{s}/masters/{m}/services`), never the INDEPENDENT_MASTER
+/// endpoint (403 for an owner). An owner without a salon is sent to the salon
+/// home resolver (D2) before the gate would show a master-row error.
+class _SalonSetupHubRoute extends ConsumerWidget {
+  const _SalonSetupHubRoute();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    // D2 — a settled owner with no primary salon never reaches the gate.
+    final bool noSalon = ref.watch(
+      mySalonsProvider.select(
+        (AsyncValue<List<Salon>> s) =>
+            !s.isLoading &&
+            s.hasValue &&
+            primarySalonOf(s.value ?? const <Salon>[]) == null,
+      ),
+    );
+    if (noSalon) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (context.mounted) context.go(RouteNames.salonHome);
+      });
+      return const Scaffold(backgroundColor: BrandColors.base);
+    }
+    return _OwnMasterRowGate(
+      role: UserRole.salonOwner,
+      builder:
+          (
+            BuildContext context,
+            WidgetRef ref,
+            String salonId,
+            String masterId,
+          ) => ProviderScope(
+            overrides: <Override>[
+              serviceTargetProvider.overrideWithValue(
+                ServiceTarget.salonMaster(salonId: salonId, masterId: masterId),
+              ),
+            ],
+            child: const SalonSetupHubScreen(),
+          ),
     );
   }
 }

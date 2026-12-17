@@ -5769,6 +5769,12 @@ final class FakeBackend {
   /// test appends to [salonStaff] are `/staff`-only — which is the
   /// post-backend-change world `salon_owner_bookings_board_flow_test.dart`'s
   /// staff-only-column test pins.
+  /// Phase 669 — when `true` the `/staff` roster lists ONLY the [own] rows
+  /// (the owner's own master row): a brand-new salon with no colleagues, so the
+  /// salon setup hub's «Команда» task is genuinely open. Off by default, so
+  /// every other flow keeps the static fixture roster byte-identical.
+  bool salonRosterOwnOnly = false;
+
   List<Map<String, dynamic>> _boardSalonStaff(List<Map<String, dynamic>> own) {
     final Set<Object?> listedMasterIds = <Object?>{
       for (final Map<String, dynamic> row in own) row['masterId'],
@@ -5780,7 +5786,8 @@ final class FakeBackend {
       for (final Map<String, dynamic> row in own)
         Map<String, dynamic>.from(row),
       for (final Map<String, dynamic> m in _salonMasters)
-        if (!listedMasterIds.contains(m['masterId']) &&
+        if (!salonRosterOwnOnly &&
+            !listedMasterIds.contains(m['masterId']) &&
             !listedUserIds.contains(m['masterId']))
           <String, dynamic>{
             'userId': m['masterId'],

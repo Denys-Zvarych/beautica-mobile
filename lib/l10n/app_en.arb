@@ -8320,5 +8320,124 @@
         "type": "int"
       }
     }
+  },
+  "salonSetupHubTitle": "Salon setup",
+  "@salonSetupHubTitle": {
+    "description": "Title of the SALON_OWNER setup hub."
+  },
+  "salonSetupHubNotReadyBoth": "Set up your schedule and add at least one service, and clients will be able to book.",
+  "@salonSetupHubNotReadyBoth": {
+    "description": "Salon hub: nothing required is done yet."
+  },
+  "salonSetupHubNotReadySchedule": "Only your schedule is left, and clients will be able to book.",
+  "@salonSetupHubNotReadySchedule": {
+    "description": "Salon hub: only the schedule is open."
+  },
+  "salonSetupHubNotReadyServices": "Only a service is left, and clients will be able to book.",
+  "@salonSetupHubNotReadyServices": {
+    "description": "Salon hub: only a service is open."
+  },
+  "salonSetupHubCtaSalon": "Go to the salon",
+  "@salonSetupHubCtaSalon": {
+    "description": "Salon hub bottom CTA (every state)."
+  },
+  "salonSetupHubTaskScheduleTitle": "Your schedule",
+  "@salonSetupHubTaskScheduleTitle": {
+    "description": "Salon hub task title."
+  },
+  "salonSetupHubTaskScheduleCaption": "When you see clients yourself",
+  "@salonSetupHubTaskScheduleCaption": {
+    "description": "Salon hub task caption."
+  },
+  "salonSetupHubTaskServicesTitle": "Your services",
+  "@salonSetupHubTaskServicesTitle": {
+    "description": "Salon hub task title."
+  },
+  "salonSetupHubTaskServicesCaption": "At least one, with a price",
+  "@salonSetupHubTaskServicesCaption": {
+    "description": "Salon hub task caption."
+  },
+  "salonSetupHubTaskPhotosTitle": "Photos",
+  "@salonSetupHubTaskPhotosTitle": {
+    "description": "Salon hub task title."
+  },
+  "salonSetupHubTaskPhotosCaption": "Salon logo and cover",
+  "@salonSetupHubTaskPhotosCaption": {
+    "description": "Salon hub task caption."
+  },
+  "salonSetupHubTaskPhotosNeedCover": "The salon has no cover",
+  "@salonSetupHubTaskPhotosNeedCover": {
+    "description": "Photos caption: logo set, cover missing."
+  },
+  "salonSetupHubTaskPhotosNeedLogo": "The salon has no logo",
+  "@salonSetupHubTaskPhotosNeedLogo": {
+    "description": "Photos caption: cover set, logo missing."
+  },
+  "salonSetupHubSummaryPhotosWithOwner": "Salon photos and your photo",
+  "@salonSetupHubSummaryPhotosWithOwner": {
+    "description": "Photos done summary, owner avatar set."
+  },
+  "salonSetupHubSummaryPhotosSalonOnly": "The salon is ready, add your own photo",
+  "@salonSetupHubSummaryPhotosSalonOnly": {
+    "description": "Photos done summary, owner avatar missing."
+  },
+  "salonSetupHubTaskAboutTitle": "About the salon",
+  "@salonSetupHubTaskAboutTitle": {
+    "description": "Salon hub task title."
+  },
+  "salonSetupHubTaskAboutCaption": "Description and Instagram",
+  "@salonSetupHubTaskAboutCaption": {
+    "description": "Salon hub task caption."
+  },
+  "salonSetupHubTaskTeamTitle": "Team",
+  "@salonSetupHubTaskTeamTitle": {
+    "description": "Salon hub task title."
+  },
+  "salonSetupHubTaskTeamCaption": "Invite masters by phone number",
+  "@salonSetupHubTaskTeamCaption": {
+    "description": "Salon hub task caption."
+  },
+  "salonSetupHubSummaryTeamJoined": "{n} on the team",
+  "@salonSetupHubSummaryTeamJoined": {
+    "description": "Team done summary, joined only.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "salonSetupHubSummaryTeamPending": "{n, plural, one{{n} invitation pending} other{{n} invitations pending}}",
+  "@salonSetupHubSummaryTeamPending": {
+    "description": "Team done summary, pending invites only.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "salonSetupHubSummaryTeamBoth": "{joined} on the team, {pending} pending",
+  "@salonSetupHubSummaryTeamBoth": {
+    "description": "Team done summary, joined and pending.",
+    "placeholders": {
+      "joined": {
+        "type": "int"
+      },
+      "pending": {
+        "type": "int"
+      }
+    }
+  },
+  "salonSetupHubDoneSubtitle": "Salon \"{name}\" created",
+  "@salonSetupHubDoneSubtitle": {
+    "description": "Registration done screen subtitle for SALON_OWNER, names the salon.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "salonSetupHubScheduleLead": "Your own hours as a master of the salon.",
+  "@salonSetupHubScheduleLead": {
+    "description": "One line under the top bar of the weekly editor opened from the salon hub."
   }
 }

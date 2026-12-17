@@ -8570,5 +8570,124 @@
         "type": "int"
       }
     }
+  },
+  "salonSetupHubTitle": "Налаштування салону",
+  "@salonSetupHubTitle": {
+    "description": "Title of the SALON_OWNER setup hub."
+  },
+  "salonSetupHubNotReadyBoth": "Налаштуйте свій графік і додайте хоча б одну послугу, і клієнти зможуть записатися.",
+  "@salonSetupHubNotReadyBoth": {
+    "description": "Salon hub: nothing required is done yet."
+  },
+  "salonSetupHubNotReadySchedule": "Залишилось налаштувати свій графік, і клієнти зможуть записатися.",
+  "@salonSetupHubNotReadySchedule": {
+    "description": "Salon hub: only the schedule is open."
+  },
+  "salonSetupHubNotReadyServices": "Залишилось додати хоча б одну послугу, і клієнти зможуть записатися.",
+  "@salonSetupHubNotReadyServices": {
+    "description": "Salon hub: only a service is open."
+  },
+  "salonSetupHubCtaSalon": "Перейти до салону",
+  "@salonSetupHubCtaSalon": {
+    "description": "Salon hub bottom CTA (every state)."
+  },
+  "salonSetupHubTaskScheduleTitle": "Ваш графік",
+  "@salonSetupHubTaskScheduleTitle": {
+    "description": "Salon hub task title."
+  },
+  "salonSetupHubTaskScheduleCaption": "Коли ви самі приймаєте клієнтів",
+  "@salonSetupHubTaskScheduleCaption": {
+    "description": "Salon hub task caption."
+  },
+  "salonSetupHubTaskServicesTitle": "Ваші послуги",
+  "@salonSetupHubTaskServicesTitle": {
+    "description": "Salon hub task title."
+  },
+  "salonSetupHubTaskServicesCaption": "Хоча б одна, з ціною",
+  "@salonSetupHubTaskServicesCaption": {
+    "description": "Salon hub task caption."
+  },
+  "salonSetupHubTaskPhotosTitle": "Фото",
+  "@salonSetupHubTaskPhotosTitle": {
+    "description": "Salon hub task title."
+  },
+  "salonSetupHubTaskPhotosCaption": "Логотип і обкладинка салону",
+  "@salonSetupHubTaskPhotosCaption": {
+    "description": "Salon hub task caption."
+  },
+  "salonSetupHubTaskPhotosNeedCover": "Немає обкладинки салону",
+  "@salonSetupHubTaskPhotosNeedCover": {
+    "description": "Photos caption: logo set, cover missing."
+  },
+  "salonSetupHubTaskPhotosNeedLogo": "Немає логотипа салону",
+  "@salonSetupHubTaskPhotosNeedLogo": {
+    "description": "Photos caption: cover set, logo missing."
+  },
+  "salonSetupHubSummaryPhotosWithOwner": "Фото салону й ваше фото",
+  "@salonSetupHubSummaryPhotosWithOwner": {
+    "description": "Photos done summary, owner avatar set."
+  },
+  "salonSetupHubSummaryPhotosSalonOnly": "Салон готовий, додайте своє фото",
+  "@salonSetupHubSummaryPhotosSalonOnly": {
+    "description": "Photos done summary, owner avatar missing."
+  },
+  "salonSetupHubTaskAboutTitle": "Про салон",
+  "@salonSetupHubTaskAboutTitle": {
+    "description": "Salon hub task title."
+  },
+  "salonSetupHubTaskAboutCaption": "Опис та Instagram",
+  "@salonSetupHubTaskAboutCaption": {
+    "description": "Salon hub task caption."
+  },
+  "salonSetupHubTaskTeamTitle": "Команда",
+  "@salonSetupHubTaskTeamTitle": {
+    "description": "Salon hub task title."
+  },
+  "salonSetupHubTaskTeamCaption": "Запросіть майстрів за номером",
+  "@salonSetupHubTaskTeamCaption": {
+    "description": "Salon hub task caption."
+  },
+  "salonSetupHubSummaryTeamJoined": "{n} у команді",
+  "@salonSetupHubSummaryTeamJoined": {
+    "description": "Team done summary, joined only.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "salonSetupHubSummaryTeamPending": "{n, plural, one{{n} запрошення очікує} few{{n} запрошення очікують} many{{n} запрошень очікують} other{{n} запрошення очікують}}",
+  "@salonSetupHubSummaryTeamPending": {
+    "description": "Team done summary, pending invites only.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "salonSetupHubSummaryTeamBoth": "{joined} у команді, {pending, plural, one{{pending} очікує} other{{pending} очікують}}",
+  "@salonSetupHubSummaryTeamBoth": {
+    "description": "Team done summary, joined and pending.",
+    "placeholders": {
+      "joined": {
+        "type": "int"
+      },
+      "pending": {
+        "type": "int"
+      }
+    }
+  },
+  "salonSetupHubDoneSubtitle": "Салон «{name}» створено",
+  "@salonSetupHubDoneSubtitle": {
+    "description": "Registration done screen subtitle for SALON_OWNER, names the salon.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "salonSetupHubScheduleLead": "Ваші власні години як майстра салону.",
+  "@salonSetupHubScheduleLead": {
+    "description": "One line under the top bar of the weekly editor opened from the salon hub."
   }
 }
