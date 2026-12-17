@@ -277,11 +277,15 @@ class _RowsArea extends StatelessWidget {
     final double rowH = isLargeTextScale(context)
         ? 2 * _kRowH + VelvetSpacing.xs
         : _kRowH;
+    // The error line is text: its allowance scales with the text scaler.
+    final double errorLineH = MediaQuery.textScalerOf(
+      context,
+    ).scale(_kErrorLineH);
     final double height = rows.length <= 3
         ? rows.length * rowH +
               (rows.length - 1) * _kRowGap +
-              errors * _kErrorLineH
-        : 3 * rowH + 2 * _kRowGap + _kErrorLineH + rowH / 2;
+              errors * errorLineH
+        : 3 * rowH + 2 * _kRowGap + errorLineH + rowH / 2;
     return SizedBox(
       height: height,
       child: ListView.separated(

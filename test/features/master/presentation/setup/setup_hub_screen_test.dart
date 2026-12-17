@@ -614,35 +614,20 @@ void main() {
       final Rect disc = tester
           .getRect(find.byKey(const Key('hub-ring')))
           .deflate(ring * 0.2);
-      for (final Finder t in <Finder>[
-        find.descendant(
-          of: find.byType(RingCenter),
-          matching: find.byType(Text),
-        ),
-      ]) {
-        for (final Element e in t.evaluate()) {
-          final Rect r = tester.getRect(
-            find.byElementPredicate((Element x) => x == e),
-          );
-          expect(disc.inflate(0.5).contains(r.topLeft), isTrue);
-          expect(disc.inflate(0.5).contains(r.bottomRight), isTrue);
-        }
+      final Finder centreTexts = find.descendant(
+        of: find.byType(RingCenter),
+        matching: find.byType(Text),
+      );
+      for (int i = 0; i < centreTexts.evaluate().length; i++) {
+        final Rect r = tester.getRect(centreTexts.at(i));
+        expect(disc.inflate(0.5).contains(r.topLeft), isTrue);
+        expect(disc.inflate(0.5).contains(r.bottomRight), isTrue);
       }
       final Rect title = tester.getRect(
         find.text(lookupAppLocalizations(const Locale('uk')).setupHubTitle),
       );
       final Rect later = tester.getRect(find.byKey(const Key('hub-later')));
       expect(title.right, lessThanOrEqualTo(later.left));
-      expect(
-        tester
-            .getRect(
-              find.text(
-                lookupAppLocalizations(const Locale('uk')).setupHubTitle,
-              ),
-            )
-            .overlaps(later),
-        isFalse,
-      );
     });
 
     testWidgets('a short screen falls back to the scroll view', (tester) async {

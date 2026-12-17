@@ -395,8 +395,9 @@ ImageProvider beauticaMediaProvider(String url, {String? cacheKey}) =>
 /// `ResizeImagePolicy.fit` (not `exact`) so a non-square source keeps its
 /// aspect ratio at decode time and the widget's `BoxFit.cover` upsizes from a
 /// correctly-shaped bitmap — a full-res R2 object is never decoded into a
-/// tiny disc. Both axes are bound so the decode ceiling is `w*h*4` bytes
-/// regardless of source shape.
+/// tiny disc. When `height` is null the decode is width-only and bounded by
+/// `GuardedResizeImage`'s 4096 px / 16.7 M px cap (decode_guard.dart), not by
+/// `w*h*4`.
 ImageProvider beauticaResizedProvider(
   String url,
   int width,

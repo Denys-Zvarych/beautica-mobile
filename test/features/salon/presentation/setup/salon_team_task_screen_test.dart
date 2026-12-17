@@ -347,8 +347,6 @@ void main() {
     expect(hint.didExceedMaxLines, isFalse);
   });
 
-  // KNOWN DEFECT (skip until lib fix): _kErrorLineH (18) is not text-scaled;
-  // at 1.3x the last row's error line is clipped ~8 dp by the list SizedBox.
   testWidgets('R5 + inline error at 1.3x: every row with an error line stays '
       'inside the list viewport (_kErrorLineH not clipped) and the send '
       'button is clear of it', (tester) async {
@@ -385,7 +383,7 @@ void main() {
       list.bottom,
       lessThanOrEqualTo(tester.getRect(find.byKey(_send)).top),
     );
-  }, skip: true);
+  });
 
   testWidgets('remove drops a row; removing the last one only clears it', (
     tester,
