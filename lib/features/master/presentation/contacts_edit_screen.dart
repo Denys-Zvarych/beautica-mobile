@@ -43,9 +43,11 @@ import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/shared/feedback/show_velvet_snack.dart';
 import 'package:beautica_mobile/shared/formatters/ua_phone_input_formatter.dart';
 import 'package:beautica_mobile/shared/validators/identifier_classifier.dart';
+import 'package:beautica_mobile/shared/validators/master_instagram_validator.dart';
 
 import 'master_profile_notifier.dart';
 import 'master_role_routes.dart';
+import 'widgets/master_instagram_field.dart';
 import 'widgets/section_scaffold.dart';
 
 /// Contacts edit page (phone + instagram).
@@ -104,10 +106,6 @@ class _ContactsEditScreenState extends ConsumerState<ContactsEditScreen>
 
   // Pre-built static RegExps — allocated once, never inside build or validate.
   static final RegExp _phoneAllowedChars = RegExp(r'^[+\d\s\-()]*$');
-  static final RegExp _instagramHandle = RegExp(r'^@?[A-Za-z0-9._]{1,30}$');
-  static final RegExp _instagramUrl = RegExp(
-    r'^https://(?:www\.)?instagram\.com/[A-Za-z0-9._/]{1,60}$',
-  );
 
   // Animation — pre-built in initState; zero allocations in build().
   late final AnimationController _controller;
@@ -244,12 +242,7 @@ class _ContactsEditScreenState extends ConsumerState<ContactsEditScreen>
   String? _validateInstagram(String? v) {
     final serverErr = _fieldErrors['instagram'];
     if (serverErr != null) return serverErr;
-    if (v == null || v.trim().isEmpty) return null; // optional
-    if (!_instagramHandle.hasMatch(v.trim()) &&
-        !_instagramUrl.hasMatch(v.trim())) {
-      return AppLocalizations.of(context).masterEditInstagramError;
-    }
-    return null;
+    return validateMasterInstagram(v, AppLocalizations.of(context));
   }
 
   bool _validateAndUpdateErrors() {
@@ -499,28 +492,18 @@ class _ContactsEditScreenState extends ConsumerState<ContactsEditScreen>
               const SizedBox(height: VelvetSpacing.lg),
               _reveal(
                 _anim2,
-                FormField<String>(
+                MasterInstagramField(
                   key: const Key('field-instagram'),
-                  initialValue: _instagram.text,
+                  controller: _instagram,
+                  enabled: !_saving,
+                  errorText: _errInstagram,
                   validator: (_) => _validateInstagram(_instagram.text),
-                  builder: (FormFieldState<String> field) {
-                    return VelvetField(
-                      label: l10n.instagramLabel,
-                      controller: _instagram,
-                      enabled: !_saving,
-                      optional: true,
-                      prefixText: '@',
-                      hint: l10n.masterEditInstagramHint,
-                      errorText: _errInstagram,
-                      onChanged: (v) {
-                        _clearServerError('instagram');
-                        field.didChange(v);
-                        final next = _validateInstagram(_instagram.text);
-                        if (next != _errInstagram) {
-                          setState(() => _errInstagram = next);
-                        }
-                      },
-                    );
+                  onChanged: (v) {
+                    _clearServerError('instagram');
+                    final next = _validateInstagram(_instagram.text);
+                    if (next != _errInstagram) {
+                      setState(() => _errInstagram = next);
+                    }
                   },
                 ),
               ),

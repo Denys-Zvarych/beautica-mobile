@@ -84,11 +84,13 @@ import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/role_home.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/feedback/show_velvet_snack.dart';
+import 'package:beautica_mobile/shared/validators/master_instagram_validator.dart';
 import 'package:beautica_mobile/shared/validators/name_validator.dart';
 import 'package:beautica_mobile/shared/widgets/error_state.dart';
 
 import 'master_profile_notifier.dart';
 import 'master_role_routes.dart';
+import 'widgets/master_instagram_field.dart';
 import 'widgets/master_own_avatar.dart';
 import 'setup/widgets/setup_task_intro.dart';
 import 'widgets/section_scaffold.dart';
@@ -151,6 +153,7 @@ class _PersonalInfoEditScreenState extends ConsumerState<PersonalInfoEditScreen>
   late final TextEditingController _lastName;
   late final TextEditingController _professionalTitle;
   late final TextEditingController _bio;
+  late final TextEditingController _instagram;
 
   bool _initialized = false;
 
@@ -158,6 +161,7 @@ class _PersonalInfoEditScreenState extends ConsumerState<PersonalInfoEditScreen>
   String _origLastName = '';
   String _origProfessionalTitle = '';
   String _origBio = '';
+  String _origInstagram = '';
 
   Map<String, String> _fieldErrors = const <String, String>{};
   bool _saving = false;
@@ -166,6 +170,7 @@ class _PersonalInfoEditScreenState extends ConsumerState<PersonalInfoEditScreen>
   String? _errLastName;
   String? _errProfessionalTitle;
   String? _errBio;
+  String? _errInstagram;
 
   // PERF (P2): drives the Save button's enabled state in isolation. Typing a
   // keystroke updates this notifier instead of calling setState(() {}) on the
@@ -183,6 +188,7 @@ class _PersonalInfoEditScreenState extends ConsumerState<PersonalInfoEditScreen>
   late final CurvedAnimation _anim2; // lastName
   late final CurvedAnimation _anim3; // professionalTitle
   late final CurvedAnimation _anim4; // bio
+  late final CurvedAnimation _anim5; // instagram (about section)
   late final CurvedAnimation _animFooter; // pinned Save
 
   static final Tween<Offset> _slideTween = Tween<Offset>(
@@ -215,6 +221,7 @@ class _PersonalInfoEditScreenState extends ConsumerState<PersonalInfoEditScreen>
     _anim2 = _curve(0.14, 0.56);
     _anim3 = _curve(0.22, 0.64);
     _anim4 = _curve(0.30, 0.72);
+    _anim5 = _curve(0.38, 0.80);
     _animFooter = _curve(0.60, 1.0);
     // Keep the (autoDispose) controller alive for the screen's whole life: the
     // recovery below can start an upload before the avatar Consumer has been
@@ -238,11 +245,13 @@ class _PersonalInfoEditScreenState extends ConsumerState<PersonalInfoEditScreen>
     _origLastName = master.lastName;
     _origProfessionalTitle = master.professionalTitle ?? '';
     _origBio = master.bio ?? '';
+    _origInstagram = master.instagram ?? '';
 
     _firstName = TextEditingController(text: _origFirstName);
     _lastName = TextEditingController(text: _origLastName);
     _professionalTitle = TextEditingController(text: _origProfessionalTitle);
     _bio = TextEditingController(text: _origBio);
+    _instagram = TextEditingController(text: _origInstagram);
 
     for (final c in _editableControllers) {
       c.addListener(_onFormChanged);
@@ -265,6 +274,7 @@ class _PersonalInfoEditScreenState extends ConsumerState<PersonalInfoEditScreen>
     _anim2.dispose();
     _anim3.dispose();
     _anim4.dispose();
+    _anim5.dispose();
     _animFooter.dispose();
     _controller.dispose();
     _dirty.dispose();
@@ -272,7 +282,13 @@ class _PersonalInfoEditScreenState extends ConsumerState<PersonalInfoEditScreen>
   }
 
   List<TextEditingController> get _editableControllers =>
-      <TextEditingController>[_firstName, _lastName, _professionalTitle, _bio];
+      <TextEditingController>[
+        _firstName,
+        _lastName,
+        _professionalTitle,
+        _bio,
+        _instagram,
+      ];
 
   // PERF (P2): recompute the dirty flag only — no setState, so the form subtree
   // and its animation wrappers are not rebuilt on every keystroke. The footer's
@@ -281,12 +297,22 @@ class _PersonalInfoEditScreenState extends ConsumerState<PersonalInfoEditScreen>
     _dirty.value = _isDirty;
   }
 
-  bool get _isDirty =>
+  /// The four fields `/users/me` returns (so the cached identity is stale iff
+  /// one changed). Instagram is NOT part of it.
+  bool get _identityDirty =>
       _initialized &&
       (_firstName.text.trim() != _origFirstName ||
           _lastName.text.trim() != _origLastName ||
           _professionalTitle.text.trim() != _origProfessionalTitle ||
           _bio.text.trim() != _origBio);
+
+  /// Save-enable / no-op-skip flag: the identity fields, plus Instagram on the
+  /// setup-hub «Про себе» page (the only section that edits it).
+  bool get _isDirty =>
+      _identityDirty ||
+      (_initialized &&
+          widget.section == PersonalInfoSection.about &&
+          _instagram.text.trim() != _origInstagram);
 
   Widget _reveal(CurvedAnimation anim, Widget child) {
     final Animation<Offset> slide = _slideTween.animate(anim);
@@ -357,6 +383,12 @@ class _PersonalInfoEditScreenState extends ConsumerState<PersonalInfoEditScreen>
     return null;
   }
 
+  String? _validateInstagram(String? v) {
+    final serverErr = _fieldErrors['instagram'];
+    if (serverErr != null) return serverErr;
+    return validateMasterInstagram(v, AppLocalizations.of(context));
+  }
+
   bool _validateAndUpdateErrors() {
     final ok = _formKey.currentState!.validate();
     setState(() {
@@ -366,6 +398,9 @@ class _PersonalInfoEditScreenState extends ConsumerState<PersonalInfoEditScreen>
         _professionalTitle.text,
       );
       _errBio = _validateBio(_bio.text);
+      _errInstagram = widget.section == PersonalInfoSection.about
+          ? _validateInstagram(_instagram.text)
+          : null;
     });
     return ok;
   }
@@ -378,6 +413,7 @@ class _PersonalInfoEditScreenState extends ConsumerState<PersonalInfoEditScreen>
       _errLastName = null;
       _errProfessionalTitle = null;
       _errBio = null;
+      _errInstagram = null;
     });
 
     if (!_validateAndUpdateErrors()) {
@@ -403,7 +439,7 @@ class _PersonalInfoEditScreenState extends ConsumerState<PersonalInfoEditScreen>
     // field this form edits — so the cached identity is stale iff any changed.
     // Captured before the await (the controllers can't change mid-save, but
     // the intent is "what this save changed").
-    final bool identityChanged = _isDirty;
+    final bool identityChanged = _identityDirty;
 
     try {
       // CRITICAL: merge name + professionalTitle + bio onto the cached phone +
@@ -418,7 +454,11 @@ class _PersonalInfoEditScreenState extends ConsumerState<PersonalInfoEditScreen>
               professionalTitle: _professionalTitle.text.trim(),
               bio: _bio.text.trim(),
               contactPhone: cached.phoneNumber ?? '',
-              instagram: cached.instagram ?? '',
+              // `about` edits the field (empty clears, as on Contacts); `all`
+              // preserves the cached value.
+              instagram: widget.section == PersonalInfoSection.about
+                  ? _instagram.text.trim()
+                  : cached.instagram ?? '',
               masterType: cached.type,
             ),
           );
@@ -622,6 +662,8 @@ class _PersonalInfoEditScreenState extends ConsumerState<PersonalInfoEditScreen>
               _reveal(_anim3, _titleField(l10n, optional: true)),
               const SizedBox(height: VelvetSpacing.lg),
               _reveal(_anim4, _bioField(l10n, optional: true)),
+              const SizedBox(height: VelvetSpacing.lg),
+              _reveal(_anim5, _instagramField()),
             ],
           },
         ),
@@ -717,6 +759,21 @@ class _PersonalInfoEditScreenState extends ConsumerState<PersonalInfoEditScreen>
       },
     );
   }
+
+  Widget _instagramField() => MasterInstagramField(
+    key: const Key('field-instagram'),
+    controller: _instagram,
+    enabled: !_saving,
+    errorText: _errInstagram,
+    validator: (_) => _validateInstagram(_instagram.text),
+    onChanged: (v) {
+      _clearServerError('instagram');
+      final next = _validateInstagram(_instagram.text);
+      if (next != _errInstagram) {
+        setState(() => _errInstagram = next);
+      }
+    },
+  );
 
   Widget _bioField(AppLocalizations l10n, {bool optional = false}) {
     return FormField<String>(

@@ -1172,7 +1172,7 @@ void main() {
       expect(find.byKey(const Key('btn-change-name')), findsNothing);
       expect(find.textContaining('/ 2000'), findsOneWidget);
       // i18n-finder-ok: VelvetField's own hard-coded optional tag (not an ARB string)
-      expect(find.text('необов’язково'), findsNWidgets(2));
+      expect(find.text('необов’язково'), findsNWidgets(3));
     });
 
     testWidgets('about: the bio is saved in the PATCH and pops true; EMPTY '
@@ -1208,6 +1208,171 @@ void main() {
 
       verifyNever(() => repo.updateMyProfile(any()));
       expect(popped, isTrue);
+    });
+
+    // ── Phase 667 — Instagram below the bio (MAS-51) ────────────────────────
+    testWidgets('about: field-instagram sits below field-bio and is prefilled '
+        'from the cache', (tester) async {
+      await pumpTask(tester, PersonalInfoSection.about);
+
+      final Finder ig = find.byKey(const Key('field-instagram'));
+      expect(ig, findsOneWidget);
+      expect(
+        tester.getTopLeft(ig).dy,
+        greaterThan(
+          tester.getBottomLeft(find.byKey(const Key('field-bio'))).dy,
+        ),
+      );
+      expect(
+        tester.widget<TextField>(_field('field-instagram')).controller?.text,
+        '@olena_nails',
+      );
+    });
+
+    testWidgets('all: no field-instagram; payload keeps the cached value', (
+      tester,
+    ) async {
+      MasterUpdate? captured;
+      when(() => repo.updateMyProfile(any())).thenAnswer((inv) async {
+        captured = inv.positionalArguments.first as MasterUpdate;
+      });
+      await pumpTask(tester, PersonalInfoSection.all, fromSetup: false);
+
+      expect(find.byKey(const Key('field-instagram')), findsNothing);
+      await tester.enterText(_field('field-bio'), 'Нове біо');
+      await tester.pump();
+      await tester.tap(saveButton());
+      await tester.pumpAndSettle();
+
+      expect(captured?.instagram, '@olena_nails');
+      await pumpPastVelvetSnack(tester);
+    });
+
+    testWidgets('about: a typed handle is saved (trimmed), bio as typed', (
+      tester,
+    ) async {
+      MasterUpdate? captured;
+      when(() => repo.updateMyProfile(any())).thenAnswer((inv) async {
+        captured = inv.positionalArguments.first as MasterUpdate;
+      });
+      await pumpTask(tester, PersonalInfoSection.about);
+
+      await tester.enterText(_field('field-bio'), 'Нове біо');
+      await tester.enterText(_field('field-instagram'), '  new_handle ');
+      await tester.pump();
+      await tester.tap(saveButton());
+      await tester.pumpAndSettle();
+
+      expect(captured?.instagram, 'new_handle');
+      expect(captured?.bio, 'Нове біо');
+      expect(popped, isTrue);
+      await pumpPastVelvetSnack(tester);
+    });
+
+    testWidgets('about: clearing the cached handle sends an empty instagram', (
+      tester,
+    ) async {
+      MasterUpdate? captured;
+      when(() => repo.updateMyProfile(any())).thenAnswer((inv) async {
+        captured = inv.positionalArguments.first as MasterUpdate;
+      });
+      await pumpTask(tester, PersonalInfoSection.about);
+
+      await tester.enterText(_field('field-instagram'), '');
+      await tester.pump();
+      await tester.tap(saveButton());
+      await tester.pumpAndSettle();
+
+      expect(captured, isNotNull, reason: 'an Instagram-only change saves');
+      expect(captured?.instagram, '');
+      await pumpPastVelvetSnack(tester);
+    });
+
+    testWidgets('about: an Instagram-only change PATCHes but does NOT '
+        'invalidate /users/me (R6)', (tester) async {
+      when(() => repo.updateMyProfile(any())).thenAnswer((_) async {});
+      _CountingIdentity.builds = 0;
+      final List<AsyncValue<Object?>> identityStates = <AsyncValue<Object?>>[];
+      final GoRouter router = GoRouter(
+        initialLocation: '/task',
+        routes: <RouteBase>[
+          GoRoute(
+            path: '/task',
+            builder: (_, _) => Stack(
+              children: <Widget>[
+                const PersonalInfoEditScreen(
+                  section: PersonalInfoSection.about,
+                  fromSetup: true,
+                  intro: SetupTaskIntro(title: 'intro-title', lead: 'lead'),
+                ),
+                _IdentityWatcher(states: identityStates),
+              ],
+            ),
+          ),
+          GoRoute(
+            path: RouteNames.masterProfile,
+            builder: (_, _) => const Scaffold(body: SizedBox()),
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+      await tester.pumpRoutedApp(
+        router,
+        overrides: <Object>[
+          ..._overrides(repo),
+          clientEditProfileProvider.overrideWith(_CountingIdentity.new),
+        ],
+      );
+      await tester.pumpAndSettle();
+      final int before = _CountingIdentity.builds;
+      expect(before, greaterThan(0));
+
+      await tester.enterText(_field('field-instagram'), 'other_handle');
+      await tester.pump();
+      await tester.tap(saveButton());
+      await tester.pumpAndSettle();
+
+      verify(() => repo.updateMyProfile(any())).called(1);
+      expect(_CountingIdentity.builds, before);
+      await pumpPastVelvetSnack(tester);
+    });
+
+    testWidgets('about: an invalid handle shows the error and sends no PATCH', (
+      tester,
+    ) async {
+      await pumpTask(tester, PersonalInfoSection.about);
+
+      await tester.enterText(_field('field-instagram'), 'bad handle!');
+      await tester.pump();
+      await tester.tap(saveButton());
+      await tester.pumpAndSettle();
+
+      verifyNever(() => repo.updateMyProfile(any()));
+      final AppLocalizations l10n = AppLocalizations.of(
+        tester.element(find.byKey(const Key('field-instagram'))),
+      );
+      expect(find.text(l10n.masterEditInstagramError), findsOneWidget);
+      await pumpPastVelvetSnack(tester);
+    });
+
+    testWidgets('about: a server instagram field error shows on the field', (
+      tester,
+    ) async {
+      when(() => repo.updateMyProfile(any())).thenAnswer(
+        (_) async => throw const ValidationFailure(
+          fieldErrors: <String, String>{'instagram': 'server-ig-error'},
+        ),
+      );
+      await pumpTask(tester, PersonalInfoSection.about);
+
+      await tester.enterText(_field('field-instagram'), 'fine_handle');
+      await tester.pump();
+      await tester.tap(saveButton());
+      await tester.pumpAndSettle();
+
+      expect(find.text('server-ig-error'), findsOneWidget);
+      expect(popped, isNull);
+      await pumpPastVelvetSnack(tester);
     });
   });
 
