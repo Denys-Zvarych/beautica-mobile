@@ -1,5 +1,5 @@
 // Phase 671 R1 — the REAL router sends a SALON_OWNER with no salon away from
-// EVERY `/owner/setup/*` route (hub, «Фото», «Про салон») to the salon home,
+// EVERY `/owner/setup/*` route (hub, «Фото», «Про салон», «Команда») to the salon home,
 // through the ONE `_OwnerSetupSalonGate` — never onto a master-row error.
 //
 // WHY A ROUTER-LEVEL TEST: each screen's own test pumps it under a private
@@ -20,6 +20,7 @@ import 'package:beautica_mobile/features/salon/domain/salon.dart';
 import 'package:beautica_mobile/features/salon/presentation/setup/salon_about_task_screen.dart';
 import 'package:beautica_mobile/features/salon/presentation/setup/salon_photos_task_screen.dart';
 import 'package:beautica_mobile/features/salon/presentation/setup/salon_setup_hub_screen.dart';
+import 'package:beautica_mobile/features/salon/presentation/setup/salon_team_task_screen.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/app_router.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
@@ -115,6 +116,7 @@ void main() {
     RouteNames.ownerSetup,
     RouteNames.ownerSetupPhotos,
     RouteNames.ownerSetupAbout,
+    RouteNames.ownerSetupTeam,
   ]) {
     testWidgets('an owner with no salon deep-linking to $location leaves '
         'the setup subtree (no task page mounts)', (tester) async {
@@ -126,6 +128,7 @@ void main() {
       expect(find.byType(SalonSetupHubScreen), findsNothing);
       expect(find.byType(SalonPhotosTaskScreen), findsNothing);
       expect(find.byType(SalonAboutTaskScreen), findsNothing);
+      expect(find.byType(SalonTeamTaskScreen), findsNothing);
     });
   }
 

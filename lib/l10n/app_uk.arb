@@ -8772,5 +8772,73 @@
   "salonSetupAboutInstagramError": "Невірний формат. Введіть @нікнейм або посилання https://instagram.com/…",
   "@salonSetupAboutInstagramError": {
     "description": "Salon Instagram validation error on the hub «About» page."
+  },
+  "salonSetupTeamIntroTitle": "Хто працює з вами?",
+  "@salonSetupTeamIntroTitle": {
+    "description": "Headline of the salon hub «Team» task."
+  },
+  "salonSetupTeamIntroLead": "SMS із посиланням, дійсне 48 годин.",
+  "@salonSetupTeamIntroLead": {
+    "description": "Lead under the salon «Team» headline."
+  },
+  "salonSetupTeamRowsLabel": "Кого запросити",
+  "@salonSetupTeamRowsLabel": {
+    "description": "Section label above the invite rows."
+  },
+  "salonSetupTeamAddRow": "Додати ще",
+  "@salonSetupTeamAddRow": {
+    "description": "Adds one more invite row."
+  },
+  "salonSetupTeamMaxRows": "Не більше {max} за раз",
+  "@salonSetupTeamMaxRows": {
+    "description": "Shown instead of «Add another» at the row cap.",
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "salonSetupTeamSend": "Надіслати запрошення ({n})",
+  "@salonSetupTeamSend": {
+    "description": "Footer CTA; n = filled rows.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "salonSetupTeamDone": "Готово",
+  "@salonSetupTeamDone": {
+    "description": "Footer CTA when no row is filled; returns to the hub."
+  },
+  "salonSetupTeamJoined": "Уже в команді: {n}",
+  "@salonSetupTeamJoined": {
+    "description": "Count of joined staff.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "salonSetupTeamRoleAdminShort": "Адмін",
+  "@salonSetupTeamRoleAdminShort": {
+    "description": "Short admin label of the compact role toggle."
+  },
+  "salonSetupTeamRemoveRow": "Прибрати",
+  "@salonSetupTeamRemoveRow": {
+    "description": "Tooltip of the row remove button."
+  },
+  "salonSetupTeamErrDuplicate": "Цей номер уже в списку",
+  "@salonSetupTeamErrDuplicate": {
+    "description": "Inline error: a phone repeated among rows or already invited."
+  },
+  "salonSetupTeamSent": "{n, plural, =1{SMS із запрошенням надіслано} other{Надіслано запрошень: {n}}}",
+  "@salonSetupTeamSent": {
+    "description": "Snack after a send with n successes.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
   }
 }

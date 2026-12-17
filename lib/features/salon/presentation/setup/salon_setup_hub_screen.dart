@@ -16,10 +16,9 @@
 // system back goes to the salon home, «Пізніше» while not bookable, the bottom
 // CTA «Перейти до салону» in every state. No setup card on the salon home.
 //
-// Team opens in phase 672 (same branch, never shipped half-done): its card
-// renders live state now; a tap is inert. Services (670) opens the owner's own
-// service setup in its compact layout; Photos and About (671) are the hub's own
-// pages (`/owner/setup/photos|about`).
+// Services (670) opens the owner's own service setup in its compact layout;
+// Photos, About (671) and Team (672) are the hub's own pages
+// (`/owner/setup/photos|about|team`).
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -74,9 +73,8 @@ class _SalonSetupHubScreenState extends ConsumerState<SalonSetupHubScreen> {
   /// readiness the hub derives from (D8).
   Future<void> _open(SalonHubTask task) async {
     // 670 — Послуги opens the owner's OWN service setup (`?from=setup`:
-    // compact layout, a save pops `true`). 671 — Фото and Про салон are the
-    // hub's own pages. 672 (Команда): the card renders live state now, the
-    // page lands in its own phase.
+    // compact layout, a save pops `true`). 671/672 — Фото, Про салон and
+    // Команда are the hub's own pages.
     final Future<bool?> pushed = switch (task) {
       SalonHubTask.schedule => _pushSchedule(),
       SalonHubTask.services => context.pushOnce<bool>(
@@ -86,7 +84,7 @@ class _SalonSetupHubScreenState extends ConsumerState<SalonSetupHubScreen> {
         RouteNames.ownerSetupPhotos,
       ),
       SalonHubTask.about => context.pushOnce<bool>(RouteNames.ownerSetupAbout),
-      _ => Future<bool?>.value(),
+      SalonHubTask.team => context.pushOnce<bool>(RouteNames.ownerSetupTeam),
     };
     final bool? saved = await pushed;
     if (!mounted || saved != true) return;
@@ -95,7 +93,14 @@ class _SalonSetupHubScreenState extends ConsumerState<SalonSetupHubScreen> {
     // writes the merged salon — and the own master row for the avatar), so the
     // hub re-derives on its own and keeps its previous value meanwhile; they
     // never touch the booking-readiness the invalidations below refresh.
-    if (task == SalonHubTask.photos || task == SalonHubTask.about) return;
+    // Команда: the page invalidated `salonInvitesProvider` itself after its
+    // send (the hub watches it), and a cancel there patches that provider in
+    // place — nothing for the hub to refresh.
+    if (task == SalonHubTask.photos ||
+        task == SalonHubTask.about ||
+        task == SalonHubTask.team) {
+      return;
+    }
     if (task == SalonHubTask.services) {
       // The setup screen sits in its OWN owner-target scope, so its save
       // invalidated ITS catalogue instance, not the hub's. Refreshing the

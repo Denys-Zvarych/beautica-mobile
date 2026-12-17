@@ -703,6 +703,10 @@ abstract final class RouteNames {
   /// one `PATCH /salons/{id}`); a successful save pops `true`.
   static const String ownerSetupAbout = '$ownerSetup/about';
 
+  /// Phase 672 — the salon hub's «Команда» task (several invites in one go,
+  /// SAL-59); closing / «Готово» pops `true`.
+  static const String ownerSetupTeam = '$ownerSetup/team';
+
   /// [ownerSetup] opened from the registration «Готово» screen (AUTH-95).
   static const String ownerSetupFromRegistration =
       '$ownerSetup?$setupEntryParam=$setupEntryRegistration';

@@ -8522,5 +8522,73 @@
   "salonSetupAboutInstagramError": "Invalid format. Enter an @handle or a https://instagram.com/… link",
   "@salonSetupAboutInstagramError": {
     "description": "Salon Instagram validation error on the hub «About» page."
+  },
+  "salonSetupTeamIntroTitle": "Who works with you?",
+  "@salonSetupTeamIntroTitle": {
+    "description": "Headline of the salon hub «Team» task."
+  },
+  "salonSetupTeamIntroLead": "An SMS with a link, valid for 48 hours.",
+  "@salonSetupTeamIntroLead": {
+    "description": "Lead under the salon «Team» headline."
+  },
+  "salonSetupTeamRowsLabel": "Who to invite",
+  "@salonSetupTeamRowsLabel": {
+    "description": "Section label above the invite rows."
+  },
+  "salonSetupTeamAddRow": "Add another",
+  "@salonSetupTeamAddRow": {
+    "description": "Adds one more invite row."
+  },
+  "salonSetupTeamMaxRows": "No more than {max} at a time",
+  "@salonSetupTeamMaxRows": {
+    "description": "Shown instead of «Add another» at the row cap.",
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "salonSetupTeamSend": "Send invitations ({n})",
+  "@salonSetupTeamSend": {
+    "description": "Footer CTA; n = filled rows.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "salonSetupTeamDone": "Done",
+  "@salonSetupTeamDone": {
+    "description": "Footer CTA when no row is filled; returns to the hub."
+  },
+  "salonSetupTeamJoined": "Already on the team: {n}",
+  "@salonSetupTeamJoined": {
+    "description": "Count of joined staff.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "salonSetupTeamRoleAdminShort": "Admin",
+  "@salonSetupTeamRoleAdminShort": {
+    "description": "Short admin label of the compact role toggle."
+  },
+  "salonSetupTeamRemoveRow": "Remove",
+  "@salonSetupTeamRemoveRow": {
+    "description": "Tooltip of the row remove button."
+  },
+  "salonSetupTeamErrDuplicate": "This number is already in the list",
+  "@salonSetupTeamErrDuplicate": {
+    "description": "Inline error: a phone repeated among rows or already invited."
+  },
+  "salonSetupTeamSent": "{n, plural, =1{Invitation SMS sent} other{Invitations sent: {n}}}",
+  "@salonSetupTeamSent": {
+    "description": "Snack after a send with n successes.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
   }
 }

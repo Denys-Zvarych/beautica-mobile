@@ -3286,6 +3286,26 @@ final class FakeBackend {
     _wireInviteStaff();
   }
 
+  /// Phase 672 — opt-in PER-PHONE failure for `POST .../invite`: a request
+  /// whose body `phone` equals [phone] (wire form, `+380…`) answers
+  /// [statusCode] (+ optional `data.code` [errorCode]) while every other phone
+  /// keeps the route's normal answer, so the «Команда» multi-row send can be
+  /// driven through a PARTIAL failure (row 2 rejected, rows 1 and 3 sent).
+  /// Registered AFTER the default route for both invite roles —
+  /// `http_mock_adapter` resolves the LAST matching entry. Empty by default,
+  /// so every other flow is unchanged.
+  void forceInviteStaffFailureForPhone(
+    String phone,
+    int statusCode, {
+    String? errorCode,
+  }) {
+    _inviteStaffFailureByPhone[phone] = (statusCode, errorCode);
+    _wireInviteStaff();
+  }
+
+  final Map<String, (int, String?)> _inviteStaffFailureByPhone =
+      <String, (int, String?)>{};
+
   // ─── Staff-invitation HISTORY ────────────────────────────────────────────
   //
   // The salon's OUTBOUND invitation rows, served by
@@ -8952,49 +8972,75 @@ final class FakeBackend {
   /// `expiresAt`, both nullable.
   void _wireInviteStaff() {
     final int? failStatus = _inviteStaffFailureStatusCode;
-    _adapter.onRoute(
-      '/api/v1/salons/salon-xyz/invite',
-      (server) => server.replyCallback(failStatus ?? 200, (req) {
-        inviteStaffCalls++;
-        final body = _decodeBody(req.data);
-        lastInviteStaffBody = body;
-        if (failStatus != null) {
-          final String? errorCode = _inviteStaffFailureErrorCode;
-          return <String, dynamic>{
-            'success': false,
-            'data': errorCode == null
-                ? null
-                : <String, dynamic>{'code': errorCode},
-            'message': 'Failed to invite staff',
-          };
+    // Phase 672 — the salon a registration creates ([ownerSalonAliasId]) is
+    // the same salon under a second id.
+    for (final String salonId in <String>['salon-xyz', ?ownerSalonAliasId]) {
+      _adapter.onRoute(
+        '/api/v1/salons/$salonId/invite',
+        (server) => server.replyCallback(failStatus ?? 200, (req) {
+          inviteStaffCalls++;
+          final body = _decodeBody(req.data);
+          lastInviteStaffBody = body;
+          if (failStatus != null) {
+            final String? errorCode = _inviteStaffFailureErrorCode;
+            return <String, dynamic>{
+              'success': false,
+              'data': errorCode == null
+                  ? null
+                  : <String, dynamic>{'code': errorCode},
+              'message': 'Failed to invite staff',
+            };
+          }
+          // Phase 21.11 — a real POST does not just answer 200, it CREATES an
+          // `InviteToken` row that the history GET then returns. The fake
+          // mints one here for the same reason the DELETE handler below really
+          // revokes one: without it, "the invite you just sent appears
+          // in the list" would be indistinguishable from the bug where the
+          // list is never invalidated, and the fixture would silently defang
+          // the assertion.
+          // Prepended, not appended: the history endpoint serves newest first,
+          // and a freshly minted invitation is the newest row there is.
+          pendingInvites.insert(0, <String, dynamic>{
+            'inviteId': 'invite-minted-${++_mintedInviteSeq}',
+            'recipientPhone': body['phone'],
+            'role': body['role'],
+            'status': 'PENDING',
+            'createdAt': kFixedNow.toUtc().toIso8601String(),
+            'expiresAt': kFixedNow
+                .toUtc()
+                .add(const Duration(hours: 48))
+                .toIso8601String(),
+          });
+          return _ok(<String, dynamic>{
+            'invitedPhone': body['phone'],
+            'expiresAt': null,
+          });
+        }),
+        request: const Request(method: RequestMethods.post, data: Matchers.any),
+      );
+      // Phase 672 — per-phone failures, registered LAST so they win (see
+      // [forceInviteStaffFailureForPhone]); one entry per invite role.
+      _inviteStaffFailureByPhone.forEach((String phone, (int, String?) f) {
+        for (final String role in <String>['SALON_MASTER', 'SALON_ADMIN']) {
+          _adapter.onRoute(
+            '/api/v1/salons/$salonId/invite',
+            (server) => server.replyCallback(f.$1, (req) {
+              inviteStaffCalls++;
+              lastInviteStaffBody = _decodeBody(req.data);
+              return <String, dynamic>{
+                'success': false,
+                'data': f.$2 == null ? null : <String, dynamic>{'code': f.$2},
+                'message': 'Failed to invite staff',
+              };
+            }),
+            request: Request(
+              method: RequestMethods.post,
+              data: <String, dynamic>{'phone': phone, 'role': role},
+            ),
+          );
         }
-        // Phase 21.11 — a real POST does not just answer 200, it CREATES an
-        // `InviteToken` row that the history GET then returns. The fake
-        // mints one here for the same reason the DELETE handler below really
-        // revokes one: without it, "the invite you just sent appears
-        // in the list" would be indistinguishable from the bug where the
-        // list is never invalidated, and the fixture would silently defang
-        // the assertion.
-        // Prepended, not appended: the history endpoint serves newest first,
-        // and a freshly minted invitation is the newest row there is.
-        pendingInvites.insert(0, <String, dynamic>{
-          'inviteId': 'invite-minted-${++_mintedInviteSeq}',
-          'recipientPhone': body['phone'],
-          'role': body['role'],
-          'status': 'PENDING',
-          'createdAt': kFixedNow.toUtc().toIso8601String(),
-          'expiresAt': kFixedNow
-              .toUtc()
-              .add(const Duration(hours: 48))
-              .toIso8601String(),
-        });
-        return _ok(<String, dynamic>{
-          'invitedPhone': body['phone'],
-          'expiresAt': null,
-        });
-      }),
-      request: const Request(method: RequestMethods.post, data: Matchers.any),
-    );
+      });
+    }
   }
 
   /// (Re-)registers `GET /api/v1/salons/salon-xyz/invites`.
@@ -9009,26 +9055,28 @@ final class FakeBackend {
   /// history envelope carries the truncation flag alongside the rows.
   void _wirePendingInvites() {
     final int? failStatus = _pendingInvitesFailureStatusCode;
-    _adapter.onRoute(
-      '/api/v1/salons/salon-xyz/invites',
-      (server) => server.replyCallback(failStatus ?? 200, (req) {
-        listSalonInvitesCalls++;
-        if (failStatus != null) {
-          return <String, dynamic>{
-            'success': false,
-            'data': null,
-            'message': 'Failed to list salon invites',
-          };
-        }
-        return _ok(<String, dynamic>{
-          'invites': List<Map<String, dynamic>>.from(
-            pendingInvites.map(Map<String, dynamic>.from),
-          ),
-          'truncated': salonInvitesTruncated,
-        });
-      }),
-      request: const Request(method: RequestMethods.get),
-    );
+    for (final String salonId in <String>['salon-xyz', ?ownerSalonAliasId]) {
+      _adapter.onRoute(
+        '/api/v1/salons/$salonId/invites',
+        (server) => server.replyCallback(failStatus ?? 200, (req) {
+          listSalonInvitesCalls++;
+          if (failStatus != null) {
+            return <String, dynamic>{
+              'success': false,
+              'data': null,
+              'message': 'Failed to list salon invites',
+            };
+          }
+          return _ok(<String, dynamic>{
+            'invites': List<Map<String, dynamic>>.from(
+              pendingInvites.map(Map<String, dynamic>.from),
+            ),
+            'truncated': salonInvitesTruncated,
+          });
+        }),
+        request: const Request(method: RequestMethods.get),
+      );
+    }
   }
 
   /// (Re-)registers `DELETE /api/v1/salons/salon-xyz/invites/{inviteId}` —

@@ -21,6 +21,14 @@
 //      → back → «2 з 5», the card shows the description.
 //   6. (671) «Про салон» with ONLY an Instagram: the PATCH carries it, but the
 //      card stays open (done = a non-empty description).
+//   7. (672) «Команда»: two rows (Майстер + Адмін) → one invite request each →
+//      both under «Очікують підтвердження» → «Готово» → back on the hub, the
+//      card done ("2 invitations pending"), ring 1 з 5.
+//   8. (672) Partial failure: row 2 of 3 answers 409 PHONE_ALREADY_REGISTERED
+//      (the fake fails that phone only, `forceInviteStaffFailureForPhone`) →
+//      rows 1 and 3 are sent and sit under «Очікують підтвердження», the
+//      failed row stays with its inline error. The rate-limit branch is
+//      covered at the notifier + widget tier.
 //
 // Headless: `flutter test integration_test/salon_setup_hub_flow_test.dart
 // -d flutter-tester`.
@@ -37,8 +45,10 @@ import 'package:beautica_mobile/core/media/media_config.dart';
 import 'package:beautica_mobile/core/media/pick/image_pick_gateway.dart';
 import 'package:beautica_mobile/core/media/pick/media_pick_service.dart';
 import 'package:beautica_mobile/core/share/clipboard_service.dart';
+import 'package:beautica_mobile/core/widgets/neumorphic.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/features/salon/presentation/salon_shell_screen.dart';
+import 'package:beautica_mobile/features/salon/presentation/widgets/salon_invite_row.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:flutter/material.dart';
@@ -710,6 +720,168 @@ void main() {
         await _backOnHub(tester, router);
         expect(_ringCount(tester, 0), findsOneWidget);
         expect(find.text(l10n.salonSetupHubTaskAboutCaption), findsOneWidget);
+      });
+    },
+    timeout: const Timeout(Duration(seconds: 180)),
+  );
+
+  testWidgets(
+    '(672) «Команда»: two rows (Майстер + Адмін) → one send each → both under '
+    '«Очікують підтвердження» → back → the hub card is done',
+    (tester) async {
+      await mockNetworkImagesFor(() async {
+        final (FakeBackend fb, GoRouter router) = await _hubWithFixturePicker(
+          tester,
+        );
+        final AppLocalizations l10n = _l10n(tester);
+        expect(find.text(l10n.salonSetupHubTaskTeamCaption), findsOneWidget);
+
+        await _openTask(tester, 'team');
+        await tester.pumpUntilFound(find.byKey(const Key('team-send')));
+        AppHarness.expectLocation(router, RouteNames.ownerSetupTeam);
+        expect(find.byKey(const Key('team-invites-empty')), findsOneWidget);
+
+        // Row 1 stays «Майстер» (preselected); row 2 is switched to «Адмін».
+        await tester.enterText(
+          find.byKey(const Key('team-row-0-phone')),
+          '671234501',
+        );
+        await tester.pump();
+        await AppHarness.tapVisible(
+          tester,
+          find.byKey(const Key('invite-add-row')),
+        );
+        await tester.pumpUntilFound(find.byKey(const Key('team-row-1-phone')));
+        await tester.enterText(
+          find.byKey(const Key('team-row-1-phone')),
+          '501234502',
+        );
+        await tester.pump();
+        await AppHarness.tapVisible(
+          tester,
+          find.byKey(const Key('team-row-1-role-admin')),
+        );
+        expect(
+          tester
+              .widget<NeumorphicButton>(find.byKey(const Key('team-send')))
+              .label,
+          l10n.salonSetupTeamSend(2),
+        );
+
+        await AppHarness.tapVisible(tester, find.byKey(const Key('team-send')));
+        await AppHarness.pumpUntilCondition(
+          tester,
+          () => fb.inviteStaffCalls == 2,
+          description: 'both invite requests to reach the fake backend',
+        );
+        expect(fb.lastInviteStaffBody?['phone'], '+380501234502');
+        expect(fb.lastInviteStaffBody?['role'], 'SALON_ADMIN');
+
+        // Both sent: the rows are gone, the invites sit in the strip, and the
+        // footer reads «Готово».
+        await tester.pumpUntilFound(find.byKey(const Key('invite-strip')));
+        await AppHarness.settle(tester);
+        expect(find.byKey(const Key('team-invites-empty')), findsNothing);
+        expect(find.byType(SalonInviteRow), findsWidgets);
+        expect(
+          tester
+              .widget<NeumorphicButton>(find.byKey(const Key('team-send')))
+              .label,
+          l10n.salonSetupTeamDone,
+        );
+
+        await AppHarness.tapVisible(tester, find.byKey(const Key('team-send')));
+        await _backOnHub(tester, router);
+        await tester.pumpUntilFound(
+          find.descendant(
+            of: find.byKey(const Key('hub-task-team')),
+            matching: find.text(l10n.salonSetupHubSummaryTeamPending(2)),
+          ),
+        );
+        expect(find.text(l10n.salonSetupHubTaskTeamCaption), findsNothing);
+        expect(_ringCount(tester, 1), findsOneWidget);
+      });
+    },
+    timeout: const Timeout(Duration(seconds: 180)),
+  );
+
+  testWidgets(
+    '(672) «Команда»: row 2 is rejected as already registered → rows 1 and 3 '
+    'are pending, row 2 keeps its error, the hub card is still done',
+    (tester) async {
+      await mockNetworkImagesFor(() async {
+        final (FakeBackend fb, GoRouter router) = await _hubWithFixturePicker(
+          tester,
+        );
+        final AppLocalizations l10n = _l10n(tester);
+        fb.forceInviteStaffFailureForPhone(
+          '+380501234502',
+          409,
+          errorCode: 'PHONE_ALREADY_REGISTERED',
+        );
+
+        await _openTask(tester, 'team');
+        await tester.pumpUntilFound(find.byKey(const Key('team-send')));
+
+        const List<String> phones = <String>[
+          '671234501',
+          '501234502',
+          '631234503',
+        ];
+        for (int i = 0; i < phones.length; i++) {
+          if (i > 0) {
+            await AppHarness.tapVisible(
+              tester,
+              find.byKey(const Key('invite-add-row')),
+            );
+            await tester.pumpUntilFound(find.byKey(Key('team-row-$i-phone')));
+          }
+          await tester.enterText(
+            find.byKey(Key('team-row-$i-phone')),
+            phones[i],
+          );
+          await tester.pump();
+        }
+        expect(
+          tester
+              .widget<NeumorphicButton>(find.byKey(const Key('team-send')))
+              .label,
+          l10n.salonSetupTeamSend(3),
+        );
+
+        await AppHarness.tapVisible(tester, find.byKey(const Key('team-send')));
+        await AppHarness.pumpUntilCondition(
+          tester,
+          () => fb.inviteStaffCalls == 3,
+          description: 'all three invite requests to reach the fake backend',
+        );
+        expect(fb.lastInviteStaffBody?['phone'], '+380631234503');
+
+        // Rows 1 and 3 went out; the rejected row 2 is the only draft left and
+        // keeps its server error.
+        await tester.pumpUntilFound(find.byKey(const Key('team-row-0-error')));
+        await AppHarness.settle(tester);
+        expect(find.byKey(const Key('team-row-1-phone')), findsNothing);
+        expect(find.byType(SalonInviteRow), findsNWidgets(2));
+        expect(
+          tester
+              .widget<NeumorphicButton>(find.byKey(const Key('team-send')))
+              .label,
+          l10n.salonSetupTeamSend(1),
+        );
+
+        await AppHarness.tapVisible(
+          tester,
+          find.byKey(const Key('btn-back-salon-team-task')),
+        );
+        await _backOnHub(tester, router);
+        await tester.pumpUntilFound(
+          find.descendant(
+            of: find.byKey(const Key('hub-task-team')),
+            matching: find.text(l10n.salonSetupHubSummaryTeamPending(2)),
+          ),
+        );
+        expect(_ringCount(tester, 1), findsOneWidget);
       });
     },
     timeout: const Timeout(Duration(seconds: 180)),

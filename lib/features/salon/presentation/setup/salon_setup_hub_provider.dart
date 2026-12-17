@@ -175,12 +175,7 @@ Future<SalonSetupHubState?> salonSetupHub(Ref ref, String userId) async {
   final Salon fresh = profile?.$1 ?? salon;
   final int staffCount = profile == null
       ? 0
-      : profile.$2
-            .where(
-              (SalonStaffMember m) =>
-                  m.userId != userId && m.masterType != MasterType.salonOwner,
-            )
-            .length;
+      : joinedStaffCount(profile.$2, userId);
 
   return SalonSetupHubState.derive(
     scheduleDone: !hints.schedule,
@@ -195,6 +190,16 @@ Future<SalonSetupHubState?> salonSetupHub(Ref ref, String userId) async {
     services: summarizeServices(catalog),
   );
 }
+
+/// Colleagues who joined the salon: the roster minus the owner's own row
+/// (phase 672 — the hub's «Команда» card and the task page's «Уже в команді»
+/// line count the same people).
+int joinedStaffCount(List<SalonStaffMember> staff, String ownerUserId) => staff
+    .where(
+      (SalonStaffMember m) =>
+          m.userId != ownerUserId && m.masterType != MasterType.salonOwner,
+    )
+    .length;
 
 bool _has(String? url) => url != null && url.trim().isNotEmpty;
 

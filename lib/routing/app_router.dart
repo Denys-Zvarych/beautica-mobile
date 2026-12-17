@@ -160,6 +160,7 @@ import '../features/salon/domain/primary_salon.dart';
 import '../features/salon/presentation/setup/salon_about_task_screen.dart';
 import '../features/salon/presentation/setup/salon_photos_task_screen.dart';
 import '../features/salon/presentation/setup/salon_setup_hub_screen.dart';
+import '../features/salon/presentation/setup/salon_team_task_screen.dart';
 import '../shared/widgets/salon_bottom_nav.dart' show kSalonTeamNavTab;
 import '../features/salon/presentation/salon_staff_profile_screen.dart';
 import '../features/shell/presentation/client_shell.dart';
@@ -2387,6 +2388,14 @@ GoRouter appRouter(Ref ref) {
           ),
         ),
       ),
+      // Phase 672 — the salon hub's «Команда» task (SAL-59). Same SHARED
+      // no-salon gate as the pages above (outermost); the salon is the owner's
+      // primary one. No master row is needed, so no `_OwnMasterRowGate`.
+      GoRoute(
+        path: RouteNames.ownerSetupTeam,
+        builder: (context, state) =>
+            const _OwnerSetupSalonGate(child: _OwnerSetupTeamRoute()),
+      ),
       // Phase 666 — the hub's one «Фото» task (avatar + portfolio). A literal
       // path (no dynamic `/master/setup/:x` sibling exists); the `/master/`
       // prefix fence admits INDEPENDENT_MASTER only.
@@ -4266,6 +4275,39 @@ class _OwnerSetupSalonGate extends ConsumerWidget {
       return const Scaffold(backgroundColor: BrandColors.base);
     }
     return child;
+  }
+}
+
+/// Phase 672 — resolves the owner's primary salon id for «Команда». Mounted
+/// inside [_OwnerSetupSalonGate], which has already sent a settled owner with
+/// no salon to the salon home, so the no-salon branch here only covers the one
+/// frame before that redirect lands.
+class _OwnerSetupTeamRoute extends ConsumerWidget {
+  const _OwnerSetupTeamRoute();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final AsyncValue<List<Salon>> salons = ref.watch(mySalonsProvider);
+    final Salon? salon = primarySalonOf(salons.value ?? const <Salon>[]);
+    if (salon != null) return SalonTeamTaskScreen(salonId: salon.id);
+    if (salons.hasError && !salons.isLoading) {
+      final Object error = salons.error ?? const UnknownFailure();
+      return Scaffold(
+        backgroundColor: BrandColors.base,
+        body: ErrorState(
+          key: const Key('salon-team-error'),
+          failure: error is Failure ? error : UnknownFailure(cause: error),
+          onRetry: () => ref.invalidate(mySalonsProvider),
+        ),
+      );
+    }
+    return const Scaffold(
+      backgroundColor: BrandColors.base,
+      body: Center(
+        key: Key('salon-team-loading'),
+        child: CircularProgressIndicator(color: BrandColors.accent),
+      ),
+    );
   }
 }
 

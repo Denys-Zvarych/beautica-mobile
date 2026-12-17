@@ -135,6 +135,7 @@ void main() {
         stub(RouteNames.ownerMasterServiceSetup),
         stub(RouteNames.ownerSetupPhotos),
         stub(RouteNames.ownerSetupAbout),
+        stub(RouteNames.ownerSetupTeam),
       ],
     );
     addTearDown(router.dispose);
@@ -618,12 +619,24 @@ void main() {
       expect(_CountingHints.builds, hintBuilds);
     });
 
-    testWidgets('«Команда» stays inert until phase 672', (tester) async {
+    testWidgets('«Команда» opens its own page (672); a `true` pop keeps the '
+        'previous hub up with no loading flash', (tester) async {
+      world = SalonHubWorld(pendingInvites: 1);
       await pump(tester);
       await tester.tap(find.byKey(Key('hub-task-${SalonHubTask.team.name}')));
       await tester.pumpAndSettle();
-      expect(visited, isEmpty);
+      expect(visited, <String>[RouteNames.ownerSetupTeam]);
+      expect(find.byType(SalonSetupHubScreen), findsNothing);
+
+      await tester.tap(find.byKey(const Key('stub-save')));
+      await tester.pump();
       expect(find.byType(SalonSetupHubScreen), findsOneWidget);
+      expect(find.byKey(const Key('salon-hub-loading')), findsNothing);
+      await tester.pumpAndSettle();
+      expect(
+        find.text(l10nOf(tester).salonSetupHubSummaryTeamPending(1)),
+        findsOneWidget,
+      );
     });
 
     testWidgets('bookable: the compact copy writes the SALON share link', (
