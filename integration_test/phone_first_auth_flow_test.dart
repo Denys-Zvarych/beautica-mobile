@@ -371,6 +371,14 @@ void main() {
       () => AppHarness.location(router) == RouteNames.done,
       description: 'owner register + POST /salons → /done',
     );
+    // SAL-58: /done watches mySalonsProvider for the subtitle — let the
+    // GET /salons/mine round trip finish so no Dio timer is left pending.
+    await AppHarness.pumpUntilFound(
+      tester,
+      find.byKey(const Key('done-subtitle')),
+    );
+    await AppHarness.settle(tester);
+    expect(fb.getMySalonsCalls, greaterThanOrEqualTo(1));
     _expectPhoneFirstRegisterBody(fb, role: 'SALON_OWNER');
     expect(fb.lastRegisterBody?['businessName'], 'Салон Марти');
     expect(fb.createSalonCalls, 1);

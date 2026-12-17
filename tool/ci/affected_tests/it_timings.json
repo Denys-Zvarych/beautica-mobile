@@ -148,6 +148,7 @@
     "integration_test/salon_pending_invites_flow_test.dart": 46,
     "integration_test/salon_service_favourite_flow_test.dart": 14,
     "integration_test/salon_service_filter_flow_test.dart": 12,
+    "integration_test/salon_setup_hub_flow_test.dart": 60,
     "integration_test/salon_shell_landing_flow_test.dart": 17,
     "integration_test/salon_shell_tab_sync_flow_test.dart": 26,
     "integration_test/salon_staff_client_review_flow_test.dart": 35,
