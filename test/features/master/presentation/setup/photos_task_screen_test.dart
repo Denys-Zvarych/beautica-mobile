@@ -31,10 +31,13 @@ import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
 import 'package:beautica_mobile/features/master/domain/master.dart';
 import 'package:beautica_mobile/features/master/presentation/master_profile_notifier.dart';
 import 'package:beautica_mobile/features/master/presentation/setup/photos_task_screen.dart';
+import 'package:beautica_mobile/features/master/presentation/widgets/own_portfolio_rail.dart';
+import 'package:beautica_mobile/core/widgets/neumorphic.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/feedback/velvet_snack.dart';
 import 'package:beautica_mobile/shared/widgets/portfolio_photo_viewer.dart';
+import 'package:beautica_mobile/shared/widgets/portfolio_rail.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -244,6 +247,11 @@ void main() {
               ),
             ),
           ),
+        ),
+        GoRoute(
+          path: '/profile-rail',
+          builder: (_, _) =>
+              const Scaffold(body: OwnPortfolioRail(masterId: _kMasterId)),
         ),
         GoRoute(
           path: RouteNames.masterSetupPhotos,
@@ -467,5 +475,53 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(popResult, isTrue);
+  });
+
+  testWidgets('tiles look like the profile portfolio: the rail radius and '
+      'the rail gap, no square corners', (tester) async {
+    _stored = <PortfolioPhoto>[_photo(1), _photo(2)];
+    await pump(tester);
+
+    final SliverGridDelegateWithFixedCrossAxisCount grid =
+        tester.widget<GridView>(find.byType(GridView)).gridDelegate
+            as SliverGridDelegateWithFixedCrossAxisCount;
+    expect(grid.mainAxisSpacing, PortfolioRail.gap);
+    expect(grid.crossAxisSpacing, PortfolioRail.gap);
+    final Finder firstTileClip = find
+        .descendant(
+          of: find.byType(PortfolioTile).first,
+          matching: find.byType(ClipRRect),
+        )
+        .first;
+    final BorderRadius setupRadius = tester
+        .widget<ClipRRect>(firstTileClip)
+        .borderRadius
+        .resolve(TextDirection.ltr);
+    final NeumorphicInset setupWell = tester.widget<NeumorphicInset>(
+      find.descendant(
+        of: find.byKey(_addTile),
+        matching: find.byType(NeumorphicInset),
+      ),
+    );
+
+    // The profile's own rail, pumped with the same fakes, is the reference.
+    router.go('/profile-rail');
+    await tester.pumpAndSettle();
+    expect(find.byType(OwnPortfolioRail), findsOneWidget);
+    final BorderRadius profileRadius = tester
+        .widget<ClipRRect>(firstTileClip)
+        .borderRadius
+        .resolve(TextDirection.ltr);
+    final NeumorphicInset profileWell = tester.widget<NeumorphicInset>(
+      find.descendant(
+        of: find.byType(PortfolioAddTile),
+        matching: find.byType(NeumorphicInset),
+      ),
+    );
+
+    expect(profileRadius, isNot(BorderRadius.zero));
+    expect(setupRadius, profileRadius);
+    expect(setupWell.radius, profileWell.radius);
+    expect(setupWell.radius, isNot(0));
   });
 }

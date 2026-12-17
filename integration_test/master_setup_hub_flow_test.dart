@@ -39,8 +39,11 @@ import 'package:beautica_mobile/core/media/upload/upload_failure.dart'
     show kPortfolioMaxPhotos;
 import 'package:beautica_mobile/core/share/clipboard_service.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
+import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
+import 'package:beautica_mobile/core/widgets/neumorphic.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/shared/feedback/photo_upload_pill.dart';
+import 'package:beautica_mobile/shared/widgets/portfolio_rail.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -851,6 +854,31 @@ void main() {
         tester,
         () => pendingTiles.evaluate().isEmpty,
         description: 'the three pending tiles to settle into saved photos',
+      );
+      // Setup photos look exactly like the profile portfolio: the rail's
+      // rounded tile + well (never square), settled end state only.
+      final ClipRRect tileClip = tester.widget<ClipRRect>(
+        find
+            .descendant(
+              of: find.byType(PortfolioTile).first,
+              matching: find.byType(ClipRRect),
+            )
+            .first,
+      );
+      expect(
+        tileClip.borderRadius,
+        BorderRadius.circular(VelvetRadii.snackIcon),
+      );
+      expect(
+        tester
+            .widget<NeumorphicInset>(
+              find.descendant(
+                of: find.byKey(const Key('portfolio-add-tile')),
+                matching: find.byType(NeumorphicInset),
+              ),
+            )
+            .radius,
+        VelvetRadii.snackIcon,
       );
       await AppHarness.tapVisible(tester, find.byKey(const Key('photos-done')));
       final AppLocalizations l10n = _l10n(tester);

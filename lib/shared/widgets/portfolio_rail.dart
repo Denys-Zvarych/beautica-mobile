@@ -497,8 +497,8 @@ class PortfolioAddTile extends StatefulWidget {
   final bool showCaption;
 
   /// Corner radius of the well, in dp. `null` (default) → the rail's 12 dp
-  /// ([VelvetRadii.snackIcon]); the setup-task grid passes `0` (the grid
-  /// clips the outer corners).
+  /// ([VelvetRadii.snackIcon]); the override is optional, no caller
+  /// passes `0` today.
   final double? radius;
 
   /// Opens the image-source sheet. Never called while [busy].
@@ -672,7 +672,8 @@ class PortfolioTile extends StatefulWidget {
   final int index;
 
   /// Corner radius of the tile clip, in dp. `null` (default) → the rail's
-  /// 12 dp ([VelvetRadii.snackIcon]); the setup-task grid passes `0`.
+  /// 12 dp ([VelvetRadii.snackIcon]); the override is optional, no caller passes `0`
+  /// today.
   final double? radius;
 
   /// Phase 591 — non-null → the photo is a `Hero` with this tag (the viewer's
