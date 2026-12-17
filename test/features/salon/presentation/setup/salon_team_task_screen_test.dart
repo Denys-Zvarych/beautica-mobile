@@ -347,6 +347,46 @@ void main() {
     expect(hint.didExceedMaxLines, isFalse);
   });
 
+  // KNOWN DEFECT (skip until lib fix): _kErrorLineH (18) is not text-scaled;
+  // at 1.3x the last row's error line is clipped ~8 dp by the list SizedBox.
+  testWidgets('R5 + inline error at 1.3x: every row with an error line stays '
+      'inside the list viewport (_kErrorLineH not clipped) and the send '
+      'button is clear of it', (tester) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await pump(tester);
+    await addRows(tester, 2);
+    // The LAST row carries an error: it is the one a missing allowance clips.
+    await type(tester, 0, _typed[0]);
+    await type(tester, 1, '222222222');
+    await type(tester, 2, '333333333');
+    await tapSend(tester);
+
+    expect(tester.takeException(), isNull);
+    final Finder err0 = find.byKey(const Key('team-row-1-error'));
+    final Finder err1 = find.byKey(const Key('team-row-2-error'));
+    expect(err0, findsOneWidget);
+    expect(err1, findsOneWidget);
+
+    final Rect list = tester.getRect(find.byKey(const Key('invite-rows')));
+    final Rect row2 = tester.getRect(find.byKey(_phone(2)));
+    expect(row2.bottom, lessThanOrEqualTo(list.bottom));
+    for (final Finder f in <Finder>[err0, err1]) {
+      final Rect e = tester.getRect(f);
+      expect(e.bottom, lessThanOrEqualTo(list.bottom + 0.01));
+      expect(e.top, greaterThanOrEqualTo(list.top));
+    }
+    // An error line never paints over the next row's phone well.
+    final Rect e0 = tester.getRect(err0);
+    final Rect row2b = tester.getRect(find.byKey(_phone(2)));
+    expect(e0.overlaps(row2b), isFalse);
+    expect(tester.getRect(err1).overlaps(row2), isFalse);
+    expect(
+      list.bottom,
+      lessThanOrEqualTo(tester.getRect(find.byKey(_send)).top),
+    );
+  }, skip: true);
+
   testWidgets('remove drops a row; removing the last one only clears it', (
     tester,
   ) async {
