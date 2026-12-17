@@ -687,6 +687,30 @@ abstract final class RouteNames {
   /// own-profile identity card.
   static const String ownerEditPersonal = '/owner/edit/personal';
 
+  /// Phase 669 — the SALON_OWNER setup hub «Налаштування салону» (SAL-57).
+  /// A literal `/owner/*` path (no dynamic `/owner/:x` sibling exists to shadow
+  /// it; sub-routes `/owner/setup/photos|about|team` follow in 671-672),
+  /// fenced to SALON_OWNER in `auth_redirect.dart`. Opened once, from the
+  /// registration «Готово» screen ([ownerSetupFromRegistration]).
+  static const String ownerSetup = '/owner/setup';
+
+  /// Phase 671 — the salon hub's «Фото» task (salon cover / logo / gallery +
+  /// the owner's own avatar / works). Literal, under the [ownerSetup]
+  /// SALON_OWNER fence; saves on pick, back / «Зберегти» pop `true`.
+  static const String ownerSetupPhotos = '$ownerSetup/photos';
+
+  /// Phase 671 — the salon hub's «Про салон» task (description + Instagram,
+  /// one `PATCH /salons/{id}`); a successful save pops `true`.
+  static const String ownerSetupAbout = '$ownerSetup/about';
+
+  /// Phase 672 — the salon hub's «Команда» task (several invites in one go,
+  /// SAL-59); closing / «Готово» pops `true`.
+  static const String ownerSetupTeam = '$ownerSetup/team';
+
+  /// [ownerSetup] opened from the registration «Готово» screen (AUTH-95).
+  static const String ownerSetupFromRegistration =
+      '$ownerSetup?$setupEntryParam=$setupEntryRegistration';
+
   /// Phase 379 (24.1b) — the SALON_OWNER's «master mode» «Профіль» tab: the
   /// owner's own profile ([OwnerOwnProfileScreen], reused verbatim) mounted
   /// with the INDEPENDENT_MASTER bottom nav («Профіль» active) and a

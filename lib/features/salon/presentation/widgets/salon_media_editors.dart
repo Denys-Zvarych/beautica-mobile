@@ -51,6 +51,7 @@ MediaEditActions salonImageEditActions({
   required String salonId,
   required SalonImageSlot slot,
   required Size decodeSize,
+  bool decodeByWidthOnly = false,
 }) {
   final provider = salonImageUploadControllerProvider(salonId, slot);
   return MediaEditActions(
@@ -68,6 +69,7 @@ MediaEditActions salonImageEditActions({
         url,
         decodeSize.width,
         decodeSize.height,
+        decodeByWidthOnly: decodeByWidthOnly,
       );
     },
     updatedMessage: switch (slot) {
@@ -250,11 +252,21 @@ class SalonCoverEditor extends ConsumerStatefulWidget {
     required this.height,
     required this.topInset,
     required this.imageUrl,
+    this.decodeWidth,
+    this.decodeByWidthOnly = false,
   });
 
   final String salonId;
   final double height;
   final double topInset;
+
+  /// ADDITIVE (L3) — the width the cover is RENDERED at, for the cache warm-up
+  /// (`null` = the screen width, as before) …
+  final double? decodeWidth;
+
+  /// … and whether the decode is bounded by width only (see
+  /// [RemoteImage.decodeByWidthOnly]). Default `false` = as before.
+  final bool decodeByWidthOnly;
 
   /// The current cover (`Salon.coverImageUrl`), patched in place on upload.
   final String? imageUrl;
@@ -276,7 +288,11 @@ class _SalonCoverEditorState extends ConsumerState<SalonCoverEditor> {
       host: this,
       salonId: widget.salonId,
       slot: SalonImageSlot.cover,
-      decodeSize: Size(MediaQuery.sizeOf(context).width, widget.height),
+      decodeSize: Size(
+        widget.decodeWidth ?? MediaQuery.sizeOf(context).width,
+        widget.height,
+      ),
+      decodeByWidthOnly: widget.decodeByWidthOnly,
     );
     final _UploadVisuals v = _visualsFor(
       upload,
@@ -291,6 +307,7 @@ class _SalonCoverEditorState extends ConsumerState<SalonCoverEditor> {
       imageUrl: widget.imageUrl,
       previewFile: v.preview,
       overlay: v.overlay,
+      decodeByWidthOnly: widget.decodeByWidthOnly,
     );
     // 2026-11-21 — the cover itself opens the same viewer every profile photo
     // opens («Змінити фото» → the sheet); no cover → the sheet directly. Only
@@ -335,11 +352,17 @@ class SalonCoverEditButton extends ConsumerStatefulWidget {
     required this.salonId,
     required this.coverHeight,
     required this.imageUrl,
+    this.decodeWidth,
+    this.decodeByWidthOnly = false,
   });
 
   final String salonId;
   final double coverHeight;
   final String? imageUrl;
+
+  /// ADDITIVE (L3) — see [SalonCoverEditor.decodeWidth] / `decodeByWidthOnly`.
+  final double? decodeWidth;
+  final bool decodeByWidthOnly;
 
   @override
   ConsumerState<SalonCoverEditButton> createState() =>
@@ -358,7 +381,11 @@ class _SalonCoverEditButtonState extends ConsumerState<SalonCoverEditButton> {
         host: this,
         salonId: widget.salonId,
         slot: SalonImageSlot.cover,
-        decodeSize: Size(MediaQuery.sizeOf(context).width, widget.coverHeight),
+        decodeSize: Size(
+          widget.decodeWidth ?? MediaQuery.sizeOf(context).width,
+          widget.coverHeight,
+        ),
+        decodeByWidthOnly: widget.decodeByWidthOnly,
       ).tap(widget.imageUrl),
     );
   }

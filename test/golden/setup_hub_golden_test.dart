@@ -21,7 +21,8 @@ import 'package:beautica_mobile/features/booking_links/data/booking_links_reposi
 import 'package:beautica_mobile/features/booking_links/domain/booking_link.dart';
 import 'package:beautica_mobile/features/master/domain/setup_hub.dart';
 import 'package:beautica_mobile/features/master/presentation/setup/setup_hub_screen.dart';
-import 'package:beautica_mobile/features/master/presentation/setup/widgets/setup_ring.dart';
+import 'package:beautica_mobile/features/master/presentation/setup/master_hub_task_views.dart';
+import 'package:beautica_mobile/shared/widgets/setup_hub/setup_ring.dart';
 import 'package:flutter/material.dart' hide BoxConstraints, Size;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
@@ -96,9 +97,15 @@ Widget _ringCell(SetupHubState state, {required double size}) => SizedBox(
   height: size + 24,
   child: Center(
     child: SetupRing(
-      state: state,
+      segments: masterRingSegments(state),
+      bookable: state.bookable,
       size: size,
-      center: RingCenter(state: state, large: size >= 120),
+      center: RingCenter(
+        done: state.doneCount,
+        total: HubTask.values.length,
+        bookable: state.bookable,
+        large: size >= 120,
+      ),
     ),
   ),
 );

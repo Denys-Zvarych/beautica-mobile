@@ -8176,6 +8176,14 @@
       }
     }
   },
+  "setupHubSummaryServicesPrice": "{count, plural, one{{count} service} other{{count} services}}, {price}",
+  "@setupHubSummaryServicesPrice": {
+    "description": "Hub services card summary for ONE priced service: the count and that service's server-formatted price (never a «from» floor).",
+    "placeholders": {
+      "count": {"type": "int"},
+      "price": {"type": "String"}
+    }
+  },
   "setupHubScheduleSummary": "{days} {hours}",
   "@setupHubScheduleSummary": {
     "description": "Schedule done summary, e.g. «Пн–Пт 9:00–18:00».",
@@ -8243,6 +8251,33 @@
   "setupHubServicesIntroLead": "Start with 1–3 services. You can add the rest any time in «Services».",
   "@setupHubServicesIntroLead": {
     "description": "Lead under the service-setup headline when opened from the hub."
+  },
+  "salonSetupServicesIntroTitle": "What do you do yourself?",
+  "@salonSetupServicesIntroTitle": {
+    "description": "Headline of the service-setup screen when the salon owner's hub opens it (the owner's OWN services)."
+  },
+  "salonSetupServicesIntroLead": "Start with 1–3 services that you perform.",
+  "@salonSetupServicesIntroLead": {
+    "description": "Lead under the salon-hub service-setup headline."
+  },
+  "serviceSetupCompactSummary": "{minutes} min, {price}",
+  "@serviceSetupCompactSummary": {
+    "description": "Second line of a compact service-setup row once duration and price are set. {price} is an already formatted amount with the currency sign.",
+    "placeholders": {
+      "minutes": {"type": "int"},
+      "price": {"type": "String"}
+    }
+  },
+  "serviceSetupCompactAlsoChosen": "Also chosen: {names}",
+  "@serviceSetupCompactAlsoChosen": {
+    "description": "Line under the compact service rows naming services chosen in other categories.",
+    "placeholders": {
+      "names": {"type": "String"}
+    }
+  },
+  "serviceSetupCompactSheetDone": "Done",
+  "@serviceSetupCompactSheetDone": {
+    "description": "Button closing the compact service-setup duration and price sheet."
   },
   "setupHubAboutIntroTitle": "Tell us about yourself",
   "@setupHubAboutIntroTitle": {
@@ -8317,6 +8352,241 @@
         "type": "int"
       },
       "max": {
+        "type": "int"
+      }
+    }
+  },
+  "salonSetupHubTitle": "Salon setup",
+  "@salonSetupHubTitle": {
+    "description": "Title of the SALON_OWNER setup hub."
+  },
+  "salonSetupHubNotReadyBoth": "Set up your schedule and add at least one service, and clients will be able to book.",
+  "@salonSetupHubNotReadyBoth": {
+    "description": "Salon hub: nothing required is done yet."
+  },
+  "salonSetupHubNotReadySchedule": "Only your schedule is left, and clients will be able to book.",
+  "@salonSetupHubNotReadySchedule": {
+    "description": "Salon hub: only the schedule is open."
+  },
+  "salonSetupHubNotReadyServices": "Only a service is left, and clients will be able to book.",
+  "@salonSetupHubNotReadyServices": {
+    "description": "Salon hub: only a service is open."
+  },
+  "salonSetupHubCtaSalon": "Go to the salon",
+  "@salonSetupHubCtaSalon": {
+    "description": "Salon hub bottom CTA (every state)."
+  },
+  "salonSetupHubTaskScheduleTitle": "Your schedule",
+  "@salonSetupHubTaskScheduleTitle": {
+    "description": "Salon hub task title."
+  },
+  "salonSetupHubTaskScheduleCaption": "When you see clients yourself",
+  "@salonSetupHubTaskScheduleCaption": {
+    "description": "Salon hub task caption."
+  },
+  "salonSetupHubTaskServicesTitle": "Your services",
+  "@salonSetupHubTaskServicesTitle": {
+    "description": "Salon hub task title."
+  },
+  "salonSetupHubTaskServicesCaption": "At least one, with a price",
+  "@salonSetupHubTaskServicesCaption": {
+    "description": "Salon hub task caption."
+  },
+  "salonSetupHubTaskPhotosTitle": "Photos",
+  "@salonSetupHubTaskPhotosTitle": {
+    "description": "Salon hub task title."
+  },
+  "salonSetupHubTaskPhotosCaption": "Salon logo and cover",
+  "@salonSetupHubTaskPhotosCaption": {
+    "description": "Salon hub task caption."
+  },
+  "salonSetupHubTaskPhotosNeedCover": "The salon has no cover",
+  "@salonSetupHubTaskPhotosNeedCover": {
+    "description": "Photos caption: logo set, cover missing."
+  },
+  "salonSetupHubTaskPhotosNeedLogo": "The salon has no logo",
+  "@salonSetupHubTaskPhotosNeedLogo": {
+    "description": "Photos caption: cover set, logo missing."
+  },
+  "salonSetupHubSummaryPhotosWithOwner": "Salon photos and your photo",
+  "@salonSetupHubSummaryPhotosWithOwner": {
+    "description": "Photos done summary, owner avatar set."
+  },
+  "salonSetupHubSummaryPhotosSalonOnly": "The salon is ready, add your own photo",
+  "@salonSetupHubSummaryPhotosSalonOnly": {
+    "description": "Photos done summary, owner avatar missing."
+  },
+  "salonSetupHubTaskAboutTitle": "About the salon",
+  "@salonSetupHubTaskAboutTitle": {
+    "description": "Salon hub task title."
+  },
+  "salonSetupHubTaskAboutCaption": "Description and Instagram",
+  "@salonSetupHubTaskAboutCaption": {
+    "description": "Salon hub task caption."
+  },
+  "salonSetupHubTaskTeamTitle": "Team",
+  "@salonSetupHubTaskTeamTitle": {
+    "description": "Salon hub task title."
+  },
+  "salonSetupHubTaskTeamCaption": "Invite masters by phone number",
+  "@salonSetupHubTaskTeamCaption": {
+    "description": "Salon hub task caption."
+  },
+  "salonSetupHubSummaryTeamJoined": "{n} on the team",
+  "@salonSetupHubSummaryTeamJoined": {
+    "description": "Team done summary, joined only.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "salonSetupHubSummaryTeamPending": "{n, plural, one{{n} invitation pending} other{{n} invitations pending}}",
+  "@salonSetupHubSummaryTeamPending": {
+    "description": "Team done summary, pending invites only.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "salonSetupHubSummaryTeamBoth": "{joined} on the team, {pending} pending",
+  "@salonSetupHubSummaryTeamBoth": {
+    "description": "Team done summary, joined and pending.",
+    "placeholders": {
+      "joined": {
+        "type": "int"
+      },
+      "pending": {
+        "type": "int"
+      }
+    }
+  },
+  "salonSetupHubDoneSubtitle": "Salon \"{name}\" created",
+  "@salonSetupHubDoneSubtitle": {
+    "description": "Registration done screen subtitle for SALON_OWNER, names the salon.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "salonSetupHubScheduleLead": "Your own hours as a master of the salon.",
+  "@salonSetupHubScheduleLead": {
+    "description": "One line under the top bar of the weekly editor opened from the salon hub."
+  },
+  "salonSetupPhotosIntroTitle": "Salon photos and yours",
+  "@salonSetupPhotosIntroTitle": {
+    "description": "Headline of the salon hub «Photos» task."
+  },
+  "salonSetupPhotosIntroLead": "Only the logo and the cover are required.",
+  "@salonSetupPhotosIntroLead": {
+    "description": "Lead under the salon «Photos» headline."
+  },
+  "salonSetupPhotosSalonTitle": "Salon photos",
+  "@salonSetupPhotosSalonTitle": {
+    "description": "Heading of the salon section on the salon hub «Photos» page."
+  },
+  "salonSetupPhotosSalonWhere": "Shown on the salon page and in search",
+  "@salonSetupPhotosSalonWhere": {
+    "description": "Where the salon photos are seen."
+  },
+  "salonSetupPhotosGalleryTitle": "Salon gallery",
+  "@salonSetupPhotosGalleryTitle": {
+    "description": "Heading of the salon gallery strip."
+  },
+  "salonSetupPhotosMasterTitle": "Your photos as a master",
+  "@salonSetupPhotosMasterTitle": {
+    "description": "Heading of the owner-as-master section."
+  },
+  "salonSetupPhotosMasterWhere": "Shown on your master profile",
+  "@salonSetupPhotosMasterWhere": {
+    "description": "Where the owner's own master photos are seen."
+  },
+  "salonSetupPhotosWorksTitle": "Your photo and works",
+  "@salonSetupPhotosWorksTitle": {
+    "description": "Heading of the owner's avatar + works strip."
+  },
+  "salonSetupAboutIntroTitle": "Tell us about the salon",
+  "@salonSetupAboutIntroTitle": {
+    "description": "Headline of the salon hub «About» task."
+  },
+  "salonSetupAboutIntroLead": "What makes you special: the atmosphere, the services, who you work for.",
+  "@salonSetupAboutIntroLead": {
+    "description": "Lead under the salon «About» headline."
+  },
+  "salonSetupAboutDescriptionHint": "E.g. “A nail and brow studio near Khreshchatyk metro”",
+  "@salonSetupAboutDescriptionHint": {
+    "description": "Hint of the salon description field on the hub «About» page."
+  },
+  "salonSetupAboutInstagramError": "Invalid format. Enter an @handle or a https://instagram.com/… link",
+  "@salonSetupAboutInstagramError": {
+    "description": "Salon Instagram validation error on the hub «About» page."
+  },
+  "salonSetupTeamIntroTitle": "Who works with you?",
+  "@salonSetupTeamIntroTitle": {
+    "description": "Headline of the salon hub «Team» task."
+  },
+  "salonSetupTeamIntroLead": "An SMS with a link, valid for 48 hours.",
+  "@salonSetupTeamIntroLead": {
+    "description": "Lead under the salon «Team» headline."
+  },
+  "salonSetupTeamRowsLabel": "Who to invite",
+  "@salonSetupTeamRowsLabel": {
+    "description": "Section label above the invite rows."
+  },
+  "salonSetupTeamAddRow": "Add another",
+  "@salonSetupTeamAddRow": {
+    "description": "Adds one more invite row."
+  },
+  "salonSetupTeamMaxRows": "No more than {max} at a time",
+  "@salonSetupTeamMaxRows": {
+    "description": "Shown instead of «Add another» at the row cap.",
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "salonSetupTeamSend": "Send invitations ({n})",
+  "@salonSetupTeamSend": {
+    "description": "Footer CTA; n = filled rows.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "salonSetupTeamDone": "Done",
+  "@salonSetupTeamDone": {
+    "description": "Footer CTA when no row is filled; returns to the hub."
+  },
+  "salonSetupTeamJoined": "Already on the team: {n}",
+  "@salonSetupTeamJoined": {
+    "description": "Count of joined staff.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "salonSetupTeamRoleAdminShort": "Admin",
+  "@salonSetupTeamRoleAdminShort": {
+    "description": "Short admin label of the compact role toggle."
+  },
+  "salonSetupTeamRemoveRow": "Remove",
+  "@salonSetupTeamRemoveRow": {
+    "description": "Tooltip of the row remove button."
+  },
+  "salonSetupTeamErrDuplicate": "This number is already in the list",
+  "@salonSetupTeamErrDuplicate": {
+    "description": "Inline error: a phone repeated among rows or already invited."
+  },
+  "salonSetupTeamSent": "{n, plural, =1{Invitation SMS sent} other{Invitations sent: {n}}}",
+  "@salonSetupTeamSent": {
+    "description": "Snack after a send with n successes.",
+    "placeholders": {
+      "n": {
         "type": "int"
       }
     }

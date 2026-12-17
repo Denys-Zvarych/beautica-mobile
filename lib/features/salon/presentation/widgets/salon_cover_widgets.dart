@@ -328,7 +328,12 @@ class SalonCover extends StatelessWidget {
     ],
     this.previewFile,
     this.overlay,
+    this.decodeByWidthOnly = false,
   });
+
+  /// ADDITIVE (L3) — decode by width only; see [RemoteImage.decodeByWidthOnly].
+  /// `false` (salon home, every existing caller) decodes exactly as before.
+  final bool decodeByWidthOnly;
 
   final double height;
 
@@ -389,6 +394,7 @@ class SalonCover extends StatelessWidget {
       // Full-bleed: square corners.
       borderRadius: BorderRadius.zero,
       excludeFromSemantics: true,
+      decodeByWidthOnly: decodeByWidthOnly,
       fallback: fallback,
     );
   }

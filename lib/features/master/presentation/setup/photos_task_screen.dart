@@ -47,7 +47,7 @@ import '../master_profile_notifier.dart';
 import '../widgets/master_own_avatar.dart';
 import '../widgets/own_portfolio_rail.dart';
 import '../widgets/section_scaffold.dart';
-import 'widgets/setup_task_intro.dart';
+import 'package:beautica_mobile/shared/widgets/setup_hub/setup_task_intro.dart';
 
 /// Columns of the task grid (design `crossAxisCount: 3`).
 const int _kColumns = 3;

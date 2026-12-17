@@ -136,6 +136,18 @@ class FakeSalonRepository implements SalonRepository {
   Failure? deleteError;
   Failure? createError;
   Failure? inviteError;
+
+  /// Phase 672 — per-phone failure for [inviteStaff] (checked BEFORE
+  /// [inviteError]); null for a phone that succeeds. Additive: null by default.
+  Failure? Function(String phone)? inviteErrorFor;
+
+  /// Phase 672 — awaited inside [inviteStaff] after the request is recorded,
+  /// so a test can hold call 1 open and prove call 2 has not started.
+  Future<void> Function(String phone)? inviteGateFor;
+
+  /// Phase 672 — when true a SUCCESSFUL [inviteStaff] also prepends a pending
+  /// row to [salonInvites] (what the backend's history would now return).
+  bool mintInviteOnSuccess = false;
   Failure? listSalonInvitesError;
   Failure? cancelInviteError;
 
@@ -216,7 +228,25 @@ class FakeSalonRepository implements SalonRepository {
     required UserRole role,
   }) async {
     inviteRequests.add((salonId: salonId, phone: phone, role: role));
+    await inviteGateFor?.call(phone);
+    final Failure? perPhone = inviteErrorFor?.call(phone);
+    if (perPhone != null) throw perPhone;
     if (inviteError != null) throw inviteError!;
+    if (mintInviteOnSuccess) {
+      salonInvites.insert(
+        0,
+        SalonInvite(
+          inviteId: 'minted-${salonInvites.length}',
+          recipientPhone: phone,
+          role: role == UserRole.salonAdmin
+              ? SalonStaffRole.admin
+              : SalonStaffRole.master,
+          status: InviteStatus.pending,
+          createdAt: DateTime.utc(2026, 12, 17),
+          expiresAt: DateTime.utc(2026, 12, 19),
+        ),
+      );
+    }
   }
 
   @override

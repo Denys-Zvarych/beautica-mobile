@@ -39,6 +39,11 @@
 // `roleHomePath` call site `done_screen.dart` owns, without re-driving steps
 // this phase does not touch.
 //
+// AUTH-95 / SAL-58 UPDATE: after registration the `done_to_app` CTA no longer
+// lands on the shell directly — a SALON_OWNER goes to the setup hub
+// (`/owner/setup?entry=registration`) first; Test 2 pins that hop and then
+// the hub's `salon-hub-to-salon` CTA reaching the shell.
+//
 // All taps are key-based — no raw Ukrainian find.text() tap drivers.
 
 import 'dart:convert';
@@ -133,10 +138,22 @@ void main() {
   );
 
   testWidgets(
-    'post-registration: tapping the Done screen CTA as a SALON_OWNER lands '
-    'on the Salon Shell (via the /salons/home resolver)',
+    'post-registration (AUTH-95 / SAL-58): tapping the Done screen CTA as a '
+    'SALON_OWNER lands on the setup hub, then the hub CTA reaches the Salon '
+    'Shell',
     (tester) async {
-      final fb = FakeBackend()..currentRole = UserRole.salonOwner;
+      // The setup hub resolves the owner's own master row (phase 669), so the
+      // fake wires it onto the primary salon.
+      final fb =
+          FakeBackend(
+              masterRowId: 'owner-master-1',
+              masterSalonId: _primarySalonId,
+              ownerSalonAliasId: _primarySalonId,
+              wireOwnRowServices: true,
+              wireOwnRowSchedule: true,
+            )
+            ..currentRole = UserRole.salonOwner
+            ..hasMasterProfile = true;
       final GoRouter router = await AppHarness.boot(tester, fb);
 
       // Reach the identical "authenticated SALON_OWNER" precondition a
@@ -150,6 +167,17 @@ void main() {
       AppHarness.expectLocation(router, RouteNames.done);
 
       await tester.tap(find.byKey(const ValueKey<String>('done_to_app')));
+      await AppHarness.pumpUntilFound(
+        tester,
+        find.byKey(const Key('salon-hub-ring')),
+      );
+      await AppHarness.settle(tester);
+      AppHarness.expectLocation(router, RouteNames.ownerSetupFromRegistration);
+
+      await AppHarness.tapVisible(
+        tester,
+        find.byKey(const Key('salon-hub-to-salon')),
+      );
       await tester.pumpAndSettle();
 
       final String landed = AppHarness.location(router);
@@ -157,8 +185,7 @@ void main() {
         landed,
         equals(RouteNames.salonShell(_primarySalonId)),
         reason:
-            'the done_to_app CTA (done_screen.dart) must route a SALON_OWNER '
-            'through roleHomePath to RouteNames.salonHome, which forwards to '
+            'the setup hub CTA (salon-hub-to-salon) must reach '
             '${RouteNames.salonShell(_primarySalonId)} — got $landed',
       );
       expect(

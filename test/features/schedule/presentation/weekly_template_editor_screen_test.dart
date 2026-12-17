@@ -461,6 +461,8 @@ Future<ProviderContainer> _pump(
   // [fromSetup] is the editor's additive `?from=setup` flag.
   List<Object?>? popResults,
   bool fromSetup = false,
+  // Phase 669 — the editor's additive one-line `lead` (null = unchanged).
+  String? lead,
 }) async {
   final ProviderContainer container = ProviderContainer(
     retry: beauticaProviderRetry,
@@ -511,6 +513,7 @@ Future<ProviderContainer> _pump(
             WeeklyTemplateEditorScreen(
               clock: () => asClockInstant(_clock),
               fromSetup: fromSetup,
+              lead: lead,
             ),
       ),
       GoRoute(
@@ -1954,6 +1957,73 @@ void main() {
       expect(find.byKey(const Key('hub-stub-open')), findsOneWidget);
       expect(find.byKey(const Key('schedule-stub')), findsNothing);
     });
+
+    testWidgets('phase 669: `lead: null` renders no lead line (unchanged)', (
+      tester,
+    ) async {
+      final ProviderContainer c = await _pump(
+        tester,
+        overrides: _overridesFor(
+          _RecordingWeekly(<WeeklySchedule>[_template(id: 'sched-1')]),
+        ),
+      );
+      addTearDown(c.dispose);
+      expect(find.byKey(const Key('schedule-owner-lead')), findsNothing);
+    });
+
+    testWidgets('phase 669: `lead` set renders the one line under the top '
+        'bar and the editor body still shows', (tester) async {
+      final ProviderContainer c = await _pump(
+        tester,
+        overrides: _overridesFor(
+          _RecordingWeekly(<WeeklySchedule>[_template(id: 'sched-1')]),
+        ),
+        lead: lookupAppLocalizations(
+          const Locale('uk'),
+        ).salonSetupHubScheduleLead,
+      );
+      addTearDown(c.dispose);
+      final Finder lead = find.byKey(const Key('schedule-owner-lead'));
+      expect(lead, findsOneWidget);
+      expect(
+        tester.widget<Text>(lead).data,
+        lookupAppLocalizations(const Locale('uk')).salonSetupHubScheduleLead,
+      );
+      expect(find.byKey(const Key('btn-save-weekly-template')), findsOneWidget);
+      // Under the top bar, above the editor body.
+      expect(
+        tester.getTopLeft(lead).dy,
+        greaterThan(tester.getBottomLeft(find.byType(VelvetTopBar)).dy - 1),
+      );
+    });
+
+    testWidgets(
+      'phase 669: the salon-manage route WITHOUT from=setup passes '
+      'neither `lead` nor `fromSetup` — no lead line, a save pops NO `true`',
+      (tester) async {
+        final List<Object?> results = <Object?>[];
+        final _RecordingWeekly weekly = _RecordingWeekly(<WeeklySchedule>[
+          _template(id: 'sched-1'),
+        ]);
+        // Exactly what `app_router.dart` hands the editor off `from=setup`:
+        // `fromSetup: false, lead: null`.
+        final ProviderContainer c = await _pump(
+          tester,
+          overrides: _overridesFor(weekly),
+          popResults: results,
+        );
+        addTearDown(c.dispose);
+        expect(find.byKey(const Key('schedule-owner-lead')), findsNothing);
+
+        await tester.tap(find.byKey(const Key('weekly-toggle-1')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('btn-save-weekly-template')));
+        await tester.pumpAndSettle();
+
+        expect(weekly.saveCalled, isTrue);
+        expect(results, <Object?>[null], reason: 'a plain pop, never `true`');
+      },
+    );
 
     testWidgets('phase 663: pushed WITHOUT from=setup, today\'s pop is '
         'unchanged (no result)', (tester) async {

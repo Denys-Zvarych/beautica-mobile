@@ -29,9 +29,23 @@ PortfolioOwner ownPortfolioOwner(String masterId) =>
     PortfolioOwner.masterSelf(masterId);
 
 class OwnPortfolioRail extends ConsumerStatefulWidget {
-  const OwnPortfolioRail({super.key, required this.masterId, this.resultHost});
+  const OwnPortfolioRail({
+    super.key,
+    required this.masterId,
+    this.resultHost,
+    this.tileExtent,
+    this.showAddCaption = true,
+  });
 
   final String masterId;
+
+  /// ADDITIVE (phase 671) — strip mode: see [PortfolioRail.tileExtent]. `null`
+  /// (every existing caller) renders the rail exactly as before.
+  final double? tileExtent;
+
+  /// ADDITIVE (R6) — `false` = icon-only add tile (see
+  /// [PortfolioRail.showAddCaption]). Default `true` = as before.
+  final bool showAddCaption;
 
   /// The screen-level state the result snacks go through, so they outlive
   /// this rail (a tab switch mid-upload). Receives the rail's context.
@@ -108,6 +122,8 @@ class _OwnPortfolioRailState extends ConsumerState<OwnPortfolioRail> {
       onDiscardPending: actions.discard,
       showCount: true,
       busy: _picking,
+      tileExtent: widget.tileExtent,
+      showAddCaption: widget.showAddCaption,
       // Phase 407 (D3/D5) — the viewer gets the list this rail SHOWS.
       onPhotoTap: (int i) => showPortfolioPhotoViewer(
         context,

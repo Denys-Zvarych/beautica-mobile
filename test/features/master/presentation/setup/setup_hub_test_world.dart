@@ -221,6 +221,7 @@ List<Object> hubWorldOverrides(HubWorld Function(String userId) worldOf) =>
             name: 'Манікюр',
             durationMinutes: 60,
             priceMin: w.servicePrice,
+            priceDisplay: '${w.servicePrice.round()} ₴',
           ),
         ];
       }),

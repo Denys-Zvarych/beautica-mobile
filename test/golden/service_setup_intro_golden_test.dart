@@ -7,7 +7,7 @@
 // Fixtures + fakes come from the screen test harness; text is obscured in CI
 // golden mode, so this pins the intro block's position/size under the bar.
 
-import 'package:beautica_mobile/features/master/presentation/setup/widgets/setup_task_intro.dart';
+import 'package:beautica_mobile/shared/widgets/setup_hub/setup_task_intro.dart';
 import 'package:beautica_mobile/features/services/domain/service_category_option.dart';
 import 'package:beautica_mobile/features/services/presentation/service_setup_screen.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';

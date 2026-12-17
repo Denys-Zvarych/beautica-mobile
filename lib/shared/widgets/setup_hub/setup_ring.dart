@@ -1,13 +1,13 @@
-// Phase 663 (D9) — the setup hub's progress ring. Ported literally from
+// Phase 663 (D9) — the setup hub's progress ring, promoted to `shared/` in
+// phase 668 so the master and salon hubs share one copy. Ported literally from
 // `docs/signup-designs/MasterOnboarding/lib/widgets/setup_hub_widgets.dart`
-// (`SetupRing` + `RingCenter`), fed by the derived [SetupHubState] instead of
-// the preview's draft, with production tokens and ARB copy.
+// (`SetupRing` + `RingCenter`), fed by role-neutral [SetupRingSegment]s.
 //
 // A raised disc → recessed groove ([NeumorphicInset]) → raised centre disc.
-// Four arc segments (one per [HubTask]) live in the groove, clockwise from
-// 12 o'clock: the two required ones heavier with a mocha gradient, the two
-// optional ones thinner and flat camel. A segment fills 0 / 0.5 / 1 (phase 666:
-// «Фото» is half full with one of its two parts done). Each segment fills with its own
+// One arc segment per task lives in the groove, clockwise from 12 o'clock:
+// required ones heavier with a mocha gradient, optional ones thinner and flat
+// camel. A segment fills 0 / 0.5 / 1 (phase 666: «Фото» is half full with one
+// of its two parts done). Each segment fills with its own
 // implicit tween (620 + i × 110 ms, easeOutCubic), so returning from a task
 // animates exactly the segment that changed. No animation when the platform
 // asks for reduced motion.
@@ -22,21 +22,28 @@ import 'package:beautica_mobile/core/theme/velvet_text.dart';
 import 'package:beautica_mobile/core/widgets/neumorphic.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 
-import '../../../domain/setup_hub.dart';
+import 'setup_hub_view.dart';
 
 class SetupRing extends StatelessWidget {
   const SetupRing({
     super.key,
-    required this.state,
+    required this.segments,
     required this.size,
     this.center,
+    this.bookable = false,
   });
 
-  final SetupHubState state;
+  final List<SetupRingSegment> segments;
   final double size;
   final Widget? center;
 
+  /// Selects the «ready» announcement instead of the progress one.
+  final bool bookable;
+
   static const double _gapDeg = 9;
+
+  /// Sweep of one arc for [count] segments, in degrees (gap excluded).
+  static double sweepDegFor(int count) => (360 - _gapDeg * count) / count;
 
   @override
   Widget build(BuildContext context) {
@@ -46,17 +53,16 @@ class SetupRing extends StatelessWidget {
     final double groove = size * 0.13;
     final double grooveDiameter = size - rim * 2;
     final double innerDiameter = grooveDiameter - groove * 2;
-    const List<HubTask> tasks = HubTask.values;
-    final double seg = (360 - _gapDeg * tasks.length) / tasks.length;
-    final int done = state.doneCount;
+    final double seg = sweepDegFor(segments.length);
+    final int done = segments.where((SetupRingSegment s) => s.fill >= 1).length;
 
     return Semantics(
       // One announcement for the whole ring — the centre's «N з 4 виконано»
       // would only repeat it.
       excludeSemantics: true,
-      label: state.bookable
-          ? l10n.setupHubRingSemanticsReady(done, tasks.length)
-          : l10n.setupHubRingSemantics(done, tasks.length),
+      label: bookable
+          ? l10n.setupHubRingSemanticsReady(done, segments.length)
+          : l10n.setupHubRingSemantics(done, segments.length),
       child: SizedBox(
         width: size,
         height: size,
@@ -97,9 +103,9 @@ class SetupRing extends StatelessWidget {
               child: Stack(
                 alignment: Alignment.center,
                 children: <Widget>[
-                  for (int i = 0; i < tasks.length; i++)
+                  for (int i = 0; i < segments.length; i++)
                     TweenAnimationBuilder<double>(
-                      tween: Tween<double>(begin: 0, end: state.fill(tasks[i])),
+                      tween: Tween<double>(begin: 0, end: segments[i].fill),
                       duration: reduceMotion
                           ? Duration.zero
                           : Duration(milliseconds: 620 + i * 110),
@@ -111,10 +117,10 @@ class SetupRing extends StatelessWidget {
                               startDeg: -90 + _gapDeg / 2 + i * (seg + _gapDeg),
                               sweepDeg: seg,
                               fill: t,
-                              required: tasks[i].isRequired,
+                              required: segments[i].required,
                               radius: (grooveDiameter - groove) / 2,
                               stroke:
-                                  groove * (tasks[i].isRequired ? 0.56 : 0.38),
+                                  groove * (segments[i].required ? 0.56 : 0.38),
                             ),
                           ),
                     ),
@@ -215,9 +221,17 @@ class _SegmentPainter extends CustomPainter {
 
 /// Ring centre: «2 з 4» while setting up, a mocha check disc once bookable.
 class RingCenter extends StatelessWidget {
-  const RingCenter({super.key, required this.state, this.large = true});
+  const RingCenter({
+    super.key,
+    required this.done,
+    required this.total,
+    required this.bookable,
+    this.large = true,
+  });
 
-  final SetupHubState state;
+  final int done;
+  final int total;
+  final bool bookable;
   final bool large;
 
   @override
@@ -234,7 +248,7 @@ class RingCenter extends StatelessWidget {
         // dim-decorative: ring-centre swap fade; 1 at rest
         child: FadeTransition(opacity: a, child: c),
       ),
-      child: state.bookable
+      child: bookable
           ? Container(
               key: const ValueKey<String>('ready'),
               // 52 (preview) so the disc fits the 96 dp ring's centre.
@@ -259,23 +273,33 @@ class RingCenter extends StatelessWidget {
               ),
             )
           : large
-          ? Column(
+          // R4: at large text the count + caption scale DOWN to the ring's
+          // inner disc (never clip); at 1.0 the content already fits, so the
+          // FittedBox is an identity.
+          ? FittedBox(
               key: const ValueKey<String>('count'),
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                Text(
-                  l10n.setupHubRingCount(
-                    state.doneCount,
-                    HubTask.values.length,
+              fit: BoxFit.scaleDown,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  Text(
+                    l10n.setupHubRingCount(done, total),
+                    maxLines: 1,
+                    softWrap: false,
+                    style: VelvetText.statValue(),
                   ),
-                  style: VelvetText.statValue(),
-                ),
-                const SizedBox(height: 2),
-                Text(l10n.setupHubRingCaption, style: VelvetText.label()),
-              ],
+                  const SizedBox(height: 2),
+                  Text(
+                    l10n.setupHubRingCaption,
+                    maxLines: 1,
+                    softWrap: false,
+                    style: VelvetText.label(),
+                  ),
+                ],
+              ),
             )
           : Text(
-              '${state.doneCount}',
+              '$done',
               key: const ValueKey<String>('count-s'),
               style: VelvetText.subheading(),
             ),

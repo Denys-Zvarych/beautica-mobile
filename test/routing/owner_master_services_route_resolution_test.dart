@@ -87,6 +87,7 @@ import 'package:beautica_mobile/routing/app_router.dart';
 import 'package:beautica_mobile/routing/role_home.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/widgets/error_state.dart';
+import 'package:beautica_mobile/shared/widgets/setup_hub/setup_task_intro.dart';
 import 'package:beautica_mobile/shared/widgets/velvet_bottom_nav_bar.dart';
 import 'package:dio/dio.dart';
 import 'package:beautica_mobile/features/booking/presentation/widgets/booking_add_chooser.dart';
@@ -418,6 +419,50 @@ void main() {
       reason:
           'the bulk-create POST must go to /salons/S/masters/M/services — the '
           'setup leaf has to sit inside the owner shell\'s ProviderScope',
+    );
+  });
+
+  testWidgets('/owner/master/services/setup?from=setup (the salon hub) opens '
+      'the COMPACT screen with the hub intro and pops `true`', (tester) async {
+    final GoRouter router = await pumpOwnerRouter(tester);
+
+    router.go(RouteNames.fromSetup(RouteNames.ownerMasterServiceSetup));
+    await pumpUntilFound(tester, find.byType(ServiceSetupScreen));
+
+    final ServiceSetupScreen screen = tester.widget<ServiceSetupScreen>(
+      find.byType(ServiceSetupScreen),
+    );
+    expect(screen.compact, isTrue);
+    expect(screen.fromSetup, isTrue);
+    expect(screen.intro, isA<SetupTaskIntro>());
+    // The categories loaded (the strip is the data branch) and still no prompt.
+    await pumpUntilFound(tester, find.byKey(const Key('setup-category-strip')));
+    // R3: the compact layout has no «Запропонувати категорію» prompt.
+    expect(find.byKey(const Key('btn-setup-request-category')), findsNothing);
+    expect(
+      screen.exitRoute,
+      RouteNames.ownerMasterServices,
+      reason: 'the no-stack fallback is unchanged',
+    );
+  });
+
+  testWidgets('WITHOUT from=setup the owner route is exactly today: not '
+      'compact, no intro, no setup pop', (tester) async {
+    final GoRouter router = await pumpOwnerRouter(tester);
+
+    router.go(RouteNames.ownerMasterServiceSetup);
+    await pumpUntilFound(tester, find.byType(ServiceSetupScreen));
+
+    final ServiceSetupScreen screen = tester.widget<ServiceSetupScreen>(
+      find.byType(ServiceSetupScreen),
+    );
+    expect(screen.compact, isFalse);
+    expect(screen.fromSetup, isFalse);
+    expect(screen.intro, isNull);
+    // R3: the owner can still ask for a missing category from here.
+    await pumpUntilFound(
+      tester,
+      find.byKey(const Key('btn-setup-request-category')),
     );
   });
 

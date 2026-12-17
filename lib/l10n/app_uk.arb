@@ -8426,6 +8426,14 @@
       }
     }
   },
+  "setupHubSummaryServicesPrice": "{count, plural, one{{count} послуга} few{{count} послуги} many{{count} послуг} other{{count} послуг}}, {price}",
+  "@setupHubSummaryServicesPrice": {
+    "description": "Hub services card summary for ONE priced service: the count and that service's server-formatted price (never a «from» floor).",
+    "placeholders": {
+      "count": {"type": "int"},
+      "price": {"type": "String"}
+    }
+  },
   "setupHubScheduleSummary": "{days} {hours}",
   "@setupHubScheduleSummary": {
     "description": "Schedule done summary, e.g. «Пн–Пт 9:00–18:00».",
@@ -8493,6 +8501,33 @@
   "setupHubServicesIntroLead": "Почніть з 1–3 послуг. Решту додасте будь-коли в «Послуги».",
   "@setupHubServicesIntroLead": {
     "description": "Lead under the service-setup headline when opened from the hub."
+  },
+  "salonSetupServicesIntroTitle": "Що ви робите самі?",
+  "@salonSetupServicesIntroTitle": {
+    "description": "Headline of the service-setup screen when the salon owner's hub opens it (the owner's OWN services)."
+  },
+  "salonSetupServicesIntroLead": "Почніть з 1–3 послуг, які робите ви.",
+  "@salonSetupServicesIntroLead": {
+    "description": "Lead under the salon-hub service-setup headline."
+  },
+  "serviceSetupCompactSummary": "{minutes} хв, {price}",
+  "@serviceSetupCompactSummary": {
+    "description": "Second line of a compact service-setup row once duration and price are set. {price} is an already formatted amount with the currency sign.",
+    "placeholders": {
+      "minutes": {"type": "int"},
+      "price": {"type": "String"}
+    }
+  },
+  "serviceSetupCompactAlsoChosen": "Також обрано: {names}",
+  "@serviceSetupCompactAlsoChosen": {
+    "description": "Line under the compact service rows naming services chosen in other categories.",
+    "placeholders": {
+      "names": {"type": "String"}
+    }
+  },
+  "serviceSetupCompactSheetDone": "Готово",
+  "@serviceSetupCompactSheetDone": {
+    "description": "Button closing the compact service-setup duration and price sheet."
   },
   "setupHubAboutIntroTitle": "Розкажіть про себе",
   "@setupHubAboutIntroTitle": {
@@ -8567,6 +8602,241 @@
         "type": "int"
       },
       "max": {
+        "type": "int"
+      }
+    }
+  },
+  "salonSetupHubTitle": "Налаштування салону",
+  "@salonSetupHubTitle": {
+    "description": "Title of the SALON_OWNER setup hub."
+  },
+  "salonSetupHubNotReadyBoth": "Налаштуйте свій графік і додайте хоча б одну послугу, і клієнти зможуть записатися.",
+  "@salonSetupHubNotReadyBoth": {
+    "description": "Salon hub: nothing required is done yet."
+  },
+  "salonSetupHubNotReadySchedule": "Залишилось налаштувати свій графік, і клієнти зможуть записатися.",
+  "@salonSetupHubNotReadySchedule": {
+    "description": "Salon hub: only the schedule is open."
+  },
+  "salonSetupHubNotReadyServices": "Залишилось додати хоча б одну послугу, і клієнти зможуть записатися.",
+  "@salonSetupHubNotReadyServices": {
+    "description": "Salon hub: only a service is open."
+  },
+  "salonSetupHubCtaSalon": "Перейти до салону",
+  "@salonSetupHubCtaSalon": {
+    "description": "Salon hub bottom CTA (every state)."
+  },
+  "salonSetupHubTaskScheduleTitle": "Ваш графік",
+  "@salonSetupHubTaskScheduleTitle": {
+    "description": "Salon hub task title."
+  },
+  "salonSetupHubTaskScheduleCaption": "Коли ви самі приймаєте клієнтів",
+  "@salonSetupHubTaskScheduleCaption": {
+    "description": "Salon hub task caption."
+  },
+  "salonSetupHubTaskServicesTitle": "Ваші послуги",
+  "@salonSetupHubTaskServicesTitle": {
+    "description": "Salon hub task title."
+  },
+  "salonSetupHubTaskServicesCaption": "Хоча б одна, з ціною",
+  "@salonSetupHubTaskServicesCaption": {
+    "description": "Salon hub task caption."
+  },
+  "salonSetupHubTaskPhotosTitle": "Фото",
+  "@salonSetupHubTaskPhotosTitle": {
+    "description": "Salon hub task title."
+  },
+  "salonSetupHubTaskPhotosCaption": "Логотип і обкладинка салону",
+  "@salonSetupHubTaskPhotosCaption": {
+    "description": "Salon hub task caption."
+  },
+  "salonSetupHubTaskPhotosNeedCover": "Немає обкладинки салону",
+  "@salonSetupHubTaskPhotosNeedCover": {
+    "description": "Photos caption: logo set, cover missing."
+  },
+  "salonSetupHubTaskPhotosNeedLogo": "Немає логотипа салону",
+  "@salonSetupHubTaskPhotosNeedLogo": {
+    "description": "Photos caption: cover set, logo missing."
+  },
+  "salonSetupHubSummaryPhotosWithOwner": "Фото салону й ваше фото",
+  "@salonSetupHubSummaryPhotosWithOwner": {
+    "description": "Photos done summary, owner avatar set."
+  },
+  "salonSetupHubSummaryPhotosSalonOnly": "Салон готовий, додайте своє фото",
+  "@salonSetupHubSummaryPhotosSalonOnly": {
+    "description": "Photos done summary, owner avatar missing."
+  },
+  "salonSetupHubTaskAboutTitle": "Про салон",
+  "@salonSetupHubTaskAboutTitle": {
+    "description": "Salon hub task title."
+  },
+  "salonSetupHubTaskAboutCaption": "Опис та Instagram",
+  "@salonSetupHubTaskAboutCaption": {
+    "description": "Salon hub task caption."
+  },
+  "salonSetupHubTaskTeamTitle": "Команда",
+  "@salonSetupHubTaskTeamTitle": {
+    "description": "Salon hub task title."
+  },
+  "salonSetupHubTaskTeamCaption": "Запросіть майстрів за номером",
+  "@salonSetupHubTaskTeamCaption": {
+    "description": "Salon hub task caption."
+  },
+  "salonSetupHubSummaryTeamJoined": "{n} у команді",
+  "@salonSetupHubSummaryTeamJoined": {
+    "description": "Team done summary, joined only.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "salonSetupHubSummaryTeamPending": "{n, plural, one{{n} запрошення очікує} few{{n} запрошення очікують} many{{n} запрошень очікують} other{{n} запрошення очікують}}",
+  "@salonSetupHubSummaryTeamPending": {
+    "description": "Team done summary, pending invites only.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "salonSetupHubSummaryTeamBoth": "{joined} у команді, {pending, plural, one{{pending} очікує} other{{pending} очікують}}",
+  "@salonSetupHubSummaryTeamBoth": {
+    "description": "Team done summary, joined and pending.",
+    "placeholders": {
+      "joined": {
+        "type": "int"
+      },
+      "pending": {
+        "type": "int"
+      }
+    }
+  },
+  "salonSetupHubDoneSubtitle": "Салон «{name}» створено",
+  "@salonSetupHubDoneSubtitle": {
+    "description": "Registration done screen subtitle for SALON_OWNER, names the salon.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "salonSetupHubScheduleLead": "Ваші власні години як майстра салону.",
+  "@salonSetupHubScheduleLead": {
+    "description": "One line under the top bar of the weekly editor opened from the salon hub."
+  },
+  "salonSetupPhotosIntroTitle": "Фото салону і ваші",
+  "@salonSetupPhotosIntroTitle": {
+    "description": "Headline of the salon hub «Photos» task."
+  },
+  "salonSetupPhotosIntroLead": "Обов’язкові лише логотип і обкладинка.",
+  "@salonSetupPhotosIntroLead": {
+    "description": "Lead under the salon «Photos» headline."
+  },
+  "salonSetupPhotosSalonTitle": "Фото салону",
+  "@salonSetupPhotosSalonTitle": {
+    "description": "Heading of the salon section on the salon hub «Photos» page."
+  },
+  "salonSetupPhotosSalonWhere": "Видно на сторінці салону та в пошуку",
+  "@salonSetupPhotosSalonWhere": {
+    "description": "Where the salon photos are seen."
+  },
+  "salonSetupPhotosGalleryTitle": "Галерея салону",
+  "@salonSetupPhotosGalleryTitle": {
+    "description": "Heading of the salon gallery strip."
+  },
+  "salonSetupPhotosMasterTitle": "Ваші фото як майстра",
+  "@salonSetupPhotosMasterTitle": {
+    "description": "Heading of the owner-as-master section."
+  },
+  "salonSetupPhotosMasterWhere": "Видно у вашому профілі майстра",
+  "@salonSetupPhotosMasterWhere": {
+    "description": "Where the owner's own master photos are seen."
+  },
+  "salonSetupPhotosWorksTitle": "Ваше фото й роботи",
+  "@salonSetupPhotosWorksTitle": {
+    "description": "Heading of the owner's avatar + works strip."
+  },
+  "salonSetupAboutIntroTitle": "Розкажіть про салон",
+  "@salonSetupAboutIntroTitle": {
+    "description": "Headline of the salon hub «About» task."
+  },
+  "salonSetupAboutIntroLead": "Що в вас особливого: атмосфера, напрямки, для кого ви працюєте.",
+  "@salonSetupAboutIntroLead": {
+    "description": "Lead under the salon «About» headline."
+  },
+  "salonSetupAboutDescriptionHint": "Напр. «Студія манікюру й брів біля метро Хрещатик»",
+  "@salonSetupAboutDescriptionHint": {
+    "description": "Hint of the salon description field on the hub «About» page."
+  },
+  "salonSetupAboutInstagramError": "Невірний формат. Введіть @нікнейм або посилання https://instagram.com/…",
+  "@salonSetupAboutInstagramError": {
+    "description": "Salon Instagram validation error on the hub «About» page."
+  },
+  "salonSetupTeamIntroTitle": "Хто працює з вами?",
+  "@salonSetupTeamIntroTitle": {
+    "description": "Headline of the salon hub «Team» task."
+  },
+  "salonSetupTeamIntroLead": "SMS із посиланням, дійсне 48 годин.",
+  "@salonSetupTeamIntroLead": {
+    "description": "Lead under the salon «Team» headline."
+  },
+  "salonSetupTeamRowsLabel": "Кого запросити",
+  "@salonSetupTeamRowsLabel": {
+    "description": "Section label above the invite rows."
+  },
+  "salonSetupTeamAddRow": "Додати ще",
+  "@salonSetupTeamAddRow": {
+    "description": "Adds one more invite row."
+  },
+  "salonSetupTeamMaxRows": "Не більше {max} за раз",
+  "@salonSetupTeamMaxRows": {
+    "description": "Shown instead of «Add another» at the row cap.",
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "salonSetupTeamSend": "Надіслати запрошення ({n})",
+  "@salonSetupTeamSend": {
+    "description": "Footer CTA; n = filled rows.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "salonSetupTeamDone": "Готово",
+  "@salonSetupTeamDone": {
+    "description": "Footer CTA when no row is filled; returns to the hub."
+  },
+  "salonSetupTeamJoined": "Уже в команді: {n}",
+  "@salonSetupTeamJoined": {
+    "description": "Count of joined staff.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "salonSetupTeamRoleAdminShort": "Адмін",
+  "@salonSetupTeamRoleAdminShort": {
+    "description": "Short admin label of the compact role toggle."
+  },
+  "salonSetupTeamRemoveRow": "Прибрати",
+  "@salonSetupTeamRemoveRow": {
+    "description": "Tooltip of the row remove button."
+  },
+  "salonSetupTeamErrDuplicate": "Цей номер уже в списку",
+  "@salonSetupTeamErrDuplicate": {
+    "description": "Inline error: a phone repeated among rows or already invited."
+  },
+  "salonSetupTeamSent": "{n, plural, =1{SMS із запрошенням надіслано} other{Надіслано запрошень: {n}}}",
+  "@salonSetupTeamSent": {
+    "description": "Snack after a send with n successes.",
+    "placeholders": {
+      "n": {
         "type": "int"
       }
     }

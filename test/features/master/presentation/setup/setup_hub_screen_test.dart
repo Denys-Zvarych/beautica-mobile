@@ -18,6 +18,7 @@ import 'package:beautica_mobile/features/master/presentation/setup/setup_hub_scr
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/widgets/velvet_top_bar.dart';
+import 'package:beautica_mobile/shared/widgets/setup_hub/setup_ring.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -251,9 +252,9 @@ void main() {
       final AppLocalizations l10n = l10nOf(tester);
 
       expect(bodyText(tester), l10n.setupHubNotReadySchedule);
-      // «N послуга, від X ₴» — the price floor via the ₴ formatter.
+      // ONE priced service: the server price, not a «від» floor (R2).
       expect(
-        find.text(l10n.setupHubSummaryServicesFrom(1, '500 ₴')),
+        find.text(l10n.setupHubSummaryServicesPrice(1, '500 ₴')),
         findsOneWidget,
       );
     });
@@ -595,6 +596,38 @@ void main() {
       await tester.pump();
       expect(tester.takeException(), isNull);
       expect(tester.state(tween.first), same(before));
+    });
+
+    testWidgets('R3/R4: at 1.3x text nothing overflows, the ring centre fits '
+        'the inner disc and the title stops before «Пізніше»', (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await pump(tester, size: const Size(360, 740));
+
+      expect(tester.takeException(), isNull);
+      final double ring = tester
+          .getSize(find.byKey(const Key('hub-ring')))
+          .width;
+      final Rect centre = tester.getRect(find.byType(RingCenter));
+      expect(centre.width, lessThanOrEqualTo(ring * 0.6 + 0.01));
+      expect(centre.height, lessThanOrEqualTo(ring * 0.6 + 0.01));
+      final Rect disc = tester
+          .getRect(find.byKey(const Key('hub-ring')))
+          .deflate(ring * 0.2);
+      final Finder centreTexts = find.descendant(
+        of: find.byType(RingCenter),
+        matching: find.byType(Text),
+      );
+      for (int i = 0; i < centreTexts.evaluate().length; i++) {
+        final Rect r = tester.getRect(centreTexts.at(i));
+        expect(disc.inflate(0.5).contains(r.topLeft), isTrue);
+        expect(disc.inflate(0.5).contains(r.bottomRight), isTrue);
+      }
+      final Rect title = tester.getRect(
+        find.text(lookupAppLocalizations(const Locale('uk')).setupHubTitle),
+      );
+      final Rect later = tester.getRect(find.byKey(const Key('hub-later')));
+      expect(title.right, lessThanOrEqualTo(later.left));
     });
 
     testWidgets('a short screen falls back to the scroll view', (tester) async {

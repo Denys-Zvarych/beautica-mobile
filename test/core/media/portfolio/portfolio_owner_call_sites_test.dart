@@ -36,8 +36,11 @@ const String _declaringFile = 'lib/core/media/portfolio/portfolio_owner.dart';
 const Map<String, int> _salonSites = <String, int>{
   // D3 delegate — the public salon profile's portfolio rail.
   'lib/features/salon/application/salon_portfolio_notifier.dart': 1,
-  // Phase 404 — «Про салон» in salon management (owner + bound admin).
-  'lib/features/salon/presentation/salon_management_profile_screen.dart': 1,
+  // Phase 404 — «Про салон» in salon management (owner + bound admin). Phase
+  // 671: the rail moved out of the screen into the promoted `SalonPortfolioRail`
+  // (also the salon setup hub's gallery strip); its ONE construction is the
+  // `salonPortfolioOwner` helper, which the management screen now calls too.
+  'lib/features/salon/presentation/widgets/salon_portfolio_rail.dart': 1,
   // Pull-to-refresh on the public salon profile (`_refreshAll`): ONE
   // `ref.exists(...)`-guarded `ref.refresh(...)` of the shared portfolio
   // entry — the key is spelled twice (exists + refresh). It never creates
@@ -182,8 +185,11 @@ const Set<String> _portfolioWriteAllowed = <String>{
   // `/master/` gate); reuses the shared editor flows.
   'lib/features/master/presentation/setup/photos_task_screen.dart',
   // Phase 405 — salon management «Про салон» (owner of this salon / its
-  // admin, D3).
+  // admin, D3): it keeps the write controller alive (`ref.listen`).
   'lib/features/salon/presentation/salon_management_profile_screen.dart',
+  // Phase 671 — the rail promoted out of that screen (declares the editor
+  // flows' wiring; also the salon setup hub's gallery strip).
+  'lib/features/salon/presentation/widgets/salon_portfolio_rail.dart',
   // Phase 621 D6/D7 (MAS-48) — the owner-as-master's OWN profile writes to
   // its personal master portfolio.
   'lib/features/salon/presentation/owner_own_profile_screen.dart',
@@ -521,7 +527,8 @@ void main() {
       };
       expect(found, <String>{
         'lib/features/master/presentation/widgets/own_portfolio_rail.dart',
-        'lib/features/salon/presentation/salon_management_profile_screen.dart',
+        // Phase 671: promoted out of the management profile screen.
+        'lib/features/salon/presentation/widgets/salon_portfolio_rail.dart',
         // M623: the note editor's add slot (`PortfolioAddTile`) + remove badge.
         'lib/features/client_notes/presentation/widgets/note_detail_card.dart',
         // Phase 664 / 666: the setup hub's «Фото» task grid (add tile +

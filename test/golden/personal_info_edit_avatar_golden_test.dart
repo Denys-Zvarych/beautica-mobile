@@ -24,7 +24,7 @@ import 'package:beautica_mobile/features/master/data/master_repository.dart';
 import 'package:beautica_mobile/features/master/domain/master.dart';
 import 'package:beautica_mobile/features/master/presentation/master_profile_notifier.dart';
 import 'package:beautica_mobile/features/master/presentation/personal_info_edit_screen.dart';
-import 'package:beautica_mobile/features/master/presentation/setup/widgets/setup_task_intro.dart';
+import 'package:beautica_mobile/shared/widgets/setup_hub/setup_task_intro.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:flutter/widgets.dart' show Builder, BuildContext, Widget;
 import 'package:flutter_test/flutter_test.dart';

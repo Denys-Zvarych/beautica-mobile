@@ -4,10 +4,12 @@
 import 'dart:async';
 import 'dart:ui' as ui;
 
+import 'package:beautica_mobile/core/media/beautica_image.dart';
 import 'package:beautica_mobile/core/media/decode_guard.dart';
 import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../helpers/fake_media_cache.dart';
 import '../../helpers/png_fixtures.dart';
 
 /// Records what the guard handed the inner decoder; reports [w]×[h] as the
@@ -149,6 +151,46 @@ void main() {
       );
       expect(p, isA<ResizeImage>());
       expect(await resolveError(p), isA<ImageTooLargeException>());
+    });
+  });
+
+  // Device pass 2026-12-17 (L3): the width-only decode (height == null) must
+  // stay guarded — the null height must never open a path around the cap.
+  group('width-only decode stays guarded', () {
+    test('beauticaResizedProvider(url, w, null) is a GuardedResizeImage', () {
+      debugMediaCacheManager = FakeMediaCacheManager(mediaLoadingForever);
+      addTearDown(() => debugMediaCacheManager = null);
+      final ImageProvider p = beauticaResizedProvider(
+        'https://cdn.example.test/cover.jpg',
+        640,
+        null,
+      );
+      expect(p, isA<GuardedResizeImage>());
+      final ResizeImage r = p as ResizeImage;
+      expect(r.width, 640);
+      expect(r.height, isNull);
+    });
+
+    test('a >4096 px header is refused on the width-only path', () async {
+      final Completer<Object?> done = Completer<Object?>();
+      final ImageProvider p = GuardedResizeImage(
+        MemoryImage(pngHeaderOnly(4097, 10)),
+        width: 640,
+        policy: ResizeImagePolicy.fit,
+      );
+      final ImageStream stream = p.resolve(ImageConfiguration.empty);
+      stream.addListener(
+        ImageStreamListener(
+          (ImageInfo info, bool _) {
+            info.dispose();
+            if (!done.isCompleted) done.complete(null);
+          },
+          onError: (Object e, StackTrace? _) {
+            if (!done.isCompleted) done.complete(e);
+          },
+        ),
+      );
+      expect(await done.future, isA<ImageTooLargeException>());
     });
   });
 }

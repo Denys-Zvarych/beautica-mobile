@@ -841,6 +841,12 @@ final class FakeBackend {
   /// (and as [masterSalonId]). `null` = no alias (every other flow).
   final String? ownerSalonAliasId;
 
+  /// Phase 671 — what a `PATCH /salons/{ownerSalonAliasId}` wrote (the keys
+  /// `description` / `phone` / `instagramUrl`), read back by that salon's GET.
+  /// Empty until a flow saves — the alias read answers `null` for each, as it
+  /// always did.
+  final Map<String, Object?> ownerAliasSalonEdits = <String, Object?>{};
+
   /// Phase 381 — the [wireOwnRowSchedule] templates; POSTs append here.
   List<Map<String, dynamic>> ownRowWeeklySchedule = <Map<String, dynamic>>[];
   int ownRowScheduleGetCalls = 0;
@@ -3279,6 +3285,26 @@ final class FakeBackend {
     _inviteStaffFailureErrorCode = errorCode;
     _wireInviteStaff();
   }
+
+  /// Phase 672 — opt-in PER-PHONE failure for `POST .../invite`: a request
+  /// whose body `phone` equals [phone] (wire form, `+380…`) answers
+  /// [statusCode] (+ optional `data.code` [errorCode]) while every other phone
+  /// keeps the route's normal answer, so the «Команда» multi-row send can be
+  /// driven through a PARTIAL failure (row 2 rejected, rows 1 and 3 sent).
+  /// Registered AFTER the default route for both invite roles —
+  /// `http_mock_adapter` resolves the LAST matching entry. Empty by default,
+  /// so every other flow is unchanged.
+  void forceInviteStaffFailureForPhone(
+    String phone,
+    int statusCode, {
+    String? errorCode,
+  }) {
+    _inviteStaffFailureByPhone[phone] = (statusCode, errorCode);
+    _wireInviteStaff();
+  }
+
+  final Map<String, (int, String?)> _inviteStaffFailureByPhone =
+      <String, (int, String?)>{};
 
   // ─── Staff-invitation HISTORY ────────────────────────────────────────────
   //
@@ -5769,6 +5795,12 @@ final class FakeBackend {
   /// test appends to [salonStaff] are `/staff`-only — which is the
   /// post-backend-change world `salon_owner_bookings_board_flow_test.dart`'s
   /// staff-only-column test pins.
+  /// Phase 669 — when `true` the `/staff` roster lists ONLY the [own] rows
+  /// (the owner's own master row): a brand-new salon with no colleagues, so the
+  /// salon setup hub's «Команда» task is genuinely open. Off by default, so
+  /// every other flow keeps the static fixture roster byte-identical.
+  bool salonRosterOwnOnly = false;
+
   List<Map<String, dynamic>> _boardSalonStaff(List<Map<String, dynamic>> own) {
     final Set<Object?> listedMasterIds = <Object?>{
       for (final Map<String, dynamic> row in own) row['masterId'],
@@ -5780,7 +5812,8 @@ final class FakeBackend {
       for (final Map<String, dynamic> row in own)
         Map<String, dynamic>.from(row),
       for (final Map<String, dynamic> m in _salonMasters)
-        if (!listedMasterIds.contains(m['masterId']) &&
+        if (!salonRosterOwnOnly &&
+            !listedMasterIds.contains(m['masterId']) &&
             !listedUserIds.contains(m['masterId']))
           <String, dynamic>{
             'userId': m['masterId'],
@@ -8939,49 +8972,75 @@ final class FakeBackend {
   /// `expiresAt`, both nullable.
   void _wireInviteStaff() {
     final int? failStatus = _inviteStaffFailureStatusCode;
-    _adapter.onRoute(
-      '/api/v1/salons/salon-xyz/invite',
-      (server) => server.replyCallback(failStatus ?? 200, (req) {
-        inviteStaffCalls++;
-        final body = _decodeBody(req.data);
-        lastInviteStaffBody = body;
-        if (failStatus != null) {
-          final String? errorCode = _inviteStaffFailureErrorCode;
-          return <String, dynamic>{
-            'success': false,
-            'data': errorCode == null
-                ? null
-                : <String, dynamic>{'code': errorCode},
-            'message': 'Failed to invite staff',
-          };
+    // Phase 672 — the salon a registration creates ([ownerSalonAliasId]) is
+    // the same salon under a second id.
+    for (final String salonId in <String>['salon-xyz', ?ownerSalonAliasId]) {
+      _adapter.onRoute(
+        '/api/v1/salons/$salonId/invite',
+        (server) => server.replyCallback(failStatus ?? 200, (req) {
+          inviteStaffCalls++;
+          final body = _decodeBody(req.data);
+          lastInviteStaffBody = body;
+          if (failStatus != null) {
+            final String? errorCode = _inviteStaffFailureErrorCode;
+            return <String, dynamic>{
+              'success': false,
+              'data': errorCode == null
+                  ? null
+                  : <String, dynamic>{'code': errorCode},
+              'message': 'Failed to invite staff',
+            };
+          }
+          // Phase 21.11 — a real POST does not just answer 200, it CREATES an
+          // `InviteToken` row that the history GET then returns. The fake
+          // mints one here for the same reason the DELETE handler below really
+          // revokes one: without it, "the invite you just sent appears
+          // in the list" would be indistinguishable from the bug where the
+          // list is never invalidated, and the fixture would silently defang
+          // the assertion.
+          // Prepended, not appended: the history endpoint serves newest first,
+          // and a freshly minted invitation is the newest row there is.
+          pendingInvites.insert(0, <String, dynamic>{
+            'inviteId': 'invite-minted-${++_mintedInviteSeq}',
+            'recipientPhone': body['phone'],
+            'role': body['role'],
+            'status': 'PENDING',
+            'createdAt': kFixedNow.toUtc().toIso8601String(),
+            'expiresAt': kFixedNow
+                .toUtc()
+                .add(const Duration(hours: 48))
+                .toIso8601String(),
+          });
+          return _ok(<String, dynamic>{
+            'invitedPhone': body['phone'],
+            'expiresAt': null,
+          });
+        }),
+        request: const Request(method: RequestMethods.post, data: Matchers.any),
+      );
+      // Phase 672 — per-phone failures, registered LAST so they win (see
+      // [forceInviteStaffFailureForPhone]); one entry per invite role.
+      _inviteStaffFailureByPhone.forEach((String phone, (int, String?) f) {
+        for (final String role in <String>['SALON_MASTER', 'SALON_ADMIN']) {
+          _adapter.onRoute(
+            '/api/v1/salons/$salonId/invite',
+            (server) => server.replyCallback(f.$1, (req) {
+              inviteStaffCalls++;
+              lastInviteStaffBody = _decodeBody(req.data);
+              return <String, dynamic>{
+                'success': false,
+                'data': f.$2 == null ? null : <String, dynamic>{'code': f.$2},
+                'message': 'Failed to invite staff',
+              };
+            }),
+            request: Request(
+              method: RequestMethods.post,
+              data: <String, dynamic>{'phone': phone, 'role': role},
+            ),
+          );
         }
-        // Phase 21.11 — a real POST does not just answer 200, it CREATES an
-        // `InviteToken` row that the history GET then returns. The fake
-        // mints one here for the same reason the DELETE handler below really
-        // revokes one: without it, "the invite you just sent appears
-        // in the list" would be indistinguishable from the bug where the
-        // list is never invalidated, and the fixture would silently defang
-        // the assertion.
-        // Prepended, not appended: the history endpoint serves newest first,
-        // and a freshly minted invitation is the newest row there is.
-        pendingInvites.insert(0, <String, dynamic>{
-          'inviteId': 'invite-minted-${++_mintedInviteSeq}',
-          'recipientPhone': body['phone'],
-          'role': body['role'],
-          'status': 'PENDING',
-          'createdAt': kFixedNow.toUtc().toIso8601String(),
-          'expiresAt': kFixedNow
-              .toUtc()
-              .add(const Duration(hours: 48))
-              .toIso8601String(),
-        });
-        return _ok(<String, dynamic>{
-          'invitedPhone': body['phone'],
-          'expiresAt': null,
-        });
-      }),
-      request: const Request(method: RequestMethods.post, data: Matchers.any),
-    );
+      });
+    }
   }
 
   /// (Re-)registers `GET /api/v1/salons/salon-xyz/invites`.
@@ -8996,26 +9055,28 @@ final class FakeBackend {
   /// history envelope carries the truncation flag alongside the rows.
   void _wirePendingInvites() {
     final int? failStatus = _pendingInvitesFailureStatusCode;
-    _adapter.onRoute(
-      '/api/v1/salons/salon-xyz/invites',
-      (server) => server.replyCallback(failStatus ?? 200, (req) {
-        listSalonInvitesCalls++;
-        if (failStatus != null) {
-          return <String, dynamic>{
-            'success': false,
-            'data': null,
-            'message': 'Failed to list salon invites',
-          };
-        }
-        return _ok(<String, dynamic>{
-          'invites': List<Map<String, dynamic>>.from(
-            pendingInvites.map(Map<String, dynamic>.from),
-          ),
-          'truncated': salonInvitesTruncated,
-        });
-      }),
-      request: const Request(method: RequestMethods.get),
-    );
+    for (final String salonId in <String>['salon-xyz', ?ownerSalonAliasId]) {
+      _adapter.onRoute(
+        '/api/v1/salons/$salonId/invites',
+        (server) => server.replyCallback(failStatus ?? 200, (req) {
+          listSalonInvitesCalls++;
+          if (failStatus != null) {
+            return <String, dynamic>{
+              'success': false,
+              'data': null,
+              'message': 'Failed to list salon invites',
+            };
+          }
+          return _ok(<String, dynamic>{
+            'invites': List<Map<String, dynamic>>.from(
+              pendingInvites.map(Map<String, dynamic>.from),
+            ),
+            'truncated': salonInvitesTruncated,
+          });
+        }),
+        request: const Request(method: RequestMethods.get),
+      );
+    }
   }
 
   /// (Re-)registers `DELETE /api/v1/salons/salon-xyz/invites/{inviteId}` —
@@ -11192,63 +11253,93 @@ final class FakeBackend {
     // of the dirty-diff contract on a real (fake) wire round-trip: an
     // untouched field never overwrites the persisted value, an edited one
     // does.
-    _adapter.onRoute(
-      '/api/v1/salons/salon-xyz',
-      (server) =>
-          server.replyCallback(updateSalonFailureStatusCode ?? 200, (req) {
-            updateSalonCalls++;
-            final body = _decodeBody(req.data);
-            lastUpdateSalonBody = body;
-            if (updateSalonFailureStatusCode != null) {
-              return <String, dynamic>{
-                'success': false,
-                'data': null,
-                'message': 'Failed to update salon',
-              };
-            }
-            if (body['name'] is String) {
-              _salonManageName = body['name'] as String;
-            }
-            if (body.containsKey('description')) {
-              salonDescription = body['description'] as String?;
-            }
-            if (body.containsKey('phone')) {
-              salonPhone = body['phone'] as String?;
-            }
-            if (body.containsKey('instagramUrl')) {
-              salonInstagramUrl = body['instagramUrl'] as String?;
-            }
-            // `saveAddress` sends `cityId` UNCONDITIONALLY (never diffed —
-            // see this handler's own doc above), so a real save always
-            // carries it; `districtId` stays diffed-by-omission (a leaf
-            // city legitimately sends none). Falls back to the current
-            // mutable value so an untouched-locality PATCH (e.g. Test 4,
-            // editing only `street`) still echoes a valid, non-null pair.
-            if (body['cityId'] is String) {
-              salonManageCityId = body['cityId'] as String;
-            }
-            if (body.containsKey('districtId')) {
-              _salonManageDistrictId = body['districtId'] as String?;
-            }
-            // `city`/`region` re-derived from the (possibly just-PATCHed)
-            // `cityId` — backend Phase 328.
-            return _ok(
-              withSeededSalonLocality(<String, dynamic>{
-                'id': 'salon-xyz',
-                'name': _salonManageName,
-                'description': salonDescription,
-                'cityId': salonManageCityId,
-                'oblastId': _salonManageOblastId,
-                'districtId': _salonManageDistrictId,
-                'street': (body['street'] as String?) ?? 'вул. Хрещатик',
-                'buildingNo': (body['buildingNo'] as String?) ?? '12',
-                'phone': salonPhone,
-                'instagramUrl': salonInstagramUrl,
-              }),
-            );
-          }),
-      request: const Request(method: RequestMethods.patch, data: Matchers.any),
-    );
+    for (final String patchSalonId in <String>[
+      'salon-xyz',
+      ?ownerSalonAliasId,
+    ]) {
+      _adapter.onRoute(
+        '/api/v1/salons/$patchSalonId',
+        (server) =>
+            server.replyCallback(updateSalonFailureStatusCode ?? 200, (req) {
+              updateSalonCalls++;
+              final body = _decodeBody(req.data);
+              lastUpdateSalonBody = body;
+              if (updateSalonFailureStatusCode != null) {
+                return <String, dynamic>{
+                  'success': false,
+                  'data': null,
+                  'message': 'Failed to update salon',
+                };
+              }
+              if (body['name'] is String) {
+                _salonManageName = body['name'] as String;
+              }
+              if (body.containsKey('description')) {
+                salonDescription = body['description'] as String?;
+              }
+              if (body.containsKey('phone')) {
+                salonPhone = body['phone'] as String?;
+              }
+              if (body.containsKey('instagramUrl')) {
+                salonInstagramUrl = body['instagramUrl'] as String?;
+              }
+              if (patchSalonId != 'salon-xyz') {
+                // Phase 671 — the registration-created salon keeps its own
+                // description / Instagram (its GET below reads them back).
+                for (final String k in <String>[
+                  'description',
+                  'phone',
+                  'instagramUrl',
+                ]) {
+                  if (body.containsKey(k)) ownerAliasSalonEdits[k] = body[k];
+                }
+              }
+              // `saveAddress` sends `cityId` UNCONDITIONALLY (never diffed —
+              // see this handler's own doc above), so a real save always
+              // carries it; `districtId` stays diffed-by-omission (a leaf
+              // city legitimately sends none). Falls back to the current
+              // mutable value so an untouched-locality PATCH (e.g. Test 4,
+              // editing only `street`) still echoes a valid, non-null pair.
+              if (body['cityId'] is String) {
+                salonManageCityId = body['cityId'] as String;
+              }
+              if (body.containsKey('districtId')) {
+                _salonManageDistrictId = body['districtId'] as String?;
+              }
+              // `city`/`region` re-derived from the (possibly just-PATCHed)
+              // `cityId` — backend Phase 328.
+              final bool alias = patchSalonId != 'salon-xyz';
+              return _ok(
+                withSeededSalonLocality(<String, dynamic>{
+                  'id': patchSalonId,
+                  'name': _salonManageName,
+                  'description': alias
+                      ? ownerAliasSalonEdits['description']
+                      : salonDescription,
+                  'cityId': salonManageCityId,
+                  'oblastId': _salonManageOblastId,
+                  'districtId': _salonManageDistrictId,
+                  'street': (body['street'] as String?) ?? 'вул. Хрещатик',
+                  'buildingNo': (body['buildingNo'] as String?) ?? '12',
+                  // The real PATCH answers the whole SalonResponse: the
+                  // salon's images ride along (phase 671).
+                  if (alias) ...<String, dynamic>{
+                    'avatarUrl': mySalons.first['avatarUrl'],
+                    'coverImageUrl': mySalons.first['coverImageUrl'],
+                  },
+                  'phone': alias ? ownerAliasSalonEdits['phone'] : salonPhone,
+                  'instagramUrl': alias
+                      ? ownerAliasSalonEdits['instagramUrl']
+                      : salonInstagramUrl,
+                }),
+              );
+            }),
+        request: const Request(
+          method: RequestMethods.patch,
+          data: Matchers.any,
+        ),
+      );
+    }
 
     // DELETE /api/v1/salons/salon-xyz — owner-only salon deactivation
     // (Phase 21.2). Backend soft-deactivates; the fake counts the call and
@@ -13392,11 +13483,12 @@ final class FakeBackend {
         (server) => server.replyCallback(200, (_) {
           getSalonByIdCalls++;
           lastGetSalonId = kOwnerSalonId;
+          final bool alias = salonRouteId != kOwnerSalonId;
           return _ok(<String, dynamic>{
             ...mySalons.first,
-            'description': null,
+            'description': alias ? ownerAliasSalonEdits['description'] : null,
             'phone': null,
-            'instagramUrl': null,
+            'instagramUrl': alias ? ownerAliasSalonEdits['instagramUrl'] : null,
             'districtId': null,
             'locationNote': null,
           });
@@ -15349,49 +15441,64 @@ final class FakeBackend {
     for (final String slot in <String>['logo', 'cover']) {
       final String field = slot == 'logo' ? 'avatarUrl' : 'coverImageUrl';
 
-      // The owner's salon.
-      final String ownerPath = '/api/v1/salons/$kOwnerSalonId/media/$slot';
-      final int? fail = _salonMediaFailStatus;
-      _adapter.onRoute(
-        ownerPath,
-        (server) => server.replyCallback(
-          fail ?? 200,
-          (RequestOptions options) {
-            salonMediaUploadUris.add(options.uri);
-            salonMediaUploadPartNames.add(partNames(options.data));
-            if (fail != null) return failBody;
-            final String url =
-                'https://media.test/salons/$kOwnerSalonId/$slot-'
-                '${++_salonMediaSeq}.jpg';
-            mySalons.first[field] = url;
-            return _ok(<String, dynamic>{
-              ...withSeededSalonLocality(mySalons.first),
-            });
-          },
-          headers: fail == 429
-              ? <String, List<String>>{
-                  Headers.contentTypeHeader: <String>[Headers.jsonContentType],
-                  'retry-after': <String>['$salonMediaRetryAfterSeconds'],
-                }
-              : <String, List<String>>{
-                  Headers.contentTypeHeader: <String>[Headers.jsonContentType],
-                },
-        ),
-        request: const Request(method: RequestMethods.post, data: Matchers.any),
-      );
-      _adapter.onRoute(
-        ownerPath,
-        (server) => server.replyCallback(fail ?? 204, (RequestOptions options) {
-          salonMediaDeleteUris.add(options.uri);
-          if (fail != null) return failBody;
-          mySalons.first[field] = null;
-          return null;
-        }),
-        request: const Request(
-          method: RequestMethods.delete,
-          data: Matchers.any,
-        ),
-      );
+      // The owner's salon — and, when the flow gives it a second id
+      // ([ownerSalonAliasId], phase 671: the salon a registration creates),
+      // the same salon under that id.
+      for (final String ownerSalonId in <String>[
+        kOwnerSalonId,
+        ?ownerSalonAliasId,
+      ]) {
+        final String ownerPath = '/api/v1/salons/$ownerSalonId/media/$slot';
+        final int? fail = _salonMediaFailStatus;
+        _adapter.onRoute(
+          ownerPath,
+          (server) => server.replyCallback(
+            fail ?? 200,
+            (RequestOptions options) {
+              salonMediaUploadUris.add(options.uri);
+              salonMediaUploadPartNames.add(partNames(options.data));
+              if (fail != null) return failBody;
+              final String url =
+                  'https://media.test/salons/$ownerSalonId/$slot-'
+                  '${++_salonMediaSeq}.jpg';
+              mySalons.first[field] = url;
+              return _ok(<String, dynamic>{
+                ...withSeededSalonLocality(mySalons.first),
+              });
+            },
+            headers: fail == 429
+                ? <String, List<String>>{
+                    Headers.contentTypeHeader: <String>[
+                      Headers.jsonContentType,
+                    ],
+                    'retry-after': <String>['$salonMediaRetryAfterSeconds'],
+                  }
+                : <String, List<String>>{
+                    Headers.contentTypeHeader: <String>[
+                      Headers.jsonContentType,
+                    ],
+                  },
+          ),
+          request: const Request(
+            method: RequestMethods.post,
+            data: Matchers.any,
+          ),
+        );
+        _adapter.onRoute(
+          ownerPath,
+          (server) =>
+              server.replyCallback(fail ?? 204, (RequestOptions options) {
+                salonMediaDeleteUris.add(options.uri);
+                if (fail != null) return failBody;
+                mySalons.first[field] = null;
+                return null;
+              }),
+          request: const Request(
+            method: RequestMethods.delete,
+            data: Matchers.any,
+          ),
+        );
+      }
 
       // The admin's salon: never the caller's to change.
       final String adminPath = '/api/v1/salons/$kAdminSalonId/media/$slot';

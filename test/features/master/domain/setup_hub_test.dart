@@ -3,6 +3,7 @@
 // services line (1 / 2 / 5 / 21) are pinned through the generated uk/en
 // localisations.
 
+import 'package:beautica_mobile/shared/widgets/setup_hub/setup_hub_summaries.dart';
 import 'package:beautica_mobile/features/master/domain/setup_hub.dart';
 import 'package:beautica_mobile/features/schedule/domain/schedule_model.dart';
 import 'package:beautica_mobile/features/schedule/domain/weekly_schedule.dart';
@@ -42,6 +43,9 @@ MasterService _svc({
   String id = 's',
   double priceMin = 500,
   bool isActive = true,
+  String priceDisplay = '',
+  ServicePriceType priceType = ServicePriceType.fixed,
+  double? priceMax,
 }) => MasterService(
   id: id,
   serviceDefId: 'd$id',
@@ -49,6 +53,9 @@ MasterService _svc({
   durationMinutes: 60,
   priceMin: priceMin,
   isActive: isActive,
+  priceDisplay: priceDisplay,
+  priceType: priceType,
+  priceMax: priceMax,
 );
 
 SetupHubState _derive({
@@ -349,6 +356,94 @@ void main() {
       );
       expect(summarizeServices(const <MasterService>[]).count, 0);
     });
+  });
+
+  group('summarizeServices — singlePriceDisplay (R2, SVC-10)', () {
+    test('one FIXED service: the server display, not a rebuilt floor', () {
+      final ServicesSummary s = summarizeServices(<MasterService>[
+        _svc(priceMin: 800, priceDisplay: '800 ₴'),
+      ]);
+      expect(s.count, 1);
+      expect(s.singlePriceDisplay, '800 ₴');
+    });
+
+    test('one RANGE service: the server display of the band', () {
+      final ServicesSummary s = summarizeServices(<MasterService>[
+        _svc(
+          priceMin: 500,
+          priceMax: 900,
+          priceType: ServicePriceType.range,
+          priceDisplay: '500 - 900 ₴',
+        ),
+      ]);
+      expect(s.singlePriceDisplay, '500 - 900 ₴');
+    });
+
+    test('two services: no single display, the lowest floor stays', () {
+      final ServicesSummary s = summarizeServices(<MasterService>[
+        _svc(id: 'a', priceMin: 800, priceDisplay: '800 ₴'),
+        _svc(id: 'b', priceMin: 350, priceDisplay: '350 ₴'),
+      ]);
+      expect(s.singlePriceDisplay, isNull);
+      expect(s.minPrice, 350);
+    });
+
+    test('an inactive extra service does not make it «two»', () {
+      final ServicesSummary s = summarizeServices(<MasterService>[
+        _svc(id: 'a', priceMin: 800, priceDisplay: '800 ₴'),
+        _svc(id: 'b', priceMin: 100, isActive: false, priceDisplay: '100 ₴'),
+      ]);
+      expect(s.singlePriceDisplay, '800 ₴');
+    });
+
+    test('0 priced (or a blank display): count only', () {
+      expect(
+        summarizeServices(<MasterService>[
+          _svc(priceMin: 0),
+        ]).singlePriceDisplay,
+        isNull,
+      );
+      expect(
+        summarizeServices(<MasterService>[
+          _svc(priceMin: 500),
+        ]).singlePriceDisplay,
+        isNull,
+      );
+    });
+
+    test('a zero-priced single service with a non-blank display: no single '
+        'display (pins the usable-price guard)', () {
+      final ServicesSummary s = summarizeServices(<MasterService>[
+        _svc(priceMin: 0, priceDisplay: '0 ₴'),
+      ]);
+      expect(s.count, 1);
+      expect(s.singlePriceDisplay, isNull);
+    });
+
+    test(
+      'hubServicesSummaryLine: one → «1 послуга, 800 ₴» (no від); two → від',
+      () {
+        final AppLocalizationsUk uk = AppLocalizationsUk();
+        expect(
+          hubServicesSummaryLine(
+            uk,
+            const ServicesSummary(
+              count: 1,
+              minPrice: 800,
+              singlePriceDisplay: '800 ₴',
+            ),
+          ),
+          '1 послуга, 800 ₴',
+        );
+        expect(
+          hubServicesSummaryLine(
+            uk,
+            const ServicesSummary(count: 2, minPrice: 350),
+          ),
+          '2 послуги, від 350 ₴',
+        );
+      },
+    );
   });
 
   group('services line plural forms', () {

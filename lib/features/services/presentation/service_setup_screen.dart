@@ -59,6 +59,7 @@ import 'package:go_router/go_router.dart';
 
 import 'package:beautica_mobile/core/errors/failures.dart';
 import 'package:beautica_mobile/core/icons/category_icons.dart';
+import 'package:beautica_mobile/core/navigation/overlay_navigation.dart';
 import 'package:beautica_mobile/core/security/screen_protection.dart';
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
@@ -83,7 +84,9 @@ import 'package:beautica_mobile/shared/feedback/show_velvet_snack.dart';
 import 'package:beautica_mobile/shared/feedback/velvet_snack_host.dart'
     show VelvetSnackHandle;
 import 'package:beautica_mobile/shared/formatters/server_field_message.dart';
+import 'package:beautica_mobile/shared/formatters/service_price_display.dart';
 import 'package:beautica_mobile/shared/widgets/error_state.dart';
+import 'package:beautica_mobile/shared/widgets/velvet_sheet.dart';
 import 'package:beautica_mobile/features/services/presentation/service_catalogue_invalidation.dart';
 
 /// Service setup — the single "add services" screen, for a master with zero
@@ -94,7 +97,16 @@ class ServiceSetupScreen extends ConsumerStatefulWidget {
     this.exitRoute,
     this.fromSetup = false,
     this.intro,
+    this.compact = false,
   });
+
+  /// Phase 670 — additive, opt-in from the SALON hub only. `true`: the
+  /// category chips become one horizontal strip, each service type is a 52 dp
+  /// row (name + summary + include switch) and duration + price open in a
+  /// bottom sheet holding the SAME [ServiceTypeRowCard]; the CTA, validation,
+  /// payload and `fromSetup` pop are unchanged. `false` (every other caller,
+  /// the master hub included) renders exactly as before.
+  final bool compact;
 
   /// Phase 663 (D4) — additive. `true` when the INDEPENDENT_MASTER setup hub
   /// opened this screen (`?from=setup`): a SUCCESSFUL save pops `true` back to
@@ -172,6 +184,10 @@ class _ServiceSetupScreenState extends ConsumerState<ServiceSetupScreen>
 
   /// Selected (expanded) category wire slugs.
   final Set<String> _expanded = <String>{};
+
+  /// Compact mode only — the category whose rows are listed. Other expanded
+  /// categories keep their included rows (counted on their chips).
+  String? _compactActive;
 
   /// Loaded service-type rows per category slug. Absent until the category's
   /// types finish loading; an empty list once loaded-but-empty.
@@ -672,11 +688,56 @@ class _ServiceSetupScreenState extends ConsumerState<ServiceSetupScreen>
       }
     }
     _aggregate.dispose();
+    for (final ValueNotifier<int> n in _chipCounts.values) {
+      n.dispose();
+    }
     super.dispose();
   }
 
   /// Bumps the aggregate listenable so the footer count + chip badges re-derive.
-  void _notifyAggregate() => _aggregate.bump();
+  void _notifyAggregate() {
+    _aggVersion++;
+    _syncChipCounts();
+    _aggregate.bump();
+  }
+
+  /// Bumped on every aggregate change; keys [_includedNames]'s memo.
+  int _aggVersion = 0;
+
+  /// Compact mode only — per-category included count, one notifier per chip
+  /// so a toggle rebuilds only the chip whose count changed (a
+  /// [ValueNotifier] ignores an equal write).
+  final Map<String, ValueNotifier<int>> _chipCounts =
+      <String, ValueNotifier<int>>{};
+
+  ValueNotifier<int> _chipCount(String slug) => _chipCounts.putIfAbsent(
+    slug,
+    () => ValueNotifier<int>(_includedCount(slug)),
+  );
+
+  void _syncChipCounts() {
+    if (!widget.compact) return;
+    for (final MapEntry<String, ValueNotifier<int>> e in _chipCounts.entries) {
+      e.value.value = _includedCount(e.key);
+    }
+  }
+
+  /// Compact mode only — «Також обрано» source: `(category slug, name)` of
+  /// every included row, scanned once per aggregate version.
+  int _includedNamesVersion = -1;
+  List<(String, String)> _includedNamesMemo = const <(String, String)>[];
+
+  List<(String, String)> get _includedNames {
+    if (_includedNamesVersion != _aggVersion) {
+      _includedNamesVersion = _aggVersion;
+      _includedNamesMemo = <(String, String)>[
+        for (final entry in _rowsByCategory.entries)
+          for (final r in entry.value)
+            if (r.included) (entry.key, r.displayName),
+      ];
+    }
+    return _includedNamesMemo;
+  }
 
   // -------------------------------------------------------------------------
   // Category expand / collapse + lazy service-type load
@@ -964,6 +1025,10 @@ class _ServiceSetupScreenState extends ConsumerState<ServiceSetupScreen>
                 row.keyId,
         };
     if (flaggedIds.isEmpty) return;
+    if (widget.compact) {
+      _compactRevealFlagged(flaggedIds);
+      return;
+    }
 
     // Resolve after the current frame so freshly-flagged cards (which expand to
     // show their inline hints) are laid out before we measure / scroll.
@@ -1433,6 +1498,7 @@ class _ServiceSetupScreenState extends ConsumerState<ServiceSetupScreen>
     AppLocalizations l10n,
     List<ServiceCategoryOption> categories,
   ) {
+    if (widget.compact) return _compactContent(l10n, categories);
     final List<_SetupSlot> slots = _expandedSlots(l10n, categories);
     // Stable key → slot index, so inserting / removing a copy row re-attaches
     // every row below to its existing element instead of remounting it. Rows
@@ -1493,6 +1559,239 @@ class _ServiceSetupScreenState extends ConsumerState<ServiceSetupScreen>
         ],
       ),
     );
+  }
+
+  // -------------------------------------------------------------------------
+  // Phase 670 — compact mode (salon hub only)
+  // -------------------------------------------------------------------------
+
+  /// Picks [slug] as the listed category. Never collapses: a category that
+  /// already holds included rows keeps them (chip count) while another one is
+  /// listed.
+  void _selectCompactCategory(String slug) {
+    setState(() => _compactActive = slug);
+    if (_erroredCategories.contains(slug)) {
+      unawaited(_loadCategory(slug));
+    } else if (!_expanded.contains(slug)) {
+      unawaited(_toggleCategory(slug));
+    }
+  }
+
+  Widget _compactContent(
+    AppLocalizations l10n,
+    List<ServiceCategoryOption> categories,
+  ) {
+    final ServiceCategoryOption? active = categories
+        .where((c) => c.name == _compactActive)
+        .firstOrNull;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        SizedBox(
+          height: _compactStripHeight,
+          child: ListView.separated(
+            key: const Key('setup-category-strip'),
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: VelvetSpacing.lg),
+            physics: const BouncingScrollPhysics(),
+            itemCount: categories.length,
+            separatorBuilder: (_, _) => const SizedBox(width: VelvetSpacing.sm),
+            itemBuilder: (context, i) {
+              final c = categories[i];
+              return Center(
+                child: ValueListenableBuilder<int>(
+                  valueListenable: _chipCount(c.name),
+                  builder: (context, count, _) => CategoryChip(
+                    key: ValueKey<String>('cat_${c.name}'),
+                    iconAsset: categoryIconOrNullFor(
+                      categoryKey: c.name,
+                      categoryName: c.displayName,
+                    ),
+                    iconCategoryKey: c.name,
+                    label: c.displayName,
+                    selected: _compactActive == c.name,
+                    includedCount: count,
+                    onTap: () => _selectCompactCategory(c.name),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+        const SizedBox(height: VelvetSpacing.md),
+        Expanded(
+          child: active == null
+              ? Align(
+                  alignment: Alignment.topCenter,
+                  child: _EmptyHint(text: l10n.serviceSetupEmptyHint),
+                )
+              : _compactRows(l10n, active),
+        ),
+      ],
+    );
+  }
+
+  /// Strip height: the chip (36 dp) plus its press halo, as in the preview.
+  static const double _compactStripHeight = 48;
+
+  /// One row's height in compact mode (design feedback #3).
+  static const double _compactRowHeight = 52;
+
+  Widget _compactRows(AppLocalizations l10n, ServiceCategoryOption c) {
+    final String slug = c.name;
+    if (_loadingCategories.contains(slug)) {
+      return Align(
+        alignment: Alignment.topCenter,
+        child: _CategoryLoading(key: ValueKey<String>('loading_$slug')),
+      );
+    }
+    if (_erroredCategories.contains(slug)) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: VelvetSpacing.lg),
+        child: _CategoryRetry(
+          key: ValueKey<String>('retry_$slug'),
+          onRetry: () => _loadCategory(slug),
+          label: l10n.serviceTypeLoadError,
+          retryLabel: l10n.serviceCategoryRetry,
+        ),
+      );
+    }
+    final List<ServiceRowState> rows =
+        _rowsByCategory[slug] ?? const <ServiceRowState>[];
+    if (rows.isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: VelvetSpacing.lg),
+        child: Text(l10n.serviceTypeEmpty, style: VelvetText.body()),
+      );
+    }
+    return ListView.separated(
+      key: const Key('setup-compact-rows'),
+      physics: const BouncingScrollPhysics(),
+      padding: const EdgeInsets.fromLTRB(
+        VelvetSpacing.lg,
+        VelvetSpacing.xs,
+        VelvetSpacing.lg,
+        VelvetSpacing.lg,
+      ),
+      itemCount: rows.length + 1,
+      separatorBuilder: (_, _) => const SizedBox(height: VelvetSpacing.sm),
+      itemBuilder: (context, i) {
+        if (i == rows.length) return _alsoChosen(l10n, slug);
+        final ServiceRowState row = rows[i];
+        return _CompactServiceRow(
+          key: ValueKey<String>('setup_compact_row_${row.keyId}'),
+          row: row,
+          height: _compactRowHeight,
+          summary: (r) => _compactSummary(l10n, r),
+          onToggle: (v) => _compactToggle(row, v),
+          onOpen: () => _openRowSheet(row),
+        );
+      },
+    );
+  }
+
+  /// «Також обрано: …» — included services of the OTHER categories.
+  Widget _alsoChosen(AppLocalizations l10n, String slug) {
+    return ListenableBuilder(
+      listenable: _aggregate,
+      builder: (context, _) {
+        final List<String> names = <String>[
+          for (final (String category, String name) in _includedNames)
+            if (category != slug) name,
+        ];
+        if (names.isEmpty) return const SizedBox.shrink();
+        return Text(
+          l10n.serviceSetupCompactAlsoChosen(names.join(', ')),
+          key: const Key('setup-compact-also-chosen'),
+          style: VelvetText.body(),
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+        );
+      },
+    );
+  }
+
+  /// The row's «60 хв, 800 ₴» line, or null while duration or price is not
+  /// yet valid (the row then shows the neutral prompt; no error before input).
+  String? _compactSummary(AppLocalizations l10n, ServiceRowState row) {
+    final int? minutes = row.durationMinutes;
+    if (minutes == null || minutes < 1 || minutes > 480) return null;
+    final String price;
+    if (row.pricingMode == ServicePriceType.fixed) {
+      final double? v = _parsePrice(row.fixed.text);
+      if (v == null) return null;
+      price = ServicePriceDisplay.formatRange(v, null);
+    } else {
+      final double? lo = _parsePrice(row.min.text);
+      final double? hi = _parsePrice(row.max.text);
+      if (lo == null || hi == null || hi <= lo) return null;
+      price = ServicePriceDisplay.formatRange(lo, hi);
+    }
+    return l10n.serviceSetupCompactSummary(minutes, price);
+  }
+
+  /// The include switch of a compact row: the card's own toggle semantics
+  /// (clear stale flags), then — when the row still lacks duration / price —
+  /// the sheet opens at once so the owner fills them in.
+  void _compactToggle(ServiceRowState row, bool value) {
+    row.included = value;
+    row.clearFlag();
+    row.clearServerErrors();
+    _onRowChanged(row.serviceTypeId);
+    if (value && _compactSummary(AppLocalizations.of(context), row) == null) {
+      unawaited(_openRowSheet(row));
+    }
+  }
+
+  /// A blocked save in compact mode: list the category of the first flagged
+  /// row and open its sheet, where the card shows the exact field error.
+  void _compactRevealFlagged(Set<String> ids) {
+    for (final entry in _rowsByCategory.entries) {
+      for (final row in entry.value) {
+        if (!ids.contains(row.keyId)) continue;
+        setState(() => _compactActive = entry.key);
+        unawaited(_openRowSheet(row));
+        return;
+      }
+    }
+  }
+
+  /// Duration + price in a sheet that holds the SAME [ServiceTypeRowCard].
+  Future<void> _openRowSheet(ServiceRowState row) async {
+    // One sheet at a time: `showVelvetSheet` single-flights on THIS context,
+    // so a second tap (same row or another) in the same frame is dropped.
+    if (!mounted) return;
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    final _RowCallbacks callbacks = _callbacksFor(row);
+    await showVelvetSheet<void>(
+      context,
+      isScrollControlled: true,
+      builder: (BuildContext sheetContext) => Padding(
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.viewInsetsOf(sheetContext).bottom,
+        ),
+        child: VelvetSheetChrome(
+          title: row.displayName,
+          children: <Widget>[
+            ServiceTypeRowCard(
+              key: Key('setup_row_${row.keyId}'),
+              row: row,
+              resolveRangeError: _rangeResolver,
+              onChanged: callbacks.changed,
+              onFieldEdited: callbacks.fieldEdited,
+              offerCustomName: true,
+            ),
+            const SizedBox(height: VelvetSpacing.sm),
+            NeumorphicButton(
+              key: const Key('btn-setup-compact-sheet-done'),
+              label: l10n.serviceSetupCompactSheetDone,
+              onPressed: () => dismissOverlay(sheetContext),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (mounted) setState(() {});
   }
 
   Widget _categorySection(
@@ -1739,6 +2038,126 @@ final class _RowSlot extends _SetupSlot {
   final ServiceRowState row;
 }
 
+/// Phase 670 — a service type as ONE short row (compact mode): name, a
+/// summary line and the include switch. Tapping an included row opens its
+/// duration/price sheet. Surface = [NeumorphicCard]; switch = the card's own
+/// [IncludeSwitch] (promoted, never copied).
+class _CompactServiceRow extends StatelessWidget {
+  const _CompactServiceRow({
+    super.key,
+    required this.row,
+    required this.height,
+    required this.summary,
+    required this.onToggle,
+    required this.onOpen,
+  });
+
+  final ServiceRowState row;
+  final double height;
+  final String? Function(ServiceRowState row) summary;
+  final ValueChanged<bool> onToggle;
+  final VoidCallback onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    return ListenableBuilder(
+      listenable: Listenable.merge(<Listenable>[
+        row,
+        row.duration,
+        row.fixed,
+        row.min,
+        row.max,
+      ]),
+      builder: (context, _) {
+        final bool on = row.included;
+        final String? done = on ? summary(row) : null;
+        // Errors only after a blocked save flagged the row — never before
+        // the owner typed anything.
+        final bool flagged =
+            on &&
+            (row.flagged ||
+                row.durationTaken ||
+                row.copyCollision ||
+                row.serverDurationError != null ||
+                row.serverPriceError != null);
+        final String? line = on
+            ? done ?? l10n.serviceSetupRowMissingPrice
+            : null;
+        final TextStyle lineStyle = flagged
+            ? VelvetText.feedback(BrandColors.error)
+            : VelvetText.body().copyWith(
+                color: done != null
+                    ? BrandColors.accentDeep
+                    : BrandColors.muted,
+              );
+        return SizedBox(
+          height: height,
+          child: NeumorphicCard(
+            padding: EdgeInsets.zero,
+            radius: VelvetRadii.field,
+            shadows: VelvetShadows.extrudedSmall,
+            child: Row(
+              children: <Widget>[
+                Expanded(
+                  child: InkWell(
+                    key: Key('btn-setup-compact-open-${row.keyId}'),
+                    onTap: on ? onOpen : null,
+                    borderRadius: BorderRadius.circular(VelvetRadii.field),
+                    child: Padding(
+                      padding: const EdgeInsets.only(left: VelvetSpacing.md),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Text(
+                            row.displayName,
+                            style: VelvetText.bodyStrong(),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          if (line != null)
+                            Text(
+                              line,
+                              key: Key('setup-compact-summary-${row.keyId}'),
+                              style: lineStyle,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                if (on)
+                  const Padding(
+                    padding: EdgeInsets.only(left: VelvetSpacing.xs),
+                    child: Icon(
+                      Icons.edit_outlined,
+                      size: 16,
+                      color: BrandColors.muted,
+                    ),
+                  ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: VelvetSpacing.md,
+                  ),
+                  child: IncludeSwitch(
+                    key: Key('setup_compact_toggle_${row.keyId}'),
+                    value: on,
+                    semanticLabel: row.nameUk,
+                    onChanged: onToggle,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
 /// Lightweight bump-notifier driving the footer count + chip badges. Exposing a
 /// public [bump] avoids the lint against calling the protected
 /// `notifyListeners` from outside a [ChangeNotifier] subclass.
@@ -1786,10 +2205,19 @@ class _TopBar extends StatelessWidget {
                 onTap: onClose,
               ),
             ),
-            Text(
-              title,
-              style: VelvetText.subheading(),
-              textAlign: TextAlign.center,
+            // R9: symmetric room for the close button so a large-text title
+            // ellipsizes instead of running under it.
+            Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: _kCloseButtonWidth + VelvetSpacing.sm,
+              ),
+              child: Text(
+                title,
+                style: VelvetText.subheading(),
+                textAlign: TextAlign.center,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
             ),
           ],
         ),
@@ -1797,6 +2225,9 @@ class _TopBar extends StatelessWidget {
     );
   }
 }
+
+/// The icon-only [NeumorphicIconButton] is a 48 dp target.
+const double _kCloseButtonWidth = 48;
 
 // ---------------------------------------------------------------------------
 // Helper note
