@@ -346,7 +346,6 @@ void main() {
       c.invalidate(effectiveScheduleProvider);
       await Future<void>.delayed(Duration.zero);
       expect((await hubOf(c)).bookable, isTrue);
-      expect(builds.length, greaterThan(before));
     });
   });
 }

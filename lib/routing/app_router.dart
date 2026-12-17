@@ -3589,6 +3589,10 @@ GoRouter appRouter(Ref ref) {
                   ) => _SalonManageServiceSetupRoute(
                     salonId: salonId,
                     exitRoute: RouteNames.ownerMasterServices,
+                    // Phase 670 (D1) — `?from=setup`: the salon setup hub
+                    // opened this screen; compact layout + intro, success
+                    // pops `true`. Absent → byte-identical to before.
+                    fromSetup: RouteNames.isFromSetup(state.uri),
                   ),
             ),
           ),
@@ -4572,10 +4576,16 @@ class _SalonManageServiceSetupRoute extends ConsumerWidget {
     required this.salonId,
     this.memberId = '',
     this.exitRoute,
+    this.fromSetup = false,
   });
 
   final String salonId;
   final String memberId;
+
+  /// Phase 670 (D1) — the salon setup hub opened the owner's own service
+  /// setup (`?from=setup`): compact layout, the hub's headline + lead, a save
+  /// pops `true`. `false` (every other mount) renders exactly as before.
+  final bool fromSetup;
 
   /// Phase 380 (24.1c) — additive no-stack fallback override. `null` (the
   /// salon-manage mount) keeps `salonManageStaffServices(salonId, memberId)`;
@@ -4616,11 +4626,20 @@ class _SalonManageServiceSetupRoute extends ConsumerWidget {
         ),
       );
     }
+    final AppLocalizations l10n = AppLocalizations.of(context);
     return ServiceSetupScreen(
       // D3 — the no-stack fallback. Without it a cold start on this
       // path would `go` to the OPERATOR's own `/services`.
       exitRoute:
           exitRoute ?? RouteNames.salonManageStaffServices(salonId, memberId),
+      fromSetup: fromSetup,
+      compact: fromSetup,
+      intro: fromSetup
+          ? SetupTaskIntro(
+              title: l10n.salonSetupServicesIntroTitle,
+              lead: l10n.salonSetupServicesIntroLead,
+            )
+          : null,
     );
   }
 }

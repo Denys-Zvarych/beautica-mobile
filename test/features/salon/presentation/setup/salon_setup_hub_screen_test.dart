@@ -5,6 +5,7 @@
 // go_router with stub task / home routes. Finders are Keys / ARB strings; the
 // literal Ukrainian copy appears only where the phase doc pins it exactly.
 
+import 'dart:async';
 import 'package:beautica_mobile/core/share/clipboard_service.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
@@ -126,6 +127,7 @@ void main() {
         ),
         stub(RouteNames.salonHome),
         stub('/salons/:salonId/manage/staff/:memberId/weekly'),
+        stub(RouteNames.ownerMasterServiceSetup),
       ],
     );
     addTearDown(router.dispose);
@@ -480,12 +482,76 @@ void main() {
       expect(find.text(l10nOf(tester).setupHubRingCount(0, 5)), findsOneWidget);
     });
 
-    testWidgets('the 670-672 cards are inert until their phase', (
+    testWidgets('«Ваші послуги» opens the owner own service setup with '
+        '?from=setup; a plain back rebuilds nothing', (tester) async {
+      _CountingHints.builds = 0;
+      await pump(
+        tester,
+        extraOverrides: <Object>[
+          bookingLinkSetupHintsProvider.overrideWith2((_) => _CountingHints()),
+        ],
+      );
+      final int fetches = world.catalogFetches;
+      await tester.tap(find.byKey(const Key('hub-task-services')));
+      await tester.pumpAndSettle();
+      expect(
+        visited.single,
+        RouteNames.fromSetup(RouteNames.ownerMasterServiceSetup),
+      );
+
+      final int before = _CountingHints.builds;
+      expect(before, greaterThan(0));
+      await tester.tap(find.byKey(const Key('stub-back')));
+      await tester.pumpAndSettle();
+      expect(_CountingHints.builds, before);
+      expect(world.catalogFetches, fetches);
+    });
+
+    testWidgets('a `true` pop from «Ваші послуги»: the hub keeps its previous '
+        'value while the catalogue refetches (no loading flash), then shows '
+        'the SETTLED state — new summary, one step further, +1 fetch', (
+      tester,
+    ) async {
+      world = SalonHubWorld(hasSchedule: true);
+      final GoRouter router = await pump(tester);
+      final AppLocalizations l10n = l10nOf(tester);
+      expect(find.text(l10n.salonSetupHubTaskServicesCaption), findsOneWidget);
+      expect(ringLabel(tester), l10n.setupHubRingSemantics(1, 5));
+      final int fetches = world.catalogFetches;
+
+      await tester.tap(find.byKey(const Key('hub-task-services')));
+      await tester.pumpAndSettle();
+      // The owner saved a service; the refetch is slow.
+      world
+        ..hasServices = true
+        ..catalogGate = Completer<void>();
+      await tester.tap(find.byKey(const Key('stub-save')));
+      await tester.pump();
+      await tester.pump();
+      expect(router.state.uri.path, RouteNames.ownerSetup);
+
+      // In flight: the previous hub is still on screen.
+      expect(find.byKey(const Key('salon-hub-loading')), findsNothing);
+      expect(find.byKey(const Key('salon-hub-ring')), findsOneWidget);
+      expect(find.text(l10n.salonSetupHubTaskServicesCaption), findsOneWidget);
+      expect(ringLabel(tester), l10n.setupHubRingSemantics(1, 5));
+
+      world.catalogGate!.complete();
+      await tester.pumpAndSettle();
+      expect(world.catalogFetches, fetches + 1);
+      expect(
+        find.text(l10n.setupHubSummaryServicesPrice(1, '500 ₴')),
+        findsOneWidget,
+      );
+      expect(find.text(l10n.salonSetupHubTaskServicesCaption), findsNothing);
+      expect(ringLabel(tester), l10n.setupHubRingSemanticsReady(2, 5));
+    });
+
+    testWidgets('the 671-672 cards are inert until their phase', (
       tester,
     ) async {
       await pump(tester);
       for (final SalonHubTask t in <SalonHubTask>[
-        SalonHubTask.services,
         SalonHubTask.photos,
         SalonHubTask.about,
         SalonHubTask.team,

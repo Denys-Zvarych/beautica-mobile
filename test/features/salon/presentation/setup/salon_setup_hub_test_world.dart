@@ -83,6 +83,13 @@ class SalonHubWorld {
 
   /// The salons read answers only after this long (a slow, not hung, source).
   Duration? salonsDelay;
+
+  /// How many times the own service catalogue was fetched (deterministic,
+  /// unlike a provider build count).
+  int catalogFetches = 0;
+
+  /// While set, the next catalogue fetch waits on it (a slow refetch).
+  Completer<void>? catalogGate;
 }
 
 /// The Kyiv "today" every salon-hub test pins.
@@ -290,6 +297,9 @@ List<Object> salonHubWorldOverrides(
     final String userId =
         ref.watch(authProvider.select(authUserIdOrNull)) ?? '';
     final SalonHubWorld w = worldOf(userId);
+    w.catalogFetches++;
+    final Completer<void>? gate = w.catalogGate;
+    if (gate != null) await gate.future;
     if (w.failCatalog) throw const NetworkFailure();
     if (w.hangCatalog) return Completer<List<MasterService>>().future;
     if (!w.hasServices) return const <MasterService>[];
@@ -300,6 +310,7 @@ List<Object> salonHubWorldOverrides(
         name: 'Манікюр',
         durationMinutes: 60,
         priceMin: w.servicePrice,
+        priceDisplay: '${w.servicePrice.round()} ₴',
       ),
     ];
   }),

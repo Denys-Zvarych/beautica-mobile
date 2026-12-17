@@ -1267,7 +1267,7 @@ class _ServiceTypeRowCardState extends State<ServiceTypeRowCard> {
                   ),
                 ),
                 const SizedBox(width: VelvetSpacing.sm),
-                _IncludeSwitch(
+                IncludeSwitch(
                   key: Key('setup_row_toggle_${row.keyId}'),
                   value: on,
                   onChanged: _setIncluded,
@@ -1747,8 +1747,8 @@ class _RenderPencilTarget extends RenderProxyBox {
 /// raised pebble that slides on toggle; ON fills the track with the camel
 /// gradient + a cream check, OFF is a plain inset well. Mirrors the tactile
 /// language of the pricing-mode toggle so the two read as one family.
-class _IncludeSwitch extends StatelessWidget {
-  const _IncludeSwitch({
+class IncludeSwitch extends StatelessWidget {
+  const IncludeSwitch({
     super.key,
     required this.value,
     required this.onChanged,

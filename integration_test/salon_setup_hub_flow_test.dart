@@ -6,6 +6,11 @@
 //      the salon → primary CTA → hub «0 з 5», the not-yet line, «Пізніше»;
 //      «Ваш графік» → quick-fill → Save → back on the hub, «1 з 5», header
 //      «1 з 2» (the production weekly editor, salon-manage route).
+//   1b. (670) After the schedule, «Ваші послуги» → the COMPACT service setup:
+//      pick «Нігті» in the category strip → include one type → the sheet takes
+//      the 60 min chip + a price → «Готово» → save → hub bookable, «Готово до
+//      записів» link row (the ring leaves its «N з 5» count for the done mark),
+//      «Пізніше» gone; «Перейти до салону» → the salon home.
 //   2. «Пізніше» from 0 з 5 → the salon home; the salon home has no setup card.
 //   3. «Перейти до салону» from 1 з 5 → the salon home.
 //   4. A plain sign-in of the same owner lands on the salon home, not the hub
@@ -18,6 +23,8 @@
 // AppLocalizations, never re-typed. Scroll first; settled end states only —
 // no animation-timing asserts (integration_test/ rule 2026-12-04).
 
+import 'package:beautica_mobile/core/config/app_config.dart';
+import 'package:beautica_mobile/core/share/clipboard_service.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/features/salon/presentation/salon_shell_screen.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
@@ -28,8 +35,10 @@ import 'package:go_router/go_router.dart';
 import 'package:network_image_mock/network_image_mock.dart';
 
 import '../test/helpers/overflow_guard.dart';
+import '../test/helpers/velvet_snack_matchers.dart';
 import '../test/helpers/pump_app.dart';
 import 'support/app_harness.dart';
+import 'support/fake_clipboard_service.dart';
 
 /// `POST /salons` answers `salon-created-1` for the first (only) salon.
 const String _kCreatedSalonId = 'salon-created-1';
@@ -66,8 +75,16 @@ AppLocalizations _l10n(WidgetTester tester) =>
 
 /// Boots, registers a SALON_OWNER through the phone-first wizard and waits on
 /// the «Готово» screen.
-Future<GoRouter> _registerToDone(WidgetTester tester, FakeBackend fb) async {
-  final GoRouter router = await AppHarness.boot(tester, fb);
+Future<GoRouter> _registerToDone(
+  WidgetTester tester,
+  FakeBackend fb, {
+  List<Object> extraOverrides = const <Object>[],
+}) async {
+  final GoRouter router = await AppHarness.boot(
+    tester,
+    fb,
+    extraOverrides: extraOverrides,
+  );
   await AppHarness.registerPhoneFirstSteps(
     tester,
     router,
@@ -101,8 +118,16 @@ Future<GoRouter> _registerToDone(WidgetTester tester, FakeBackend fb) async {
 }
 
 /// «Готово» → primary CTA → the hub.
-Future<GoRouter> _registerIntoHub(WidgetTester tester, FakeBackend fb) async {
-  final GoRouter router = await _registerToDone(tester, fb);
+Future<GoRouter> _registerIntoHub(
+  WidgetTester tester,
+  FakeBackend fb, {
+  List<Object> extraOverrides = const <Object>[],
+}) async {
+  final GoRouter router = await _registerToDone(
+    tester,
+    fb,
+    extraOverrides: extraOverrides,
+  );
   await AppHarness.tapVisible(
     tester,
     find.byKey(const ValueKey<String>('done_to_app')),
@@ -171,6 +196,90 @@ Future<void> _saveScheduleFromHub(WidgetTester tester, FakeBackend fb) async {
   expect(fb.ownRowSchedulePostCalls, 1);
   await tester.pumpUntilFound(find.byKey(const Key('salon-hub-ring')));
   await tester.pumpUntilFound(_ringCount(tester, 1));
+  await AppHarness.settle(tester);
+}
+
+const String _kSalonUuid = '33333333-3333-4333-8333-333333333333';
+
+/// The SALON link `GET /booking-links/mine` serves once the hub is bookable
+/// (a real UUID `salonId` — the links repository drops any other).
+final Map<String, dynamic> _salonLink = <String, dynamic>{
+  'kind': 'SALON',
+  'slug': 'marta-salon-q4z9',
+  'url': '${AppConfig.publicWebOrigin}/book/s/marta-salon-q4z9',
+  'displayName': _kSalonName,
+  'salonId': _kSalonUuid,
+  'bookable': true,
+};
+
+const String _kClassicTypeId = 'type-nails-classic';
+
+/// «Ваші послуги» → compact setup: category strip → one type → sheet (60 min
+/// chip + price) → «Готово» → save → back on the hub.
+Future<void> _saveServicesFromHub(WidgetTester tester, FakeBackend fb) async {
+  await AppHarness.tapVisible(
+    tester,
+    find.byKey(const Key('hub-task-services')),
+  );
+  // The hub intro under the bar + the compact strip, not the vertical list.
+  await tester.pumpUntilFound(find.byKey(const Key('setup-category-strip')));
+  expect(
+    find.descendant(
+      of: find.byKey(const Key('setup-task-intro')),
+      matching: find.text(_l10n(tester).salonSetupServicesIntroTitle),
+    ),
+    findsOneWidget,
+  );
+  await AppHarness.tapVisible(
+    tester,
+    find.byKey(const ValueKey<String>('cat_NAILS')),
+  );
+
+  final Finder row = find.byKey(
+    const ValueKey<String>('setup_compact_row_$_kClassicTypeId'),
+  );
+  await tester.pumpUntilFound(row);
+  expect(tester.getSize(row).height, 52);
+  await AppHarness.tapVisible(
+    tester,
+    find.byKey(const Key('setup_compact_toggle_$_kClassicTypeId')),
+  );
+
+  // The sheet holds the SAME production row card.
+  final Finder card = find.byKey(const Key('setup_row_$_kClassicTypeId'));
+  await tester.pumpUntilFound(card);
+  final Finder chip60 = find.descendant(
+    of: card,
+    matching: find.byKey(const Key('duration_quick_pick_60')),
+  );
+  final Finder price = find.descendant(
+    of: card,
+    matching: find.byKey(const Key('pricing-fixed-amount')),
+  );
+  await tester.pumpUntilFound(chip60.hitTestable());
+  await tester.tap(chip60);
+  await tester.pump();
+  await tester.enterText(price, '500');
+  await tester.pump();
+  await AppHarness.tapVisible(
+    tester,
+    find.byKey(const Key('btn-setup-compact-sheet-done')),
+  );
+  await AppHarness.settle(tester);
+  expect(card, findsNothing, reason: 'the sheet is closed');
+
+  final Finder save = find.byKey(const Key('btn-setup-save'));
+  await tester.pumpUntilFound(save.hitTestable());
+  await tester.tap(save);
+  await AppHarness.pumpUntilCondition(
+    tester,
+    () => fb.ownRowBulkCreateCalls >= 1,
+    description: 'the owner-row bulk create to reach the fake backend',
+  );
+  expect(fb.ownRowBulkCreateCalls, 1);
+  // Both required tasks done → bookable: the ring turns from the «N з 5»
+  // count into its done mark and the «Готово до записів» link row appears.
+  await tester.pumpUntilFound(find.byKey(const Key('salon-hub-booking-link')));
   await AppHarness.settle(tester);
 }
 
@@ -260,6 +369,65 @@ void main() {
       });
     },
     timeout: const Timeout(Duration(seconds: 150)),
+  );
+
+  testWidgets(
+    '(670) «Ваші послуги» → compact setup → pick 1 service + price → save → '
+    'hub bookable, «Пізніше» gone → «Перейти до салону»',
+    (tester) async {
+      await mockNetworkImagesFor(() async {
+        final FakeBackend fb = _freshOwnerBackend()
+          ..bookingLinksMine = <String, dynamic>{
+            'shareEnabled': true,
+            'links': <Map<String, dynamic>>[_salonLink],
+          };
+        final FakeClipboardService clipboard = FakeClipboardService();
+        final GoRouter router = await _registerIntoHub(
+          tester,
+          fb,
+          extraOverrides: <Object>[
+            clipboardServiceProvider.overrideWithValue(clipboard),
+          ],
+        );
+        await tester.pumpUntilFound(_ringCount(tester, 0));
+        await _saveScheduleFromHub(tester, fb);
+
+        await _saveServicesFromHub(tester, fb);
+
+        AppHarness.expectLocation(router, RouteNames.ownerSetup);
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('salon-hub-booking-link')),
+            matching: find.text(_l10n(tester).setupHubReadyTitle),
+          ),
+          findsOneWidget,
+        );
+        expect(find.byKey(const Key('salon-hub-later')), findsNothing);
+        expect(find.byKey(const Key('hub-status-body')), findsNothing);
+
+        // The link row copies the SALON link.
+        await AppHarness.tapVisible(
+          tester,
+          find.byKey(Key('btn-booking-link-copy-${_salonLink['slug']}')),
+        );
+        await pumpVelvetSnackIn(tester);
+        expect(clipboard.copied, hasLength(1));
+        expect(
+          clipboard.copied.single,
+          startsWith(_salonLink['url'] as String),
+        );
+        await pumpPastVelvetSnack(tester);
+
+        await AppHarness.tapVisible(
+          tester,
+          find.byKey(const Key('salon-hub-to-salon')),
+        );
+        await tester.pumpUntilFound(find.byType(SalonShellScreen));
+        await AppHarness.settle(tester);
+        _expectSalonHome(router, tester);
+      });
+    },
+    timeout: const Timeout(Duration(seconds: 180)),
   );
 
   testWidgets(

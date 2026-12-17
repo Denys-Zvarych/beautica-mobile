@@ -16,8 +16,9 @@
 // system back goes to the salon home, «Пізніше» while not bookable, the bottom
 // CTA «Перейти до салону» in every state. No setup card on the salon home.
 //
-// Photos / About / Team / Services open in phases 670-672 (same branch, never
-// shipped half-done): their cards render live state now; a tap is inert.
+// Photos / About / Team open in phases 671-672 (same branch, never shipped
+// half-done): their cards render live state now; a tap is inert. Services (670)
+// opens the owner's own service setup in its compact layout.
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -43,6 +44,7 @@ import '../../../booking_links/presentation/booking_links_provider.dart';
 import '../../../master/domain/master.dart';
 import '../../../master/presentation/master_profile_notifier.dart';
 import '../../../schedule/domain/schedule_scope.dart';
+import '../../../services/data/master_service_catalog_provider.dart';
 import '../../domain/salon_setup_hub.dart';
 import 'salon_hub_task_views.dart';
 import 'salon_setup_hub_provider.dart';
@@ -70,27 +72,46 @@ class _SalonSetupHubScreenState extends ConsumerState<SalonSetupHubScreen> {
   /// Opens [task]'s screen; on a successful save (`true` pop) refreshes the
   /// readiness the hub derives from (D8).
   Future<void> _open(SalonHubTask task) async {
-    if (task != SalonHubTask.schedule) {
-      // 670 (Послуги), 671 (Фото, Про салон), 672 (Команда): the card renders
-      // live state now, the page lands in its own phase.
-      return;
+    // 670 — Послуги opens the owner's OWN service setup (`?from=setup`:
+    // compact layout, a save pops `true`). 671 (Фото, Про салон) and 672
+    // (Команда): the card renders live state now, the page lands in its own
+    // phase.
+    final Future<bool?> pushed = switch (task) {
+      SalonHubTask.schedule => _pushSchedule(),
+      SalonHubTask.services => context.pushOnce<bool>(
+        RouteNames.fromSetup(RouteNames.ownerMasterServiceSetup),
+      ),
+      _ => Future<bool?>.value(),
+    };
+    final bool? saved = await pushed;
+    if (!mounted || saved != true) return;
+    if (task == SalonHubTask.services) {
+      // The setup screen sits in its OWN owner-target scope, so its save
+      // invalidated ITS catalogue instance, not the hub's. Refreshing the
+      // hub's catalogue is enough for the hints: they watch it and rebuild
+      // once it settles.
+      ref.invalidate(masterServiceCatalogProvider);
+    } else {
+      // The hints notifier keeps its previous value across a refresh
+      // (`allowPrevious`), and the cached link carries the old `bookable`
+      // flag.
+      ref.invalidate(
+        bookingLinkSetupHintsProvider(BookingLinkKind.master, '', _userId),
+      );
     }
+    ref.invalidate(bookingLinksForAccountProvider);
+  }
+
+  Future<bool?> _pushSchedule() async {
     final Master? master = ref.read(masterProfileProvider).asData?.value;
     final String salonId = master?.salonId ?? '';
-    if (master == null || salonId.isEmpty) return;
-    final bool? saved = await context.pushOnce<bool>(
+    if (master == null || salonId.isEmpty) return null;
+    return context.pushOnce<bool>(
       RouteNames.fromSetup(
         RouteNames.salonManageStaffScheduleWeekly(salonId, master.id),
       ),
       extra: ScheduleScope.salonMaster(salonId: salonId, masterId: master.id),
     );
-    if (!mounted || saved != true) return;
-    // The hints notifier keeps its previous value across a refresh
-    // (`allowPrevious`), and the cached link carries the old `bookable` flag.
-    ref.invalidate(
-      bookingLinkSetupHintsProvider(BookingLinkKind.master, '', _userId),
-    );
-    ref.invalidate(bookingLinksForAccountProvider);
   }
 
   AsyncValue<SalonSetupHubState?> _watchHub(WidgetRef ref, String userId) =>

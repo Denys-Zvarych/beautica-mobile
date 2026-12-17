@@ -8426,6 +8426,14 @@
       }
     }
   },
+  "setupHubSummaryServicesPrice": "{count, plural, one{{count} послуга} few{{count} послуги} many{{count} послуг} other{{count} послуг}}, {price}",
+  "@setupHubSummaryServicesPrice": {
+    "description": "Hub services card summary for ONE priced service: the count and that service's server-formatted price (never a «from» floor).",
+    "placeholders": {
+      "count": {"type": "int"},
+      "price": {"type": "String"}
+    }
+  },
   "setupHubScheduleSummary": "{days} {hours}",
   "@setupHubScheduleSummary": {
     "description": "Schedule done summary, e.g. «Пн–Пт 9:00–18:00».",
@@ -8493,6 +8501,33 @@
   "setupHubServicesIntroLead": "Почніть з 1–3 послуг. Решту додасте будь-коли в «Послуги».",
   "@setupHubServicesIntroLead": {
     "description": "Lead under the service-setup headline when opened from the hub."
+  },
+  "salonSetupServicesIntroTitle": "Що ви робите самі?",
+  "@salonSetupServicesIntroTitle": {
+    "description": "Headline of the service-setup screen when the salon owner's hub opens it (the owner's OWN services)."
+  },
+  "salonSetupServicesIntroLead": "Почніть з 1–3 послуг, які робите ви.",
+  "@salonSetupServicesIntroLead": {
+    "description": "Lead under the salon-hub service-setup headline."
+  },
+  "serviceSetupCompactSummary": "{minutes} хв, {price}",
+  "@serviceSetupCompactSummary": {
+    "description": "Second line of a compact service-setup row once duration and price are set. {price} is an already formatted amount with the currency sign.",
+    "placeholders": {
+      "minutes": {"type": "int"},
+      "price": {"type": "String"}
+    }
+  },
+  "serviceSetupCompactAlsoChosen": "Також обрано: {names}",
+  "@serviceSetupCompactAlsoChosen": {
+    "description": "Line under the compact service rows naming services chosen in other categories.",
+    "placeholders": {
+      "names": {"type": "String"}
+    }
+  },
+  "serviceSetupCompactSheetDone": "Готово",
+  "@serviceSetupCompactSheetDone": {
+    "description": "Button closing the compact service-setup duration and price sheet."
   },
   "setupHubAboutIntroTitle": "Розкажіть про себе",
   "@setupHubAboutIntroTitle": {

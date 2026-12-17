@@ -159,7 +159,11 @@ WeeklySchedule? pickSummaryTemplate(
 /// The active services: how many, and the lowest price floor (D11).
 @immutable
 final class ServicesSummary {
-  const ServicesSummary({required this.count, this.minPrice});
+  const ServicesSummary({
+    required this.count,
+    this.minPrice,
+    this.singlePriceDisplay,
+  });
 
   final int count;
 
@@ -167,14 +171,21 @@ final class ServicesSummary {
   /// `priceDisplay` band (SVC-10 untouched). `null` → show the count only.
   final double? minPrice;
 
+  /// Phase 670 (R2) — set only when exactly ONE active service exists and it
+  /// has a usable price: that service's SERVER `priceDisplay` (SVC-10: price
+  /// text is never rebuilt from raw fields). With it the line reads «800 ₴»,
+  /// not the «від 800 ₴» floor that is only true across several services.
+  final String? singlePriceDisplay;
+
   @override
   bool operator ==(Object other) =>
       other is ServicesSummary &&
       other.count == count &&
-      other.minPrice == minPrice;
+      other.minPrice == minPrice &&
+      other.singlePriceDisplay == singlePriceDisplay;
 
   @override
-  int get hashCode => Object.hash(count, minPrice);
+  int get hashCode => Object.hash(count, minPrice, singlePriceDisplay);
 }
 
 /// Active services of [catalog] → count + price floor. A non-finite or
@@ -182,13 +193,19 @@ final class ServicesSummary {
 ServicesSummary summarizeServices(List<MasterService> catalog) {
   int count = 0;
   double? floor;
+  String? display;
   for (final MasterService s in catalog) {
     if (!s.isActive) continue;
     count++;
+    display = s.priceDisplay.trim().isEmpty ? null : s.priceDisplay;
     final double p = s.priceMin;
     if (p.isFinite && p > 0 && (floor == null || p < floor)) floor = p;
   }
-  return ServicesSummary(count: count, minPrice: floor);
+  return ServicesSummary(
+    count: count,
+    minPrice: floor,
+    singlePriceDisplay: count == 1 && floor != null ? display : null,
+  );
 }
 
 /// Everything the hub renders, derived from live data.

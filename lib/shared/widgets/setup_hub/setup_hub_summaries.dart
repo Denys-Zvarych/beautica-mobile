@@ -42,6 +42,8 @@ String hubScheduleSummaryLine(AppLocalizations l10n, ScheduleSummary? s) {
 
 String hubServicesSummaryLine(AppLocalizations l10n, ServicesSummary? s) {
   if (s == null) return l10n.setupHubTaskServicesTitle;
+  final String? single = s.singlePriceDisplay;
+  if (single != null) return l10n.setupHubSummaryServicesPrice(s.count, single);
   final double? floor = s.minPrice;
   return floor == null
       ? l10n.setupHubSummaryServices(s.count)

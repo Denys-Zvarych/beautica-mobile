@@ -8176,6 +8176,14 @@
       }
     }
   },
+  "setupHubSummaryServicesPrice": "{count, plural, one{{count} service} other{{count} services}}, {price}",
+  "@setupHubSummaryServicesPrice": {
+    "description": "Hub services card summary for ONE priced service: the count and that service's server-formatted price (never a «from» floor).",
+    "placeholders": {
+      "count": {"type": "int"},
+      "price": {"type": "String"}
+    }
+  },
   "setupHubScheduleSummary": "{days} {hours}",
   "@setupHubScheduleSummary": {
     "description": "Schedule done summary, e.g. «Пн–Пт 9:00–18:00».",
@@ -8243,6 +8251,33 @@
   "setupHubServicesIntroLead": "Start with 1–3 services. You can add the rest any time in «Services».",
   "@setupHubServicesIntroLead": {
     "description": "Lead under the service-setup headline when opened from the hub."
+  },
+  "salonSetupServicesIntroTitle": "What do you do yourself?",
+  "@salonSetupServicesIntroTitle": {
+    "description": "Headline of the service-setup screen when the salon owner's hub opens it (the owner's OWN services)."
+  },
+  "salonSetupServicesIntroLead": "Start with 1–3 services that you perform.",
+  "@salonSetupServicesIntroLead": {
+    "description": "Lead under the salon-hub service-setup headline."
+  },
+  "serviceSetupCompactSummary": "{minutes} min, {price}",
+  "@serviceSetupCompactSummary": {
+    "description": "Second line of a compact service-setup row once duration and price are set. {price} is an already formatted amount with the currency sign.",
+    "placeholders": {
+      "minutes": {"type": "int"},
+      "price": {"type": "String"}
+    }
+  },
+  "serviceSetupCompactAlsoChosen": "Also chosen: {names}",
+  "@serviceSetupCompactAlsoChosen": {
+    "description": "Line under the compact service rows naming services chosen in other categories.",
+    "placeholders": {
+      "names": {"type": "String"}
+    }
+  },
+  "serviceSetupCompactSheetDone": "Done",
+  "@serviceSetupCompactSheetDone": {
+    "description": "Button closing the compact service-setup duration and price sheet."
   },
   "setupHubAboutIntroTitle": "Tell us about yourself",
   "@setupHubAboutIntroTitle": {

@@ -151,6 +151,22 @@ void main() {
       expect(withFloor, isNot(l10n.setupHubSummaryServices(2)));
     });
 
+    test('ONE priced service shows its server price, never a «від» floor', () {
+      final String one = masterHubTaskViews(
+        _state(
+          services: true,
+          servicesSummary: const ServicesSummary(
+            count: 1,
+            minPrice: 800,
+            singlePriceDisplay: '800 ₴',
+          ),
+        ),
+        l10n,
+      )[1].summary;
+      expect(one, l10n.setupHubSummaryServicesPrice(1, '800 ₴'));
+      expect(one, isNot(contains(l10n.setupHubSummaryServicesFrom(1, ''))));
+    });
+
     test('about done shows the title, else the bio', () {
       expect(
         masterHubTaskViews(

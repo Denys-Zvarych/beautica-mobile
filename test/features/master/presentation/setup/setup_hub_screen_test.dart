@@ -251,9 +251,9 @@ void main() {
       final AppLocalizations l10n = l10nOf(tester);
 
       expect(bodyText(tester), l10n.setupHubNotReadySchedule);
-      // «N послуга, від X ₴» — the price floor via the ₴ formatter.
+      // ONE priced service: the server price, not a «від» floor (R2).
       expect(
-        find.text(l10n.setupHubSummaryServicesFrom(1, '500 ₴')),
+        find.text(l10n.setupHubSummaryServicesPrice(1, '500 ₴')),
         findsOneWidget,
       );
     });
