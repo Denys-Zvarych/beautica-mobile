@@ -57,6 +57,7 @@ import 'support/fixture_avatar_gateway.dart';
 const String _slug = 'olena-koval-x7k2';
 const String _typeId = 'type-nails-gel';
 const String _kBio = 'Манікюр і педикюр, 5 років досвіду';
+const String _kInstagram = 'olena_nails_kyiv';
 
 /// Delegates to [FixtureAvatarGateway] but can hold `compress` open: the native
 /// JPEG re-encode is the multi-second gap between the gallery pick and the
@@ -659,6 +660,7 @@ void main() {
         ..currentRole = UserRole.independentMaster
         ..bookingLinksMine = _masterLinks()
         ..masterBio = ''
+        ..masterInstagram = null
         // Schedule done: an open-ended template, effective read derived from it.
         ..seedUniformWeeklyTemplate(start: '09:00:00', end: '18:00:00');
       final GoRouter router = await AppHarness.boot(
@@ -748,6 +750,8 @@ void main() {
       await openTask(tester, 'hub-task-about');
       await tester.pumpUntilFound(find.byKey(const Key('field-bio')));
       await _enter(tester, 'field-bio', _kBio);
+      // Phase 667: the optional Instagram field rides the same PATCH.
+      await _enter(tester, 'field-instagram', _kInstagram);
       await AppHarness.tapVisible(
         tester,
         find.byKey(const Key('btn-save-personal')),
@@ -759,6 +763,40 @@ void main() {
         _kBio,
         reason: 'the PATCH carries the typed bio',
       );
+      expect(
+        fb.lastPatchBody?['instagram'],
+        _kInstagram,
+        reason: 'the about save sends the typed Instagram handle (MAS-51)',
+      );
+      expect(fb.masterInstagram, _kInstagram);
+
+      // Reopen «Про себе»: the handle is prefilled from the saved profile.
+      String fieldText(WidgetTester t) => t
+          .widget<EditableText>(
+            find.descendant(
+              of: find.byKey(const Key('field-instagram')),
+              matching: find.byType(EditableText),
+            ),
+          )
+          .controller
+          .text;
+      await openTask(tester, 'hub-task-about');
+      await tester.pumpUntilFound(find.byKey(const Key('field-instagram')));
+      expect(fieldText(tester), _kInstagram, reason: 'prefilled on reopen');
+
+      // Contacts edit (same profile) shows the same handle.
+      router.go(RouteNames.masterEditContacts);
+      await AppHarness.pumpUntilCondition(
+        tester,
+        () => AppHarness.location(router) == RouteNames.masterEditContacts,
+        description: 'the Contacts edit screen',
+      );
+      await tester.pumpUntilFound(find.byKey(const Key('field-instagram')));
+      await AppHarness.settle(tester);
+      expect(fieldText(tester), _kInstagram, reason: 'same handle on Contacts');
+      router.go(RouteNames.masterSetup);
+      await tester.pumpUntilFound(find.byKey(const Key('hub-ring')));
+      await AppHarness.settle(tester);
 
       // ── 3. «Фото» again: pick 3 → «3 з 30» → «Зберегти» → «Фото» done ─────
       await openTask(tester, 'hub-task-photos');
@@ -854,5 +892,70 @@ void main() {
       );
     },
     timeout: const Timeout(Duration(seconds: 150)),
+  );
+
+  testWidgets(
+    'Instagram without a bio saves but leaves «Про себе» not done (MAS-49)',
+    (tester) async {
+      final FakeBackend fb = FakeBackend()
+        ..currentRole = UserRole.independentMaster
+        ..bookingLinksMine = _masterLinks()
+        ..masterBio = ''
+        ..masterInstagram = null
+        ..seedUniformWeeklyTemplate(start: '09:00:00', end: '18:00:00');
+      final GoRouter router = await AppHarness.boot(tester, fb);
+      await AppHarness.loginAs(tester, fb, UserRole.independentMaster);
+      router.go(RouteNames.masterSetup);
+      await tester.pumpUntilFound(find.byKey(const Key('hub-ring')));
+      await AppHarness.settle(tester);
+
+      final Finder card = find.byKey(const Key('hub-task-about'));
+      await tester.scrollUntilVisible(
+        card,
+        200,
+        scrollable: find
+            .descendant(
+              of: find.byKey(const Key('hub-list')),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      await AppHarness.tapVisible(tester, card);
+      await tester.pumpUntilFound(find.byKey(const Key('field-instagram')));
+      await _enter(tester, 'field-instagram', _kInstagram);
+      await AppHarness.tapVisible(
+        tester,
+        find.byKey(const Key('btn-save-personal')),
+      );
+      await AppHarness.pumpUntilCondition(
+        tester,
+        () => AppHarness.location(router) == RouteNames.masterSetup,
+        description: 'the about page to pop back to the hub',
+      );
+      await AppHarness.settle(tester);
+
+      expect(fb.patchProfileCalls, 1);
+      expect(fb.lastPatchBody?['instagram'], _kInstagram);
+      expect(fb.lastPatchBody?['bio'], isNot(isNotEmpty));
+      await tester.scrollUntilVisible(
+        card,
+        200,
+        scrollable: find
+            .descendant(
+              of: find.byKey(const Key('hub-list')),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      expect(
+        find.descendant(
+          of: card,
+          matching: find.text(_l10n(tester).setupHubTaskAboutCaption),
+        ),
+        findsOneWidget,
+        reason: 'Instagram never counts: the card still shows its caption',
+      );
+    },
+    timeout: const Timeout(Duration(seconds: 60)),
   );
 }
