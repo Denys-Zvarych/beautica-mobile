@@ -537,6 +537,9 @@ void main() {
       // Phase 669 — the SALON_OWNER setup hub + its registration entry.
       'ownerSetup': RouteNames.ownerSetup,
       'ownerSetupFromRegistration': RouteNames.ownerSetupFromRegistration,
+      'ownerSetupPhotos': RouteNames.ownerSetupPhotos,
+      'ownerSetupAbout': RouteNames.ownerSetupAbout,
+      'ownerSetupTeam': RouteNames.ownerSetupTeam,
       'masterSetup': RouteNames.masterSetup,
       'masterSetupFromRegistration': RouteNames.masterSetupFromRegistration,
       // Phase 664 / 666 — the hub's one «Фото» task leaf, and
