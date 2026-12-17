@@ -8,7 +8,7 @@ import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
-import 'package:beautica_mobile/features/master/presentation/setup/widgets/setup_task_intro.dart';
+import 'package:beautica_mobile/shared/widgets/setup_hub/setup_task_intro.dart';
 
 void main() {
   testWidgets('a short lead inside a centred Column keeps the headline at the '

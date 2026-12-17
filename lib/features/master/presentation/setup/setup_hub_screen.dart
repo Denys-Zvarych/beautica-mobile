@@ -29,6 +29,9 @@ import 'package:beautica_mobile/core/widgets/neumorphic.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/widgets/error_state.dart';
+import 'package:beautica_mobile/shared/widgets/setup_hub/hub_task_card.dart';
+import 'package:beautica_mobile/shared/widgets/setup_hub/setup_ring.dart';
+import 'package:beautica_mobile/shared/widgets/setup_hub/setup_hub_view.dart';
 import 'package:beautica_mobile/shared/widgets/velvet_top_bar.dart';
 
 import '../../../auth/presentation/auth_notifier.dart';
@@ -39,8 +42,7 @@ import '../../../booking_links/presentation/booking_links_provider.dart';
 import '../../../booking_links/presentation/widgets/booking_link_card.dart';
 import '../../domain/setup_hub.dart';
 import 'setup_hub_provider.dart';
-import 'widgets/hub_task_card.dart';
-import 'widgets/setup_ring.dart';
+import 'master_hub_task_views.dart';
 
 /// Ring bounds (preview `setup_hub_screen.dart`, the CODE wins over its
 /// README): the ring takes the height the cards leave, clamped to 96..148 dp.
@@ -186,18 +188,15 @@ class _HubBody extends StatelessWidget {
   final SetupHubState state;
   final ValueChanged<HubTask> onOpen;
 
-  List<Widget> _cards({required bool required}) {
+  List<Widget> _cards(AppLocalizations l10n, {required bool required}) {
+    final List<HubTaskView> views = masterHubTaskViews(state, l10n);
     final List<HubTask> tasks = HubTask.values
         .where((HubTask t) => t.isRequired == required)
         .toList();
     return <Widget>[
       for (int i = 0; i < tasks.length; i++) ...<Widget>[
         if (i > 0) const SizedBox(height: _kCardGap),
-        HubTaskCard(
-          task: tasks[i],
-          state: state,
-          onTap: () => onOpen(tasks[i]),
-        ),
+        HubTaskCard(task: views[tasks[i].index], onTap: () => onOpen(tasks[i])),
       ],
     ];
   }
@@ -235,11 +234,11 @@ class _HubBody extends StatelessWidget {
         title: l10n.setupHubRequiredHeader,
         note: l10n.setupHubRequiredNote(state.requiredDone),
       ),
-      ..._cards(required: true),
+      ..._cards(l10n, required: true),
       // user 2026-12-16: no «Необов’язково» header and no group break — the
       // same gap as between cards.
       const SizedBox(height: _kCardGap),
-      ..._cards(required: false),
+      ..._cards(l10n, required: false),
     ];
     const EdgeInsets pad = EdgeInsets.fromLTRB(
       VelvetSpacing.lg,
@@ -250,9 +249,14 @@ class _HubBody extends StatelessWidget {
     Widget ring(double size) => Center(
       child: SetupRing(
         key: const Key('hub-ring'),
-        state: state,
+        segments: masterRingSegments(state),
+        bookable: state.bookable,
         size: size,
-        center: RingCenter(state: state),
+        center: RingCenter(
+          done: state.doneCount,
+          total: HubTask.values.length,
+          bookable: state.bookable,
+        ),
       ),
     );
     return LayoutBuilder(

@@ -93,7 +93,7 @@ import 'master_profile_notifier.dart';
 import 'master_role_routes.dart';
 import 'widgets/master_instagram_field.dart';
 import 'widgets/master_own_avatar.dart';
-import 'setup/widgets/setup_task_intro.dart';
+import 'package:beautica_mobile/shared/widgets/setup_hub/setup_task_intro.dart';
 import 'widgets/section_scaffold.dart';
 
 /// Which part of the personal info a [PersonalInfoEditScreen] shows (664).

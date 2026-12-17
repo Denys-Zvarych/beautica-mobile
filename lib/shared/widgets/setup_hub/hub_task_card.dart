@@ -1,6 +1,7 @@
-// Phase 663 (D9) — the setup hub's task card + group header. Ported literally
-// from `docs/signup-designs/MasterOnboarding/lib/widgets/setup_hub_widgets.dart`
-// (`HubTaskCard`, `HubGroupHeader`), driven by the derived [SetupHubState].
+// Phase 663 (D9) — the setup hub's task card + group header, promoted to
+// `shared/` in phase 668. Ported literally from
+// `docs/signup-designs/MasterOnboarding/lib/widgets/setup_hub_widgets.dart`
+// (`HubTaskCard`, `HubGroupHeader`), driven by a role-neutral [HubTaskView].
 //
 // Depth = state (VelvetTouch rule): raised while open, pressed INTO the
 // surface (inset) once done.
@@ -12,107 +13,13 @@ import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/core/theme/velvet_text.dart';
 import 'package:beautica_mobile/core/widgets/neumorphic.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
-import 'package:beautica_mobile/shared/formatters/service_price_display.dart';
 
-import '../../../domain/setup_hub.dart';
-
-/// Task card title (ARB `setupHubTask*Title`).
-String hubTaskTitle(AppLocalizations l10n, HubTask task) => switch (task) {
-  HubTask.schedule => l10n.setupHubTaskScheduleTitle,
-  HubTask.services => l10n.setupHubTaskServicesTitle,
-  HubTask.photos => l10n.setupHubTaskPhotosTitle,
-  HubTask.about => l10n.setupHubTaskAboutTitle,
-};
-
-/// Caption shown while the task is open. «Фото» names what is still missing
-/// once one of its two parts is done (preview `openCaption`).
-String hubTaskCaption(
-  AppLocalizations l10n,
-  HubTask task,
-  SetupHubState state,
-) => switch (task) {
-  HubTask.schedule => l10n.setupHubTaskScheduleCaption,
-  HubTask.services => l10n.setupHubTaskServicesCaption,
-  HubTask.photos when state.hasAvatar => l10n.setupHubTaskPhotosNeedWorks,
-  HubTask.photos when state.portfolioCount > 0 =>
-    l10n.setupHubTaskPhotosNeedAvatar,
-  HubTask.photos => l10n.setupHubTaskPhotosCaption,
-  HubTask.about => l10n.setupHubTaskAboutCaption,
-};
-
-IconData _iconOf(HubTask task) => switch (task) {
-  HubTask.schedule => Icons.calendar_month_outlined,
-  HubTask.services => Icons.content_cut_rounded,
-  HubTask.photos => Icons.photo_library_outlined,
-  HubTask.about => Icons.notes_rounded,
-};
-
-/// One-line fact shown on a DONE card (D11).
-String hubTaskSummary(
-  AppLocalizations l10n,
-  HubTask task,
-  SetupHubState state,
-) => switch (task) {
-  HubTask.schedule => _scheduleSummary(l10n, state.scheduleSummary),
-  HubTask.services => _servicesSummary(l10n, state.servicesSummary),
-  HubTask.photos => l10n.setupHubSummaryPhotos(state.portfolioCount),
-  HubTask.about => state.aboutSummary ?? '',
-};
-
-String _scheduleSummary(AppLocalizations l10n, ScheduleSummary? s) {
-  if (s == null) return l10n.setupHubSummaryScheduleSet;
-  final List<String> labels = <String>[
-    l10n.weekdayShortMon,
-    l10n.weekdayShortTue,
-    l10n.weekdayShortWed,
-    l10n.weekdayShortThu,
-    l10n.weekdayShortFri,
-    l10n.weekdayShortSat,
-    l10n.weekdayShortSun,
-  ];
-  final String days = s.isRange
-      ? l10n.setupHubScheduleDaysRange(
-          labels[s.days.first],
-          labels[s.days.last],
-        )
-      : s.days.map((int i) => labels[i]).join(', ');
-  final int? from = s.startMinutes;
-  final int? to = s.endMinutes;
-  final String hours = switch (s.hours) {
-    ScheduleHoursKind.explicitTimes => l10n.setupHubScheduleHoursExplicit,
-    ScheduleHoursKind.mixed => l10n.setupHubScheduleHoursMixed,
-    ScheduleHoursKind.uniform =>
-      from == null || to == null
-          ? l10n.setupHubScheduleHoursMixed
-          : l10n.setupHubScheduleHoursRange(
-              formatHubMinutes(from),
-              formatHubMinutes(to),
-            ),
-  };
-  return l10n.setupHubScheduleSummary(days, hours);
-}
-
-String _servicesSummary(AppLocalizations l10n, ServicesSummary? s) {
-  if (s == null) return l10n.setupHubTaskServicesTitle;
-  final double? floor = s.minPrice;
-  return floor == null
-      ? l10n.setupHubSummaryServices(s.count)
-      : l10n.setupHubSummaryServicesFrom(
-          s.count,
-          ServicePriceDisplay.formatRange(floor, null),
-        );
-}
+import 'setup_hub_view.dart';
 
 class HubTaskCard extends StatelessWidget {
-  const HubTaskCard({
-    super.key,
-    required this.task,
-    required this.state,
-    required this.onTap,
-  });
+  const HubTaskCard({super.key, required this.task, required this.onTap});
 
-  final HubTask task;
-  final SetupHubState state;
+  final HubTaskView task;
 
   /// `null` → the card is inert (optional task screens land in phase 664).
   final VoidCallback? onTap;
@@ -120,9 +27,9 @@ class HubTaskCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
-    final bool done = state.isDone(task);
-    final String title = hubTaskTitle(l10n, task);
-    final String summary = done ? hubTaskSummary(l10n, task, state) : '';
+    final bool done = task.done;
+    final String title = task.title;
+    final String summary = done ? task.summary : '';
     // Phase 666 (user 2026-12-16): height 60 = 10 + 40 well + 10, so four
     // cards and the ring fit a 360x690 phone. Text sizes unchanged (§ 9).
     final Widget content = Padding(
@@ -160,10 +67,12 @@ class HubTaskCard extends StatelessWidget {
                 : NeumorphicInset(
                     radius: 20,
                     child: Center(
-                      child: Icon(
-                        _iconOf(task),
-                        size: 20,
-                        color: BrandColors.accent,
+                      child: IconTheme(
+                        data: const IconThemeData(
+                          size: 20,
+                          color: BrandColors.accent,
+                        ),
+                        child: task.icon,
                       ),
                     ),
                   ),
@@ -176,7 +85,7 @@ class HubTaskCard extends StatelessWidget {
                 Text(title, style: VelvetText.cardTitle()),
                 const SizedBox(height: 1),
                 Text(
-                  done ? summary : hubTaskCaption(l10n, task, state),
+                  task.summary,
                   style: done
                       ? VelvetText.bodyStrong().copyWith(
                           color: BrandColors.accentDeep,
@@ -205,7 +114,7 @@ class HubTaskCard extends StatelessWidget {
           : l10n.setupHubTaskSemanticsOpen(title),
       excludeSemantics: true,
       child: GestureDetector(
-        key: Key('hub-task-${task.name}'),
+        key: Key('hub-task-${task.id}'),
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
         child: AnimatedSwitcher(
