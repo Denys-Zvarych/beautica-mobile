@@ -84,6 +84,7 @@ import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/role_home.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/feedback/show_velvet_snack.dart';
+import 'package:beautica_mobile/shared/utils/scroll_first_error_into_view.dart';
 import 'package:beautica_mobile/shared/validators/master_instagram_validator.dart';
 import 'package:beautica_mobile/shared/validators/name_validator.dart';
 import 'package:beautica_mobile/shared/widgets/error_state.dart';
@@ -245,7 +246,7 @@ class _PersonalInfoEditScreenState extends ConsumerState<PersonalInfoEditScreen>
     _origLastName = master.lastName;
     _origProfessionalTitle = master.professionalTitle ?? '';
     _origBio = master.bio ?? '';
-    _origInstagram = master.instagram ?? '';
+    _origInstagram = normalizeMasterInstagram(master.instagram);
 
     _firstName = TextEditingController(text: _origFirstName);
     _lastName = TextEditingController(text: _origLastName);
@@ -312,7 +313,7 @@ class _PersonalInfoEditScreenState extends ConsumerState<PersonalInfoEditScreen>
       _identityDirty ||
       (_initialized &&
           widget.section == PersonalInfoSection.about &&
-          _instagram.text.trim() != _origInstagram);
+          normalizeMasterInstagram(_instagram.text) != _origInstagram);
 
   Widget _reveal(CurvedAnimation anim, Widget child) {
     final Animation<Offset> slide = _slideTween.animate(anim);
@@ -391,6 +392,7 @@ class _PersonalInfoEditScreenState extends ConsumerState<PersonalInfoEditScreen>
 
   bool _validateAndUpdateErrors() {
     final ok = _formKey.currentState!.validate();
+    if (!ok) scrollFirstFormErrorIntoView(_formKey.currentContext);
     setState(() {
       _errFirstName = _validateFirstName(_firstName.text);
       _errLastName = _validateLastName(_lastName.text);
@@ -457,7 +459,7 @@ class _PersonalInfoEditScreenState extends ConsumerState<PersonalInfoEditScreen>
               // `about` edits the field (empty clears, as on Contacts); `all`
               // preserves the cached value.
               instagram: widget.section == PersonalInfoSection.about
-                  ? _instagram.text.trim()
+                  ? normalizeMasterInstagram(_instagram.text)
                   : cached.instagram ?? '',
               masterType: cached.type,
             ),

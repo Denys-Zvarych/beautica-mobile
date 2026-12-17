@@ -46,4 +46,22 @@ void main() {
       expect(validateMasterInstagram('a' * 30, l10n), isNull);
     });
   });
+
+  group('normalizeMasterInstagram', () {
+    test('strips ONE leading @ and trims', () {
+      expect(normalizeMasterInstagram('@iryna_test'), 'iryna_test');
+      expect(normalizeMasterInstagram('  @iryna_test  '), 'iryna_test');
+      expect(normalizeMasterInstagram('@@x'), '@x');
+    });
+
+    test('leaves a plain handle, a URL, empty and null untouched', () {
+      expect(normalizeMasterInstagram('iryna_test'), 'iryna_test');
+      expect(
+        normalizeMasterInstagram('https://instagram.com/x'),
+        'https://instagram.com/x',
+      );
+      expect(normalizeMasterInstagram(''), '');
+      expect(normalizeMasterInstagram(null), '');
+    });
+  });
 }

@@ -25,3 +25,13 @@ String? validateMasterInstagram(String? v, AppLocalizations l10n) {
   }
   return null;
 }
+
+/// Trims [v] and strips ONE leading «@» from a plain handle (URLs are left
+/// untouched). `MasterInstagramField` already renders an «@» prefix, so a
+/// stored «@name» would otherwise reopen as «@ @name». Used on prefill AND on
+/// save by every screen that edits the master Instagram.
+String normalizeMasterInstagram(String? v) {
+  final String t = (v ?? '').trim();
+  if (t.startsWith('@')) return t.substring(1).trim();
+  return t;
+}
