@@ -52,8 +52,8 @@ import 'package:beautica_mobile/shared/widgets/setup_hub/setup_task_intro.dart';
 /// Columns of the task grid (design `crossAxisCount: 3`).
 const int _kColumns = 3;
 
-/// Gap between grid cells (design `mainAxisSpacing: 1.5`).
-const double _kCellGap = 1.5;
+/// Gap between grid cells — the same as the profile portfolio ([PortfolioRail.gap]).
+const double _kCellGap = PortfolioRail.gap;
 
 class PhotosTaskScreen extends ConsumerStatefulWidget {
   const PhotosTaskScreen({super.key});
@@ -238,61 +238,55 @@ class _PortfolioBody extends ConsumerWidget {
           builder: (BuildContext context, BoxConstraints c) {
             final double side =
                 (c.maxWidth - (_kColumns - 1) * _kCellGap) / _kColumns;
-            return ClipRRect(
-              borderRadius: BorderRadius.circular(VelvetRadii.field),
-              child: GridView.count(
-                crossAxisCount: _kColumns,
-                mainAxisSpacing: _kCellGap,
-                crossAxisSpacing: _kCellGap,
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                children: <Widget>[
-                  PortfolioAddTile(
-                    key: const Key('portfolio-add-tile'),
-                    onTap: actions.add,
-                    busy: busy,
+            return GridView.count(
+              crossAxisCount: _kColumns,
+              mainAxisSpacing: _kCellGap,
+              crossAxisSpacing: _kCellGap,
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              children: <Widget>[
+                PortfolioAddTile(
+                  key: const Key('portfolio-add-tile'),
+                  onTap: actions.add,
+                  busy: busy,
+                  size: side,
+                ),
+                for (int q = 0; q < pending.length; q++)
+                  PortfolioTile(
+                    key: Key('portfolio-pending-${pending[q].id}'),
+                    index: q,
                     size: side,
-                    radius: 0,
+                    previewFile: pending[q].file,
+                    uploading: pending[q].isUploading,
+                    progress: pending[q].progress,
+                    uploadFailed: !pending[q].isUploading,
+                    onRetry: () => actions.retry(pending[q]),
+                    onRemove: pending[q].isUploading
+                        ? null
+                        : () => actions.discard(pending[q]),
+                    removeKey: Key(
+                      'portfolio-pending-discard-${pending[q].id}',
+                    ),
+                    removeSemanticLabel: l10n.portfolioDiscardUploadSemantics,
                   ),
-                  for (int q = 0; q < pending.length; q++)
-                    PortfolioTile(
-                      key: Key('portfolio-pending-${pending[q].id}'),
-                      index: q,
-                      size: side,
-                      radius: 0,
-                      previewFile: pending[q].file,
-                      uploading: pending[q].isUploading,
-                      progress: pending[q].progress,
-                      uploadFailed: !pending[q].isUploading,
-                      onRetry: () => actions.retry(pending[q]),
-                      onRemove: pending[q].isUploading
-                          ? null
-                          : () => actions.discard(pending[q]),
-                      removeKey: Key(
-                        'portfolio-pending-discard-${pending[q].id}',
-                      ),
-                      removeSemanticLabel: l10n.portfolioDiscardUploadSemantics,
+                for (int i = 0; i < shown.length; i++)
+                  PortfolioTile(
+                    key: Key('portfolio-photo-${shown[i].id}'),
+                    index: i,
+                    size: side,
+                    imageUrl: shown[i].url,
+                    decodeToCover: true,
+                    heroTag: PortfolioRail.heroTag(shown[i]),
+                    onRemove: () => actions.delete(shown[i]),
+                    removeKey: Key('portfolio-photo-delete-${shown[i].id}'),
+                    onTap: () => showPortfolioPhotoViewer(
+                      context,
+                      heroTagOf: PortfolioRail.heroTag,
+                      shown,
+                      i,
                     ),
-                  for (int i = 0; i < shown.length; i++)
-                    PortfolioTile(
-                      key: Key('portfolio-photo-${shown[i].id}'),
-                      index: i,
-                      size: side,
-                      radius: 0,
-                      imageUrl: shown[i].url,
-                      decodeToCover: true,
-                      heroTag: PortfolioRail.heroTag(shown[i]),
-                      onRemove: () => actions.delete(shown[i]),
-                      removeKey: Key('portfolio-photo-delete-${shown[i].id}'),
-                      onTap: () => showPortfolioPhotoViewer(
-                        context,
-                        heroTagOf: PortfolioRail.heroTag,
-                        shown,
-                        i,
-                      ),
-                    ),
-                ],
-              ),
+                  ),
+              ],
             );
           },
         ),

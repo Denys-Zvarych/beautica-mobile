@@ -1,9 +1,9 @@
 // Phase 664 / 666 (D3, R4) — goldens for the setup hub «Фото» task (avatar +
 // portfolio grid; was «Портфоліо»).
 //
-// Compared against the approved preview `docs/signup-designs/MasterOnboarding/
-// lib/screens/photos_task_screen.dart`: square cells (radius 0),
-// 1.5 dp hairline gap, the whole grid clipped by `VelvetRadii.field`.
+// Tiles match the personal profile portfolio (user decision 2026-12-17): the
+// shared `PortfolioTile` / `PortfolioAddTile` at the profile radius
+// (`VelvetRadii.snackIcon`, 12 dp) with the `PortfolioRail.gap` between cells.
 //
 // Scenarios (each at 360 and 414 dp): empty well, and the 6-photo grid (add
 // tile + 6 photos = 7 cells over three rows). Real screen; the portfolio read,
