@@ -231,6 +231,27 @@ void main() {
     expect(repo.updateRequests, hasLength(1));
   });
 
+  testWidgets('R8: with the keyboard open the Instagram error clears the '
+      'pinned «Зберегти»', (tester) async {
+    await pump(tester);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+    addTearDown(tester.view.resetViewInsets);
+    await tester.pumpAndSettle();
+
+    await type(tester, _desc, 'Опис');
+    await type(tester, _insta, 'not a handle!!');
+    await tester.tap(find.byKey(_save));
+    await tester.pumpAndSettle();
+
+    final Rect error = tester.getRect(
+      find.text(_l10n.salonSetupAboutInstagramError),
+    );
+    expect(
+      error.bottom,
+      lessThanOrEqualTo(tester.getRect(find.byKey(_save)).top),
+    );
+  });
+
   testWidgets('the description is capped at 2000 characters', (tester) async {
     await pump(tester);
 

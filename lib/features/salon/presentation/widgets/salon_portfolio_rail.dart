@@ -34,6 +34,7 @@ class SalonPortfolioRail extends ConsumerStatefulWidget {
     this.editable = false,
     this.resultHost,
     this.tileExtent,
+    this.showAddCaption = true,
   });
 
   final String salonId;
@@ -49,6 +50,10 @@ class SalonPortfolioRail extends ConsumerStatefulWidget {
   /// ADDITIVE (phase 671) — strip mode: see [PortfolioRail.tileExtent]. `null`
   /// (the management profile) renders the rail exactly as before.
   final double? tileExtent;
+
+  /// ADDITIVE (R6) — `false` = icon-only add tile (see
+  /// [PortfolioRail.showAddCaption]). Default `true` = as before.
+  final bool showAddCaption;
 
   @override
   ConsumerState<SalonPortfolioRail> createState() => _SalonPortfolioRailState();
@@ -125,6 +130,7 @@ class _SalonPortfolioRailState extends ConsumerState<SalonPortfolioRail> {
       showCount: true,
       busy: _picking,
       tileExtent: widget.tileExtent,
+      showAddCaption: widget.showAddCaption,
       // Phase 407 (D3/D5) — the viewer gets the list this rail SHOWS.
       onPhotoTap: (int i) => showPortfolioPhotoViewer(
         context,

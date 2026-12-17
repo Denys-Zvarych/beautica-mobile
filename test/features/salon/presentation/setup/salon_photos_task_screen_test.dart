@@ -377,6 +377,45 @@ void main() {
     expect(page.position.maxScrollExtent, 0);
   });
 
+  testWidgets('R6: the add tiles are icon-only — no visible «Додати фото» '
+      'Text, the semantics label stays', (tester) async {
+    final SemanticsHandle handle = tester.ensureSemantics();
+    await pump(tester);
+
+    expect(find.byKey(const Key('portfolio-add-tile')), findsNWidgets(2));
+    expect(find.text(_l10n.portfolioAddPhoto), findsNothing);
+    expect(find.bySemanticsLabel(_l10n.portfolioAddPhoto), findsNWidgets(2));
+    handle.dispose();
+  });
+
+  testWidgets('L3: the cover decodes at the CARD width x DPR, bounded by '
+      'width only (an 84 dp banner must not height-bound the decode)', (
+    tester,
+  ) async {
+    repo = FakeSalonRepository(
+      salon: const Salon(
+        id: _kSalonId,
+        name: 'Studio Lumière',
+        coverImageUrl: 'https://media.test/cover.jpg',
+      ),
+    );
+    await pump(tester);
+    tester.view.devicePixelRatio = 2;
+    await tester.pumpAndSettle();
+
+    final Finder image = find.descendant(
+      of: find.byKey(const Key('salon-cover-editor')),
+      matching: find.byType(Image),
+    );
+    final ResizeImage provider =
+        tester.widget<Image>(image).image as ResizeImage;
+    final double cardWidth = tester
+        .getSize(find.byKey(const Key('salon-cover-editor')))
+        .width;
+    expect(provider.width, (cardWidth * 2).round());
+    expect(provider.height, isNull);
+  });
+
   testWidgets('logo pick → the LOGO slot of this salon', (tester) async {
     await pump(tester);
 

@@ -348,6 +348,23 @@ void main() {
       expect(results, <Object?>[true, true]);
     });
 
+    testWidgets('R9: at 1.3x text the title stays one line clear of the '
+        'close button', (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await pumpScreen(tester, compact: true);
+
+      expect(tester.takeException(), isNull);
+      final Finder title = find.text(l10nOf(tester).serviceSetupTitle);
+      final Rect close = tester.getRect(
+        find.byKey(const Key('btn-setup-close')),
+      );
+      final Rect t = tester.getRect(title);
+      expect(t.overlaps(close), isFalse);
+      expect(t.left, greaterThanOrEqualTo(close.right));
+      expect(tester.widget<Text>(title).maxLines, 1);
+    });
+
     testWidgets('non-compact (default) has no strip and no compact rows', (
       tester,
     ) async {

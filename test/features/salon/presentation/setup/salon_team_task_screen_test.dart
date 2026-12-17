@@ -25,7 +25,9 @@ import 'package:beautica_mobile/features/salon/presentation/setup/salon_team_tas
 import 'package:beautica_mobile/features/salon/presentation/widgets/salon_invite_row.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
+import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -295,6 +297,54 @@ void main() {
       UserRole.salonMaster,
       UserRole.salonAdmin,
     ]);
+  });
+
+  testWidgets('R3/R5: at 1.3x a row stacks on two lines — no exception, no '
+      'overlap, «Майстер» on one line, the phone hint fits one line', (
+    tester,
+  ) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await pump(tester);
+
+    expect(tester.takeException(), isNull);
+    final Rect phone = tester.getRect(find.byKey(_phone(0)));
+    final Rect toggle = tester.getRect(
+      find.byKey(const Key('team-row-0-role')),
+    );
+    final Rect remove = tester.getRect(
+      find.byKey(const Key('team-row-0-remove')),
+    );
+    expect(phone.overlaps(toggle), isFalse);
+    expect(toggle.overlaps(remove), isFalse);
+    expect(toggle.top, greaterThanOrEqualTo(phone.bottom));
+
+    final Finder master = find.descendant(
+      of: find.byKey(const Key('team-row-0-role-master')),
+      matching: find.byType(Text),
+    );
+    final RenderParagraph label = tester.renderObject<RenderParagraph>(master);
+    final TextPainter oneLine = TextPainter(
+      text: TextSpan(
+        text: _l10n.inviteStaffRoleMaster,
+        style: tester.widget<Text>(master).style,
+      ),
+      textDirection: TextDirection.ltr,
+      textScaler: const TextScaler.linear(1.3),
+    )..layout();
+    expect(label.size.height, lessThanOrEqualTo(oneLine.height + 0.5));
+
+    final TextField field = tester.widget<TextField>(find.byKey(_phone(0)));
+    final TextPainter hint = TextPainter(
+      text: TextSpan(
+        text: field.decoration!.hintText,
+        style: field.decoration!.hintStyle,
+      ),
+      textDirection: TextDirection.ltr,
+      textScaler: const TextScaler.linear(1.3),
+      maxLines: 1,
+    )..layout(maxWidth: phone.width - 2 * VelvetSpacing.sm);
+    expect(hint.didExceedMaxLines, isFalse);
   });
 
   testWidgets('remove drops a row; removing the last one only clears it', (

@@ -2205,10 +2205,19 @@ class _TopBar extends StatelessWidget {
                 onTap: onClose,
               ),
             ),
-            Text(
-              title,
-              style: VelvetText.subheading(),
-              textAlign: TextAlign.center,
+            // R9: symmetric room for the close button so a large-text title
+            // ellipsizes instead of running under it.
+            Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: _kCloseButtonWidth + VelvetSpacing.sm,
+              ),
+              child: Text(
+                title,
+                style: VelvetText.subheading(),
+                textAlign: TextAlign.center,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
             ),
           ],
         ),
@@ -2216,6 +2225,9 @@ class _TopBar extends StatelessWidget {
     );
   }
 }
+
+/// The icon-only [NeumorphicIconButton] is a 48 dp target.
+const double _kCloseButtonWidth = 48;
 
 // ---------------------------------------------------------------------------
 // Helper note

@@ -33,6 +33,7 @@ import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/widgets/error_state.dart';
 import 'package:beautica_mobile/shared/widgets/setup_hub/hub_task_card.dart';
+import 'package:beautica_mobile/shared/widgets/setup_hub/large_text_scale.dart';
 import 'package:beautica_mobile/shared/widgets/setup_hub/setup_hub_view.dart';
 import 'package:beautica_mobile/shared/widgets/setup_hub/setup_hub_body.dart';
 import 'package:beautica_mobile/shared/widgets/velvet_top_bar.dart';
@@ -206,6 +207,11 @@ class _SalonSetupHubScreenState extends ConsumerState<SalonSetupHubScreen> {
                     backKey: salonHubBackKey,
                     // «Пізніше» sits further right — the bar's lg right inset
                     // is pulled back to xs (hit-testable, unlike a Transform).
+                    titleWidget: setupHubLargeTextTitle(
+                      context,
+                      l10n.salonSetupHubTitle,
+                      hasTrailing: showLater,
+                    ),
                     trailingEndInset: showLater ? VelvetSpacing.xs : null,
                     trailing: showLater
                         ? TextButton(

@@ -220,7 +220,19 @@ class SalonRoleToggle extends StatelessWidget {
           behavior: HitTestBehavior.opaque,
           onTap: onTap,
           child: Center(
-            child: Text(text, style: selected ? _compactOn : _compactOff),
+            // R5: never breaks mid-word at large text; the 118 dp width stays.
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 2),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  text,
+                  maxLines: 1,
+                  softWrap: false,
+                  style: selected ? _compactOn : _compactOff,
+                ),
+              ),
+            ),
           ),
         ),
       ),

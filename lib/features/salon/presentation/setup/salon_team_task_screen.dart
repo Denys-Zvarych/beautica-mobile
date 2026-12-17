@@ -38,6 +38,7 @@ import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/feedback/show_velvet_snack.dart';
 import 'package:beautica_mobile/shared/formatters/ua_phone_input_formatter.dart';
 import 'package:beautica_mobile/shared/widgets/destructive_action.dart';
+import 'package:beautica_mobile/shared/widgets/setup_hub/large_text_scale.dart';
 import 'package:beautica_mobile/shared/widgets/setup_hub/setup_task_intro.dart';
 
 import '../../../auth/presentation/auth_notifier.dart';
@@ -272,11 +273,15 @@ class _RowsArea extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final int errors = rows.where((InviteDraftRow r) => r.hasError).length;
+    // R5: at large text a row is two lines (phone well, then role + remove).
+    final double rowH = isLargeTextScale(context)
+        ? 2 * _kRowH + VelvetSpacing.xs
+        : _kRowH;
     final double height = rows.length <= 3
-        ? rows.length * _kRowH +
+        ? rows.length * rowH +
               (rows.length - 1) * _kRowGap +
               errors * _kErrorLineH
-        : 3 * _kRowH + 2 * _kRowGap + _kErrorLineH + _kRowH / 2;
+        : 3 * rowH + 2 * _kRowGap + _kErrorLineH + rowH / 2;
     return SizedBox(
       height: height,
       child: ListView.separated(
@@ -345,75 +350,81 @@ class _InviteDraftRowView extends StatelessWidget {
   Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
     final String? error = _error(context, l10n);
+    final Widget phoneWell = NeumorphicInset(
+      hasError: error != null,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: VelvetSpacing.sm),
+        child: Center(
+          child: TextField(
+            key: Key('team-row-$index-phone'),
+            controller: controller,
+            enabled: enabled,
+            keyboardType: TextInputType.phone,
+            inputFormatters: const <TextInputFormatter>[
+              UaPhoneInputFormatter(),
+            ],
+            style: VelvetText.input(),
+            cursorColor: BrandColors.accentDeep,
+            decoration: InputDecoration.collapsed(
+              hintText: l10n.registerPhoneHint,
+              hintStyle: VelvetText.input().copyWith(
+                color: BrandColors.placeholder,
+              ),
+            ),
+            onChanged: onPhone,
+          ),
+        ),
+      ),
+    );
+    final Widget roleToggle = SalonRoleToggle(
+      key: Key('team-row-$index-role'),
+      compact: true,
+      role: row.role,
+      adminKey: Key('team-row-$index-role-admin'),
+      masterKey: Key('team-row-$index-role-master'),
+      onChanged: enabled ? onRole : (UserRole _) {},
+    );
+    final Widget removeButton = SizedBox(
+      width: 48,
+      height: 48,
+      child: IconButton(
+        key: Key('team-row-$index-remove'),
+        padding: EdgeInsets.zero,
+        constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+        tooltip: l10n.salonSetupTeamRemoveRow,
+        onPressed: enabled ? onRemove : null,
+        icon: const Icon(
+          Icons.close_rounded,
+          size: 20,
+          color: BrandColors.muted,
+        ),
+      ),
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
-        SizedBox(
-          height: _kRowH,
-          child: Row(
-            children: <Widget>[
-              Expanded(
-                child: NeumorphicInset(
-                  hasError: error != null,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: VelvetSpacing.sm,
-                    ),
-                    child: Center(
-                      child: TextField(
-                        key: Key('team-row-$index-phone'),
-                        controller: controller,
-                        enabled: enabled,
-                        keyboardType: TextInputType.phone,
-                        inputFormatters: const <TextInputFormatter>[
-                          UaPhoneInputFormatter(),
-                        ],
-                        style: VelvetText.input(),
-                        cursorColor: BrandColors.accentDeep,
-                        decoration: InputDecoration.collapsed(
-                          hintText: l10n.registerPhoneHint,
-                          hintStyle: VelvetText.input().copyWith(
-                            color: BrandColors.placeholder,
-                          ),
-                        ),
-                        onChanged: onPhone,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: VelvetSpacing.xs),
-              SalonRoleToggle(
-                key: Key('team-row-$index-role'),
-                compact: true,
-                role: row.role,
-                adminKey: Key('team-row-$index-role-admin'),
-                masterKey: Key('team-row-$index-role-master'),
-                onChanged: enabled ? onRole : (UserRole _) {},
-              ),
-              SizedBox(
-                width: 48,
-                height: 48,
-                child: IconButton(
-                  key: Key('team-row-$index-remove'),
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(
-                    minWidth: 48,
-                    minHeight: 48,
-                  ),
-                  tooltip: l10n.salonSetupTeamRemoveRow,
-                  onPressed: enabled ? onRemove : null,
-                  icon: const Icon(
-                    Icons.close_rounded,
-                    size: 20,
-                    color: BrandColors.muted,
-                  ),
-                ),
-              ),
-            ],
+        if (isLargeTextScale(context)) ...<Widget>[
+          SizedBox(height: _kRowH, child: phoneWell),
+          const SizedBox(height: VelvetSpacing.xs),
+          SizedBox(
+            height: _kRowH,
+            child: Row(
+              children: <Widget>[const Spacer(), roleToggle, removeButton],
+            ),
           ),
-        ),
+        ] else
+          SizedBox(
+            height: _kRowH,
+            child: Row(
+              children: <Widget>[
+                Expanded(child: phoneWell),
+                const SizedBox(width: VelvetSpacing.xs),
+                roleToggle,
+                removeButton,
+              ],
+            ),
+          ),
         if (error != null)
           Padding(
             padding: const EdgeInsets.only(left: 6, top: 2),

@@ -37,4 +37,31 @@ void main() {
       ),
     ),
   );
+
+  // R4 (device pass 2026-12-17): the count + caption centre at 1.3x text, in
+  // the 112 dp fallback ring the hub uses for big text — scaled to the disc.
+  goldenTest(
+    'setup ring — count centre at 1.3x text (112)',
+    fileName: 'setup_ring_count_1_3x',
+    constraints: BoxConstraints.tight(const Size(136, 136)),
+    textScaleFactor: 1.3,
+    pumpWidget: goldenPumpWidget(width: 136),
+    builder: () => const SizedBox(
+      width: 136,
+      height: 136,
+      child: Center(
+        child: SetupRing(
+          size: 112,
+          segments: <SetupRingSegment>[
+            SetupRingSegment(required: true, fill: 0),
+            SetupRingSegment(required: true, fill: 0),
+            SetupRingSegment(required: false, fill: 0),
+            SetupRingSegment(required: false, fill: 0),
+            SetupRingSegment(required: false, fill: 0),
+          ],
+          center: RingCenter(done: 0, total: 5, bookable: false),
+        ),
+      ),
+    ),
+  );
 }

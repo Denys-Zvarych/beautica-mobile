@@ -67,6 +67,12 @@ class _SalonAboutTaskScreenState extends ConsumerState<SalonAboutTaskScreen> {
   bool _saving = false;
   String? _errInstagram;
 
+  /// The Instagram field + its error line, so the error can be scrolled clear
+  /// of the pinned footer / keyboard (R8).
+  final GlobalKey _instagramKey = GlobalKey(
+    debugLabel: 'salon-about-instagram',
+  );
+
   void _initControllers(Salon salon) {
     if (_initialized) return;
     _initialized = true;
@@ -101,8 +107,25 @@ class _SalonAboutTaskScreenState extends ConsumerState<SalonAboutTaskScreen> {
 
   void _onInstagramChanged(String v) {
     final String? next = _instagramError(v, AppLocalizations.of(context));
-    if (next != _errInstagram) setState(() => _errInstagram = next);
+    if (next != _errInstagram) {
+      setState(() => _errInstagram = next);
+      if (next != null) _revealInstagramError();
+    }
     _refreshDirty();
+  }
+
+  /// R8 — after the error line is laid out, scroll the field (error included)
+  /// to the visible end of the viewport so it clears the pinned footer.
+  void _revealInstagramError() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final BuildContext? target = _instagramKey.currentContext;
+      if (!mounted || target == null) return;
+      Scrollable.ensureVisible(
+        target,
+        duration: Duration.zero,
+        alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+      );
+    });
   }
 
   Future<void> _save(Salon current) async {
@@ -110,6 +133,7 @@ class _SalonAboutTaskScreenState extends ConsumerState<SalonAboutTaskScreen> {
     final String? err = _instagramError(_instagramCtrl.text, l10n);
     if (err != null) {
       setState(() => _errInstagram = err);
+      _revealInstagramError();
       return;
     }
     // An unchanged handle (compared NORMALISED: a stored «@name» reopens as
@@ -177,17 +201,20 @@ class _SalonAboutTaskScreenState extends ConsumerState<SalonAboutTaskScreen> {
             onChanged: (_) => _refreshDirty(),
           ),
           const SizedBox(height: VelvetSpacing.lg),
-          VelvetField(
-            fieldKey: const Key('salon_instagram'),
-            label: l10n.instagramLabel,
-            controller: _instagramCtrl,
-            enabled: !_saving,
-            optional: true,
-            prefixText: '@',
-            hint: l10n.masterEditInstagramHint,
-            maxLength: kSalonInstagramMaxLength,
-            errorText: _errInstagram,
-            onChanged: _onInstagramChanged,
+          KeyedSubtree(
+            key: _instagramKey,
+            child: VelvetField(
+              fieldKey: const Key('salon_instagram'),
+              label: l10n.instagramLabel,
+              controller: _instagramCtrl,
+              enabled: !_saving,
+              optional: true,
+              prefixText: '@',
+              hint: l10n.masterEditInstagramHint,
+              maxLength: kSalonInstagramMaxLength,
+              errorText: _errInstagram,
+              onChanged: _onInstagramChanged,
+            ),
           ),
         ],
       );

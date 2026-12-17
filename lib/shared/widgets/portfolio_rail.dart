@@ -76,6 +76,7 @@ class PortfolioRail extends StatelessWidget {
     this.onPhotoTap,
     this.busy = false,
     this.tileExtent,
+    this.showAddCaption = true,
   });
 
   /// Maps a portfolio read onto the rail — the ONE place the D2 state
@@ -100,6 +101,7 @@ class PortfolioRail extends StatelessWidget {
     ValueChanged<int>? onPhotoTap,
     bool busy = false,
     double? tileExtent,
+    bool showAddCaption = true,
   }) {
     final List<PortfolioPhoto>? value = async.value;
     if (value != null) {
@@ -119,6 +121,7 @@ class PortfolioRail extends StatelessWidget {
         onPhotoTap: onPhotoTap,
         busy: busy,
         tileExtent: tileExtent,
+        showAddCaption: showAddCaption,
       );
     }
     if (async is AsyncError<List<PortfolioPhoto>>) {
@@ -210,6 +213,11 @@ class PortfolioRail extends StatelessWidget {
   /// leading add tile already says it). `null` (every existing caller) → the
   /// rail renders exactly as before.
   final double? tileExtent;
+
+  /// ADDITIVE (device pass 2026-12-17, R6) — `false` renders the leading add
+  /// tile icon-only (the approved `_AddThumb`; its semantics label stays
+  /// «Додати фото»). `true` (every existing caller) = glyph + caption.
+  final bool showAddCaption;
 
   /// The gap between tiles in strip mode ([tileExtent] set).
   static const double stripGap = VelvetSpacing.xs + 2;
@@ -386,6 +394,7 @@ class PortfolioRail extends StatelessWidget {
             onTap: add,
             busy: busy,
             size: side,
+            showCaption: showAddCaption,
           );
         }
         final int q = i - lead;
@@ -480,7 +489,12 @@ class PortfolioAddTile extends StatefulWidget {
     this.busy = false,
     this.size = 72,
     this.radius,
+    this.showCaption = true,
   });
+
+  /// `false` → icon only (the semantics label «Додати фото» is kept). Default
+  /// `true` = glyph over caption, as every existing caller renders.
+  final bool showCaption;
 
   /// Corner radius of the well, in dp. `null` (default) → the rail's 12 dp
   /// ([VelvetRadii.snackIcon]); the setup-task grid passes `0` (the grid
@@ -544,13 +558,15 @@ class _PortfolioAddTileState extends State<PortfolioAddTile> {
                     size: 26,
                     color: tint,
                   ),
-                  const SizedBox(height: VelvetSpacing.xs + 2),
-                  Text(
-                    l10n.portfolioAddPhoto,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: VelvetText.bodyStrong13.copyWith(color: tint),
-                  ),
+                  if (widget.showCaption) ...<Widget>[
+                    const SizedBox(height: VelvetSpacing.xs + 2),
+                    Text(
+                      l10n.portfolioAddPhoto,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: VelvetText.bodyStrong13.copyWith(color: tint),
+                    ),
+                  ],
                 ],
               ),
             ),

@@ -22,6 +22,7 @@ import 'package:beautica_mobile/features/booking_links/presentation/booking_link
 import 'package:beautica_mobile/features/booking_links/presentation/widgets/booking_link_card.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/shared/widgets/setup_hub/hub_task_card.dart';
+import 'package:beautica_mobile/shared/widgets/setup_hub/large_text_scale.dart';
 import 'package:beautica_mobile/shared/widgets/setup_hub/setup_hub_view.dart';
 import 'package:beautica_mobile/shared/widgets/setup_hub/setup_ring.dart';
 
@@ -96,7 +97,7 @@ class SetupHubBody extends StatelessWidget {
         : const Duration(milliseconds: 420);
     // Larger system text makes the cards taller than the 60 dp the one-screen
     // fit is computed for: scroll instead of overflowing.
-    final bool bigText = MediaQuery.textScalerOf(context).scale(16) > 18;
+    final bool bigText = isLargeTextScale(context);
     final List<Widget> rest = <Widget>[
       const SizedBox(height: VelvetSpacing.sm),
       AnimatedSwitcher(

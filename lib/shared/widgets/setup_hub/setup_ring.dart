@@ -273,17 +273,30 @@ class RingCenter extends StatelessWidget {
               ),
             )
           : large
-          ? Column(
+          // R4: at large text the count + caption scale DOWN to the ring's
+          // inner disc (never clip); at 1.0 the content already fits, so the
+          // FittedBox is an identity.
+          ? FittedBox(
               key: const ValueKey<String>('count'),
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                Text(
-                  l10n.setupHubRingCount(done, total),
-                  style: VelvetText.statValue(),
-                ),
-                const SizedBox(height: 2),
-                Text(l10n.setupHubRingCaption, style: VelvetText.label()),
-              ],
+              fit: BoxFit.scaleDown,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  Text(
+                    l10n.setupHubRingCount(done, total),
+                    maxLines: 1,
+                    softWrap: false,
+                    style: VelvetText.statValue(),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    l10n.setupHubRingCaption,
+                    maxLines: 1,
+                    softWrap: false,
+                    style: VelvetText.label(),
+                  ),
+                ],
+              ),
             )
           : Text(
               '$done',

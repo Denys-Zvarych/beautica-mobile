@@ -126,6 +126,7 @@ class _SalonPhotosTaskScreenState extends ConsumerState<SalonPhotosTaskScreen> {
                 salonId: widget.salonId,
                 editable: true,
                 tileExtent: kSalonPhotosStripThumb,
+                showAddCaption: false,
                 resultHost: (BuildContext c) =>
                     c.findAncestorStateOfType<_SalonPhotosTaskScreenState>(),
               ),
@@ -153,6 +154,7 @@ class _SalonPhotosTaskScreenState extends ConsumerState<SalonPhotosTaskScreen> {
                       key: const Key('photos-works'),
                       masterId: widget.masterId,
                       tileExtent: kSalonPhotosStripThumb,
+                      showAddCaption: false,
                       resultHost: (BuildContext c) => c
                           .findAncestorStateOfType<
                             _SalonPhotosTaskScreenState
@@ -335,25 +337,33 @@ class _BrandingPicker extends StatelessWidget {
             height: _kCoverHeight,
             child: ClipRRect(
               borderRadius: BorderRadius.circular(VelvetRadii.card),
-              child: Stack(
-                fit: StackFit.expand,
-                children: <Widget>[
-                  SalonCoverEditor(
-                    salonId: salon.id,
-                    height: _kCoverHeight,
-                    topInset: 0,
-                    imageUrl: salon.coverImageUrl,
-                  ),
-                  Positioned(
-                    top: VelvetSpacing.sm,
-                    right: VelvetSpacing.sm,
-                    child: SalonCoverEditButton(
+              // L3: the warm-up keys on the RENDERED card width, and the
+              // 84 dp banner decodes by width only (no height bound).
+              child: LayoutBuilder(
+                builder: (BuildContext context, BoxConstraints c) => Stack(
+                  fit: StackFit.expand,
+                  children: <Widget>[
+                    SalonCoverEditor(
                       salonId: salon.id,
-                      coverHeight: _kCoverHeight,
+                      height: _kCoverHeight,
+                      topInset: 0,
                       imageUrl: salon.coverImageUrl,
+                      decodeWidth: c.maxWidth,
+                      decodeByWidthOnly: true,
                     ),
-                  ),
-                ],
+                    Positioned(
+                      top: VelvetSpacing.sm,
+                      right: VelvetSpacing.sm,
+                      child: SalonCoverEditButton(
+                        salonId: salon.id,
+                        coverHeight: _kCoverHeight,
+                        imageUrl: salon.coverImageUrl,
+                        decodeWidth: c.maxWidth,
+                        decodeByWidthOnly: true,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
