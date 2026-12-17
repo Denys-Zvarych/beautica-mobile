@@ -8474,5 +8474,53 @@
   "salonSetupHubScheduleLead": "Your own hours as a master of the salon.",
   "@salonSetupHubScheduleLead": {
     "description": "One line under the top bar of the weekly editor opened from the salon hub."
+  },
+  "salonSetupPhotosIntroTitle": "Salon photos and yours",
+  "@salonSetupPhotosIntroTitle": {
+    "description": "Headline of the salon hub «Photos» task."
+  },
+  "salonSetupPhotosIntroLead": "Only the logo and the cover are required.",
+  "@salonSetupPhotosIntroLead": {
+    "description": "Lead under the salon «Photos» headline."
+  },
+  "salonSetupPhotosSalonTitle": "Salon photos",
+  "@salonSetupPhotosSalonTitle": {
+    "description": "Heading of the salon section on the salon hub «Photos» page."
+  },
+  "salonSetupPhotosSalonWhere": "Shown on the salon page and in search",
+  "@salonSetupPhotosSalonWhere": {
+    "description": "Where the salon photos are seen."
+  },
+  "salonSetupPhotosGalleryTitle": "Salon gallery",
+  "@salonSetupPhotosGalleryTitle": {
+    "description": "Heading of the salon gallery strip."
+  },
+  "salonSetupPhotosMasterTitle": "Your photos as a master",
+  "@salonSetupPhotosMasterTitle": {
+    "description": "Heading of the owner-as-master section."
+  },
+  "salonSetupPhotosMasterWhere": "Shown on your master profile",
+  "@salonSetupPhotosMasterWhere": {
+    "description": "Where the owner's own master photos are seen."
+  },
+  "salonSetupPhotosWorksTitle": "Your photo and works",
+  "@salonSetupPhotosWorksTitle": {
+    "description": "Heading of the owner's avatar + works strip."
+  },
+  "salonSetupAboutIntroTitle": "Tell us about the salon",
+  "@salonSetupAboutIntroTitle": {
+    "description": "Headline of the salon hub «About» task."
+  },
+  "salonSetupAboutIntroLead": "What makes you special: the atmosphere, the services, who you work for.",
+  "@salonSetupAboutIntroLead": {
+    "description": "Lead under the salon «About» headline."
+  },
+  "salonSetupAboutDescriptionHint": "E.g. “A nail and brow studio near Khreshchatyk metro”",
+  "@salonSetupAboutDescriptionHint": {
+    "description": "Hint of the salon description field on the hub «About» page."
+  },
+  "salonSetupAboutInstagramError": "Invalid format. Enter an @handle or a https://instagram.com/… link",
+  "@salonSetupAboutInstagramError": {
+    "description": "Salon Instagram validation error on the hub «About» page."
   }
 }

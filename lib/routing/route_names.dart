@@ -694,6 +694,15 @@ abstract final class RouteNames {
   /// registration «Готово» screen ([ownerSetupFromRegistration]).
   static const String ownerSetup = '/owner/setup';
 
+  /// Phase 671 — the salon hub's «Фото» task (salon cover / logo / gallery +
+  /// the owner's own avatar / works). Literal, under the [ownerSetup]
+  /// SALON_OWNER fence; saves on pick, back / «Зберегти» pop `true`.
+  static const String ownerSetupPhotos = '$ownerSetup/photos';
+
+  /// Phase 671 — the salon hub's «Про салон» task (description + Instagram,
+  /// one `PATCH /salons/{id}`); a successful save pops `true`.
+  static const String ownerSetupAbout = '$ownerSetup/about';
+
   /// [ownerSetup] opened from the registration «Готово» screen (AUTH-95).
   static const String ownerSetupFromRegistration =
       '$ownerSetup?$setupEntryParam=$setupEntryRegistration';

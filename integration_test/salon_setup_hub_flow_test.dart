@@ -15,6 +15,12 @@
 //   3. «Перейти до салону» from 1 з 5 → the salon home.
 //   4. A plain sign-in of the same owner lands on the salon home, not the hub
 //      (AUTH-39 / SAL-58).
+//   5. (671) «Фото»: add the LOGO (fake picker → POST …/media/logo) → back →
+//      the card names the missing cover; add the COVER → back → «Фото» done,
+//      «1 з 5». «Про салон»: description + Instagram → ONE PATCH carrying both
+//      → back → «2 з 5», the card shows the description.
+//   6. (671) «Про салон» with ONLY an Instagram: the PATCH carries it, but the
+//      card stays open (done = a non-empty description).
 //
 // Headless: `flutter test integration_test/salon_setup_hub_flow_test.dart
 // -d flutter-tester`.
@@ -23,7 +29,13 @@
 // AppLocalizations, never re-typed. Scroll first; settled end states only —
 // no animation-timing asserts (integration_test/ rule 2026-12-04).
 
+import 'dart:io';
+
 import 'package:beautica_mobile/core/config/app_config.dart';
+import 'package:beautica_mobile/core/media/beautica_image.dart';
+import 'package:beautica_mobile/core/media/media_config.dart';
+import 'package:beautica_mobile/core/media/pick/image_pick_gateway.dart';
+import 'package:beautica_mobile/core/media/pick/media_pick_service.dart';
 import 'package:beautica_mobile/core/share/clipboard_service.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/features/salon/presentation/salon_shell_screen.dart';
@@ -34,16 +46,19 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:network_image_mock/network_image_mock.dart';
 
+import '../test/helpers/fake_media_cache.dart';
 import '../test/helpers/overflow_guard.dart';
 import '../test/helpers/velvet_snack_matchers.dart';
 import '../test/helpers/pump_app.dart';
 import 'support/app_harness.dart';
 import 'support/fake_clipboard_service.dart';
+import 'support/fixture_avatar_gateway.dart';
 
 /// `POST /salons` answers `salon-created-1` for the first (only) salon.
 const String _kCreatedSalonId = 'salon-created-1';
 const String _kOwnerMasterRowId = 'owner-master-1';
 const String _kSalonName = 'Салон Марти';
+const String _kAbout = 'Студія манікюру біля метро';
 
 /// A freshly registered owner: no salons yet (registration creates the one),
 /// the owner's own master row sits in that salon with no schedule, no services.
@@ -303,6 +318,80 @@ void _expectNoSetupCardOnHome() {
   expect(find.byKey(const Key('salon-hub-to-salon')), findsNothing);
 }
 
+/// Opens hub card [task]; the hub list is lazy at the 800x600 test size.
+Future<void> _openTask(WidgetTester tester, String task) async {
+  final Finder card = find.byKey(Key('hub-task-$task'));
+  await tester.pumpUntilFound(card);
+  await AppHarness.tapVisible(tester, card);
+}
+
+/// Back on the hub: the ring is mounted again at the hub's location.
+Future<void> _backOnHub(WidgetTester tester, GoRouter router) async {
+  await AppHarness.pumpUntilCondition(
+    tester,
+    () => Uri.parse(AppHarness.location(router)).path == RouteNames.ownerSetup,
+    description: 'the task page to pop back to the hub',
+  );
+  await tester.pumpUntilFound(find.byKey(const Key('salon-hub-ring')));
+  await AppHarness.settle(tester);
+}
+
+/// Boots a fresh owner into the hub with the fixture picker standing in for
+/// the native one; media hosts are allow-listed for the uploaded URLs.
+Future<(FakeBackend, GoRouter)> _hubWithFixturePicker(
+  WidgetTester tester,
+) async {
+  MediaConfig.debugAllowedHosts = <String>{'media.test'};
+  debugMediaCacheManager = FakeMediaCacheManager(mediaLoadingForever);
+  addTearDown(() {
+    debugMediaCacheManager = null;
+    MediaConfig.debugAllowedHosts = null;
+  });
+  final Directory scratch = Directory.systemTemp.createTempSync('hub_671');
+  addTearDown(() => scratch.deleteSync(recursive: true));
+  final FixtureAvatarGateway gateway = FixtureAvatarGateway();
+  final FakeBackend fb = _freshOwnerBackend();
+  final GoRouter router = await _registerIntoHub(
+    tester,
+    fb,
+    extraOverrides: <Object>[
+      imagePickGatewayProvider.overrideWithValue(gateway),
+      mediaPickServiceProvider.overrideWithValue(
+        MediaPickService(gateway, tempDir: () async => scratch),
+      ),
+    ],
+  );
+  await tester.pumpUntilFound(_ringCount(tester, 0));
+  return (fb, router);
+}
+
+/// Taps [editor] on the «Фото» page, picks from the gallery and waits for the
+/// slot's POST (the [count]th) to reach the fake backend.
+Future<void> _pickSalonImage(
+  WidgetTester tester,
+  FakeBackend fb, {
+  required Key editor,
+  required int count,
+  required String slot,
+}) async {
+  await AppHarness.tapVisible(tester, find.byKey(editor));
+  await AppHarness.tapVisible(
+    tester,
+    find.byKey(const Key('image-source-gallery')),
+  );
+  await AppHarness.pumpUntilRealAsync(
+    tester,
+    () => fb.salonMediaUploadUris.length == count,
+    description: 'the salon $slot POST to reach the fake backend',
+  );
+  expect(fb.salonMediaUploadUris.last.path, endsWith('/media/$slot'));
+  expect(
+    fb.salonMediaUploadUris.last.path,
+    contains('/salons/$_kCreatedSalonId/'),
+    reason: 'the picked image lands on THIS salon',
+  );
+}
+
 void main() {
   ensureE2eBinding();
 
@@ -505,5 +594,124 @@ void main() {
       });
     },
     timeout: const Timeout(Duration(seconds: 90)),
+  );
+
+  testWidgets(
+    '(671) «Фото»: logo → the card names the missing cover → cover → «Фото» '
+    'done; «Про салон»: description + Instagram → ONE PATCH → done',
+    (tester) async {
+      await mockNetworkImagesFor(() async {
+        final (FakeBackend fb, GoRouter router) = await _hubWithFixturePicker(
+          tester,
+        );
+        final AppLocalizations l10n = _l10n(tester);
+        expect(find.text(l10n.salonSetupHubTaskPhotosCaption), findsOneWidget);
+
+        // ── «Фото»: the logo ────────────────────────────────────────────────
+        await _openTask(tester, 'photos');
+        await tester.pumpUntilFound(find.byKey(const Key('photos-salon')));
+        expect(find.byKey(const Key('photos-master')), findsOneWidget);
+        await _pickSalonImage(
+          tester,
+          fb,
+          editor: const Key('salon-logo-editor'),
+          count: 1,
+          slot: 'logo',
+        );
+        await AppHarness.tapVisible(
+          tester,
+          find.byKey(const Key('salon-photos-done')),
+        );
+        await _backOnHub(tester, router);
+        await tester.pumpUntilFound(
+          find.text(l10n.salonSetupHubTaskPhotosNeedCover),
+        );
+        expect(_ringCount(tester, 0), findsOneWidget);
+
+        // ── «Фото»: the cover ───────────────────────────────────────────────
+        await _openTask(tester, 'photos');
+        await tester.pumpUntilFound(find.byKey(const Key('photos-salon')));
+        await _pickSalonImage(
+          tester,
+          fb,
+          editor: const Key('salon-cover-edit'),
+          count: 2,
+          slot: 'cover',
+        );
+        await AppHarness.tapVisible(
+          tester,
+          find.byKey(const Key('btn-back-salon-photos-task')),
+        );
+        await _backOnHub(tester, router);
+        await tester.pumpUntilFound(_ringCount(tester, 1));
+        expect(
+          find.text(l10n.salonSetupHubSummaryPhotosSalonOnly),
+          findsOneWidget,
+          reason: 'logo + cover done, the owner has no avatar yet',
+        );
+
+        // ── «Про салон» ─────────────────────────────────────────────────────
+        expect(find.text(l10n.salonSetupHubTaskAboutCaption), findsOneWidget);
+        await _openTask(tester, 'about');
+        await tester.pumpUntilFound(find.byKey(const Key('salon_description')));
+        await _enter(tester, 'salon_description', _kAbout);
+        await _enter(tester, 'salon_instagram', 'studio_lumiere');
+        await AppHarness.tapVisible(
+          tester,
+          find.byKey(const Key('about-save')),
+        );
+        await AppHarness.pumpUntilCondition(
+          tester,
+          () => fb.updateSalonCalls == 1,
+          description: 'the one salon PATCH to reach the fake backend',
+        );
+        expect(fb.lastUpdateSalonBody?['description'], _kAbout);
+        expect(fb.lastUpdateSalonBody?['instagramUrl'], 'studio_lumiere');
+        expect(fb.lastUpdateSalonBody?.containsKey('name'), isFalse);
+
+        await _backOnHub(tester, router);
+        await tester.pumpUntilFound(_ringCount(tester, 2));
+        expect(
+          find.text(_kAbout),
+          findsOneWidget,
+          reason: 'the done card shows the description',
+        );
+        expect(find.text(l10n.salonSetupHubTaskAboutCaption), findsNothing);
+      });
+    },
+    timeout: const Timeout(Duration(seconds: 240)),
+  );
+
+  testWidgets(
+    '(671) «Про салон» with ONLY an Instagram: the PATCH carries it but the '
+    'card stays open (done = a description)',
+    (tester) async {
+      await mockNetworkImagesFor(() async {
+        final (FakeBackend fb, GoRouter router) = await _hubWithFixturePicker(
+          tester,
+        );
+        final AppLocalizations l10n = _l10n(tester);
+
+        await _openTask(tester, 'about');
+        await tester.pumpUntilFound(find.byKey(const Key('salon_instagram')));
+        await _enter(tester, 'salon_instagram', 'studio_lumiere');
+        await AppHarness.tapVisible(
+          tester,
+          find.byKey(const Key('about-save')),
+        );
+        await AppHarness.pumpUntilCondition(
+          tester,
+          () => fb.updateSalonCalls == 1,
+          description: 'the salon PATCH to reach the fake backend',
+        );
+        expect(fb.lastUpdateSalonBody?['instagramUrl'], 'studio_lumiere');
+        expect(fb.lastUpdateSalonBody?.containsKey('description'), isFalse);
+
+        await _backOnHub(tester, router);
+        expect(_ringCount(tester, 0), findsOneWidget);
+        expect(find.text(l10n.salonSetupHubTaskAboutCaption), findsOneWidget);
+      });
+    },
+    timeout: const Timeout(Duration(seconds: 180)),
   );
 }

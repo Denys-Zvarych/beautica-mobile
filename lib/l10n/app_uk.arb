@@ -8724,5 +8724,53 @@
   "salonSetupHubScheduleLead": "Ваші власні години як майстра салону.",
   "@salonSetupHubScheduleLead": {
     "description": "One line under the top bar of the weekly editor opened from the salon hub."
+  },
+  "salonSetupPhotosIntroTitle": "Фото салону і ваші",
+  "@salonSetupPhotosIntroTitle": {
+    "description": "Headline of the salon hub «Photos» task."
+  },
+  "salonSetupPhotosIntroLead": "Обов’язкові лише логотип і обкладинка.",
+  "@salonSetupPhotosIntroLead": {
+    "description": "Lead under the salon «Photos» headline."
+  },
+  "salonSetupPhotosSalonTitle": "Фото салону",
+  "@salonSetupPhotosSalonTitle": {
+    "description": "Heading of the salon section on the salon hub «Photos» page."
+  },
+  "salonSetupPhotosSalonWhere": "Видно на сторінці салону та в пошуку",
+  "@salonSetupPhotosSalonWhere": {
+    "description": "Where the salon photos are seen."
+  },
+  "salonSetupPhotosGalleryTitle": "Галерея салону",
+  "@salonSetupPhotosGalleryTitle": {
+    "description": "Heading of the salon gallery strip."
+  },
+  "salonSetupPhotosMasterTitle": "Ваші фото як майстра",
+  "@salonSetupPhotosMasterTitle": {
+    "description": "Heading of the owner-as-master section."
+  },
+  "salonSetupPhotosMasterWhere": "Видно у вашому профілі майстра",
+  "@salonSetupPhotosMasterWhere": {
+    "description": "Where the owner's own master photos are seen."
+  },
+  "salonSetupPhotosWorksTitle": "Ваше фото й роботи",
+  "@salonSetupPhotosWorksTitle": {
+    "description": "Heading of the owner's avatar + works strip."
+  },
+  "salonSetupAboutIntroTitle": "Розкажіть про салон",
+  "@salonSetupAboutIntroTitle": {
+    "description": "Headline of the salon hub «About» task."
+  },
+  "salonSetupAboutIntroLead": "Що в вас особливого: атмосфера, напрямки, для кого ви працюєте.",
+  "@salonSetupAboutIntroLead": {
+    "description": "Lead under the salon «About» headline."
+  },
+  "salonSetupAboutDescriptionHint": "Напр. «Студія манікюру й брів біля метро Хрещатик»",
+  "@salonSetupAboutDescriptionHint": {
+    "description": "Hint of the salon description field on the hub «About» page."
+  },
+  "salonSetupAboutInstagramError": "Невірний формат. Введіть @нікнейм або посилання https://instagram.com/…",
+  "@salonSetupAboutInstagramError": {
+    "description": "Salon Instagram validation error on the hub «About» page."
   }
 }

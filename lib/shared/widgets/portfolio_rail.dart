@@ -75,6 +75,7 @@ class PortfolioRail extends StatelessWidget {
     this.showCount = false,
     this.onPhotoTap,
     this.busy = false,
+    this.tileExtent,
   });
 
   /// Maps a portfolio read onto the rail — the ONE place the D2 state
@@ -98,6 +99,7 @@ class PortfolioRail extends StatelessWidget {
     bool showCount = false,
     ValueChanged<int>? onPhotoTap,
     bool busy = false,
+    double? tileExtent,
   }) {
     final List<PortfolioPhoto>? value = async.value;
     if (value != null) {
@@ -116,6 +118,7 @@ class PortfolioRail extends StatelessWidget {
         showCount: showCount,
         onPhotoTap: onPhotoTap,
         busy: busy,
+        tileExtent: tileExtent,
       );
     }
     if (async is AsyncError<List<PortfolioPhoto>>) {
@@ -128,9 +131,14 @@ class PortfolioRail extends StatelessWidget {
               photos: const <PortfolioPhoto>[],
               hideWhenEmpty: true,
             )
-          : PortfolioRail(key: key, railKey: railKey, onRetry: onRetry);
+          : PortfolioRail(
+              key: key,
+              railKey: railKey,
+              onRetry: onRetry,
+              tileExtent: tileExtent,
+            );
     }
-    return PortfolioRail(key: key, railKey: railKey);
+    return PortfolioRail(key: key, railKey: railKey, tileExtent: tileExtent);
   }
 
   /// Tiles that fill the visible width — fixed, whatever the width.
@@ -194,6 +202,18 @@ class PortfolioRail extends StatelessWidget {
   /// busy state an in-flight upload already gives it).
   final bool busy;
 
+  /// ADDITIVE (phase 671) — STRIP mode for a host that draws its own heading
+  /// and sits inside a padded card (the salon setup hub «Фото» page). Non-null
+  /// → every tile is this many dp square (a fixed side, not a third of the
+  /// width), the row has no page gutter and a [stripGap] between tiles, and the
+  /// rail renders neither its own label nor the «Додайте перші фото» hint (the
+  /// leading add tile already says it). `null` (every existing caller) → the
+  /// rail renders exactly as before.
+  final double? tileExtent;
+
+  /// The gap between tiles in strip mode ([tileExtent] set).
+  static const double stripGap = VelvetSpacing.xs + 2;
+
   static const Key _addTileKey = Key('portfolio-add-tile');
   static Key _pendingKey(String id) => Key('portfolio-pending-$id');
   static Key _photoKey(String id) => Key('portfolio-photo-$id');
@@ -237,18 +257,20 @@ class PortfolioRail extends StatelessWidget {
           )
         : l10n.masterPortfolioLabel;
     final bool empty = real != null && real.isEmpty && queued.isEmpty;
+    final bool strip = tileExtent != null;
     return Column(
       key: railKey,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        Padding(
-          padding: _labelPadding,
-          child: Text(label, style: VelvetText.sectionLabel()),
-        ),
+        if (!strip)
+          Padding(
+            padding: _labelPadding,
+            child: Text(label, style: VelvetText.sectionLabel()),
+          ),
         if (retry != null)
           Padding(
             key: const Key('portfolio-rail-error'),
-            padding: _hintPadding,
+            padding: strip ? EdgeInsets.zero : _hintPadding,
             child: PromptLinkText(
               prompt: l10n.portfolioLoadError,
               linkLabel: l10n.retryLabel,
@@ -259,12 +281,13 @@ class PortfolioRail extends StatelessWidget {
         else if (real == null)
           // Loading placeholders — the same square geometry.
           _TileRow(
+            extent: tileExtent,
             itemCount: count,
             itemBuilder: (int i, double side) =>
                 PortfolioTile(index: i, size: side),
           )
         else ...<Widget>[
-          if (empty)
+          if (empty && !strip)
             Padding(
               padding: _hintPadding.copyWith(bottom: VelvetSpacing.sm),
               child: Text(
@@ -353,6 +376,7 @@ class PortfolioRail extends StatelessWidget {
         _photoKey(real[i].id): lead + queued.length + i,
     };
     return _TileRow(
+      extent: tileExtent,
       itemCount: lead + queued.length + shown,
       findItemIndexCallback: (Key key) => itemIndexByKey[key],
       itemBuilder: (int i, double side) {
@@ -399,7 +423,11 @@ class _TileRow extends StatelessWidget {
     required this.itemCount,
     required this.itemBuilder,
     this.findItemIndexCallback,
+    this.extent,
   });
+
+  /// Strip mode ([PortfolioRail.tileExtent]): a fixed tile side, no gutter.
+  final double? extent;
 
   final int itemCount;
   final Widget Function(int index, double side) itemBuilder;
@@ -409,15 +437,16 @@ class _TileRow extends StatelessWidget {
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints c) {
-        final double side = PortfolioRail.tileSide(c.maxWidth);
+        final double? fixed = extent;
+        final double side = fixed ?? PortfolioRail.tileSide(c.maxWidth);
         return SizedBox(
           height: side,
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             physics: const BouncingScrollPhysics(),
-            padding: const EdgeInsets.symmetric(
-              horizontal: PortfolioRail._gutter,
-            ),
+            padding: fixed == null
+                ? const EdgeInsets.symmetric(horizontal: PortfolioRail._gutter)
+                : EdgeInsets.zero,
             // One row width ahead/behind: a fast flick lands on built tiles
             // instead of popping in (the default 250 dp is < 1 tile here).
             cacheExtent: c.maxWidth,
@@ -425,8 +454,9 @@ class _TileRow extends StatelessWidget {
             // Item (not child) indices — `.separated` maps them past the
             // separators itself.
             findItemIndexCallback: findItemIndexCallback,
-            separatorBuilder: (BuildContext _, int _) =>
-                const SizedBox(width: PortfolioRail.gap),
+            separatorBuilder: (BuildContext _, int _) => SizedBox(
+              width: fixed == null ? PortfolioRail.gap : PortfolioRail.stripGap,
+            ),
             itemBuilder: (BuildContext _, int i) => itemBuilder(i, side),
           ),
         );

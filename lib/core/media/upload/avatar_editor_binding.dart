@@ -110,13 +110,17 @@ mixin AvatarEditorBinding<T extends ConsumerStatefulWidget>
   /// editor requests) so releasing the local preview does not flash.
   Future<void> _precacheAvatar(String url) async {
     if (!mounted) return;
-    await precacheRemoteImage(
-      context,
-      url,
-      NeumorphicAvatarEditor.discSize,
-      NeumorphicAvatarEditor.discSize,
-    );
+    // The disc the editor actually paints: a smaller ring (phase 671) has a
+    // smaller disc (ring - 8); null keeps the 96 dp default.
+    final double? ring = _avatarRingDiameter;
+    final double disc = ring == null
+        ? NeumorphicAvatarEditor.discSize
+        : ring - NeumorphicAvatarEditor.ringInset;
+    await precacheRemoteImage(context, url, disc, disc);
   }
+
+  /// The ring diameter the last [buildAvatarEditor] asked for (`null` = default).
+  double? _avatarRingDiameter;
 
   /// The failed-state retry target: re-sends the SAME photo (no picker).
   Future<void> _onAvatarRetry() => _actions.retry();
@@ -143,7 +147,9 @@ mixin AvatarEditorBinding<T extends ConsumerStatefulWidget>
     Key editorKey = const Key('avatar-editor'),
     bool badgeOnRing = false,
     String? Function(WidgetRef ref)? watchImageUrl,
+    double? ringDiameter,
   }) {
+    _avatarRingDiameter = ringDiameter;
     return Consumer(
       builder: (BuildContext context, WidgetRef ref, _) {
         final AvatarUploadState upload = ref.watch(
@@ -161,6 +167,7 @@ mixin AvatarEditorBinding<T extends ConsumerStatefulWidget>
               state: AvatarEditState.picking,
               initials: monogram,
               badgeOnRing: badgeOnRing,
+              ringDiameter: ringDiameter,
               onTap: onTap,
               imageUrl: url,
               previewFile: previewFile,
@@ -171,6 +178,7 @@ mixin AvatarEditorBinding<T extends ConsumerStatefulWidget>
             state: AvatarEditState.picking,
             initials: monogram,
             badgeOnRing: badgeOnRing,
+            ringDiameter: ringDiameter,
             onTap: onTap,
             imageUrl: url,
           ),
@@ -181,6 +189,7 @@ mixin AvatarEditorBinding<T extends ConsumerStatefulWidget>
             state: AvatarEditState.loaded,
             initials: monogram,
             badgeOnRing: badgeOnRing,
+            ringDiameter: ringDiameter,
             onTap: onTap,
             imageUrl: url,
             previewFile: previewFile,
@@ -194,6 +203,7 @@ mixin AvatarEditorBinding<T extends ConsumerStatefulWidget>
                 : AvatarEditState.pristine,
             initials: monogram,
             badgeOnRing: badgeOnRing,
+            ringDiameter: ringDiameter,
             onTap: onTap,
             onPhotoTap: () => _onAvatarPhotoTap(url),
             photoSemanticLabel: url != null
@@ -234,10 +244,16 @@ class SelfAvatarEditor extends ConsumerStatefulWidget {
     this.imageUrl,
     this.useSessionImage = true,
     this.editorKey = const Key('avatar-editor'),
+    this.ringDiameter,
   });
 
   /// The monogram shown when there is no photo.
   final String initials;
+
+  /// ADDITIVE (phase 671) — see [NeumorphicAvatarEditor.ringDiameter]. When
+  /// set, the trailing [textGap] is dropped too (the host places the avatar
+  /// itself). `null` → the 104 dp avatar with its gutter, as before.
+  final double? ringDiameter;
 
   /// An explicit photo URL; only read when [useSessionImage] is `false`.
   final String? imageUrl;
@@ -274,12 +290,15 @@ class _SelfAvatarEditorState extends ConsumerState<SelfAvatarEditor>
         ? watchSessionAvatarUrl(ref)
         : widget.imageUrl;
     return Padding(
-      padding: const EdgeInsetsDirectional.only(end: SelfAvatarEditor.textGap),
+      padding: EdgeInsetsDirectional.only(
+        end: widget.ringDiameter == null ? SelfAvatarEditor.textGap : 0,
+      ),
       child: buildAvatarEditor(
         imageUrl: url,
         initials: () => widget.initials,
         editorKey: widget.editorKey,
         badgeOnRing: true,
+        ringDiameter: widget.ringDiameter,
       ),
     );
   }

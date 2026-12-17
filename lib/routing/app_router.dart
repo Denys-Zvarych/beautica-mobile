@@ -157,6 +157,8 @@ import '../features/salon/presentation/salon_profile_edit_screen.dart';
 import '../features/salon/presentation/salon_settings_screen.dart';
 import '../features/salon/presentation/salon_shell_screen.dart';
 import '../features/salon/domain/primary_salon.dart';
+import '../features/salon/presentation/setup/salon_about_task_screen.dart';
+import '../features/salon/presentation/setup/salon_photos_task_screen.dart';
 import '../features/salon/presentation/setup/salon_setup_hub_screen.dart';
 import '../shared/widgets/salon_bottom_nav.dart' show kSalonTeamNavTab;
 import '../features/salon/presentation/salon_staff_profile_screen.dart';
@@ -2346,7 +2348,44 @@ GoRouter appRouter(Ref ref) {
       // `/owner/setup` fence in `auth_redirect.dart` admits SALON_OWNER only.
       GoRoute(
         path: RouteNames.ownerSetup,
-        builder: (context, state) => const _SalonSetupHubRoute(),
+        builder: (context, state) =>
+            const _OwnerSetupSalonGate(child: _SalonSetupHubRoute()),
+      ),
+      // Phase 671 — the salon hub's «Фото» and «Про салон» tasks. Literal
+      // siblings of the hub under the same `/owner/setup` SALON_OWNER fence.
+      // The owner's own-row gate supplies the salon id (and the owner's master
+      // row for «Ваші роботи») exactly as the hub does, so neither page can
+      // mount before both exist.
+      GoRoute(
+        path: RouteNames.ownerSetupPhotos,
+        builder: (context, state) => _OwnerSetupSalonGate(
+          child: _OwnMasterRowGate(
+            role: UserRole.salonOwner,
+            builder:
+                (
+                  BuildContext context,
+                  WidgetRef ref,
+                  String salonId,
+                  String masterId,
+                ) =>
+                    SalonPhotosTaskScreen(salonId: salonId, masterId: masterId),
+          ),
+        ),
+      ),
+      GoRoute(
+        path: RouteNames.ownerSetupAbout,
+        builder: (context, state) => _OwnerSetupSalonGate(
+          child: _OwnMasterRowGate(
+            role: UserRole.salonOwner,
+            builder:
+                (
+                  BuildContext context,
+                  WidgetRef ref,
+                  String salonId,
+                  String masterId,
+                ) => SalonAboutTaskScreen(salonId: salonId),
+          ),
+        ),
       ),
       // Phase 666 — the hub's one «Фото» task (avatar + portfolio). A literal
       // path (no dynamic `/master/setup/:x` sibling exists); the `/master/`
@@ -4200,19 +4239,18 @@ class _SalonMasterTabsShell extends ConsumerWidget {
   }
 }
 
-/// Phase 669 — the SALON_OWNER setup hub route: resolves the owner's own master
-/// row (`_OwnMasterRowGate`) and mounts the hub inside the SAME
-/// `serviceTargetProvider` scope the owner's `/owner/master/*` pages use, so
-/// the hub's `masterServiceCatalogProvider` reads the OWNER'S own services
-/// (`GET /salons/{s}/masters/{m}/services`), never the INDEPENDENT_MASTER
-/// endpoint (403 for an owner). An owner without a salon is sent to the salon
-/// home resolver (D2) before the gate would show a master-row error.
-class _SalonSetupHubRoute extends ConsumerWidget {
-  const _SalonSetupHubRoute();
+/// Phase 671 R1 — the ONE no-salon redirect for every `/owner/setup/*` route
+/// (hub, «Фото», «Про салон»). A settled owner with no primary salon is sent to
+/// the salon home resolver (D2) BEFORE [child] (and so its `_OwnMasterRowGate`)
+/// mounts, so no page shows a master-row error. The predicate is the hub's own
+/// (`primarySalonOf`), unchanged.
+class _OwnerSetupSalonGate extends ConsumerWidget {
+  const _OwnerSetupSalonGate({required this.child});
+
+  final Widget child;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    // D2 — a settled owner with no primary salon never reaches the gate.
     final bool noSalon = ref.watch(
       mySalonsProvider.select(
         (AsyncValue<List<Salon>> s) =>
@@ -4227,6 +4265,21 @@ class _SalonSetupHubRoute extends ConsumerWidget {
       });
       return const Scaffold(backgroundColor: BrandColors.base);
     }
+    return child;
+  }
+}
+
+/// Phase 669 — the SALON_OWNER setup hub route: resolves the owner's own master
+/// row (`_OwnMasterRowGate`) and mounts the hub inside the SAME
+/// `serviceTargetProvider` scope the owner's `/owner/master/*` pages use, so
+/// the hub's `masterServiceCatalogProvider` reads the OWNER'S own services
+/// (`GET /salons/{s}/masters/{m}/services`), never the INDEPENDENT_MASTER
+/// endpoint (403 for an owner). Wrapped in [_OwnerSetupSalonGate] at the route.
+class _SalonSetupHubRoute extends ConsumerWidget {
+  const _SalonSetupHubRoute();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
     return _OwnMasterRowGate(
       role: UserRole.salonOwner,
       builder:

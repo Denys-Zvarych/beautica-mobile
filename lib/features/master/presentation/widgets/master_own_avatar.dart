@@ -24,7 +24,12 @@ class MasterOwnAvatar extends ConsumerWidget {
     super.key,
     required this.initials,
     this.editorKey = const Key('avatar-editor'),
+    this.ringDiameter,
   });
+
+  /// ADDITIVE (phase 671) — a smaller ring, see
+  /// [SelfAvatarEditor.ringDiameter]. `null` → today's 104 dp avatar.
+  final double? ringDiameter;
 
   /// The monogram shown when there is no photo.
   final String initials;
@@ -40,6 +45,7 @@ class MasterOwnAvatar extends ConsumerWidget {
       imageUrl: watchMasterAvatarUrl(ref),
       useSessionImage: false,
       editorKey: editorKey,
+      ringDiameter: ringDiameter,
     );
   }
 }

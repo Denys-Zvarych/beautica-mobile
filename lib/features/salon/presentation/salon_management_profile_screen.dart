@@ -59,11 +59,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:beautica_mobile/core/errors/failures.dart';
-import 'package:beautica_mobile/core/media/portfolio/portfolio_edit_actions.dart';
 import 'package:beautica_mobile/core/media/portfolio/portfolio_edit_controller.dart';
-import 'package:beautica_mobile/core/media/portfolio/portfolio_notifier.dart';
-import 'package:beautica_mobile/core/media/portfolio/portfolio_owner.dart';
-import 'package:beautica_mobile/core/media/portfolio/portfolio_photo.dart';
 import 'package:beautica_mobile/core/icons/beautica_asset_icons.dart';
 import 'package:beautica_mobile/core/navigation/single_flight.dart';
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
@@ -87,8 +83,6 @@ import 'package:beautica_mobile/shared/widgets/add_link.dart';
 import 'package:beautica_mobile/shared/widgets/contact_tile.dart';
 import 'package:beautica_mobile/shared/widgets/error_state.dart';
 import 'package:beautica_mobile/shared/widgets/notification_bell_button.dart';
-import 'package:beautica_mobile/shared/widgets/portfolio_photo_viewer.dart';
-import 'package:beautica_mobile/shared/widgets/portfolio_rail.dart';
 import 'package:beautica_mobile/shared/widgets/profile_tab_bar.dart';
 import 'package:beautica_mobile/shared/widgets/rating_star.dart';
 
@@ -103,6 +97,7 @@ import 'widgets/salon_cover_widgets.dart';
 import 'widgets/salon_hero_location.dart';
 import 'widgets/salon_master_card.dart';
 import 'widgets/salon_media_editors.dart';
+import 'widgets/salon_portfolio_rail.dart';
 import 'widgets/salon_reviews_section.dart';
 import 'widgets/salon_services_accordion.dart';
 
@@ -365,7 +360,7 @@ class _SalonManagementProfileScreenState
       // watches it, but unmounts on a tab switch — so the SCREEN keeps it
       // alive while an editor is here. `listen`: no screen rebuild per tick.
       ref.listen<List<PendingPortfolioUpload>>(
-        portfolioEditControllerProvider(_salonPortfolioOwner(widget.salonId)),
+        portfolioEditControllerProvider(salonPortfolioOwner(widget.salonId)),
         (_, _) {},
       );
     }
@@ -602,7 +597,7 @@ class _LoadedBody extends StatelessWidget {
   /// [_CoverAndHero.canEditMedia].
   final bool canEditMedia;
 
-  /// Phase 405 (D3) — see [_SalonManagePortfolioRail.editable].
+  /// Phase 405 (D3) — see [SalonPortfolioRail.editable].
   final bool canEditPortfolio;
 
   final VoidCallback onOpenSettings;
@@ -1005,117 +1000,6 @@ class _ManagementHeroCard extends ConsumerWidget {
 // screens reached from the settings hub — see the file-header EDIT note)
 // ---------------------------------------------------------------------------
 
-/// The ONE `PortfolioOwner.salon` construction in this file — the salon's
-/// own portfolio (locked rule: salon photos belong to the salon only).
-PortfolioOwner _salonPortfolioOwner(String salonId) =>
-    PortfolioOwner.salon(salonId);
-
-/// Phase 404 (9.9, D2/D3) — the salon's portfolio on «Про салон» for an
-/// owner or bound admin. Loading → placeholder tiles (existing look); error →
-/// inline retry line; empty → «Додайте перші фото робіт»; data → real tiles.
-///
-/// Phase 405 (9.10) — [editable] adds the add tile, remove badges on EVERY
-/// photo (D8), pending uploads and «Портфоліо · n/30», driven by the shared
-/// [PortfolioEditActions] (same flow as the master's own rail).
-class _SalonManagePortfolioRail extends ConsumerStatefulWidget {
-  const _SalonManagePortfolioRail({
-    required this.salonId,
-    this.editable = false,
-  });
-
-  final String salonId;
-
-  /// The viewer manages this salon's portfolio — the screen's
-  /// `canEditPortfolio` (D3). `false` → the 404 read-only rail.
-  final bool editable;
-
-  @override
-  ConsumerState<_SalonManagePortfolioRail> createState() =>
-      _SalonManagePortfolioRailState();
-}
-
-class _SalonManagePortfolioRailState
-    extends ConsumerState<_SalonManagePortfolioRail> {
-  /// Stored photos whose delete is in flight (optimistic hide, D5).
-  final Set<String> _hidden = <String>{};
-
-  /// Phase 613 — a gallery pick + compress is running (no pending tile yet).
-  bool _picking = false;
-
-  PortfolioOwner get _owner => _salonPortfolioOwner(widget.salonId);
-
-  @override
-  Widget build(BuildContext context) {
-    final PortfolioOwner owner = _owner;
-    final AsyncValue<List<PortfolioPhoto>> async = ref.watch(
-      portfolioProvider(owner),
-    );
-    if (!widget.editable) {
-      return PortfolioRail.fromAsync(
-        async,
-        railKey: const Key('salon-manage-portfolio'),
-        onRetry: () => ref.invalidate(portfolioProvider(owner)),
-        // Phase 407 (D3) — the read-only rail opens the viewer too.
-        onPhotoTap: (int i) => showPortfolioPhotoViewer(
-          context,
-          heroTagOf: PortfolioRail.heroTag,
-          async.value ?? const <PortfolioPhoto>[],
-          i,
-        ),
-      );
-    }
-    final List<PendingPortfolioUpload> pending = ref.watch(
-      portfolioEditControllerProvider(owner),
-    );
-    final PortfolioEditActions actions = PortfolioEditActions(
-      host: this,
-      owner: owner,
-      readController: () =>
-          ref.read(portfolioEditControllerProvider(_owner).notifier),
-      setHidden: (String id, {required bool hidden}) {
-        if (!mounted) return;
-        setState(() => hidden ? _hidden.add(id) : _hidden.remove(id));
-      },
-      setPicking: ({required bool picking}) {
-        if (!mounted) return;
-        setState(() => _picking = picking);
-      },
-      // Snacks outlive the rail (a tab switch mid-upload): the SCREEN keeps
-      // the controller alive, so its context carries the result. No
-      // dependency registered (rebuild-free).
-      resultHost: () =>
-          context.findAncestorStateOfType<_SalonManagementProfileScreenState>(),
-    );
-    final AsyncValue<List<PortfolioPhoto>> shown = _hidden.isEmpty
-        ? async
-        : async.whenData(
-            (List<PortfolioPhoto> l) => <PortfolioPhoto>[
-              for (final PortfolioPhoto p in l)
-                if (!_hidden.contains(p.id)) p,
-            ],
-          );
-    return PortfolioRail.fromAsync(
-      shown,
-      railKey: const Key('salon-manage-portfolio'),
-      onRetry: () => ref.invalidate(portfolioProvider(owner)),
-      onAdd: actions.add,
-      onDelete: actions.delete,
-      pending: pending,
-      onRetryPending: actions.retry,
-      onDiscardPending: actions.discard,
-      showCount: true,
-      busy: _picking,
-      // Phase 407 (D3/D5) — the viewer gets the list this rail SHOWS.
-      onPhotoTap: (int i) => showPortfolioPhotoViewer(
-        context,
-        heroTagOf: PortfolioRail.heroTag,
-        shown.value ?? const <PortfolioPhoto>[],
-        i,
-      ),
-    );
-  }
-}
-
 class _AboutReadView extends StatelessWidget {
   const _AboutReadView({
     required this.salon,
@@ -1207,9 +1091,13 @@ class _AboutReadView extends StatelessWidget {
         // REUSE-FIRST — [PortfolioRail] (shared/widgets/portfolio_rail.dart);
         // no «Всі фото» link (viewer = 407), no add tile yet (405).
         const SizedBox(height: VelvetSpacing.xl),
-        _SalonManagePortfolioRail(
+        SalonPortfolioRail(
           salonId: salon.id,
           editable: canEditPortfolio,
+          // Snacks outlive the rail (a tab switch mid-upload): the SCREEN
+          // keeps the controller alive, so its context carries the result.
+          resultHost: (BuildContext c) =>
+              c.findAncestorStateOfType<_SalonManagementProfileScreenState>(),
         ),
         if (phone != null || instagram != null || showAddInstagram)
           Padding(

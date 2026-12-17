@@ -13,6 +13,9 @@ import 'package:beautica_mobile/features/booking_links/data/booking_links_reposi
 import 'package:beautica_mobile/features/booking_links/domain/booking_link.dart';
 import 'package:beautica_mobile/features/booking_links/presentation/booking_link_setup_hints_provider.dart';
 import 'package:beautica_mobile/features/booking_links/presentation/widgets/booking_link_card.dart';
+import 'package:beautica_mobile/core/media/upload/media_upload_repository.dart'
+    show SalonImageSlot;
+import 'package:beautica_mobile/features/salon/application/salon_management_profile_notifier.dart';
 import 'package:beautica_mobile/features/salon/domain/salon_setup_hub.dart';
 import 'package:beautica_mobile/features/salon/presentation/setup/salon_setup_hub_screen.dart';
 import 'package:beautica_mobile/features/schedule/domain/schedule_scope.dart';
@@ -20,6 +23,8 @@ import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/widgets/velvet_top_bar.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart'
+    show ProviderContainer, ProviderScope;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mocktail/mocktail.dart';
@@ -128,6 +133,8 @@ void main() {
         stub(RouteNames.salonHome),
         stub('/salons/:salonId/manage/staff/:memberId/weekly'),
         stub(RouteNames.ownerMasterServiceSetup),
+        stub(RouteNames.ownerSetupPhotos),
+        stub(RouteNames.ownerSetupAbout),
       ],
     );
     addTearDown(router.dispose);
@@ -547,18 +554,74 @@ void main() {
       expect(ringLabel(tester), l10n.setupHubRingSemanticsReady(2, 5));
     });
 
-    testWidgets('the 671-672 cards are inert until their phase', (
+    testWidgets('«Фото» and «Про салон» open their own pages (no `from` '
+        'query: they are the hub\'s pages, not reused screens)', (
       tester,
     ) async {
       await pump(tester);
-      for (final SalonHubTask t in <SalonHubTask>[
-        SalonHubTask.photos,
-        SalonHubTask.about,
-        SalonHubTask.team,
-      ]) {
-        await tester.tap(find.byKey(Key('hub-task-${t.name}')));
-        await tester.pumpAndSettle();
-      }
+
+      await tester.tap(find.byKey(const Key('hub-task-photos')));
+      await tester.pumpAndSettle();
+      expect(visited, <String>[RouteNames.ownerSetupPhotos]);
+      await tester.tap(find.byKey(const Key('stub-back')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('hub-task-about')));
+      await tester.pumpAndSettle();
+      expect(visited, <String>[
+        RouteNames.ownerSetupPhotos,
+        RouteNames.ownerSetupAbout,
+      ]);
+      expect(find.byType(SalonSetupHubScreen), findsNothing);
+    });
+
+    testWidgets('a `true` pop from «Фото» leaves the booking readiness alone '
+        'and the hub follows the profile the page patched in place: the '
+        'previous hub stays up (no loading flash), then the caption names '
+        'the missing cover', (tester) async {
+      world = SalonHubWorld(hasSchedule: true, hasServices: true);
+      _CountingHints.builds = 0;
+      final GoRouter router = await pump(
+        tester,
+        extraOverrides: <Object>[
+          bookingLinkSetupHintsProvider.overrideWith2((_) => _CountingHints()),
+        ],
+      );
+      final AppLocalizations l10n = l10nOf(tester);
+      final ProviderContainer container = ProviderScope.containerOf(
+        tester.element(find.byType(SalonSetupHubScreen)),
+      );
+      final int hintBuilds = _CountingHints.builds;
+      final int fetches = world.catalogFetches;
+      expect(find.text(l10n.salonSetupHubTaskPhotosCaption), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('hub-task-photos')));
+      await tester.pumpAndSettle();
+      // The page's logo editor patches the management profile in place.
+      expect(
+        container
+            .read(salonManagementProfileProvider(salonHubSalonId).notifier)
+            .patchImage(SalonImageSlot.logo, 'https://media.test/logo.jpg'),
+        isTrue,
+      );
+      await tester.tap(find.byKey(const Key('stub-save')));
+      await tester.pump();
+      expect(router.state.uri.path, RouteNames.ownerSetup);
+      expect(find.byKey(const Key('salon-hub-loading')), findsNothing);
+      expect(find.byKey(const Key('salon-hub-ring')), findsOneWidget);
+
+      await tester.pumpAndSettle();
+      expect(find.text(l10n.salonSetupHubTaskPhotosNeedCover), findsOneWidget);
+      expect(find.text(l10n.salonSetupHubTaskPhotosCaption), findsNothing);
+      // Photos never touch readiness: no catalogue refetch, no hints rebuild.
+      expect(world.catalogFetches, fetches);
+      expect(_CountingHints.builds, hintBuilds);
+    });
+
+    testWidgets('«Команда» stays inert until phase 672', (tester) async {
+      await pump(tester);
+      await tester.tap(find.byKey(Key('hub-task-${SalonHubTask.team.name}')));
+      await tester.pumpAndSettle();
       expect(visited, isEmpty);
       expect(find.byType(SalonSetupHubScreen), findsOneWidget);
     });

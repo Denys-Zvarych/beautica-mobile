@@ -108,5 +108,29 @@ void main() {
     test('trims surrounding whitespace before validating', () {
       expect(validateSalonInstagram('  velvet_salon  ', l10n), isNull);
     });
+
+    // Security INFO (phase 671): the value is sent to the backend and later
+    // rendered as a link, so a hostile scheme / host must never validate.
+    group('rejects hostile schemes and look-alike hosts', () {
+      const List<String> hostile = <String>[
+        'javascript:alert(1)',
+        'JAVASCRIPT:alert(1)',
+        'data:text/html,<script>1</script>',
+        'http://instagram.com/velvet_salon',
+        'https://evil.com@instagram.com/velvet_salon',
+        'https://instagram.com@evil.com/velvet_salon',
+        'https://instagram.com.evil.com/velvet_salon',
+        'https://evil.com/instagram.com/velvet_salon',
+        '//instagram.com/velvet_salon',
+        'https://instagram.com/velvet_salon?next=https://evil.com',
+        'https://instagram.com/velvet_salon/extra',
+        'https://instagram.com/velvet\nsalon',
+      ];
+      for (final String v in hostile) {
+        test(v.replaceAll('\n', r'\n'), () {
+          expect(validateSalonInstagram(v, l10n), equals('instagram_invalid'));
+        });
+      }
+    });
   });
 }
