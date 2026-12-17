@@ -45,7 +45,7 @@ import '../../../booking_links/presentation/booking_links_provider.dart';
 import '../../../master/domain/master.dart';
 import '../../../master/presentation/master_profile_notifier.dart';
 import '../../../schedule/domain/schedule_scope.dart';
-import '../../../services/data/master_service_catalog_provider.dart';
+import '../../../services/presentation/service_catalogue_invalidation.dart';
 import '../../domain/salon_setup_hub.dart';
 import 'salon_hub_task_views.dart';
 import 'salon_setup_hub_provider.dart';
@@ -107,7 +107,7 @@ class _SalonSetupHubScreenState extends ConsumerState<SalonSetupHubScreen> {
       // invalidated ITS catalogue instance, not the hub's. Refreshing the
       // hub's catalogue is enough for the hints: they watch it and rebuild
       // once it settles.
-      ref.invalidate(masterServiceCatalogProvider);
+      invalidateMasterServiceCatalogues(ref);
     } else {
       // The hints notifier keeps its previous value across a refresh
       // (`allowPrevious`), and the cached link carries the old `bookable`
