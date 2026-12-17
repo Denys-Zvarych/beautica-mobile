@@ -958,4 +958,159 @@ void main() {
     },
     timeout: const Timeout(Duration(seconds: 60)),
   );
+
+  testWidgets(
+    'a handle stored with «@» reopens once, and a typed «@handle» saves without it (MAS-51)',
+    (tester) async {
+      final FakeBackend fb = FakeBackend()
+        ..currentRole = UserRole.independentMaster
+        ..bookingLinksMine = _masterLinks()
+        ..masterBio = ''
+        ..masterInstagram = '@$_kInstagram'
+        ..seedUniformWeeklyTemplate(start: '09:00:00', end: '18:00:00');
+      final GoRouter router = await AppHarness.boot(tester, fb);
+      await AppHarness.loginAs(tester, fb, UserRole.independentMaster);
+      router.go(RouteNames.masterSetup);
+      await tester.pumpUntilFound(find.byKey(const Key('hub-ring')));
+      await AppHarness.settle(tester);
+
+      String fieldText() => tester
+          .widget<EditableText>(
+            find.descendant(
+              of: find.byKey(const Key('field-instagram')),
+              matching: find.byType(EditableText),
+            ),
+          )
+          .controller
+          .text;
+      Future<void> openAbout() async {
+        final Finder card = find.byKey(const Key('hub-task-about'));
+        await tester.scrollUntilVisible(
+          card,
+          200,
+          scrollable: find
+              .descendant(
+                of: find.byKey(const Key('hub-list')),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        );
+        await AppHarness.tapVisible(tester, card);
+        await tester.pumpUntilFound(find.byKey(const Key('field-instagram')));
+        await AppHarness.settle(tester);
+      }
+
+      // The stored «@name» prefills WITHOUT the leading «@» (the field renders
+      // its own «@» prefix, so a kept one reopened as «@ @name»).
+      await openAbout();
+      expect(fieldText(), _kInstagram, reason: 'stored @handle: no second @');
+
+      // Type «@handle» and save: the PATCH carries it without the «@».
+      const String typed = 'olena_new';
+      await _enter(tester, 'field-instagram', '@$typed');
+      await AppHarness.tapVisible(
+        tester,
+        find.byKey(const Key('btn-save-personal')),
+      );
+      await AppHarness.pumpUntilCondition(
+        tester,
+        () => AppHarness.location(router) == RouteNames.masterSetup,
+        description: 'the about page to pop back to the hub',
+      );
+      await AppHarness.settle(tester);
+      expect(fb.patchProfileCalls, 1);
+      expect(fb.lastPatchBody?['instagram'], typed);
+
+      // Reopen: the handle shows exactly once.
+      await openAbout();
+      expect(fieldText(), typed, reason: 'reopened: no leading @ in the text');
+    },
+    timeout: const Timeout(Duration(seconds: 60)),
+  );
+
+  testWidgets('a stored «@handle» leaves «Про себе» pristine: back and Save '
+      'send no PATCH, no prompt, hub unchanged (MAS-51 dirty-check)', (
+    tester,
+  ) async {
+    final FakeBackend fb = FakeBackend()
+      ..currentRole = UserRole.independentMaster
+      ..bookingLinksMine = _masterLinks()
+      ..masterBio = ''
+      ..masterInstagram = '@$_kInstagram'
+      ..seedUniformWeeklyTemplate(start: '09:00:00', end: '18:00:00');
+    final GoRouter router = await AppHarness.boot(tester, fb);
+    await AppHarness.loginAs(tester, fb, UserRole.independentMaster);
+    router.go(RouteNames.masterSetup);
+    await tester.pumpUntilFound(find.byKey(const Key('hub-ring')));
+    await AppHarness.settle(tester);
+
+    final Finder card = find.byKey(const Key('hub-task-about'));
+    await tester.scrollUntilVisible(
+      card,
+      200,
+      scrollable: find
+          .descendant(
+            of: find.byKey(const Key('hub-list')),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    final String captionBefore = _l10n(tester).setupHubTaskAboutCaption;
+    expect(
+      find.descendant(of: card, matching: find.text(captionBefore)),
+      findsOneWidget,
+    );
+    await AppHarness.tapVisible(tester, card);
+    await tester.pumpUntilFound(find.byKey(const Key('field-instagram')));
+    await AppHarness.settle(tester);
+
+    await AppHarness.tapVisible(
+      tester,
+      find.byKey(const Key('btn-back-personal')),
+    );
+    await AppHarness.pumpUntilCondition(
+      tester,
+      () => AppHarness.location(router) == RouteNames.masterSetup,
+      description: 'the about page to pop back to the hub',
+    );
+    await AppHarness.settle(tester);
+
+    expect(find.byType(Dialog), findsNothing, reason: 'no unsaved prompt');
+    expect(fb.patchProfileCalls, 0, reason: 'back without edits: no PATCH');
+    expect(fb.masterInstagram, '@$_kInstagram', reason: 'stored value kept');
+    await tester.scrollUntilVisible(
+      card,
+      200,
+      scrollable: find
+          .descendant(
+            of: find.byKey(const Key('hub-list')),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    expect(
+      find.descendant(of: card, matching: find.text(captionBefore)),
+      findsOneWidget,
+      reason: 'the hub card is unchanged',
+    );
+
+    // «Зберегти» on the untouched form is the same no-op: a stored «@handle»
+    // normalises to the prefilled text, so the dirty-check stays clean and
+    // no PATCH goes out.
+    await AppHarness.tapVisible(tester, card);
+    await tester.pumpUntilFound(find.byKey(const Key('field-instagram')));
+    await AppHarness.settle(tester);
+    await AppHarness.tapVisible(
+      tester,
+      find.byKey(const Key('btn-save-personal')),
+    );
+    await AppHarness.pumpUntilCondition(
+      tester,
+      () => AppHarness.location(router) == RouteNames.masterSetup,
+      description: 'the about page to pop back to the hub after Save',
+    );
+    await AppHarness.settle(tester);
+    expect(fb.patchProfileCalls, 0, reason: 'pristine Save sends no PATCH');
+    expect(fb.masterInstagram, '@$_kInstagram');
+  }, timeout: const Timeout(Duration(seconds: 60)));
 }

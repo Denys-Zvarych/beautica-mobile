@@ -1225,7 +1225,9 @@ void main() {
       );
       expect(
         tester.widget<TextField>(_field('field-instagram')).controller?.text,
-        '@olena_nails',
+        // Stored «@olena_nails»: prefill strips the leading «@» (the field
+        // renders its own prefix) — no «@ @olena_nails».
+        'olena_nails',
       );
     });
 
@@ -1266,6 +1268,24 @@ void main() {
       expect(captured?.instagram, 'new_handle');
       expect(captured?.bio, 'Нове біо');
       expect(popped, isTrue);
+      await pumpPastVelvetSnack(tester);
+    });
+
+    testWidgets('about: a typed «@handle» is sent without the leading @', (
+      tester,
+    ) async {
+      MasterUpdate? captured;
+      when(() => repo.updateMyProfile(any())).thenAnswer((inv) async {
+        captured = inv.positionalArguments.first as MasterUpdate;
+      });
+      await pumpTask(tester, PersonalInfoSection.about);
+
+      await tester.enterText(_field('field-instagram'), '@iryna_test');
+      await tester.pump();
+      await tester.tap(saveButton());
+      await tester.pumpAndSettle();
+
+      expect(captured?.instagram, 'iryna_test');
       await pumpPastVelvetSnack(tester);
     });
 
@@ -1352,6 +1372,40 @@ void main() {
         tester.element(find.byKey(const Key('field-instagram'))),
       );
       expect(find.text(l10n.masterEditInstagramError), findsOneWidget);
+      await pumpPastVelvetSnack(tester);
+    });
+
+    testWidgets('about: a failed save scrolls the off-screen Instagram error '
+        'into the viewport (scrollFirstFormErrorIntoView wiring)', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(360, 420);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await pumpTask(tester, PersonalInfoSection.about);
+
+      await tester.enterText(_field('field-instagram'), 'bad handle!');
+      await tester.pump();
+      // Precondition: the field is NOT on screen yet, so the scroll is the
+      // only way the error can become visible.
+      await tester.drag(find.byType(Scrollable).first, const Offset(0, 800));
+      await tester.pumpAndSettle();
+      final Finder ig = find.byKey(const Key('field-instagram'));
+      expect(tester.getTopLeft(ig).dy, greaterThan(420), reason: 'off-screen');
+
+      await tester.dragUntilVisible(
+        saveButton(),
+        find.byType(Scrollable).first,
+        const Offset(0, -80),
+      );
+      await tester.tap(saveButton());
+      await tester.pumpAndSettle();
+
+      final AppLocalizations l10n = AppLocalizations.of(tester.element(ig));
+      final Rect err = tester.getRect(find.text(l10n.masterEditInstagramError));
+      expect(err.top, greaterThanOrEqualTo(0));
+      expect(err.bottom, lessThanOrEqualTo(420), reason: 'error is visible');
+      verifyNever(() => repo.updateMyProfile(any()));
       await pumpPastVelvetSnack(tester);
     });
 

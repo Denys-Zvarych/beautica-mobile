@@ -43,6 +43,7 @@ import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/shared/feedback/show_velvet_snack.dart';
 import 'package:beautica_mobile/shared/formatters/ua_phone_input_formatter.dart';
 import 'package:beautica_mobile/shared/validators/identifier_classifier.dart';
+import 'package:beautica_mobile/shared/utils/scroll_first_error_into_view.dart';
 import 'package:beautica_mobile/shared/validators/master_instagram_validator.dart';
 
 import 'master_profile_notifier.dart';
@@ -150,7 +151,7 @@ class _ContactsEditScreenState extends ConsumerState<ContactsEditScreen>
     _initialized = true;
 
     _origPhone = master.phoneNumber ?? '';
-    _origInstagram = master.instagram ?? '';
+    _origInstagram = normalizeMasterInstagram(master.instagram);
 
     _phone = TextEditingController(text: _origPhone);
     _instagram = TextEditingController(text: _origInstagram);
@@ -203,7 +204,8 @@ class _ContactsEditScreenState extends ConsumerState<ContactsEditScreen>
   bool get _isDirty =>
       _initialized &&
       (_phone.text.trim() != _origPhone ||
-          (widget.showInstagram && _instagram.text.trim() != _origInstagram));
+          (widget.showInstagram &&
+              normalizeMasterInstagram(_instagram.text) != _origInstagram));
 
   Widget _reveal(CurvedAnimation anim, Widget child) {
     final Animation<Offset> slide = _slideTween.animate(anim);
@@ -247,6 +249,7 @@ class _ContactsEditScreenState extends ConsumerState<ContactsEditScreen>
 
   bool _validateAndUpdateErrors() {
     final ok = _formKey.currentState!.validate();
+    if (!ok) scrollFirstFormErrorIntoView(_formKey.currentContext);
     setState(() {
       _errPhone = _validatePhone(_phone.text);
       _errInstagram = widget.showInstagram
@@ -292,7 +295,8 @@ class _ContactsEditScreenState extends ConsumerState<ContactsEditScreen>
         typedPhone != _origPhone &&
         newPhone != normalizeUaMobile(_origPhone);
     final bool instagramChanged =
-        widget.showInstagram && _instagram.text.trim() != _origInstagram;
+        widget.showInstagram &&
+        normalizeMasterInstagram(_instagram.text) != _origInstagram;
 
     setState(() => _saving = true);
 
@@ -306,7 +310,7 @@ class _ContactsEditScreenState extends ConsumerState<ContactsEditScreen>
           phone: phoneChanged ? _origPhone : _phone.text.trim(),
         );
         if (!mounted) return;
-        _origInstagram = _instagram.text.trim();
+        _origInstagram = normalizeMasterInstagram(_instagram.text);
       }
       if (phoneChanged) {
         final bool changed = await runPhoneChangeFlow(
@@ -387,7 +391,7 @@ class _ContactsEditScreenState extends ConsumerState<ContactsEditScreen>
             bio: cached.bio ?? '',
             contactPhone: phone,
             instagram: widget.showInstagram
-                ? _instagram.text.trim()
+                ? normalizeMasterInstagram(_instagram.text)
                 : (cached.instagram ?? ''),
             // Preserve the cached professional title — this page does not
             // edit it; passing '' would clear it server-side.

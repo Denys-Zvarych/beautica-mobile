@@ -180,7 +180,9 @@ void main() {
     );
     expect(
       tester.widget<TextField>(_field('field-instagram')).controller?.text,
-      '@olena_nails',
+      // Stored «@olena_nails»: the field's own «@» prefix shows it, so the
+      // prefill strips the leading one (no «@ @olena_nails»).
+      'olena_nails',
     );
   });
 
@@ -302,7 +304,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(captured, isNotNull);
-      expect(captured!.instagram, '@brand_new');
+      // A typed leading «@» is stripped before it is sent.
+      expect(captured!.instagram, 'brand_new');
       expect(captured!.contactPhone, '+380 50 123 45 67');
       // THE REGRESSION GUARD: name + bio carried from the cache, never blanked.
       expect(
@@ -346,6 +349,38 @@ void main() {
     // The cached name/bio still survive even on an intentional clear.
     expect(captured!.firstName, 'Олена');
     expect(captured!.bio, 'Майстер манікюру.');
+  });
+
+  testWidgets('a failed save scrolls the off-screen Instagram error into the '
+      'viewport (scrollFirstFormErrorIntoView wiring)', (tester) async {
+    tester.view.physicalSize = const Size(360, 240);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpRoutedApp(_buildRouter(), overrides: _overrides(repo));
+    await tester.pump();
+    await tester.pump();
+
+    await tester.enterText(_field('field-instagram'), 'not valid!');
+    await tester.pump();
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, 800));
+    await tester.pumpAndSettle();
+    final Finder ig = find.byKey(const Key('field-instagram'));
+    expect(tester.getTopLeft(ig).dy, greaterThan(240), reason: 'off-screen');
+
+    final Finder save = find.byKey(const Key('btn-save-contacts'));
+    await tester.dragUntilVisible(
+      save,
+      find.byType(Scrollable).first,
+      const Offset(0, -80),
+    );
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+
+    final AppLocalizations l10n = AppLocalizations.of(tester.element(ig));
+    final Rect err = tester.getRect(find.text(l10n.masterEditInstagramError));
+    expect(err.top, greaterThanOrEqualTo(0));
+    expect(err.bottom, lessThanOrEqualTo(240), reason: 'error is visible');
+    verifyNever(() => repo.updateMyProfile(any()));
   });
 
   testWidgets('invalid instagram value shows an error under the field', (
@@ -553,7 +588,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(patched?.contactPhone, '+380 50 123 45 67');
-    expect(patched?.instagram, '@olena_new');
+    expect(patched?.instagram, 'olena_new');
     expect(auth.sendPhoneCodeCalls, <String>['+380931112233']);
 
     await tester.enterText(

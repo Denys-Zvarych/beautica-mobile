@@ -130,4 +130,47 @@ void main() {
 
     await tester.pumpWidget(const SizedBox());
   });
+
+  // Device run 2026-12-17: the wrong-code banner sat below the resend row and
+  // the password field, off-screen with the keyboard up.
+  testWidgets('wrong-code banner is on screen with the keyboard open', (
+    WidgetTester tester,
+  ) async {
+    const double keyboard = 300;
+    tester.view.physicalSize = const Size(800, 700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        locale: const Locale('uk'),
+        builder: (BuildContext context, Widget? child) => MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(viewInsets: const EdgeInsets.only(bottom: keyboard)),
+          child: child!,
+        ),
+        home: PhoneCodeStep(
+          description: 'code',
+          showBack: false,
+          requireCurrentPassword: true,
+          codeError: 'Невірний код',
+          onConfirm: (String code, String password) async {},
+          onResend: () async => null,
+        ),
+      ),
+    );
+    await tester.pump();
+
+    final Rect banner = tester.getRect(
+      find.byKey(const ValueKey<String>('phone_code_error')),
+    );
+    expect(banner.bottom, lessThanOrEqualTo(700 - keyboard));
+    expect(
+      banner.top,
+      greaterThan(tester.getRect(find.byKey(_kCode)).bottom),
+      reason: 'banner sits directly under the code cells',
+    );
+  });
 }
