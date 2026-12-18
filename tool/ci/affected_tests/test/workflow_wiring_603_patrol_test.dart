@@ -255,6 +255,18 @@ void main() {
       expect(gate('cancelled'), isNot(0));
     }, skip: skip);
 
+    test(
+      'warm init script guards on findProject(\':app\'), never project(\':app\') '
+      '(an -I script also runs in Flutter\'s included build :gradle)',
+      () {
+        final txt = wfFile.readAsStringSync();
+        expect(txt, contains('warm-android-test-util.gradle'));
+        expect(txt, contains("findProject(':app')"));
+        expect(txt, isNot(contains("project(':app').configurations")));
+      },
+      skip: skip,
+    );
+
     test('dev-red-report stays wired: after ci-gate, push to dev only', () {
       final j = jobs['dev-red-report'] as YamlMap;
       expect(j['needs'], ['ci-gate']);

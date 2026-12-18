@@ -2416,7 +2416,10 @@ jobs:
           # resolves metadata only, so offline connected*AndroidTest failed with "No cached version".
           # why: docs/ci/patrol.md#patrol-warm-offline
           cat > "$RUNNER_TEMP/warm-android-test-util.gradle" <<'WARM'
-          gradle.projectsEvaluated { g -> g.rootProject.project(':app').configurations.getByName('androidTestUtil').files.each { println it } }
+          gradle.taskGraph.whenReady { graph ->
+            def app = gradle.rootProject.findProject(':app')
+            if (app != null) { app.configurations.getByName('androidTestUtil').files.each { println it } }
+          }
           WARM
           (cd android && ./gradlew -q -I "$RUNNER_TEMP/warm-android-test-util.gradle" :app:help)
           for apk in orchestrator test-services; do

@@ -71,10 +71,10 @@ gate refused a retry on the empty log. The patrol job restores the `gradle-it-` 
 Gradle dependency resolution stalled about 12 min per call on the runner. The step
 "Build patrol APKs online (warms Gradle cache)" (25 min cap) runs the same
 `patrol build android` once with the network, then
-an init script (`gradle.projectsEvaluated`, `-I`, task `:app:help`) that lists
+an init script (`gradle.taskGraph.whenReady`, `-I`, task `:app:help`) that lists
 `androidTestUtil` `.files`, which DOWNLOADS `orchestrator-1.5.1.apk` and
 `test-services-1.5.0.apk` (`:app:dependencies` resolves metadata only and left them
-uncached). The step then fails if `orchestrator-*.apk` or `test-services-*.apk` is absent
+uncached). Pitfall: `-I` scripts also apply to Flutter's included build `:gradle`, which has no `:app`, so the hook uses `findProject(':app')` and skips builds without it (`project(':app')` throws). It must run at `taskGraph.whenReady`, not `projectsEvaluated`: resolving earlier precedes `android/build.gradle.kts`'s jitpack content filter and fails with "Cannot mutate content repository descriptor". The step then fails if `orchestrator-*.apk` or `test-services-*.apk` is absent
 under `~/.gradle/caches/modules-2/files-2.1/androidx.test`, and writes the first 50 network-error lines of
 `patrol-warm.log` to the step summary. On success it writes
 `~/.gradle/init.d/zz-offline.init.gradle` (`gradle.startParameter.offline = true`,
