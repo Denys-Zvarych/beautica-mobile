@@ -57,7 +57,7 @@ attempts x (boot <= 5 min + <= 1500 s bound)); each `integration-shard` leg
 = 113 min, so three attempts that EACH burn the full bound still fit.
 `emulator-boot-timeout: 300` on every attempt (the action's default is
 600 s) keeps three boots inside the ceiling. The shard matrix runs
-`max-parallel: 9`, so all 9 legs start in ONE wave and the critical path is
+`max-parallel: 11`, so all 11 legs start in ONE wave and the critical path is
 the entry job + one 120-min shard, under the ci-gate mirror wait (205 min);
 with 6, two waves (2 x 120 min) could exceed it. When the account-wide
 limit of 20 concurrent jobs is reached, some legs may briefly queue;
@@ -70,7 +70,7 @@ queueing does not fail a job or count toward its timeout.
 
 P2: Gradle's downloads/transforms for the app build. RESTORE ONLY on
 pull_request: a PR can never write the cache other runs read (the save
-step runs on push/dispatch/nightly only, from shard leg 1 only so 9 legs
+step runs on push/dispatch/nightly only, from shard leg 1 only so 11 legs
 never race for one key). It saves on a red shard too (`!cancelled()` and
 attempt 1 not skipped, i.e. the pre-build succeeded; a cancelled run
 never saves): a failing test does
@@ -329,11 +329,11 @@ and the 180-min job could not hold them. Replaced by the shards below.
 
 <a id="integration-shards"></a>
 
-### integration-shard: the FULL suite as 9 shards (2026-11-06)
+### integration-shard: the FULL suite as 11 shards (2026-11-06; 9 -> 11 on 2026-12-18)
 
 Source of flows: `integration_test/all_tests.dart` (the meta test proves it
 imports every flow on disk). Each matrix leg runs
-`gen_integration_entry.dart --shard K/9` (PR tree, `--packages=<empty>`),
+`gen_integration_entry.dart --shard K/11` (PR tree, `--packages=<empty>`),
 which writes the gitignored `integration_test/ci_shard_tests.dart`:
 
 - partition: deterministic greedy LPT by per-flow weight (heaviest first,
@@ -354,7 +354,8 @@ which writes the gitignored `integration_test/ci_shard_tests.dart`:
   `version`, an unknown key, a non-flow key, a value that is not a positive
   int, a non-file at the path) prints `entry=error` and exits 1, so the leg
   fails;
-- `integrationShards` (= 9) in the generator and the YAML matrix `[1..9]` /
+- why 11 (2026-12-18, architect ruling): runs 50368522245 / 50274195881 had shard 7 overrun the 1500 s bound at 9 shards; real wall is about 1.45x the planned seconds, so the planned max is kept <= 900 s (bound stays 1500 s; step and job caps unchanged).
+- `integrationShards` (= 11) in the generator and the YAML matrix `[1..11]` /
   `IT_SHARDS` are pinned equal by `workflow_wiring_401_integration_test.dart`.
 
 <a id="integration-shards-timings-refresh"></a>
@@ -714,7 +715,7 @@ repaired → 0, repair fails → 1 within the 2-min budget, self-hosted/unset �
 
 ### Where the emulator suite runs (phase 598 / 603 WP10)
 
-`plan.sh` output `emu_scope` decides what `integration-shard` (9 shards) runs; details and the exact
+`plan.sh` output `emu_scope` decides what `integration-shard` (11 shards) runs; details and the exact
 conditions are in `docs/ci/README.md#emulator-scope`.
 
 | Trigger | Emulator suite |
