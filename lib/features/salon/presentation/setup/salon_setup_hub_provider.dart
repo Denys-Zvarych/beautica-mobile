@@ -188,6 +188,7 @@ Future<SalonSetupHubState?> salonSetupHub(Ref ref, String userId) async {
     pendingInvites: pendingInvites,
     schedule: scheduleSummary,
     services: summarizeServices(catalog),
+    salonId: salon.id,
   );
 }
 

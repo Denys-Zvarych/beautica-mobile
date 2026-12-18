@@ -262,10 +262,15 @@ class SetupHubBookableBlock extends ConsumerWidget {
     super.key,
     this.kind = BookingLinkKind.master,
     this.keyPrefix = 'hub',
+    this.salonId,
   });
 
   final BookingLinkKind kind;
   final String keyPrefix;
+
+  /// When set, only the link of THIS salon matches (the salon hub shows the
+  /// primary salon's link, SAL-57); `null` keeps the first-active behaviour.
+  final String? salonId;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -287,7 +292,12 @@ class SetupHubBookableBlock extends ConsumerWidget {
   BookingLink? _link(BookingLinks? links) {
     if (links == null) return null;
     for (final BookingLink l in links.links) {
-      if (l.kind == kind && !l.isRevoked && l.url != null) return l;
+      if (l.kind == kind &&
+          !l.isRevoked &&
+          l.url != null &&
+          (salonId == null || l.salonId == salonId)) {
+        return l;
+      }
     }
     return null;
   }

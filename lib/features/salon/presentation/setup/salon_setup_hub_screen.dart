@@ -298,9 +298,10 @@ class _HubBody extends StatelessWidget {
       requiredNote: l10n.setupHubRequiredNote(state.requiredDone),
       requiredCards: _cards(views, required: true),
       optionalCards: _cards(views, required: false),
-      bookableBlock: const SetupHubBookableBlock(
-        key: ValueKey<bool>(true),
+      bookableBlock: SetupHubBookableBlock(
+        key: const ValueKey<bool>(true),
         kind: BookingLinkKind.salon,
+        salonId: state.salonId,
         keyPrefix: 'salon-hub',
       ),
       notYetBlock: SetupHubNotYetBlock(

@@ -657,6 +657,33 @@ void main() {
     });
   });
 
+  group('SAL-57 primary salon link', () {
+    testWidgets('two salon links, primary listed SECOND: the hub card shows '
+        "the primary's link", (tester) async {
+      when(() => links.getMine()).thenAnswer(
+        (_) async => const BookingLinks(
+          shareEnabled: true,
+          links: <BookingLink>[
+            BookingLink(
+              kind: BookingLinkKind.salon,
+              slug: 'other-salon',
+              url: 'https://beautica.app/book/s/other-salon',
+              displayName: 'Other Salon',
+              salonId: 'salon-b',
+              bookable: true,
+            ),
+            _link,
+          ],
+        ),
+      );
+      world = SalonHubWorld(hasSchedule: true, hasServices: true);
+      await pump(tester);
+      final BookingLinkCard card = tester.widget(find.byType(BookingLinkCard));
+      expect(card.link.salonId, salonHubSalonId);
+      expect(card.link.slug, 'lumiere-kyiv');
+    });
+  });
+
   group('one-screen fit (feedback #3)', () {
     for (final Size size in const <Size>[
       Size(360, 740),
