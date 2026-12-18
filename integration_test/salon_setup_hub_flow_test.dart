@@ -64,8 +64,10 @@ import 'support/app_harness.dart';
 import 'support/fake_clipboard_service.dart';
 import 'support/fixture_avatar_gateway.dart';
 
-/// `POST /salons` answers `salon-created-1` for the first (only) salon.
-const String _kCreatedSalonId = 'salon-created-1';
+/// `POST /salons` answers this id for the first (only) salon — a UUID, like a
+/// real salon id, so the SALON link's `salonId` survives the links mapper and
+/// matches the hub's primary salon (SAL-57).
+const String _kCreatedSalonId = '33333333-3333-4333-8333-333333333333';
 const String _kOwnerMasterRowId = 'owner-master-1';
 const String _kSalonName = 'Салон Марти';
 const String _kAbout = 'Студія манікюру біля метро';
@@ -80,6 +82,7 @@ FakeBackend _freshOwnerBackend() =>
         wireOwnRowServices: true,
         wireOwnRowSchedule: true,
       )
+      ..createdSalonId = _kCreatedSalonId
       ..currentRole = UserRole.salonOwner
       ..hasMasterProfile = true
       ..deriveEffectiveScheduleFromWeekly = true
@@ -224,8 +227,6 @@ Future<void> _saveScheduleFromHub(WidgetTester tester, FakeBackend fb) async {
   await AppHarness.settle(tester);
 }
 
-const String _kSalonUuid = '33333333-3333-4333-8333-333333333333';
-
 /// The SALON link `GET /booking-links/mine` serves once the hub is bookable
 /// (a real UUID `salonId` — the links repository drops any other).
 final Map<String, dynamic> _salonLink = <String, dynamic>{
@@ -233,7 +234,7 @@ final Map<String, dynamic> _salonLink = <String, dynamic>{
   'slug': 'marta-salon-q4z9',
   'url': '${AppConfig.publicWebOrigin}/book/s/marta-salon-q4z9',
   'displayName': _kSalonName,
-  'salonId': _kSalonUuid,
+  'salonId': _kCreatedSalonId,
   'bookable': true,
 };
 
