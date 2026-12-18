@@ -495,7 +495,7 @@ void main() {
         await _saveServicesFromHub(tester, fb);
 
         AppHarness.expectLocation(router, RouteNames.ownerSetup);
-        // The caption sits under the compact card (its own key).
+        // The caption sits ABOVE the compact card (its own key).
         final Finder caption = find.byKey(
           const Key('salon-hub-booking-link-caption'),
         );
@@ -503,6 +503,14 @@ void main() {
         expect(
           tester.widget<Text>(caption).data,
           _l10n(tester).setupHubReadyTitle,
+        );
+        expect(
+          tester.getBottomLeft(caption).dy,
+          lessThanOrEqualTo(
+            tester
+                .getTopLeft(find.byKey(const Key('salon-hub-booking-link')))
+                .dy,
+          ),
         );
         expect(find.byKey(const Key('salon-hub-later')), findsNothing);
         expect(find.byKey(const Key('hub-status-body')), findsNothing);

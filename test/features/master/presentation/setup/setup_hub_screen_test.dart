@@ -279,7 +279,7 @@ void main() {
       expect(card.onSetup, isNull);
       expect(card.onRegenerate, isNull);
       expect(find.byKey(const Key('booking-link-compact')), findsOneWidget);
-      // The caption now sits UNDER the card, not inside it.
+      // The caption now sits ABOVE the card, not inside it.
       expect(
         find.descendant(
           of: find.byKey(const Key('booking-link-compact')),
@@ -291,9 +291,9 @@ void main() {
       expect(caption, findsOneWidget);
       expect(tester.widget<Text>(caption).data, l10n.setupHubReadyTitle);
       expect(
-        tester.getTopLeft(caption).dy,
-        greaterThanOrEqualTo(
-          tester.getBottomLeft(find.byKey(const Key('hub-booking-link'))).dy,
+        tester.getBottomLeft(caption).dy,
+        lessThanOrEqualTo(
+          tester.getTopLeft(find.byKey(const Key('hub-booking-link'))).dy,
         ),
       );
       expect(
@@ -306,7 +306,7 @@ void main() {
       expect(ringLabel(tester), l10n.setupHubRingSemanticsReady(2, 4));
     });
 
-    testWidgets('320 dp at 2.0x text: the link caption wraps under the card, '
+    testWidgets('320 dp at 2.0x text: the link caption wraps above the card, '
         'whole and unclipped', (tester) async {
       tester.platformDispatcher.textScaleFactorTestValue = 2.0;
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
@@ -325,11 +325,12 @@ void main() {
         find.byKey(const Key('hub-booking-link')),
       );
       final Rect caption = tester.getRect(captionFinder);
-      expect(caption.top, greaterThanOrEqualTo(card.bottom));
+      expect(caption.bottom, lessThanOrEqualTo(card.top));
       // Within the card's width (no horizontal clipping) and the screen.
       expect(caption.left, greaterThanOrEqualTo(card.left));
       expect(caption.right, lessThanOrEqualTo(card.right));
-      expect(caption.bottom, lessThanOrEqualTo(740));
+      expect(caption.top, greaterThanOrEqualTo(0));
+      expect(card.bottom, lessThanOrEqualTo(740));
       // The full string renders: never ellipsized, never truncated.
       expect(tester.widget<Text>(captionFinder).data, l10n.setupHubReadyTitle);
       final RenderParagraph paragraph = tester.renderObject<RenderParagraph>(
