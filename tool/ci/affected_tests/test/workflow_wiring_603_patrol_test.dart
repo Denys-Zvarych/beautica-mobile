@@ -267,6 +267,23 @@ void main() {
       skip: skip,
     );
 
+    test(
+      'presence guard finds test-services under group dir androidx.test.services, '
+      'not only files-2.1/androidx.test/',
+      () {
+        final txt = wfFile.readAsStringSync();
+        expect(
+          txt,
+          contains(
+            "find ~/.gradle/caches/modules-2/files-2.1 -path '*/androidx.test*/*' "
+            '-name "\$apk-*.apk"',
+          ),
+        );
+        expect(txt, isNot(contains('files-2.1/androidx.test -name')));
+      },
+      skip: skip,
+    );
+
     test('dev-red-report stays wired: after ci-gate, push to dev only', () {
       final j = jobs['dev-red-report'] as YamlMap;
       expect(j['needs'], ['ci-gate']);

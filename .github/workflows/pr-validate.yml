@@ -2422,8 +2422,9 @@ jobs:
           }
           WARM
           (cd android && ./gradlew -q -I "$RUNNER_TEMP/warm-android-test-util.gradle" :app:help)
+          # orchestrator lives under group dir androidx.test, test-services under androidx.test.services
           for apk in orchestrator test-services; do
-            if ! find ~/.gradle/caches/modules-2/files-2.1/androidx.test -name "$apk-*.apk" | grep -q .; then
+            if ! find ~/.gradle/caches/modules-2/files-2.1 -path '*/androidx.test*/*' -name "$apk-*.apk" | grep -q .; then
               echo "::error::$apk-*.apk missing from the Gradle cache after the warm step; offline patrol would fail"
               exit 1
             fi
