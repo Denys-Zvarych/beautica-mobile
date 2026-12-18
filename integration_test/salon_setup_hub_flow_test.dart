@@ -240,15 +240,19 @@ final Map<String, dynamic> _salonLink = <String, dynamic>{
 
 const String _kClassicTypeId = 'type-nails-classic';
 
-/// «Ваші послуги» → compact setup: category strip → one type → sheet (60 min
-/// chip + price) → «Готово» → save → back on the hub.
+/// «Ваші послуги» → the SAME full setup page the independent master gets:
+/// category → one type → 60 min chip + price → save → back on the hub.
 Future<void> _saveServicesFromHub(WidgetTester tester, FakeBackend fb) async {
   await AppHarness.tapVisible(
     tester,
     find.byKey(const Key('hub-task-services')),
   );
-  // The hub intro under the bar + the compact strip, not the vertical list.
-  await tester.pumpUntilFound(find.byKey(const Key('setup-category-strip')));
+  // The hub intro under the bar (salon copy) + a key only the FULL page builds
+  // (the compact layout has no «Запропонувати категорію» prompt).
+  await tester.pumpUntilFound(
+    find.byKey(const Key('btn-setup-request-category')),
+  );
+  expect(find.byKey(const Key('setup-category-strip')), findsNothing);
   expect(
     find.descendant(
       of: find.byKey(const Key('setup-task-intro')),
@@ -261,19 +265,14 @@ Future<void> _saveServicesFromHub(WidgetTester tester, FakeBackend fb) async {
     find.byKey(const ValueKey<String>('cat_NAILS')),
   );
 
-  final Finder row = find.byKey(
-    const ValueKey<String>('setup_compact_row_$_kClassicTypeId'),
-  );
-  await tester.pumpUntilFound(row);
-  expect(tester.getSize(row).height, 52);
-  await AppHarness.tapVisible(
-    tester,
-    find.byKey(const Key('setup_compact_toggle_$_kClassicTypeId')),
-  );
-
-  // The sheet holds the SAME production row card.
   final Finder card = find.byKey(const Key('setup_row_$_kClassicTypeId'));
   await tester.pumpUntilFound(card);
+  final Finder toggle = find.byKey(
+    const Key('setup_row_toggle_$_kClassicTypeId'),
+  );
+  await tester.ensureVisible(toggle);
+  await tester.pumpUntilFound(toggle.hitTestable());
+  await tester.tap(toggle);
   final Finder chip60 = find.descendant(
     of: card,
     matching: find.byKey(const Key('duration_quick_pick_60')),
@@ -282,17 +281,20 @@ Future<void> _saveServicesFromHub(WidgetTester tester, FakeBackend fb) async {
     of: card,
     matching: find.byKey(const Key('pricing-fixed-amount')),
   );
+  await tester.pumpUntilFound(chip60);
+  await tester.pumpUntilFound(price);
+  await tester.scrollUntilVisible(
+    chip60.hitTestable(),
+    120,
+    scrollable: find
+        .ancestor(of: chip60, matching: find.byType(Scrollable))
+        .first,
+  );
   await tester.pumpUntilFound(chip60.hitTestable());
   await tester.tap(chip60);
   await tester.pump();
   await tester.enterText(price, '500');
   await tester.pump();
-  await AppHarness.tapVisible(
-    tester,
-    find.byKey(const Key('btn-setup-compact-sheet-done')),
-  );
-  await AppHarness.settle(tester);
-  expect(card, findsNothing, reason: 'the sheet is closed');
 
   final Finder save = find.byKey(const Key('btn-setup-save'));
   await tester.pumpUntilFound(save.hitTestable());
@@ -472,7 +474,7 @@ void main() {
   );
 
   testWidgets(
-    '(670) «Ваші послуги» → compact setup → pick 1 service + price → save → '
+    '(670) «Ваші послуги» → the same setup page as the master → pick 1 service + price → save → '
     'hub bookable, «Пізніше» gone → «Перейти до салону»',
     (tester) async {
       await mockNetworkImagesFor(() async {

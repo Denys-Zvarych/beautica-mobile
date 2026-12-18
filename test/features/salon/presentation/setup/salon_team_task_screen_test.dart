@@ -251,6 +251,40 @@ void main() {
     expect(find.byKey(const Key('team-invites-empty')), findsNothing);
   });
 
+  testWidgets('pending invites stack vertically, full width, with no '
+      'horizontal scrollable inside the strip', (tester) async {
+    await pump(
+      tester,
+      invites: <SalonInvite>[
+        _invite('i-1', '+380671234501'),
+        _invite('i-2', '+380671234502', role: SalonStaffRole.admin),
+        _invite('i-3', '+380671234503'),
+      ],
+    );
+
+    final Finder strip = find.byKey(const Key('invite-strip'));
+    final Finder first = find.byKey(salonInviteRowKey('i-1'));
+    final Finder second = find.byKey(salonInviteRowKey('i-2'));
+    final Finder third = find.byKey(salonInviteRowKey('i-3'));
+    for (final Finder f in <Finder>[strip, first, second, third]) {
+      expect(f, findsOneWidget);
+    }
+
+    final Rect r1 = tester.getRect(first);
+    final Rect r2 = tester.getRect(second);
+    final Rect r3 = tester.getRect(third);
+    expect(r2.top, greaterThan(r1.bottom - 0.01), reason: 'row 2 under row 1');
+    expect(r3.top, greaterThan(r2.bottom - 0.01), reason: 'row 3 under row 2');
+    expect(r2.left, r1.left, reason: 'same left x');
+    expect(r3.left, r1.left, reason: 'same left x');
+    expect(r1.width, tester.getRect(strip).width, reason: 'full-width rows');
+    expect(
+      find.descendant(of: strip, matching: find.byType(Scrollable)),
+      findsNothing,
+      reason: 'the strip is a plain Column, no nested scrollable',
+    );
+  });
+
   testWidgets('3 rows, one with a bad number (?s=13): the label counts the '
       'filled rows, the inline error blocks the send', (tester) async {
     await pump(tester);
