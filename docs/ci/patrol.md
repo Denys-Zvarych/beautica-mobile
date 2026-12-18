@@ -70,15 +70,14 @@ gate refused a retry on the empty log. The patrol job restores the `gradle-it-` 
 
 Gradle dependency resolution stalled about 12 min per call on the runner. The step
 "Build patrol APKs online (warms Gradle cache)" (25 min cap) runs the same
-`patrol build android` once with the network, then
-an init script (`gradle.taskGraph.whenReady`, `-I`, task `:app:help`) that lists
-`androidTestUtil` `.files`, which DOWNLOADS `orchestrator-1.5.1.apk` and
-`test-services-1.5.0.apk` (`:app:dependencies` resolves metadata only and left them
-uncached). Pitfall: `-I` scripts also apply to Flutter's included build `:gradle`, which has no `:app`, so the hook uses `findProject(':app')` and skips builds without it (`project(':app')` throws). It must run at `taskGraph.whenReady`, not `projectsEvaluated`: resolving earlier precedes `android/build.gradle.kts`'s jitpack content filter and fails with "Cannot mutate content repository descriptor". The step then fails if `orchestrator-*.apk` or `test-services-*.apk` is absent
-under `~/.gradle/caches/modules-2/files-2.1` (`-path '*/androidx.test*/*'`: orchestrator is in group dir `androidx.test`, test-services in `androidx.test.services`), and writes the first 50 network-error lines of
-`patrol-warm.log` to the step summary. On success it writes
-`~/.gradle/init.d/zz-offline.init.gradle` (`gradle.startParameter.offline = true`,
-prints `BEAUTICA_GRADLE_OFFLINE=true`), so attempts 1 and 2 resolve from cache only.
+`patrol build android` once with the network and writes the first 50 network-error lines of
+`patrol-warm.log` to the step summary. It then writes `~/.gradle/init.d/zz-offline.init.gradle`,
+which sets `gradle.startParameter.offline = true` ONLY when a task named `dependencies`
+(or `*:dependencies`) is requested, and logs `[zz-offline] offline ON for dependencies task`.
+Offline is NOT global: `connectedStagingDebugAndroidTest` resolves the
+`_internal-unified-test-platform-*` configs (com.android.tools.utp 31.11.1,
+com.google.testing.platform 0.0.9-alpha03, ...) only at connected-test time, so the warm
+build never caches them and a global offline run failed (run 50388300479).
 `patrol-warm.log` is in the logcat artifact.
 
 A failure with "No cached version ... offline mode" means the warm step did not resolve

@@ -256,30 +256,32 @@ void main() {
     }, skip: skip);
 
     test(
-      'warm init script guards on findProject(\':app\'), never project(\':app\') '
-      '(an -I script also runs in Flutter\'s included build :gradle)',
+      'offline init script is gated on the dependencies task name and never '
+      'sets offline unconditionally (UTP configs resolve at connected-test time)',
       () {
         final txt = wfFile.readAsStringSync();
-        expect(txt, contains('warm-android-test-util.gradle'));
-        expect(txt, contains("findProject(':app')"));
-        expect(txt, isNot(contains("project(':app').configurations")));
-      },
-      skip: skip,
-    );
-
-    test(
-      'presence guard finds test-services under group dir androidx.test.services, '
-      'not only files-2.1/androidx.test/',
-      () {
-        final txt = wfFile.readAsStringSync();
+        expect(txt, contains('zz-offline.init.gradle'));
         expect(
           txt,
           contains(
-            "find ~/.gradle/caches/modules-2/files-2.1 -path '*/androidx.test*/*' "
-            '-name "\$apk-*.apk"',
+            "gradle.startParameter.taskNames.any { it == 'dependencies' || "
+            "it.endsWith(':dependencies') }",
           ),
         );
-        expect(txt, isNot(contains('files-2.1/androidx.test -name')));
+        expect(txt, contains("[zz-offline] offline ON for dependencies task"));
+        // the only offline assignment sits inside the gated `if` block.
+        expect('startParameter.offline = true'.allMatches(txt).length, 1);
+        expect(
+          txt,
+          matches(
+            RegExp(
+              r"it\.endsWith\(':dependencies'\) \}\) \{\s*\n\s*"
+              r'gradle\.startParameter\.offline = true',
+            ),
+          ),
+        );
+        expect(txt, isNot(contains('BEAUTICA_GRADLE_OFFLINE')));
+        expect(txt, isNot(contains('warm-android-test-util')));
       },
       skip: skip,
     );
