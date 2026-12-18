@@ -303,7 +303,7 @@ Future<void> _saveServicesFromHub(WidgetTester tester, FakeBackend fb) async {
   );
   expect(fb.ownRowBulkCreateCalls, 1);
   // Both required tasks done → bookable: the ring turns from the «N з 5»
-  // count into its done mark and the «Готово до записів» link row appears.
+  // count into its done mark and the «Посилання для онлайн запису» link row appears.
   await tester.pumpUntilFound(find.byKey(const Key('salon-hub-booking-link')));
   await AppHarness.settle(tester);
 }
