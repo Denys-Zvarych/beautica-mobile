@@ -146,7 +146,7 @@ void main() {
           ).containsKey('continue-on-error'),
           isFalse,
         );
-        expect(run, contains('--emu-shards 9 --host-shards 2'));
+        expect(run, contains('--emu-shards 11 --host-shards 2'));
         // Audit 5: the ledger's host shard count equals the host matrix's `shards`.
         final hm =
             ((jobs['integration-host'] as YamlMap)['strategy']
@@ -369,6 +369,8 @@ void main() {
         7,
         8,
         9,
+        10,
+        11,
       ]);
     });
 

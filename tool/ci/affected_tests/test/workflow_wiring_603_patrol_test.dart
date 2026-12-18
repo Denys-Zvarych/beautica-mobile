@@ -255,6 +255,37 @@ void main() {
       expect(gate('cancelled'), isNot(0));
     }, skip: skip);
 
+    test(
+      'offline init script is gated on the dependencies task name and never '
+      'sets offline unconditionally (UTP configs resolve at connected-test time)',
+      () {
+        final txt = wfFile.readAsStringSync();
+        expect(txt, contains('zz-offline.init.gradle'));
+        expect(
+          txt,
+          contains(
+            "gradle.startParameter.taskNames.any { it == 'dependencies' || "
+            "it.endsWith(':dependencies') }",
+          ),
+        );
+        expect(txt, contains("[zz-offline] offline ON for dependencies task"));
+        // the only offline assignment sits inside the gated `if` block.
+        expect('startParameter.offline = true'.allMatches(txt).length, 1);
+        expect(
+          txt,
+          matches(
+            RegExp(
+              r"it\.endsWith\(':dependencies'\) \}\) \{\s*\n\s*"
+              r'gradle\.startParameter\.offline = true',
+            ),
+          ),
+        );
+        expect(txt, isNot(contains('BEAUTICA_GRADLE_OFFLINE')));
+        expect(txt, isNot(contains('warm-android-test-util')));
+      },
+      skip: skip,
+    );
+
     test('dev-red-report stays wired: after ci-gate, push to dev only', () {
       final j = jobs['dev-red-report'] as YamlMap;
       expect(j['needs'], ['ci-gate']);

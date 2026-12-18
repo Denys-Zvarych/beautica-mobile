@@ -202,7 +202,7 @@ void main() {
         'consuming STEP (no job-level env)', () {
       final job = jobs['integration-shard'] as YamlMap;
       final n = generatorShards();
-      expect(n, 9);
+      expect(n, 11);
       final strat = job['strategy'] as YamlMap;
       expect(strat['fail-fast'], isFalse);
       expect((strat['matrix'] as YamlMap)['shard'], [
@@ -213,8 +213,8 @@ void main() {
       // a stray skip is rejected by gate.sh instead (pinned in the WP10 group).
       expect(job['if'], "needs.integration.outputs.entry == 'parts'");
       expect(job['timeout-minutes'], 120);
-      // mobile-perf cycle 3 P2: ONE wave (9 legs), so the critical path is
-      // entry + one 120-min shard, under the 205-min ci-gate wait; 9 + the
+      // mobile-perf cycle 3 P2: ONE wave (11 legs), so the critical path is
+      // entry + one 120-min shard, under the 205-min ci-gate wait; 11 + the
       // other PR jobs stay within the account-wide 20-job limit.
       expect(strat['max-parallel'], n);
       expect(job['timeout-minutes'] as int, lessThan(205 - 60));
