@@ -8490,9 +8490,9 @@
   "@setupHubNotReadyServices": {
     "description": "Explanation: services missing."
   },
-  "setupHubReadyTitle": "Готово до записів",
+  "setupHubReadyTitle": "Посилання для онлайн запису",
   "@setupHubReadyTitle": {
-    "description": "Status headline once bookable."
+    "description": "Caption above the booking link in the compact link row of the master/salon setup hub once bookable."
   },
   "setupHubServicesIntroTitle": "Що ви пропонуєте?",
   "@setupHubServicesIntroTitle": {

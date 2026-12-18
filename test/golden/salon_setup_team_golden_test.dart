@@ -63,8 +63,8 @@ SalonInvite _invite(String id, String phone, SalonStaffRole role) =>
       recipientPhone: phone,
       role: role,
       status: InviteStatus.pending,
-      createdAt: DateTime.utc(2026, 12, 16),
-      expiresAt: DateTime.utc(2026, 12, 18),
+      createdAt: goldenReviewCreatedAt(1),
+      expiresAt: goldenReviewCreatedAt(1).add(const Duration(hours: 48)),
     );
 
 const Salon _salon = Salon(id: _salonId, name: 'Studio Lumière');

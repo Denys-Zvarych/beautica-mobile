@@ -8240,9 +8240,9 @@
   "@setupHubNotReadyServices": {
     "description": "Explanation: services missing."
   },
-  "setupHubReadyTitle": "Ready for bookings",
+  "setupHubReadyTitle": "Online booking link",
   "@setupHubReadyTitle": {
-    "description": "Status headline once bookable."
+    "description": "Caption above the booking link in the compact link row of the master/salon setup hub once bookable."
   },
   "setupHubServicesIntroTitle": "What do you offer?",
   "@setupHubServicesIntroTitle": {

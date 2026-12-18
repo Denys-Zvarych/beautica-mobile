@@ -47,6 +47,10 @@ abstract class SalonSetupHubState with _$SalonSetupHubState {
     String? description,
     @Default(0) int staffCount,
     @Default(0) int pendingInvites,
+
+    /// The PRIMARY salon this hub is about (SAL-57); the booking-link card
+    /// matches its SALON link by this id.
+    String? salonId,
   }) = _SalonSetupHubState;
 
   /// Derives the state from the raw verdicts.
@@ -68,6 +72,7 @@ abstract class SalonSetupHubState with _$SalonSetupHubState {
     required int pendingInvites,
     ScheduleSummary? schedule,
     ServicesSummary? services,
+    String? salonId,
   }) {
     final String trimmed = description?.trim() ?? '';
     final Map<SalonHubTask, bool> done = <SalonHubTask, bool>{
@@ -89,6 +94,7 @@ abstract class SalonSetupHubState with _$SalonSetupHubState {
       description: trimmed.isEmpty ? null : trimmed,
       staffCount: staffCount,
       pendingInvites: pendingInvites,
+      salonId: salonId,
     );
   }
 

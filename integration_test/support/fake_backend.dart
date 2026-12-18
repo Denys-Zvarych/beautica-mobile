@@ -2471,6 +2471,12 @@ final class FakeBackend {
   /// — lets a flow exercise `RegisterSalonScreen`'s error-snack path.
   int? createSalonFailureStatusCode;
 
+  /// When set, `POST /api/v1/salons` answers this id instead of
+  /// `salon-created-<n>`. Real salon ids are UUIDs and the booking-links
+  /// mapper keeps only a UUID `salonId`, so a flow whose created salon must
+  /// match a SALON link (SAL-57) sets a UUID here. `null` = the old ids.
+  String? createdSalonId;
+
   /// `GET /api/v1/clients/me/passport` call counter (Phase 13.8 wire-up).
   int getPassportCalls = 0;
 
@@ -10221,7 +10227,8 @@ final class FakeBackend {
                 'message': 'Failed to create salon',
               };
             }
-            final String newId = 'salon-created-$createSalonCalls';
+            final String newId =
+                createdSalonId ?? 'salon-created-$createSalonCalls';
             mySalons.add(
               withSeededSalonLocality(<String, dynamic>{
                 'id': newId,

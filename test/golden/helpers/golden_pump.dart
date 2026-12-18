@@ -232,6 +232,9 @@ String widthScaleSuffix(double width, double scale) {
 /// text block's width and failing every Reviews golden with no code change.
 /// Keep [daysAgo] mid-bucket (e.g. 45 → «1 місяць», 135 → «4 місяці») so a
 /// DST hour or a Kyiv-midnight edge can never move it into the next bucket.
+///
+/// Relative-time goldens (ReviewCard, SalonInviteRow «sent … ago») must take
+/// createdAt from this helper — a fixed DateTime drifts with the real clock.
 DateTime goldenReviewCreatedAt(int daysAgo) =>
     // instant-ok: test fixture relative to the real clock ReviewCard reads
     DateTime.now().subtract(Duration(days: daysAgo));
