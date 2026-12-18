@@ -20,6 +20,7 @@ import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/widgets/velvet_top_bar.dart';
 import 'package:beautica_mobile/shared/widgets/setup_hub/setup_ring.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mocktail/mocktail.dart';
@@ -303,6 +304,44 @@ void main() {
       expect(find.text(l10n.bookingLinkNotBookableMaster), findsNothing);
       expect(find.byKey(const Key('hub-profile')), findsOneWidget);
       expect(ringLabel(tester), l10n.setupHubRingSemanticsReady(2, 4));
+    });
+
+    testWidgets('320 dp at 1.3x text: the link caption sits under the card, '
+        'whole and unclipped', (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      world
+        ..hasSchedule = true
+        ..hasServices = true;
+      await pump(tester, size: const Size(320, 740));
+      final AppLocalizations l10n = l10nOf(tester);
+
+      expect(tester.takeException(), isNull);
+      final Finder captionFinder = find.byKey(
+        const Key('hub-booking-link-caption'),
+      );
+      expect(captionFinder, findsOneWidget);
+      final Rect card = tester.getRect(
+        find.byKey(const Key('hub-booking-link')),
+      );
+      final Rect caption = tester.getRect(captionFinder);
+      expect(caption.top, greaterThanOrEqualTo(card.bottom));
+      // Within the card's width (no horizontal clipping) and the screen.
+      expect(caption.left, greaterThanOrEqualTo(card.left));
+      expect(caption.right, lessThanOrEqualTo(card.right));
+      expect(caption.bottom, lessThanOrEqualTo(740));
+      // The full string renders: never ellipsized, never truncated.
+      expect(tester.widget<Text>(captionFinder).data, l10n.setupHubReadyTitle);
+      final RenderParagraph paragraph = tester.renderObject<RenderParagraph>(
+        captionFinder,
+      );
+      expect(paragraph.didExceedMaxLines, isFalse);
+      expect(paragraph.size.height, greaterThan(0));
+      // The compact card keeps its 72 dp row at large text.
+      expect(
+        tester.getSize(find.byKey(const Key('booking-link-compact'))).height,
+        72,
+      );
     });
 
     testWidgets('4 of 4: the compact row and the summaries', (tester) async {
