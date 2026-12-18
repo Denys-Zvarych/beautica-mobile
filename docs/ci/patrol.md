@@ -58,14 +58,31 @@ hung emulator burns six hours of runner time before anyone notices. On
 died; a healthy run is well under 30. 45 gives generous headroom for a
 cold native compile without letting a hang run away.
 
-2026-12 update: 55 min = setup + bounded attempt 1 + full attempt 2. Each
-`patrol build android` is wrapped in `timeout --kill-after=60 900` (one value,
-no knob) because the API 34 leg hung inside Gradle for 31 min with no output
+2026-12 update: each `patrol build android` is wrapped in `timeout --kill-after=60 900`
+(one value, no knob) because the API 34 leg hung inside Gradle for 31 min with no output
 (about 4-8% of runs: 49604296602, 49006567617), the step cap killed it, and the
-gate refused a retry on the empty log. Do not lower 55 until 10+ green runs
-with the restored Gradle cache. The patrol job restores the `gradle-it-` cache
-(restore only, no save, no new key) so the build resolves from cache instead of
-cold-downloading.
+gate refused a retry on the empty log. The patrol job restores the `gradle-it-` cache
+(restore only, no save, no new key).
+
+<a id="patrol-warm-offline"></a>
+
+### patrol: warm online, then offline (2026-12)
+
+Gradle dependency resolution stalled about 12 min per call on the runner. The step
+"Build patrol APKs online (warms Gradle cache)" (25 min cap) runs the same
+`patrol build android` once with the network, then
+`./gradlew :app:dependencies --configuration androidTestUtil` to resolve the
+androidTest configuration, and writes the first 50 network-error lines of
+`patrol-warm.log` to the step summary. On success it writes
+`~/.gradle/init.d/zz-offline.init.gradle` (`gradle.startParameter.offline = true`,
+prints `BEAUTICA_GRADLE_OFFLINE=true`), so attempts 1 and 2 resolve from cache only.
+`patrol-warm.log` is in the logcat artifact.
+
+A failure with "No cached version ... offline mode" means the warm step did not resolve
+that configuration: add it to the warm command.
+
+Job budget: 105 min = 10 setup + 25 warm + 32 attempt 1 + 32 attempt 2 + 5 post
+(about 104).
 
 <a id="patrol-matrix"></a>
 

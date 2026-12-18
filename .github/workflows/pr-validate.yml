@@ -2324,9 +2324,9 @@ jobs:
   patrol:
     name: Patrol native E2E (emulator) (API ${{ matrix.api-level }})
     runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.CI_RUNNER_KVM || 'ubuntu-latest' }}
-    # 55 min = setup + bounded attempt 1 + full attempt 2 (2026-07-22: a hung emulator sat ~90 min).
+    # 105 min = 10 setup + 25 warm build + 32 + 32 attempts + 5 post (2026-07-22: a hung emulator sat ~90 min).
     # why: docs/ci/patrol.md#patrol-timeout
-    timeout-minutes: 55
+    timeout-minutes: 105
     # API 34 + 36 (phase 422 R4b: targetSdk 36 — edge-to-edge, predictive back).
     # API 29 dropped: its x86_64 image crashes (jemalloc SIGSEGV) before any test.
     # API 34 keeps the runner's `default` image; 36 uses `google_apis`.
@@ -2402,6 +2402,28 @@ jobs:
       # why: docs/ci/patrol.md#sdk-preinstall
       - name: Install Android SDK platform
         uses: ./.github/actions/android-sdk-platform
+
+      # Resolve every Gradle dependency ONCE online (Gradle resolution stalled ~12 min per call
+      # on the runner), then force offline for the attempts so they cannot stall on the network.
+      # why: docs/ci/patrol.md#patrol-warm-offline
+      - name: Build patrol APKs online (warms Gradle cache)
+        timeout-minutes: 25
+        shell: bash
+        run: |
+          set -o pipefail
+          patrol build android --target integration_test/patrol --flavor staging --dart-define-from-file=config/env/staging.json --verbose 2>&1 | tee "$GITHUB_WORKSPACE/patrol-warm.log"
+          (cd android && ./gradlew :app:dependencies --configuration androidTestUtil -q)
+          {
+            echo '### Patrol warm build: network errors (first 50)'
+            echo '```'
+            grep -E "Could not (GET|HEAD|resolve)|timed out|Connect" "$GITHUB_WORKSPACE/patrol-warm.log" | head -n 50 || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          mkdir -p ~/.gradle/init.d
+          cat > ~/.gradle/init.d/zz-offline.init.gradle <<'INIT'
+          gradle.startParameter.offline = true
+          gradle.settingsEvaluated { println 'BEAUTICA_GRADLE_OFFLINE=true' }
+          INIT
 
       - name: Run patrol native tests on emulator (attempt 1)
         id: patrol-attempt-1
@@ -2575,6 +2597,7 @@ jobs:
           path: |
             patrol-logcat.txt
             patrol-logcat-attempt2.txt
+            patrol-warm.log
             patrol-attempt-1.log
             patrol-attempt-2.log
             emulator-diag/
