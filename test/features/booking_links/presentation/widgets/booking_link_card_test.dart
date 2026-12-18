@@ -41,6 +41,7 @@ Future<void> _pumpCard(
   VoidCallback? onShare,
   bool compact = false,
   String? compactCaption,
+  bool showCompactCaption = true,
 }) async {
   final Widget card = BookingLinkCard(
     link: link,
@@ -50,6 +51,7 @@ Future<void> _pumpCard(
     busy: busy,
     compact: compact,
     compactCaption: compactCaption,
+    showCompactCaption: showCompactCaption,
   );
   await tester.pumpApp(
     RepaintBoundary(
@@ -278,6 +280,40 @@ void main() {
         findsNothing,
       );
       expect(find.byType(NeumorphicButton), findsNothing);
+    });
+
+    testWidgets('showCompactCaption: false drops the caption line, the row '
+        'stays 72 dp, link + actions remain', (tester) async {
+      await _pumpCard(
+        tester,
+        compact: true,
+        compactCaption: 'Caption',
+        showCompactCaption: false,
+      );
+
+      expect(find.text('Caption'), findsNothing);
+      expect(
+        find.byKey(const Key('booking-link-compact-caption')),
+        findsNothing,
+      );
+      expect(tester.getSize(find.byKey(compactRow)).height, 72);
+      expect(find.text('beautica.app/book/olena-koval-x7k2'), findsOneWidget);
+      expect(find.byKey(copyBtn), findsOneWidget);
+      expect(find.byKey(shareBtn), findsOneWidget);
+    });
+
+    testWidgets('showCompactCaption defaults to true: caption inside the row', (
+      tester,
+    ) async {
+      await _pumpCard(tester, compact: true, compactCaption: 'Caption');
+
+      expect(
+        find.descendant(
+          of: find.byKey(compactRow),
+          matching: find.byKey(const Key('booking-link-compact-caption')),
+        ),
+        findsOneWidget,
+      );
     });
 
     testWidgets('copy calls onCopy and shows the check, then reverts', (

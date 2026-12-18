@@ -288,9 +288,9 @@ class _HubBody extends StatelessWidget {
     return SetupHubBody(
       keyPrefix: 'salon-hub',
       // Re-measured for 5 production 60 dp cards: body padding 16 + sm 8 + link
-      // row 72 + 12 + header 27 + 5x60 + 4x10 = 475, + 10 slack. Ring = 118 dp
-      // at 360x740.
-      restHeight: 485,
+      // row 72 + caption under it (8 gap + ~16 line) + 12 + header 27 + 5x60 +
+      // 4x10 = 499, + 2 slack. Ring = 102 dp at 360x740.
+      restHeight: 501,
       ringSegments: salonRingSegments(state),
       bookable: state.bookable,
       doneCount: state.doneCount,

@@ -60,6 +60,7 @@ class BookingLinkCard extends StatefulWidget {
     this.busy = false,
     this.compact = false,
     this.compactCaption,
+    this.showCompactCaption = true,
   });
 
   final BookingLink link;
@@ -91,6 +92,10 @@ class BookingLinkCard extends StatefulWidget {
   /// Line above the link in the [compact] row; falls back to the master /
   /// salon card title when `null`.
   final String? compactCaption;
+
+  /// `false` omits the [compact] row's caption line (the caller renders it
+  /// itself, e.g. wrapping under the card). Additive: `true` by default.
+  final bool showCompactCaption;
 
   /// How long the copied check stays over the link well.
   static const Duration copiedDwell = Duration(milliseconds: 1600);
@@ -156,6 +161,7 @@ class BookingLinkCardState extends State<BookingLinkCard> {
             (isSalon
                 ? l10n.bookingLinkSalonTitle(link.displayName)
                 : l10n.bookingLinkMasterTitle),
+        showCaption: widget.showCompactCaption,
         copied: _copied,
         onCopy: _copy,
         onShare: widget.onShare,
@@ -294,6 +300,7 @@ class _CompactRow extends StatelessWidget {
     super.key,
     required this.link,
     required this.caption,
+    required this.showCaption,
     required this.copied,
     required this.onCopy,
     required this.onShare,
@@ -301,6 +308,7 @@ class _CompactRow extends StatelessWidget {
 
   final BookingLink link;
   final String caption;
+  final bool showCaption;
   final ValueListenable<bool> copied;
   final VoidCallback onCopy;
   final VoidCallback onShare;
@@ -326,14 +334,16 @@ class _CompactRow extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
-                Text(
-                  caption,
-                  key: const Key('booking-link-compact-caption'),
-                  style: VelvetText.label(),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                const SizedBox(height: 2),
+                if (showCaption) ...<Widget>[
+                  Text(
+                    caption,
+                    key: const Key('booking-link-compact-caption'),
+                    style: VelvetText.label(),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  const SizedBox(height: 2),
+                ],
                 Text(
                   bare,
                   key: Key('booking-link-url-$slug'),
