@@ -30,8 +30,8 @@ FakeSalonRepository _repo() => FakeSalonRepository(
       recipientPhone: '+380671234501',
       role: SalonStaffRole.master,
       status: InviteStatus.pending,
-      createdAt: DateTime.utc(2026, 12, 16),
-      expiresAt: DateTime.utc(2026, 12, 18),
+      createdAt: goldenReviewCreatedAt(1),
+      expiresAt: goldenReviewCreatedAt(1).add(const Duration(hours: 48)),
     ),
   ],
 );
