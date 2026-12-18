@@ -255,7 +255,7 @@ class SetupHubNotYetBlock extends StatelessWidget {
   }
 }
 
-/// Bookable: the booking link of [kind] as ONE compact 72 dp row (MAS-49). While
+/// Bookable: the booking link of [kind] as ONE compact 72 dp row (MAS-49) under its caption. While
 /// the link is loading or failed the block renders nothing.
 class SetupHubBookableBlock extends ConsumerWidget {
   const SetupHubBookableBlock({
@@ -280,6 +280,15 @@ class SetupHubBookableBlock extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: VelvetSpacing.md),
+          child: Text(
+            l10n.setupHubReadyTitle,
+            key: Key('$keyPrefix-booking-link-caption'),
+            style: VelvetText.label(),
+          ),
+        ),
+        const SizedBox(height: VelvetSpacing.sm),
         BookingLinkCard(
           key: Key('$keyPrefix-booking-link'),
           // The hub already holds the MAS-02 verdict; the cached link's
@@ -289,15 +298,6 @@ class SetupHubBookableBlock extends ConsumerWidget {
           showCompactCaption: false,
           onCopy: () => copyBookingLink(context, ref, link),
           onShare: () => shareBookingLink(context, ref, link),
-        ),
-        const SizedBox(height: VelvetSpacing.sm),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: VelvetSpacing.md),
-          child: Text(
-            l10n.setupHubReadyTitle,
-            key: Key('$keyPrefix-booking-link-caption'),
-            style: VelvetText.label(),
-          ),
         ),
       ],
     );

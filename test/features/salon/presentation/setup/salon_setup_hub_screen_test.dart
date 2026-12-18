@@ -255,11 +255,9 @@ void main() {
       );
       expect(tester.widget<Text>(caption).data, l10n.setupHubReadyTitle);
       expect(
-        tester.getTopLeft(caption).dy,
-        greaterThanOrEqualTo(
-          tester
-              .getBottomLeft(find.byKey(const Key('salon-hub-booking-link')))
-              .dy,
+        tester.getBottomLeft(caption).dy,
+        lessThanOrEqualTo(
+          tester.getTopLeft(find.byKey(const Key('salon-hub-booking-link'))).dy,
         ),
       );
       expect(card.link.kind, BookingLinkKind.salon);
