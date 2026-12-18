@@ -1788,10 +1788,10 @@ jobs:
           echo "SELECTED FLOWS: no attempt passed (a real regression, a deterministic failure that skipped the last attempt, or the known upstream emulator flake — see the attempt logs)."
           exit 1
 
-  # FULL suite (entry=parts): 9 generated shards of all_tests.dart, ~74 testWidgets each.
+  # FULL suite (entry=parts): 11 generated shards of all_tests.dart, ~74 testWidgets each.
   # why: docs/ci/emulator-integration.md#integration-shards
   integration-shard:
-    name: Integration shard ${{ matrix.shard }}/9 (emulator)
+    name: Integration shard ${{ matrix.shard }}/11 (emulator)
     runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.CI_RUNNER_KVM || 'ubuntu-latest' }}
     needs: [plan, integration]
     if: needs.integration.outputs.entry == 'parts'
@@ -1800,11 +1800,11 @@ jobs:
     timeout-minutes: 120
     strategy:
       fail-fast: false
-      # All 9 legs in ONE wave (two waves could outrun the 205-min ci-gate wait);
-      # 9 + the PR's other jobs stay within the account-wide 20-job limit.
-      max-parallel: 9
+      # All 11 legs in ONE wave (two waves could outrun the 205-min ci-gate wait);
+      # 11 + the PR's other jobs stay within the account-wide 20-job limit.
+      max-parallel: 11
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
     # No job-level env (test/ci/dst_rail_ci_coverage_test.dart): IT_SHARD / IT_SHARDS
     # are set on every step that reads them.
     steps:
@@ -1842,7 +1842,7 @@ jobs:
         shell: bash
         env:
           IT_SHARD: ${{ matrix.shard }}
-          IT_SHARDS: 9
+          IT_SHARDS: 11
           EMU_SCOPE: ${{ needs.plan.outputs.emu_scope }}
           EMU_EXTRA_FLOWS: ${{ needs.plan.outputs.emu_extra_flows }}
         run: |
@@ -2037,7 +2037,7 @@ jobs:
         if: always()
         env:
           IT_SHARD: ${{ matrix.shard }}
-          IT_SHARDS: 9
+          IT_SHARDS: 11
           A1: ${{ steps.it-shard-attempt-1.outcome }}
           A2: ${{ steps.it-shard-attempt-2.outcome }}
           A3: ${{ steps.it-shard-attempt-3.outcome }}
@@ -2194,7 +2194,7 @@ jobs:
           trap 'rc=$?; [ "$rc" -eq 0 ] || echo "Parity ledger status: \`unknown\` (ledger step crashed)" >>"$GITHUB_STEP_SUMMARY"' EXIT
           mkdir -p "$RUNNER_TEMP/parity/host" "$RUNNER_TEMP/parity/emu"
           bash tool/ci/parity_ledger.sh --host "$RUNNER_TEMP/parity/host" --emu "$RUNNER_TEMP/parity/emu" \
-            --repo "$GITHUB_WORKSPACE" --out "$RUNNER_TEMP/parity/ledger.json" --emu-shards 9 --host-shards 2
+            --repo "$GITHUB_WORKSPACE" --out "$RUNNER_TEMP/parity/ledger.json" --emu-shards 11 --host-shards 2
           # Verdict for the dev-only `ci-parity` reporter (never a ci-gate need, never ci-dev-red).
           status="$(jq -r '.status' "$RUNNER_TEMP/parity/ledger.json")"
           echo "status=$status" >>"$GITHUB_OUTPUT"
@@ -2240,11 +2240,11 @@ jobs:
               if [ "${EMU_SCOPE:-}" = skip ] && [ "$SHARDS" = skipped ]; then
                 echo "Emulator lane skipped by the plan (emu_scope=skip: no excluded flow, no device change); host tier is the gate."
               elif [ "$SHARDS" != "success" ]; then
-                echo "FULL suite: integration-shard = '$SHARDS' (every one of the 8 legs must pass; skipped is RED)"; exit 1
+                echo "FULL suite: integration-shard = '$SHARDS' (every one of the 11 legs must pass; skipped is RED)"; exit 1
               elif [ "${EMU_SCOPE:-}" = narrow ]; then
-                echo "NARROWED suite (smoke + host exclusions): all 8 shards passed."
+                echo "NARROWED suite (smoke + host exclusions): all 11 shards passed."
               else
-                echo "FULL suite: all 8 shards passed."
+                echo "FULL suite: all 11 shards passed."
               fi ;;
             deferred)
               if [ "${IT_FANOUT:-}" != false ]; then
@@ -2412,7 +2412,19 @@ jobs:
         run: |
           set -o pipefail
           patrol build android --target integration_test/patrol --flavor staging --dart-define-from-file=config/env/staging.json --verbose 2>&1 | tee "$GITHUB_WORKSPACE/patrol-warm.log"
-          (cd android && ./gradlew :app:dependencies --configuration androidTestUtil -q)
+          # Download the androidTestUtil files (orchestrator / test-services APKs): `:app:dependencies`
+          # resolves metadata only, so offline connected*AndroidTest failed with "No cached version".
+          # why: docs/ci/patrol.md#patrol-warm-offline
+          cat > "$RUNNER_TEMP/warm-android-test-util.gradle" <<'WARM'
+          gradle.projectsEvaluated { g -> g.rootProject.project(':app').configurations.getByName('androidTestUtil').files.each { println it } }
+          WARM
+          (cd android && ./gradlew -q -I "$RUNNER_TEMP/warm-android-test-util.gradle" :app:help)
+          for apk in orchestrator test-services; do
+            if ! find ~/.gradle/caches/modules-2/files-2.1/androidx.test -name "$apk-*.apk" | grep -q .; then
+              echo "::error::$apk-*.apk missing from the Gradle cache after the warm step; offline patrol would fail"
+              exit 1
+            fi
+          done
           {
             echo '### Patrol warm build: network errors (first 50)'
             echo '```'
