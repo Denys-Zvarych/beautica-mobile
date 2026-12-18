@@ -491,13 +491,10 @@ void main() {
       // Settled end state: the status block's swap has finished.
       await AppHarness.settle(tester);
       final AppLocalizations l10n = _l10n(tester);
-      expect(
-        find.descendant(
-          of: _compactLink,
-          matching: find.text(l10n.setupHubReadyTitle),
-        ),
-        findsOneWidget,
-      );
+      // The caption sits under the compact card (its own key).
+      final Finder caption = find.byKey(const Key('hub-booking-link-caption'));
+      expect(caption, findsOneWidget);
+      expect(tester.widget<Text>(caption).data, l10n.setupHubReadyTitle);
       expect(find.byKey(const Key('hub-status-body')), findsNothing);
       expect(find.byKey(const Key('hub-profile')), findsOneWidget);
       expect(find.byKey(const Key('hub-calendar')), findsNothing);

@@ -273,17 +273,27 @@ void main() {
       expect(find.byType(BookingLinkCard), findsOneWidget);
       final BookingLinkCard card = tester.widget(find.byType(BookingLinkCard));
       expect(card.compact, isTrue);
-      expect(card.compactCaption, l10n.setupHubReadyTitle);
+      expect(card.showCompactCaption, isFalse);
       expect(card.setupHints, isEmpty);
       expect(card.onSetup, isNull);
       expect(card.onRegenerate, isNull);
       expect(find.byKey(const Key('booking-link-compact')), findsOneWidget);
+      // The caption now sits UNDER the card, not inside it.
       expect(
         find.descendant(
           of: find.byKey(const Key('booking-link-compact')),
           matching: find.text(l10n.setupHubReadyTitle),
         ),
-        findsOneWidget,
+        findsNothing,
+      );
+      final Finder caption = find.byKey(const Key('hub-booking-link-caption'));
+      expect(caption, findsOneWidget);
+      expect(tester.widget<Text>(caption).data, l10n.setupHubReadyTitle);
+      expect(
+        tester.getTopLeft(caption).dy,
+        greaterThanOrEqualTo(
+          tester.getBottomLeft(find.byKey(const Key('hub-booking-link'))).dy,
+        ),
       );
       expect(
         tester.getSize(find.byKey(const Key('booking-link-compact'))).height,

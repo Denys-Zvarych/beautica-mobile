@@ -249,7 +249,19 @@ void main() {
       expect(find.byKey(const Key('salon-hub-status-body')), findsNothing);
       final BookingLinkCard card = tester.widget(find.byType(BookingLinkCard));
       expect(card.compact, isTrue);
-      expect(card.compactCaption, l10n.setupHubReadyTitle);
+      expect(card.showCompactCaption, isFalse);
+      final Finder caption = find.byKey(
+        const Key('salon-hub-booking-link-caption'),
+      );
+      expect(tester.widget<Text>(caption).data, l10n.setupHubReadyTitle);
+      expect(
+        tester.getTopLeft(caption).dy,
+        greaterThanOrEqualTo(
+          tester
+              .getBottomLeft(find.byKey(const Key('salon-hub-booking-link')))
+              .dy,
+        ),
+      );
       expect(card.link.kind, BookingLinkKind.salon);
       expect(card.setupHints, isEmpty);
       expect(

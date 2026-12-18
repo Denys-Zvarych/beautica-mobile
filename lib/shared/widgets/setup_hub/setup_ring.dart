@@ -4,9 +4,10 @@
 // (`SetupRing` + `RingCenter`), fed by role-neutral [SetupRingSegment]s.
 //
 // A raised disc → recessed groove ([NeumorphicInset]) → raised centre disc.
-// One arc segment per task lives in the groove, clockwise from 12 o'clock:
-// required ones heavier with a mocha gradient, optional ones thinner and flat
-// camel. A segment fills 0 / 0.5 / 1 (phase 666: «Фото» is half full with one
+// One arc segment per task lives in the groove, clockwise from 12 o'clock.
+// Undone slots differ (required heavier, optional thinner); every DONE part is
+// drawn identically — thick, one mocha gradient shared across the whole ring.
+// A segment fills 0 / 0.5 / 1 (phase 666: «Фото» is half full with one
 // of its two parts done). Each segment fills with its own
 // implicit tween (620 + i × 110 ms, easeOutCubic), so returning from a task
 // animates exactly the segment that changed. No animation when the platform
@@ -41,6 +42,9 @@ class SetupRing extends StatelessWidget {
   final bool bookable;
 
   static const double _gapDeg = 9;
+
+  /// Fill stroke (× groove) of every done part, required or optional.
+  static const double _doneStrokeFactor = 0.56;
 
   /// Sweep of one arc for [count] segments, in degrees (gap excluded).
   static double sweepDegFor(int count) => (360 - _gapDeg * count) / count;
@@ -119,8 +123,11 @@ class SetupRing extends StatelessWidget {
                               fill: t,
                               required: segments[i].required,
                               radius: (grooveDiameter - groove) / 2,
-                              stroke:
-                                  groove * (segments[i].required ? 0.56 : 0.38),
+                              stroke: groove * _doneStrokeFactor,
+                              slotStroke:
+                                  groove *
+                                  (segments[i].required ? 0.56 : 0.38) *
+                                  0.42,
                             ),
                           ),
                     ),
@@ -153,6 +160,7 @@ class _SegmentPainter extends CustomPainter {
     required this.required,
     required this.radius,
     required this.stroke,
+    required this.slotStroke,
   });
 
   final double startDeg;
@@ -161,6 +169,15 @@ class _SegmentPainter extends CustomPainter {
   final bool required;
   final double radius;
   final double stroke;
+  final double slotStroke;
+
+  // Same rect for every segment's painter, so all done parts sample ONE
+  // gradient and an all-done ring reads as a single continuous fill.
+  static const LinearGradient _doneGradient = LinearGradient(
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+    colors: <Color>[BrandColors.accentLatte, BrandColors.accentDeep],
+  );
 
   static double _rad(double d) => d * math.pi / 180;
 
@@ -179,7 +196,7 @@ class _SegmentPainter extends CustomPainter {
       Paint()
         ..style = PaintingStyle.stroke
         ..strokeCap = StrokeCap.round
-        ..strokeWidth = stroke * 0.42
+        ..strokeWidth = slotStroke
         ..color = BrandColors.faint.withValues(alpha: required ? 0.75 : 0.5),
     );
     if (fill <= 0.001) return;
@@ -192,20 +209,7 @@ class _SegmentPainter extends CustomPainter {
         ..style = PaintingStyle.stroke
         ..strokeCap = StrokeCap.round
         ..strokeWidth = stroke
-        ..shader =
-            (required
-                    ? const LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: <Color>[
-                          BrandColors.accentLatte,
-                          BrandColors.accentDeep,
-                        ],
-                      )
-                    : const LinearGradient(
-                        colors: <Color>[BrandColors.accent, BrandColors.accent],
-                      ))
-                .createShader(r),
+        ..shader = _doneGradient.createShader(r),
     );
   }
 
@@ -214,6 +218,7 @@ class _SegmentPainter extends CustomPainter {
       old.fill != fill ||
       old.radius != radius ||
       old.stroke != stroke ||
+      old.slotStroke != slotStroke ||
       old.startDeg != startDeg ||
       old.sweepDeg != sweepDeg ||
       old.required != required;

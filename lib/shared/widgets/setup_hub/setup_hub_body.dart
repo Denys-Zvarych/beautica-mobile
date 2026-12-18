@@ -277,15 +277,29 @@ class SetupHubBookableBlock extends ConsumerWidget {
     final AppLocalizations l10n = AppLocalizations.of(context);
     final BookingLink? link = _link(ref.watch(bookingLinksProvider).value);
     if (link == null) return const SizedBox.shrink();
-    return BookingLinkCard(
-      key: Key('$keyPrefix-booking-link'),
-      // The hub already holds the MAS-02 verdict; the cached link's
-      // `bookable` flag can lag a just-saved task by one refetch.
-      link: link.copyWith(bookable: true),
-      compact: true,
-      compactCaption: l10n.setupHubReadyTitle,
-      onCopy: () => copyBookingLink(context, ref, link),
-      onShare: () => shareBookingLink(context, ref, link),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        BookingLinkCard(
+          key: Key('$keyPrefix-booking-link'),
+          // The hub already holds the MAS-02 verdict; the cached link's
+          // `bookable` flag can lag a just-saved task by one refetch.
+          link: link.copyWith(bookable: true),
+          compact: true,
+          showCompactCaption: false,
+          onCopy: () => copyBookingLink(context, ref, link),
+          onShare: () => shareBookingLink(context, ref, link),
+        ),
+        const SizedBox(height: VelvetSpacing.sm),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: VelvetSpacing.md),
+          child: Text(
+            l10n.setupHubReadyTitle,
+            key: Key('$keyPrefix-booking-link-caption'),
+            style: VelvetText.label(),
+          ),
+        ),
+      ],
     );
   }
 
