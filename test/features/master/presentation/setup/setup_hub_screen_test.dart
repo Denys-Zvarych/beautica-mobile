@@ -306,9 +306,9 @@ void main() {
       expect(ringLabel(tester), l10n.setupHubRingSemanticsReady(2, 4));
     });
 
-    testWidgets('320 dp at 1.3x text: the link caption sits under the card, '
+    testWidgets('320 dp at 2.0x text: the link caption wraps under the card, '
         'whole and unclipped', (tester) async {
-      tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+      tester.platformDispatcher.textScaleFactorTestValue = 2.0;
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
       world
         ..hasSchedule = true
@@ -336,7 +336,18 @@ void main() {
         captionFinder,
       );
       expect(paragraph.didExceedMaxLines, isFalse);
-      expect(paragraph.size.height, greaterThan(0));
+      // At 2.0x on 320 dp the caption MUST wrap (>1 line); a production
+      // maxLines: 1 + ellipsis would collapse it to one line / exceed.
+      final Set<double> lineTops = paragraph
+          .getBoxesForSelection(
+            TextSelection(
+              baseOffset: 0,
+              extentOffset: l10n.setupHubReadyTitle.length,
+            ),
+          )
+          .map((TextBox b) => b.top)
+          .toSet();
+      expect(lineTops.length, greaterThan(1));
       // The compact card keeps its 72 dp row at large text.
       expect(
         tester.getSize(find.byKey(const Key('booking-link-compact'))).height,
