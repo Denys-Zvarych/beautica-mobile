@@ -817,9 +817,8 @@ void main() {
   );
 
   testWidgets(
-    'CONTROL / NON-REGRESSION: an INDEPENDENT_MASTER PUSHING /services onto '
-    'the ROOT navigator still gets Material\'s AUTOMATIC arrow, and not the '
-    'explicit one',
+    'an INDEPENDENT_MASTER PUSHING /services onto the ROOT navigator gets the '
+    'shared neumorphic back (48x48 at x = 24), not Material\'s stock arrow',
     (tester) async {
       _MutableAuthNotifier.seed = _kIndependentMasterUser;
 
@@ -840,34 +839,17 @@ void main() {
 
       unawaited(router.push<void>(RouteNames.services));
       await pumpUntilFound(tester, find.byType(ServicesListScreen));
-      await pumpUntilFound(
-        tester,
-        find.descendant(
-          of: find.byType(AppBar),
-          matching: find.byType(BackButton),
-        ),
-      );
+      await pumpUntilFound(tester, find.byKey(ServicesListScreen.backKey));
 
+      await tester.pumpAndSettle(); // settled end state, past the push slide
+      final Finder back = find.byKey(ServicesListScreen.backKey);
+      expect(back, findsOneWidget);
+      expect(tester.getTopLeft(back).dx, 24);
+      expect(tester.getSize(back), const Size(48, 48));
       expect(
-        find.descendant(
-          of: find.byType(AppBar),
-          matching: find.byType(BackButton),
-        ),
-        findsOneWidget,
-        reason:
-            'THE REGRESSION GUARD for phase 323: the default branch must NOT '
-            'set `automaticallyImplyLeading: false`. This route is a plain '
-            'ROOT-navigator push, `impliesAppBarDismissal` is true, and '
-            'Material already draws the arrow — suppressing it to make room '
-            'for the flag would strip the only exit an independent master '
-            'has from their own catalogue.',
-      );
-      expect(
-        find.byKey(ServicesListScreen.backKey),
+        find.byType(BackButton),
         findsNothing,
-        reason:
-            'and the explicit control must stay off — two stacked arrows is '
-            'the other failure mode of getting this wrong',
+        reason: 'the stock Material arrow (x = 4) must not double the pillow',
       );
     },
   );

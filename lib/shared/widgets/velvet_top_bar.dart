@@ -180,6 +180,20 @@ class VelvetTopBar extends StatelessWidget {
       ? NeumorphicIconButton.extent + VelvetSpacing.sm
       : labelledTitleInset;
 
+  /// Hosts [bar] in `Scaffold.appBar`: [PreferredSize] sized to the bar's own
+  /// padding + 48 dp strip plus the status-bar inset, under a
+  /// `SafeArea(bottom: false)`. Additive helper; the bar itself is unchanged.
+  static PreferredSizeWidget host(BuildContext context, VelvetTopBar bar) =>
+      PreferredSize(
+        preferredSize: Size.fromHeight(
+          MediaQuery.paddingOf(context).top +
+              VelvetSpacing.md +
+              48 +
+              VelvetSpacing.xs,
+        ),
+        child: SafeArea(bottom: false, child: bar),
+      );
+
   @override
   Widget build(BuildContext context) {
     // The inset applies only when the labelled pill actually renders.

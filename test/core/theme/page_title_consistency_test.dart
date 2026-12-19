@@ -5,7 +5,7 @@
 // -------------------------
 // The four INDEPENDENT_MASTER bottom-nav tab-root screens rendered their
 // page title at THREE different sizes: «Послуги» used
-// `VelvetText.heading()` (21 sp) via a private `_ServicesAppBar`, «Мої
+// `VelvetText.heading()` (21 sp) via the former private `_ServicesAppBar` (now the shared VelvetTopBar), «Мої
 // записи» used a one-off `VelvetText.masterBookingsTitle` (22 sp), while
 // «Графік роботи»/«Мій профіль» used `VelvetText.subheading()` (14 sp) via
 // the shared `VelvetTopBar`. The fix folded all four onto ONE token,
@@ -138,7 +138,7 @@ Future<TextStyle> _servicesListTitleStyle(WidgetTester tester) async {
   // this keeps pinning the app-bar title specifically, not the nav tab.
   final Text text = tester.widget<Text>(
     find.descendant(
-      of: find.byType(AppBar),
+      of: find.byType(VelvetTopBar),
       matching: find.text(l10n.servicesTitle),
     ),
   );

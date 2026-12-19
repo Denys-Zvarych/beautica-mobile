@@ -530,6 +530,30 @@ void main() {
       expect(find.byType(ServiceEditScreen), findsNothing);
     });
 
+    testWidgets('…/services: the back button is the shared 48x48 pillow at '
+        'x = 24 from the Scaffold edge', (tester) async {
+      final container = makeContainer();
+      final router = await pumpRouter(tester, container);
+
+      router.go(RouteNames.salonManageStaffServices(_kSalonId, _kMemberUserId));
+      await pumpUntilFound(tester, find.byType(ServicesListScreen));
+      await pumpUntilFound(tester, find.byKey(ServicesListScreen.backKey));
+
+      final Finder back = find.byKey(ServicesListScreen.backKey);
+      final double scaffoldLeft = tester
+          .getTopLeft(
+            find
+                .descendant(
+                  of: find.byType(ServicesListScreen),
+                  matching: find.byType(Scaffold),
+                )
+                .first,
+          )
+          .dx;
+      expect(tester.getTopLeft(back).dx - scaffoldLeft, 24);
+      expect(tester.getSize(back), const Size(48, 48));
+    });
+
     testWidgets(
       '…/services/setup builds ServiceSetupScreen — NOT ServiceEditScreen '
       'with serviceId == "setup" (the literal-before-dynamic trap)',

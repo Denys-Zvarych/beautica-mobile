@@ -228,6 +228,20 @@ void main() {
     builder: () => const ServicesListScreen(writable: false),
   );
 
+  // 2026-12-19 — the plain `showBack: true` (owner/staff mounts, no label):
+  // the shared VelvetTopBar back, 48x48 at x = 24.
+  goldenTest(
+    'services_list PLAIN BACK 414dp text-1x',
+    fileName: 'services_list_plain_back_414_1x',
+    constraints: BoxConstraints.tight(const Size(414, kGoldenHeight)),
+    textScaleFactor: 1.0,
+    pumpWidget: goldenPumpWidget(overrides: _overrides(), width: 414),
+    builder: () => const ServicesListScreen(
+      initialExpandCategory: 'HAIRCUT',
+      showBack: true,
+    ),
+  );
+
   _labelledBackGoldens();
 }
 

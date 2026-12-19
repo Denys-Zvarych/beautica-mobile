@@ -335,12 +335,23 @@ class _ServicesListScreenState extends ConsumerState<ServicesListScreen> {
 
     return Scaffold(
       backgroundColor: BrandColors.base,
-      appBar: _ServicesAppBar(
-        title: l10n.servicesTitle,
-        showBack: widget.showBack,
-        backFallbackRoute: widget.backFallbackRoute,
-        backLabel: widget.backLabel,
-        backSemanticLabel: widget.backSemanticLabel,
+      // Shared VelvetTopBar (48x48 back at x = 24), like every other screen.
+      // Back shows when the host asks for it OR a route is pushed beneath
+      // this screen; tab roots entered with `go` keep no back.
+      appBar: VelvetTopBar.host(
+        context,
+        VelvetTopBar(
+          title: l10n.servicesTitle,
+          backKey: ServicesListScreen.backKey,
+          backSemanticLabel:
+              widget.backSemanticLabel ?? l10n.servicesListBackSemanticLabel,
+          backLabel: widget.backLabel,
+          fitWholeTitle: true,
+          onBack:
+              widget.showBack || (GoRouter.maybeOf(context)?.canPop() ?? false)
+              ? () => _handleServicesBack(context, widget.backFallbackRoute)
+              : null,
+        ),
       ),
       // Tile 0 ("Послуги") — this screen IS that destination. Hosted via
       // Scaffold's own slot (not nested inside a body SafeArea) so it mounts
@@ -494,147 +505,23 @@ class _ServicesListScreenState extends ConsumerState<ServicesListScreen> {
 // App bar
 // ---------------------------------------------------------------------------
 
-class _ServicesAppBar extends StatelessWidget implements PreferredSizeWidget {
-  const _ServicesAppBar({
-    required this.title,
-    this.showBack = false,
-    this.backFallbackRoute,
-    this.backLabel,
-    this.backSemanticLabel,
-  });
-
-  final String title;
-
-  /// See [ServicesListScreen.showBack]. `false` (the default, and what both
-  /// pre-existing mounts pass) emits the byte-identical `AppBar` this bar
-  /// shipped with — `leading: null` leaves `automaticallyImplyLeading` at its
-  /// `true` default, so the root-navigator `/services` push keeps Material's
-  /// automatic arrow untouched.
-  final bool showBack;
-
-  /// See [ServicesListScreen.backFallbackRoute].
-  final String? backFallbackRoute;
-
-  /// See [ServicesListScreen.backLabel].
-  final String? backLabel;
-
-  /// See [ServicesListScreen.backSemanticLabel].
-  final String? backSemanticLabel;
-
-  @override
-  Size get preferredSize => const Size.fromHeight(kToolbarHeight);
-
-  /// 2026-09-14 audit (mobile-security LOW) — the GUARDED pop.
-  ///
-  /// `GoRouterDelegate.pop` does not merely assert on an empty stack: it
-  /// THROWS `GoError('There is nothing to pop')` in release too. That state is
-  /// reachable here — `service_setup_screen.dart`'s no-stack branch falls back
-  /// to `context.go(exitRoute)` and `app_router.dart` points that `exitRoute`
-  /// at THIS route, so the operator can legitimately arrive with an empty root
-  /// stack. Combined with `showBottomNav: false` this arrow is then their only
-  /// on-screen exit, so an unguarded `pop()` would throw and strand them
-  /// inside the privileged salon-manage shell.
-  ///
-  /// REUSE-FIRST: the same `canPop() ? pop() : <fallback>` idiom
-  /// `service_edit_screen.dart`'s `_popServiceEditScreen` already established
-  /// for this feature, with the fallback supplied by the route rather than
-  /// hard-coded, exactly as `ServiceSetupScreen.exitRoute` is.
-  void _handleBack(BuildContext context) {
-    final GoRouter router = GoRouter.of(context);
-    if (router.canPop()) {
-      router.pop();
-      return;
-    }
-    final String? fallback = backFallbackRoute;
-    if (fallback != null) {
-      router.go(fallback);
-    }
-    // No fallback and nothing to pop: absorb the tap. Throwing would be worse
-    // than a no-op, and the two `showBack: false` mounts never reach here.
+/// 2026-09-14 audit (mobile-security LOW) — the GUARDED pop.
+///
+/// `GoRouterDelegate.pop` THROWS `GoError('There is nothing to pop')` on an
+/// empty stack, also in release. That state is reachable here
+/// (`service_setup_screen.dart`'s no-stack branch does `context.go(exitRoute)`
+/// onto THIS route), and with `showBottomNav: false` the back arrow is then the
+/// operator's only exit — so `canPop() ? pop() : <fallback>`.
+void _handleServicesBack(BuildContext context, String? backFallbackRoute) {
+  final GoRouter router = GoRouter.of(context);
+  if (router.canPop()) {
+    router.pop();
+    return;
   }
-
-  bool _labelFits(BuildContext context) {
-    final TextScaler scaler = MediaQuery.textScalerOf(context);
-    return VelvetTopBar.labelledBackFits(
-      titleRoom:
-          MediaQuery.sizeOf(context).width -
-          (VelvetSpacing.md + VelvetTopBar.labelledTitleInsetFor(scaler)) -
-          NavigationToolbar.kMiddleSpacing,
-      title: title,
-      scaler: scaler,
-    );
+  if (backFallbackRoute != null) {
+    router.go(backFallbackRoute);
   }
-
-  @override
-  Widget build(BuildContext context) {
-    final AppLocalizations l10n = AppLocalizations.of(context);
-    final String? requested = showBack ? backLabel : null;
-    // Phase 383 (LOW layout) — the shared collapse rule
-    // ([VelvetTopBar.labelledBackFits]): when the labelled pill would leave
-    // the title below its readable minimum, render the plain chevron (same
-    // key, same semantics) in AppBar's default leading slot. The AppBar is
-    // full-width, so the screen width is the bar width; the title starts
-    // after the leading slot and AppBar's own middle spacing.
-    final String? label = requested != null && _labelFits(context)
-        ? requested
-        : null;
-    return AppBar(
-      // Phase 380 — the labelled pill is wider than the default 56 dp slot.
-      // Sized by the SAME measured pill width [VelvetTopBar] insets its title
-      // by (text-scale aware, capped at the pill's own max), plus a left
-      // inset so the pill clears the screen edge. `null` (no label) keeps
-      // AppBar's default — byte-identical for every pre-existing mount.
-      leadingWidth: label == null
-          ? null
-          : VelvetSpacing.md +
-                VelvetTopBar.labelledTitleInsetFor(
-                  MediaQuery.textScalerOf(context),
-                ),
-      backgroundColor: BrandColors.base,
-      elevation: 0,
-      surfaceTintColor: Colors.transparent,
-      centerTitle: false,
-      // GEOMETRY NOTE (2026-09-14 audit) — MEASURED, not reasoned. A probe on
-      // this leading slot's laid-out `RenderBox` returns Size(56, 56) at
-      // (0,0)-(56,56): `AppBar` constrains `leading` TIGHT ON BOTH AXES
-      // (`_kLeadingWidth == kToolbarHeight == 56`), so `NeumorphicIconButton`'s
-      // own 48x48 `Container` is stretched to 56x56 with zero clearance.
-      //
-      // `extrudedSmall`'s light shadow is `Offset(-5, -5)` at blur 12
-      // (`velvet_geometry.dart:199-210`), reaching ~17 dp left of a pillow
-      // whose left edge already sits at x = 0, so it IS clipped horizontally.
-      // ACCEPTED for parity with `schedule_editor_stubs.dart:51`, which puts
-      // the same button in the same `AppBar.leading` slot.
-      leading: !showBack
-          ? null
-          : label == null
-          ? NeumorphicIconButton(
-              key: ServicesListScreen.backKey,
-              icon: Icons.arrow_back_ios_new_rounded,
-              semanticLabel:
-                  backSemanticLabel ?? l10n.servicesListBackSemanticLabel,
-              onTap: () => _handleBack(context),
-            )
-          // Loose-aligned so AppBar's TIGHT leading constraints do not stretch
-          // the pill to the whole slot; the left inset keeps its light shadow
-          // off the screen edge.
-          : Padding(
-              padding: const EdgeInsets.only(left: VelvetSpacing.md),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: NeumorphicIconButton(
-                  key: ServicesListScreen.backKey,
-                  icon: Icons.arrow_back_ios_new_rounded,
-                  semanticLabel:
-                      backSemanticLabel ?? l10n.servicesListBackSemanticLabel,
-                  onTap: () => _handleBack(context),
-                  label: label,
-                ),
-              ),
-            ),
-      title: Text(title, style: VelvetText.pageTitle),
-    );
-  }
+  // No fallback and nothing to pop: absorb the tap.
 }
 
 // ---------------------------------------------------------------------------
