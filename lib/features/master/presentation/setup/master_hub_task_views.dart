@@ -64,7 +64,9 @@ List<HubTaskView> masterHubTaskViews(
       id: t.name,
       required: t.isRequired,
       title: hubTaskTitle(l10n, t),
-      summary: state.isDone(t)
+      summary:
+          state.isDone(t) ||
+              (t == HubTask.about && (state.aboutSummary ?? '').isNotEmpty)
           ? hubTaskSummary(l10n, t, state)
           : hubTaskCaption(l10n, t, state),
       icon: Icon(_iconOf(t)),

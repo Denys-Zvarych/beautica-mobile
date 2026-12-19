@@ -42,6 +42,7 @@ class SalonHubWorld {
     this.logoUrl,
     this.coverUrl,
     this.ownerAvatarUrl,
+    this.ownerTitle,
     this.description,
     this.staff = 0,
     this.pendingInvites = 0,
@@ -62,6 +63,9 @@ class SalonHubWorld {
   String? logoUrl;
   String? coverUrl;
   String? ownerAvatarUrl;
+
+  /// The owner's own professional title (master row).
+  String? ownerTitle;
   String? description;
 
   /// Staff members OTHER than the owner (the owner row is always added).
@@ -133,6 +137,7 @@ class _FakeProfile extends MasterProfile {
       reviewCount: 0,
       type: MasterType.salonOwner,
       avatarUrl: w.ownerAvatarUrl,
+      professionalTitle: w.ownerTitle,
     );
   }
 }

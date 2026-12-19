@@ -43,6 +43,11 @@ typedef _Fixture = ({String name, SalonHubWorld Function() world});
 final List<_Fixture> _states = <_Fixture>[
   (name: 'zero', world: SalonHubWorld.new),
   (name: 'partial', world: () => SalonHubWorld(hasSchedule: true)),
+  // 674 (SAL-60): the owner's saved title is the open «Про салон» caption.
+  (
+    name: 'owner_title',
+    world: () => SalonHubWorld(hasSchedule: true, ownerTitle: 'Колорист'),
+  ),
   (
     name: 'bookable',
     world: () => SalonHubWorld(

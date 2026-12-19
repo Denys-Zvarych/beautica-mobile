@@ -12,6 +12,17 @@
 // the existing `salonManagementProfileProvider(salonId).notifier.save(...)`
 // (name / phone threaded back unchanged, so its dirty-diff omits them).
 //
+// Phase 674 (SAL-60 / SAL-65, D2) — a second section «Про вас як майстра»
+// below Instagram: the owner's OWN professional title + bio, the master
+// «Про себе» fields promoted to `shared/widgets/setup_hub/about_me_fields.dart`,
+// pre-filled from `masterProfileProvider`. ONE «Зберегти»: the salon fields are
+// saved first (when changed), then the owner's via
+// `masterRepositoryProvider.updateMyProfile(MasterUpdate(professionalTitle,
+// bio))` (when changed) — name / phone / Instagram are `null` there, so they
+// are omitted from that PATCH. A failed second save keeps the page open and a
+// retry sends only what is still unsaved (the baselines move on each success).
+// The owner's fields never count toward «Про салон» done.
+//
 // Save stays disabled until a field differs from what the salon has (the
 // design has no unsaved-changes prompt). A stored «@name» reopens as «name»
 // (the field renders its own «@» prefix) via [normalizeMasterInstagram], the
@@ -23,6 +34,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:beautica_mobile/core/errors/failures.dart';
+import 'package:beautica_mobile/features/home/application/client_edit_profile_notifier.dart'
+    show clientEditProfileProvider;
+import 'package:beautica_mobile/features/master/data/master_repository.dart';
+import 'package:beautica_mobile/features/master/domain/master.dart';
+import 'package:beautica_mobile/features/master/domain/master_update.dart';
+import 'package:beautica_mobile/features/master/presentation/master_profile_notifier.dart';
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/core/widgets/neumorphic.dart';
@@ -34,6 +51,8 @@ import 'package:beautica_mobile/shared/validators/master_instagram_validator.dar
     show normalizeMasterInstagram;
 import 'package:beautica_mobile/shared/validators/salon_instagram_validator.dart';
 import 'package:beautica_mobile/shared/widgets/error_state.dart';
+import 'package:beautica_mobile/shared/widgets/setup_hub/about_me_fields.dart';
+import 'package:beautica_mobile/shared/widgets/setup_hub/setup_hub_section.dart';
 import 'package:beautica_mobile/shared/widgets/setup_hub/setup_task_intro.dart';
 
 import '../../../master/presentation/widgets/section_scaffold.dart';
@@ -63,6 +82,14 @@ class _SalonAboutTaskScreenState extends ConsumerState<SalonAboutTaskScreen> {
   String _initialDesc = '';
   String _initialInstagram = '';
 
+  // Owner section (674): created once the owner's master row has loaded.
+  bool _ownerInitialized = false;
+  late final TextEditingController _ownerTitleCtrl;
+  late final TextEditingController _ownerBioCtrl;
+  String _initialOwnerTitle = '';
+  String _initialOwnerBio = '';
+  MasterType _ownerType = MasterType.salonOwner;
+
   bool _dirty = false;
   bool _saving = false;
   String? _errInstagram;
@@ -82,19 +109,40 @@ class _SalonAboutTaskScreenState extends ConsumerState<SalonAboutTaskScreen> {
     _instagramCtrl = TextEditingController(text: _initialInstagram);
   }
 
+  void _initOwnerControllers(Master master) {
+    if (_ownerInitialized) return;
+    _ownerInitialized = true;
+    _ownerType = master.type;
+    _initialOwnerTitle = (master.professionalTitle ?? '').trim();
+    _initialOwnerBio = (master.bio ?? '').trim();
+    _ownerTitleCtrl = TextEditingController(text: master.professionalTitle);
+    _ownerBioCtrl = TextEditingController(text: master.bio);
+  }
+
   @override
   void dispose() {
     if (_initialized) {
       _descCtrl.dispose();
       _instagramCtrl.dispose();
     }
+    if (_ownerInitialized) {
+      _ownerTitleCtrl.dispose();
+      _ownerBioCtrl.dispose();
+    }
     super.dispose();
   }
 
+  bool get _salonDirty =>
+      _descCtrl.text.trim() != _initialDesc ||
+      normalizeMasterInstagram(_instagramCtrl.text) != _initialInstagram;
+
+  bool get _ownerDirty =>
+      _ownerInitialized &&
+      (_ownerTitleCtrl.text.trim() != _initialOwnerTitle ||
+          _ownerBioCtrl.text.trim() != _initialOwnerBio);
+
   void _refreshDirty() {
-    final bool next =
-        _descCtrl.text.trim() != _initialDesc ||
-        normalizeMasterInstagram(_instagramCtrl.text) != _initialInstagram;
+    final bool next = _salonDirty || _ownerDirty;
     if (next != _dirty) setState(() => _dirty = next);
   }
 
@@ -143,27 +191,79 @@ class _SalonAboutTaskScreenState extends ConsumerState<SalonAboutTaskScreen> {
         ? (current.instagramUrl ?? '')
         : typedInstagram;
     setState(() => _saving = true);
-    final Failure? failure = await ref
-        .read(salonManagementProfileProvider(widget.salonId).notifier)
-        .save(
-          // Unchanged — thread the CURRENT values back so save()'s own
-          // dirty-diff omits them from the PATCH body.
-          name: current.name,
-          description: _descCtrl.text,
-          phone: current.phone ?? '',
-          instagramUrl: instagramUrl,
-        );
-    if (!mounted) return;
-    setState(() => _saving = false);
-    if (failure != null) {
-      showErrorSnack(context, failure.userMessage(context));
-      return;
+    // 1) Salon first, only when one of its fields changed (a retry after a
+    // failed owner save finds it already saved: the baselines moved on).
+    if (_salonDirty) {
+      final Failure? failure = await ref
+          .read(salonManagementProfileProvider(widget.salonId).notifier)
+          .save(
+            // Unchanged — thread the CURRENT values back so save()'s own
+            // dirty-diff omits them from the PATCH body.
+            name: current.name,
+            description: _descCtrl.text,
+            phone: current.phone ?? '',
+            instagramUrl: instagramUrl,
+          );
+      if (!mounted) return;
+      if (failure != null) {
+        setState(() => _saving = false);
+        showErrorSnack(context, failure.userMessage(context));
+        return;
+      }
+      _initialDesc = _descCtrl.text.trim();
+      _initialInstagram = typedInstagram;
     }
+    // 2) The owner's own title + bio, only when changed. Name / phone /
+    // Instagram stay null → omitted from the PATCH.
+    if (_ownerDirty) {
+      final Failure? failure = await _saveOwner();
+      if (!mounted) return;
+      if (failure != null) {
+        // Stay open: the salon part is saved, the retry sends the owner part.
+        setState(() {
+          _saving = false;
+          _dirty = _salonDirty || _ownerDirty;
+        });
+        showErrorSnack(context, failure.userMessage(context));
+        return;
+      }
+    }
+    setState(() => _saving = false);
     if (context.canPop()) {
       context.pop(true);
     } else {
       context.go(RouteNames.ownerSetup);
     }
+  }
+
+  Future<Failure?> _saveOwner() async {
+    final String title = _ownerTitleCtrl.text.trim();
+    final String bio = _ownerBioCtrl.text.trim();
+    // Handles captured BEFORE the await: the invalidations below must still
+    // run if the page was closed while the PATCH was in flight.
+    final ProviderContainer container = ProviderScope.containerOf(context);
+    final MasterRepository repo = ref.read(masterRepositoryProvider);
+    try {
+      await repo.updateMyProfile(
+        MasterUpdate(
+          professionalTitle: title,
+          bio: bio,
+          // Mirrors the owner's «Особисті дані» save (the cached type).
+          masterType: _ownerType,
+        ),
+      );
+    } on Failure catch (f) {
+      return f;
+    }
+    // Exactly what `/profile/owner`, «Особисті дані» and the salon hub read
+    // the title from: the master row (the hub rebuilds through it) and the
+    // `/users/me` identity.
+    container.invalidate(masterProfileProvider);
+    container.invalidate(clientEditProfileProvider);
+    if (!mounted) return null;
+    _initialOwnerTitle = title;
+    _initialOwnerBio = bio;
+    return null;
   }
 
   void _back() {
@@ -215,6 +315,62 @@ class _SalonAboutTaskScreenState extends ConsumerState<SalonAboutTaskScreen> {
               errorText: _errInstagram,
               onChanged: _onInstagramChanged,
             ),
+          ),
+          const SizedBox(height: VelvetSpacing.lg),
+          Consumer(
+            builder: (BuildContext context, WidgetRef ref, _) {
+              // Scoped: only this section follows the owner's master row; the
+              // controllers initialise once, from the first loaded value.
+              final AsyncValue<Master> owner = ref.watch(masterProfileProvider);
+              final Master? master = owner.value;
+              if (master != null) _initOwnerControllers(master);
+              return SetupHubSection(
+                key: const Key('about-owner-section'),
+                icon: Icons.person_outline_rounded,
+                title: l10n.salonSetupAboutOwnerSection,
+                children: <Widget>[
+                  if (_ownerInitialized) ...<Widget>[
+                    AboutMeTitleField(
+                      key: const Key('salon_owner_title'),
+                      controller: _ownerTitleCtrl,
+                      enabled: !_saving,
+                      errorText: null,
+                      optional: true,
+                      validator: (_) => null,
+                      onChanged: (_) => _refreshDirty(),
+                    ),
+                    const SizedBox(height: VelvetSpacing.lg),
+                    AboutMeBioField(
+                      key: const Key('salon_owner_bio'),
+                      controller: _ownerBioCtrl,
+                      enabled: !_saving,
+                      errorText: null,
+                      optional: true,
+                      validator: (_) => null,
+                      onChanged: (_) => _refreshDirty(),
+                    ),
+                  ] else if (owner.hasError && !owner.isLoading)
+                    ErrorState(
+                      key: const Key('about-owner-error'),
+                      failure: switch (owner.error) {
+                        final Failure f => f,
+                        final Object? e => UnknownFailure(cause: e),
+                      },
+                      onRetry: () => ref.invalidate(masterProfileProvider),
+                    )
+                  else
+                    const Center(
+                      key: Key('about-owner-loading'),
+                      child: Padding(
+                        padding: EdgeInsets.all(VelvetSpacing.md),
+                        child: CircularProgressIndicator(
+                          color: BrandColors.accent,
+                        ),
+                      ),
+                    ),
+                ],
+              );
+            },
           ),
         ],
       );

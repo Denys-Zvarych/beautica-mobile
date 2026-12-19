@@ -67,6 +67,16 @@ void main() {
       expect(v.every((HubTaskView e) => !e.done), isTrue);
     });
 
+    test('MAS-61: a title alone is the «Про себе» line, fill 0, not done', () {
+      final HubTaskView a = masterHubTaskViews(
+        _state(title: ' Колорист '),
+        l10n,
+      )[3];
+      expect(a.summary, 'Колорист');
+      expect(a.fill, 0);
+      expect(a.done, isFalse);
+    });
+
     test('«Фото» half: avatar only names the missing works, fill 0.5', () {
       final HubTaskView p = masterHubTaskViews(_state(avatar: true), l10n)[2];
       expect(p.fill, 0.5);

@@ -44,6 +44,7 @@ import 'package:beautica_mobile/core/widgets/neumorphic.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/widgets/error_state.dart';
+import 'package:beautica_mobile/shared/widgets/setup_hub/setup_hub_section.dart';
 import 'package:beautica_mobile/shared/widgets/setup_hub/setup_task_intro.dart';
 
 import '../../../master/domain/master.dart';
@@ -107,7 +108,7 @@ class _SalonPhotosTaskScreenState extends ConsumerState<SalonPhotosTaskScreen> {
       body = Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          _PhotoSection(
+          SetupHubSection(
             key: const Key('photos-salon'),
             icon: Icons.storefront_outlined,
             title: l10n.salonSetupPhotosSalonTitle,
@@ -133,7 +134,7 @@ class _SalonPhotosTaskScreenState extends ConsumerState<SalonPhotosTaskScreen> {
             ],
           ),
           const SizedBox(height: VelvetSpacing.md),
-          _PhotoSection(
+          SetupHubSection(
             key: const Key('photos-master'),
             icon: Icons.person_outline_rounded,
             title: l10n.salonSetupPhotosMasterTitle,
@@ -258,56 +259,6 @@ class _StripLabel extends ConsumerWidget {
             style: VelvetText.label(),
           ),
       ],
-    );
-  }
-}
-
-/// One clearly bounded group: raised card, icon + title, and one «де це
-/// видно» line. Two of these make the page's split obvious.
-class _PhotoSection extends StatelessWidget {
-  const _PhotoSection({
-    super.key,
-    required this.icon,
-    required this.title,
-    required this.where,
-    required this.children,
-  });
-
-  final IconData icon;
-  final String title;
-  final String where;
-  final List<Widget> children;
-
-  @override
-  Widget build(BuildContext context) {
-    return NeumorphicCard(
-      padding: const EdgeInsets.all(VelvetSpacing.sm + 4),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          Row(
-            children: <Widget>[
-              Icon(icon, size: 20, color: BrandColors.accentDeep),
-              const SizedBox(width: VelvetSpacing.sm),
-              Expanded(child: Text(title, style: VelvetText.subheading())),
-            ],
-          ),
-          const SizedBox(height: VelvetSpacing.xs),
-          Row(
-            children: <Widget>[
-              const Icon(
-                Icons.visibility_outlined,
-                size: 14,
-                color: BrandColors.muted,
-              ),
-              const SizedBox(width: VelvetSpacing.xs + 2),
-              Expanded(child: Text(where, style: VelvetText.body())),
-            ],
-          ),
-          const SizedBox(height: VelvetSpacing.sm + 2),
-          ...children,
-        ],
-      ),
     );
   }
 }

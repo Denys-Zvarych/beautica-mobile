@@ -21,30 +21,39 @@ import 'master.dart' show MasterType;
 /// phone cannot be cleared by design.
 final class MasterUpdate {
   const MasterUpdate({
-    required this.firstName,
-    required this.lastName,
+    this.firstName,
+    this.lastName,
     required this.bio,
-    required this.contactPhone,
-    required this.instagram,
+    this.contactPhone,
+    this.instagram,
     required this.professionalTitle,
     this.masterType = MasterType.independentMaster,
   });
 
   /// Master's given name.
-  final String firstName;
+  ///
+  /// `null` = leave unchanged (the key is omitted from the PATCH; phase 674 —
+  /// the salon owner's «Про вас як майстра» section sends title + bio only).
+  final String? firstName;
 
   /// Master's family name.
-  final String lastName;
+  ///
+  /// `null` = leave unchanged (key omitted).
+  final String? lastName;
 
   /// Short bio text (max 2000 characters). Empty string means "clear the bio".
   final String bio;
 
-  /// Contact phone number. REQUIRED for all users — the edit form blocks Save
-  /// when empty, so this never arrives blank and is never cleared.
-  final String contactPhone;
+  /// Contact phone number. The contact / personal edit forms block Save when it
+  /// is empty, so they never send it blank; it can never be cleared. `null`
+  /// (or blank) = the key is omitted from the PATCH — the salon owner's
+  /// title + bio save does this.
+  final String? contactPhone;
 
   /// Optional Instagram handle (without `@`). Empty string means "clear it".
-  final String instagram;
+  ///
+  /// `null` = leave unchanged (key omitted).
+  final String? instagram;
 
   /// Optional professional title (e.g. "Майстер манікюру"). Max 100 chars.
   /// Empty string means "clear it" — same semantics as [bio] and [instagram].

@@ -9,6 +9,7 @@ SalonSetupHubState _derive({
   bool hasLogo = false,
   bool hasCover = false,
   bool ownerHasAvatar = false,
+  String? ownerTitle,
   String? description,
   int staffCount = 0,
   int pendingInvites = 0,
@@ -18,6 +19,7 @@ SalonSetupHubState _derive({
   hasLogo: hasLogo,
   hasCover: hasCover,
   ownerHasAvatar: ownerHasAvatar,
+  ownerTitle: ownerTitle,
   description: description,
   staffCount: staffCount,
   pendingInvites: pendingInvites,
@@ -101,6 +103,21 @@ void main() {
       final SalonSetupHubState st = _derive(description: '  Затишний салон ');
       expect(st.isDone(SalonHubTask.about), isTrue);
       expect(st.description, 'Затишний салон');
+    });
+  });
+
+  group('owner title (SAL-60)', () {
+    test('a title alone never marks «Про салон» done or fills its ring', () {
+      final SalonSetupHubState st = _derive(ownerTitle: ' Колорист ');
+      expect(st.ownerTitle, 'Колорист');
+      expect(st.isDone(SalonHubTask.about), isFalse);
+      expect(st.fill(SalonHubTask.about), 0);
+      expect(st.doneCount, 0);
+    });
+
+    test('blank / null title → null', () {
+      expect(_derive().ownerTitle, isNull);
+      expect(_derive(ownerTitle: '   ').ownerTitle, isNull);
     });
   });
 

@@ -1428,6 +1428,30 @@ void main() {
       expect(popped, isNull);
       await pumpPastVelvetSnack(tester);
     });
+
+    testWidgets('about: a server error for a field the section does not '
+        'render (firstName) shows the snack and does not pop', (tester) async {
+      when(() => repo.updateMyProfile(any())).thenAnswer(
+        (_) async => throw const ValidationFailure(
+          fieldErrors: <String, String>{'firstName': 'server-name-error'},
+        ),
+      );
+      await pumpTask(tester, PersonalInfoSection.about);
+
+      // Dirty, so the save actually reaches the repository.
+      await tester.enterText(_field('field-bio'), 'Нова біографія');
+      await tester.pump();
+      await tester.tap(saveButton());
+      await pumpVelvetSnackIn(tester);
+
+      final AppLocalizations l10n = AppLocalizations.of(
+        tester.element(_field('field-instagram')),
+      );
+      expectVelvetSnack(l10n.errValidation, variant: VelvetSnackVariant.error);
+      expect(find.text('server-name-error'), findsNothing);
+      expect(popped, isNull);
+      await pumpPastVelvetSnack(tester);
+    });
   });
 
   group('/masters/me 404 for an owner (phase 489)', () {

@@ -191,6 +191,18 @@ void main() {
       expect(ringLabel(tester), l10n.setupHubRingSemantics(0, 5));
     });
 
+    testWidgets('SAL-60: a saved owner title is the «Про салон» caption '
+        'while open; the task stays not done', (tester) async {
+      world.ownerTitle = 'Колорист';
+      await pump(tester);
+      final AppLocalizations l10n = l10nOf(tester);
+
+      // i18n-finder-ok: the owner's own title is user data, not UI copy.
+      expect(find.text('Колорист'), findsOneWidget);
+      expect(find.text(l10n.salonSetupHubTaskAboutCaption), findsNothing);
+      expect(find.text(l10n.setupHubRingCount(0, 5)), findsOneWidget);
+    });
+
     testWidgets('the three not-yet lines are the doc copy, exactly', (
       tester,
     ) async {
