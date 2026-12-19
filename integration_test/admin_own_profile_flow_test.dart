@@ -212,16 +212,20 @@ void main() {
         );
         expect(
           find.byKey(const Key('admin-own-profile-role-chip')),
-          findsOneWidget,
+          findsNothing,
+          reason: 'MAS-38 / SAL-66: a title REPLACES the role chip label',
         );
         expect(
-          _textOf(tester, 'admin-own-profile-professional-title'),
-          _kAdminTitle,
+          find.descendant(
+            of: find.byKey(const Key('admin-own-profile-professional-title')),
+            matching: find.text(_kAdminTitle),
+          ),
+          findsOneWidget,
           reason:
-              'the self-declared title is a CONDITIONAL sub-line: if the key '
-              'were dropped in the decode the screen would render the '
-              'no-title layout, which is also a valid layout — so only the '
-              'VALUE can tell the two apart.',
+              'the self-declared title is the single chip label: if the key '
+              'were dropped in the decode the chip would show the role label '
+              'instead, which is also a valid layout — so only the VALUE can '
+              'tell the two apart.',
         );
 
         // ── «Салон», from GET /salons/salon-admin-1 + the locality cascade ─

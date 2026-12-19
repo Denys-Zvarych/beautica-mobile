@@ -315,6 +315,10 @@ Future<GoRouter> _pumpRealRouterAs(
 
 class _MockMasterRepository extends Mock implements MasterRepository {}
 
+String _ownerRoleLabel(WidgetTester tester) => AppLocalizations.of(
+  tester.element(find.byType(OwnerOwnProfileScreen)),
+).masterRoleSalonOwner;
+
 void main() {
   setUpAll(() {
     registerFallbackValue(const ClientProfileUpdate());
@@ -448,14 +452,17 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('owner-own-profile-name')), findsOneWidget);
+    // MAS-38 / SAL-66: ONE label — the title replaces the role label.
+    expect(find.byKey(const Key('owner-own-profile-role-chip')), findsNothing);
     expect(
-      find.byKey(const Key('owner-own-profile-role-chip')),
+      find.descendant(
+        of: find.byKey(const Key('owner-own-profile-professional-title')),
+        // i18n-finder-ok: user-typed fixture title, locale-invariant data
+        matching: find.text('Топ-майстер'),
+      ),
       findsOneWidget,
     );
-    expect(
-      find.byKey(const Key('owner-own-profile-professional-title')),
-      findsOneWidget,
-    );
+    expect(find.text(_ownerRoleLabel(tester)), findsNothing);
     expect(find.byKey(const Key('owner-own-profile-stats')), findsOneWidget);
     expect(
       find.byKey(const Key('owner-own-profile-rating-value')),
@@ -478,6 +485,31 @@ void main() {
     );
     // No back chevron when embedded.
     expect(find.byIcon(Icons.arrow_back_ios_new_rounded), findsNothing);
+  });
+
+  testWidgets('whitespace-only title falls back to the role label', (
+    tester,
+  ) async {
+    await tester.pumpApp(
+      const OwnerOwnProfileScreen(embedded: true),
+      overrides: _overrides((
+        owner: _owner.copyWith(professionalTitle: '   '),
+        master: (_master, _services),
+      )),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const Key('owner-own-profile-professional-title')),
+      findsNothing,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('owner-own-profile-role-chip')),
+        matching: find.text(_ownerRoleLabel(tester)),
+      ),
+      findsOneWidget,
+    );
   });
 
   testWidgets('master section absent; tune is enabled', (tester) async {
@@ -503,6 +535,13 @@ void main() {
     expect(
       find.byKey(const Key('owner-own-profile-professional-title')),
       findsNothing,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('owner-own-profile-role-chip')),
+        matching: find.text(_ownerRoleLabel(tester)),
+      ),
+      findsOneWidget,
     );
     expect(
       find.byKey(const Key('owner-own-profile-contact-instagram')),

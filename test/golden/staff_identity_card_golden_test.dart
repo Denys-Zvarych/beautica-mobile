@@ -37,9 +37,11 @@
 // the probe is not reproducible from the committed tree alone.
 //
 // ── SCENARIOS (all three LIVE configurations, no speculative ones) ────────
-//   • owner-with-title  — the Phase 21.14 owner card: «Власник салону» chip
-//     plus the `professionalTitle` sub-line. Exercises the ONE additive
-//     parameter the promotion introduced.
+//   • owner-with-title  — the owner card with a title: ONE chip whose label is
+//     the title «Топ-майстер» (MAS-38 / SAL-66), no sub-line. (Re-baselined
+//     2026-12-19; before that it was «Власник салону» chip + a title sub-line.)
+//   • owner-blank-title — whitespace-only title: falls back to the role chip
+//     «Власник салону» (same pixels as owner-no-title).
 //   • owner-no-title    — the same owner card with `professionalTitle: null`,
 //     i.e. the value EVERY pre-existing caller passes by omission. This is the
 //     configuration the additive default has to keep byte-identical.
@@ -89,6 +91,15 @@ Widget _host(double width) => ColoredBox(
                 displayName: 'Ірина Адміністратор',
                 roleLabel: l10n.salonStaffRoleAdmin,
               ),
+              const SizedBox(height: 24),
+              // 4 — MAS-38 / SAL-66 regression: a whitespace-only title is
+              // blank, so the chip falls back to the role label.
+              StaffIdentityCard(
+                key: const Key('golden-identity-owner-blank-title'),
+                displayName: 'Олена Ковальчук',
+                roleLabel: l10n.masterRoleSalonOwner,
+                professionalTitle: '   ',
+              ),
             ],
           );
         },
@@ -105,7 +116,7 @@ void main() {
       'staff identity card — owner(+title) / owner(no title) / staff-admin '
       '${width.toInt()}dp x$scale',
       fileName: 'staff_identity_card_${widthScaleSuffix(width, scale)}',
-      constraints: BoxConstraints.tight(const Size(width, 560)),
+      constraints: BoxConstraints.tight(const Size(width, 700)),
       textScaleFactor: scale,
       pumpWidget: goldenPumpWidget(width: width),
       builder: () => _host(width),

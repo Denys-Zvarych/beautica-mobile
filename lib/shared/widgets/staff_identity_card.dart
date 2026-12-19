@@ -1,5 +1,5 @@
 // The staff/owner identity card — avatar + display name + role chip, with an
-// optional self-declared title sub-line.
+// self-declared title replacing the role label (MAS-38 / SAL-66).
 //
 // PROMOTED (REUSE-FIRST, Phase 21.16) out of TWO screens that had each written
 // the same widget tree inline and privately:
@@ -50,13 +50,9 @@ import 'package:beautica_mobile/core/widgets/neumorphic.dart';
 import 'package:beautica_mobile/features/master/presentation/widgets/profile_avatar.dart';
 
 /// A person's identity card on a profile screen: the recessed avatar well, the
-/// display name, a [RoleChip] naming what they are, and — when they have set
-/// one — their self-declared professional title on the line below.
-///
-/// The title sits UNDER the chip rather than replacing its label (which is
-/// what `master_profile_screen.dart` does): on these screens the ROLE is the
-/// fact the card exists to state, so a title supplements it instead of
-/// displacing it.
+/// display name and ONE [RoleChip] (MAS-38 / SAL-66). The chip shows the
+/// trimmed, non-empty [professionalTitle] when set, otherwise [roleLabel];
+/// there is no separate title line (mirrors `master_profile_screen.dart`).
 class StaffIdentityCard extends StatelessWidget {
   const StaffIdentityCard({
     super.key,
@@ -84,8 +80,9 @@ class StaffIdentityCard extends StatelessWidget {
   /// passes, so it is an override rather than a new obligation.
   final IconData roleIcon;
 
-  /// The self-declared title rendered on its own muted line below the chip, or
-  /// `null` to omit that line entirely (never render it blank).
+  /// The self-declared title that REPLACES [roleLabel] in the single chip
+  /// (trimmed; null/blank falls back to [roleLabel]). Its [professionalTitleKey]
+  /// then sits on that chip.
   ///
   /// ADDITIVE: `null` is what the Phase 21.5 staff caller passes by omission,
   /// which is why that caller's render is byte-identical to its pre-promotion
@@ -114,7 +111,10 @@ class StaffIdentityCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final String? professionalTitle = this.professionalTitle;
+    // MAS-38 / SAL-66: a non-blank (trimmed) title REPLACES the role label in
+    // the single chip; blank/whitespace falls back to [roleLabel].
+    final String? trimmed = professionalTitle?.trim();
+    final String? title = (trimmed == null || trimmed.isEmpty) ? null : trimmed;
     return NeumorphicCard(
       color: const Color(0xFFEDE4D5),
       padding: const EdgeInsets.all(VelvetSpacing.md),
@@ -144,18 +144,13 @@ class StaffIdentityCard extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                 ),
                 const SizedBox(height: VelvetSpacing.xs + 2),
-                RoleChip(key: roleChipKey, label: roleLabel, icon: roleIcon),
-                if (professionalTitle != null) ...<Widget>[
-                  const SizedBox(height: VelvetSpacing.xs),
-                  Text(
-                    professionalTitle,
-                    key: professionalTitleKey,
-                    style: VelvetText.feedbackMutedXs,
-                    maxLines: 2,
-                    softWrap: true,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ],
+                RoleChip(
+                  key: title != null
+                      ? (professionalTitleKey ?? roleChipKey)
+                      : roleChipKey,
+                  label: title ?? roleLabel,
+                  icon: roleIcon,
+                ),
               ],
             ),
           ),

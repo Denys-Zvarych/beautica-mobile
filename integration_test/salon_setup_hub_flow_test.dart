@@ -419,7 +419,10 @@ Future<void> _expectTitleOnOwnerProfile(
   router.go(RouteNames.ownerOwnProfile);
   const Key key = Key('owner-own-profile-professional-title');
   await tester.pumpUntilFound(find.byKey(key));
-  expect(tester.widget<Text>(find.byKey(key)).data, title);
+  expect(
+    find.descendant(of: find.byKey(key), matching: find.text(title)),
+    findsOneWidget,
+  );
 }
 
 /// (674) «Особисті дані» holds [title] in its title field.
