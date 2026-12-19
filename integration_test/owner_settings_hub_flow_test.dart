@@ -197,8 +197,12 @@ void main() {
           reason: 'the new name shows without a restart',
         );
         expect(
-          _textOf(tester, 'owner-own-profile-professional-title'),
-          'Візажист-стиліст',
+          find.descendant(
+            of: find.byKey(const Key('owner-own-profile-professional-title')),
+            // i18n-finder-ok: user-typed fixture title, locale-invariant data
+            matching: find.text('Візажист-стиліст'),
+          ),
+          findsOneWidget,
           reason: 'the saved label shows on the master-mode profile',
         );
 

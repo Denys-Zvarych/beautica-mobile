@@ -459,10 +459,14 @@ void main() {
       expect(find.byKey(const Key('admin-own-profile-name')), findsOneWidget);
       expect(
         find.byKey(const Key('admin-own-profile-role-chip')),
-        findsOneWidget,
+        findsNothing,
       );
       expect(
-        find.byKey(const Key('admin-own-profile-professional-title')),
+        find.descendant(
+          of: find.byKey(const Key('admin-own-profile-professional-title')),
+          // i18n-finder-ok: user-typed fixture title, locale-invariant data
+          matching: find.text('Старший адміністратор'),
+        ),
         findsOneWidget,
       );
       expect(find.byKey(const Key('admin-own-profile-salon')), findsOneWidget);
@@ -474,13 +478,13 @@ void main() {
         find.byKey(const Key('admin-own-profile-contact-phone')),
         findsOneWidget,
       );
-      // The «Адмін» chip carries the SHORT role noun the approved preview
-      // draws, not the roster's «Адміністратор» — read from l10n so the
-      // assertion survives an EN build (no Cyrillic literal).
+      // MAS-38 / SAL-66: with a title set the single chip shows the TITLE, so
+      // neither role noun appears. Read from l10n so the assertion survives an
+      // EN build (no Cyrillic literal).
       final AppLocalizations l10n = AppLocalizations.of(
         tester.element(find.byType(AdminOwnProfileScreen)),
       );
-      expect(find.text(l10n.adminOwnProfileRoleLabel), findsOneWidget);
+      expect(find.text(l10n.adminOwnProfileRoleLabel), findsNothing);
       expect(find.text(l10n.salonStaffRoleAdmin), findsNothing);
       // Instagram is a public-marketing handle, not staff-internal data. The
       // fixture HAS one, so this deny arm is real rather than vacuous — the
@@ -488,6 +492,30 @@ void main() {
       expect(find.byIcon(Icons.alternate_email), findsNothing);
       // Embedded: nothing to pop.
       expect(find.byIcon(Icons.arrow_back_ios_new_rounded), findsNothing);
+    });
+
+    testWidgets('whitespace-only professionalTitle falls back to the role '
+        'label', (tester) async {
+      await tester.pumpApp(
+        const AdminOwnProfileScreen(embedded: true),
+        overrides: _overrides(_admin.copyWith(professionalTitle: '   ')),
+      );
+      await tester.pumpAndSettle();
+
+      final AppLocalizations l10n = AppLocalizations.of(
+        tester.element(find.byType(AdminOwnProfileScreen)),
+      );
+      expect(
+        find.byKey(const Key('admin-own-profile-professional-title')),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('admin-own-profile-role-chip')),
+          matching: find.text(l10n.adminOwnProfileRoleLabel),
+        ),
+        findsOneWidget,
+      );
     });
 
     testWidgets(
@@ -506,11 +534,16 @@ void main() {
           find.byKey(const Key('admin-own-profile-professional-title')),
           findsNothing,
         );
-        // …but the chip that the title supplements is still there. Without
-        // this the assertion above would also pass on a card that rendered
-        // nothing.
+        // …and the chip falls back to the role label. Without this the
+        // assertion above would also pass on a card that rendered nothing.
+        final AppLocalizations l10n = AppLocalizations.of(
+          tester.element(find.byType(AdminOwnProfileScreen)),
+        );
         expect(
-          find.byKey(const Key('admin-own-profile-role-chip')),
+          find.descendant(
+            of: find.byKey(const Key('admin-own-profile-role-chip')),
+            matching: find.text(l10n.adminOwnProfileRoleLabel),
+          ),
           findsOneWidget,
         );
 
