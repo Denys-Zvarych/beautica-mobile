@@ -16,9 +16,9 @@
 // system back goes to the salon home, «Пізніше» while not bookable, the bottom
 // CTA «Перейти до салону» in every state. No setup card on the salon home.
 //
-// Services (670, SAL-57) opens the owner's MAIN services list
-// (`/owner/master/services?from=setup`: no tab bar, intro on top, back returns
-// here); Photos, About (671) and Team (672) are the hub's own pages
+// Services (670, SAL-57) opens the SAME page as the master hub (the full
+// category picker, `ServiceSetupScreen` `?from=setup`, a save pops `true`);
+// Photos, About (671) and Team (672) are the hub's own pages
 // (`/owner/setup/photos|about|team`).
 
 import 'package:flutter/material.dart';
@@ -72,17 +72,15 @@ class _SalonSetupHubScreenState extends ConsumerState<SalonSetupHubScreen> {
   void _leaveToSalon() => context.go(RouteNames.salonHome);
 
   /// Opens [task]'s screen; on a successful save (`true` pop) refreshes the
-  /// readiness the hub derives from (D8). Services is the exception: its list
-  /// screen saves through the setup screen on top of it and pops with no result
-  /// (a back arrow), so ANY return refreshes it.
+  /// readiness the hub derives from (D8).
   Future<void> _open(SalonHubTask task) async {
-    // SAL-57 — Послуги opens the owner's OWN services LIST (`?from=setup`: no
-    // tab bar, hub intro; adding goes through its setup screen). 671/672 —
-    // Фото, Про салон and Команда are the hub's own pages.
+    // 670 — Послуги opens the owner's OWN service setup (`?from=setup`: the
+    // same full page as the master hub, a save pops `true`). 671/672 — Фото, Про салон and
+    // Команда are the hub's own pages.
     final Future<bool?> pushed = switch (task) {
       SalonHubTask.schedule => _pushSchedule(),
       SalonHubTask.services => context.pushOnce<bool>(
-        RouteNames.fromSetup(RouteNames.ownerMasterServices),
+        RouteNames.fromSetup(RouteNames.ownerMasterServiceSetup),
       ),
       SalonHubTask.photos => context.pushOnce<bool>(
         RouteNames.ownerSetupPhotos,
@@ -91,8 +89,7 @@ class _SalonSetupHubScreenState extends ConsumerState<SalonSetupHubScreen> {
       SalonHubTask.team => context.pushOnce<bool>(RouteNames.ownerSetupTeam),
     };
     final bool? saved = await pushed;
-    if (!mounted) return;
-    if (saved != true && task != SalonHubTask.services) return;
+    if (!mounted || saved != true) return;
     // Фото / Про салон change only what the hub already WATCHES (the salon
     // management profile — a logo / cover upload patches it in place, a save
     // writes the merged salon — and the own master row for the avatar), so the

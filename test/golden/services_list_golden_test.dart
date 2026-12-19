@@ -42,7 +42,6 @@ import 'package:beautica_mobile/features/services/data/service_repository.dart';
 import 'package:beautica_mobile/features/services/domain/master_service.dart';
 import 'package:beautica_mobile/features/services/domain/service_category_option.dart';
 import 'package:beautica_mobile/features/services/presentation/services_list_screen.dart';
-import 'package:beautica_mobile/shared/widgets/setup_hub/setup_task_intro.dart';
 
 import '../helpers/fakes/fake_service_repository.dart';
 import 'helpers/golden_pump.dart';
@@ -230,42 +229,6 @@ void main() {
   );
 
   _labelledBackGoldens();
-  _introGoldens();
-}
-
-// SAL-57 — the salon setup hub's services list: `intro` as the first scroll
-// child (above the sections / above the empty state), no tab bar, plain back.
-// Additive: the null-intro cells above are untouched and must stay green.
-void _introGoldens() {
-  const intro = SetupTaskIntro(
-    title: 'Що ви робите самі?',
-    lead: 'Почніть з 1–3 послуг, які робите ви.',
-  );
-  goldenTest(
-    'services_list INTRO DATA 414dp text-1x',
-    fileName: 'services_list_intro_414_1x',
-    constraints: BoxConstraints.tight(const Size(414, kGoldenHeight)),
-    textScaleFactor: 1.0,
-    pumpWidget: goldenPumpWidget(overrides: _overrides(), width: 414),
-    builder: () => const ServicesListScreen(
-      initialExpandCategory: 'HAIRCUT',
-      showBottomNav: false,
-      showBack: true,
-      intro: intro,
-    ),
-  );
-  goldenTest(
-    'services_list INTRO EMPTY 414dp text-1x',
-    fileName: 'services_list_intro_empty_414_1x',
-    constraints: BoxConstraints.tight(const Size(414, kGoldenHeight)),
-    textScaleFactor: 1.0,
-    pumpWidget: goldenPumpWidget(overrides: _emptyOverrides(), width: 414),
-    builder: () => const ServicesListScreen(
-      showBottomNav: false,
-      showBack: true,
-      intro: intro,
-    ),
-  );
 }
 
 // Phase 380 (24.1c) — the owner master-mode «‹ Салон» labelled back pill in
