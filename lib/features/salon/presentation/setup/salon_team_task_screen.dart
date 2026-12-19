@@ -53,9 +53,6 @@ import '../widgets/salon_invite_row.dart';
 import '../widgets/salon_role_toggle.dart';
 import 'salon_setup_hub_provider.dart' show joinedStaffCount;
 
-/// Height of the sent-invites strip (a horizontal list of [SalonInviteRow]s).
-const double _kStripHeight = 124;
-
 /// Row geometry of the rows area (preview `_rowH` / `_rowGap`).
 const double _kRowH = VelvetSizes.field;
 const double _kRowGap = VelvetSpacing.sm;
@@ -488,7 +485,7 @@ class _JoinedLine extends ConsumerWidget {
   }
 }
 
-/// «Очікують підтвердження»: the salon's live invites as a horizontal strip of
+/// «Очікують підтвердження»: the salon's live invites as a vertical column of
 /// production [SalonInviteRow]s, or the empty card.
 class _SentInvites extends ConsumerWidget {
   const _SentInvites({required this.salonId});
@@ -531,8 +528,8 @@ class _SentInvites extends ConsumerWidget {
         ],
       );
     } else {
-      content = const SizedBox(
-        height: _kStripHeight,
+      content = const Padding(
+        padding: EdgeInsets.symmetric(vertical: VelvetSpacing.lg),
         child: Center(
           key: Key('team-invites-loading'),
           child: CircularProgressIndicator(color: BrandColors.accent),
@@ -578,31 +575,27 @@ class _Strip extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final List<SalonInvite> pending = state.pending;
-    return SizedBox(
-      height: _kStripHeight,
-      child: ListView.separated(
-        key: const Key('invite-strip'),
-        scrollDirection: Axis.horizontal,
-        physics: const BouncingScrollPhysics(),
-        clipBehavior: Clip.none,
-        itemCount: pending.length,
-        separatorBuilder: (_, _) => const SizedBox(width: VelvetSpacing.sm + 2),
-        itemBuilder: (BuildContext context, int i) {
-          final SalonInvite invite = pending[i];
-          return SizedBox(
-            width: pending.length == 1 ? 312 : 290,
+    // A plain vertical Column inside the page's own scroll (no nested
+    // scrollable), the same [SalonInviteRow] at the same spacing the invite
+    // form's pending block uses (`invite_staff_screen.dart`).
+    return Column(
+      key: const Key('invite-strip'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        for (int i = 0; i < pending.length; i++)
+          Padding(
+            padding: EdgeInsets.only(top: i == 0 ? 0 : VelvetSpacing.sm + 2),
             child: SalonInviteRow(
-              key: salonInviteRowKey(invite.inviteId),
-              invite: invite,
-              cancelling: state.cancelling.contains(invite.inviteId),
-              failed: state.failed.contains(invite.inviteId),
+              key: salonInviteRowKey(pending[i].inviteId),
+              invite: pending[i],
+              cancelling: state.cancelling.contains(pending[i].inviteId),
+              failed: state.failed.contains(pending[i].inviteId),
               onCancel: () => ref
                   .read(salonInvitesProvider(salonId).notifier)
-                  .cancelInvite(invite.inviteId),
+                  .cancelInvite(pending[i].inviteId),
             ),
-          );
-        },
-      ),
+          ),
+      ],
     );
   }
 }

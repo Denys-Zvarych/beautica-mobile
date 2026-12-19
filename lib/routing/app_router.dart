@@ -4678,7 +4678,8 @@ class _SalonManageServiceSetupRoute extends ConsumerWidget {
   final String memberId;
 
   /// Phase 670 (D1) — the salon setup hub opened the owner's own service
-  /// setup (`?from=setup`): compact layout, the hub's headline + lead, a save
+  /// setup (`?from=setup`): the hub's headline + lead (same full layout as the
+  /// master's page), a save
   /// pops `true`. `false` (every other mount) renders exactly as before.
   final bool fromSetup;
 
@@ -4728,7 +4729,6 @@ class _SalonManageServiceSetupRoute extends ConsumerWidget {
       exitRoute:
           exitRoute ?? RouteNames.salonManageStaffServices(salonId, memberId),
       fromSetup: fromSetup,
-      compact: fromSetup,
       intro: fromSetup
           ? SetupTaskIntro(
               title: l10n.salonSetupServicesIntroTitle,

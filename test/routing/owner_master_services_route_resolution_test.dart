@@ -423,7 +423,9 @@ void main() {
   });
 
   testWidgets('/owner/master/services/setup?from=setup (the salon hub) opens '
-      'the COMPACT screen with the hub intro and pops `true`', (tester) async {
+      'the SAME full page as the master, with the hub intro and pops `true`', (
+    tester,
+  ) async {
     final GoRouter router = await pumpOwnerRouter(tester);
 
     router.go(RouteNames.fromSetup(RouteNames.ownerMasterServiceSetup));
@@ -432,13 +434,18 @@ void main() {
     final ServiceSetupScreen screen = tester.widget<ServiceSetupScreen>(
       find.byType(ServiceSetupScreen),
     );
-    expect(screen.compact, isTrue);
+    expect(screen.compact, isFalse);
     expect(screen.fromSetup, isTrue);
     expect(screen.intro, isA<SetupTaskIntro>());
-    // The categories loaded (the strip is the data branch) and still no prompt.
-    await pumpUntilFound(tester, find.byKey(const Key('setup-category-strip')));
-    // R3: the compact layout has no «Запропонувати категорію» prompt.
-    expect(find.byKey(const Key('btn-setup-request-category')), findsNothing);
+    // The categories loaded: the full page's «Запропонувати категорію» prompt
+    // exists ONLY in the non-compact layout, so waiting on it proves the data
+    // branch rendered the full page (not merely that the strip is absent).
+    await pumpUntilFound(
+      tester,
+      find.byKey(const Key('btn-setup-request-category')),
+    );
+    expect(find.byKey(const Key('setup-category-strip')), findsNothing);
+    expect(find.byKey(const Key('setup-compact-rows')), findsNothing);
     expect(
       screen.exitRoute,
       RouteNames.ownerMasterServices,

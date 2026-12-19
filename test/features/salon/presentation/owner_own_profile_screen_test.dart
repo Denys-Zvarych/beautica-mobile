@@ -1321,6 +1321,28 @@ void main() {
       });
     }
 
+    testWidgets('the rail is full-bleed (left edge on the screen edge) while '
+        'the other sections keep the page gutter', (tester) async {
+      await pumpOwner(
+        tester,
+        media: FakeMediaUploadRepository(),
+        salons: salonsFake(),
+      );
+
+      final Rect rail = tester.getRect(find.byType(PortfolioRail));
+      final Rect stats = tester.getRect(
+        find.byKey(const Key('owner-own-profile-stats')),
+      );
+      final Rect bio = tester.getRect(
+        find.byKey(const Key('owner-own-profile-bio')),
+      );
+      // The old code inset the rail twice (scaffold padding + its own).
+      expect(rail.left, 0, reason: 'the rail spans the whole screen width');
+      expect(rail.right, 800);
+      expect(stats.left, VelvetSpacing.lg, reason: 'stats keep the gutter');
+      expect(bio.left, VelvetSpacing.lg, reason: 'bio keeps the gutter');
+    });
+
     testWidgets('no master row: no rail and ZERO portfolio requests', (
       tester,
     ) async {
