@@ -568,6 +568,36 @@ void main() {
     }
   });
 
+  for (final int n in <int>[0, 1]) {
+    testWidgets('/owner/master/services with $n service(s): the back button is '
+        'the shared 48x48 pillow at x = 24 from the Scaffold edge', (
+      tester,
+    ) async {
+      ownRows = <Map<String, Object?>>[
+        if (n == 1) _ownRow('svc-own', 'def-own'),
+      ];
+      final GoRouter router = await pumpOwnerRouter(tester);
+
+      router.go(RouteNames.ownerMasterServices);
+      await pumpUntilFound(tester, find.byType(ServicesListScreen));
+      await pumpUntilFound(tester, find.byKey(ServicesListScreen.backKey));
+
+      final Finder back = find.byKey(ServicesListScreen.backKey);
+      final double scaffoldLeft = tester
+          .getTopLeft(
+            find
+                .descendant(
+                  of: find.byType(ServicesListScreen),
+                  matching: find.byType(Scaffold),
+                )
+                .first,
+          )
+          .dx;
+      expect(tester.getTopLeft(back).dx - scaffoldLeft, VelvetSpacing.lg);
+      expect(tester.getSize(back), const Size(48, 48));
+    });
+  }
+
   testWidgets('pushing setup from the list stacks on the SHELL navigator: the '
       'list stays mounted underneath and pop returns to it', (tester) async {
     final GoRouter router = await pumpOwnerRouter(tester);

@@ -233,6 +233,20 @@ void main() {
     await tester.pumpAndSettle(const Duration(seconds: 1));
 
     expect(find.byType(ServicesListScreen), findsOneWidget);
+    // Regression (back inset): the PUSHED independent-master /services shows
+    // the shared back at 24 dp from the Scaffold edge, not the stock arrow.
+    final double edge = tester
+        .getTopLeft(
+          find.descendant(
+            of: find.byType(ServicesListScreen),
+            matching: find.byType(Scaffold),
+          ),
+        )
+        .dx;
+    expect(
+      tester.getTopLeft(find.byKey(ServicesListScreen.backKey)).dx - edge,
+      closeTo(24, 0.5),
+    );
     AppHarness.expectLocation(
       router,
       '${RouteNames.services}?expandCategory=FACE',

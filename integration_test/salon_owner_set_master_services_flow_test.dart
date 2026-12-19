@@ -172,6 +172,19 @@ void main() {
     }
   }
 
+  /// Waits until the in-flight bulk save has RESOLVED (the setup screen leaves
+  /// on success). A test that ends right after observing the POST tears the
+  /// scope down while `ServiceSetup.submit` still awaits the response, which
+  /// throws `UnmountedRefException` after the test completed — a teardown race
+  /// that depends on pure timing.
+  Future<void> awaitSaveResolved(WidgetTester tester) =>
+      AppHarness.pumpUntilCondition(
+        tester,
+        () => find.byKey(const Key('btn-setup-save')).evaluate().isEmpty,
+        description: 'the bulk save to resolve and the setup screen to leave',
+        timeout: const Duration(seconds: 20),
+      );
+
   /// Drags the salon profile's one `CustomScrollView` until [target] is BUILT
   /// and visible, in bounded steps and WITHOUT a settle.
   ///
@@ -735,6 +748,7 @@ void main() {
         0,
         reason: 'the salon-scoped read must never fire for this persona',
       );
+      await awaitSaveResolved(tester);
     },
     timeout: const Timeout(Duration(seconds: 60)),
   );
@@ -1555,6 +1569,7 @@ void main() {
         );
         expect(item['durationMinutes'], 90);
         expect(item['price'], 650);
+        await awaitSaveResolved(tester);
       });
     },
     timeout: const Timeout(Duration(seconds: 90)),
@@ -1835,6 +1850,7 @@ void main() {
         // D4: typed by the master (no seed).
         expect(second['durationMinutes'], 60);
         expect(second['name'], 'Гель авторський');
+        await awaitSaveResolved(tester);
       });
     },
     timeout: const Timeout(Duration(seconds: 90)),
