@@ -133,7 +133,7 @@ void main() {
         ),
         stub(RouteNames.salonHome),
         stub('/salons/:salonId/manage/staff/:memberId/weekly'),
-        stub(RouteNames.ownerMasterServiceSetup),
+        stub(RouteNames.ownerMasterServices),
         stub(RouteNames.ownerSetupPhotos),
         stub(RouteNames.ownerSetupAbout),
         stub(RouteNames.ownerSetupTeam),
@@ -501,29 +501,37 @@ void main() {
       expect(find.text(l10nOf(tester).setupHubRingCount(0, 5)), findsOneWidget);
     });
 
-    testWidgets('«Ваші послуги» opens the owner own service setup with '
-        '?from=setup; a plain back rebuilds nothing', (tester) async {
-      _CountingHints.builds = 0;
-      await pump(
-        tester,
-        extraOverrides: <Object>[
-          bookingLinkSetupHintsProvider.overrideWith2((_) => _CountingHints()),
-        ],
-      );
-      final int fetches = world.catalogFetches;
+    testWidgets('«Ваші послуги» opens the owner own services LIST with '
+        '?from=setup (SAL-57), not the bulk setup', (tester) async {
+      await pump(tester);
       await tester.tap(find.byKey(const Key('hub-task-services')));
       await tester.pumpAndSettle();
       expect(
         visited.single,
-        RouteNames.fromSetup(RouteNames.ownerMasterServiceSetup),
+        RouteNames.fromSetup(RouteNames.ownerMasterServices),
       );
+    });
 
-      final int before = _CountingHints.builds;
-      expect(before, greaterThan(0));
+    testWidgets('«Ваші послуги»: back WITHOUT a result still refreshes — the '
+        'list saves through the setup screen above it and pops no `true`', (
+      tester,
+    ) async {
+      _CountingHints.builds = 0;
+      final GoRouter router = await pump(tester);
+      final AppLocalizations l10n = l10nOf(tester);
+      final int fetches = world.catalogFetches;
+      await tester.tap(find.byKey(const Key('hub-task-services')));
+      await tester.pumpAndSettle();
+
+      world.hasServices = true;
       await tester.tap(find.byKey(const Key('stub-back')));
       await tester.pumpAndSettle();
-      expect(_CountingHints.builds, before);
-      expect(world.catalogFetches, fetches);
+      expect(router.state.uri.path, RouteNames.ownerSetup);
+      expect(world.catalogFetches, fetches + 1);
+      expect(
+        find.text(l10n.setupHubSummaryServicesPrice(1, '500 ₴')),
+        findsOneWidget,
+      );
     });
 
     testWidgets('a `true` pop from «Ваші послуги»: the hub keeps its previous '

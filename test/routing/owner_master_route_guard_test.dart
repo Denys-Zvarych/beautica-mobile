@@ -47,6 +47,9 @@ final List<String> _gatedLocations = <String>[
   // Phase 388 (24.5a) — the deep-link form: the gate keys on the PATH, so a
   // query string must not slip a non-owner past it.
   RouteNames.ownerMasterServicesExpanded('NAILS'),
+  // SAL-57 — the setup-hub entry: `?from=setup` is a hint, never a key past
+  // the gate; every non-owner role (CLIENT included) bounces off it.
+  '${RouteNames.ownerMasterServices}?from=setup',
   RouteNames.ownerMasterServiceSetup,
   RouteNames.ownerMasterServiceEdit('svc-1'),
   // Phase 381 (24.1d) — the «Графік» tab.

@@ -3321,6 +3321,11 @@ GoRouter appRouter(Ref ref) {
           GoRoute(
             path: RouteNames.ownerMasterServices,
             builder: (context, state) {
+              // SAL-57 — `?from=setup`: the salon setup hub's «Ваші послуги»
+              // IS this list (the owner's main services screen): no tab bar,
+              // the hub's headline + lead on top, back returns to the hub.
+              final bool fromSetup = RouteNames.isFromSetup(state.uri);
+              final AppLocalizations l10n = AppLocalizations.of(context);
               return _SalonMasterOwnServicesRoute(
                 role: UserRole.salonOwner,
                 writableIfCanManage: true,
@@ -3330,8 +3335,17 @@ GoRouter appRouter(Ref ref) {
                 // `_handleBack` pops if it can, else goes to this fallback —
                 // the same pop-or-profile as [_ownerMasterTabBack].
                 showBack: true,
-                backFallbackRoute: RouteNames.ownerMasterProfile,
-                bottomNavBar: _kOwnerMasterNavBars[0],
+                backFallbackRoute: fromSetup
+                    ? RouteNames.ownerSetup
+                    : RouteNames.ownerMasterProfile,
+                showBottomNav: !fromSetup,
+                bottomNavBar: fromSetup ? null : _kOwnerMasterNavBars[0],
+                intro: fromSetup
+                    ? SetupTaskIntro(
+                        title: l10n.salonSetupServicesIntroTitle,
+                        lead: l10n.salonSetupServicesIntroLead,
+                      )
+                    : null,
                 // Phase 388 (24.5a) — same `?expandCategory=` contract as
                 // `/services`, through the ONE shared parser.
                 initialExpandCategory: _expandCategoryParam(state),
@@ -3637,10 +3651,6 @@ GoRouter appRouter(Ref ref) {
                   ) => _SalonManageServiceSetupRoute(
                     salonId: salonId,
                     exitRoute: RouteNames.ownerMasterServices,
-                    // Phase 670 (D1) — `?from=setup`: the salon setup hub
-                    // opened this screen; compact layout + intro, success
-                    // pops `true`. Absent → byte-identical to before.
-                    fromSetup: RouteNames.isFromSetup(state.uri),
                   ),
             ),
           ),
@@ -4375,7 +4385,16 @@ class _SalonMasterOwnServicesRoute extends StatelessWidget {
     this.backFallbackRoute,
     this.bottomNavBar,
     this.initialExpandCategory,
+    this.showBottomNav = true,
+    this.intro,
   });
+
+  /// SAL-57 — `false` drops the tab bar (the salon setup hub's services list).
+  /// Forwarded verbatim to [ServicesListScreen.showBottomNav].
+  final bool showBottomNav;
+
+  /// Forwarded verbatim to [ServicesListScreen.intro]; `null` = none.
+  final Widget? intro;
 
   /// The ONE role admitted — see [_OwnMasterRowGate.role].
   final UserRole role;
@@ -4406,6 +4425,8 @@ class _SalonMasterOwnServicesRoute extends StatelessWidget {
       !showBack &&
       backFallbackRoute == null &&
       bottomNavBar == null &&
+      showBottomNav &&
+      intro == null &&
       initialExpandCategory == null;
 
   @override
@@ -4449,6 +4470,8 @@ class _SalonMasterOwnServicesRoute extends StatelessWidget {
           // Ignored when non-null: the owner mount's canonical
           // `_kOwnerMasterNavBars[0]` replaces the whole bar.
           bottomNavBar: bottomNavBar,
+          showBottomNav: showBottomNav,
+          intro: intro,
           initialExpandCategory: initialExpandCategory,
           // 2026-09-13 audit (M6) — the nav bar's «Графік»/«Профіль» tiles
           // are pointed at this role's OWN `/staff/*` roots. Left at their
@@ -4671,17 +4694,10 @@ class _SalonManageServiceSetupRoute extends ConsumerWidget {
     required this.salonId,
     this.memberId = '',
     this.exitRoute,
-    this.fromSetup = false,
   });
 
   final String salonId;
   final String memberId;
-
-  /// Phase 670 (D1) — the salon setup hub opened the owner's own service
-  /// setup (`?from=setup`): the hub's headline + lead (same full layout as the
-  /// master's page), a save
-  /// pops `true`. `false` (every other mount) renders exactly as before.
-  final bool fromSetup;
 
   /// Phase 380 (24.1c) — additive no-stack fallback override. `null` (the
   /// salon-manage mount) keeps `salonManageStaffServices(salonId, memberId)`;
@@ -4722,19 +4738,11 @@ class _SalonManageServiceSetupRoute extends ConsumerWidget {
         ),
       );
     }
-    final AppLocalizations l10n = AppLocalizations.of(context);
     return ServiceSetupScreen(
       // D3 — the no-stack fallback. Without it a cold start on this
       // path would `go` to the OPERATOR's own `/services`.
       exitRoute:
           exitRoute ?? RouteNames.salonManageStaffServices(salonId, memberId),
-      fromSetup: fromSetup,
-      intro: fromSetup
-          ? SetupTaskIntro(
-              title: l10n.salonSetupServicesIntroTitle,
-              lead: l10n.salonSetupServicesIntroLead,
-            )
-          : null,
     );
   }
 }

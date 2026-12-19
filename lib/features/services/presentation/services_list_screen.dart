@@ -91,6 +91,7 @@ class ServicesListScreen extends ConsumerStatefulWidget {
     this.backLabel,
     this.backSemanticLabel,
     this.bottomNavBar,
+    this.intro,
   });
 
   /// Optional upper-cased wire slug. When set, the matching category section
@@ -236,6 +237,12 @@ class ServicesListScreen extends ConsumerStatefulWidget {
   /// owner tab reads its routes from ONE table. Ignored when [showBottomNav]
   /// is `false`. `null` (every pre-existing caller) keeps today's bar.
   final Widget? bottomNavBar;
+
+  /// Optional headline + lead block (the salon setup hub's `SetupTaskIntro`),
+  /// rendered as the FIRST scroll child above the category sections and above
+  /// the empty state. `null` (every pre-existing caller) leaves the widget
+  /// tree exactly as before.
+  final Widget? intro;
 
   /// Resolved setup destination — the parameter, or today's literal.
   String get resolvedSetupRoute => setupRoute ?? RouteNames.serviceSetup;
@@ -446,7 +453,7 @@ class _ServicesListScreenState extends ConsumerState<ServicesListScreen> {
               // the only "add services" surface. It POPs back here on save /
               // close, which is what lets [_openAndRefresh]'s awaited push
               // resolve and re-fire the category invalidation.
-              return ServicesEmptyState(
+              final Widget empty = ServicesEmptyState(
                 title: l10n.servicesEmpty,
                 // The read-only viewer (SALON_MASTER at `/staff/services`,
                 // Phase 321 D12) cannot add services themselves — the
@@ -465,8 +472,21 @@ class _ServicesListScreenState extends ConsumerState<ServicesListScreen> {
                     ? () => _openAndRefresh(widget.resolvedSetupRoute)
                     : null,
               );
+              final Widget? intro = widget.intro;
+              if (intro == null) return empty;
+              // Scrollable (not Column + Expanded) so a short viewport or a
+              // large text scale cannot overflow, and pull-to-refresh still
+              // works via AlwaysScrollableScrollPhysics.
+              return CustomScrollView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                slivers: <Widget>[
+                  SliverToBoxAdapter(child: intro),
+                  SliverFillRemaining(hasScrollBody: false, child: empty),
+                ],
+              );
             }
             return _LoadedBody(
+              intro: widget.intro,
               onOpen: _openAndRefresh,
               editRouteBuilder: widget.resolvedEditRouteBuilder,
               services: list,
@@ -648,7 +668,11 @@ class _LoadedBody extends ConsumerStatefulWidget {
     required this.services,
     this.initialExpandCategory,
     this.writable = true,
+    this.intro,
   });
+
+  /// See [ServicesListScreen.intro].
+  final Widget? intro;
 
   /// Pushes a route and invalidates [approvedCategoriesProvider] on return.
   /// Provided by [_ServicesListScreenState._openAndRefresh].
@@ -887,103 +911,132 @@ class _LoadedBodyState extends ConsumerState<_LoadedBody> {
     final List<_ListItem> items = _cachedItems!;
     final Map<String, String> nameHints = _resolveNameHints();
 
+    // [ServicesListScreen.intro] brings its own horizontal inset, so with an
+    // intro it is a full-bleed leading sliver and the list keeps the same
+    // padding as without one. Without an intro nothing differs from before.
+    final Widget? intro = widget.intro;
+    const AlwaysScrollableScrollPhysics physics = AlwaysScrollableScrollPhysics(
+      parent: BouncingScrollPhysics(),
+    );
+    const EdgeInsets listPadding = EdgeInsets.fromLTRB(
+      VelvetSpacing.lg,
+      VelvetSpacing.md,
+      VelvetSpacing.lg,
+      // Bottom padding so the last card clears the floating FAB.
+      VelvetSpacing.xxl + VelvetSpacing.xl,
+    );
+    if (intro != null) {
+      return CustomScrollView(
+        key: const Key('services-list-scroll'),
+        physics: physics,
+        slivers: <Widget>[
+          SliverToBoxAdapter(child: intro),
+          SliverPadding(
+            // The intro owns the space above the list, so no extra top gap.
+            padding: listPadding.copyWith(top: 0),
+            sliver: SliverList.builder(
+              itemCount: items.length,
+              itemBuilder: (BuildContext context, int index) =>
+                  _buildItem(context, items[index], nameHints),
+            ),
+          ),
+        ],
+      );
+    }
     return ListView.builder(
       // Phase 076 — scroll target for `integration_test/perf/scroll_jank_test.dart`.
       key: const Key('services-list-scroll'),
-      physics: const AlwaysScrollableScrollPhysics(
-        parent: BouncingScrollPhysics(),
-      ),
-      padding: const EdgeInsets.fromLTRB(
-        VelvetSpacing.lg,
-        VelvetSpacing.md,
-        VelvetSpacing.lg,
-        // Bottom padding so the last card clears the floating FAB.
-        VelvetSpacing.xxl + VelvetSpacing.xl,
-      ),
+      physics: physics,
+      padding: listPadding,
       itemCount: items.length,
-      itemBuilder: (BuildContext context, int index) {
-        final _ListItem item = items[index];
-        switch (item) {
-          case _HeaderItem(:final label):
-            return Padding(
-              padding: const EdgeInsets.only(bottom: VelvetSpacing.sm),
-              // Keyed so tests can locate/assert the active-count heading
-              // without matching on the localized plural copy itself.
-              child: Text(
-                label,
-                key: const Key('services_count_header'),
-                style: VelvetText.label(),
-              ),
-            );
-          case _SectionItem(:final group, :final expanded, :final hasBody):
-            final String sectionSlug = group.key.isEmpty ? '_none' : group.key;
-            return Padding(
-              // A section with a body keeps its bottom gap on its last card
-              // item (see [_CardItem.last]) so the total spacing is unchanged.
-              padding: EdgeInsets.only(bottom: hasBody ? 0 : VelvetSpacing.md),
-              child: CategorySection(
-                // Stable key per bucket; also used by widget tests and
-                // profile card navigation.
-                key: Key('category_section_$sectionSlug'),
-                title: group.label,
-                count: group.cards.length,
-                slug: group.key.isEmpty ? null : group.key,
-                // CONTROLLED (phase 076): the header only. The open body is
-                // emitted by [_flatten] as one lazy [_CardItem] per service, so
-                // `ListView.builder` virtualizes the cards instead of a
-                // non-lazy Column mounting all N at once.
-                expanded: expanded,
-                onExpandedChanged: (bool v) => _setExpanded(group, v),
-                children: const <Widget>[],
-              ),
-            );
-          case _CardItem(:final entry, :final last, :final closing):
-            final String id = entry.service.id;
-            // N2: a pure read — the id is recorded by the card itself
-            // (`onEntranceStarted`) once it has really mounted in view, never
-            // here (a build-only / cache-extent pass must not count).
-            final bool animate = !_appeared.contains(id);
-            return SizeReveal(
-              key: Key('service_card_reveal_$id'),
-              revealOnMount: _revealIds.contains(id),
-              collapsing: closing,
-              child: Padding(
-                padding: EdgeInsets.only(
-                  top: VelvetSpacing.md,
-                  bottom: last ? VelvetSpacing.md : 0,
-                ),
-                child: ServiceCard(
-                  key: Key('service_card_$id'),
-                  service: entry.service,
-                  // Opt out of the leading photo well: service photo upload is
-                  // deferred to Phase 9.x, so every card here would render the
-                  // identical spa placeholder. When Phase 9.x lands, drop this.
-                  showPhoto: false,
-                  // ALIGNMENT RULE: a service name starts at exactly the same x
-                  // as its category section's TITLE. Derived from the header's
-                  // own constituents minus the card's leading inset, never a
-                  // literal.
-                  leadingIndent:
-                      CategorySection.headerTitleInset -
-                      ServiceCard.contentInset,
-                  onEdit: widget.writable
-                      ? () => widget.onOpen(widget.editRouteBuilder(id))
-                      : null,
-                  // P-M3: cap the stagger index at 5 (max 450 ms delay).
-                  appearDelay: Duration(
-                    milliseconds: 90 * entry.staggerIndex.clamp(0, 5),
-                  ),
-                  // Already played once (scrolled out and back): mount settled.
-                  animateEntrance: animate,
-                  onEntranceStarted: animate ? () => _appeared.add(id) : null,
-                  // Phase 469 — null for a uniquely-named service.
-                  nameHint: nameHints[id],
-                ),
-              ),
-            );
-        }
-      },
+      itemBuilder: (BuildContext context, int index) =>
+          _buildItem(context, items[index], nameHints),
     );
+  }
+
+  Widget _buildItem(
+    BuildContext context,
+    _ListItem item,
+    Map<String, String> nameHints,
+  ) {
+    switch (item) {
+      case _HeaderItem(:final label):
+        return Padding(
+          padding: const EdgeInsets.only(bottom: VelvetSpacing.sm),
+          // Keyed so tests can locate/assert the active-count heading
+          // without matching on the localized plural copy itself.
+          child: Text(
+            label,
+            key: const Key('services_count_header'),
+            style: VelvetText.label(),
+          ),
+        );
+      case _SectionItem(:final group, :final expanded, :final hasBody):
+        final String sectionSlug = group.key.isEmpty ? '_none' : group.key;
+        return Padding(
+          // A section with a body keeps its bottom gap on its last card
+          // item (see [_CardItem.last]) so the total spacing is unchanged.
+          padding: EdgeInsets.only(bottom: hasBody ? 0 : VelvetSpacing.md),
+          child: CategorySection(
+            // Stable key per bucket; also used by widget tests and
+            // profile card navigation.
+            key: Key('category_section_$sectionSlug'),
+            title: group.label,
+            count: group.cards.length,
+            slug: group.key.isEmpty ? null : group.key,
+            // CONTROLLED (phase 076): the header only. The open body is
+            // emitted by [_flatten] as one lazy [_CardItem] per service, so
+            // `ListView.builder` virtualizes the cards instead of a
+            // non-lazy Column mounting all N at once.
+            expanded: expanded,
+            onExpandedChanged: (bool v) => _setExpanded(group, v),
+            children: const <Widget>[],
+          ),
+        );
+      case _CardItem(:final entry, :final last, :final closing):
+        final String id = entry.service.id;
+        // N2: a pure read — the id is recorded by the card itself
+        // (`onEntranceStarted`) once it has really mounted in view, never
+        // here (a build-only / cache-extent pass must not count).
+        final bool animate = !_appeared.contains(id);
+        return SizeReveal(
+          key: Key('service_card_reveal_$id'),
+          revealOnMount: _revealIds.contains(id),
+          collapsing: closing,
+          child: Padding(
+            padding: EdgeInsets.only(
+              top: VelvetSpacing.md,
+              bottom: last ? VelvetSpacing.md : 0,
+            ),
+            child: ServiceCard(
+              key: Key('service_card_$id'),
+              service: entry.service,
+              // Opt out of the leading photo well: service photo upload is
+              // deferred to Phase 9.x, so every card here would render the
+              // identical spa placeholder. When Phase 9.x lands, drop this.
+              showPhoto: false,
+              // ALIGNMENT RULE: a service name starts at exactly the same x
+              // as its category section's TITLE. Derived from the header's
+              // own constituents minus the card's leading inset, never a
+              // literal.
+              leadingIndent:
+                  CategorySection.headerTitleInset - ServiceCard.contentInset,
+              onEdit: widget.writable
+                  ? () => widget.onOpen(widget.editRouteBuilder(id))
+                  : null,
+              // P-M3: cap the stagger index at 5 (max 450 ms delay).
+              appearDelay: Duration(
+                milliseconds: 90 * entry.staggerIndex.clamp(0, 5),
+              ),
+              // Already played once (scrolled out and back): mount settled.
+              animateEntrance: animate,
+              onEntranceStarted: animate ? () => _appeared.add(id) : null,
+              // Phase 469 — null for a uniquely-named service.
+              nameHint: nameHints[id],
+            ),
+          ),
+        );
+    }
   }
 
   /// Flattens the active-count header + ordered [groups] into a single typed

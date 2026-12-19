@@ -422,10 +422,54 @@ void main() {
     );
   });
 
-  testWidgets('/owner/master/services/setup?from=setup (the salon hub) opens '
-      'the SAME full page as the master, with the hub intro and pops `true`', (
+  testWidgets('/owner/master/services?from=setup (the salon hub) opens the '
+      'LIST leaf: no tab bar, the hub intro, back returns to the hub', (
     tester,
   ) async {
+    final GoRouter router = await pumpOwnerRouter(tester);
+
+    router.go(RouteNames.fromSetup(RouteNames.ownerMasterServices));
+    await pumpUntilFound(tester, find.byType(ServicesListScreen));
+    await tester.pumpAndSettle();
+
+    final ServicesListScreen screen = tester.widget<ServicesListScreen>(
+      find.byType(ServicesListScreen),
+    );
+    expect(screen.showBottomNav, isFalse);
+    expect(screen.bottomNavBar, isNull);
+    expect(screen.showBack, isTrue);
+    expect(screen.backFallbackRoute, RouteNames.ownerSetup);
+    expect(screen.intro, isA<SetupTaskIntro>());
+    expect(find.byType(VelvetBottomNavBar), findsNothing);
+    expect(find.byKey(const Key('setup-task-intro')), findsOneWidget);
+    expect(find.byType(ServiceSetupScreen), findsNothing);
+
+    // No stack under it (a cold link): back goes to the hub, not the profile.
+    await tester.tap(find.byKey(ServicesListScreen.backKey));
+    await tester.pump();
+    expect(router.state.matchedLocation, RouteNames.ownerSetup);
+  });
+
+  testWidgets('WITHOUT from=setup the owner list is exactly today: tab bar, '
+      'no intro, profile back fallback', (tester) async {
+    final GoRouter router = await pumpOwnerRouter(tester);
+
+    router.go(RouteNames.ownerMasterServices);
+    await pumpUntilFound(tester, find.byType(ServicesListScreen));
+    await tester.pumpAndSettle();
+
+    final ServicesListScreen screen = tester.widget<ServicesListScreen>(
+      find.byType(ServicesListScreen),
+    );
+    expect(screen.showBottomNav, isTrue);
+    expect(screen.intro, isNull);
+    expect(screen.backFallbackRoute, RouteNames.ownerMasterProfile);
+    expect(find.byType(VelvetBottomNavBar), findsOneWidget);
+    expect(find.byKey(const Key('setup-task-intro')), findsNothing);
+  });
+
+  testWidgets('/owner/master/services/setup with a stray ?from=setup is the '
+      'plain full setup page: no intro, no setup pop', (tester) async {
     final GoRouter router = await pumpOwnerRouter(tester);
 
     router.go(RouteNames.fromSetup(RouteNames.ownerMasterServiceSetup));
@@ -434,27 +478,13 @@ void main() {
     final ServiceSetupScreen screen = tester.widget<ServiceSetupScreen>(
       find.byType(ServiceSetupScreen),
     );
-    expect(screen.compact, isFalse);
-    expect(screen.fromSetup, isTrue);
-    expect(screen.intro, isA<SetupTaskIntro>());
-    // The categories loaded: the full page's «Запропонувати категорію» prompt
-    // exists ONLY in the non-compact layout, so waiting on it proves the data
-    // branch rendered the full page (not merely that the strip is absent).
-    await pumpUntilFound(
-      tester,
-      find.byKey(const Key('btn-setup-request-category')),
-    );
-    expect(find.byKey(const Key('setup-category-strip')), findsNothing);
-    expect(find.byKey(const Key('setup-compact-rows')), findsNothing);
-    expect(
-      screen.exitRoute,
-      RouteNames.ownerMasterServices,
-      reason: 'the no-stack fallback is unchanged',
-    );
+    expect(screen.fromSetup, isFalse);
+    expect(screen.intro, isNull);
+    expect(screen.exitRoute, RouteNames.ownerMasterServices);
   });
 
-  testWidgets('WITHOUT from=setup the owner route is exactly today: not '
-      'compact, no intro, no setup pop', (tester) async {
+  testWidgets('WITHOUT from=setup the owner setup route is exactly today: '
+      'no intro, no setup pop', (tester) async {
     final GoRouter router = await pumpOwnerRouter(tester);
 
     router.go(RouteNames.ownerMasterServiceSetup);
@@ -463,7 +493,6 @@ void main() {
     final ServiceSetupScreen screen = tester.widget<ServiceSetupScreen>(
       find.byType(ServiceSetupScreen),
     );
-    expect(screen.compact, isFalse);
     expect(screen.fromSetup, isFalse);
     expect(screen.intro, isNull);
     // R3: the owner can still ask for a missing category from here.
@@ -591,6 +620,21 @@ void main() {
       expect(find.byType(ServiceSetupScreen), findsNothing);
       expect(find.byType(ServiceEditScreen), findsNothing);
     }
+  });
+
+  testWidgets('SECURITY (SAL-57): a non-owner is bounced off '
+      '/owner/master/services?from=setup — no list, no setup intro', (
+    tester,
+  ) async {
+    _OwnerAuth.role = UserRole.independentMaster;
+    final GoRouter router = await pumpOwnerRouter(tester);
+
+    router.go(RouteNames.fromSetup(RouteNames.ownerMasterServices));
+    await tester.pumpAndSettle();
+
+    expect(router.state.matchedLocation, isNot(startsWith('/owner/master/')));
+    expect(find.byType(ServicesListScreen), findsNothing);
+    expect(find.byKey(const Key('setup-task-intro')), findsNothing);
   });
 
   // -------------------------------------------------------------------------

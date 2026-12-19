@@ -36,6 +36,7 @@ import 'package:beautica_mobile/features/services/presentation/services_list_not
 import 'package:beautica_mobile/features/services/presentation/services_list_screen.dart';
 import 'package:beautica_mobile/features/services/presentation/widgets/service_category_list.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
+import 'package:beautica_mobile/shared/widgets/setup_hub/setup_task_intro.dart';
 import 'package:beautica_mobile/shared/widgets/velvet_bottom_nav_bar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -375,6 +376,45 @@ void main() {
   });
 
   // ── 3. Empty state ─────────────────────────────────────────────────────────
+
+  testWidgets(
+    'intro + empty state — scrolls, no overflow on a 360x200 viewport '
+    'with text scale 2.0',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 200);
+      tester.view.devicePixelRatio = 1.0;
+      tester.platformDispatcher.textScaleFactorTestValue = 2.0;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+
+      await tester.pumpApp(
+        const ServicesListScreen(
+          showBottomNav: false,
+          intro: SetupTaskIntro(
+            title: 'Що ви робите самі?',
+            lead: 'Почніть з 1–3 послуг, які робите ви.',
+          ),
+        ),
+        overrides: [
+          _servicesOverride(const AsyncData(<MasterService>[])),
+          serviceRepositoryProvider.overrideWithValue(mockRepo),
+          _categoriesOverride(),
+        ],
+      );
+      await tester.pump();
+      await tester.pump();
+
+      expect(tester.takeException(), isNull);
+      // Shorter than the content: the CTA is reached by scrolling (a
+      // Column + Expanded would overflow instead).
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('btn-create-service-empty')),
+        100,
+      );
+      expect(tester.takeException(), isNull);
+      expect(find.byKey(const Key('btn-create-service-empty')), findsOneWidget);
+    },
+  );
 
   testWidgets('empty state — servicesEmpty text visible; '
       'btn-create-service-empty found; FAB absent', (tester) async {

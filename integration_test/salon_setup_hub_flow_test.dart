@@ -6,11 +6,12 @@
 //      the salon → primary CTA → hub «0 з 5», the not-yet line, «Пізніше»;
 //      «Ваш графік» → quick-fill → Save → back on the hub, «1 з 5», header
 //      «1 з 2» (the production weekly editor, salon-manage route).
-//   1b. (670) After the schedule, «Ваші послуги» → the COMPACT service setup:
-//      pick «Нігті» in the category strip → include one type → the sheet takes
-//      the 60 min chip + a price → «Готово» → save → hub bookable, «Готово до
-//      записів» link row (the ring leaves its «N з 5» count for the done mark),
-//      «Пізніше» gone; «Перейти до салону» → the salon home.
+//   1b. (SAL-57) After the schedule, «Ваші послуги» → the owner's MAIN services
+//      list (intro, no tab bar) → «Додати послугу» → the full setup page: pick
+//      «Нігті» → include one type → 60 min chip + a price → save → back on the
+//      list → its back arrow → the hub bookable, «Готово до записів» link row
+//      (the ring leaves its «N з 5» count for the done mark), «Пізніше» gone;
+//      «Перейти до салону» → the salon home.
 //   2. «Пізніше» from 0 з 5 → the salon home; the salon home has no setup card.
 //   3. «Перейти до салону» from 1 з 5 → the salon home.
 //   4. A plain sign-in of the same owner lands on the salon home, not the hub
@@ -49,8 +50,10 @@ import 'package:beautica_mobile/core/widgets/neumorphic.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/features/salon/presentation/salon_shell_screen.dart';
 import 'package:beautica_mobile/features/salon/presentation/widgets/salon_invite_row.dart';
+import 'package:beautica_mobile/features/services/presentation/services_list_screen.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
+import 'package:beautica_mobile/shared/widgets/velvet_bottom_nav_bar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -240,25 +243,35 @@ final Map<String, dynamic> _salonLink = <String, dynamic>{
 
 const String _kClassicTypeId = 'type-nails-classic';
 
-/// «Ваші послуги» → the SAME full setup page the independent master gets:
-/// category → one type → 60 min chip + price → save → back on the hub.
+/// «Ваші послуги» → the owner's MAIN services list (intro, no tab bar) →
+/// «Додати послугу» → the full setup page: category → one type → 60 min chip +
+/// price → save → back on the list → its back arrow → the hub.
 Future<void> _saveServicesFromHub(WidgetTester tester, FakeBackend fb) async {
   await AppHarness.tapVisible(
     tester,
     find.byKey(const Key('hub-task-services')),
   );
-  // The hub intro under the bar (salon copy) + a key only the FULL page builds
-  // (the compact layout has no «Запропонувати категорію» prompt).
+  // The list leaf: the hub intro (salon copy) on top of the empty state, no
+  // bottom tab bar, a plain back arrow.
   await tester.pumpUntilFound(
-    find.byKey(const Key('btn-setup-request-category')),
+    find.byKey(const Key('btn-create-service-empty')),
   );
-  expect(find.byKey(const Key('setup-category-strip')), findsNothing);
+  expect(find.byType(VelvetBottomNavBar), findsNothing);
+  expect(find.byKey(ServicesListScreen.backKey), findsOneWidget);
   expect(
     find.descendant(
       of: find.byKey(const Key('setup-task-intro')),
       matching: find.text(_l10n(tester).salonSetupServicesIntroTitle),
     ),
     findsOneWidget,
+  );
+  await AppHarness.tapVisible(
+    tester,
+    find.byKey(const Key('btn-create-service-empty')),
+  );
+  // A key only the FULL setup page builds.
+  await tester.pumpUntilFound(
+    find.byKey(const Key('btn-setup-request-category')),
   );
   await AppHarness.tapVisible(
     tester,
@@ -305,6 +318,12 @@ Future<void> _saveServicesFromHub(WidgetTester tester, FakeBackend fb) async {
     description: 'the owner-row bulk create to reach the fake backend',
   );
   expect(fb.ownRowBulkCreateCalls, 1);
+  // The save lands back on the list (now holding the service); its back arrow
+  // returns to the hub, which refreshes on ANY return.
+  await tester.pumpUntilFound(find.byKey(ServicesListScreen.backKey));
+  expect(find.byKey(const Key('setup-task-intro')), findsOneWidget);
+  await AppHarness.tapVisible(tester, find.byKey(ServicesListScreen.backKey));
+  await tester.pumpUntilFound(find.byKey(const Key('salon-hub-ring')));
   // Both required tasks done → bookable: the ring turns from the «N з 5»
   // count into its done mark and the «Посилання для онлайн запису» link row appears.
   await tester.pumpUntilFound(find.byKey(const Key('salon-hub-booking-link')));
@@ -474,7 +493,7 @@ void main() {
   );
 
   testWidgets(
-    '(670) «Ваші послуги» → the same setup page as the master → pick 1 service + price → save → '
+    '(SAL-57) «Ваші послуги» → the services list → add → pick 1 service + price → save → list → back → '
     'hub bookable, «Пізніше» gone → «Перейти до салону»',
     (tester) async {
       await mockNetworkImagesFor(() async {
