@@ -211,6 +211,19 @@ void main() {
       expect(ringLabel(tester), l10n.setupHubRingSemantics(0, 4));
     });
 
+    testWidgets('MAS-61: a title-only save shows the title as the «Про себе» '
+        'caption; not done, ring segment empty', (tester) async {
+      world.title = 'Колорист';
+      await pump(tester);
+      final AppLocalizations l10n = l10nOf(tester);
+
+      // i18n-finder-ok: the owner's own title is user data, not UI copy.
+      expect(find.text('Колорист'), findsOneWidget);
+      expect(find.text(l10n.setupHubTaskAboutCaption), findsNothing);
+      expect(find.text(l10n.setupHubRingCount(0, 4)), findsOneWidget);
+      expect(ringLabel(tester), l10n.setupHubRingSemantics(0, 4));
+    });
+
     testWidgets('«Фото» with only work photos names the avatar', (
       tester,
     ) async {

@@ -43,6 +43,11 @@ abstract class SalonSetupHubState with _$SalonSetupHubState {
     @Default(false) bool hasCover,
     @Default(false) bool ownerHasAvatar,
 
+    /// The owner's own professional title (trimmed); `null` when blank. Shown
+    /// as the «Про салон» caption while that task is open (SAL-60); never
+    /// counts toward done.
+    String? ownerTitle,
+
     /// Trimmed salon description; `null` when blank.
     String? description,
     @Default(0) int staffCount,
@@ -68,6 +73,7 @@ abstract class SalonSetupHubState with _$SalonSetupHubState {
     required bool hasCover,
     required bool ownerHasAvatar,
     required String? description,
+    String? ownerTitle,
     required int staffCount,
     required int pendingInvites,
     ScheduleSummary? schedule,
@@ -75,6 +81,7 @@ abstract class SalonSetupHubState with _$SalonSetupHubState {
     String? salonId,
   }) {
     final String trimmed = description?.trim() ?? '';
+    final String trimmedTitle = ownerTitle?.trim() ?? '';
     final Map<SalonHubTask, bool> done = <SalonHubTask, bool>{
       SalonHubTask.schedule: scheduleDone,
       SalonHubTask.services: servicesDone,
@@ -91,6 +98,7 @@ abstract class SalonSetupHubState with _$SalonSetupHubState {
       hasLogo: hasLogo,
       hasCover: hasCover,
       ownerHasAvatar: ownerHasAvatar,
+      ownerTitle: trimmedTitle.isEmpty ? null : trimmedTitle,
       description: trimmed.isEmpty ? null : trimmed,
       staffCount: staffCount,
       pendingInvites: pendingInvites,

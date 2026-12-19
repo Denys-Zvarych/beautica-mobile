@@ -6,18 +6,29 @@
 // Finders are Keys / ARB strings, never raw Ukrainian literals.
 
 import 'package:beautica_api/beautica_api.dart' show UpdateSalonRequest;
+import 'dart:async';
+
 import 'package:beautica_mobile/core/errors/failures.dart';
 import 'package:beautica_mobile/core/widgets/neumorphic.dart';
 import 'package:beautica_mobile/features/auth/domain/auth_session.dart';
 import 'package:beautica_mobile/features/auth/domain/user.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
+import 'package:beautica_mobile/features/home/application/client_edit_profile_notifier.dart';
+import 'package:beautica_mobile/features/master/data/master_repository.dart';
+import 'package:beautica_mobile/features/master/domain/master.dart';
+import 'package:beautica_mobile/features/master/domain/master_review.dart';
+import 'package:beautica_mobile/features/master/domain/master_update.dart';
+import 'package:beautica_mobile/features/master/presentation/master_profile_notifier.dart';
 import 'package:beautica_mobile/features/salon/data/salon_repository.dart';
 import 'package:beautica_mobile/features/salon/domain/salon.dart';
 import 'package:beautica_mobile/features/salon/presentation/setup/salon_about_task_screen.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
+import 'package:beautica_mobile/shared/widgets/setup_hub/about_me_fields.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
@@ -37,6 +48,16 @@ const User _owner = User(
   lastName: 'Швець',
 );
 
+class _CountingClientEdit extends ClientEditProfile {
+  static int builds = 0;
+
+  @override
+  Future<User> build() async {
+    builds++;
+    return _owner;
+  }
+}
+
 class _Auth extends AuthNotifier {
   @override
   Future<AuthSession> build() async =>
@@ -53,22 +74,117 @@ const Salon _bare = Salon(
   phone: '+380501234567',
 );
 
+/// Records every owner PATCH and the order it lands in relative to the salon's.
+final class _RecMasterRepo implements MasterRepository {
+  _RecMasterRepo(this.profile, {required this.log, required this.salonCount});
+
+  Master profile;
+  final List<String> log;
+  final int Function() salonCount;
+  final List<MasterUpdate> updates = <MasterUpdate>[];
+  Failure? updateError;
+
+  /// When set, `updateMyProfile` waits on it (a PATCH in flight).
+  Completer<void>? updateGate;
+
+  /// Read failure / hang for the owner profile (loading / error states).
+  Failure? getError;
+  Completer<Master>? getGate;
+  int getCalls = 0;
+
+  @override
+  Future<Master> getMyProfile(String masterId) async {
+    getCalls++;
+    final Completer<Master>? gate = getGate;
+    if (gate != null) return gate.future;
+    final Failure? error = getError;
+    if (error != null) throw error;
+    return profile;
+  }
+
+  @override
+  Future<Master> getMasterById(String masterId) async => profile;
+
+  @override
+  Future<void> updateMyProfile(MasterUpdate update) async {
+    log.add('owner after ${salonCount()} salon PATCH');
+    updates.add(update);
+    await updateGate?.future;
+    final Failure? error = updateError;
+    if (error != null) throw error;
+    profile = profile.copyWith(
+      professionalTitle: update.professionalTitle,
+      bio: update.bio,
+    );
+  }
+
+  @override
+  Future<void> updateLocality({
+    required String cityId,
+    String? districtId,
+    required String street,
+    required String buildingNo,
+    String? locationNote,
+  }) async => throw UnimplementedError();
+
+  @override
+  Future<MasterReviewSummary> getMasterReviewSummary(String masterId) async =>
+      const MasterReviewSummary();
+
+  @override
+  Future<List<MasterReviewItem>> getMasterReviews({
+    required String masterId,
+    required MasterReviewSort sort,
+    int page = 0,
+    int size = kMasterReviewsPageSize,
+  }) async => const <MasterReviewItem>[];
+}
+
+const Master _ownerMaster = Master(
+  id: 'owner-1',
+  firstName: 'Оксана',
+  lastName: 'Швець',
+  avgRating: 0,
+  reviewCount: 0,
+  type: MasterType.salonOwner,
+  professionalTitle: 'Стиліст',
+  bio: 'Стара біографія',
+);
+
 const Key _desc = Key('salon_description');
+const Key _ownerTitle = Key('salon_owner_title');
+const Key _ownerBio = Key('salon_owner_bio');
 const Key _insta = Key('salon_instagram');
 const Key _save = Key('about-save');
 
 void main() {
   late FakeSalonRepository repo;
   late GoRouter router;
+  late _RecMasterRepo masterRepo;
+  late List<String> callLog;
   late bool? popResult;
   late bool popped;
 
-  Future<void> pump(WidgetTester tester, {Salon salon = _bare}) async {
+  Future<void> pump(
+    WidgetTester tester, {
+    Salon salon = _bare,
+    Master master = _ownerMaster,
+    void Function(_RecMasterRepo)? configureOwner,
+    // A never-ending spinner (loading state) cannot settle.
+    bool settle = true,
+    List<Object> extraOverrides = const <Object>[],
+  }) async {
     tester.view
       ..physicalSize = const Size(360, 740)
       ..devicePixelRatio = 1;
     addTearDown(tester.view.reset);
+    callLog = <String>[];
     repo = FakeSalonRepository(salon: salon);
+    masterRepo = _RecMasterRepo(
+      master,
+      log: callLog,
+      salonCount: () => repo.updateRequests.length,
+    );
     popResult = null;
     popped = false;
     router = GoRouter(
@@ -98,20 +214,35 @@ void main() {
       ],
     );
     addTearDown(router.dispose);
+    configureOwner?.call(masterRepo);
     await tester.pumpRoutedApp(
       router,
       overrides: <Object>[
         authProvider.overrideWith(_Auth.new),
         salonRepositoryProvider.overrideWithValue(repo),
+        masterRepositoryProvider.overrideWithValue(masterRepo),
+        ...extraOverrides,
       ],
     );
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('start')));
-    await tester.pumpAndSettle();
+    if (settle) {
+      await tester.pumpAndSettle();
+    } else {
+      await tester.pump();
+      // fixed-wait-ok: the loading spinner never settles, so the route
+      // transition is driven by one fixed frame step instead.
+      await tester.pump(const Duration(milliseconds: 500));
+    }
   }
 
+  /// The promoted owner fields carry the Key on the wrapper, not the TextField.
+  Finder fieldOf(Key k) => (k == _ownerTitle || k == _ownerBio)
+      ? find.descendant(of: find.byKey(k), matching: find.byType(TextField))
+      : find.byKey(k);
+
   Future<void> type(WidgetTester tester, Key field, String text) async {
-    await tester.enterText(find.byKey(field), text);
+    await tester.enterText(fieldOf(field), text);
     await tester.pump();
   }
 
@@ -378,5 +509,204 @@ void main() {
     expect(sent.description, 'Нова');
     expect(sent.instagramUrl, isNull);
     expect(popResult, isTrue);
+  });
+
+  group('«Про вас як майстра» (674)', () {
+    String textOf(WidgetTester t, Key k) =>
+        t.widget<TextField>(fieldOf(k)).controller!.text;
+
+    testWidgets('sits below Instagram, pre-filled from the owner profile; '
+        'Save stays off', (tester) async {
+      await pump(tester);
+
+      expect(find.text(_l10n.salonSetupAboutOwnerSection), findsOneWidget);
+      expect(textOf(tester, _ownerTitle), 'Стиліст');
+      expect(textOf(tester, _ownerBio), 'Стара біографія');
+      expect(
+        tester.getTopLeft(find.byKey(_ownerTitle)).dy,
+        greaterThan(tester.getBottomLeft(find.byKey(_insta)).dy),
+      );
+      expect(saveEnabled(tester), isFalse);
+    });
+
+    testWidgets('a title-only edit → ONE owner PATCH (title + bio, no '
+        'name / instagram / phone) and NO salon update', (tester) async {
+      await pump(tester);
+
+      await type(tester, _ownerTitle, 'Колорист');
+      expect(saveEnabled(tester), isTrue);
+      await tester.tap(find.byKey(_save));
+      await tester.pumpAndSettle();
+
+      expect(repo.updateRequests, isEmpty);
+      expect(masterRepo.updates, hasLength(1));
+      final MasterUpdate sent = masterRepo.updates.single;
+      expect(sent.professionalTitle, 'Колорист');
+      expect(sent.bio, 'Стара біографія');
+      expect(sent.firstName, isNull);
+      expect(sent.lastName, isNull);
+      expect(sent.instagram, isNull);
+      expect(sent.contactPhone, isNull);
+      expect(sent.masterType, MasterType.salonOwner);
+      expect(popResult, isTrue);
+    });
+
+    testWidgets('both sections changed → the salon save goes first, then '
+        'the owner one', (tester) async {
+      await pump(tester);
+      await type(tester, _desc, 'Новий опис');
+      await type(tester, _ownerTitle, 'Колорист');
+      await tester.tap(find.byKey(_save));
+      await tester.pumpAndSettle();
+
+      expect(repo.updateRequests, hasLength(1));
+      expect(masterRepo.updates, hasLength(1));
+      // The salon PATCH had landed before the owner one started.
+      expect(repo.updateRequests.single.description, 'Новий опис');
+      expect(callLog, <String>['owner after 1 salon PATCH']);
+      expect(popResult, isTrue);
+    });
+
+    testWidgets('a failed second save keeps the page open; the retry sends '
+        'ONLY the owner fields', (tester) async {
+      await pump(tester);
+      masterRepo.updateError = const NetworkFailure();
+
+      await type(tester, _desc, 'Новий опис');
+      await type(tester, _ownerTitle, 'Колорист');
+      await tester.tap(find.byKey(_save));
+      await tester.pump();
+      await pumpVelvetSnackIn(tester);
+
+      expect(popped, isFalse);
+      expect(repo.updateRequests, hasLength(1));
+      expect(masterRepo.updates, hasLength(1));
+      expect(textOf(tester, _ownerTitle), 'Колорист');
+      expect(saveEnabled(tester), isTrue);
+      await pumpPastVelvetSnack(tester);
+
+      masterRepo.updateError = null;
+      await tester.tap(find.byKey(_save));
+      await tester.pumpAndSettle();
+
+      // The salon was NOT sent again.
+      expect(repo.updateRequests, hasLength(1));
+      expect(masterRepo.updates, hasLength(2));
+      expect(masterRepo.updates.last.professionalTitle, 'Колорист');
+      expect(masterRepo.updates.last.instagram, isNull);
+      expect(popResult, isTrue);
+    });
+
+    testWidgets('while the owner profile loads: a loading placeholder, the '
+        'salon fields stay usable', (tester) async {
+      final Completer<Master> gate = Completer<Master>();
+      await pump(
+        tester,
+        configureOwner: (_RecMasterRepo r) => r.getGate = gate,
+        settle: false,
+      );
+
+      expect(find.text(_l10n.salonSetupAboutOwnerSection), findsOneWidget);
+      expect(find.byKey(const Key('about-owner-loading')), findsOneWidget);
+      expect(find.byKey(_ownerTitle), findsNothing);
+      expect(find.byKey(_desc), findsOneWidget);
+
+      gate.complete(_ownerMaster);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('about-owner-loading')), findsNothing);
+      expect(textOf(tester, _ownerTitle), 'Стиліст');
+    });
+
+    testWidgets('an owner profile read error shows the inline error; retry '
+        'loads the fields', (tester) async {
+      await pump(
+        tester,
+        configureOwner: (_RecMasterRepo r) =>
+            r.getError = const NetworkFailure(),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('about-owner-error')), findsOneWidget);
+      expect(find.byKey(_ownerTitle), findsNothing);
+
+      masterRepo.getError = null;
+      await tester.ensureVisible(
+        find.byKey(const Key('error_state_retry_button')),
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('error_state_retry_button')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('about-owner-error')), findsNothing);
+      expect(textOf(tester, _ownerTitle), 'Стиліст');
+    });
+
+    /// Opens the page, starts an owner save held on a gate, leaves the page
+    /// while the PATCH is pending, then lets it finish. [reads] counts how
+    /// often the probed provider was (re)read; returns it before and after.
+    Future<(int, int)> closeMidOwnerSave(
+      WidgetTester tester, {
+      required ProviderListenable<Object?> probe,
+      required int Function() reads,
+      List<Object> extraOverrides = const <Object>[],
+    }) async {
+      final Completer<void> gate = Completer<void>();
+      await pump(tester, extraOverrides: extraOverrides);
+      masterRepo.updateGate = gate;
+      final ProviderContainer container = ProviderScope.containerOf(
+        tester.element(find.byType(SalonAboutTaskScreen)),
+      );
+      final ProviderSubscription<Object?> keep = container.listen(
+        probe,
+        (_, _) {},
+      );
+      addTearDown(keep.close);
+      await tester.pumpAndSettle();
+      final int before = reads();
+      expect(before, greaterThan(0));
+
+      await type(tester, _ownerTitle, 'Колорист');
+      await tester.tap(find.byKey(_save));
+      await tester.pump();
+      expect(masterRepo.updates, hasLength(1));
+
+      // Leave the page (system back) while the PATCH is still pending.
+      router.pop();
+      await tester.pumpAndSettle();
+      expect(find.byType(SalonAboutTaskScreen), findsNothing);
+
+      gate.complete();
+      await tester.pumpAndSettle();
+      return (before, reads());
+    }
+
+    testWidgets('closing the page while the owner PATCH is in flight still '
+        'refreshes the owner profile', (tester) async {
+      final (int before, int after) = await closeMidOwnerSave(
+        tester,
+        probe: masterProfileProvider,
+        reads: () => masterRepo.getCalls,
+      );
+      expect(after, greaterThan(before));
+    });
+
+    testWidgets('closing the page while the owner PATCH is in flight still '
+        're-fetches /users/me (clientEditProfileProvider)', (tester) async {
+      _CountingClientEdit.builds = 0;
+      final (int before, int after) = await closeMidOwnerSave(
+        tester,
+        probe: clientEditProfileProvider,
+        reads: () => _CountingClientEdit.builds,
+        extraOverrides: <Object>[
+          clientEditProfileProvider.overrideWith(_CountingClientEdit.new),
+        ],
+      );
+      expect(after, greaterThan(before));
+    });
+
+    testWidgets('the owner fields are capped (title 100)', (tester) async {
+      await pump(tester);
+      await type(tester, _ownerTitle, 'а' * 150);
+      expect(textOf(tester, _ownerTitle).length, kAboutMeTitleMax);
+    });
   });
 }

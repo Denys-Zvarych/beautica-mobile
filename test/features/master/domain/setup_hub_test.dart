@@ -99,13 +99,18 @@ void main() {
       },
     );
 
-    test('about summary = title when set, else the trimmed bio', () {
+    test('about summary = title when set (MAS-61: even while open), else the '
+        'trimmed bio once done', () {
       expect(
         _derive(bio: ' Досвід ', title: 'Стиліст').aboutSummary,
         'Стиліст',
       );
       expect(_derive(bio: ' Досвід ').aboutSummary, 'Досвід');
-      expect(_derive(title: 'Стиліст').aboutSummary, isNull);
+      // MAS-61: a title alone shows as the caption but never marks it done.
+      expect(_derive(title: 'Стиліст').aboutSummary, 'Стиліст');
+      expect(_derive(title: 'Стиліст').isDone(HubTask.about), isFalse);
+      expect(_derive(title: 'Стиліст').fill(HubTask.about), 0);
+      expect(_derive().aboutSummary, isNull);
     });
 
     test('«Фото» is done only with BOTH an avatar and a portfolio photo', () {

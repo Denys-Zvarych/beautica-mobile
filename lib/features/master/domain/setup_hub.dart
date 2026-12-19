@@ -232,7 +232,8 @@ abstract class SetupHubState with _$SetupHubState {
   ///
   /// [scheduleDone] / [servicesDone] are the MAS-02 readiness verdicts
   /// (`!hints.schedule` / `!hints.services`); **bookable = both**. «Про себе»
-  /// is done by a non-blank [bio] only — a title alone does not count.
+  /// is done by a non-blank [bio] only — a title alone does not count, but a
+  /// saved title still shows as the card line (MAS-61).
   factory SetupHubState.derive({
     required bool scheduleDone,
     required bool servicesDone,
@@ -259,9 +260,11 @@ abstract class SetupHubState with _$SetupHubState {
       doneCount: done.values.where((bool v) => v).length,
       scheduleSummary: scheduleSummary,
       servicesSummary: servicesSummary,
-      aboutSummary: aboutDone
-          ? (trimmedTitle.isNotEmpty ? trimmedTitle : trimmedBio)
-          : null,
+      // MAS-61: a saved title is the card line even while «Про себе» is open
+      // (a title alone never marks it done); otherwise the bio once done.
+      aboutSummary: trimmedTitle.isNotEmpty
+          ? trimmedTitle
+          : (aboutDone ? trimmedBio : null),
       portfolioCount: portfolioCount,
       hasAvatar: hasAvatar,
     );

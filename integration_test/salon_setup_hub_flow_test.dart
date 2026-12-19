@@ -29,6 +29,9 @@
 //      rows 1 and 3 are sent and sit under «Очікують підтвердження», the
 //      failed row stays with its inline error. The rate-limit branch is
 //      covered at the notifier + widget tier.
+//   9. (674) «Про салон» → «Про вас як майстра»: a title alone → ONE owner PATCH
+//      (title + bio only), no salon PATCH → the hub card shows it (not done),
+//      `/profile/owner` and «Особисті дані» hold it.
 //
 // Headless: `flutter test integration_test/salon_setup_hub_flow_test.dart
 // -d flutter-tester`.
@@ -347,6 +350,91 @@ Future<void> _backOnHub(WidgetTester tester, GoRouter router) async {
   );
   await tester.pumpUntilFound(find.byKey(const Key('salon-hub-ring')));
   await AppHarness.settle(tester);
+}
+
+/// (674) Warms the keep-alive `/users/me` read BEFORE the save (the owner
+/// profile + «Особисті дані» both read it): the save's invalidation must
+/// re-fetch it, otherwise they would keep the stale empty title.
+Future<void> _warmOwnerProfile(WidgetTester tester, GoRouter router) async {
+  router.go(RouteNames.ownerOwnProfile);
+  await tester.pumpUntilFound(find.byKey(const Key('owner-own-profile-name')));
+  router.go(RouteNames.ownerSetup);
+  await _backOnHub(tester, router);
+}
+
+/// (674) «Про салон» → type [title] in «Про вас як майстра» → save. Asserts
+/// the ONE owner PATCH carries the title + bio only, and no salon PATCH.
+Future<void> _openAboutAndSaveOwnerTitle(
+  WidgetTester tester,
+  FakeBackend fb,
+  GoRouter router,
+  String title,
+) async {
+  await _openTask(tester, 'about');
+  final Finder titleField = find.descendant(
+    of: find.byKey(const Key('salon_owner_title')),
+    matching: find.byType(TextField),
+  );
+  await tester.pumpUntilFound(titleField);
+  await tester.ensureVisible(titleField);
+  await tester.enterText(titleField, title);
+  await tester.pump();
+  await AppHarness.tapVisible(tester, find.byKey(const Key('about-save')));
+  await AppHarness.pumpUntilCondition(
+    tester,
+    () => fb.patchProfileCalls == 1,
+    description: 'the one owner PATCH to reach the fake backend',
+  );
+  expect(fb.lastPatchBody?['professionalTitle'], title);
+  for (final String absent in <String>[
+    'firstName',
+    'lastName',
+    'instagram',
+    'phoneNumber',
+  ]) {
+    expect(fb.lastPatchBody?.containsKey(absent), isFalse, reason: absent);
+  }
+  expect(fb.updateSalonCalls, 0, reason: 'no salon field changed');
+}
+
+/// (674) Back on the hub the card shows [title]; the task is still open.
+Future<void> _expectTitleOnHub(
+  WidgetTester tester,
+  GoRouter router,
+  AppLocalizations l10n,
+  String title,
+) async {
+  await _backOnHub(tester, router);
+  await tester.pumpUntilFound(find.text(title));
+  expect(find.text(l10n.salonSetupHubTaskAboutCaption), findsNothing);
+  expect(_ringCount(tester, 0), findsOneWidget);
+}
+
+/// (674) `/profile/owner` shows [title].
+Future<void> _expectTitleOnOwnerProfile(
+  WidgetTester tester,
+  GoRouter router,
+  String title,
+) async {
+  router.go(RouteNames.ownerOwnProfile);
+  const Key key = Key('owner-own-profile-professional-title');
+  await tester.pumpUntilFound(find.byKey(key));
+  expect(tester.widget<Text>(find.byKey(key)).data, title);
+}
+
+/// (674) «Особисті дані» holds [title] in its title field.
+Future<void> _expectTitleInPersonalInfo(
+  WidgetTester tester,
+  GoRouter router,
+  String title,
+) async {
+  router.go(RouteNames.ownerEditPersonal);
+  final Finder field = find.descendant(
+    of: find.byKey(const Key('field-professionalTitle')),
+    matching: find.byType(TextField),
+  );
+  await tester.pumpUntilFound(field);
+  expect(tester.widget<TextField>(field).controller?.text, title);
 }
 
 /// Boots a fresh owner into the hub with the fixture picker standing in for
@@ -733,6 +821,26 @@ void main() {
         await _backOnHub(tester, router);
         expect(_ringCount(tester, 0), findsOneWidget);
         expect(find.text(l10n.salonSetupHubTaskAboutCaption), findsOneWidget);
+      });
+    },
+    timeout: const Timeout(Duration(seconds: 180)),
+  );
+
+  testWidgets(
+    '(674) «Про салон» → «Про вас як майстра»: a title saved there is on the '
+    'hub card, the owner profile and the «Особисті дані» field',
+    (tester) async {
+      await mockNetworkImagesFor(() async {
+        final (FakeBackend fb, GoRouter router) = await _hubWithFixturePicker(
+          tester,
+        );
+        final AppLocalizations l10n = _l10n(tester);
+        const String title = 'Колорист';
+        await _warmOwnerProfile(tester, router);
+        await _openAboutAndSaveOwnerTitle(tester, fb, router, title);
+        await _expectTitleOnHub(tester, router, l10n, title);
+        await _expectTitleOnOwnerProfile(tester, router, title);
+        await _expectTitleInPersonalInfo(tester, router, title);
       });
     },
     timeout: const Timeout(Duration(seconds: 180)),

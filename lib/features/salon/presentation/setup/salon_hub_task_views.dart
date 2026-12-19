@@ -35,7 +35,8 @@ String salonHubCaption(
   SalonHubTask.photos when s.hasCover && !s.hasLogo =>
     l10n.salonSetupHubTaskPhotosNeedLogo,
   SalonHubTask.photos => l10n.salonSetupHubTaskPhotosCaption,
-  SalonHubTask.about => l10n.salonSetupHubTaskAboutCaption,
+  // SAL-60: the owner's saved title shows while the task is open.
+  SalonHubTask.about => s.ownerTitle ?? l10n.salonSetupHubTaskAboutCaption,
   SalonHubTask.team => l10n.salonSetupHubTaskTeamCaption,
 };
 

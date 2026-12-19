@@ -88,6 +88,7 @@ import 'package:beautica_mobile/shared/utils/scroll_first_error_into_view.dart';
 import 'package:beautica_mobile/shared/validators/master_instagram_validator.dart';
 import 'package:beautica_mobile/shared/validators/name_validator.dart';
 import 'package:beautica_mobile/shared/widgets/error_state.dart';
+import 'package:beautica_mobile/shared/widgets/setup_hub/about_me_fields.dart';
 
 import 'master_profile_notifier.dart';
 import 'master_role_routes.dart';
@@ -477,7 +478,23 @@ class _PersonalInfoEditScreenState extends ConsumerState<PersonalInfoEditScreen>
         _saving = false;
       });
       _validateAndUpdateErrors();
-      if (f.fieldErrors.isEmpty) {
+      // A key for a field this section does not render (e.g. `firstName` on
+      // «Про себе») has no inline error to show — fall back to the snack.
+      final Set<String> rendered = switch (widget.section) {
+        PersonalInfoSection.all => const <String>{
+          'firstName',
+          'lastName',
+          'professionalTitle',
+          'bio',
+        },
+        PersonalInfoSection.about => const <String>{
+          'professionalTitle',
+          'bio',
+          'instagram',
+        },
+      };
+      if (f.fieldErrors.isEmpty ||
+          f.fieldErrors.keys.any((String k) => !rendered.contains(k))) {
         // Localized only — the raw backend serverMessage can be
         // untranslated/technical and must not reach this VelvetSnack
         // (mobile-security, 2026-08). f.userMessage() already returns the
@@ -735,29 +752,19 @@ class _PersonalInfoEditScreenState extends ConsumerState<PersonalInfoEditScreen>
   }
 
   Widget _titleField(AppLocalizations l10n, {bool optional = false}) {
-    return FormField<String>(
+    return AboutMeTitleField(
       key: const Key('field-professionalTitle'),
-      initialValue: _professionalTitle.text,
-      validator: (_) => _validateProfessionalTitle(_professionalTitle.text),
-      builder: (FormFieldState<String> field) {
-        return VelvetField(
-          label: l10n.professionalTitleLabel,
-          controller: _professionalTitle,
-          enabled: !_saving,
-          hint: l10n.professionalTitleHint,
-          maxLength: 100,
-          showCounter: true,
-          optional: optional,
-          errorText: _errProfessionalTitle,
-          onChanged: (v) {
-            _clearServerError('professionalTitle');
-            field.didChange(v);
-            final next = _validateProfessionalTitle(_professionalTitle.text);
-            if (next != _errProfessionalTitle) {
-              setState(() => _errProfessionalTitle = next);
-            }
-          },
-        );
+      controller: _professionalTitle,
+      enabled: !_saving,
+      errorText: _errProfessionalTitle,
+      optional: optional,
+      validator: _validateProfessionalTitle,
+      onChanged: (v) {
+        _clearServerError('professionalTitle');
+        final next = _validateProfessionalTitle(_professionalTitle.text);
+        if (next != _errProfessionalTitle) {
+          setState(() => _errProfessionalTitle = next);
+        }
       },
     );
   }
@@ -778,30 +785,19 @@ class _PersonalInfoEditScreenState extends ConsumerState<PersonalInfoEditScreen>
   );
 
   Widget _bioField(AppLocalizations l10n, {bool optional = false}) {
-    return FormField<String>(
+    return AboutMeBioField(
       key: const Key('field-bio'),
-      initialValue: _bio.text,
-      validator: (_) => _validateBio(_bio.text),
-      builder: (FormFieldState<String> field) {
-        return VelvetField(
-          label: l10n.bioLabel,
-          controller: _bio,
-          enabled: !_saving,
-          hint: l10n.masterEditBioHint,
-          maxLines: 5,
-          maxLength: _bioMax,
-          showCounter: true,
-          optional: optional,
-          errorText: _errBio,
-          onChanged: (v) {
-            _clearServerError('bio');
-            field.didChange(v);
-            final next = _validateBio(_bio.text);
-            if (next != _errBio) {
-              setState(() => _errBio = next);
-            }
-          },
-        );
+      controller: _bio,
+      enabled: !_saving,
+      errorText: _errBio,
+      optional: optional,
+      validator: _validateBio,
+      onChanged: (v) {
+        _clearServerError('bio');
+        final next = _validateBio(_bio.text);
+        if (next != _errBio) {
+          setState(() => _errBio = next);
+        }
       },
     );
   }

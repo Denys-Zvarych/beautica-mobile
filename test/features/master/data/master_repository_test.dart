@@ -634,6 +634,35 @@ void main() {
       );
     });
 
+    // ── 674 — null fields are OMITTED (title + bio only) ────────────────────
+
+    test('null firstName / lastName / instagram / phone are omitted from the '
+        'body (the salon owner title + bio save)', () async {
+      when(
+        () => dio.patch<Map<String, dynamic>>(
+          _profilePatchPath,
+          data: any(named: 'data'),
+        ),
+      ).thenAnswer((_) async => _okProfileEnvelope());
+
+      await repository.updateMyProfile(
+        const MasterUpdate(bio: ' Досвід ', professionalTitle: ' Колорист '),
+      );
+
+      final captured =
+          verify(
+                () => dio.patch<Map<String, dynamic>>(
+                  _profilePatchPath,
+                  data: captureAny(named: 'data'),
+                ),
+              ).captured.single
+              as Map<String, dynamic>;
+      expect(captured, <String, dynamic>{
+        'bio': 'Досвід',
+        'professionalTitle': 'Колорист',
+      });
+    });
+
     // ── B — phoneNumber field name (not contactPhone) ───────────────────────
 
     test('sends phoneNumber (not contactPhone) in request body', () async {

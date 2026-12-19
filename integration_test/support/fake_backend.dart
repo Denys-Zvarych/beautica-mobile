@@ -11452,8 +11452,14 @@ final class FakeBackend {
           ownerLastName = masterLastName;
         }
         if (body['bio'] is String) masterBio = body['bio'] as String;
-        masterInstagram = body['instagram'] as String?;
-        masterPhone = body['phoneNumber'] as String?;
+        // Real backend: an ABSENT key is left untouched (674: the salon owner's
+        // title + bio save omits instagram / phone).
+        if (body.containsKey('instagram')) {
+          masterInstagram = body['instagram'] as String?;
+        }
+        if (body.containsKey('phoneNumber')) {
+          masterPhone = body['phoneNumber'] as String?;
+        }
         // professionalTitle: '' means "clear it" (null on next GET); a non-empty
         // value updates the stored title.
         if (body.containsKey('professionalTitle')) {

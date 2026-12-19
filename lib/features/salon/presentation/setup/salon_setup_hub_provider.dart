@@ -183,6 +183,7 @@ Future<SalonSetupHubState?> salonSetupHub(Ref ref, String userId) async {
     hasLogo: _has(fresh.avatarUrl),
     hasCover: _has(fresh.coverImageUrl),
     ownerHasAvatar: _has(master.avatarUrl),
+    ownerTitle: master.professionalTitle,
     description: fresh.description,
     staffCount: staffCount,
     pendingInvites: pendingInvites,

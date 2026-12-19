@@ -250,9 +250,10 @@ final class HttpMasterRepository implements MasterRepository {
     // `personal_info_edit_screen.dart` and `contacts_edit_screen.dart` are
     // shared between INDEPENDENT_MASTER and SALON_MASTER and pass the
     // caller's actual [MasterUpdate.masterType] (from the already-loaded
-    // cached [Master.type]); [MasterType.salonOwner] and any future role
-    // fall through to the [MasterType.independentMaster] endpoint (the
-    // pre-existing default — no salon-owner-as-master caller exists yet).
+    // cached [Master.type]); [MasterType.salonOwner] (the owner's «Особисті
+    // дані» and the salon hub «Про салон» owner section) and any future role
+    // fall through to the [MasterType.independentMaster] endpoint, which
+    // admits SALON_OWNER.
     // Field name is 'phoneNumber' (not 'contactPhone') to match
     // MasterProfileUpdateRequest on the backend — same body shape on both
     // endpoints.
@@ -268,15 +269,19 @@ final class HttpMasterRepository implements MasterRepository {
     //     server-side (!s.isBlank()) and cannot clear by design, so the
     //     omit-on-blank guard below is now purely defensive (unreachable in
     //     practice) — keep it.
+    // Phase 674: a `null` firstName / lastName / instagram / contactPhone is
+    // OMITTED (the backend leaves an absent key untouched) — the salon owner's
+    // «Про вас як майстра» save sends title + bio only.
+    final String? instagram = update.instagram?.trim();
     final body = <String, dynamic>{
-      'firstName': update.firstName,
-      'lastName': update.lastName,
+      'firstName': ?update.firstName,
+      'lastName': ?update.lastName,
       'bio': update.bio.trim(), // '' clears server-side
-      'instagram': update.instagram.trim(), // '' clears server-side
+      'instagram': ?instagram, // '' clears server-side
       'professionalTitle': update.professionalTitle
           .trim(), // '' clears server-side
     };
-    final trimmedPhone = update.contactPhone.trim();
+    final trimmedPhone = update.contactPhone?.trim() ?? '';
     if (trimmedPhone.isNotEmpty) body['phoneNumber'] = trimmedPhone;
 
     final String path = switch (update.masterType) {

@@ -8523,6 +8523,10 @@
   "@salonSetupAboutInstagramError": {
     "description": "Salon Instagram validation error on the hub «About» page."
   },
+  "salonSetupAboutOwnerSection": "About you as a master",
+  "@salonSetupAboutOwnerSection": {
+    "description": "Title of the owner's own-master section (professional title + bio) on the salon hub «About» page."
+  },
   "salonSetupTeamIntroTitle": "Who works with you?",
   "@salonSetupTeamIntroTitle": {
     "description": "Headline of the salon hub «Team» task."
