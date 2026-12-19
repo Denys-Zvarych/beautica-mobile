@@ -3638,7 +3638,7 @@ GoRouter appRouter(Ref ref) {
                     salonId: salonId,
                     exitRoute: RouteNames.ownerMasterServices,
                     // Phase 670 (D1) — `?from=setup`: the salon setup hub
-                    // opened this screen; compact layout + intro, success
+                    // opened this screen; the full master page + intro, success
                     // pops `true`. Absent → byte-identical to before.
                     fromSetup: RouteNames.isFromSetup(state.uri),
                   ),

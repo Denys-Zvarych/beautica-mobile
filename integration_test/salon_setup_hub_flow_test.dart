@@ -248,7 +248,7 @@ Future<void> _saveServicesFromHub(WidgetTester tester, FakeBackend fb) async {
     find.byKey(const Key('hub-task-services')),
   );
   // The hub intro under the bar (salon copy) + a key only the FULL page builds
-  // (the compact layout has no «Запропонувати категорію» prompt).
+  // (the category-request prompt of the full master page).
   await tester.pumpUntilFound(
     find.byKey(const Key('btn-setup-request-category')),
   );

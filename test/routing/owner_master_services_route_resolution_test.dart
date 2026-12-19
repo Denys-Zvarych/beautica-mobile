@@ -39,6 +39,7 @@
 
 import 'dart:async';
 
+import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/core/media/portfolio/portfolio_notifier.dart';
 import 'package:beautica_mobile/core/app_start_time.dart';
 import 'package:beautica_mobile/core/errors/failures.dart';
@@ -434,9 +435,23 @@ void main() {
     final ServiceSetupScreen screen = tester.widget<ServiceSetupScreen>(
       find.byType(ServiceSetupScreen),
     );
-    expect(screen.compact, isFalse);
     expect(screen.fromSetup, isTrue);
     expect(screen.intro, isA<SetupTaskIntro>());
+    expect(find.byType(VelvetBottomNavBar), findsNothing);
+    // Back button sits exactly where the master hub's page puts it (same
+    // screen, no shell chrome shifting it): the top bar's lg left inset.
+    expect(
+      tester.getTopLeft(find.byKey(const Key('btn-setup-close'))).dx,
+      tester
+              .getTopLeft(
+                find.descendant(
+                  of: find.byType(ServiceSetupScreen),
+                  matching: find.byType(Scaffold),
+                ),
+              )
+              .dx +
+          VelvetSpacing.lg,
+    );
     // The categories loaded: the full page's «Запропонувати категорію» prompt
     // exists ONLY in the non-compact layout, so waiting on it proves the data
     // branch rendered the full page (not merely that the strip is absent).
@@ -463,7 +478,6 @@ void main() {
     final ServiceSetupScreen screen = tester.widget<ServiceSetupScreen>(
       find.byType(ServiceSetupScreen),
     );
-    expect(screen.compact, isFalse);
     expect(screen.fromSetup, isFalse);
     expect(screen.intro, isNull);
     // R3: the owner can still ask for a missing category from here.

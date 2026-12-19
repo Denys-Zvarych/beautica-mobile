@@ -16,7 +16,8 @@
 // system back goes to the salon home, «Пізніше» while not bookable, the bottom
 // CTA «Перейти до салону» in every state. No setup card on the salon home.
 //
-// Services (670) opens the owner's own service setup in its compact layout;
+// Services (670, SAL-57) opens the SAME page as the master hub (the full
+// category picker, `ServiceSetupScreen` `?from=setup`, a save pops `true`);
 // Photos, About (671) and Team (672) are the hub's own pages
 // (`/owner/setup/photos|about|team`).
 
@@ -73,8 +74,8 @@ class _SalonSetupHubScreenState extends ConsumerState<SalonSetupHubScreen> {
   /// Opens [task]'s screen; on a successful save (`true` pop) refreshes the
   /// readiness the hub derives from (D8).
   Future<void> _open(SalonHubTask task) async {
-    // 670 — Послуги opens the owner's OWN service setup (`?from=setup`:
-    // compact layout, a save pops `true`). 671/672 — Фото, Про салон and
+    // 670 — Послуги opens the owner's OWN service setup (`?from=setup`: the
+    // same full page as the master hub, a save pops `true`). 671/672 — Фото, Про салон and
     // Команда are the hub's own pages.
     final Future<bool?> pushed = switch (task) {
       SalonHubTask.schedule => _pushSchedule(),
