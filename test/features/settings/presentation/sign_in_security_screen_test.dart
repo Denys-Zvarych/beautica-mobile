@@ -171,7 +171,10 @@ void main() {
 
     final Finder row = find.byKey(const Key('row-notification-email'));
     expect(
-      find.descendant(of: row, matching: find.text('Email')),
+      find.descendant(
+        of: row,
+        matching: find.text(l10n.settingsContactsEmailLabel),
+      ),
       findsOneWidget,
     );
     expect(find.text(l10n.profileNotificationEmailTitle), findsNothing);

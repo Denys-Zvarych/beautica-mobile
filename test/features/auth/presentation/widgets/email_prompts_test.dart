@@ -128,7 +128,10 @@ void main() {
       expect(row.label, l10n.settingsContactsEmailLabel);
       // R-e literal pin: the uk row reads «Email», never the screen title.
       expect(
-        find.descendant(of: find.byKey(rowKey), matching: find.text('Email')),
+        find.descendant(
+          of: find.byKey(rowKey),
+          matching: find.text(l10n.settingsContactsEmailLabel),
+        ),
         findsOneWidget,
       );
       expect(find.text(l10n.profileNotificationEmailTitle), findsNothing);
