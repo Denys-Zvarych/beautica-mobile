@@ -68,3 +68,10 @@ aff5087df1b252fe59ab1e2928e4f3d7ed1cc97f:test/features/auth/presentation/auth_no
 # `_kH1bSalonId` in role_landing_chrome_test.dart; identifier name, not a
 # secret (same false positive as the 682fb9a7 entry above).
 7b85cb18c809319fa1fd8519349e307dc9498cf4:test/routing/role_landing_chrome_test.dart:generic-api-key:343
+
+# --- ios/Podfile.lock:306,330 (generic-api-key) ---
+# Flagged text is CocoaPods SPEC CHECKSUMS (SHA-1 of the public podspec) for
+# AppAuth and GTMAppAuth; the pod name contains "Auth", so the generic rule
+# matches. Public, non-secret hashes (M676, google_sign_in pods).
+4465f88419388e4de11dff080046eb5be6fa4bdc:ios/Podfile.lock:generic-api-key:306
+4465f88419388e4de11dff080046eb5be6fa4bdc:ios/Podfile.lock:generic-api-key:330
