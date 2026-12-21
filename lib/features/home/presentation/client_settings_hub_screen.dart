@@ -7,8 +7,9 @@
 // 1:1 transcription of the master [SettingsHubScreen] (same staggered reveal,
 // same shared SettingsRow + SectionScaffold + runLogoutFlow). The only changes
 // are the destinations of the navigational rows, which point at the CLIENT edit
-// routes instead of the master ones:
-//   Personal → clientEditPersonal, Contacts → clientEditContacts,
+// routes instead of the master ones (M679: no «Контакти» row and no «Email для
+// сповіщень» card — both live in «Вхід і безпека» → «Контакти»):
+//   Personal → clientEditPersonal,
 //   Location → clientEditLocation, Account → settings, Help → contactSupport.
 //
 // The CLIENT-only «Видалити акаунт» row lives on the «Акаунт» page
@@ -25,11 +26,9 @@ import 'package:go_router/go_router.dart';
 import 'package:beautica_mobile/core/icons/app_icon.dart';
 import 'package:beautica_mobile/core/icons/beautica_asset_icons.dart';
 import 'package:beautica_mobile/core/navigation/single_flight.dart';
-import 'package:beautica_mobile/core/security/screen_protection.dart';
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/core/theme/velvet_text.dart';
-import 'package:beautica_mobile/features/auth/presentation/widgets/email_prompts.dart';
 import 'package:beautica_mobile/features/settings/presentation/logout_action.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
@@ -61,18 +60,11 @@ class _ClientSettingsHubScreenState
   late final AnimationController _controller;
   late final CurvedAnimation _anim0; // subheading
   late final CurvedAnimation _anim1; // personal
-  late final CurvedAnimation _anim2; // contacts
-  late final CurvedAnimation _anim3; // location
-  late final CurvedAnimation _anim4; // account
+  late final CurvedAnimation _anim2; // location
+  late final CurvedAnimation _anim3; // account
   late final CurvedAnimation _anim5; // help / contact-us
   late final CurvedAnimation _anim6; // hairline
   late final CurvedAnimation _anim7; // logout
-
-  // M517 — the hub shows the full confirmed email in
-  // [NotificationEmailSettingsRow], so it holds the app-switcher guard like
-  // `contacts_edit_screen.dart`. Captured in initState so dispose() never
-  // touches `ref` (Riverpod 3.x throws there).
-  late final ScreenProtectionManager _screenProtection;
 
   static final Tween<Offset> _slideTween = Tween<Offset>(
     begin: const Offset(0, 0.035),
@@ -82,7 +74,6 @@ class _ClientSettingsHubScreenState
   @override
   void initState() {
     super.initState();
-    _screenProtection = ref.read(screenProtectionProvider)..acquire();
     _controller = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1000),
@@ -91,7 +82,6 @@ class _ClientSettingsHubScreenState
     _anim1 = _curve(0.06, 0.50);
     _anim2 = _curve(0.14, 0.58);
     _anim3 = _curve(0.22, 0.66);
-    _anim4 = _curve(0.30, 0.74);
     _anim5 = _curve(0.36, 0.78); // help / contact-us
     _anim6 = _curve(0.44, 0.84); // hairline
     _anim7 = _curve(0.50, 0.92); // logout
@@ -105,12 +95,10 @@ class _ClientSettingsHubScreenState
 
   @override
   void dispose() {
-    _screenProtection.release();
     _anim0.dispose();
     _anim1.dispose();
     _anim2.dispose();
     _anim3.dispose();
-    _anim4.dispose();
     _anim5.dispose();
     _anim6.dispose();
     _anim7.dispose();
@@ -170,20 +158,6 @@ class _ClientSettingsHubScreenState
           _reveal(
             _anim2,
             SettingsRow(
-              key: const Key('row-contacts'),
-              icon: Icons.call_outlined,
-              label: l10n.settingsHubContacts,
-              onTap: () => context.pushOnce(RouteNames.clientEditContacts),
-            ),
-          ),
-          // M517 (AUTH-D17 a, CLI-D09) — «Email для сповіщень», always
-          // visible; reveals with «Контакти».
-          const SizedBox(height: VelvetSpacing.md),
-          _reveal(_anim2, const NotificationEmailSettingsRow()),
-          const SizedBox(height: VelvetSpacing.md),
-          _reveal(
-            _anim3,
-            SettingsRow(
               key: const Key('row-location'),
               icon: Icons.location_on_outlined,
               iconWidget: const AppIcon(
@@ -197,7 +171,7 @@ class _ClientSettingsHubScreenState
           ),
           const SizedBox(height: VelvetSpacing.md),
           _reveal(
-            _anim4,
+            _anim3,
             SettingsRow(
               key: const Key('row-account'),
               icon: Icons.settings_outlined,

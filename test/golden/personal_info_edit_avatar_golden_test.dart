@@ -104,11 +104,22 @@ void main() {
     builder: () => const PersonalInfoEditScreen(),
   );
 
-  // Phase 664 (D1, R1) — the setup-hub «Про себе» section. Compared with the
-  // approved preview `?s=8` (title + bio only). The `all` baselines above must
-  // not move. (Phase 666 removed the `photo` section and its baseline.)
+  // M679 (R-b) — Settings «Особисті дані» (`all`) with Instagram directly under
+  // the title. The `all` baselines above (no Instagram) must NOT move.
   goldenTest(
-    'master personal info — setup about section (title + bio)',
+    'master personal info — all + Instagram under the title (M679)',
+    fileName: 'personal_info_edit_instagram_360_1x',
+    constraints: BoxConstraints.tight(const Size(360, kGoldenHeight)),
+    pumpWidget: _pump(const AvatarUploadState.idle()),
+    builder: () => const PersonalInfoEditScreen(showInstagram: true),
+  );
+
+  // Phase 664 (D1, R1) — the setup-hub «Про себе» section. Compared with the
+  // approved preview `?s=8`. M679: the order is title, Instagram, bio — that
+  // baseline was regenerated for the move. The `all` baselines above must not
+  // move. (Phase 666 removed the `photo` section and its baseline.)
+  goldenTest(
+    'master personal info — setup about section (title, Instagram, bio)',
     fileName: 'personal_info_edit_setup_about_360_1x',
     constraints: BoxConstraints.tight(const Size(360, kGoldenHeight)),
     pumpWidget: _pump(const AvatarUploadState.idle()),

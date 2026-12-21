@@ -440,8 +440,10 @@ void main() {
       'bookingLinks': RouteNames.bookingLinks,
       // Phase 426 — «Заблоковані клієнти», pushed from «Акаунт».
       'blockedClients': RouteNames.blockedClients,
-      // Phase 356 — the admin hub's «Особисті дані» / «Контакти» edit leaves,
-      // reusing the CLIENT editor screens via `doneRoute`.
+      // Phase 356 — the admin hub's «Особисті дані» edit leaf, reusing the
+      // CLIENT editor screen via `doneRoute`. M679 (D1): `adminEditContacts`
+      // is a redirect-only route to `settingsSignInMethods` for one release
+      // (still registered, still a constant — see contacts_redirect_test).
       'adminEditPersonal': RouteNames.adminEditPersonal,
       'adminEditContacts': RouteNames.adminEditContacts,
       // Phase 367 — the owner's «Особисті дані» (same reused screen).

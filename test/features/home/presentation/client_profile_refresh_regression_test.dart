@@ -24,11 +24,12 @@
 //   • the client profile repo's `getMyProfile()` (the `/users/me` source for
 //     clientProfile) returns the OLD profile on the cold-start fetch and the NEW
 //     profile on the post-save `invalidate(clientEditProfileProvider)` re-fetch.
-//   • a real `ClientContactsEditScreen` drives the real `_save()` path. Since
-//     M517 (AUTH-D19) a changed phone runs the shared SMS code + current
+//   • a real `ContactPhoneRow` («Вхід і безпека» → «Контакти», M679) drives the
+//     real phone change. A changed phone runs the shared SMS code + current
 //     password step (`ContactVerifyScreen`, mocked `sendPhoneCode` /
 //     `verifyPhoneCode`) and the session refresh follows the confirmation —
-//     no `PATCH /users/me` carries a different number.
+//     no `PATCH /users/me` carries a different number. (Moved here from the
+//     retired `ClientContactsEditScreen`.)
 // After the save it reads `clientProfileProvider` IN THE SAME container and pumps
 // the real `HomeProfileCard` with that summary, asserting the NEW name / city /
 // phone are surfaced WITHOUT any restart.
@@ -59,7 +60,7 @@ import 'package:beautica_mobile/features/home/domain/client_profile_update.dart'
 import 'package:beautica_mobile/features/home/domain/home_hub_models.dart';
 import 'package:beautica_mobile/features/home/presentation/widgets/home_profile_card.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
-import 'package:beautica_mobile/features/home/presentation/client_contacts_edit_screen.dart';
+import 'package:beautica_mobile/features/settings/presentation/widgets/contact_phone_row.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -122,12 +123,13 @@ const _seededCityUser = User(
 const _tokens = AuthTokens(accessToken: 'access-1', refreshToken: 'refresh-1');
 
 GoRouter _buildRouter() => GoRouter(
-  initialLocation: RouteNames.clientEditContacts,
+  initialLocation: RouteNames.settingsSignInMethods,
   routes: <RouteBase>[
     GoRoute(
-      path: RouteNames.clientEditContacts,
-      pageBuilder: (_, _) =>
-          const NoTransitionPage<void>(child: ClientContactsEditScreen()),
+      path: RouteNames.settingsSignInMethods,
+      pageBuilder: (_, _) => const NoTransitionPage<void>(
+        child: Scaffold(body: ContactPhoneRow()),
+      ),
     ),
     // M517 (AUTH-D19) — a changed phone goes through the shared code +
     // current-password step before anything is written.
@@ -148,16 +150,18 @@ GoRouter _buildRouter() => GoRouter(
 /// The NEW phone in the `+380…` form the screen sends to the code step.
 const String _newPhoneNormalized = '+380671112233';
 
-/// Changes the phone, taps Save, then confirms the SMS code with the current
+/// Opens the row's sheet, types the new phone, taps «Змінити номер», then confirms the SMS code with the current
 /// password on the shared code step (AUTH-D19) — the only way a client's
 /// phone changes now (no `PATCH /users/me` carries a different number).
 Future<void> _changePhoneAndConfirm(WidgetTester tester) async {
+  await tester.tap(find.byKey(const Key('row-contact-phone')));
+  await tester.pumpAndSettle();
   await tester.enterText(_phoneField(), '+380 67 111 22 33');
   await tester.pumpAndSettle();
-  await tester.tap(find.byKey(const Key('btn-save-contacts')));
+  await tester.tap(find.byKey(const Key('btn-phone-change-submit')));
   await tester.pumpAndSettle();
 
-  // The code step is open over the edit screen.
+  // The code step is open over the sheet.
   expect(
     find.byKey(const ValueKey<String>('phone_code_input')),
     findsOneWidget,
@@ -177,10 +181,7 @@ Future<void> _changePhoneAndConfirm(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
-Finder _phoneField() => find.descendant(
-  of: find.byKey(const Key('field-phone')),
-  matching: find.byType(TextField),
-);
+Finder _phoneField() => find.byKey(const Key('field-phone'));
 
 void main() {
   setUpAll(() {
@@ -265,7 +266,8 @@ void main() {
         ),
       ),
     );
-    // Let clientEditProfileProvider resolve and the field pre-populate.
+    // The client home hub has already loaded the profile (cold-start fetch).
+    await container.read(clientEditProfileProvider.future);
     await tester.pumpAndSettle();
     return container;
   }
@@ -300,8 +302,8 @@ void main() {
         ),
       ).called(1);
       verifyNever(() => profileRepo.updateMyProfile(any()));
-      // The confirmed change navigated home (proves the success path ran).
-      expect(find.byKey(const Key('stub-home')), findsOneWidget);
+      // The confirmed change closed the sheet (proves the success path ran).
+      expect(find.byKey(const Key('field-phone')), findsNothing);
 
       // REGRESSION ASSERTION — the SAME container now derives the NEW user.
       // Without the session refresh after the confirmed change, the session

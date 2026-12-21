@@ -3045,14 +3045,6 @@
   "@settingsHubPersonal": {
     "description": "Settings hub row label that opens the personal-info edit page."
   },
-  "settingsHubContacts": "Contacts",
-  "@settingsHubContacts": {
-    "description": "Settings hub row label that opens the contacts edit page."
-  },
-  "settingsHubContactsSoon": "coming soon",
-  "@settingsHubContactsSoon": {
-    "description": "Trailing value on the disabled «Контакти» row in the SALON_MASTER own-profile settings hub — no contacts-edit destination exists yet for this role. Mirrors adminSettingsConvertToMasterSoon's convention."
-  },
   "settingsHubLocation": "Location",
   "@settingsHubLocation": {
     "description": "Settings hub row label that opens the location edit page."
@@ -3068,10 +3060,6 @@
   "contactsTitle": "Contacts",
   "@contactsTitle": {
     "description": "Top-bar title of the contacts edit page."
-  },
-  "contactsSubheading": "How clients can reach you",
-  "@contactsSubheading": {
-    "description": "Subheading on the contacts edit page."
   },
   "locationTitle": "Location",
   "@locationTitle": {
@@ -7767,6 +7755,9 @@
   "@contactsPhoneChangeHelper": {"placeholders": {"phone": {"type": "String", "example": "+380 67 123 45 45"}}},
   "profileNotificationEmailTitle": "Email for notifications",
   "emailPromptAdd": "Add",
+  "settingsContactsEmailLabel": "Email",
+  "settingsContactsCaption": "Notifications and password recovery codes are sent here.",
+  "settingsContactsPhoneChangeAction": "Change number",
   "emailPromptNotNow": "Not now",
   "bookingSuccessEmailPromptTitle": "Connect an email address to get notifications and reminders by email",
   "notificationEmailIntro": "Booking confirmations and the access-recovery code will come here. Email is optional.",

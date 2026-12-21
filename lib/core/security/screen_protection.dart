@@ -49,7 +49,8 @@
 //
 // PII screens call `ref.read(screenProtectionProvider).acquire()` in initState
 // and `.release()` in dispose. Non-PII screens (account page) must NOT
-// acquire. The settings hubs acquire since M517 — they show the confirmed email.
+// acquire. `SignInSecurityScreen` acquires since M679 — it shows the verified
+// phone and the confirmed email; the settings hubs no longer acquire.
 
 import 'dart:developer';
 

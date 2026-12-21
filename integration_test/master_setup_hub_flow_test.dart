@@ -790,16 +790,21 @@ void main() {
       await tester.pumpUntilFound(find.byKey(const Key('field-instagram')));
       expect(fieldText(tester), _kInstagram, reason: 'prefilled on reopen');
 
-      // Contacts edit (same profile) shows the same handle.
-      router.go(RouteNames.masterEditContacts);
+      // M679 (D2) — Settings «Особисті дані» (same profile) now hosts the
+      // Instagram field, with the same saved handle (no «Контакти» screen).
+      router.go(RouteNames.masterEditPersonal);
       await AppHarness.pumpUntilCondition(
         tester,
-        () => AppHarness.location(router) == RouteNames.masterEditContacts,
-        description: 'the Contacts edit screen',
+        () => AppHarness.location(router) == RouteNames.masterEditPersonal,
+        description: 'Settings «Особисті дані»',
       );
       await tester.pumpUntilFound(find.byKey(const Key('field-instagram')));
       await AppHarness.settle(tester);
-      expect(fieldText(tester), _kInstagram, reason: 'same handle on Contacts');
+      expect(
+        fieldText(tester),
+        _kInstagram,
+        reason: 'same handle in Settings «Особисті дані»',
+      );
       router.go(RouteNames.masterSetup);
       await tester.pumpUntilFound(find.byKey(const Key('hub-ring')));
       await AppHarness.settle(tester);

@@ -49,9 +49,9 @@ import 'package:beautica_mobile/features/auth/presentation/splash_screen.dart';
 import 'package:beautica_mobile/features/home/application/client_edit_profile_notifier.dart';
 import 'package:beautica_mobile/features/home/application/home_hub_notifier.dart';
 import 'package:beautica_mobile/features/home/domain/home_hub_models.dart';
-import 'package:beautica_mobile/features/home/presentation/client_contacts_edit_screen.dart';
 import 'package:beautica_mobile/features/home/presentation/client_personal_info_edit_screen.dart';
 import 'package:beautica_mobile/features/home/presentation/home_hub_screen.dart';
+import 'package:beautica_mobile/features/settings/presentation/sign_in_security_screen.dart';
 import 'package:beautica_mobile/features/master/data/master_repository.dart';
 import 'package:beautica_mobile/features/master/domain/master.dart';
 import 'package:beautica_mobile/features/master/presentation/master_profile_notifier.dart';
@@ -1450,10 +1450,12 @@ void main() {
       );
       // No location row — an admin has no personal location.
       expect(find.byKey(const Key('row-location')), findsNothing);
-      // «Особисті дані» and «Контакти» are present and LIVE (Phase 356) —
-      // the dedicated guard group below proves where each one pushes.
+      // «Особисті дані» is present and LIVE (Phase 356) — the dedicated guard
+      // group below proves where it pushes. M679 (R-a): no «Контакти» row and
+      // no email card on the hub any more.
       expect(find.byKey(const Key('row-personal')), findsOneWidget);
-      expect(find.byKey(const Key('row-contacts')), findsOneWidget);
+      expect(find.byKey(const Key('row-contacts')), findsNothing);
+      expect(find.byKey(const Key('row-notification-email')), findsNothing);
       // The terminal sign-out row is now reachable on this path.
       await tester.ensureVisible(find.byKey(const Key('row-logout')));
       await tester.pumpAndSettle();
@@ -1757,7 +1759,7 @@ void main() {
     });
 
     // -----------------------------------------------------------------------
-    // Phase 356 — `RouteNames.adminEditPersonal`/`adminEditContacts` reuse
+    // Phase 356 — `RouteNames.adminEditPersonal` reuses
     // `salonAdminOnlyGuard` VERBATIM (see each constant's own doc and D3 in
     // the phase doc). Mirrors `salon_manage_route_guard_test.dart`'s per-leaf
     // reuse-proof convention: proves the SAME guard is actually WIRED onto
@@ -1770,7 +1772,6 @@ void main() {
             RouteNames.adminEditPersonal,
             ClientPersonalInfoEditScreen,
           ),
-          'contacts': (RouteNames.adminEditContacts, ClientContactsEditScreen),
         };
 
     for (final MapEntry<String, (String, Type)> entry
@@ -1889,27 +1890,22 @@ void main() {
           expect(find.byType(ClientPersonalInfoEditScreen), findsNothing);
         },
       );
+    });
 
-      testWidgets(
-        '«Контакти»: the back button pops back to SettingsHubScreen, not '
-        'the clientMenu fallback',
-        (tester) async {
-          final GoRouter router = await pumpRouterAs(tester, _routerAdmin);
+    // M679 (D1) — the retired «Контакти» leaf is a redirect: an admin opening
+    // the old path lands on «Вхід і безпека».
+    testWidgets('the retired adminEditContacts path redirects an admin to '
+        '«Вхід і безпека»', (tester) async {
+      final GoRouter router = await pumpRouterAs(tester, _routerAdmin);
 
-          router.go(RouteNames.adminSettings);
-          await tester.pumpAndSettle();
-          expect(find.byType(SettingsHubScreen), findsOneWidget);
+      router.go(RouteNames.adminEditContacts);
+      await tester.pumpAndSettle();
 
-          await tester.tap(find.byKey(const Key('row-contacts')));
-          await tester.pumpAndSettle();
-          expect(find.byType(ClientContactsEditScreen), findsOneWidget);
-
-          await tester.tap(find.byKey(const Key('btn-back-contacts')));
-          await tester.pumpAndSettle();
-
-          expect(find.byType(SettingsHubScreen), findsOneWidget);
-          expect(find.byType(ClientContactsEditScreen), findsNothing);
-        },
+      expect(find.byType(SignInSecurityScreen), findsOneWidget);
+      expect(
+        // router-location-ok: only router.go(...) is used in this test.
+        router.routerDelegate.currentConfiguration.uri.path,
+        RouteNames.settingsSignInMethods,
       );
     });
 

@@ -419,6 +419,8 @@ as its own `fix/ci-it-timings-*` PR (periodic refreshes always go in their own P
 
 2026-12-21 (phase 677, branch `feat/sign-in-methods`): refreshed from runs 50810004354 (PR #332 head a3212685, 11 streams, includes the 5 M677 flows) + 50778430212 (11 streams) + 50368522245 (10 streams); 204/204 flows timed; predicted 11 shards of 863-868 s, max 868 s.
 
+2026-12-21 M679: added 2 keys from PR #335 run 50884814762 (not a full refresh; that run was not fully green).
+
 9-shard fallback (phase 592 R1, separate from the refresh triggers; TAKEN 2026-12-07 on PR #243, architect decision B: the portfolio multi-pick flows pushed the 8-shard split over the capacity target, so `integrationShards = 9` with the 1500 s bound unchanged): if any
 shard attempt on the phase-592 PR run or the next 3 full `dev` runs exceeds
 1430 s, or ends rc=124, set `integrationShards = 9` (plus the shard matrix in

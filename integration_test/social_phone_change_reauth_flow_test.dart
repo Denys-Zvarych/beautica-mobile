@@ -1,10 +1,11 @@
 // Phase 677 (D4, D5, R-MS12, AUTH-108) — E2E: a Google-only account changes its
 // phone by confirming through Google instead of a password.
 //
-//   CLIENT (no password, Google linked) → settings hub → «Контакти» → a new
-//   phone → Save → SMS code (NO current-password field) → submit → the step-up
-//   sheet in GOOGLE mode → «Підтвердити через Google» → the verify call carries
-//   `reauthToken` (and no `currentPassword`) → home with the new phone.
+//   CLIENT (no password, Google linked) → settings hub → «Акаунт» → «Вхід і
+//   безпека» → «Контакти» phone row → a new phone → SMS code (NO
+//   current-password field) → submit → the step-up sheet in GOOGLE mode →
+//   «Підтвердити через Google» → the verify call carries `reauthToken` (and no
+//   `currentPassword`) → «Вхід і безпека» with the new phone (M679).
 //
 // Timing (R-MS12): Google `authenticate()` runs AT SUBMIT of the step-up sheet,
 // i.e. AFTER the SMS code was entered — never when the code screen opens.
@@ -20,6 +21,7 @@ import 'package:go_router/go_router.dart';
 import '../test/helpers/fakes/fake_social_sign_in_service.dart';
 import '../test/helpers/overflow_guard.dart';
 import 'support/app_harness.dart';
+import 'support/sign_in_methods_flow_support.dart';
 
 void main() {
   ensureE2eBinding();
@@ -48,21 +50,8 @@ void main() {
 
       await tester.tap(find.byKey(const Key('btn-menu-client')));
       await AppHarness.settle(tester);
-      await tester.tap(find.byKey(const Key('row-contacts')));
-      await AppHarness.settle(tester);
-      AppHarness.expectLocation(router, RouteNames.clientEditContacts);
-
-      await tester.enterText(
-        find.descendant(
-          of: find.byKey(const Key('field-phone')),
-          matching: find.byType(TextField),
-        ),
-        '+380 67 111 22 33',
-      );
-      await tester.pumpAndSettle();
-      await tester.ensureVisible(find.byKey(const Key('btn-save-contacts')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('btn-save-contacts')));
+      await openSignInSecurityFromHub(tester, router);
+      await startPhoneChange(tester, '+380 67 111 22 33');
 
       // ── The SMS code step: no password field for a no-password account ───
       final Finder codeInput = find.byKey(
@@ -122,7 +111,7 @@ void main() {
       expect(reauth['provider'], 'GOOGLE');
       expect(reauth['token'], 'google-reauth-phone');
 
-      AppHarness.expectLocation(router, RouteNames.clientHome);
+      AppHarness.expectLocation(router, RouteNames.settingsSignInMethods);
       expect(fb.clientPhone, '+380671112233');
     },
     timeout: const Timeout(Duration(seconds: 90)),

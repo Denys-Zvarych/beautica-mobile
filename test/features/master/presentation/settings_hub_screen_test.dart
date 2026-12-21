@@ -1,9 +1,11 @@
 // Widget tests for the master settings hub (SettingsHubScreen).
 //
 // The hub is the screen the profile's top-right menu icon pushes. It is a
-// non-PII screen (it does NOT acquire screenshot protection) and lists four
-// navigational rows (personal / contacts / location / account) plus a terminal
-// logout row that raises the confirm dialog.
+// non-PII screen (it does NOT acquire screenshot protection) and lists the
+// navigational rows (personal / location / account / help) plus a terminal
+// logout row that raises the confirm dialog. M679 (R-a): it has NO «Контакти»
+// row and NO «Email для сповіщень» card for any role — both live in «Вхід і
+// безпека» (`sign_in_security_screen_test.dart`).
 //
 // Coverage:
 //   • each navigational row tap pushes the correct route (asserted via a stub
@@ -21,13 +23,12 @@
 // Logout now lives ONLY on the hub — the Account page no longer triggers it, so
 // the full logout flow coverage was migrated here to avoid any net loss.
 //
-// Finders use widget Keys (row-personal, row-contacts, …) — never localized
+// Finders use widget Keys (row-personal, row-account, …) — never localized
 // strings (M2). Layer: Widget.
 
 import 'dart:async';
 
 import 'package:beautica_mobile/core/security/screen_protection.dart';
-
 import 'package:beautica_mobile/core/storage/secure_storage_provider.dart';
 import 'package:beautica_mobile/core/errors/failures.dart';
 import 'package:beautica_mobile/features/auth/data/auth_repository_provider.dart';
@@ -100,11 +101,6 @@ GoRouter _hubRouter() => GoRouter(
           const Scaffold(body: SizedBox(key: Key('stub-personal'))),
     ),
     GoRoute(
-      path: RouteNames.masterEditContacts,
-      builder: (_, _) =>
-          const Scaffold(body: SizedBox(key: Key('stub-contacts'))),
-    ),
-    GoRoute(
       path: RouteNames.masterEditLocation,
       builder: (_, _) =>
           const Scaffold(body: SizedBox(key: Key('stub-location'))),
@@ -128,9 +124,7 @@ GoRouter _hubRouter() => GoRouter(
 
 /// mobile-qa (2026-09-01) — same hub, rooted at the SALON_MASTER `/staff/
 /// settings` location and carrying stub destinations for the SALON_MASTER
-/// additive-param wiring (`personalInfoRoute`, `contactsRoute`,
-/// `fallbackHomeRoute`). `contactsEnabled: true` — the «Контакти» row is a
-/// live phone-only push target for this role (2026-09-01).
+/// additive-param wiring (`personalInfoRoute`, `fallbackHomeRoute`).
 GoRouter _staffHubRouter() => GoRouter(
   initialLocation: RouteNames.salonMasterSettings,
   routes: <RouteBase>[
@@ -138,42 +132,6 @@ GoRouter _staffHubRouter() => GoRouter(
       path: RouteNames.salonMasterSettings,
       builder: (_, _) => const SettingsHubScreen(
         showLocation: false,
-        contactsEnabled: true,
-        contactsRoute: RouteNames.salonMasterEditContacts,
-        personalInfoRoute: RouteNames.salonMasterEditPersonal,
-        fallbackHomeRoute: RouteNames.salonMasterProfile,
-      ),
-    ),
-    GoRoute(
-      path: RouteNames.salonMasterEditPersonal,
-      builder: (_, _) =>
-          const Scaffold(body: SizedBox(key: Key('stub-staff-personal'))),
-    ),
-    GoRoute(
-      path: RouteNames.salonMasterEditContacts,
-      builder: (_, _) =>
-          const Scaffold(body: SizedBox(key: Key('stub-staff-contacts'))),
-    ),
-    GoRoute(
-      path: RouteNames.salonMasterProfile,
-      builder: (_, _) =>
-          const Scaffold(body: SizedBox(key: Key('stub-staff-profile'))),
-    ),
-  ],
-);
-
-/// A `_staffHubRouter` variant that still passes `contactsEnabled: false` —
-/// exercises the DISABLED «незабаром» rendering, which no current call site
-/// uses but remains a general-purpose, tested capability of the widget (see
-/// its class doc).
-GoRouter _staffHubRouterContactsDisabled() => GoRouter(
-  initialLocation: RouteNames.salonMasterSettings,
-  routes: <RouteBase>[
-    GoRoute(
-      path: RouteNames.salonMasterSettings,
-      builder: (_, _) => const SettingsHubScreen(
-        showLocation: false,
-        contactsEnabled: false,
         personalInfoRoute: RouteNames.salonMasterEditPersonal,
         fallbackHomeRoute: RouteNames.salonMasterProfile,
       ),
@@ -196,12 +154,8 @@ GoRouter _staffHubRouterContactsDisabled() => GoRouter(
 /// `showLocation: false` (an admin has no personal location),
 /// `fallbackHomeRoute: RouteNames.adminOwnProfile`.
 ///
-/// Phase 356 — `contactsEnabled` is no longer passed `false` here: both rows
-/// went LIVE, wired to `personalInfoRoute: RouteNames.adminEditPersonal` /
-/// `contactsRoute: RouteNames.adminEditContacts` — the exact real
-/// `app_router.dart` wiring. (`personalInfoEnabled` itself was removed
-/// entirely — audit-fix cycle 1, 2026-09-26 — once no caller anywhere passed
-/// it `false`; «Особисті дані» is now unconditionally live.)
+/// The exact real `app_router.dart` wiring (`personalInfoRoute:
+/// RouteNames.adminEditPersonal`); no «Контакти» row since M679.
 GoRouter _adminHubRouter() => GoRouter(
   initialLocation: RouteNames.adminSettings,
   routes: <RouteBase>[
@@ -210,7 +164,6 @@ GoRouter _adminHubRouter() => GoRouter(
       builder: (_, _) => const SettingsHubScreen(
         showLocation: false,
         personalInfoRoute: RouteNames.adminEditPersonal,
-        contactsRoute: RouteNames.adminEditContacts,
         fallbackHomeRoute: RouteNames.adminOwnProfile,
       ),
     ),
@@ -218,11 +171,6 @@ GoRouter _adminHubRouter() => GoRouter(
       path: RouteNames.adminEditPersonal,
       builder: (_, _) =>
           const Scaffold(body: SizedBox(key: Key('stub-admin-personal'))),
-    ),
-    GoRoute(
-      path: RouteNames.adminEditContacts,
-      builder: (_, _) =>
-          const Scaffold(body: SizedBox(key: Key('stub-admin-contacts'))),
     ),
     GoRoute(
       path: RouteNames.settings,
@@ -239,7 +187,7 @@ GoRouter _adminHubRouter() => GoRouter(
 
 /// Phase 137 (21.15) — the SALON_OWNER own settings hub
 /// (`RouteNames.ownerSettings`): the exact real `app_router.dart` wiring —
-/// `showLocation: false` + `showContacts: false`.
+/// `showLocation: false`.
 GoRouter _ownerHubRouter() => GoRouter(
   initialLocation: RouteNames.ownerSettings,
   routes: <RouteBase>[
@@ -247,7 +195,6 @@ GoRouter _ownerHubRouter() => GoRouter(
       path: RouteNames.ownerSettings,
       builder: (_, _) => const SettingsHubScreen(
         showLocation: false,
-        showContacts: false,
         personalInfoRoute: RouteNames.ownerEditPersonal,
         fallbackHomeRoute: RouteNames.ownerMasterProfile,
       ),
@@ -265,9 +212,9 @@ GoRouter _ownerHubRouter() => GoRouter(
   ],
 );
 
-/// `showLocation: false` + `showContacts: true` (the default) — the
-/// SALON_ADMIN / SALON_MASTER shape, with NO other additive param.
-GoRouter _noLocationWithContactsRouter() => GoRouter(
+/// `showLocation: false` only — the SALON_ADMIN / SALON_MASTER shape, with NO
+/// other additive param.
+GoRouter _noLocationRouter() => GoRouter(
   initialLocation: RouteNames.ownerSettings,
   routes: <RouteBase>[
     GoRoute(
@@ -282,7 +229,6 @@ void main() {
     // (rowKey, destinationSentinelKey)
     const cases = <(String, String)>[
       ('row-personal', 'stub-personal'),
-      ('row-contacts', 'stub-contacts'),
       ('row-location', 'stub-location'),
       ('row-account', 'stub-account'),
     ];
@@ -308,9 +254,8 @@ void main() {
       });
     }
 
-    testWidgets('all four navigational rows + the logout row render', (
-      tester,
-    ) async {
+    testWidgets('the navigational rows + the logout row render; NO «Контакти» '
+        'row and NO «Email для сповіщень» card (M679 R-a)', (tester) async {
       final router = _hubRouter();
       addTearDown(router.dispose);
 
@@ -318,7 +263,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byKey(const Key('row-personal')), findsOneWidget);
-      expect(find.byKey(const Key('row-contacts')), findsOneWidget);
+      expect(find.byKey(const Key('row-contacts')), findsNothing);
+      expect(find.byKey(const Key('row-notification-email')), findsNothing);
       expect(find.byKey(const Key('row-location')), findsOneWidget);
       expect(find.byKey(const Key('row-account')), findsOneWidget);
       expect(find.byKey(const Key('row-logout')), findsOneWidget);
@@ -619,75 +565,67 @@ void main() {
   //   (b) after ensureVisible(row-logout) the logout row is hit-testable — i.e.
   //       the hub body stays scrollable and the terminal action is reachable.
   group('short-viewport scroll regression', () {
-    testWidgets(
-      'all seven rows render with no overflow and logout is reachable on a '
-      'short narrow viewport',
-      (tester) async {
-        // A short, narrow phone surface that cannot fit all rows + the staggered
-        // reveal padding without scrolling.
-        tester.view.physicalSize = const Size(320, 520);
-        tester.view.devicePixelRatio = 1.0;
-        addTearDown(tester.view.resetPhysicalSize);
-        addTearDown(tester.view.resetDevicePixelRatio);
+    testWidgets('every row renders with no overflow and logout is reachable on a '
+        'short narrow viewport', (tester) async {
+      // A short, narrow phone surface that cannot fit all rows + the staggered
+      // reveal padding without scrolling.
+      tester.view.physicalSize = const Size(320, 520);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
 
-        final router = _hubRouter();
-        addTearDown(router.dispose);
+      final router = _hubRouter();
+      addTearDown(router.dispose);
 
-        await tester.pumpRoutedApp(router);
-        await tester.pumpAndSettle();
+      await tester.pumpRoutedApp(router);
+      await tester.pumpAndSettle();
 
-        // (a) Every row is present in the tree (no overflow stripped the column;
-        // the overflow guard's tearDown fails the test if any RenderFlex
-        // overflowed during layout at this size).
-        for (final key in const <String>[
-          'row-personal',
-          'row-contacts',
-          'row-location',
-          'row-account',
-          'row-help',
-          'row-logout',
-        ]) {
-          expect(
-            find.byKey(Key(key)),
-            findsOneWidget,
-            reason: '$key must be present at the short-viewport size',
-          );
-        }
-
-        // (b) The terminal logout row stays reachable: scroll it into view and
-        // confirm it is hit-testable (a tap lands on the real row, opening the
-        // confirm dialog) — proving the hub body remained scrollable.
-        await tester.ensureVisible(find.byKey(const Key('row-logout')));
-        await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const Key('row-logout')));
-        // mobile-perf MEDIUM fix (2026-09-08) — see the identical note
-        // above: the spinner-driving flag no longer flips until AFTER
-        // confirm, so nothing is ticking here — a real `pumpAndSettle`
-        // works again.
-        await tester.pumpAndSettle();
-
+      // (a) Every row is present in the tree (no overflow stripped the column;
+      // the overflow guard's tearDown fails the test if any RenderFlex
+      // overflowed during layout at this size).
+      for (final key in const <String>[
+        'row-personal',
+        'row-location',
+        'row-account',
+        'row-help',
+        'row-logout',
+      ]) {
         expect(
-          find.byType(AlertDialog),
+          find.byKey(Key(key)),
           findsOneWidget,
-          reason:
-              'after ensureVisible the logout row must be hit-testable — a tap '
-              'must reach it and raise the confirm dialog',
+          reason: '$key must be present at the short-viewport size',
         );
-      },
-    );
+      }
+
+      // (b) The terminal logout row stays reachable: scroll it into view and
+      // confirm it is hit-testable (a tap lands on the real row, opening the
+      // confirm dialog) — proving the hub body remained scrollable.
+      await tester.ensureVisible(find.byKey(const Key('row-logout')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('row-logout')));
+      // mobile-perf MEDIUM fix (2026-09-08) — see the identical note
+      // above: the spinner-driving flag no longer flips until AFTER
+      // confirm, so nothing is ticking here — a real `pumpAndSettle`
+      // works again.
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byType(AlertDialog),
+        findsOneWidget,
+        reason:
+            'after ensureVisible the logout row must be hit-testable — a tap '
+            'must reach it and raise the confirm dialog',
+      );
+    });
   });
 
   // ===========================================================================
   // mobile-qa (2026-09-01) — SALON_MASTER additive-param wiring
-  // (`showLocation`, `contactsEnabled`, `contactsRoute`, `personalInfoRoute`,
-  // `fallbackHomeRoute`). Debt item 3: `showLocation:`/`contactsEnabled:` had
-  // NO consumer outside `settings_hub_screen.dart`/`app_router.dart` before
-  // this file. `contactsEnabled: false` is no longer any current call site's
-  // wiring — SALON_MASTER's «Контакти» went live (phone-only) the same day —
-  // but stays a tested, general-purpose capability via
-  // `_staffHubRouterContactsDisabled`.
+  // (`showLocation`, `personalInfoRoute`, `fallbackHomeRoute`). M679: the hub
+  // has no «Контакти» row for any role, so the old `contactsEnabled` switch
+  // tests (disabled row, live push) are gone with the row.
   // ===========================================================================
-  group('SALON_MASTER additive params (showLocation / contactsEnabled / '
+  group('SALON_MASTER additive params (showLocation / '
       'personalInfoRoute / fallbackHomeRoute)', () {
     testWidgets('showLocation: false omits the «Локація» row entirely', (
       tester,
@@ -718,75 +656,16 @@ void main() {
     );
 
     testWidgets(
-      'contactsEnabled: false renders the «Контакти» row PRESENT but with '
-      'Semantics(enabled: false), and absorbs the pointer before it reaches '
-      'onTap (general-purpose capability — no current call site passes '
-      'false; SALON_MASTER\'s own wiring is contactsEnabled: true, covered '
-      'below)',
+      'the SALON_MASTER hub has no «Контакти» row and no email card',
       (tester) async {
-        final router = _staffHubRouterContactsDisabled();
+        final router = _staffHubRouter();
         addTearDown(router.dispose);
 
         await tester.pumpRoutedApp(router);
         await tester.pumpAndSettle();
 
-        final Finder row = find.byKey(const Key('row-contacts'));
-        expect(row, findsOneWidget, reason: 'present, not dropped');
-
-        final Semantics semantics = tester.widget<Semantics>(
-          find.descendant(of: row, matching: find.byType(Semantics)).first,
-        );
-        expect(
-          semantics.properties.enabled,
-          isFalse,
-          reason:
-              'a screen reader must announce this row as unavailable, not '
-              'silently let a tap fall on the floor',
-        );
-
-        // M14 — a held pointer must never reach the row's GestureDetector.
-        // Asserting only "no navigation happened" would pass identically for
-        // an ABSORBED pointer and a merely-inert onTap; the AnimatedScale
-        // press-depression is the observable that distinguishes them (mirrors
-        // `admin_settings_screen_test.dart`'s identical probe).
-        final TestGesture gesture = await tester.startGesture(
-          tester.getCenter(row),
-        );
-        await tester.pump();
-        final Finder scaleFinder = find.descendant(
-          of: row,
-          matching: find.byType(AnimatedScale),
-        );
-        expect(
-          tester.widget<AnimatedScale>(scaleFinder).scale,
-          1.0,
-          reason:
-              'AbsorbPointer(absorbing: true) must swallow the pointer '
-              'before the row\'s GestureDetector sees onTapDown',
-        );
-        await gesture.cancel();
-        await tester.pumpAndSettle();
-
-        // Still on the hub — no route was pushed.
-        expect(find.byKey(const Key('stub-staff-personal')), findsNothing);
-        expect(row, findsOneWidget);
-      },
-    );
-
-    testWidgets(
-      'the default (INDEPENDENT_MASTER) hub keeps «Контакти» a live push '
-      'target — the additive param leaves every existing call site alone',
-      (tester) async {
-        final router = _hubRouter();
-        addTearDown(router.dispose);
-
-        await tester.pumpRoutedApp(router);
-        await tester.pumpAndSettle();
-
-        await tester.tap(find.byKey(const Key('row-contacts')));
-        await tester.pumpAndSettle();
-
-        expect(find.byKey(const Key('stub-contacts')), findsOneWidget);
+        expect(find.byKey(const Key('row-contacts')), findsNothing);
+        expect(find.byKey(const Key('row-notification-email')), findsNothing);
       },
     );
 
@@ -838,14 +717,12 @@ void main() {
   // adminSettings` actually wires it, renders «Вийти» as the reachable
   // terminal row.
   //
-  // Phase 356 — «Особисті дані» and «Контакти» went LIVE (previously
-  // PRESENT-BUT-DISABLED); this group now proves they push the real admin
-  // edit routes instead.
+  // Phase 356 — «Особисті дані» went LIVE; M679: no «Контакти» row.
   // ===========================================================================
   group('SALON_ADMIN additive params (showLocation / personalInfoRoute / '
-      'contactsRoute / fallbackHomeRoute)', () {
+      'fallbackHomeRoute)', () {
     testWidgets('showLocation: false omits the «Локація» row; row-personal, '
-        'row-contacts, row-account and row-logout are all live', (
+        'row-account and row-logout are all live; no «Контакти» / email', (
       tester,
     ) async {
       final router = _adminHubRouter();
@@ -856,7 +733,8 @@ void main() {
 
       expect(find.byKey(const Key('row-location')), findsNothing);
       expect(find.byKey(const Key('row-personal')), findsOneWidget);
-      expect(find.byKey(const Key('row-contacts')), findsOneWidget);
+      expect(find.byKey(const Key('row-contacts')), findsNothing);
+      expect(find.byKey(const Key('row-notification-email')), findsNothing);
       expect(find.byKey(const Key('row-account')), findsOneWidget);
 
       await tester.ensureVisible(find.byKey(const Key('row-logout')));
@@ -874,66 +752,54 @@ void main() {
     // never asserted for the admin hub: every test above only checked
     // presence/absence and push targets, which would pass identically if
     // `settings_hub_screen.dart`'s `Column` children were reordered. Pins
-    // the real reading order (top to bottom): «Особисті дані» → «Контакти»
-    // → «Акаунт» → «Допомога» → (hairline) → «Вийти», matching the task's
-    // own row list and `settings_hub_screen.dart:212-330`. No `row-location`
+    // the real reading order (top to bottom): «Особисті дані» → «Акаунт» →
+    // «Допомога» → (hairline) → «Вийти». No `row-location`
     // for this role (`showLocation: false`), so it is excluded from the
     // sequence rather than merely skipped.
-    testWidgets(
-      'the admin hub rows read top-to-bottom in order: personal, contacts, '
-      'account, help, then logout',
-      (tester) async {
-        final router = _adminHubRouter();
-        addTearDown(router.dispose);
+    testWidgets('the admin hub rows read top-to-bottom in order: personal, '
+        'account, help, then logout', (tester) async {
+      final router = _adminHubRouter();
+      addTearDown(router.dispose);
 
-        await tester.pumpRoutedApp(router);
-        await tester.pumpAndSettle();
+      await tester.pumpRoutedApp(router);
+      await tester.pumpAndSettle();
 
-        // Sanity: this role never renders row-location at all — an ordering
-        // assertion built only from the OTHER rows would stay green even if
-        // a location row silently reappeared out of place.
-        expect(find.byKey(const Key('row-location')), findsNothing);
+      // Sanity: this role never renders row-location at all — an ordering
+      // assertion built only from the OTHER rows would stay green even if
+      // a location row silently reappeared out of place.
+      expect(find.byKey(const Key('row-location')), findsNothing);
 
-        final double yPersonal = tester
-            .getTopLeft(find.byKey(const Key('row-personal')))
-            .dy;
-        final double yContacts = tester
-            .getTopLeft(find.byKey(const Key('row-contacts')))
-            .dy;
-        final double yAccount = tester
-            .getTopLeft(find.byKey(const Key('row-account')))
-            .dy;
-        final double yHelp = tester
-            .getTopLeft(find.byKey(const Key('row-help')))
-            .dy;
-        final double yLogout = tester
-            .getTopLeft(find.byKey(const Key('row-logout')))
-            .dy;
+      final double yPersonal = tester
+          .getTopLeft(find.byKey(const Key('row-personal')))
+          .dy;
+      final double yAccount = tester
+          .getTopLeft(find.byKey(const Key('row-account')))
+          .dy;
+      final double yHelp = tester
+          .getTopLeft(find.byKey(const Key('row-help')))
+          .dy;
+      final double yLogout = tester
+          .getTopLeft(find.byKey(const Key('row-logout')))
+          .dy;
 
-        expect(
-          yPersonal,
-          lessThan(yContacts),
-          reason: '«Особисті дані» must sit above «Контакти»',
-        );
-        expect(
-          yContacts,
-          lessThan(yAccount),
-          reason: '«Контакти» must sit above «Акаунт»',
-        );
-        expect(
-          yAccount,
-          lessThan(yHelp),
-          reason: '«Акаунт» must sit above «Допомога»',
-        );
-        expect(
-          yHelp,
-          lessThan(yLogout),
-          reason:
-              '«Допомога» must sit above the terminal «Вийти» row, on the '
-              'far side of the hairline divider',
-        );
-      },
-    );
+      expect(
+        yPersonal,
+        lessThan(yAccount),
+        reason: '«Особисті дані» must sit above «Акаунт»',
+      );
+      expect(
+        yAccount,
+        lessThan(yHelp),
+        reason: '«Акаунт» must sit above «Допомога»',
+      );
+      expect(
+        yHelp,
+        lessThan(yLogout),
+        reason:
+            '«Допомога» must sit above the terminal «Вийти» row, on the '
+            'far side of the hairline divider',
+      );
+    });
 
     testWidgets(
       '«Особисті дані» pushes personalInfoRoute (adminEditPersonal)',
@@ -950,21 +816,6 @@ void main() {
         expect(find.byKey(const Key('stub-admin-personal')), findsOneWidget);
       },
     );
-
-    testWidgets('«Контакти» pushes contactsRoute (adminEditContacts)', (
-      tester,
-    ) async {
-      final router = _adminHubRouter();
-      addTearDown(router.dispose);
-
-      await tester.pumpRoutedApp(router);
-      await tester.pumpAndSettle();
-
-      await tester.tap(find.byKey(const Key('row-contacts')));
-      await tester.pumpAndSettle();
-
-      expect(find.byKey(const Key('stub-admin-contacts')), findsOneWidget);
-    });
 
     testWidgets('row-account pushes RouteNames.settings', (tester) async {
       final router = _adminHubRouter();
@@ -994,27 +845,31 @@ void main() {
     });
   });
 
-  group('SALON_OWNER config (Phase 137 — showContacts: false)', () {
-    testWidgets('omits contacts + location; personal, account, help, logout '
-        'render in that order; no toggle', (tester) async {
-      final router = _ownerHubRouter();
-      addTearDown(router.dispose);
-      await tester.pumpRoutedApp(router);
-      await tester.pumpAndSettle();
+  group('SALON_OWNER config (Phase 137)', () {
+    testWidgets(
+      'omits contacts, email card + location; personal, account, help, logout '
+      'render in that order; no toggle',
+      (tester) async {
+        final router = _ownerHubRouter();
+        addTearDown(router.dispose);
+        await tester.pumpRoutedApp(router);
+        await tester.pumpAndSettle();
 
-      expect(find.byKey(const Key('row-contacts')), findsNothing);
-      expect(find.byKey(const Key('row-location')), findsNothing);
-      expect(find.byType(SettingsToggleRow), findsNothing);
+        expect(find.byKey(const Key('row-contacts')), findsNothing);
+        expect(find.byKey(const Key('row-notification-email')), findsNothing);
+        expect(find.byKey(const Key('row-location')), findsNothing);
+        expect(find.byType(SettingsToggleRow), findsNothing);
 
-      final List<double> ys = <String>[
-        'row-personal',
-        'row-account',
-        'row-help',
-        'row-logout',
-      ].map((k) => tester.getTopLeft(find.byKey(Key(k))).dy).toList();
-      expect(ys, orderedEquals(<double>[...ys]..sort()));
-      expect(ys.toSet().length, 4);
-    });
+        final List<double> ys = <String>[
+          'row-personal',
+          'row-account',
+          'row-help',
+          'row-logout',
+        ].map((k) => tester.getTopLeft(find.byKey(Key(k))).dy).toList();
+        expect(ys, orderedEquals(<double>[...ys]..sort()));
+        expect(ys.toSet().length, 4);
+      },
+    );
 
     testWidgets('personal row pushes the owner personal-info route', (
       tester,
@@ -1042,19 +897,18 @@ void main() {
       expect(find.byKey(const Key('stub-owner-profile')), findsOneWidget);
     });
 
-    testWidgets('showLocation: false + showContacts: true keeps contacts, '
-        'drops location, rows stack with no layout gap', (tester) async {
-      final router = _noLocationWithContactsRouter();
+    testWidgets('showLocation: false drops location; rows stack with no layout '
+        'gap and no «Контакти» / email rows', (tester) async {
+      final router = _noLocationRouter();
       addTearDown(router.dispose);
       await tester.pumpRoutedApp(router);
       await tester.pumpAndSettle();
 
       expect(find.byKey(const Key('row-location')), findsNothing);
-      // M517 — «Email для сповіщень» (every role) sits right after contacts.
+      expect(find.byKey(const Key('row-contacts')), findsNothing);
+      expect(find.byKey(const Key('row-notification-email')), findsNothing);
       final List<String> keys = <String>[
         'row-personal',
-        'row-contacts',
-        'row-notification-email',
         'row-account',
         'row-help',
         'row-logout',
@@ -1062,25 +916,21 @@ void main() {
       for (final String k in keys) {
         expect(find.byKey(Key(k)), findsOneWidget, reason: k);
       }
-      // Reveal slots are animation-only (opacity/slide, 1/zero at rest): the
-      // layout must be gap-free, i.e. each row sits exactly one row-step
-      // below the previous one between personal -> contacts -> email.
       final List<double> ys = keys
           .map((k) => tester.getTopLeft(find.byKey(Key(k))).dy)
           .toList();
       expect(ys, orderedEquals(<double>[...ys]..sort()));
-      final double step = ys[1] - ys[0];
-      expect(ys[2] - ys[1], moreOrLessEquals(step, epsilon: 0.5));
     });
 
-    testWidgets('default config still renders row-contacts (additive default '
-        'pinned)', (tester) async {
+    testWidgets('default config renders row-location and no «Контакти» row', (
+      tester,
+    ) async {
       final router = _hubRouter();
       addTearDown(router.dispose);
       await tester.pumpRoutedApp(router);
       await tester.pumpAndSettle();
 
-      expect(find.byKey(const Key('row-contacts')), findsOneWidget);
+      expect(find.byKey(const Key('row-contacts')), findsNothing);
       expect(find.byKey(const Key('row-location')), findsOneWidget);
     });
   });
@@ -1281,10 +1131,9 @@ void main() {
     );
   });
 
-  // M517 — the hub shows the full confirmed email
-  // (NotificationEmailSettingsRow), so it holds the app-switcher guard while
-  // mounted and releases it on dispose (contacts_edit_screen pattern).
-  testWidgets('holds screen protection while mounted, releases on dispose', (
+  // M679 — the hub no longer shows PII (the email card moved to «Вхід і
+  // безпека», which now holds the app-switcher guard): no protection here.
+  testWidgets('does NOT acquire screen protection (non-PII since M679)', (
     tester,
   ) async {
     final ScreenProtectionManager manager = ScreenProtectionManager();
@@ -1296,13 +1145,7 @@ void main() {
       overrides: <Object>[screenProtectionProvider.overrideWithValue(manager)],
     );
     await tester.pumpAndSettle();
-    expect(manager.acquirerCount, 1);
 
-    await tester.pumpWidget(const SizedBox.shrink());
-    expect(
-      manager.acquirerCount,
-      0,
-      reason: 'disposing the hub must release its reference',
-    );
+    expect(manager.acquirerCount, 0);
   });
 }

@@ -62,7 +62,6 @@
 // 21.14 F3 follow-up both name. `instagram` is still deliberately absent.
 
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
-import 'package:beautica_mobile/features/home/presentation/client_contacts_edit_screen.dart';
 import 'package:beautica_mobile/features/home/presentation/client_personal_info_edit_screen.dart';
 import 'package:beautica_mobile/features/master/presentation/settings_hub_screen.dart';
 import 'package:beautica_mobile/features/salon/presentation/admin_own_profile_screen.dart';
@@ -81,6 +80,7 @@ import 'package:network_image_mock/network_image_mock.dart';
 import '../test/helpers/overflow_guard.dart';
 import '../test/helpers/velvet_snack_matchers.dart';
 import 'support/app_harness.dart';
+import 'support/sign_in_methods_flow_support.dart';
 
 /// `_adminUserJson.salonId` — the ONLY salon a SALON_ADMIN can ever resolve to
 /// (`salonManageGuard`'s admin arm is an exact `User.salonId` match), and
@@ -600,8 +600,8 @@ void main() {
   );
 
   testWidgets(
-    'SALON_ADMIN edits «Контакти» from the settings hub: the new phone '
-    'reflects on the own-profile contact tile without a restart',
+    'SALON_ADMIN changes the phone in «Вхід і безпека» → «Контакти»: the new '
+    'phone reflects on the own-profile contact tile without a restart',
     (tester) async {
       await mockNetworkImagesFor(() async {
         final fb = FakeBackend()..currentRole = UserRole.salonAdmin;
@@ -621,39 +621,20 @@ void main() {
         );
         await AppHarness.settle(tester);
 
-        await tester.tap(find.byKey(const Key('row-contacts')));
-        await AppHarness.settle(tester);
-        expect(
-          AppHarness.location(router),
-          equals(RouteNames.adminEditContacts),
-          reason: 'Phase 356 — «Контакти» must be a LIVE row now',
-        );
-        expect(find.byType(ClientContactsEditScreen), findsOneWidget);
+        // M679 — the hub has no «Контакти» row; the phone lives in «Вхід і
+        // безпека» (hub → «Акаунт» → «Вхід і безпека»).
+        expect(find.byKey(const Key('row-contacts')), findsNothing);
+        await openSignInSecurityFromHub(tester, router);
+        expect(find.byKey(const Key('row-contact-phone')), findsOneWidget);
         expect(
           find.byKey(const Key('field-instagram')),
           findsNothing,
-          reason:
-              'the admin profile deliberately has no Instagram tile — the '
-              'reused screen must stay phone-only for this caller too',
-        );
-
-        final Finder phoneField = find.descendant(
-          of: find.byKey(const Key('field-phone')),
-          matching: find.byType(TextField),
-        );
-        expect(
-          tester.widget<TextField>(phoneField).controller?.text,
-          _kAdminPhone,
-          reason: 'the field must pre-populate from the REAL /users/me read',
+          reason: 'the admin has no Instagram anywhere in «Контакти»',
         );
 
         final int patchesBefore = fb.patchMeCalls;
 
-        await tester.enterText(phoneField, '+380 67 111 22 33');
-        await tester.pumpAndSettle();
-        await tester.ensureVisible(find.byKey(const Key('btn-save-contacts')));
-        await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const Key('btn-save-contacts')));
+        await startPhoneChange(tester, '+380 67 111 22 33');
 
         // M517 (AUTH-D19) — a different number goes through the SMS code +
         // current-password step; nothing is written before it is confirmed.
@@ -692,16 +673,16 @@ void main() {
 
         expect(
           AppHarness.location(router),
-          equals(RouteNames.adminSettings),
-          reason: 'doneRoute must route the save back to the admin hub',
+          equals(RouteNames.settingsSignInMethods),
+          reason: 'the confirmed change leaves the admin on «Вхід і безпека»',
         );
 
         // Drain the "saved" VelvetSnack — see the identical comment on the
         // personal-info test above.
         await pumpPastVelvetSnack(tester);
 
-        // Same history-discard mechanics as the personal-info test above.
-        await tester.tap(find.byKey(const Key('btn-close-hub')));
+        // Back to the own profile (history discarded, as above).
+        router.go(RouteNames.adminOwnProfile);
         await AppHarness.settle(tester);
 
         expect(

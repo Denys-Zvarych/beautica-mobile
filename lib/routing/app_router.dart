@@ -96,7 +96,6 @@ import '../features/discovery/domain/search_filters.dart';
 import '../features/discovery/presentation/search_filters_screen.dart';
 import '../features/discovery/presentation/search_results_screen.dart';
 import '../features/master/domain/master.dart';
-import '../features/master/presentation/contacts_edit_screen.dart';
 import '../features/master/presentation/location_edit_screen.dart';
 import '../features/master/presentation/master_profile_screen.dart';
 import '../features/master/presentation/setup/photos_task_screen.dart';
@@ -125,7 +124,6 @@ import '../features/settings/domain/account_settings_extras.dart';
 import '../features/settings/presentation/settings_screen.dart';
 import '../features/settings/presentation/sign_in_security_screen.dart';
 import '../features/auth/domain/social_provider.dart';
-import '../features/home/presentation/client_contacts_edit_screen.dart';
 import '../features/home/presentation/client_location_edit_screen.dart';
 import '../features/home/presentation/client_personal_info_edit_screen.dart';
 import '../features/home/presentation/client_settings_hub_screen.dart';
@@ -1449,19 +1447,15 @@ GoRouter appRouter(Ref ref) {
       // unchanged, where «Видалити акаунт» stays at the bottom exactly as
       // before this fix.
       //
-      // Phase 356 — «Особисті дані» / «Контакти» are now LIVE: routed to
-      // the two admin edit leaves below via `personalInfoRoute`/
-      // `contactsRoute` (the additive `contactsEnabled` param stays at its
-      // `true` default — `personalInfoEnabled` no longer exists at all,
-      // removed audit-fix cycle 1, 2026-09-26, once no caller ever passed it
-      // `false`; the «Особисті дані» row is now unconditionally live).
+      // Phase 356 — «Особисті дані» is routed to the admin edit leaf below
+      // via `personalInfoRoute`. M679: the hub has no «Контакти» row any more
+      // (phone + email live in «Вхід і безпека»).
       GoRoute(
         path: RouteNames.adminSettings,
         redirect: salonAdminOnlyGuard,
         builder: (context, state) => const SettingsHubScreen(
           showLocation: false,
           personalInfoRoute: RouteNames.adminEditPersonal,
-          contactsRoute: RouteNames.adminEditContacts,
           fallbackHomeRoute: RouteNames.adminOwnProfile,
           // No `showBookingLinks` — SALON_ADMIN reaches «Посилання для
           // запису» from salon «Налаштування» only (user decision
@@ -1484,14 +1478,12 @@ GoRouter appRouter(Ref ref) {
       ),
       // Phase 137 (21.15) — the SALON_OWNER own settings hub. REUSES
       // [SettingsHubScreen] VERBATIM in a third configuration (additive
-      // `showContacts: false` + `showLocation: false`; the owner is always a
-      // master, so no toggle). Gated by [mySalonsGuard] (SALON_OWNER only).
+      // `showLocation: false`; the owner is always a master, so no toggle). Gated by [mySalonsGuard] (SALON_OWNER only).
       GoRoute(
         path: RouteNames.ownerSettings,
         redirect: mySalonsGuard,
         builder: (context, state) => const SettingsHubScreen(
           showLocation: false,
-          showContacts: false,
           personalInfoRoute: RouteNames.ownerEditPersonal,
           fallbackHomeRoute: RouteNames.ownerMasterProfile,
           // No `showBookingLinks` — SALON_OWNER reaches «Посилання для
@@ -1510,17 +1502,20 @@ GoRouter appRouter(Ref ref) {
         builder: (context, state) => const PersonalInfoEditScreen(
           doneRoute: RouteNames.ownerMasterProfile,
           backFallbackRoute: RouteNames.ownerSettings,
+          // M679 (R-b): the owner's master profile has an Instagram handle.
+          showInstagram: true,
         ),
       ),
-      // Phase 356 — «Контакти» edit for a SALON_ADMIN — phone only. REUSES
-      // [ClientContactsEditScreen] VERBATIM (Instagram already removed from
-      // that screen) via the same additive `doneRoute` param. See
-      // `RouteNames.adminEditContacts`'s own doc.
+      // M679 (D1) — the old SALON_ADMIN «Контакти» leaf is a redirect to
+      // «Вхід і безпека» for one release (saved back stacks, notification
+      // payloads). The route-level [salonAdminOnlyGuard] runs first and sends a
+      // non-admin to its role home; a signed-out user is still sent to /login
+      // by `authRedirect`.
       GoRoute(
         path: RouteNames.adminEditContacts,
-        redirect: salonAdminOnlyGuard,
-        builder: (context, state) =>
-            const ClientContactsEditScreen(doneRoute: RouteNames.adminSettings),
+        redirect: (context, state) =>
+            salonAdminOnlyGuard(context, state) ??
+            RouteNames.settingsSignInMethods,
       ),
       GoRoute(
         path: '/salons/:salonId',
@@ -3037,6 +3032,10 @@ GoRouter appRouter(Ref ref) {
           return PersonalInfoEditScreen(
             fromSetup: fromSetup,
             section: section,
+            // M679 (R-b): Instagram lives under the title in Settings
+            // «Особисті дані» (INDEPENDENT_MASTER). The setup-hub `about`
+            // section always shows it regardless.
+            showInstagram: !fromSetup,
             intro: switch (section) {
               PersonalInfoSection.about => SetupTaskIntro(
                 title: l10n.setupHubAboutIntroTitle,
@@ -3047,9 +3046,11 @@ GoRouter appRouter(Ref ref) {
           );
         },
       ),
+      // M679 (D1) — the old «Контакти» leaf: a redirect to «Вхід і безпека»
+      // for one release, then removed.
       GoRoute(
         path: RouteNames.masterEditContacts,
-        builder: (context, state) => const ContactsEditScreen(),
+        redirect: (context, state) => RouteNames.settingsSignInMethods,
       ),
       GoRoute(
         path: RouteNames.masterEditLocation,
@@ -3775,17 +3776,12 @@ GoRouter appRouter(Ref ref) {
       // Settings hub reached from the profile's trailing `tune_rounded`
       // action. REUSE-FIRST: the SAME [SettingsHubScreen] widget
       // `RouteNames.masterMenu` renders, via its additive
-      // `showLocation`/`contactsEnabled`/`contactsRoute`/`personalInfoRoute`/
-      // `fallbackHomeRoute` params — see that widget's own class doc. The
-      // «Контакти» row is live here (`contactsEnabled: true`), pushing the
-      // phone-only [ContactsEditScreen] variant at
-      // [RouteNames.salonMasterEditContacts].
+      // `showLocation`/`personalInfoRoute`/`fallbackHomeRoute` params — see
+      // that widget's own class doc.
       GoRoute(
         path: RouteNames.salonMasterSettings,
         builder: (context, state) => const SettingsHubScreen(
           showLocation: false,
-          contactsEnabled: true,
-          contactsRoute: RouteNames.salonMasterEditContacts,
           personalInfoRoute: RouteNames.salonMasterEditPersonal,
           fallbackHomeRoute: RouteNames.salonMasterProfile,
         ),
@@ -3798,15 +3794,11 @@ GoRouter appRouter(Ref ref) {
         path: RouteNames.salonMasterEditPersonal,
         builder: (context, state) => const PersonalInfoEditScreen(),
       ),
-      // «Контакти» edit for a SALON_MASTER — phone only. Reuses
-      // [ContactsEditScreen] via its additive `showInstagram: false` param
-      // (see `route_names.dart`'s [RouteNames.salonMasterEditContacts] doc
-      // and `contacts_edit_screen.dart`'s class doc for why Instagram is
-      // excluded for this role).
+      // M679 (D1) — the old SALON_MASTER «Контакти» leaf: a redirect to
+      // «Вхід і безпека» for one release, then removed.
       GoRoute(
         path: RouteNames.salonMasterEditContacts,
-        builder: (context, state) =>
-            const ContactsEditScreen(showInstagram: false),
+        redirect: (context, state) => RouteNames.settingsSignInMethods,
       ),
       // CLIENT settings hub + per-section edit pages. Mirror the master
       // /master/menu + /master/edit/* block above but for the CLIENT role.
@@ -3822,9 +3814,11 @@ GoRouter appRouter(Ref ref) {
         path: RouteNames.clientEditPersonal,
         builder: (context, state) => const ClientPersonalInfoEditScreen(),
       ),
+      // M679 (D1) — the old CLIENT «Контакти» leaf: a redirect to «Вхід і
+      // безпека» for one release, then removed.
       GoRoute(
         path: RouteNames.clientEditContacts,
-        builder: (context, state) => const ClientContactsEditScreen(),
+        redirect: (context, state) => RouteNames.settingsSignInMethods,
       ),
       GoRoute(
         path: RouteNames.clientEditLocation,
