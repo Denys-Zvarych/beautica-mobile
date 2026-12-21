@@ -33,6 +33,7 @@ import 'package:beautica_mobile/core/theme/app_theme.dart';
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
 import 'package:beautica_mobile/core/storage/secure_storage_provider.dart';
 import 'package:beautica_mobile/features/auth/data/auth_repository_provider.dart';
+import 'package:beautica_mobile/features/auth/presentation/social_providers_provider.dart';
 import 'package:beautica_mobile/main.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -40,6 +41,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'helpers/fakes/fake_auth_repository.dart';
 import 'helpers/fakes/fake_secure_storage.dart';
+import 'helpers/fakes/fake_social_providers.dart';
 import 'package:beautica_mobile/core/errors/failure_retry_policy.dart';
 
 // ---------------------------------------------------------------------------
@@ -51,6 +53,8 @@ Widget _makeApp() => ProviderScope(
   overrides: [
     secureStorageProvider.overrideWith((_) => FakeSecureStorage()),
     authRepositoryProvider.overrideWith((_) => FakeAuthRepository()),
+    // Ruling P-2a: BeauticaApp now mounts socialProvidersProvider eagerly.
+    socialProvidersProvider.overrideWith(FakeSocialProviders.new),
   ],
   child: const BeauticaApp(),
 );
@@ -86,6 +90,7 @@ void main() {
       overrides: [
         secureStorageProvider.overrideWith((_) => FakeSecureStorage()),
         authRepositoryProvider.overrideWith((_) => FakeAuthRepository()),
+        socialProvidersProvider.overrideWith(FakeSocialProviders.new),
         firebaseInitializerProvider.overrideWithValue(() => never.future),
       ],
     );

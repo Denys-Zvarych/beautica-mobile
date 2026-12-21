@@ -22,6 +22,7 @@ import 'core/push/push_available_provider.dart';
 import 'core/storage/ios_reinstall_guard.dart';
 import 'core/storage/secure_storage.dart';
 import 'core/theme/app_theme.dart';
+import 'features/auth/presentation/social_providers_provider.dart';
 import 'features/notifications/presentation/push_message_listener.dart';
 import 'features/notifications/presentation/push_tap_dispatcher.dart';
 import 'features/notifications/presentation/push_registration_notifier.dart';
@@ -288,6 +289,10 @@ class BeauticaApp extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // M676 (ruling P-2a) — keep the social-provider flags alive from frame 1 so
+    // their `GET /app/config` starts before (and merges with) the update gate's
+    // (no UI). First on purpose: the router below builds the gate.
+    ref.listen(socialProvidersProvider, (_, _) {});
     final router = ref.watch(appRouterProvider);
     // Phase 067 — build the FCM registration notifier at app start (no UI).
     ref.listen(pushRegistrationProvider, (_, _) {});

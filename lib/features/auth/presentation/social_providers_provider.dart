@@ -9,7 +9,8 @@
 //
 // Resolution (never throws; the state is always `AsyncData`):
 //   * build        → the last-known-good copy (EMPTY when none) at once, then
-//                    the fetch from a microtask (ruling P-3: seed, revalidate);
+//                    the fetch already started before the seed read (rulings
+//                    P-3 seed, P-2a cold-start merge);
 //   * success      → the parsed set (unknown values dropped, case-insensitive)
 //                    replaces the state seamlessly; the last-known-good copy
 //                    is rewritten ONLY when the set changed (ruling P-1);
@@ -59,16 +60,30 @@ class SocialProviders extends _$SocialProviders with WidgetsBindingObserver {
   Future<Set<SocialProvider>> build() async {
     WidgetsBinding.instance.addObserver(this);
     ref.onDispose(() => WidgetsBinding.instance.removeObserver(this));
+    // Ruling P-2a: start the request BEFORE the first await so it overlaps the
+    // update gate's fetch (merged in `appConfigFetchProvider`: one GET per cold
+    // start). `_fetch` catches every error, so this future never fails.
+    final Future<Set<SocialProvider>?> first = _fetch();
+    // `_inFlight` is set BEFORE the seed read so a `refresh()` / resume issued
+    // meanwhile joins this request (no second call). It waits for the seed so
+    // the seed is the state before a result replaces it, then defers one
+    // event-loop turn.
+    final Completer<void> seedReady = Completer<void>();
+    _inFlight = seedReady.future
+        .then(
+          (_) => Future<void>(() {
+            if (!ref.mounted) return null;
+            return _revalidate(first);
+          }),
+        )
+        .whenComplete(() {
+          _inFlight = null;
+        });
     final Set<SocialProvider> seed = await _lastKnownGood(
       ref.read(diagnosticsStoreProvider),
     );
     _stored = seed;
-    // Revalidate off the build path: the seed is the state until it answers.
-    unawaited(
-      Future<void>.microtask(() {
-        if (ref.mounted) unawaited(refresh());
-      }),
-    );
+    seedReady.complete();
     return seed;
   }
 
@@ -95,8 +110,8 @@ class SocialProviders extends _$SocialProviders with WidgetsBindingObserver {
     _inFlight = null;
   });
 
-  Future<void> _revalidate() async {
-    final Set<SocialProvider>? fetched = await _fetch();
+  Future<void> _revalidate([Future<Set<SocialProvider>?>? prefetched]) async {
+    final Set<SocialProvider>? fetched = await (prefetched ?? _fetch());
     if (!ref.mounted || fetched == null) return;
     _lastSuccessAt = ref.read(clockProvider)();
     if (!setEquals(state.value, fetched)) {

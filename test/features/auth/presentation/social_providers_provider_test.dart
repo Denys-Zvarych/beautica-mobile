@@ -25,10 +25,15 @@ final class _MemStore implements DiagnosticsStore {
   int writes = 0;
   Object? readError;
 
+  /// When set, `read` waits on it (a slow secure-storage read).
+  Completer<void>? readGate;
+
   @override
   Future<String?> read(String key) async {
     final Object? e = readError;
     if (e != null) throw e;
+    final Completer<void>? gate = readGate;
+    if (gate != null) await gate.future;
     return data[key];
   }
 
@@ -209,6 +214,85 @@ void main() {
       await pumpEventQueue();
 
       expect(h.value, isEmpty);
+    });
+  });
+
+  group('ruling P-2a — the fetch starts before the LKG read resolves', () {
+    test('getConfig is already called once while the LKG read is pending, and '
+        'the first revalidation reuses that same request', () async {
+      final h = _Harness();
+      h.store.data[StorageKeys.socialProvidersLkg] = 'GOOGLE';
+      h.store.readGate = Completer<void>();
+      h.container.listen(socialProvidersProvider, (_, _) {});
+
+      await pumpEventQueue();
+      expect(h.calls, 1, reason: 'fetch must not wait for the stored copy');
+      expect(h.container.read(socialProvidersProvider).isLoading, isTrue);
+
+      h.store.readGate!.complete();
+      await pumpEventQueue();
+
+      expect(h.calls, 1, reason: 'the revalidation reuses the early future');
+      expect(h.value, <SocialProvider>{SocialProvider.google});
+    });
+
+    test(
+      'a refresh() issued while the LKG read is pending adds no call',
+      () async {
+        final h = _Harness();
+        h.store.readGate = Completer<void>();
+        h.container.listen(socialProvidersProvider, (_, _) {});
+        await pumpEventQueue();
+        expect(h.calls, 1);
+
+        unawaited(h.container.read(socialProvidersProvider.notifier).refresh());
+        await pumpEventQueue();
+        h.store.readGate!.complete();
+        await pumpEventQueue();
+
+        expect(h.calls, 1);
+      },
+    );
+
+    test(
+      'a refresh() after the read but before the reply joins the request',
+      () async {
+        final h = _Harness();
+        final Completer<Response<ApiResponseAppConfigResponse>> reply =
+            Completer<Response<ApiResponseAppConfigResponse>>();
+        h.reply = () => reply.future;
+        await h.boot();
+        expect(h.calls, 1);
+
+        unawaited(h.container.read(socialProvidersProvider.notifier).refresh());
+        await pumpEventQueue();
+        expect(h.calls, 1);
+
+        reply.complete(_resp(<String>['GOOGLE']));
+        await pumpEventQueue();
+        expect(h.value, <SocialProvider>{SocialProvider.google});
+      },
+    );
+
+    test('an early fetch error with the read pending raises no unhandled '
+        'error and keeps the LKG seed', () async {
+      final h = _Harness();
+      h.store.data[StorageKeys.socialProvidersLkg] = 'GOOGLE';
+      h.store.readGate = Completer<void>();
+      h.reply = () async => throw DioException(
+        requestOptions: RequestOptions(path: '/app/config'),
+        type: DioExceptionType.connectionTimeout,
+      );
+      final List<Object> unhandled = <Object>[];
+      await runZonedGuarded(() async {
+        h.container.listen(socialProvidersProvider, (_, _) {});
+        await pumpEventQueue();
+        h.store.readGate!.complete();
+        await pumpEventQueue();
+      }, (Object e, StackTrace _) => unhandled.add(e));
+
+      expect(unhandled, isEmpty);
+      expect(h.value, <SocialProvider>{SocialProvider.google});
     });
   });
 
