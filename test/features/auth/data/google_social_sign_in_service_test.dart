@@ -13,11 +13,16 @@ class _FakeAdapter implements GoogleSignInAdapter {
   Object? signOutError;
   Object? disconnectError;
   Object? initializeError;
+  String? initializedClientId;
 
   @override
-  Future<void> initialize({required String serverClientId}) async {
+  Future<void> initialize({
+    required String serverClientId,
+    String? clientId,
+  }) async {
     initializeCalls++;
     initializedWith = serverClientId;
+    initializedClientId = clientId;
     events.add('initialize');
     final Object? e = initializeError;
     if (e != null) throw e;
@@ -210,6 +215,36 @@ void main() {
       await service.disconnect();
 
       expect(adapter.events, <String>['initialize', 'signOut', 'disconnect']);
+    });
+  });
+
+  group('S-Q2: iOS without GOOGLE_IOS_CLIENT_ID', () {
+    GoogleSocialSignInService iosService(String? clientId) =>
+        GoogleSocialSignInService(
+          adapter: adapter,
+          serverClientId: 'web-client.apps.googleusercontent.com',
+          clientId: clientId,
+          requireClientId: true,
+        );
+
+    test('never initialises: authenticate is unavailable, signOut and '
+        'disconnect do nothing', () async {
+      for (final String? empty in <String?>[null, '']) {
+        final GoogleSocialSignInService s = iosService(empty);
+        expect(await s.authenticate(), isA<SocialSignInUnavailable>());
+        await s.signOut();
+        await s.disconnect();
+      }
+      expect(adapter.initializeCalls, 0);
+      expect(adapter.events, isEmpty);
+    });
+
+    test('with a client id it initialises with it', () async {
+      final GoogleSocialSignInService s = iosService(
+        'ios.apps.googleusercontent.com',
+      );
+      await s.authenticate();
+      expect(adapter.initializedClientId, 'ios.apps.googleusercontent.com');
     });
   });
 }

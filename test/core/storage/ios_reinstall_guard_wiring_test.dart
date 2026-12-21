@@ -87,6 +87,32 @@ void main() {
     expect(markerFile().lengthSync(), 0);
   });
 
+  test('M678 D3 (R-MS24): the cached Apple name is wiped by the reinstall '
+      'guard', () async {
+    keychain[StorageKeys.socialPendingNameApple] = '{"f":"О","l":"К","t":"x"}';
+
+    await launch();
+
+    expect(keychain, isEmpty);
+  });
+
+  test('M678 S-Q2: the provider signOut runs once after the real wipe, on the '
+      'production wiring', () async {
+    var signOuts = 0;
+    keychain[StorageKeys.refreshToken] = 'stale-rt';
+
+    await clearStaleKeychainOnFreshInstall(
+      marker: marker,
+      storage: FlutterSecureStorageImpl.new,
+      platform: TargetPlatform.iOS,
+      signOutProvider: () async => signOuts++,
+    );
+    await Future<void>.delayed(Duration.zero);
+
+    expect(keychain, isEmpty);
+    expect(signOuts, 1);
+  });
+
   test('second launch with the marker present wipes nothing', () async {
     await launch();
     keychain[StorageKeys.refreshToken] = 'live-rt';

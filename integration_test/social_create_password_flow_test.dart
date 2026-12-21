@@ -10,6 +10,10 @@
 // The re-login step is part of the accepted acceptance (ruling DEV-2): the
 // create-password flow returns no token pair.
 //
+// M678 (AUTH-D33, MS-Q2): an Apple-only no-password account on ANDROID that
+// hits a step-up (linking Google) gets the info line + «Створити пароль» — never
+// an Apple flow — and the button opens the same create-password code flow.
+//
 // NO PATROL FLOW: no native surface (the Google picker is faked).
 
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
@@ -118,6 +122,45 @@ void main() {
         findsOneWidget,
         reason: '«Відключити» is enabled once a password exists',
       );
+    },
+  );
+  testWidgets(
+    'Android Apple-only, no password: the link step-up offers only «Створити '
+    'пароль» (no Apple flow) and opens the create-password code flow',
+    (tester) async {
+      final fb = FakeBackend()
+        ..currentRole = UserRole.independentMaster
+        ..meHasPassword = false
+        ..seedIdentity('APPLE', maskedEmail: 'a***@privaterelay.appleid.com');
+      final sheet = FakeSocialSignInService();
+      final GoRouter router = await AppHarness.bootWithGoogle(
+        tester,
+        fb,
+        sheet,
+      );
+      await AppHarness.loginAs(tester, fb, UserRole.independentMaster);
+      await openSignInSecurity(tester, router);
+
+      // Linking Google is the step-up trigger; the Apple row is unlink-only.
+      await AppHarness.tapVisible(tester, find.byKey(kSignInGoogleLink));
+      await AppHarness.settle(tester);
+
+      expect(
+        find.text(_l10n.reauthApplePasswordNeeded),
+        findsOneWidget,
+        reason: 'the Apple-only info line',
+      );
+      expect(find.byKey(const Key('reauth-apple')), findsNothing);
+      expect(find.byKey(const Key('reauth-google')), findsNothing);
+      expect(fb.identityLinkBodies, isEmpty, reason: 'nothing linked');
+
+      await tester.tap(find.byKey(const Key('step_up_create_password')));
+      await AppHarness.settle(tester);
+      expect(fb.requestChangePasswordOtpCalls, 1);
+      expect(AppHarness.location(router), RouteNames.changePasswordCreate);
+      expect(find.text(_l10n.resetOtpHeadlineCreate), findsOneWidget);
+      expect(fb.identityLinkBodies, isEmpty);
+      expect(fb.identityUnlinkCalls, isEmpty);
     },
   );
 }

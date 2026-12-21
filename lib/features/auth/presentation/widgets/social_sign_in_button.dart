@@ -109,7 +109,7 @@ class SocialSignInButton extends StatelessWidget {
                 dimension: _markSize,
                 child: loading
                     ? const Center(child: ActionSpinner())
-                    : _ProviderMark(provider: provider),
+                    : SocialProviderMark(provider: provider),
               ),
               const SizedBox(width: VelvetSpacing.sm),
               Flexible(
@@ -165,13 +165,17 @@ class _ComingSoon extends StatelessWidget {
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: <Widget>[
-                      Icon(
-                        provider == SocialProvider.apple
-                            ? Icons.apple
-                            : Icons.g_mobiledata_rounded,
-                        size: _iconSize,
-                        color: BrandColors.faint,
-                      ),
+                      if (provider == SocialProvider.apple)
+                        const AppleMark(
+                          size: _iconSize,
+                          color: BrandColors.faint,
+                        )
+                      else
+                        const Icon(
+                          Icons.g_mobiledata_rounded,
+                          size: _iconSize,
+                          color: BrandColors.faint,
+                        ),
                       const SizedBox(width: VelvetSpacing.sm),
                       Flexible(
                         child: Text(
@@ -231,8 +235,10 @@ class ComingSoonChip extends StatelessWidget {
   }
 }
 
-class _ProviderMark extends StatelessWidget {
-  const _ProviderMark({required this.provider});
+/// The provider's brand mark (Google «G» / Apple logo) at the shared sizes —
+/// used by the buttons, the link banner and the invite card.
+class SocialProviderMark extends StatelessWidget {
+  const SocialProviderMark({super.key, required this.provider});
 
   final SocialProvider provider;
 
@@ -242,12 +248,25 @@ class _ProviderMark extends StatelessWidget {
   @override
   Widget build(BuildContext context) => switch (provider) {
     SocialProvider.google => const GoogleGMark(size: _googleSize),
-    SocialProvider.apple => const Icon(
-      Icons.apple,
+    SocialProvider.apple => const AppleMark(
       size: _appleSize,
       color: BrandColors.text,
     ),
   };
+}
+
+/// The Apple logo (`assets/icons/apple_logo.svg`), tinted, excluded from
+/// semantics (the button's own label speaks).
+class AppleMark extends StatelessWidget {
+  const AppleMark({super.key, this.size = 20, this.color = BrandColors.text});
+
+  final double size;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => ExcludeSemantics(
+    child: AppIcon(BeauticaAssetIcons.appleLogo, size: size, color: color),
+  );
 }
 
 /// The official four-colour «G», excluded from semantics (the button's own
@@ -303,7 +322,18 @@ class SocialSignInRow extends ConsumerWidget {
     this.enabled = true,
     this.showDivider = true,
     this.googleKey,
+    this.onApple,
+    this.appleLoading = false,
+    this.appleKey,
   });
+
+  /// M678 — the live Apple button's tap (iPhone, Apple enabled). `null` keeps
+  /// a live Apple button disabled (a screen that has no Apple path).
+  final VoidCallback? onApple;
+  final bool appleLoading;
+
+  /// The Apple button's own key (see [SocialSignInButton.surfaceKey]).
+  final Key? appleKey;
 
   /// The Google button's own key (see [SocialSignInButton.surfaceKey]).
   final Key? googleKey;
@@ -333,15 +363,17 @@ class SocialSignInRow extends ConsumerWidget {
             provider: spec.provider,
             surfaceKey: spec.provider == SocialProvider.google
                 ? googleKey
-                : null,
+                : appleKey,
             comingSoon: spec.comingSoon,
-            loading: spec.provider == SocialProvider.google && googleLoading,
-            onPressed:
-                spec.provider == SocialProvider.google &&
-                    enabled &&
-                    !googleLoading
-                ? onGoogle
-                : null,
+            loading: spec.provider == SocialProvider.google
+                ? googleLoading
+                : appleLoading,
+            onPressed: switch (spec.provider) {
+              SocialProvider.google =>
+                enabled && !googleLoading && !appleLoading ? onGoogle : null,
+              SocialProvider.apple =>
+                enabled && !googleLoading && !appleLoading ? onApple : null,
+            },
           ),
         ),
       );

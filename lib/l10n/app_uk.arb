@@ -8907,56 +8907,98 @@
       }
     }
   },
-  "socialLinkBannerTitle": "Підключення Google",
+  "socialLinkBannerTitle": "Підключення {provider}",
   "@socialLinkBannerTitle": {
-    "description": "Title of the link-mode banner on the login screen."
+    "description": "Title of the link-mode banner on the login screen.",
+    "placeholders": {
+      "provider": {
+        "type": "String",
+        "example": "Google"
+      }
+    }
   },
-  "socialLinkCancelSemantics": "Скасувати підключення Google",
+  "socialLinkCancelSemantics": "Скасувати підключення {provider}",
   "@socialLinkCancelSemantics": {
-    "description": "Semantics label of the link-mode banner close button."
+    "description": "Semantics label of the link-mode banner close button.",
+    "placeholders": {
+      "provider": {
+        "type": "String",
+        "example": "Google"
+      }
+    }
   },
-  "socialLinkIdentifierHelper": "Акаунт, до якого підключимо Google",
+  "socialLinkIdentifierHelper": "Акаунт, до якого підключимо {provider}",
   "@socialLinkIdentifierHelper": {
-    "description": "Helper text under the identifier field in link mode."
+    "description": "Helper text under the identifier field in link mode.",
+    "placeholders": {
+      "provider": {
+        "type": "String",
+        "example": "Google"
+      }
+    }
   },
-  "socialLinkIdentifierHelperEmail": "Акаунт з email {maskedEmail}, до якого підключимо Google",
+  "socialLinkIdentifierHelperEmail": "Акаунт з email {maskedEmail}, до якого підключимо {provider}",
   "@socialLinkIdentifierHelperEmail": {
     "description": "Helper text under the editable identifier field in link mode for an email match; names the server-masked email.",
     "placeholders": {
       "maskedEmail": {
         "type": "String"
+      },
+      "provider": {
+        "type": "String",
+        "example": "Google"
       }
     }
   },
-  "socialLinkSubmit": "Увійти та підключити Google",
+  "socialLinkSubmit": "Увійти та підключити {provider}",
   "@socialLinkSubmit": {
-    "description": "Login CTA label in link mode."
+    "description": "Login CTA label in link mode.",
+    "placeholders": {
+      "provider": {
+        "type": "String",
+        "example": "Google"
+      }
+    }
   },
-  "socialLinkedSnack": "Google підключено. Ви увійшли.",
+  "socialLinkedSnack": "{provider} підключено. Ви увійшли.",
   "@socialLinkedSnack": {
-    "description": "Success snack after a link-mode login."
+    "description": "Success snack after a link-mode login.",
+    "placeholders": {
+      "provider": {
+        "type": "String",
+        "example": "Google"
+      }
+    }
   },
   "socialExistsTitle": "Акаунт уже існує",
   "@socialExistsTitle": {
     "description": "Title of the account-exists dialog (M675 D1.5)."
   },
-  "socialExistsBodyEmail": "Акаунт з адресою {target} уже є в Beautica. Увійдіть паролем — і Google підключиться до нього. Наступного разу зможете входити одним дотиком.",
+  "socialExistsBodyEmail": "Акаунт з адресою {target} уже є в Beautica. Увійдіть паролем — і {provider} підключиться до нього. Наступного разу зможете входити одним дотиком.",
   "@socialExistsBodyEmail": {
     "description": "Body of the account-exists dialog when the Google email matched.",
     "placeholders": {
       "target": {
         "type": "String",
         "example": "o***@gmail.com"
+      },
+      "provider": {
+        "type": "String",
+        "example": "Google"
       }
     }
   },
-  "socialExistsBodyPhone": "Акаунт з номером {target} уже є в Beautica. Увійдіть паролем — і Google підключиться до нього. Наступного разу зможете входити одним дотиком.",
+  "socialExistsBodyPhone": "Акаунт з номером {target} уже є в Beautica. Увійдіть паролем — і {provider} підключиться до нього. Наступного разу зможете входити одним дотиком.",
   "@socialExistsBodyPhone": {
     "description": "Body of the account-exists dialog when the sign-up phone matched (AUTH-E08).",
     "placeholders": {
       "target": {
         "type": "String",
         "example": "+380 67 *** 45 45"
+      },
+      "provider": {
+        "type": "String",
+        "example": "Google"
       }
     }
   },
@@ -8988,9 +9030,15 @@
   "@socialErrRetry": {
     "description": "Action label on a retryable social error banner."
   },
-  "socialInviteGoogleTitle": "Вхід через Google",
+  "socialInviteGoogleTitle": "Вхід через {provider}",
   "@socialInviteGoogleTitle": {
-    "description": "Title of the card that replaces the password field once Google is chosen on the invite details step."
+    "description": "Title of the card that replaces the password field once Google is chosen on the invite details step.",
+    "placeholders": {
+      "provider": {
+        "type": "String",
+        "example": "Google"
+      }
+    }
   },
   "socialInviteGoogleCancel": "Скасувати",
   "@socialInviteGoogleCancel": {
@@ -9225,5 +9273,38 @@
   "notificationBodySecurityPasswordResetLinked": "Пароль до вашого акаунта змінено. Якщо це не ви — торкніться, щоб відключити входи.",
   "@notificationBodySecurityPasswordResetLinked": {
     "description": "Body of the password-reset notice when a provider is still linked (D11)."
+  },
+  "reauthConfirmWithApple": "Підтвердити через Apple",
+  "@reauthConfirmWithApple": {
+    "description": "Submit button of the step-up sheet (Apple mode: an Apple-only account without a password, AUTH-108)."
+  },
+  "reauthApplePasswordNeeded": "Вхід через Apple на Android недоступний. Щоб підтвердити зміну, спершу створіть пароль.",
+  "@reauthApplePasswordNeeded": {
+    "description": "Step-up sheet info line (Android, Apple-only account without a password, MS-Q2)."
+  },
+  "reauthCreatePassword": "Створити пароль",
+  "@reauthCreatePassword": {
+    "description": "Step-up sheet button that opens the create-password flow (MS-Q2)."
+  },
+  "reauthWrongAccountApple": "Це інший Apple ID. Оберіть Apple ID {maskedEmail}",
+  "@reauthWrongAccountApple": {
+    "description": "Step-up sheet banner after REAUTH_INVALID in Apple mode.",
+    "placeholders": {
+      "maskedEmail": {
+        "type": "String"
+      }
+    }
+  },
+  "reauthWrongAccountAppleNoEmail": "Це інший Apple ID. Оберіть Apple ID, підключений до Beautica.",
+  "@reauthWrongAccountAppleNoEmail": {
+    "description": "Step-up sheet banner after REAUTH_INVALID in Apple mode when no masked email is known."
+  },
+  "notificationResetUnlinkGoogle": "Це не я — відключити Google",
+  "@notificationResetUnlinkGoogle": {
+    "description": "Action under the password-reset notice, one per still-linked provider (M678, AUTH-118): opens the Google unlink confirmation."
+  },
+  "notificationResetUnlinkApple": "Це не я — відключити Apple",
+  "@notificationResetUnlinkApple": {
+    "description": "Action under the password-reset notice, one per still-linked provider (M678, AUTH-118): opens the Apple unlink confirmation."
   }
 }

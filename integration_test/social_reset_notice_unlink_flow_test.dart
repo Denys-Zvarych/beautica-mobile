@@ -4,6 +4,10 @@
 //   1. SIGNED OUT: a push tap (cold-start launch message) is DROPPED
 //      (notifications.md § 10) — signing in lands on plain home: no unlink
 //      confirmation, no step-up, the notice stays unread.
+//   3. M678 (AUTH-118): TWO providers still linked → one action per provider on
+//      the tile; the body tap opens «Вхід і безпека» with NO sheet; the Apple
+//      action opens ITS unlink confirmation → password step-up → Apple unlinked
+//      (Google stays). Reachable on Android once an Apple identity exists.
 //   2. SIGNED IN: bell → feed → the SECURITY_PASSWORD_RESET notice (a provider
 //      still linked) → tap → «Вхід і безпека» with the Google unlink
 //      confirmation open → confirm → step-up (password) → unlinked. Nothing is
@@ -39,6 +43,9 @@ class _MockMessaging extends Mock implements FirebaseMessaging {}
 final AppLocalizationsUk _l10n = AppLocalizationsUk();
 const Key _clientBell = Key('home_hub_bell_button');
 const ValueKey<String> _confirmSheet = ValueKey<String>('unlink_confirm_sheet');
+const ValueKey<String> _confirmSheetApple = ValueKey<String>(
+  'unlink_confirm_sheet_apple',
+);
 
 void main() {
   ensureE2eBinding();
@@ -130,6 +137,84 @@ void main() {
       await pumpPastVelvetSnack(tester);
       expect(find.byKey(kSignInGoogleLink), findsOneWidget);
       expect(find.byKey(kSignInGoogleUnlink), findsNothing);
+    },
+    timeout: const Timeout(Duration(seconds: 90)),
+  );
+  testWidgets(
+    'two providers linked: one action per provider, body tap opens no sheet, '
+    'the Apple action → Apple unlink confirmation → step-up → only Apple unlinked',
+    (tester) async {
+      final fb = FakeBackend()
+        ..currentRole = UserRole.client
+        ..seedIdentity('GOOGLE')
+        ..seedIdentity('APPLE', maskedEmail: 'a***@privaterelay.appleid.com');
+      final String id = fb.seedNotification(
+        type: 'SECURITY_PASSWORD_RESET',
+        targetKind: 'NONE',
+        unlinkProviders: const <String>['GOOGLE', 'APPLE'],
+      );
+      final GoRouter router = await AppHarness.boot(
+        tester,
+        fb,
+        extraOverrides: AppHarness.googleOverrides(FakeSocialSignInService()),
+      );
+      await AppHarness.loginAs(tester, fb, UserRole.client);
+      await AppHarness.settle(tester);
+      await openFeed(tester, router, _clientBell);
+
+      // One action per provider, labels from the l10n.
+      final Finder google = find.byKey(Key('notification-unlink-google-$id'));
+      final Finder apple = find.byKey(Key('notification-unlink-apple-$id'));
+      expect(google, findsOneWidget);
+      expect(apple, findsOneWidget);
+      expect(
+        find.descendant(
+          of: apple,
+          matching: find.text(_l10n.notificationResetUnlinkApple),
+        ),
+        findsOneWidget,
+      );
+
+      // Body tap (title area, clear of the actions): the section, no sheet.
+      final Finder tile = notificationTile(id);
+      await tester.tapAt(tester.getTopLeft(tile) + const Offset(120, 16));
+      await AppHarness.settle(tester);
+      expect(
+        AppHarness.location(router),
+        startsWith(RouteNames.settingsSignInMethods),
+      );
+      expect(find.byKey(_confirmSheetApple), findsNothing);
+      expect(fb.identityUnlinkCalls, isEmpty);
+
+      // Back to the feed; the Apple action opens the APPLE confirmation.
+      router.pop();
+      await AppHarness.settle(tester);
+      await tester.tap(apple);
+      await AppHarness.pumpUntilFound(tester, find.byKey(_confirmSheetApple));
+      await AppHarness.settle(tester);
+      expect(
+        find.text(_l10n.signInUnlinkTitle(_l10n.socialProviderApple)),
+        findsOneWidget,
+      );
+      expect(fb.identityUnlinkCalls, isEmpty, reason: 'no call unconfirmed');
+
+      await tester.tap(find.byKey(const Key('unlink-confirm')));
+      await AppHarness.settle(tester);
+      expect(find.byKey(kStepUpPassword), findsOneWidget);
+      expect(fb.identityUnlinkCalls, isEmpty, reason: 'no call before proof');
+
+      await submitStepUpPassword(tester, FakeBackend.kCurrentPassword);
+      await AppHarness.pumpUntilFound(
+        tester,
+        find.text(_l10n.signInUnlinkedSnack(_l10n.socialProviderApple)),
+      );
+      expect(fb.identityUnlinkCalls, hasLength(1));
+      expect(fb.identityUnlinkCalls.single.$1, 'APPLE');
+      expect(
+        fb.linkedIdentities.map((Map<String, dynamic> i) => i['provider']),
+        <Object?>['GOOGLE'],
+        reason: 'Google stays linked',
+      );
     },
     timeout: const Timeout(Duration(seconds: 90)),
   );

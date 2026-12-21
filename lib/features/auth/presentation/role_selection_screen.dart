@@ -25,6 +25,7 @@ import '../../../l10n/app_localizations.dart';
 import '../../../routing/route_names.dart';
 import '../../../routing/role_home.dart';
 import '../../../shared/widgets/velvet_banner.dart';
+import '../domain/social_provider.dart';
 import '../domain/social_sign_in_result.dart';
 import '../domain/user_role.dart';
 import '../state/register_draft_notifier.dart';
@@ -55,6 +56,10 @@ class _RoleSelectionScreenState extends ConsumerState<RoleSelectionScreen> {
 
   // Phase 676 — Google from the role screen: busy flag + last failure.
   bool _googleLoading = false;
+  bool _appleLoading = false;
+
+  /// M678 — the provider of the latest social tap (the banner's retry).
+  SocialProvider _lastSocial = SocialProvider.google;
   Failure? _socialError;
 
   // Captured in initState so dispose() never touches `ref` — under Riverpod
@@ -113,17 +118,30 @@ class _RoleSelectionScreenState extends ConsumerState<RoleSelectionScreen> {
     context.go(RouteNames.login);
   }
 
-  Future<void> _onGoogle() async {
-    if (_googleLoading || _selectedRole == null) return;
+  Future<void> _onGoogle() => _onSocial(SocialProvider.google);
+
+  /// M678 — the iPhone Apple button (live only when the server enables Apple).
+  Future<void> _onApple() => _onSocial(SocialProvider.apple);
+
+  Future<void> _onSocial(SocialProvider provider) async {
+    if (_googleLoading || _appleLoading || _selectedRole == null) return;
     setState(() {
-      _googleLoading = true;
+      _lastSocial = provider;
+      if (provider == SocialProvider.apple) {
+        _appleLoading = true;
+      } else {
+        _googleLoading = true;
+      }
       _socialError = null;
     });
     final SocialAttempt attempt = await ref
         .read(socialFlowProvider.notifier)
-        .exchange();
+        .exchange(provider: provider);
     if (!mounted) return;
-    setState(() => _googleLoading = false);
+    setState(() {
+      _googleLoading = false;
+      _appleLoading = false;
+    });
     switch (attempt) {
       case SocialAttemptBusy() || SocialAttemptCancelled():
         return;
@@ -153,6 +171,7 @@ class _RoleSelectionScreenState extends ConsumerState<RoleSelectionScreen> {
           context,
           match: SocialExistsMatch.email,
           target: maskedEmail,
+          provider: ref.read(socialFlowProvider.notifier).provider,
         );
         if (!mounted) return;
         switch (choice) {
@@ -278,14 +297,20 @@ class _RoleSelectionScreenState extends ConsumerState<RoleSelectionScreen> {
           if (showSocialRow) ...<Widget>[
             const SizedBox(height: VelvetSpacing.lg),
             if (_socialError != null) ...<Widget>[
-              SocialErrorBanner(failure: _socialError!, onRetry: _onGoogle),
+              SocialErrorBanner(
+                failure: _socialError!,
+                onRetry: () => _onSocial(_lastSocial),
+              ),
               const SizedBox(height: VelvetSpacing.md),
             ],
             SocialSignInRow(
               googleKey: const ValueKey<String>('role-google'),
               googleLoading: _googleLoading,
+              appleKey: const ValueKey<String>('role-apple'),
+              appleLoading: _appleLoading,
               enabled: _selectedRole != null,
               onGoogle: _onGoogle,
+              onApple: _onApple,
             ),
             if (_selectedRole == null)
               Padding(

@@ -26,3 +26,16 @@ const String kStagingGoogleServerClientId =
 String get googleServerClientId => kGoogleServerClientIdDefine.isNotEmpty
     ? kGoogleServerClientIdDefine
     : (kDebugMode ? kStagingGoogleServerClientId : '');
+
+/// Baked `GOOGLE_IOS_CLIENT_ID` define — the flavor's Google **iOS** OAuth
+/// client id (M678, ruling S-Q2). Public; empty until the iOS client exists
+/// (it is created with the Mac setup, `ios-track-roadmap.md`). Android never
+/// reads it.
+const String kGoogleIosClientIdDefine = String.fromEnvironment(
+  'GOOGLE_IOS_CLIENT_ID',
+);
+
+/// The iOS client id handed to `GoogleSignIn.initialize(clientId: …)`; `null`
+/// when no id is baked in.
+String? get googleIosClientId =>
+    kGoogleIosClientIdDefine.isEmpty ? null : kGoogleIosClientIdDefine;

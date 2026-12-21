@@ -194,6 +194,12 @@ abstract class NotificationParams with _$NotificationParams {
     /// Phone-first auth — the masked new phone / email on the two security
     /// notices; `null` when absent. Already masked by the backend.
     String? maskedContact,
+
+    /// M678 (AUTH-118) — the wire provider names (`GOOGLE`, `APPLE`) of a
+    /// password-reset notice that still lists MORE than one linked provider: the
+    /// tile then offers one unlink action per provider. `null` for every other
+    /// notice (one provider rides the target's `unlinkProvider`).
+    List<String>? unlinkProviders,
   }) = _NotificationParams;
 
   const NotificationParams._();

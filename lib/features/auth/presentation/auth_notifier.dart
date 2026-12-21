@@ -102,6 +102,7 @@ import '../data/social_sign_in_service.dart';
 import '../domain/auth_session.dart';
 import '../domain/auth_tokens.dart';
 import '../domain/register_result.dart';
+import '../domain/social_provider.dart';
 import '../domain/social_sign_in_result.dart';
 import '../domain/user.dart';
 import '../domain/user_role.dart';
@@ -889,7 +890,9 @@ class AuthNotifier extends _$AuthNotifier {
       // A fresh ticket via the provider's sheet. `null` ticket + a SIGNED_IN
       // answer means the identity got linked meanwhile: that session wins.
       Future<(String?, (User, AuthTokens)?)> rerun() async {
-        final SocialAttempt attempt = await flow.exchange();
+        final SocialAttempt attempt = await flow.exchange(
+          provider: ref.read(socialFlowProvider).provider,
+        );
         switch (attempt) {
           case SocialAttemptResult(result: final SocialSignInResult outcome):
             switch (outcome) {
@@ -1729,6 +1732,7 @@ class AuthNotifier extends _$AuthNotifier {
     required String code,
     String? currentPassword,
     String? reauthToken,
+    SocialProvider? reauthProvider,
     bool refreshSession = true,
   }) async {
     await ref
@@ -1738,6 +1742,7 @@ class AuthNotifier extends _$AuthNotifier {
           code: code,
           currentPassword: currentPassword,
           reauthToken: reauthToken,
+          reauthProvider: reauthProvider,
         );
     if (refreshSession) await refreshUser();
   }
@@ -1758,6 +1763,7 @@ class AuthNotifier extends _$AuthNotifier {
     required String code,
     String? currentPassword,
     String? reauthToken,
+    SocialProvider? reauthProvider,
     bool refreshSession = true,
   }) async {
     await ref
@@ -1767,6 +1773,7 @@ class AuthNotifier extends _$AuthNotifier {
           code: code,
           currentPassword: currentPassword,
           reauthToken: reauthToken,
+          reauthProvider: reauthProvider,
         );
     if (refreshSession) await refreshUser();
   }

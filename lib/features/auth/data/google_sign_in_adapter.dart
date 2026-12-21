@@ -39,7 +39,9 @@ final class GoogleAdapterException implements Exception {
 abstract interface class GoogleSignInAdapter {
   /// `GoogleSignIn.initialize` — must run exactly once per process (a second
   /// call throws), which [GoogleSocialSignInService] guarantees.
-  Future<void> initialize({required String serverClientId});
+  ///
+  /// [clientId] is the iOS OAuth client id (M678, S-Q2); `null` on Android.
+  Future<void> initialize({required String serverClientId, String? clientId});
 
   /// Interactive account picker. Returns the account's ID token (`null` when
   /// the plugin supplied none). Throws [GoogleAdapterException].
@@ -54,9 +56,23 @@ abstract interface class GoogleSignInAdapter {
 final class PluginGoogleSignInAdapter implements GoogleSignInAdapter {
   const PluginGoogleSignInAdapter();
 
+  /// The process-wide `initialize`: the plugin throws on a second call, and the
+  /// iOS reinstall guard (a container-free `signOut` at start, M678 S-Q2) and the
+  /// provider-owned service both reach it.
+  static Future<void>? _initialized;
+
   @override
-  Future<void> initialize({required String serverClientId}) =>
-      GoogleSignIn.instance.initialize(serverClientId: serverClientId);
+  Future<void> initialize({required String serverClientId, String? clientId}) {
+    final Future<void> existing = _initialized ??= GoogleSignIn.instance
+        .initialize(
+          serverClientId: serverClientId,
+          clientId: (clientId == null || clientId.isEmpty) ? null : clientId,
+        );
+    return existing.onError<Object>((Object e, StackTrace s) {
+      if (identical(_initialized, existing)) _initialized = null;
+      Error.throwWithStackTrace(e, s);
+    });
+  }
 
   @override
   Future<String?> authenticate() async {

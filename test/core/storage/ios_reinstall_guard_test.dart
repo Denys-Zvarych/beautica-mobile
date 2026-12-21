@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io' as io;
 
 import 'package:beautica_mobile/core/storage/ios_reinstall_guard.dart';
@@ -86,6 +87,120 @@ void main() {
 
     expect(await storage.readPushPermissionAsked(), isFalse);
     expect(await storage.readPushRevokePending(), isFalse);
+  });
+
+  test('M678 D3: the cached Apple name is not device-scoped, so the '
+      'whole-namespace wipe takes it (see the wiring test)', () {
+    expect(StorageKeys.socialPendingNameApple, 'social_pending_name_apple');
+    expect(
+      StorageKeys.deviceScoped,
+      isNot(contains(StorageKeys.socialPendingNameApple)),
+    );
+  });
+
+  group('M678 S-Q2: best-effort provider signOut after the wipe', () {
+    int signOuts = 0;
+    Object? signOutError;
+
+    setUp(() {
+      signOuts = 0;
+      signOutError = null;
+    });
+
+    Future<void> runWithSignOut(TargetPlatform platform) =>
+        clearStaleKeychainOnFreshInstall(
+          marker: marker,
+          storage: () => storage,
+          platform: platform,
+          signOutProvider: () async {
+            signOuts++;
+            final Object? e = signOutError;
+            if (e != null) throw e;
+          },
+        );
+
+    test('called once, after the wipe + marker, on a real wipe', () async {
+      await runWithSignOut(TargetPlatform.iOS);
+      await Future<void>.delayed(Duration.zero);
+
+      expect(storage.wipeCalls, 1);
+      expect(marker.file.existsSync(), isTrue);
+      expect(signOuts, 1);
+    });
+
+    test('its error is swallowed and the marker stays', () async {
+      signOutError = StateError('google down');
+
+      await runWithSignOut(TargetPlatform.iOS);
+      await Future<void>.delayed(Duration.zero);
+
+      expect(signOuts, 1);
+      expect(marker.file.existsSync(), isTrue);
+    });
+
+    test('a synchronous throw is swallowed too', () async {
+      await clearStaleKeychainOnFreshInstall(
+        marker: marker,
+        storage: () => storage,
+        platform: TargetPlatform.iOS,
+        signOutProvider: () => throw StateError('sync'),
+      );
+
+      expect(marker.file.existsSync(), isTrue);
+    });
+
+    test('a hung signOut never blocks start', () async {
+      await clearStaleKeychainOnFreshInstall(
+        marker: marker,
+        storage: () => storage,
+        platform: TargetPlatform.iOS,
+        signOutProvider: () => Completer<void>().future,
+      );
+
+      expect(marker.file.existsSync(), isTrue);
+    });
+
+    test('S-Q2: no signOutProvider (Google iOS client id empty) -> wipe + '
+        'marker only, nothing else runs', () async {
+      await clearStaleKeychainOnFreshInstall(
+        marker: marker,
+        storage: () => storage,
+        platform: TargetPlatform.iOS,
+      );
+      await Future<void>.delayed(Duration.zero);
+
+      expect(signOuts, 0);
+      expect(await marker.exists(), isTrue);
+    });
+
+    test('not called on Android', () async {
+      await clearStaleKeychainOnFreshInstall(
+        marker: marker,
+        storage: () => fail('no storage on Android'),
+        platform: TargetPlatform.android,
+        signOutProvider: () async => signOuts++,
+      );
+
+      expect(signOuts, 0);
+    });
+
+    test('not called when the marker exists', () async {
+      marker.file.createSync();
+
+      await runWithSignOut(TargetPlatform.iOS);
+      await Future<void>.delayed(Duration.zero);
+
+      expect(signOuts, 0);
+    });
+
+    test('not called when the wipe failed (no real wipe)', () async {
+      storage.failDelete = true;
+
+      await runWithSignOut(TargetPlatform.iOS);
+      await Future<void>.delayed(Duration.zero);
+
+      expect(signOuts, 0);
+    });
   });
 
   test('iOS + marker present: nothing is deleted', () async {

@@ -6,9 +6,10 @@
 //   iOS,     APPLE absent  → disabled Apple «Незабаром» only
 //   iOS,     APPLE present  → Apple (enabled) first, then Google (if enabled)
 //
-// An ENABLED Apple button is drawn only when the app has an Apple handler
-// (`appleHandlerAvailable`, false until M678) — otherwise it stays «Незабаром»:
-// the server flag alone never makes an unwired button tappable.
+// M678: Apple is wired (`AppleSocialSignInService`), so the server flag alone
+// makes the iPhone Apple button live. Google never shows on iPhone without Apple
+// enabled (AUTH-113, App Store 4.8): a disabled Apple button is not a working
+// equivalent login.
 
 import 'package:flutter/foundation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
@@ -42,19 +43,14 @@ final class SocialButtonSpec {
 List<SocialButtonSpec> resolveSocialButtons({
   required Set<SocialProvider> enabled,
   required TargetPlatform platform,
-  bool appleHandlerAvailable = false,
 }) {
   final bool google = enabled.contains(SocialProvider.google);
   final bool apple = enabled.contains(SocialProvider.apple);
-  final bool appleLive = apple && appleHandlerAvailable;
   final bool ios = platform == TargetPlatform.iOS;
 
   if (ios) {
     return <SocialButtonSpec>[
-      if (apple)
-        SocialButtonSpec(SocialProvider.apple, comingSoon: !appleLive)
-      else
-        const SocialButtonSpec(SocialProvider.apple, comingSoon: true),
+      SocialButtonSpec(SocialProvider.apple, comingSoon: !apple),
       if (apple && google) const SocialButtonSpec(SocialProvider.google),
     ];
   }

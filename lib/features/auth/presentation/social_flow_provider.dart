@@ -29,6 +29,7 @@ import 'package:flutter/widgets.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../../../core/errors/failures.dart';
+import '../data/apple_name_cache.dart';
 import '../data/auth_repository_provider.dart';
 import '../data/social_sign_in_service.dart';
 import '../domain/social_provider.dart';
@@ -142,30 +143,41 @@ class SocialFlow extends _$SocialFlow with WidgetsBindingObserver {
   bool _inFlight = false;
   bool _observing = false;
 
+  /// The provider of the latest [exchange]: the flow state it starts
+  /// ([beginSignup] / [beginLink]) is that provider's.
+  SocialProvider _lastProvider = SocialProvider.google;
+
   @override
   SocialFlowState build() {
     ref.onDispose(_stopObserving);
     return const SocialFlowState();
   }
 
+  /// The provider of the current flow state (the exists dialog's copy + mark).
+  SocialProvider get provider => state.provider;
+
   /// `true` while an [exchange] runs (the buttons show their loading state).
   bool get inFlight => _inFlight;
 
   // ── Provider exchange (single flight) ──────────────────────────────────────
 
-  /// Runs the provider's interactive sheet, then `POST /auth/social/{provider}`
-  /// with the FRESH ID token. Never resends a used token: a network error means
-  /// the next tap calls this again.
+  /// Runs [provider]'s interactive sheet (Google by default; an in-place re-run
+  /// passes the flow's own provider), then `POST /auth/social/{provider}` with
+  /// the FRESH ID token. Never resends a used token: a network error means the
+  /// next tap calls this again.
   ///
   /// Does NOT change the flow state — the caller dispatches the outcome
   /// ([beginSignup] / [beginLink] / a session) so an invite screen can reuse
   /// the exchange without entering the login flows.
-  Future<SocialAttempt> exchange() async {
+  Future<SocialAttempt> exchange({
+    SocialProvider provider = SocialProvider.google,
+  }) async {
     if (_inFlight) return const SocialAttemptBusy();
     _inFlight = true;
+    _lastProvider = provider;
     try {
       final SocialAuthAttempt attempt = await ref
-          .read(socialSignInServiceProvider)
+          .read(socialServiceForProvider(provider))
           .authenticate();
       switch (attempt) {
         case SocialSignInCancelled():
@@ -179,11 +191,34 @@ class SocialFlow extends _$SocialFlow with WidgetsBindingObserver {
           return const SocialAttemptError(
             SocialAuthFailure(code: SocialAuthErrorCode.failed),
           );
-        case SocialCredential(:final SocialProvider provider, :final token):
+        case SocialCredential() when attempt.provider == provider:
           final SocialSignInResult result = await ref
               .read(authRepositoryProvider)
-              .socialSignIn(provider: provider, idToken: token);
-          return SocialAttemptResult(result);
+              .socialSignIn(
+                provider: attempt.provider,
+                idToken: attempt.token,
+                authorizationCode: attempt.authorizationCode,
+                rawNonce: attempt.rawNonce,
+                givenName: attempt.givenName,
+                familyName: attempt.familyName,
+              );
+          // AUTH-E10: the name is cached ONLY on a path that ends in a sign-up
+          // ticket (never for link / step-up).
+          if (provider == SocialProvider.apple &&
+              result is SocialSignupRequired) {
+            await ref
+                .read(appleNameCacheProvider)
+                .write(
+                  givenName: attempt.givenName,
+                  familyName: attempt.familyName,
+                );
+          }
+          return SocialAttemptResult(await _withCachedName(provider, result));
+        case SocialCredential():
+          // A service answering for another provider than asked: never send it.
+          return const SocialAttemptError(
+            SocialAuthFailure(code: SocialAuthErrorCode.failed),
+          );
       }
     } on Failure catch (f) {
       return SocialAttemptError(f);
@@ -197,6 +232,32 @@ class SocialFlow extends _$SocialFlow with WidgetsBindingObserver {
     }
   }
 
+  /// AUTH-E10 (D3): an Apple `SIGNUP_REQUIRED` whose ticket carries no name
+  /// (a later authorization — Apple sends the name once) pre-fills the name step
+  /// from the 24 h device cache; the ticket's own suggested name wins.
+  Future<SocialSignInResult> _withCachedName(
+    SocialProvider provider,
+    SocialSignInResult result,
+  ) async {
+    if (provider != SocialProvider.apple) return result;
+    if (result is! SocialSignupRequired) return result;
+    if (result.firstName.isNotEmpty || result.lastName.isNotEmpty) {
+      return result;
+    }
+    try {
+      final AppleName? cached = await ref.read(appleNameCacheProvider).read();
+      if (cached == null) return result;
+      return SocialSignInResult.signupRequired(
+        ticket: result.ticket,
+        firstName: cached.firstName,
+        lastName: cached.lastName,
+        maskedEmail: result.maskedEmail,
+      );
+    } on Object {
+      return result;
+    }
+  }
+
   // ── Flow state ─────────────────────────────────────────────────────────────
 
   /// A `SIGNUP_REQUIRED` outcome: the register wizard runs in social mode.
@@ -204,6 +265,7 @@ class SocialFlow extends _$SocialFlow with WidgetsBindingObserver {
     _startObserving();
     state = SocialFlowState(
       phase: SocialFlowPhase.signup,
+      provider: _lastProvider,
       ticket: _liveTicket(r.ticket),
       firstName: r.firstName,
       lastName: r.lastName,
@@ -217,6 +279,7 @@ class SocialFlow extends _$SocialFlow with WidgetsBindingObserver {
     _startObserving();
     state = SocialFlowState(
       phase: SocialFlowPhase.link,
+      provider: _lastProvider,
       ticket: _liveTicket(r.ticket),
       maskedEmail: r.maskedEmail,
     );
@@ -233,6 +296,7 @@ class SocialFlow extends _$SocialFlow with WidgetsBindingObserver {
     if (ticket == null) return false;
     state = SocialFlowState(
       phase: SocialFlowPhase.link,
+      provider: state.provider,
       ticket: ticket,
       maskedEmail: state.maskedEmail,
       linkIdentifier: phone,
@@ -279,26 +343,44 @@ class SocialFlow extends _$SocialFlow with WidgetsBindingObserver {
 
   /// The flow ended normally (success, logout): ticket + phase dropped, NO
   /// provider sign-out (the caller owns it — logout does it after the wipe).
+  /// The cached Apple name goes too (M678 D3: the ticket resolved / logout) —
+  /// but not on [abandon]: the user may come back within the 24 h.
   void clear() {
+    _reset();
+    unawaited(_clearAppleName());
+  }
+
+  void _reset() {
     _stopObserving();
     if (state.isIdle && state.ticket == null) return;
     state = const SocialFlowState();
+  }
+
+  Future<void> _clearAppleName() async {
+    try {
+      await ref.read(appleNameCacheProvider).clear();
+    } on Object {
+      // Best effort: the entry also expires after 24 h and dies with the wipe.
+    }
   }
 
   /// The user left the flow (back out of the role screen, «Скасувати», the
   /// exists dialog, an invite refusal): ticket + phase dropped AND the
   /// provider's device sign-in state cleared (D6, D8), best effort.
   Future<void> abandon() async {
-    clear();
-    await _signOutBestEffort();
+    final SocialProvider provider = state.provider;
+    _reset();
+    await _signOutBestEffort(provider);
   }
 
-  /// Best-effort `signOut` of the provider (never throws).
-  Future<void> signOutProvider() => _signOutBestEffort();
+  /// Best-effort `signOut` of the provider (never throws). [provider] defaults
+  /// to the flow's own.
+  Future<void> signOutProvider([SocialProvider? provider]) =>
+      _signOutBestEffort(provider ?? state.provider);
 
-  Future<void> _signOutBestEffort() async {
+  Future<void> _signOutBestEffort(SocialProvider provider) async {
     try {
-      await ref.read(socialSignInServiceProvider).signOut();
+      await ref.read(socialServiceForProvider(provider)).signOut();
     } on Object catch (e) {
       log('social signOut failed: ${e.runtimeType}', name: 'auth.social');
     }

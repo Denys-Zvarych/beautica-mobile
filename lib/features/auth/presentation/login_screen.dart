@@ -47,6 +47,7 @@ import '../../../shared/feedback/show_velvet_snack.dart';
 import '../../../shared/widgets/prompt_link_text.dart';
 import '../../../shared/validators/identifier_classifier.dart';
 import '../../../shared/validators/password_validator.dart';
+import '../domain/social_provider.dart';
 import '../domain/social_sign_in_result.dart';
 import '../state/login_notice_notifier.dart';
 import 'auth_notifier.dart';
@@ -100,6 +101,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   // Phase 676 — Google sign-in: the button's busy flag and the last failure
   // (null = none; a dismissed sheet never sets it).
   bool _googleLoading = false;
+  bool _appleLoading = false;
+
+  /// M678 — the provider of the latest social tap (the banner's retry).
+  SocialProvider _lastSocial = SocialProvider.google;
   Failure? _socialError;
 
   // ---------------------------------------------------------------------------
@@ -236,6 +241,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     // Phase 676 — link mode: the same credentials, but the server also links
     // the Google identity of the ticket (`/auth/social/link-login`).
     final bool linking = ref.read(socialFlowProvider).isLink;
+    final String linkedName = socialProviderName(
+      l10n,
+      ref.read(socialFlowProvider).provider,
+    );
     if (linking) {
       await ref
           .read(authProvider.notifier)
@@ -250,7 +259,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     authState.when(
       data: (_) {
         if (linking) {
-          showSuccessSnack(context, l10n.socialLinkedSnack);
+          showSuccessSnack(context, l10n.socialLinkedSnack(linkedName));
         }
         _goToRoleHome();
       },
@@ -298,17 +307,30 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
   /// «Google» tap: provider sheet → `POST /auth/social/google` → dispatch the
   /// three outcomes. Single flight (D14); a dismissed sheet is silent (D10).
-  Future<void> _onGoogle() async {
-    if (_googleLoading || _submitInFlight) return;
+  Future<void> _onGoogle() => _onSocial(SocialProvider.google);
+
+  /// M678 — the iPhone Apple button (live only when the server enables Apple).
+  Future<void> _onApple() => _onSocial(SocialProvider.apple);
+
+  Future<void> _onSocial(SocialProvider provider) async {
+    if (_googleLoading || _appleLoading || _submitInFlight) return;
     setState(() {
-      _googleLoading = true;
+      _lastSocial = provider;
+      if (provider == SocialProvider.apple) {
+        _appleLoading = true;
+      } else {
+        _googleLoading = true;
+      }
       _socialError = null;
     });
     final SocialAttempt attempt = await ref
         .read(socialFlowProvider.notifier)
-        .exchange();
+        .exchange(provider: provider);
     if (!mounted) return;
-    setState(() => _googleLoading = false);
+    setState(() {
+      _googleLoading = false;
+      _appleLoading = false;
+    });
     switch (attempt) {
       case SocialAttemptBusy() || SocialAttemptCancelled():
         return;
@@ -350,6 +372,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           context,
           match: SocialExistsMatch.email,
           target: maskedEmail,
+          provider: _lastSocial,
         );
         if (!mounted) return;
         await _onExistsChoice(choice);
@@ -393,6 +416,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     final String? linkIdentifier = ref.watch(
       socialFlowProvider.select((SocialFlowState s) => s.linkIdentifier),
     );
+    final SocialProvider flowProvider = ref.watch(
+      socialFlowProvider.select((SocialFlowState s) => s.provider),
+    );
+    final String flowProviderName = socialProviderName(l10n, flowProvider);
     final String flowMaskedEmail = ref.watch(
       socialFlowProvider.select((SocialFlowState s) => s.maskedEmail),
     );
@@ -460,6 +487,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           // ── Phase 676 — link-mode banner (Google «G» + the masked email)
           if (linkMode) ...<Widget>[
             SocialLinkBanner(
+              provider: flowProvider,
               maskedEmail: flowMaskedEmail,
               onCancel: _leaveLinkMode,
             ),
@@ -507,8 +535,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       ? (!identifierLocked && flowMaskedEmail.isNotEmpty
                             ? l10n.socialLinkIdentifierHelperEmail(
                                 flowMaskedEmail,
+                                flowProviderName,
                               )
-                            : l10n.socialLinkIdentifierHelper)
+                            : l10n.socialLinkIdentifierHelper(flowProviderName))
                       : null,
                   autofillHints: const <String>[
                     AutofillHints.username,
@@ -570,7 +599,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           // ── Primary CTA
           NeumorphicButton(
             key: const ValueKey<String>('login_submit'),
-            label: linkMode ? l10n.socialLinkSubmit : l10n.loginSubmit,
+            label: linkMode
+                ? l10n.socialLinkSubmit(flowProviderName)
+                : l10n.loginSubmit,
             loading: isLoading,
             onPressed: null,
             onPressedAsync: isLoading ? null : _submit,
@@ -581,14 +612,20 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
             const SizedBox(height: VelvetSpacing.lg),
             if (_socialError != null &&
                 !SocialErrorBanner.isSilent(_socialError!)) ...<Widget>[
-              SocialErrorBanner(failure: _socialError!, onRetry: _onGoogle),
+              SocialErrorBanner(
+                failure: _socialError!,
+                onRetry: () => _onSocial(_lastSocial),
+              ),
               const SizedBox(height: VelvetSpacing.md),
             ],
             SocialSignInRow(
               googleKey: const ValueKey<String>('login-google'),
               googleLoading: _googleLoading,
+              appleKey: const ValueKey<String>('login-apple'),
+              appleLoading: _appleLoading,
               enabled: !isLoading,
               onGoogle: _onGoogle,
+              onApple: _onApple,
             ),
           ],
 

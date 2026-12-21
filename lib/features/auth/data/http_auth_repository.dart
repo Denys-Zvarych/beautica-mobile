@@ -634,6 +634,7 @@ final class HttpAuthRepository implements AuthRepository {
     required String code,
     String? currentPassword,
     String? reauthToken,
+    SocialProvider? reauthProvider,
   }) => _contactCall(
     'verifyPhoneCode',
     () => _contactApi.verifyPhoneCode(
@@ -642,7 +643,10 @@ final class HttpAuthRepository implements AuthRepository {
           ..phone = phone
           ..code = code
           ..currentPassword = currentPassword
-          ..reauthToken = _googleReauth(reauthToken)?.toBuilder(),
+          ..reauthToken = _stepUpReauth(
+            reauthToken,
+            reauthProvider,
+          )?.toBuilder(),
       ),
     ),
   );
@@ -664,6 +668,7 @@ final class HttpAuthRepository implements AuthRepository {
     required String code,
     String? currentPassword,
     String? reauthToken,
+    SocialProvider? reauthProvider,
   }) => _contactCall(
     'verifyNotificationEmailCode',
     () => _contactApi.verifyEmailCode(
@@ -672,17 +677,28 @@ final class HttpAuthRepository implements AuthRepository {
           ..email = email
           ..code = code
           ..currentPassword = currentPassword
-          ..reauthToken = _googleReauth(reauthToken)?.toBuilder(),
+          ..reauthToken = _stepUpReauth(
+            reauthToken,
+            reauthProvider,
+          )?.toBuilder(),
       ),
     ),
   );
 
-  /// The wire `reauthToken` for a Google step-up [token]; `null` when none.
-  static ReauthTokenDto? _googleReauth(String? token) => token == null
+  /// The wire `reauthToken` for a provider step-up [token]; `null` when none.
+  /// [provider] defaults to Google (the only step-up before M678); an Apple-only
+  /// account steps up with Apple (AUTH-108).
+  static ReauthTokenDto? _stepUpReauth(
+    String? token,
+    SocialProvider? provider,
+  ) => token == null
       ? null
       : ReauthTokenDto(
           (b) => b
-            ..provider = ReauthTokenDtoProviderEnum.GOOGLE
+            ..provider = switch (provider ?? SocialProvider.google) {
+              SocialProvider.google => ReauthTokenDtoProviderEnum.GOOGLE,
+              SocialProvider.apple => ReauthTokenDtoProviderEnum.APPLE,
+            }
             ..token = token,
         );
 
@@ -886,15 +902,25 @@ final class HttpAuthRepository implements AuthRepository {
   Future<SocialSignInResult> socialSignIn({
     required SocialProvider provider,
     required String idToken,
+    String? authorizationCode,
+    String? rawNonce,
+    String? givenName,
+    String? familyName,
   }) async {
     try {
       final Response<ApiResponseSocialSignInResponse> res = switch (provider) {
         SocialProvider.google => await _socialApi.socialGoogleSignIn(
           googleSignInRequest: GoogleSignInRequest((b) => b..idToken = idToken),
         ),
-        // Apple is wired in M678; its ID token is not a plain `idToken`.
-        SocialProvider.apple => throw const UnknownFailure(
-          cause: 'socialSignIn: apple is not wired yet',
+        SocialProvider.apple => await _socialApi.appleSignIn(
+          appleSignInRequest: AppleSignInRequest(
+            (b) => b
+              ..identityToken = idToken
+              ..authorizationCode = authorizationCode
+              ..rawNonce = rawNonce
+              ..givenName = _blankToNull(givenName)
+              ..familyName = _blankToNull(familyName),
+          ),
         ),
       };
       return _parseSocialSignIn(res.data?.data);
@@ -902,6 +928,26 @@ final class HttpAuthRepository implements AuthRepository {
       _logDio('socialSignIn', e, st);
       throw _mapDioException(e);
     }
+  }
+
+  @override
+  Future<String> appleNonce() async {
+    try {
+      final res = await _socialApi.appleNonce();
+      final String? nonce = res.data?.data?.nonce;
+      if (nonce == null || nonce.isEmpty) {
+        throw const ResponseUnusableFailure(cause: 'appleNonce: no nonce');
+      }
+      return nonce;
+    } on DioException catch (e, st) {
+      _logDio('appleNonce', e, st);
+      throw _mapDioException(e);
+    }
+  }
+
+  static String? _blankToNull(String? v) {
+    final String t = (v ?? '').trim();
+    return t.isEmpty ? null : t;
   }
 
   @override
@@ -1022,6 +1068,38 @@ final class HttpAuthRepository implements AuthRepository {
       return identity;
     } on DioException catch (e, st) {
       _logDio('linkGoogle', e, st);
+      throw _mapDioException(e);
+    }
+  }
+
+  @override
+  Future<LinkedIdentity> linkApple({
+    required String identityToken,
+    required StepUp stepUp,
+    String? authorizationCode,
+    String? rawNonce,
+  }) async {
+    try {
+      final res = await _methodsApi.linkAppleIdentity(
+        linkAppleRequest: LinkAppleRequest(
+          (b) => b
+            ..identityToken = identityToken
+            ..authorizationCode = authorizationCode
+            ..rawNonce = rawNonce
+            ..currentPassword = stepUp is PasswordStepUp
+                ? stepUp.password
+                : null
+            ..reauthToken = _reauthOf(stepUp)?.toBuilder(),
+        ),
+      );
+      final IdentityResponse? dto = res.data?.data;
+      final LinkedIdentity? identity = dto == null ? null : _identityOf(dto);
+      if (identity == null) {
+        throw const ResponseUnusableFailure(cause: 'linkApple: no identity');
+      }
+      return identity;
+    } on DioException catch (e, st) {
+      _logDio('linkApple', e, st);
       throw _mapDioException(e);
     }
   }

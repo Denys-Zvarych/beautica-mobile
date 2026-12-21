@@ -5,9 +5,20 @@
 // die with the app, so "marker missing" == "first launch after install":
 // wipe secure storage once, then write the marker.
 //
+// M678 (ruling S-Q2, AUTH-112): after a REAL wipe the guard also clears the
+// provider's own device sign-in state — a best-effort Google `signOut()` (the
+// Google account state outlives the app on iPhone like the Keychain does), so
+// the next sign-in shows the account picker. Container-free, never throws,
+// never blocks start (fire-and-forget), never on Android, never when the
+// marker exists. Apple has no device sign-out.
+//
+// The wipe takes the cached Apple name (`StorageKeys.socialPendingNameApple`,
+// M678 D3) with everything else: `wipeForReinstall` deletes the whole namespace.
+//
 // Order is delete -> marker: a crash between the two leaves no marker and the
 // next launch retries. Never SharedPreferences (forbid_shared_preferences.sh).
 
+import 'dart:async';
 import 'dart:developer';
 import 'dart:io';
 
@@ -55,10 +66,14 @@ final class FileInstallMarker implements InstallMarker {
 /// wipe leaves no marker, so the next launch retries.
 ///
 /// [storage] is a factory so Android never even constructs the storage.
+///
+/// [signOutProvider] (M678, S-Q2) runs once, detached, after the wipe + marker
+/// succeeded; its error is swallowed.
 Future<void> clearStaleKeychainOnFreshInstall({
   required InstallMarker marker,
   required SecureStorage Function() storage,
   TargetPlatform? platform,
+  Future<void> Function()? signOutProvider,
 }) async {
   if ((platform ?? defaultTargetPlatform) != TargetPlatform.iOS) return;
   try {
@@ -66,9 +81,34 @@ Future<void> clearStaleKeychainOnFreshInstall({
     await storage().wipeForReinstall();
     await marker.create();
     log('Fresh iOS install: stale session wiped', name: 'core.storage');
+    _signOutDetached(signOutProvider);
   } on Object catch (e) {
     log(
       'iOS reinstall guard failed (${e.runtimeType})',
+      name: 'core.storage',
+      level: 900,
+    );
+  }
+}
+
+/// Fire-and-forget [signOut]: a hung or throwing call never delays or breaks
+/// app start (AUTH-112, best effort).
+void _signOutDetached(Future<void> Function()? signOut) {
+  if (signOut == null) return;
+  try {
+    unawaited(
+      signOut().catchError((Object e) {
+        log(
+          'iOS reinstall provider signOut failed (${e.runtimeType})',
+          name: 'core.storage',
+          level: 900,
+        );
+      }),
+    );
+  } on Object catch (e) {
+    // A synchronous throw is ignored too.
+    log(
+      'iOS reinstall provider signOut failed (${e.runtimeType})',
       name: 'core.storage',
       level: 900,
     );

@@ -16,13 +16,19 @@
 // throws) never runs.
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:developer';
+import 'dart:math' show Random;
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../../../core/config/google_sign_in_config.dart';
 import '../domain/social_provider.dart';
+import 'apple_name_cache.dart';
+import 'apple_sign_in_adapter.dart';
+import 'auth_repository_provider.dart';
 import 'google_sign_in_adapter.dart';
 
 part 'social_sign_in_service.g.dart';
@@ -34,10 +40,25 @@ sealed class SocialAuthAttempt {
 
 /// A fresh provider ID token. [token] is a credential: never logged.
 final class SocialCredential extends SocialAuthAttempt {
-  const SocialCredential({required this.provider, required this.token});
+  const SocialCredential({
+    required this.provider,
+    required this.token,
+    this.authorizationCode,
+    this.rawNonce,
+    this.givenName,
+    this.familyName,
+  });
 
   final SocialProvider provider;
   final String token;
+
+  /// Apple only (M678 D2): the authorization code, the RAW nonce whose SHA-256
+  /// went to Apple, and the name Apple returned on the first authorization.
+  /// All credentials / PII: never logged. `null` for Google.
+  final String? authorizationCode;
+  final String? rawNonce;
+  final String? givenName;
+  final String? familyName;
 
   @override
   String toString() => 'SocialCredential(${provider.name})';
@@ -65,6 +86,10 @@ abstract interface class SocialSignInService {
   /// Always interactive (the account picker); never a silent sign-in.
   Future<SocialAuthAttempt> authenticate();
 
+  /// The step-up proof (AUTH-108): a fresh provider token that needs no server
+  /// nonce. Same outcomes as [authenticate]; never writes the Apple name cache.
+  Future<SocialAuthAttempt> authenticateForReauth();
+
   /// Clears the provider's device sign-in state so the next [authenticate]
   /// shows the picker (AUTH-112). Best effort: never throws.
   Future<void> signOut();
@@ -86,11 +111,24 @@ final class GoogleSocialSignInService implements SocialSignInService {
   GoogleSocialSignInService({
     required GoogleSignInAdapter adapter,
     required String serverClientId,
+    String? clientId,
+    bool requireClientId = false,
   }) : _adapter = adapter,
-       _serverClientId = serverClientId;
+       _serverClientId = serverClientId,
+       _clientId = clientId,
+       _unconfigured =
+           requireClientId && (clientId == null || clientId.isEmpty);
 
   final GoogleSignInAdapter _adapter;
   final String _serverClientId;
+
+  /// The iOS OAuth client id (M678, S-Q2); `null` on Android.
+  final String? _clientId;
+
+  /// S-Q2 guard: the platform needs an OAuth client id (iOS) and none is baked
+  /// in. The adapter is then NEVER initialised: [authenticate] reports
+  /// unavailable, [signOut] / [disconnect] do nothing.
+  final bool _unconfigured;
 
   Future<void>? _initialized;
 
@@ -99,6 +137,7 @@ final class GoogleSocialSignInService implements SocialSignInService {
   Future<void> _ensureInitialized() {
     final Future<void> existing = _initialized ??= _adapter.initialize(
       serverClientId: _serverClientId,
+      clientId: _clientId,
     );
     return existing.onError<Object>((Object e, StackTrace s) {
       if (identical(_initialized, existing)) _initialized = null;
@@ -108,6 +147,7 @@ final class GoogleSocialSignInService implements SocialSignInService {
 
   @override
   Future<SocialAuthAttempt> authenticate() async {
+    if (_unconfigured) return const SocialSignInUnavailable();
     try {
       await _ensureInitialized();
       final String? token = await _adapter.authenticate();
@@ -128,6 +168,10 @@ final class GoogleSocialSignInService implements SocialSignInService {
       return SocialSignInFailed(e.runtimeType.toString());
     }
   }
+
+  /// Google step-up has no nonce (MS-Q1): the same sheet as [authenticate].
+  @override
+  Future<SocialAuthAttempt> authenticateForReauth() => authenticate();
 
   SocialAuthAttempt _map(GoogleAdapterException e) {
     // A breadcrumb with no PII: the code name only.
@@ -158,6 +202,7 @@ final class GoogleSocialSignInService implements SocialSignInService {
   Future<void> disconnect() => _best(_adapter.disconnect, 'disconnect');
 
   Future<void> _best(Future<void> Function() op, String name) async {
+    if (_unconfigured) return;
     try {
       await _ensureInitialized();
       await op();
@@ -173,10 +218,142 @@ final class GoogleSocialSignInService implements SocialSignInService {
   }
 }
 
-/// The app's [SocialSignInService]. Kept alive: it owns the memoised
+/// Phase 678 (D2, D3, D7) — the Apple implementation over an
+/// [AppleSignInAdapter].
+///
+/// Flow: nonce from the server (a failure there is a generic error and Apple is
+/// NOT called) → the native sheet with `sha256(raw)` → a credential carrying the
+/// identity token, authorization code, RAW nonce and the name when Apple gave
+/// one (cached for AUTH-E10). A cancel is silent. Never throws and never exposes
+/// plugin text.
+///
+/// Apple has no device sign-out API (D7): [signOut] does nothing — AUTH-112 is
+/// met by clearing the name cache (the ticket resolving, logout, [disconnect])
+/// and by the app's own token wipe.
+final class AppleSocialSignInService implements SocialSignInService {
+  AppleSocialSignInService({
+    required AppleSignInAdapter adapter,
+    required Future<String> Function() fetchNonce,
+    required AppleNameCache nameCache,
+    Random? random,
+  }) : _adapter = adapter,
+       _fetchNonce = fetchNonce,
+       _nameCache = nameCache,
+       _random = random ?? Random.secure();
+
+  final AppleSignInAdapter _adapter;
+  final Future<String> Function() _fetchNonce;
+  final AppleNameCache _nameCache;
+  final Random _random;
+
+  /// The lowercase-hex SHA-256 of [raw] — what Apple embeds in the identity
+  /// token's `nonce` claim.
+  static String hashNonce(String raw) =>
+      sha256.convert(utf8.encode(raw)).toString();
+
+  @override
+  Future<SocialAuthAttempt> authenticate() async {
+    final String raw;
+    try {
+      raw = await _fetchNonce();
+    } on Object catch (e) {
+      // The nonce is the gate: no nonce, no Apple sheet (D2).
+      log(
+        'Apple nonce failed: ${e.runtimeType}',
+        name: 'auth.social',
+        level: 900,
+      );
+      return const SocialSignInFailed('nonce');
+    }
+    if (raw.isEmpty) return const SocialSignInFailed('nonce');
+    return _run(raw);
+  }
+
+  /// AUTH-108 / MS-Q1: step-up uses a LOCAL 32-byte nonce (the backend checks
+  /// no nonce for step-up). Never calls the nonce endpoint, so it works while
+  /// Apple sign-in is off; never writes the name cache.
+  @override
+  Future<SocialAuthAttempt> authenticateForReauth() =>
+      _run(_localNonce(), reauth: true);
+
+  String _localNonce() => base64UrlEncode(
+    List<int>.generate(kAppleReauthNonceBytes, (_) => _random.nextInt(256)),
+  );
+
+  Future<SocialAuthAttempt> _run(String raw, {bool reauth = false}) async {
+    try {
+      final AppleAdapterCredential cred = await _adapter.getCredential(
+        hashedNonce: hashNonce(raw),
+      );
+      final String? token = cred.identityToken;
+      if (token == null || token.isEmpty) {
+        return const SocialSignInFailed('noIdToken');
+      }
+      // Step-up returns the identity token only. The name cache is written by
+      // the sign-in flow, and only when the result is a sign-up ticket.
+      return SocialCredential(
+        provider: SocialProvider.apple,
+        token: token,
+        authorizationCode: reauth ? null : cred.authorizationCode,
+        rawNonce: reauth ? null : raw,
+        givenName: reauth ? null : cred.givenName,
+        familyName: reauth ? null : cred.familyName,
+      );
+    } on AppleAdapterException catch (e) {
+      log('Apple sheet: ${e.name}', name: 'auth.social', level: 800);
+      return switch (e.code) {
+        AppleAdapterErrorCode.canceled => const SocialSignInCancelled(),
+        AppleAdapterErrorCode.notSupported => const SocialSignInUnavailable(),
+        AppleAdapterErrorCode.failed => SocialSignInFailed(e.name),
+      };
+    } on Object catch (e) {
+      log(
+        'Apple authenticate failed: ${e.runtimeType}',
+        name: 'auth.social',
+        level: 900,
+      );
+      return SocialSignInFailed(e.runtimeType.toString());
+    }
+  }
+
+  /// Apple has no device sign-out (D7).
+  @override
+  Future<void> signOut() async {}
+
+  /// Account deletion (AUTH-112): drops the cached name.
+  @override
+  Future<void> disconnect() => _nameCache.clear();
+}
+
+/// The app's Google [SocialSignInService]. Kept alive: it owns the memoised
 /// `initialize`. Tests override THIS provider with a fake (D3).
 @Riverpod(keepAlive: true)
 SocialSignInService socialSignInService(Ref ref) => GoogleSocialSignInService(
   adapter: const PluginGoogleSignInAdapter(),
   serverClientId: googleServerClientId,
+  clientId: defaultTargetPlatform == TargetPlatform.iOS
+      ? googleIosClientId
+      : null,
+  requireClientId: defaultTargetPlatform == TargetPlatform.iOS,
 );
+
+/// Bytes in the local step-up nonce (MS-Q1).
+const int kAppleReauthNonceBytes = 32;
+
+/// The Apple service (M678). Tests override THIS provider with a fake.
+@Riverpod(keepAlive: true)
+SocialSignInService appleSocialSignInService(Ref ref) =>
+    AppleSocialSignInService(
+      adapter: const PluginAppleSignInAdapter(),
+      fetchNonce: () => ref.read(authRepositoryProvider).appleNonce(),
+      nameCache: ref.watch(appleNameCacheProvider),
+    );
+
+/// The service of [provider]. Google resolves through
+/// [socialSignInServiceProvider] so a test override of it applies.
+@Riverpod(keepAlive: true)
+SocialSignInService socialServiceFor(Ref ref, SocialProvider provider) =>
+    switch (provider) {
+      SocialProvider.google => ref.watch(socialSignInServiceProvider),
+      SocialProvider.apple => ref.watch(appleSocialSignInServiceProvider),
+    };

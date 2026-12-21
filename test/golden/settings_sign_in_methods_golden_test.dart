@@ -19,6 +19,7 @@ import 'dart:async';
 
 import 'package:beautica_mobile/core/errors/failures.dart';
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
+import 'package:beautica_mobile/features/auth/data/auth_repository_provider.dart';
 import 'package:beautica_mobile/features/auth/domain/linked_identity.dart';
 import 'package:beautica_mobile/features/auth/domain/social_provider.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
@@ -32,6 +33,7 @@ import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart' show Ref;
 
+import '../helpers/fakes/fake_auth_repository.dart';
 import '../helpers/fakes/fake_notification_repository.dart' show FixedRoleAuth;
 import '../helpers/fakes/fake_social_providers.dart';
 import 'helpers/golden_pump.dart';
@@ -66,14 +68,16 @@ List<Object> _overrides({
 ];
 
 /// The step-up sheet for «відключити Google» (purpose from the l10n).
-Widget _reauth({required bool hasPassword}) => Builder(
-  builder: (BuildContext context) => ReauthSheet(
-    hasPassword: hasPassword,
-    purpose: AppLocalizations.of(context).reauthPurposeUnlink('Google'),
-    linkedMaskedEmail: 'o***@gmail.com',
-    onSubmit: (_) async {},
-  ),
-);
+Widget _reauth({required bool hasPassword, SocialProvider? provider}) =>
+    Builder(
+      builder: (BuildContext context) => ReauthSheet(
+        hasPassword: hasPassword,
+        provider: provider,
+        purpose: AppLocalizations.of(context).reauthPurposeUnlink('Google'),
+        linkedMaskedEmail: 'o***@gmail.com',
+        onSubmit: (_) async {},
+      ),
+    );
 
 void main() {
   for (final double scale in kGoldenTextScales) {
@@ -165,7 +169,41 @@ void main() {
     constraints: BoxConstraints.tight(const Size(_kWidth, kGoldenHeight)),
     textScaleFactor: 1.0,
     pumpWidget: goldenPumpWidget(width: _kWidth),
+    builder: () =>
+        sheet(_reauth(hasPassword: false, provider: SocialProvider.google)),
+  );
+
+  // M678 — the Google-mode sheet when the linked-identities read FAILED: the
+  // error banner and the «Спробувати ще раз» retry, the provider button inert
+  // (never a silent Google default). `provider` is null so the sheet reads.
+  goldenTest(
+    'step-up sheet — identities read failed (banner + retry)',
+    fileName: 'sign_in_methods_reauth_read_failed',
+    constraints: BoxConstraints.tight(const Size(_kWidth, kGoldenHeight)),
+    textScaleFactor: 1.0,
+    pumpWidget: goldenPumpWidget(
+      width: _kWidth,
+      overrides: <Object>[
+        authRepositoryProvider.overrideWith(
+          (Ref _) =>
+              FakeAuthRepository()
+                ..identitiesResult = const ServerFailure(statusCode: 500),
+        ),
+      ],
+    ),
     builder: () => sheet(_reauth(hasPassword: false)),
+  );
+
+  // M678 (AUTH-D33, MS-Q2) — Android + Apple-only account with no password: no
+  // Apple flow exists here, so the sheet shows the info line + «Створити пароль».
+  goldenTest(
+    'step-up sheet — Android Apple-only (create password)',
+    fileName: 'sign_in_methods_reauth_apple_create_password',
+    constraints: BoxConstraints.tight(const Size(_kWidth, kGoldenHeight)),
+    textScaleFactor: 1.0,
+    pumpWidget: goldenPumpWidget(width: _kWidth),
+    builder: () =>
+        sheet(_reauth(hasPassword: false, provider: SocialProvider.apple)),
   );
 
   goldenTest(

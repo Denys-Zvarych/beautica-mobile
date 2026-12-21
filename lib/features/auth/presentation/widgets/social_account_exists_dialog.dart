@@ -1,4 +1,4 @@
-// Phase 676 (M675 D1.5) — «Акаунт уже існує»: the Google email (or, in the
+// Phase 676 (M675 D1.5) — «Акаунт уже існує»: the provider (Google / Apple) email (or, in the
 // sign-up wizard, the verified phone — AUTH-E08) matches an existing password
 // account. Chrome = the shipped confirm dialog (AlertDialog on `base`,
 // `VelvetRadii.card`); three actions do not fit a TextButton bar, so the
@@ -19,7 +19,9 @@ import '../../../../core/theme/velvet_text.dart';
 import '../../../../core/widgets/neumorphic.dart';
 import '../../../../l10n/app_localizations.dart';
 import '../../../../routing/route_names.dart';
+import '../../domain/social_provider.dart';
 import '../social_flow_provider.dart';
+import 'social_sign_in_button.dart';
 
 /// What matched the existing account.
 enum SocialExistsMatch { email, phone }
@@ -33,11 +35,15 @@ Future<SocialExistsChoice> showSocialAccountExistsDialog(
   BuildContext context, {
   required SocialExistsMatch match,
   required String target,
+  SocialProvider provider = SocialProvider.google,
 }) async {
   final SocialExistsChoice? choice = await showDialog<SocialExistsChoice>(
     context: context,
-    builder: (BuildContext ctx) =>
-        SocialAccountExistsDialog(match: match, target: target),
+    builder: (BuildContext ctx) => SocialAccountExistsDialog(
+      match: match,
+      target: target,
+      provider: provider,
+    ),
   );
   return choice ?? SocialExistsChoice.cancel;
 }
@@ -57,6 +63,7 @@ Future<void> showSocialAccountExistsAndRoute(
     context,
     match: match,
     target: target,
+    provider: flow.provider,
   );
   if (choice == SocialExistsChoice.cancel) await flow.abandon();
   if (!context.mounted) return;
@@ -71,8 +78,10 @@ class SocialAccountExistsDialog extends StatelessWidget {
     super.key,
     required this.match,
     required this.target,
+    this.provider = SocialProvider.google,
   });
 
+  final SocialProvider provider;
   final SocialExistsMatch match;
   final String target;
 
@@ -82,6 +91,7 @@ class SocialAccountExistsDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
+    final String name = socialProviderName(l10n, provider);
     return AlertDialog(
       key: const ValueKey<String>('social-exists-dialog'),
       backgroundColor: BrandColors.base,
@@ -91,8 +101,8 @@ class SocialAccountExistsDialog extends StatelessWidget {
       title: Text(l10n.socialExistsTitle, style: VelvetText.heading()),
       content: Text(
         match == SocialExistsMatch.email
-            ? l10n.socialExistsBodyEmail(target)
-            : l10n.socialExistsBodyPhone(target),
+            ? l10n.socialExistsBodyEmail(target, name)
+            : l10n.socialExistsBodyPhone(target, name),
         style: VelvetText.body(),
       ),
       actionsPadding: const EdgeInsets.fromLTRB(

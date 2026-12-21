@@ -2,9 +2,12 @@
 //
 // Ported from `docs/signup-designs/SocialSignIn/lib/screens/sign_in_sheets.dart`
 // (`StepUpSheet`), on the shipped [VelvetSheetChrome]. Two modes, decided by
-// [hasPassword] (a password account NEVER gets Google step-up, B672 D8):
+// [hasPassword] (a password account NEVER gets provider step-up, B672 D8):
 //   password — a password field, «Забули пароль?», «Підтвердити»;
-//   Google   — «Підтвердити через Google».
+//   provider — «Підтвердити через Google» / «… через Apple».
+// M678 (ruling Q2, AUTH-108): the provider is picked from the account's LINKED
+// identities (an Apple-only no-password account steps up with Apple, never
+// Google): the caller may pass [provider]; otherwise the sheet reads the list.
 //
 // TIMING (R-MS12): the Google `authenticate()` runs AT SUBMIT, never when the
 // sheet opens, and its token is never cached — it is at most a few seconds old
@@ -17,6 +20,7 @@
 // the caller to render. Single flight: a second submit while one runs is
 // ignored.
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -25,11 +29,14 @@ import '../../../../core/theme/brand_colors.dart';
 import '../../../../core/theme/velvet_geometry.dart';
 import '../../../../core/theme/velvet_text.dart';
 import '../../../../core/widgets/neumorphic.dart';
+import '../../../../core/widgets/pressable_surface.dart';
 import '../../../../l10n/app_localizations.dart';
 import '../../../../shared/feedback/show_velvet_snack.dart';
 import '../../../../shared/widgets/velvet_banner.dart';
 import '../../../../shared/widgets/velvet_sheet.dart';
+import '../../data/auth_repository_provider.dart';
 import '../../data/social_sign_in_service.dart';
+import '../../domain/linked_identity.dart';
 import '../../domain/social_provider.dart';
 import '../../domain/step_up.dart';
 import '../change_password_entry.dart';
@@ -41,13 +48,16 @@ import 'social_sign_in_button.dart';
 /// [Failure] [onSubmit] threw when the sheet could not render it itself.
 ///
 /// [purpose] is the localised «щоб …» tail (e.g. `reauthPurposeUnlink`);
-/// [linkedMaskedEmail] feeds the wrong-account banner.
+/// [linkedMaskedEmail] feeds the wrong-account banner. [provider] pins the
+/// step-up provider of a no-password account (`null` = read the linked
+/// identities; Google when none is known).
 Future<bool> showReauthSheet(
   BuildContext context, {
   required bool hasPassword,
   required String purpose,
   required Future<void> Function(StepUp stepUp) onSubmit,
   String? linkedMaskedEmail,
+  SocialProvider? provider,
 }) async {
   final Object? result = await showVelvetSheet<Object>(
     context,
@@ -59,15 +69,22 @@ Future<bool> showReauthSheet(
       purpose: purpose,
       onSubmit: onSubmit,
       linkedMaskedEmail: linkedMaskedEmail,
+      provider: provider,
     ),
   );
   switch (result) {
     case _ReauthFailed(:final Failure failure):
       throw failure;
     case _ReauthForgot():
+    case _ReauthCreatePassword():
+      // «Забули пароль?» → change-password code flow; MS-Q2 «Створити пароль»
+      // → the same AUTH-107 code flow in its create variant (no step-up).
       if (!context.mounted) return false;
       try {
-        await startChangePasswordFlow(context, create: false);
+        await startChangePasswordFlow(
+          context,
+          create: result is _ReauthCreatePassword,
+        );
       } on Object catch (e) {
         if (context.mounted) {
           showErrorSnack(
@@ -98,6 +115,10 @@ final class _ReauthForgot extends _ReauthResult {
   const _ReauthForgot();
 }
 
+final class _ReauthCreatePassword extends _ReauthResult {
+  const _ReauthCreatePassword();
+}
+
 final class _ReauthFailed extends _ReauthResult {
   const _ReauthFailed(this.failure);
 
@@ -112,12 +133,17 @@ class ReauthSheet extends ConsumerStatefulWidget {
     required this.purpose,
     required this.onSubmit,
     this.linkedMaskedEmail,
+    this.provider,
   });
 
   final bool hasPassword;
   final String purpose;
   final Future<void> Function(StepUp stepUp) onSubmit;
   final String? linkedMaskedEmail;
+
+  /// The step-up provider (no-password account); `null` = decided from the
+  /// linked identities.
+  final SocialProvider? provider;
 
   @override
   ConsumerState<ReauthSheet> createState() => _ReauthSheetState();
@@ -130,10 +156,58 @@ class _ReauthSheetState extends ConsumerState<ReauthSheet> {
   String? _googleError;
   bool _busy = false;
 
+  /// The provider a no-password account steps up with (M678, ruling Q2).
+  SocialProvider _provider = SocialProvider.google;
+
+  /// A no-password account's linked identities are still being read (or the
+  /// read failed): the provider button stays inert until they resolve.
+  bool _resolving = false;
+  bool _resolveFailed = false;
+
   @override
   void initState() {
     super.initState();
+    _provider = widget.provider ?? SocialProvider.google;
     _password.addListener(_onPasswordChanged);
+    if (!widget.hasPassword && widget.provider == null) {
+      _resolving = true;
+      _resolveProvider();
+    }
+  }
+
+  /// AUTH-108: the token must be of a provider LINKED to this account — Google
+  /// when it is linked, Apple only when it is the sole linked one. The button
+  /// stays disabled until this resolves; a failed read shows the error with a
+  /// retry — never a silent Google default.
+  Future<void> _resolveProvider() async {
+    setState(() {
+      _resolving = true;
+      _resolveFailed = false;
+      _googleError = null;
+    });
+    try {
+      final List<LinkedIdentity> list = await ref
+          .read(authRepositoryProvider)
+          .identities();
+      if (!mounted) return;
+      final bool google = list.any(
+        (LinkedIdentity i) => i.provider == SocialProvider.google,
+      );
+      final bool apple = list.any(
+        (LinkedIdentity i) => i.provider == SocialProvider.apple,
+      );
+      setState(() {
+        _resolving = false;
+        if (apple && !google) _provider = SocialProvider.apple;
+      });
+    } on Object {
+      if (!mounted) return;
+      setState(() {
+        _resolving = false;
+        _resolveFailed = true;
+        _googleError = AppLocalizations.of(context).socialErrFailed;
+      });
+    }
   }
 
   @override
@@ -149,11 +223,22 @@ class _ReauthSheetState extends ConsumerState<ReauthSheet> {
     setState(() => _passwordError = null);
   }
 
+  /// MS-Q2 (AUTH-D33): Android + Apple-only account with no password — no
+  /// Apple flow exists, so the sheet offers only «Створити пароль».
+  bool get _applePasswordNeeded =>
+      !widget.hasPassword &&
+      _provider == SocialProvider.apple &&
+      defaultTargetPlatform == TargetPlatform.android;
+
   bool get _canSubmit =>
       !_busy && (!widget.hasPassword || _password.text.isNotEmpty);
 
   Future<void> _submit() async {
     if (_busy) return;
+    if (!widget.hasPassword && (_resolving || _resolveFailed)) return;
+    // MS-Q2: no Apple flow on Android (AUTH-D33) — the plugin is never called
+    // there; the sheet shows «Створити пароль» instead.
+    if (_applePasswordNeeded) return;
     final AppLocalizations l10n = AppLocalizations.of(context);
     if (widget.hasPassword && _password.text.isEmpty) {
       setState(() => _passwordError = l10n.reauthPasswordRequired);
@@ -170,8 +255,8 @@ class _ReauthSheetState extends ConsumerState<ReauthSheet> {
     } else {
       // AT SUBMIT (R-MS12): a fresh token, used once, never cached.
       final SocialAuthAttempt attempt = await ref
-          .read(socialSignInServiceProvider)
-          .authenticate();
+          .read(socialServiceForProvider(_provider))
+          .authenticateForReauth();
       if (!mounted) return;
       switch (attempt) {
         case SocialCredential(:final SocialProvider provider, :final token):
@@ -286,15 +371,41 @@ class _ReauthSheetState extends ConsumerState<ReauthSheet> {
                 loading: _busy,
                 onPressed: _canSubmit ? _submit : null,
               ),
+            ] else if (_applePasswordNeeded) ...<Widget>[
+              Text(
+                l10n.reauthApplePasswordNeeded,
+                key: const ValueKey<String>('step_up_apple_password_needed'),
+                style: VelvetText.body(),
+              ),
+              const SizedBox(height: VelvetSpacing.sm),
+              NeumorphicButton(
+                key: const ValueKey<String>('step_up_create_password'),
+                label: l10n.reauthCreatePassword,
+                onPressed: () => ModalRoute.of(
+                  context,
+                )?.navigator?.pop<Object>(const _ReauthCreatePassword()),
+              ),
+            ] else if (_resolving) ...<Widget>[
+              // Provider not known yet: no button until the read resolves
+              // (never a Google button that flips to Apple).
+              const SizedBox(
+                key: ValueKey<String>('step_up_resolving'),
+                height: VelvetSizes.cta,
+                child: Center(child: ActionSpinner()),
+              ),
             ] else ...<Widget>[
               if (_wrongAccount) ...<Widget>[
                 VelvetBanner(
                   key: const ValueKey<String>('step_up_wrong_account'),
                   icon: Icons.person_off_outlined,
                   color: BrandColors.error,
-                  message: email == null
-                      ? l10n.reauthWrongAccountNoEmail
-                      : l10n.reauthWrongAccount(email),
+                  message: _provider == SocialProvider.apple
+                      ? (email == null
+                            ? l10n.reauthWrongAccountAppleNoEmail
+                            : l10n.reauthWrongAccountApple(email))
+                      : (email == null
+                            ? l10n.reauthWrongAccountNoEmail
+                            : l10n.reauthWrongAccount(email)),
                 ),
                 const SizedBox(height: VelvetSpacing.xs),
               ],
@@ -308,12 +419,26 @@ class _ReauthSheetState extends ConsumerState<ReauthSheet> {
                 const SizedBox(height: VelvetSpacing.xs),
               ],
               SocialSignInButton(
-                provider: SocialProvider.google,
-                label: l10n.reauthConfirmWithGoogle,
-                surfaceKey: const ValueKey<String>('reauth-google'),
+                provider: _provider,
+                label: _provider == SocialProvider.apple
+                    ? l10n.reauthConfirmWithApple
+                    : l10n.reauthConfirmWithGoogle,
+                surfaceKey: ValueKey<String>('reauth-${_provider.name}'),
                 loading: _busy,
-                onPressed: _busy ? null : _submit,
+                onPressed: _busy || _resolveFailed ? null : _submit,
               ),
+              if (_resolveFailed)
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton(
+                    key: const ValueKey<String>('step_up_retry'),
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(48, 48),
+                    ),
+                    onPressed: _resolveProvider,
+                    child: Text(l10n.retryLabel, style: VelvetText.link()),
+                  ),
+                ),
             ],
             const SizedBox(height: VelvetSpacing.xs),
             Center(

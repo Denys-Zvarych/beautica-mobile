@@ -1838,4 +1838,131 @@ void main() {
       expect(tester.getSize(_tile('long')).height, lessThanOrEqualTo(96));
     });
   });
+
+  // M678 (AUTH-118) — a password-reset notice with more than one provider still
+  // linked offers one unlink action per provider; the body tap opens «Вхід і
+  // безпека» with no sheet; each action opens ITS provider's confirmation.
+  group('reset notice with two providers (M678)', () {
+    final AppLocalizationsUk l10n = AppLocalizationsUk();
+
+    AppNotification reset({List<String>? providers}) => notif(
+      'reset',
+      type: AppNotificationType.securityPasswordReset,
+      target: providers != null && providers.length > 1
+          ? const NotificationTarget.signInMethods()
+          : const NotificationTarget.signInMethods(unlinkProvider: 'GOOGLE'),
+      params: NotificationParams(unlinkProviders: providers),
+    );
+
+    Future<FakeNotificationRepository> pump(
+      WidgetTester tester,
+      AppNotification item,
+    ) async {
+      final FakeNotificationRepository repo = _repoOf(<AppNotification>[item]);
+      final GoRouter router = GoRouter(
+        initialLocation: '/n',
+        routes: <RouteBase>[
+          GoRoute(
+            path: '/n',
+            builder: (BuildContext _, GoRouterState _) =>
+                const NotificationsScreen(),
+          ),
+          GoRoute(
+            path: '/settings/sign-in-methods',
+            builder: (BuildContext _, GoRouterState st) => Scaffold(
+              body: Text('methods|${st.uri.queryParameters['unlink']}'),
+            ),
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+      await tester.pumpRoutedApp(
+        router,
+        retry: (int _, Object _) => null,
+        overrides: _overrides(repo, RecordingUnread(1), UserRole.client, null),
+      );
+      await tester.pumpAndSettle();
+      return repo;
+    }
+
+    testWidgets('two providers: both actions render with their labels', (
+      tester,
+    ) async {
+      final SemanticsHandle h = tester.ensureSemantics();
+      await pump(tester, reset(providers: <String>['GOOGLE', 'APPLE']));
+
+      expect(
+        find.byKey(const Key('notification-unlink-google-reset')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('notification-unlink-apple-reset')),
+        findsOneWidget,
+      );
+      expect(find.text(l10n.notificationResetUnlinkGoogle), findsOneWidget);
+      expect(find.text(l10n.notificationResetUnlinkApple), findsOneWidget);
+      expect(l10n.notificationResetUnlinkGoogle, 'Це не я — відключити Google');
+      expect(l10n.notificationResetUnlinkApple, 'Це не я — відключити Apple');
+      expect(
+        tester
+            .getSize(find.byKey(const Key('notification-unlink-apple-reset')))
+            .height,
+        greaterThanOrEqualTo(48),
+      );
+      h.dispose();
+    });
+
+    testWidgets('the Apple action opens the APPLE confirmation', (
+      tester,
+    ) async {
+      final FakeNotificationRepository repo = await pump(
+        tester,
+        reset(providers: <String>['GOOGLE', 'APPLE']),
+      );
+
+      await tester.tap(
+        find.byKey(const Key('notification-unlink-apple-reset')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('methods|APPLE'), findsOneWidget);
+      expect(repo.markedRead, <String>['reset']);
+    });
+
+    testWidgets('the Google action opens the GOOGLE confirmation', (
+      tester,
+    ) async {
+      await pump(tester, reset(providers: <String>['GOOGLE', 'APPLE']));
+
+      await tester.tap(
+        find.byKey(const Key('notification-unlink-google-reset')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('methods|GOOGLE'), findsOneWidget);
+    });
+
+    testWidgets('the body tap opens «Вхід і безпека» with NO sheet', (
+      tester,
+    ) async {
+      await pump(tester, reset(providers: <String>['GOOGLE', 'APPLE']));
+
+      await tester.tap(find.byKey(const Key('notification-tile-reset')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('methods|null'), findsOneWidget);
+    });
+
+    testWidgets('one provider: no actions, the tile renders as shipped', (
+      tester,
+    ) async {
+      await pump(tester, reset(providers: <String>['GOOGLE']));
+
+      expect(
+        find.byKey(const Key('notification-unlink-google-reset')),
+        findsNothing,
+      );
+      expect(find.text(l10n.notificationResetUnlinkGoogle), findsNothing);
+    });
+  });
 }

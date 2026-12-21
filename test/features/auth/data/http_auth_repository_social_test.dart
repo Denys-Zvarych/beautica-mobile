@@ -263,12 +263,71 @@ void main() {
       );
     });
 
-    test('apple is not wired in M676 -> UnknownFailure, no request', () async {
-      await expectLater(
-        repo.socialSignIn(provider: SocialProvider.apple, idToken: 't'),
-        throwsA(isA<UnknownFailure>()),
+    test('M678: Apple posts the identity token, code, RAW nonce and the name '
+        'to /auth/social/apple', () async {
+      adapter.responseBody = _env(<String, dynamic>{
+        'outcome': 'SIGNUP_REQUIRED',
+        'socialTicket': 'tk',
+        'suggestedName': 'Олена Коваль',
+        'maskedEmail': 'x***@privaterelay.appleid.com',
+      });
+
+      final SocialSignInResult r = await repo.socialSignIn(
+        provider: SocialProvider.apple,
+        idToken: 'identity-token',
+        authorizationCode: 'auth-code',
+        rawNonce: 'raw-nonce',
+        givenName: ' Олена ',
+        familyName: '',
       );
-      expect(adapter.requests, isEmpty);
+
+      expect(r, isA<SocialSignupRequired>());
+      expect(adapter.requests.single.path, endsWith('/auth/social/apple'));
+      expect(adapter.requests.single.body, <String, dynamic>{
+        'identityToken': 'identity-token',
+        'authorizationCode': 'auth-code',
+        'rawNonce': 'raw-nonce',
+        'givenName': 'Олена',
+      });
+    });
+
+    test(
+      'M678: appleNonce returns the raw nonce from /auth/social/apple/nonce',
+      () async {
+        adapter.responseBody = _env(<String, dynamic>{'nonce': 'n-123'});
+
+        expect(await repo.appleNonce(), 'n-123');
+        expect(
+          adapter.requests.single.path,
+          endsWith('/auth/social/apple/nonce'),
+        );
+        expect(adapter.requests.single.method, 'POST');
+      },
+    );
+
+    test('M678: a 403 on the nonce is providerDisabled; a blank nonce is '
+        'unusable', () async {
+      adapter
+        ..status = 403
+        ..responseBody = _err('SOCIAL_PROVIDER_DISABLED');
+      await expectLater(
+        repo.appleNonce(),
+        throwsA(
+          isA<SocialAuthFailure>().having(
+            (f) => f.code,
+            'code',
+            SocialAuthErrorCode.providerDisabled,
+          ),
+        ),
+      );
+
+      adapter
+        ..status = 200
+        ..responseBody = _env(<String, dynamic>{'nonce': ''});
+      await expectLater(
+        repo.appleNonce(),
+        throwsA(isA<ResponseUnusableFailure>()),
+      );
     });
   });
 

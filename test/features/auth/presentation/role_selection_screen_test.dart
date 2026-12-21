@@ -21,6 +21,8 @@ import 'package:beautica_mobile/features/auth/presentation/role_selection_screen
 import 'package:beautica_mobile/features/auth/state/register_draft_notifier.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, debugDefaultTargetPlatformOverride;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -28,6 +30,8 @@ import 'package:beautica_mobile/features/auth/domain/social_sign_in_result.dart'
 import 'package:beautica_mobile/features/auth/presentation/social_flow_provider.dart';
 import 'package:beautica_mobile/features/auth/presentation/social_providers_provider.dart';
 import '../../../helpers/fakes/fake_social_providers.dart';
+import 'package:beautica_mobile/core/diagnostics/install_id.dart';
+import 'package:beautica_mobile/features/auth/data/apple_name_cache.dart';
 import 'package:beautica_mobile/features/auth/data/social_sign_in_service.dart';
 import 'package:beautica_mobile/features/auth/domain/auth_session.dart';
 import 'package:beautica_mobile/features/auth/domain/auth_tokens.dart';
@@ -719,4 +723,181 @@ void main() {
       expect(path(h.router), RouteNames.registerRole);
     });
   });
+
+  // M678 (D4) — the Apple cells of the visibility table on the register entry.
+  group('RoleSelectionScreen — Apple (phase 678, D4 table)', () {
+    const Key google = ValueKey<String>('role-google');
+    const Key apple = ValueKey<String>('role-apple');
+    const Key appleSoon = ValueKey<String>('social_apple_soon');
+
+    Future<
+      ({
+        ProviderContainer container,
+        FakeAuthRepository repo,
+        FakeSocialSignInService google,
+        FakeSocialSignInService apple,
+      })
+    >
+    pump(
+      WidgetTester tester, {
+      required TargetPlatform platform,
+      required Set<SocialProvider> enabled,
+    }) async {
+      debugDefaultTargetPlatformOverride = platform;
+      final repo = FakeAuthRepository();
+      final g = FakeSocialSignInService();
+      final a = FakeSocialSignInService()
+        ..fallback = const SocialCredential(
+          provider: SocialProvider.apple,
+          token: 'apple-id-token',
+          rawNonce: 'raw',
+        );
+      final container = ProviderContainer(
+        retry: beauticaProviderRetry,
+        overrides: [
+          socialProvidersProvider.overrideWith(
+            FakeSocialProviders.with_(enabled),
+          ),
+          socialSignInServiceProvider.overrideWithValue(g),
+          appleSocialSignInServiceProvider.overrideWithValue(a),
+          appleNameCacheProvider.overrideWithValue(
+            AppleNameCache(
+              store: _MemStore(),
+              clock: () => DateTime.utc(2026, 12, 21, 12),
+            ),
+          ),
+          authRepositoryProvider.overrideWith((_) => repo),
+          secureStorageProvider.overrideWith((_) => FakeSecureStorage()),
+        ],
+      );
+      addTearDown(container.dispose);
+      final router = _makeRouter();
+      addTearDown(router.dispose);
+      await tester.pumpWidget(_buildApp(router: router, container: container));
+      await tester.pumpAndSettle();
+      return (container: container, repo: repo, google: g, apple: a);
+    }
+
+    testWidgets('Android + GOOGLE only: Google + the disabled Apple', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        platform: TargetPlatform.android,
+        enabled: const <SocialProvider>{SocialProvider.google},
+      );
+
+      expect(find.byKey(google), findsOneWidget);
+      expect(find.byKey(appleSoon), findsOneWidget);
+      expect(find.byKey(apple), findsNothing);
+      debugDefaultTargetPlatformOverride = null;
+    });
+
+    testWidgets('Android + both: Google only, no Apple widget', (tester) async {
+      await pump(
+        tester,
+        platform: TargetPlatform.android,
+        enabled: const <SocialProvider>{
+          SocialProvider.google,
+          SocialProvider.apple,
+        },
+      );
+
+      expect(find.byKey(google), findsOneWidget);
+      expect(find.byKey(appleSoon), findsNothing);
+      expect(find.byKey(apple), findsNothing);
+      debugDefaultTargetPlatformOverride = null;
+    });
+
+    testWidgets('iOS + GOOGLE only: only the disabled Apple', (tester) async {
+      await pump(
+        tester,
+        platform: TargetPlatform.iOS,
+        enabled: const <SocialProvider>{SocialProvider.google},
+      );
+
+      expect(find.byKey(appleSoon), findsOneWidget);
+      expect(find.byKey(google), findsNothing);
+      expect(find.byKey(apple), findsNothing);
+      debugDefaultTargetPlatformOverride = null;
+    });
+
+    testWidgets('iOS + both: Apple then Google, both live; Apple is inert '
+        'until a role is chosen, then signs up through the Apple service', (
+      tester,
+    ) async {
+      final h = await pump(
+        tester,
+        platform: TargetPlatform.iOS,
+        enabled: const <SocialProvider>{
+          SocialProvider.google,
+          SocialProvider.apple,
+        },
+      );
+
+      expect(find.byKey(apple), findsOneWidget);
+      expect(find.byKey(google), findsOneWidget);
+      expect(
+        tester.getTopLeft(find.byKey(apple)).dx,
+        lessThan(tester.getTopLeft(find.byKey(google)).dx),
+      );
+
+      await tester.tap(find.byKey(apple));
+      await tester.pumpAndSettle();
+      expect(h.apple.authenticateCalls, 0);
+
+      h.repo.socialSignInResult = const SocialSignInResult.signupRequired(
+        ticket: 't-apple',
+        firstName: '',
+        lastName: '',
+        maskedEmail: 'x@privaterelay.appleid.com',
+      );
+      await tester.tap(find.byKey(const ValueKey<String>('role_client')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(apple));
+      await tester.pumpAndSettle();
+
+      expect(h.apple.authenticateCalls, 1);
+      expect(h.google.authenticateCalls, 0);
+      expect(h.repo.socialSignInCalls.single.provider, SocialProvider.apple);
+      expect(h.container.read(socialFlowProvider).isSignup, isTrue);
+      expect(
+        h.container.read(socialFlowProvider).provider,
+        SocialProvider.apple,
+      );
+      debugDefaultTargetPlatformOverride = null;
+    });
+
+    testWidgets('the disabled Apple: tap makes no call', (tester) async {
+      final h = await pump(
+        tester,
+        platform: TargetPlatform.android,
+        enabled: const <SocialProvider>{SocialProvider.google},
+      );
+      await tester.tap(find.byKey(const ValueKey<String>('role_client')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(appleSoon), warnIfMissed: false);
+      await tester.pumpAndSettle();
+
+      expect(h.apple.authenticateCalls, 0);
+      expect(h.google.authenticateCalls, 0);
+      expect(h.repo.socialSignInCalls, isEmpty);
+      debugDefaultTargetPlatformOverride = null;
+    });
+  });
+}
+
+/// M678 — an in-memory [DiagnosticsStore] (no platform channel).
+final class _MemStore implements DiagnosticsStore {
+  final Map<String, String> _d = <String, String>{};
+
+  @override
+  Future<String?> read(String key) async => _d[key];
+
+  @override
+  Future<void> write(String key, String value) async => _d[key] = value;
+
+  @override
+  Future<void> delete(String key) async => _d.remove(key);
 }

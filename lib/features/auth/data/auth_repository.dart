@@ -256,6 +256,7 @@ abstract interface class AuthRepository {
     required String code,
     String? currentPassword,
     String? reauthToken,
+    SocialProvider? reauthProvider,
   });
 
   /// M517 (AUTH-50) — emails a code to the new notifications [email]
@@ -275,6 +276,7 @@ abstract interface class AuthRepository {
     required String code,
     String? currentPassword,
     String? reauthToken,
+    SocialProvider? reauthProvider,
   });
 
   /// Confirms a password reset with the single-use [resetTicket] minted by
@@ -349,10 +351,24 @@ abstract interface class AuthRepository {
   /// (`tokenInvalid`, `providerDisabled`, `providerUnavailable`, `rateLimited`),
   /// the password-login inactive-account failure, [NetworkFailure] or
   /// [UnknownFailure]. A used ID token is never resent by the caller (D6).
+  ///
+  /// M678 (D2) — for Apple, [idToken] is the identity token and the optional
+  /// [authorizationCode], [rawNonce] and the first-authorization name go with it
+  /// (`POST /auth/social/apple`). Ignored for Google.
   Future<SocialSignInResult> socialSignIn({
     required SocialProvider provider,
     required String idToken,
+    String? authorizationCode,
+    String? rawNonce,
+    String? givenName,
+    String? familyName,
   });
+
+  /// M678 (D2) — `POST /auth/social/apple/nonce`: the RAW nonce. Its SHA-256 goes
+  /// to Apple; the raw value comes back with the identity token. Public route.
+  /// Throws a typed [Failure] (the caller shows the generic error and does not
+  /// open Apple's sheet).
+  Future<String> appleNonce();
 
   /// `POST /auth/social/register` — completes a social sign-up with the
   /// [socialTicket] (from `SIGNUP_REQUIRED`) and the phone-proof
@@ -394,6 +410,17 @@ abstract interface class AuthRepository {
   Future<LinkedIdentity> linkGoogle({
     required String idToken,
     required StepUp stepUp,
+  });
+
+  /// M678 (AUTH-105, AUTH-108) — `POST /users/me/identities/apple` with a FRESH
+  /// Apple [identityToken] (+ [authorizationCode], [rawNonce]) and the step-up
+  /// [stepUp]. iPhone only (AUTH-D33): the app never calls it on Android. Same
+  /// failures as [linkGoogle].
+  Future<LinkedIdentity> linkApple({
+    required String identityToken,
+    required StepUp stepUp,
+    String? authorizationCode,
+    String? rawNonce,
   });
 
   /// `POST /users/me/identities/{provider}/unlink`. The backend ends EVERY

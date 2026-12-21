@@ -11,17 +11,20 @@ import '../../../core/theme/velvet_text.dart';
 import '../../../core/widgets/neumorphic.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/widgets/velvet_sheet.dart';
+import '../../auth/domain/social_provider.dart';
 
 Future<bool> showUnlinkConfirmSheet(
   BuildContext context, {
   required String providerName,
   String? maskedEmail,
+  SocialProvider? provider,
 }) async {
   final bool? ok = await showVelvetSheet<bool>(
     context,
     builder: (_) => UnlinkConfirmSheet(
       providerName: providerName,
       maskedEmail: maskedEmail,
+      provider: provider,
     ),
   );
   return ok ?? false;
@@ -32,17 +35,28 @@ class UnlinkConfirmSheet extends StatelessWidget {
     super.key,
     required this.providerName,
     this.maskedEmail,
+    this.provider,
   });
 
   final String providerName;
+
+  /// Display only. For Apple it is the (masked) private-relay address.
   final String? maskedEmail;
+
+  /// M678 (AUTH-118): which provider is unlinked — Apple gets its own sheet key
+  /// (`unlink_confirm_sheet_apple`); `null` / Google keep the M677 key.
+  final SocialProvider? provider;
 
   @override
   Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
     final String? email = maskedEmail;
     return VelvetSheetChrome(
-      key: const ValueKey<String>('unlink_confirm_sheet'),
+      key: ValueKey<String>(
+        provider == SocialProvider.apple
+            ? 'unlink_confirm_sheet_apple'
+            : 'unlink_confirm_sheet',
+      ),
       title: l10n.signInUnlinkTitle(providerName),
       subtitle: email == null || email.isEmpty
           ? null

@@ -5,8 +5,13 @@ import 'dart:async';
 
 import 'package:beautica_mobile/core/errors/failures.dart';
 import 'package:beautica_mobile/core/widgets/neumorphic.dart';
+import 'package:beautica_mobile/core/widgets/pressable_surface.dart';
+import 'package:beautica_mobile/features/auth/data/apple_name_cache.dart';
+import 'package:beautica_mobile/features/auth/data/apple_sign_in_adapter.dart';
 import 'package:beautica_mobile/features/auth/data/auth_repository_provider.dart';
+import 'package:beautica_mobile/core/diagnostics/install_id.dart';
 import 'package:beautica_mobile/features/auth/data/social_sign_in_service.dart';
+import 'package:beautica_mobile/features/auth/domain/linked_identity.dart';
 import 'package:beautica_mobile/features/auth/domain/social_provider.dart';
 import 'package:beautica_mobile/features/auth/domain/auth_session.dart';
 import 'package:beautica_mobile/features/auth/domain/step_up.dart';
@@ -17,6 +22,7 @@ import 'package:beautica_mobile/features/auth/presentation/widgets/reauth_sheet.
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/shared/feedback/velvet_snack.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -51,8 +57,10 @@ Future<_Out> _open(
   WidgetTester tester, {
   required bool hasPassword,
   FakeSocialSignInService? social,
+  SocialSignInService? appleSocial,
   String? linkedMaskedEmail,
   _Out? outIn,
+  bool settle = true,
 }) async {
   final _Out out = outIn ?? _Out();
   final GoRouter router = GoRouter(
@@ -104,11 +112,20 @@ Future<_Out> _open(
       socialSignInServiceProvider.overrideWithValue(
         social ?? FakeSocialSignInService(),
       ),
+      appleSocialSignInServiceProvider.overrideWithValue(
+        appleSocial ?? FakeSocialSignInService(),
+      ),
     ],
   );
   await tester.pumpAndSettle();
   await tester.tap(find.byKey(const Key('open')));
-  await tester.pumpAndSettle();
+  if (settle) {
+    await tester.pumpAndSettle();
+  } else {
+    await tester.pump();
+    // Held read: the spinner animates forever, so settle would hang.
+    await tester.pumpUntilFound(find.byType(ActionSpinner));
+  }
   return out;
 }
 
@@ -122,6 +139,26 @@ Future<void> _type(WidgetTester tester, String pw) async {
   );
   await tester.pump();
 }
+
+/// A widget test run under a platform override that is reset INSIDE the body
+/// (the binding checks foundation debug vars before any teardown).
+void _platformTest(
+  TargetPlatform platform,
+  String name,
+  WidgetTesterCallback body,
+) {
+  testWidgets(name, (WidgetTester tester) async {
+    debugDefaultTargetPlatformOverride = platform;
+    try {
+      await body(tester);
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
+}
+
+void _iosTest(String name, WidgetTesterCallback body) =>
+    _platformTest(TargetPlatform.iOS, name, body);
 
 final Finder _submit = find.byKey(const Key('reauth-submit'));
 
@@ -357,4 +394,395 @@ void main() {
       expect(out.result, isNull, reason: 'sheet stays open for a retry');
     });
   });
+
+  // M678 (architect ruling Q2, AUTH-108) — the step-up provider comes from the
+  // LINKED identities, not from hasPassword alone.
+  group('provider picked from the linked identities (M678)', () {
+    // Apple step-up runs on iPhone only (MS-Q2); the default test platform is
+    // Android.
+    const void Function(String, WidgetTesterCallback) testWidgets = _iosTest;
+
+    FakeSocialSignInService appleFake() => FakeSocialSignInService()
+      ..fallback = const SocialCredential(
+        provider: SocialProvider.apple,
+        token: 'apple-id-token',
+      );
+
+    testWidgets('an Apple-only, no-password account linking Google steps up '
+        'with APPLE, never Google', (tester) async {
+      final _Out out = _Out();
+      out.repo.identitiesList = const <LinkedIdentity>[
+        LinkedIdentity(
+          provider: SocialProvider.apple,
+          maskedEmail: 'x***@privaterelay.appleid.com',
+        ),
+      ];
+      final FakeSocialSignInService google = FakeSocialSignInService();
+      final FakeSocialSignInService apple = appleFake();
+
+      await _open(
+        tester,
+        hasPassword: false,
+        social: google,
+        appleSocial: apple,
+        outIn: out,
+      );
+
+      expect(find.byKey(const Key('reauth-apple')), findsOneWidget);
+      expect(find.byKey(const Key('reauth-google')), findsNothing);
+      expect(
+        find.text(
+          lookupAppLocalizations(const Locale('uk')).reauthConfirmWithApple,
+        ),
+        findsOneWidget,
+      );
+      expect(apple.authenticateCalls, 0, reason: 'never at open (R-MS12)');
+
+      await tester.tap(find.byKey(const Key('reauth-apple')));
+      await tester.pumpAndSettle();
+
+      expect(apple.authenticateCalls, 1);
+      expect(google.authenticateCalls, 0);
+      final StepUp up = out.submitted.single;
+      expect((up as ReauthStepUp).provider, SocialProvider.apple);
+      expect(up.token, 'apple-id-token');
+      expect(out.result, isTrue);
+    });
+
+    testWidgets('Google linked (alone or with Apple): Google', (tester) async {
+      final _Out out = _Out();
+      out.repo.identitiesList = const <LinkedIdentity>[
+        LinkedIdentity(provider: SocialProvider.apple),
+        LinkedIdentity(provider: SocialProvider.google),
+      ];
+
+      await _open(tester, hasPassword: false, outIn: out);
+
+      expect(find.byKey(const Key('reauth-google')), findsOneWidget);
+      expect(find.byKey(const Key('reauth-apple')), findsNothing);
+    });
+
+    testWidgets('an explicit provider skips the identities read', (
+      tester,
+    ) async {
+      final _Out out = _Out();
+      final FakeSocialSignInService apple = appleFake();
+      final int before = out.repo.identitiesCalls;
+
+      await _openPinned(tester, out: out, appleSocial: apple);
+
+      expect(out.repo.identitiesCalls, before);
+      expect(find.byKey(const Key('reauth-apple')), findsOneWidget);
+    });
+
+    testWidgets('the wrong-account banner names Apple in Apple mode', (
+      tester,
+    ) async {
+      final _Out out = _Out();
+      out.repo.identitiesList = const <LinkedIdentity>[
+        LinkedIdentity(provider: SocialProvider.apple),
+      ];
+      await _open(
+        tester,
+        hasPassword: false,
+        appleSocial: appleFake(),
+        linkedMaskedEmail: 'x***@privaterelay.appleid.com',
+        outIn: out,
+      );
+      out.handler = (_) async => throw const SocialAuthFailure(
+        code: SocialAuthErrorCode.reauthInvalid,
+      );
+
+      await tester.tap(find.byKey(const Key('reauth-apple')));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('Apple ID'), findsOneWidget);
+      expect(
+        find.textContaining('x***@privaterelay.appleid.com'),
+        findsOneWidget,
+      );
+    });
+  });
+
+  group('identities read gates the provider button (audit L1)', () {
+    testWidgets('the button is inert until identities() resolves', (
+      tester,
+    ) async {
+      final _Out out = _Out();
+      final Completer<void> hold = Completer<void>();
+      out.repo.identitiesHold = hold;
+      final FakeSocialSignInService google = FakeSocialSignInService();
+
+      await _open(
+        tester,
+        hasPassword: false,
+        social: google,
+        outIn: out,
+        settle: false,
+      );
+      // While the read is held NO provider button is on screen.
+      expect(find.byKey(const Key('reauth-google')), findsNothing);
+      expect(find.byKey(const Key('reauth-apple')), findsNothing);
+      expect(find.byType(ActionSpinner), findsOneWidget);
+      expect(google.authenticateCalls, 0);
+      expect(out.submitted, isEmpty);
+
+      hold.complete();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('reauth-google')));
+      await tester.pumpAndSettle();
+
+      expect(google.authenticateCalls, 1);
+    });
+
+    testWidgets(
+      'a failed read shows the error + retry and never calls Google',
+      (tester) async {
+        final _Out out = _Out();
+        out.repo.identitiesResult = const NetworkFailure(cause: 'down');
+        final FakeSocialSignInService google = FakeSocialSignInService();
+
+        await _open(tester, hasPassword: false, social: google, outIn: out);
+
+        expect(
+          find.byKey(const ValueKey<String>('step_up_google_error')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey<String>('step_up_retry')),
+          findsOneWidget,
+        );
+        await tester.tap(find.byKey(const Key('reauth-google')));
+        await tester.pumpAndSettle();
+        expect(google.authenticateCalls, 0);
+        expect(out.submitted, isEmpty);
+
+        // Retry succeeds: the button becomes live.
+        out.repo.identitiesResult = null;
+        await tester.tap(find.byKey(const ValueKey<String>('step_up_retry')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey<String>('step_up_retry')),
+          findsNothing,
+        );
+        await tester.tap(find.byKey(const Key('reauth-google')));
+        await tester.pumpAndSettle();
+        expect(google.authenticateCalls, 1);
+      },
+    );
+  });
+
+  group('Android Apple-only no-password: «Створити пароль» (MS-Q2)', () {
+    final AppLocalizations l10n = lookupAppLocalizations(const Locale('uk'));
+    const List<LinkedIdentity> appleOnly = <LinkedIdentity>[
+      LinkedIdentity(provider: SocialProvider.apple),
+    ];
+
+    testWidgets('shows the info line + «Створити пароль»; no Apple button, '
+        'no password field; adapter never called', (tester) async {
+      final _Out out = _Out()..repo.identitiesList = appleOnly;
+      final FakeSocialSignInService apple = FakeSocialSignInService();
+
+      await _open(tester, hasPassword: false, appleSocial: apple, outIn: out);
+
+      expect(find.text(l10n.reauthApplePasswordNeeded), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey<String>('step_up_create_password')),
+        findsOneWidget,
+      );
+      expect(find.text(l10n.reauthCreatePassword), findsOneWidget);
+      expect(find.byKey(const Key('reauth-apple')), findsNothing);
+      expect(find.byKey(const Key('reauth-google')), findsNothing);
+      expect(
+        find.byKey(const ValueKey<String>('step_up_password')),
+        findsNothing,
+      );
+      expect(apple.authenticateCalls, 0);
+      expect(out.submitted, isEmpty);
+    });
+
+    testWidgets('while the read is held: no provider button ever, then the '
+        'Apple-only info line', (tester) async {
+      final _Out out = _Out()..repo.identitiesList = appleOnly;
+      final Completer<void> hold = Completer<void>();
+      out.repo.identitiesHold = hold;
+
+      await _open(tester, hasPassword: false, outIn: out, settle: false);
+
+      expect(find.byKey(const Key('reauth-google')), findsNothing);
+      expect(find.byKey(const Key('reauth-apple')), findsNothing);
+      expect(find.byType(ActionSpinner), findsOneWidget);
+
+      hold.complete();
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('reauth-google')), findsNothing);
+      expect(find.byKey(const Key('reauth-apple')), findsNothing);
+      expect(
+        find.byKey(const ValueKey<String>('step_up_apple_password_needed')),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('tap pops the sheet cancelled and opens the create-password '
+        'code flow (one code sent, no step-up)', (tester) async {
+      final _Out out = _Out()..repo.identitiesList = appleOnly;
+      await _open(tester, hasPassword: false, outIn: out);
+
+      await tester.tap(
+        find.byKey(const ValueKey<String>('step_up_create_password')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(out.submitted, isEmpty);
+      expect(out.repo.requestChangePasswordOtpCallCount, 1);
+      expect(find.byKey(const ValueKey<String>('step_up_sheet')), findsNothing);
+      expect(
+        find.text('change-password|${RouteNames.changePasswordCreate}'),
+        findsOneWidget,
+      );
+      // The sheet resolves cancelled once the code screen is left.
+      expect(out.result, isNull);
+      Navigator.of(
+        tester.element(find.textContaining('change-password|')),
+      ).pop();
+      await tester.pumpAndSettle();
+      expect(out.result, isFalse);
+    });
+
+    testWidgets('an account WITH a password is unchanged (password field)', (
+      tester,
+    ) async {
+      await _open(tester, hasPassword: true);
+      expect(_submit, findsOneWidget);
+      expect(
+        find.byKey(const ValueKey<String>('step_up_password')),
+        findsOneWidget,
+      );
+      expect(find.text(l10n.reauthApplePasswordNeeded), findsNothing);
+      expect(
+        find.byKey(const ValueKey<String>('step_up_create_password')),
+        findsNothing,
+      );
+    });
+
+    testWidgets('a Google-linked no-password account is unchanged', (
+      tester,
+    ) async {
+      final _Out out = _Out()
+        ..repo.identitiesList = const <LinkedIdentity>[
+          LinkedIdentity(provider: SocialProvider.google),
+        ];
+      await _open(tester, hasPassword: false, outIn: out);
+      expect(find.byKey(const Key('reauth-google')), findsOneWidget);
+      expect(find.text(l10n.reauthApplePasswordNeeded), findsNothing);
+    });
+
+    _iosTest('iOS: the same Apple-only account still gets the Apple button', (
+      tester,
+    ) async {
+      final _Out out = _Out()..repo.identitiesList = appleOnly;
+      await _open(tester, hasPassword: false, outIn: out);
+      expect(find.byKey(const Key('reauth-apple')), findsOneWidget);
+      expect(find.text(l10n.reauthApplePasswordNeeded), findsNothing);
+      expect(
+        find.byKey(const ValueKey<String>('step_up_create_password')),
+        findsNothing,
+      );
+    });
+
+    _iosTest('iOS: a failing nonce fetch never matters — the sheet steps up '
+        'locally and submits a ReauthStepUp (APPLE)', (tester) async {
+      final _Out out = _Out()..repo.identitiesList = appleOnly;
+      int nonceFetches = 0;
+      final AppleSocialSignInService real = AppleSocialSignInService(
+        adapter: _OkAdapter(),
+        fetchNonce: () async {
+          nonceFetches++;
+          throw StateError('nonce endpoint down');
+        },
+        nameCache: AppleNameCache(
+          store: _MemStore(),
+          clock: () => DateTime.utc(2026, 6, 13, 12),
+        ),
+      );
+      await _open(tester, hasPassword: false, appleSocial: real, outIn: out);
+
+      await tester.tap(find.byKey(const Key('reauth-apple')));
+      await tester.pumpAndSettle();
+
+      expect(nonceFetches, 0);
+      final StepUp up = out.submitted.single;
+      expect(up, isA<ReauthStepUp>());
+      expect((up as ReauthStepUp).provider, SocialProvider.apple);
+      expect(up.token, 'apple-id-token');
+      expect(out.result, isTrue);
+    });
+  });
+}
+
+final class _OkAdapter implements AppleSignInAdapter {
+  @override
+  Future<AppleAdapterCredential> getCredential({
+    required String hashedNonce,
+  }) async => const AppleAdapterCredential(
+    identityToken: 'apple-id-token',
+    authorizationCode: 'code',
+  );
+}
+
+final class _MemStore implements DiagnosticsStore {
+  final Map<String, String> data = <String, String>{};
+
+  @override
+  Future<String?> read(String key) async => data[key];
+
+  @override
+  Future<void> write(String key, String value) async => data[key] = value;
+
+  @override
+  Future<void> delete(String key) async => data.remove(key);
+}
+
+/// Opens the sheet with the provider PINNED by the caller (no identities read).
+Future<void> _openPinned(
+  WidgetTester tester, {
+  required _Out out,
+  required FakeSocialSignInService appleSocial,
+}) async {
+  final GoRouter router = GoRouter(
+    routes: <RouteBase>[
+      GoRoute(
+        path: '/',
+        builder: (_, _) => Scaffold(
+          body: Builder(
+            builder: (BuildContext context) => TextButton(
+              key: const Key('open'),
+              onPressed: () => showReauthSheet(
+                context,
+                hasPassword: false,
+                provider: SocialProvider.apple,
+                purpose: 'щоб відключити Google',
+                onSubmit: (StepUp s) async => out.submitted.add(s),
+              ),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      ),
+    ],
+  );
+  addTearDown(router.dispose);
+  await tester.pumpRoutedApp(
+    router,
+    overrides: <Object>[
+      authProvider.overrideWith(_Auth.new),
+      authRepositoryProvider.overrideWith((_) => out.repo),
+      socialSignInServiceProvider.overrideWithValue(FakeSocialSignInService()),
+      appleSocialSignInServiceProvider.overrideWithValue(appleSocial),
+    ],
+  );
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(const Key('open')));
+  await tester.pumpAndSettle();
 }
