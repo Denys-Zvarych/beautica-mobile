@@ -49,22 +49,19 @@ SocialProviders Function() _with(Set<SocialProvider> s) =>
 
 void main() {
   group('Android', () {
-    test('not loaded: nothing', () async {
-      expect(await _resolve(TargetPlatform.android, _NotLoaded.new), isEmpty);
+    test('not loaded: only the disabled Apple (AUTH-113)', () async {
+      expect(
+        await _resolve(TargetPlatform.android, _NotLoaded.new),
+        const <SocialButtonSpec>[_appleSoon],
+      );
     });
 
-    test(
-      '[]: nothing (a lone disabled Apple is not worth an «або» row)',
-      () async {
-        expect(
-          await _resolve(
-            TargetPlatform.android,
-            _with(const <SocialProvider>{}),
-          ),
-          isEmpty,
-        );
-      },
-    );
+    test('[]: only the disabled Apple (AUTH-113)', () async {
+      expect(
+        await _resolve(TargetPlatform.android, _with(const <SocialProvider>{})),
+        const <SocialButtonSpec>[_appleSoon],
+      );
+    });
 
     test('[GOOGLE]: Google enabled + Apple disabled «Незабаром»', () async {
       expect(

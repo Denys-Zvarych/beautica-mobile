@@ -1,5 +1,6 @@
 // Phase 676 — test double that pins the server-enabled social providers to
-// "none" (the password-only look) without a network call.
+// "none" without a network call. No live provider: the auth screens show the
+// disabled Apple button only (AUTH-113).
 //
 // The login / role-selection / invite screens watch `socialButtonsProvider`,
 // which reads `socialProvidersProvider` -> `GET /app/config`. A widget test that
@@ -15,7 +16,7 @@ import 'package:beautica_mobile/features/auth/presentation/social_providers_prov
 
 import 'fakes/fake_social_providers.dart';
 
-/// Pins `socialProvidersProvider` to the empty set (no buttons, no fetch).
+/// Pins `socialProvidersProvider` to the empty set (no live button, no fetch).
 final Object kNoSocialProvidersOverride = socialProvidersProvider.overrideWith(
   FakeSocialProviders.new,
 );
