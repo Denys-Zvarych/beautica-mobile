@@ -604,6 +604,74 @@ void main() {
       verify(() => handler.next(err)).called(1);
     });
   });
+
+  group(
+    'LoggingInterceptor never logs social sign-in bodies (phase 676 D11)',
+    () {
+      const String secret = 'SECRET-SOCIAL-VALUE-123';
+
+      void expectRedacted(String path, Map<String, dynamic> body) {
+        final sink = _CapturingSink();
+        final interceptor = LoggingInterceptor(sink: sink.call);
+        final handler = MockRequestHandler();
+
+        interceptor.onRequest(buildOpts(path, data: body), handler);
+
+        final String logged = sink.only;
+        expect(logged, contains('body: [REDACTED]'), reason: path);
+        expect(logged, isNot(contains(secret)), reason: path);
+        verify(() => handler.next(any())).called(1);
+      }
+
+      for (final String path in <String>[
+        '/api/v1/auth/social/google',
+        '/api/v1/auth/social/register',
+        '/api/v1/auth/social/link-login',
+        '/api/v1/auth/social/apple',
+        '/api/v1/users/me/identities/google',
+        '/api/v1/users/me/identities',
+      ]) {
+        test('$path body is redacted', () {
+          expectRedacted(path, <String, dynamic>{
+            'idToken': secret,
+            'socialTicket': secret,
+            'reauthToken': secret,
+            'password': secret,
+          });
+        });
+      }
+
+      for (final String path in <String>[
+        '/api/v1/auth/register/phone/otp/verify',
+        '/api/v1/users/me/phone/otp/verify',
+        '/api/v1/users/me/email/verify',
+        '/api/v1/auth/invite/accept',
+      ]) {
+        test('$path body carrying socialTicket / reauthToken is redacted', () {
+          expectRedacted(path, <String, dynamic>{
+            'code': '123456',
+            'socialTicket': secret,
+            'reauthToken': secret,
+          });
+        });
+      }
+
+      test(
+        'a social id_token query value is masked even on a non-PII route',
+        () {
+          final sink = _CapturingSink();
+          final interceptor = LoggingInterceptor(sink: sink.call);
+
+          interceptor.onRequest(
+            buildOpts('/api/v1/other?id_token=$secret'),
+            MockRequestHandler(),
+          );
+
+          expect(sink.only, isNot(contains(secret)));
+        },
+      );
+    },
+  );
 }
 
 class _MockErrorHandler extends Mock implements ErrorInterceptorHandler {}

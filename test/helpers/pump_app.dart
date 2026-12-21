@@ -35,6 +35,7 @@ import 'package:go_router/go_router.dart';
 import 'no_free_hours_entry.dart';
 import 'no_pending_booking_actions.dart';
 import 'no_reported_targets.dart';
+import 'no_social_providers.dart';
 import 'no_unread_notifications.dart';
 import 'overflow_guard.dart';
 import 'package:beautica_mobile/core/errors/failure_retry_policy.dart';
@@ -96,7 +97,9 @@ extension PumpApp on WidgetTester {
         // ignore: avoid_dynamic_calls
         overrides: withDefaultNoPendingActions(
           withDefaultNoFreeHoursEntry(
-            withDefaultNoReportedTargets(withDefaultNoUnread(overrides)),
+            withDefaultNoReportedTargets(
+              withDefaultNoUnread(withDefaultNoSocialProviders(overrides)),
+            ),
           ),
         ).cast(),
         retry: retry,
@@ -130,7 +133,9 @@ extension PumpApp on WidgetTester {
       ProviderScope(
         overrides: withDefaultNoPendingActions(
           withDefaultNoFreeHoursEntry(
-            withDefaultNoReportedTargets(withDefaultNoUnread(overrides)),
+            withDefaultNoReportedTargets(
+              withDefaultNoUnread(withDefaultNoSocialProviders(overrides)),
+            ),
           ),
         ).cast(),
         retry: retry,

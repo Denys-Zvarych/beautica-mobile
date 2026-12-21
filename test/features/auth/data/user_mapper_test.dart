@@ -38,7 +38,8 @@ UserProfileResponse _fullProfileDto() => UserProfileResponse(
     ..street = 'вул. Хрещатик'
     ..buildingNo = '1'
     ..locationNote = 'Поверх 3'
-    ..salonId = 'salon-uuid-1',
+    ..salonId = 'salon-uuid-1'
+    ..hasPassword = true,
 );
 
 /// Builds a profile DTO with NO location set (the "client has no city" shape).
@@ -48,7 +49,8 @@ UserProfileResponse _locationlessProfileDto() => UserProfileResponse(
     ..email = 'noloc@beautica.test'
     ..role = 'CLIENT'
     ..firstName = 'Без'
-    ..lastName = 'Міста',
+    ..lastName = 'Міста'
+    ..hasPassword = true,
 );
 
 /// Builds an [AuthResponse] with NO `salonId` — the login/verify-email shape

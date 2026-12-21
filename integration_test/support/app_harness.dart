@@ -110,6 +110,12 @@ import 'package:integration_test/integration_test.dart';
 
 import '../../test/helpers/fakes/fake_secure_storage.dart';
 import 'e2e_boot_policy.dart';
+import 'package:beautica_mobile/features/auth/data/social_sign_in_service.dart';
+import 'package:beautica_mobile/features/auth/domain/social_provider.dart';
+import 'package:beautica_mobile/features/auth/presentation/social_providers_provider.dart';
+
+import '../../test/helpers/fakes/fake_social_providers.dart';
+import '../../test/helpers/fakes/fake_social_sign_in_service.dart';
 import 'fake_backend.dart';
 
 export 'fake_backend.dart' show FakeBackend, adminSalonIdOverride, kFixedNow;
@@ -823,6 +829,40 @@ abstract final class AppHarness {
   }
 
   // ── Boot ──────────────────────────────────────────────────────────────────
+
+  /// Phase 676 — boots the REAL app with the server's «Google is on» flag
+  /// forced and [sheet] replacing ONLY the on-device Google sheet. Everything
+  /// else (repository, interceptors, router, screens) is production code on
+  /// the fake backend's `/auth/social/*` routes.
+  static Future<GoRouter> bootWithGoogle(
+    WidgetTester tester,
+    FakeBackend fakeBackend,
+    FakeSocialSignInService sheet, {
+    FakeSecureStorage? storage,
+  }) {
+    return boot(
+      tester,
+      fakeBackend,
+      storage: storage,
+      extraOverrides: <Object>[
+        socialProvidersProvider.overrideWith(
+          FakeSocialProviders.with_(const <SocialProvider>{
+            SocialProvider.google,
+          }),
+        ),
+        socialSignInServiceProvider.overrideWithValue(sheet),
+      ],
+    );
+  }
+
+  /// Phase 676 — taps «Продовжити з Google» on the login screen.
+  static Future<void> tapLoginGoogle(WidgetTester tester) async {
+    await tapVisible(
+      tester,
+      find.byKey(const ValueKey<String>('login-google')),
+    );
+    await tester.pumpAndSettle();
+  }
 
   /// Pumps the REAL app with the fake backend and fixed-clock overrides.
   ///

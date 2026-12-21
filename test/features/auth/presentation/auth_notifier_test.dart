@@ -50,6 +50,7 @@ import 'package:beautica_mobile/features/auth/domain/register_result.dart';
 import 'package:beautica_mobile/features/auth/domain/user.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
+import 'package:beautica_mobile/features/auth/presentation/social_flow_provider.dart';
 import 'package:beautica_mobile/features/booking/application/bookings_day_notifier.dart';
 import 'package:beautica_mobile/features/booking/application/bookings_week_notifier.dart';
 import 'package:beautica_mobile/features/booking/application/master_bookings_view_mode.dart';
@@ -67,6 +68,11 @@ import 'package:beautica_mobile/features/services/data/service_repository.dart';
 import 'package:beautica_mobile/features/services/domain/master_service.dart';
 import 'package:beautica_mobile/features/services/presentation/services_list_notifier.dart';
 
+import 'package:beautica_mobile/features/auth/data/social_sign_in_service.dart';
+import 'package:beautica_mobile/features/auth/domain/social_sign_in_result.dart';
+import '../../../helpers/fakes/fake_auth_repository.dart'
+    show FakeAuthRepository;
+import '../../../helpers/fakes/fake_social_sign_in_service.dart';
 import '../../../helpers/fakes/fake_master_repository.dart';
 import '../../../helpers/fakes/fake_secure_storage.dart';
 import 'package:beautica_mobile/core/errors/failure_retry_policy.dart';
@@ -5668,6 +5674,213 @@ void main() {
         expect(await storage.readRefreshToken(), isNull);
       },
     );
+  });
+
+  // =========================================================================
+  // Phase 676 (D8, P-4, S-Q1) — provider signOut on logout paths + the
+  // socialRegister outcome decision
+  // =========================================================================
+  group('AuthNotifier — Google (phase 676)', () {
+    Future<
+      (
+        ProviderContainer,
+        FakeSocialSignInService,
+        FakeSecureStorage,
+        MockAuthRepository,
+      )
+    >
+    social({bool storedToken = true}) async {
+      final repo = MockAuthRepository();
+      final storage = FakeSecureStorage();
+      if (storedToken) await storage.writeRefreshToken('stored-refresh');
+      when(
+        () => repo.refresh('stored-refresh'),
+      ).thenAnswer((_) async => testTokens);
+      when(() => repo.me()).thenAnswer((_) async => testUser);
+      when(() => repo.logout()).thenAnswer((_) async {});
+      final svc = FakeSocialSignInService();
+      final container = makeContainer(
+        repo: repo,
+        storage: storage,
+        extraOverrides: [socialSignInServiceProvider.overrideWithValue(svc)],
+      );
+      await container.read(authProvider.future);
+      return (container, svc, storage, repo);
+    }
+
+    test(
+      'user logout signs the provider out ONCE, AFTER the token wipe',
+      () async {
+        final (container, svc, storage, _) = await social();
+        String? tokenAtSignOut = 'unset';
+        svc.onSignOut = () {
+          // `async` body: the map is read synchronously at call time.
+          unawaited(storage.readRefreshToken().then((v) => tokenAtSignOut = v));
+        };
+
+        await container.read(authProvider.notifier).logout();
+        await Future<void>.value();
+
+        expect(svc.signOutCalls, 1);
+        expect(tokenAtSignOut, isNull, reason: 'signOut ran after deleteAll');
+      },
+    );
+
+    test('forced logout signs the provider out ONCE', () async {
+      final (container, svc, _, _) = await social();
+
+      await container.read(authProvider.notifier).logoutForced();
+      await Future<void>.value();
+
+      expect(svc.signOutCalls, 1);
+    });
+
+    test('a failed backend logout still wipes and still signs out', () async {
+      final (container, svc, storage, repo) = await social();
+      when(() => repo.logout()).thenThrow(const NetworkFailure());
+
+      await container.read(authProvider.notifier).logout();
+      await Future<void>.value();
+
+      expect(await storage.readRefreshToken(), isNull);
+      expect(svc.signOutCalls, 1);
+    });
+
+    test('a password session (no Google ever used) STILL signs out — the '
+        'adapter owns the "nothing to do" decision', () async {
+      final (container, svc, _, _) = await social();
+      expect(svc.authenticateCalls, 0);
+
+      await container.read(authProvider.notifier).logout();
+      await Future<void>.value();
+
+      expect(svc.signOutCalls, 1);
+    });
+
+    test('a THROWING signOut never breaks the logout', () async {
+      final (container, svc, storage, _) = await social();
+      svc.signOutError = StateError('boom');
+
+      await container.read(authProvider.notifier).logout();
+      await Future<void>.value();
+
+      expect(
+        container.read(authProvider).value,
+        equals(const AuthSession.unauthenticated()),
+      );
+      expect(await storage.readRefreshToken(), isNull);
+    });
+
+    test('a HANGING signOut never delays the logout (P-4)', () async {
+      final (container, svc, _, _) = await social();
+      svc.signOutHangs = true;
+
+      // Completes without the signOut completing: a delay would time out.
+      await container
+          .read(authProvider.notifier)
+          .logout()
+          .timeout(const Duration(seconds: 2));
+
+      expect(
+        container.read(authProvider).value,
+        equals(const AuthSession.unauthenticated()),
+      );
+      expect(svc.signOutCalls, 1);
+    });
+
+    test('the social flow is cleared on logout (no ticket survives)', () async {
+      final (container, _, _, _) = await social();
+      container
+          .read(socialFlowProvider.notifier)
+          .beginSignup(
+            const SocialSignupRequired(
+              ticket: 't',
+              firstName: 'a',
+              lastName: 'b',
+              maskedEmail: 'x***@gmail.com',
+            ),
+          );
+
+      await container.read(authProvider.notifier).logout();
+
+      expect(container.read(socialFlowProvider).isIdle, isTrue);
+    });
+
+    group('socialRegister outcome (S-Q1)', () {
+      const String draftPhone = '+380501112233';
+
+      Future<SocialRegisterOutcome?> run({
+        required User signedIn,
+        required User? me,
+        UserRole role = UserRole.client,
+      }) async {
+        final repo = FakeAuthRepository()
+          ..socialSignInResult = SocialSignInResult.signedIn(
+            user: signedIn,
+            tokens: testTokens,
+          )
+          ..meResult = me;
+        final svc = FakeSocialSignInService()..enqueue(googleCredential('tok'));
+        final container = makeContainer(
+          repo: repo,
+          storage: FakeSecureStorage(),
+          extraOverrides: [socialSignInServiceProvider.overrideWithValue(svc)],
+        );
+        await container.read(authProvider.future);
+        // No live ticket in the flow: socialRegister re-runs Google first.
+        return container
+            .read(authProvider.notifier)
+            .socialRegister(
+              registrationTicket: 'reg',
+              draftPhone: draftPhone,
+              role: role,
+              firstName: 'Олена',
+              lastName: 'Коваль',
+              termsAccepted: true,
+            );
+      }
+
+      User u({String? phone, UserRole role = UserRole.client}) =>
+          User(id: 'u9', email: 'o@g.com', role: role, phoneNumber: phone);
+
+      test('same phone + same role → SameAccount', () async {
+        final out = await run(
+          signedIn: u(phone: null),
+          me: u(phone: '0501112233'),
+        );
+        expect(out, isA<SocialRegisterSameAccount>());
+      });
+
+      test('a DIFFERENT phone → ExistingAccount', () async {
+        final out = await run(
+          signedIn: u(phone: null),
+          me: u(phone: '+380677778899'),
+        );
+        expect(out, isA<SocialRegisterExistingAccount>());
+      });
+
+      test('a different ROLE with the same phone → ExistingAccount', () async {
+        final out = await run(
+          signedIn: u(phone: null, role: UserRole.salonOwner),
+          me: u(phone: draftPhone, role: UserRole.salonOwner),
+        );
+        expect(out, isA<SocialRegisterExistingAccount>());
+      });
+
+      test(
+        'an account with NO phone → ExistingAccount (never the same)',
+        () async {
+          final out = await run(signedIn: u(phone: null), me: u(phone: null));
+          expect(out, isA<SocialRegisterExistingAccount>());
+        },
+      );
+
+      test('/users/me failure falls back to the response user (null phone) → '
+          'ExistingAccount', () async {
+        final out = await run(signedIn: u(phone: null), me: null);
+        expect(out, isA<SocialRegisterExistingAccount>());
+      });
+    });
   });
 }
 

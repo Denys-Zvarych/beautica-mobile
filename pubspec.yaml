@@ -38,6 +38,10 @@ dependencies:
   # Secure storage — Android Keystore-backed; refresh-token home.
   flutter_secure_storage: ^10.2.0
 
+  # Phase 676 (D1) — Google sign-in on Android (Credential Manager). Wrapped by
+  # `GoogleSignInAdapter`; no google-services.json involvement.
+  google_sign_in: ^7.2.0
+
   # Push notifications — Android only (phase 066). Config comes from the
   # git-ignored android/app/google-services.json injected at build time; no
   # firebase_options.dart. No analytics / crashlytics (crash reporting is

@@ -770,7 +770,7 @@ void main() {
           expect(isPiiPath(path), isTrue, reason: path);
         }
         expect(kPiiPathPrefixes, contains('/api/v1/notifications'));
-        expect(kPiiPaths.length, equals(25));
+        expect(kPiiPaths.length, equals(30));
       },
     );
   });
@@ -778,7 +778,7 @@ void main() {
     test('/api/v1/devices/token is a PII route; kPiiPaths count unchanged', () {
       expect(isPiiPath('/api/v1/devices/token'), isTrue);
       expect(kPiiPathPrefixes, contains('/api/v1/devices/'));
-      expect(kPiiPaths.length, equals(25));
+      expect(kPiiPaths.length, equals(30));
     });
   });
   group('content report paths (phase 424)', () {
@@ -787,7 +787,7 @@ void main() {
       expect(isPiiPath('/api/v1/reports?x=1'), isTrue);
       expect(kPiiPathPrefixes, contains('/api/v1/reports'));
       expect(kAuthPaths.contains('/api/v1/reports'), isFalse);
-      expect(kPiiPaths.length, equals(25));
+      expect(kPiiPaths.length, equals(30));
     });
   });
   group('client block paths (phase 425/426)', () {
@@ -797,7 +797,7 @@ void main() {
       expect(isPiiPath('/api/v1/blocks/3f2c'), isTrue);
       expect(kPiiPathPrefixes, contains('/api/v1/blocks'));
       expect(kAuthPaths.contains('/api/v1/blocks'), isFalse);
-      expect(kPiiPaths.length, equals(25));
+      expect(kPiiPaths.length, equals(30));
     });
   });
   group('provider client list paths (M509 / B507)', () {
@@ -821,7 +821,7 @@ void main() {
       }
       expect(kPiiPathPrefixes, contains('/api/v1/masters/me/clients'));
       // A prefix, not an exact entry: the ledger count is unchanged.
-      expect(kPiiPaths.length, equals(25));
+      expect(kPiiPaths.length, equals(30));
     });
   });
   group('media upload paths (Phase 070)', () {

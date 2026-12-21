@@ -901,6 +901,7 @@ void main() {
             'role': 'INDEPENDENT_MASTER',
             'firstName': 'Олена',
             'lastName': 'Ковальчук',
+            'hasPassword': true,
           },
         }),
       );

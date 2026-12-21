@@ -384,7 +384,7 @@ the repo, so nothing lands in the tree:
 # this gh has no `-p`: one `-n <artifact>` per shard artifact
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 for r in <run id> <run id> <run id>; do
-  for k in 1 2 3 4 5 6 7 8; do
+  for k in 1 2 3 4 5 6 7 8 9 10 11; do
     gh run download "$r" -n "it-diag-shard-$k" -D "$T/$r/it-diag-shard-$k"
   done
 done
@@ -413,7 +413,9 @@ because artifacts live 7 days) when any of these happens: the generator prints
 `IT timings stale` (untimed flows > 5 % of the weight); any shard attempt
 exceeds 1430 s or times out (rc=124) (see the 9-shard fallback below); a full run's shard attempt walls spread by
 more than 300 s; or 4 weeks after the refresh date recorded here (2026-12-04). Ship it
-as its own `fix/ci-it-timings-*` PR.
+as its own `fix/ci-it-timings-*` PR (periodic refreshes always go in their own PR; a PR that ADDS integration flows instead refreshes the file in its own commit on that branch, so the new flows are timed before merge -- phase 676 P-2b).
+
+2026-12-21 (phase 676 P-2b, branch `feat/google-sign-in`): refreshed from runs 50778430212 (PR #331 head fe0ee451, 11 shards, 11 streams, includes the 5 `social_google_*` flows) + 50274195881 (9 streams) + 50368522245 (10 streams); 199/199 flows timed; predicted 11 shards of 839-840 s, max 840 s. Shards 10-11 of the two older runs did not exist (they ran 9-10 shards).
 
 9-shard fallback (phase 592 R1, separate from the refresh triggers; TAKEN 2026-12-07 on PR #243, architect decision B: the portfolio multi-pick flows pushed the 8-shard split over the capacity target, so `integrationShards = 9` with the 1500 s bound unchanged): if any
 shard attempt on the phase-592 PR run or the next 3 full `dev` runs exceeds

@@ -40,6 +40,7 @@ part 'user_profile_response.g.dart';
 /// * [avatarUrl] - The caller's own avatar URL (https); null when no avatar is set. Written only via /api/v1/media/avatar.
 /// * [phoneVerified] - True once the phone was confirmed by an SMS code.
 /// * [phoneRequiredBy] - ISO date by which the phone must be confirmed by SMS: today for any account without a verified phone, null once verified.
+/// * [hasPassword] - True when the account has a password; false for a social-only account (no password login until one is created).
 @BuiltValue()
 abstract class UserProfileResponse
     implements Built<UserProfileResponse, UserProfileResponseBuilder> {
@@ -129,6 +130,10 @@ abstract class UserProfileResponse
   /// ISO date by which the phone must be confirmed by SMS: today for any account without a verified phone, null once verified.
   @BuiltValueField(wireName: r'phoneRequiredBy')
   Date? get phoneRequiredBy;
+
+  /// True when the account has a password; false for a social-only account (no password login until one is created).
+  @BuiltValueField(wireName: r'hasPassword')
+  bool get hasPassword;
 
   UserProfileResponse._();
 
@@ -349,6 +354,11 @@ class _$UserProfileResponseSerializer
         specifiedType: const FullType.nullable(Date),
       );
     }
+    yield r'hasPassword';
+    yield serializers.serialize(
+      object.hasPassword,
+      specifiedType: const FullType(bool),
+    );
   }
 
   @override
@@ -567,6 +577,13 @@ class _$UserProfileResponseSerializer
           ) as Date?;
           if (valueDes == null) continue;
           result.phoneRequiredBy = valueDes;
+          break;
+        case r'hasPassword':
+          final valueDes = serializers.deserialize(
+            value,
+            specifiedType: const FullType(bool),
+          ) as bool;
+          result.hasPassword = valueDes;
           break;
         default:
           unhandled.add(key);

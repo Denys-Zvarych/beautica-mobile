@@ -13,6 +13,7 @@ part 'registration_otp_verify_request.g.dart';
 /// Properties:
 /// * [phone]
 /// * [code]
+/// * [socialTicket]
 @BuiltValue()
 abstract class RegistrationOtpVerifyRequest
     implements
@@ -23,6 +24,9 @@ abstract class RegistrationOtpVerifyRequest
 
   @BuiltValueField(wireName: r'code')
   String get code;
+
+  @BuiltValueField(wireName: r'socialTicket')
+  String? get socialTicket;
 
   RegistrationOtpVerifyRequest._();
 
@@ -64,6 +68,13 @@ class _$RegistrationOtpVerifyRequestSerializer
       object.code,
       specifiedType: const FullType(String),
     );
+    if (object.socialTicket != null) {
+      yield r'socialTicket';
+      yield serializers.serialize(
+        object.socialTicket,
+        specifiedType: const FullType(String),
+      );
+    }
   }
 
   @override
@@ -102,6 +113,13 @@ class _$RegistrationOtpVerifyRequestSerializer
             specifiedType: const FullType(String),
           ) as String;
           result.code = valueDes;
+          break;
+        case r'socialTicket':
+          final valueDes = serializers.deserialize(
+            value,
+            specifiedType: const FullType(String),
+          ) as String;
+          result.socialTicket = valueDes;
           break;
         default:
           unhandled.add(key);

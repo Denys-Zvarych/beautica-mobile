@@ -11,12 +11,15 @@ class _$AppConfigResponse extends AppConfigResponse {
   final AndroidAppConfig android;
   @override
   final IosAppConfig? ios;
+  @override
+  final BuiltList<String>? socialProviders;
 
   factory _$AppConfigResponse(
           [void Function(AppConfigResponseBuilder)? updates]) =>
       (AppConfigResponseBuilder()..update(updates))._build();
 
-  _$AppConfigResponse._({required this.android, this.ios}) : super._();
+  _$AppConfigResponse._({required this.android, this.ios, this.socialProviders})
+      : super._();
   @override
   AppConfigResponse rebuild(void Function(AppConfigResponseBuilder) updates) =>
       (toBuilder()..update(updates)).build();
@@ -30,7 +33,8 @@ class _$AppConfigResponse extends AppConfigResponse {
     if (identical(other, this)) return true;
     return other is AppConfigResponse &&
         android == other.android &&
-        ios == other.ios;
+        ios == other.ios &&
+        socialProviders == other.socialProviders;
   }
 
   @override
@@ -38,6 +42,7 @@ class _$AppConfigResponse extends AppConfigResponse {
     var _$hash = 0;
     _$hash = $jc(_$hash, android.hashCode);
     _$hash = $jc(_$hash, ios.hashCode);
+    _$hash = $jc(_$hash, socialProviders.hashCode);
     _$hash = $jf(_$hash);
     return _$hash;
   }
@@ -46,7 +51,8 @@ class _$AppConfigResponse extends AppConfigResponse {
   String toString() {
     return (newBuiltValueToStringHelper(r'AppConfigResponse')
           ..add('android', android)
-          ..add('ios', ios))
+          ..add('ios', ios)
+          ..add('socialProviders', socialProviders))
         .toString();
   }
 }
@@ -64,6 +70,12 @@ class AppConfigResponseBuilder
   IosAppConfigBuilder get ios => _$this._ios ??= IosAppConfigBuilder();
   set ios(IosAppConfigBuilder? ios) => _$this._ios = ios;
 
+  ListBuilder<String>? _socialProviders;
+  ListBuilder<String> get socialProviders =>
+      _$this._socialProviders ??= ListBuilder<String>();
+  set socialProviders(ListBuilder<String>? socialProviders) =>
+      _$this._socialProviders = socialProviders;
+
   AppConfigResponseBuilder() {
     AppConfigResponse._defaults(this);
   }
@@ -73,6 +85,7 @@ class AppConfigResponseBuilder
     if ($v != null) {
       _android = $v.android.toBuilder();
       _ios = $v.ios?.toBuilder();
+      _socialProviders = $v.socialProviders?.toBuilder();
       _$v = null;
     }
     return this;
@@ -98,6 +111,7 @@ class AppConfigResponseBuilder
           _$AppConfigResponse._(
             android: android.build(),
             ios: _ios?.build(),
+            socialProviders: _socialProviders?.build(),
           );
     } catch (_) {
       late String _$failedField;
@@ -106,6 +120,8 @@ class AppConfigResponseBuilder
         android.build();
         _$failedField = 'ios';
         _ios?.build();
+        _$failedField = 'socialProviders';
+        _socialProviders?.build();
       } catch (e) {
         throw BuiltValueNestedFieldError(
             r'AppConfigResponse', _$failedField, e.toString());

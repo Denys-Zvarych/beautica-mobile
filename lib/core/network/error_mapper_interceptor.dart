@@ -130,6 +130,17 @@ final class ErrorMapperInterceptor extends Interceptor {
       );
       if (identity != null) return identity;
 
+      // Phase 676 (D10) — social sign-in: keyed on the body code (any path) so
+      // the 401 SOCIAL_TOKEN_INVALID never degrades to a generic
+      // UnauthorizedFailure, plus a bare 429 on a `/auth/social/*` route.
+      final SocialAuthFailure? social = _socialAuthFailure(
+        err,
+        statusCode,
+        path,
+        dataCode,
+      );
+      if (social != null) return social;
+
       // M517 (AUTH-D19 / AUTH-45) — keyed on the body code (any path): a
       // wrong current password on the phone-change / email verify step, and
       // the server phone gate. Checked before the generic 400 / 409 arms.
@@ -381,6 +392,32 @@ final class ErrorMapperInterceptor extends Interceptor {
     }
 
     return UnknownFailure(cause: err);
+  }
+
+  /// Phase 676 — maps the social sign-in envelope `{success:false,
+  /// data:{code}}` (and a bare 429 on `/auth/social/*`) to a
+  /// [SocialAuthFailure], or `null` when the response is not one of them.
+  SocialAuthFailure? _socialAuthFailure(
+    DioException err,
+    int statusCode,
+    String path,
+    String? code,
+  ) {
+    final SocialAuthErrorCode? mapped = switch ((statusCode, code)) {
+      (401, 'SOCIAL_TOKEN_INVALID') ||
+      (400, 'SOCIAL_TOKEN_INVALID') => SocialAuthErrorCode.tokenInvalid,
+      (400, 'SOCIAL_TICKET_INVALID') => SocialAuthErrorCode.ticketInvalid,
+      (403, 'SOCIAL_PROVIDER_DISABLED') => SocialAuthErrorCode.providerDisabled,
+      (503, 'SOCIAL_PROVIDER_UNAVAILABLE') =>
+        SocialAuthErrorCode.providerUnavailable,
+      (409, 'IDENTITY_IN_USE') => SocialAuthErrorCode.identityInUse,
+      (409, 'IDENTITY_ALREADY_LINKED') =>
+        SocialAuthErrorCode.identityAlreadyLinked,
+      (429, _) when path.contains('/auth/social/') =>
+        SocialAuthErrorCode.rateLimited,
+      _ => null,
+    };
+    return mapped == null ? null : SocialAuthFailure(code: mapped, cause: err);
   }
 
   /// M515 — maps the phone-first identity / App Check envelope

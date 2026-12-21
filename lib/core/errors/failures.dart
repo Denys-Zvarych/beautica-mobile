@@ -545,6 +545,78 @@ final class PhoneIdentityFailure extends Failure {
   }
 }
 
+/// Phase 676 (D10) — every social sign-in failure (Google today, Apple in
+/// M678): the typed backend `data.code` rejections of `/auth/social/*` and the
+/// client-side outcomes of the provider's own sheet. The app owns the copy; the
+/// server `message`, the plugin's exception text and any ID token / ticket are
+/// NEVER shown or logged (D10).
+///
+/// A 401 [SocialAuthErrorCode.tokenInvalid] is returned by public routes only
+/// (`kAuthPaths`), so it never reaches the refresh / forced-logout path.
+final class SocialAuthFailure extends Failure {
+  const SocialAuthFailure({required this.code, super.cause, this.maskedEmail});
+
+  final SocialAuthErrorCode code;
+
+  /// [SocialAuthErrorCode.identityInUse] only: the provider account's MASKED
+  /// email (display only) for the account-exists dialog (D-dev2b).
+  final String? maskedEmail;
+
+  /// `true` when the failure is a deliberate dismissal — shown nowhere.
+  bool get isSilent => code == SocialAuthErrorCode.cancelled;
+
+  @override
+  String userMessage(BuildContext ctx) {
+    final AppLocalizations l10n = AppLocalizations.of(ctx);
+    return switch (code) {
+      SocialAuthErrorCode.deviceUnavailable => l10n.socialErrUnavailableDevice,
+      SocialAuthErrorCode.providerDisabled => l10n.socialErrProviderDisabled,
+      SocialAuthErrorCode.ticketInvalid => l10n.socialErrTicketExpired,
+      // Retry-later copy shared with the password-reset rate limit.
+      SocialAuthErrorCode.rateLimited => l10n.authResetErrRateLimited,
+      SocialAuthErrorCode.providerUnavailable => l10n.errServer,
+      SocialAuthErrorCode.cancelled ||
+      SocialAuthErrorCode.tokenInvalid ||
+      SocialAuthErrorCode.identityInUse ||
+      SocialAuthErrorCode.identityAlreadyLinked ||
+      SocialAuthErrorCode.failed => l10n.socialErrFailed,
+    };
+  }
+}
+
+/// The codes [SocialAuthFailure] carries.
+enum SocialAuthErrorCode {
+  /// 401 `SOCIAL_TOKEN_INVALID` — the provider ID token failed verification.
+  tokenInvalid,
+
+  /// 400 `SOCIAL_TICKET_INVALID` — a used / expired / unknown / capped ticket.
+  ticketInvalid,
+
+  /// 403 `SOCIAL_PROVIDER_DISABLED` — the server kill-switch.
+  providerDisabled,
+
+  /// 503 `SOCIAL_PROVIDER_UNAVAILABLE` — the provider's keys are unreachable.
+  providerUnavailable,
+
+  /// 409 `IDENTITY_IN_USE` — the provider account is linked to another user.
+  identityInUse,
+
+  /// 409 `IDENTITY_ALREADY_LINKED` — the account already has this provider.
+  identityAlreadyLinked,
+
+  /// 429 on a `/auth/social/*` route.
+  rateLimited,
+
+  /// Client side: the user dismissed the provider's sheet (silent).
+  cancelled,
+
+  /// Client side: no Play Services / Credential Manager provider on the device.
+  deviceUnavailable,
+
+  /// Client side: any other provider-sheet failure, or an unusable response.
+  failed,
+}
+
 /// M517 (AUTH-D19) — 400 `CURRENT_PASSWORD_INVALID` on the verify step of a
 /// phone CHANGE or an email add / change (`/users/me/phone/otp/verify`,
 /// `/users/me/email/verify`). Never 401, so it never enters the refresh /

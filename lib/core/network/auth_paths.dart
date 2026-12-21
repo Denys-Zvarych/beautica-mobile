@@ -36,6 +36,17 @@ const Set<String> kAuthPaths = {
   // has no session; they authenticate by presenting the invite token).
   '/api/v1/auth/invite/validate',
   '/api/v1/auth/invite/accept',
+  // Phase 676 (D11, MQ-Q2 ruled) — social sign-in. Every one is public: the
+  // caller has no session (a Google/Apple ID token or a social ticket is the
+  // credential), so no Bearer is attached and a 401 here (`SOCIAL_TOKEN_INVALID`,
+  // a wrong link-login password) must never trigger refresh or a forced logout.
+  // `/api/v1/users/me/identities/**` is deliberately NOT here: it is
+  // AUTHENTICATED (B673) and rides the Bearer like every `/users/me/**` route.
+  '/api/v1/auth/social/google',
+  '/api/v1/auth/social/apple',
+  '/api/v1/auth/social/apple/nonce',
+  '/api/v1/auth/social/register',
+  '/api/v1/auth/social/link-login',
 };
 
 /// Path prefixes for public endpoints whose URLs contain dynamic segments (UUIDs,
@@ -160,6 +171,20 @@ const Set<String> kPiiPaths = {
 /// carry a person's name, and service create/update bodies carry free-text
 /// service names + pricing. Redacting these prevents PII from landing in logs.
 const List<String> kPiiPathPrefixes = <String>[
+  // Phase 676 (D11) — social sign-in bodies carry ID tokens, social tickets,
+  // the registration ticket, names and the link-login password; the responses
+  // carry masked emails and a ticket. (The exact public paths are also in
+  // [kAuthPaths] → [kPiiPaths]; the prefix additionally covers any future
+  // `/auth/social/*` route.)
+  '/api/v1/auth/social/',
+  // Phase 676 (D11) — the signed-in identities routes (list / link / unlink)
+  // carry provider ID tokens, `reauthToken` and email snapshots. Authenticated,
+  // so NOT in [kAuthPaths]. Already covered by the wider `/api/v1/users/me`
+  // prefix below; listed so the ledger names it and survives a narrowing of
+  // that entry. `/api/v1/auth/register/phone/otp/verify`, `/users/me/phone/otp/
+  // verify` and `/users/me/email/verify` (bodies now carry `socialTicket` /
+  // `reauthToken`) are covered by [kAuthPaths] and the `/users/me` prefix.
+  '/api/v1/users/me/identities/',
   // Discovery search — the `q` query parameter is free-text (often a person /
   // business name). Covers /search/masters, /search/salons and any future
   // /search/* route.
@@ -382,6 +407,9 @@ const Set<String> kSensitiveQueryKeys = <String>{
   'ticket', // M515 registration ticket
   'registrationticket', // keys are matched lower-cased
   'identifier', // M515 login phone-or-email
+  'id_token', // Phase 676 — a provider ID token (keys are matched lower-cased)
+  'nonce', // Phase 676 — Apple nonce / OIDC nonce
+  'socialticket', // Phase 676 — social sign-in ticket
 };
 
 /// Strips any `?query` from [path], returning just the route portion.

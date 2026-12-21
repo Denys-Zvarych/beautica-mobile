@@ -48,6 +48,7 @@ import 'package:beautica_mobile/features/salon/application/salon_management_prof
 import 'no_free_hours_entry.dart';
 import 'no_pending_booking_actions.dart';
 import 'no_reported_targets.dart';
+import 'no_social_providers.dart';
 import 'no_unread_notifications.dart';
 
 /// [overrides] is `List<Object>` — the same shape `pumpApp` takes — so callers
@@ -65,7 +66,9 @@ ProviderContainer makeTestContainer({
       withDefaultNoPortfolioCacheTtl(
         withDefaultNoSalonProfileCacheWindow(
           withDefaultNoFreeHoursEntry(
-            withDefaultNoReportedTargets(withDefaultNoUnread(overrides)),
+            withDefaultNoReportedTargets(
+              withDefaultNoUnread(withDefaultNoSocialProviders(overrides)),
+            ),
           ),
         ),
       ),

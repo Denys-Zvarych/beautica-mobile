@@ -9,6 +9,8 @@ import 'package:beautica_mobile/features/auth/data/auth_repository.dart';
 import 'package:beautica_mobile/features/auth/domain/auth_tokens.dart';
 import 'package:beautica_mobile/features/auth/domain/invite_details.dart';
 import 'package:beautica_mobile/features/auth/domain/register_result.dart';
+import 'package:beautica_mobile/features/auth/domain/social_provider.dart';
+import 'package:beautica_mobile/features/auth/domain/social_sign_in_result.dart';
 import 'package:beautica_mobile/features/auth/domain/user.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 
@@ -240,7 +242,7 @@ final class FakeAuthRepository implements AuthRepository {
   final List<
     ({
       String token,
-      String password,
+      String? password,
       String firstName,
       String lastName,
       String? phoneNumber,
@@ -255,6 +257,29 @@ final class FakeAuthRepository implements AuthRepository {
   /// Phase 443 — `termsAccepted` captured per [acceptInvite] call
   /// (index-aligned with [acceptInviteCalls]).
   final List<bool> acceptInviteTermsAcceptedCalls = [];
+
+  /// Phase 676 — `socialTicket` captured per [verifyRegistrationCode] call.
+  final List<String?> verifyRegistrationCodeSocialTickets = [];
+
+  /// Phase 676 — `socialTicket` captured per [acceptInvite] call.
+  final List<String?> acceptInviteSocialTickets = [];
+
+  /// Phase 676 — result of the next [socialSignIn]: a [SocialSignInResult], or
+  /// a [Failure] to throw.
+  Object? socialSignInResult;
+
+  /// Phase 676 — captured `(provider, idToken)` per [socialSignIn] call.
+  final List<({SocialProvider provider, String idToken})> socialSignInCalls =
+      [];
+
+  /// Phase 676 — result of the next [socialRegister] / [socialLinkLogin]: a
+  /// `(User, AuthTokens)` or a [Failure] to throw.
+  Object? socialRegisterResult;
+  Object? socialLinkLoginResult;
+
+  /// Phase 676 — captured arguments of [socialRegister] / [socialLinkLogin].
+  final List<Map<String, Object?>> socialRegisterCalls = [];
+  final List<Map<String, Object?>> socialLinkLoginCalls = [];
 
   /// M521 — `registrationTicket` captured per [acceptInvite] call
   /// (index-aligned with [acceptInviteCalls]).
@@ -345,7 +370,9 @@ final class FakeAuthRepository implements AuthRepository {
   Future<String> verifyRegistrationCode({
     required String phone,
     required String code,
+    String? socialTicket,
   }) async {
+    verifyRegistrationCodeSocialTickets.add(socialTicket);
     verifyRegistrationCodeCalls.add((phone: phone, code: code));
     final Object result = verifyRegistrationCodeResult;
     if (result is Failure) throw result;
@@ -502,13 +529,15 @@ final class FakeAuthRepository implements AuthRepository {
   @override
   Future<(User, AuthTokens)> acceptInvite({
     required String token,
-    required String password,
+    String? password,
+    String? socialTicket,
     required String firstName,
     required String lastName,
     String? phoneNumber,
     bool termsAccepted = false,
     String? registrationTicket,
   }) async {
+    acceptInviteSocialTickets.add(socialTicket);
     acceptInviteTermsAcceptedCalls.add(termsAccepted);
     acceptInviteTicketCalls.add(registrationTicket);
     acceptInviteCalls.add((
@@ -519,6 +548,60 @@ final class FakeAuthRepository implements AuthRepository {
       phoneNumber: phoneNumber,
     ));
     final result = acceptInviteResult;
+    if (result is Failure) throw result;
+    if (result is (User, AuthTokens)) return result;
+    return (_defaultUser, _defaultTokens);
+  }
+
+  @override
+  Future<SocialSignInResult> socialSignIn({
+    required SocialProvider provider,
+    required String idToken,
+  }) async {
+    socialSignInCalls.add((provider: provider, idToken: idToken));
+    final Object? result = socialSignInResult;
+    if (result is Failure) throw result;
+    if (result is SocialSignInResult) return result;
+    throw UnimplementedError('socialSignInResult not configured');
+  }
+
+  @override
+  Future<(User, AuthTokens)> socialRegister({
+    required String socialTicket,
+    required String registrationTicket,
+    required UserRole role,
+    required String firstName,
+    required String lastName,
+    String? businessName,
+    required bool termsAccepted,
+  }) async {
+    socialRegisterCalls.add(<String, Object?>{
+      'socialTicket': socialTicket,
+      'registrationTicket': registrationTicket,
+      'role': role,
+      'firstName': firstName,
+      'lastName': lastName,
+      'businessName': businessName,
+      'termsAccepted': termsAccepted,
+    });
+    final Object? result = socialRegisterResult;
+    if (result is Failure) throw result;
+    if (result is (User, AuthTokens)) return result;
+    return (_defaultUser, _defaultTokens);
+  }
+
+  @override
+  Future<(User, AuthTokens)> socialLinkLogin({
+    required String socialTicket,
+    required String identifier,
+    required String password,
+  }) async {
+    socialLinkLoginCalls.add(<String, Object?>{
+      'socialTicket': socialTicket,
+      'identifier': identifier,
+      'password': password,
+    });
+    final Object? result = socialLinkLoginResult;
     if (result is Failure) throw result;
     if (result is (User, AuthTokens)) return result;
     return (_defaultUser, _defaultTokens);

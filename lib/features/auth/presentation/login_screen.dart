@@ -24,6 +24,7 @@
 // ScreenProtector is kept for security (mobile-security MS-1).
 // All user-facing strings go through AppLocalizations.
 
+import 'dart:async';
 import 'dart:developer';
 
 import 'package:flutter/foundation.dart';
@@ -46,10 +47,18 @@ import '../../../shared/feedback/show_velvet_snack.dart';
 import '../../../shared/widgets/prompt_link_text.dart';
 import '../../../shared/validators/identifier_classifier.dart';
 import '../../../shared/validators/password_validator.dart';
+import '../domain/social_sign_in_result.dart';
 import '../state/login_notice_notifier.dart';
 import 'auth_notifier.dart';
 import 'auth_selectors.dart';
+import 'social_flow_provider.dart';
+import 'social_buttons_provider.dart';
+import 'social_providers_provider.dart';
 import 'widgets/auth_scaffold.dart';
+import 'widgets/social_account_exists_dialog.dart';
+import 'widgets/social_error_banner.dart';
+import 'widgets/social_link_banner.dart';
+import 'widgets/social_sign_in_button.dart';
 
 // ---------------------------------------------------------------------------
 // LoginScreen
@@ -87,6 +96,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   // mount and cleared on the first frame so a later, unrelated login never
   // re-shows it.
   LoginNoticeState? _notice;
+
+  // Phase 676 — Google sign-in: the button's busy flag and the last failure
+  // (null = none; a dismissed sheet never sets it).
+  bool _googleLoading = false;
+  Failure? _socialError;
 
   // ---------------------------------------------------------------------------
   // Lifecycle
@@ -153,6 +167,17 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     // outcome through a path both Riverpod and flutter_test already
     // support — no `dispose()`-time provider mutation at all.
     WidgetsBinding.instance.addPostFrameCallback((_) => _loginNotice.clear());
+
+    // Phase 676 (AUTH-E08) — arriving in link mode with the full identifier
+    // already known (the sign-up wizard promoted its ticket): prefill it.
+    _prefillLinkIdentifier(ref.read(socialFlowProvider));
+  }
+
+  void _prefillLinkIdentifier(SocialFlowState flow) {
+    final String? identifier = flow.isLink ? flow.linkIdentifier : null;
+    if (identifier != null && _emailController.text != identifier) {
+      _emailController.text = identifier;
+    }
   }
 
   @override
@@ -208,30 +233,26 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     final email = normalizeIdentifier(_emailController.text);
     final password = _passwordController.text;
 
-    await ref.read(authProvider.notifier).login(email, password);
+    // Phase 676 — link mode: the same credentials, but the server also links
+    // the Google identity of the ticket (`/auth/social/link-login`).
+    final bool linking = ref.read(socialFlowProvider).isLink;
+    if (linking) {
+      await ref
+          .read(authProvider.notifier)
+          .socialLinkLogin(identifier: email, password: password);
+    } else {
+      await ref.read(authProvider.notifier).login(email, password);
+    }
 
     if (!mounted) return;
 
     final authState = ref.read(authProvider);
     authState.when(
       data: (_) {
-        if (kDebugMode) {
-          log(
-            'Login screen: navigating to home',
-            name: 'auth.login',
-            level: 800,
-          );
+        if (linking) {
+          showSuccessSnack(context, l10n.socialLinkedSnack);
         }
-        // Signal the OS password manager to save the credential.
-        TextInput.finishAutofillContext();
-        final role = ref.read(currentUserProvider)?.role;
-        // Phase 13.1 — resolve the landing path through the shared
-        // [roleHomePath] helper, the single source of truth shared with the
-        // authenticated-on-auth-route gate in auth_redirect.dart. CLIENT lands
-        // on the 5-tab client shell at /home. A null role (no current user)
-        // falls back to the home shell.
-        final destination = role == null ? RouteNames.home : roleHomePath(role);
-        context.go(destination);
+        _goToRoleHome();
       },
       loading: () {
         // Still loading — shouldn't happen right after await; guard only.
@@ -254,6 +275,107 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     );
   }
 
+  /// Lands on the role's home after a session was established (password login,
+  /// link login or a Google sign-in).
+  void _goToRoleHome() {
+    if (kDebugMode) {
+      log('Login screen: navigating to home', name: 'auth.login', level: 800);
+    }
+    // Signal the OS password manager to save the credential.
+    TextInput.finishAutofillContext();
+    final role = ref.read(currentUserProvider)?.role;
+    // Phase 13.1 — resolve the landing path through the shared [roleHomePath]
+    // helper, the single source of truth shared with the authenticated-on-auth-
+    // route gate in auth_redirect.dart. CLIENT lands on the 5-tab client shell
+    // at /home. A null role (no current user) falls back to the home shell.
+    final destination = role == null ? RouteNames.home : roleHomePath(role);
+    context.go(destination);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Phase 676 — Google sign-in
+  // ---------------------------------------------------------------------------
+
+  /// «Google» tap: provider sheet → `POST /auth/social/google` → dispatch the
+  /// three outcomes. Single flight (D14); a dismissed sheet is silent (D10).
+  Future<void> _onGoogle() async {
+    if (_googleLoading || _submitInFlight) return;
+    setState(() {
+      _googleLoading = true;
+      _socialError = null;
+    });
+    final SocialAttempt attempt = await ref
+        .read(socialFlowProvider.notifier)
+        .exchange();
+    if (!mounted) return;
+    setState(() => _googleLoading = false);
+    switch (attempt) {
+      case SocialAttemptBusy() || SocialAttemptCancelled():
+        return;
+      case SocialAttemptError(:final Failure failure):
+        if (SocialErrorBanner.isSilent(failure)) return;
+        setState(() => _socialError = failure);
+        if (failure is SocialAuthFailure &&
+            failure.code == SocialAuthErrorCode.providerDisabled) {
+          // The kill-switch flipped: re-read the flags so the button follows.
+          unawaited(ref.read(socialProvidersProvider.notifier).refresh());
+        }
+      case SocialAttemptResult(:final SocialSignInResult result):
+        await _dispatchSocialResult(result);
+    }
+  }
+
+  Future<void> _dispatchSocialResult(SocialSignInResult result) async {
+    final l10n = AppLocalizations.of(context);
+    switch (result) {
+      case SocialSignedIn(:final user, :final tokens):
+        await ref.read(authProvider.notifier).adoptSocialSession(user, tokens);
+        if (!mounted) return;
+        ref
+            .read(authProvider)
+            .when(
+              data: (_) => _goToRoleHome(),
+              loading: () {},
+              error: (e, _) => showErrorSnack(
+                context,
+                e is Failure ? e.userMessage(context) : l10n.errUnknown,
+              ),
+            );
+      case SocialSignupRequired():
+        ref.read(socialFlowProvider.notifier).beginSignup(result);
+        unawaited(context.pushOnce(RouteNames.registerRole));
+      case SocialAccountExists(:final maskedEmail):
+        ref.read(socialFlowProvider.notifier).beginLink(result);
+        final SocialExistsChoice choice = await showSocialAccountExistsDialog(
+          context,
+          match: SocialExistsMatch.email,
+          target: maskedEmail,
+        );
+        if (!mounted) return;
+        await _onExistsChoice(choice);
+    }
+  }
+
+  Future<void> _onExistsChoice(SocialExistsChoice choice) async {
+    switch (choice) {
+      case SocialExistsChoice.signInWithPassword:
+        break; // the screen is already in link mode
+      case SocialExistsChoice.forgotPassword:
+        unawaited(context.pushOnce(RouteNames.forgotPassword));
+      case SocialExistsChoice.cancel:
+        await _leaveLinkMode();
+    }
+  }
+
+  /// «×» / «Скасувати» in link mode: the ticket and the provider's device
+  /// sign-in state are dropped (D6, D8) and the form returns to password mode.
+  Future<void> _leaveLinkMode() async {
+    _passwordController.clear();
+    await ref.read(socialFlowProvider.notifier).abandon();
+    if (!mounted) return;
+    setState(() => _socialError = null);
+  }
+
   // ---------------------------------------------------------------------------
   // Build
   // ---------------------------------------------------------------------------
@@ -263,6 +385,32 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     final l10n = AppLocalizations.of(context);
     final authState = ref.watch(authProvider);
     final isLoading = authState.isLoading;
+    // Perf P-7: only the fields this build reads, never the whole state (the
+    // ticket changes on `paused` and must not rebuild the screen).
+    final bool linkMode = ref.watch(
+      socialFlowProvider.select((SocialFlowState s) => s.isLink),
+    );
+    final String? linkIdentifier = ref.watch(
+      socialFlowProvider.select((SocialFlowState s) => s.linkIdentifier),
+    );
+    final String flowMaskedEmail = ref.watch(
+      socialFlowProvider.select((SocialFlowState s) => s.maskedEmail),
+    );
+    // No resolved button (flag off / loading / failed with no cached copy) →
+    // the screen renders exactly as the password-only login.
+    final bool showSocial =
+        !linkMode &&
+        (ref.watch(socialButtonsProvider).isNotEmpty || _socialError != null);
+    // Only an AUTH-E08 phone is a full identifier; an email match gives the
+    // server's masked address, which cannot authenticate — the user types it.
+    final bool identifierLocked = linkMode && linkIdentifier != null;
+    ref.listen<SocialFlowState>(socialFlowProvider, (prev, next) {
+      _prefillLinkIdentifier(next);
+      if (next.isLink && next.ticket == null && prev?.ticket != null) {
+        // The ticket died (background / expired): back to a normal login.
+        setState(() => _socialError = null);
+      }
+    });
 
     return AuthScaffold(
       showBack: false,
@@ -309,6 +457,15 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
             const SizedBox(height: VelvetSpacing.lg),
           ],
 
+          // ── Phase 676 — link-mode banner (Google «G» + the masked email)
+          if (linkMode) ...<Widget>[
+            SocialLinkBanner(
+              maskedEmail: flowMaskedEmail,
+              onCancel: _leaveLinkMode,
+            ),
+            const SizedBox(height: VelvetSpacing.lg),
+          ],
+
           // ── EMAIL_NOT_VERIFIED inline banner
           if (_showUnverified) ...<Widget>[
             AuthBanner(
@@ -341,14 +498,25 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   keyboardType: TextInputType.emailAddress,
                   textInputAction: TextInputAction.next,
                   maxLength: 255,
-                  prefixIcon: const Icon(Icons.person_outline_rounded),
+                  prefixIcon: Icon(
+                    identifierLocked
+                        ? Icons.lock_outline_rounded
+                        : Icons.person_outline_rounded,
+                  ),
+                  helperText: linkMode
+                      ? (!identifierLocked && flowMaskedEmail.isNotEmpty
+                            ? l10n.socialLinkIdentifierHelperEmail(
+                                flowMaskedEmail,
+                              )
+                            : l10n.socialLinkIdentifierHelper)
+                      : null,
                   autofillHints: const <String>[
                     AutofillHints.username,
                     AutofillHints.telephoneNumber,
                     AutofillHints.email,
                   ],
                   errorText: _emailError,
-                  enabled: !isLoading,
+                  enabled: !isLoading && !identifierLocked,
                   onChanged: (_) {
                     if (_emailError != null) setState(() => _emailError = null);
                   },
@@ -402,11 +570,27 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           // ── Primary CTA
           NeumorphicButton(
             key: const ValueKey<String>('login_submit'),
-            label: l10n.loginSubmit,
+            label: linkMode ? l10n.socialLinkSubmit : l10n.loginSubmit,
             loading: isLoading,
             onPressed: null,
             onPressedAsync: isLoading ? null : _submit,
           ),
+
+          // ── Phase 676 — Google (hidden in link mode: the user is mid-link)
+          if (showSocial) ...<Widget>[
+            const SizedBox(height: VelvetSpacing.lg),
+            if (_socialError != null &&
+                !SocialErrorBanner.isSilent(_socialError!)) ...<Widget>[
+              SocialErrorBanner(failure: _socialError!, onRetry: _onGoogle),
+              const SizedBox(height: VelvetSpacing.md),
+            ],
+            SocialSignInRow(
+              googleKey: const ValueKey<String>('login-google'),
+              googleLoading: _googleLoading,
+              enabled: !isLoading,
+              onGoogle: _onGoogle,
+            ),
+          ],
 
           const SizedBox(height: VelvetSpacing.lg),
 

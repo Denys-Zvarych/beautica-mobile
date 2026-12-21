@@ -62,6 +62,7 @@ import 'package:beautica_mobile/core/storage/secure_storage_provider.dart';
 import 'package:beautica_mobile/core/theme/app_theme.dart';
 import 'package:beautica_mobile/core/time/clock_provider.dart';
 import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
+import 'package:beautica_mobile/features/auth/presentation/social_providers_provider.dart';
 import 'package:beautica_mobile/features/notifications/presentation/push_tap_dispatcher.dart';
 import 'package:beautica_mobile/features/services/presentation/category_icon_urls_provider.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
@@ -382,6 +383,13 @@ class E2eHarnessApp extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // M676 (ruling P-2a) — mirrors `BeauticaApp`'s eager
+    // `ref.listen(socialProvidersProvider)`, FIRST (before the router/gate), so
+    // its `GET /app/config` merges with the gate's. Tied to [mountUpdateGate]:
+    // only the flows that serve `/app/config` see the call.
+    if (mountUpdateGate) {
+      ref.listen(socialProvidersProvider, (_, _) {});
+    }
     final router = ref.watch(appRouterProvider);
     if (mountPushTapDispatcher) {
       ref.listen(pushTapDispatcherProvider, (_, _) {});

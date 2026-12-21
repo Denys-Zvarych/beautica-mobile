@@ -39,6 +39,7 @@ import '../../../shared/validators/salon_name_validator.dart';
 import '../domain/user_role.dart';
 import '../state/register_draft_notifier.dart';
 import 'register_flow_shell.dart';
+import 'social_flow_provider.dart';
 import 'widgets/auth_icon_tile.dart';
 import 'widgets/auth_scaffold.dart';
 
@@ -121,6 +122,17 @@ class _RegisterStep2ScreenState extends ConsumerState<RegisterStep2Screen> {
       _lastNameController.text = draft.lastName;
       _salonNameController.text = draft.salonName;
     }
+    // Phase 676 — a Google sign-up pre-fills the name the provider suggested
+    // (editable); what the user already typed in the draft wins.
+    final SocialFlowState flow = ref.read(socialFlowProvider);
+    if (flow.isSignup) {
+      if (_firstNameController.text.isEmpty) {
+        _firstNameController.text = flow.firstName;
+      }
+      if (_lastNameController.text.isEmpty) {
+        _lastNameController.text = flow.lastName;
+      }
+    }
   }
 
   @override
@@ -191,7 +203,12 @@ class _RegisterStep2ScreenState extends ConsumerState<RegisterStep2Screen> {
 
     return AuthScaffold(
       showBack: true,
-      onBack: () => context.go(RouteNames.registerPassword),
+      // A Google sign-up has no password step: back returns to the SMS code.
+      onBack: () => context.go(
+        ref.read(socialFlowProvider).isSignup
+            ? RouteNames.registerCode
+            : RouteNames.registerPassword,
+      ),
       bottomBar: NeumorphicButton(
         key: const ValueKey<String>('step2_submit'),
         label: l10n.step2CtaContinue,

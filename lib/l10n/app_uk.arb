@@ -8844,5 +8844,168 @@
         "type": "int"
       }
     }
+  },
+  "socialContinueWithGoogle": "Продовжити з Google",
+  "@socialContinueWithGoogle": {
+    "description": "Spoken (semantics) label of the Google sign-in button; the visible label is socialProviderGoogle (M675 D2)."
+  },
+  "socialContinueWithApple": "Продовжити з Apple",
+  "@socialContinueWithApple": {
+    "description": "Spoken (semantics) label of the Apple sign-in button (shown disabled until M678 enables it)."
+  },
+  "socialProviderGoogle": "Google",
+  "@socialProviderGoogle": {
+    "description": "Visible label of the Google button: the provider name only (half-width in the row)."
+  },
+  "socialProviderApple": "Apple",
+  "@socialProviderApple": {
+    "description": "Visible label of the Apple button: the provider name only."
+  },
+  "socialComingSoon": "Незабаром",
+  "@socialComingSoon": {
+    "description": "Chip + semantics hint on the disabled Apple button (M675 D2, user 2026-12-19)."
+  },
+  "socialButtonBusySemantics": "{label}, зачекайте",
+  "@socialButtonBusySemantics": {
+    "description": "Spoken label of a social button while its call is in flight.",
+    "placeholders": {
+      "label": {
+        "type": "String",
+        "example": "Продовжити з Google"
+      }
+    }
+  },
+  "socialButtonSoonSemantics": "{label}, незабаром",
+  "@socialButtonSoonSemantics": {
+    "description": "Spoken label of the disabled social button.",
+    "placeholders": {
+      "label": {
+        "type": "String",
+        "example": "Продовжити з Apple"
+      }
+    }
+  },
+  "socialOrDivider": "або",
+  "@socialOrDivider": {
+    "description": "Divider label above the social sign-in row."
+  },
+  "socialOrSetPassword": "або задайте пароль",
+  "@socialOrSetPassword": {
+    "description": "Divider label on the invite details step, under the Google row and above the password field."
+  },
+  "socialSelectRoleFirst": "Спершу оберіть тип акаунту",
+  "@socialSelectRoleFirst": {
+    "description": "One-line reason under the disabled Google button on the role screen."
+  },
+  "socialTicketBanner": "Реєстрація через Google · {email}",
+  "@socialTicketBanner": {
+    "description": "Banner naming the Google account (masked email) at the top of the social sign-up role / phone step.",
+    "placeholders": {
+      "email": {
+        "type": "String",
+        "example": "o***@gmail.com"
+      }
+    }
+  },
+  "socialLinkBannerTitle": "Підключення Google",
+  "@socialLinkBannerTitle": {
+    "description": "Title of the link-mode banner on the login screen."
+  },
+  "socialLinkCancelSemantics": "Скасувати підключення Google",
+  "@socialLinkCancelSemantics": {
+    "description": "Semantics label of the link-mode banner close button."
+  },
+  "socialLinkIdentifierHelper": "Акаунт, до якого підключимо Google",
+  "@socialLinkIdentifierHelper": {
+    "description": "Helper text under the identifier field in link mode."
+  },
+  "socialLinkIdentifierHelperEmail": "Акаунт з email {maskedEmail}, до якого підключимо Google",
+  "@socialLinkIdentifierHelperEmail": {
+    "description": "Helper text under the editable identifier field in link mode for an email match; names the server-masked email.",
+    "placeholders": {
+      "maskedEmail": {
+        "type": "String"
+      }
+    }
+  },
+  "socialLinkSubmit": "Увійти та підключити Google",
+  "@socialLinkSubmit": {
+    "description": "Login CTA label in link mode."
+  },
+  "socialLinkedSnack": "Google підключено. Ви увійшли.",
+  "@socialLinkedSnack": {
+    "description": "Success snack after a link-mode login."
+  },
+  "socialExistsTitle": "Акаунт уже існує",
+  "@socialExistsTitle": {
+    "description": "Title of the account-exists dialog (M675 D1.5)."
+  },
+  "socialExistsBodyEmail": "Акаунт з адресою {target} уже є в Beautica. Увійдіть паролем — і Google підключиться до нього. Наступного разу зможете входити одним дотиком.",
+  "@socialExistsBodyEmail": {
+    "description": "Body of the account-exists dialog when the Google email matched.",
+    "placeholders": {
+      "target": {
+        "type": "String",
+        "example": "o***@gmail.com"
+      }
+    }
+  },
+  "socialExistsBodyPhone": "Акаунт з номером {target} уже є в Beautica. Увійдіть паролем — і Google підключиться до нього. Наступного разу зможете входити одним дотиком.",
+  "@socialExistsBodyPhone": {
+    "description": "Body of the account-exists dialog when the sign-up phone matched (AUTH-E08).",
+    "placeholders": {
+      "target": {
+        "type": "String",
+        "example": "+380 67 *** 45 45"
+      }
+    }
+  },
+  "socialExistsLogin": "Увійти паролем",
+  "@socialExistsLogin": {
+    "description": "Primary action of the account-exists dialog."
+  },
+  "socialExistsCancel": "Скасувати",
+  "@socialExistsCancel": {
+    "description": "Secondary action of the account-exists dialog: discards the ticket."
+  },
+  "socialErrFailed": "Не вдалося увійти через Google. Спробуйте ще раз.",
+  "@socialErrFailed": {
+    "description": "Generic social sign-in failure (D10); never shows raw exception text."
+  },
+  "socialErrUnavailableDevice": "Вхід через Google недоступний на цьому пристрої",
+  "@socialErrUnavailableDevice": {
+    "description": "No Play Services / Credential Manager provider (D10)."
+  },
+  "socialErrProviderDisabled": "Вхід через Google тимчасово недоступний. Увійдіть паролем або натисніть «Забули пароль?».",
+  "@socialErrProviderDisabled": {
+    "description": "SOCIAL_PROVIDER_DISABLED (D10): the server kill-switch."
+  },
+  "socialErrTicketExpired": "Час на реєстрацію через Google минув. Почніть ще раз.",
+  "@socialErrTicketExpired": {
+    "description": "SOCIAL_TICKET_INVALID: the sign-up / link ticket expired or was used."
+  },
+  "socialErrRetry": "Спробуйте ще раз",
+  "@socialErrRetry": {
+    "description": "Action label on a retryable social error banner."
+  },
+  "socialInviteGoogleTitle": "Вхід через Google",
+  "@socialInviteGoogleTitle": {
+    "description": "Title of the card that replaces the password field once Google is chosen on the invite details step."
+  },
+  "socialInviteGoogleCancel": "Скасувати",
+  "@socialInviteGoogleCancel": {
+    "description": "Restores the password field on the invite details step."
+  },
+  "socialInviteSubtitleChosen": "Номер підтверджено. Перевірте імʼя та приєднуйтеся.",
+  "@socialInviteSubtitleChosen": {
+    "description": "Invite details subtitle once Google is chosen."
+  },
+  "socialInviteSubtitleChoose": "Номер підтверджено. Увійдіть через Google або задайте пароль.",
+  "@socialInviteSubtitleChoose": {
+    "description": "Invite details subtitle while the Google option is shown and nothing is chosen."
+  },
+  "socialInviteAccountInUse": "Цей Google-акаунт уже використовується. Прийміть запрошення з паролем або іншим Google-акаунтом.",
+  "@socialInviteAccountInUse": {
+    "description": "Shown when an invite-accept Google sign-in returns SIGNED_IN or ACCOUNT_EXISTS (D7)."
   }
 }

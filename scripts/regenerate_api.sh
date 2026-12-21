@@ -51,7 +51,9 @@ if [[ -z "${OPENAPI_GEN}" ]]; then
   exit 1
 fi
 
-SPEC_FILE="${PROJECT_ROOT}/tool/openapi/api-spec.json"
+# BEAUTICA_REGEN_SPEC_FILE is a test hook ONLY (falsifying the fail-closed
+# gates below against a deliberately broken spec copy); never set it in CI/dev.
+SPEC_FILE="${BEAUTICA_REGEN_SPEC_FILE:-${PROJECT_ROOT}/tool/openapi/api-spec.json}"
 if [[ ! -f "${SPEC_FILE}" ]]; then
   echo "ERROR: Spec snapshot not found at tool/openapi/api-spec.json."
   echo "  Fetch it first: dart run tool/openapi/fetch_spec.dart"
@@ -96,9 +98,16 @@ assert_enum_unknown_default() {
   fi
 }
 
-# ── Run codegen ────────────────────────────────────────────────────────────────
+# ── Run codegen (fail closed) ──────────────────────────────────────────────────
+# The openapi_generator_cli Dart wrapper exits 0 even when the JVM generator
+# throws (e.g. `SpecValidationException: attribute tags.X is repeated`), so the
+# exit code alone proves nothing. Success requires ALL of: a zero exit code, no
+# error marker in the generator output, and a generated `lib/src/api.dart`.
+# Callers always generate into a TEMP dir; api/ is only touched afterwards.
 run_codegen() {
   local output_dir="$1"
+  local log="${WORK_DIR}/codegen.log"
+  local rc=0
   # Run from WORK_DIR so the config file is in CWD.
   (
     cd "${WORK_DIR}"
@@ -106,9 +115,22 @@ run_codegen() {
       -i "${SPEC_FILE}" \
       -g dart-dio \
       -o "${output_dir}" \
-      --additional-properties="${CODEGEN_PROPERTIES}" \
-      2>&1 | { grep --line-buffered -v "^\[main\] INFO" || true; }
-  )
+      --additional-properties="${CODEGEN_PROPERTIES}"
+  ) > "${log}" 2>&1 || rc=$?
+  { grep -v "^\[main\] INFO" "${log}" || true; }
+
+  if [[ "${rc}" -ne 0 ]]; then
+    echo "ERROR: openapi-generator exited with status ${rc}; api/ left untouched." >&2
+    exit 1
+  fi
+  if grep -Eq '^Exception in thread|^\[main\] ERROR|SpecValidationException|^Caused by:|There were issues with the specification' "${log}"; then
+    echo "ERROR: openapi-generator reported an error (see output above); api/ left untouched." >&2
+    exit 1
+  fi
+  if [[ ! -f "${output_dir}/lib/src/api.dart" ]]; then
+    echo "ERROR: generator produced no lib/src/api.dart; api/ left untouched." >&2
+    exit 1
+  fi
 }
 
 # ── Post-codegen security patches ─────────────────────────────────────────────
@@ -122,8 +144,8 @@ run_codegen() {
 apply_security_patches() {
   local api_dart="$1/lib/src/api.dart"
   if [[ ! -f "${api_dart}" ]]; then
-    echo "WARNING: ${api_dart} not found — skipping security patches."
-    return
+    echo "ERROR: ${api_dart} not found — cannot apply the security patches (fail closed)." >&2
+    exit 1
   fi
 
   # MEDIUM-1: Replace any cleartext http:// basePath with empty string.
@@ -243,14 +265,48 @@ if [[ "${CHECK_MODE}" == "true" ]]; then
   exit 0
 fi
 
-# ── Normal (in-place) regeneration ────────────────────────────────────────────
+# ── Normal regeneration: generate in a TEMP dir, swap into api/ only on success ─
 echo "=== regenerate_api.sh ==="
-echo "Generating Dart client into api/ …"
+echo "Generating Dart client (temp dir first; api/ is swapped only on success) …"
 
 OUTPUT_DIR="${PROJECT_ROOT}/api"
-run_codegen "${OUTPUT_DIR}"
-apply_security_patches "${OUTPUT_DIR}"
-run_build_runner "${OUTPUT_DIR}"
+FRESH_OUT="${WORK_DIR}/api_fresh"
+mkdir -p "${FRESH_OUT}"
+run_codegen "${FRESH_OUT}"
+apply_security_patches "${FRESH_OUT}"
+run_build_runner "${FRESH_OUT}"
+
+# Everything above succeeded (each step exits 1 on failure) — now swap the
+# generated parts. Hand-managed files (.gitattributes, .gitignore,
+# analysis_options.yaml, .openapi-generator-ignore) and the git-ignored
+# pubspec.lock / .dart_tool stay as they are. Stale generated files are dropped
+# by replacing whole directories. test/ is generator scaffolding that an
+# in-place run never overwrote (it only adds missing stubs), so it is merged
+# with `cp -n` to keep the committed stubs byte-stable.
+for entry in lib doc README.md pubspec.yaml; do
+  if [[ -e "${FRESH_OUT}/${entry}" ]]; then
+    rm -rf "${OUTPUT_DIR:?}/${entry}"
+    cp -R "${FRESH_OUT}/${entry}" "${OUTPUT_DIR}/${entry}"
+  fi
+done
+# FILES manifest: the generator lists only files it WROTE. An in-place run
+# skipped existing test stubs (and the ignore file), so keep a `test/` line only
+# for a stub that does not exist in api/ yet (it is about to be written).
+NEW_STUBS="${WORK_DIR}/new_stubs.txt"
+: > "${NEW_STUBS}"
+if [[ -d "${FRESH_OUT}/test" ]]; then
+  mkdir -p "${OUTPUT_DIR}/test"
+  for f in "${FRESH_OUT}/test/"*; do
+    [[ -e "${OUTPUT_DIR}/test/$(basename "${f}")" ]] || echo "test/$(basename "${f}")" >> "${NEW_STUBS}"
+  done
+  cp -Rn "${FRESH_OUT}/test/." "${OUTPUT_DIR}/test/"
+fi
+mkdir -p "${OUTPUT_DIR}/.openapi-generator"
+cp "${FRESH_OUT}/.openapi-generator/VERSION" "${OUTPUT_DIR}/.openapi-generator/VERSION"
+{
+  grep -v -e '^test/' -e '^\.openapi-generator-ignore$' "${FRESH_OUT}/.openapi-generator/FILES" || true
+  cat "${NEW_STUBS}"
+} | LC_ALL=C sort > "${OUTPUT_DIR}/.openapi-generator/FILES"
 
 echo ""
 echo "Done. Review the diff, then:"

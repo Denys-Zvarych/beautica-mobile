@@ -143,7 +143,8 @@ Response<ApiResponseUserProfileResponse> _meResponse({
       ..email = 'master@beautica.test'
       ..role = role
       ..firstName = 'Іванна'
-      ..lastName = 'Коваль',
+      ..lastName = 'Коваль'
+      ..hasPassword = true,
   );
   final envelope = ApiResponseUserProfileResponse(
     (b) => b

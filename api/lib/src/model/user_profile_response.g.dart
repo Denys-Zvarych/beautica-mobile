@@ -147,6 +147,8 @@ class _$UserProfileResponse extends UserProfileResponse {
   final bool? phoneVerified;
   @override
   final Date? phoneRequiredBy;
+  @override
+  final bool hasPassword;
 
   factory _$UserProfileResponse(
           [void Function(UserProfileResponseBuilder)? updates]) =>
@@ -179,7 +181,8 @@ class _$UserProfileResponse extends UserProfileResponse {
       this.cityHromadaNameUk,
       this.avatarUrl,
       this.phoneVerified,
-      this.phoneRequiredBy})
+      this.phoneRequiredBy,
+      required this.hasPassword})
       : super._();
   @override
   UserProfileResponse rebuild(
@@ -220,7 +223,8 @@ class _$UserProfileResponse extends UserProfileResponse {
         cityHromadaNameUk == other.cityHromadaNameUk &&
         avatarUrl == other.avatarUrl &&
         phoneVerified == other.phoneVerified &&
-        phoneRequiredBy == other.phoneRequiredBy;
+        phoneRequiredBy == other.phoneRequiredBy &&
+        hasPassword == other.hasPassword;
   }
 
   @override
@@ -253,6 +257,7 @@ class _$UserProfileResponse extends UserProfileResponse {
     _$hash = $jc(_$hash, avatarUrl.hashCode);
     _$hash = $jc(_$hash, phoneVerified.hashCode);
     _$hash = $jc(_$hash, phoneRequiredBy.hashCode);
+    _$hash = $jc(_$hash, hasPassword.hashCode);
     _$hash = $jf(_$hash);
     return _$hash;
   }
@@ -286,7 +291,8 @@ class _$UserProfileResponse extends UserProfileResponse {
           ..add('cityHromadaNameUk', cityHromadaNameUk)
           ..add('avatarUrl', avatarUrl)
           ..add('phoneVerified', phoneVerified)
-          ..add('phoneRequiredBy', phoneRequiredBy))
+          ..add('phoneRequiredBy', phoneRequiredBy)
+          ..add('hasPassword', hasPassword))
         .toString();
   }
 }
@@ -412,6 +418,10 @@ class UserProfileResponseBuilder
   set phoneRequiredBy(Date? phoneRequiredBy) =>
       _$this._phoneRequiredBy = phoneRequiredBy;
 
+  bool? _hasPassword;
+  bool? get hasPassword => _$this._hasPassword;
+  set hasPassword(bool? hasPassword) => _$this._hasPassword = hasPassword;
+
   UserProfileResponseBuilder() {
     UserProfileResponse._defaults(this);
   }
@@ -446,6 +456,7 @@ class UserProfileResponseBuilder
       _avatarUrl = $v.avatarUrl;
       _phoneVerified = $v.phoneVerified;
       _phoneRequiredBy = $v.phoneRequiredBy;
+      _hasPassword = $v.hasPassword;
       _$v = null;
     }
     return this;
@@ -494,6 +505,8 @@ class UserProfileResponseBuilder
           avatarUrl: avatarUrl,
           phoneVerified: phoneVerified,
           phoneRequiredBy: phoneRequiredBy,
+          hasPassword: BuiltValueNullFieldError.checkNotNull(
+              hasPassword, r'UserProfileResponse', 'hasPassword'),
         );
     replace(_$result);
     return _$result;

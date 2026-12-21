@@ -43,8 +43,8 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
 
-import '../network/api_client_provider.dart';
 import '../time/clock_provider.dart';
+import 'app_config_fetch.dart';
 import 'app_version_info.dart';
 
 part 'update_gate_provider.freezed.dart';
@@ -160,9 +160,9 @@ class UpdateGate extends _$UpdateGate {
   Future<UpdateGateState?> _evaluate() async {
     try {
       final PackageInfo info = await ref.read(appPackageInfoProvider.future);
-      final Response<ApiResponseAppConfigResponse> response = await ref
-          .read(appConfigApiProvider)
-          .getConfig();
+      final Response<ApiResponseAppConfigResponse> response = await ref.read(
+        appConfigFetchProvider,
+      )();
       final AppConfigResponse? config = response.data?.data;
       if (response.statusCode != 200 || config == null) return null;
       final ({int minBuild, String storeUrl})? window;

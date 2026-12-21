@@ -93,7 +93,7 @@ expect "https basePath is left alone, exit 0" 0 "Security patches applied" "$out
 grep -q "r'https://api.beautica.app'" "$d/lib/src/api.dart" && { PASS=$((PASS + 1)); echo "ok   https basePath untouched"; } || { FAIL=$((FAIL + 1)); echo "FAIL https basePath modified"; }
 
 d="$TMP/noapi/pkg"; mkdir -p "$d/lib/src"; out="$(patch "$d")"
-expect "missing api.dart warns and returns 0 (unchanged path)" 0 "WARNING: .* not found" "$out"
+expect "missing api.dart fails closed (Q4)" 1 "ERROR: .* not found .*fail closed" "$out"
 
 # --- (b) generator exit status must survive the INFO filter -----------------------------------------------------------
 mkgen() { printf '#!/usr/bin/env bash\n%s\n' "$2" > "$TMP/$1"; chmod +x "$TMP/$1"; }
@@ -103,11 +103,20 @@ codegen() { # <generator script>
   printf 'RC=%s\n' "$?"
 }
 mkgen gen_fail.sh 'echo "[main] INFO noise"; echo "real error" >&2; exit 3'
-out="$(codegen "$TMP/gen_fail.sh")"; expect "generator exit 3 stops the script (no fall-through)" 3 "real error" "$out"
+out="$(codegen "$TMP/gen_fail.sh")"; expect "generator exit 3 fails closed (rc 1, status reported)" 1 "real error" "$out"
+grep -q "exited with status 3" <<< "$out" && { PASS=$((PASS + 1)); echo "ok   generator status reported"; } || { FAIL=$((FAIL + 1)); echo "FAIL generator status not reported"; }
 grep -q after-codegen <<< "$out" && { FAIL=$((FAIL + 1)); echo "FAIL script continued after generator failure"; } || { PASS=$((PASS + 1)); echo "ok   nothing runs after a failed generator"; }
-mkgen gen_info.sh 'echo "[main] INFO only"; echo "[main] INFO more"'
+mkgen gen_info.sh 'echo "[main] INFO only"; echo "[main] INFO more"; mkdir -p "${7}/lib/src"; : > "${7}/lib/src/api.dart"'
 out="$(codegen "$TMP/gen_info.sh")"; expect "all-INFO output (grep exit 1) still succeeds" 0 "after-codegen" "$out"
 grep -q "INFO" <<< "$out" && { FAIL=$((FAIL + 1)); echo "FAIL INFO lines not filtered"; } || { PASS=$((PASS + 1)); echo "ok   INFO lines filtered"; }
+
+# Q4: exit 0 is not proof of success (the Dart wrapper exits 0 on a JVM throw, or when nothing was generated).
+rm -rf "$TMP/out"
+mkgen gen_specerr.sh 'echo "Exception: SpecValidationException: tags.X is repeated"; mkdir -p "${7}/lib/src"; : > "${7}/lib/src/api.dart"; exit 0'
+out="$(codegen "$TMP/gen_specerr.sh")"; expect "exit 0 + SpecValidationException fails closed" 1 "reported an error" "$out"
+rm -rf "$TMP/out"
+mkgen gen_noapi.sh 'echo "[main] INFO done"; exit 0'
+out="$(codegen "$TMP/gen_noapi.sh")"; expect "exit 0 but no api.dart fails closed" 1 "produced no lib/src/api.dart" "$out"
 
 echo "regenerate_api_patches_test: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

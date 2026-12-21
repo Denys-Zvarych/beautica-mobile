@@ -114,6 +114,14 @@ abstract final class VelvetText {
   static TextStyle label() => _labelStyle;
   static TextStyle link() => _linkStyle;
 
+  /// Phase 676 (M675) — the «Незабаром» chip on a disabled social button:
+  /// [label] at 11 dp with a 0.2 tracking, in the latte accent.
+  static final TextStyle comingSoonChip = _labelStyle.copyWith(
+    color: BrandColors.accentLatte,
+    fontSize: 11,
+    letterSpacing: 0.2,
+  );
+
   /// Returns a cached Nunito 13/700 base with [color] applied via [copyWith].
   /// One small [copyWith] allocation per call — far cheaper than a full
   /// [GoogleFonts.nunito] construction on every keystroke.

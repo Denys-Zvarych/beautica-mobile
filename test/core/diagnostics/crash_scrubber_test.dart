@@ -530,4 +530,65 @@ void main() {
       expect(frames[1].fileName, '[path]');
     });
   });
+  group('social sign-in secrets (phase 676 D12)', () {
+    const String secret = 'S3CR3T-SOCIAL-VAL';
+    const List<String> keys = <String>[
+      'idToken',
+      'identityToken',
+      'authorizationCode',
+      'rawNonce',
+      'socialTicket',
+      'reauthToken',
+    ];
+
+    for (final String key in keys) {
+      test('text "$key=..." / "$key: ..." / JSON "$key":"..." is redacted', () {
+        for (final String raw in <String>[
+          '$key=$secret',
+          '$key: $secret',
+          '{"$key":"$secret"}',
+          '${key.toUpperCase()}=$secret',
+          '${key.toLowerCase()}: $secret',
+        ]) {
+          final String out = redactText('failed with $raw end');
+          expect(out, isNot(contains(secret)), reason: raw);
+        }
+      });
+
+      test('map key "$key" is dropped whole by scrubValue', () {
+        final Map<String, dynamic> out =
+            scrubValue(<String, dynamic>{key: secret, 'harmless': 'ok'})
+                as Map<String, dynamic>;
+
+        expect(out.containsKey(key), isFalse);
+        expect(out['harmless'], 'ok');
+        expect('$out', isNot(contains(secret)));
+      });
+    }
+
+    test('snake_case id_token / raw_nonce / social_ticket are redacted', () {
+      final String out = redactText(
+        'id_token=$secret raw_nonce=$secret social_ticket=$secret',
+      );
+
+      expect(out, isNot(contains(secret)));
+    });
+
+    test('a MASKED email (o***@gmail.com) is redacted, plain text stays', () {
+      final String out = redactText('Google account o***@gmail.com linked');
+
+      expect(out, isNot(contains('o***@gmail.com')));
+      expect(out, isNot(contains('***')));
+      expect(out, contains('[email]'));
+      expect(out, contains('linked'));
+    });
+
+    test('a masked email inside a breadcrumb message and an event is gone', () {
+      final Breadcrumb crumb = scrubBreadcrumb(
+        Breadcrumb(message: 'link o***@gmail.com', category: 'auth'),
+      )!;
+
+      expect(crumb.message, isNot(contains('o***@gmail.com')));
+    });
+  });
 }

@@ -10,6 +10,8 @@
 import '../domain/auth_tokens.dart';
 import '../domain/invite_details.dart';
 import '../domain/register_result.dart';
+import '../domain/social_provider.dart';
+import '../domain/social_sign_in_result.dart';
 import '../domain/user.dart';
 import '../domain/user_role.dart';
 
@@ -104,9 +106,15 @@ abstract interface class AuthRepository {
   ///   `PHONE_ALREADY_REGISTERED` (the code proved the phone, and a verified
   ///   account already holds it).
   /// - [NetworkFailure] / [ServerFailure] / [UnknownFailure].
+  ///
+  /// Phase 676 (B672 D4b) — pass [socialTicket] (a live `SIGNUP` ticket) in the
+  /// Google sign-up flow: when the phone is already verified on an account the
+  /// 409 still comes back unchanged, and the server promotes the ticket to an
+  /// `ACCOUNT_EXISTS` ticket bound to that account (AUTH-E08).
   Future<String> verifyRegistrationCode({
     required String phone,
     required String code,
+    String? socialTicket,
   });
 
   /// Exchanges a valid [refreshToken] for a fresh token pair.
@@ -310,13 +318,55 @@ abstract interface class AuthRepository {
   /// - [NetworkFailure] — connectivity issues.
   /// - [ServerFailure] — 5xx.
   /// - [UnknownFailure] — any other unexpected error.
+  ///
+  /// Phase 676 (B672 AUTH-104) — exactly one of [password] / [socialTicket]: a
+  /// `SIGNUP` social ticket replaces the password for a Google invite accept.
   Future<(User, AuthTokens)> acceptInvite({
     required String token,
-    required String password,
+    String? password,
+    String? socialTicket,
     required String firstName,
     required String lastName,
     String? phoneNumber,
     bool termsAccepted = false,
     String? registrationTicket,
+  });
+  // ── Phase 676 — social sign-in ────────────────────────────────────────────
+
+  /// `POST /auth/social/{provider}` with a provider [idToken]. Public route.
+  ///
+  /// Returns the three-way [SocialSignInResult]. Throws [SocialAuthFailure]
+  /// (`tokenInvalid`, `providerDisabled`, `providerUnavailable`, `rateLimited`),
+  /// the password-login inactive-account failure, [NetworkFailure] or
+  /// [UnknownFailure]. A used ID token is never resent by the caller (D6).
+  Future<SocialSignInResult> socialSignIn({
+    required SocialProvider provider,
+    required String idToken,
+  });
+
+  /// `POST /auth/social/register` — completes a social sign-up with the
+  /// [socialTicket] (from `SIGNUP_REQUIRED`) and the phone-proof
+  /// [registrationTicket]. Consent is the full triple (AUTH-26).
+  ///
+  /// Throws [SocialAuthFailure] (`ticketInvalid`, `providerDisabled`,
+  /// `identityInUse`), [PhoneIdentityFailure] (registration ticket, 409 phone),
+  /// [ValidationFailure], [NetworkFailure].
+  Future<(User, AuthTokens)> socialRegister({
+    required String socialTicket,
+    required String registrationTicket,
+    required UserRole role,
+    required String firstName,
+    required String lastName,
+    String? businessName,
+    required bool termsAccepted,
+  });
+
+  /// `POST /auth/social/link-login` — a password login that links the
+  /// provider to the account [socialTicket] is bound to. A wrong password is
+  /// [InvalidCredentialsFailure] (the ticket stays usable, at most 5 attempts).
+  Future<(User, AuthTokens)> socialLinkLogin({
+    required String socialTicket,
+    required String identifier,
+    required String password,
   });
 }

@@ -6,11 +6,15 @@
 // fonts, certPinning (fully finished BEFORE the ProviderContainer slice
 // starts), container.
 //
-// Also pins that `AppConfig.assertSecureUrl` runs BEFORE the first slice
-// after the phase-410 `crashReporting` slice (via
-// the assert-only `AppConfig.debugOnAssertSecureUrl` hook), and that boot never touches
-// the network: a recording `HttpOverrides` fails loudly if main() ever gains a
-// startup HTTP call (even one a `catch` would swallow).
+// Also pins that `AppConfig.assertSecureUrl` runs exactly once in `main()`
+// before runApp, BEFORE the first slice after the phase-410 `crashReporting`
+// slice (via the assert-only `AppConfig.debugOnAssertSecureUrl` hook). The Dio
+// factory's guard (built on frame 1 by the root socialProvidersProvider
+// listener) is the intended second check: post-boot, at most one guard event
+// and nothing else. The no-network check covers only `main()`: a recording
+// `HttpOverrides` fails loudly if main() ever gains a startup HTTP call (even
+// one a `catch` would swallow); the frame-1 /app/config fetch runs outside
+// that zone.
 import 'dart:io';
 
 import 'package:beautica_mobile/core/config/app_config.dart';
@@ -72,7 +76,13 @@ void main() {
     // the await-free EnvGuard), and the secure-URL guard runs right after it,
     // before every other slice.
     // Phase 641 (M3): the reinstall wipe slice precedes it (Android/VM: no-op).
-    expect(events.take(5).toList(), <String>[
+    // The boot slice is everything up to and including `-boot:container`;
+    // the frame-1 Dio factory guard (socialProvidersProvider listener) lands
+    // after it and is pinned separately below.
+    final int end = events.indexOf('-boot:container') + 1;
+    expect(end, greaterThan(0));
+    final List<String> boot = events.take(end).toList();
+    expect(boot.take(5).toList(), <String>[
       '+boot:reinstall_wipe',
       '-boot:reinstall_wipe',
       '+boot:crashReporting',
@@ -80,10 +90,10 @@ void main() {
       '+$kAssertSecureUrlEvent',
     ]);
     expect(
-      events.where((String e) => e.contains(kAssertSecureUrlEvent)).length,
+      boot.where((String e) => e.contains(kAssertSecureUrlEvent)).length,
       1,
     );
-    expect(events.skip(5).toList(), <String>[
+    expect(boot.skip(5).toList(), <String>[
       '+boot:timezones',
       '-boot:timezones',
       '+boot:fonts',
@@ -93,6 +103,16 @@ void main() {
       '+boot:container',
       '-boot:container',
     ]);
+    // Post-boot: only the intended Dio-factory guard may appear, at most once.
+    final List<String> post = events.skip(end).toList();
+    expect(
+      post.where((String e) => !e.contains(kAssertSecureUrlEvent)),
+      isEmpty,
+    );
+    expect(
+      post.where((String e) => e.contains(kAssertSecureUrlEvent)).length,
+      lessThanOrEqualTo(1),
+    );
   });
 
   // Phase 408 (D3): the flavor/env guard is the FIRST startup statement. main()

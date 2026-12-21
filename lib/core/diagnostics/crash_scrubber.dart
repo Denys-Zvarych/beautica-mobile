@@ -29,13 +29,15 @@ import 'package:sentry_flutter/sentry_flutter.dart';
 
 import '../network/request_id_interceptor.dart' show normalisePath;
 
+// Phase 676 (D12): `*` is in the local-part class so a MASKED email
+// (`o***@gmail.com`, the backend's `maskedEmail`) is redacted too.
 // Local part capped at 64 chars (RFC 5321 max): an unbounded `+` re-scans a
 // long `[A-Za-z0-9._%+-]` run from every start position — quadratic on a
 // 20 KB run without `@` (perf audit 2026-11-05). A `(?<!…)` start anchor was
 // rejected: it leaks the second of two emails glued by `+`/`_`/`%`
 // (`a@b.com+x@y.z`), which this form still redacts.
 final RegExp _email = RegExp(
-  r'[A-Za-z0-9._%+\-]{1,64}(@|%40)[A-Za-z0-9\-]+(\.[A-Za-z0-9\-]+)+',
+  r'[A-Za-z0-9._%+*\-]{1,64}(@|%40)[A-Za-z0-9\-]+(\.[A-Za-z0-9\-]+)+',
 );
 // `password: x`, `PIN: 482913`, `refresh=<opaque>`, `access_token=…`,
 // `registrationTicket=…`, `identifier=+380…` (M515 login identifier): the
@@ -47,6 +49,15 @@ final RegExp _email = RegExp(
 // `_pin_pin_pin…` from every keyword — quadratic (perf audit 2026-11-05).
 final RegExp _secretKv = RegExp(
   r'''(?<![A-Za-z])((?:password|pin|token|refresh|secret|registration_?ticket|ticket|identifier)\w{0,32})["']?\s*[:=]\s*(?:"[^"]*"?|'[^']*'?|\S+)''',
+  caseSensitive: false,
+);
+// Phase 676 (D12) — social sign-in secrets, matched CASE-INSENSITIVELY and with
+// NO "not preceded by a letter" guard, so `idToken`, `IdToken`, `ID_TOKEN`,
+// `rawNonce`, `socialTicket`, `reauthToken`, `authorizationCode` and
+// `identityToken` are redacted whatever the casing / prefix. Key suffix bounded
+// like [_secretKv].
+final RegExp _socialKv = RegExp(
+  r'''((?:id_?token|identity_?token|authorization_?code|raw_?nonce|social_?ticket|reauth_?token)\w{0,32})["']?\s*[:=]\s*(?:"[^"]*"?|'[^']*'?|\S+)''',
   caseSensitive: false,
 );
 // camelCase keys (`currentPassword: x`, `"newPassword":"x"`,
@@ -113,7 +124,7 @@ final RegExp _otp = RegExp(
 /// dropped whole, whatever its value. M515 adds `ticket` (also covers
 /// `registrationTicket`) and `identifier` (login phone-or-email).
 final RegExp sensitiveKey = RegExp(
-  r'note|comment|passport|allerg|health|password|token|otp|phone|email|secret|key|ticket|identifier',
+  r'note|comment|passport|allerg|health|password|token|otp|phone|email|secret|key|ticket|identifier|authorization|nonce',
   caseSensitive: false,
 );
 
@@ -125,6 +136,7 @@ String redactText(String input) {
   s = s.replaceAll(_jwt, '[jwt]');
   s = s.replaceAll(_bearer, 'Bearer [redacted]');
   s = _redactPaths(s);
+  s = s.replaceAllMapped(_socialKv, (Match m) => '${m[1]}=[redacted]');
   s = s.replaceAllMapped(_secretKv, (Match m) => '${m[1]}=[redacted]');
   s = s.replaceAllMapped(_secretKvCamel, (Match m) => '${m[1]}=[redacted]');
   s = s.replaceAllMapped(_pinSpaced, (Match m) => '${m[1]} [redacted]');
