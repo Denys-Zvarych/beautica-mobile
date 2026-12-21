@@ -13,6 +13,7 @@ import 'core/app_version/app_version_info.dart';
 import 'core/app_version/update_required_screen.dart';
 import 'core/config/app_config.dart';
 import 'core/config/env_guard.dart';
+import 'core/config/google_sign_in_config.dart';
 import 'core/diagnostics/crash_reporting.dart';
 import 'core/errors/failure_retry_policy.dart';
 import 'core/icons/beautica_asset_icons.dart';
@@ -22,6 +23,8 @@ import 'core/push/push_available_provider.dart';
 import 'core/storage/ios_reinstall_guard.dart';
 import 'core/storage/secure_storage.dart';
 import 'core/theme/app_theme.dart';
+import 'features/auth/data/google_sign_in_adapter.dart';
+import 'features/auth/data/social_sign_in_service.dart';
 import 'features/auth/presentation/social_providers_provider.dart';
 import 'features/notifications/presentation/push_message_listener.dart';
 import 'features/notifications/presentation/push_tap_dispatcher.dart';
@@ -92,6 +95,18 @@ Future<void> main() async {
         () async => (await getApplicationSupportDirectory()).path,
       ),
       storage: FlutterSecureStorageImpl.new,
+      // M678 (S-Q2, AUTH-112): the Google account state outlives a reinstall on
+      // iPhone; clear it container-free and best effort.
+      // Skipped while `GOOGLE_IOS_CLIENT_ID` is empty: the adapter is never
+      // initialised without the iOS client (ruling S-Q2).
+      signOutProvider: googleIosClientId == null
+          ? null
+          : () => GoogleSocialSignInService(
+              adapter: const PluginGoogleSignInAdapter(),
+              serverClientId: googleServerClientId,
+              clientId: googleIosClientId,
+              requireClientId: true,
+            ).signOut(),
     ),
   );
 

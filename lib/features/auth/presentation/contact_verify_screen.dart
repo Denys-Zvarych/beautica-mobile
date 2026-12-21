@@ -45,6 +45,7 @@ import '../../../shared/feedback/show_velvet_snack.dart';
 import '../../../shared/formatters/ua_phone_input_formatter.dart';
 import '../domain/auth_session.dart';
 import '../domain/contact_verify_args.dart';
+import '../domain/social_provider.dart';
 import '../domain/step_up.dart';
 import '../state/current_password_lockout_notifier.dart';
 import 'auth_notifier.dart';
@@ -136,7 +137,7 @@ class _ContactVerifyScreenState extends ConsumerState<ContactVerifyScreen> {
   }
 
   /// M677 (D5) — `false` for a social-only account: it confirms a phone /
-  /// email CHANGE with a fresh Google token ([showReauthSheet], obtained AFTER
+  /// email CHANGE with a fresh provider token ([showReauthSheet], obtained AFTER
   /// the code was entered) instead of the current password. Read once: the
   /// flag cannot change while this step is open.
   bool get _hasPassword {
@@ -144,17 +145,24 @@ class _ContactVerifyScreenState extends ConsumerState<ContactVerifyScreen> {
     return s is! Authenticated || s.user.hasPassword;
   }
 
-  /// Runs [verify] with a fresh Google token from the step-up sheet (R-MS12:
-  /// `authenticate()` runs at submit). `false` when the user cancelled.
+  /// Runs [verify] with a fresh provider token from the step-up sheet (R-MS12:
+  /// `authenticate()` runs at submit; M678: the sheet picks Google or Apple from
+  /// the linked identities and reports which). `false` when the user cancelled.
   Future<bool> _verifyWithGoogle({
     required String purpose,
-    required Future<void> Function(String token) verify,
+    required Future<void> Function(String token, SocialProvider provider)
+    verify,
   }) => showReauthSheet(
     context,
     hasPassword: false,
     purpose: purpose,
     onSubmit: (StepUp stepUp) async {
-      if (stepUp case ReauthStepUp(:final String token)) await verify(token);
+      if (stepUp case ReauthStepUp(
+        :final String token,
+        :final SocialProvider provider,
+      )) {
+        await verify(token, provider);
+      }
     },
   );
 
@@ -180,12 +188,14 @@ class _ContactVerifyScreenState extends ConsumerState<ContactVerifyScreen> {
           ).reauthPurposeChangePhone;
           final bool done = await _verifyWithGoogle(
             purpose: purpose,
-            verify: (String token) => auth.verifyPhoneCode(
-              phone: _args.target,
-              code: code,
-              reauthToken: token,
-              refreshSession: false,
-            ),
+            verify: (String token, SocialProvider provider) =>
+                auth.verifyPhoneCode(
+                  phone: _args.target,
+                  code: code,
+                  reauthToken: token,
+                  reauthProvider: provider,
+                  refreshSession: false,
+                ),
           );
           if (!done) return;
         case ContactVerifyKind.notificationEmail when !_hasPassword:
@@ -194,12 +204,14 @@ class _ContactVerifyScreenState extends ConsumerState<ContactVerifyScreen> {
           ).reauthPurposeChangeEmail;
           final bool done = await _verifyWithGoogle(
             purpose: purpose,
-            verify: (String token) => auth.verifyNotificationEmailCode(
-              email: _args.target,
-              code: code,
-              reauthToken: token,
-              refreshSession: false,
-            ),
+            verify: (String token, SocialProvider provider) =>
+                auth.verifyNotificationEmailCode(
+                  email: _args.target,
+                  code: code,
+                  reauthToken: token,
+                  reauthProvider: provider,
+                  refreshSession: false,
+                ),
           );
           if (!done) return;
         case ContactVerifyKind.phoneChange:

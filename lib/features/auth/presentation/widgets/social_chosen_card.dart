@@ -10,6 +10,7 @@ import '../../../../core/theme/velvet_geometry.dart';
 import '../../../../core/theme/velvet_text.dart';
 import '../../../../core/widgets/pressable_surface.dart';
 import '../../../../l10n/app_localizations.dart';
+import '../../domain/social_provider.dart';
 import 'social_sign_in_button.dart';
 
 class SocialChosenCard extends StatelessWidget {
@@ -17,13 +18,14 @@ class SocialChosenCard extends StatelessWidget {
     super.key,
     required this.maskedEmail,
     required this.onCancel,
+    this.provider = SocialProvider.google,
   });
 
+  final SocialProvider provider;
   final String maskedEmail;
   final VoidCallback onCancel;
 
   static const double _wellSize = 42;
-  static const double _gSize = 19;
   static const double _linkMinHeight = 48;
 
   @override
@@ -47,9 +49,9 @@ class SocialChosenCard extends StatelessWidget {
         ),
         child: Row(
           children: <Widget>[
-            const NeumorphicGlyphWell(
+            NeumorphicGlyphWell(
               size: _wellSize,
-              child: GoogleGMark(size: _gSize),
+              child: SocialProviderMark(provider: provider),
             ),
             const SizedBox(width: VelvetSpacing.md),
             Expanded(
@@ -57,7 +59,9 @@ class SocialChosenCard extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
                   Text(
-                    l10n.socialInviteGoogleTitle,
+                    l10n.socialInviteGoogleTitle(
+                      socialProviderName(l10n, provider),
+                    ),
                     style: VelvetText.bodyStrong(),
                   ),
                   if (maskedEmail.isNotEmpty)

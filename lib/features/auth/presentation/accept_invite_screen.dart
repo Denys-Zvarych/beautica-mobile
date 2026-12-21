@@ -48,6 +48,7 @@ import '../../../core/theme/velvet_text.dart';
 import '../../../core/widgets/neumorphic.dart';
 import '../../../l10n/app_localizations.dart';
 import '../domain/invite_details.dart';
+import '../domain/social_provider.dart';
 import '../domain/social_sign_in_result.dart';
 import '../domain/user_role.dart';
 import '../state/accept_invite_notifier.dart';
@@ -132,6 +133,10 @@ class _AcceptInviteScreenState extends ConsumerState<AcceptInviteScreen>
 
   /// The Google button's busy flag.
   bool _googleLoading = false;
+  bool _appleLoading = false;
+
+  /// M678 — the provider of the latest social tap (the banner's retry).
+  SocialProvider _lastSocial = SocialProvider.google;
 
   /// The last Google failure / refusal (mapped copy only — never raw text).
   Failure? _googleError;
@@ -219,7 +224,7 @@ class _AcceptInviteScreenState extends ConsumerState<AcceptInviteScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     // Leaving the screen with Google chosen: clear the provider's device state.
-    if (_googleChosen) unawaited(_socialFlow.signOutProvider());
+    if (_googleChosen) unawaited(_socialFlow.signOutProvider(_lastSocial));
     _screenProtection.release();
     _password.dispose();
     _firstName.dispose();
@@ -513,17 +518,30 @@ class _AcceptInviteScreenState extends ConsumerState<AcceptInviteScreen>
   /// `SIGNED_IN` / `ACCOUNT_EXISTS` mean the Google account already belongs to
   /// someone, which an invite accept must not turn into a session — they show
   /// the «already used» copy and clear the provider's device state.
-  Future<void> _onGoogle() async {
-    if (_googleLoading || _loading) return;
+  Future<void> _onGoogle() => _onSocial(SocialProvider.google);
+
+  /// M678 — the iPhone Apple button (live only when the server enables Apple).
+  Future<void> _onApple() => _onSocial(SocialProvider.apple);
+
+  Future<void> _onSocial(SocialProvider provider) async {
+    if (_googleLoading || _appleLoading || _loading) return;
     setState(() {
-      _googleLoading = true;
+      _lastSocial = provider;
+      if (provider == SocialProvider.apple) {
+        _appleLoading = true;
+      } else {
+        _googleLoading = true;
+      }
       _googleError = null;
       _googleInUse = false;
     });
     final SocialFlow flow = ref.read(socialFlowProvider.notifier);
-    final SocialAttempt attempt = await flow.exchange();
+    final SocialAttempt attempt = await flow.exchange(provider: provider);
     if (!mounted) return;
-    setState(() => _googleLoading = false);
+    setState(() {
+      _googleLoading = false;
+      _appleLoading = false;
+    });
     switch (attempt) {
       case SocialAttemptBusy() || SocialAttemptCancelled():
         return;
@@ -542,7 +560,7 @@ class _AcceptInviteScreenState extends ConsumerState<AcceptInviteScreen>
             // AUTH-123: a reply that lands while paused / hidden must not
             // leave a credential in memory — same check the flow uses.
             if (SocialFlow.isBackgroundedNow) {
-              await flow.signOutProvider();
+              await flow.signOutProvider(provider);
               return;
             }
             setState(() {
@@ -554,7 +572,7 @@ class _AcceptInviteScreenState extends ConsumerState<AcceptInviteScreen>
             });
           case SocialSignedIn() || SocialAccountExists():
             setState(() => _googleInUse = true);
-            await flow.signOutProvider();
+            await flow.signOutProvider(provider);
         }
     }
   }
@@ -566,7 +584,7 @@ class _AcceptInviteScreenState extends ConsumerState<AcceptInviteScreen>
       _googleTicket = null;
       _googleMasked = '';
     });
-    await ref.read(socialFlowProvider.notifier).signOutProvider();
+    await ref.read(socialFlowProvider.notifier).signOutProvider(_lastSocial);
   }
 
   @override
@@ -776,13 +794,17 @@ class _AcceptInviteScreenState extends ConsumerState<AcceptInviteScreen>
           //    for a confirmation card.
           if (_googleChosen)
             SocialChosenCard(
+              provider: _lastSocial,
               maskedEmail: _googleMasked,
               onCancel: _cancelGoogle,
             )
           else ...<Widget>[
             if (hasLiveSocial) ...<Widget>[
               if (_googleError != null) ...<Widget>[
-                SocialErrorBanner(failure: _googleError!, onRetry: _onGoogle),
+                SocialErrorBanner(
+                  failure: _googleError!,
+                  onRetry: () => _onSocial(_lastSocial),
+                ),
                 const SizedBox(height: VelvetSpacing.md),
               ],
               if (_googleInUse) ...<Widget>[
@@ -798,8 +820,11 @@ class _AcceptInviteScreenState extends ConsumerState<AcceptInviteScreen>
                 googleKey: const ValueKey<String>('invite-google'),
                 showDivider: false,
                 googleLoading: _googleLoading,
+                appleKey: const ValueKey<String>('invite-apple'),
+                appleLoading: _appleLoading,
                 enabled: !_loading,
                 onGoogle: _onGoogle,
+                onApple: _onApple,
               ),
               const SizedBox(height: VelvetSpacing.md),
               OrDivider(label: l10n.socialOrSetPassword),

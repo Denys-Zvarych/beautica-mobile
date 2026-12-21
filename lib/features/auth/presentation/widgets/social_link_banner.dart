@@ -11,6 +11,7 @@ import '../../../../core/theme/velvet_text.dart';
 import '../../../../core/widgets/neumorphic.dart';
 import '../../../../core/widgets/pressable_surface.dart';
 import '../../../../l10n/app_localizations.dart';
+import '../../domain/social_provider.dart';
 import 'social_sign_in_button.dart';
 
 class SocialLinkBanner extends StatelessWidget {
@@ -18,19 +19,21 @@ class SocialLinkBanner extends StatelessWidget {
     super.key,
     required this.maskedEmail,
     required this.onCancel,
+    this.provider = SocialProvider.google,
   });
 
+  final SocialProvider provider;
   final String maskedEmail;
   final VoidCallback onCancel;
 
   static const double _wellSize = 42;
-  static const double _gSize = 19;
   static const double _closeFace = 30;
   static const double _closeIcon = 18;
 
   @override
   Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
+    final String name = socialProviderName(l10n, provider);
     return Semantics(
       container: true,
       liveRegion: true,
@@ -50,9 +53,9 @@ class SocialLinkBanner extends StatelessWidget {
         ),
         child: Row(
           children: <Widget>[
-            const NeumorphicGlyphWell(
+            NeumorphicGlyphWell(
               size: _wellSize,
-              child: GoogleGMark(size: _gSize),
+              child: SocialProviderMark(provider: provider),
             ),
             const SizedBox(width: VelvetSpacing.md),
             Expanded(
@@ -60,7 +63,7 @@ class SocialLinkBanner extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
                   Text(
-                    l10n.socialLinkBannerTitle,
+                    l10n.socialLinkBannerTitle(name),
                     style: VelvetText.bodyStrong(),
                   ),
                   if (maskedEmail.isNotEmpty) ...<Widget>[
@@ -83,7 +86,7 @@ class SocialLinkBanner extends StatelessWidget {
                 size: _closeIcon,
                 color: BrandColors.accentDeep,
               ),
-              semanticLabel: l10n.socialLinkCancelSemantics,
+              semanticLabel: l10n.socialLinkCancelSemantics(name),
               onTap: onCancel,
             ),
           ],

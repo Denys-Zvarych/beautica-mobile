@@ -20,6 +20,8 @@ import 'package:beautica_mobile/features/settings/presentation/identities_provid
 import 'package:beautica_mobile/features/settings/presentation/sign_in_methods_section.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, debugDefaultTargetPlatformOverride;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -620,6 +622,129 @@ void main() {
       gate.complete();
       await tester.pumpAndSettle();
       expect(find.text('change-password'), findsOneWidget);
+    });
+  });
+
+  // M678 (D5, AUTH-113, AUTH-D33) — the Apple row states and flows.
+  group('Apple row (M678 D5)', () {
+    const LinkedIdentity apple = LinkedIdentity(
+      provider: SocialProvider.apple,
+      maskedEmail: 'x***@privaterelay.appleid.com',
+    );
+
+    FakeSocialSignInService appleFake() =>
+        FakeSocialSignInService()
+          ..fallback = const SocialCredential(
+            provider: SocialProvider.apple,
+            token: 'apple-id-token',
+            authorizationCode: 'code',
+            rawNonce: 'raw',
+          );
+
+    testWidgets('an ANDROID account with an Apple identity (Apple off): the '
+        'unlink row only, «Відключити» in the confirmation', (tester) async {
+      final FakeSocialSignInService appleSvc = appleFake();
+      final _Harness h = _Harness(identities: const <LinkedIdentity>[apple]);
+      await h.pump(
+        tester,
+        extra: <Object>[
+          appleSocialSignInServiceProvider.overrideWithValue(appleSvc),
+        ],
+      );
+
+      expect(_k('signin-methods-apple-unlink'), findsOneWidget);
+      expect(_k('signin-methods-apple'), findsNothing);
+      expect(_k('signin-methods-apple-link'), findsNothing);
+      expect(
+        tester.widget<SettingsRow>(_k('signin-methods-apple-unlink')).enabled,
+        isTrue,
+      );
+
+      await tester.tap(_k('signin-methods-apple-unlink'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey<String>('unlink_confirm_sheet_apple')),
+        findsOneWidget,
+      );
+      expect(find.text(l10n.signInUnlinkConfirm('Apple')), findsOneWidget);
+      expect(find.textContaining('privaterelay.appleid.com'), findsOneWidget);
+
+      await tester.tap(_k('unlink-confirm'));
+      await tester.pumpAndSettle();
+      await _typePasswordAndSubmit(tester, 'Beautica1');
+
+      expect(h.repo.unlinkCalls.single.provider, SocialProvider.apple);
+      // The UNLINKED provider's device state, never Google's.
+      expect(appleSvc.events, contains('disconnect'));
+      expect(h.social.events, isNot(contains('disconnect')));
+      expectVelvetSnack('Apple відключено');
+      await pumpPastVelvetSnack(tester);
+    });
+
+    testWidgets('ANDROID, Apple ON, no identity: no Apple row, link is never '
+        'offered', (tester) async {
+      await _Harness(
+        enabled: const <SocialProvider>{
+          SocialProvider.google,
+          SocialProvider.apple,
+        },
+      ).pump(tester);
+
+      expect(_k('signin-methods-apple'), findsNothing);
+      expect(_k('signin-methods-apple-link'), findsNothing);
+      expect(_k('signin-methods-apple-unlink'), findsNothing);
+    });
+
+    testWidgets('Apple OFF, no identity: the disabled «Незабаром» row', (
+      tester,
+    ) async {
+      await _Harness().pump(tester);
+
+      expect(
+        tester.widget<SettingsRow>(_k('signin-methods-apple')).enabled,
+        isFalse,
+      );
+      expect(_k('signin-methods-apple-link'), findsNothing);
+    });
+
+    testWidgets('iOS, Apple ON, no identity: the link row; the step-up runs '
+        'then Apple at submit, and linkApple gets the token', (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      final FakeSocialSignInService appleSvc = appleFake();
+      final _Harness h = _Harness(
+        enabled: const <SocialProvider>{
+          SocialProvider.google,
+          SocialProvider.apple,
+        },
+      );
+      await h.pump(
+        tester,
+        extra: <Object>[
+          appleSocialSignInServiceProvider.overrideWithValue(appleSvc),
+        ],
+      );
+
+      expect(_k('signin-methods-apple'), findsNothing);
+      expect(
+        tester.widget<SettingsRow>(_k('signin-methods-apple-link')).enabled,
+        isTrue,
+      );
+
+      await tester.tap(_k('signin-methods-apple-link'));
+      await tester.pumpAndSettle();
+      expect(appleSvc.authenticateCalls, 0, reason: 'not at open (R-MS12)');
+
+      await _typePasswordAndSubmit(tester, 'Beautica1');
+
+      expect(appleSvc.authenticateCalls, 1);
+      expect(h.social.authenticateCalls, 0);
+      expect(h.repo.linkAppleCalls.single.identityToken, 'apple-id-token');
+      expect(h.repo.linkGoogleCalls, isEmpty);
+      expect(_k('signin-methods-apple-unlink'), findsOneWidget);
+      expectVelvetSnack('Apple підключено');
+      await pumpPastVelvetSnack(tester);
+      debugDefaultTargetPlatformOverride = null;
     });
   });
 }

@@ -431,6 +431,12 @@ abstract final class BeauticaAssetIcons {
   /// semantics (the button's own label speaks).
   static const String googleG = '$_base/google_g.svg';
 
+  /// The Apple logo (Phase 678 / M678 scope 8). MONOCHROME: tinted with
+  /// `AppIcon(…, color: …)` (espresso when live, faint when «Незабаром»);
+  /// excluded from semantics (`ExcludeSemantics` / the button's own label).
+  /// Source: the Simple Icons «apple» glyph (CC0).
+  static const String appleLogo = '$_base/apple_logo.svg';
+
   // ---------------------------------------------------------------------------
   // Add new icons below, grouped by feature / category.
   // Convention: feature_glyph, e.g. booking_calendar, review_star.

@@ -131,7 +131,9 @@ class _RegisterCodeScreenState extends ConsumerState<RegisterCodeScreen> {
     final SocialFlowState flow = ref.read(socialFlowProvider);
     if (!flow.isSignup || flow.ticket != null) return true;
     final SocialFlow notifier = ref.read(socialFlowProvider.notifier);
-    final SocialAttempt attempt = await notifier.exchange();
+    final SocialAttempt attempt = await notifier.exchange(
+      provider: flow.provider,
+    );
     if (!mounted) return false;
     switch (attempt) {
       case SocialAttemptBusy() || SocialAttemptCancelled():

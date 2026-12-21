@@ -369,6 +369,82 @@ void main() {
       );
     });
 
+    // M678 (AUTH-118): one action per still-linked provider; the body tap opens
+    // «Вхід і безпека» with NO sheet.
+    test('should_offerOneActionPerProvider_andOpenNoSheet_forTwoProviders', () {
+      final n = _one(
+        _row(
+          type: 'SECURITY_PASSWORD_RESET',
+          params: <String, Object?>{
+            'unlinkActions': <Object?>[
+              <String, Object?>{
+                'provider': 'GOOGLE',
+                'path': '/settings/sign-in-methods?unlink=GOOGLE',
+                'maskedEmail': 'o***@gmail.com',
+              },
+              <String, Object?>{
+                'provider': 'APPLE',
+                'path': '/settings/sign-in-methods?unlink=APPLE',
+                'maskedEmail': 'x***@privaterelay.appleid.com',
+              },
+            ],
+          },
+        ),
+      );
+      expect(n.target, const NotificationTarget.signInMethods());
+      expect(n.params.unlinkProviders, <String>['GOOGLE', 'APPLE']);
+    });
+
+    test('should_keepTheSingleTapTarget_andNoActions_forOneProvider', () {
+      final n = _one(
+        _row(
+          type: 'SECURITY_PASSWORD_RESET',
+          params: <String, Object?>{
+            'unlinkActions': <Object?>[
+              <String, Object?>{
+                'provider': 'APPLE',
+                'path': '/settings/sign-in-methods?unlink=APPLE',
+              },
+            ],
+          },
+        ),
+      );
+      expect(
+        n.target,
+        const NotificationTarget.signInMethods(unlinkProvider: 'APPLE'),
+      );
+      expect(n.params.unlinkProviders, isNull);
+    });
+
+    test('should_dedupeAndDropUnknownProviders', () {
+      final n = _one(
+        _row(
+          type: 'SECURITY_PASSWORD_RESET',
+          params: <String, Object?>{
+            'unlinkActions': <Object?>[
+              <String, Object?>{
+                'provider': 'GOOGLE',
+                'path': '/settings/sign-in-methods?unlink=GOOGLE',
+              },
+              <String, Object?>{
+                'provider': 'GOOGLE',
+                'path': '/settings/sign-in-methods?unlink=GOOGLE',
+              },
+              <String, Object?>{
+                'provider': 'MARS',
+                'path': '/settings/sign-in-methods?unlink=MARS',
+              },
+            ],
+          },
+        ),
+      );
+      expect(n.params.unlinkProviders, isNull);
+      expect(
+        n.target,
+        const NotificationTarget.signInMethods(unlinkProvider: 'GOOGLE'),
+      );
+    });
+
     test('should_stayNoTarget_forAResetNoticeWithoutUnlinkActions', () {
       expect(
         _one(_row(type: 'SECURITY_PASSWORD_RESET')).target,

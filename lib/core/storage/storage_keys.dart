@@ -104,6 +104,13 @@ abstract final class StorageKeys {
   /// over secure storage — `forbid_shared_preferences.sh` bans SharedPreferences.)
   static const String socialProvidersLkg = 'BEAUTICA_SOCIAL_PROVIDERS_LKG';
 
+  /// Phase 678 (D3, AUTH-E10) — the Apple name (first authorization only),
+  /// kept so the sign-up name step can pre-fill when the social ticket expired
+  /// before sign-up finished. JSON `{f, l, t}`; PII. NOT [deviceScoped]: a logout
+  /// wipe and the iOS reinstall wipe ([SecureStorage.wipeForReinstall]) take it;
+  /// it is also cleared when the ticket resolves and after 24 h.
+  static const String socialPendingNameApple = 'social_pending_name_apple';
+
   /// Keys that belong to the DEVICE, not the account: [SecureStorage.deleteAll]
   /// restores them after the wipe. ONE mechanism for every such flag.
   static const List<String> deviceScoped = <String>[

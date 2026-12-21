@@ -140,6 +140,20 @@ List<AppNotification> _identity() => <AppNotification>[
   ),
 ];
 
+// M678 (AUTH-118) — the reset notice with TWO providers still linked: no
+// single-provider target, one unlink action per provider on the tile.
+List<AppNotification> _twoProviderReset() => <AppNotification>[
+  notif(
+    't1',
+    type: AppNotificationType.securityPasswordReset,
+    createdAt: DateTime.utc(2026, 9, 30, 11, 40),
+    target: const NotificationTarget.signInMethods(),
+    params: const NotificationParams(
+      unlinkProviders: <String>['GOOGLE', 'APPLE'],
+    ),
+  ),
+];
+
 List<Object> _overrides(List<AppNotification> items, int unread) => <Object>[
   authProvider.overrideWith(() => FixedRoleAuth(UserRole.salonOwner)),
   notificationRepositoryProvider.overrideWithValue(
@@ -201,4 +215,16 @@ void main() {
       builder: () => const NotificationsScreen(),
     );
   }
+  goldenTest(
+    'notifications — two-provider reset notice ${width.toInt()}dp x1.0',
+    fileName:
+        'notifications_reset_two_providers_${widthScaleSuffix(width, 1.0)}',
+    constraints: BoxConstraints.tight(const Size(width, 640)),
+    textScaleFactor: 1.0,
+    pumpWidget: goldenPumpWidget(
+      width: width,
+      overrides: _overrides(_twoProviderReset(), 1),
+    ),
+    builder: () => const NotificationsScreen(),
+  );
 }

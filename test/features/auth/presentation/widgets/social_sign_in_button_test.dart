@@ -177,20 +177,14 @@ void main() {
       );
     });
 
-    test(
-      'an enabled APPLE flag never makes Apple tappable without a handler',
-      () {
-        final List<SocialButtonSpec> s = resolveSocialButtons(
-          enabled: const <SocialProvider>{SocialProvider.apple},
-          platform: TargetPlatform.iOS,
-        );
+    test('M678: an enabled APPLE flag makes the iPhone Apple button live', () {
+      final List<SocialButtonSpec> s = resolveSocialButtons(
+        enabled: const <SocialProvider>{SocialProvider.apple},
+        platform: TargetPlatform.iOS,
+      );
 
-        expect(
-          s.single,
-          const SocialButtonSpec(SocialProvider.apple, comingSoon: true),
-        );
-      },
-    );
+      expect(s.single, const SocialButtonSpec(SocialProvider.apple));
+    });
   });
 
   group('SocialSignInRow', () {

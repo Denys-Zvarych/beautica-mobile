@@ -53,6 +53,11 @@ final class FakeSocialSignInService implements SocialSignInService {
     return _script.isEmpty ? fallback : _script.removeAt(0);
   }
 
+  /// Step-up shares the script and the `authenticate` log (existing callers
+  /// count one call per proof).
+  @override
+  Future<SocialAuthAttempt> authenticateForReauth() => authenticate();
+
   @override
   Future<void> signOut() async {
     events.add('signOut');

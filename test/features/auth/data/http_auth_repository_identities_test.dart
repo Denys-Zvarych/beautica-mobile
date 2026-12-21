@@ -151,6 +151,33 @@ void main() {
     );
   });
 
+  group('linkApple (POST /users/me/identities/apple)', () {
+    test('sends the identity token, code, raw nonce and the step-up', () async {
+      adapter.responseBody = _env(<String, dynamic>{
+        'provider': 'APPLE',
+        'email': 'x***@privaterelay.appleid.com',
+        'linkedAt': '2026-12-20T10:00:00Z',
+      });
+      final LinkedIdentity r = await repo.linkApple(
+        identityToken: 'id-tok',
+        authorizationCode: 'code',
+        rawNonce: 'raw',
+        stepUp: const ReauthStepUp(
+          provider: SocialProvider.apple,
+          token: 'fresh',
+        ),
+      );
+      expect(r.provider, SocialProvider.apple);
+      expect(adapter.requests.single.path, endsWith('/identities/apple'));
+      expect(adapter.requests.single.body, <String, dynamic>{
+        'identityToken': 'id-tok',
+        'authorizationCode': 'code',
+        'rawNonce': 'raw',
+        'reauthToken': <String, dynamic>{'provider': 'APPLE', 'token': 'fresh'},
+      });
+    });
+  });
+
   group('unlinkIdentity (POST /users/me/identities/{provider}/unlink)', () {
     test('returns the new token pair; body is the step-up only', () async {
       adapter.responseBody = _env(<String, dynamic>{
@@ -191,6 +218,35 @@ void main() {
       });
       expect(body.containsKey('currentPassword'), isFalse);
     });
+
+    test(
+      'M678 (ruling Q2): an Apple step-up names APPLE, never Google',
+      () async {
+        adapter.responseBody = _env(null);
+        await repo.verifyPhoneCode(
+          phone: '+380671234567',
+          code: '123456',
+          reauthToken: 'apple-fresh',
+          reauthProvider: SocialProvider.apple,
+        );
+        expect(adapter.requests.single.body!['reauthToken'], <String, dynamic>{
+          'provider': 'APPLE',
+          'token': 'apple-fresh',
+        });
+
+        adapter.requests.clear();
+        await repo.verifyNotificationEmailCode(
+          email: 'a@b.ua',
+          code: '123456',
+          reauthToken: 'apple-fresh',
+          reauthProvider: SocialProvider.apple,
+        );
+        expect(adapter.requests.single.body!['reauthToken'], <String, dynamic>{
+          'provider': 'APPLE',
+          'token': 'apple-fresh',
+        });
+      },
+    );
 
     test('a password phone change is unchanged', () async {
       adapter.responseBody = _env(null);

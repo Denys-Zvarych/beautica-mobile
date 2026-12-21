@@ -1,6 +1,7 @@
 // Phase 676 (D6, D-dev2c; M675 D1.5) — the «Акаунт уже існує» dialog and the
 // single dialog-and-route helper `showSocialAccountExistsAndRoute`.
 import 'package:beautica_mobile/features/auth/data/social_sign_in_service.dart';
+import 'package:beautica_mobile/features/auth/domain/social_provider.dart';
 import 'package:beautica_mobile/features/auth/domain/social_sign_in_result.dart';
 import 'package:beautica_mobile/features/auth/presentation/social_flow_provider.dart';
 import 'package:beautica_mobile/features/auth/presentation/widgets/social_account_exists_dialog.dart';
@@ -110,7 +111,7 @@ void main() {
         find.byWidgetPredicate(
           (Widget w) =>
               w is Text &&
-              w.data == _l10n.socialExistsBodyEmail('o***@gmail.com'),
+              w.data == _l10n.socialExistsBodyEmail('o***@gmail.com', 'Google'),
         ),
         findsOneWidget,
       );
@@ -124,7 +125,7 @@ void main() {
         find.byWidgetPredicate(
           (Widget w) =>
               w is Text &&
-              w.data == _l10n.socialExistsBodyPhone('o***@gmail.com'),
+              w.data == _l10n.socialExistsBodyPhone('o***@gmail.com', 'Google'),
         ),
         findsOneWidget,
       );
@@ -239,6 +240,27 @@ void main() {
       h.router.pop();
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey<String>('login-page')), findsOneWidget);
+    });
+  });
+  group('provider-aware copy (L1)', () {
+    testWidgets('Apple: the body names Apple and no Google text appears', (
+      tester,
+    ) async {
+      await tester.pumpApp(
+        const SocialAccountExistsDialog(
+          match: SocialExistsMatch.email,
+          target: 'x***@privaterelay.appleid.com',
+          provider: SocialProvider.apple,
+        ),
+      );
+
+      expect(
+        find.text(
+          _l10n.socialExistsBodyEmail('x***@privaterelay.appleid.com', 'Apple'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Google'), findsNothing);
     });
   });
 }

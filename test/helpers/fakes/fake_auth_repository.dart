@@ -1,3 +1,4 @@
+import 'dart:async';
 // Fake [AuthRepository] for widget and unit tests.
 //
 // Captures calls to login/register so tests can assert which arguments were
@@ -296,6 +297,9 @@ final class FakeAuthRepository implements AuthRepository {
   /// Called at the start of every [identities] call (order assertions).
   void Function()? onIdentities;
 
+  /// When set, [identities] waits for it (an unresolved read).
+  Completer<void>? identitiesHold;
+
   /// Phase 677 — result of the next [linkGoogle] / [unlinkIdentity]: a
   /// [Failure] to throw (null = success).
   Failure? linkGoogleFailure;
@@ -497,7 +501,9 @@ final class FakeAuthRepository implements AuthRepository {
     required String code,
     String? currentPassword,
     String? reauthToken,
+    SocialProvider? reauthProvider,
   }) async {
+    reauthProviders.add(reauthProvider);
     verifyPhoneCodeCalls.add((
       phone: phone,
       code: code,
@@ -523,7 +529,9 @@ final class FakeAuthRepository implements AuthRepository {
     required String code,
     String? currentPassword,
     String? reauthToken,
+    SocialProvider? reauthProvider,
   }) async {
+    reauthProviders.add(reauthProvider);
     verifyNotificationEmailCodeCalls.add((
       email: email,
       code: code,
@@ -590,8 +598,18 @@ final class FakeAuthRepository implements AuthRepository {
   Future<SocialSignInResult> socialSignIn({
     required SocialProvider provider,
     required String idToken,
+    String? authorizationCode,
+    String? rawNonce,
+    String? givenName,
+    String? familyName,
   }) async {
     socialSignInCalls.add((provider: provider, idToken: idToken));
+    appleSignInExtras.add((
+      authorizationCode: authorizationCode,
+      rawNonce: rawNonce,
+      givenName: givenName,
+      familyName: familyName,
+    ));
     final Object? result = socialSignInResult;
     if (result is Failure) throw result;
     if (result is SocialSignInResult) return result;
@@ -644,6 +662,8 @@ final class FakeAuthRepository implements AuthRepository {
   Future<List<LinkedIdentity>> identities() async {
     identitiesCalls++;
     onIdentities?.call();
+    final Completer<void>? hold = identitiesHold;
+    if (hold != null) await hold.future;
     final Object? r = identitiesResult;
     if (r is Failure) throw r;
     return List<LinkedIdentity>.of(identitiesList);
@@ -660,6 +680,54 @@ final class FakeAuthRepository implements AuthRepository {
     const LinkedIdentity linked = LinkedIdentity(
       provider: SocialProvider.google,
       maskedEmail: 'o***@gmail.com',
+    );
+    identitiesList = <LinkedIdentity>[...identitiesList, linked];
+    return linked;
+  }
+
+  /// M678 — `appleNonce()` result / failure.
+  String appleNonceResult = 'raw-nonce';
+  Failure? appleNonceFailure;
+  int appleNonceCalls = 0;
+
+  /// M678 — the `provider` of every step-up `verify*Code` call.
+  final List<SocialProvider?> reauthProviders = <SocialProvider?>[];
+
+  /// M678 — the Apple-only extras of every [socialSignIn] call.
+  final List<
+    ({
+      String? authorizationCode,
+      String? rawNonce,
+      String? givenName,
+      String? familyName,
+    })
+  >
+  appleSignInExtras = [];
+
+  /// M678 — captured [linkApple] calls.
+  final List<({String identityToken, StepUp stepUp})> linkAppleCalls = [];
+
+  @override
+  Future<String> appleNonce() async {
+    appleNonceCalls++;
+    final Failure? f = appleNonceFailure;
+    if (f != null) throw f;
+    return appleNonceResult;
+  }
+
+  @override
+  Future<LinkedIdentity> linkApple({
+    required String identityToken,
+    required StepUp stepUp,
+    String? authorizationCode,
+    String? rawNonce,
+  }) async {
+    linkAppleCalls.add((identityToken: identityToken, stepUp: stepUp));
+    final Failure? f = linkGoogleFailure;
+    if (f != null) throw f;
+    const LinkedIdentity linked = LinkedIdentity(
+      provider: SocialProvider.apple,
+      maskedEmail: 'x@privaterelay.appleid.com',
     );
     identitiesList = <LinkedIdentity>[...identitiesList, linked];
     return linked;

@@ -1,6 +1,6 @@
 // Phase 677 (D1, D2, D4, D6–D9, D11, D12; AUTH-105, AUTH-106, AUTH-107,
-// AUTH-108, AUTH-112, AUTH-118, AUTH-119) — «Способи входу»: the Google row,
-// the Apple «Незабаром» row and the password row. ONE section, hosted by
+// AUTH-108, AUTH-112, AUTH-113, AUTH-118, AUTH-119; M678 D5) — «Способи входу»:
+// the Google row, the Apple row and the password row. ONE section, hosted by
 // `SignInSecurityScreen`, which every role's Account page reaches.
 //
 // Ported from `docs/signup-designs/SocialSignIn/lib/screens/
@@ -11,6 +11,11 @@
 // Single flight (D9): one action at a time (link, unlink, password) — a second
 // tap while one runs is ignored. State is read with `select` /
 // `ref.watch(identitiesProvider)`; there is NO bare `authProvider` watch here.
+//
+// Apple row (M678 D5, AUTH-113, AUTH-D33): Apple off and no Apple identity →
+// disabled «Незабаром» on both platforms; Apple on → «Підключити» on iPhone,
+// hidden on Android (link is NEVER offered there); any Apple identity → the
+// unlink row on both platforms.
 //
 // Unlink (D7): confirmation → step-up ([showReauthSheet]) → the repository
 // call; the returned token pair is stored through [AuthNotifier] BEFORE the
@@ -23,11 +28,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/errors/failures.dart';
+import '../../../core/theme/brand_colors.dart';
 import '../../../core/theme/velvet_geometry.dart';
 import '../../../core/theme/velvet_text.dart';
 import '../../../core/widgets/neumorphic.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/feedback/show_velvet_snack.dart';
+import '../../auth/data/auth_repository.dart';
 import '../../auth/data/auth_repository_provider.dart';
 import '../../auth/data/social_sign_in_service.dart';
 import '../../auth/domain/linked_identity.dart';
@@ -111,26 +118,48 @@ class _SignInMethodsSectionState extends ConsumerState<SignInMethodsSection> {
 
   // ── Link ──────────────────────────────────────────────────────────────────
 
-  Future<void> _link() async {
+  /// The provider a no-password account steps up with: a LINKED one (Google when
+  /// both are, AUTH-108). `null` = let the sheet read the list.
+  SocialProvider? _stepUpProvider() {
+    final List<LinkedIdentity>? list = ref.read(identitiesProvider).value;
+    if (list == null) return null;
+    if (_find(list, SocialProvider.google) != null) {
+      return SocialProvider.google;
+    }
+    if (_find(list, SocialProvider.apple) != null) return SocialProvider.apple;
+    return null;
+  }
+
+  Future<void> _link(SocialProvider provider) async {
     if (_busy) return;
     setState(() => _busy = true);
     final AppLocalizations l10n = AppLocalizations.of(context);
+    final String name = socialProviderName(l10n, provider);
     try {
       final bool hasPassword = ref.read(authProvider.select(authHasPassword));
       final bool done = await showReauthSheet(
         context,
         hasPassword: hasPassword,
-        purpose: l10n.reauthPurposeLink(l10n.socialProviderGoogle),
+        purpose: l10n.reauthPurposeLink(name),
+        provider: hasPassword ? null : _stepUpProvider(),
         onSubmit: (StepUp stepUp) async {
-          // AT SUBMIT (R-MS12): a fresh Google token for the link itself.
+          // AT SUBMIT (R-MS12): a fresh provider token for the link itself.
           final SocialAuthAttempt attempt = await ref
-              .read(socialSignInServiceProvider)
+              .read(socialServiceForProvider(provider))
               .authenticate();
           switch (attempt) {
             case SocialCredential(:final String token):
-              await ref
-                  .read(authRepositoryProvider)
-                  .linkGoogle(idToken: token, stepUp: stepUp);
+              final AuthRepository repo = ref.read(authRepositoryProvider);
+              if (provider == SocialProvider.apple) {
+                await repo.linkApple(
+                  identityToken: token,
+                  authorizationCode: attempt.authorizationCode,
+                  rawNonce: attempt.rawNonce,
+                  stepUp: stepUp,
+                );
+              } else {
+                await repo.linkGoogle(idToken: token, stepUp: stepUp);
+              }
             case SocialSignInCancelled():
               throw const SocialAuthFailure(
                 code: SocialAuthErrorCode.cancelled,
@@ -146,10 +175,7 @@ class _SignInMethodsSectionState extends ConsumerState<SignInMethodsSection> {
       );
       if (!mounted || !done) return;
       _refresh();
-      showSuccessSnack(
-        context,
-        l10n.signInLinkedSnack(l10n.socialProviderGoogle),
-      );
+      showSuccessSnack(context, l10n.signInLinkedSnack(name));
     } on Failure catch (f) {
       if (mounted) _showFailure(f);
     } finally {
@@ -169,6 +195,7 @@ class _SignInMethodsSectionState extends ConsumerState<SignInMethodsSection> {
         context,
         providerName: name,
         maskedEmail: identity.maskedEmail,
+        provider: identity.provider,
       );
       if (!mounted || !confirmed) return;
       final bool hasPassword = ref.read(authProvider.select(authHasPassword));
@@ -177,6 +204,7 @@ class _SignInMethodsSectionState extends ConsumerState<SignInMethodsSection> {
         context,
         hasPassword: hasPassword,
         purpose: l10n.reauthPurposeUnlink(name),
+        provider: hasPassword ? null : _stepUpProvider(),
         linkedMaskedEmail: identity.maskedEmail,
         onSubmit: (StepUp stepUp) async {
           final tokens = await ref
@@ -190,8 +218,9 @@ class _SignInMethodsSectionState extends ConsumerState<SignInMethodsSection> {
       if (!done) return;
       _lastMethodForced = false;
       _refresh();
-      // AUTH-112: clear the device's provider sign-in state (best effort).
-      await ref.read(socialSignInServiceProvider).disconnect();
+      // AUTH-112: clear the device's provider sign-in state (best effort) — the
+      // UNLINKED provider's, never Google's for an Apple unlink.
+      await ref.read(socialServiceForProvider(identity.provider)).disconnect();
       if (!mounted) return;
       showSuccessSnack(context, l10n.signInUnlinkedSnack(name));
     } on Failure catch (f) {
@@ -334,7 +363,7 @@ class _SignInMethodsSectionState extends ConsumerState<SignInMethodsSection> {
               iconWidget: const GoogleGMark(size: 19),
               label: l10n.socialProviderGoogle,
               value: l10n.signInMethodsConnect,
-              onTap: _link,
+              onTap: () => _link(SocialProvider.google),
             ),
           if (google != null && lastMethod)
             Padding(
@@ -354,27 +383,39 @@ class _SignInMethodsSectionState extends ConsumerState<SignInMethodsSection> {
             ),
           gap,
         ],
-        // D12 — Apple: an existing identity always shows its unlink row; else
-        // «Незабаром» (disabled) until M678 wires it; hidden on Android once
-        // enabled.
+        // D5 — Apple: an existing identity always shows its unlink row (both
+        // platforms, AUTH-D33); else «Підключити» on iPhone once Apple is on;
+        // else «Незабаром» (disabled) while it is off; hidden on Android once
+        // it is on (link is never offered there).
         if (apple != null)
           SettingsRow(
             key: const Key('signin-methods-apple-unlink'),
             icon: Icons.apple,
+            iconWidget: const AppleMark(size: 19),
             label: l10n.socialProviderApple,
             value: l10n.signInMethodsConnected,
             enabled: !lastMethod,
             onTap: () => _unlink(apple),
           )
-        else if (!appleOn || onIos)
+        else if (!appleOn)
           SettingsRow(
             key: const Key('signin-methods-apple'),
             icon: Icons.apple,
+            iconWidget: const AppleMark(size: 19, color: BrandColors.faint),
             label: l10n.socialProviderApple,
             value: l10n.socialComingSoon,
             enabled: false,
             showChevron: false,
             onTap: () {},
+          )
+        else if (onIos)
+          SettingsRow(
+            key: const Key('signin-methods-apple-link'),
+            icon: Icons.apple,
+            iconWidget: const AppleMark(size: 19),
+            label: l10n.socialProviderApple,
+            value: l10n.signInMethodsConnect,
+            onTap: () => _link(SocialProvider.apple),
           ),
         if (apple != null || !appleOn || onIos) gap,
       ],
