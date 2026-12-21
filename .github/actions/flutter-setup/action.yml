@@ -39,7 +39,8 @@ runs:
       with:
         flutter-version: '3.41.x'
         channel: 'stable'
-        cache: true
+        # why: macOS never saves the ~2 GB SDK / pub cache (10 GB Actions quota, phase 680 D1).
+        cache: ${{ runner.os != 'macOS' }}
         pub-cache-key: flutter-pub-:os:-:channel:-:version:-:arch:-${{ hashFiles('pubspec.lock', 'pubspec.yaml', 'api/pubspec.yaml', 'build.yaml') }}${{ inputs.extra-pub-key-files != '' && format('-{0}', hashFiles(inputs.extra-pub-key-files)) || '' }}
 
     # The floating '3.41.x' resolves to a new patch without any repo change; the

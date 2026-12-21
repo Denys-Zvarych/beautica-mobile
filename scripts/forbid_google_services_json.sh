@@ -8,12 +8,11 @@
 # names, but `git add -f` bypasses it — this gate checks the index itself, by
 # name (incl. renamed copies such as "google-services (1).json") and by content
 # (a tracked file holding both "project_info" and an api key field, or a plist
-# holding both <key>GOOGLE_APP_ID</key> and <key>API_KEY</key>). Exactly two kinds
-# of tracked file may spell those keys (phase 633 M1): the two named fixture
-# scripts under scripts/ios/tests/ (by full path), and .github/workflows/ios-build.yml
+# holding both <key>GOOGLE_APP_ID</key> and <key>API_KEY</key>). Exactly one
+# tracked file may spell both keys (phase 633 M1): .github/workflows/ios-build.yml,
 # provided EVERY API_KEY value in it is the known dummy literal. Everything else,
-# including any other file in scripts/ios/tests/ and any other line of
-# ios-build.yml, stays scanned.
+# including every file in scripts/ios/tests/ and any other line of ios-build.yml,
+# stays scanned.
 #
 # Usage:
 #   ./scripts/forbid_google_services_json.sh              check tracked files
@@ -27,8 +26,6 @@ repo="$(cd "$here/.." && pwd)"
 
 ci_workflow='.github/workflows/ios-build.yml'
 ci_dummy_api_key='A-fake-ci-dummy-key-not-real-0000000000'
-allowed_fixtures='scripts/ios/tests/test_copy_google_service_info.sh
-scripts/ios/tests/test_upload_sentry_symbols.sh'
 
 # True when every <key>API_KEY</key> in the indexed copy of $1 is followed by the
 # dummy literal (same line or the next <string> line).
@@ -64,9 +61,6 @@ scan() {
   if [ -n "$with_app_id" ]; then
     local g
     while IFS= read -r g; do
-      if grep -qxF -e "$g" <<< "$allowed_fixtures"; then
-        continue
-      fi
       if [ "$g" = "$ci_workflow" ] && only_dummy_api_keys "$g"; then
         continue
       fi
@@ -122,7 +116,9 @@ $plist_real"
   stage_and_expect_fail "$ci_workflow" "$plist_dummy
 <key>API_KEY</key><string>AIzaSyReal0000000000000000000000000000</string>"
   stage_and_expect_clean "$ci_workflow" "$plist_dummy"
-  stage_and_expect_clean 'scripts/ios/tests/test_copy_google_service_info.sh' "$plist_real"
+  stage_and_expect_fail 'scripts/ios/tests/fixture_leak.sh' "$plist_real"
+  # Phase 680 D4: the former fixture exemption must stay gone.
+  stage_and_expect_fail 'scripts/ios/tests/test_copy_google_service_info.sh' "$plist_real"
   echo "SELF-TEST OK: $(basename "$0")"
   exit 0
 fi
