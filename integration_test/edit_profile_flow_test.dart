@@ -11,10 +11,10 @@
 // (http_mock_adapter DioAdapter acting as a tiny stateful "fake backend").
 //
 // FLOW: launch on the hub → tap the personal-info row → edit firstName → Save →
-// the page PATCHes the fake backend (merging name onto the CACHED instagram/
-// phone), invalidates masterProfileProvider, and pops back; we then assert the
-// new name renders AND that the PATCH did NOT wipe the cached Instagram (the
-// cached-master-merge contract).
+// the page PATCHes the fake backend (the PATCH omits an unchanged Instagram and
+// the backend keeps it; M679 R-b, ruling Q5 in phase-679), invalidates
+// masterProfileProvider, and pops back; we then assert the new name renders AND
+// that the backend still holds the Instagram handle.
 //
 // REFACTORED (Phase 17.3): now boots via AppHarness.boot() which provides:
 //   • FakeBackend.dio (no real socket)
@@ -132,16 +132,13 @@ void main() {
       // The PATCH fired and mutated the backend.
       expect(fb.masterFirstName, 'Оксана', reason: 'PATCH must mutate backend');
 
-      // CACHED-MERGE CONTRACT: the PATCH body must carry the cached Instagram —
-      // never blank it. A regression here re-introduces the "save name → lose
-      // Instagram" bug.
+      // M679 R-b (ruling Q5, phase-679): the PATCH omits an unchanged Instagram
+      // and the backend keeps it, so the handle must not be wiped.
       expect(fb.lastPatchBody, isNotNull);
       expect(
-        fb.lastPatchBody!['instagram'],
-        '@olena_nails',
-        reason:
-            'editing the name must NOT clear the cached Instagram — the PATCH '
-            'must overlay name onto the cached instagram/phone',
+        fb.lastPatchBody!.containsKey('instagram'),
+        isFalse,
+        reason: 'M679 R-b: a name-only save omits instagram',
       );
       expect(fb.masterInstagram, '@olena_nails');
 
@@ -247,15 +244,14 @@ void main() {
             'masterProfileProvider must be invalidated + refetched after Save',
       );
 
-      // Cached-merge contract: Instagram must NOT be cleared by a
-      // professionalTitle-only edit.
+      // M679 R-b (ruling Q5): the PATCH omits an unchanged Instagram and the
+      // backend keeps it; a professionalTitle-only edit must not wipe it.
       expect(
-        fb.lastPatchBody!['instagram'],
-        '@olena_nails',
-        reason:
-            'editing only the professionalTitle must NOT clear the cached '
-            'Instagram — the PATCH must carry all sibling fields from the cache',
+        fb.lastPatchBody!.containsKey('instagram'),
+        isFalse,
+        reason: 'M679 R-b: a title-only save omits instagram',
       );
+      expect(fb.masterInstagram, '@olena_nails');
 
       // Step 2.7 Rule 3b — RoleChip professionalTitle regression pin.
       // Navigate to the master profile to verify that the chip carries the
