@@ -102,6 +102,12 @@ void main() {
       expect(sheet.authenticateCalls, 0, reason: 'AT SUBMIT of the sheet');
       expect(fb.userPhoneVerifyBodies, isEmpty, reason: 'nothing written yet');
 
+      // .hitTestable() waits for the sheet slide-in (tapVisible/settle can't
+      // be used: the submit spinner never settles).
+      await AppHarness.pumpUntilFound(
+        tester,
+        find.byKey(const ValueKey<String>('reauth-google')).hitTestable(),
+      );
       await tester.tap(find.byKey(const ValueKey<String>('reauth-google')));
       await AppHarness.settle(tester);
 
