@@ -37,4 +37,5 @@ AuthRepository authRepository(Ref ref) => HttpAuthRepository(
   registrationPhoneApi: ref.watch(registrationPhoneApiProvider),
   userContactApi: ref.watch(userContactApiProvider),
   socialSignInApi: ref.watch(socialSignInApiProvider),
+  signInMethodsApi: ref.watch(signInMethodsApiProvider),
 );

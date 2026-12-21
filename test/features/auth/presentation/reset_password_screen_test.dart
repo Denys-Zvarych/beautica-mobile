@@ -55,6 +55,7 @@ const String _kTicket = 'raw-reset-ticket';
 GoRouter _makeRouter({
   String resetTicket = _kTicket,
   bool fromChangePassword = false,
+  bool create = false,
 }) => GoRouter(
   initialLocation: RouteNames.resetPassword,
   redirect: (context, state) => null,
@@ -64,6 +65,7 @@ GoRouter _makeRouter({
       builder: (context, state) => ResetPasswordScreen(
         resetTicket: resetTicket,
         fromChangePassword: fromChangePassword,
+        create: create,
       ),
     ),
     GoRoute(
@@ -84,11 +86,13 @@ Future<void> _pump(
   FakeAuthRepository repo, {
   String resetTicket = _kTicket,
   bool fromChangePassword = false,
+  bool create = false,
   FakeSecureStorage? storage,
 }) async {
   final GoRouter router = _makeRouter(
     resetTicket: resetTicket,
     fromChangePassword: fromChangePassword,
+    create: create,
   );
   addTearDown(router.dispose);
   await tester.pumpWidget(
@@ -111,6 +115,29 @@ Future<void> _pump(
 }
 
 void main() {
+  // M677 (D3) — «Створити пароль» reuses this screen with other copy only.
+  group('ResetPasswordScreen — create (first password)', () {
+    testWidgets('shows the create headline + sub-text', (tester) async {
+      await _pump(tester, FakeAuthRepository(), create: true);
+      final AppLocalizations l10n = AppLocalizations.of(
+        tester.element(find.byKey(const ValueKey<String>('reset_password'))),
+      );
+      expect(find.text(l10n.resetPasswordHeadlineCreate), findsOneWidget);
+      expect(find.text(l10n.resetPasswordSubTextCreate), findsOneWidget);
+      expect(find.text(l10n.resetPasswordSubText), findsNothing);
+    });
+
+    testWidgets('the default keeps the reset copy', (tester) async {
+      await _pump(tester, FakeAuthRepository());
+      final AppLocalizations l10n = AppLocalizations.of(
+        tester.element(find.byKey(const ValueKey<String>('reset_password'))),
+      );
+      expect(find.text(l10n.resetPasswordSubText), findsOneWidget);
+      expect(find.text(l10n.resetPasswordSubTextCreate), findsNothing);
+      expect(find.text(l10n.resetPasswordHeadlineCreate), findsNothing);
+    });
+  });
+
   group('ResetPasswordScreen', () {
     testWidgets('1. PasswordChecklist present + mismatch blocks submit', (
       WidgetTester tester,

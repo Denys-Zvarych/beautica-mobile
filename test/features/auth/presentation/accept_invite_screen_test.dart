@@ -1040,13 +1040,43 @@ void main() {
 
     // ── Validation alignment (2026-09-01 pass, beyond the 18-item plan) ──
     //
-    // The invite path now shares the register/reset password policy
-    // (min 8, max 128, ≥1 digit, ≥1 uppercase — validateNewPassword) instead
-    // of its old 12-char-minimum override (M521: the phone moved to its own
-    // SMS-confirmed step). These pin the behaviour changes at the SCREEN level (the
-    // shared validator functions themselves are unit-tested in
-    // test/shared/validators/).
-    group('validation alignment (password 8/128)', () {
+    // The invite path shares the register/reset password policy
+    // (min 8, ≥1 digit, ≥1 uppercase, AUTH-11 max 72 UTF-8 bytes —
+    // validateNewPassword) instead of its old 12-char-minimum override (M521:
+    // the phone moved to its own SMS-confirmed step). These pin the behaviour
+    // at the SCREEN level (the shared validator functions themselves are
+    // unit-tested in test/shared/validators/).
+
+    /// Types [password] + valid names, taps accept, settles, returns the repo.
+    Future<FakeAuthRepository> submitWithPassword(
+      WidgetTester tester,
+      String password,
+    ) async {
+      final repo = await _pumpValid(tester);
+      await tester.enterText(
+        find.byKey(const ValueKey<String>('invite_password')),
+        password,
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey<String>('invite_first_name')),
+        'Марія',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey<String>('invite_last_name')),
+        'Бондар',
+      );
+      await tester.pump();
+      await tester.ensureVisible(
+        find.byKey(const ValueKey<String>('invite_accept')),
+      );
+      await tester.tap(find.byKey(const ValueKey<String>('invite_accept')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump(const Duration(milliseconds: 100));
+      return repo;
+    }
+
+    group('validation alignment (password 8 / 72 bytes)', () {
       testWidgets(
         'exactly 8-char password (the new minimum) is ACCEPTED — would have '
         'been rejected under the old 12-char minimum',
@@ -1094,28 +1124,15 @@ void main() {
       );
 
       testWidgets(
-        'invite_password field caps input at 128 chars (its own maxLength — '
-        'pre-existing, unchanged by this pass) — a 129-char typed/pasted '
-        'value is silently truncated to 128 before any validator runs, so '
-        'the field is never UI-reachably >128 chars; the resulting 128-char '
-        'password (digit+upper preserved) is ACCEPTED end-to-end, proving '
-        'the new validateNewPassword submit gate does not reject the exact '
-        'boundary. See FINDING (INFO) in the QA report: the max-128 check '
-        'newly wired into _passwordError/_accept is unreachable through this '
-        'field\'s own UI and is defense-in-depth only (e.g. against '
-        'autofill/programmatic text that bypasses input formatters) — the '
-        '>128-rejection behaviour of validateNewPassword itself is unit-'
-        'tested directly in test/shared/validators/password_validator_test'
-        '.dart, with no formatter in the way.',
+        'invite_password field still caps typed input at 128 chars (its own '
+        'maxLength) — a 129-char value is truncated to 128 before any '
+        'validator runs; that 128-char value is then rejected by the AUTH-11 '
+        '72-byte cap (errPasswordTooLongBytes), not accepted',
         (WidgetTester tester) async {
-          final repo = await _pumpValid(tester);
-          final longPassword = 'Aa1${'x' * 126}'; // 129 chars, has digit+upper
-
-          await tester.enterText(
-            find.byKey(const ValueKey<String>('invite_password')),
-            longPassword,
+          final repo = await submitWithPassword(
+            tester,
+            'Aa1${'x' * 126}', // 129 chars
           );
-          await tester.pumpAndSettle();
 
           final field = tester.widget<TextField>(
             find.descendant(
@@ -1123,46 +1140,53 @@ void main() {
               matching: find.byType(TextField),
             ),
           );
-          expect(
-            field.controller!.text.length,
-            128,
-            reason:
-                'the field\'s own maxLength: 128 truncates input before it '
-                'ever reaches _passwordValue/validateNewPassword',
+          expect(field.controller!.text.length, 128);
+          final l10n = AppLocalizations.of(
+            tester.element(find.byType(AcceptInviteScreen)),
           );
-          expect(
-            find.byIcon(Icons.radio_button_unchecked),
-            findsNothing,
-            reason:
-                'the truncated 128-char value still has a digit + '
-                'uppercase, so all 3 checklist rules stay met',
-          );
+          expect(find.text(l10n.errPasswordTooLongBytes), findsOneWidget);
+          expect(repo.acceptInviteCalls, isEmpty);
+        },
+      );
 
-          await tester.enterText(
-            find.byKey(const ValueKey<String>('invite_first_name')),
-            'Марія',
-          );
-          await tester.enterText(
-            find.byKey(const ValueKey<String>('invite_last_name')),
-            'Бондар',
-          );
-          await tester.pump();
+      testWidgets('AUTH-11: exactly 72 ASCII bytes is ACCEPTED', (
+        WidgetTester tester,
+      ) async {
+        final repo = await submitWithPassword(
+          tester,
+          'Aa1${'x' * 69}', // 72 bytes
+        );
+        expect(repo.acceptInviteCalls.length, 1);
+      });
 
-          await tester.ensureVisible(
-            find.byKey(const ValueKey<String>('invite_accept')),
-          );
-          await tester.tap(find.byKey(const ValueKey<String>('invite_accept')));
-          await tester.pump();
-          await tester.pump(const Duration(milliseconds: 100));
-          await tester.pump(const Duration(milliseconds: 100));
+      testWidgets('AUTH-11: 73 ASCII bytes is rejected inline with '
+          'errPasswordTooLongBytes and blocks the accept call', (
+        WidgetTester tester,
+      ) async {
+        final repo = await submitWithPassword(
+          tester,
+          'Aa1${'x' * 70}', // 73 bytes
+        );
+        final l10n = AppLocalizations.of(
+          tester.element(find.byType(AcceptInviteScreen)),
+        );
+        expect(find.text(l10n.errPasswordTooLongBytes), findsOneWidget);
+        expect(repo.acceptInviteCalls, isEmpty);
+      });
 
-          expect(
-            repo.acceptInviteCalls.length,
-            1,
-            reason:
-                'exactly 128 chars is the boundary, not over it — must be '
-                'accepted, not rejected by an off-by-one in the new gate',
+      testWidgets(
+        'AUTH-11: 37 × «ї» (37 chars, 74 UTF-8 bytes) is rejected although '
+        'under 128 chars',
+        (WidgetTester tester) async {
+          final repo = await submitWithPassword(
+            tester,
+            'A1${'ї' * 36}', // 38 chars, 2 + 72 = 74 bytes
           );
+          final l10n = AppLocalizations.of(
+            tester.element(find.byType(AcceptInviteScreen)),
+          );
+          expect(find.text(l10n.errPasswordTooLongBytes), findsOneWidget);
+          expect(repo.acceptInviteCalls, isEmpty);
         },
       );
     });

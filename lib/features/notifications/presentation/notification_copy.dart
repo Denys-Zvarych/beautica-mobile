@@ -85,6 +85,10 @@ abstract final class NotificationCopy {
       l10n.notificationTitleSecurityEmailChanged,
     AppNotificationType.securityPasswordReset =>
       l10n.notificationTitleSecurityPasswordReset,
+    AppNotificationType.securityIdentityLinked =>
+      l10n.notificationTitleSecurityIdentityLinked,
+    AppNotificationType.securityIdentityUnlinked =>
+      l10n.notificationTitleSecurityIdentityUnlinked,
     AppNotificationType.unknown => l10n.notificationTitleUnknown,
   };
 
@@ -158,7 +162,18 @@ abstract final class NotificationCopy {
             : l10n.notificationBodySecurityEmailChanged(email);
       // AUTH-D26 a — fixed copy, no contact value.
       case AppNotificationType.securityPasswordReset:
-        return l10n.notificationBodySecurityPasswordReset;
+        // AUTH-118 — a still-linked provider: the tap offers the unlink.
+        return item.target is SignInMethodsTarget
+            ? l10n.notificationBodySecurityPasswordResetLinked
+            : l10n.notificationBodySecurityPasswordReset;
+      // M677 (AUTH-117) — the masked provider + email, VERBATIM (never
+      // parsed): «Google o***@gmail.com» / «Google ***».
+      case AppNotificationType.securityIdentityLinked:
+      case AppNotificationType.securityIdentityUnlinked:
+        final String? provider = sanitize(p.maskedContact);
+        return provider == null
+            ? l10n.notificationBodySecuritySupport
+            : l10n.notificationBodySecurityIdentity(provider);
       default:
         break;
     }
@@ -529,7 +544,9 @@ abstract final class NotificationCopy {
     AppNotificationType.bookingReminder => Icons.alarm_rounded,
     AppNotificationType.securityPhoneChanged ||
     AppNotificationType.securityEmailChanged ||
-    AppNotificationType.securityPasswordReset => Icons.security_rounded,
+    AppNotificationType.securityPasswordReset ||
+    AppNotificationType.securityIdentityLinked ||
+    AppNotificationType.securityIdentityUnlinked => Icons.security_rounded,
     AppNotificationType.unknown => Icons.notifications_rounded,
   };
 

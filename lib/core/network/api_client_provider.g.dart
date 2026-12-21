@@ -180,6 +180,60 @@ final class SocialSignInApiProvider
 
 String _$socialSignInApiHash() => r'd94c291dd87349ca27becd6b6349b2142b515092';
 
+/// Phase 677 (B673) — `GET|POST /users/me/identities/**` (list, link Google,
+/// unlink). Authenticated routes: Bearer + refresh like every other call.
+
+@ProviderFor(signInMethodsApi)
+final signInMethodsApiProvider = SignInMethodsApiProvider._();
+
+/// Phase 677 (B673) — `GET|POST /users/me/identities/**` (list, link Google,
+/// unlink). Authenticated routes: Bearer + refresh like every other call.
+
+final class SignInMethodsApiProvider
+    extends
+        $FunctionalProvider<
+          SignInMethodsApi,
+          SignInMethodsApi,
+          SignInMethodsApi
+        >
+    with $Provider<SignInMethodsApi> {
+  /// Phase 677 (B673) — `GET|POST /users/me/identities/**` (list, link Google,
+  /// unlink). Authenticated routes: Bearer + refresh like every other call.
+  SignInMethodsApiProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'signInMethodsApiProvider',
+        isAutoDispose: false,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$signInMethodsApiHash();
+
+  @$internal
+  @override
+  $ProviderElement<SignInMethodsApi> $createElement($ProviderPointer pointer) =>
+      $ProviderElement(pointer);
+
+  @override
+  SignInMethodsApi create(Ref ref) {
+    return signInMethodsApi(ref);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(SignInMethodsApi value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<SignInMethodsApi>(value),
+    );
+  }
+}
+
+String _$signInMethodsApiHash() => r'5e7a6674400cbd4a6dd5a45903b2849cc090e10b';
+
 /// M517 (B516) — `POST /users/me/phone/otp/{send,verify}` and
 /// `POST /users/me/email/{request-code,verify}`.
 

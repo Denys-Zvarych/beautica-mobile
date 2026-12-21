@@ -144,6 +144,15 @@ String? authUserIdOrNull(AsyncValue<AuthSession> session) =>
       Unauthenticated() || null => null,
     };
 
+/// M677 (D2) — whether the signed-in account has a password. `true` when no
+/// session is settled (never offer «Створити пароль» on a guess). `.select`
+/// compares the `bool`, so a token refresh never rebuilds the caller.
+bool authHasPassword(AsyncValue<AuthSession> session) =>
+    switch (session.value) {
+      Authenticated(:final User user) => user.hasPassword,
+      Unauthenticated() || null => true,
+    };
+
 /// The selector for a call site that only cares WHAT ROLE is signed in — not
 /// the identity, not the token, not the rest of [AuthSession].
 ///
@@ -1719,6 +1728,7 @@ class AuthNotifier extends _$AuthNotifier {
     required String phone,
     required String code,
     String? currentPassword,
+    String? reauthToken,
     bool refreshSession = true,
   }) async {
     await ref
@@ -1727,6 +1737,7 @@ class AuthNotifier extends _$AuthNotifier {
           phone: phone,
           code: code,
           currentPassword: currentPassword,
+          reauthToken: reauthToken,
         );
     if (refreshSession) await refreshUser();
   }
@@ -1745,7 +1756,8 @@ class AuthNotifier extends _$AuthNotifier {
   Future<void> verifyNotificationEmailCode({
     required String email,
     required String code,
-    required String currentPassword,
+    String? currentPassword,
+    String? reauthToken,
     bool refreshSession = true,
   }) async {
     await ref
@@ -1754,8 +1766,21 @@ class AuthNotifier extends _$AuthNotifier {
           email: email,
           code: code,
           currentPassword: currentPassword,
+          reauthToken: reauthToken,
         );
     if (refreshSession) await refreshUser();
+  }
+
+  /// Phase 677 (D7, AUTH-106) — adopts the token pair an UNLINK returned: the
+  /// backend ended every session of the account, this device keeps its own.
+  /// The refresh token is persisted FIRST (the old one is dead server-side),
+  /// then the access token replaces the session's. The caller invalidates its
+  /// lists only after this returns.
+  Future<void> adoptRotatedTokens(AuthTokens tokens) async {
+    await ref
+        .read(secureStorageProvider)
+        .writeRefreshToken(tokens.refreshToken);
+    setAccessToken(tokens.accessToken);
   }
 
   /// M517 (AUTH-D12) — the server phone gate answered 409

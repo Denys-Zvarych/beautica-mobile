@@ -84,6 +84,9 @@ void main() {
     'SECURITY_EMAIL_CHANGED': AppNotificationType.securityEmailChanged,
     // Phone-first hardening (AUTH-D26 a) — password-reset security notice.
     'SECURITY_PASSWORD_RESET': AppNotificationType.securityPasswordReset,
+    // M677 (AUTH-105/106) — sign-in method linked / unlinked notices.
+    'SECURITY_IDENTITY_LINKED': AppNotificationType.securityIdentityLinked,
+    'SECURITY_IDENTITY_UNLINKED': AppNotificationType.securityIdentityUnlinked,
   };
 
   const bookingTarget = <String, Object?>{
@@ -317,6 +320,61 @@ void main() {
         expect(tap?.target, const NotificationTarget.none());
       });
     }
+  });
+
+  // M677 (D11) — identity notices open «Вхід і безпека»; a password-reset
+  // notice with `unlinkActions` opens it with the unlink prompt; one without
+  // stays NoTarget.
+  group('sign-in methods targets (M677)', () {
+    for (final String type in <String>[
+      'SECURITY_IDENTITY_LINKED',
+      'SECURITY_IDENTITY_UNLINKED',
+    ]) {
+      test('should_openSignInMethods_for_${type}_feedAndPush', () {
+        final n = _one(_row(type: type));
+        expect(n.target, const NotificationTarget.signInMethods());
+        expect(n.type.isSecurityNotice, isTrue);
+        expect(n.type.isIdentityNotice, isTrue);
+        final tap = NotificationMapper.pushTapFromData(<String, dynamic>{
+          'notificationId': _idOk,
+          'type': type,
+        });
+        expect(tap?.target, const NotificationTarget.signInMethods());
+      });
+
+      test('should_ignoreAWireBookingTarget_for_$type', () {
+        final n = _one(_row(type: type, target: bookingTarget));
+        expect(n.target, const NotificationTarget.signInMethods());
+      });
+    }
+
+    test('should_openUnlinkPrompt_forAResetNoticeWithUnlinkActions', () {
+      final n = _one(
+        _row(
+          type: 'SECURITY_PASSWORD_RESET',
+          params: <String, Object?>{
+            'unlinkActions': <Object?>[
+              <String, Object?>{
+                'provider': 'GOOGLE',
+                'maskedEmail': 'o***@gmail.com',
+                'path': '/settings/sign-in-methods?unlink=GOOGLE',
+              },
+            ],
+          },
+        ),
+      );
+      expect(
+        n.target,
+        const NotificationTarget.signInMethods(unlinkProvider: 'GOOGLE'),
+      );
+    });
+
+    test('should_stayNoTarget_forAResetNoticeWithoutUnlinkActions', () {
+      expect(
+        _one(_row(type: 'SECURITY_PASSWORD_RESET')).target,
+        const NotificationTarget.none(),
+      );
+    });
   });
 
   group('params', () {

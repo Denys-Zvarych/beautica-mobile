@@ -123,6 +123,8 @@ import '../features/services/presentation/service_setup_screen.dart';
 import '../features/services/presentation/services_list_screen.dart';
 import '../features/settings/domain/account_settings_extras.dart';
 import '../features/settings/presentation/settings_screen.dart';
+import '../features/settings/presentation/sign_in_security_screen.dart';
+import '../features/auth/domain/social_provider.dart';
 import '../features/home/presentation/client_contacts_edit_screen.dart';
 import '../features/home/presentation/client_location_edit_screen.dart';
 import '../features/home/presentation/client_personal_info_edit_screen.dart';
@@ -866,8 +868,23 @@ GoRouter appRouter(Ref ref) {
       // for display; the backend resolves the authoritative identity from the
       // JWT for the request-otp call itself.
       GoRoute(
+        path: RouteNames.settingsSignInMethods,
+        builder: (context, state) {
+          // M677 D11 — `?unlink=GOOGLE|APPLE` opens that provider's unlink
+          // confirmation; an unknown value is ignored.
+          final SocialProvider? unlink = SocialProvider.tryParse(
+            state.uri.queryParameters[RouteNames.signInMethodsUnlinkParam],
+          );
+          return SignInSecurityScreen(unlinkProvider: unlink);
+        },
+      ),
+      GoRoute(
         path: RouteNames.changePassword,
         builder: (context, state) {
+          // M677 D3 — `?create=1` only changes the titles.
+          final bool create =
+              state.uri.queryParameters[RouteNames.changePasswordCreateParam] ==
+              '1';
           final session = ref.read(authProvider).value;
           final email = session is Authenticated
               ? session.user.email ?? ''
@@ -882,6 +899,7 @@ GoRouter appRouter(Ref ref) {
           return ResetOtpVerificationScreen(
             displayEmail: email.isEmpty ? null : email,
             fromChangePassword: true,
+            create: create,
             onRequestOtp: () =>
                 ref.read(authProvider.notifier).requestChangePasswordOtp(),
             onVerify: (code) => ref
@@ -907,6 +925,7 @@ GoRouter appRouter(Ref ref) {
             ResetPasswordScreen(
               resetTicket: args?.resetTicket ?? '',
               fromChangePassword: args?.fromChangePassword ?? false,
+              create: args?.create ?? false,
             ),
           );
         },

@@ -23,15 +23,22 @@ import 'package:beautica_mobile/core/widgets/neumorphic.dart';
 /// [isScrollControlled] (ADDITIVE, phase 424) — a sheet holding a text field
 /// (the report sheet) passes `true` so it can rise above the keyboard. The
 /// default `false` keeps every existing sheet unchanged.
+///
+/// [enableDrag] (ADDITIVE, phase 677) — `false` removes swipe-to-dismiss (a
+/// drag pops the route directly, past any `PopScope`); the step-up sheet uses
+/// it so it cannot be swiped away while its submit is in flight. The default
+/// `true` keeps every existing sheet unchanged.
 Future<T?> showVelvetSheet<T>(
   BuildContext context, {
   required WidgetBuilder builder,
   bool isScrollControlled = false,
+  bool enableDrag = true,
 }) {
   return showModalBottomSheetOnce<T>(
     context: context,
     backgroundColor: Colors.transparent,
     isScrollControlled: isScrollControlled,
+    enableDrag: enableDrag,
     builder: builder,
   );
 }

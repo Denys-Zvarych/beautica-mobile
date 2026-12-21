@@ -27,6 +27,7 @@ import 'package:beautica_mobile/core/storage/secure_storage_provider.dart';
 import 'package:beautica_mobile/core/time/clock_provider.dart';
 import 'package:beautica_mobile/core/widgets/neumorphic.dart';
 import 'package:beautica_mobile/features/auth/data/auth_repository_provider.dart';
+import 'package:beautica_mobile/features/auth/data/social_sign_in_service.dart';
 import 'package:beautica_mobile/features/auth/domain/auth_session.dart';
 import 'package:beautica_mobile/features/auth/domain/contact_verify_args.dart';
 import 'package:beautica_mobile/features/auth/domain/user.dart';
@@ -51,6 +52,7 @@ import '../../../../integration_test/support/app_harness.dart';
 import '../../../helpers/fakes/fake_auth_repository.dart';
 import '../../../helpers/fakes/fake_diagnostics_store.dart';
 import '../../../helpers/fakes/fake_secure_storage.dart';
+import '../../../helpers/fakes/fake_social_sign_in_service.dart';
 
 const User _legacy = User(
   id: 'u-legacy',
@@ -93,6 +95,7 @@ final class _Harness {
     this.user, {
     DateTime Function()? clock,
     AppCheckTokenPrefetcher? prefetcher,
+    FakeSocialSignInService? social,
   }) {
     container = ProviderContainer(
       retry: beauticaProviderRetry,
@@ -104,6 +107,8 @@ final class _Harness {
         if (clock != null) clockProvider.overrideWithValue(clock),
         if (prefetcher != null)
           appCheckTokenPrefetcherProvider.overrideWithValue(prefetcher),
+        if (social != null)
+          socialSignInServiceProvider.overrideWithValue(social),
       ],
     );
   }
@@ -226,6 +231,17 @@ Future<void> _tapAndSettle(WidgetTester tester, Finder f) async {
   await tester.pumpAndSettle();
 }
 
+/// Taps [f] and pumps a few frames: the submit button shows a spinner while the
+/// step-up sheet is open, so `pumpAndSettle` would never return.
+Future<void> _tapAndPump(WidgetTester tester, Finder f) async {
+  await tester.ensureVisible(f);
+  await tester.tap(f);
+  for (int i = 0; i < 6; i++) {
+    // fixed-wait-ok: the open sheet keeps a spinner running, settle never ends
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+}
+
 Future<void> _enterCodeAndPassword(
   WidgetTester tester, {
   String code = '123456',
@@ -342,6 +358,73 @@ void main() {
       await _tapAndSettle(tester, _key('add_phone_logout'));
 
       expect(h.auth.logoutCalls, 1);
+    });
+  });
+
+  // M677 (D5, AUTH-108) — a no-password (social-only) account has no current
+  // password to type: after the code is entered the Google step-up sheet opens
+  // and the fresh token goes as `reauthToken`; no password is ever sent.
+  group('ContactVerifyScreen — no-password step-up (M677 D5)', () {
+    const User socialOnly = User(
+      id: 'u-social',
+      role: UserRole.client,
+      phoneNumber: '+380671234545',
+      phoneVerified: true,
+      emailVerified: true,
+      hasPassword: false,
+    );
+
+    testWidgets('phone change: no password field; Google token is the '
+        'reauthToken', (tester) async {
+      final FakeSocialSignInService social = FakeSocialSignInService();
+      final _Harness h = _Harness(socialOnly, social: social);
+      addTearDown(h.container.dispose);
+      await _pump(tester, h, initialLocation: '/host');
+      await _tapAndSettle(tester, find.byKey(const Key('host-open')));
+
+      expect(_key('phone_code_current_password'), findsNothing);
+      await _enterCodeAndPassword(tester);
+      await _tapAndPump(tester, _key('phone_code_submit'));
+      // Step-up is asked AFTER the code, not at open.
+      expect(social.authenticateCalls, 0);
+      expect(find.byKey(const Key('reauth-google')), findsOneWidget);
+
+      await _tapAndSettle(tester, find.byKey(const Key('reauth-google')));
+      expect(social.authenticateCalls, 1);
+      expect(h.repo.verifyPhoneCodeCalls, hasLength(1));
+      expect(h.repo.verifyPhoneCodeCalls.single.reauthToken, 'tok-default');
+      expect(h.repo.verifyPhoneCodeCalls.single.currentPassword, isNull);
+      expect(h.hostResult, isTrue);
+    });
+
+    testWidgets('a cancelled Google picker sends nothing', (tester) async {
+      final FakeSocialSignInService social = FakeSocialSignInService(
+        <SocialAuthAttempt>[const SocialSignInCancelled()],
+      );
+      final _Harness h = _Harness(socialOnly, social: social);
+      addTearDown(h.container.dispose);
+      await _pump(tester, h, initialLocation: '/host');
+      await _tapAndSettle(tester, find.byKey(const Key('host-open')));
+      await _enterCodeAndPassword(tester);
+      await _tapAndPump(tester, _key('phone_code_submit'));
+      await _tapAndPump(tester, find.byKey(const Key('reauth-google')));
+      expect(social.authenticateCalls, 1);
+      expect(h.repo.verifyPhoneCodeCalls, isEmpty);
+      expect(h.hostResult, 'none');
+    });
+
+    testWidgets('a password account is unchanged: password field, no sheet', (
+      tester,
+    ) async {
+      final _Harness h = _Harness(_verified);
+      addTearDown(h.container.dispose);
+      await _pump(tester, h, initialLocation: '/host');
+      await _tapAndSettle(tester, find.byKey(const Key('host-open')));
+      expect(_key('phone_code_current_password'), findsOneWidget);
+      await _enterCodeAndPassword(tester, password: 'Right1');
+      await _tapAndSettle(tester, _key('phone_code_submit'));
+      expect(find.byKey(const Key('reauth-google')), findsNothing);
+      expect(h.repo.verifyPhoneCodeCalls.single.reauthToken, isNull);
     });
   });
 

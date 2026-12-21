@@ -9,9 +9,11 @@
 
 import '../domain/auth_tokens.dart';
 import '../domain/invite_details.dart';
+import '../domain/linked_identity.dart';
 import '../domain/register_result.dart';
 import '../domain/social_provider.dart';
 import '../domain/social_sign_in_result.dart';
+import '../domain/step_up.dart';
 import '../domain/user.dart';
 import '../domain/user_role.dart';
 
@@ -246,10 +248,14 @@ abstract interface class AuthRepository {
   /// CHANGE and omitted (`null`) for a first add. Throws
   /// [CurrentPasswordInvalidFailure], [PhoneIdentityFailure] (`INVALID_CODE`,
   /// 409 `PHONE_ALREADY_REGISTERED`, non-UA mobile).
+  ///
+  /// M677 (D5, AUTH-108) — a no-password account sends a fresh Google
+  /// [reauthToken] instead of [currentPassword] (never both).
   Future<void> verifyPhoneCode({
     required String phone,
     required String code,
     String? currentPassword,
+    String? reauthToken,
   });
 
   /// M517 (AUTH-50) — emails a code to the new notifications [email]
@@ -261,10 +267,14 @@ abstract interface class AuthRepository {
   /// [code] and the [currentPassword] (add and change both need it). Throws
   /// [CurrentPasswordInvalidFailure], [VerificationFailure] (`INVALID_CODE` /
   /// `CODE_EXPIRED`), [EmailAlreadyRegisteredFailure].
+  ///
+  /// M677 (D5, AUTH-108) — exactly one of [currentPassword] / [reauthToken]
+  /// (a no-password account sends a fresh Google token).
   Future<void> verifyNotificationEmailCode({
     required String email,
     required String code,
-    required String currentPassword,
+    String? currentPassword,
+    String? reauthToken,
   });
 
   /// Confirms a password reset with the single-use [resetTicket] minted by
@@ -368,5 +378,31 @@ abstract interface class AuthRepository {
     required String socialTicket,
     required String identifier,
     required String password,
+  });
+
+  // ── Phase 677 — sign-in methods («Вхід і безпека») ─────────────────────────
+
+  /// `GET /users/me/identities` — the linked providers, listed even when the
+  /// provider is switched off (AUTH-119).
+  Future<List<LinkedIdentity>> identities();
+
+  /// `POST /users/me/identities/google` with a FRESH Google [idToken] and the
+  /// step-up [stepUp]. Throws [SocialAuthFailure] (`tokenInvalid`,
+  /// `reauthInvalid`, `providerDisabled`, `providerUnavailable`,
+  /// `identityInUse`, `identityAlreadyLinked`, `rateLimited`) or
+  /// [CurrentPasswordInvalidFailure].
+  Future<LinkedIdentity> linkGoogle({
+    required String idToken,
+    required StepUp stepUp,
+  });
+
+  /// `POST /users/me/identities/{provider}/unlink`. The backend ends EVERY
+  /// session of the account and returns a fresh pair for this device, which
+  /// the caller must store before anything else. Throws [SocialAuthFailure]
+  /// (`reauthInvalid`, `lastSignInMethod`, `identityNotFound`, `rateLimited`)
+  /// or [CurrentPasswordInvalidFailure].
+  Future<AuthTokens> unlinkIdentity({
+    required SocialProvider provider,
+    required StepUp stepUp,
   });
 }

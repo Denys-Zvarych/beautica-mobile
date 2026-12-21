@@ -2,7 +2,7 @@
 //   • role-gate truth table — INDEPENDENT_MASTER / SALON_OWNER / SALON_ADMIN
 //     see it; SALON_MASTER / CLIENT / signed-out / unsettled never do
 //     (`canManageClientBlocksProvider`, fails closed);
-//   • placement — after «Змінити пароль», before the legal group;
+//   • placement — after «Вхід і безпека», before the legal group;
 //   • tap → pushes RouteNames.blockedClients.
 // Layer: Widget.
 
@@ -90,7 +90,7 @@ void main() {
     ]) {
       testWidgets('${role.name} → row hidden', (tester) async {
         await _pump(tester, () => _AuthenticatedAs(role));
-        expect(find.byKey(const Key('row-change-password')), findsOne);
+        expect(find.byKey(const Key('row-sign-in-security')), findsOne);
         expect(_row, findsNothing);
       });
     }
@@ -108,12 +108,12 @@ void main() {
     });
   });
 
-  testWidgets('placement: after «Змінити пароль», before the legal group', (
+  testWidgets('placement: after «Вхід і безпека», before the legal group', (
     tester,
   ) async {
     await _pump(tester, () => _AuthenticatedAs(UserRole.independentMaster));
     final double password = tester
-        .getTopLeft(find.byKey(const Key('row-change-password')))
+        .getTopLeft(find.byKey(const Key('row-sign-in-security')))
         .dy;
     final double blocked = tester.getTopLeft(_row).dy;
     final double legal = tester

@@ -43,6 +43,7 @@ GoRouter _makeRouter({
   required Future<String> Function(String code) onVerify,
   String? displayEmail = _kEmail,
   bool fromChangePassword = false,
+  bool create = false,
 }) {
   capturedArgs = null;
   return GoRouter(
@@ -56,6 +57,7 @@ GoRouter _makeRouter({
           onVerify: onVerify,
           displayEmail: displayEmail,
           fromChangePassword: fromChangePassword,
+          create: create,
         ),
       ),
       GoRoute(
@@ -75,12 +77,14 @@ Future<void> _pump(
   required Future<String> Function(String code) onVerify,
   String? displayEmail = _kEmail,
   bool fromChangePassword = false,
+  bool create = false,
 }) async {
   final router = _makeRouter(
     onRequestOtp: onRequestOtp,
     onVerify: onVerify,
     displayEmail: displayEmail,
     fromChangePassword: fromChangePassword,
+    create: create,
   );
   addTearDown(router.dispose);
   await tester.pumpWidget(
@@ -177,6 +181,42 @@ void main() {
         expect(capturedArgs?.fromChangePassword, isTrue);
       },
     );
+
+    // M677 (D3) — the «create a first password» flavour: other headline, and
+    // `create` rides into ResetPasswordArgs; the default is unchanged.
+    testWidgets('3b. create: other headline, create forwarded', (tester) async {
+      await _pump(
+        tester,
+        onRequestOtp: () async {},
+        onVerify: (code) async => 'ticket-xyz',
+        fromChangePassword: true,
+        create: true,
+      );
+      final AppLocalizations l10n = AppLocalizations.of(
+        tester.element(find.byKey(const ValueKey<String>('reset_otp_submit'))),
+      );
+      expect(find.text(l10n.resetOtpHeadlineCreate), findsOneWidget);
+      expect(find.text(l10n.resetOtpHeadline), findsNothing);
+
+      await _fillOtp(tester, '123456');
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey<String>('reset_otp_submit')));
+      await tester.pumpAndSettle();
+      expect(capturedArgs?.create, isTrue);
+    });
+
+    testWidgets('3c. default keeps the original headline', (tester) async {
+      await _pump(
+        tester,
+        onRequestOtp: () async {},
+        onVerify: (code) async => 'ticket-xyz',
+      );
+      final AppLocalizations l10n = AppLocalizations.of(
+        tester.element(find.byKey(const ValueKey<String>('reset_otp_submit'))),
+      );
+      expect(find.text(l10n.resetOtpHeadline), findsOneWidget);
+      expect(find.text(l10n.resetOtpHeadlineCreate), findsNothing);
+    });
 
     testWidgets(
       '4. onVerify throwing PasswordResetOtpFailure shows the mapped inline '

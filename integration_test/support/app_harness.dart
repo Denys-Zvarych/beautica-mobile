@@ -844,16 +844,21 @@ abstract final class AppHarness {
       tester,
       fakeBackend,
       storage: storage,
-      extraOverrides: <Object>[
-        socialProvidersProvider.overrideWith(
-          FakeSocialProviders.with_(const <SocialProvider>{
-            SocialProvider.google,
-          }),
-        ),
-        socialSignInServiceProvider.overrideWithValue(sheet),
-      ],
+      extraOverrides: googleOverrides(sheet),
     );
   }
+
+  /// The two overrides [bootWithGoogle] installs (Google enabled + the scripted
+  /// [sheet]), for a flow that needs a custom [boot] (e.g. a push-tap
+  /// dispatcher) AND Google. Phase 677.
+  static List<Object> googleOverrides(
+    FakeSocialSignInService sheet,
+  ) => <Object>[
+    socialProvidersProvider.overrideWith(
+      FakeSocialProviders.with_(const <SocialProvider>{SocialProvider.google}),
+    ),
+    socialSignInServiceProvider.overrideWithValue(sheet),
+  ];
 
   /// Phase 676 — taps «Продовжити з Google» on the login screen.
   static Future<void> tapLoginGoogle(WidgetTester tester) async {

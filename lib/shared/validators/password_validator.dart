@@ -11,6 +11,8 @@
 //                         max-128, ≥1 digit, ≥1 uppercase) — must agree with
 //                         the three helper criteria the registration UI shows.
 
+import 'dart:convert';
+
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 
 // ---------------------------------------------------------------------------
@@ -18,6 +20,9 @@ import 'package:beautica_mobile/l10n/app_localizations.dart';
 // These mirror the same patterns in password_strength_indicator.dart but are
 // declared here so the pure-Dart validator has no Flutter/widget dependency.
 // ---------------------------------------------------------------------------
+
+/// AUTH-11 — the longest NEW password the backend accepts, in UTF-8 bytes.
+const int kMaxPasswordBytes = 72;
 
 final RegExp _reDigit = RegExp(r'\d');
 final RegExp _reUpper = RegExp(r'[A-Z]');
@@ -49,7 +54,10 @@ String? validatePassword(String? v, AppLocalizations l10n) {
 ///   3. length > 128  → [AppLocalizations.errPasswordLength].
 ///   4. no digit      → [AppLocalizations.errPasswordNoDigit].
 ///   5. no uppercase  → [AppLocalizations.errPasswordNoUppercase].
-///   6. else          → null (valid).
+///   6. UTF-8 bytes > 72 → [AppLocalizations.errPasswordTooLongBytes]
+///      (AUTH-11: the backend caps a NEW password at 72 bytes — bcrypt — and
+///      answers a longer one 400; Cyrillic letters and emoji take 2–4 bytes).
+///   7. else          → null (valid).
 ///
 /// Enforces exactly the three criteria advertised in the registration UI helper
 /// row: 8+ chars, ≥1 digit, ≥1 uppercase letter. No additional rules are
@@ -60,5 +68,8 @@ String? validateNewPassword(String? v, AppLocalizations l10n) {
   if (v.length > 128) return l10n.errPasswordLength;
   if (!_reDigit.hasMatch(v)) return l10n.errPasswordNoDigit;
   if (!_reUpper.hasMatch(v)) return l10n.errPasswordNoUppercase;
+  if (utf8.encode(v).length > kMaxPasswordBytes) {
+    return l10n.errPasswordTooLongBytes;
+  }
   return null;
 }

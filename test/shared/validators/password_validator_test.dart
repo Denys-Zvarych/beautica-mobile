@@ -51,6 +51,9 @@ final class _FakeL10n extends Fake implements AppLocalizations {
 
   @override
   String get errPasswordNoUppercase => 'no_uppercase';
+
+  @override
+  String get errPasswordTooLongBytes => 'too_long_bytes';
 }
 
 // ---------------------------------------------------------------------------
@@ -152,10 +155,25 @@ void main() {
       expect(validateNewPassword('Abcdefg1', l10n), isNull);
     });
 
-    test('16. returns null for 128-char valid password (maximum boundary)', () {
-      // 128 chars: starts with 'A1' so digit + uppercase checks pass.
-      final maxValid = 'A1${'a' * 126}'; // 128 chars total
+    test('16. returns null for a 72-byte valid password (AUTH-11 boundary)', () {
+      // 72 ASCII chars = 72 bytes: starts with 'A1' so digit + uppercase pass.
+      final maxValid = 'A1${'a' * 70}';
       expect(validateNewPassword(maxValid, l10n), isNull);
+    });
+
+    test('16b. 73 bytes is rejected with the bytes message (AUTH-11)', () {
+      expect(validateNewPassword('A1${'a' * 71}', l10n), 'too_long_bytes');
+    });
+
+    test('16c. the cap counts UTF-8 bytes, not characters', () {
+      // 'Я' is 2 bytes: 'A1' (2) + 36 x 'Я' (72) = 74 bytes in 38 chars.
+      expect(validateNewPassword('A1${'Я' * 36}', l10n), 'too_long_bytes');
+      // 35 x 'Я' = 70 + 2 = 72 bytes -> valid.
+      expect(validateNewPassword('A1${'Я' * 35}', l10n), isNull);
+    });
+
+    test('16d. a 129-char password still answers the length message', () {
+      expect(validateNewPassword('A1${'a' * 127}', l10n), 'length');
     });
 
     // Rule-order lock-in: null/empty always fires before too-short.

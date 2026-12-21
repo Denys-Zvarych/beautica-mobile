@@ -417,6 +417,8 @@ as its own `fix/ci-it-timings-*` PR (periodic refreshes always go in their own P
 
 2026-12-21 (phase 676 P-2b, branch `feat/google-sign-in`): refreshed from runs 50778430212 (PR #331 head fe0ee451, 11 shards, 11 streams, includes the 5 `social_google_*` flows) + 50274195881 (9 streams) + 50368522245 (10 streams); 199/199 flows timed; predicted 11 shards of 839-840 s, max 840 s. Shards 10-11 of the two older runs did not exist (they ran 9-10 shards).
 
+2026-12-21 (phase 677, branch `feat/sign-in-methods`): refreshed from runs 50810004354 (PR #332 head a3212685, 11 streams, includes the 5 M677 flows) + 50778430212 (11 streams) + 50368522245 (10 streams); 204/204 flows timed; predicted 11 shards of 863-868 s, max 868 s.
+
 9-shard fallback (phase 592 R1, separate from the refresh triggers; TAKEN 2026-12-07 on PR #243, architect decision B: the portfolio multi-pick flows pushed the 8-shard split over the capacity target, so `integrationShards = 9` with the 1500 s bound unchanged): if any
 shard attempt on the phase-592 PR run or the next 3 full `dev` runs exceeds
 1430 s, or ends rc=124, set `integrationShards = 9` (plus the shard matrix in

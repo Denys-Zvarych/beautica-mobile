@@ -88,6 +88,30 @@ abstract final class RouteNames {
   /// `verifyPasswordResetOtp` calls instead — see `app_router.dart`.
   static const String changePassword = '/settings/change-password';
 
+  /// Query key of [changePassword] (M677 D3): `?create=1` runs the same flow
+  /// to CREATE a first password (a social-only account). Only the titles
+  /// change. Pinned by the route ledger.
+  static const String changePasswordCreateParam = 'create';
+
+  /// [changePassword] in create mode (M677 D3, AUTH-107).
+  static const String changePasswordCreate =
+      '$changePassword?$changePasswordCreateParam=1';
+
+  /// M677 (D1) — «Вхід і безпека» ([SignInSecurityScreen]): the sign-in
+  /// methods of the account, reached from the «Акаунт» page row by every role.
+  /// A standalone literal leaf like [bookingLinks]; no role gate.
+  static const String settingsSignInMethods = '/settings/sign-in-methods';
+
+  /// Query key of [settingsSignInMethods] (M677 D11, AUTH-118): the provider
+  /// name (`GOOGLE` / `APPLE`) whose unlink confirmation opens at once. Never a
+  /// ticket or any credential.
+  static const String signInMethodsUnlinkParam = 'unlink';
+
+  /// [settingsSignInMethods] opening the unlink confirmation of [providerWire].
+  static String settingsSignInMethodsUnlink(String providerWire) =>
+      '$settingsSignInMethods?$signInMethodsUnlinkParam='
+      '${Uri.encodeQueryComponent(providerWire)}';
+
   // Phase 2.20 — accept-invite deep link. The invite token arrives as the
   // `token` query parameter from the emailed link (`/invite/accept?token=...`).
   // Unauthenticated users may land here directly; the router guard allows it.

@@ -26,6 +26,7 @@ import 'package:beautica_mobile/core/errors/failures.dart';
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/core/theme/velvet_text.dart';
+import 'package:beautica_mobile/features/auth/data/social_sign_in_service.dart';
 import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
 import 'package:beautica_mobile/features/user/data/user_repository.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
@@ -143,7 +144,12 @@ Future<void> runDeleteAccountFlow(
     // Captured BEFORE the await: `ref` of an unmounted widget must not be
     // read afterwards, and the keepAlive notifier outlives the screen.
     final AuthNotifier auth = ref.read(authProvider.notifier);
+    final SocialSignInService social = ref.read(socialSignInServiceProvider);
     await ref.read(userRepositoryProvider).deleteMyAccount();
+    // M677 (D7, AUTH-112) — the account is gone: revoke the app's Google
+    // authorization on this device so the next sign-in shows the picker.
+    // After the 204 only (never on a failed delete); best effort, never throws.
+    await social.disconnect();
     // Same session teardown as [runLogoutFlow] — never a second, hand-rolled
     // logout path. Runs BEFORE the mounted check: the account is already gone
     // server-side, so the local session must end even if the screen unmounted.

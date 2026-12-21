@@ -413,6 +413,10 @@ final class ErrorMapperInterceptor extends Interceptor {
       (409, 'IDENTITY_IN_USE') => SocialAuthErrorCode.identityInUse,
       (409, 'IDENTITY_ALREADY_LINKED') =>
         SocialAuthErrorCode.identityAlreadyLinked,
+      // M677 — sign-in method management (`/users/me/identities/**`).
+      (400, 'REAUTH_INVALID') => SocialAuthErrorCode.reauthInvalid,
+      (409, 'LAST_SIGN_IN_METHOD') => SocialAuthErrorCode.lastSignInMethod,
+      (404, 'IDENTITY_NOT_FOUND') => SocialAuthErrorCode.identityNotFound,
       (429, _) when path.contains('/auth/social/') =>
         SocialAuthErrorCode.rateLimited,
       _ => null,

@@ -29,9 +29,6 @@ const Map<String, String> kIgnoredIdentityCodes = <String, String>{
   'INVITE_PHONE_REQUIRED':
       'answered only to old builds sending an email-only invite; this app '
       'always sends the phone (M521)',
-  'REAUTH_INVALID':
-      'step-up for sign-in-method management; no M676 call site sends a '
-      'step-up — M677 maps it (step-up, AUTH-108)',
 };
 
 /// Mapped codes: a path the app receives the code on, and the typed failure
@@ -103,6 +100,12 @@ _kMapped = <String, (String, bool Function(Failure))>{
     (Failure f) =>
         f is VerificationFailure &&
         f.code == VerificationErrorCode.alreadyVerified,
+  ),
+  // M677 (AUTH-108) — the step-up Google token of a sign-in-method change.
+  'REAUTH_INVALID': (
+    '/api/v1/users/me/identities/google',
+    (Failure f) =>
+        f is SocialAuthFailure && f.code == SocialAuthErrorCode.reauthInvalid,
   ),
   'CURRENT_PASSWORD_INVALID': (
     '/api/v1/users/me/phone/otp/verify',

@@ -74,6 +74,19 @@ void _expectSwitch(WidgetTester tester, {required bool on}) {
   );
 }
 
+/// M677 — «Змінити пароль» now lives in «Вхід і безпека»: Account → the
+/// `row-sign-in-security` row → the `signin-methods-password` row (which sends
+/// the first OTP, then opens the code screen).
+Future<void> _openPasswordRow(WidgetTester tester, GoRouter router) async {
+  await tester.ensureVisible(find.byKey(const Key('row-sign-in-security')));
+  await tester.tap(find.byKey(const Key('row-sign-in-security')));
+  await tester.pumpAndSettle();
+  AppHarness.expectLocation(router, RouteNames.settingsSignInMethods);
+  await tester.ensureVisible(find.byKey(const Key('signin-methods-password')));
+  await tester.tap(find.byKey(const Key('signin-methods-password')));
+  await tester.pumpAndSettle();
+}
+
 void main() {
   ensureE2eBinding();
 
@@ -101,9 +114,7 @@ void main() {
       AppHarness.expectLocation(router, RouteNames.settings);
 
       // ── Step 3 — "Змінити пароль" row: sends the first OTP, then navigates
-      await tester.ensureVisible(find.byKey(const Key('row-change-password')));
-      await tester.tap(find.byKey(const Key('row-change-password')));
-      await tester.pumpAndSettle();
+      await _openPasswordRow(tester, router);
 
       expect(fb.requestChangePasswordOtpCalls, equals(1));
       AppHarness.expectLocation(router, RouteNames.changePassword);
@@ -221,14 +232,17 @@ void main() {
 
       // ── Step 4 — a resume while «Змінити пароль» covers Account is not
       // read then, but replayed once Account is on top again.
-      await tester.ensureVisible(find.byKey(const Key('row-change-password')));
-      await tester.tap(find.byKey(const Key('row-change-password')));
-      await tester.pumpAndSettle();
+      await _openPasswordRow(tester, router);
       AppHarness.expectLocation(router, RouteNames.changePassword);
       final int readsWhileCovered = os.reads;
       os.status = NotificationPermissionStatus.denied;
       await _leaveAndReturn(tester);
       expect(os.reads, equals(readsWhileCovered), reason: 'covered → no read');
+      router.pop();
+      await tester.pumpAndSettle();
+      // Still covered: «Вхід і безпека» sits between the code screen and Account.
+      AppHarness.expectLocation(router, RouteNames.settingsSignInMethods);
+      expect(os.reads, equals(readsWhileCovered), reason: 'still covered');
       router.pop();
       await tester.pumpAndSettle();
       AppHarness.expectLocation(router, RouteNames.settings);

@@ -168,6 +168,11 @@ String? routeFor(
       // Salon masters and clients cannot request, so never receive one.
       UserRole.salonMaster || UserRole.client => null,
     },
+    // M677 — every role has «Вхід і безпека».
+    SignInMethodsTarget(:final String? unlinkProvider) =>
+      unlinkProvider == null
+          ? RouteNames.settingsSignInMethods
+          : RouteNames.settingsSignInMethodsUnlink(unlinkProvider),
     NoTarget() => null,
   };
 }
@@ -199,6 +204,8 @@ bool isBookingNotificationType(AppNotificationType type) => switch (type) {
   AppNotificationType.securityPhoneChanged ||
   AppNotificationType.securityEmailChanged ||
   AppNotificationType.securityPasswordReset ||
+  AppNotificationType.securityIdentityLinked ||
+  AppNotificationType.securityIdentityUnlinked ||
   AppNotificationType.unknown => false,
 };
 
@@ -457,7 +464,7 @@ Future<void> _push(
       // Phase 412 — a plain push of the role's services screen; nothing rides
       // along (D5: freshness is the services screen's own job).
       break;
-    case BookingReviewTarget() || NoTarget():
+    case BookingReviewTarget() || SignInMethodsTarget() || NoTarget():
       break;
   }
   try {

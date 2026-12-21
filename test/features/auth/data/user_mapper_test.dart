@@ -210,4 +210,35 @@ void main() {
       expect(user.savedSettlement?.settlementType, isNull);
     });
   });
+
+  // M677 (D2, AUTH-107) — `hasPassword` reaches the domain; the domain default
+  // is `true`, so an old cached blob never offers «Створити пароль» wrongly.
+  group('UserMapper.fromProfileDto — hasPassword', () {
+    test('maps true and false', () {
+      expect(UserMapper.fromProfileDto(_fullProfileDto()).hasPassword, isTrue);
+      expect(
+        UserMapper.fromProfileDto(
+          _fullProfileDto().rebuild((b) => b..hasPassword = false),
+        ).hasPassword,
+        isFalse,
+      );
+    });
+
+    test('defaults to true when absent (login response, old cached blob)', () {
+      expect(UserMapper.fromAuthResponse(_authResponse()).hasPassword, isTrue);
+      final User fromOldBlob = User.fromJson(<String, dynamic>{
+        'id': 'u1',
+        'role': 'CLIENT',
+      });
+      expect(fromOldBlob.hasPassword, isTrue);
+      expect(
+        User.fromJson(<String, dynamic>{
+          'id': 'u1',
+          'role': 'CLIENT',
+          'hasPassword': false,
+        }).hasPassword,
+        isFalse,
+      );
+    });
+  });
 }

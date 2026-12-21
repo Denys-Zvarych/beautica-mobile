@@ -108,6 +108,13 @@ abstract final class NotificationMapper {
     if (dto == api.NotificationResponseTypeEnum.SECURITY_PASSWORD_RESET) {
       return AppNotificationType.securityPasswordReset;
     }
+    // M677 (AUTH-117) — sign-in method link / unlink notices.
+    if (dto == api.NotificationResponseTypeEnum.SECURITY_IDENTITY_LINKED) {
+      return AppNotificationType.securityIdentityLinked;
+    }
+    if (dto == api.NotificationResponseTypeEnum.SECURITY_IDENTITY_UNLINKED) {
+      return AppNotificationType.securityIdentityUnlinked;
+    }
     return AppNotificationType.unknown;
   }
 
@@ -208,10 +215,11 @@ abstract final class NotificationMapper {
       type: type,
       // Unknown types, moderation outcomes (phase 428) AND security notices
       // (AUTH-D19) never navigate, whatever target the wire carries.
-      target:
-          type == AppNotificationType.unknown ||
-              type.isModerationOutcome ||
-              type.isSecurityNotice
+      target: type.isIdentityNotice
+          ? const NotificationTarget.signInMethods()
+          : type == AppNotificationType.unknown ||
+                type.isModerationOutcome ||
+                type.isSecurityNotice
           ? const NotificationTarget.none()
           : targetFromPushData(d),
     );
@@ -295,13 +303,36 @@ abstract final class NotificationMapper {
       // moderation outcome (phase 428) or security notice (AUTH-D19) never
       // navigates, whatever it carries.
       target:
-          type == AppNotificationType.unknown ||
-              type.isModerationOutcome ||
-              type.isSecurityNotice
-          ? const NotificationTarget.none()
-          : targetFromDto(dto.target),
+          _securityTarget(type, dto.params) ??
+          (type == AppNotificationType.unknown ||
+                  type.isModerationOutcome ||
+                  type.isSecurityNotice
+              ? const NotificationTarget.none()
+              : targetFromDto(dto.target)),
       params: paramsFromDto(dto.params),
     );
+  }
+
+  /// M677 — the destination of the sign-in security notices, whatever target
+  /// the wire carries: a link / unlink notice opens «Вхід і безпека»; a
+  /// password-reset notice that still lists a linked provider opens it with
+  /// that provider's unlink confirmation (AUTH-118, the first listed action;
+  /// only the provider NAME is read, never the wire `path`). `null` for every
+  /// other type.
+  static NotificationTarget? _securityTarget(
+    AppNotificationType type,
+    api.NotificationParams? params,
+  ) {
+    if (type.isIdentityNotice) return const NotificationTarget.signInMethods();
+    if (type != AppNotificationType.securityPasswordReset) return null;
+    for (final api.UnlinkAction a
+        in params?.unlinkActions ?? const <api.UnlinkAction>[]) {
+      final String? wire = knownEnumName(a.provider);
+      if (wire != null) {
+        return NotificationTarget.signInMethods(unlinkProvider: wire);
+      }
+    }
+    return null;
   }
 
   static NotificationPage pageFromDto(
