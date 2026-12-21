@@ -3,7 +3,7 @@
 // WHY THIS FILE EXISTS
 // --------------------
 // The widget tier proves each screen in isolation against a mocked repository
-// (client_settings_hub_screen_test.dart, client_contacts_edit_screen_test.dart,
+// (client_settings_hub_screen_test.dart, contact_phone_row_test.dart,
 // client_location_edit_screen_test.dart) and the unit tier proves the request
 // body shape (client_profile_repository_test.dart) and the route gate
 // (client_menu_route_guard_test.dart). NONE of them exercises the REAL user
@@ -21,12 +21,13 @@
 // WHAT IT PROVES (the gate)
 // -------------------------
 //   1. Home hub → burger (btn-menu-client) → /client/menu hub renders.
-//   2. Hub → Contacts edit (row-contacts) → change phone → Save
-//      (btn-save-contacts) → M517 (AUTH-D19): the SMS code goes to the NEW
-//      number and the shared code step confirms it with the current password;
-//      no `PATCH /users/me` carries the new number, and the value round-trips
-//      (the next GET /users/me reflects it). The save then lands
-//      back on the home hub and the profile card shows the NEW phone WITHOUT a
+//   2. Hub → «Акаунт» → «Вхід і безпека» → «Контакти» phone row → the new
+//      number (M679; the hub has no «Контакти» row any more) → M517 (AUTH-D19):
+//      the SMS code goes to the NEW number and the shared code step confirms it
+//      with the current password; no `PATCH /users/me` carries the new number,
+//      and the value round-trips (the next GET /users/me reflects it). The
+//      screen stays on «Вхід і безпека» with the NEW phone on the row, and the
+//      home hub's profile card shows the NEW phone WITHOUT a
 //      restart (the session refresh re-fetched /users/me) — the stale-home-card
 //      regression guard (a profile edit used to surface on the card only after
 //      a cold start).
@@ -70,6 +71,7 @@ import 'package:go_router/go_router.dart';
 
 import '../test/helpers/overflow_guard.dart';
 import 'support/app_harness.dart';
+import 'support/sign_in_methods_flow_support.dart';
 
 void main() {
   ensureE2eBinding();
@@ -102,7 +104,7 @@ void main() {
   // ── Test 1 — Contacts edit: change phone → save → PATCH round-trips ───────
 
   testWidgets(
-    'CLIENT edits phone on the Contacts screen → the SMS code + current '
+    'CLIENT changes the phone in «Вхід і безпека» → «Контакти» → the SMS code + current '
     'password step confirms the new phone (no PATCH) and the value round-trips',
     (tester) async {
       final fb = FakeBackend()..currentRole = UserRole.client;
@@ -111,39 +113,18 @@ void main() {
 
       final router = await openSettingsHub(tester, fb);
 
-      // Open Contacts edit from the hub.
-      await tester.tap(find.byKey(const Key('row-contacts')));
-      await tester.pumpAndSettle(const Duration(seconds: 2));
-      AppHarness.expectLocation(router, RouteNames.clientEditContacts);
-
-      // The phone field pre-populates from the cached /users/me profile.
-      expect(
-        find.byKey(const Key('field-phone')),
-        findsOneWidget,
-        reason: 'Contacts edit must render the phone field',
-      );
-      // Clients have NO Instagram field.
-      expect(
-        find.byKey(const Key('field-instagram')),
-        findsNothing,
-        reason: 'the CLIENT contacts screen must not render an Instagram field',
-      );
+      // M679 — the hub has no «Контакти» row; the phone lives in «Вхід і
+      // безпека» (hub → «Акаунт» → «Вхід і безпека»).
+      expect(find.byKey(const Key('row-contacts')), findsNothing);
+      await openSignInSecurityFromHub(tester, router);
+      expect(find.byKey(const Key('row-contact-phone')), findsOneWidget);
+      // Clients have NO Instagram field anywhere in this group.
+      expect(find.byKey(const Key('field-instagram')), findsNothing);
 
       final int patchesBefore = fb.patchMeCalls;
 
-      // Change the phone, then Save.
-      await tester.enterText(
-        find.descendant(
-          of: find.byKey(const Key('field-phone')),
-          matching: find.byType(TextField),
-        ),
-        '+380 67 111 22 33',
-      );
-      await tester.pumpAndSettle();
-
-      await tester.ensureVisible(find.byKey(const Key('btn-save-contacts')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('btn-save-contacts')));
+      // Open the phone row's sheet, type the new number and submit.
+      await startPhoneChange(tester, '+380 67 111 22 33');
 
       // M517 (AUTH-D19) — a different number opens the shared code step; the
       // code went to the NEW number and nothing is written yet.
@@ -184,8 +165,9 @@ void main() {
         reason: 'a phone change must not issue PATCH /users/me',
       );
 
-      // Confirmed → navigated home; the new phone round-trips through the fake.
-      AppHarness.expectLocation(router, RouteNames.clientHome);
+      // Confirmed → the sheet closes and the screen stays on «Вхід і
+      // безпека»; the new phone round-trips through the fake.
+      AppHarness.expectLocation(router, RouteNames.settingsSignInMethods);
       expect(
         fb.clientPhone,
         '+380671112233',
@@ -199,10 +181,12 @@ void main() {
       // surface on the home card WITHOUT restarting the app. Before the fix this
       // showed the STALE phone until a cold start.
       await tester.pumpAndSettle(const Duration(seconds: 2));
+      router.go(RouteNames.clientHome);
+      await tester.pumpAndSettle(const Duration(seconds: 2));
       expect(
         find.byType(HomeHubScreen),
         findsOneWidget,
-        reason: 'save must land back on the home hub',
+        reason: 'back on the home hub',
       );
       // The confirmed number is stored as `+380…` (the code step's form).
       expect(

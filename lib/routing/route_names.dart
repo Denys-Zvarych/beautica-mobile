@@ -647,15 +647,9 @@ abstract final class RouteNames {
   /// Settings screen remains unbuilt — this reuses the shared hub instead of
   /// waiting on it.
   ///
-  /// Phase 356 — «Особисті дані» and «Контакти» are now LIVE rows: the hub
-  /// is wired with `personalInfoRoute: adminEditPersonal` and
-  /// `contactsRoute: adminEditContacts` (both below), replacing the
-  /// `contactsEnabled: false` this route used to pass for «Контакти» while
-  /// neither destination existed. «Особисті дані» used a matching
-  /// `personalInfoEnabled: false` switch at the time; that param was removed
-  /// entirely (audit-fix cycle 1, 2026-09-26) once no caller anywhere passed
-  /// it `false` — the row is now unconditionally live, see
-  /// `settings_hub_screen.dart`'s class doc.
+  /// Phase 356 — «Особисті дані» is a LIVE row: the hub is wired with
+  /// `personalInfoRoute: adminEditPersonal` (below). M679: no hub has a
+  /// «Контакти» row any more — phone + email live in «Вхід і безпека».
   ///
   /// Gated by `salonAdminOnlyGuard`, reused VERBATIM — see
   /// [adminOwnProfile]'s own doc for why no other shipped guard expresses
@@ -688,12 +682,9 @@ abstract final class RouteNames {
   /// the CLIENT default ([clientHome]).
   static const String adminEditPersonal = '/profile/admin/settings/personal';
 
-  /// Phase 356 — «Контакти» edit for a SALON_ADMIN — phone only. Reuses
-  /// [ClientContactsEditScreen] VERBATIM (Instagram is already removed from
-  /// that screen, matching the admin profile, which deliberately has no
-  /// Instagram tile either). See [adminEditPersonal]'s doc for why this is a
-  /// new top-level sibling rather than a reuse of [clientEditContacts], and
-  /// why `doneRoute: adminSettings` is passed.
+  /// M679 (D1) — the retired SALON_ADMIN «Контакти» leaf. Registered as a
+  /// redirect to [settingsSignInMethods] for one release (saved back stacks,
+  /// notification payloads), then removed.
   static const String adminEditContacts = '/profile/admin/settings/contacts';
 
   /// Phase 367 (9.6, D6) / 399 — «Особисті дані» edit for a SALON_OWNER:
@@ -931,6 +922,9 @@ abstract final class RouteNames {
   // are never cleared. Role-gated to CLIENT in [authRedirect].
   static const String clientMenu = '/client/menu';
   static const String clientEditPersonal = '/client/edit/personal';
+
+  /// M679 (D1) — retired «Контакти» leaf: a redirect to
+  /// [settingsSignInMethods] for one release, then removed.
   static const String clientEditContacts = '/client/edit/contacts';
   static const String clientEditLocation = '/client/edit/location';
 
@@ -1251,9 +1245,10 @@ abstract final class RouteNames {
   static const String masterMenu = '/master/menu';
 
   // Master profile section edit pages — each edits one slice of the profile.
-  // Personal-info and Contacts both call updateMyProfile (merging onto the
-  // cached master so sibling fields are never cleared); Location calls
-  // updateLocality. The old monolithic /master/edit form they replace is
+  // Personal-info calls updateMyProfile (merging onto the cached master so
+  // sibling fields are never cleared); Location calls updateLocality.
+  // [masterEditContacts] is a retired leaf (M679 D1): a redirect to
+  // [settingsSignInMethods] for one release, then removed. The old monolithic /master/edit form they replace is
   // retired.
   static const String masterEditPersonal = '/master/edit/personal';
   static const String masterEditContacts = '/master/edit/contacts';
@@ -1278,9 +1273,7 @@ abstract final class RouteNames {
   /// Settings hub reached from [salonMasterProfile]'s trailing
   /// `tune_rounded` action. Renders the SAME [SettingsHubScreen] widget
   /// [masterMenu] does (additive `showLocation: false` — a SALON_MASTER has
-  /// no personal location — plus `contactsEnabled: true` +
-  /// `contactsRoute: salonMasterEditContacts`, a phone-only «Контакти» edit
-  /// — see `settings_hub_screen.dart`).
+  /// no personal location — see `settings_hub_screen.dart`).
   static const String salonMasterSettings = '/staff/settings';
 
   /// «Особисті дані» edit for a SALON_MASTER. Reuses [PersonalInfoEditScreen]
@@ -1297,12 +1290,8 @@ abstract final class RouteNames {
   /// before.
   static const String salonMasterEditPersonal = '/staff/edit/personal';
 
-  /// «Контакти» edit for a SALON_MASTER — phone only (product decision: no
-  /// Instagram, no location, for this role). Reuses [ContactsEditScreen] via
-  /// its additive `showInstagram: false` param — the same widget
-  /// [masterEditContacts] pushes for INDEPENDENT_MASTER, same shape as
-  /// [salonMasterEditPersonal] above. Registered under its own `/staff/*`
-  /// path rather than widening [masterEditContacts]'s guard.
+  /// M679 (D1) — the retired SALON_MASTER «Контакти» leaf: a redirect to
+  /// [settingsSignInMethods] for one release, then removed.
   static const String salonMasterEditContacts = '/staff/edit/contacts';
 
   /// «Графік роботи» read-only view for a SALON_MASTER. Renders the SAME

@@ -25,11 +25,9 @@ import 'package:go_router/go_router.dart';
 import 'package:beautica_mobile/core/icons/app_icon.dart';
 import 'package:beautica_mobile/core/icons/beautica_asset_icons.dart';
 import 'package:beautica_mobile/core/navigation/single_flight.dart';
-import 'package:beautica_mobile/core/security/screen_protection.dart';
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/core/theme/velvet_text.dart';
-import 'package:beautica_mobile/features/auth/presentation/widgets/email_prompts.dart';
 import 'package:beautica_mobile/features/booking_links/presentation/widgets/booking_links_settings_row.dart';
 import 'package:beautica_mobile/features/settings/presentation/logout_action.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
@@ -45,33 +43,19 @@ import 'package:beautica_mobile/shared/widgets/app_version_label.dart';
 // (`RouteNames.salonMasterSettings`, `/staff/settings`) and the SALON_ADMIN
 // own-profile settings hub (`RouteNames.adminSettings`,
 // `/profile/admin/settings`) and the SALON_OWNER own-profile settings hub
-// (`RouteNames.ownerSettings`, `/profile/owner/settings`; passes
-// `showContacts: false`) via six additive params — every existing
-// (INDEPENDENT_MASTER) call site passes none of them and renders EXACTLY as
-// before:
+// (`RouteNames.ownerSettings`, `/profile/owner/settings`) via additive params —
+// every existing (INDEPENDENT_MASTER) call site passes none of them and
+// renders EXACTLY as before:
 //   * [showLocation]     — SALON_MASTER/SALON_ADMIN have no personal location
 //     to manage (works from the salon's address, which is the salon's to
 //     edit, not theirs); the row is omitted entirely rather than disabled,
 //     since it names a concept that does not apply to the role at all.
-//   * [showContacts]     — omits the «Контакти» row entirely (SALON_OWNER).
-//     The rows below it take the earlier reveal slots so the stagger has no
-//     gap; callers leaving it `true` keep their exact intervals.
-//   * [contactsEnabled] / [contactsRoute] — SALON_MASTER's «Контакти» row IS
-//     live (2026-09-01): it pushes [contactsRoute], which for this role is
-//     `RouteNames.salonMasterEditContacts` — the SAME [ContactsEditScreen]
-//     widget INDEPENDENT_MASTER's row pushes, but with its additive
-//     `showInstagram: false` param, since SALON_MASTER contacts are
-//     phone-only by product decision (no Instagram, no location, for this
-//     role — Instagram belongs to the master's own public presence, which a
-//     salon-employed master does not separately manage). SALON_ADMIN's
-//     «Контакти» row went live too (Phase 356): [contactsRoute] is
-//     `RouteNames.adminEditContacts`, pushing the reused
-//     [ClientContactsEditScreen]. `contactsEnabled` itself stays
-//     general-purpose (`false` renders the row PRESENT BUT DISABLED with a
-//     «незабаром» trailing value, following the `StaffSettingsScreen`
-//     «Перевести в майстри» precedent — never a fake success, never silently
-//     dropped) for a FUTURE role that genuinely has no destination yet — no
-//     current call site passes `false`.
+//   * M679 (R-a): no role's hub has a «Контакти» row or an «Email для
+//     сповіщень» card any more — the phone and the contact email live in
+//     «Вхід і безпека» → «Контакти» (`SignInSecurityScreen`). The rows were
+//     removed in place, not hidden behind a flag. [contactsEnabled] /
+//     [contactsRoute] are kept for one release as inert params (no call site
+//     passes them, nothing reads them); the old `showContacts` param is gone.
 //   * [personalInfoRoute] — the «Особисті дані» row's push target. Always
 //     live (audit-fix cycle 1, 2026-09-26 — the earlier `personalInfoEnabled`
 //     disable switch was removed: no call site ever passed it `false`, unlike
@@ -98,8 +82,9 @@ class SettingsHubScreen extends ConsumerStatefulWidget {
   const SettingsHubScreen({
     super.key,
     this.showLocation = true,
-    this.showContacts = true,
+    @Deprecated('M679: the hub has no «Контакти» row; no longer read.')
     this.contactsEnabled = true,
+    @Deprecated('M679: the hub has no «Контакти» row; no longer read.')
     this.contactsRoute = RouteNames.masterEditContacts,
     this.personalInfoRoute = RouteNames.masterEditPersonal,
     this.fallbackHomeRoute = RouteNames.masterProfile,
@@ -110,20 +95,10 @@ class SettingsHubScreen extends ConsumerStatefulWidget {
   /// MASTER, every pre-existing call site).
   final bool showLocation;
 
-  /// Whether the «Контакти» row renders at all. Defaults to `true` (every
-  /// pre-existing call site). `false` OMITS the row entirely (SALON_OWNER:
-  /// no owner-scoped contacts endpoint exists) — distinct from
-  /// [contactsEnabled]`: false`, which renders it present but disabled.
-  final bool showContacts;
-
-  /// Whether the «Контакти» row is a live push target. `false` renders it
-  /// PRESENT BUT DISABLED with a «незабаром» trailing value — see the class
-  /// doc. Defaults to `true` (INDEPENDENT_MASTER, unaffected).
+  /// Inert since M679 (R-a) — kept one release; nothing reads it.
   final bool contactsEnabled;
 
-  /// Push target for the «Контакти» row when [contactsEnabled] is `true`.
-  /// Defaults to [RouteNames.masterEditContacts] (INDEPENDENT_MASTER,
-  /// unaffected).
+  /// Inert since M679 (R-a) — kept one release; nothing reads it.
   final String contactsRoute;
 
   /// Push target for the always-live «Особисті дані» row. Defaults to
@@ -156,18 +131,11 @@ class _SettingsHubScreenState extends ConsumerState<SettingsHubScreen>
   late final AnimationController _controller;
   late final CurvedAnimation _anim0; // subheading
   late final CurvedAnimation _anim1; // personal
-  late final CurvedAnimation _anim2; // contacts
-  late final CurvedAnimation _anim3; // location
-  late final CurvedAnimation _anim4; // account
+  late final CurvedAnimation _anim2; // location
+  late final CurvedAnimation _anim3; // account
   late final CurvedAnimation _anim5; // help / contact-us
   late final CurvedAnimation _anim6; // hairline
   late final CurvedAnimation _anim7; // logout
-
-  // M517 — the hub shows the full confirmed email in
-  // [NotificationEmailSettingsRow], so it holds the app-switcher guard like
-  // `contacts_edit_screen.dart`. Captured in initState so dispose() never
-  // touches `ref` (Riverpod 3.x throws there).
-  late final ScreenProtectionManager _screenProtection;
 
   static final Tween<Offset> _slideTween = Tween<Offset>(
     begin: const Offset(0, 0.035),
@@ -177,7 +145,6 @@ class _SettingsHubScreenState extends ConsumerState<SettingsHubScreen>
   @override
   void initState() {
     super.initState();
-    _screenProtection = ref.read(screenProtectionProvider)..acquire();
     _controller = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1000),
@@ -186,7 +153,6 @@ class _SettingsHubScreenState extends ConsumerState<SettingsHubScreen>
     _anim1 = _curve(0.06, 0.50);
     _anim2 = _curve(0.14, 0.58);
     _anim3 = _curve(0.22, 0.66);
-    _anim4 = _curve(0.30, 0.74);
     _anim5 = _curve(0.36, 0.78); // help / contact-us
     _anim6 = _curve(0.44, 0.84); // hairline
     _anim7 = _curve(0.50, 0.92); // logout
@@ -200,12 +166,10 @@ class _SettingsHubScreenState extends ConsumerState<SettingsHubScreen>
 
   @override
   void dispose() {
-    _screenProtection.release();
     _anim0.dispose();
     _anim1.dispose();
     _anim2.dispose();
     _anim3.dispose();
-    _anim4.dispose();
     _anim5.dispose();
     _anim6.dispose();
     _anim7.dispose();
@@ -227,12 +191,9 @@ class _SettingsHubScreenState extends ConsumerState<SettingsHubScreen>
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    // Reveal slots for the rows after «Контакти». With contacts hidden they
-    // shift up so the stagger has no gap; otherwise the original intervals.
-    final locationAnim = widget.showContacts ? _anim3 : _anim2;
-    final accountAnim = widget.showContacts
-        ? _anim4
-        : (widget.showLocation ? _anim3 : _anim2);
+    // Reveal slots: location, then account (shifts up with no location row).
+    final locationAnim = _anim2;
+    final accountAnim = widget.showLocation ? _anim3 : _anim2;
 
     return SectionScaffold(
       title: l10n.settingsTitle,
@@ -268,41 +229,8 @@ class _SettingsHubScreenState extends ConsumerState<SettingsHubScreen>
               onTap: () => context.pushOnce(widget.personalInfoRoute),
             ),
           ),
-          if (widget.showContacts) ...<Widget>[
-            const SizedBox(height: VelvetSpacing.md),
-            _reveal(
-              _anim2,
-              widget.contactsEnabled
-                  ? SettingsRow(
-                      key: const Key('row-contacts'),
-                      icon: Icons.call_outlined,
-                      label: l10n.settingsHubContacts,
-                      onTap: () => context.pushOnce(widget.contactsRoute),
-                    )
-                  : SettingsRow(
-                      key: const Key('row-contacts'),
-                      icon: Icons.call_outlined,
-                      label: l10n.settingsHubContacts,
-                      // This caller has no contacts-edit destination —
-                      // present but visibly inert, never a fake success. No
-                      // current call site passes `contactsEnabled: false`
-                      // (SALON_MASTER's «Контакти» is live — see the class
-                      // doc); kept general-purpose for a future role that
-                      // genuinely has none yet.
-                      enabled: false,
-                      showChevron: false,
-                      value: l10n.settingsHubContactsSoon,
-                      onTap: () {},
-                    ),
-            ),
-          ],
-          // M517 (AUTH-D17 a) — «Email для сповіщень», every provider role,
-          // always visible; reveals with the row above it.
-          const SizedBox(height: VelvetSpacing.md),
-          _reveal(
-            widget.showContacts ? _anim2 : _anim1,
-            const NotificationEmailSettingsRow(),
-          ),
+          // M679 (R-a): no «Контакти» row and no «Email для сповіщень» card
+          // here — both live in «Вхід і безпека» → «Контакти».
           if (widget.showLocation) ...<Widget>[
             const SizedBox(height: VelvetSpacing.md),
             _reveal(

@@ -1,4 +1,4 @@
-// M517 (AUTH-D17, CLI-D09) — the «Email для сповіщень» prompts:
+// M517 (AUTH-D17, CLI-D09) — the «Email» (M679 R-e) prompts:
 //
 //   (a) NotificationEmailSettingsRow: «Додати» until an email is confirmed,
 //       then the address, ellipsized; tap opens the email entry.
@@ -125,7 +125,13 @@ void main() {
       );
 
       final SettingsRow row = tester.widget<SettingsRow>(find.byKey(rowKey));
-      expect(row.label, l10n.profileNotificationEmailTitle);
+      expect(row.label, l10n.settingsContactsEmailLabel);
+      // R-e literal pin: the uk row reads «Email», never the screen title.
+      expect(
+        find.descendant(of: find.byKey(rowKey), matching: find.text('Email')),
+        findsOneWidget,
+      );
+      expect(find.text(l10n.profileNotificationEmailTitle), findsNothing);
       expect(row.value, l10n.emailPromptAdd);
       expect(row.ellipsizeValue, isTrue);
 
@@ -272,7 +278,7 @@ void main() {
                     child: SettingsRow(
                       key: scaledKey,
                       icon: Icons.mail_outline,
-                      label: t.profileNotificationEmailTitle,
+                      label: t.settingsContactsEmailLabel,
                       value: value,
                       ellipsizeValue: true,
                       onTap: () {},
@@ -286,7 +292,7 @@ void main() {
             expect(tester.takeException(), isNull, reason: 'no overflow');
             final Finder labelText = find.descendant(
               of: find.byKey(scaledKey),
-              matching: find.text(t.profileNotificationEmailTitle),
+              matching: find.text(t.settingsContactsEmailLabel),
             );
             final Finder valueText = find.descendant(
               of: find.byKey(scaledKey),

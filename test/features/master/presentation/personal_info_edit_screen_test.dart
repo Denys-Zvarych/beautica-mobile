@@ -53,7 +53,8 @@ const _stubUser = User(
 );
 
 // Cached master with BOTH siblings (phone + instagram) populated — the personal
-// page must preserve these even though it does not render them.
+// page must preserve these even when it does not render them (M679: Instagram
+// is OMITTED from the PATCH — a `null` key — unless that field changed).
 const _cachedMaster = Master(
   id: 'user-1',
   firstName: 'Олена',
@@ -289,12 +290,14 @@ void main() {
       expect(captured!.firstName, 'Оксана');
       expect(captured!.lastName, 'Ковальчук');
       expect(captured!.bio, 'Майстер манікюру.');
-      // THE REGRESSION GUARD: siblings carried from the cache, never blanked.
+      // THE REGRESSION GUARD: siblings never blanked. M679 (R-b): an
+      // untouched Instagram is not sent at all (null = key omitted, the
+      // backend leaves an absent key alone), so it can never be cleared.
       expect(
         captured!.instagram,
-        '@olena_nails',
+        isNull,
         reason:
-            'Instagram must be overlaid from the cached master — an empty '
+            'Instagram is sent only when that field changed — an empty '
             'string here would CLEAR the user\'s Instagram server-side.',
       );
       expect(
@@ -629,7 +632,7 @@ void main() {
             'the entered professionalTitle must be forwarded in the MasterUpdate',
       );
       // Regression guard: the sibling fields must NOT be wiped.
-      expect(captured!.instagram, '@olena_nails');
+      expect(captured!.instagram, isNull);
       expect(captured!.contactPhone, '+380 50 123 45 67');
     },
   );
@@ -899,7 +902,7 @@ void main() {
       expect(captured!.masterType, MasterType.salonOwner);
       expect(captured!.professionalTitle, 'Майстер манікюру');
       expect(captured!.bio, 'Нова біографія.');
-      expect(captured!.instagram, '@oksana_salon');
+      expect(captured!.instagram, isNull);
       expect(captured!.contactPhone, '+380 50 222 22 22');
       expect(find.byKey(const Key('stub-owner-profile')), findsOneWidget);
       expect(find.byKey(const Key('stub-master-profile')), findsNothing);
@@ -1086,6 +1089,7 @@ void main() {
       PersonalInfoSection section, {
       Master? master,
       bool fromSetup = true,
+      bool showInstagram = false,
     }) async {
       popped = null;
       final GoRouter router = GoRouter(
@@ -1110,6 +1114,7 @@ void main() {
             builder: (_, _) => PersonalInfoEditScreen(
               section: section,
               fromSetup: fromSetup,
+              showInstagram: showInstagram,
               intro: section == PersonalInfoSection.all
                   ? null
                   : const SetupTaskIntro(title: 'intro-title', lead: 'lead'),
@@ -1210,9 +1215,9 @@ void main() {
       expect(popped, isTrue);
     });
 
-    // ── Phase 667 — Instagram below the bio (MAS-51) ────────────────────────
-    testWidgets('about: field-instagram sits below field-bio and is prefilled '
-        'from the cache', (tester) async {
+    // ── Phase 667 / M679 — Instagram under the title, above the bio (MAS-51) ─
+    testWidgets('about: order is title, field-instagram, bio; prefilled from '
+        'the cache', (tester) async {
       await pumpTask(tester, PersonalInfoSection.about);
 
       final Finder ig = find.byKey(const Key('field-instagram'));
@@ -1220,8 +1225,14 @@ void main() {
       expect(
         tester.getTopLeft(ig).dy,
         greaterThan(
-          tester.getBottomLeft(find.byKey(const Key('field-bio'))).dy,
+          tester
+              .getBottomLeft(find.byKey(const Key('field-professionalTitle')))
+              .dy,
         ),
+      );
+      expect(
+        tester.getTopLeft(find.byKey(const Key('field-bio'))).dy,
+        greaterThan(tester.getBottomLeft(ig).dy),
       );
       expect(
         tester.widget<TextField>(_field('field-instagram')).controller?.text,
@@ -1246,8 +1257,224 @@ void main() {
       await tester.tap(saveButton());
       await tester.pumpAndSettle();
 
-      expect(captured?.instagram, '@olena_nails');
+      // M679: showInstagram false (default; SALON_MASTER) → no key at all.
+      expect(captured?.instagram, isNull);
       await pumpPastVelvetSnack(tester);
+    });
+
+    // ── M679 (R-b) — Instagram in Settings «Особисті дані» (`all`) ──────────
+    group('all + showInstagram (M679)', () {
+      Future<MasterUpdate?> saveWith(
+        WidgetTester tester,
+        Future<void> Function() edit, {
+        bool showInstagram = true,
+      }) async {
+        MasterUpdate? captured;
+        when(() => repo.updateMyProfile(any())).thenAnswer((inv) async {
+          captured = inv.positionalArguments.first as MasterUpdate;
+        });
+        await pumpTask(
+          tester,
+          PersonalInfoSection.all,
+          fromSetup: false,
+          showInstagram: showInstagram,
+        );
+        await edit();
+        await tester.pump();
+        await tester.tap(saveButton());
+        await tester.pumpAndSettle();
+        return captured;
+      }
+
+      testWidgets('the field sits directly under the title, above the bio, '
+          'and is pre-filled', (tester) async {
+        await pumpTask(
+          tester,
+          PersonalInfoSection.all,
+          fromSetup: false,
+          showInstagram: true,
+        );
+
+        final Finder ig = find.byKey(const Key('field-instagram'));
+        expect(ig, findsOneWidget);
+        expect(
+          tester.getTopLeft(ig).dy,
+          greaterThan(
+            tester
+                .getBottomLeft(find.byKey(const Key('field-professionalTitle')))
+                .dy,
+          ),
+        );
+        expect(
+          tester.getTopLeft(find.byKey(const Key('field-bio'))).dy,
+          greaterThan(tester.getBottomLeft(ig).dy),
+        );
+        expect(
+          tester.widget<TextField>(_field('field-instagram')).controller?.text,
+          'olena_nails',
+        );
+      });
+
+      testWidgets('an Instagram-only edit sends one PATCH carrying the new '
+          'handle and the cached name / bio unchanged', (tester) async {
+        final MasterUpdate? sent = await saveWith(
+          tester,
+          () => tester.enterText(_field('field-instagram'), '  new_handle '),
+        );
+
+        verify(() => repo.updateMyProfile(any())).called(1);
+        expect(sent?.instagram, 'new_handle');
+        expect(sent?.firstName, 'Олена');
+        expect(sent?.lastName, 'Ковальчук');
+        expect(sent?.bio, 'Майстер манікюру.');
+        await pumpPastVelvetSnack(tester);
+      });
+
+      testWidgets('a name edit sends NO instagram key', (tester) async {
+        final MasterUpdate? sent = await saveWith(
+          tester,
+          () => tester.enterText(_field('field-firstName'), 'Оксана'),
+        );
+
+        expect(sent?.firstName, 'Оксана');
+        expect(sent?.instagram, isNull);
+        await pumpPastVelvetSnack(tester);
+      });
+
+      testWidgets('a bio edit sends NO instagram key', (tester) async {
+        final MasterUpdate? sent = await saveWith(
+          tester,
+          () => tester.enterText(_field('field-bio'), 'Нове біо'),
+        );
+
+        expect(sent?.bio, 'Нове біо');
+        expect(sent?.instagram, isNull);
+        await pumpPastVelvetSnack(tester);
+      });
+
+      testWidgets('clearing the handle sends the cleared value', (
+        tester,
+      ) async {
+        final MasterUpdate? sent = await saveWith(
+          tester,
+          () => tester.enterText(_field('field-instagram'), ''),
+        );
+
+        expect(sent, isNotNull, reason: 'an Instagram-only change saves');
+        expect(sent?.instagram, '');
+        await pumpPastVelvetSnack(tester);
+      });
+
+      testWidgets('an Instagram-only edit does NOT invalidate /users/me', (
+        tester,
+      ) async {
+        when(() => repo.updateMyProfile(any())).thenAnswer((_) async {});
+        _CountingIdentity.builds = 0;
+        final GoRouter router = GoRouter(
+          initialLocation: '/task',
+          routes: <RouteBase>[
+            GoRoute(
+              path: '/task',
+              builder: (_, _) =>
+                  const PersonalInfoEditScreen(showInstagram: true),
+            ),
+            GoRoute(
+              path: RouteNames.masterProfile,
+              builder: (_, _) => const Scaffold(body: SizedBox()),
+            ),
+          ],
+        );
+        addTearDown(router.dispose);
+        await tester.pumpRoutedApp(
+          router,
+          overrides: <Object>[
+            ..._overrides(repo),
+            clientEditProfileProvider.overrideWith(_CountingIdentity.new),
+          ],
+        );
+        await tester.pumpAndSettle();
+        final int before = _CountingIdentity.builds;
+
+        await tester.enterText(_field('field-instagram'), 'other_handle');
+        await tester.pump();
+        await tester.tap(saveButton());
+        await tester.pumpAndSettle();
+
+        verify(() => repo.updateMyProfile(any())).called(1);
+        expect(_CountingIdentity.builds, before);
+        await pumpPastVelvetSnack(tester);
+      });
+
+      testWidgets('an invalid handle shows the same error as «Про себе» and '
+          'sends no PATCH', (tester) async {
+        final MasterUpdate? sent = await saveWith(
+          tester,
+          () => tester.enterText(_field('field-instagram'), 'bad handle!'),
+        );
+
+        expect(sent, isNull);
+        verifyNever(() => repo.updateMyProfile(any()));
+        final AppLocalizations l10n = AppLocalizations.of(
+          tester.element(find.byKey(const Key('field-instagram'))),
+        );
+        expect(find.text(l10n.masterEditInstagramError), findsOneWidget);
+        await pumpPastVelvetSnack(tester);
+      });
+
+      testWidgets('a server instagram error shows on the field', (
+        tester,
+      ) async {
+        when(() => repo.updateMyProfile(any())).thenAnswer(
+          (_) async => throw const ValidationFailure(
+            fieldErrors: <String, String>{'instagram': 'server-ig-error'},
+          ),
+        );
+        await pumpTask(
+          tester,
+          PersonalInfoSection.all,
+          fromSetup: false,
+          showInstagram: true,
+        );
+
+        await tester.enterText(_field('field-instagram'), 'fine_handle');
+        await tester.pump();
+        await tester.tap(saveButton());
+        await tester.pumpAndSettle();
+
+        expect(find.text('server-ig-error'), findsOneWidget);
+        await pumpPastVelvetSnack(tester);
+      });
+
+      testWidgets('showInstagram: false shows no field and sends no key', (
+        tester,
+      ) async {
+        final MasterUpdate? sent = await saveWith(
+          tester,
+          () => tester.enterText(_field('field-firstName'), 'Оксана'),
+          showInstagram: false,
+        );
+
+        expect(find.byKey(const Key('field-instagram')), findsNothing);
+        expect(sent?.instagram, isNull);
+        await pumpPastVelvetSnack(tester);
+      });
+
+      testWidgets('the about section keeps its save behaviour: it sends the '
+          'field value (unchanged by M679)', (tester) async {
+        MasterUpdate? sent;
+        when(() => repo.updateMyProfile(any())).thenAnswer((inv) async {
+          sent = inv.positionalArguments.first as MasterUpdate;
+        });
+        await pumpTask(tester, PersonalInfoSection.about);
+
+        await tester.enterText(_field('field-bio'), 'Нове біо');
+        await tester.pump();
+        await tester.tap(saveButton());
+        await tester.pumpAndSettle();
+
+        expect(sent?.instagram, 'olena_nails');
+        await pumpPastVelvetSnack(tester);
+      });
     });
 
     testWidgets('about: a typed handle is saved (trimmed), bio as typed', (
@@ -1379,7 +1606,9 @@ void main() {
         'into the viewport (scrollFirstFormErrorIntoView wiring)', (
       tester,
     ) async {
-      tester.view.physicalSize = const Size(360, 420);
+      // M679 moved Instagram up under the title, so the viewport is shorter
+      // than before to keep the field off-screen until the scroll.
+      tester.view.physicalSize = const Size(360, 260);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       await pumpTask(tester, PersonalInfoSection.about);
@@ -1391,7 +1620,7 @@ void main() {
       await tester.drag(find.byType(Scrollable).first, const Offset(0, 800));
       await tester.pumpAndSettle();
       final Finder ig = find.byKey(const Key('field-instagram'));
-      expect(tester.getTopLeft(ig).dy, greaterThan(420), reason: 'off-screen');
+      expect(tester.getTopLeft(ig).dy, greaterThan(260), reason: 'off-screen');
 
       await tester.dragUntilVisible(
         saveButton(),
@@ -1404,7 +1633,7 @@ void main() {
       final AppLocalizations l10n = AppLocalizations.of(tester.element(ig));
       final Rect err = tester.getRect(find.text(l10n.masterEditInstagramError));
       expect(err.top, greaterThanOrEqualTo(0));
-      expect(err.bottom, lessThanOrEqualTo(420), reason: 'error is visible');
+      expect(err.bottom, lessThanOrEqualTo(260), reason: 'error is visible');
       verifyNever(() => repo.updateMyProfile(any()));
       await pumpPastVelvetSnack(tester);
     });

@@ -55,6 +55,9 @@ import 'master_leave_client_feedback_flow_test.dart'
 import 'master_profile_address_block_flow_test.dart'
     as master_profile_address_block;
 import 'master_own_profile_bio_flow_test.dart' as master_own_profile_bio;
+import 'master_settings_instagram_flow_test.dart' as master_settings_instagram;
+import 'settings_contacts_in_security_flow_test.dart'
+    as settings_contacts_in_security;
 import 'master_own_profile_reviews_tab_flow_test.dart'
     as master_own_profile_reviews_tab;
 import 'passport_flow_test.dart' as passport;
@@ -586,4 +589,11 @@ void main() {
     social_delete_account_disconnect.main,
   );
   group('social_reset_notice_unlink_flow', social_reset_notice_unlink.main);
+  // Phase 679 — account contacts in «Вхід і безпека» (every role) and the
+  // master Instagram edit in Settings «Особисті дані».
+  group(
+    'settings_contacts_in_security_flow',
+    settings_contacts_in_security.main,
+  );
+  group('master_settings_instagram_flow', master_settings_instagram.main);
 }

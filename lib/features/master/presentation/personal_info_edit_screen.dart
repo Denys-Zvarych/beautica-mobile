@@ -6,10 +6,9 @@
 // CRITICAL correctness constraint — do NOT clear sibling fields:
 //   [MasterRepository.updateMyProfile] always sends firstName/lastName/bio/
 //   instagram, and an empty string CLEARS the field server-side. This page only
-//   edits name + bio, so on save it builds the FULL [MasterUpdate] from the
-//   current cached [masterProfileProvider] master, overlaying ONLY firstName/
-//   lastName/bio and preserving the cached phone + instagram. Otherwise Save
-//   would wipe Instagram.
+//   edits name + title + bio (+ Instagram with `showInstagram`, M679), so a
+//   save carries the cached phone and sends Instagram only when it changed (see
+//   the comment beside the PATCH in [_save]).
 //
 // Save flow: validate → updateMyProfile(merged) → invalidate
 // masterProfileProvider → saved VelvetSnack → pop.
@@ -53,7 +52,7 @@
 //
 // Phase 664 — the setup-hub task «Про себе» REUSES this screen through three
 // additive params ([intro], [section], [fromSetup]); the defaults render and
-// behave exactly as before. `about`: only the title + bio fields. (Phase 666
+// behave exactly as before. `about`: the title, Instagram and bio fields. (Phase 666
 // removed the `photo` section: «Фото» is now its own page, `PhotosTaskScreen`.)
 // A save with `fromSetup` pops `true` back to the hub (663 D4); a save with
 // nothing changed pops `true` without a PATCH (the avatar commits on pick,
@@ -102,7 +101,7 @@ enum PersonalInfoSection {
   /// Today's full form: avatar, both names, title and bio.
   all,
 
-  /// Setup-hub «Про себе»: professional title + bio only.
+  /// Setup-hub «Про себе»: professional title, Instagram, bio.
   about,
 }
 
@@ -119,7 +118,15 @@ class PersonalInfoEditScreen extends ConsumerStatefulWidget {
     this.intro,
     this.section = PersonalInfoSection.all,
     this.fromSetup = false,
+    this.showInstagram = false,
   });
+
+  /// M679 (R-b) — section [PersonalInfoSection.all] also shows the master's
+  /// Instagram field, directly under the professional title. Off by default so
+  /// every existing caller renders as before; on for the INDEPENDENT_MASTER /
+  /// SALON_OWNER master-profile «Особисті дані» routes, off for SALON_MASTER.
+  /// The setup-hub [PersonalInfoSection.about] always shows it (unaffected).
+  final bool showInstagram;
 
   /// Phase 664 — headline + lead under the top bar (setup-hub tasks). `null`
   /// renders nothing.
@@ -189,8 +196,8 @@ class _PersonalInfoEditScreenState extends ConsumerState<PersonalInfoEditScreen>
   late final CurvedAnimation _anim1; // firstName
   late final CurvedAnimation _anim2; // lastName
   late final CurvedAnimation _anim3; // professionalTitle
-  late final CurvedAnimation _anim4; // bio
-  late final CurvedAnimation _anim5; // instagram (about section)
+  late final CurvedAnimation _anim4; // instagram (when shown) / bio
+  late final CurvedAnimation _anim5; // bio (when instagram is shown)
   late final CurvedAnimation _animFooter; // pinned Save
 
   static final Tween<Offset> _slideTween = Tween<Offset>(
@@ -308,13 +315,19 @@ class _PersonalInfoEditScreenState extends ConsumerState<PersonalInfoEditScreen>
           _professionalTitle.text.trim() != _origProfessionalTitle ||
           _bio.text.trim() != _origBio);
 
-  /// Save-enable / no-op-skip flag: the identity fields, plus Instagram on the
-  /// setup-hub «Про себе» page (the only section that edits it).
-  bool get _isDirty =>
-      _identityDirty ||
-      (_initialized &&
-          widget.section == PersonalInfoSection.about &&
-          normalizeMasterInstagram(_instagram.text) != _origInstagram);
+  /// Whether the Instagram field renders: always on the setup-hub «Про себе»
+  /// page, on «Особисті дані» (`all`) only for [PersonalInfoEditScreen.showInstagram].
+  bool get _instagramShown =>
+      widget.section == PersonalInfoSection.about || widget.showInstagram;
+
+  bool get _instagramDirty =>
+      _initialized &&
+      _instagramShown &&
+      normalizeMasterInstagram(_instagram.text) != _origInstagram;
+
+  /// Save-enable / no-op-skip flag: the identity fields, plus Instagram when
+  /// the field is shown.
+  bool get _isDirty => _identityDirty || _instagramDirty;
 
   Widget _reveal(CurvedAnimation anim, Widget child) {
     final Animation<Offset> slide = _slideTween.animate(anim);
@@ -401,7 +414,7 @@ class _PersonalInfoEditScreenState extends ConsumerState<PersonalInfoEditScreen>
         _professionalTitle.text,
       );
       _errBio = _validateBio(_bio.text);
-      _errInstagram = widget.section == PersonalInfoSection.about
+      _errInstagram = _instagramShown
           ? _validateInstagram(_instagram.text)
           : null;
     });
@@ -445,9 +458,17 @@ class _PersonalInfoEditScreenState extends ConsumerState<PersonalInfoEditScreen>
     final bool identityChanged = _identityDirty;
 
     try {
-      // CRITICAL: merge name + professionalTitle + bio onto the cached phone +
-      // instagram so the PATCH never clears the sibling contact fields this page
-      // does not edit.
+      // CRITICAL — do NOT clear sibling fields. An empty string CLEARS a field
+      // server-side; a `null` one is OMITTED from the PATCH (the backend leaves
+      // an absent key untouched). So:
+      //   * the cached phone is carried over (this page never edits it);
+      //   * Instagram (M679 R-b, rule carried over from the retired
+      //     `contacts_edit_screen.dart`): in `all` it is sent ONLY when that
+      //     field changed (the cleared value only when the user emptied it) —
+      //     a name/bio edit never sends or clears it, an Instagram-only edit
+      //     sends only it; with the field hidden (SALON_MASTER, admins) no key
+      //     is sent at all. The setup-hub `about` save is unchanged: it always
+      //     sends the field's value.
       await ref
           .read(masterRepositoryProvider)
           .updateMyProfile(
@@ -457,11 +478,11 @@ class _PersonalInfoEditScreenState extends ConsumerState<PersonalInfoEditScreen>
               professionalTitle: _professionalTitle.text.trim(),
               bio: _bio.text.trim(),
               contactPhone: cached.phoneNumber ?? '',
-              // `about` edits the field (empty clears, as on Contacts); `all`
-              // preserves the cached value.
               instagram: widget.section == PersonalInfoSection.about
                   ? normalizeMasterInstagram(_instagram.text)
-                  : cached.instagram ?? '',
+                  : (_instagramDirty
+                        ? normalizeMasterInstagram(_instagram.text)
+                        : null),
               masterType: cached.type,
             ),
           );
@@ -481,11 +502,12 @@ class _PersonalInfoEditScreenState extends ConsumerState<PersonalInfoEditScreen>
       // A key for a field this section does not render (e.g. `firstName` on
       // «Про себе») has no inline error to show — fall back to the snack.
       final Set<String> rendered = switch (widget.section) {
-        PersonalInfoSection.all => const <String>{
+        PersonalInfoSection.all => <String>{
           'firstName',
           'lastName',
           'professionalTitle',
           'bio',
+          if (widget.showInstagram) 'instagram',
         },
         PersonalInfoSection.about => const <String>{
           'professionalTitle',
@@ -675,14 +697,18 @@ class _PersonalInfoEditScreenState extends ConsumerState<PersonalInfoEditScreen>
               const SizedBox(height: VelvetSpacing.lg),
               _reveal(_anim3, _titleField(l10n)),
               const SizedBox(height: VelvetSpacing.lg),
-              _reveal(_anim4, _bioField(l10n)),
+              if (widget.showInstagram) ...<Widget>[
+                _reveal(_anim4, _instagramField()),
+                const SizedBox(height: VelvetSpacing.lg),
+              ],
+              _reveal(widget.showInstagram ? _anim5 : _anim4, _bioField(l10n)),
             ],
             PersonalInfoSection.about => <Widget>[
               _reveal(_anim3, _titleField(l10n, optional: true)),
               const SizedBox(height: VelvetSpacing.lg),
-              _reveal(_anim4, _bioField(l10n, optional: true)),
+              _reveal(_anim4, _instagramField()),
               const SizedBox(height: VelvetSpacing.lg),
-              _reveal(_anim5, _instagramField()),
+              _reveal(_anim5, _bioField(l10n, optional: true)),
             ],
           },
         ),

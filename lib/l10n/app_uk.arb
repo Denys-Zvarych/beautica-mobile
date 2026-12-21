@@ -3045,14 +3045,6 @@
   "@settingsHubPersonal": {
     "description": "Settings hub row label that opens the personal-info edit page."
   },
-  "settingsHubContacts": "Контакти",
-  "@settingsHubContacts": {
-    "description": "Settings hub row label that opens the contacts edit page."
-  },
-  "settingsHubContactsSoon": "незабаром",
-  "@settingsHubContactsSoon": {
-    "description": "Trailing value on the disabled «Контакти» row in the SALON_MASTER own-profile settings hub — no contacts-edit destination exists yet for this role. Lowercase on purpose: a status note beside the label, not a second label. Mirrors adminSettingsConvertToMasterSoon's convention."
-  },
   "settingsHubLocation": "Локація",
   "@settingsHubLocation": {
     "description": "Settings hub row label that opens the location edit page."
@@ -3068,10 +3060,6 @@
   "contactsTitle": "Контакти",
   "@contactsTitle": {
     "description": "Top-bar title of the contacts edit page."
-  },
-  "contactsSubheading": "Як з вами зв’язатися",
-  "@contactsSubheading": {
-    "description": "Subheading on the contacts edit page."
   },
   "locationTitle": "Локація",
   "@locationTitle": {
@@ -7916,6 +7904,12 @@
   "@profileNotificationEmailTitle": {"description": "M517 (AUTH-D17 a) — settings row + email entry title."},
   "emailPromptAdd": "Додати",
   "@emailPromptAdd": {"description": "M517 (AUTH-D17) — row value / card action when no email is confirmed."},
+  "settingsContactsEmailLabel": "Email",
+  "@settingsContactsEmailLabel": {"description": "M679 (R-e) — the contact-email row label in «Вхід і безпека» → «Контакти». The screen it opens keeps profileNotificationEmailTitle."},
+  "settingsContactsCaption": "Сюди надходять сповіщення та коди відновлення пароля.",
+  "@settingsContactsCaption": {"description": "M679 (D3) — caption under the phone + email rows in «Вхід і безпека» → «Контакти»."},
+  "settingsContactsPhoneChangeAction": "Змінити номер",
+  "@settingsContactsPhoneChangeAction": {"description": "M679 — button in the phone-change sheet that sends the SMS code to the typed number."},
   "emailPromptNotNow": "Не зараз",
   "@emailPromptNotNow": {"description": "M517 (AUTH-D17) — card dismiss action."},
   "bookingSuccessEmailPromptTitle": "Підключіть електронну адресу, щоб отримувати сповіщення та нагадування на email",

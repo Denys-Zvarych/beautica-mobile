@@ -629,6 +629,15 @@ void main() {
   });
 
   group('NotificationEmailScreen + email code step (AUTH-50)', () {
+    testWidgets('M679 R-e: the screen keeps its «Email для сповіщень» title '
+        '(only the row label became «Email»)', (tester) async {
+      final _Harness h = _Harness(_verified);
+      addTearDown(h.container.dispose);
+      await _pump(tester, h, initialLocation: RouteNames.notificationEmail);
+
+      expect(find.text(l10n.profileNotificationEmailTitle), findsOneWidget);
+    });
+
     testWidgets('a malformed email is refused inline with no request', (
       tester,
     ) async {

@@ -289,6 +289,38 @@ void main() {
       );
     });
 
+    // M679 — «Вхід і безпека» (hosts «Контакти» + «Способи входу») is reachable
+    // by ALL five roles: it is not under the /master, /staff, /salon or
+    // /client role-gated prefixes.
+    for (final UserRole role in UserRole.values) {
+      test(
+        '${role.name} at ${RouteNames.settingsSignInMethods} stays (null)',
+        () {
+          final AsyncData<AuthSession> session = AsyncData<AuthSession>(
+            AuthSession.authenticated(
+              user: User(id: 'u-m679', email: 'x@y.ua', role: role),
+              accessToken: 'token',
+            ),
+          );
+          expect(
+            authRedirectForLocation(session, RouteNames.settingsSignInMethods),
+            isNull,
+          );
+        },
+      );
+    }
+
+    test('anonymous user at ${RouteNames.settingsSignInMethods} is sent to '
+        '/login', () {
+      expect(
+        authRedirectForLocation(
+          _unauthenticatedSession,
+          RouteNames.settingsSignInMethods,
+        ),
+        equals(RouteNames.login),
+      );
+    });
+
     // Beautica OTP task Phase B5 — RouteNames.changePassword is a protected
     // route like /settings (default behaviour: no allow-list entry needed).
     // Unlike /reset-password, it is NEVER reachable unauthenticated — the
@@ -1152,6 +1184,9 @@ void main() {
         RouteNames.salonMasterProfile, // /staff/profile
         RouteNames.salonMasterSettings, // /staff/settings
         RouteNames.salonMasterEditPersonal, // /staff/edit/personal
+        // M679 (D1): /staff/edit/contacts is still gated by this /staff/* role
+        // gate; its route-level redirect then sends the SALON_MASTER to
+        // /settings/sign-in-methods (contacts_redirect_test.dart).
         RouteNames.salonMasterEditContacts, // /staff/edit/contacts
         // Phase 309 — /staff/schedule (read-only MasterScheduleScreen reuse).
         // Added to this EXISTING matrix rather than a new group: the row
