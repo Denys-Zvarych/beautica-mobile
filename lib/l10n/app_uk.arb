@@ -9007,5 +9007,223 @@
   "socialInviteAccountInUse": "Цей Google-акаунт уже використовується. Прийміть запрошення з паролем або іншим Google-акаунтом.",
   "@socialInviteAccountInUse": {
     "description": "Shown when an invite-accept Google sign-in returns SIGNED_IN or ACCOUNT_EXISTS (D7)."
+  },
+  "settingsSignInSecurityRow": "Вхід і безпека",
+  "@settingsSignInSecurityRow": {
+    "description": "Account page row (replaces «Змінити пароль») that opens the sign-in methods screen (M677 D1)."
+  },
+  "signInSecurityTitle": "Вхід і безпека",
+  "@signInSecurityTitle": {
+    "description": "Title of the sign-in methods screen."
+  },
+  "signInMethodsHeader": "Способи входу",
+  "@signInMethodsHeader": {
+    "description": "Section header above the Google / Apple / password rows."
+  },
+  "signInMethodsConnected": "Підключено",
+  "@signInMethodsConnected": {
+    "description": "Value of a linked provider row."
+  },
+  "signInMethodsConnect": "Підключити",
+  "@signInMethodsConnect": {
+    "description": "Value of an unlinked provider row."
+  },
+  "signInMethodsPasswordLabel": "Пароль",
+  "@signInMethodsPasswordLabel": {
+    "description": "Label of the password row."
+  },
+  "signInMethodsPasswordSet": "Встановлено",
+  "@signInMethodsPasswordSet": {
+    "description": "Value of the password row when the account has a password."
+  },
+  "signInMethodsPasswordCreate": "Створити",
+  "@signInMethodsPasswordCreate": {
+    "description": "Value of the password row when the account has no password."
+  },
+  "signInMethodsChangePasswordSemantics": "Змінити пароль",
+  "@signInMethodsChangePasswordSemantics": {
+    "description": "Spoken label of the password row (account has a password)."
+  },
+  "signInMethodsCreatePasswordSemantics": "Створити пароль",
+  "@signInMethodsCreatePasswordSemantics": {
+    "description": "Spoken label of the password row (account has no password)."
+  },
+  "signInMethodsLastMethodNote": "Це ваш єдиний спосіб входу. Спершу створіть пароль.",
+  "@signInMethodsLastMethodNote": {
+    "description": "Inline reason shown under the Google row when unlinking would leave the account with no sign-in method (D6, also the 409 LAST_SIGN_IN_METHOD copy)."
+  },
+  "signInMethodsLoadError": "Не вдалося завантажити способи входу",
+  "@signInMethodsLoadError": {
+    "description": "Error row of the sign-in methods section."
+  },
+  "signInMethodsRetry": "Спробувати ще раз",
+  "@signInMethodsRetry": {
+    "description": "Retry action of the sign-in methods error row."
+  },
+  "signInUnlinkTitle": "Відключити {provider}?",
+  "@signInUnlinkTitle": {
+    "description": "Title of the unlink confirmation sheet.",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
+  "signInUnlinkSubtitle": "{provider} · {maskedEmail}",
+  "@signInUnlinkSubtitle": {
+    "description": "Subtitle of the unlink confirmation: provider and its masked email.",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      },
+      "maskedEmail": {
+        "type": "String"
+      }
+    }
+  },
+  "signInUnlinkBody": "Вхід через {provider} буде вимкнено. Підключити його знову можна будь-коли тут, у «Вхід і безпека».",
+  "@signInUnlinkBody": {
+    "description": "Body of the unlink confirmation sheet (D7).",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
+  "signInUnlinkConfirm": "Відключити {provider}",
+  "@signInUnlinkConfirm": {
+    "description": "Confirm button of the unlink confirmation sheet.",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
+  "signInUnlinkedSnack": "{provider} відключено",
+  "@signInUnlinkedSnack": {
+    "description": "Snackbar after a successful unlink (one template for every provider).",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
+  "signInLinkedSnack": "{provider} підключено",
+  "@signInLinkedSnack": {
+    "description": "Snackbar after a successful link.",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
+  "signInErrIdentityInUse": "Цей Google-акаунт уже підключено до іншого акаунта Beautica.",
+  "@signInErrIdentityInUse": {
+    "description": "Error: 409 IDENTITY_IN_USE while linking (D8)."
+  },
+  "reauthTitle": "Підтвердіть, що це ви",
+  "@reauthTitle": {
+    "description": "Title of the step-up sheet."
+  },
+  "reauthSubtitle": "Щоб {purpose}",
+  "@reauthSubtitle": {
+    "description": "Subtitle of the step-up sheet; {purpose} is one of the reauthPurpose* values.",
+    "placeholders": {
+      "purpose": {
+        "type": "String"
+      }
+    }
+  },
+  "reauthPurposeUnlink": "відключити {provider}",
+  "@reauthPurposeUnlink": {
+    "description": "Step-up purpose: unlink.",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
+  "reauthPurposeLink": "підключити {provider}",
+  "@reauthPurposeLink": {
+    "description": "Step-up purpose: link.",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
+  "reauthPurposeChangePhone": "змінити номер телефону",
+  "@reauthPurposeChangePhone": {
+    "description": "Step-up purpose: phone change."
+  },
+  "reauthPurposeChangeEmail": "змінити email для сповіщень",
+  "@reauthPurposeChangeEmail": {
+    "description": "Step-up purpose: notifications email add / change."
+  },
+  "reauthPasswordLabel": "Пароль",
+  "@reauthPasswordLabel": {
+    "description": "Password field label of the step-up sheet."
+  },
+  "reauthPasswordRequired": "Введіть пароль",
+  "@reauthPasswordRequired": {
+    "description": "Step-up sheet: the password field is empty."
+  },
+  "reauthConfirm": "Підтвердити",
+  "@reauthConfirm": {
+    "description": "Submit button of the step-up sheet (password mode)."
+  },
+  "reauthConfirmWithGoogle": "Підтвердити через Google",
+  "@reauthConfirmWithGoogle": {
+    "description": "Submit button of the step-up sheet (Google mode)."
+  },
+  "reauthWrongAccount": "Це інший Google-акаунт. Оберіть Google-акаунт {maskedEmail}",
+  "@reauthWrongAccount": {
+    "description": "Step-up sheet banner after REAUTH_INVALID (D4).",
+    "placeholders": {
+      "maskedEmail": {
+        "type": "String"
+      }
+    }
+  },
+  "reauthWrongAccountNoEmail": "Це інший Google-акаунт. Оберіть Google-акаунт, підключений до Beautica.",
+  "@reauthWrongAccountNoEmail": {
+    "description": "Step-up sheet banner after REAUTH_INVALID when the linked email is unknown."
+  },
+  "resetOtpHeadlineCreate": "Підтвердіть, щоб створити пароль",
+  "@resetOtpHeadlineCreate": {
+    "description": "Headline of the OTP step when the flow creates a first password (M677 D3)."
+  },
+  "resetPasswordHeadlineCreate": "Створіть пароль",
+  "@resetPasswordHeadlineCreate": {
+    "description": "Headline of the new-password step when the account has no password yet."
+  },
+  "resetPasswordSubTextCreate": "Придумайте надійний пароль. Ним можна буде входити в акаунт.",
+  "@resetPasswordSubTextCreate": {
+    "description": "Sub-text of the new-password step when creating a first password."
+  },
+  "errPasswordTooLongBytes": "Пароль занадто довгий (до 72 байтів; кирилиця й емодзі займають більше місця)",
+  "@errPasswordTooLongBytes": {
+    "description": "Validation error: the password exceeds 72 UTF-8 bytes (AUTH-11)."
+  },
+  "notificationTitleSecurityIdentityLinked": "Додано спосіб входу",
+  "@notificationTitleSecurityIdentityLinked": {
+    "description": "Feed title: a provider was linked (AUTH-117). Must equal the backend PushCopy title."
+  },
+  "notificationTitleSecurityIdentityUnlinked": "Спосіб входу відключено",
+  "@notificationTitleSecurityIdentityUnlinked": {
+    "description": "Feed title: a provider was unlinked (AUTH-117). Must equal the backend PushCopy title."
+  },
+  "notificationBodySecurityIdentity": "{maskedContact}. Якщо це не ви — зверніться в підтримку.",
+  "@notificationBodySecurityIdentity": {
+    "description": "Body of the identity link / unlink notice; {maskedContact} is shown verbatim as the backend sent it.",
+    "placeholders": {
+      "maskedContact": {
+        "type": "String"
+      }
+    }
+  },
+  "notificationBodySecurityPasswordResetLinked": "Пароль до вашого акаунта змінено. Якщо це не ви — торкніться, щоб відключити входи.",
+  "@notificationBodySecurityPasswordResetLinked": {
+    "description": "Body of the password-reset notice when a provider is still linked (D11)."
   }
 }

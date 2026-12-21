@@ -169,14 +169,23 @@ AppNotification moderationNotif(
 /// the user's `salonId` while keeping the same user, which is what «switching
 /// the active salon» does to the session — the feed must not notice.
 class FixedRoleAuth extends AuthNotifier {
-  FixedRoleAuth(this.role, {this.salonId});
+  FixedRoleAuth(this.role, {this.salonId, this.hasPassword = true});
 
   final UserRole role;
   final String? salonId;
 
+  /// M677 — `false` = a Google-only account (the sign-in methods goldens).
+  final bool hasPassword;
+
   @override
   Future<AuthSession> build() async => AuthSession.authenticated(
-    user: User(id: 'u1', email: 'u@b.c', role: role, salonId: salonId),
+    user: User(
+      id: 'u1',
+      email: 'u@b.c',
+      role: role,
+      salonId: salonId,
+      hasPassword: hasPassword,
+    ),
     accessToken: 'tkn',
   );
 

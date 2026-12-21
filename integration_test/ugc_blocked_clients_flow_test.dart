@@ -104,7 +104,7 @@ Future<void> _openSettingsAs(
   AppHarness.expectLocation(router, RouteNames.settings);
   // A row that every role's «Акаунт» page carries — proves the page rendered,
   // so an absent blocked-clients row is a real absence.
-  expect(find.byKey(const Key('row-change-password')), findsOneWidget);
+  expect(find.byKey(const Key('row-sign-in-security')), findsOneWidget);
 }
 
 Future<void> _bootDetail(WidgetTester tester, FakeBackend fb) async {

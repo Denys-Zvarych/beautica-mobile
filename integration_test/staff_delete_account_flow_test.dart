@@ -517,7 +517,7 @@ void main() {
         // full, un-degraded row set (M14: a bare absence assertion could
         // otherwise pass just as well from a blank/error/loading screen).
         expect(
-          find.byKey(const Key('row-change-password')),
+          find.byKey(const Key('row-sign-in-security')),
           findsOneWidget,
           reason:
               'the screen must be genuinely rendered, not blank/loading — '

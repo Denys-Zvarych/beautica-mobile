@@ -83,6 +83,7 @@ class ResetPasswordScreen extends ConsumerStatefulWidget {
     super.key,
     required this.resetTicket,
     this.fromChangePassword = false,
+    this.create = false,
   });
 
   /// Single-use reset ticket minted by `POST /auth/verify-password-reset-otp`.
@@ -91,6 +92,10 @@ class ResetPasswordScreen extends ConsumerStatefulWidget {
   /// `true` when this screen was reached from the settings change-password
   /// flow rather than the forgot-password flow.
   final bool fromChangePassword;
+
+  /// M677 (D3) — the flow creates a FIRST password (a social-only account):
+  /// only the headline and sub-text change.
+  final bool create;
 
   @override
   ConsumerState<ResetPasswordScreen> createState() =>
@@ -304,9 +309,19 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
           const VelvetHeader(),
-          Text(l10n.resetPasswordHeadline, style: VelvetText.heading()),
+          Text(
+            widget.create
+                ? l10n.resetPasswordHeadlineCreate
+                : l10n.resetPasswordHeadline,
+            style: VelvetText.heading(),
+          ),
           const SizedBox(height: VelvetSpacing.sm),
-          Text(l10n.resetPasswordSubText, style: VelvetText.body()),
+          Text(
+            widget.create
+                ? l10n.resetPasswordSubTextCreate
+                : l10n.resetPasswordSubText,
+            style: VelvetText.body(),
+          ),
           const SizedBox(height: VelvetSpacing.xl),
           NeumorphicTextField(
             key: const ValueKey<String>('reset_password'),

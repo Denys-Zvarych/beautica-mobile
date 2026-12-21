@@ -72,8 +72,8 @@ GoRouter _router() => GoRouter(
       builder: (_, _) => const SettingsScreen(),
     ),
     GoRoute(
-      path: RouteNames.changePassword,
-      builder: (_, _) => const Scaffold(body: Text('change-password')),
+      path: RouteNames.settingsSignInMethods,
+      builder: (_, _) => const Scaffold(body: Text('sign-in-methods')),
     ),
     GoRoute(
       path: _elsewhere,
@@ -329,18 +329,18 @@ void main() {
   });
 
   testWidgets('N8. a resume while covered is replayed when Account is current '
-      'again (Account → change-password → leave → change → return → pop)', (
+      'again (Account → sign-in methods → leave → change → return → pop)', (
     tester,
   ) async {
     final SemanticsHandle handle = tester.ensureSemantics();
     final _Os os = _Os(NotificationPermissionStatus.denied);
     final GoRouter router = await _pump(tester, os);
 
-    // Account → «Змінити пароль» (the real row, real push).
-    await tester.ensureVisible(find.byKey(const Key('row-change-password')));
-    await tester.tap(find.byKey(const Key('row-change-password')));
+    // Account → «Вхід і безпека» (the real row, real push).
+    await tester.ensureVisible(find.byKey(const Key('row-sign-in-security')));
+    await tester.tap(find.byKey(const Key('row-sign-in-security')));
     await tester.pumpAndSettle();
-    expect(find.text('change-password'), findsOneWidget);
+    expect(find.text('sign-in-methods'), findsOneWidget);
     final int readsWhileCovered = os.reads;
 
     // Leave the app, enable notifications in Android settings, come back.

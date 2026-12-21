@@ -8,9 +8,11 @@ import 'package:beautica_mobile/core/errors/failures.dart';
 import 'package:beautica_mobile/features/auth/data/auth_repository.dart';
 import 'package:beautica_mobile/features/auth/domain/auth_tokens.dart';
 import 'package:beautica_mobile/features/auth/domain/invite_details.dart';
+import 'package:beautica_mobile/features/auth/domain/linked_identity.dart';
 import 'package:beautica_mobile/features/auth/domain/register_result.dart';
 import 'package:beautica_mobile/features/auth/domain/social_provider.dart';
 import 'package:beautica_mobile/features/auth/domain/social_sign_in_result.dart';
+import 'package:beautica_mobile/features/auth/domain/step_up.dart';
 import 'package:beautica_mobile/features/auth/domain/user.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 
@@ -218,7 +220,9 @@ final class FakeAuthRepository implements AuthRepository {
   /// M517 — captured `verifyPhoneCode` calls; [verifyPhoneCodeFailure] is
   /// thrown when set (else the verify succeeds and, when
   /// [userAfterPhoneVerify] is set, [me] returns it from then on).
-  final List<({String phone, String code, String? currentPassword})>
+  final List<
+    ({String phone, String code, String? currentPassword, String? reauthToken})
+  >
   verifyPhoneCodeCalls = [];
   Failure? verifyPhoneCodeFailure;
   User? userAfterPhoneVerify;
@@ -226,7 +230,9 @@ final class FakeAuthRepository implements AuthRepository {
   /// M517 — captured notifications-email calls + their failures.
   final List<String> requestNotificationEmailCodeCalls = [];
   Failure? requestNotificationEmailCodeFailure;
-  final List<({String email, String code, String currentPassword})>
+  final List<
+    ({String email, String code, String? currentPassword, String? reauthToken})
+  >
   verifyNotificationEmailCodeCalls = [];
   Failure? verifyNotificationEmailCodeFailure;
   User? userAfterEmailVerify;
@@ -280,6 +286,29 @@ final class FakeAuthRepository implements AuthRepository {
   /// Phase 676 — captured arguments of [socialRegister] / [socialLinkLogin].
   final List<Map<String, Object?>> socialRegisterCalls = [];
   final List<Map<String, Object?>> socialLinkLoginCalls = [];
+
+  /// Phase 677 — the linked identities [identities] returns (mutated by
+  /// [linkGoogle] / [unlinkIdentity]), or a [Failure] in [identitiesResult].
+  List<LinkedIdentity> identitiesList = <LinkedIdentity>[];
+  Object? identitiesResult;
+  int identitiesCalls = 0;
+
+  /// Called at the start of every [identities] call (order assertions).
+  void Function()? onIdentities;
+
+  /// Phase 677 — result of the next [linkGoogle] / [unlinkIdentity]: a
+  /// [Failure] to throw (null = success).
+  Failure? linkGoogleFailure;
+  Failure? unlinkFailure;
+
+  /// When non-null, [unlinkIdentity] awaits it first (a submit held in flight).
+  Future<void>? unlinkDelay;
+  AuthTokens unlinkTokens = const AuthTokens(
+    accessToken: 'unlink-access',
+    refreshToken: 'unlink-refresh',
+  );
+  final List<({String idToken, StepUp stepUp})> linkGoogleCalls = [];
+  final List<({SocialProvider provider, StepUp stepUp})> unlinkCalls = [];
 
   /// M521 — `registrationTicket` captured per [acceptInvite] call
   /// (index-aligned with [acceptInviteCalls]).
@@ -467,11 +496,13 @@ final class FakeAuthRepository implements AuthRepository {
     required String phone,
     required String code,
     String? currentPassword,
+    String? reauthToken,
   }) async {
     verifyPhoneCodeCalls.add((
       phone: phone,
       code: code,
       currentPassword: currentPassword,
+      reauthToken: reauthToken,
     ));
     final Failure? failure = verifyPhoneCodeFailure;
     if (failure != null) throw failure;
@@ -490,12 +521,14 @@ final class FakeAuthRepository implements AuthRepository {
   Future<void> verifyNotificationEmailCode({
     required String email,
     required String code,
-    required String currentPassword,
+    String? currentPassword,
+    String? reauthToken,
   }) async {
     verifyNotificationEmailCodeCalls.add((
       email: email,
       code: code,
       currentPassword: currentPassword,
+      reauthToken: reauthToken,
     ));
     final Failure? failure = verifyNotificationEmailCodeFailure;
     if (failure != null) throw failure;
@@ -605,5 +638,46 @@ final class FakeAuthRepository implements AuthRepository {
     if (result is Failure) throw result;
     if (result is (User, AuthTokens)) return result;
     return (_defaultUser, _defaultTokens);
+  }
+
+  @override
+  Future<List<LinkedIdentity>> identities() async {
+    identitiesCalls++;
+    onIdentities?.call();
+    final Object? r = identitiesResult;
+    if (r is Failure) throw r;
+    return List<LinkedIdentity>.of(identitiesList);
+  }
+
+  @override
+  Future<LinkedIdentity> linkGoogle({
+    required String idToken,
+    required StepUp stepUp,
+  }) async {
+    linkGoogleCalls.add((idToken: idToken, stepUp: stepUp));
+    final Failure? f = linkGoogleFailure;
+    if (f != null) throw f;
+    const LinkedIdentity linked = LinkedIdentity(
+      provider: SocialProvider.google,
+      maskedEmail: 'o***@gmail.com',
+    );
+    identitiesList = <LinkedIdentity>[...identitiesList, linked];
+    return linked;
+  }
+
+  @override
+  Future<AuthTokens> unlinkIdentity({
+    required SocialProvider provider,
+    required StepUp stepUp,
+  }) async {
+    unlinkCalls.add((provider: provider, stepUp: stepUp));
+    await unlinkDelay;
+    final Failure? f = unlinkFailure;
+    if (f != null) throw f;
+    identitiesList = <LinkedIdentity>[
+      for (final LinkedIdentity i in identitiesList)
+        if (i.provider != provider) i,
+    ];
+    return unlinkTokens;
   }
 }

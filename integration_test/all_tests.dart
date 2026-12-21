@@ -323,6 +323,14 @@ import 'social_google_collision_link_flow_test.dart'
 import 'social_google_invite_flow_test.dart' as social_google_invite;
 import 'social_google_logout_picker_flow_test.dart'
     as social_google_logout_picker;
+import 'sign_in_methods_flow_test.dart' as sign_in_methods;
+import 'social_create_password_flow_test.dart' as social_create_password;
+import 'social_phone_change_reauth_flow_test.dart'
+    as social_phone_change_reauth;
+import 'social_delete_account_disconnect_flow_test.dart'
+    as social_delete_account_disconnect;
+import 'social_reset_notice_unlink_flow_test.dart'
+    as social_reset_notice_unlink;
 
 void main() {
   // Initialise the integration binding ONCE for the whole aggregated run.
@@ -1060,4 +1068,12 @@ void main() {
   group('social_google_collision_link_flow', social_google_collision_link.main);
   group('social_google_invite_flow', social_google_invite.main);
   group('social_google_logout_picker_flow', social_google_logout_picker.main);
+  group('sign_in_methods_flow', sign_in_methods.main);
+  group('social_create_password_flow', social_create_password.main);
+  group('social_phone_change_reauth_flow', social_phone_change_reauth.main);
+  group(
+    'social_delete_account_disconnect_flow',
+    social_delete_account_disconnect.main,
+  );
+  group('social_reset_notice_unlink_flow', social_reset_notice_unlink.main);
 }

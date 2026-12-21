@@ -76,6 +76,7 @@ class ResetOtpVerificationScreen extends ConsumerStatefulWidget {
     required this.onVerify,
     required this.displayEmail,
     required this.fromChangePassword,
+    this.create = false,
   });
 
   /// Requests (or re-sends) the OTP. Called on mount is NOT implied — the
@@ -102,6 +103,9 @@ class ResetOtpVerificationScreen extends ConsumerStatefulWidget {
   /// [ResetPasswordArgs] so `ResetPasswordScreen` knows whether to run its
   /// normal success state or the forced-logout flow.
   final bool fromChangePassword;
+
+  /// M677 (D3) — creating a FIRST password: only the headline changes.
+  final bool create;
 
   @override
   ConsumerState<ResetOtpVerificationScreen> createState() =>
@@ -167,6 +171,7 @@ class _ResetOtpVerificationScreenState
         extra: ResetPasswordArgs(
           resetTicket: ticket,
           fromChangePassword: widget.fromChangePassword,
+          create: widget.create,
         ),
       );
     } catch (e) {
@@ -274,7 +279,7 @@ class _ResetOtpVerificationScreenState
           const AuthIconTile(icon: Icons.mark_email_read_outlined),
           const SizedBox(height: VelvetSpacing.lg),
           Text(
-            l10n.resetOtpHeadline,
+            widget.create ? l10n.resetOtpHeadlineCreate : l10n.resetOtpHeadline,
             style: VelvetText.heading(),
             textAlign: TextAlign.center,
           ),

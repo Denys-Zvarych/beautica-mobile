@@ -59,7 +59,7 @@ bool isValidIdSegment(String id) => _idSegment.hasMatch(id);
 bool isValidBookingIdSegment(String id) => isValidIdSegment(id);
 
 /// The in-app path to replay for an App Link [uri], or `null` when it is not an
-/// allow-listed booking link.
+/// allow-listed link.
 ///
 /// Accepts a path-only route or an `https` URL on [kAppLinkHosts]; the host,
 /// query and fragment are stripped. Only `/bookings/{id}` and
@@ -72,6 +72,19 @@ String? appLinkReplayPath(Uri uri) {
     if (uri.hasPort || uri.userInfo.isNotEmpty) return null;
   }
   final List<String> segments = uri.pathSegments;
+  // M677 (D11, AUTH-118) — «Це не я — відключити»: `/settings/sign-in-methods`
+  // with an optional `?unlink=GOOGLE|APPLE`. Only the provider NAME rides the
+  // link (never a credential); anything else is dropped.
+  if (segments.length == 2 &&
+      '/${segments[0]}/${segments[1]}' == RouteNames.settingsSignInMethods) {
+    final String? raw =
+        uri.queryParameters[RouteNames.signInMethodsUnlinkParam];
+    if (raw == null) return RouteNames.settingsSignInMethods;
+    final String upper = raw.toUpperCase();
+    return upper == 'GOOGLE' || upper == 'APPLE'
+        ? RouteNames.settingsSignInMethodsUnlink(upper)
+        : RouteNames.settingsSignInMethods;
+  }
   final bool isBookings =
       segments.length >= 2 &&
       '/${segments[0]}' == RouteNames.clientBookings &&

@@ -28,5 +28,8 @@ abstract class ResetPasswordArgs with _$ResetPasswordArgs {
   const factory ResetPasswordArgs({
     required String resetTicket,
     @Default(false) bool fromChangePassword,
+
+    /// M677 (D3) — create a FIRST password: only the titles change.
+    @Default(false) bool create,
   }) = _ResetPasswordArgs;
 }

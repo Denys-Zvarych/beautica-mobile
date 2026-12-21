@@ -69,6 +69,14 @@ enum AppNotificationType {
   /// Carries no contact value. Leads nowhere (mark read).
   securityPasswordReset,
 
+  /// M677 (AUTH-117) — a sign-in provider was linked. `maskedContact` carries
+  /// «Google o***@gmail.com» (or «Google ***»), shown verbatim. Tap opens
+  /// «Вхід і безпека».
+  securityIdentityLinked,
+
+  /// M677 (AUTH-117) — a sign-in provider was unlinked (same shape).
+  securityIdentityUnlinked,
+
   /// A wire value this build predates. Rendered as a generic row; never throws.
   unknown,
 }
@@ -94,9 +102,17 @@ extension AppNotificationTypeSecurity on AppNotificationType {
   bool get isSecurityNotice => switch (this) {
     AppNotificationType.securityPhoneChanged ||
     AppNotificationType.securityEmailChanged ||
-    AppNotificationType.securityPasswordReset => true,
+    AppNotificationType.securityPasswordReset ||
+    AppNotificationType.securityIdentityLinked ||
+    AppNotificationType.securityIdentityUnlinked => true,
     _ => false,
   };
+
+  /// M677 — the link / unlink notices lead to «Вхід і безпека» (the others
+  /// lead nowhere).
+  bool get isIdentityNotice =>
+      this == AppNotificationType.securityIdentityLinked ||
+      this == AppNotificationType.securityIdentityUnlinked;
 }
 
 /// Where tapping a notification leads.
@@ -121,6 +137,12 @@ sealed class NotificationTarget with _$NotificationTarget {
   /// Carries no id: the destination is decided by role (and, for an admin,
   /// the session's bound salon).
   const factory NotificationTarget.serviceCatalog() = ServiceCatalogTarget;
+
+  /// M677 (D11, AUTH-117, AUTH-118) — open «Вхід і безпека». [unlinkProvider]
+  /// (`GOOGLE` / `APPLE`, the provider NAME only) additionally opens that
+  /// provider's unlink confirmation («Це не я — відключити»).
+  const factory NotificationTarget.signInMethods({String? unlinkProvider}) =
+      SignInMethodsTarget;
 
   /// Mark-read only.
   const factory NotificationTarget.none() = NoTarget;

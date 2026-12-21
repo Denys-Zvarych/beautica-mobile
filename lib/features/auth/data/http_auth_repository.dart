@@ -21,6 +21,7 @@ import 'dart:developer';
 
 import 'package:beautica_api/beautica_api.dart';
 import 'package:beautica_mobile/core/errors/failures.dart';
+import 'package:beautica_mobile/core/network/api_enum_names.dart';
 import 'package:beautica_mobile/core/network/token_refresh_lock.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
@@ -28,9 +29,11 @@ import 'package:flutter/foundation.dart';
 import '../../../shared/utils/legal_versions.dart';
 import '../domain/auth_tokens.dart';
 import '../domain/invite_details.dart';
+import '../domain/linked_identity.dart';
 import '../domain/register_result.dart';
 import '../domain/social_provider.dart';
 import '../domain/social_sign_in_result.dart';
+import '../domain/step_up.dart';
 import '../domain/user.dart';
 import '../domain/user_role.dart';
 import 'auth_repository.dart';
@@ -47,9 +50,11 @@ final class HttpAuthRepository implements AuthRepository {
     RegistrationPhoneControllerApi? registrationPhoneApi,
     UserContactControllerApi? userContactApi,
     SocialSignInApi? socialSignInApi,
+    SignInMethodsApi? signInMethodsApi,
   }) : _registrationPhoneApi = registrationPhoneApi,
        _userContactApi = userContactApi,
-       _socialSignInApi = socialSignInApi;
+       _socialSignInApi = socialSignInApi,
+       _signInMethodsApi = signInMethodsApi;
 
   final AuthControllerApi _authApi;
   final UserControllerApi _userApi;
@@ -66,6 +71,20 @@ final class HttpAuthRepository implements AuthRepository {
   /// Phase 676 — `POST /auth/social/*`. Optional for the same reason as
   /// [_registrationPhoneApi]; [authRepositoryProvider] always passes it.
   final SocialSignInApi? _socialSignInApi;
+
+  /// Phase 677 — `GET|POST /users/me/identities/**`. Optional for the same
+  /// reason as [_registrationPhoneApi].
+  final SignInMethodsApi? _signInMethodsApi;
+
+  SignInMethodsApi get _methodsApi {
+    final SignInMethodsApi? api = _signInMethodsApi;
+    if (api == null) {
+      throw const UnknownFailure(
+        cause: 'HttpAuthRepository built without signInMethodsApi',
+      );
+    }
+    return api;
+  }
 
   SocialSignInApi get _socialApi {
     final SocialSignInApi? api = _socialSignInApi;
@@ -614,6 +633,7 @@ final class HttpAuthRepository implements AuthRepository {
     required String phone,
     required String code,
     String? currentPassword,
+    String? reauthToken,
   }) => _contactCall(
     'verifyPhoneCode',
     () => _contactApi.verifyPhoneCode(
@@ -621,7 +641,8 @@ final class HttpAuthRepository implements AuthRepository {
         (b) => b
           ..phone = phone
           ..code = code
-          ..currentPassword = currentPassword,
+          ..currentPassword = currentPassword
+          ..reauthToken = _googleReauth(reauthToken)?.toBuilder(),
       ),
     ),
   );
@@ -641,7 +662,8 @@ final class HttpAuthRepository implements AuthRepository {
   Future<void> verifyNotificationEmailCode({
     required String email,
     required String code,
-    required String currentPassword,
+    String? currentPassword,
+    String? reauthToken,
   }) => _contactCall(
     'verifyNotificationEmailCode',
     () => _contactApi.verifyEmailCode(
@@ -649,10 +671,20 @@ final class HttpAuthRepository implements AuthRepository {
         (b) => b
           ..email = email
           ..code = code
-          ..currentPassword = currentPassword,
+          ..currentPassword = currentPassword
+          ..reauthToken = _googleReauth(reauthToken)?.toBuilder(),
       ),
     ),
   );
+
+  /// The wire `reauthToken` for a Google step-up [token]; `null` when none.
+  static ReauthTokenDto? _googleReauth(String? token) => token == null
+      ? null
+      : ReauthTokenDto(
+          (b) => b
+            ..provider = ReauthTokenDtoProviderEnum.GOOGLE
+            ..token = token,
+        );
 
   /// One error funnel for the four contact calls: a [DioException] becomes
   /// its typed [Failure]; the log line names the call, never the body (it
@@ -945,6 +977,110 @@ final class HttpAuthRepository implements AuthRepository {
       }
       throw failure;
     }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Phase 677 — sign-in methods («Вхід і безпека»)
+  // ---------------------------------------------------------------------------
+
+  @override
+  Future<List<LinkedIdentity>> identities() async {
+    try {
+      final res = await _methodsApi.listIdentities();
+      return <LinkedIdentity>[
+        for (final IdentityResponse dto
+            in res.data?.data ?? <IdentityResponse>[])
+          ?_identityOf(dto),
+      ];
+    } on DioException catch (e, st) {
+      _logDio('identities', e, st);
+      throw _mapDioException(e);
+    }
+  }
+
+  @override
+  Future<LinkedIdentity> linkGoogle({
+    required String idToken,
+    required StepUp stepUp,
+  }) async {
+    try {
+      final res = await _methodsApi.linkGoogleIdentity(
+        linkIdentityRequest: LinkIdentityRequest(
+          (b) => b
+            ..idToken = idToken
+            ..currentPassword = stepUp is PasswordStepUp
+                ? stepUp.password
+                : null
+            ..reauthToken = _reauthOf(stepUp)?.toBuilder(),
+        ),
+      );
+      final IdentityResponse? dto = res.data?.data;
+      final LinkedIdentity? identity = dto == null ? null : _identityOf(dto);
+      if (identity == null) {
+        throw const ResponseUnusableFailure(cause: 'linkGoogle: no identity');
+      }
+      return identity;
+    } on DioException catch (e, st) {
+      _logDio('linkGoogle', e, st);
+      throw _mapDioException(e);
+    }
+  }
+
+  @override
+  Future<AuthTokens> unlinkIdentity({
+    required SocialProvider provider,
+    required StepUp stepUp,
+  }) async {
+    try {
+      final res = await _methodsApi.unlinkIdentity(
+        provider: provider.wire,
+        unlinkIdentityRequest: UnlinkIdentityRequest(
+          (b) => b
+            ..currentPassword = stepUp is PasswordStepUp
+                ? stepUp.password
+                : null
+            ..reauthToken = _reauthOf(stepUp)?.toBuilder(),
+        ),
+      );
+      final AuthResponse? dto = res.data?.data;
+      final String? access = dto?.accessToken;
+      final String? refresh = dto?.refreshToken;
+      if (access == null || refresh == null) {
+        throw const ResponseUnusableFailure(
+          cause: 'unlink: response without tokens',
+        );
+      }
+      return AuthTokens(accessToken: access, refreshToken: refresh);
+    } on DioException catch (e, st) {
+      _logDio('unlinkIdentity', e, st);
+      throw _mapDioException(e);
+    }
+  }
+
+  static ReauthTokenDto? _reauthOf(StepUp stepUp) => switch (stepUp) {
+    PasswordStepUp() => null,
+    ReauthStepUp(:final SocialProvider provider, :final String token) =>
+      ReauthTokenDto(
+        (b) => b
+          ..provider = switch (provider) {
+            SocialProvider.google => ReauthTokenDtoProviderEnum.GOOGLE,
+            SocialProvider.apple => ReauthTokenDtoProviderEnum.APPLE,
+          }
+          ..token = token,
+      ),
+  };
+
+  /// `null` for a row whose provider this build does not know (never throws).
+  static LinkedIdentity? _identityOf(IdentityResponse dto) {
+    final SocialProvider? provider = SocialProvider.tryParse(
+      knownEnumName(dto.provider),
+    );
+    if (provider == null) return null;
+    return LinkedIdentity(
+      provider: provider,
+      maskedEmail: dto.email,
+      linkedAt: dto.linkedAt,
+    );
   }
 
   /// Splits `suggestedName` ("Олена Коваль") into first / last on the first

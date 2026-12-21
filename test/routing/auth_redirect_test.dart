@@ -388,6 +388,16 @@ void main() {
       },
     );
 
+    // M677 A2 — the step-up «Забули пароль?» uses the signed-in change-password
+    // flow; /forgot-password itself must stay signed-out only for EVERY role.
+    test('CLIENT at /forgot-password is still redirected away (signed-out '
+        'only; M677 A2 pin)', () {
+      expect(
+        authRedirectForLocation(_clientSession, RouteNames.forgotPassword),
+        isNot(isNull),
+      );
+    });
+
     // mobile-qa gap fix — Beautica OTP task Phase B post-audit addition.
     // RouteNames.resetOtpVerification sits in the SAME `isAtUnauthOnlyRoute`
     // OR-clause as RouteNames.forgotPassword (auth_redirect.dart), but unlike

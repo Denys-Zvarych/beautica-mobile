@@ -736,6 +736,7 @@ final class FakeBackend {
     _wirePublicBook();
     _wireDeviceTokens();
     _wireBlocks();
+    _wireIdentities();
     if (wirePortfolio) {
       _wirePortfolio();
     } else {
@@ -2455,7 +2456,134 @@ final class FakeBackend {
     'emailVerified': ?meEmailVerified,
     'email': ?meConfirmedEmail,
     'phoneNumber': ?lastConfirmedPhone,
+    'hasPassword': ?meHasPassword,
   };
+
+  // ── Phase 677 — «Вхід і безпека» (sign-in methods) ─────────────────────────
+
+  /// `GET /users/me` `hasPassword`. `null` (default) keeps the persona
+  /// fixture's `true`; `false` = a Google-only account. A completed
+  /// `POST /auth/reset-password` flips it to `true` (AUTH-107: the reset is how
+  /// a no-password account creates one).
+  bool? meHasPassword;
+
+  /// The identities `GET /users/me/identities` answers (`provider`, masked
+  /// `email`, `linkedAt`); link / unlink mutate it. Empty by default.
+  final List<Map<String, dynamic>> linkedIdentities = <Map<String, dynamic>>[];
+
+  /// The masked address a freshly linked Google identity shows.
+  static const String kLinkedGoogleMaskedEmail = 'o***@gmail.com';
+
+  int identitiesListCalls = 0;
+
+  /// `POST /users/me/identities/google` bodies, in order (accepted calls only).
+  final List<Map<String, dynamic>> identityLinkBodies =
+      <Map<String, dynamic>>[];
+
+  /// `POST /users/me/identities/{provider}/unlink` — `(provider, body)` of the
+  /// accepted calls, in order.
+  final List<(String, Map<String, dynamic>)> identityUnlinkCalls =
+      <(String, Map<String, dynamic>)>[];
+
+  /// Seeds one linked identity (`GOOGLE` / `APPLE`).
+  void seedIdentity(String provider, {String? maskedEmail}) {
+    linkedIdentities.add(<String, dynamic>{
+      'provider': provider,
+      'email': maskedEmail ?? kLinkedGoogleMaskedEmail,
+      'linkedAt': kFixedNow.toUtc().toIso8601String(),
+    });
+  }
+
+  /// The step-up check the real backend runs on link / unlink (AUTH-108): a
+  /// password account must send the current password, a no-password account a
+  /// `reauthToken`. A mismatch is the REAL 400 envelope (an interceptor,
+  /// because a reply callback cannot choose its status).
+  void _wireIdentities() {
+    dio.interceptors.insert(
+      0,
+      InterceptorsWrapper(
+        onRequest: (RequestOptions options, RequestInterceptorHandler h) {
+          final bool link = options.path.endsWith(
+            '/users/me/identities/google',
+          );
+          final RegExpMatch? unlink = RegExp(
+            r'/users/me/identities/([A-Za-z]+)/unlink$',
+          ).firstMatch(options.path);
+          if (options.method != 'POST' || (!link && unlink == null)) {
+            return h.next(options);
+          }
+          void reject(int status, Map<String, dynamic> body) => h.reject(
+            DioException(
+              requestOptions: options,
+              type: DioExceptionType.badResponse,
+              response: Response<Map<String, dynamic>>(
+                requestOptions: options,
+                statusCode: status,
+                data: body,
+              ),
+            ),
+            true,
+          );
+          final Map<String, dynamic> body = _decodeBody(options.data);
+          final bool hasPassword = meHasPassword != false;
+          if (hasPassword
+              ? body['currentPassword'] != kCurrentPassword
+              : body['reauthToken'] == null) {
+            return reject(400, _currentPasswordInvalid());
+          }
+          if (unlink != null && !hasPassword && linkedIdentities.length == 1) {
+            return reject(409, <String, dynamic>{
+              'success': false,
+              'message': 'FAKE-409',
+              'data': <String, dynamic>{'code': 'LAST_SIGN_IN_METHOD'},
+            });
+          }
+          h.next(options);
+        },
+      ),
+    );
+
+    // GET /api/v1/users/me/identities
+    _adapter.onRoute(
+      '/api/v1/users/me/identities',
+      (server) => server.replyCallback(200, (_) {
+        identitiesListCalls++;
+        return _okList(
+          linkedIdentities
+              .map((Map<String, dynamic> i) => <String, dynamic>{...i})
+              .toList(),
+        );
+      }),
+      request: const Request(method: RequestMethods.get),
+    );
+
+    // POST /api/v1/users/me/identities/google — link.
+    _adapter.onRoute(
+      '/api/v1/users/me/identities/google',
+      (server) => server.replyCallback(200, (req) {
+        identityLinkBodies.add(_decodeBody(req.data));
+        seedIdentity('GOOGLE');
+        return _ok(<String, dynamic>{...linkedIdentities.last});
+      }),
+      request: const Request(method: RequestMethods.post, data: Matchers.any),
+    );
+
+    // POST /api/v1/users/me/identities/{provider}/unlink — answers the NEW token
+    // pair (the other sessions died, this one is re-issued).
+    for (final String provider in <String>['GOOGLE', 'APPLE']) {
+      _adapter.onRoute(
+        '/api/v1/users/me/identities/$provider/unlink',
+        (server) => server.replyCallback(200, (req) {
+          identityUnlinkCalls.add((provider, _decodeBody(req.data)));
+          linkedIdentities.removeWhere(
+            (Map<String, dynamic> i) => i['provider'] == provider,
+          );
+          return _authResponse(userJsonForRole(currentRole));
+        }),
+        request: const Request(method: RequestMethods.post, data: Matchers.any),
+      );
+    }
+  }
 
   /// `POST /api/v1/auth/verify-password-reset-otp` call count + the last
   /// email/code submitted. Always succeeds with [resetTicketToIssue] unless
@@ -10062,6 +10190,8 @@ final class FakeBackend {
         final body = _decodeBody(req.data);
         lastResetPasswordTicket = body['resetTicket'] as String?;
         lastResetPasswordNewPassword = body['newPassword'] as String?;
+        // AUTH-107 — a Google-only account creates its password this way.
+        if (meHasPassword == false) meHasPassword = true;
         return _okVoid;
       }),
       request: const Request(method: RequestMethods.post, data: Matchers.any),
@@ -14824,6 +14954,9 @@ final class FakeBackend {
     // AUTH-D19 — opt-in (default off): the masked new phone / email a
     // SECURITY_*_CHANGED notice carries.
     String? maskedContact,
+    // M677 (AUTH-118) — opt-in: the providers a SECURITY_PASSWORD_RESET notice
+    // still offers to unlink (`GOOGLE` / `APPLE`).
+    List<String> unlinkProviders = const <String>[],
     bool read = false,
     Duration age = const Duration(hours: 1),
   }) {
@@ -14861,6 +14994,14 @@ final class FakeBackend {
         'categoryName': ?categoryName,
         'decisionReason': ?decisionReason,
         'maskedContact': ?maskedContact,
+        if (unlinkProviders.isNotEmpty)
+          'unlinkActions': <Map<String, dynamic>>[
+            for (final String p in unlinkProviders)
+              <String, dynamic>{
+                'provider': p,
+                'path': '/settings/sign-in-methods?unlink=$p',
+              },
+          ],
       },
     });
     _adapter.onRoute(

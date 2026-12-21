@@ -211,7 +211,21 @@ void main() {
         await tester.tap(find.byKey(const Key('row-account')));
         await AppHarness.settle(tester);
         AppHarness.expectLocation(router, RouteNames.settings);
-        expect(find.byKey(const Key('row-change-password')), findsOneWidget);
+        // M677 — «Змінити пароль» moved into «Вхід і безпека».
+        expect(find.byKey(const Key('row-change-password')), findsNothing);
+        await AppHarness.tapVisible(
+          tester,
+          find.byKey(const Key('row-sign-in-security')),
+        );
+        await AppHarness.settle(tester);
+        AppHarness.expectLocation(router, RouteNames.settingsSignInMethods);
+        expect(
+          find.byKey(const Key('signin-methods-password')),
+          findsOneWidget,
+        );
+        await tester.tap(find.byKey(const Key('btn-back-sign-in-security')));
+        await AppHarness.settle(tester);
+        AppHarness.expectLocation(router, RouteNames.settings);
         await tester.tap(find.byKey(const Key('btn-back-account')));
         await AppHarness.settle(tester);
         expect(find.byType(SettingsHubScreen), findsOneWidget);

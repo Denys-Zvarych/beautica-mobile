@@ -575,7 +575,11 @@ final class SocialAuthFailure extends Failure {
       // Retry-later copy shared with the password-reset rate limit.
       SocialAuthErrorCode.rateLimited => l10n.authResetErrRateLimited,
       SocialAuthErrorCode.providerUnavailable => l10n.errServer,
+      // M677 (D6) — the last-method refusal note.
+      SocialAuthErrorCode.lastSignInMethod => l10n.signInMethodsLastMethodNote,
       SocialAuthErrorCode.cancelled ||
+      SocialAuthErrorCode.reauthInvalid ||
+      SocialAuthErrorCode.identityNotFound ||
       SocialAuthErrorCode.tokenInvalid ||
       SocialAuthErrorCode.identityInUse ||
       SocialAuthErrorCode.identityAlreadyLinked ||
@@ -606,6 +610,17 @@ enum SocialAuthErrorCode {
 
   /// 429 on a `/auth/social/*` route.
   rateLimited,
+
+  /// M677 (D4, AUTH-108) — 400 `REAUTH_INVALID`: the step-up Google token is
+  /// invalid, expired or belongs to another Google account (a different `sub`).
+  reauthInvalid,
+
+  /// M677 (D6) — 409 `LAST_SIGN_IN_METHOD`: unlinking would leave the account
+  /// with no way to sign in.
+  lastSignInMethod,
+
+  /// M677 (D8) — 404 `IDENTITY_NOT_FOUND`: the identity is no longer linked.
+  identityNotFound,
 
   /// Client side: the user dismissed the provider's sheet (silent).
   cancelled,

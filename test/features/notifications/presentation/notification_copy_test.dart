@@ -1340,6 +1340,59 @@ void main() {
     // Phone-first hardening (AUTH-D26 a) — the password-reset notice: same
     // glyph, never navigates, fixed body with no contact value, title equal
     // to the backend PushCopy title.
+    // M677 (AUTH-105/106) — sign-in method notices: locked UK titles, the
+    // masked contact in the body, the security glyph, and the reset-notice
+    // body switching to the «відключити входи» hint when it opens the screen.
+    test('securityIdentity*: titles, glyph, body with the masked contact', () {
+      const Map<AppNotificationType, String> t = <AppNotificationType, String>{
+        AppNotificationType.securityIdentityLinked: 'Додано спосіб входу',
+        AppNotificationType.securityIdentityUnlinked: 'Спосіб входу відключено',
+      };
+      for (final MapEntry<AppNotificationType, String> e in t.entries) {
+        expect(NotificationCopy.title(uk, e.key, isClient: true), e.value);
+        expect(NotificationCopy.glyph(e.key), Icons.security_rounded);
+        expect(e.key.isSecurityNotice, isTrue);
+        expect(
+          NotificationCopy.body(
+            uk,
+            row(e.key, 'o***@gmail.com'),
+            isClient: false,
+          ),
+          '\u2068o***@gmail.com\u2069. $support',
+        );
+        expect(
+          NotificationCopy.body(uk, row(e.key, null), isClient: false),
+          support,
+        );
+        expect(
+          NotificationCopy.title(en, e.key, isClient: true),
+          isNot(e.value),
+          reason: 'EN mirrors the key with its own copy',
+        );
+      }
+    });
+
+    test(
+      'securityPasswordReset with an unlink target: body names the hint',
+      () {
+        final AppNotification n = AppNotification(
+          id: '00000000-0000-4000-8000-000000000519',
+          type: AppNotificationType.securityPasswordReset,
+          createdAt: DateTime.utc(2026, 11, 18, 10),
+          read: false,
+          target: const NotificationTarget.signInMethods(
+            unlinkProvider: 'GOOGLE',
+          ),
+          params: const NotificationParams(),
+        );
+        expect(
+          NotificationCopy.body(uk, n, isClient: true),
+          'Пароль до вашого акаунта змінено. Якщо це не ви — торкніться, щоб '
+          'відключити входи.',
+        );
+      },
+    );
+
     test('securityPasswordReset: title, glyph, fixed body; no target, no '
         'footer', () {
       for (final bool isClient in <bool>[true, false]) {

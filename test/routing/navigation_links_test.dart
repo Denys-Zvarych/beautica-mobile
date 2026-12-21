@@ -289,6 +289,9 @@ void main() {
       'resetOtpVerification': RouteNames.resetOtpVerification,
       'resetPassword': RouteNames.resetPassword,
       'changePassword': RouteNames.changePassword,
+      // M677 — «Створити пароль» (the `?create=1` form) + «Вхід і безпека».
+      'changePasswordCreate': RouteNames.changePasswordCreate,
+      'settingsSignInMethods': RouteNames.settingsSignInMethods,
       'acceptInvite': RouteNames.acceptInvite,
       'verification': RouteNames.verification,
       'done': RouteNames.done,
@@ -667,6 +670,12 @@ void main() {
       // `masterEditPersonalFromSetup` (covered in `allRoutes`).
       'setupSectionParam',
       'setupSectionAbout',
+      // M677 — query vocabulary, not paths: the `create` / `unlink` keys, and
+      // `settingsSignInMethodsUnlink(wire)` which only appends `?unlink=` to the
+      // registered `settingsSignInMethods` (in `allRoutes`).
+      'changePasswordCreateParam',
+      'signInMethodsUnlinkParam',
+      'settingsSignInMethodsUnlink',
     };
 
     test('NL-R01: every RouteNames constant resolves to a registered GoRoute '

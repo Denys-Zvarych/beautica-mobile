@@ -162,6 +162,13 @@ abstract class User with _$User {
     /// confirmed. Populated by GET /users/me only; `null` = unknown, which
     /// hides every email prompt (only an explicit `false` shows one).
     bool? emailVerified,
+
+    /// M677 (D2, AUTH-105) — `true` when the account has a password. `false`
+    /// for a social-only account (it can create one). Populated by GET
+    /// /users/me; DEFAULTS to `true` when absent (an older backend, an old
+    /// cached blob, the login response) so «Створити пароль» is never offered
+    /// wrongly.
+    @Default(true) bool hasPassword,
   }) = _User;
 
   /// M517 (AUTH-D12) — the account has no verified phone and must add one

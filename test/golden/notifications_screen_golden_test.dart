@@ -112,6 +112,34 @@ List<AppNotification> _decisions() => <AppNotification>[
   ),
 ];
 
+// M677 (AUTH-117 / AUTH-118) — the sign-in security notices: a provider linked,
+// a provider unlinked (the masked contact is shown VERBATIM) and the password
+// reset that still lists a linked provider (tap → unlink confirmation).
+List<AppNotification> _identity() => <AppNotification>[
+  notif(
+    'i1',
+    type: AppNotificationType.securityIdentityLinked,
+    createdAt: DateTime.utc(2026, 9, 30, 11, 40),
+    target: const NotificationTarget.signInMethods(),
+    params: const NotificationParams(maskedContact: 'Google o***@gmail.com'),
+  ),
+  notif(
+    'i2',
+    type: AppNotificationType.securityIdentityUnlinked,
+    createdAt: DateTime.utc(2026, 9, 30, 9, 5),
+    target: const NotificationTarget.signInMethods(),
+    params: const NotificationParams(maskedContact: 'Google o***@gmail.com'),
+  ),
+  notif(
+    'i3',
+    type: AppNotificationType.securityPasswordReset,
+    read: true,
+    createdAt: DateTime.utc(2026, 9, 29, 15, 20),
+    target: const NotificationTarget.signInMethods(unlinkProvider: 'GOOGLE'),
+    params: NotificationParams.empty,
+  ),
+];
+
 List<Object> _overrides(List<AppNotification> items, int unread) => <Object>[
   authProvider.overrideWith(() => FixedRoleAuth(UserRole.salonOwner)),
   notificationRepositoryProvider.overrideWithValue(
@@ -157,6 +185,18 @@ void main() {
       pumpWidget: goldenPumpWidget(
         width: width,
         overrides: _overrides(_decisions(), 1),
+      ),
+      builder: () => const NotificationsScreen(),
+    );
+
+    goldenTest(
+      'notifications — sign-in security notices ${width.toInt()}dp x$scale',
+      fileName: 'notifications_identity_${widthScaleSuffix(width, scale)}',
+      constraints: BoxConstraints.tight(const Size(width, 640)),
+      textScaleFactor: scale,
+      pumpWidget: goldenPumpWidget(
+        width: width,
+        overrides: _overrides(_identity(), 2),
       ),
       builder: () => const NotificationsScreen(),
     );

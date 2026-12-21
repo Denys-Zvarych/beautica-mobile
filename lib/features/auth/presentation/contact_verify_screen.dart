@@ -45,10 +45,12 @@ import '../../../shared/feedback/show_velvet_snack.dart';
 import '../../../shared/formatters/ua_phone_input_formatter.dart';
 import '../domain/auth_session.dart';
 import '../domain/contact_verify_args.dart';
+import '../domain/step_up.dart';
 import '../state/current_password_lockout_notifier.dart';
 import 'auth_notifier.dart';
 import 'phone_code_resend_cooldown.dart';
 import 'widgets/phone_code_step.dart';
+import 'widgets/reauth_sheet.dart';
 
 /// The shared contact-code step (see the file header).
 class ContactVerifyScreen extends ConsumerStatefulWidget {
@@ -133,6 +135,29 @@ class _ContactVerifyScreenState extends ConsumerState<ContactVerifyScreen> {
     return s is Authenticated ? s.user.id : '';
   }
 
+  /// M677 (D5) — `false` for a social-only account: it confirms a phone /
+  /// email CHANGE with a fresh Google token ([showReauthSheet], obtained AFTER
+  /// the code was entered) instead of the current password. Read once: the
+  /// flag cannot change while this step is open.
+  bool get _hasPassword {
+    final AuthSession? s = ref.read(authProvider).value;
+    return s is! Authenticated || s.user.hasPassword;
+  }
+
+  /// Runs [verify] with a fresh Google token from the step-up sheet (R-MS12:
+  /// `authenticate()` runs at submit). `false` when the user cancelled.
+  Future<bool> _verifyWithGoogle({
+    required String purpose,
+    required Future<void> Function(String token) verify,
+  }) => showReauthSheet(
+    context,
+    hasPassword: false,
+    purpose: purpose,
+    onSubmit: (StepUp stepUp) async {
+      if (stepUp case ReauthStepUp(:final String token)) await verify(token);
+    },
+  );
+
   Future<void> _confirm(String code, String password) async {
     final AuthNotifier auth = ref.read(authProvider.notifier);
     setState(() {
@@ -149,6 +174,34 @@ class _ContactVerifyScreenState extends ConsumerState<ContactVerifyScreen> {
       switch (_kind) {
         case ContactVerifyKind.phoneAdd:
           await auth.verifyPhoneCode(phone: _args.target, code: code);
+        case ContactVerifyKind.phoneChange when !_hasPassword:
+          final String purpose = AppLocalizations.of(
+            context,
+          ).reauthPurposeChangePhone;
+          final bool done = await _verifyWithGoogle(
+            purpose: purpose,
+            verify: (String token) => auth.verifyPhoneCode(
+              phone: _args.target,
+              code: code,
+              reauthToken: token,
+              refreshSession: false,
+            ),
+          );
+          if (!done) return;
+        case ContactVerifyKind.notificationEmail when !_hasPassword:
+          final String purpose = AppLocalizations.of(
+            context,
+          ).reauthPurposeChangeEmail;
+          final bool done = await _verifyWithGoogle(
+            purpose: purpose,
+            verify: (String token) => auth.verifyNotificationEmailCode(
+              email: _args.target,
+              code: code,
+              reauthToken: token,
+              refreshSession: false,
+            ),
+          );
+          if (!done) return;
         case ContactVerifyKind.phoneChange:
           await auth.verifyPhoneCode(
             phone: _args.target,
@@ -239,8 +292,9 @@ class _ContactVerifyScreenState extends ConsumerState<ContactVerifyScreen> {
     final AppLocalizations l10n = AppLocalizations.of(context);
     // Rebuild when the lockout tally changes (a wrong password just counted).
     ref.watch(currentPasswordLockoutProvider);
+    final bool needsPassword = _args.requiresCurrentPassword && _hasPassword;
     final bool locked =
-        _args.requiresCurrentPassword &&
+        needsPassword &&
         ref.read(currentPasswordLockoutProvider.notifier).isLocked(_userId);
     _scheduleUnlockRebuild(
       locked
@@ -263,7 +317,7 @@ class _ContactVerifyScreenState extends ConsumerState<ContactVerifyScreen> {
           ? l10n.resetOtpCardDesc
           : l10n.phoneCodeSmsDescription,
       target: target,
-      requireCurrentPassword: _args.requiresCurrentPassword,
+      requireCurrentPassword: needsPassword,
       passwordError: _passwordError,
       locked: locked,
       codeError: _codeError,

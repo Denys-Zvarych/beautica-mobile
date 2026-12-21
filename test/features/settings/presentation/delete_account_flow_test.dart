@@ -38,6 +38,8 @@
 
 import 'dart:async';
 
+import 'package:beautica_mobile/core/errors/failures.dart';
+import 'package:beautica_mobile/features/auth/data/social_sign_in_service.dart';
 import 'package:beautica_mobile/features/auth/domain/auth_session.dart';
 import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
 import 'package:beautica_mobile/features/settings/presentation/delete_account_flow.dart';
@@ -47,6 +49,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../helpers/fakes/fake_social_sign_in_service.dart';
 import '../../../helpers/fakes/fake_user_repository.dart';
 import '../../../helpers/pump_app.dart';
 
@@ -248,4 +251,46 @@ void main() {
       );
     },
   );
+
+  // M677 (D7, AUTH-112) — the account is gone: the device's Google
+  // authorization is revoked ONCE after the 204, never on a failed delete.
+  Future<FakeSocialSignInService> runDelete(
+    WidgetTester tester, {
+    Failure? deleteError,
+  }) async {
+    final FakeSocialSignInService social = FakeSocialSignInService();
+    final FakeUserRepository fakeRepo = FakeUserRepository()
+      ..deleteMyAccountError = deleteError;
+    final GoRouter router = _router();
+    addTearDown(router.dispose);
+    await tester.pumpRoutedApp(
+      router,
+      overrides: <Object>[
+        authProvider.overrideWith(_TrackingAuthNotifier.new),
+        userRepositoryProvider.overrideWithValue(fakeRepo),
+        socialSignInServiceProvider.overrideWithValue(social),
+      ],
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(_kRunButtonKey));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('btn-delete-account-confirm')));
+    await tester.pumpAndSettle();
+    return social;
+  }
+
+  testWidgets('M677: disconnect is called once after a 204', (tester) async {
+    final FakeSocialSignInService social = await runDelete(tester);
+    expect(social.events.where((String e) => e == 'disconnect'), hasLength(1));
+  });
+
+  testWidgets('M677: disconnect is NOT called when the delete fails', (
+    tester,
+  ) async {
+    final FakeSocialSignInService social = await runDelete(
+      tester,
+      deleteError: const ServerFailure(statusCode: 500),
+    );
+    expect(social.events, isNot(contains('disconnect')));
+  });
 }

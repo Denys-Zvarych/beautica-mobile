@@ -246,38 +246,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     showInfoSnack(context, AppLocalizations.of(context).accountLanguageSoon);
   }
 
-  /// True while the initial change-password OTP request is in flight — guards
-  /// against a double-tap firing two `request-otp` calls before navigation.
-  bool _requestingChangePasswordOtp = false;
-
-  /// Beautica OTP task Phase B5 — sends the FIRST OTP via the authenticated
-  /// `requestChangePasswordOtp()` call, then navigates to the OTP entry
-  /// screen. Mirrors `ForgotPasswordRequestScreen._submit()`, which likewise
-  /// sends the code before navigating — `ResetOtpVerificationScreen` never
-  /// sends the first code itself, only resends on the user's explicit tap.
-  ///
-  /// A failure (e.g. the per-account cooldown 429) shows an error snack and
-  /// does NOT navigate, so the user is never dropped onto an OTP screen for a
-  /// code that was never actually sent.
-  Future<void> _openChangePassword() async {
-    if (_requestingChangePasswordOtp) return;
-    setState(() => _requestingChangePasswordOtp = true);
-
-    final l10n = AppLocalizations.of(context);
-    try {
-      await ref.read(authProvider.notifier).requestChangePasswordOtp();
-      if (!mounted) return;
-      setState(() => _requestingChangePasswordOtp = false);
-      await context.push(RouteNames.changePassword);
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _requestingChangePasswordOtp = false);
-      final message = e is Failure ? e.userMessage(context) : l10n.errUnknown;
-      showErrorSnack(context, message);
-    }
-  }
-
-  /// «Змінити пароль» is a personal-account action. A SALON_ADMIN opening this
+  /// «Вхід і безпека» (M677 D1; it replaced «Змінити пароль») is a
+  /// personal-account entry. A SALON_ADMIN opening this
   /// page from the salon settings hub («Загальне») does not get it; they reach
   /// it from their own-profile settings hub instead (no `extra`, so
   /// [SettingsScreen.fromSalonSettings] is `false`). Every other role — the
@@ -421,25 +391,22 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
           // with the notifications row (shares its interval).
           const SizedBox(height: VelvetSpacing.md),
           _reveal(_anim2, const _CrashReportsToggleRow()),
-          // Beautica OTP task Phase B5 — "Change password" entry point. Opens
-          // the SAME generalized ResetOtpVerificationScreen the forgot-password
-          // flow uses (RouteNames.changePassword), bound to the authenticated
-          // requestChangePasswordOtp() call instead. Hidden for a SALON_ADMIN
-          // on the salon-settings path — see [_showChangePasswordRow].
+          // M677 (D1) — «Вхід і безпека» (replaces the old «Змінити пароль»
+          // row). Opens `SignInSecurityScreen`, whose shared section carries
+          // the password row («Змінити» / «Створити пароль», which runs the
+          // SAME generalized OTP flow as before), Google and Apple. Hidden for
+          // a SALON_ADMIN on the salon-settings path — see
+          // [_showChangePasswordRow].
           if (_showChangePasswordRow) ...<Widget>[
             const SizedBox(height: VelvetSpacing.md),
             _reveal(
               _anim3,
               SettingsRow(
-                key: const Key('row-change-password'),
-                icon: Icons.lock_outline_rounded,
-                label: l10n.changePasswordRowLabel,
-                // mobile-perf MEDIUM: surface the in-flight OTP request visually
-                // (dimmed row + spinner instead of the chevron) so a slow
-                // network doesn't read as an unresponsive tap, and a second tap
-                // is visibly — not silently — ignored.
-                loading: _requestingChangePasswordOtp,
-                onTap: _openChangePassword,
+                key: const Key('row-sign-in-security'),
+                icon: Icons.shield_outlined,
+                label: l10n.settingsSignInSecurityRow,
+                onTap: () =>
+                    context.pushOnce<void>(RouteNames.settingsSignInMethods),
               ),
             ),
           ],

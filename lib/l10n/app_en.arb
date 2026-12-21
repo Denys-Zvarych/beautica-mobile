@@ -8757,5 +8757,223 @@
   "socialInviteAccountInUse": "This Google account is already in use. Accept the invitation with a password or another Google account.",
   "@socialInviteAccountInUse": {
     "description": "Shown when an invite-accept Google sign-in returns SIGNED_IN or ACCOUNT_EXISTS (D7)."
+  },
+  "settingsSignInSecurityRow": "Sign-in & security",
+  "@settingsSignInSecurityRow": {
+    "description": "Account page row (replaces «Змінити пароль») that opens the sign-in methods screen (M677 D1)."
+  },
+  "signInSecurityTitle": "Sign-in & security",
+  "@signInSecurityTitle": {
+    "description": "Title of the sign-in methods screen."
+  },
+  "signInMethodsHeader": "Sign-in methods",
+  "@signInMethodsHeader": {
+    "description": "Section header above the Google / Apple / password rows."
+  },
+  "signInMethodsConnected": "Connected",
+  "@signInMethodsConnected": {
+    "description": "Value of a linked provider row."
+  },
+  "signInMethodsConnect": "Connect",
+  "@signInMethodsConnect": {
+    "description": "Value of an unlinked provider row."
+  },
+  "signInMethodsPasswordLabel": "Password",
+  "@signInMethodsPasswordLabel": {
+    "description": "Label of the password row."
+  },
+  "signInMethodsPasswordSet": "Set",
+  "@signInMethodsPasswordSet": {
+    "description": "Value of the password row when the account has a password."
+  },
+  "signInMethodsPasswordCreate": "Create",
+  "@signInMethodsPasswordCreate": {
+    "description": "Value of the password row when the account has no password."
+  },
+  "signInMethodsChangePasswordSemantics": "Change password",
+  "@signInMethodsChangePasswordSemantics": {
+    "description": "Spoken label of the password row (account has a password)."
+  },
+  "signInMethodsCreatePasswordSemantics": "Create password",
+  "@signInMethodsCreatePasswordSemantics": {
+    "description": "Spoken label of the password row (account has no password)."
+  },
+  "signInMethodsLastMethodNote": "This is your only sign-in method. Create a password first.",
+  "@signInMethodsLastMethodNote": {
+    "description": "Inline reason shown under the Google row when unlinking would leave the account with no sign-in method (D6, also the 409 LAST_SIGN_IN_METHOD copy)."
+  },
+  "signInMethodsLoadError": "Couldn't load sign-in methods",
+  "@signInMethodsLoadError": {
+    "description": "Error row of the sign-in methods section."
+  },
+  "signInMethodsRetry": "Try again",
+  "@signInMethodsRetry": {
+    "description": "Retry action of the sign-in methods error row."
+  },
+  "signInUnlinkTitle": "Disconnect {provider}?",
+  "@signInUnlinkTitle": {
+    "description": "Title of the unlink confirmation sheet.",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
+  "signInUnlinkSubtitle": "{provider} · {maskedEmail}",
+  "@signInUnlinkSubtitle": {
+    "description": "Subtitle of the unlink confirmation: provider and its masked email.",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      },
+      "maskedEmail": {
+        "type": "String"
+      }
+    }
+  },
+  "signInUnlinkBody": "Sign-in with {provider} will be turned off. You can connect it again any time here, in «Sign-in & security».",
+  "@signInUnlinkBody": {
+    "description": "Body of the unlink confirmation sheet (D7).",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
+  "signInUnlinkConfirm": "Disconnect {provider}",
+  "@signInUnlinkConfirm": {
+    "description": "Confirm button of the unlink confirmation sheet.",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
+  "signInUnlinkedSnack": "{provider} disconnected",
+  "@signInUnlinkedSnack": {
+    "description": "Snackbar after a successful unlink (one template for every provider).",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
+  "signInLinkedSnack": "{provider} connected",
+  "@signInLinkedSnack": {
+    "description": "Snackbar after a successful link.",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
+  "signInErrIdentityInUse": "This Google account is already connected to another Beautica account.",
+  "@signInErrIdentityInUse": {
+    "description": "Error: 409 IDENTITY_IN_USE while linking (D8)."
+  },
+  "reauthTitle": "Confirm it's you",
+  "@reauthTitle": {
+    "description": "Title of the step-up sheet."
+  },
+  "reauthSubtitle": "To {purpose}",
+  "@reauthSubtitle": {
+    "description": "Subtitle of the step-up sheet; {purpose} is one of the reauthPurpose* values.",
+    "placeholders": {
+      "purpose": {
+        "type": "String"
+      }
+    }
+  },
+  "reauthPurposeUnlink": "disconnect {provider}",
+  "@reauthPurposeUnlink": {
+    "description": "Step-up purpose: unlink.",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
+  "reauthPurposeLink": "connect {provider}",
+  "@reauthPurposeLink": {
+    "description": "Step-up purpose: link.",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
+  "reauthPurposeChangePhone": "change your phone number",
+  "@reauthPurposeChangePhone": {
+    "description": "Step-up purpose: phone change."
+  },
+  "reauthPurposeChangeEmail": "change your notifications email",
+  "@reauthPurposeChangeEmail": {
+    "description": "Step-up purpose: notifications email add / change."
+  },
+  "reauthPasswordLabel": "Password",
+  "@reauthPasswordLabel": {
+    "description": "Password field label of the step-up sheet."
+  },
+  "reauthPasswordRequired": "Enter your password",
+  "@reauthPasswordRequired": {
+    "description": "Step-up sheet: the password field is empty."
+  },
+  "reauthConfirm": "Confirm",
+  "@reauthConfirm": {
+    "description": "Submit button of the step-up sheet (password mode)."
+  },
+  "reauthConfirmWithGoogle": "Confirm with Google",
+  "@reauthConfirmWithGoogle": {
+    "description": "Submit button of the step-up sheet (Google mode)."
+  },
+  "reauthWrongAccount": "That's a different Google account. Choose the Google account {maskedEmail}",
+  "@reauthWrongAccount": {
+    "description": "Step-up sheet banner after REAUTH_INVALID (D4).",
+    "placeholders": {
+      "maskedEmail": {
+        "type": "String"
+      }
+    }
+  },
+  "reauthWrongAccountNoEmail": "That's a different Google account. Choose the Google account connected to Beautica.",
+  "@reauthWrongAccountNoEmail": {
+    "description": "Step-up sheet banner after REAUTH_INVALID when the linked email is unknown."
+  },
+  "resetOtpHeadlineCreate": "Confirm to create a password",
+  "@resetOtpHeadlineCreate": {
+    "description": "Headline of the OTP step when the flow creates a first password (M677 D3)."
+  },
+  "resetPasswordHeadlineCreate": "Create a password",
+  "@resetPasswordHeadlineCreate": {
+    "description": "Headline of the new-password step when the account has no password yet."
+  },
+  "resetPasswordSubTextCreate": "Choose a strong password. You'll be able to sign in with it.",
+  "@resetPasswordSubTextCreate": {
+    "description": "Sub-text of the new-password step when creating a first password."
+  },
+  "errPasswordTooLongBytes": "Password is too long (up to 72 bytes; Cyrillic letters and emoji take more space)",
+  "@errPasswordTooLongBytes": {
+    "description": "Validation error: the password exceeds 72 UTF-8 bytes (AUTH-11)."
+  },
+  "notificationTitleSecurityIdentityLinked": "Sign-in method added",
+  "@notificationTitleSecurityIdentityLinked": {
+    "description": "Feed title: a provider was linked (AUTH-117). Must equal the backend PushCopy title."
+  },
+  "notificationTitleSecurityIdentityUnlinked": "Sign-in method disconnected",
+  "@notificationTitleSecurityIdentityUnlinked": {
+    "description": "Feed title: a provider was unlinked (AUTH-117). Must equal the backend PushCopy title."
+  },
+  "notificationBodySecurityIdentity": "{maskedContact}. If this wasn't you, contact support.",
+  "@notificationBodySecurityIdentity": {
+    "description": "Body of the identity link / unlink notice; {maskedContact} is shown verbatim as the backend sent it.",
+    "placeholders": {
+      "maskedContact": {
+        "type": "String"
+      }
+    }
+  },
+  "notificationBodySecurityPasswordResetLinked": "Your account password was changed. If this wasn't you, tap to disconnect sign-in methods.",
+  "@notificationBodySecurityPasswordResetLinked": {
+    "description": "Body of the password-reset notice when a provider is still linked (D11)."
   }
 }

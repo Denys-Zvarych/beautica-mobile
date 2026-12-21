@@ -28,7 +28,6 @@
 import 'dart:async';
 
 import 'package:beautica_mobile/core/diagnostics/crash_reporting_enabled_provider.dart';
-import 'package:beautica_mobile/core/errors/failures.dart';
 import 'package:beautica_mobile/core/storage/storage_keys.dart';
 import 'package:beautica_mobile/core/icons/app_icon.dart';
 import 'package:beautica_mobile/core/icons/beautica_asset_icons.dart';
@@ -44,7 +43,6 @@ import 'package:beautica_mobile/features/master/presentation/widgets/settings_ro
 import 'package:beautica_mobile/features/settings/presentation/settings_screen.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
-import 'package:beautica_mobile/shared/feedback/velvet_snack.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -57,7 +55,6 @@ import '../../../helpers/fakes/fake_auth_repository.dart';
 import '../../../helpers/fakes/fake_diagnostics_store.dart';
 import '../../../helpers/fakes/fake_secure_storage.dart';
 import '../../../helpers/pump_app.dart';
-import '../../../helpers/velvet_snack_matchers.dart';
 import 'package:beautica_mobile/core/errors/failure_retry_policy.dart';
 
 GoRouter _makeRouter() => GoRouter(
@@ -72,11 +69,11 @@ GoRouter _makeRouter() => GoRouter(
       path: RouteNames.login,
       builder: (_, _) => const Scaffold(body: Text('login')),
     ),
-    // Beautica OTP task Phase B5 — "Change password" row destination.
+    // M677 — «Вхід і безпека» row destination.
     GoRoute(
-      path: RouteNames.changePassword,
+      path: RouteNames.settingsSignInMethods,
       builder: (_, _) =>
-          const Scaffold(body: Center(child: Text('change-password'))),
+          const Scaffold(body: Center(child: Text('sign-in-methods'))),
     ),
   ],
 );
@@ -244,127 +241,32 @@ void main() {
       },
     );
 
-    // Beautica OTP task Phase B5 -----------------------------------------------
-    testWidgets(
-      'A9. "Change password" row sends the initial OTP then navigates to '
-      'RouteNames.changePassword',
-      (tester) async {
-        final router = _makeRouter();
-        addTearDown(router.dispose);
-        final repo = FakeAuthRepository();
-
-        await tester.pumpWidget(
-          _buildApp(router: router, repo: repo, storage: FakeSecureStorage()),
-        );
-        await tester.pumpAndSettle();
-
-        expect(find.byKey(const Key('row-change-password')), findsOneWidget);
-
-        await tester.ensureVisible(
-          find.byKey(const Key('row-change-password')),
-        );
-        await tester.tap(find.byKey(const Key('row-change-password')));
-        await tester.pumpAndSettle();
-
-        // The OTP was sent BEFORE navigating — never navigate the user onto an
-        // OTP entry screen for a code that was never actually dispatched.
-        expect(repo.requestChangePasswordOtpCallCount, 1);
-        expect(find.text('change-password'), findsOneWidget);
-      },
-    );
-
-    testWidgets('A10. "Change password" row shows an inline error and does NOT '
-        'navigate when requestChangePasswordOtp fails (e.g. 429 cooldown)', (
+    // M677 (D1) — «Вхід і безпека» replaced the old «Змінити пароль» row; the
+    // OTP-request behaviour moved to the section's password row (see
+    // sign_in_methods_section_test.dart).
+    testWidgets('A9. «Вхід і безпека» row opens the sign-in methods screen', (
       tester,
     ) async {
       final router = _makeRouter();
       addTearDown(router.dispose);
-      final repo = FakeAuthRepository()
-        ..requestChangePasswordOtpResult = const ResendThrottledFailure(
-          retryAfterSeconds: 42,
-        );
+      final repo = FakeAuthRepository();
 
       await tester.pumpWidget(
         _buildApp(router: router, repo: repo, storage: FakeSecureStorage()),
       );
       await tester.pumpAndSettle();
-      final l10n = AppLocalizations.of(
-        tester.element(find.byKey(const Key('row-change-password'))),
-      );
 
-      await tester.ensureVisible(find.byKey(const Key('row-change-password')));
-      await tester.tap(find.byKey(const Key('row-change-password')));
+      expect(find.byKey(const Key('row-sign-in-security')), findsOneWidget);
+      expect(find.byKey(const Key('row-change-password')), findsNothing);
+
+      await tester.ensureVisible(find.byKey(const Key('row-sign-in-security')));
+      await tester.tap(find.byKey(const Key('row-sign-in-security')));
       await tester.pumpAndSettle();
 
-      expect(repo.requestChangePasswordOtpCallCount, 1);
-      // Stayed on /settings — never navigated to a dead OTP screen.
-      expect(find.text('change-password'), findsNothing);
-      expectVelvetSnack(
-        l10n.verificationErrResendThrottled(42),
-        variant: VelvetSnackVariant.error,
-      );
-
-      // Drain the dwell Timer so it does not leak past the test.
-      await pumpPastVelvetSnack(tester);
+      // No OTP is sent from the hub any more.
+      expect(repo.requestChangePasswordOtpCallCount, 0);
+      expect(find.text('sign-in-methods'), findsOneWidget);
     });
-
-    // mobile-perf MEDIUM fix — the change-password row now surfaces the
-    // in-flight OTP request visually (dimmed row + spinner instead of the
-    // chevron) via SettingsRow.loading, instead of giving zero feedback while
-    // `_requestingChangePasswordOtp` silently guards against a double-tap.
-    testWidgets(
-      'settings_change_password_row_shows_loading_during_otp_request',
-      (tester) async {
-        final router = _makeRouter();
-        addTearDown(router.dispose);
-        final completer = Completer<void>();
-        final repo = FakeAuthRepository()
-          ..requestChangePasswordOtpDelay = completer.future;
-
-        await tester.pumpWidget(
-          _buildApp(router: router, repo: repo, storage: FakeSecureStorage()),
-        );
-        await tester.pumpAndSettle();
-        await tester.ensureVisible(
-          find.byKey(const Key('row-change-password')),
-        );
-
-        // No loading indicator before the tap — chevron shown instead.
-        expect(
-          find.byKey(const ValueKey<String>('settings_row_loading')),
-          findsNothing,
-        );
-
-        await tester.tap(find.byKey(const Key('row-change-password')));
-        await tester.pump(); // begin the async requestChangePasswordOtp call
-
-        // Loading spinner visible + the row itself reports loading:true while
-        // the request is in flight.
-        expect(
-          find.byKey(const ValueKey<String>('settings_row_loading')),
-          findsOneWidget,
-        );
-        final SettingsRow row = tester.widget(
-          find.byKey(const Key('row-change-password')),
-        );
-        expect(row.loading, isTrue);
-
-        // A second tap while loading is visibly absorbed — no second call.
-        await tester.tap(find.byKey(const Key('row-change-password')));
-        await tester.pump();
-        expect(repo.requestChangePasswordOtpCallCount, 1);
-
-        // Resolve the pending request and let the screen navigate onward.
-        completer.complete();
-        await tester.pumpAndSettle();
-
-        expect(
-          find.byKey(const ValueKey<String>('settings_row_loading')),
-          findsNothing,
-        );
-        expect(find.text('change-password'), findsOneWidget);
-      },
-    );
   });
 
   // ANB — notification-bell icon swap guard --------------------------------
@@ -523,9 +425,9 @@ void main() {
           findsOneWidget,
         );
       }
-      // Order: change-password → privacy → terms.
+      // Order: sign-in security → privacy → terms.
       final double pw = tester
-          .getTopLeft(find.byKey(const Key('row-change-password')))
+          .getTopLeft(find.byKey(const Key('row-sign-in-security')))
           .dy;
       final double privacy = tester
           .getTopLeft(find.byKey(const Key('row-privacy-policy')))
@@ -590,7 +492,7 @@ void main() {
   // and stays on their personal settings path (own-profile hub → this page
   // with no extra). The owner keeps it on the salon path.
   group('SettingsScreen — «Змінити пароль» per role and entry path', () {
-    final Finder row = find.byKey(const Key('row-change-password'));
+    final Finder row = find.byKey(const Key('row-sign-in-security'));
 
     Future<void> pumpAs(
       WidgetTester tester,
