@@ -13,13 +13,18 @@ class _$NotificationEmailVerifyRequest extends NotificationEmailVerifyRequest {
   final String code;
   @override
   final String? currentPassword;
+  @override
+  final ReauthTokenDto? reauthToken;
 
   factory _$NotificationEmailVerifyRequest(
           [void Function(NotificationEmailVerifyRequestBuilder)? updates]) =>
       (NotificationEmailVerifyRequestBuilder()..update(updates))._build();
 
   _$NotificationEmailVerifyRequest._(
-      {required this.email, required this.code, this.currentPassword})
+      {required this.email,
+      required this.code,
+      this.currentPassword,
+      this.reauthToken})
       : super._();
   @override
   NotificationEmailVerifyRequest rebuild(
@@ -36,7 +41,8 @@ class _$NotificationEmailVerifyRequest extends NotificationEmailVerifyRequest {
     return other is NotificationEmailVerifyRequest &&
         email == other.email &&
         code == other.code &&
-        currentPassword == other.currentPassword;
+        currentPassword == other.currentPassword &&
+        reauthToken == other.reauthToken;
   }
 
   @override
@@ -45,6 +51,7 @@ class _$NotificationEmailVerifyRequest extends NotificationEmailVerifyRequest {
     _$hash = $jc(_$hash, email.hashCode);
     _$hash = $jc(_$hash, code.hashCode);
     _$hash = $jc(_$hash, currentPassword.hashCode);
+    _$hash = $jc(_$hash, reauthToken.hashCode);
     _$hash = $jf(_$hash);
     return _$hash;
   }
@@ -54,7 +61,8 @@ class _$NotificationEmailVerifyRequest extends NotificationEmailVerifyRequest {
     return (newBuiltValueToStringHelper(r'NotificationEmailVerifyRequest')
           ..add('email', email)
           ..add('code', code)
-          ..add('currentPassword', currentPassword))
+          ..add('currentPassword', currentPassword)
+          ..add('reauthToken', reauthToken))
         .toString();
   }
 }
@@ -78,6 +86,12 @@ class NotificationEmailVerifyRequestBuilder
   set currentPassword(String? currentPassword) =>
       _$this._currentPassword = currentPassword;
 
+  ReauthTokenDtoBuilder? _reauthToken;
+  ReauthTokenDtoBuilder get reauthToken =>
+      _$this._reauthToken ??= ReauthTokenDtoBuilder();
+  set reauthToken(ReauthTokenDtoBuilder? reauthToken) =>
+      _$this._reauthToken = reauthToken;
+
   NotificationEmailVerifyRequestBuilder() {
     NotificationEmailVerifyRequest._defaults(this);
   }
@@ -88,6 +102,7 @@ class NotificationEmailVerifyRequestBuilder
       _email = $v.email;
       _code = $v.code;
       _currentPassword = $v.currentPassword;
+      _reauthToken = $v.reauthToken?.toBuilder();
       _$v = null;
     }
     return this;
@@ -107,14 +122,28 @@ class NotificationEmailVerifyRequestBuilder
   NotificationEmailVerifyRequest build() => _build();
 
   _$NotificationEmailVerifyRequest _build() {
-    final _$result = _$v ??
-        _$NotificationEmailVerifyRequest._(
-          email: BuiltValueNullFieldError.checkNotNull(
-              email, r'NotificationEmailVerifyRequest', 'email'),
-          code: BuiltValueNullFieldError.checkNotNull(
-              code, r'NotificationEmailVerifyRequest', 'code'),
-          currentPassword: currentPassword,
-        );
+    _$NotificationEmailVerifyRequest _$result;
+    try {
+      _$result = _$v ??
+          _$NotificationEmailVerifyRequest._(
+            email: BuiltValueNullFieldError.checkNotNull(
+                email, r'NotificationEmailVerifyRequest', 'email'),
+            code: BuiltValueNullFieldError.checkNotNull(
+                code, r'NotificationEmailVerifyRequest', 'code'),
+            currentPassword: currentPassword,
+            reauthToken: _reauthToken?.build(),
+          );
+    } catch (_) {
+      late String _$failedField;
+      try {
+        _$failedField = 'reauthToken';
+        _reauthToken?.build();
+      } catch (e) {
+        throw BuiltValueNestedFieldError(
+            r'NotificationEmailVerifyRequest', _$failedField, e.toString());
+      }
+      rethrow;
+    }
     replace(_$result);
     return _$result;
   }

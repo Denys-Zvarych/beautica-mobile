@@ -46,6 +46,8 @@ import 'package:beautica_api/src/api/search_suggestion_controller_api.dart';
 import 'package:beautica_api/src/api/service_catalog_controller_api.dart';
 import 'package:beautica_api/src/api/service_controller_api.dart';
 import 'package:beautica_api/src/api/settlement_search_controller_api.dart';
+import 'package:beautica_api/src/api/sign_in_methods_api.dart';
+import 'package:beautica_api/src/api/social_sign_in_api.dart';
 import 'package:beautica_api/src/api/staff_bookings_api.dart';
 import 'package:beautica_api/src/api/support_controller_api.dart';
 import 'package:beautica_api/src/api/user_contact_controller_api.dart';
@@ -339,6 +341,18 @@ class BeauticaApi {
   /// by doing that all interceptors will not be executed
   SettlementSearchControllerApi getSettlementSearchControllerApi() {
     return SettlementSearchControllerApi(dio, serializers);
+  }
+
+  /// Get SignInMethodsApi instance, base route and serializer can be overridden by a given but be careful,
+  /// by doing that all interceptors will not be executed
+  SignInMethodsApi getSignInMethodsApi() {
+    return SignInMethodsApi(dio, serializers);
+  }
+
+  /// Get SocialSignInApi instance, base route and serializer can be overridden by a given but be careful,
+  /// by doing that all interceptors will not be executed
+  SocialSignInApi getSocialSignInApi() {
+    return SocialSignInApi(dio, serializers);
   }
 
   /// Get StaffBookingsApi instance, base route and serializer can be overridden by a given but be careful,

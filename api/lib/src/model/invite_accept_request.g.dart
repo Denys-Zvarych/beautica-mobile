@@ -10,7 +10,7 @@ class _$InviteAcceptRequest extends InviteAcceptRequest {
   @override
   final String token;
   @override
-  final String password;
+  final String? password;
   @override
   final String firstName;
   @override
@@ -25,6 +25,8 @@ class _$InviteAcceptRequest extends InviteAcceptRequest {
   final String? privacyPolicyVersion;
   @override
   final String? registrationTicket;
+  @override
+  final String? socialTicket;
 
   factory _$InviteAcceptRequest(
           [void Function(InviteAcceptRequestBuilder)? updates]) =>
@@ -32,14 +34,15 @@ class _$InviteAcceptRequest extends InviteAcceptRequest {
 
   _$InviteAcceptRequest._(
       {required this.token,
-      required this.password,
+      this.password,
       required this.firstName,
       required this.lastName,
       this.phoneNumber,
       this.termsAccepted,
       this.termsVersion,
       this.privacyPolicyVersion,
-      this.registrationTicket})
+      this.registrationTicket,
+      this.socialTicket})
       : super._();
   @override
   InviteAcceptRequest rebuild(
@@ -62,7 +65,8 @@ class _$InviteAcceptRequest extends InviteAcceptRequest {
         termsAccepted == other.termsAccepted &&
         termsVersion == other.termsVersion &&
         privacyPolicyVersion == other.privacyPolicyVersion &&
-        registrationTicket == other.registrationTicket;
+        registrationTicket == other.registrationTicket &&
+        socialTicket == other.socialTicket;
   }
 
   @override
@@ -77,6 +81,7 @@ class _$InviteAcceptRequest extends InviteAcceptRequest {
     _$hash = $jc(_$hash, termsVersion.hashCode);
     _$hash = $jc(_$hash, privacyPolicyVersion.hashCode);
     _$hash = $jc(_$hash, registrationTicket.hashCode);
+    _$hash = $jc(_$hash, socialTicket.hashCode);
     _$hash = $jf(_$hash);
     return _$hash;
   }
@@ -92,7 +97,8 @@ class _$InviteAcceptRequest extends InviteAcceptRequest {
           ..add('termsAccepted', termsAccepted)
           ..add('termsVersion', termsVersion)
           ..add('privacyPolicyVersion', privacyPolicyVersion)
-          ..add('registrationTicket', registrationTicket))
+          ..add('registrationTicket', registrationTicket)
+          ..add('socialTicket', socialTicket))
         .toString();
   }
 }
@@ -140,6 +146,10 @@ class InviteAcceptRequestBuilder
   set registrationTicket(String? registrationTicket) =>
       _$this._registrationTicket = registrationTicket;
 
+  String? _socialTicket;
+  String? get socialTicket => _$this._socialTicket;
+  set socialTicket(String? socialTicket) => _$this._socialTicket = socialTicket;
+
   InviteAcceptRequestBuilder() {
     InviteAcceptRequest._defaults(this);
   }
@@ -156,6 +166,7 @@ class InviteAcceptRequestBuilder
       _termsVersion = $v.termsVersion;
       _privacyPolicyVersion = $v.privacyPolicyVersion;
       _registrationTicket = $v.registrationTicket;
+      _socialTicket = $v.socialTicket;
       _$v = null;
     }
     return this;
@@ -179,8 +190,7 @@ class InviteAcceptRequestBuilder
         _$InviteAcceptRequest._(
           token: BuiltValueNullFieldError.checkNotNull(
               token, r'InviteAcceptRequest', 'token'),
-          password: BuiltValueNullFieldError.checkNotNull(
-              password, r'InviteAcceptRequest', 'password'),
+          password: password,
           firstName: BuiltValueNullFieldError.checkNotNull(
               firstName, r'InviteAcceptRequest', 'firstName'),
           lastName: BuiltValueNullFieldError.checkNotNull(
@@ -190,6 +200,7 @@ class InviteAcceptRequestBuilder
           termsVersion: termsVersion,
           privacyPolicyVersion: privacyPolicyVersion,
           registrationTicket: registrationTicket,
+          socialTicket: socialTicket,
         );
     replace(_$result);
     return _$result;

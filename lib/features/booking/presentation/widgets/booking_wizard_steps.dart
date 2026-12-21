@@ -163,6 +163,7 @@ import 'package:beautica_mobile/shared/formatters/booking_date_labels.dart';
 import 'package:beautica_mobile/shared/formatters/duration_minutes.dart';
 import 'package:beautica_mobile/shared/formatters/service_price_display.dart';
 import 'package:beautica_mobile/shared/formatters/ua_phone_input_formatter.dart';
+import 'package:beautica_mobile/shared/util/e164_ua_phone.dart';
 import 'package:beautica_mobile/shared/widgets/error_state.dart';
 import 'package:beautica_mobile/shared/widgets/success_secondary_button.dart';
 
@@ -178,40 +179,10 @@ import 'booking_summary_cards.dart';
 // Phone normalization
 // ---------------------------------------------------------------------------
 
-/// Normalizes a Ukrainian phone number typed in ANY shape the client accepts
-/// (`+380 XX XXX XX XX`, `380XXXXXXXXX`, `0XXXXXXXXX`, or a bare 9-digit
-/// subscriber number) to the bare E.164 shape `WalkInGuest.phone`'s wire
-/// CHECK (`kWalkInGuestPhonePattern`) requires — `+380XXXXXXXXX`, no
-/// separators. Returns `null` when [raw] does not resolve to exactly 9
-/// Ukrainian subscriber digits.
-///
-/// Deliberately NOT added to `shared/validators/phone_validator.dart`: this
-/// wizard's domain rule (`create_master_booking_request.dart`'s doc) is that
-/// phone normalization happens AT THE SCREEN BOUNDARY, not in a shared
-/// validator or the repository. This mirrors `validatePhone`'s own branch
-/// structure (the exact same accepted/rejected shapes) but returns the
-/// normalized string instead of a validity verdict — a different output
-/// contract that validator was never built to carry, so the two coexist
-/// rather than one wrapping the other.
-String? toE164UaPhone(String raw) {
-  final String stripped = raw.trim().replaceAll(RegExp(r'[\s\-]'), '');
-  final String subscriber;
-  if (stripped.startsWith('+380')) {
-    subscriber = stripped.substring(4);
-  } else if (stripped.startsWith('380')) {
-    subscriber = stripped.substring(3);
-  } else if (stripped.startsWith('0') && stripped.length == 10) {
-    subscriber = stripped.substring(1);
-  } else if (stripped.startsWith('38') && !stripped.startsWith('380')) {
-    // Paste-guard, mirrors validatePhone: "38" without the "0" is rejected
-    // rather than silently becoming "338...".
-    return null;
-  } else {
-    subscriber = stripped;
-  }
-  if (!RegExp(r'^\d{9}$').hasMatch(subscriber)) return null;
-  return '+380$subscriber';
-}
+// `toE164UaPhone` lives in `lib/shared/util/e164_ua_phone.dart` (promoted
+// for the Google sign-up flow, M676); re-exported so existing callers compile.
+export 'package:beautica_mobile/shared/util/e164_ua_phone.dart'
+    show toE164UaPhone;
 
 // ---------------------------------------------------------------------------
 // Step indicator — dots connected by lines. Literal port of the design

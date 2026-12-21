@@ -48,6 +48,7 @@ void main() {
         StorageKeys.diagnosticsEnabled,
         StorageKeys.emailPrompts,
         StorageKeys.passwordLockout,
+        StorageKeys.socialProvidersLkg,
       ]);
     });
 

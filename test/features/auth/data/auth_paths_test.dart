@@ -455,11 +455,11 @@ void main() {
     });
 
     test(
-      '14. kAuthPaths has exactly 14 entries (unauthenticated endpoints only)',
+      '14. kAuthPaths has exactly 19 entries (unauthenticated endpoints only)',
       () {
         expect(
           kAuthPaths.length,
-          equals(14),
+          equals(19),
           reason:
               'A path was added to or removed from kAuthPaths without a '
               'corresponding test update. kAuthPaths must only contain unauthenticated '
@@ -502,13 +502,13 @@ void main() {
     });
 
     test(
-      '15. kPiiPaths has exactly 25 entries (kAuthPaths union + 11 authenticated PII paths)',
+      '15. kPiiPaths has exactly 30 entries (kAuthPaths union + 11 authenticated PII paths)',
       () {
         expect(
           kPiiPaths.length,
-          equals(25),
+          equals(30),
           reason:
-              'kPiiPaths must equal kAuthPaths (12) plus '
+              'kPiiPaths must equal kAuthPaths (19) plus '
               '/api/v1/independent-masters/me, /api/v1/independent-masters/me/profile, '
               '/api/v1/masters/me, /api/v1/masters/me/profile, the two auth-gated '
               'discovery search paths /api/v1/search/masters + /api/v1/search/salons, the '
@@ -563,7 +563,7 @@ void main() {
       // The exact-match /api/v1/salons/mine entry (counted in test 15's 23)
       // is untouched by this prefix addition.
       expect(kPiiPaths, contains('/api/v1/salons/mine'));
-      expect(kPiiPaths.length, equals(25));
+      expect(kPiiPaths.length, equals(30));
     });
 
     test('17. kPiiPathSegments contains /invite (Phase 21.4, staff-invite '
@@ -582,7 +582,7 @@ void main() {
       );
       // kPiiPathSegments is a separate list from kPiiPaths — adding to it
       // must NOT move test 15's exact-count ledger.
-      expect(kPiiPaths.length, equals(25));
+      expect(kPiiPaths.length, equals(30));
     });
 
     test('18. kPiiPathPrefixes contains /api/v1/users/me (Finding S1, '
@@ -625,7 +625,7 @@ void main() {
             'routes). Mirrors the /bookings segment entry.',
       );
       // A segment entry must NOT move test 15's exact-count ledger.
-      expect(kPiiPaths.length, equals(25));
+      expect(kPiiPaths.length, equals(30));
     });
   });
 
@@ -642,8 +642,68 @@ void main() {
           expect(isPiiPath(path), isTrue, reason: path);
         }
         expect(kPiiPathPrefixes, contains('/api/v1/notifications'));
-        expect(kPiiPaths.length, equals(25));
+        expect(kPiiPaths.length, equals(30));
       },
     );
+  });
+  group('social sign-in paths (phase 676 D11)', () {
+    const List<String> publicSocial = <String>[
+      '/api/v1/auth/social/google',
+      '/api/v1/auth/social/apple',
+      '/api/v1/auth/social/apple/nonce',
+      '/api/v1/auth/social/register',
+      '/api/v1/auth/social/link-login',
+    ];
+
+    test('every /auth/social/* route is a public auth path (no bearer, a 401 '
+        'never refreshes)', () {
+      for (final String p in publicSocial) {
+        expect(kAuthPaths, contains(p), reason: p);
+      }
+    });
+
+    test('every /auth/social/* route is a PII path (body never logged)', () {
+      for (final String p in publicSocial) {
+        expect(isPiiPath(p), isTrue, reason: p);
+      }
+      // A future /auth/social/* route is covered by the prefix.
+      expect(kPiiPathPrefixes, contains('/api/v1/auth/social/'));
+      expect(isPiiPath('/api/v1/auth/social/future-thing'), isTrue);
+    });
+
+    test('/users/me/identities/** stays AUTHENTICATED but is PII', () {
+      for (final String p in <String>[
+        '/api/v1/users/me/identities',
+        '/api/v1/users/me/identities/google',
+        '/api/v1/users/me/identities/3f2c-uuid',
+      ]) {
+        expect(kAuthPaths.contains(p), isFalse, reason: p);
+        expect(isPiiPath(p), isTrue, reason: p);
+      }
+      expect(kPiiPathPrefixes, contains('/api/v1/users/me/identities/'));
+    });
+
+    test('the OTP verify paths that now carry socialTicket / reauthToken are '
+        'PII', () {
+      for (final String p in <String>[
+        '/api/v1/auth/register/phone/otp/verify',
+        '/api/v1/users/me/phone/otp/verify',
+        '/api/v1/users/me/email/verify',
+        '/api/v1/auth/invite/accept',
+      ]) {
+        expect(isPiiPath(p), isTrue, reason: p);
+      }
+    });
+
+    test('the social query keys are masked in a logged path', () {
+      final String r = redactLogPath(
+        '/api/v1/x?id_token=ABC&nonce=N1&socialTicket=T1&page=2',
+      );
+
+      expect(r, isNot(contains('ABC')));
+      expect(r, isNot(contains('N1')));
+      expect(r, isNot(contains('T1')));
+      expect(r, contains('page=2'));
+    });
   });
 }

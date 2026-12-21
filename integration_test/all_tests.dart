@@ -315,6 +315,14 @@ import 'wishlist_salon_service_redirect_flow_test.dart'
     as wishlist_salon_service_redirect;
 import 'tap_reentrancy_flow_test.dart' as tap_reentrancy;
 import 'update_gate_test.dart' as update_gate;
+import 'social_google_signup_flow_test.dart' as social_google_signup;
+import 'social_google_returning_user_flow_test.dart'
+    as social_google_returning_user;
+import 'social_google_collision_link_flow_test.dart'
+    as social_google_collision_link;
+import 'social_google_invite_flow_test.dart' as social_google_invite;
+import 'social_google_logout_picker_flow_test.dart'
+    as social_google_logout_picker;
 
 void main() {
   // Initialise the integration binding ONCE for the whole aggregated run.
@@ -1046,4 +1054,10 @@ void main() {
   // build < min → gate only + market:// launch; transport error / 404 →
   // fail-open.
   group('update_gate', update_gate.main);
+  // Phase 676 — Google sign-in / social sign-up (Android).
+  group('social_google_signup_flow', social_google_signup.main);
+  group('social_google_returning_user_flow', social_google_returning_user.main);
+  group('social_google_collision_link_flow', social_google_collision_link.main);
+  group('social_google_invite_flow', social_google_invite.main);
+  group('social_google_logout_picker_flow', social_google_logout_picker.main);
 }

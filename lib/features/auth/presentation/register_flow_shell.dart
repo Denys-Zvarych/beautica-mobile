@@ -23,6 +23,7 @@ import '../../../l10n/app_localizations.dart';
 import '../../../routing/route_names.dart';
 import '../domain/user_role.dart';
 import '../state/register_draft_notifier.dart';
+import 'social_flow_provider.dart';
 import 'user_role_l10n.dart';
 import 'widgets/auth_scaffold.dart';
 
@@ -125,6 +126,10 @@ class _RegisterFlowShellState extends ConsumerState<RegisterFlowShell> {
 /// SMS code -> password -> name (the address step continues dot 4).
 const int kPhoneFirstRegisterSteps = 4;
 
+/// Phase 676 — dots of the Google sign-up wizard: the same wizard minus the
+/// password step (phone -> SMS code -> name; the address step continues dot 3).
+const int kSocialRegisterSteps = 3;
+
 // ---------------------------------------------------------------------------
 // WizardStepChrome — shared header chrome for each wizard step screen.
 // Each step screen embeds this at the top of its AuthScaffold content Column.
@@ -160,6 +165,17 @@ class WizardStepChrome extends ConsumerWidget {
     final role =
         ref.watch(registerDraftProvider.select((d) => d?.role)) ??
         UserRole.client;
+    // Phase 676 — in a Google sign-up the password step does not exist, so the
+    // phone-first dots collapse 4 -> 3 (a password step 3 never renders here;
+    // the name step 4 becomes dot 3). Every other wizard keeps its own count.
+    final bool social = ref.watch(
+      socialFlowProvider.select((SocialFlowState f) => f.isSignup),
+    );
+    final bool collapse = social && totalSteps == kPhoneFirstRegisterSteps;
+    final int shownTotal = collapse ? kSocialRegisterSteps : totalSteps;
+    final int shownStep = collapse && step >= kPhoneFirstRegisterSteps
+        ? kSocialRegisterSteps
+        : step;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -200,7 +216,7 @@ class WizardStepChrome extends ConsumerWidget {
         ),
         const SizedBox(height: VelvetSpacing.md),
         // Step progress dots.
-        _StepProgress(currentStep: step, totalSteps: totalSteps),
+        _StepProgress(currentStep: shownStep, totalSteps: shownTotal),
         const SizedBox(height: VelvetSpacing.lg),
       ],
     );

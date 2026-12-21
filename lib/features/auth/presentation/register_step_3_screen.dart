@@ -53,6 +53,7 @@ import '../../../core/theme/velvet_geometry.dart';
 import '../../../core/theme/velvet_text.dart';
 import '../../../core/widgets/neumorphic.dart';
 import '../../../l10n/app_localizations.dart';
+import '../../../routing/role_home.dart';
 import '../../../routing/route_names.dart';
 import '../../../shared/feedback/show_velvet_snack.dart';
 import '../../../shared/validators/building_validator.dart';
@@ -64,12 +65,16 @@ import '../../location/domain/city_district.dart';
 import '../../location/presentation/widgets/settlement_locality_field.dart';
 import '../../location/state/location_providers.dart';
 import '../domain/register_result.dart';
+import '../domain/social_sign_in_result.dart';
+import '../domain/user.dart';
 import '../domain/user_role.dart';
 import '../state/pending_locality.dart';
 import '../state/pending_locality_store.dart';
 import '../state/register_draft_notifier.dart';
 import '../domain/auth_session.dart';
 import 'auth_notifier.dart';
+import 'social_flow_provider.dart';
+import 'widgets/social_account_exists_dialog.dart';
 import 'register_flow_shell.dart';
 import 'registration_locality_save.dart';
 import 'widgets/auth_scaffold.dart';
@@ -303,7 +308,16 @@ class _RegisterStep3ScreenState extends ConsumerState<RegisterStep3Screen> {
     // after the first successful submit. If the user navigates back from the
     // verification screen and re-taps "Далі", skip the duplicate register()
     // call and go straight to verification (Phase 2.19 fix, bug #1).
-    if (draft.password.isEmpty) {
+    // Phase 676 — a Google sign-up has no password in the draft by design, so
+    // the guard must not read "empty password" as "already registered". There,
+    // "already registered" is a live session (the account was created at the
+    // previous attempt and only the locality save is left to retry).
+    final bool social = ref.read(socialFlowProvider).isSignup;
+    if (social && ref.read(authProvider).value is Authenticated) {
+      await _saveLocalityAndFinish(role: role, skipLocality: skipLocality);
+      return;
+    }
+    if (!social && draft.password.isEmpty) {
       if (!mounted) return;
       // M515 — the phone-first account (no email in the draft) already
       // exists and the session is live: only the locality / salon save is
@@ -337,28 +351,96 @@ class _RegisterStep3ScreenState extends ConsumerState<RegisterStep3Screen> {
         );
       }
 
-      // 1. Register the account.
-      final result = await ref
-          .read(authProvider.notifier)
-          .register(
-            // M515 (AUTH-D11) — the phone-first shape sends the ticket and
-            // no email; the legacy email shape is kept for old drafts.
-            email: draft.registrationTicket == null ? draft.email : null,
-            registrationTicket: draft.registrationTicket,
-            password: draft.password,
-            firstName: draft.firstName,
-            lastName: draft.lastName,
-            role: role,
-            businessName: role == UserRole.salonOwner ? draft.salonName : null,
-            phone: draft.phone,
-            termsAccepted: draft.termsAccepted,
-          );
+      // 1. Register the account. A Google sign-up registers through the social
+      // endpoint (the phone-proof ticket + the Google ticket, no password).
+      final registrationTicket = draft.registrationTicket;
+      final RegisterResult? result;
+      if (social && registrationTicket != null) {
+        final SocialRegisterOutcome? outcome = await ref
+            .read(authProvider.notifier)
+            .socialRegister(
+              registrationTicket: registrationTicket,
+              draftPhone: draft.phone,
+              firstName: draft.firstName,
+              lastName: draft.lastName,
+              role: role,
+              businessName: role == UserRole.salonOwner
+                  ? draft.salonName
+                  : null,
+              termsAccepted: draft.termsAccepted,
+            );
+        switch (outcome) {
+          case SocialRegisterExistingAccount(:final User user):
+            // Ruling S-Q1: the in-place re-run signed in an account that is
+            // not this draft's — save nothing onto it, end the wizard, go to
+            // that account's home. `clear()`, not `abandon()`: the session
+            // stays signed in.
+            if (!mounted) return;
+            ref.read(registerDraftProvider.notifier).reset();
+            ref.read(socialFlowProvider.notifier).clear();
+            context.go(roleHomePath(user.role));
+            return;
+          case SocialRegisterSameAccount(result: final RegisterResult r):
+            result = r;
+          case null:
+            result = null;
+        }
+      } else {
+        result = await ref
+            .read(authProvider.notifier)
+            .register(
+              // M515 (AUTH-D11) — the phone-first shape sends the ticket and
+              // no email; the legacy email shape is kept for old drafts.
+              email: draft.registrationTicket == null ? draft.email : null,
+              registrationTicket: draft.registrationTicket,
+              password: draft.password,
+              firstName: draft.firstName,
+              lastName: draft.lastName,
+              role: role,
+              businessName: role == UserRole.salonOwner
+                  ? draft.salonName
+                  : null,
+              phone: draft.phone,
+              termsAccepted: draft.termsAccepted,
+            );
+      }
 
       if (!mounted) return;
 
       // register() returns null only when an AsyncError was captured.
       if (result == null) {
         final error = ref.read(authProvider).error;
+        // Phase 676 — a dismissed Google sheet (the in-place ticket re-run) is
+        // not an error: stay on the form, show nothing.
+        if (error is SocialAuthFailure && error.isSilent) return;
+        // The Google ticket is gone for good (re-run failed / already used):
+        // the wizard cannot continue as a Google sign-up.
+        // D-dev2b: the re-run found the account (ACCOUNT_EXISTS): the sign-up
+        // was abandoned — account-exists dialog. A ticket rejected right after
+        // a fresh one also abandoned it: back to the role screen + the error.
+        final String? existsEmail = error is SocialAuthFailure
+            ? error.maskedEmail
+            : null;
+        if (error is SocialAuthFailure &&
+            error.code == SocialAuthErrorCode.identityInUse &&
+            existsEmail != null) {
+          await showSocialAccountExistsAndRoute(
+            context,
+            flow: ref.read(socialFlowProvider.notifier),
+            match: SocialExistsMatch.email,
+            target: existsEmail,
+          );
+          return;
+        }
+        if (error is SocialAuthFailure &&
+            (error.code == SocialAuthErrorCode.ticketInvalid ||
+                error.code == SocialAuthErrorCode.identityInUse)) {
+          showErrorSnack(context, error.userMessage(context));
+          if (ref.read(socialFlowProvider).isIdle) {
+            context.go(RouteNames.registerRole);
+          }
+          return;
+        }
         // Phase / backlog — the backend returns 409 + data.code ==
         // EMAIL_ALREADY_REGISTERED for a duplicate email in every profile
         // (prod included). Surface as an inline AuthBanner with a localised message + a
@@ -466,6 +548,8 @@ class _RegisterStep3ScreenState extends ConsumerState<RegisterStep3Screen> {
         ),
       );
       if (!mounted) return;
+      // Phase 676 — the Google sign-up is complete: end the flow.
+      ref.read(socialFlowProvider.notifier).clear();
       context.go(RouteNames.done);
     } on Failure catch (f) {
       if (!mounted) return;

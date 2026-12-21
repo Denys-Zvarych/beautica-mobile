@@ -17,6 +17,7 @@ import '../../../routing/route_names.dart';
 import '../../../shared/validators/password_validator.dart';
 import '../state/register_draft_notifier.dart';
 import 'register_flow_shell.dart';
+import 'social_flow_provider.dart';
 import 'widgets/auth_icon_tile.dart';
 import 'widgets/auth_scaffold.dart';
 import 'widgets/password_checklist.dart';
@@ -56,6 +57,18 @@ class _RegisterPasswordScreenState
       _passwordController.text = draft.password;
       _confirmController.text = draft.confirmPassword;
       _passwordValue = draft.password;
+    }
+    // Phase 676 — a Google sign-up has NO password step (the provider is the
+    // credential). A deep link / restored route landing here moves on: to the
+    // name step once the phone is proven, else back to the phone step.
+    if (ref.read(socialFlowProvider).isSignup) {
+      final bool phoneProven = draft?.registrationTicket != null;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        context.go(
+          phoneProven ? RouteNames.registerStep2 : RouteNames.register,
+        );
+      });
     }
   }
 

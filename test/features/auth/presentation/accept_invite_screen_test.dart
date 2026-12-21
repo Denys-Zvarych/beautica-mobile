@@ -38,6 +38,8 @@ import 'package:beautica_mobile/features/auth/presentation/widgets/phone_code_st
 import 'package:beautica_mobile/core/widgets/neumorphic.dart';
 import 'package:beautica_mobile/features/auth/data/auth_repository_provider.dart';
 import 'package:beautica_mobile/features/auth/domain/invite_details.dart';
+import 'package:beautica_mobile/features/auth/domain/auth_tokens.dart';
+import 'package:beautica_mobile/features/auth/domain/user.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/features/auth/presentation/accept_invite_screen.dart';
 import 'package:beautica_mobile/features/auth/presentation/widgets/auth_scaffold.dart';
@@ -49,6 +51,12 @@ import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:beautica_mobile/features/auth/presentation/social_providers_provider.dart';
+import '../../../helpers/fakes/fake_social_providers.dart';
+import 'package:beautica_mobile/features/auth/data/social_sign_in_service.dart';
+import 'package:beautica_mobile/features/auth/domain/social_provider.dart';
+import 'package:beautica_mobile/features/auth/domain/social_sign_in_result.dart';
+import '../../../helpers/fakes/fake_social_sign_in_service.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:beautica_mobile/features/auth/state/login_notice_notifier.dart';
@@ -128,6 +136,9 @@ Future<FakeAuthRepository> _pumpValid(
   // M521 — walk phone → code first (the form lives on the details step).
   bool advanceToDetails = true,
   void Function(FakeAuthRepository repo)? configure,
+  // Phase 676 — server-enabled social providers + a scripted provider service.
+  Set<SocialProvider> socialEnabled = const <SocialProvider>{},
+  FakeSocialSignInService? socialService,
 }) async {
   final repo = FakeAuthRepository()..acceptInviteResult = acceptResult;
   configure?.call(repo);
@@ -141,6 +152,11 @@ Future<FakeAuthRepository> _pumpValid(
     ProviderScope(
       retry: beauticaProviderRetry,
       overrides: [
+        socialProvidersProvider.overrideWith(
+          FakeSocialProviders.with_(socialEnabled),
+        ),
+        if (socialService != null)
+          socialSignInServiceProvider.overrideWithValue(socialService),
         authRepositoryProvider.overrideWith((_) => repo),
         secureStorageProvider.overrideWithValue(storage),
         acceptInviteProvider(_kToken).overrideWith(
@@ -243,6 +259,7 @@ Future<void> _pumpLoading(WidgetTester tester) async {
     ProviderScope(
       retry: beauticaProviderRetry,
       overrides: [
+        socialProvidersProvider.overrideWith(FakeSocialProviders.new),
         authRepositoryProvider.overrideWith((_) => repo),
         secureStorageProvider.overrideWithValue(storage),
         acceptInviteProvider(
@@ -273,6 +290,7 @@ Future<void> _pumpError(
     ProviderScope(
       retry: beauticaProviderRetry,
       overrides: [
+        socialProvidersProvider.overrideWith(FakeSocialProviders.new),
         authRepositoryProvider.overrideWith((_) => repo),
         secureStorageProvider.overrideWithValue(storage),
         acceptInviteProvider(_kToken).overrideWith(
@@ -1412,6 +1430,7 @@ void main() {
           ProviderScope(
             retry: beauticaProviderRetry,
             overrides: [
+              socialProvidersProvider.overrideWith(FakeSocialProviders.new),
               authRepositoryProvider.overrideWith((_) => repo),
               secureStorageProvider.overrideWithValue(storage),
             ],
@@ -1764,6 +1783,298 @@ void main() {
 
       // Unmount so the fresh cooldown Timer is cancelled by dispose.
       await tester.pumpWidget(const SizedBox());
+    });
+  });
+
+  // =========================================================================
+  // Phase 676 (D7) — Google on the details step
+  // =========================================================================
+  group('AcceptInviteScreen — Google (phase 676)', () {
+    const Key google = ValueKey<String>('invite-google');
+    const Key chosen = ValueKey<String>('invite-google-chosen');
+    const Key chosenCancel = ValueKey<String>('invite-google-cancel');
+    const Key inUse = ValueKey<String>('invite-google-in-use');
+    const Key accept = ValueKey<String>('invite_accept');
+    const Key password = ValueKey<String>('invite_password');
+    const Set<SocialProvider> on = <SocialProvider>{SocialProvider.google};
+
+    const SocialSignupRequired signup = SocialSignupRequired(
+      ticket: 't-invite',
+      firstName: 'Марія',
+      lastName: 'Бондар',
+      maskedEmail: 'm***@gmail.com',
+    );
+
+    Future<void> tapGoogle(WidgetTester tester) async {
+      await tester.ensureVisible(find.byKey(google));
+      await tester.tap(find.byKey(google));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> tapAccept(WidgetTester tester) async {
+      await tester.ensureVisible(find.byKey(accept));
+      await tester.tap(find.byKey(accept));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    testWidgets('hidden without GOOGLE; the password path is unchanged', (
+      tester,
+    ) async {
+      final repo = await _pumpValid(tester);
+
+      expect(find.byKey(google), findsNothing);
+      expect(find.byKey(password), findsOneWidget);
+      await _fillDetails(tester);
+      await tapAccept(tester);
+      expect(repo.acceptInviteCalls.single.password, 'StrongPassword12');
+      expect(repo.acceptInviteSocialTickets, <String?>[null]);
+    });
+
+    testWidgets('shown with GOOGLE, placed ABOVE the password field', (
+      tester,
+    ) async {
+      await _pumpValid(tester, socialEnabled: on);
+
+      expect(find.byKey(google), findsOneWidget);
+      expect(
+        tester.getTopLeft(find.byKey(google)).dy,
+        lessThan(tester.getTopLeft(find.byKey(password)).dy),
+      );
+    });
+
+    testWidgets('Google path: SIGNUP_REQUIRED → chosen card, password block '
+        'replaced, names pre-filled', (tester) async {
+      final svc = FakeSocialSignInService();
+      final repo = await _pumpValid(
+        tester,
+        socialEnabled: on,
+        socialService: svc,
+      );
+      repo.socialSignInResult = signup;
+
+      await tapGoogle(tester);
+
+      expect(find.byKey(chosen), findsOneWidget);
+      expect(find.byKey(password), findsNothing);
+      expect(find.byKey(google), findsNothing);
+      expect(
+        tester
+            .widget<TextField>(
+              find.descendant(
+                of: find.byKey(const ValueKey<String>('invite_first_name')),
+                matching: find.byType(TextField),
+              ),
+            )
+            .controller!
+            .text,
+        'Марія',
+      );
+    });
+
+    testWidgets('Google path sends socialTicket and NO password', (
+      tester,
+    ) async {
+      final svc = FakeSocialSignInService();
+      final repo = await _pumpValid(
+        tester,
+        socialEnabled: on,
+        socialService: svc,
+      );
+      repo.socialSignInResult = signup;
+      await tapGoogle(tester);
+
+      await tapAccept(tester);
+
+      expect(repo.acceptInviteCalls, hasLength(1));
+      expect(repo.acceptInviteCalls.single.password, isNull);
+      expect(repo.acceptInviteSocialTickets, <String?>['t-invite']);
+      expect(repo.acceptInviteCalls.single.token, _kToken);
+    });
+
+    for (final (String, SocialSignInResult) c in <(String, SocialSignInResult)>[
+      (
+        'SIGNED_IN',
+        const SocialSignInResult.signedIn(
+          user: User(id: 'x', role: UserRole.client),
+          tokens: AuthTokens(accessToken: 'a', refreshToken: 'r'),
+        ),
+      ),
+      (
+        'ACCOUNT_EXISTS',
+        const SocialSignInResult.accountExists(
+          ticket: 't-x',
+          maskedEmail: 'm***@gmail.com',
+        ),
+      ),
+    ]) {
+      testWidgets('${c.$1} → «already used» message + signOut, no accept', (
+        tester,
+      ) async {
+        final svc = FakeSocialSignInService();
+        final repo = await _pumpValid(
+          tester,
+          socialEnabled: on,
+          socialService: svc,
+        );
+        repo.socialSignInResult = c.$2;
+        final l10n = AppLocalizations.of(
+          tester.element(find.byType(AcceptInviteScreen)),
+        );
+
+        await tapGoogle(tester);
+
+        expect(find.byKey(inUse), findsOneWidget);
+        expect(find.text(l10n.socialInviteAccountInUse), findsOneWidget);
+        expect(svc.signOutCalls, 1);
+        expect(find.byKey(chosen), findsNothing);
+        expect(find.byKey(password), findsOneWidget);
+        expect(repo.acceptInviteCalls, isEmpty);
+      });
+    }
+
+    testWidgets('«Скасувати» on the chosen card → password again, ticket '
+        'dropped, signOut once', (tester) async {
+      final svc = FakeSocialSignInService();
+      final repo = await _pumpValid(
+        tester,
+        socialEnabled: on,
+        socialService: svc,
+      );
+      repo.socialSignInResult = signup;
+      await tapGoogle(tester);
+
+      await tester.tap(find.byKey(chosenCancel));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(chosen), findsNothing);
+      expect(find.byKey(password), findsOneWidget);
+      expect(svc.signOutCalls, 1);
+      // A later password accept carries no stale ticket.
+      await _fillDetails(tester);
+      await tapAccept(tester);
+      expect(repo.acceptInviteSocialTickets, <String?>[null]);
+    });
+
+    testWidgets('SOCIAL_TICKET_INVALID on accept → back to the password path '
+        'with the error; the dead ticket is NOT resent', (tester) async {
+      final svc = FakeSocialSignInService();
+      final repo = await _pumpValid(
+        tester,
+        socialEnabled: on,
+        socialService: svc,
+        acceptResult: const SocialAuthFailure(
+          code: SocialAuthErrorCode.ticketInvalid,
+        ),
+      );
+      repo.socialSignInResult = signup;
+      await tapGoogle(tester);
+
+      await tapAccept(tester);
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(chosen), findsNothing);
+      expect(find.byKey(password), findsOneWidget);
+      expect(
+        find.text(
+          AppLocalizations.of(
+            tester.element(find.byType(AcceptInviteScreen)),
+          ).socialErrTicketExpired,
+        ),
+        findsOneWidget,
+      );
+      expect(repo.acceptInviteCalls, hasLength(1));
+      expect(svc.signOutCalls, 1);
+    });
+
+    for (final AppLifecycleState bg in <AppLifecycleState>[
+      AppLifecycleState.paused,
+      AppLifecycleState.hidden,
+    ]) {
+      testWidgets('${bg.name} drops the chosen ticket (AUTH-123)', (
+        tester,
+      ) async {
+        final svc = FakeSocialSignInService();
+        final repo = await _pumpValid(
+          tester,
+          socialEnabled: on,
+          socialService: svc,
+        );
+        repo.socialSignInResult = signup;
+        await tapGoogle(tester);
+        expect(find.byKey(chosen), findsOneWidget);
+
+        final b = tester.binding;
+        b.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+        if (bg == AppLifecycleState.paused) {
+          b.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+        }
+        b.handleAppLifecycleStateChanged(bg);
+        // Frames are suspended while backgrounded: resume to render the drop.
+        b.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+        b.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+        b.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(chosen), findsNothing);
+        expect(find.byKey(password), findsOneWidget);
+        expect(svc.signOutCalls, 1);
+      });
+    }
+
+    testWidgets('a reply that lands while PAUSED never keeps the ticket', (
+      tester,
+    ) async {
+      final svc = FakeSocialSignInService()..hold = Completer<void>();
+      final repo = await _pumpValid(
+        tester,
+        socialEnabled: on,
+        socialService: svc,
+      );
+      repo.socialSignInResult = signup;
+      await tester.ensureVisible(find.byKey(google));
+      await tester.tap(find.byKey(google));
+      await tester.pump();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+
+      svc.hold!.complete();
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(chosen), findsNothing);
+      expect(find.byKey(password), findsOneWidget);
+      expect(svc.signOutCalls, 1);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    });
+
+    testWidgets('cancel / no Play Services at the sheet: nothing / the device '
+        'copy, no accept', (tester) async {
+      final svc = FakeSocialSignInService()
+        ..enqueue(const SocialSignInCancelled())
+        ..enqueue(const SocialSignInUnavailable());
+      final repo = await _pumpValid(
+        tester,
+        socialEnabled: on,
+        socialService: svc,
+      );
+      final l10n = AppLocalizations.of(
+        tester.element(find.byType(AcceptInviteScreen)),
+      );
+
+      await tapGoogle(tester);
+      expect(
+        find.byKey(const ValueKey<String>('social_error_banner')),
+        findsNothing,
+      );
+
+      await tapGoogle(tester);
+      expect(find.text(l10n.socialErrUnavailableDevice), findsOneWidget);
+      expect(repo.acceptInviteCalls, isEmpty);
+      expect(repo.socialSignInCalls, isEmpty);
     });
   });
 }

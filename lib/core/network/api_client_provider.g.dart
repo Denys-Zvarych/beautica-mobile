@@ -130,6 +130,56 @@ final class RegistrationPhoneApiProvider
 String _$registrationPhoneApiHash() =>
     r'60f5dcd4a59d52be0fde3a6d5baa1e7dcc99308c';
 
+/// Phase 676 (B672) — `POST /auth/social/{google,register,link-login}`. Public
+/// routes (`kAuthPaths`): no Bearer, no refresh on a 401.
+
+@ProviderFor(socialSignInApi)
+final socialSignInApiProvider = SocialSignInApiProvider._();
+
+/// Phase 676 (B672) — `POST /auth/social/{google,register,link-login}`. Public
+/// routes (`kAuthPaths`): no Bearer, no refresh on a 401.
+
+final class SocialSignInApiProvider
+    extends
+        $FunctionalProvider<SocialSignInApi, SocialSignInApi, SocialSignInApi>
+    with $Provider<SocialSignInApi> {
+  /// Phase 676 (B672) — `POST /auth/social/{google,register,link-login}`. Public
+  /// routes (`kAuthPaths`): no Bearer, no refresh on a 401.
+  SocialSignInApiProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'socialSignInApiProvider',
+        isAutoDispose: false,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$socialSignInApiHash();
+
+  @$internal
+  @override
+  $ProviderElement<SocialSignInApi> $createElement($ProviderPointer pointer) =>
+      $ProviderElement(pointer);
+
+  @override
+  SocialSignInApi create(Ref ref) {
+    return socialSignInApi(ref);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(SocialSignInApi value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<SocialSignInApi>(value),
+    );
+  }
+}
+
+String _$socialSignInApiHash() => r'd94c291dd87349ca27becd6b6349b2142b515092';
+
 /// M517 (B516) — `POST /users/me/phone/otp/{send,verify}` and
 /// `POST /users/me/email/{request-code,verify}`.
 

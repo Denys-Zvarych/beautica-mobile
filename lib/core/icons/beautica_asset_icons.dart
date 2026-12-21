@@ -426,6 +426,11 @@ abstract final class BeauticaAssetIcons {
   /// `assets/icons/clinical_notes.svg`.
   static const String clinicalNotes = '$_base/clinical_notes.svg';
 
+  /// The official four-colour Google «G» (Phase 676 / M675 D2). MULTICOLOUR:
+  /// render with `AppIcon(…, multicolor: true)` and no tint; excluded from
+  /// semantics (the button's own label speaks).
+  static const String googleG = '$_base/google_g.svg';
+
   // ---------------------------------------------------------------------------
   // Add new icons below, grouped by feature / category.
   // Convention: feature_glyph, e.g. booking_calendar, review_star.

@@ -13,13 +13,18 @@ class _$PhoneChangeVerifyRequest extends PhoneChangeVerifyRequest {
   final String code;
   @override
   final String? currentPassword;
+  @override
+  final ReauthTokenDto? reauthToken;
 
   factory _$PhoneChangeVerifyRequest(
           [void Function(PhoneChangeVerifyRequestBuilder)? updates]) =>
       (PhoneChangeVerifyRequestBuilder()..update(updates))._build();
 
   _$PhoneChangeVerifyRequest._(
-      {required this.phone, required this.code, this.currentPassword})
+      {required this.phone,
+      required this.code,
+      this.currentPassword,
+      this.reauthToken})
       : super._();
   @override
   PhoneChangeVerifyRequest rebuild(
@@ -36,7 +41,8 @@ class _$PhoneChangeVerifyRequest extends PhoneChangeVerifyRequest {
     return other is PhoneChangeVerifyRequest &&
         phone == other.phone &&
         code == other.code &&
-        currentPassword == other.currentPassword;
+        currentPassword == other.currentPassword &&
+        reauthToken == other.reauthToken;
   }
 
   @override
@@ -45,6 +51,7 @@ class _$PhoneChangeVerifyRequest extends PhoneChangeVerifyRequest {
     _$hash = $jc(_$hash, phone.hashCode);
     _$hash = $jc(_$hash, code.hashCode);
     _$hash = $jc(_$hash, currentPassword.hashCode);
+    _$hash = $jc(_$hash, reauthToken.hashCode);
     _$hash = $jf(_$hash);
     return _$hash;
   }
@@ -54,7 +61,8 @@ class _$PhoneChangeVerifyRequest extends PhoneChangeVerifyRequest {
     return (newBuiltValueToStringHelper(r'PhoneChangeVerifyRequest')
           ..add('phone', phone)
           ..add('code', code)
-          ..add('currentPassword', currentPassword))
+          ..add('currentPassword', currentPassword)
+          ..add('reauthToken', reauthToken))
         .toString();
   }
 }
@@ -77,6 +85,12 @@ class PhoneChangeVerifyRequestBuilder
   set currentPassword(String? currentPassword) =>
       _$this._currentPassword = currentPassword;
 
+  ReauthTokenDtoBuilder? _reauthToken;
+  ReauthTokenDtoBuilder get reauthToken =>
+      _$this._reauthToken ??= ReauthTokenDtoBuilder();
+  set reauthToken(ReauthTokenDtoBuilder? reauthToken) =>
+      _$this._reauthToken = reauthToken;
+
   PhoneChangeVerifyRequestBuilder() {
     PhoneChangeVerifyRequest._defaults(this);
   }
@@ -87,6 +101,7 @@ class PhoneChangeVerifyRequestBuilder
       _phone = $v.phone;
       _code = $v.code;
       _currentPassword = $v.currentPassword;
+      _reauthToken = $v.reauthToken?.toBuilder();
       _$v = null;
     }
     return this;
@@ -106,14 +121,28 @@ class PhoneChangeVerifyRequestBuilder
   PhoneChangeVerifyRequest build() => _build();
 
   _$PhoneChangeVerifyRequest _build() {
-    final _$result = _$v ??
-        _$PhoneChangeVerifyRequest._(
-          phone: BuiltValueNullFieldError.checkNotNull(
-              phone, r'PhoneChangeVerifyRequest', 'phone'),
-          code: BuiltValueNullFieldError.checkNotNull(
-              code, r'PhoneChangeVerifyRequest', 'code'),
-          currentPassword: currentPassword,
-        );
+    _$PhoneChangeVerifyRequest _$result;
+    try {
+      _$result = _$v ??
+          _$PhoneChangeVerifyRequest._(
+            phone: BuiltValueNullFieldError.checkNotNull(
+                phone, r'PhoneChangeVerifyRequest', 'phone'),
+            code: BuiltValueNullFieldError.checkNotNull(
+                code, r'PhoneChangeVerifyRequest', 'code'),
+            currentPassword: currentPassword,
+            reauthToken: _reauthToken?.build(),
+          );
+    } catch (_) {
+      late String _$failedField;
+      try {
+        _$failedField = 'reauthToken';
+        _reauthToken?.build();
+      } catch (e) {
+        throw BuiltValueNestedFieldError(
+            r'PhoneChangeVerifyRequest', _$failedField, e.toString());
+      }
+      rethrow;
+    }
     replace(_$result);
     return _$result;
   }

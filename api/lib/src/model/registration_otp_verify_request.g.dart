@@ -11,12 +11,15 @@ class _$RegistrationOtpVerifyRequest extends RegistrationOtpVerifyRequest {
   final String phone;
   @override
   final String code;
+  @override
+  final String? socialTicket;
 
   factory _$RegistrationOtpVerifyRequest(
           [void Function(RegistrationOtpVerifyRequestBuilder)? updates]) =>
       (RegistrationOtpVerifyRequestBuilder()..update(updates))._build();
 
-  _$RegistrationOtpVerifyRequest._({required this.phone, required this.code})
+  _$RegistrationOtpVerifyRequest._(
+      {required this.phone, required this.code, this.socialTicket})
       : super._();
   @override
   RegistrationOtpVerifyRequest rebuild(
@@ -32,7 +35,8 @@ class _$RegistrationOtpVerifyRequest extends RegistrationOtpVerifyRequest {
     if (identical(other, this)) return true;
     return other is RegistrationOtpVerifyRequest &&
         phone == other.phone &&
-        code == other.code;
+        code == other.code &&
+        socialTicket == other.socialTicket;
   }
 
   @override
@@ -40,6 +44,7 @@ class _$RegistrationOtpVerifyRequest extends RegistrationOtpVerifyRequest {
     var _$hash = 0;
     _$hash = $jc(_$hash, phone.hashCode);
     _$hash = $jc(_$hash, code.hashCode);
+    _$hash = $jc(_$hash, socialTicket.hashCode);
     _$hash = $jf(_$hash);
     return _$hash;
   }
@@ -48,7 +53,8 @@ class _$RegistrationOtpVerifyRequest extends RegistrationOtpVerifyRequest {
   String toString() {
     return (newBuiltValueToStringHelper(r'RegistrationOtpVerifyRequest')
           ..add('phone', phone)
-          ..add('code', code))
+          ..add('code', code)
+          ..add('socialTicket', socialTicket))
         .toString();
   }
 }
@@ -67,6 +73,10 @@ class RegistrationOtpVerifyRequestBuilder
   String? get code => _$this._code;
   set code(String? code) => _$this._code = code;
 
+  String? _socialTicket;
+  String? get socialTicket => _$this._socialTicket;
+  set socialTicket(String? socialTicket) => _$this._socialTicket = socialTicket;
+
   RegistrationOtpVerifyRequestBuilder() {
     RegistrationOtpVerifyRequest._defaults(this);
   }
@@ -76,6 +86,7 @@ class RegistrationOtpVerifyRequestBuilder
     if ($v != null) {
       _phone = $v.phone;
       _code = $v.code;
+      _socialTicket = $v.socialTicket;
       _$v = null;
     }
     return this;
@@ -101,6 +112,7 @@ class RegistrationOtpVerifyRequestBuilder
               phone, r'RegistrationOtpVerifyRequest', 'phone'),
           code: BuiltValueNullFieldError.checkNotNull(
               code, r'RegistrationOtpVerifyRequest', 'code'),
+          socialTicket: socialTicket,
         );
     replace(_$result);
     return _$result;

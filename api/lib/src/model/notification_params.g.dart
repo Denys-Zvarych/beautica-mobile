@@ -206,6 +206,8 @@ class _$NotificationParams extends NotificationParams {
   final NotificationParamsContentKindEnum? contentKind;
   @override
   final String? maskedContact;
+  @override
+  final BuiltList<UnlinkAction>? unlinkActions;
 
   factory _$NotificationParams(
           [void Function(NotificationParamsBuilder)? updates]) =>
@@ -223,7 +225,8 @@ class _$NotificationParams extends NotificationParams {
       this.categoryName,
       this.decisionReason,
       this.contentKind,
-      this.maskedContact})
+      this.maskedContact,
+      this.unlinkActions})
       : super._();
   @override
   NotificationParams rebuild(
@@ -249,7 +252,8 @@ class _$NotificationParams extends NotificationParams {
         categoryName == other.categoryName &&
         decisionReason == other.decisionReason &&
         contentKind == other.contentKind &&
-        maskedContact == other.maskedContact;
+        maskedContact == other.maskedContact &&
+        unlinkActions == other.unlinkActions;
   }
 
   @override
@@ -267,6 +271,7 @@ class _$NotificationParams extends NotificationParams {
     _$hash = $jc(_$hash, decisionReason.hashCode);
     _$hash = $jc(_$hash, contentKind.hashCode);
     _$hash = $jc(_$hash, maskedContact.hashCode);
+    _$hash = $jc(_$hash, unlinkActions.hashCode);
     _$hash = $jf(_$hash);
     return _$hash;
   }
@@ -285,7 +290,8 @@ class _$NotificationParams extends NotificationParams {
           ..add('categoryName', categoryName)
           ..add('decisionReason', decisionReason)
           ..add('contentKind', contentKind)
-          ..add('maskedContact', maskedContact))
+          ..add('maskedContact', maskedContact)
+          ..add('unlinkActions', unlinkActions))
         .toString();
   }
 }
@@ -347,6 +353,12 @@ class NotificationParamsBuilder
   set maskedContact(String? maskedContact) =>
       _$this._maskedContact = maskedContact;
 
+  ListBuilder<UnlinkAction>? _unlinkActions;
+  ListBuilder<UnlinkAction> get unlinkActions =>
+      _$this._unlinkActions ??= ListBuilder<UnlinkAction>();
+  set unlinkActions(ListBuilder<UnlinkAction>? unlinkActions) =>
+      _$this._unlinkActions = unlinkActions;
+
   NotificationParamsBuilder() {
     NotificationParams._defaults(this);
   }
@@ -366,6 +378,7 @@ class NotificationParamsBuilder
       _decisionReason = $v.decisionReason;
       _contentKind = $v.contentKind;
       _maskedContact = $v.maskedContact;
+      _unlinkActions = $v.unlinkActions?.toBuilder();
       _$v = null;
     }
     return this;
@@ -385,21 +398,35 @@ class NotificationParamsBuilder
   NotificationParams build() => _build();
 
   _$NotificationParams _build() {
-    final _$result = _$v ??
-        _$NotificationParams._(
-          counterpartName: counterpartName,
-          serviceName: serviceName,
-          serviceCount: serviceCount,
-          startsAt: startsAt,
-          salonName: salonName,
-          masterName: masterName,
-          subjectName: subjectName,
-          subjectRole: subjectRole,
-          categoryName: categoryName,
-          decisionReason: decisionReason,
-          contentKind: contentKind,
-          maskedContact: maskedContact,
-        );
+    _$NotificationParams _$result;
+    try {
+      _$result = _$v ??
+          _$NotificationParams._(
+            counterpartName: counterpartName,
+            serviceName: serviceName,
+            serviceCount: serviceCount,
+            startsAt: startsAt,
+            salonName: salonName,
+            masterName: masterName,
+            subjectName: subjectName,
+            subjectRole: subjectRole,
+            categoryName: categoryName,
+            decisionReason: decisionReason,
+            contentKind: contentKind,
+            maskedContact: maskedContact,
+            unlinkActions: _unlinkActions?.build(),
+          );
+    } catch (_) {
+      late String _$failedField;
+      try {
+        _$failedField = 'unlinkActions';
+        _unlinkActions?.build();
+      } catch (e) {
+        throw BuiltValueNestedFieldError(
+            r'NotificationParams', _$failedField, e.toString());
+      }
+      rethrow;
+    }
     replace(_$result);
     return _$result;
   }

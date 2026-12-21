@@ -29,6 +29,8 @@ import '../../../shared/utils/legal_versions.dart';
 import '../domain/auth_tokens.dart';
 import '../domain/invite_details.dart';
 import '../domain/register_result.dart';
+import '../domain/social_provider.dart';
+import '../domain/social_sign_in_result.dart';
 import '../domain/user.dart';
 import '../domain/user_role.dart';
 import 'auth_repository.dart';
@@ -44,8 +46,10 @@ final class HttpAuthRepository implements AuthRepository {
     this._refreshLock, {
     RegistrationPhoneControllerApi? registrationPhoneApi,
     UserContactControllerApi? userContactApi,
+    SocialSignInApi? socialSignInApi,
   }) : _registrationPhoneApi = registrationPhoneApi,
-       _userContactApi = userContactApi;
+       _userContactApi = userContactApi,
+       _socialSignInApi = socialSignInApi;
 
   final AuthControllerApi _authApi;
   final UserControllerApi _userApi;
@@ -58,6 +62,20 @@ final class HttpAuthRepository implements AuthRepository {
   /// M517 — `POST /users/me/phone/otp/*` + `/users/me/email/*`. Optional for
   /// the same reason as [_registrationPhoneApi].
   final UserContactControllerApi? _userContactApi;
+
+  /// Phase 676 — `POST /auth/social/*`. Optional for the same reason as
+  /// [_registrationPhoneApi]; [authRepositoryProvider] always passes it.
+  final SocialSignInApi? _socialSignInApi;
+
+  SocialSignInApi get _socialApi {
+    final SocialSignInApi? api = _socialSignInApi;
+    if (api == null) {
+      throw const UnknownFailure(
+        cause: 'HttpAuthRepository built without socialSignInApi',
+      );
+    }
+    return api;
+  }
 
   UserContactControllerApi get _contactApi {
     final UserContactControllerApi? api = _userContactApi;
@@ -267,13 +285,16 @@ final class HttpAuthRepository implements AuthRepository {
   Future<String> verifyRegistrationCode({
     required String phone,
     required String code,
+    String? socialTicket,
   }) async {
     try {
       final res = await _phoneApi.verify1(
         registrationOtpVerifyRequest: RegistrationOtpVerifyRequest(
           (b) => b
             ..phone = phone
-            ..code = code,
+            ..code = code
+            // Phase 676 (B672 D4b) — null for every password registration.
+            ..socialTicket = socialTicket,
         ),
       );
       final String? ticket = res.data?.data?.registrationTicket;
@@ -755,7 +776,8 @@ final class HttpAuthRepository implements AuthRepository {
   @override
   Future<(User, AuthTokens)> acceptInvite({
     required String token,
-    required String password,
+    String? password,
+    String? socialTicket,
     required String firstName,
     required String lastName,
     String? phoneNumber,
@@ -770,7 +792,9 @@ final class HttpAuthRepository implements AuthRepository {
         inviteAcceptRequest: InviteAcceptRequest(
           (b) => b
             ..token = token
+            // Phase 676 (AUTH-104) — exactly one of password / socialTicket.
             ..password = password
+            ..socialTicket = socialTicket
             ..firstName = firstName
             ..lastName = lastName
             ..phoneNumber = phoneShape ? null : trimmedPhone
@@ -819,6 +843,189 @@ final class HttpAuthRepository implements AuthRepository {
         );
       }
       throw _mapDioException(e);
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Phase 676 — social sign-in
+  // ---------------------------------------------------------------------------
+
+  @override
+  Future<SocialSignInResult> socialSignIn({
+    required SocialProvider provider,
+    required String idToken,
+  }) async {
+    try {
+      final Response<ApiResponseSocialSignInResponse> res = switch (provider) {
+        SocialProvider.google => await _socialApi.socialGoogleSignIn(
+          googleSignInRequest: GoogleSignInRequest((b) => b..idToken = idToken),
+        ),
+        // Apple is wired in M678; its ID token is not a plain `idToken`.
+        SocialProvider.apple => throw const UnknownFailure(
+          cause: 'socialSignIn: apple is not wired yet',
+        ),
+      };
+      return _parseSocialSignIn(res.data?.data);
+    } on DioException catch (e, st) {
+      _logDio('socialSignIn', e, st);
+      throw _mapDioException(e);
+    }
+  }
+
+  @override
+  Future<(User, AuthTokens)> socialRegister({
+    required String socialTicket,
+    required String registrationTicket,
+    required UserRole role,
+    required String firstName,
+    required String lastName,
+    String? businessName,
+    required bool termsAccepted,
+  }) async {
+    final SocialRegisterRequestRoleEnum wireRole = switch (role) {
+      UserRole.client => SocialRegisterRequestRoleEnum.CLIENT,
+      UserRole.salonOwner => SocialRegisterRequestRoleEnum.SALON_OWNER,
+      UserRole.independentMaster =>
+        SocialRegisterRequestRoleEnum.INDEPENDENT_MASTER,
+      _ => throw const UnknownFailure(
+        cause: 'socialRegister: unsupported role',
+      ),
+    };
+    try {
+      final res = await _socialApi.socialRegister(
+        socialRegisterRequest: SocialRegisterRequest(
+          (b) => b
+            ..socialTicket = socialTicket
+            ..registrationTicket = registrationTicket
+            ..role = wireRole
+            ..firstName = firstName.trim()
+            ..lastName = lastName.trim()
+            ..businessName = role == UserRole.salonOwner
+                ? businessName?.trim()
+                : null
+            // Phase 443 / AUTH-26 — the consent triple, all-or-nothing.
+            ..termsAccepted = termsAccepted ? true : null
+            ..termsVersion = termsAccepted ? kTermsVersion : null
+            ..privacyPolicyVersion = termsAccepted
+                ? kPrivacyPolicyVersion
+                : null,
+        ),
+      );
+      return _authPair(res.data?.data);
+    } on DioException catch (e, st) {
+      _logDio('socialRegister', e, st);
+      throw _mapDioException(e);
+    }
+  }
+
+  @override
+  Future<(User, AuthTokens)> socialLinkLogin({
+    required String socialTicket,
+    required String identifier,
+    required String password,
+  }) async {
+    try {
+      final res = await _socialApi.socialLinkLogin(
+        socialLinkLoginRequest: SocialLinkLoginRequest(
+          (b) => b
+            ..socialTicket = socialTicket
+            ..identifier = identifier
+            ..password = password,
+        ),
+      );
+      return _authPair(res.data?.data);
+    } on DioException catch (e, st) {
+      _logDio('socialLinkLogin', e, st);
+      final Failure failure = _mapDioException(e);
+      // A wrong password is a deterministic credential error, exactly as on
+      // `/auth/login` (AUTH-102: "checked exactly like AUTH-08"). The 401 is on
+      // a public route, so it never triggers refresh or a forced logout (D11).
+      if (failure is UnauthorizedFailure && !failure.emailNotVerified) {
+        throw InvalidCredentialsFailure(cause: failure.cause);
+      }
+      throw failure;
+    }
+  }
+
+  /// Splits `suggestedName` ("Олена Коваль") into first / last on the first
+  /// space (B672 D12); either part may be empty.
+  static (String, String) splitSuggestedName(String? suggestedName) {
+    final String name = (suggestedName ?? '').trim();
+    if (name.isEmpty) return ('', '');
+    final int space = name.indexOf(RegExp(r'\s'));
+    if (space == -1) return (name, '');
+    return (name.substring(0, space), name.substring(space + 1).trim());
+  }
+
+  SocialSignInResult _parseSocialSignIn(SocialSignInResponse? data) {
+    final SocialSignInResponseOutcomeEnum? outcome = data?.outcome;
+    if (data == null || outcome == null) {
+      throw const ResponseUnusableFailure(cause: 'socialSignIn: no outcome');
+    }
+    switch (outcome) {
+      case SocialSignInResponseOutcomeEnum.SIGNED_IN:
+        final (User user, AuthTokens tokens) = _authPair(data.auth);
+        return SocialSignInResult.signedIn(user: user, tokens: tokens);
+      case SocialSignInResponseOutcomeEnum.SIGNUP_REQUIRED:
+        final String? ticket = data.socialTicket;
+        if (ticket == null || ticket.isEmpty) {
+          throw const ResponseUnusableFailure(
+            cause: 'socialSignIn: signup without a ticket',
+          );
+        }
+        final (String first, String last) = splitSuggestedName(
+          data.suggestedName,
+        );
+        return SocialSignInResult.signupRequired(
+          ticket: ticket,
+          firstName: first,
+          lastName: last,
+          maskedEmail: data.maskedEmail ?? '',
+        );
+      case SocialSignInResponseOutcomeEnum.ACCOUNT_EXISTS:
+        final String? ticket = data.socialTicket;
+        if (ticket == null || ticket.isEmpty) {
+          throw const ResponseUnusableFailure(
+            cause: 'socialSignIn: exists without a ticket',
+          );
+        }
+        return SocialSignInResult.accountExists(
+          ticket: ticket,
+          maskedEmail: data.maskedEmail ?? '',
+        );
+      default:
+        // `unknown_default_open_api` (a newer server outcome this build does
+        // not know): never guess — surface a generic failure.
+        throw const ResponseUnusableFailure(
+          cause: 'socialSignIn: unknown outcome',
+        );
+    }
+  }
+
+  /// Maps an [AuthResponse] to the session pair; a missing field is a client
+  /// mapping defect, not a server failure.
+  (User, AuthTokens) _authPair(AuthResponse? dto) {
+    final String? access = dto?.accessToken;
+    final String? refresh = dto?.refreshToken;
+    if (dto == null || access == null || refresh == null) {
+      throw const ResponseUnusableFailure(
+        cause: 'social auth response without tokens',
+      );
+    }
+    return (
+      UserMapper.fromAuthResponse(dto),
+      AuthTokens(accessToken: access, refreshToken: refresh),
+    );
+  }
+
+  void _logDio(String op, DioException e, StackTrace st) {
+    if (kDebugMode) {
+      log(
+        '$op failed: ${e.type} ${e.response?.statusCode}',
+        name: 'auth.repository',
+        level: 900,
+        stackTrace: st,
+      );
     }
   }
 

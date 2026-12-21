@@ -3,6 +3,7 @@
 //
 
 // ignore_for_file: unused_element
+import 'package:beautica_api/src/model/reauth_token_dto.dart';
 import 'package:built_value/built_value.dart';
 import 'package:built_value/serializer.dart';
 
@@ -14,6 +15,7 @@ part 'phone_change_verify_request.g.dart';
 /// * [phone]
 /// * [code]
 /// * [currentPassword]
+/// * [reauthToken]
 @BuiltValue()
 abstract class PhoneChangeVerifyRequest
     implements
@@ -26,6 +28,9 @@ abstract class PhoneChangeVerifyRequest
 
   @BuiltValueField(wireName: r'currentPassword')
   String? get currentPassword;
+
+  @BuiltValueField(wireName: r'reauthToken')
+  ReauthTokenDto? get reauthToken;
 
   PhoneChangeVerifyRequest._();
 
@@ -74,6 +79,13 @@ class _$PhoneChangeVerifyRequestSerializer
         specifiedType: const FullType(String),
       );
     }
+    if (object.reauthToken != null) {
+      yield r'reauthToken';
+      yield serializers.serialize(
+        object.reauthToken,
+        specifiedType: const FullType(ReauthTokenDto),
+      );
+    }
   }
 
   @override
@@ -119,6 +131,13 @@ class _$PhoneChangeVerifyRequestSerializer
             specifiedType: const FullType(String),
           ) as String;
           result.currentPassword = valueDes;
+          break;
+        case r'reauthToken':
+          final valueDes = serializers.deserialize(
+            value,
+            specifiedType: const FullType(ReauthTokenDto),
+          ) as ReauthTokenDto;
+          result.reauthToken.replace(valueDes);
           break;
         default:
           unhandled.add(key);

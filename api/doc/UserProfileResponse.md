@@ -35,6 +35,7 @@ Name | Type | Description | Notes
 **avatarUrl** | **String** | The caller's own avatar URL (https); null when no avatar is set. Written only via /api/v1/media/avatar. | [optional] 
 **phoneVerified** | **bool** | True once the phone was confirmed by an SMS code. | [optional] 
 **phoneRequiredBy** | [**Date**](Date.md) | ISO date by which the phone must be confirmed by SMS: today for any account without a verified phone, null once verified. | [optional] 
+**hasPassword** | **bool** | True when the account has a password; false for a social-only account (no password login until one is created). | 
 
 [[Back to Model list]](../README.md#documentation-for-models) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to README]](../README.md)
 

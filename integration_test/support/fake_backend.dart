@@ -157,6 +157,7 @@ const Map<String, dynamic> _clientUserJson = <String, dynamic>{
   'id': 'user-client-1',
   'email': 'client@beautica.ua',
   'role': 'CLIENT',
+  'hasPassword': true,
   'firstName': 'Дмитро',
   'lastName': 'Клієнт',
 };
@@ -173,6 +174,7 @@ const Map<String, dynamic> _ownerUserJson = <String, dynamic>{
   'id': 'user-owner-1',
   'email': 'owner@beautica.ua',
   'role': 'SALON_OWNER',
+  'hasPassword': true,
   'firstName': 'Оксана',
   'lastName': 'Власник',
   'phoneNumber': '+380502222222',
@@ -183,6 +185,7 @@ const Map<String, dynamic> _masterUserJson = <String, dynamic>{
   'id': 'user-master-1',
   'email': 'master@beautica.ua',
   'role': 'INDEPENDENT_MASTER',
+  'hasPassword': true,
   'firstName': 'Олена',
   'lastName': 'Ковальчук',
 };
@@ -213,6 +216,7 @@ const Map<String, dynamic> _adminUserJson = <String, dynamic>{
   'id': 'user-admin-1',
   'email': 'admin@beautica.ua',
   'role': 'SALON_ADMIN',
+  'hasPassword': true,
   'firstName': 'Ірина',
   'lastName': 'Адміністратор',
   'phoneNumber': '+380663334455',
@@ -238,6 +242,7 @@ const Map<String, dynamic> _salonMasterUserJson = <String, dynamic>{
   'id': 'user-salon-master-1',
   'email': 'salonmaster@beautica.ua',
   'role': 'SALON_MASTER',
+  'hasPassword': true,
   'firstName': 'Тарас',
   'lastName': 'Майстренко',
 };
@@ -2233,6 +2238,24 @@ final class FakeBackend {
   /// (`identifier` + `password`).
   Map<String, dynamic>? lastLoginBody;
   int logoutCalls = 0; // POST /api/v1/auth/logout counter
+
+  // ── Phase 676 — Google sign-in (`/auth/social/*`) ───────────────────────
+  /// Outcomes the next `POST /auth/social/google` calls answer, consumed in
+  /// order; once empty the last one repeats. Values: `SIGNED_IN`,
+  /// `SIGNUP_REQUIRED`, `ACCOUNT_EXISTS`.
+  final List<String> socialGoogleOutcomes = <String>['SIGNUP_REQUIRED'];
+  int socialGoogleCalls = 0;
+  Map<String, dynamic>? lastSocialGoogleBody;
+  int socialRegisterCalls = 0;
+  Map<String, dynamic>? lastSocialRegisterBody;
+  int socialLinkLoginCalls = 0;
+  Map<String, dynamic>? lastSocialLinkLoginBody;
+
+  /// `(status, data.code)` answered by `POST /auth/social/link-login`.
+  (int, String)? socialLinkLoginFailure;
+
+  /// The ticket the fake mints for SIGNUP_REQUIRED / ACCOUNT_EXISTS.
+  static const String kFakeSocialTicket = 'fake-social-ticket';
   int registerCalls = 0;
 
   /// The full decoded body of the most recent `POST /api/v1/auth/register`
@@ -4949,6 +4972,7 @@ final class FakeBackend {
     'id': 'user-client-1',
     'email': 'client@beautica.ua',
     'role': 'CLIENT',
+    'hasPassword': true,
     'firstName': clientFirstName,
     'lastName': clientLastName,
     'phoneNumber': clientPhone,
@@ -4980,6 +5004,7 @@ final class FakeBackend {
     'id': 'user-admin-1',
     'email': 'admin@beautica.ua',
     'role': 'SALON_ADMIN',
+    'hasPassword': true,
     'firstName': adminFirstName,
     'lastName': adminLastName,
     'phoneNumber': adminPhone,
@@ -9915,6 +9940,58 @@ final class FakeBackend {
           'refreshToken': 'fake-refresh-token',
         }),
       ),
+      request: const Request(method: RequestMethods.post, data: Matchers.any),
+    );
+
+    // ── Phase 676 — POST /api/v1/auth/social/google ───────────────────────
+    _adapter.onRoute(
+      '/api/v1/auth/social/google',
+      (server) => server.replyCallback(200, (req) {
+        socialGoogleCalls++;
+        lastSocialGoogleBody = _decodeBody(req.data);
+        final String outcome = socialGoogleOutcomes.length > 1
+            ? socialGoogleOutcomes.removeAt(0)
+            : socialGoogleOutcomes.first;
+        return _ok(<String, dynamic>{
+          'outcome': outcome,
+          if (outcome != 'SIGNED_IN') 'socialTicket': kFakeSocialTicket,
+          if (outcome != 'SIGNED_IN') 'maskedEmail': 'o***@gmail.com',
+          if (outcome == 'SIGNUP_REQUIRED') 'suggestedName': 'Олена Коваль',
+          if (outcome == 'SIGNED_IN')
+            'auth': _authResponse(userJsonForRole(currentRole))['data'],
+        });
+      }),
+      request: const Request(method: RequestMethods.post, data: Matchers.any),
+    );
+
+    // POST /api/v1/auth/social/register — the account is created here; the
+    // session role follows the body's `role`.
+    _adapter.onRoute(
+      '/api/v1/auth/social/register',
+      (server) => server.replyCallback(200, (req) {
+        socialRegisterCalls++;
+        lastSocialRegisterBody = _decodeBody(req.data);
+        currentRole = switch (lastSocialRegisterBody!['role']) {
+          'SALON_OWNER' => UserRole.salonOwner,
+          'INDEPENDENT_MASTER' => UserRole.independentMaster,
+          _ => UserRole.client,
+        };
+        return _authResponse(userJsonForRole(currentRole));
+      }),
+      request: const Request(method: RequestMethods.post, data: Matchers.any),
+    );
+
+    // POST /api/v1/auth/social/link-login
+    _adapter.onRoute(
+      '/api/v1/auth/social/link-login',
+      (server) =>
+          server.replyCallback(socialLinkLoginFailure?.$1 ?? 200, (req) {
+            socialLinkLoginCalls++;
+            lastSocialLinkLoginBody = _decodeBody(req.data);
+            final (int, String)? failure = socialLinkLoginFailure;
+            if (failure != null) return _phoneIdentityError(failure);
+            return _authResponse(userJsonForRole(currentRole));
+          }),
       request: const Request(method: RequestMethods.post, data: Matchers.any),
     );
 

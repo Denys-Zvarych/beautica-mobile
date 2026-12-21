@@ -95,6 +95,15 @@ abstract final class StorageKeys {
   /// user ids + a count + an instant, no credential or contact data.
   static const String passwordLockout = 'BEAUTICA_PASSWORD_LOCKOUT';
 
+  /// Phase 676 (D4) — the last-known-good social providers list from
+  /// `GET /app/config` (`GOOGLE,APPLE` — public, no PII), so the login screen
+  /// keeps the right buttons when the config fetch fails. Per-DEVICE
+  /// ([deviceScoped], Q1): it is public data and is read on the logged-out
+  /// login screen, so a logout wipe must not defeat it; `wipeForReinstall`
+  /// (iOS reinstall guard) still clears it. (Stored through the key-value seam
+  /// over secure storage — `forbid_shared_preferences.sh` bans SharedPreferences.)
+  static const String socialProvidersLkg = 'BEAUTICA_SOCIAL_PROVIDERS_LKG';
+
   /// Keys that belong to the DEVICE, not the account: [SecureStorage.deleteAll]
   /// restores them after the wipe. ONE mechanism for every such flag.
   static const List<String> deviceScoped = <String>[
@@ -104,5 +113,6 @@ abstract final class StorageKeys {
     diagnosticsEnabled,
     emailPrompts,
     passwordLockout,
+    socialProvidersLkg,
   ];
 }

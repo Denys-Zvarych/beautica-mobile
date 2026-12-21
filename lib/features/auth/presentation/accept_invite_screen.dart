@@ -22,6 +22,7 @@
 //
 // No BackdropFilter, no glassmorphism, no AuthGradientBackground.
 
+import 'dart:async';
 import 'dart:developer';
 
 import 'package:flutter/foundation.dart';
@@ -40,19 +41,26 @@ import '../../../shared/validators/name_validator.dart';
 import '../../../shared/validators/password_validator.dart';
 import '../../../shared/validators/identifier_classifier.dart';
 import '../../../shared/widgets/terms_consent_checkbox.dart';
+import '../../../shared/widgets/velvet_banner.dart';
 import '../../../core/theme/brand_colors.dart';
 import '../../../core/theme/velvet_geometry.dart';
 import '../../../core/theme/velvet_text.dart';
 import '../../../core/widgets/neumorphic.dart';
 import '../../../l10n/app_localizations.dart';
 import '../domain/invite_details.dart';
+import '../domain/social_sign_in_result.dart';
 import '../domain/user_role.dart';
 import '../state/accept_invite_notifier.dart';
 import '../state/login_notice_notifier.dart';
 import 'auth_notifier.dart';
+import 'social_buttons_provider.dart';
+import 'social_flow_provider.dart';
 import 'user_role_l10n.dart';
 import 'widgets/auth_scaffold.dart';
 import 'widgets/password_checklist.dart';
+import 'widgets/social_error_banner.dart';
+import 'widgets/social_sign_in_button.dart';
+import 'widgets/social_chosen_card.dart';
 import 'widgets/phone_code_step.dart';
 
 /// The three steps of the phone-matched accept (M521, AUTH-D16) — kept INSIDE
@@ -81,7 +89,8 @@ class AcceptInviteScreen extends ConsumerStatefulWidget {
   ConsumerState<AcceptInviteScreen> createState() => _AcceptInviteScreenState();
 }
 
-class _AcceptInviteScreenState extends ConsumerState<AcceptInviteScreen> {
+class _AcceptInviteScreenState extends ConsumerState<AcceptInviteScreen>
+    with WidgetsBindingObserver {
   final TextEditingController _password = TextEditingController();
   final TextEditingController _firstName = TextEditingController();
   final TextEditingController _lastName = TextEditingController();
@@ -112,6 +121,21 @@ class _AcceptInviteScreenState extends ConsumerState<AcceptInviteScreen> {
 
   String? _inlineError;
   bool _loading = false;
+
+  // ── Phase 676 (D7) — Google on the details step ─────────────────────
+  /// The live SIGNUP ticket once the user chose Google (memory only; sent
+  /// instead of the password). `null` = the password path.
+  String? _googleTicket;
+
+  /// The provider account's MASKED email, shown on the chosen-Google card.
+  String _googleMasked = '';
+
+  /// The Google button's busy flag.
+  bool _googleLoading = false;
+
+  /// The last Google failure / refusal (mapped copy only — never raw text).
+  Failure? _googleError;
+  bool _googleInUse = false;
 
   /// Phase 443 — required terms + privacy consent (screen state, D4). The
   /// accept CTA stays disabled until it is ticked; forwarded to
@@ -184,10 +208,18 @@ class _AcceptInviteScreenState extends ConsumerState<AcceptInviteScreen> {
     // asynchronously rather than at the Dart frame boundary, so the same
     // accepted one-frame gap applies on all PII auth screens in this codebase.
     _screenProtection = ref.read(screenProtectionProvider)..acquire();
+    // Phase 676 — held so dispose() never touches `ref` (see above).
+    _socialFlow = ref.read(socialFlowProvider.notifier);
+    WidgetsBinding.instance.addObserver(this);
   }
+
+  late final SocialFlow _socialFlow;
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    // Leaving the screen with Google chosen: clear the provider's device state.
+    if (_googleChosen) unawaited(_socialFlow.signOutProvider());
     _screenProtection.release();
     _password.dispose();
     _firstName.dispose();
@@ -294,9 +326,11 @@ class _AcceptInviteScreenState extends ConsumerState<AcceptInviteScreen> {
   // _rules is guaranteed non-null after didChangeDependencies runs.
   bool get _passwordMeetsRules => _rules!.every((r) => r.test(_password.text));
 
+  bool get _googleChosen => _googleTicket != null;
+
   bool get _formValid =>
       _termsAccepted &&
-      _passwordMeetsRules &&
+      (_googleChosen || _passwordMeetsRules) &&
       _firstName.text.trim().isNotEmpty &&
       _lastName.text.trim().isNotEmpty;
 
@@ -357,7 +391,7 @@ class _AcceptInviteScreenState extends ConsumerState<AcceptInviteScreen> {
     // every other auth form applies (password + names). The phone is proven
     // by the ticket, not re-sent (B520).
     final bool clientInvalid =
-        validateNewPassword(_password.text, l10n) != null ||
+        (!_googleChosen && validateNewPassword(_password.text, l10n) != null) ||
         validateName(_firstName.text, l10n) != null ||
         validateName(_lastName.text, l10n) != null;
     if (clientInvalid) {
@@ -376,7 +410,9 @@ class _AcceptInviteScreenState extends ConsumerState<AcceptInviteScreen> {
         .read(authProvider.notifier)
         .acceptInvite(
           token: widget.token,
-          password: _password.text,
+          // Exactly one credential (AUTH-104): the Google ticket or the password.
+          password: _googleChosen ? null : _password.text,
+          socialTicket: _googleTicket,
           firstName: _firstName.text.trim(),
           lastName: _lastName.text.trim(),
           termsAccepted: _termsAccepted,
@@ -443,6 +479,18 @@ class _AcceptInviteScreenState extends ConsumerState<AcceptInviteScreen> {
           context.go(RouteNames.login);
           return;
         }
+        // Phase 676 (AUTH-123) — the Google ticket is dead (expired / used /
+        // dropped): never resend it. Back to the password field + the error;
+        // the user picks Google again for a fresh ticket.
+        if (e is SocialAuthFailure &&
+            e.code == SocialAuthErrorCode.ticketInvalid) {
+          unawaited(_cancelGoogle());
+          setState(() {
+            _loading = false;
+            _inlineError = e.userMessage(context);
+          });
+          return;
+        }
         // ValidationFailure.userMessage() already returns the localized
         // errValidation copy. The raw serverMessage fallback was removed
         // (mobile-security, 2026-08): it could surface untranslated/technical
@@ -456,6 +504,80 @@ class _AcceptInviteScreenState extends ConsumerState<AcceptInviteScreen> {
         });
       },
     );
+  }
+
+  // ── Phase 676 (D7) — Google on the details step ──────────────────────
+
+  /// «Google» tap: provider sheet → `POST /auth/social/google`. Only a
+  /// `SIGNUP_REQUIRED` outcome continues (the ticket replaces the password);
+  /// `SIGNED_IN` / `ACCOUNT_EXISTS` mean the Google account already belongs to
+  /// someone, which an invite accept must not turn into a session — they show
+  /// the «already used» copy and clear the provider's device state.
+  Future<void> _onGoogle() async {
+    if (_googleLoading || _loading) return;
+    setState(() {
+      _googleLoading = true;
+      _googleError = null;
+      _googleInUse = false;
+    });
+    final SocialFlow flow = ref.read(socialFlowProvider.notifier);
+    final SocialAttempt attempt = await flow.exchange();
+    if (!mounted) return;
+    setState(() => _googleLoading = false);
+    switch (attempt) {
+      case SocialAttemptBusy() || SocialAttemptCancelled():
+        return;
+      case SocialAttemptError(:final Failure failure):
+        if (!SocialErrorBanner.isSilent(failure)) {
+          setState(() => _googleError = failure);
+        }
+      case SocialAttemptResult(:final SocialSignInResult result):
+        switch (result) {
+          case SocialSignupRequired(
+            :final String ticket,
+            :final String firstName,
+            :final String lastName,
+            :final String maskedEmail,
+          ):
+            // AUTH-123: a reply that lands while paused / hidden must not
+            // leave a credential in memory — same check the flow uses.
+            if (SocialFlow.isBackgroundedNow) {
+              await flow.signOutProvider();
+              return;
+            }
+            setState(() {
+              _googleTicket = ticket;
+              _googleMasked = maskedEmail;
+              _password.clear();
+              if (_firstName.text.trim().isEmpty) _firstName.text = firstName;
+              if (_lastName.text.trim().isEmpty) _lastName.text = lastName;
+            });
+          case SocialSignedIn() || SocialAccountExists():
+            setState(() => _googleInUse = true);
+            await flow.signOutProvider();
+        }
+    }
+  }
+
+  /// «Скасувати» on the chosen-Google card: back to the password field; the
+  /// ticket is dropped and the provider's device state cleared (D6, D8).
+  Future<void> _cancelGoogle() async {
+    setState(() {
+      _googleTicket = null;
+      _googleMasked = '';
+    });
+    await ref.read(socialFlowProvider.notifier).signOutProvider();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // AUTH-123 — a background trip drops the Google ticket (it is a credential
+    // held in memory); the user simply chooses again.
+    if ((state == AppLifecycleState.paused ||
+            state == AppLifecycleState.hidden) &&
+        _googleChosen) {
+      unawaited(_cancelGoogle());
+    }
   }
 
   // ── Build ────────────────────────────────────────────────────────────
@@ -618,6 +740,10 @@ class _AcceptInviteScreenState extends ConsumerState<AcceptInviteScreen> {
   }
 
   Widget _buildDetailsStep(AppLocalizations l10n, _InvitePreview preview) {
+    // Watched once per build (perf P-8).
+    final bool hasLiveSocial = ref
+        .watch(socialButtonsProvider)
+        .any((SocialButtonSpec b) => !b.comingSoon);
     return AuthScaffold(
       showBack: false,
       bottomBar: Semantics(
@@ -636,89 +762,147 @@ class _AcceptInviteScreenState extends ConsumerState<AcceptInviteScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          _inviteHeader(l10n, l10n.inviteDetailsSubtitle, preview),
-          NeumorphicTextField(
-            key: const ValueKey<String>('invite_password'),
-            label: l10n.invitePasswordLabel,
-            controller: _password,
-            hintText: '••••••••••••',
-            obscureToggle: true,
-            maxLength: 128,
-            textInputAction: TextInputAction.next,
-            prefixIcon: const Icon(Icons.lock_outline_rounded),
-            autofillHints: const <String>[AutofillHints.newPassword],
-            enabled: !_loading,
-            errorText: _passwordError(l10n),
-            onChanged: (String _) => _onDetailsChanged('password'),
+          _inviteHeader(
+            l10n,
+            _googleChosen
+                ? l10n.socialInviteSubtitleChosen
+                : (hasLiveSocial
+                      ? l10n.socialInviteSubtitleChoose
+                      : l10n.inviteDetailsSubtitle),
+            preview,
           ),
-          const SizedBox(height: VelvetSpacing.sm),
-          // Same shared policy as register/reset (min 8, ≥1 digit, ≥1
-          // uppercase — see `passwordRules`'s default).
-          // _rules is guaranteed non-null after didChangeDependencies runs.
-          ValueListenableBuilder<TextEditingValue>(
-            valueListenable: _password,
-            builder: (BuildContext context, TextEditingValue v, Widget? _) =>
-                PasswordChecklist(value: v.text, rules: _rules!),
-          ),
-          const SizedBox(height: VelvetSpacing.lg),
-          Row(
-            children: <Widget>[
-              Expanded(
-                child: NeumorphicTextField(
-                  key: const ValueKey<String>('invite_first_name'),
-                  label: l10n.inviteFirstNameLabel,
-                  controller: _firstName,
-                  hintText: l10n.registerFirstNamePlaceholder,
-                  textInputAction: TextInputAction.next,
-                  maxLength: 100,
-                  autofillHints: const <String>[AutofillHints.givenName],
-                  enabled: !_loading,
-                  errorText: _firstNameError(l10n),
-                  onChanged: (String _) => _onDetailsChanged('firstName'),
+          // ── Phase 676 (D7) — Google, above the password. Hidden when the
+          //    server has Google off; a chosen Google swaps the password block
+          //    for a confirmation card.
+          if (_googleChosen)
+            SocialChosenCard(
+              maskedEmail: _googleMasked,
+              onCancel: _cancelGoogle,
+            )
+          else ...<Widget>[
+            if (hasLiveSocial) ...<Widget>[
+              if (_googleError != null) ...<Widget>[
+                SocialErrorBanner(failure: _googleError!, onRetry: _onGoogle),
+                const SizedBox(height: VelvetSpacing.md),
+              ],
+              if (_googleInUse) ...<Widget>[
+                VelvetBanner(
+                  key: const ValueKey<String>('invite-google-in-use'),
+                  icon: Icons.info_outline_rounded,
+                  color: BrandColors.error,
+                  message: l10n.socialInviteAccountInUse,
                 ),
+                const SizedBox(height: VelvetSpacing.md),
+              ],
+              SocialSignInRow(
+                googleKey: const ValueKey<String>('invite-google'),
+                showDivider: false,
+                googleLoading: _googleLoading,
+                enabled: !_loading,
+                onGoogle: _onGoogle,
               ),
-              const SizedBox(width: VelvetSpacing.md),
-              Expanded(
-                child: NeumorphicTextField(
-                  key: const ValueKey<String>('invite_last_name'),
-                  label: l10n.inviteLastNameLabel,
-                  controller: _lastName,
-                  hintText: l10n.registerLastNamePlaceholder,
-                  textInputAction: TextInputAction.done,
-                  maxLength: 100,
-                  autofillHints: const <String>[AutofillHints.familyName],
-                  enabled: !_loading,
-                  errorText: _lastNameError(l10n),
-                  onChanged: (String _) => _onDetailsChanged('lastName'),
-                  // [_accept] itself ignores the call while loading or while
-                  // the form is invalid (the field no longer rebuilds per
-                  // keystroke, so the guard cannot live in the build).
-                  onSubmitted: (String _) => _accept(),
-                ),
-              ),
+              const SizedBox(height: VelvetSpacing.md),
+              OrDivider(label: l10n.socialOrSetPassword),
+              const SizedBox(height: VelvetSpacing.md),
             ],
-          ),
-          const SizedBox(height: VelvetSpacing.md),
-          // ── Terms consent (required, phase 443) ─────────────────────────
-          TermsConsentCheckbox(
-            idPrefix: 'invite',
-            value: _termsAccepted,
-            enabled: !_loading,
-            onChanged: (bool v) => setState(() => _termsAccepted = v),
-          ),
-          if (_inlineError case final String inlineError) ...<Widget>[
-            const SizedBox(height: VelvetSpacing.sm),
-            Semantics(
-              liveRegion: true,
-              child: Text(
-                inlineError,
-                style: VelvetText.feedback(BrandColors.error),
-              ),
-            ),
+            ..._passwordBlock(l10n),
           ],
+          const SizedBox(height: VelvetSpacing.lg),
+          ..._nameRowAndConsent(l10n),
         ],
       ),
     );
+  }
+
+  /// The password field + its checklist (the unchanged password path).
+  List<Widget> _passwordBlock(AppLocalizations l10n) {
+    return <Widget>[
+      NeumorphicTextField(
+        key: const ValueKey<String>('invite_password'),
+        label: l10n.invitePasswordLabel,
+        controller: _password,
+        hintText: '••••••••••••',
+        obscureToggle: true,
+        maxLength: 128,
+        textInputAction: TextInputAction.next,
+        prefixIcon: const Icon(Icons.lock_outline_rounded),
+        autofillHints: const <String>[AutofillHints.newPassword],
+        enabled: !_loading,
+        errorText: _passwordError(l10n),
+        onChanged: (String _) => _onDetailsChanged('password'),
+      ),
+      const SizedBox(height: VelvetSpacing.sm),
+      // Same shared policy as register/reset (min 8, ≥1 digit, ≥1
+      // uppercase — see `passwordRules`'s default).
+      // _rules is guaranteed non-null after didChangeDependencies runs.
+      ValueListenableBuilder<TextEditingValue>(
+        valueListenable: _password,
+        builder: (BuildContext context, TextEditingValue v, Widget? _) =>
+            PasswordChecklist(value: v.text, rules: _rules!),
+      ),
+    ];
+  }
+
+  /// Name fields, consent and the inline error (identical for both credential
+  /// paths).
+  List<Widget> _nameRowAndConsent(AppLocalizations l10n) {
+    return <Widget>[
+      Row(
+        children: <Widget>[
+          Expanded(
+            child: NeumorphicTextField(
+              key: const ValueKey<String>('invite_first_name'),
+              label: l10n.inviteFirstNameLabel,
+              controller: _firstName,
+              hintText: l10n.registerFirstNamePlaceholder,
+              textInputAction: TextInputAction.next,
+              maxLength: 100,
+              autofillHints: const <String>[AutofillHints.givenName],
+              enabled: !_loading,
+              errorText: _firstNameError(l10n),
+              onChanged: (String _) => _onDetailsChanged('firstName'),
+            ),
+          ),
+          const SizedBox(width: VelvetSpacing.md),
+          Expanded(
+            child: NeumorphicTextField(
+              key: const ValueKey<String>('invite_last_name'),
+              label: l10n.inviteLastNameLabel,
+              controller: _lastName,
+              hintText: l10n.registerLastNamePlaceholder,
+              textInputAction: TextInputAction.done,
+              maxLength: 100,
+              autofillHints: const <String>[AutofillHints.familyName],
+              enabled: !_loading,
+              errorText: _lastNameError(l10n),
+              onChanged: (String _) => _onDetailsChanged('lastName'),
+              // [_accept] itself ignores the call while loading or while
+              // the form is invalid (the field no longer rebuilds per
+              // keystroke, so the guard cannot live in the build).
+              onSubmitted: (String _) => _accept(),
+            ),
+          ),
+        ],
+      ),
+      const SizedBox(height: VelvetSpacing.md),
+      // ── Terms consent (required, phase 443) ─────────────────────────
+      TermsConsentCheckbox(
+        idPrefix: 'invite',
+        value: _termsAccepted,
+        enabled: !_loading,
+        onChanged: (bool v) => setState(() => _termsAccepted = v),
+      ),
+      if (_inlineError case final String inlineError) ...<Widget>[
+        const SizedBox(height: VelvetSpacing.sm),
+        Semantics(
+          liveRegion: true,
+          child: Text(
+            inlineError,
+            style: VelvetText.feedback(BrandColors.error),
+          ),
+        ),
+      ],
+    ];
   }
 }
 

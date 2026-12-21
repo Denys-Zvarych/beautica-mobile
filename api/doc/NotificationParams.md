@@ -20,6 +20,7 @@ Name | Type | Description | Notes
 **decisionReason** | **String** |  | [optional] 
 **contentKind** | **String** |  | [optional] 
 **maskedContact** | **String** |  | [optional] 
+**unlinkActions** | [**BuiltList&lt;UnlinkAction&gt;**](UnlinkAction.md) |  | [optional] 
 
 [[Back to Model list]](../README.md#documentation-for-models) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to README]](../README.md)
 

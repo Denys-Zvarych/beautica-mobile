@@ -45,6 +45,7 @@ void main() {
           'id': 'u-1',
           'email': 'a@b.ua',
           'role': 'CLIENT',
+          'hasPassword': true,
           'cityId': 'c-1',
           'cityName': 'Львів',
           'oblastName': 'Львівська',

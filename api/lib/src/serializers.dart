@@ -18,6 +18,7 @@ import 'package:beautica_api/src/model/add_extra_hours_request.dart';
 import 'package:beautica_api/src/model/add_favorite_request.dart';
 import 'package:beautica_api/src/model/android_app_config.dart';
 import 'package:beautica_api/src/model/api_response_app_config_response.dart';
+import 'package:beautica_api/src/model/api_response_apple_nonce_response.dart';
 import 'package:beautica_api/src/model/api_response_appointment_detail_response.dart';
 import 'package:beautica_api/src/model/api_response_auth_response.dart';
 import 'package:beautica_api/src/model/api_response_available_slots_response.dart';
@@ -37,6 +38,7 @@ import 'package:beautica_api/src/model/api_response_effective_day_response.dart'
 import 'package:beautica_api/src/model/api_response_extra_hours_response.dart';
 import 'package:beautica_api/src/model/api_response_favorite_response.dart';
 import 'package:beautica_api/src/model/api_response_guest_token_response.dart';
+import 'package:beautica_api/src/model/api_response_identity_response.dart';
 import 'package:beautica_api/src/model/api_response_invite_preview_response.dart';
 import 'package:beautica_api/src/model/api_response_invite_response.dart';
 import 'package:beautica_api/src/model/api_response_list_approved_category_response.dart';
@@ -47,6 +49,7 @@ import 'package:beautica_api/src/model/api_response_list_city_district_response.
 import 'package:beautica_api/src/model/api_response_list_city_response.dart';
 import 'package:beautica_api/src/model/api_response_list_effective_day_response.dart';
 import 'package:beautica_api/src/model/api_response_list_extra_hours_response.dart';
+import 'package:beautica_api/src/model/api_response_list_identity_response.dart';
 import 'package:beautica_api/src/model/api_response_list_local_date.dart';
 import 'package:beautica_api/src/model/api_response_list_master_service_response.dart';
 import 'package:beautica_api/src/model/api_response_list_master_working_day_response.dart';
@@ -103,6 +106,7 @@ import 'package:beautica_api/src/model/api_response_salon_review_summary_respons
 import 'package:beautica_api/src/model/api_response_salon_service_catalog_response.dart';
 import 'package:beautica_api/src/model/api_response_schedule_override_response.dart';
 import 'package:beautica_api/src/model/api_response_service_definition_response.dart';
+import 'package:beautica_api/src/model/api_response_social_sign_in_response.dart';
 import 'package:beautica_api/src/model/api_response_time_block_response.dart';
 import 'package:beautica_api/src/model/api_response_unclosed_count_response.dart';
 import 'package:beautica_api/src/model/api_response_unread_count_response.dart';
@@ -112,6 +116,9 @@ import 'package:beautica_api/src/model/api_response_verify_password_reset_otp_re
 import 'package:beautica_api/src/model/api_response_void.dart';
 import 'package:beautica_api/src/model/api_response_weekly_schedule_response.dart';
 import 'package:beautica_api/src/model/app_config_response.dart';
+import 'package:beautica_api/src/model/apple_nonce_response.dart';
+import 'package:beautica_api/src/model/apple_notification_request.dart';
+import 'package:beautica_api/src/model/apple_sign_in_request.dart';
 import 'package:beautica_api/src/model/appointment_detail_response.dart';
 import 'package:beautica_api/src/model/appointment_item_reschedule_request.dart';
 import 'package:beautica_api/src/model/appointment_item_response.dart';
@@ -181,6 +188,7 @@ import 'package:beautica_api/src/model/favorite_response.dart';
 import 'package:beautica_api/src/model/favorite_salon_response.dart';
 import 'package:beautica_api/src/model/favorite_service_response.dart';
 import 'package:beautica_api/src/model/forgot_password_request.dart';
+import 'package:beautica_api/src/model/google_sign_in_request.dart';
 import 'package:beautica_api/src/model/guest_booking_request.dart';
 import 'package:beautica_api/src/model/guest_booking_response.dart';
 import 'package:beautica_api/src/model/guest_cancel_request.dart';
@@ -193,6 +201,7 @@ import 'package:beautica_api/src/model/guest_telegram_link_response.dart';
 import 'package:beautica_api/src/model/guest_telegram_status_response.dart';
 import 'package:beautica_api/src/model/guest_telegram_token_request.dart';
 import 'package:beautica_api/src/model/guest_token_response.dart';
+import 'package:beautica_api/src/model/identity_response.dart';
 import 'package:beautica_api/src/model/independent_master_update_request.dart';
 import 'package:beautica_api/src/model/invite_accept_request.dart';
 import 'package:beautica_api/src/model/invite_preview_response.dart';
@@ -200,6 +209,8 @@ import 'package:beautica_api/src/model/invite_request.dart';
 import 'package:beautica_api/src/model/invite_response.dart';
 import 'package:beautica_api/src/model/ios_app_config.dart';
 import 'package:beautica_api/src/model/item.dart';
+import 'package:beautica_api/src/model/link_apple_request.dart';
+import 'package:beautica_api/src/model/link_identity_request.dart';
 import 'package:beautica_api/src/model/location_filter.dart';
 import 'package:beautica_api/src/model/login_request.dart';
 import 'package:beautica_api/src/model/mark_all_read_request.dart';
@@ -251,6 +262,7 @@ import 'package:beautica_api/src/model/phone_otp_verify_request.dart';
 import 'package:beautica_api/src/model/platform_service_type_response.dart';
 import 'package:beautica_api/src/model/public_salon_response.dart';
 import 'package:beautica_api/src/model/rating_bucket.dart';
+import 'package:beautica_api/src/model/reauth_token_dto.dart';
 import 'package:beautica_api/src/model/refresh_request.dart';
 import 'package:beautica_api/src/model/register_device_token_request.dart';
 import 'package:beautica_api/src/model/register_independent_master_request.dart';
@@ -302,6 +314,9 @@ import 'package:beautica_api/src/model/service_definition_response.dart';
 import 'package:beautica_api/src/model/service_summary_dto.dart';
 import 'package:beautica_api/src/model/settlement_search_response.dart';
 import 'package:beautica_api/src/model/sibling_salon_option.dart';
+import 'package:beautica_api/src/model/social_link_login_request.dart';
+import 'package:beautica_api/src/model/social_register_request.dart';
+import 'package:beautica_api/src/model/social_sign_in_response.dart';
 import 'package:beautica_api/src/model/sort_object.dart';
 import 'package:beautica_api/src/model/stats.dart';
 import 'package:beautica_api/src/model/status_update_request.dart';
@@ -311,6 +326,8 @@ import 'package:beautica_api/src/model/time_block_request.dart';
 import 'package:beautica_api/src/model/time_block_response.dart';
 import 'package:beautica_api/src/model/timeline_item_response.dart';
 import 'package:beautica_api/src/model/unclosed_count_response.dart';
+import 'package:beautica_api/src/model/unlink_action.dart';
+import 'package:beautica_api/src/model/unlink_identity_request.dart';
 import 'package:beautica_api/src/model/unread_count_response.dart';
 import 'package:beautica_api/src/model/unregister_device_token_request.dart';
 import 'package:beautica_api/src/model/update_master_service_band_request.dart';
@@ -337,6 +354,7 @@ part 'serializers.g.dart';
   AddFavoriteRequest,
   AndroidAppConfig,
   ApiResponseAppConfigResponse,
+  ApiResponseAppleNonceResponse,
   ApiResponseAppointmentDetailResponse,
   ApiResponseAuthResponse,
   ApiResponseAvailableSlotsResponse,
@@ -356,6 +374,7 @@ part 'serializers.g.dart';
   ApiResponseExtraHoursResponse,
   ApiResponseFavoriteResponse,
   ApiResponseGuestTokenResponse,
+  ApiResponseIdentityResponse,
   ApiResponseInvitePreviewResponse,
   ApiResponseInviteResponse,
   ApiResponseListApprovedCategoryResponse,
@@ -366,6 +385,7 @@ part 'serializers.g.dart';
   ApiResponseListCityResponse,
   ApiResponseListEffectiveDayResponse,
   ApiResponseListExtraHoursResponse,
+  ApiResponseListIdentityResponse,
   ApiResponseListLocalDate,
   ApiResponseListMasterServiceResponse,
   ApiResponseListMasterWorkingDayResponse,
@@ -422,6 +442,7 @@ part 'serializers.g.dart';
   ApiResponseSalonServiceCatalogResponse,
   ApiResponseScheduleOverrideResponse,
   ApiResponseServiceDefinitionResponse,
+  ApiResponseSocialSignInResponse,
   ApiResponseTimeBlockResponse,
   ApiResponseUnclosedCountResponse,
   ApiResponseUnreadCountResponse,
@@ -431,6 +452,9 @@ part 'serializers.g.dart';
   ApiResponseVoid,
   ApiResponseWeeklyScheduleResponse,
   AppConfigResponse,
+  AppleNonceResponse,
+  AppleNotificationRequest,
+  AppleSignInRequest,
   AppointmentDetailResponse,
   AppointmentItemRescheduleRequest,
   AppointmentItemResponse,
@@ -500,6 +524,7 @@ part 'serializers.g.dart';
   FavoriteSalonResponse,
   FavoriteServiceResponse,
   ForgotPasswordRequest,
+  GoogleSignInRequest,
   GuestBookingRequest,
   GuestBookingResponse,
   GuestCancelRequest,
@@ -512,6 +537,7 @@ part 'serializers.g.dart';
   GuestTelegramStatusResponse,
   GuestTelegramTokenRequest,
   GuestTokenResponse,
+  IdentityResponse,
   IndependentMasterUpdateRequest,
   InviteAcceptRequest,
   InvitePreviewResponse,
@@ -519,6 +545,8 @@ part 'serializers.g.dart';
   InviteResponse,
   IosAppConfig,
   Item,
+  LinkAppleRequest,
+  LinkIdentityRequest,
   LocationFilter,
   LoginRequest,
   MarkAllReadRequest,
@@ -570,6 +598,7 @@ part 'serializers.g.dart';
   PlatformServiceTypeResponse,
   PublicSalonResponse,
   RatingBucket,
+  ReauthTokenDto,
   RefreshRequest,
   RegisterDeviceTokenRequest,
   RegisterIndependentMasterRequest,
@@ -621,6 +650,9 @@ part 'serializers.g.dart';
   ServiceSummaryDto,
   SettlementSearchResponse,
   SiblingSalonOption,
+  SocialLinkLoginRequest,
+  SocialRegisterRequest,
+  SocialSignInResponse,
   SortObject,
   Stats,
   StatusUpdateRequest,
@@ -630,6 +662,8 @@ part 'serializers.g.dart';
   TimeBlockResponse,
   TimelineItemResponse,
   UnclosedCountResponse,
+  UnlinkAction,
+  UnlinkIdentityRequest,
   UnreadCountResponse,
   UnregisterDeviceTokenRequest,
   UpdateMasterServiceBandRequest,

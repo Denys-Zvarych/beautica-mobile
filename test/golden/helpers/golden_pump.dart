@@ -100,6 +100,7 @@ export 'package:alchemist/alchemist.dart'
         longPress;
 export 'package:flutter/material.dart' show BoxConstraints, Size;
 import 'package:beautica_mobile/core/errors/failure_retry_policy.dart';
+import '../../helpers/no_social_providers.dart';
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -173,7 +174,7 @@ PumpWidget goldenPumpWidget({
         // List<Override>; callers pass plain override expressions without
         // needing to import the sealed Override type.
         // ignore: avoid_dynamic_calls
-        overrides: overrides.cast(),
+        overrides: withDefaultNoSocialProviders(overrides).cast(),
         child: MaterialApp(
           debugShowCheckedModeBanner: false,
           localizationsDelegates: AppLocalizations.localizationsDelegates,

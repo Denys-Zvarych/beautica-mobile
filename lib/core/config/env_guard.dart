@@ -29,6 +29,7 @@ import '../media/media_config.dart';
 import 'app_check_config.dart';
 import 'app_config.dart';
 import 'app_store_config.dart';
+import 'google_sign_in_config.dart';
 
 /// Build mode as seen by the guard (mirrors `kDebugMode` / `kProfileMode` /
 /// `kReleaseMode`, injectable for tests).
@@ -68,6 +69,20 @@ const Map<String, Set<String>> kEnvNoteMediaHosts = <String, Set<String>>{
 /// endpoint the backend presigns on).
 const String kNoteMediaHostSuffix = '.r2.cloudflarestorage.com';
 
+/// Phase 676 (D2) — the Google **Web** client id each flavor must carry
+/// (`GOOGLE_SERVER_CLIENT_ID` in `config/env/<env>.json`). Public values. A
+/// release / profile build whose id differs, is empty, or is not a
+/// `*.apps.googleusercontent.com` id is refused.
+const Map<String, String> kEnvGoogleServerClientIds = <String, String>{
+  'staging':
+      '153081588001-1ioqv0oapthkng24al9v5ufss8c2ihv4.apps.googleusercontent.com',
+  'prod':
+      '153081588001-ief0kej243q0ujk2emkj8f52kjiivsma.apps.googleusercontent.com',
+};
+
+/// A Google OAuth client id host suffix (every Web client id ends with it).
+const String kGoogleClientIdSuffix = '.apps.googleusercontent.com';
+
 /// Outcome of [checkEnvConsistency].
 @immutable
 final class EnvCheckResult {
@@ -93,6 +108,7 @@ EnvCheckResult checkEnvConsistency({
   Set<String> noteMediaHosts = const <String>{},
   String appCheckDebugToken = '',
   String appStoreId = '',
+  String? googleServerClientId,
 }) {
   final List<String> errors = <String>[];
   var fatal = false;
@@ -112,6 +128,25 @@ EnvCheckResult checkEnvConsistency({
       appStoreId.isNotEmpty &&
       !kAppStoreIdPattern.hasMatch(appStoreId)) {
     errors.add('BEAUTICA_APP_STORE_ID must be empty or digits only');
+  }
+  // Phase 676 (D2) — the Google Web client id must be the one pinned for the
+  // flavor. `null` = the caller did not supply it (pure-check callers that do
+  // not exercise Google sign-in); the real entry point always passes it.
+  if (strict && googleServerClientId != null) {
+    if (googleServerClientId.isEmpty) {
+      errors.add('GOOGLE_SERVER_CLIENT_ID is empty in a ${mode.name} build');
+    } else if (!googleServerClientId.endsWith(kGoogleClientIdSuffix)) {
+      errors.add(
+        'GOOGLE_SERVER_CLIENT_ID is not a *$kGoogleClientIdSuffix Web client id',
+      );
+    } else if (flavor != null &&
+        kEnvGoogleServerClientIds.containsKey(flavor) &&
+        kEnvGoogleServerClientIds[flavor] != googleServerClientId) {
+      errors.add(
+        'GOOGLE_SERVER_CLIENT_ID does not match the pinned id for flavor '
+        '$flavor',
+      );
+    }
   }
   // M623 (D6) — the private client-note bucket host(s): the R2 S3 endpoint
   // only. Release / profile (and the prod flavor in every mode) refuse any
@@ -244,6 +279,7 @@ abstract final class EnvGuard {
         noteMediaHosts: MediaConfig.noteMediaHosts,
         appCheckDebugToken: kAppCheckDebugToken,
         appStoreId: kAppStoreIdDefine,
+        googleServerClientId: googleServerClientId,
       ),
       mode,
     );
