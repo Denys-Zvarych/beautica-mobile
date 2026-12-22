@@ -191,6 +191,7 @@
     "integration_test/social_create_password_flow_test.dart": 21,
     "integration_test/social_delete_account_disconnect_flow_test.dart": 6,
     "integration_test/social_google_collision_link_flow_test.dart": 24,
+    "integration_test/social_google_fresh_token_flow_test.dart": 13,
     "integration_test/social_google_invite_flow_test.dart": 15,
     "integration_test/social_google_logout_picker_flow_test.dart": 13,
     "integration_test/social_google_returning_user_flow_test.dart": 9,

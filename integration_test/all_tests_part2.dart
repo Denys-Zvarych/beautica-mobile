@@ -167,6 +167,7 @@ import 'social_google_collision_link_flow_test.dart'
 import 'social_google_invite_flow_test.dart' as social_google_invite;
 import 'social_google_logout_picker_flow_test.dart'
     as social_google_logout_picker;
+import 'social_google_fresh_token_flow_test.dart' as social_google_fresh_token;
 import 'sign_in_methods_flow_test.dart' as sign_in_methods;
 import 'social_create_password_flow_test.dart' as social_create_password;
 import 'social_phone_change_reauth_flow_test.dart'
@@ -581,6 +582,7 @@ void main() {
   group('social_google_collision_link_flow', social_google_collision_link.main);
   group('social_google_invite_flow', social_google_invite.main);
   group('social_google_logout_picker_flow', social_google_logout_picker.main);
+  group('social_google_fresh_token_flow', social_google_fresh_token.main);
   group('sign_in_methods_flow', sign_in_methods.main);
   group('social_create_password_flow', social_create_password.main);
   group('social_phone_change_reauth_flow', social_phone_change_reauth.main);

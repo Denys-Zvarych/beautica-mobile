@@ -562,6 +562,39 @@ final class FakeBackend {
         },
       ),
     );
+    // M681 — the backend's Google ID-token replay guard (a route's status is
+    // baked in at registration, so the 401 is rejected here, request-time).
+    // Inert unless [socialGoogleRejectReusedTokens] is set.
+    dio.interceptors.insert(
+      0,
+      InterceptorsWrapper(
+        onRequest: (RequestOptions options, RequestInterceptorHandler h) {
+          if (!socialGoogleRejectReusedTokens ||
+              !options.path.endsWith('/auth/social/google')) {
+            return h.next(options);
+          }
+          final Map<String, dynamic> body = _decodeBody(options.data);
+          final String token = body['idToken'] as String;
+          final bool reused = socialGoogleIdTokens.contains(token);
+          socialGoogleIdTokens.add(token);
+          if (!reused) return h.next(options);
+          socialGoogleCalls++;
+          lastSocialGoogleBody = body;
+          h.reject(
+            DioException(
+              requestOptions: options,
+              type: DioExceptionType.badResponse,
+              response: Response<Map<String, dynamic>>(
+                requestOptions: options,
+                statusCode: 401,
+                data: _phoneIdentityError((401, 'SOCIAL_TOKEN_INVALID')),
+              ),
+            ),
+            true,
+          );
+        },
+      ),
+    );
     // Phase 608 (mobile-qa) — the public link's «date too far ahead» refusal:
     // a request-time 400 (a route's status is baked in at registration), the
     // bare body the real backend sends today (no code). Inert unless
@@ -2247,6 +2280,13 @@ final class FakeBackend {
   final List<String> socialGoogleOutcomes = <String>['SIGNUP_REQUIRED'];
   int socialGoogleCalls = 0;
   Map<String, dynamic>? lastSocialGoogleBody;
+
+  /// M681 — opt-in AUTH-100 replay guard: a repeated ID token on
+  /// `POST /auth/social/google` is answered 401 `SOCIAL_TOKEN_INVALID`.
+  bool socialGoogleRejectReusedTokens = false;
+
+  /// The ID tokens seen while [socialGoogleRejectReusedTokens] is on.
+  final List<String> socialGoogleIdTokens = <String>[];
   int socialRegisterCalls = 0;
   Map<String, dynamic>? lastSocialRegisterBody;
   int socialLinkLoginCalls = 0;

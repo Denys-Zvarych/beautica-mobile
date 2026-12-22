@@ -40,7 +40,7 @@ dependencies:
 
   # Phase 676 (D1) — Google sign-in on Android (Credential Manager). Wrapped by
   # `GoogleSignInAdapter`; no google-services.json involvement.
-  google_sign_in: ^7.2.0
+  google_sign_in: 7.2.0 # why: M681 D3
 
   # Push notifications — Android only (phase 066). Config comes from the
   # git-ignored android/app/google-services.json injected at build time; no
@@ -272,6 +272,7 @@ dev_dependencies:
   # depend_on_referenced_packages lint that CI runs.
   url_launcher_platform_interface: ^2.3.2
   plugin_platform_interface: ^2.1.8
+  google_sign_in_platform_interface: 3.1.0 # why: M681 fake platform
 
   # Regression safety net (2026-06-02): http_mock_adapter fakes the HTTP socket
   # at the Dio transport layer so the REAL repository + REAL Dio + REAL generated

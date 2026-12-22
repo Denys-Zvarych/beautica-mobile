@@ -115,7 +115,6 @@ import 'package:beautica_mobile/features/auth/domain/social_provider.dart';
 import 'package:beautica_mobile/features/auth/presentation/social_providers_provider.dart';
 
 import '../../test/helpers/fakes/fake_social_providers.dart';
-import '../../test/helpers/fakes/fake_social_sign_in_service.dart';
 import 'fake_backend.dart';
 
 export 'fake_backend.dart' show FakeBackend, adminSalonIdOverride, kFixedNow;
@@ -837,7 +836,7 @@ abstract final class AppHarness {
   static Future<GoRouter> bootWithGoogle(
     WidgetTester tester,
     FakeBackend fakeBackend,
-    FakeSocialSignInService sheet, {
+    SocialSignInService sheet, {
     FakeSecureStorage? storage,
   }) {
     return boot(
@@ -851,9 +850,7 @@ abstract final class AppHarness {
   /// The two overrides [bootWithGoogle] installs (Google enabled + the scripted
   /// [sheet]), for a flow that needs a custom [boot] (e.g. a push-tap
   /// dispatcher) AND Google. Phase 677.
-  static List<Object> googleOverrides(
-    FakeSocialSignInService sheet,
-  ) => <Object>[
+  static List<Object> googleOverrides(SocialSignInService sheet) => <Object>[
     socialProvidersProvider.overrideWith(
       FakeSocialProviders.with_(const <SocialProvider>{SocialProvider.google}),
     ),

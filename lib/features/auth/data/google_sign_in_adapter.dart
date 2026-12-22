@@ -8,6 +8,7 @@
 // Never calls `attemptLightweightAuthentication` (no silent auto-sign-in on a
 // shared device) — D1.
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:google_sign_in/google_sign_in.dart';
 
 /// The plugin's failure codes the service maps (D10). A closed mirror of
@@ -37,11 +38,18 @@ final class GoogleAdapterException implements Exception {
 
 /// The operations the service needs from the Google plugin.
 abstract interface class GoogleSignInAdapter {
-  /// `GoogleSignIn.initialize` — must run exactly once per process (a second
-  /// call throws), which [GoogleSocialSignInService] guarantees.
+  /// `GoogleSignIn.initialize`. A repeat call overwrites the configuration in
+  /// 7.2 (M681 D3 pin); a no-[nonce] call is memoised, a [nonce] call re-inits,
+  /// chained after any in-flight init.
   ///
   /// [clientId] is the iOS OAuth client id (M678, S-Q2); `null` on Android.
-  Future<void> initialize({required String serverClientId, String? clientId});
+  /// [nonce] is the per-sheet freshness value (M681 D1): never stored, never
+  /// logged.
+  Future<void> initialize({
+    required String serverClientId,
+    String? clientId,
+    String? nonce,
+  });
 
   /// Interactive account picker. Returns the account's ID token (`null` when
   /// the plugin supplied none). Throws [GoogleAdapterException].
@@ -56,20 +64,43 @@ abstract interface class GoogleSignInAdapter {
 final class PluginGoogleSignInAdapter implements GoogleSignInAdapter {
   const PluginGoogleSignInAdapter();
 
-  /// The process-wide `initialize`: the plugin throws on a second call, and the
-  /// iOS reinstall guard (a container-free `signOut` at start, M678 S-Q2) and the
-  /// provider-owned service both reach it.
+  /// The LATEST platform init (the chain head). Written synchronously, before
+  /// any `await`, so a concurrent caller always sees it. A repeat platform
+  /// `init` overwrites the configuration in 7.2 (M681 D3 pin): a no-nonce call
+  /// is memoised (the iOS reinstall guard's container-free `signOut`, M678
+  /// S-Q2, and the provider-owned service both reach it), a nonce call re-inits,
+  /// chained after any in-flight init.
   static Future<void>? _initialized;
 
+  /// Drops the process-wide chain head so tests do not leak it into each other.
+  @visibleForTesting
+  static void resetForTesting() => _initialized = null;
+
   @override
-  Future<void> initialize({required String serverClientId, String? clientId}) {
-    final Future<void> existing = _initialized ??= GoogleSignIn.instance
-        .initialize(
-          serverClientId: serverClientId,
-          clientId: (clientId == null || clientId.isEmpty) ? null : clientId,
-        );
-    return existing.onError<Object>((Object e, StackTrace s) {
-      if (identical(_initialized, existing)) _initialized = null;
+  Future<void> initialize({
+    required String serverClientId,
+    String? clientId,
+    String? nonce,
+  }) {
+    Future<void> platformInit() => GoogleSignIn.instance.initialize(
+      serverClientId: serverClientId,
+      clientId: (clientId == null || clientId.isEmpty) ? null : clientId,
+      nonce: nonce,
+    );
+    final Future<void> head;
+    if (nonce == null) {
+      head = _initialized ??= platformInit();
+    } else {
+      // Wait for any in-flight init (its error is its own caller's), then init,
+      // so the nonce init is the LAST platform init before the sheet.
+      final Future<void> previous = _initialized ?? Future<void>.value();
+      head = _initialized = previous
+          .catchError((Object _) {})
+          .then((_) => platformInit());
+    }
+    return head.onError<Object>((Object e, StackTrace s) {
+      // A late failure never clears a newer chain head.
+      if (identical(_initialized, head)) _initialized = null;
       Error.throwWithStackTrace(e, s);
     });
   }

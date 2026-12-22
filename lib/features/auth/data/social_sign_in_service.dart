@@ -10,10 +10,11 @@
 // Tests replace the service ONLY by overriding [socialSignInServiceProvider]
 // (D3) — production code has no test-mode check.
 //
-// D1: [GoogleSocialSignInService] memoises ONE `initialize` Future and every
-// entry point (`authenticate`, `signOut`, `disconnect`) awaits it, so a
-// `signOut` after an app restart works and a second `initialize` (which
-// throws) never runs.
+// M681 D1 (amends M676 D1): every [GoogleSocialSignInService.authenticate]
+// re-runs `initialize` with a fresh random nonce, so Play Services cannot hand
+// back a cached ID token the backend already consumed (AUTH-100). `signOut` /
+// `disconnect` join the latest `initialize` (or memoise a no-nonce one), so a
+// `signOut` after an app restart works.
 
 import 'dart:async';
 import 'dart:convert';
@@ -32,6 +33,15 @@ import 'auth_repository_provider.dart';
 import 'google_sign_in_adapter.dart';
 
 part 'social_sign_in_service.g.dart';
+
+/// Bytes of a one-time sign-in nonce (M681 D4).
+const int kSocialNonceBytes = 32;
+
+/// A one-time nonce: base64url of [kSocialNonceBytes] bytes from [random],
+/// padding kept (44 chars). Never logged or stored.
+String socialNonce(Random random) => base64UrlEncode(
+  List<int>.generate(kSocialNonceBytes, (_) => random.nextInt(256)),
+);
 
 /// The outcome of [SocialSignInService.authenticate].
 sealed class SocialAuthAttempt {
@@ -113,14 +123,19 @@ final class GoogleSocialSignInService implements SocialSignInService {
     required String serverClientId,
     String? clientId,
     bool requireClientId = false,
+    Random? random,
   }) : _adapter = adapter,
        _serverClientId = serverClientId,
        _clientId = clientId,
+       _random = random ?? Random.secure(),
        _unconfigured =
            requireClientId && (clientId == null || clientId.isEmpty);
 
   final GoogleSignInAdapter _adapter;
   final String _serverClientId;
+
+  /// Source of the per-sheet nonce (M681 D1).
+  final Random _random;
 
   /// The iOS OAuth client id (M678, S-Q2); `null` on Android.
   final String? _clientId;
@@ -132,24 +147,35 @@ final class GoogleSocialSignInService implements SocialSignInService {
 
   Future<void>? _initialized;
 
-  /// The single memoised `initialize` (D1). A failed initialisation is dropped
-  /// so the next call may retry it.
-  Future<void> _ensureInitialized() {
-    final Future<void> existing = _initialized ??= _adapter.initialize(
+  /// The latest `initialize`, or a memoised no-nonce one (M676 D1) when no
+  /// sheet has run yet. Used by [signOut] / [disconnect].
+  Future<void> _ensureInitialized() => _dropOnError(
+    _initialized ??= _adapter.initialize(
       serverClientId: _serverClientId,
       clientId: _clientId,
-    );
-    return existing.onError<Object>((Object e, StackTrace s) {
-      if (identical(_initialized, existing)) _initialized = null;
-      Error.throwWithStackTrace(e, s);
-    });
-  }
+    ),
+  );
+
+  /// A failed initialisation is dropped so the next call may retry it.
+  Future<void> _dropOnError(Future<void> init) =>
+      init.onError<Object>((Object e, StackTrace s) {
+        if (identical(_initialized, init)) _initialized = null;
+        Error.throwWithStackTrace(e, s);
+      });
 
   @override
   Future<SocialAuthAttempt> authenticate() async {
     if (_unconfigured) return const SocialSignInUnavailable();
     try {
-      await _ensureInitialized();
+      // M681 D1: a fresh nonce for every sheet. Stored in [_initialized]
+      // before the await, so a concurrent signOut / disconnect joins it.
+      final Future<void> init = _adapter.initialize(
+        serverClientId: _serverClientId,
+        clientId: _clientId,
+        nonce: socialNonce(_random),
+      );
+      _initialized = init;
+      await _dropOnError(init);
       final String? token = await _adapter.authenticate();
       // A null / blank idToken is a failure (D1).
       if (token == null || token.isEmpty) {
@@ -159,7 +185,7 @@ final class GoogleSocialSignInService implements SocialSignInService {
     } on GoogleAdapterException catch (e) {
       return _map(e);
     } on Object catch (e) {
-      // `ensureInitialized` failures and any platform error: a code NAME only.
+      // `initialize` failures and any platform error: a code NAME only.
       log(
         'Google authenticate failed: ${e.runtimeType}',
         name: 'auth.social',
@@ -169,7 +195,7 @@ final class GoogleSocialSignInService implements SocialSignInService {
     }
   }
 
-  /// Google step-up has no nonce (MS-Q1): the same sheet as [authenticate].
+  /// Google step-up is the same sheet as [authenticate] (fresh nonce included).
   @override
   Future<SocialAuthAttempt> authenticateForReauth() => authenticate();
 
@@ -276,9 +302,7 @@ final class AppleSocialSignInService implements SocialSignInService {
   Future<SocialAuthAttempt> authenticateForReauth() =>
       _run(_localNonce(), reauth: true);
 
-  String _localNonce() => base64UrlEncode(
-    List<int>.generate(kAppleReauthNonceBytes, (_) => _random.nextInt(256)),
-  );
+  String _localNonce() => socialNonce(_random);
 
   Future<SocialAuthAttempt> _run(String raw, {bool reauth = false}) async {
     try {
@@ -325,7 +349,7 @@ final class AppleSocialSignInService implements SocialSignInService {
   Future<void> disconnect() => _nameCache.clear();
 }
 
-/// The app's Google [SocialSignInService]. Kept alive: it owns the memoised
+/// The app's Google [SocialSignInService]. Kept alive: it owns the latest
 /// `initialize`. Tests override THIS provider with a fake (D3).
 @Riverpod(keepAlive: true)
 SocialSignInService socialSignInService(Ref ref) => GoogleSocialSignInService(
@@ -336,9 +360,6 @@ SocialSignInService socialSignInService(Ref ref) => GoogleSocialSignInService(
       : null,
   requireClientId: defaultTargetPlatform == TargetPlatform.iOS,
 );
-
-/// Bytes in the local step-up nonce (MS-Q1).
-const int kAppleReauthNonceBytes = 32;
 
 /// The Apple service (M678). Tests override THIS provider with a fake.
 @Riverpod(keepAlive: true)
