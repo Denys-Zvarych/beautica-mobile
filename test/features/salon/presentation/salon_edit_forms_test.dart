@@ -1,5 +1,5 @@
-// Phase 21.10 — Widget tests for the three salon edit-form screens
-// (SalonProfileEditScreen / SalonAddressEditScreen / SalonContactsEditScreen).
+// Phase 21.10 — Widget tests for the two salon edit-form screens
+// (SalonProfileEditScreen / SalonAddressEditScreen).
 //
 // Each group covers:
 //   1. Pre-population — fields seed from the loaded Salon.
@@ -33,9 +33,10 @@ import 'package:beautica_mobile/features/location/presentation/widgets/settlemen
 import 'package:beautica_mobile/features/salon/data/salon_repository.dart';
 import 'package:beautica_mobile/features/salon/domain/salon.dart';
 import 'package:beautica_mobile/features/salon/presentation/salon_address_edit_screen.dart';
-import 'package:beautica_mobile/features/salon/presentation/salon_contacts_edit_screen.dart';
 import 'package:beautica_mobile/features/salon/presentation/salon_profile_edit_screen.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
+import 'package:beautica_mobile/shared/validators/salon_instagram_validator.dart'
+    show kSalonInstagramMaxLength;
 import 'package:dio/dio.dart' show CancelToken;
 import 'package:flutter/material.dart';
 import 'package:beautica_mobile/core/widgets/velvet_field.dart';
@@ -211,11 +212,6 @@ GoRouter _router() => GoRouter(
       builder: (context, state) =>
           SalonAddressEditScreen(salonId: state.pathParameters['salonId']!),
     ),
-    GoRoute(
-      path: '/salons/:salonId/manage/settings/contacts-edit',
-      builder: (context, state) =>
-          SalonContactsEditScreen(salonId: state.pathParameters['salonId']!),
-    ),
   ],
 );
 
@@ -335,80 +331,225 @@ void main() {
     });
   });
 
-  group('SalonContactsEditScreen', () {
-    testWidgets('pre-populates phone/instagram and Save sends only dirty '
-        'fields', (tester) async {
-      final repo = FakeSalonRepository(salon: _stubSalon);
-      final router = _router();
+  group('SalonProfileEditScreen Instagram (phase 686)', () {
+    Future<FakeSalonRepository> openProfile(
+      WidgetTester tester, {
+      Salon salon = _stubSalon,
+    }) async {
+      final FakeSalonRepository repo = FakeSalonRepository(salon: salon);
+      final GoRouter router = _router();
+      addTearDown(router.dispose);
       await tester.pumpRoutedApp(router, overrides: _overrides(repo));
       await tester.pumpAndSettle();
-
-      unawaited(router.push(RouteNames.salonContactsEdit(_kSalonId)));
+      unawaited(router.push(RouteNames.salonProfileEdit(_kSalonId)));
       await tester.pumpAndSettle();
+      return repo;
+    }
 
-      expect(
-        tester
-            .widget<TextField>(find.byKey(const Key('salon_instagram')))
-            .controller!
-            .text,
-        _stubSalon.instagramUrl,
-      );
+    final Finder instagram = find.byKey(const Key('salon_instagram'));
 
-      await tester.enterText(
-        find.byKey(const Key('salon_instagram')),
-        'new_handle',
-      );
+    Future<void> save(WidgetTester tester) async {
+      await tester.tap(find.byKey(const Key('save_salon_profile')));
       await tester.pump();
+      await pumpVelvetSnackIn(tester);
+    }
 
-      await tester.tap(find.byKey(const Key('save_salon_contacts')));
+    testWidgets('title is «Про салон» and the field sits below the '
+        'description', (tester) async {
+      await openProfile(tester);
+      final AppLocalizations uk = lookupAppLocalizations(const Locale('uk'));
+      // i18n-finder-ok: the finder is the localised value itself.
+      expect(find.text(uk.salonProfileEditTitle), findsOneWidget);
+      expect(
+        tester.getTopLeft(instagram).dy,
+        greaterThan(
+          tester.getTopLeft(find.byKey(const Key('salon_description'))).dy,
+        ),
+      );
+    });
+
+    testWidgets('an Instagram-only change PATCHes instagramUrl and no phone', (
+      tester,
+    ) async {
+      final FakeSalonRepository repo = await openProfile(tester);
+      await tester.enterText(instagram, 'new_handle');
+      await tester.pump();
+      await save(tester);
+
+      final UpdateSalonRequest sent = repo.updateRequests.single;
+      expect(sent.instagramUrl, 'new_handle');
+      expect(sent.phone, isNull);
+      expect(sent.name, isNull);
+      expect(sent.description, isNull);
+      await pumpPastVelvetSnack(tester);
+    });
+
+    testWidgets('a stored «@name» reopens as «name» and is not sent', (
+      tester,
+    ) async {
+      final FakeSalonRepository repo = await openProfile(
+        tester,
+        salon: _stubSalon.copyWith(instagramUrl: '@velvet_salon'),
+      );
+      expect(
+        tester.widget<TextField>(instagram).controller!.text,
+        'velvet_salon',
+      );
+      await tester.enterText(find.byKey(const Key('salon_name')), 'Інша назва');
+      await tester.pump();
+      await save(tester);
+
+      expect(repo.updateRequests.single.instagramUrl, isNull);
+      await pumpPastVelvetSnack(tester);
+    });
+
+    testWidgets('an emptied field sends an empty string', (tester) async {
+      final FakeSalonRepository repo = await openProfile(tester);
+      await tester.enterText(instagram, '');
+      await tester.pump();
+      await save(tester);
+
+      expect(repo.updateRequests.single.instagramUrl, '');
+      await pumpPastVelvetSnack(tester);
+    });
+
+    testWidgets('an invalid handle shows the error and sends nothing', (
+      tester,
+    ) async {
+      final FakeSalonRepository repo = await openProfile(tester);
+      await tester.enterText(instagram, 'bad handle!');
+      await tester.pump();
+      await save(tester);
+
+      final AppLocalizations uk = lookupAppLocalizations(const Locale('uk'));
+      // i18n-finder-ok: the finder is the localised value itself.
+      expect(find.text(uk.salonSetupAboutInstagramError), findsOneWidget);
+      expect(repo.updateRequests, isEmpty);
+      await pumpPastVelvetSnack(tester);
+    });
+  });
+
+  group('SalonProfileEditScreen Instagram dirty + limits (phase 686 D3)', () {
+    final Finder instagram = find.byKey(const Key('salon_instagram'));
+
+    Future<FakeSalonRepository> openProfile(
+      WidgetTester tester, {
+      Salon salon = _stubSalon,
+      Failure? updateError,
+    }) async {
+      final FakeSalonRepository repo = FakeSalonRepository(salon: salon)
+        ..updateError = updateError;
+      final GoRouter router = _router();
+      addTearDown(router.dispose);
+      await tester.pumpRoutedApp(router, overrides: _overrides(repo));
+      await tester.pumpAndSettle();
+      unawaited(router.push(RouteNames.salonProfileEdit(_kSalonId)));
+      await tester.pumpAndSettle();
+      return repo;
+    }
+
+    void expectSave(WidgetTester tester, {required bool enabled}) {
+      expect(
+        tester.getSemantics(
+          find.descendant(
+            of: find.byKey(const Key('save_salon_profile')),
+            matching: find.byType(GestureDetector),
+          ),
+        ),
+        isSemantics(hasEnabledState: true, isEnabled: enabled),
+      );
+    }
+
+    Future<void> type(WidgetTester tester, String value) async {
+      await tester.enterText(instagram, value);
+      await tester.pump();
+    }
+
+    testWidgets(
+      'an Instagram-only change enables Save, reverting disables it',
+      (tester) async {
+        await openProfile(tester);
+        expectSave(tester, enabled: false);
+        await type(tester, 'new_handle');
+        expectSave(tester, enabled: true);
+        await type(tester, _stubSalon.instagramUrl!);
+        expectSave(tester, enabled: false);
+      },
+    );
+
+    testWidgets('adding «@» or spaces only is not a change', (tester) async {
+      await openProfile(tester);
+      await type(tester, '@${_stubSalon.instagramUrl}');
+      expectSave(tester, enabled: false);
+      await type(tester, '  ${_stubSalon.instagramUrl}  ');
+      expectSave(tester, enabled: false);
+    });
+
+    testWidgets('a failed save leaves Save enabled and the typed handle', (
+      tester,
+    ) async {
+      final FakeSalonRepository repo = await openProfile(
+        tester,
+        updateError: const NetworkFailure(),
+      );
+      await type(tester, 'new_handle');
+      await tester.tap(find.byKey(const Key('save_salon_profile')));
       await tester.pump();
       await pumpVelvetSnackIn(tester);
 
       expect(repo.updateRequests, hasLength(1));
-      final UpdateSalonRequest sent = repo.updateRequests.single;
-      expect(sent.instagramUrl, 'new_handle');
-      // Phone was pre-populated but not re-typed by the test — the mask
-      // formatter reformats the seeded value, so it may still differ from
-      // the raw seed text; either way name/description stay omitted.
-      expect(sent.name, isNull);
-      expect(sent.description, isNull);
-      expect(sent.street, _stubSalon.street);
-      expect(sent.buildingNo, _stubSalon.buildingNo);
-      // Finding (2026-08-29) — same unconditional locality echo as the
-      // profile-edit screen above.
-      expect(sent.cityId, _stubSalon.cityId);
-
-      expect(find.byKey(const Key('manage-marker')), findsOneWidget);
+      expect(
+        tester.widget<TextField>(instagram).controller!.text,
+        'new_handle',
+      );
+      expectSave(tester, enabled: true);
       await pumpPastVelvetSnack(tester);
     });
 
-    testWidgets('a blank phone blocks Save and shows an inline error', (
+    testWidgets('the field caps input at kSalonInstagramMaxLength', (
       tester,
     ) async {
-      final repo = FakeSalonRepository(salon: _stubSalon);
-      final router = _router();
-      await tester.pumpRoutedApp(router, overrides: _overrides(repo));
-      await tester.pumpAndSettle();
-
-      unawaited(router.push(RouteNames.salonContactsEdit(_kSalonId)));
-      await tester.pumpAndSettle();
-
-      // Clear the (pre-populated) phone field — required, must block Save.
-      // The real GET path always seeds this field blank (Phase 21.2 gap —
-      // see `Salon.phone`'s doc); the fake repository echoes the fixture's
-      // phone verbatim instead, so the field must be cleared explicitly here
-      // to exercise the same empty-phone guard.
-      await tester.enterText(find.byKey(const Key('salon_phone')), '');
-      await tester.pump();
-      await tester.tap(find.byKey(const Key('save_salon_contacts')));
-      await tester.pumpAndSettle();
-
-      expect(repo.updateRequests, isEmpty);
-      expect(find.byKey(const Key('manage-marker')), findsNothing);
+      await openProfile(tester);
+      await type(tester, 'a' * kSalonInstagramMaxLength);
+      expect(
+        tester.widget<TextField>(instagram).controller!.text,
+        hasLength(kSalonInstagramMaxLength),
+      );
+      await type(tester, 'a' * (kSalonInstagramMaxLength + 1));
+      expect(
+        tester.widget<TextField>(instagram).controller!.text,
+        hasLength(kSalonInstagramMaxLength),
+      );
     });
   });
 
   group('SalonAddressEditScreen', () {
+    testWidgets('empty street / building / note show the hint texts (D11)', (
+      tester,
+    ) async {
+      final GoRouter router = _router();
+      addTearDown(router.dispose);
+      await tester.pumpRoutedApp(
+        router,
+        overrides: _overrides(FakeSalonRepository(salon: _stubSalon)),
+      );
+      await tester.pumpAndSettle();
+      unawaited(router.push(RouteNames.salonAddressEdit(_kSalonId)));
+      await tester.pumpAndSettle();
+
+      final AppLocalizations uk = lookupAppLocalizations(const Locale('uk'));
+      for (final (String key, String hint) in <(String, String)>[
+        ('salon_street', uk.step3FieldStreetPlaceholder),
+        ('salon_building', uk.step3FieldBuildingPlaceholder),
+        ('salon_location_note', uk.step3FieldNotePlaceholder),
+      ]) {
+        expect(
+          tester.widget<TextField>(find.byKey(Key(key))).decoration?.hintText,
+          hint,
+        );
+      }
+    });
+
     // Phase-330 — the settlement field is seeded with the picker label
     // , never the bare
     // denormalised `salon.city`.
@@ -955,10 +1096,10 @@ void main() {
             _stubSalon.description!,
           ),
           (
-            'contacts',
-            RouteNames.salonContactsEdit(_kSalonId),
+            'profile instagram',
+            RouteNames.salonProfileEdit(_kSalonId),
             'salon_instagram',
-            'save_salon_contacts',
+            'save_salon_profile',
             _stubSalon.instagramUrl!,
           ),
           (
@@ -997,15 +1138,6 @@ void main() {
         expectSave(tester, save, enabled: false);
       });
     }
-
-    testWidgets('contacts: the same phone retyped or reformatted is not a '
-        'change', (tester) async {
-      await open(tester, RouteNames.salonContactsEdit(_kSalonId));
-      await type(tester, 'salon_phone', '+380501234568');
-      expectSave(tester, 'save_salon_contacts', enabled: true);
-      await type(tester, 'salon_phone', '050 123 45 67');
-      expectSave(tester, 'save_salon_contacts', enabled: false);
-    });
 
     for (final (name, route, field, save, _) in pages) {
       testWidgets('$name: a failed save leaves Save enabled', (tester) async {
@@ -1061,22 +1193,6 @@ void main() {
         await pumpPastVelvetSnack(tester);
       });
     }
-
-    testWidgets('invalid input still shows the field error on save', (
-      tester,
-    ) async {
-      final FakeSalonRepository repo = await open(
-        tester,
-        RouteNames.salonContactsEdit(_kSalonId),
-      );
-      await type(tester, 'salon_instagram', 'bad handle!');
-      await tester.tap(find.byKey(const Key('save_salon_contacts')));
-      await pumpVelvetSnackIn(tester);
-      final AppLocalizations uk = lookupAppLocalizations(const Locale('uk'));
-      expect(find.text(uk.masterEditInstagramError), findsOneWidget);
-      expect(repo.updateRequests, isEmpty);
-      await pumpPastVelvetSnack(tester);
-    });
 
     testWidgets('address: a cascade change alone enables Save', (tester) async {
       await open(tester, RouteNames.salonAddressEdit(_kSalonId));
@@ -1187,7 +1303,7 @@ void main() {
     });
   });
 
-  // M684 (C20-C22, R11). One fixture for the three screens.
+  // M684 (C20-C22, R11). One fixture for the two screens.
   group('lone page back (M684)', () {
     final String settings = RouteNames.salonManageSettings(_kSalonId);
     final List<(String, Widget, String, String)> screens =
@@ -1203,12 +1319,6 @@ void main() {
             const SalonAddressEditScreen(salonId: _kSalonId),
             'salon_street',
             'save_salon_address',
-          ),
-          (
-            'contacts',
-            const SalonContactsEditScreen(salonId: _kSalonId),
-            'salon_instagram',
-            'save_salon_contacts',
           ),
         ];
 

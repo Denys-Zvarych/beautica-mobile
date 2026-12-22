@@ -503,9 +503,8 @@ abstract final class RouteNames {
   static String salonAddressEdit(String salonId) =>
       '${salonManageSettings(salonId)}/address-edit';
 
-  /// Phase 21.10 — dedicated «Контакти» edit screen (phone + Instagram).
-  /// Sibling of [salonProfileEdit] — same gating, same "no entry point yet"
-  /// caveat.
+  /// Phase 686 — the retired salon «Контакти» leaf: redirects to
+  /// [salonProfileEdit] for one release (saved back stacks).
   static String salonContactsEdit(String salonId) =>
       '${salonManageSettings(salonId)}/contacts-edit';
 

@@ -89,7 +89,6 @@ const List<String> _idRoutes = <String>[
   '/salons/{salonId}/manage/staff/{memberId}/services/{serviceId}/edit',
   '/salons/{salonId}/manage/settings/profile-edit',
   '/salons/{salonId}/manage/settings/address-edit',
-  '/salons/{salonId}/manage/settings/contacts-edit',
   '/salons/{salonId}/shell',
   '/owner/master/services/{serviceId}/edit',
   '/services/{id}/edit',
@@ -165,9 +164,10 @@ void main() {
         .join('\n');
 
     // Raw reads outside the guard helpers. Allow-list (non-building uses):
-    //  - salonId x5: salonManageGuard (admin + owner compare), the owner-only
-    //    form guard compare, and the weekly/copy redirects that rebuild the
-    //    already-guarded schedule entry route's path;
+    //  - salonId x6: salonManageGuard (admin + owner compare), the owner-only
+    //    form guard compare, the weekly/copy redirects that rebuild the
+    //    already-guarded schedule entry route's path, and the retired
+    //    contacts-edit redirect to the guarded profile-edit route;
     //  - memberId x2: the same two redirects.
     // `[name]` (pathIdsGuarded) and `['bookingId']` (bookingIdGuarded) are the
     // helpers themselves.
@@ -179,7 +179,7 @@ void main() {
       raw[k] = (raw[k] ?? 0) + 1;
     }
     expect(raw, <String, int>{
-      'salonId': 5,
+      'salonId': 6,
       'memberId': 2,
       'bookingId': 1,
       '<name>': 1,

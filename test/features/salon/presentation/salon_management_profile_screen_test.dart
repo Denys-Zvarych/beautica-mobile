@@ -3,7 +3,7 @@
 // The inline edit-mode form (settings row popping `true` to flip this
 // screen into an edit form) was removed once the settings screen was
 // rebuilt to the design — editing now lives in three dedicated screens
-// (`SalonProfileEditScreen`, `SalonContactsEditScreen`,
+// (`SalonProfileEditScreen`,
 // `SalonAddressEditScreen`) reached from `SalonSettingsScreen`. The 7 tests
 // that drove that dead path (top-right-cover-control round-trip, edit mode
 // round-trip ×2, edit-form validation ×4) were deleted alongside the
@@ -416,11 +416,6 @@ GoRouter _router(FakeSalonRepository repo) => GoRouter(
       path: '/salons/:salonId/manage/settings/profile-edit',
       builder: (context, state) =>
           const Scaffold(key: Key('profile-edit-marker')),
-    ),
-    GoRoute(
-      path: '/salons/:salonId/manage/settings/contacts-edit',
-      builder: (context, state) =>
-          const Scaffold(key: Key('contacts-edit-marker')),
     ),
   ],
 );
@@ -1977,7 +1972,7 @@ void main() {
       expect(find.byKey(const Key('profile-edit-marker')), findsOneWidget);
     });
 
-    testWidgets('«Додати посилання» pushes the contacts-edit screen', (
+    testWidgets('«Додати посилання» pushes the profile-edit screen', (
       tester,
     ) async {
       await pumpAs(tester, _stubSalon);
@@ -1990,7 +1985,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(addInstagram);
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('contacts-edit-marker')), findsOneWidget);
+      expect(find.byKey(const Key('profile-edit-marker')), findsOneWidget);
     });
   });
 

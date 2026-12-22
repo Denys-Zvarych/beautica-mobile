@@ -400,11 +400,13 @@ void main() {
         kSampleId,
         kSampleId,
       ),
-      // Phase 21.10 — the three lightweight edit-form screens the (unbuilt)
+      // Phase 21.10 — the lightweight edit-form screens the
       // Phase 21.9 settings hub will push to. Standalone top-level routes,
       // same rationale as `salonManage()`/`salonManageSettings()` above.
       'salonProfileEdit()': RouteNames.salonProfileEdit(kSampleId),
       'salonAddressEdit()': RouteNames.salonAddressEdit(kSampleId),
+      // Phase 686 — redirect-only route to `salonProfileEdit` for one release
+      // (still registered, still a builder — see salon_manage_route_guard_test).
       'salonContactsEdit()': RouteNames.salonContactsEdit(kSampleId),
       // Phase 21.1 — My Salons Hub, the SALON_OWNER landing. A literal
       // `/salons/mine` registered BEFORE the dynamic `/salons/:salonId`

@@ -156,11 +156,7 @@ final List<_Row> _rows = <_Row>[
     '${RouteNames.ownerMasterServices}/s1/edit',
     RouteNames.ownerMasterProfile,
   ),
-  for (final String leaf in <String>[
-    'profile-edit',
-    'address-edit',
-    'contacts-edit',
-  ])
+  for (final String leaf in <String>['profile-edit', 'address-edit'])
     _r(
       'salon $leaf (C20-C22)',
       UserRole.salonOwner,

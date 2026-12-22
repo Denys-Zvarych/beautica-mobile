@@ -137,8 +137,8 @@ void main() {
     });
   });
 
-  testWidgets('owner: salon «Контакти» — Save disabled → edit → enabled → '
-      'save → salon settings', (tester) async {
+  testWidgets('owner: salon «Про салон» — Instagram change → save → salon '
+      'settings → reopen shows it', (tester) async {
     await mockNetworkImagesFor(() async {
       final FakeBackend fb = _ownerBackend();
       final GoRouter router = await _openSalonSettings(
@@ -147,13 +147,12 @@ void main() {
         UserRole.salonOwner,
         _kOwnerSalonId,
       );
-      await AppHarness.tapVisible(
-        tester,
-        find.byKey(const Key('row-salon-contacts')),
-      );
+      expect(find.byKey(const Key('row-salon-contacts')), findsNothing);
+      final Finder about = find.byKey(const Key('row-salon-about'));
+      await AppHarness.tapVisible(tester, about);
       await AppHarness.settle(tester);
 
-      final Finder save = find.byKey(const Key('save_salon_contacts'));
+      final Finder save = find.byKey(const Key('save_salon_profile'));
       final Finder saveGesture = find.descendant(
         of: save,
         matching: find.byType(GestureDetector),
@@ -164,10 +163,9 @@ void main() {
         isSemantics(hasEnabledState: true, isEnabled: false),
       );
 
-      await tester.enterText(
-        find.byKey(const Key('salon_phone')),
-        '+380671112233',
-      );
+      final Finder instagram = find.byKey(const Key('salon_instagram'));
+      await tester.ensureVisible(instagram);
+      await tester.enterText(instagram, 'parity_handle');
       await tester.pump();
       expect(
         tester.getSemantics(saveGesture),
@@ -181,9 +179,19 @@ void main() {
       await AppHarness.settle(tester);
 
       expect(fb.updateSalonCalls, 1);
+      expect(fb.lastUpdateSalonBody!['instagramUrl'], 'parity_handle');
+      expect(fb.lastUpdateSalonBody!['phone'], isNull);
       AppHarness.expectLocation(
         router,
         RouteNames.salonManageSettings(_kOwnerSalonId),
+      );
+
+      await AppHarness.tapVisible(tester, about);
+      await AppHarness.settle(tester);
+      await AppHarness.pumpUntilFound(tester, instagram);
+      expect(
+        tester.widget<TextField>(instagram).controller!.text,
+        'parity_handle',
       );
     });
   });

@@ -382,6 +382,7 @@ class _SalonAddressEditScreenState
             label: l10n.streetLabel,
             controller: _streetCtrl,
             enabled: !_saving,
+            hint: l10n.step3FieldStreetPlaceholder,
             maxLength: kStreetMaxLength,
             errorText: _errStreet,
             onChanged: (String v) {
@@ -396,6 +397,7 @@ class _SalonAddressEditScreenState
             label: l10n.buildingNoLabel,
             controller: _buildingCtrl,
             enabled: !_saving,
+            hint: l10n.step3FieldBuildingPlaceholder,
             maxLength: kBuildingMaxLength,
             errorText: _errBuildingNo,
             onChanged: (String v) {
@@ -412,6 +414,7 @@ class _SalonAddressEditScreenState
             label: l10n.locationNoteLabel,
             controller: _noteCtrl,
             enabled: !_saving,
+            hint: l10n.step3FieldNotePlaceholder,
             optional: true,
             maxLines: 3,
             maxLength: _kLocationNoteMaxLength,

@@ -1,15 +1,15 @@
-// Phase 21.10 QA follow-up — E2E: the three new salon edit-form routes
-// («Назва та опис» / «Локація» / «Контакти») against a REAL (fake) HTTP
+// Phase 21.10 QA follow-up — E2E: the salon edit-form routes
+// («Про салон» / «Локація») against a REAL (fake) HTTP
 // boundary.
 //
 // WHY THIS FILE EXISTS (Step 2.7 Rule 3b)
 // ----------------------------------------
 // `test/features/salon/presentation/salon_edit_forms_test.dart` proves all
-// three screens against a hand-rolled mini `GoRouter` with
+// both screens against a hand-rolled mini `GoRouter` with
 // [salonRepositoryProvider] STUBBED by `FakeSalonRepository` — every
 // read/write is an in-memory fake, never a real HTTP round trip, and that
 // mini router never wires `salonManageGuard`. That cannot catch:
-//   • the three ROUTES actually registered in the REAL `app_router.dart` —
+//   • the ROUTES actually registered in the REAL `app_router.dart` —
 //     `salonManageGuard` admitting a real, fully-authenticated SALON_OWNER
 //     session at each of them (see the go_router literal-vs-dynamic
 //     shadowing incident this project has already hit once — declaration
@@ -66,7 +66,7 @@
 // NO PATROL FLOW: nothing here touches an OS permission dialog, deep link,
 // notification, WebView, or biometric.
 //
-// No UI entry point reaches any of the three routes yet (Phase 21.9's
+// No UI entry point reaches any of these routes yet (Phase 21.9's
 // settings hub is unbuilt), so — exactly like
 // `salon_management_profile_flow_test.dart` and
 // `edit_profile_flow_test.dart`'s `professionalTitle` case — this flow drives
@@ -83,7 +83,6 @@ import 'dart:async';
 
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/features/salon/presentation/salon_address_edit_screen.dart';
-import 'package:beautica_mobile/features/salon/presentation/salon_contacts_edit_screen.dart';
 import 'package:beautica_mobile/features/salon/presentation/salon_profile_edit_screen.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
@@ -191,9 +190,9 @@ void main() {
       await tester.pumpAndSettle(const Duration(seconds: 1));
       AppHarness.expectLocation(
         router,
-        '/salons/$_kSalonId/manage/settings/contacts-edit',
+        '/salons/$_kSalonId/manage/settings/profile-edit',
       );
-      expect(find.byType(SalonContactsEditScreen), findsOneWidget);
+      expect(find.byType(SalonProfileEditScreen), findsOneWidget);
     },
   );
 

@@ -541,11 +541,6 @@ class _OwnerProfileBody extends StatelessWidget {
         ? title
         : null;
 
-    final String? instagram = owner.instagram?.trim();
-    final String? instagramValue = (instagram != null && instagram.isNotEmpty)
-        ? instagram
-        : null;
-
     final OwnerMasterSection? section = master;
 
     return Column(
@@ -649,9 +644,7 @@ class _OwnerProfileBody extends StatelessWidget {
                             ),
                             const SizedBox(height: VelvetSpacing.xl),
                           ],
-                          ProfileGutter(
-                            child: _buildContacts(l10n, instagramValue),
-                          ),
+                          ProfileGutter(child: _buildContacts(l10n)),
                         ],
                       ),
                       1 => ProfileGutter(
@@ -693,7 +686,7 @@ class _OwnerProfileBody extends StatelessWidget {
               key: const Key('owner-own-profile-reveal-4'),
               fade: anim4,
               slide: slide4,
-              child: _buildContacts(l10n, instagramValue),
+              child: _buildContacts(l10n),
             ),
           ),
       ],
@@ -701,8 +694,8 @@ class _OwnerProfileBody extends StatelessWidget {
   }
 
   /// Contacts — phone always (em-dash when unset, matching every other
-  /// profile screen); Instagram only when the owner set one.
-  Widget _buildContacts(AppLocalizations l10n, String? instagramValue) {
+  /// profile screen). No personal Instagram (phase 686 D10).
+  Widget _buildContacts(AppLocalizations l10n) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
@@ -722,17 +715,6 @@ class _OwnerProfileBody extends StatelessWidget {
           // identical phone tile on `salon_staff_profile_screen.dart`.
           onTap: () {},
         ),
-        if (instagramValue != null) ...<Widget>[
-          const SizedBox(height: VelvetSpacing.sm),
-          ContactTile(
-            key: const Key('owner-own-profile-contact-instagram'),
-            icon: Icons.alternate_email,
-            label: l10n.masterInstagramLabel,
-            value: instagramValue,
-            semanticLabel: l10n.masterInstagramLabel,
-            onTap: () {},
-          ),
-        ],
       ],
     );
   }

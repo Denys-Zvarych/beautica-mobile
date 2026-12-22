@@ -1,10 +1,7 @@
 // Phase 21.3 QA follow-up — pure-Dart unit tests for
 // validateSalonInstagram().
 //
-// Direct coverage was missing entirely — see `salon_phone_validator_test
-// .dart`'s identical header note; this validator had the same gap (only
-// exercised transitively through `RegisterSalonScreen`'s/
-// `SalonContactsEditScreen`'s own widget tests).
+// Direct unit coverage of the salon Instagram rules.
 //
 // Covered scenarios:
 //   1. null                                    → null (optional)

@@ -1,12 +1,8 @@
 // Phase 21.3 — Salon Instagram validator.
 //
-// PROMOTED (REUSE-FIRST) out of `SalonContactsEditScreen`'s private
-// `_validateInstagram` (Phase 21.10) so `RegisterSalonScreen` (Phase 21.3)
-// can reuse the SAME validation instead of duplicating it. `SalonContactsEditScreen`
-// is rewired onto this function verbatim — same rules, same error key, same
-// behaviour, proven by that screen's own existing widget-test coverage
-// (`test/features/salon/presentation/salon_edit_forms_test.dart`) staying
-// green after the rewire.
+// Shared by `SalonProfileEditScreen` and the setup-hub «Про салон» (both via
+// `SalonInstagramField`) and by `RegisterSalonScreen`; covered by
+// `test/features/salon/presentation/salon_edit_forms_test.dart`.
 //
 // Mirrors backend `CreateSalonRequest`/`UpdateSalonRequest.instagramUrl`'s
 // own pattern: accepts a bare `@handle`, an `@`-less handle, or a full

@@ -149,6 +149,11 @@ const Set<String> kPiiPaths = {
   // .onError` logs `err.response?.data` unredacted to `dart:developer` on
   // any 4xx/5xx from this endpoint in debug builds.
   '/api/v1/salons/mine',
+  // Phase M686 (mobile-security LOW) — create-salon endpoint
+  // `POST /api/v1/salons`: the body carries street, building, note and the
+  // owner's verified phone. Exact match: the `/api/v1/salons/` prefix below
+  // needs a trailing slash and does not cover the bare path.
+  '/api/v1/salons',
   // NOTE (mobile-security LOW, 2026-09-01): `/api/v1/users/me` was MOVED from
   // this exact-match set to [kPiiPathPrefixes] below. Its original entry
   // justified staying exact with "no other `/users/me/...` sub-route exists
