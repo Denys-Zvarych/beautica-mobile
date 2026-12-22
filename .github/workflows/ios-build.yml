@@ -38,6 +38,8 @@ concurrency:
 jobs:
   changes:
     name: Recent commits (nightly guard)
+    # Fork PRs never burn macOS minutes (both macOS jobs need this one).
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -95,8 +97,9 @@ jobs:
         run: flutter gen-l10n
 
       # D14: cache only the CocoaPods download cache, never ios/Pods.
-      - name: Cache CocoaPods
-        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684  # v4.2.3
+      - name: Restore CocoaPods cache
+        id: cocoapods-cache
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684  # v4.2.3
         with:
           path: ~/Library/Caches/CocoaPods
           key: cocoapods-${{ runner.os }}-${{ hashFiles('ios/Podfile.lock') }}
@@ -143,6 +146,14 @@ jobs:
         env:
           FLAVOR: ${{ matrix.flavor }}
         run: flutter build ios --no-codesign --release --flavor "$FLAVOR" --dart-define-from-file="config/env/${FLAVOR}.json" --dart-define=BEAUTICA_IOS_FIREBASE=true
+
+      # Restore-only on PRs (10 GB cache quota, phase 680 D1).
+      - name: Save CocoaPods cache
+        if: ${{ github.event_name != 'pull_request' && steps.cocoapods-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684  # v4.2.3
+        with:
+          path: ~/Library/Caches/CocoaPods
+          key: ${{ steps.cocoapods-cache.outputs.cache-primary-key }}
 
       - name: Assert dummy plist copied into the built app
         env:
@@ -321,8 +332,9 @@ jobs:
       - name: Gen l10n
         run: flutter gen-l10n
 
-      - name: Cache CocoaPods
-        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684  # v4.2.3
+      - name: Restore CocoaPods cache
+        id: cocoapods-cache
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684  # v4.2.3
         with:
           path: ~/Library/Caches/CocoaPods
           key: cocoapods-${{ runner.os }}-${{ hashFiles('ios/Podfile.lock') }}
@@ -407,6 +419,14 @@ jobs:
           SIM_UDID: ${{ steps.sim.outputs.udid }}
           DIAG_DIR: ${{ runner.temp }}/ios-diag
         run: ./scripts/ios_sim_smoke.sh
+
+      # Restore-only on PRs (10 GB cache quota, phase 680 D1).
+      - name: Save CocoaPods cache
+        if: ${{ github.event_name != 'pull_request' && steps.cocoapods-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684  # v4.2.3
+        with:
+          path: ~/Library/Caches/CocoaPods
+          key: ${{ steps.cocoapods-cache.outputs.cache-primary-key }}
 
       - name: Stop simulator log capture
         if: failure() || cancelled() || steps.smoke.outputs.watchdog_fired == 'true'

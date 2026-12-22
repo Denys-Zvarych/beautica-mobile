@@ -70,6 +70,27 @@ smoke_has "    if: needs.changes.outputs.run == 'true' && github.event_name != '
 [ "$(printf '%s\n' "$SMOKE" | grep -c '^    if:')" = 1 ] && ok "ios-sim-smoke has exactly one job-level if:" || bad "ios-sim-smoke job-level if: count is not 1"
 smoke_has '    needs: changes' && ok "ios-sim-smoke needs: changes (cost guard)" || bad "ios-sim-smoke lost needs: changes"
 
+# Phase 680 D1: macOS never saves the SDK / pub cache; CocoaPods is restore-only on PRs.
+grep -Eq 'uses:[[:space:]]*actions/cache@' <<< "$CODE" && bad "actions/cache@ present (saves on every PR)" || ok "no combined actions/cache@"
+# One line per cache/save step: "gated" when its own if: excludes pull_request, else "open".
+SAVES="$(printf '%s\n' "$CODE" | awk -v g="github.event_name != 'pull_request'" '
+  function flush() { if (save) print (gated ? "gated" : "open"); save = 0; gated = 0 }
+  /^      - / || /^  [A-Za-z0-9_-]+:[[:space:]]*$/ { flush() }
+  /actions\/cache\/save@/ { save = 1 }
+  /^        if:/ && index($0, g) { gated = 1 }
+  END { flush() }')"
+[ "$(grep -c . <<< "$SAVES")" = 2 ] && ok "two cache/save steps (one per macOS job)" || bad "expected 2 actions/cache/save@ steps"
+grep -qx open <<< "$SAVES" && bad "a cache/save step is not gated on github.event_name != 'pull_request'" || ok "every cache/save step excludes pull_request"
+
+# Phase 680 D5: the fork-PR gate on `changes`, same expression as scripts-macos.yml.
+FORK_IF="$(grep -E '^    if:' "$ROOT/.github/workflows/scripts-macos.yml" | head -n 1)"
+[ -n "$FORK_IF" ] && grep -Fqx -- "$FORK_IF" <<< "$(job_block changes)" \
+  && ok "changes job has the fork-PR gate" || bad "changes job: fork-PR if: gate missing or differs from scripts-macos.yml"
+
+SETUP="${IOS_FLUTTER_SETUP_ACTION:-$ROOT/.github/actions/flutter-setup/action.yml}"
+grep -Fqx -- "        cache: \${{ runner.os != 'macOS' }}" "$SETUP" \
+  && ok "flutter-setup cache is off on macOS" || bad "flutter-setup: cache: must be \${{ runner.os != 'macOS' }}"
+
 # Regression (SIGPIPE): a `grep -q` existence check must not false-fail under pipefail when the match is on
 # line 1 of a large variable (the producer would get SIGPIPE; old `printf | grep -q` form). Loop: the race is timing-dependent.
 BIG="needle"; _chunk=$(printf 'x%.0s' $(seq 1 1000)); _i=0

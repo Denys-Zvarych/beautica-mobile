@@ -64,13 +64,22 @@ cold native compile without letting a hang run away.
 gate refused a retry on the empty log. The patrol job restores the `gradle-it-` cache
 (restore only, no save, no new key).
 
+2026-12-21 update (phase 680 D7): the in-step `patrol build` bound is 300 s (the warm step leaves the
+Gradle cache warm, so the rebuild takes about 1 min), `emulator-boot-timeout` is 300 s and each attempt
+step is capped at 36 min, so every inner bound fires inside the cap:
+boot 5 + build (300+60)/60 = 6 + seed 1.5 + test (1200+60)/60 = 21 + stop-emulator 1 = 34.5 < 36.
+The test bound stays 1200 s. Job `timeout-minutes` is 110 = 8 setup + 25 warm + 2 x 36 + 5 tail.
+
 <a id="patrol-warm-offline"></a>
 
 ### patrol: warm online, then offline (2026-12)
 
 Gradle dependency resolution stalled about 12 min per call on the runner. The step
 "Build patrol APKs online (warms Gradle cache)" (25 min cap) runs the same
-`patrol build android` once with the network and writes the first 50 network-error lines of
+`patrol build android` with the network, up to 2 tries (phase 680 D8), each under
+`timeout --kill-after=60 540` and appended to `patrol-warm.log`. A failed try prints
+`PATROL WARM BUILD try <n> failed (rc=<rc>)`, takes `jstack` of the Gradle daemons on 124/137 and runs
+`gradlew --stop` before the retry: 2 x (540+60) + 2 x 60 = 22 min. After a successful try it writes the first 50 network-error lines of
 `patrol-warm.log` to the step summary. It then writes `~/.gradle/init.d/zz-offline.init.gradle`,
 which sets `gradle.startParameter.offline = true` ONLY when a task named `dependencies`
 (or `*:dependencies`) is requested, and logs `[zz-offline] offline ON for dependencies task`.
@@ -83,8 +92,7 @@ build never caches them and a global offline run failed (run 50388300479).
 A failure with "No cached version ... offline mode" means the warm step did not resolve
 that configuration: add it to the warm command.
 
-Job budget: 105 min = 10 setup + 25 warm + 32 attempt 1 + 32 attempt 2 + 5 post
-(about 104).
+Job budget: 110 min = 8 setup + 25 warm + 36 attempt 1 + 36 attempt 2 + 5 post.
 
 <a id="patrol-matrix"></a>
 
@@ -294,7 +302,7 @@ patrol_cli itself crashing on a dead adb link, which is infrastructure noise.
 not `device offline`) is also present: then the emulator died (ColorBuffer
 crash) and patrol hung on the dead link, so it is retried. A timeout alone, or
 timeout plus a hard assertion marker, is never retried. `PATROL BUILD TIMED OUT` (written by the
-workflow when `patrol build` hits its 900s bound, followed by a `jstack` of each
+workflow when `patrol build` hits its 300s bound, followed by a `jstack` of each
 Gradle daemon) means a build-phase hang: no test ran, so it is retried, but only
 when the log has no `seeded` line; hard assertion markers still veto first and
 an empty log stays fail-closed. Attempt 2 is a fresh emulator-runner step. The

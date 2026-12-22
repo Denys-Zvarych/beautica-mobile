@@ -739,9 +739,66 @@ void main() {
           35,
         );
       }
+      // Phase 680 D7: the inner patrol bounds fit inside the step cap.
+      const stopSecs = 60; // stop-emulator
+      const seedSecs = 90; // gallery seed
+      const tailSecs = 5 * 60;
+      const setupSecs = 8 * 60;
+      final caps = <int>[];
       for (final id in ['patrol-attempt-1', 'patrol-attempt-2']) {
-        expect(all['patrol/$id']!['timeout-minutes'], 32, reason: id);
+        final st = all['patrol/$id']!;
+        final cap = st['timeout-minutes'] as int;
+        caps.add(cap);
+        expect(cap, 36, reason: id);
+        final w = st['with'] as YamlMap;
+        final boot = w['emulator-boot-timeout'] as int?;
+        expect(boot, 300, reason: id);
+        final sc = w['script'] as String;
+        int bound(String cmd) => int.parse(
+          RegExp(
+            '--kill-after=60 (\\d+) patrol $cmd ',
+          ).firstMatch(sc)!.group(1)!,
+        );
+        final build = bound('build');
+        final run = bound('test');
+        expect(build, 300, reason: id);
+        expect(run, 1200, reason: id);
+        expect(sc, contains('PATROL BUILD TIMED OUT after ${build}s'));
+        expect(
+          boot! + (build + 60) + seedSecs + (run + 60) + stopSecs,
+          lessThan(cap * 60),
+          reason: id,
+        );
       }
+      final warm = step(
+        'patrol',
+        'Build patrol APKs online (warms Gradle cache)',
+      );
+      final warmRun = warm['run'] as String;
+      final tries = RegExp(
+        r'for try in ([\d ]+); do',
+      ).firstMatch(warmRun)!.group(1)!.trim().split(' ').length;
+      final warmBound = int.parse(
+        RegExp(
+          r'--kill-after=60 (\d+) patrol build ',
+        ).firstMatch(warmRun)!.group(1)!,
+      );
+      final warmCap = warm['timeout-minutes'] as int;
+      expect(tries, 2);
+      expect(warmBound, 540);
+      expect(tries * (warmBound + 60) + tries * 60, lessThan(warmCap * 60));
+      expect(warmRun, contains('tee -a'));
+      // D8: two failed tries fail the step before the summary and zz-offline.
+      final gate = warmRun.indexOf(r'[ "$rc" -eq 0 ] || exit "$rc"');
+      expect(gate, greaterThan(warmRun.indexOf('done')));
+      expect(gate, lessThan(warmRun.indexOf('GITHUB_STEP_SUMMARY')));
+      expect(gate, lessThan(warmRun.indexOf('zz-offline.init.gradle')));
+      expect(
+        setupSecs + (warmCap + caps[0] + caps[1]) * 60 + tailSecs,
+        lessThanOrEqualTo(
+          ((jobs['patrol'] as YamlMap)['timeout-minutes'] as int) * 60,
+        ),
+      );
     });
 
     test('P5: attempt 2 needs 1 failed; attempt 3 needs 1 and 2 failed and '

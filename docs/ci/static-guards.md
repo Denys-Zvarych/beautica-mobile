@@ -524,6 +524,10 @@ openapi_generator_cli JAR download can stall — job 108694409797's
 PR-event run sat here >27min while the push run on the SAME commit
 finished it in 63s. Fail fast instead of burning the 6h default.
 
+JAR pin (phase 680 D2): `scripts/fetch_openapi_jar.sh` hard-codes the SHA-256 of the JAR and verifies it on
+every run, cache hits included (a corrupt cached file is deleted and fetched again; a bad download exits 1).
+Update `SHA256` together with `VERSION`. Test: `scripts/test/fetch_openapi_jar_test.sh`.
+
 <a id="custom-lint-removed"></a>
 
 ### custom_lint step removed (2026-08-18)
@@ -644,7 +648,8 @@ names any guard that produced no sentinel.
 
 ### iOS sim smoke watchdog harness (phase 645, 2026-12-13)
 
-`scripts/tests/ios_sim_smoke.test.sh` (job step "Self-test iOS smoke watchdog") drives
+`scripts/tests/ios_sim_smoke.test.sh` (run by `.github/workflows/scripts-macos.yml`, which
+loops over `scripts/tests/*.test.sh` under brew bash on macOS; phase 680 D9 removed the `gates-fast` step) drives
 `scripts/ios_sim_smoke.sh` against a fake `flutter` and proves: a VM-service hang →
 process group killed, `::warning::`, one retry; a test failure → exactly one attempt and
 the exit code passed through; two hangs → red; a clean pass → no warning; a late URL

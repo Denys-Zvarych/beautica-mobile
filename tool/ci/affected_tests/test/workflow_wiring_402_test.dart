@@ -206,7 +206,8 @@ void main() {
       );
       final w = fl['with'] as YamlMap;
       expect(w['flutter-version'], '3.41.x');
-      expect(w['cache'], isTrue);
+      // Phase 680 D1: no SDK / pub cache save on macOS.
+      expect(w['cache'], r"${{ runner.os != 'macOS' }}");
       expect(w['pub-cache-key'], contains("hashFiles('pubspec.lock'"));
       expect(w['pub-cache-key'], contains('build.yaml'));
       expect(

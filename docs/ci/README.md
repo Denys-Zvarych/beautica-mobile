@@ -348,6 +348,15 @@ restore and save), and no combined `actions/cache@` step (it saves from PR runs)
 pass nothing, so their key is unchanged. This cache is never in `plan` or `selector-tests`: phase
 400 D8 forbids any cache feeding the selector (the verdict selector stays uncached).
 
+<a id="macos-no-flutter-cache"></a>
+
+### flutter-setup: macOS never saves the SDK / pub cache (phase 680 D1)
+
+`flutter-setup` passes `cache: ${{ runner.os != 'macOS' }}` to `flutter-action`. The macOS SDK
+and pub cache entries are about 2 GB, plus per-PR copies, against the 10 GB Actions cache quota.
+The Mac legs download the SDK again from Google's CDN (about 1-2 min); iOS is not a required
+check. Linux behaviour is unchanged.
+
 <a id="job-selector-tests"></a>
 
 ### selector-tests (phase 400 L1, audit F6)
@@ -723,6 +732,16 @@ local builds never see it. Traps handled in the script: Flutter's included
 settings repositories only), and a settings file with no plugin repositories keeps its
 Plugin Portal fallback. Pinned by `workflow_wiring_gradle_retry_test.dart` (incl. the
 exclude filter naming `androidx`, `com.android`, `com.google.android`, `com.google.firebase`, `com.google.gms`, `io.flutter`, and having no bare `com\.google(` catch-all).
+
+<a id="gradle-mirror-release"></a>
+
+### Gradle mirror: accepted for release builds (phase 680 D3)
+
+`release-aab.yml` also resolves through the Google Maven Central mirror. It is Google's official
+HTTPS copy of Maven Central, the same trust root as `dl.google.com` (AGP, androidx, Firebase).
+Central-direct was not checksum-verified either, so integrity is not worse. Full sha256
+verification is not turned on: the metadata would need regenerating on every Flutter, AGP or
+plugin bump. Going back to Central-direct brings back the 429 hard failure.
 
 ## Phase 566: CI-minutes levers (on top of the planner)
 
