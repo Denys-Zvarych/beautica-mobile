@@ -1088,6 +1088,44 @@ void main() {
       expectSave(tester, 'save_salon_address', enabled: true);
     });
 
+    testWidgets('address: switching settlement while the saved district lookup '
+        'is in flight drops the stale district', (tester) async {
+      final location = _FakeLocationRepository()
+        ..districtsGate = Completer<void>();
+      final FakeSalonRepository repo = await open(
+        tester,
+        RouteNames.salonAddressEdit(_kSalonId),
+        salon: _stubSalon.copyWith(
+          cityId: _settlementWithDistricts.id,
+          city: _settlementWithDistricts.name,
+          districtId: _district.id,
+        ),
+        location: location,
+        settle: false,
+      );
+      await tester.pump();
+      // fixed-wait-ok: advances past a transition while a spinner never settles.
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(location.districtQueries, <String>[_settlementWithDistricts.id]);
+
+      await _pickSettlement(
+        tester,
+        query: 'киї',
+        settlementId: _settlementCity.id,
+      );
+      location.districtsGate!.complete();
+      await tester.pumpAndSettle();
+
+      expect(find.text(_district.name), findsNothing);
+      expectSave(tester, 'save_salon_address', enabled: true);
+      await tester.tap(find.byKey(const Key('save_salon_address')));
+      await tester.pump();
+      await pumpVelvetSnackIn(tester);
+      expect(repo.updateRequests.single.cityId, _settlementCity.id);
+      expect(repo.updateRequests.single.districtId, isNull);
+      await pumpPastVelvetSnack(tester);
+    });
+
     testWidgets('address: a legacy salon with no city opens disabled with no '
         'error', (tester) async {
       await open(

@@ -163,7 +163,10 @@ class _SalonAddressEditScreenState
       // form — the same degradation `districtsOf` documents.
       return;
     }
-    if (!mounted) return;
+    // The user may have picked another settlement, or a district, while the
+    // lookup ran: neither may be overwritten by the saved district.
+    if (!mounted || _settlementId != settlementId) return;
+    if (_selectedDistrict != null) return;
     for (final CityDistrict d in districts) {
       if (d.id == districtId) {
         setState(() => _selectedDistrict = d);
