@@ -1181,7 +1181,7 @@ GoRouter appRouter(Ref ref) {
       // none at all, which resolves `state.extra` to `null` here and falls
       // through to `SettingsScreen`'s own all-`false`/`null` defaults,
       // rendering EXACTLY as before this phase. Only a caller that already
-      // knows a salonId (the owner-only «Загальне» row, Phase 21.9) passes
+      // knows a salonId (salon «Налаштування» → «Акаунт», Phase 21.9) passes
       // an [AccountSettingsExtras].
       GoRoute(
         path: RouteNames.settings,
@@ -1193,7 +1193,6 @@ GoRouter appRouter(Ref ref) {
           return SettingsScreen(
             salonId: extras?.salonId,
             showDeleteSalon: extras?.showDeleteSalon ?? false,
-            fromSalonSettings: extras?.fromSalonSettings ?? false,
           );
         },
       ),
@@ -1466,16 +1465,17 @@ GoRouter appRouter(Ref ref) {
       ),
       // Phase 356 — «Особисті дані» edit for a SALON_ADMIN. REUSES
       // [ClientPersonalInfoEditScreen] VERBATIM via its additive `doneRoute`
-      // param (`RouteNames.adminSettings` — saving returns to the admin hub,
-      // not the CLIENT default). See `RouteNames.adminEditPersonal`'s own
-      // doc for why this is a new top-level sibling rather than a reuse of
+      // and `backFallbackRoute` params (saving lands on the admin's own
+      // profile, M685 U2; a lone back falls to the admin hub). See
+      // `RouteNames.adminEditPersonal`'s own doc for why this is a new top-level sibling rather than a reuse of
       // `RouteNames.clientEditPersonal` (the `/client/*` role gate in
       // `auth_redirect.dart` would bounce a SALON_ADMIN off it).
       GoRoute(
         path: RouteNames.adminEditPersonal,
         redirect: salonAdminOnlyGuard,
         builder: (context, state) => const ClientPersonalInfoEditScreen(
-          doneRoute: RouteNames.adminSettings,
+          doneRoute: RouteNames.adminOwnProfile,
+          backFallbackRoute: RouteNames.adminSettings,
         ),
       ),
       // Phase 137 (21.15) — the SALON_OWNER own settings hub. REUSES

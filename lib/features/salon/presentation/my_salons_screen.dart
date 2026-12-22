@@ -66,6 +66,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:beautica_mobile/core/theme/beautica_icons.dart';
 import 'package:beautica_mobile/core/errors/failures.dart';
 import 'package:beautica_mobile/core/navigation/back_navigation.dart';
 import 'package:beautica_mobile/core/navigation/single_flight.dart';
@@ -603,10 +604,8 @@ class _HubTopBar extends StatelessWidget {
             const SizedBox(width: VelvetSpacing.sm),
             NeumorphicIconButton(
               key: const Key('my_salons_settings_button'),
-              icon: Icons.tune_rounded,
-              semanticLabel: AppLocalizations.of(
-                context,
-              ).ownerOwnProfileSettingsSemanticLabel,
+              icon: BeauticaIcons.menuBurger,
+              semanticLabel: AppLocalizations.of(context).settingsHubMenuButton,
               onTap: openSettings,
             ),
           ],

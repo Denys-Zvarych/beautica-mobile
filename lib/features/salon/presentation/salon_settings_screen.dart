@@ -25,9 +25,9 @@
 //    `:168`, `:339`: "«Видалити салон» is NOT here — it lives at the bottom
 //    of the Акаунт screen"). It lives at the bottom of the shared account
 //    page ([SettingsScreen], `RouteNames.settings`) instead, reached via the
-//    «Загальне» row here — Phase 21.13 already built that page's owner-only
+//    «Акаунт» row here — Phase 21.13 already built that page's owner-only
 //    `showDeleteSalon` row (delegating to the SAME `runDeleteSalonFlow` this
-//    screen used to call directly), so «Загальне» only needs to forward
+//    screen used to call directly), so «Акаунт» only needs to forward
 //    `salonId` + `showDeleteSalon: isOwner` via [AccountSettingsExtras]. The
 //    terminal group on THIS screen is therefore hairline + «Вийти» only,
 //    exactly like every other settings hub in the app
@@ -55,8 +55,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:beautica_mobile/core/icons/app_icon.dart';
+import 'package:beautica_mobile/core/icons/beautica_asset_icons.dart';
 import 'package:beautica_mobile/core/navigation/back_navigation.dart';
 import 'package:beautica_mobile/core/navigation/single_flight.dart';
+import 'package:beautica_mobile/core/theme/brand_colors.dart';
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/core/theme/velvet_text.dart';
 import 'package:beautica_mobile/features/booking_links/presentation/widgets/booking_links_settings_row.dart';
@@ -67,13 +70,13 @@ import '../../auth/presentation/auth_selectors.dart';
 import '../../master/presentation/widgets/section_scaffold.dart';
 import '../../master/presentation/widgets/settings_row.dart';
 import '../../settings/domain/account_settings_extras.dart';
-import '../../settings/presentation/logout_action.dart';
+import '../../settings/presentation/logout_settings_row.dart';
 import '../application/salon_management_profile_notifier.dart';
 import 'widgets/salon_cover_widgets.dart';
 import 'package:beautica_mobile/shared/widgets/app_version_label.dart';
 
 /// The salon settings hub — «Мої салони» / «Про салон» / «Локація» /
-/// «Контакти» (all owner-only) / «Надіслані запрошення» / «Загальне» /
+/// «Контакти» (all owner-only) / «Надіслані запрошення» / «Акаунт» /
 /// «Допомога» / «Вийти».
 class SalonSettingsScreen extends ConsumerStatefulWidget {
   const SalonSettingsScreen({super.key, required this.salonId});
@@ -104,7 +107,7 @@ class _SalonSettingsScreenState extends ConsumerState<SalonSettingsScreen>
   late final CurvedAnimation _animLocation; // «Локація» (owner-only)
   late final CurvedAnimation _animContacts; // «Контакти» (owner-only)
   late final CurvedAnimation _animInvites; // «Надіслані запрошення»
-  late final CurvedAnimation _animGeneral; // «Загальне»
+  late final CurvedAnimation _animGeneral; // «Акаунт»
   late final CurvedAnimation _animHelp; // «Допомога / Напишіть нам»
   late final CurvedAnimation _animDivider; // hairline
   late final CurvedAnimation _animLogout; // «Вийти»
@@ -175,7 +178,7 @@ class _SalonSettingsScreenState extends ConsumerState<SalonSettingsScreen>
     context.popOrGo(RouteNames.salonManage(widget.salonId));
   }
 
-  /// «Загальне» — pushes the shared account page, forwarding [widget.salonId]
+  /// «Акаунт» — pushes the shared account page, forwarding [widget.salonId]
   /// and the owner-only «Видалити салон» flag so [SettingsScreen] (Phase
   /// 21.13) can surface that destructive row at its own bottom. Every OTHER
   /// caller of `RouteNames.settings` pushes with no `extra` at all, so a
@@ -189,9 +192,6 @@ class _SalonSettingsScreenState extends ConsumerState<SalonSettingsScreen>
       extra: AccountSettingsExtras(
         salonId: widget.salonId,
         showDeleteSalon: isOwner,
-        // The account page hides «Змінити пароль» for a SALON_ADMIN on this
-        // path only (see `SettingsScreen._showChangePasswordRow`).
-        fromSalonSettings: true,
       ),
     );
   }
@@ -246,7 +246,12 @@ class _SalonSettingsScreenState extends ConsumerState<SalonSettingsScreen>
               _animLocation,
               SettingsRow(
                 key: const Key('row-salon-location'),
-                icon: Icons.place_outlined,
+                icon: Icons.location_on_outlined,
+                iconWidget: const AppIcon(
+                  BeauticaAssetIcons.locationMarker,
+                  size: 19,
+                  color: BrandColors.accentDeep,
+                ),
                 label: l10n.salonSettingsLocation,
                 onTap: () => context.pushOnce(
                   RouteNames.salonAddressEdit(widget.salonId),
@@ -292,21 +297,21 @@ class _SalonSettingsScreenState extends ConsumerState<SalonSettingsScreen>
           // shared [BookingLinksSettingsRow] hides itself (no trace) unless
           // `bookingLinksVisibleProvider` is `true`, and owns its LEADING
           // gap — hence it sits after «Надіслані запрошення», ahead of the
-          // gap before «Загальне». Reveals with «Загальне».
+          // gap before «Акаунт». Reveals with «Акаунт».
           BookingLinksSettingsRow(
             reveal: (Widget child) => _reveal(_animGeneral, child),
           ),
           const SizedBox(height: VelvetSpacing.md),
 
-          // «Загальне» — the shared account page. All viewers; carries the
+          // «Акаунт» — the shared account page. All viewers; carries the
           // owner-only «Видалити салон» row at ITS bottom (see [_openAccount]
           // doc above) rather than here.
           _reveal(
             _animGeneral,
             SettingsRow(
               key: const Key('row-salon-general'),
-              icon: Icons.manage_accounts_outlined,
-              label: l10n.salonSettingsGeneral,
+              icon: Icons.settings_outlined,
+              label: l10n.settingsHubAccount,
               onTap: () => _openAccount(isOwner),
             ),
           ),
@@ -339,18 +344,9 @@ class _SalonSettingsScreenState extends ConsumerState<SalonSettingsScreen>
           ),
           _reveal(
             _animLogout,
-            SettingsRow(
-              key: const Key('row-logout'),
-              icon: Icons.logout_rounded,
-              label: l10n.logout,
-              destructive: true,
-              showChevron: false,
-              onTap: () => runLogoutFlow(
-                context,
-                ref,
-                inFlight: _loggingOut,
-                loading: _loggingOutLoading,
-              ),
+            LogoutSettingsRow(
+              inFlight: _loggingOut,
+              loading: _loggingOutLoading,
             ),
           ),
 

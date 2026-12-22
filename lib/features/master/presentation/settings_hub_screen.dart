@@ -29,7 +29,7 @@ import 'package:beautica_mobile/core/theme/brand_colors.dart';
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/core/theme/velvet_text.dart';
 import 'package:beautica_mobile/features/booking_links/presentation/widgets/booking_links_settings_row.dart';
-import 'package:beautica_mobile/features/settings/presentation/logout_action.dart';
+import 'package:beautica_mobile/features/settings/presentation/logout_settings_row.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 
@@ -299,22 +299,9 @@ class _SettingsHubScreenState extends ConsumerState<SettingsHubScreen>
           // for the duration of the network call).
           _reveal(
             _anim7,
-            ValueListenableBuilder<bool>(
-              valueListenable: _loggingOutLoading,
-              builder: (context, loggingOutLoading, _) => SettingsRow(
-                key: const Key('row-logout'),
-                icon: Icons.logout_rounded,
-                label: l10n.logout,
-                destructive: true,
-                showChevron: false,
-                loading: loggingOutLoading,
-                onTap: () => runLogoutFlow(
-                  context,
-                  ref,
-                  inFlight: _loggingOut,
-                  loading: _loggingOutLoading,
-                ),
-              ),
+            LogoutSettingsRow(
+              inFlight: _loggingOut,
+              loading: _loggingOutLoading,
             ),
           ),
           // Muted app-version caption — the hub's very last line (shared

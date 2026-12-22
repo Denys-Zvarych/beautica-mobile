@@ -52,13 +52,22 @@ import 'package:beautica_mobile/features/master/presentation/widgets/section_sca
 // `Master`, and this screen already PATCHes exactly the fields (firstName +
 // lastName) `/users/me` accepts for every role.
 class ClientPersonalInfoEditScreen extends ConsumerStatefulWidget {
-  const ClientPersonalInfoEditScreen({super.key, this.doneRoute});
+  const ClientPersonalInfoEditScreen({
+    super.key,
+    this.doneRoute,
+    this.backFallbackRoute,
+  });
 
   /// Where a successful save navigates. `null` (every pre-existing CLIENT
   /// call site) keeps the original hard-coded `context.go(RouteNames.
-  /// clientHome)`. The admin routes pass `RouteNames.adminSettings` so
-  /// saving returns to the admin hub instead of the CLIENT home.
+  /// clientHome)`. The admin route passes `RouteNames.adminOwnProfile` so
+  /// saving lands on the admin's own profile.
   final String? doneRoute;
+
+  /// Route to `go` to on back when the stack cannot pop. `null` →
+  /// `doneRoute ?? clientMenu` (mirrors
+  /// `PersonalInfoEditScreen.backFallbackRoute`).
+  final String? backFallbackRoute;
 
   @override
   ConsumerState<ClientPersonalInfoEditScreen> createState() =>
@@ -350,7 +359,9 @@ class _ClientPersonalInfoEditScreenState
       backKey: const Key('btn-back-personal'),
       backSemanticLabel: l10n.masterCancelButton,
       onBack: () {
-        context.popOrGo(widget.doneRoute ?? RouteNames.clientMenu);
+        context.popOrGo(
+          widget.backFallbackRoute ?? widget.doneRoute ?? RouteNames.clientMenu,
+        );
       },
       footer: _reveal(
         _animFooter,

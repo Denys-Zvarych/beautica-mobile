@@ -1048,6 +1048,19 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      // M685 U1 — the label, not the glyph, is what tells the entry apart.
+      expect(
+        tester
+            .getSemantics(
+              find.descendant(
+                of: find.byKey(const Key('btn-menu-salon-master')),
+                matching: find.byType(GestureDetector),
+              ),
+            )
+            .label,
+        lookupAppLocalizations(const Locale('uk')).settingsHubMenuButton,
+      );
+
       await tester.tap(find.byKey(const Key('btn-menu-salon-master')));
       await tester.pumpAndSettle();
 

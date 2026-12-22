@@ -67,6 +67,12 @@ class _SalonContactsEditScreenState
   late final TextEditingController _phoneCtrl;
   late final TextEditingController _instagramCtrl;
 
+  /// M685 U7 — «Зберегти» is enabled only while a value differs from the
+  /// loaded one, compared in the form [_save] sends it.
+  final ValueNotifier<bool> _dirty = ValueNotifier<bool>(false);
+  String _basePhone = '';
+  String _baseInstagram = '';
+
   bool _saving = false;
   String? _errPhone;
   String? _errInstagram;
@@ -80,7 +86,17 @@ class _SalonContactsEditScreenState
     // genuinely absent value.
     _phoneCtrl = TextEditingController(text: salon.phone ?? '');
     _instagramCtrl = TextEditingController(text: salon.instagramUrl ?? '');
+    _basePhone = _phoneKey(_phoneCtrl.text);
+    _baseInstagram = _instagramCtrl.text.trim();
   }
+
+  /// The mask reformats whatever is typed, so both sides are compared masked:
+  /// re-typing the stored number is not a change.
+  String _phoneKey(String v) => UaPhoneInputFormatter.display(v.trim());
+
+  void _syncDirty() => _dirty.value =
+      _phoneKey(_phoneCtrl.text) != _basePhone ||
+      _instagramCtrl.text.trim() != _baseInstagram;
 
   @override
   void dispose() {
@@ -88,15 +104,18 @@ class _SalonContactsEditScreenState
       _phoneCtrl.dispose();
       _instagramCtrl.dispose();
     }
+    _dirty.dispose();
     super.dispose();
   }
 
   void _onPhoneChanged(String v) {
+    _syncDirty();
     final next = validateSalonPhone(v, AppLocalizations.of(context));
     if (next != _errPhone) setState(() => _errPhone = next);
   }
 
   void _onInstagramChanged(String v) {
+    _syncDirty();
     final next = validateSalonInstagram(v, AppLocalizations.of(context));
     if (next != _errInstagram) setState(() => _errInstagram = next);
   }
@@ -134,6 +153,7 @@ class _SalonContactsEditScreenState
       showErrorSnack(context, failure.userMessage(context));
       return;
     }
+    _dirty.value = false;
     showSuccessSnack(context, l10n.savedSnackbar);
     context.popOrGo(_backFallback);
   }
@@ -167,13 +187,16 @@ class _SalonContactsEditScreenState
       title: l10n.contactsTitle,
       backSemanticLabel: l10n.salonProfileBackLabel,
       onBack: _onBack,
-      footer: NeumorphicButton(
-        key: const Key('save_salon_contacts'),
-        label: l10n.masterSaveButton,
-        icon: Icons.check_rounded,
-        loading: _saving,
-        onPressed: null,
-        onPressedAsync: _saving ? null : () => _save(salon),
+      footer: ValueListenableBuilder<bool>(
+        valueListenable: _dirty,
+        builder: (BuildContext context, bool dirty, _) => NeumorphicButton(
+          key: const Key('save_salon_contacts'),
+          label: l10n.masterSaveButton,
+          icon: Icons.check_rounded,
+          loading: _saving,
+          onPressed: null,
+          onPressedAsync: (_saving || !dirty) ? null : () => _save(salon),
+        ),
       ),
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

@@ -5998,10 +5998,6 @@
   "@salonSettingsSentInvites": {
     "description": "Phase 21.9 — salon settings hub row for the sent-invitations screen (Phase 21.11, not yet built). The row renders fully and looks enabled; onTap is a no-op placeholder until that phase wires the real screen — mirrors the salon management profile cover's notification-bell placeholder treatment."
   },
-  "salonSettingsGeneral": "General",
-  "@salonSettingsGeneral": {
-    "description": "Phase 21.9 — salon settings hub row that pushes RouteNames.settings (the shared account page), carrying the owner-only «Delete salon» capability via AccountSettingsExtras."
-  },
   "salonShellTabSalon": "Salon",
   "@salonShellTabSalon": {
     "description": "Phase 21.8 — Salon Shell bottom-nav tab 0 label (SalonBottomNav.ownerAdminItems)."
@@ -6837,10 +6833,6 @@
   "@ownerMasterModeBackSemantics": {
     "description": "Phase 379 (24.1b) — screen-reader label of the owner master-mode back pill that returns to the salon shell."
   },
-  "ownerOwnProfileSettingsSemanticLabel": "Account settings",
-  "@ownerOwnProfileSettingsSemanticLabel": {
-    "description": "Phase 21.14 — screen-reader label for the trailing tune action on the owner's own profile. Rendered disabled until the Phase 21.15 Owner Settings Hub ships."
-  },
   "ownerOwnProfileBioLabel": "About me",
   "@ownerOwnProfileBioLabel": {
     "description": "Phase 21.14 — section label above the owner-as-master bio block on the owner's own profile."
@@ -6848,10 +6840,6 @@
   "adminOwnProfileTitle": "My profile",
   "@adminOwnProfileTitle": {
     "description": "Phase 21.16 — top-bar title of the salon admin's own first-person profile screen. Its own key rather than a shared one with ownerOwnProfileTitle: the two screens are free to diverge, and a role-scoped key keeps the ARB readable as a per-screen inventory."
-  },
-  "adminOwnProfileSettingsSemanticLabel": "Account settings",
-  "@adminOwnProfileSettingsSemanticLabel": {
-    "description": "Phase 21.16 — screen-reader label for the trailing tune action on the admin's own profile. Rendered disabled until the Phase 21.17 Admin Personal Settings screen ships."
   },
   "adminOwnProfileRoleLabel": "Admin",
   "@adminOwnProfileRoleLabel": {

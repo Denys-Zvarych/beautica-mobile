@@ -75,6 +75,14 @@ class _OwnerAuthNotifier extends AuthNotifier {
       const AuthSession.authenticated(user: _ownerUser, accessToken: 'tok');
 }
 
+class _AdminAuthNotifier extends AuthNotifier {
+  @override
+  Future<AuthSession> build() async => AuthSession.authenticated(
+    user: _ownerUser.copyWith(role: UserRole.salonAdmin, salonId: _kSalonId),
+    accessToken: 'tok',
+  );
+}
+
 /// [MaterialApp.router] wrapper for the real [appRouterProvider], mirroring
 /// `salon_manage_route_guard_test.dart`'s `_RouterApp`.
 class _RouterApp extends StatelessWidget {
@@ -104,11 +112,14 @@ void main() {
     );
     tearDown(AppStartTime.resetForTest);
 
-    Future<GoRouter> pumpRouterAsOwner(WidgetTester tester) async {
+    Future<GoRouter> pumpRouterAsOwner(
+      WidgetTester tester, {
+      AuthNotifier Function() auth = _OwnerAuthNotifier.new,
+    }) async {
       final container = makeTestContainer(
         retry: (_, _) => null,
         overrides: [
-          authProvider.overrideWith(_OwnerAuthNotifier.new),
+          authProvider.overrideWith(auth),
           authRepositoryProvider.overrideWith((_) => FakeAuthRepository()),
           secureStorageProvider.overrideWith((_) => FakeSecureStorage()),
         ],
@@ -201,8 +212,36 @@ void main() {
         );
         expect(screen.salonId, isNull);
         expect(screen.showDeleteSalon, isFalse);
-        expect(screen.fromSalonSettings, isFalse);
 
+        expect(_rowFinder, findsNothing);
+      },
+    );
+
+    testWidgets(
+      'M685: a SALON_ADMIN with the salon extras and a forced showDeleteSalon: '
+      'true gets «Вхід і безпека» and no «Видалити салон»',
+      (tester) async {
+        final router = await pumpRouterAsOwner(
+          tester,
+          auth: _AdminAuthNotifier.new,
+        );
+
+        unawaited(
+          router.push(
+            RouteNames.settings,
+            extra: const AccountSettingsExtras(
+              salonId: _kSalonId,
+              showDeleteSalon: true,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final SettingsScreen screen = tester.widget<SettingsScreen>(
+          find.byType(SettingsScreen),
+        );
+        expect(screen.salonId, _kSalonId);
+        expect(find.byKey(const Key('row-sign-in-security')), findsOneWidget);
         expect(_rowFinder, findsNothing);
       },
     );

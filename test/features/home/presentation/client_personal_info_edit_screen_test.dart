@@ -399,68 +399,10 @@ void main() {
       },
     );
 
-    testWidgets(
-      'with doneRoute: adminSettings, save lands on the admin hub instead of '
-      'clientHome',
-      (tester) async {
-        when(() => repo.updateMyProfile(any())).thenAnswer((_) async {});
+    testWidgets('admin config: save lands on the admin own profile instead of '
+        'clientHome', (tester) async {
+      when(() => repo.updateMyProfile(any())).thenAnswer((_) async {});
 
-        final router = GoRouter(
-          initialLocation: RouteNames.clientEditPersonal,
-          routes: <RouteBase>[
-            GoRoute(
-              path: RouteNames.clientEditPersonal,
-              pageBuilder: (_, _) => const NoTransitionPage<void>(
-                child: ClientPersonalInfoEditScreen(
-                  doneRoute: RouteNames.adminSettings,
-                ),
-              ),
-            ),
-            GoRoute(
-              path: RouteNames.adminSettings,
-              pageBuilder: (_, _) => const NoTransitionPage<void>(
-                child: Scaffold(
-                  body: SizedBox(key: Key('stub-admin-settings')),
-                ),
-              ),
-            ),
-            GoRoute(
-              path: RouteNames.clientHome,
-              pageBuilder: (_, _) => const NoTransitionPage<void>(
-                child: Scaffold(body: SizedBox(key: Key('stub-home'))),
-              ),
-            ),
-          ],
-        );
-
-        await tester.pumpRoutedApp(router, overrides: _overrides(repo));
-        await tester.pump();
-        await tester.pump();
-
-        await tester.enterText(_field('field-firstName'), 'Оля');
-        await tester.pump();
-        await tester.tap(find.byKey(const Key('btn-save-personal')));
-        await tester.pumpAndSettle();
-
-        expect(find.byKey(const Key('stub-admin-settings')), findsOneWidget);
-        expect(
-          find.byKey(const Key('stub-home')),
-          findsNothing,
-          reason: 'a non-null doneRoute must override the clientHome default',
-        );
-      },
-    );
-
-    // mobile-qa (2026-09-26, C4/Phase 356 QA pass) — client-side validation
-    // on the ADMIN route specifically. `_validateFirstName`/`_save` are not
-    // role-aware, but this exact screen instance (constructed with
-    // `doneRoute: adminSettings`) had ZERO validation coverage anywhere in
-    // this file before this test — asserts BOTH that the inline error
-    // renders and that a validation failure never reaches `doneRoute`.
-    testWidgets('with doneRoute: adminSettings, clearing firstName blocks save '
-        'client-side — no PATCH sent, no navigation to the admin hub', (
-      tester,
-    ) async {
       final router = GoRouter(
         initialLocation: RouteNames.clientEditPersonal,
         routes: <RouteBase>[
@@ -468,14 +410,67 @@ void main() {
             path: RouteNames.clientEditPersonal,
             pageBuilder: (_, _) => const NoTransitionPage<void>(
               child: ClientPersonalInfoEditScreen(
-                doneRoute: RouteNames.adminSettings,
+                doneRoute: RouteNames.adminOwnProfile,
+                backFallbackRoute: RouteNames.adminSettings,
               ),
             ),
           ),
           GoRoute(
-            path: RouteNames.adminSettings,
+            path: RouteNames.adminOwnProfile,
             pageBuilder: (_, _) => const NoTransitionPage<void>(
-              child: Scaffold(body: SizedBox(key: Key('stub-admin-settings'))),
+              child: Scaffold(body: SizedBox(key: Key('stub-admin-profile'))),
+            ),
+          ),
+          GoRoute(
+            path: RouteNames.clientHome,
+            pageBuilder: (_, _) => const NoTransitionPage<void>(
+              child: Scaffold(body: SizedBox(key: Key('stub-home'))),
+            ),
+          ),
+        ],
+      );
+
+      await tester.pumpRoutedApp(router, overrides: _overrides(repo));
+      await tester.pump();
+      await tester.pump();
+
+      await tester.enterText(_field('field-firstName'), 'Оля');
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('btn-save-personal')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('stub-admin-profile')), findsOneWidget);
+      expect(
+        find.byKey(const Key('stub-home')),
+        findsNothing,
+        reason: 'a non-null doneRoute must override the clientHome default',
+      );
+    });
+
+    // mobile-qa (2026-09-26, C4/Phase 356 QA pass) — client-side validation
+    // on the ADMIN route specifically. `_validateFirstName`/`_save` are not
+    // role-aware, but this exact screen instance (the admin
+    // config) had ZERO validation coverage anywhere in
+    // this file before this test — asserts BOTH that the inline error
+    // renders and that a validation failure never reaches `doneRoute`.
+    testWidgets('admin config: clearing firstName blocks save '
+        'client-side — no PATCH sent, no navigation away', (tester) async {
+      final router = GoRouter(
+        initialLocation: RouteNames.clientEditPersonal,
+        routes: <RouteBase>[
+          GoRoute(
+            path: RouteNames.clientEditPersonal,
+            pageBuilder: (_, _) => const NoTransitionPage<void>(
+              child: ClientPersonalInfoEditScreen(
+                doneRoute: RouteNames.adminOwnProfile,
+                backFallbackRoute: RouteNames.adminSettings,
+              ),
+            ),
+          ),
+          GoRoute(
+            path: RouteNames.adminOwnProfile,
+            pageBuilder: (_, _) => const NoTransitionPage<void>(
+              child: Scaffold(body: SizedBox(key: Key('stub-admin-profile'))),
             ),
           ),
         ],
@@ -500,7 +495,7 @@ void main() {
       );
       verifyNever(() => repo.updateMyProfile(any()));
       expect(
-        find.byKey(const Key('stub-admin-settings')),
+        find.byKey(const Key('stub-admin-profile')),
         findsNothing,
         reason: 'a blocked save must never reach doneRoute',
       );
@@ -657,8 +652,10 @@ void main() {
       },
     );
 
-    testWidgets('SALON_ADMIN, no back stack: back falls back to doneRoute '
-        '(adminSettings), NOT clientMenu', (tester) async {
+    testWidgets('SALON_ADMIN, no back stack: back falls back to '
+        'backFallbackRoute (adminSettings), NOT doneRoute or clientMenu', (
+      tester,
+    ) async {
       final router = GoRouter(
         initialLocation: RouteNames.adminEditPersonal,
         routes: <RouteBase>[
@@ -666,7 +663,8 @@ void main() {
             path: RouteNames.adminEditPersonal,
             pageBuilder: (_, _) => const NoTransitionPage<void>(
               child: ClientPersonalInfoEditScreen(
-                doneRoute: RouteNames.adminSettings,
+                doneRoute: RouteNames.adminOwnProfile,
+                backFallbackRoute: RouteNames.adminSettings,
               ),
             ),
           ),
@@ -699,7 +697,7 @@ void main() {
         findsOneWidget,
         reason:
             'a SALON_ADMIN reaching this route with no back stack must '
-            'fall back to their OWN doneRoute (adminSettings), never the '
+            'fall back to their OWN hub (adminSettings), never the '
             'CLIENT clientMenu route (which bounces a non-CLIENT session)',
       );
       expect(find.byKey(const Key('stub-client-menu')), findsNothing);

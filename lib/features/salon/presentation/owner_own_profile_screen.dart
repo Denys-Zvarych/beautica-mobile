@@ -66,6 +66,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:beautica_mobile/core/theme/beautica_icons.dart';
 import 'package:beautica_mobile/core/errors/failures.dart';
 import 'package:beautica_mobile/core/media/portfolio/portfolio_edit_controller.dart';
 import 'package:beautica_mobile/core/media/portfolio/portfolio_notifier.dart';
@@ -385,8 +386,8 @@ class _OwnerOwnProfileScreenState extends ConsumerState<OwnerOwnProfileScreen>
           const SizedBox(width: VelvetSpacing.sm + 4),
           NeumorphicIconButton(
             key: const Key('btn-owner-own-profile-settings'),
-            icon: Icons.tune_rounded,
-            semanticLabel: l10n.ownerOwnProfileSettingsSemanticLabel,
+            icon: BeauticaIcons.menuBurger,
+            semanticLabel: l10n.settingsHubMenuButton,
             // Phase 137 (21.15) — opens the Owner Settings Hub.
             onTap: () => context.pushOnce(RouteNames.ownerSettings),
           ),

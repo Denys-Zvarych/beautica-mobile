@@ -487,17 +487,16 @@ void main() {
     });
   });
 
-  // User request 2026-10-29 — «Змінити пароль» leaves the SALON_ADMIN's
-  // salon-settings path («Загальне» → this page with fromSalonSettings: true)
-  // and stays on their personal settings path (own-profile hub → this page
-  // with no extra). The owner keeps it on the salon path.
-  group('SettingsScreen — «Змінити пароль» per role and entry path', () {
+  // M685 U6 (UD1, user 2026-12-22) — «Вхід і безпека» is on every «Акаунт»
+  // path for every role, the SALON_ADMIN's salon path included.
+  group('SettingsScreen — «Вхід і безпека» per role and entry path', () {
     final Finder row = find.byKey(const Key('row-sign-in-security'));
 
     Future<void> pumpAs(
       WidgetTester tester,
       UserRole role, {
-      required bool fromSalonSettings,
+      required bool salonPath,
+      bool? showDeleteSalon,
     }) async {
       tester.view.physicalSize = const Size(800, 2400);
       tester.view.devicePixelRatio = 1.0;
@@ -505,8 +504,9 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
       await tester.pumpApp(
         SettingsScreen(
-          salonId: fromSalonSettings ? 'salon-1' : null,
-          fromSalonSettings: fromSalonSettings,
+          salonId: salonPath ? 'salon-1' : null,
+          showDeleteSalon:
+              showDeleteSalon ?? (salonPath && role == UserRole.salonOwner),
         ),
         overrides: <Object>[
           authProvider.overrideWith(() => _AuthenticatedAs(role)),
@@ -517,36 +517,38 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets(
-      'A15. SALON_ADMIN from salon settings: no change-password row',
-      (tester) async {
-        await pumpAs(tester, UserRole.salonAdmin, fromSalonSettings: true);
-        expect(row, findsNothing);
-        // The rest of the page still renders.
-        expect(find.byKey(const Key('row-notifications')), findsOneWidget);
-        expect(find.byKey(const Key('row-blocked-clients')), findsOneWidget);
-      },
-    );
-
-    testWidgets('A16. SALON_ADMIN from personal settings: row still shown', (
-      tester,
-    ) async {
-      await pumpAs(tester, UserRole.salonAdmin, fromSalonSettings: false);
-      expect(row, findsOneWidget);
-    });
+    for (final UserRole role in UserRole.values) {
+      testWidgets('A15. ${role.name}: row shown on the personal path', (
+        tester,
+      ) async {
+        await pumpAs(tester, role, salonPath: false);
+        expect(row, findsOneWidget);
+      });
+    }
 
     for (final UserRole role in <UserRole>[
       UserRole.salonOwner,
-      UserRole.independentMaster,
-      UserRole.client,
+      UserRole.salonAdmin,
     ]) {
-      testWidgets('A17. ${role.name}: row shown on both paths', (tester) async {
-        await pumpAs(tester, role, fromSalonSettings: true);
-        expect(row, findsOneWidget, reason: 'salon path');
-        await pumpAs(tester, role, fromSalonSettings: false);
-        expect(row, findsOneWidget, reason: 'default path');
+      testWidgets('A16. ${role.name}: row shown on the salon path', (
+        tester,
+      ) async {
+        await pumpAs(tester, role, salonPath: true);
+        expect(row, findsOneWidget);
       });
     }
+
+    testWidgets('A17. SALON_ADMIN with a forced showDeleteSalon: true still '
+        'gets the row and no «Видалити салон»', (tester) async {
+      await pumpAs(
+        tester,
+        UserRole.salonAdmin,
+        salonPath: true,
+        showDeleteSalon: true,
+      );
+      expect(row, findsOneWidget);
+      expect(find.byKey(const Key('row-delete-salon')), findsNothing);
+    });
   });
 
   // Phase 410 (R.3 D8) — «Надсилати звіти про збої» opt-out switch.

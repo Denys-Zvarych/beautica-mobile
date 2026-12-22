@@ -58,6 +58,7 @@ import 'master_own_profile_bio_flow_test.dart' as master_own_profile_bio;
 import 'master_settings_instagram_flow_test.dart' as master_settings_instagram;
 import 'settings_contacts_in_security_flow_test.dart'
     as settings_contacts_in_security;
+import 'settings_parity_flow_test.dart' as settings_parity;
 import 'master_own_profile_reviews_tab_flow_test.dart'
     as master_own_profile_reviews_tab;
 import 'passport_flow_test.dart' as passport;
@@ -598,4 +599,6 @@ void main() {
     settings_contacts_in_security.main,
   );
   group('master_settings_instagram_flow', master_settings_instagram.main);
+  // M685 — salon-settings path: own phone only, gated salon «Зберегти».
+  group('settings_parity_flow', settings_parity.main);
 }

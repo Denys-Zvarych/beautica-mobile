@@ -64,6 +64,12 @@ class _SalonProfileEditScreenState
   late final TextEditingController _nameCtrl;
   late final TextEditingController _descCtrl;
 
+  /// M685 U7 — «Зберегти» is enabled only while a value differs from the
+  /// loaded one, compared in the form [_save] sends it.
+  final ValueNotifier<bool> _dirty = ValueNotifier<bool>(false);
+  String _baseName = '';
+  String _baseDescription = '';
+
   bool _saving = false;
   String? _errName;
 
@@ -72,7 +78,13 @@ class _SalonProfileEditScreenState
     _initialized = true;
     _nameCtrl = TextEditingController(text: salon.name);
     _descCtrl = TextEditingController(text: salon.description ?? '');
+    _baseName = _nameCtrl.text.trim();
+    _baseDescription = _descCtrl.text.trim();
   }
+
+  void _syncDirty() => _dirty.value =
+      _nameCtrl.text.trim() != _baseName ||
+      _descCtrl.text.trim() != _baseDescription;
 
   @override
   void dispose() {
@@ -80,10 +92,12 @@ class _SalonProfileEditScreenState
       _nameCtrl.dispose();
       _descCtrl.dispose();
     }
+    _dirty.dispose();
     super.dispose();
   }
 
   void _onNameChanged(String v) {
+    _syncDirty();
     final l10n = AppLocalizations.of(context);
     final next = validateSalonName(v, l10n);
     if (next != _errName) setState(() => _errName = next);
@@ -115,6 +129,7 @@ class _SalonProfileEditScreenState
       showErrorSnack(context, failure.userMessage(context));
       return;
     }
+    _dirty.value = false;
     showSuccessSnack(context, l10n.savedSnackbar);
     context.popOrGo(_backFallback);
   }
@@ -148,13 +163,16 @@ class _SalonProfileEditScreenState
       title: l10n.salonProfileEditTitle,
       backSemanticLabel: l10n.salonProfileBackLabel,
       onBack: _onBack,
-      footer: NeumorphicButton(
-        key: const Key('save_salon_profile'),
-        label: l10n.masterSaveButton,
-        icon: Icons.check_rounded,
-        loading: _saving,
-        onPressed: null,
-        onPressedAsync: _saving ? null : () => _save(salon),
+      footer: ValueListenableBuilder<bool>(
+        valueListenable: _dirty,
+        builder: (BuildContext context, bool dirty, _) => NeumorphicButton(
+          key: const Key('save_salon_profile'),
+          label: l10n.masterSaveButton,
+          icon: Icons.check_rounded,
+          loading: _saving,
+          onPressed: null,
+          onPressedAsync: (_saving || !dirty) ? null : () => _save(salon),
+        ),
       ),
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -185,6 +203,7 @@ class _SalonProfileEditScreenState
             maxLength: _kDescriptionMaxLength,
             showCounter: true,
             optional: true,
+            onChanged: (_) => _syncDirty(),
           ),
         ],
       ),
