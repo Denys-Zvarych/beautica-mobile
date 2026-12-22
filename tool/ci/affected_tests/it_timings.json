@@ -185,6 +185,7 @@
     "integration_test/services_duration_quick_pick_flow_test.dart": 7,
     "integration_test/settings_change_password_flow_test.dart": 14,
     "integration_test/settings_contacts_in_security_flow_test.dart": 130,
+    "integration_test/settings_parity_flow_test.dart": 15,
     "integration_test/settlement_autocomplete_flow_test.dart": 52,
     "integration_test/shell_nested_push_resolver_contract_test.dart": 21,
     "integration_test/sign_in_methods_flow_test.dart": 31,
