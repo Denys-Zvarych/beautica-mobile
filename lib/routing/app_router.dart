@@ -1795,6 +1795,11 @@ GoRouter appRouter(Ref ref) {
             memberId: ids[1],
             child: child,
           ),
+          // M684 (R34) — this branch renders without [child] too.
+          wrapInvalid: (Widget scaffold) => _StaffServicesGatedBack(
+            fallback: RouteNames.login,
+            child: scaffold,
+          ),
         ),
         routes: <RouteBase>[
           GoRoute(
@@ -5224,8 +5229,7 @@ class _SalonManageStaffServicesShell extends ConsumerWidget {
 
   /// M684 (DC15) — system back for the states that render without [child].
   Widget _gated(Widget scaffold) => _StaffServicesGatedBack(
-    salonId: salonId,
-    memberId: memberId,
+    fallback: RouteNames.salonManageStaffMember(salonId, memberId),
     child: scaffold,
   );
 
@@ -5283,28 +5287,27 @@ class _SalonManageStaffServicesShell extends ConsumerWidget {
 /// Navigator's state and throws, so this claims the event BEFORE the delegate
 /// (a `PopScope` is too late: the throw precedes any navigator's pop).
 class _StaffServicesGatedBack extends StatelessWidget {
-  const _StaffServicesGatedBack({
-    required this.salonId,
-    required this.memberId,
-    required this.child,
-  });
+  const _StaffServicesGatedBack({required this.fallback, required this.child});
 
-  final String salonId;
-  final String memberId;
+  final String fallback;
   final Widget child;
 
   @override
   Widget build(BuildContext context) => BackButtonListener(
     onBackButtonPressed: () async {
-      // A root page pushed over the shell keeps its own back.
-      if (ModalRoute.isCurrentOf(context) != true) return false;
+      // Claim the event only when go_router would throw, i.e. this ShellRoute
+      // tops the configuration; anything pushed over it keeps its own back.
+      final List<RouteMatchBase> m = GoRouter.of(
+        context,
+      ).routerDelegate.currentConfiguration.matches;
+      if (m.isEmpty || m.last is! ShellRouteMatch) return false;
       final GoRouter router = GoRouter.of(context);
       final NavigatorState? root =
           router.routerDelegate.navigatorKey.currentState;
       if (root != null && root.canPop()) {
         await root.maybePop();
       } else {
-        router.go(RouteNames.salonManageStaffMember(salonId, memberId));
+        router.go(fallback);
       }
       return true;
     },
@@ -5353,13 +5356,17 @@ Widget bookingIdGuarded(GoRouterState state, Widget Function(String id) build) {
 Widget pathIdsGuarded(
   GoRouterState state,
   List<String> names,
-  Widget Function(List<String> ids) build,
-) {
+  Widget Function(List<String> ids) build, {
+  Widget Function(Widget scaffold)? wrapInvalid,
+}) {
   final List<String> ids = <String>[];
   for (final String name in names) {
     final String? value = state.pathParameters[name];
     if (value == null || !isValidIdSegment(value)) {
-      return _invalidIdScaffold(const Key('path_id_invalid_error'));
+      final Widget scaffold = _invalidIdScaffold(
+        const Key('path_id_invalid_error'),
+      );
+      return wrapInvalid?.call(scaffold) ?? scaffold;
     }
     ids.add(value);
   }

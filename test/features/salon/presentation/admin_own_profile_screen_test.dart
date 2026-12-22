@@ -337,7 +337,7 @@ void main() {
       return router;
     }
 
-    final Finder back = find.byIcon(Icons.arrow_back_ios_new_rounded);
+    final Finder back = find.byKey(const Key('admin-own-profile-back'));
 
     for (final bool lone in <bool>[true, false]) {
       for (final bool system in <bool>[false, true]) {

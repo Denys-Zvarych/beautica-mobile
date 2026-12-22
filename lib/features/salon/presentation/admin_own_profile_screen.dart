@@ -340,6 +340,7 @@ class _AdminOwnProfileScreenState extends ConsumerState<AdminOwnProfileScreen>
       child: ProfileScaffold(
         title: l10n.adminOwnProfileTitle,
         showBack: !widget.embedded,
+        backKey: const Key('admin-own-profile-back'),
         onBack: fallback == null ? null : () => context.popOrGo(fallback),
         // Phase 365 addendum — the global notification bell sits LEFT of the
         // tune button, the same `bell · button` order and gap as the master

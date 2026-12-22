@@ -2182,5 +2182,52 @@ void main() {
       );
       expect(tester.takeException(), isNull);
     });
+
+    testWidgets('G8 lone + loading + a root dialog → back closes the dialog, '
+        'then leaves', (tester) async {
+      _ControlledRoster.gate = Completer<void>();
+      final container = makeContainer();
+      final router = await pumpRouter(tester, container);
+      router.go(list);
+      await pumpUntilFound(
+        tester,
+        find.byKey(const Key('salon_master_services_loading')),
+      );
+      const Key dialog = Key('g8-dialog');
+      showDialog<void>(
+        context: router.routerDelegate.navigatorKey.currentContext!,
+        builder: (_) => const AlertDialog(key: dialog),
+      ).ignore();
+      await pumpUntilFound(tester, find.byKey(dialog));
+
+      await systemBack(tester);
+      await pumpUntilGone(tester, find.byKey(dialog));
+
+      expect(locationOf(router), list);
+      expect(tester.takeException(), isNull);
+
+      await systemBack(tester);
+      _ControlledRoster.gate!.complete();
+
+      await expectStaffMember(tester, router, _kMemberUserId);
+    });
+
+    // `go(login)` from a signed-in session is bounced by `authRedirect` to the
+    // role home (SALON_ADMIN here).
+    testWidgets('G9 lone + invalid id → back leaves for /login', (
+      tester,
+    ) async {
+      final container = makeContainer();
+      final router = await pumpRouter(tester, container);
+      router.go(RouteNames.salonManageStaffServices(_kSalonId, 'bad.id'));
+      const Key invalid = Key('path_id_invalid_error');
+      await pumpUntilFound(tester, find.byKey(invalid));
+
+      await systemBack(tester);
+      await pumpUntilGone(tester, find.byKey(invalid));
+
+      expect(locationOf(router), RouteNames.salonShell(_kSalonId));
+      expect(tester.takeException(), isNull);
+    });
   });
 }
