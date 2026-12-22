@@ -2493,7 +2493,11 @@ void main() {
   group('lone page back (M684)', () {
     final String shell = RouteNames.salonShell(_kSalonId, openBookings: true);
 
-    Future<GoRouter> pumpBack(WidgetTester tester, {required bool lone}) async {
+    Future<GoRouter> pumpBack(
+      WidgetTester tester, {
+      required bool lone,
+      _FakeSlotRepository? slots,
+    }) async {
       final GoRouter router = backRouter(
         location: '/create',
         path: '/create',
@@ -2518,7 +2522,9 @@ void main() {
           salonServiceCatalogProvider.overrideWith(
             (ref, String salonId) async => _kCatalog,
           ),
-          slotRepositoryProvider.overrideWith((_) => _FakeSlotRepository()),
+          slotRepositoryProvider.overrideWith(
+            (_) => slots ?? _FakeSlotRepository(),
+          ),
           bookingRepositoryProvider.overrideWith(
             (_) => _FakeBookingRepository(),
           ),
@@ -2528,6 +2534,42 @@ void main() {
       );
       return router;
     }
+
+    testWidgets('lone done step close opens the salon «Записи» tab', (
+      tester,
+    ) async {
+      final GoRouter router = await pumpBack(
+        tester,
+        lone: true,
+        slots: _FakeSlotRepository(
+          slotsByMaster: <String, List<BookingSlot>>{
+            _kMasterA.masterId: <BookingSlot>[_kSlot],
+          },
+        ),
+      );
+      await _driveToMasters(tester);
+      await tester.tap(find.byKey(const Key('salon-master-tile-master-a')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(
+          Key(
+            'salon-tile-slot-chip-master-a-${_kSlot.startAt.toIso8601String()}',
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const Key('salon-create-booking-submit-cta')),
+      );
+      await tester.pumpAndSettle();
+      expect(router.canPop(), isFalse);
+
+      await tester.tap(find.byKey(const Key('salon-create-booking-done-cta')));
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(router.state.uri.toString(), shell);
+    });
 
     for (final bool system in <bool>[false, true]) {
       for (final bool lone in <bool>[true, false]) {

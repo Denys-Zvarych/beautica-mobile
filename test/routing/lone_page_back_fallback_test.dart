@@ -427,11 +427,15 @@ void main() {
     final GoRouter router = await _pump(tester, auth);
     router.go('/masters/..%2Fx');
     await settleRouter(tester);
+    expect(find.byKey(const Key('path_id_invalid_error')), findsOneWidget);
+    // No pump between sign-out and back: the lone page is still mounted.
     auth.signOut();
+    expect(
+      await tester.binding.handlePopRoute(),
+      isTrue,
+      reason: 'the page scope, not the OS, must take system back',
+    );
     await settleRouter(tester);
-    if (find.byKey(const Key('path_id_invalid_error')).evaluate().isNotEmpty) {
-      await _back(tester, null);
-    }
     expect(router.state.matchedLocation, RouteNames.login);
     expect(tester.takeException(), isNull);
     await _drain(tester);
@@ -453,9 +457,10 @@ void main() {
     final SettableAuthNotifier auth = _auth(UserRole.salonOwner);
     final GoRouter router = await _pump(tester, auth);
     await _open(tester, router, RouteNames.clientCardUser(_salonClients, 'u1'));
-    auth.signOut();
     final Finder back = find.byKey(const Key('btn-back-client-card'));
-    if (back.evaluate().isNotEmpty) await tester.tap(back);
+    expect(back, findsOneWidget);
+    auth.signOut();
+    await tester.tap(back);
     await settleRouter(tester);
     expect(router.state.matchedLocation, RouteNames.login);
     expect(tester.takeException(), isNull);
@@ -466,11 +471,12 @@ void main() {
     final SettableAuthNotifier auth = _auth(UserRole.salonOwner);
     final GoRouter router = await _pump(tester, auth);
     await _open(tester, router, RouteNames.clientCardUser(_salonClients, 'u1'));
+    final Finder back = find.byKey(const Key('btn-back-client-card'));
+    expect(back, findsOneWidget);
     auth.emit(
       harnessUser(role: UserRole.salonOwner, salonId: _s, mustAddPhone: true),
     );
-    final Finder back = find.byKey(const Key('btn-back-client-card'));
-    if (back.evaluate().isNotEmpty) await tester.tap(back);
+    await tester.tap(back);
     await settleRouter(tester);
     expect(router.state.matchedLocation, RouteNames.addPhone);
     expect(tester.takeException(), isNull);

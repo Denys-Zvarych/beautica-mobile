@@ -74,6 +74,7 @@ import '../../../helpers/fake_salon_master_coverage.dart';
 import '../../../helpers/pump_app.dart';
 import '../../../helpers/rendered_image_url.dart';
 import '../../../helpers/asset_star_finder.dart';
+import '../../../helpers/back_router.dart';
 
 // ---------------------------------------------------------------------------
 // Stub data
@@ -4673,6 +4674,30 @@ void main() {
         reason: 'reviews not refetched',
       );
     });
+  });
+
+  // M684 (C1).
+  group('lone page back (M684)', () {
+    lonePageBackCases(
+      backKey: const Key('salon-profile-back'),
+      fallback: RouteNames.clientHome,
+      pump: (tester, lone) async {
+        await _pumpTall(tester);
+        final GoRouter router = backRouter(
+          location: '/salons/$_kSalonId',
+          path: '/salons/:salonId',
+          lone: lone,
+          fallbacks: <String>[RouteNames.clientHome],
+          builder: (_, _) => const PublicSalonProfileScreen(salonId: _kSalonId),
+        );
+        await tester.pumpWithRouter(
+          router,
+          push: lone ? null : '/salons/$_kSalonId',
+          overrides: _overrides(),
+        );
+        return router;
+      },
+    );
   });
 }
 

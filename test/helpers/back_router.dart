@@ -55,3 +55,30 @@ String locationOf(GoRouter router) {
   return (last is ImperativeRouteMatch ? last.matches.uri : configuration.uri)
       .toString();
 }
+
+/// M684 — the cases every lone-capable page owes: lone tap and lone system
+/// back land on [fallback]; a pushed page pops to the stub.
+void lonePageBackCases({
+  required Future<GoRouter> Function(WidgetTester tester, bool lone) pump,
+  required Key backKey,
+  required String fallback,
+}) {
+  for (final (bool lone, bool system) in const <(bool, bool)>[
+    (true, false),
+    (true, true),
+    (false, false),
+  ]) {
+    testWidgets('${lone ? 'lone' : 'pushed'}: '
+        '${system ? 'system' : 'tap'} back', (tester) async {
+      final GoRouter router = await pump(tester, lone);
+      if (system) {
+        await tester.binding.handlePopRoute();
+      } else {
+        await tester.tap(find.byKey(backKey));
+      }
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(locationOf(router), lone ? fallback : kBackStub);
+    });
+  }
+}

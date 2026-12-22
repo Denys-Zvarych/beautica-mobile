@@ -64,6 +64,7 @@ import 'package:beautica_mobile/features/auth/state/login_notice_notifier.dart';
 import '../../../helpers/fakes/fake_auth_repository.dart';
 import '../../../helpers/fakes/fake_secure_storage.dart';
 import 'package:beautica_mobile/core/errors/failure_retry_policy.dart';
+import '../../../helpers/authed_router_harness.dart';
 import '../../../helpers/back_router.dart';
 
 const String _kToken = 'test-invite-token';
@@ -2169,6 +2170,64 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       expect(locationOf(router), kBackStub);
+    });
+
+    // I5 — a signed-in user, on the REAL router and redirect.
+    Future<GoRouter> pumpReal(WidgetTester tester, SettableAuthNotifier auth) =>
+        pumpAuthedRouter(
+          tester,
+          auth,
+          overrides: <Object>[
+            acceptInviteProvider(_kToken).overrideWith(
+              () => _StubAcceptInviteNotifier(
+                const AsyncError<InviteDetails>(
+                  ValidationFailure(fieldErrors: <String, String>{}),
+                  StackTrace.empty,
+                ),
+              ),
+            ),
+          ],
+        );
+
+    Future<void> drain(WidgetTester tester) async {
+      await tester.pumpWidget(const SizedBox());
+      // fixed-wait-ok: fires the providers' keepAlive window, nothing to await.
+      await tester.pump(const Duration(minutes: 40));
+    }
+
+    testWidgets('I5 signed in: a lone invalid invite never strands, the user '
+        'is on role home', (tester) async {
+      final SettableAuthNotifier auth = SettableAuthNotifier(harnessUser());
+      final GoRouter router = await pumpReal(tester, auth);
+
+      router.go(location);
+      await settleRouter(tester);
+
+      expect(router.state.uri.toString(), RouteNames.clientHome);
+      expect(router.canPop(), isFalse);
+      expect(tester.takeException(), isNull);
+      await drain(tester);
+    });
+
+    testWidgets('I5 signed in while on the lone error page: back → /login → '
+        'role home', (tester) async {
+      final SettableAuthNotifier auth = SettableAuthNotifier(harnessUser());
+      final GoRouter router = await pumpReal(tester, auth);
+      auth.signOut();
+      await settleRouter(tester);
+      router.go(location);
+      await settleRouter(tester);
+      expect(back, findsOneWidget);
+      expect(router.canPop(), isFalse);
+
+      // No pump between sign-in and tap: the error page is still mounted.
+      auth.emit(harnessUser());
+      await tester.tap(back);
+      await settleRouter(tester);
+
+      expect(router.state.uri.toString(), RouteNames.clientHome);
+      expect(tester.takeException(), isNull);
+      await drain(tester);
     });
 
     testWidgets('I4 data state: system back on the code step still returns to '

@@ -56,6 +56,7 @@ import 'package:go_router/go_router.dart';
 import '../../../helpers/dim_probe.dart';
 import '../../../../integration_test/support/app_harness.dart';
 import '../../../helpers/pump_app.dart';
+import '../../../helpers/back_router.dart';
 
 // ---------------------------------------------------------------------------
 // Fixtures
@@ -3151,6 +3152,33 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.byKey(const Key('day-popup-add-hours')), findsNothing);
         expect(container.read(slotPickerProvider).selectedDate, isNull);
+      },
+    );
+  });
+
+  // M684 (C12).
+  group('lone page back (M684)', () {
+    lonePageBackCases(
+      backKey: const Key('slot-picker-back'),
+      fallback: RouteNames.clientHome,
+      pump: (tester, lone) async {
+        final GoRouter router = backRouter(
+          location: RouteNames.bookingSlots,
+          path: RouteNames.bookingSlots,
+          lone: lone,
+          fallbacks: <String>[RouteNames.clientHome],
+          builder: (_, _) => SlotDateScreen(args: _args()),
+        );
+        await tester.pumpWithRouter(
+          router,
+          push: lone ? null : RouteNames.bookingSlots,
+          overrides: <Object>[
+            slotRepositoryProvider.overrideWith(
+              (_) => _FakeSlotRepository(const <BookingSlot>[]),
+            ),
+          ],
+        );
+        return router;
       },
     );
   });

@@ -92,6 +92,7 @@ import 'package:lottie/lottie.dart';
 import '../../../helpers/fake_media_cache.dart';
 import '../../../helpers/pump_app.dart';
 import '../../../helpers/rendered_image_url.dart';
+import '../../../helpers/back_router.dart';
 
 // ---------------------------------------------------------------------------
 // Fixtures
@@ -4302,6 +4303,38 @@ void main() {
         isNull,
       );
     });
+  });
+
+  // M684 (C14).
+  group('lone page back (M684)', () {
+    lonePageBackCases(
+      backKey: const Key('booking-confirm-back'),
+      fallback: RouteNames.clientHome,
+      pump: (tester, lone) async {
+        final GoRouter router = backRouter(
+          location: RouteNames.bookingConfirm,
+          path: RouteNames.bookingConfirm,
+          lone: lone,
+          fallbacks: <String>[RouteNames.clientHome],
+          builder: (_, _) => BookingConfirmScreen(args: _confirmArgs()),
+        );
+        await tester.pumpWithRouter(
+          router,
+          push: lone ? null : RouteNames.bookingConfirm,
+          overrides: <Object>[
+            appointmentRepositoryProvider.overrideWith(
+              (_) => _FakeAppointmentRepository(
+                appointmentToReturn: _appointmentFixture(),
+              ),
+            ),
+            publicMasterProfileProvider(_kMaster.id).overrideWith(
+              (ref) => (_kMaster, const <MasterService>[_kService]),
+            ),
+          ],
+        );
+        return router;
+      },
+    );
   });
 }
 
