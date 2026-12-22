@@ -64,6 +64,7 @@ import 'package:beautica_mobile/features/auth/state/login_notice_notifier.dart';
 import '../../../helpers/fakes/fake_auth_repository.dart';
 import '../../../helpers/fakes/fake_secure_storage.dart';
 import 'package:beautica_mobile/core/errors/failure_retry_policy.dart';
+import '../../../helpers/back_router.dart';
 
 const String _kToken = 'test-invite-token';
 
@@ -2099,6 +2100,78 @@ void main() {
       expect(find.text(l10n.socialErrUnavailableDevice), findsOneWidget);
       expect(repo.acceptInviteCalls, isEmpty);
       expect(repo.socialSignInCalls, isEmpty);
+    });
+  });
+
+  group('phase 684 — back on the invalid-invite state', () {
+    const String location = '${RouteNames.acceptInvite}?token=$_kToken';
+    final Finder back = find.byKey(
+      const ValueKey<String>('auth_scaffold_back'),
+    );
+
+    Future<GoRouter> pumpError(WidgetTester tester, {bool lone = true}) async {
+      final GoRouter router = backRouter(
+        location: location,
+        path: RouteNames.acceptInvite,
+        lone: lone,
+        fallbacks: const <String>[RouteNames.login],
+        builder: (context, state) =>
+            AcceptInviteScreen(token: state.uri.queryParameters['token'] ?? ''),
+      );
+      await tester.pumpWithRouter(
+        router,
+        push: lone ? null : location,
+        overrides: <Object>[
+          authRepositoryProvider.overrideWith((_) => FakeAuthRepository()),
+          secureStorageProvider.overrideWithValue(FakeSecureStorage()),
+          acceptInviteProvider(_kToken).overrideWith(
+            () => _StubAcceptInviteNotifier(
+              const AsyncError<InviteDetails>(
+                ValidationFailure(fieldErrors: <String, String>{}),
+                StackTrace.empty,
+              ),
+            ),
+          ),
+        ],
+      );
+      return router;
+    }
+
+    testWidgets('I1 lone: tap back opens sign-in', (tester) async {
+      final GoRouter router = await pumpError(tester);
+      await tester.tap(back);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(locationOf(router), RouteNames.login);
+    });
+
+    testWidgets('I2 lone: system back opens sign-in', (tester) async {
+      final GoRouter router = await pumpError(tester);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(locationOf(router), RouteNames.login);
+    });
+
+    testWidgets('I3 pushed: tap back pops', (tester) async {
+      final GoRouter router = await pumpError(tester, lone: false);
+      await tester.tap(back);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(locationOf(router), kBackStub);
+    });
+
+    testWidgets('I4 data state: system back on the code step still returns to '
+        'the phone step', (tester) async {
+      await _pumpValid(tester, advanceToDetails: false);
+      await _sendCode(tester);
+      await tester.pumpAndSettle();
+      expect(_codeField, findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(_codeField, findsNothing);
+      expect(_phoneField, findsOneWidget);
     });
   });
 }

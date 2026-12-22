@@ -143,6 +143,64 @@ void main() {
   tearDown(AppHarness.tearDownHarness);
 
   testWidgets(
+    'phase 684: pages reached by a real `go` back to their parent — staff '
+    'removal to the salon, settings close to the staff page to the salon',
+    (tester) async {
+      await mockNetworkImagesFor(() async {
+        final fb = FakeBackend()..currentRole = UserRole.salonOwner;
+        _seedSalonXyzIntoMySalons(fb);
+        final GoRouter router = await AppHarness.boot(tester, fb);
+        await AppHarness.loginAs(tester, fb, UserRole.salonOwner);
+        await AppHarness.settle(tester);
+
+        // A lone staff page (deep link), then remove the master: settings
+        // pops, nothing is left to pop, so the app `go`es to management.
+        router.go(
+          RouteNames.salonManageStaffMember(_kSalonId, 'user-master-removable'),
+        );
+        await AppHarness.settle(tester);
+        await AppHarness.tapVisible(
+          tester,
+          find.byKey(const Key('btn-master-settings')),
+        );
+        await AppHarness.settle(tester);
+        await AppHarness.tapVisible(
+          tester,
+          find.byKey(const Key('row-master-remove')),
+        );
+        await AppHarness.settle(tester);
+        await AppHarness.tapVisible(
+          tester,
+          find.byKey(const Key('btn-confirm-remove-master')),
+        );
+        await AppHarness.settle(tester);
+        expect(fb.removeMasterCalls, 1);
+        AppHarness.expectLocation(router, '/salons/$_kSalonId/manage');
+
+        await tester.tap(find.byKey(const Key('salon-manage-back')));
+        await AppHarness.settle(tester);
+        expect(tester.takeException(), isNull);
+        expect(find.byType(SalonShellScreen), findsOneWidget);
+        AppHarness.expectLocation(router, RouteNames.salonShell(_kSalonId));
+
+        // Lone staff settings: its close button `go`es to the staff page,
+        // which is then lone too.
+        router.go(RouteNames.salonManageStaffSettings(_kSalonId, 'admin-zzz'));
+        await AppHarness.settle(tester);
+        await tester.tap(find.byKey(const Key('btn-close-admin-settings')));
+        await AppHarness.settle(tester);
+        expect(find.byType(SalonStaffProfileScreen), findsOneWidget);
+
+        await tester.tap(find.byKey(const Key('salon-staff-profile-back')));
+        await AppHarness.settle(tester);
+        expect(tester.takeException(), isNull);
+        AppHarness.expectLocation(router, '/salons/$_kSalonId/manage');
+        expect(find.byType(SalonManagementProfileScreen), findsOneWidget);
+      });
+    },
+  );
+
+  testWidgets(
     'SALON_OWNER logs in, opens the management profile, edits ONLY the '
     'phone, and the PATCH omits every untouched field',
     (tester) async {

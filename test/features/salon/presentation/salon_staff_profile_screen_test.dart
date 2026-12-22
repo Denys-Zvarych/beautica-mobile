@@ -81,6 +81,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../helpers/pump_app.dart';
+import '../../../helpers/back_router.dart';
 
 // ---------------------------------------------------------------------------
 // Fixtures
@@ -3096,6 +3097,61 @@ void main() {
       expect(rail.left, screen.left);
       expect(rail.right, screen.right);
       expect(bio.left, screen.left + VelvetSpacing.lg);
+    });
+  });
+
+  group('phase 684 — back on the staff profile', () {
+    const Key backKey = Key('salon-staff-profile-back');
+    final String location = RouteNames.salonManageStaffMember(
+      _kSalonId,
+      _kMasterId,
+    );
+    final String manage = RouteNames.salonManage(_kSalonId);
+
+    Future<GoRouter> pumpPage(WidgetTester tester, {bool lone = true}) async {
+      final GoRouter router = backRouter(
+        location: location,
+        path: '/salons/:salonId/manage/staff/:memberId',
+        lone: lone,
+        fallbacks: const <String>['/salons/:salonId/manage'],
+        builder: (context, state) => SalonStaffProfileScreen(
+          salonId: state.pathParameters['salonId']!,
+          memberId: state.pathParameters['memberId']!,
+        ),
+      );
+      await tester.pumpWithRouter(
+        router,
+        push: lone ? null : location,
+        overrides: _overrides(
+          _kMasterId,
+          (ref) => (_masterMember, _masterServices),
+        ),
+      );
+      return router;
+    }
+
+    testWidgets('P1 lone: tap opens salon management', (tester) async {
+      final GoRouter router = await pumpPage(tester);
+      await tester.tap(find.byKey(backKey));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(locationOf(router), manage);
+    });
+
+    testWidgets('P2 lone: system back opens salon management', (tester) async {
+      final GoRouter router = await pumpPage(tester);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(locationOf(router), manage);
+    });
+
+    testWidgets('P3 pushed: tap pops', (tester) async {
+      final GoRouter router = await pumpPage(tester, lone: false);
+      await tester.tap(find.byKey(backKey));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(locationOf(router), kBackStub);
     });
   });
 }

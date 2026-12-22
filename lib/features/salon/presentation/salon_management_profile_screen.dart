@@ -61,6 +61,7 @@ import 'package:go_router/go_router.dart';
 import 'package:beautica_mobile/core/errors/failures.dart';
 import 'package:beautica_mobile/core/media/portfolio/portfolio_edit_controller.dart';
 import 'package:beautica_mobile/core/icons/beautica_asset_icons.dart';
+import 'package:beautica_mobile/core/navigation/back_navigation.dart';
 import 'package:beautica_mobile/core/navigation/single_flight.dart';
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
@@ -381,7 +382,7 @@ class _SalonManagementProfileScreenState
     }
     final double topInset = MediaQuery.of(context).padding.top;
 
-    return Scaffold(
+    final Widget page = Scaffold(
       backgroundColor: BrandColors.base,
       // mobile-perf LOW fix (2026-09-13) — was `SingleChildScrollView` wrapping
       // a plain `Column`, which forced `_StaffTab`'s `GridView.builder` into
@@ -493,6 +494,13 @@ class _SalonManagementProfileScreenState
           ],
         ),
       ),
+    );
+    // Phase 684 — a lone page's system back opens the salon. Embedded in the
+    // salon shell, the shell owns back.
+    if (widget.embedded) return page;
+    return PopOrGoScope(
+      fallback: RouteNames.salonShell(widget.salonId),
+      child: page,
     );
   }
 }
@@ -766,7 +774,7 @@ class _CoverAndHero extends StatelessWidget {
               key: const Key('salon-manage-back'),
               icon: Icons.arrow_back_ios_new_rounded,
               semanticLabel: l10n.salonProfileBackLabel,
-              onTap: () => context.pop(),
+              onTap: () => context.popOrGo(RouteNames.salonShell(salon.id)),
             ),
           ),
         Positioned(

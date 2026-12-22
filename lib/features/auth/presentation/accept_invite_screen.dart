@@ -32,6 +32,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/errors/failures.dart';
+import '../../../core/navigation/back_navigation.dart';
 import '../../../core/security/screen_protection.dart';
 import '../../../core/time/clock_provider.dart';
 import '../../../routing/route_names.dart';
@@ -625,32 +626,37 @@ class _AcceptInviteScreenState extends ConsumerState<AcceptInviteScreen>
             ],
           ),
         ),
-        error: (e, _) => AuthScaffold(
-          showBack: true,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              const VelvetHeader(),
-              Text(l10n.inviteHeading, style: VelvetText.heading()),
-              const SizedBox(height: VelvetSpacing.lg),
-              AuthBanner(
-                icon: Icons.error_outline_rounded,
-                message: l10n.inviteInvalidError,
-                color: BrandColors.error,
-                // Highest-value copy fix for the reported incident: this is
-                // where the user lands re-opening a CONSUMED invite link
-                // (e.g. after the accept already succeeded once). Give the
-                // existing banner an action instead of a dead end — pure
-                // reuse of [AuthBanner], no new widget, no new key.
-                actionLabel: l10n.loginSubmit,
-                onAction: () {
-                  ref
-                      .read(loginNoticeProvider.notifier)
-                      .show(InviteHandoffReason.inviteNoLongerValid);
-                  context.go(RouteNames.login);
-                },
-              ),
-            ],
+        // Phase 684 — an app link makes this a lone page: back goes to sign-in.
+        error: (e, _) => PopOrGoScope(
+          fallback: RouteNames.login,
+          child: AuthScaffold(
+            showBack: true,
+            onBack: () => context.popOrGo(RouteNames.login),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                const VelvetHeader(),
+                Text(l10n.inviteHeading, style: VelvetText.heading()),
+                const SizedBox(height: VelvetSpacing.lg),
+                AuthBanner(
+                  icon: Icons.error_outline_rounded,
+                  message: l10n.inviteInvalidError,
+                  color: BrandColors.error,
+                  // Highest-value copy fix for the reported incident: this is
+                  // where the user lands re-opening a CONSUMED invite link
+                  // (e.g. after the accept already succeeded once). Give the
+                  // existing banner an action instead of a dead end — pure
+                  // reuse of [AuthBanner], no new widget, no new key.
+                  actionLabel: l10n.loginSubmit,
+                  onAction: () {
+                    ref
+                        .read(loginNoticeProvider.notifier)
+                        .show(InviteHandoffReason.inviteNoLongerValid);
+                    context.go(RouteNames.login);
+                  },
+                ),
+              ],
+            ),
           ),
         ),
         data: (invite) {

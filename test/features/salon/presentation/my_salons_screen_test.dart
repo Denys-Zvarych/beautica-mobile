@@ -104,6 +104,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../helpers/fakes/fake_salon_repository.dart';
 import '../../../helpers/pump_app.dart';
+import '../../../helpers/back_router.dart';
 
 // ---------------------------------------------------------------------------
 // mobile-qa gap-closure (2026-08-29) — `resolvedLocalityProvider` fixtures.
@@ -1323,5 +1324,89 @@ void main() {
         await tester.pump(const Duration(milliseconds: 400));
       },
     );
+  });
+
+  group('phase 684 — back on «Мої салони»', () {
+    const Key backKey = Key('my_salons_back_button');
+
+    Future<GoRouter> pumpHub(
+      WidgetTester tester, {
+      required bool lone,
+      List<Salon> salons = _salons,
+    }) async {
+      final GoRouter router = backRouter(
+        location: RouteNames.mySalons,
+        path: RouteNames.mySalons,
+        lone: lone,
+        fallbacks: const <String>[RouteNames.salonHome],
+        builder: (_, _) => const MySalonsScreen(),
+      );
+      await tester.pumpWithRouter(
+        router,
+        push: lone ? null : RouteNames.mySalons,
+        overrides: <Object>[
+          mySalonsProvider.overrideWith(
+            () => _StubMySalons(() async => salons),
+          ),
+        ],
+      );
+      return router;
+    }
+
+    testWidgets('S1 lone with salons: tap opens salon home', (tester) async {
+      final GoRouter router = await pumpHub(tester, lone: true);
+      await tester.tap(find.byKey(backKey));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(locationOf(router), RouteNames.salonHome);
+    });
+
+    testWidgets('S2 lone with salons: system back opens salon home', (
+      tester,
+    ) async {
+      final GoRouter router = await pumpHub(tester, lone: true);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(locationOf(router), RouteNames.salonHome);
+    });
+
+    testWidgets('S3 lone and empty: no back, system back goes to the OS, '
+        'settings stays (S6)', (tester) async {
+      final GoRouter router = await pumpHub(
+        tester,
+        lone: true,
+        salons: const <Salon>[],
+      );
+      expect(find.byKey(backKey), findsNothing);
+      expect(
+        find.byKey(const Key('my_salons_settings_button')),
+        findsOneWidget,
+      );
+      expect(await tester.binding.handlePopRoute(), isFalse);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(locationOf(router), RouteNames.mySalons);
+    });
+
+    testWidgets('S4 pushed and empty: back shown, pops', (tester) async {
+      final GoRouter router = await pumpHub(
+        tester,
+        lone: false,
+        salons: const <Salon>[],
+      );
+      await tester.tap(find.byKey(backKey));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(locationOf(router), kBackStub);
+    });
+
+    testWidgets('S5 pushed with salons: pops', (tester) async {
+      final GoRouter router = await pumpHub(tester, lone: false);
+      await tester.tap(find.byKey(backKey));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(locationOf(router), kBackStub);
+    });
   });
 }

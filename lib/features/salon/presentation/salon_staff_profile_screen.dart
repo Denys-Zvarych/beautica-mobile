@@ -79,6 +79,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:beautica_mobile/core/errors/failures.dart';
+import 'package:beautica_mobile/core/navigation/back_navigation.dart';
 import 'package:beautica_mobile/core/navigation/single_flight.dart';
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
@@ -308,7 +309,10 @@ class _SalonStaffProfileScreenState
         isOwner &&
         member.userId != currentUserId;
 
-    return ProfileScaffold(
+    // Phase 684 — a lone page (reached by `go`) backs to salon management.
+    final Widget page = ProfileScaffold(
+      onBack: () => context.popOrGo(RouteNames.salonManage(widget.salonId)),
+      backKey: const Key('salon-staff-profile-back'),
       // Phase 621 (MED-60) — the «Про майстра» portfolio rail is full-bleed;
       // every other section re-applies the gutter itself ([ProfileGutter]).
       bodyPadding: ProfileScaffold.fullBleedBodyPadding,
@@ -382,6 +386,10 @@ class _SalonStaffProfileScreenState
           );
         },
       ),
+    );
+    return PopOrGoScope(
+      fallback: RouteNames.salonManage(widget.salonId),
+      child: page,
     );
   }
 }

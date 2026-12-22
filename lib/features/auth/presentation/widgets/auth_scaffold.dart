@@ -23,11 +23,12 @@ class AuthScaffold extends StatelessWidget {
   /// Called when the user taps the back affordance.
   ///
   /// Defaults to [GoRouter.pop] (`context.pop()`) when null, which is correct
-  /// for screens that arrive via [GoRouter.push] (e.g. /forgot-password, /reset-password).
+  /// for screens that arrive via [GoRouter.push] (e.g. /forgot-password).
   ///
-  /// Wizard screens that arrive via [GoRouter.go] MUST supply an explicit
-  /// callback (e.g. `onBack: () => context.go(RouteNames.register)`) because
-  /// [context.go] replaces the stack, leaving [maybePop] with nothing to pop.
+  /// Screens that arrive via [GoRouter.go] (wizard steps, /reset-password) MUST
+  /// supply an explicit callback (e.g.
+  /// `onBack: () => context.go(RouteNames.register)`) because [context.go]
+  /// replaces the stack, leaving nothing to pop.
   final VoidCallback? onBack;
 
   /// Pinned to the bottom (above the safe area) — used for the primary CTA so
