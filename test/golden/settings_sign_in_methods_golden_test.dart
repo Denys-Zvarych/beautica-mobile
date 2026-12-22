@@ -1,8 +1,8 @@
 // Phase 677 goldens — «Вхід і безпека» (the sign-in methods section + sheets).
 //
 //   • section states (360 dp x {1.0, 1.3}): password + no Google (link row),
-//     password + Google (unlink row), Google-only (disabled unlink + the
-//     last-method note), Google switched OFF with an identity still linked
+//     password + Google (unlink row), Google-only (disabled unlink, no
+//     note), Google switched OFF with an identity still linked
 //     (AUTH-119: link hidden, unlink shown), loading skeleton, error + retry.
 //     Every state carries the disabled Apple «Незабаром» row (D12).
 //   • ReauthSheet in BOTH modes (password / Google) and the unlink
@@ -117,7 +117,7 @@ void main() {
       ),
     );
     section(
-      'Google-only (disabled unlink + last-method note)',
+      'Google-only (disabled unlink)',
       'google_only_last_method',
       _overrides(
         hasPassword: false,

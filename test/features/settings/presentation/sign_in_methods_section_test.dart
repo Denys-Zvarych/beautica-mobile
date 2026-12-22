@@ -23,6 +23,7 @@ import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:flutter/foundation.dart'
     show TargetPlatform, debugDefaultTargetPlatformOverride;
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart' show AsyncData;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
@@ -38,6 +39,20 @@ import '../../../helpers/velvet_snack_matchers.dart';
 class _Auth extends AuthNotifier {
   _Auth({required this.hasPassword});
   final bool hasPassword;
+  int refreshUserCalls = 0;
+
+  /// The server's view after the reload: the password is gone.
+  @override
+  Future<void> refreshUser() async {
+    refreshUserCalls++;
+    final Authenticated s = state.value! as Authenticated;
+    state = AsyncData<AuthSession>(
+      AuthSession.authenticated(
+        user: s.user.copyWith(hasPassword: false),
+        accessToken: s.accessToken,
+      ),
+    );
+  }
 
   @override
   Future<AuthSession> build() async => AuthSession.authenticated(
@@ -71,6 +86,7 @@ class _Harness {
   final FakeAuthRepository repo;
   final FakeSocialSignInService social;
   final FakeSecureStorage storage;
+  late final _Auth auth = _Auth(hasPassword: hasPassword);
 
   Future<void> pump(
     WidgetTester tester, {
@@ -105,7 +121,7 @@ class _Harness {
     await tester.pumpRoutedApp(
       router,
       overrides: <Object>[
-        authProvider.overrideWith(() => _Auth(hasPassword: hasPassword)),
+        authProvider.overrideWith(() => auth),
         authRepositoryProvider.overrideWith((_) => repo),
         secureStorageProvider.overrideWith((_) => storage),
         socialSignInServiceProvider.overrideWithValue(social),
@@ -120,6 +136,9 @@ class _Harness {
 }
 
 Finder _k(String key) => find.byKey(Key(key));
+
+/// A last-method account shows no permanent note (user decision 2026-12-22).
+final Finder _noteText = find.textContaining('єдиний спосіб входу');
 
 Future<void> _typePasswordAndSubmit(WidgetTester tester, String pw) async {
   await tester.enterText(
@@ -159,27 +178,19 @@ void main() {
       final SettingsRow row = tester.widget(_k('signin-methods-google-unlink'));
       expect(row.enabled, isTrue);
       expect(find.text(l10n.signInMethodsConnected), findsOneWidget);
-      expect(_k('signin-methods-last-note'), findsNothing);
+      expect(_noteText, findsNothing);
     });
 
-    testWidgets('no-password + Google only: unlink disabled, reason in '
-        'semantics, «Створити» password row', (tester) async {
-      final SemanticsHandle handle = tester.ensureSemantics();
+    testWidgets('no-password + Google only: unlink disabled, no note, '
+        '«Створити» password row', (tester) async {
       await _Harness(
         hasPassword: false,
         identities: const <LinkedIdentity>[_google],
       ).pump(tester);
       final SettingsRow row = tester.widget(_k('signin-methods-google-unlink'));
       expect(row.enabled, isFalse);
-      expect(_k('signin-methods-last-note'), findsOneWidget);
-      expect(
-        find.bySemanticsLabel(
-          RegExp(RegExp.escape(l10n.signInMethodsLastMethodNote)),
-        ),
-        findsOneWidget,
-      );
+      expect(_noteText, findsNothing);
       expect(find.text(l10n.signInMethodsPasswordCreate), findsOneWidget);
-      handle.dispose();
     });
 
     testWidgets('loading shows a skeleton row', (tester) async {
@@ -441,21 +452,24 @@ void main() {
       expect(h.repo.identitiesCalls, 2);
     });
 
-    testWidgets('stale list: a 409 LAST_SIGN_IN_METHOD shows the note and '
-        'refreshes', (tester) async {
+    testWidgets('stale list: a 409 LAST_SIGN_IN_METHOD reloads the lists and '
+        'disables unlink, with no message', (tester) async {
       final _Harness h = _Harness(identities: const <LinkedIdentity>[_google]);
       h.repo.unlinkFailure = const SocialAuthFailure(
         code: SocialAuthErrorCode.lastSignInMethod,
       );
       await h.pump(tester);
-      expect(_k('signin-methods-last-note'), findsNothing);
       await tester.tap(_k('signin-methods-google-unlink'));
       await tester.pumpAndSettle();
       await tester.tap(_k('unlink-confirm'));
       await tester.pumpAndSettle();
       await _typePasswordAndSubmit(tester, 'Beautica1');
-      expect(_k('signin-methods-last-note'), findsOneWidget);
+      expect(find.byType(VelvetSnack), findsNothing);
+      expect(find.byType(SnackBar), findsNothing);
+      expect(find.byKey(const ValueKey<String>('step_up_sheet')), findsNothing);
       expect(h.repo.identitiesCalls, 2);
+      expect(h.auth.refreshUserCalls, 1);
+      expect(_noteText, findsNothing);
       expect(
         tester.widget<SettingsRow>(_k('signin-methods-google-unlink')).enabled,
         isFalse,

@@ -9090,10 +9090,6 @@
   "@signInMethodsCreatePasswordSemantics": {
     "description": "Spoken label of the password row (account has no password)."
   },
-  "signInMethodsLastMethodNote": "Це ваш єдиний спосіб входу. Спершу створіть пароль.",
-  "@signInMethodsLastMethodNote": {
-    "description": "Inline reason shown under the Google row when unlinking would leave the account with no sign-in method (D6, also the 409 LAST_SIGN_IN_METHOD copy)."
-  },
   "signInMethodsLoadError": "Не вдалося завантажити способи входу",
   "@signInMethodsLoadError": {
     "description": "Error row of the sign-in methods section."

@@ -23,6 +23,8 @@
 // snackbar. D11: [unlinkProvider] opens that provider's confirmation as soon
 // as the identities load; nothing is unlinked without confirmation + step-up.
 
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -69,11 +71,6 @@ class _SignInMethodsSectionState extends ConsumerState<SignInMethodsSection> {
   /// the row spinner is not shown during the link / unlink sheets.
   bool _passwordBusy = false;
 
-  /// D6 — the server said 409 `LAST_SIGN_IN_METHOD` while the list still
-  /// offered the unlink (a stale-list race): show the note until the refreshed
-  /// list takes over.
-  bool _lastMethodForced = false;
-
   bool _entryHandled = false;
 
   @override
@@ -96,7 +93,7 @@ class _SignInMethodsSectionState extends ConsumerState<SignInMethodsSection> {
     _entryHandled = true;
     final LinkedIdentity? target = _find(list, entry);
     if (target == null) return; // unlinked / unknown provider: no sheet.
-    if (_isLastMethod(list)) return; // the D6 note is already showing.
+    if (_isLastMethod(list)) return; // D6: unlink is disabled.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _unlink(target);
     });
@@ -216,7 +213,6 @@ class _SignInMethodsSectionState extends ConsumerState<SignInMethodsSection> {
         },
       );
       if (!done) return;
-      _lastMethodForced = false;
       _refresh();
       // AUTH-112: clear the device's provider sign-in state (best effort) — the
       // UNLINKED provider's, never Google's for an Apple unlink.
@@ -241,8 +237,10 @@ class _SignInMethodsSectionState extends ConsumerState<SignInMethodsSection> {
           _refresh(); // D8: refresh silently.
           return;
         case SocialAuthErrorCode.lastSignInMethod:
-          setState(() => _lastMethodForced = true);
+          // D6 stale-list race: reload the identities and `hasPassword`, no
+          // message; the refreshed row renders the unlink disabled.
           _refresh();
+          unawaited(ref.read(authProvider.notifier).refreshUser());
           return;
         case SocialAuthErrorCode.identityInUse:
           showErrorSnack(context, l10n.signInErrIdentityInUse);
@@ -334,8 +332,7 @@ class _SignInMethodsSectionState extends ConsumerState<SignInMethodsSection> {
     const Widget gap = SizedBox(height: VelvetSpacing.md);
     final LinkedIdentity? google = _find(list, SocialProvider.google);
     final LinkedIdentity? apple = _find(list, SocialProvider.apple);
-    final bool lastMethod =
-        _lastMethodForced || (!hasPassword && list.length == 1);
+    final bool lastMethod = !hasPassword && list.length == 1;
     final bool googleOn = enabled.contains(SocialProvider.google);
     final bool appleOn = enabled.contains(SocialProvider.apple);
     final bool onIos = defaultTargetPlatform == TargetPlatform.iOS;
@@ -364,22 +361,6 @@ class _SignInMethodsSectionState extends ConsumerState<SignInMethodsSection> {
               label: l10n.socialProviderGoogle,
               value: l10n.signInMethodsConnect,
               onTap: () => _link(SocialProvider.google),
-            ),
-          if (google != null && lastMethod)
-            Padding(
-              padding: const EdgeInsets.only(
-                left: VelvetSpacing.xs,
-                top: VelvetSpacing.sm,
-              ),
-              child: Semantics(
-                container: true,
-                liveRegion: true,
-                child: Text(
-                  l10n.signInMethodsLastMethodNote,
-                  key: const Key('signin-methods-last-note'),
-                  style: VelvetText.feedbackMutedSm,
-                ),
-              ),
             ),
           gap,
         ],

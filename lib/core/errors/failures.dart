@@ -575,14 +575,14 @@ final class SocialAuthFailure extends Failure {
       // Retry-later copy shared with the password-reset rate limit.
       SocialAuthErrorCode.rateLimited => l10n.authResetErrRateLimited,
       SocialAuthErrorCode.providerUnavailable => l10n.errServer,
-      // M677 (D6) — the last-method refusal note.
-      SocialAuthErrorCode.lastSignInMethod => l10n.signInMethodsLastMethodNote,
       SocialAuthErrorCode.cancelled ||
       SocialAuthErrorCode.reauthInvalid ||
       SocialAuthErrorCode.identityNotFound ||
       SocialAuthErrorCode.tokenInvalid ||
       SocialAuthErrorCode.identityInUse ||
       SocialAuthErrorCode.identityAlreadyLinked ||
+      // D6: the sign-in methods section reloads silently, with no copy.
+      SocialAuthErrorCode.lastSignInMethod ||
       SocialAuthErrorCode.failed => l10n.socialErrFailed,
     };
   }

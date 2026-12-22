@@ -17,6 +17,7 @@
 // NO PATROL FLOW: no native surface (the Google picker is faked).
 
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
+import 'package:beautica_mobile/features/master/presentation/widgets/settings_row.dart';
 import 'package:beautica_mobile/l10n/app_localizations_uk.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:flutter/material.dart';
@@ -60,7 +61,11 @@ void main() {
 
       // ── Before: no password, the only method cannot be disconnected ──────
       expect(_passwordValue(_l10n.signInMethodsPasswordCreate), findsOneWidget);
-      expect(find.text(_l10n.signInMethodsLastMethodNote), findsOneWidget);
+      expect(find.textContaining('єдиний спосіб входу'), findsNothing);
+      expect(
+        tester.widget<SettingsRow>(find.byKey(kSignInGoogleUnlink)).enabled,
+        isFalse,
+      );
 
       // ── Create: the code is sent first, then the CREATE variant opens ────
       await AppHarness.tapVisible(tester, find.byKey(kSignInPasswordRow));
@@ -110,11 +115,6 @@ void main() {
 
       expect(_passwordValue(_l10n.signInMethodsPasswordSet), findsOneWidget);
       expect(_passwordValue(_l10n.signInMethodsPasswordCreate), findsNothing);
-      expect(
-        find.text(_l10n.signInMethodsLastMethodNote),
-        findsNothing,
-        reason: 'two methods now: the last-method note is gone',
-      );
       await AppHarness.tapVisible(tester, find.byKey(kSignInGoogleUnlink));
       await AppHarness.settle(tester);
       expect(
