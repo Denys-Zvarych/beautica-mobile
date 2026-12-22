@@ -174,6 +174,10 @@ class _SalonManagementProfileScreenState
   /// this field is never consulted, so the two can never drift apart.
   int _tab = 0;
 
+  /// The one back fallback for the cover button and system back — built from
+  /// the guarded path id, never from the server's `salon.id` (DC2).
+  String get _backFallback => RouteNames.salonShell(widget.salonId);
+
   void _openSettings() {
     context.pushOnce(RouteNames.salonManageSettings(widget.salonId));
   }
@@ -474,6 +478,7 @@ class _SalonManagementProfileScreenState
                     salon: salon,
                     staff: rawStaff,
                     embedded: widget.embedded,
+                    backFallback: _backFallback,
                     topInset: topInset,
                     coverHeight: _coverHeight,
                     heroProtrusion: _heroProtrusion,
@@ -498,10 +503,7 @@ class _SalonManagementProfileScreenState
     // Phase 684 — a lone page's system back opens the salon. Embedded in the
     // salon shell, the shell owns back.
     if (widget.embedded) return page;
-    return PopOrGoScope(
-      fallback: RouteNames.salonShell(widget.salonId),
-      child: page,
-    );
+    return PopOrGoScope(fallback: _backFallback, child: page);
   }
 }
 
@@ -569,6 +571,7 @@ class _LoadedBody extends StatelessWidget {
     required this.salon,
     required this.staff,
     required this.embedded,
+    required this.backFallback,
     required this.topInset,
     required this.coverHeight,
     required this.heroProtrusion,
@@ -591,6 +594,9 @@ class _LoadedBody extends StatelessWidget {
   /// Phase 21.8 — see [SalonManagementProfileScreen.embedded]. Hides the
   /// `salon-manage-back` cover control (H1a).
   final bool embedded;
+
+  /// See [_SalonManagementProfileScreenState._backFallback].
+  final String backFallback;
   final double topInset;
   final double coverHeight;
   final double heroProtrusion;
@@ -637,6 +643,7 @@ class _LoadedBody extends StatelessWidget {
                 topInset: topInset,
                 salon: salon,
                 embedded: embedded,
+                backFallback: backFallback,
                 onOpenSettings: onOpenSettings,
                 canEditMedia: canEditMedia,
               ),
@@ -726,6 +733,7 @@ class _CoverAndHero extends StatelessWidget {
     required this.topInset,
     required this.salon,
     required this.embedded,
+    required this.backFallback,
     required this.onOpenSettings,
     this.canEditMedia = false,
   });
@@ -738,6 +746,9 @@ class _CoverAndHero extends StatelessWidget {
   /// Phase 21.8 H1a — when `true`, the back control is omitted: the shell has
   /// no Navigator entry to pop back to for this `IndexedStack` child.
   final bool embedded;
+
+  /// See [_SalonManagementProfileScreenState._backFallback].
+  final String backFallback;
   final VoidCallback onOpenSettings;
 
   /// Phase 369 — `true` ONLY for a SALON_OWNER (locked 2026-10-04): the cover
@@ -774,7 +785,7 @@ class _CoverAndHero extends StatelessWidget {
               key: const Key('salon-manage-back'),
               icon: Icons.arrow_back_ios_new_rounded,
               semanticLabel: l10n.salonProfileBackLabel,
-              onTap: () => context.popOrGo(RouteNames.salonShell(salon.id)),
+              onTap: () => context.popOrGo(backFallback),
             ),
           ),
         Positioned(
