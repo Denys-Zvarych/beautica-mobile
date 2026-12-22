@@ -1499,6 +1499,19 @@ void main() {
       router.go(RouteNames.adminOwnProfile);
       await tester.pumpAndSettle();
 
+      // M685 U1 — the label, not the glyph, is what tells the entry apart.
+      expect(
+        tester
+            .getSemantics(
+              find.descendant(
+                of: find.byKey(const Key('btn-admin-own-profile-settings')),
+                matching: find.byType(GestureDetector),
+              ),
+            )
+            .label,
+        lookupAppLocalizations(const Locale('uk')).settingsHubMenuButton,
+      );
+
       await tester.tap(find.byKey(const Key('btn-admin-own-profile-settings')));
       await tester.pumpAndSettle();
 

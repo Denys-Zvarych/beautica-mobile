@@ -105,6 +105,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:beautica_mobile/core/theme/beautica_icons.dart';
 import 'package:beautica_mobile/core/errors/failures.dart';
 import 'package:beautica_mobile/core/navigation/back_navigation.dart';
 import 'package:beautica_mobile/core/navigation/single_flight.dart';
@@ -354,8 +355,8 @@ class _AdminOwnProfileScreenState extends ConsumerState<AdminOwnProfileScreen>
             const SizedBox(width: VelvetSpacing.sm + 4),
             NeumorphicIconButton(
               key: const Key('btn-admin-own-profile-settings'),
-              icon: Icons.tune_rounded,
-              semanticLabel: l10n.adminOwnProfileSettingsSemanticLabel,
+              icon: BeauticaIcons.menuBurger,
+              semanticLabel: l10n.settingsHubMenuButton,
               // Opens the admin's own settings hub — see the file header's THE
               // TRAILING TUNE note.
               onTap: () => context.pushOnce(RouteNames.adminSettings),

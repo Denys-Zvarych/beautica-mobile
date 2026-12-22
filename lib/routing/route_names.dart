@@ -682,9 +682,9 @@ abstract final class RouteNames {
   /// reused as-is. Registered the SAME way [adminSettings] is — a top-level
   /// literal, not nested — gated by `salonAdminOnlyGuard`.
   ///
-  /// [ClientPersonalInfoEditScreen]'s additive `doneRoute` param is passed
-  /// as [adminSettings] here, so saving returns to the admin hub instead of
-  /// the CLIENT default ([clientHome]).
+  /// [ClientPersonalInfoEditScreen]'s additive `doneRoute` /
+  /// `backFallbackRoute` params are passed as [adminOwnProfile] (save) and
+  /// [adminSettings] (lone back) here.
   static const String adminEditPersonal = '/profile/admin/settings/personal';
 
   /// M679 (D1) — the retired SALON_ADMIN «Контакти» leaf. Registered as a

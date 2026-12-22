@@ -51,7 +51,7 @@
 //
 // Legal group (2026-10-27, Google Play User Data policy) — «Правова
 // інформація» section with «Політика конфіденційності» and «Умови
-// використання», below «Змінити пароль» and above the destructive blocks.
+// використання», below «Вхід і безпека» and above the destructive blocks.
 // Unconditional: visible to every role (this page is shared across roles) and
 // independent of the session. Both open the public website page in the
 // external browser through the shared [openExternalUri]; the rows are plain
@@ -102,12 +102,7 @@ import 'package:beautica_mobile/core/navigation/back_navigation.dart';
 
 /// Account settings page — VelvetTouch neumorphic design.
 class SettingsScreen extends ConsumerStatefulWidget {
-  const SettingsScreen({
-    super.key,
-    this.salonId,
-    this.showDeleteSalon = false,
-    this.fromSalonSettings = false,
-  });
+  const SettingsScreen({super.key, this.salonId, this.showDeleteSalon = false});
 
   /// Backend Salon-row UUID the owner-only «Видалити салон» row targets.
   /// `null` (the default) means the row never renders, regardless of
@@ -119,13 +114,6 @@ class SettingsScreen extends ConsumerStatefulWidget {
   /// The row still fails closed on a null [salonId] — see this file's header
   /// doc.
   final bool showDeleteSalon;
-
-  /// True when pushed from the salon settings hub's «Загальне» row. A
-  /// SALON_ADMIN on that path gets no «Змінити пароль» row (it stays on the
-  /// admin's own-profile settings path). Defaults to `false` so every other
-  /// caller renders exactly as before — see [_SettingsScreenState
-  /// ._showChangePasswordRow].
-  final bool fromSalonSettings;
 
   @override
   ConsumerState<SettingsScreen> createState() => _SettingsScreenState();
@@ -245,19 +233,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
   void _showLanguageSoon() {
     showInfoSnack(context, AppLocalizations.of(context).accountLanguageSoon);
   }
-
-  /// «Вхід і безпека» (M677 D1; it replaced «Змінити пароль») is a
-  /// personal-account entry. A SALON_ADMIN opening this
-  /// page from the salon settings hub («Загальне») does not get it; they reach
-  /// it from their own-profile settings hub instead (no `extra`, so
-  /// [SettingsScreen.fromSalonSettings] is `false`). Every other role — the
-  /// SALON_OWNER on the same salon path included — and every other path keep
-  /// the row. Hides only on a positively-identified admin, so an unsettled
-  /// session keeps today's behaviour.
-  bool get _showChangePasswordRow =>
-      !(widget.fromSalonSettings &&
-          ref.watch(authProvider.select(authUserRoleOrNull)) ==
-              UserRole.salonAdmin);
 
   /// True while the owner-only delete-salon call is in flight.
   bool _deletingSalon = false;
@@ -390,27 +365,25 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
           // M677 (D1) — «Вхід і безпека» (replaces the old «Змінити пароль»
           // row). Opens `SignInSecurityScreen`, whose shared section carries
           // the password row («Змінити» / «Створити пароль», which runs the
-          // SAME generalized OTP flow as before), Google and Apple. Hidden for
-          // a SALON_ADMIN on the salon-settings path — see
-          // [_showChangePasswordRow].
-          if (_showChangePasswordRow) ...<Widget>[
-            const SizedBox(height: VelvetSpacing.md),
-            _reveal(
-              _anim3,
-              SettingsRow(
-                key: const Key('row-sign-in-security'),
-                icon: Icons.shield_outlined,
-                label: l10n.settingsSignInSecurityRow,
-                onTap: () =>
-                    context.pushOnce<void>(RouteNames.settingsSignInMethods),
-              ),
+          // SAME generalized OTP flow as before), Google and Apple. Shown to
+          // every role on every path (M685 U6); it only ever reads the
+          // signed-in user's own `/users/me` data.
+          const SizedBox(height: VelvetSpacing.md),
+          _reveal(
+            _anim3,
+            SettingsRow(
+              key: const Key('row-sign-in-security'),
+              icon: Icons.shield_outlined,
+              label: l10n.settingsSignInSecurityRow,
+              onTap: () =>
+                  context.pushOnce<void>(RouteNames.settingsSignInMethods),
             ),
-          ],
+          ),
           // Phase 426 D1 — «Заблоковані клієнти», provider roles only
           // (independent master, salon owner, salon admin; fails closed —
-          // see [canManageClientBlocksProvider]). After «Змінити пароль»,
+          // see [canManageClientBlocksProvider]). After «Вхід і безпека»,
           // before the legal group: an account-level privacy control.
-          // Reveals with «Змінити пароль» (shares its interval).
+          // Reveals with «Вхід і безпека» (shares its interval).
           if (ref.watch(canManageClientBlocksProvider)) ...<Widget>[
             const SizedBox(height: VelvetSpacing.md),
             _reveal(
@@ -424,7 +397,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
             ),
           ],
           // Legal group — every role, no session gate (see file header).
-          // Reveals with «Змінити пароль» (shares its interval).
+          // Reveals with «Вхід і безпека» (shares its interval).
           const SizedBox(height: VelvetSpacing.lg),
           _reveal(
             _anim3,

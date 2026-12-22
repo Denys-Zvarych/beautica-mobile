@@ -101,6 +101,15 @@ class _SalonAddressEditScreenState
 
   CityDistrict? _selectedDistrict;
 
+  /// M685 U7 — «Зберегти» is enabled only while a value differs from the
+  /// loaded one, compared in the form [_save] sends it.
+  final ValueNotifier<bool> _dirty = ValueNotifier<bool>(false);
+  String? _baseSettlementId;
+  String? _baseDistrictId;
+  String _baseStreet = '';
+  String _baseBuildingNo = '';
+  String _baseNote = '';
+
   bool _saving = false;
   String? _errStreet;
   String? _errBuildingNo;
@@ -121,6 +130,12 @@ class _SalonAddressEditScreenState
       salon.savedSettlement,
     );
     _selectedDistrict = null;
+    _baseSettlementId = _settlementId;
+    // The saved district is captured when [_prePopulateDistrict] resolves it.
+    _baseDistrictId = null;
+    _baseStreet = _streetCtrl.text.trim();
+    _baseBuildingNo = _buildingCtrl.text.trim();
+    _baseNote = _noteCtrl.text.trim();
     if (_settlementId != null && salon.districtId != null) {
       Future.microtask(() => _prePopulateDistrict(salon));
     }
@@ -148,10 +163,15 @@ class _SalonAddressEditScreenState
       // form — the same degradation `districtsOf` documents.
       return;
     }
-    if (!mounted) return;
+    // The user may have picked another settlement, or a district, while the
+    // lookup ran: neither may be overwritten by the saved district.
+    if (!mounted || _settlementId != settlementId) return;
+    if (_selectedDistrict != null) return;
     for (final CityDistrict d in districts) {
       if (d.id == districtId) {
         setState(() => _selectedDistrict = d);
+        _baseDistrictId = d.id;
+        _syncDirty();
         return;
       }
     }
@@ -164,8 +184,16 @@ class _SalonAddressEditScreenState
       _buildingCtrl.dispose();
       _noteCtrl.dispose();
     }
+    _dirty.dispose();
     super.dispose();
   }
+
+  void _syncDirty() => _dirty.value =
+      _settlementId != _baseSettlementId ||
+      _selectedDistrict?.id != _baseDistrictId ||
+      _streetCtrl.text.trim() != _baseStreet ||
+      _buildingCtrl.text.trim() != _baseBuildingNo ||
+      _noteCtrl.text.trim() != _baseNote;
 
   /// A new settlement always clears the district: a `CityDistrict` belongs to
   /// exactly one settlement, so carrying one across would submit a district
@@ -178,6 +206,7 @@ class _SalonAddressEditScreenState
       _errCity = null;
       _errDistrict = null;
     });
+    _syncDirty();
   }
 
   void _onDistrict(CityDistrict? d) {
@@ -185,6 +214,7 @@ class _SalonAddressEditScreenState
       _selectedDistrict = d;
       if (d != null) _errDistrict = null;
     });
+    _syncDirty();
   }
 
   /// Mirrors `LocationEditScreen._validateLocation`'s locality rules: the
@@ -282,6 +312,7 @@ class _SalonAddressEditScreenState
       showErrorSnack(context, failure.userMessage(context));
       return;
     }
+    _dirty.value = false;
     showSuccessSnack(context, l10n.savedSnackbar);
     context.popOrGo(_backFallback);
   }
@@ -315,12 +346,15 @@ class _SalonAddressEditScreenState
       title: l10n.locationTitle,
       backSemanticLabel: l10n.salonProfileBackLabel,
       onBack: _onBack,
-      footer: NeumorphicButton(
-        key: const Key('save_salon_address'),
-        label: l10n.masterSaveButton,
-        icon: Icons.check_rounded,
-        loading: _saving,
-        onPressed: _saving ? null : _save,
+      footer: ValueListenableBuilder<bool>(
+        valueListenable: _dirty,
+        builder: (BuildContext context, bool dirty, _) => NeumorphicButton(
+          key: const Key('save_salon_address'),
+          label: l10n.masterSaveButton,
+          icon: Icons.check_rounded,
+          loading: _saving,
+          onPressed: (_saving || !dirty) ? null : _save,
+        ),
       ),
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -351,6 +385,7 @@ class _SalonAddressEditScreenState
             maxLength: kStreetMaxLength,
             errorText: _errStreet,
             onChanged: (String v) {
+              _syncDirty();
               final next = validateStreet(v, l10n);
               if (next != _errStreet) setState(() => _errStreet = next);
             },
@@ -364,6 +399,7 @@ class _SalonAddressEditScreenState
             maxLength: kBuildingMaxLength,
             errorText: _errBuildingNo,
             onChanged: (String v) {
+              _syncDirty();
               final next = validateBuilding(v, l10n);
               if (next != _errBuildingNo) {
                 setState(() => _errBuildingNo = next);
@@ -380,6 +416,7 @@ class _SalonAddressEditScreenState
             maxLines: 3,
             maxLength: _kLocationNoteMaxLength,
             showCounter: true,
+            onChanged: (_) => _syncDirty(),
           ),
         ],
       ),

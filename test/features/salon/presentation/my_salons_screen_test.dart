@@ -645,6 +645,19 @@ void main() {
       );
       expect(settings, findsOneWidget);
 
+      // M685 U1 — the label, not the glyph, is what tells the entry apart.
+      expect(
+        tester
+            .getSemantics(
+              find.descendant(
+                of: find.byKey(const Key('my_salons_settings_button')),
+                matching: find.byType(GestureDetector),
+              ),
+            )
+            .label,
+        lookupAppLocalizations(const Locale('uk')).settingsHubMenuButton,
+      );
+
       await tester.tap(settings);
       await tester.pumpAndSettle();
 

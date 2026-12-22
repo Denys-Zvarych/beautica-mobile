@@ -38,6 +38,7 @@ import 'package:beautica_mobile/features/salon/presentation/salon_profile_edit_s
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:dio/dio.dart' show CancelToken;
 import 'package:flutter/material.dart';
+import 'package:beautica_mobile/core/widgets/velvet_field.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -150,6 +151,9 @@ class _FakeLocationRepository implements LocationRepository {
   /// Every `cityId` [fetchDistricts] was called with, in order.
   final List<String> districtQueries = <String>[];
 
+  /// Additional districts appended to a settlement that already has some.
+  List<CityDistrict> extraDistricts = const <CityDistrict>[];
+
   /// When non-null, [fetchDistricts] holds on this before answering — keeps a
   /// district lookup IN FLIGHT so a test can submit against it.
   Completer<void>? districtsGate;
@@ -172,7 +176,9 @@ class _FakeLocationRepository implements LocationRepository {
     districtQueries.add(cityId);
     final Completer<void>? gate = districtsGate;
     if (gate != null) await gate.future;
-    return _districtsBySettlement[cityId] ?? const <CityDistrict>[];
+    final List<CityDistrict>? known = _districtsBySettlement[cityId];
+    if (known == null) return const <CityDistrict>[];
+    return <CityDistrict>[...known, ...extraDistricts];
   }
 
   @override
@@ -749,6 +755,12 @@ void main() {
 
         // Street/building are already valid (pre-populated from the
         // fixture) — the missing city must be the ONLY thing blocking Save.
+        // M685 D5: an untouched form is disabled, so edit the street first.
+        await tester.enterText(
+          find.byKey(const Key('salon_street')),
+          'вул. Хрещатик',
+        );
+        await tester.pump();
         await tester.tap(find.byKey(const Key('save_salon_address')));
         await tester.pumpAndSettle();
 
@@ -823,6 +835,13 @@ void main() {
         expect(find.byKey(const Key('locality_row_district')), findsNothing);
 
         // Save must proceed cleanly — the leaf settlement needs no district.
+        // Back on the loaded settlement the form is pristine again (M685 U7),
+        // so change the street to have something to save.
+        await tester.enterText(
+          find.byKey(const Key('salon_street')),
+          'вул. Хрещатик',
+        );
+        await tester.pump();
         await tester.tap(find.byKey(const Key('save_salon_address')));
         await tester.pump();
         await pumpVelvetSnackIn(tester);
@@ -877,6 +896,295 @@ void main() {
         );
       },
     );
+  });
+
+  group('«Зберегти» enabled only after a change (M685 U7)', () {
+    void expectSave(WidgetTester tester, String key, {required bool enabled}) {
+      expect(
+        tester.getSemantics(
+          find.descendant(
+            of: find.byKey(Key(key)),
+            matching: find.byType(GestureDetector),
+          ),
+        ),
+        isSemantics(hasEnabledState: true, isEnabled: enabled),
+        reason: '$key must be ${enabled ? 'enabled' : 'disabled'}',
+      );
+    }
+
+    Future<FakeSalonRepository> open(
+      WidgetTester tester,
+      String route, {
+      Salon salon = _stubSalon,
+      _FakeLocationRepository? location,
+      FakeSalonRepository? repo,
+      bool settle = true,
+    }) async {
+      final FakeSalonRepository fake =
+          repo ?? FakeSalonRepository(salon: salon);
+      final GoRouter router = _router();
+      addTearDown(router.dispose);
+      await tester.pumpRoutedApp(router, overrides: _overrides(fake, location));
+      await tester.pumpAndSettle();
+      unawaited(router.push(route));
+      if (settle) {
+        await tester.pumpAndSettle();
+      }
+      return fake;
+    }
+
+    Future<void> type(WidgetTester tester, String field, String text) async {
+      await tester.enterText(find.byKey(Key(field)), text);
+      await tester.pump();
+    }
+
+    final List<(String, String, String, String, String)> pages =
+        <(String, String, String, String, String)>[
+          (
+            'profile',
+            RouteNames.salonProfileEdit(_kSalonId),
+            'salon_name',
+            'save_salon_profile',
+            _stubSalon.name,
+          ),
+          (
+            'profile description',
+            RouteNames.salonProfileEdit(_kSalonId),
+            'salon_description',
+            'save_salon_profile',
+            _stubSalon.description!,
+          ),
+          (
+            'contacts',
+            RouteNames.salonContactsEdit(_kSalonId),
+            'salon_instagram',
+            'save_salon_contacts',
+            _stubSalon.instagramUrl!,
+          ),
+          (
+            'address',
+            RouteNames.salonAddressEdit(_kSalonId),
+            'salon_street',
+            'save_salon_address',
+            _stubSalon.street!,
+          ),
+          (
+            'address building',
+            RouteNames.salonAddressEdit(_kSalonId),
+            'salon_building',
+            'save_salon_address',
+            _stubSalon.buildingNo!,
+          ),
+          (
+            'address note',
+            RouteNames.salonAddressEdit(_kSalonId),
+            'salon_location_note',
+            'save_salon_address',
+            _stubSalon.locationNote!,
+          ),
+        ];
+
+    for (final (name, route, field, save, loaded) in pages) {
+      testWidgets('$name: disabled at open, enabled after an edit, disabled '
+          'after a revert or a trim-only edit', (tester) async {
+        await open(tester, route);
+        expectSave(tester, save, enabled: false);
+        await type(tester, field, '${loaded}1');
+        expectSave(tester, save, enabled: true);
+        await type(tester, field, loaded);
+        expectSave(tester, save, enabled: false);
+        await type(tester, field, '$loaded ');
+        expectSave(tester, save, enabled: false);
+      });
+    }
+
+    testWidgets('contacts: the same phone retyped or reformatted is not a '
+        'change', (tester) async {
+      await open(tester, RouteNames.salonContactsEdit(_kSalonId));
+      await type(tester, 'salon_phone', '+380501234568');
+      expectSave(tester, 'save_salon_contacts', enabled: true);
+      await type(tester, 'salon_phone', '050 123 45 67');
+      expectSave(tester, 'save_salon_contacts', enabled: false);
+    });
+
+    for (final (name, route, field, save, _) in pages) {
+      testWidgets('$name: a failed save leaves Save enabled', (tester) async {
+        final FakeSalonRepository repo = FakeSalonRepository(salon: _stubSalon)
+          ..updateError = const NetworkFailure();
+        await open(tester, route, repo: repo);
+        await type(tester, field, 'new_value');
+        await tester.tap(find.byKey(Key(save)));
+        await tester.pump();
+        await pumpVelvetSnackIn(tester);
+        // Without this the assert below also holds for a save that client
+        // validation blocked before it was ever sent.
+        expect(repo.updateRequests, hasLength(1));
+        expectSave(tester, save, enabled: true);
+        await pumpPastVelvetSnack(tester);
+      });
+    }
+
+    for (final (name, route, field, save) in <(String, String, String, String)>[
+      (
+        'profile',
+        RouteNames.salonProfileEdit(_kSalonId),
+        'salon_name',
+        'save_salon_profile',
+      ),
+      (
+        'address',
+        RouteNames.salonAddressEdit(_kSalonId),
+        'salon_street',
+        'save_salon_address',
+      ),
+    ]) {
+      testWidgets('$name: saving an emptied required field still shows its '
+          'error', (tester) async {
+        final FakeSalonRepository repo = await open(tester, route);
+        await type(tester, field, '');
+        await tester.tap(find.byKey(Key(save)));
+        await pumpVelvetSnackIn(tester);
+        final AppLocalizations uk = lookupAppLocalizations(const Locale('uk'));
+        expect(find.text(uk.editValidationSummary), findsOneWidget);
+        expect(
+          tester
+              .widget<VelvetField>(
+                find.ancestor(
+                  of: find.byKey(Key(field)),
+                  matching: find.byType(VelvetField),
+                ),
+              )
+              .errorText,
+          isNotNull,
+        );
+        expect(repo.updateRequests, isEmpty);
+        await pumpPastVelvetSnack(tester);
+      });
+    }
+
+    testWidgets('invalid input still shows the field error on save', (
+      tester,
+    ) async {
+      final FakeSalonRepository repo = await open(
+        tester,
+        RouteNames.salonContactsEdit(_kSalonId),
+      );
+      await type(tester, 'salon_instagram', 'bad handle!');
+      await tester.tap(find.byKey(const Key('save_salon_contacts')));
+      await pumpVelvetSnackIn(tester);
+      final AppLocalizations uk = lookupAppLocalizations(const Locale('uk'));
+      expect(find.text(uk.masterEditInstagramError), findsOneWidget);
+      expect(repo.updateRequests, isEmpty);
+      await pumpPastVelvetSnack(tester);
+    });
+
+    testWidgets('address: a cascade change alone enables Save', (tester) async {
+      await open(tester, RouteNames.salonAddressEdit(_kSalonId));
+      await _pickSettlement(
+        tester,
+        query: 'дніп',
+        settlementId: _settlementWithDistricts.id,
+      );
+      expectSave(tester, 'save_salon_address', enabled: true);
+    });
+
+    testWidgets('address: a saved district opens disabled before and after the '
+        'lookup; changing only the district enables Save', (tester) async {
+      const CityDistrict other = CityDistrict(
+        id: 'district-02',
+        cityId: 'city-02-districts',
+        name: 'Чечелівський',
+        katotthCode: 'UA1-2-2',
+      );
+      final location = _FakeLocationRepository()
+        ..districtsGate = Completer<void>()
+        ..extraDistricts = <CityDistrict>[other];
+      await open(
+        tester,
+        RouteNames.salonAddressEdit(_kSalonId),
+        salon: _stubSalon.copyWith(
+          cityId: _settlementWithDistricts.id,
+          city: _settlementWithDistricts.name,
+          districtId: _district.id,
+        ),
+        location: location,
+        settle: false,
+      );
+      await tester.pump();
+      // fixed-wait-ok: advances past a transition while a spinner never settles.
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(location.districtQueries, isNotEmpty, reason: 'lookup in flight');
+      expectSave(tester, 'save_salon_address', enabled: false);
+
+      location.districtsGate!.complete();
+      await tester.pumpAndSettle();
+      expect(find.text(_district.name), findsOneWidget);
+      expectSave(tester, 'save_salon_address', enabled: false);
+
+      await tester.tap(find.byKey(const Key('locality_row_district')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey<String>('locality_picker_tile_district-02')),
+      );
+      await tester.pumpAndSettle();
+      expectSave(tester, 'save_salon_address', enabled: true);
+    });
+
+    testWidgets('address: switching settlement while the saved district lookup '
+        'is in flight drops the stale district', (tester) async {
+      final location = _FakeLocationRepository()
+        ..districtsGate = Completer<void>();
+      final FakeSalonRepository repo = await open(
+        tester,
+        RouteNames.salonAddressEdit(_kSalonId),
+        salon: _stubSalon.copyWith(
+          cityId: _settlementWithDistricts.id,
+          city: _settlementWithDistricts.name,
+          districtId: _district.id,
+        ),
+        location: location,
+        settle: false,
+      );
+      await tester.pump();
+      // fixed-wait-ok: advances past a transition while a spinner never settles.
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(location.districtQueries, <String>[_settlementWithDistricts.id]);
+
+      await _pickSettlement(
+        tester,
+        query: 'киї',
+        settlementId: _settlementCity.id,
+      );
+      location.districtsGate!.complete();
+      await tester.pumpAndSettle();
+
+      expect(find.text(_district.name), findsNothing);
+      expectSave(tester, 'save_salon_address', enabled: true);
+      await tester.tap(find.byKey(const Key('save_salon_address')));
+      await tester.pump();
+      await pumpVelvetSnackIn(tester);
+      expect(repo.updateRequests.single.cityId, _settlementCity.id);
+      expect(repo.updateRequests.single.districtId, isNull);
+      await pumpPastVelvetSnack(tester);
+    });
+
+    testWidgets('address: a legacy salon with no city opens disabled with no '
+        'error', (tester) async {
+      await open(
+        tester,
+        RouteNames.salonAddressEdit(_kSalonId),
+        salon: _stubSalonNoCity,
+      );
+      expectSave(tester, 'save_salon_address', enabled: false);
+      expect(
+        tester
+            .widget<SettlementLocalityField>(
+              find.byType(SettlementLocalityField),
+            )
+            .settlementError,
+        isNull,
+      );
+    });
   });
 
   // M684 (C20-C22, R11). One fixture for the three screens.

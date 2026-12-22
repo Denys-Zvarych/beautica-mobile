@@ -536,31 +536,22 @@ void main() {
         );
         expect(fb.adminLastName, 'Керівник');
 
-        // `doneRoute: RouteNames.adminSettings` is `context.go`, which
-        // REPLACES the whole nav stack — the shell this journey started
-        // from is gone from history, so the save lands on the admin hub,
-        // not on a popped profile screen.
+        // M685 U2 — `doneRoute: RouteNames.adminOwnProfile` is `context.go`,
+        // which REPLACES the whole nav stack, so the save lands on the
+        // STAND-ALONE admin profile.
         expect(
           AppHarness.location(router),
-          equals(RouteNames.adminSettings),
-          reason: 'doneRoute must route the save back to the admin hub',
+          equals(RouteNames.adminOwnProfile),
+          reason: 'doneRoute must route the save to the own profile',
         );
-        expect(find.byType(SettingsHubScreen), findsOneWidget);
 
         // Drain the "saved" VelvetSnack's dwell Timer. It is a ROOT-overlay
         // entry (never a descendant of the routed screen — see
         // `velvet_snack_matchers.dart`'s header), so it survives the
         // `context.go` above and, left undrained, still bottom-anchors over
         // whatever mounts next — including the shell's bottom nav this test
-        // re-enters further down, which is exactly what it silently blocked
-        // before this call was added.
+        // re-enters further down.
         await pumpPastVelvetSnack(tester);
-
-        // Close the hub — with no history left (go() discarded it above),
-        // this resolves to the fallbackHomeRoute: the STAND-ALONE admin
-        // profile ([RouteNames.adminOwnProfile]).
-        await tester.tap(find.byKey(const Key('btn-close-hub')));
-        await AppHarness.settle(tester);
 
         expect(AppHarness.location(router), equals(RouteNames.adminOwnProfile));
         expect(
@@ -570,6 +561,15 @@ void main() {
               'the own-profile card must show the NEW name without a '
               'restart — clientEditProfileProvider was invalidated on save '
               '(this half was already covered before this phase; see D6)',
+        );
+
+        // With no history left, back resolves to the profile's own fallback,
+        // the salon home.
+        await tester.binding.handlePopRoute();
+        await AppHarness.settle(tester);
+        expect(
+          AppHarness.location(router),
+          equals(RouteNames.salonShell(_kAdminSalonId)),
         );
 
         // Re-enter the shell — discarded from history by the `go()` above,

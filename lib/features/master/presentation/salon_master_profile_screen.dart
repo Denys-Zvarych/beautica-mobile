@@ -92,6 +92,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:beautica_mobile/core/theme/beautica_icons.dart';
 import 'package:beautica_mobile/core/media/portfolio/portfolio_edit_controller.dart';
 import 'package:beautica_mobile/core/media/upload/avatar_editor_binding.dart';
 import 'package:beautica_mobile/core/errors/failures.dart';
@@ -297,7 +298,7 @@ class _SalonMasterProfileScreenState
           const SizedBox(width: VelvetSpacing.sm + 4),
           NeumorphicIconButton(
             key: const Key('btn-menu-salon-master'),
-            icon: Icons.tune_rounded,
+            icon: BeauticaIcons.menuBurger,
             semanticLabel: l10n.settingsHubMenuButton,
             onTap: () => context.pushOnce(RouteNames.salonMasterSettings),
           ),

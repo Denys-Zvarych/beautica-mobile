@@ -34,7 +34,13 @@
 // glyphs) do NOT belong here. This file guards *convergence*, not *identity*.
 
 import 'package:beautica_mobile/core/media/portfolio/portfolio_notifier.dart';
+import 'package:beautica_mobile/core/app_start_time.dart';
 import 'package:beautica_mobile/core/theme/beautica_icons.dart';
+import 'package:beautica_mobile/features/salon/application/my_salons_notifier.dart';
+import 'package:beautica_mobile/features/salon/domain/salon.dart';
+import 'package:beautica_mobile/l10n/app_localizations.dart';
+import 'package:beautica_mobile/routing/route_names.dart';
+import 'package:go_router/go_router.dart';
 import 'package:beautica_mobile/features/auth/domain/auth_session.dart';
 import 'package:beautica_mobile/features/auth/domain/user.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
@@ -53,6 +59,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:beautica_mobile/features/booking_links/presentation/booking_link_setup_hints_provider.dart';
 import 'package:beautica_mobile/features/booking_links/presentation/master_nav_setup_hints_provider.dart';
 
+import '../helpers/authed_router_harness.dart';
 import '../helpers/pump_app.dart';
 import '../helpers/fakes/fake_media_upload_repository.dart';
 
@@ -148,6 +155,11 @@ List<Object> _masterProfileOverrides() => [
     (ref) async => const <ServiceCategoryOption>[],
   ),
 ];
+
+class _NoSalons extends MySalons {
+  @override
+  Future<List<Salon>> build() async => const <Salon>[];
+}
 
 /// The shared [ClientTopBar] in its home-branch config — the burger the
 /// shell-owned bar mounts on /home (Key 'btn-menu-client', the preserved home
@@ -314,4 +326,69 @@ void main() {
       });
     },
   );
+
+  // M685 U1 — the four other hub entries. `menuBurger == tune_rounded`, so the
+  // «Налаштування» semantics label is the assert that can go red.
+  group('settings-hub entry buttons — glyph and label', () {
+    final String label = lookupAppLocalizations(
+      const Locale('uk'),
+    ).settingsHubMenuButton;
+
+    for (final (String name, UserRole role, String route, String key)
+        in <(String, UserRole, String, String)>[
+          (
+            'SALON_MASTER profile',
+            UserRole.salonMaster,
+            RouteNames.salonMasterProfile,
+            'btn-menu-salon-master',
+          ),
+          (
+            'SALON_ADMIN own profile',
+            UserRole.salonAdmin,
+            RouteNames.adminOwnProfile,
+            'btn-admin-own-profile-settings',
+          ),
+          (
+            'SALON_OWNER own profile',
+            UserRole.salonOwner,
+            RouteNames.ownerOwnProfile,
+            'btn-owner-own-profile-settings',
+          ),
+          (
+            '«Мої салони»',
+            UserRole.salonOwner,
+            RouteNames.mySalons,
+            'my_salons_settings_button',
+          ),
+        ]) {
+      testWidgets('$name renders menuBurger labelled «Налаштування»', (
+        tester,
+      ) async {
+        AppStartTime.setStartForTest(
+          DateTime.now().subtract(const Duration(seconds: 5)),
+        );
+        addTearDown(AppStartTime.resetForTest);
+        final GoRouter router = await pumpAuthedRouter(
+          tester,
+          SettableAuthNotifier(harnessUser(role: role, salonId: 'salon-1')),
+          overrides: <Object>[mySalonsProvider.overrideWith(_NoSalons.new)],
+        );
+        router.go(route);
+        await settleRouter(tester);
+
+        expect(_iconDataAt(tester, Key(key)), BeauticaIcons.menuBurger);
+        expect(
+          tester
+              .getSemantics(
+                find.descendant(
+                  of: find.byKey(Key(key)),
+                  matching: find.byType(GestureDetector),
+                ),
+              )
+              .label,
+          label,
+        );
+      });
+    }
+  });
 }
