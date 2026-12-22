@@ -210,7 +210,10 @@ Future<void> _deleteSalonFlow({
   // product decision this file's header documents) still holds: every path
   // still resolves the exact same [target], the only thing skipped is a
   // provably-redundant repeat `go` to the location the caller is already on.
-  if (GoRouterState.of(context).matchedLocation != target) {
+  // M684 (DC7) — except a PUSHED hub (from a salon's settings): the pages
+  // beneath belong to that salon, so `go` resets the stack to the lone hub.
+  if (GoRouterState.of(context).matchedLocation != target ||
+      GoRouter.of(context).canPop()) {
     context.go(target);
   }
 }

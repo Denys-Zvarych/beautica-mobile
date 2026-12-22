@@ -58,6 +58,7 @@ import 'package:go_router/go_router.dart';
 import '../../../helpers/fakes/fake_favorite_repository.dart';
 import '../../../helpers/pump_app.dart';
 import '../../../helpers/velvet_snack_matchers.dart';
+import '../../../helpers/back_router.dart';
 
 // ---------------------------------------------------------------------------
 // Auth-free favourite toggle — skips the production build()'s
@@ -743,5 +744,33 @@ void main() {
             'this screen\'s catalogue only ever carries the former',
       );
     });
+  });
+
+  // M684 (C15).
+  group('lone page back (M684)', () {
+    lonePageBackCases(
+      backKey: const Key('salon-service-selection-back'),
+      fallback: RouteNames.clientHome,
+      pump: (tester, lone) async {
+        final GoRouter router = backRouter(
+          location: RouteNames.salonBookingServices,
+          path: RouteNames.salonBookingServices,
+          lone: lone,
+          fallbacks: <String>[RouteNames.clientHome],
+          builder: (_, _) =>
+              const SalonServiceSelectionScreen(salonId: _kSalonId),
+        );
+        await tester.pumpWithRouter(
+          router,
+          push: lone ? null : RouteNames.salonBookingServices,
+          overrides: <Object>[
+            salonServiceCatalogProvider(
+              _kSalonId,
+            ).overrideWith((ref) => _stubCatalog),
+          ],
+        );
+        return router;
+      },
+    );
   });
 }

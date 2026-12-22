@@ -186,6 +186,41 @@ void main() {
     },
   );
 
+  // The reset screen is reached by `go`, so it is the only page on the stack.
+  testWidgets(
+    'settings change-password journey: back on the new-password screen → '
+    '«Вхід і безпека», session kept',
+    (tester) async {
+      final fb = FakeBackend()..currentRole = UserRole.independentMaster;
+      final GoRouter router = await AppHarness.boot(tester, fb);
+
+      await AppHarness.loginAs(tester, fb, UserRole.independentMaster);
+      await tester.tap(find.byKey(const Key('btn-menu-master')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('row-account')));
+      await tester.pumpAndSettle();
+      await _openPasswordRow(tester, router);
+      await tester.enterText(
+        find.byKey(const ValueKey<String>('reset_otp_code_input')),
+        '654321',
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey<String>('reset_otp_submit')));
+      await tester.pumpAndSettle();
+      AppHarness.expectLocation(router, RouteNames.resetPassword);
+
+      await tester.tap(
+        find.byKey(const ValueKey<String>('auth_scaffold_back')),
+      );
+      await tester.pumpAndSettle();
+
+      AppHarness.expectLocation(router, RouteNames.settingsSignInMethods);
+      expect(find.byKey(const Key('signin-methods-password')), findsOneWidget);
+      expect(fb.resetPasswordCalls, equals(0));
+      expect(fb.logoutCalls, equals(0));
+    },
+  );
+
   testWidgets(
     'settings notifications switch: master menu → Account → «Сповіщення» OFF '
     '(denied) → tap opens Android settings, no flip → user grants → resume → '

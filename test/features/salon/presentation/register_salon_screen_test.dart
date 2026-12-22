@@ -60,6 +60,7 @@ import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/app_router.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:dio/dio.dart' show CancelToken;
+import 'package:beautica_mobile/shared/feedback/velvet_snack.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -682,6 +683,91 @@ void main() {
         );
       },
     );
+  });
+
+  // ── M684 (C23, DC5). Falsified: FC3.
+  group('lone page back (M684)', () {
+    Future<GoRouter> lone(
+      WidgetTester tester, {
+      LocationRepository location = _locationRepo,
+    }) async {
+      final GoRouter router = GoRouter(
+        initialLocation: RouteNames.registerSalon,
+        routes: <RouteBase>[
+          GoRoute(
+            path: RouteNames.mySalons,
+            builder: (context, state) => const Scaffold(key: Key('hub-marker')),
+          ),
+          GoRoute(
+            path: RouteNames.registerSalon,
+            builder: (context, state) => const RegisterSalonScreen(),
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+      await tester.pumpRoutedApp(
+        router,
+        overrides: _overrides(
+          FakeSalonRepository(salon: _primarySalon),
+          locationRepo: location,
+        ),
+      );
+      await tester.pumpAndSettle();
+      return router;
+    }
+
+    for (final bool system in <bool>[false, true]) {
+      testWidgets(
+        '${system ? 'system' : 'tap'} back → /salons/mine, no snack',
+        (tester) async {
+          final GoRouter router = await lone(tester);
+          if (system) {
+            await tester.binding.handlePopRoute();
+          } else {
+            await tester.tap(find.byIcon(Icons.arrow_back_ios_new_rounded));
+          }
+          await tester.pumpAndSettle();
+          expect(router.state.uri.path, RouteNames.mySalons);
+          expect(find.byType(VelvetSnack), findsNothing);
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
+
+    testWidgets('submit success → /salons/mine', (tester) async {
+      final GoRouter router = await lone(tester);
+      await _fillValidForm(tester);
+      await tester.tap(find.byKey(const Key('create_salon')));
+      await tester.pump();
+      await pumpVelvetSnackIn(tester);
+      expect(router.state.uri.path, RouteNames.mySalons);
+      await pumpPastVelvetSnack(tester);
+    });
+
+    testWidgets('submitting + system back: hint, no navigation', (
+      tester,
+    ) async {
+      final Completer<void> gate = Completer<void>();
+      final GoRouter router = await lone(
+        tester,
+        location: _GatedLocationRepository(gate),
+      );
+      await _fillValidForm(tester);
+      await tester.tap(find.byKey(const Key('create_salon')));
+      await tester.pump();
+      await tester.binding.handlePopRoute();
+      await pumpVelvetSnackIn(tester);
+      expect(router.state.uri.path, RouteNames.registerSalon);
+      expect(find.byType(VelvetSnack), findsOneWidget);
+      // fixed-wait-ok: snack lifecycle; the CTA spinner never settles
+      await tester.pump(const Duration(seconds: 8));
+      // fixed-wait-ok: snack removal; the CTA spinner never settles
+      await tester.pump(const Duration(seconds: 1));
+      gate.complete();
+      await tester.pumpAndSettle();
+      await pumpPastVelvetSnack(tester);
+      expect(tester.takeException(), isNull);
+    });
   });
 }
 

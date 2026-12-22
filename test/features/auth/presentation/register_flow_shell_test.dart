@@ -20,6 +20,7 @@ import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/features/auth/presentation/register_flow_shell.dart';
 import 'package:beautica_mobile/features/auth/presentation/register_step_1_screen.dart';
 import 'package:beautica_mobile/features/auth/state/register_draft_notifier.dart';
+import 'package:beautica_mobile/features/auth/presentation/widgets/auth_scaffold.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:flutter/material.dart';
@@ -603,6 +604,29 @@ void main() {
         );
         expect(headline.data, equals(l10n.registerStep3ShellHeadlineOwner));
       });
+    });
+  });
+
+  // M684 (C26, DC8) — the one-frame placeholder has nowhere to go back to.
+  group('lone page back (M684)', () {
+    testWidgets('the null-role placeholder frame has no back key', (
+      tester,
+    ) async {
+      final (:container, repo: _) = _makeContainerWithRepo(role: null);
+      addTearDown(container.dispose);
+      final GoRouter router = _makeShellRouter(
+        initialLocation: RouteNames.register,
+      );
+      addTearDown(router.dispose);
+
+      await tester.pumpWidget(_buildApp(router: router, container: container));
+
+      // Pins that this IS the placeholder frame, not the redirect target.
+      expect(find.byType(AuthScaffold), findsOneWidget);
+      expect(find.byKey(const Key('step-1-body')), findsNothing);
+      expect(find.byKey(const ValueKey('auth_scaffold_back')), findsNothing);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
     });
   });
 }

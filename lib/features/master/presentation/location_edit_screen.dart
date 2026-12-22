@@ -37,6 +37,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:beautica_mobile/core/errors/failures.dart';
+import 'package:beautica_mobile/core/navigation/back_navigation.dart';
 import 'package:beautica_mobile/core/security/screen_protection.dart';
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
@@ -484,11 +485,7 @@ class _LocationEditScreenState extends ConsumerState<LocationEditScreen>
       backKey: const Key('btn-back-location'),
       backSemanticLabel: l10n.masterCancelButton,
       onBack: () {
-        if (context.canPop()) {
-          context.pop();
-        } else {
-          context.go(RouteNames.masterMenu);
-        }
+        context.popOrGo(RouteNames.masterMenu);
       },
       footer: _reveal(
         _animFooter,

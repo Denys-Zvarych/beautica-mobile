@@ -150,9 +150,9 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import 'package:beautica_mobile/core/errors/failures.dart';
+import 'package:beautica_mobile/core/navigation/back_navigation.dart';
 import 'package:beautica_mobile/core/security/screen_protection.dart';
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
@@ -163,6 +163,7 @@ import 'package:beautica_mobile/features/salon/domain/salon_master_summary.dart'
 import 'package:beautica_mobile/features/salon/domain/salon_service_catalog.dart';
 import 'package:beautica_mobile/features/services/domain/master_service.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
+import 'package:beautica_mobile/routing/app_link_replay.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/feedback/show_velvet_snack.dart';
 import 'package:beautica_mobile/shared/formatters/booking_date_labels.dart';
@@ -374,6 +375,11 @@ class _SalonCreateBookingScreenState
 
   void _goTo(_BookingStep s) => setState(() => _step = s);
 
+  /// M684 — the lone-page back target: this salon's «Записи».
+  String get _backFallback => isValidIdSegment(widget.salonId)
+      ? RouteNames.salonShell(widget.salonId, openBookings: true)
+      : RouteNames.salonHome;
+
   /// Header back-chevron handler. On `client` (or on `service` when a
   /// complete card prefill skipped the client step, BOOK-80), pops the whole
   /// wizard route;
@@ -384,7 +390,7 @@ class _SalonCreateBookingScreenState
   void _handleBack() {
     if (_step == _BookingStep.client ||
         (_openedPastClient && _step == _BookingStep.service)) {
-      context.pop();
+      context.popOrGo(_backFallback);
       return;
     }
     setState(() => _step = _BookingStep.values[_step.index - 1]);
@@ -656,7 +662,7 @@ class _SalonCreateBookingScreenState
       }
       return _SalonDoneStep(
         appointment: appointment,
-        onClose: () => context.pop(),
+        onClose: () => context.popOrGo(_backFallback),
       );
     }
 
@@ -665,67 +671,73 @@ class _SalonCreateBookingScreenState
     // ordinary steps, and `done` renders as an entirely separate subtree
     // (via `BookingSuccessScaffold`'s own `PopScope(canPop: false)`) above,
     // never reaching this branch at all.
-    return Scaffold(
-      backgroundColor: BrandColors.base,
-      bottomNavigationBar: switch (_step) {
-        // PHASE 253 — [BookingSummaryBar] REUSED as the `service` step's
-        // pinned footer (same widget, same wiring as the master wizard's
-        // `_buildBottomBar` — see this file's header). Previously this step
-        // had no footer at all: `onSelect` navigated straight through.
-        _BookingStep.service => BookingSummaryBar(
-          services: _selectedServices,
-          ctaLabel: l10n.bookingNextCta,
-          ctaIcon: Icons.arrow_forward_rounded,
-          enabled: _selectedServices.isNotEmpty,
-          onAction: () => _goTo(_BookingStep.dateTime),
-          onRemove: _onToggleService,
-        ),
-        // 2026-09-18 real-device fix — was embedded inside [SalonDateStep]'s
-        // own `SingleChildScrollView` (a deliberate deviation from the
-        // approved design at the time, see this file's deviation #7); the
-        // user asked for it pinned like every other step's footer instead.
-        // [BookingCtaFooter] REUSED verbatim (same widget the `confirm`
-        // footer below and the master wizard's confirm step already use),
-        // not a hand-rolled bar.
-        _BookingStep.dateTime => BookingCtaFooter(
-          label: l10n.salonCreateBookingDateNextCta,
-          enabled: _date != null,
-          loading: false,
-          onPressed: () => _goTo(_BookingStep.masters),
-          buttonKey: const Key('salon-create-booking-date-next'),
-          icon: Icons.arrow_forward_rounded,
-        ),
-        // Only this footer depends on `_submitting` — same scoping primitive
-        // as the master wizard's confirm-step footer (audit-fix cycle 1,
-        // mobile-perf MEDIUM: see [_submitting]'s own doc).
-        _BookingStep.confirm => ValueListenableBuilder<bool>(
-          valueListenable: _submitting,
-          builder: (BuildContext context, bool submitting, Widget? child) =>
-              _SalonConfirmCtaFooter(onSubmit: _submit, submitting: submitting),
-        ),
-        _ => null,
-      },
-      body: SafeArea(
-        bottom: false,
-        child: Column(
-          children: <Widget>[
-            BookingTopBar(
-              title: _titleFor(l10n, _step),
-              backSemantics: l10n.registerBackStep,
-              backKey: const Key('salon-create-booking-back'),
-              onBack: _handleBack,
-            ),
-            StepIndicator(currentStep: _step.index, totalSteps: 5),
-            Expanded(
-              child: AnimatedSwitcher(
-                duration: const Duration(milliseconds: 220),
-                transitionBuilder: (Widget child, Animation<double> a) =>
-                    // dim-decorative: step cross-fade (AnimatedSwitcher); 1 at rest
-                    FadeTransition(opacity: a, child: child),
-                child: _buildStep(l10n),
+    return PopOrGoScope(
+      fallback: _backFallback,
+      child: Scaffold(
+        backgroundColor: BrandColors.base,
+        bottomNavigationBar: switch (_step) {
+          // PHASE 253 — [BookingSummaryBar] REUSED as the `service` step's
+          // pinned footer (same widget, same wiring as the master wizard's
+          // `_buildBottomBar` — see this file's header). Previously this step
+          // had no footer at all: `onSelect` navigated straight through.
+          _BookingStep.service => BookingSummaryBar(
+            services: _selectedServices,
+            ctaLabel: l10n.bookingNextCta,
+            ctaIcon: Icons.arrow_forward_rounded,
+            enabled: _selectedServices.isNotEmpty,
+            onAction: () => _goTo(_BookingStep.dateTime),
+            onRemove: _onToggleService,
+          ),
+          // 2026-09-18 real-device fix — was embedded inside [SalonDateStep]'s
+          // own `SingleChildScrollView` (a deliberate deviation from the
+          // approved design at the time, see this file's deviation #7); the
+          // user asked for it pinned like every other step's footer instead.
+          // [BookingCtaFooter] REUSED verbatim (same widget the `confirm`
+          // footer below and the master wizard's confirm step already use),
+          // not a hand-rolled bar.
+          _BookingStep.dateTime => BookingCtaFooter(
+            label: l10n.salonCreateBookingDateNextCta,
+            enabled: _date != null,
+            loading: false,
+            onPressed: () => _goTo(_BookingStep.masters),
+            buttonKey: const Key('salon-create-booking-date-next'),
+            icon: Icons.arrow_forward_rounded,
+          ),
+          // Only this footer depends on `_submitting` — same scoping primitive
+          // as the master wizard's confirm-step footer (audit-fix cycle 1,
+          // mobile-perf MEDIUM: see [_submitting]'s own doc).
+          _BookingStep.confirm => ValueListenableBuilder<bool>(
+            valueListenable: _submitting,
+            builder: (BuildContext context, bool submitting, Widget? child) =>
+                _SalonConfirmCtaFooter(
+                  onSubmit: _submit,
+                  submitting: submitting,
+                ),
+          ),
+          _ => null,
+        },
+        body: SafeArea(
+          bottom: false,
+          child: Column(
+            children: <Widget>[
+              BookingTopBar(
+                title: _titleFor(l10n, _step),
+                backSemantics: l10n.registerBackStep,
+                backKey: const Key('salon-create-booking-back'),
+                onBack: _handleBack,
               ),
-            ),
-          ],
+              StepIndicator(currentStep: _step.index, totalSteps: 5),
+              Expanded(
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 220),
+                  transitionBuilder: (Widget child, Animation<double> a) =>
+                      // dim-decorative: step cross-fade (AnimatedSwitcher); 1 at rest
+                      FadeTransition(opacity: a, child: child),
+                  child: _buildStep(l10n),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

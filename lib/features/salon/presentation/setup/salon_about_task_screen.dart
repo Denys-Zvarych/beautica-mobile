@@ -34,6 +34,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:beautica_mobile/core/errors/failures.dart';
+import 'package:beautica_mobile/core/navigation/back_navigation.dart';
 import 'package:beautica_mobile/features/home/application/client_edit_profile_notifier.dart'
     show clientEditProfileProvider;
 import 'package:beautica_mobile/features/master/data/master_repository.dart';
@@ -267,11 +268,7 @@ class _SalonAboutTaskScreenState extends ConsumerState<SalonAboutTaskScreen> {
   }
 
   void _back() {
-    if (context.canPop()) {
-      context.pop();
-    } else {
-      context.go(RouteNames.ownerSetup);
-    }
+    context.popOrGo(RouteNames.ownerSetup);
   }
 
   @override

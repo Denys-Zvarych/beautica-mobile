@@ -15,6 +15,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:beautica_mobile/core/errors/failures.dart';
+import 'package:beautica_mobile/core/navigation/back_navigation.dart';
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
@@ -36,7 +37,12 @@ class ClientRatingScreen extends ConsumerWidget {
     super.key,
     required this.scope,
     required this.client,
+    this.backFallbackRoute,
   });
+
+  /// M684 — where back goes when this page is the only one; `null` keeps the
+  /// plain pop.
+  final String? backFallbackRoute;
 
   final ClientListScope scope;
   final ClientRef client;
@@ -56,6 +62,7 @@ class ClientRatingScreen extends ConsumerWidget {
       clientCardProvider(scope, client),
     );
     final UserRole? role = ref.watch(authProvider.select(authUserRoleOrNull));
+    final String? fallback = backFallbackRoute;
 
     final (Widget body, List<Widget> slivers) = card.when(
       loading: () =>
@@ -111,31 +118,35 @@ class ClientRatingScreen extends ConsumerWidget {
       ),
     );
 
-    return NotificationListener<ScrollNotification>(
-      onNotification: (ScrollNotification n) {
-        if (n.depth == 0 &&
-            n.metrics.axis == Axis.vertical &&
-            n.metrics.extentAfter <= _loadMoreThreshold &&
-            // A failed card refresh keeps its value but unmounts the
-            // comments sliver; reading the autoDispose controller then would
-            // recreate it and fire a stray page-0 read.
-            card.hasValue &&
-            !card.hasError) {
-          // The controller guards double-fetch, the last page and a failed
-          // append.
-          ref
-              .read(clientCommentsControllerProvider(scope, client).notifier)
-              .loadMore();
-        }
-        return false;
-      },
-      child: ProfileScaffold(
-        key: screenKey,
-        title: l10n.clientRatingTitle,
-        backKey: backKey,
-        backSemanticLabel: l10n.registerBackStep,
-        slivers: slivers,
-        child: body,
+    return PopOrGoScope(
+      fallback: fallback,
+      child: NotificationListener<ScrollNotification>(
+        onNotification: (ScrollNotification n) {
+          if (n.depth == 0 &&
+              n.metrics.axis == Axis.vertical &&
+              n.metrics.extentAfter <= _loadMoreThreshold &&
+              // A failed card refresh keeps its value but unmounts the
+              // comments sliver; reading the autoDispose controller then would
+              // recreate it and fire a stray page-0 read.
+              card.hasValue &&
+              !card.hasError) {
+            // The controller guards double-fetch, the last page and a failed
+            // append.
+            ref
+                .read(clientCommentsControllerProvider(scope, client).notifier)
+                .loadMore();
+          }
+          return false;
+        },
+        child: ProfileScaffold(
+          key: screenKey,
+          title: l10n.clientRatingTitle,
+          backKey: backKey,
+          onBack: fallback == null ? null : () => context.popOrGo(fallback),
+          backSemanticLabel: l10n.registerBackStep,
+          slivers: slivers,
+          child: body,
+        ),
       ),
     );
   }

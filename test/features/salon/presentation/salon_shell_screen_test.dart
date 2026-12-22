@@ -104,6 +104,8 @@ import '../../../helpers/fakes/fake_secure_storage.dart';
 import '../../../helpers/test_container.dart';
 import '../../../helpers/pump_app.dart';
 import '../../../helpers/fakes/fake_media_upload_repository.dart';
+import '../../../helpers/authed_router_harness.dart';
+import 'package:beautica_mobile/features/salon/presentation/salon_bookings_screen.dart';
 
 /// Records the scope of every list request; serves an empty roster.
 class _ClientsRepoProbe implements ClientRepository {
@@ -2571,6 +2573,51 @@ void main() {
       await pumpShell(tester, withCount(_ownerOverrides(), canManage: false));
       expect(find.byKey(badge), findsNothing);
       expect(requested, isEmpty);
+    });
+  });
+
+  // M684 (DC10) — the `?tab=` query on the REAL router.
+  group('lone page back (M684): shell tab query', () {
+    Future<void> open(WidgetTester tester, String location) async {
+      final GoRouter router = await pumpAuthedRouter(
+        tester,
+        SettableAuthNotifier(
+          harnessUser(role: UserRole.salonOwner, salonId: _kSalonId),
+        ),
+        overrides: <Object>[
+          pendingBookingActionsCountProvider.overrideWith(
+            (ref, scope) async => 0,
+          ),
+          _bookingLinksOverride(),
+          mySalonsProvider.overrideWith(_OwnedMySalons.new),
+          salonManagementProfileProvider(
+            _kSalonId,
+          ).overrideWith(_SettledSalonManagementProfile.new),
+        ],
+      );
+      router.go(location);
+      await settleRouter(tester);
+      expect(find.byKey(const Key('salon-shell-screen')), findsOneWidget);
+    }
+
+    Future<void> drain(WidgetTester tester) async {
+      await tester.pumpWidget(const SizedBox());
+      // fixed-wait-ok: fires the providers' keepAlive window, nothing to await.
+      await tester.pump(const Duration(minutes: 40));
+    }
+
+    testWidgets('?tab=bookings opens the «Записи» tab', (tester) async {
+      await open(tester, RouteNames.salonShell(_kSalonId, openBookings: true));
+      expect(find.byType(SalonBookingsScreen), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await drain(tester);
+    });
+
+    testWidgets('an unknown tab value is ignored', (tester) async {
+      await open(tester, '${RouteNames.salonShell(_kSalonId)}?tab=bogus');
+      expect(find.byType(SalonBookingsScreen), findsNothing);
+      expect(tester.takeException(), isNull);
+      await drain(tester);
     });
   });
 }

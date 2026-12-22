@@ -59,6 +59,7 @@ import 'package:go_router/go_router.dart';
 
 import 'package:beautica_mobile/core/errors/failures.dart';
 import 'package:beautica_mobile/core/icons/category_icons.dart';
+import 'package:beautica_mobile/core/navigation/back_navigation.dart';
 import 'package:beautica_mobile/core/security/screen_protection.dart';
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
@@ -1277,11 +1278,7 @@ class _ServiceSetupScreenState extends ConsumerState<ServiceSetupScreen>
   /// the await would leak. `go` therefore survives only as the fallback for the
   /// no-stack entries (deep link, cold start on this route).
   void _leave() {
-    if (context.canPop()) {
-      context.pop();
-    } else {
-      context.go(widget.exitRoute ?? RouteNames.services);
-    }
+    context.popOrGo(widget.exitRoute ?? RouteNames.services);
   }
 
   /// Parses a 400's `fieldErrors` map, attributing each `items[<index>].<field>`

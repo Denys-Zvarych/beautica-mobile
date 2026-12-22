@@ -695,4 +695,38 @@ void main() {
       });
     },
   );
+
+  testWidgets(
+    'M684: back on a lone salon archive opens the shell on «Записи»',
+    (tester) async {
+      await mockNetworkImagesFor(() async {
+        final FakeBackend fb = FakeBackend()..currentRole = UserRole.salonOwner;
+        final GoRouter router = await AppHarness.boot(tester, fb);
+        fb.salonBoardBookings = <Map<String, dynamic>>[];
+        fb.salonArchiveBookings = _archiveFixture(fb);
+        await AppHarness.loginAs(tester, fb, UserRole.salonOwner);
+        await AppHarness.pumpUntilFound(tester, find.byType(SalonShellScreen));
+
+        router.go(
+          RouteNames.salonStaffBookingsArchive,
+          extra: FakeBackend.kOwnerSalonId,
+        );
+        await AppHarness.settle(tester);
+        await AppHarness.pumpUntilFound(
+          tester,
+          find.byKey(const Key('master-archive-back')),
+        );
+        await tester.tap(find.byKey(const Key('master-archive-back')));
+        await AppHarness.settle(tester);
+        await AppHarness.pumpUntilFound(
+          tester,
+          find.byType(SalonBookingsScreen),
+        );
+        AppHarness.expectLocation(
+          router,
+          '/salons/${FakeBackend.kOwnerSalonId}/shell',
+        );
+      });
+    },
+  );
 }

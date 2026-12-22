@@ -61,6 +61,7 @@ import 'package:go_router/go_router.dart';
 import 'package:beautica_mobile/core/errors/failures.dart';
 import 'package:beautica_mobile/core/media/portfolio/portfolio_edit_controller.dart';
 import 'package:beautica_mobile/core/icons/beautica_asset_icons.dart';
+import 'package:beautica_mobile/core/navigation/back_navigation.dart';
 import 'package:beautica_mobile/core/navigation/single_flight.dart';
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
@@ -172,6 +173,10 @@ class _SalonManagementProfileScreenState
   /// controlled caller ([SalonShellScreen]) owns the index in a provider and
   /// this field is never consulted, so the two can never drift apart.
   int _tab = 0;
+
+  /// The one back fallback for the cover button and system back — built from
+  /// the guarded path id, never from the server's `salon.id` (DC2).
+  String get _backFallback => RouteNames.salonShell(widget.salonId);
 
   void _openSettings() {
     context.pushOnce(RouteNames.salonManageSettings(widget.salonId));
@@ -381,7 +386,7 @@ class _SalonManagementProfileScreenState
     }
     final double topInset = MediaQuery.of(context).padding.top;
 
-    return Scaffold(
+    final Widget page = Scaffold(
       backgroundColor: BrandColors.base,
       // mobile-perf LOW fix (2026-09-13) — was `SingleChildScrollView` wrapping
       // a plain `Column`, which forced `_StaffTab`'s `GridView.builder` into
@@ -473,6 +478,7 @@ class _SalonManagementProfileScreenState
                     salon: salon,
                     staff: rawStaff,
                     embedded: widget.embedded,
+                    backFallback: _backFallback,
                     topInset: topInset,
                     coverHeight: _coverHeight,
                     heroProtrusion: _heroProtrusion,
@@ -494,6 +500,10 @@ class _SalonManagementProfileScreenState
         ),
       ),
     );
+    // Phase 684 — a lone page's system back opens the salon. Embedded in the
+    // salon shell, the shell owns back.
+    if (widget.embedded) return page;
+    return PopOrGoScope(fallback: _backFallback, child: page);
   }
 }
 
@@ -561,6 +571,7 @@ class _LoadedBody extends StatelessWidget {
     required this.salon,
     required this.staff,
     required this.embedded,
+    required this.backFallback,
     required this.topInset,
     required this.coverHeight,
     required this.heroProtrusion,
@@ -583,6 +594,9 @@ class _LoadedBody extends StatelessWidget {
   /// Phase 21.8 — see [SalonManagementProfileScreen.embedded]. Hides the
   /// `salon-manage-back` cover control (H1a).
   final bool embedded;
+
+  /// See [_SalonManagementProfileScreenState._backFallback].
+  final String backFallback;
   final double topInset;
   final double coverHeight;
   final double heroProtrusion;
@@ -629,6 +643,7 @@ class _LoadedBody extends StatelessWidget {
                 topInset: topInset,
                 salon: salon,
                 embedded: embedded,
+                backFallback: backFallback,
                 onOpenSettings: onOpenSettings,
                 canEditMedia: canEditMedia,
               ),
@@ -718,6 +733,7 @@ class _CoverAndHero extends StatelessWidget {
     required this.topInset,
     required this.salon,
     required this.embedded,
+    required this.backFallback,
     required this.onOpenSettings,
     this.canEditMedia = false,
   });
@@ -730,6 +746,9 @@ class _CoverAndHero extends StatelessWidget {
   /// Phase 21.8 H1a — when `true`, the back control is omitted: the shell has
   /// no Navigator entry to pop back to for this `IndexedStack` child.
   final bool embedded;
+
+  /// See [_SalonManagementProfileScreenState._backFallback].
+  final String backFallback;
   final VoidCallback onOpenSettings;
 
   /// Phase 369 — `true` ONLY for a SALON_OWNER (locked 2026-10-04): the cover
@@ -766,7 +785,7 @@ class _CoverAndHero extends StatelessWidget {
               key: const Key('salon-manage-back'),
               icon: Icons.arrow_back_ios_new_rounded,
               semanticLabel: l10n.salonProfileBackLabel,
-              onTap: () => context.pop(),
+              onTap: () => context.popOrGo(backFallback),
             ),
           ),
         Positioned(

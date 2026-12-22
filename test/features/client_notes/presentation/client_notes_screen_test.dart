@@ -20,6 +20,7 @@ import 'package:mocktail/mocktail.dart';
 import '../../../helpers/fakes/fake_notification_repository.dart';
 import '../../../helpers/pump_app.dart';
 import '../helpers/fake_client_note_repository.dart';
+import '../../../helpers/back_router.dart';
 
 class _MockRepo extends Mock implements ClientNoteRepository {}
 
@@ -335,5 +336,39 @@ void main() {
       expect(find.byKey(chipAll), findsNothing);
       expect(find.byKey(const Key('client-note-author-row')), findsNothing);
     });
+  });
+
+  // M684 (C11).
+  group('lone page back (M684)', () {
+    lonePageBackCases(
+      backKey: const Key('client-notes-back'),
+      fallback: '/card',
+      pump: (tester, lone) async {
+        final GoRouter router = backRouter(
+          location: '/notes',
+          path: '/notes',
+          lone: lone,
+          fallbacks: <String>['/card'],
+          builder: (_, _) => const ClientNotesScreen(
+            client: _client,
+            backFallbackRoute: '/card',
+          ),
+        );
+        await tester.pumpWithRouter(
+          router,
+          push: lone ? null : '/notes',
+          overrides: <Object>[
+            screenProtectionProvider.overrideWithValue(_NoOpScreenProtection()),
+            authProvider.overrideWith(
+              () => FixedRoleAuth(UserRole.independentMaster),
+            ),
+            clientNoteRepositoryProvider.overrideWithValue(
+              FakeClientNoteRepository()..list = <ClientNote>[noteOf()],
+            ),
+          ],
+        );
+        return router;
+      },
+    );
   });
 }

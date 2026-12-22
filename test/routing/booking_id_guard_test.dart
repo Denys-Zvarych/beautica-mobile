@@ -17,6 +17,7 @@ import 'package:beautica_mobile/features/booking/presentation/leave_client_feedb
 import 'package:beautica_mobile/features/booking/presentation/leave_review_screen.dart';
 import 'package:beautica_mobile/routing/app_router.dart';
 import 'package:beautica_mobile/shared/widgets/error_state.dart';
+import 'package:beautica_mobile/core/navigation/back_navigation.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -105,10 +106,16 @@ const List<String> _idRoutes = <String>[
   '/staff/clients/user/{userId}/rating',
 ];
 
-bool _isInvalidIdScaffold(Widget w) =>
-    w is Scaffold &&
-    w.body is ErrorState &&
-    w.body?.key == const Key('path_id_invalid_error');
+/// The shared not-found page: a [PopOrGoScope] (lone-page system back, M684)
+/// around a [Scaffold] whose body is the [ErrorState] keyed [key].
+bool _isInvalidIdScaffold(
+  Widget w, [
+  Key key = const Key('path_id_invalid_error'),
+]) {
+  if (w is! PopOrGoScope) return false;
+  final Widget page = w.child;
+  return page is Scaffold && page.body is ErrorState && page.body?.key == key;
+}
 
 void main() {
   testWidgets('invalid id path param -> not-found, valid -> real screen', (
@@ -225,8 +232,11 @@ void main() {
       expect(w, isNot(isA<BookingDetailScreen>()), reason: bad);
       expect(w, isNot(isA<LeaveReviewScreen>()), reason: bad);
       expect(w, isNot(isA<LeaveClientFeedbackScreen>()), reason: bad);
-      expect(w, isA<Scaffold>(), reason: bad);
-      expect((w as Scaffold).body, isA<ErrorState>(), reason: bad);
+      expect(
+        _isInvalidIdScaffold(w, const Key('booking_id_invalid_error')),
+        isTrue,
+        reason: bad,
+      );
 
       expect(_leaf(router, context, e.key).runtimeType, e.value, reason: e.key);
     }

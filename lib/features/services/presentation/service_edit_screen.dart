@@ -22,6 +22,7 @@
 import 'dart:developer';
 
 import 'package:beautica_mobile/core/errors/failures.dart';
+import 'package:beautica_mobile/core/navigation/back_navigation.dart';
 import 'package:beautica_mobile/core/navigation/single_flight.dart';
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
@@ -53,15 +54,13 @@ import 'package:beautica_mobile/features/services/presentation/service_catalogue
 // File-private navigation helpers (used by both the state and the loaded body).
 // ---------------------------------------------------------------------------
 
-void _popServiceEditScreen(BuildContext context) {
-  try {
-    final router = GoRouter.of(context);
-    if (router.canPop()) {
-      router.pop();
-      return;
-    }
-  } catch (_) {}
-  Navigator.maybePop(context);
+/// M684 — [fallback] is where a lone page goes; `null` only pops.
+void _leaveServiceEdit(BuildContext context, String? fallback) {
+  if (fallback != null) {
+    context.popOrGo(fallback);
+  } else if (GoRouter.maybeOf(context)?.canPop() ?? false) {
+    context.pop();
+  }
 }
 
 /// `true` for a backend 403 (a [ServerFailure] with status 403, or a failure
@@ -100,7 +99,11 @@ class ServiceEditScreen extends ConsumerStatefulWidget {
     required this.id,
     this.writable = true,
     this.identityLocked = false,
+    this.backFallbackRoute,
   });
+
+  /// M684 — where back / save / delete go when this page is the only one.
+  final String? backFallbackRoute;
 
   /// Backend UUID for the master-service assignment record.
   final String id;
@@ -208,7 +211,9 @@ class _ServiceEditScreenState extends ConsumerState<ServiceEditScreen> {
       // SalonMasterTarget in scope the repository dispatches to the per-master
       // unassign endpoint instead (phase 316 D1) — same call, same argument.
       await repository.deactivate(service.serviceDefId);
-      if (context.mounted) _popServiceEditScreen(context);
+      if (context.mounted) {
+        _leaveServiceEdit(context, widget.backFallbackRoute);
+      }
       // Invalidate AFTER the delete await completes (and after pop, so
       // ServicesListScreen is active and listening when the re-fetch arrives).
       // ref outlives the frame.
@@ -272,12 +277,15 @@ class _ServiceEditScreenState extends ConsumerState<ServiceEditScreen> {
     final asyncService = ref.watch(serviceByIdProvider(widget.id));
 
     return asyncService.when(
-      loading: () => const Scaffold(
-        backgroundColor: BrandColors.base,
-        body: Center(
-          child: CircularProgressIndicator(
-            key: Key('edit_service_loading'),
-            color: BrandColors.accentDeep,
+      loading: () => PopOrGoScope(
+        fallback: widget.backFallbackRoute,
+        child: const Scaffold(
+          backgroundColor: BrandColors.base,
+          body: Center(
+            child: CircularProgressIndicator(
+              key: Key('edit_service_loading'),
+              color: BrandColors.accentDeep,
+            ),
           ),
         ),
       ),
@@ -290,12 +298,15 @@ class _ServiceEditScreenState extends ConsumerState<ServiceEditScreen> {
           );
         }
         final failure = e is Failure ? e : UnknownFailure(cause: e);
-        return Scaffold(
-          backgroundColor: BrandColors.base,
-          body: ErrorState(
-            key: const Key('service_edit_error_state'),
-            failure: failure,
-            onRetry: () => ref.invalidate(serviceByIdProvider(widget.id)),
+        return PopOrGoScope(
+          fallback: widget.backFallbackRoute,
+          child: Scaffold(
+            backgroundColor: BrandColors.base,
+            body: ErrorState(
+              key: const Key('service_edit_error_state'),
+              failure: failure,
+              onRetry: () => ref.invalidate(serviceByIdProvider(widget.id)),
+            ),
           ),
         );
       },
@@ -304,6 +315,7 @@ class _ServiceEditScreenState extends ConsumerState<ServiceEditScreen> {
         l10n: l10n,
         writable: widget.writable,
         identityLocked: widget.identityLocked && widget.writable,
+        backFallbackRoute: widget.backFallbackRoute,
         onSave: (MasterServiceCreate input) async {
           // Build the pricing patch block — all four price fields must be
           // sent together when the price is being updated (backend rule).
@@ -342,7 +354,7 @@ class _ServiceEditScreenState extends ConsumerState<ServiceEditScreen> {
               .update(service.serviceDefId, patch, assignmentId: service.id);
           if (context.mounted) {
             showSuccessSnack(context, l10n.serviceUpdatedSuccess);
-            _popServiceEditScreen(context);
+            _leaveServiceEdit(context, widget.backFallbackRoute);
           }
           // Invalidate AFTER pop so ServicesListScreen is active and
           // listening when the re-fetch arrives. ref outlives the frame.
@@ -404,7 +416,10 @@ class _EditBody extends StatefulWidget {
     required this.onDelete,
     this.writable = true,
     this.identityLocked = false,
+    this.backFallbackRoute,
   });
+
+  final String? backFallbackRoute;
 
   final MasterService service;
   final AppLocalizations l10n;
@@ -458,7 +473,7 @@ class _EditBodyState extends State<_EditBody>
   Future<void> _onCancelTapped() async {
     if (!await _confirmDiscard()) return;
     if (!mounted) return;
-    _popServiceEditScreen(context);
+    _leaveServiceEdit(context, widget.backFallbackRoute);
   }
 
   // Staggered entrance animation — mirrors the approved preview app's
@@ -525,7 +540,11 @@ class _EditBodyState extends State<_EditBody>
     // gesture / hardware button on a dirty one. `onPopInvokedWithResult` then
     // asks, and pops explicitly if the master chose to discard.
     return PopScope(
-      canPop: !_dirty,
+      // M684 — a lone page with a fallback is intercepted too.
+      canPop:
+          !_dirty &&
+          (widget.backFallbackRoute == null ||
+              (GoRouter.maybeOf(context)?.canPop() ?? true)),
       onPopInvokedWithResult: (bool didPop, Object? result) async {
         if (didPop) return;
         if (!await _confirmDiscard()) return;
@@ -534,7 +553,7 @@ class _EditBodyState extends State<_EditBody>
         // State's own and makes the `mounted` guard above unrelated to it
         // (use_build_context_synchronously). Same State, same element; naming
         // it explicitly is what ties the guard to the context it guards.
-        _popServiceEditScreen(this.context);
+        _leaveServiceEdit(this.context, widget.backFallbackRoute);
       },
       child: Scaffold(
         backgroundColor: BrandColors.base,

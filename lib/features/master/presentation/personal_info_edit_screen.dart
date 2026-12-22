@@ -66,6 +66,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:beautica_mobile/core/errors/failures.dart';
+import 'package:beautica_mobile/core/navigation/back_navigation.dart';
 import 'package:beautica_mobile/core/security/screen_protection.dart';
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
@@ -569,20 +570,12 @@ class _PersonalInfoEditScreenState extends ConsumerState<PersonalInfoEditScreen>
   /// fallback is [PersonalInfoEditScreen.backFallbackRoute] or, failing that,
   /// the session role's home (the `settings_screen.dart` pattern).
   void _onBackWithoutProfile() {
-    if (context.canPop()) {
-      context.pop();
-      return;
-    }
-    final String? explicit = widget.backFallbackRoute;
-    if (explicit != null) {
-      context.go(explicit);
-      return;
-    }
     final AuthSession? session = ref.read(authProvider).value;
-    context.go(
-      session is Authenticated
-          ? roleHomePath(session.user.role)
-          : RouteNames.login,
+    context.popOrGo(
+      widget.backFallbackRoute ??
+          (session is Authenticated
+              ? roleHomePath(session.user.role)
+              : RouteNames.login),
     );
   }
 
@@ -641,13 +634,9 @@ class _PersonalInfoEditScreenState extends ConsumerState<PersonalInfoEditScreen>
       backSemanticLabel: l10n.masterCancelButton,
       intro: widget.intro,
       onBack: () {
-        if (context.canPop()) {
-          context.pop();
-        } else {
-          context.go(
-            widget.backFallbackRoute ?? masterMenuRouteFor(cached.type),
-          );
-        }
+        context.popOrGo(
+          widget.backFallbackRoute ?? masterMenuRouteFor(cached.type),
+        );
       },
       footer: _reveal(
         _animFooter,

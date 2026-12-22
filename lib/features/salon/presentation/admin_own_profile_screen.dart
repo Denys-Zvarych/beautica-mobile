@@ -106,6 +106,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:beautica_mobile/core/errors/failures.dart';
+import 'package:beautica_mobile/core/navigation/back_navigation.dart';
 import 'package:beautica_mobile/core/navigation/single_flight.dart';
 import 'package:beautica_mobile/core/security/screen_protection.dart';
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
@@ -332,73 +333,82 @@ class _AdminOwnProfileScreenState extends ConsumerState<AdminOwnProfileScreen>
     final AppLocalizations l10n = AppLocalizations.of(context);
     final AsyncValue<User> async = ref.watch(clientEditProfileProvider);
 
-    return ProfileScaffold(
-      title: l10n.adminOwnProfileTitle,
-      showBack: !widget.embedded,
-      // Phase 365 addendum — the global notification bell sits LEFT of the
-      // tune button, the same `bell · button` order and gap as the master
-      // «Мій профіль» header.
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          const ConnectedNotificationBell(buttonKey: Key('admin-profile-bell')),
-          const SizedBox(width: VelvetSpacing.sm + 4),
-          NeumorphicIconButton(
-            key: const Key('btn-admin-own-profile-settings'),
-            icon: Icons.tune_rounded,
-            semanticLabel: l10n.adminOwnProfileSettingsSemanticLabel,
-            // Opens the admin's own settings hub — see the file header's THE
-            // TRAILING TUNE note.
-            onTap: () => context.pushOnce(RouteNames.adminSettings),
+    // M684 — stand-alone only: the admin settings hub `go`es here when lone.
+    final String? fallback = widget.embedded ? null : RouteNames.salonHome;
+    return PopOrGoScope(
+      fallback: fallback,
+      child: ProfileScaffold(
+        title: l10n.adminOwnProfileTitle,
+        showBack: !widget.embedded,
+        backKey: const Key('admin-own-profile-back'),
+        onBack: fallback == null ? null : () => context.popOrGo(fallback),
+        // Phase 365 addendum — the global notification bell sits LEFT of the
+        // tune button, the same `bell · button` order and gap as the master
+        // «Мій профіль» header.
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            const ConnectedNotificationBell(
+              buttonKey: Key('admin-profile-bell'),
+            ),
+            const SizedBox(width: VelvetSpacing.sm + 4),
+            NeumorphicIconButton(
+              key: const Key('btn-admin-own-profile-settings'),
+              icon: Icons.tune_rounded,
+              semanticLabel: l10n.adminOwnProfileSettingsSemanticLabel,
+              // Opens the admin's own settings hub — see the file header's THE
+              // TRAILING TUNE note.
+              onTap: () => context.pushOnce(RouteNames.adminSettings),
+            ),
+          ],
+        ),
+        // Pull-to-refresh. `clientEditProfileProvider` is a keepAlive singleton,
+        // so it is the invalidation target itself; the salon card follows from
+        // its own `ref.watch` edge and is refreshed by whoever owns that family
+        // (the shell's slot 0), never from here — invalidating another surface's
+        // loader out from under it is not this tab's business.
+        //
+        // Riverpod 3.x: `invalidate` retains `.value`, so the previous profile
+        // stays on screen through the refetch — never gate this UI on
+        // `value == null`.
+        onRefresh: () async {
+          ref.invalidate(clientEditProfileProvider);
+          await ref.read(clientEditProfileProvider.future);
+        },
+        // mobile-perf LOW (2026-09-05) — [AdminOwnProfileScreen.visible] gated the
+        // ENTRANCE controller only, which this State owns and stops itself. It
+        // did NOT reach the LOADING state: [SkeletonShimmerScope] owns its own
+        // `..repeat(reverse: true)` controller, and a raw `IndexedStack` inserts
+        // neither `Offstage` nor `TickerMode`, so tapping «Профіль» and away
+        // again before `GET /users/me` returns left a shimmer scheduling a vsync
+        // frame every ~16 ms on a subtree the stack never paints. `TickerMode`
+        // mutes every ticker BELOW it — the skeleton's shimmer today, and any
+        // future implicit animation in the loaded body — without touching
+        // `_controller`, whose ticker is created by this State ABOVE this point
+        // and stays under [didUpdateWidget]'s explicit `stop()`/resume control.
+        child: TickerMode(
+          enabled: widget.visible,
+          child: async.when(
+            loading: () => const _AdminProfileSkeleton(),
+            error: (Object e, _) => ErrorState(
+              failure: e is Failure ? e : UnknownFailure(cause: e),
+              onRetry: () => ref.invalidate(clientEditProfileProvider),
+            ),
+            data: (User admin) {
+              _startReveal();
+              return _AdminProfileBody(
+                admin: admin,
+                hostSalonId: widget.hostSalonId,
+                onSalonTap: widget.onSalonTap,
+                anim0: _anim0,
+                anim1: _anim1,
+                anim2: _anim2,
+                slide0: _slide0,
+                slide1: _slide1,
+                slide2: _slide2,
+              );
+            },
           ),
-        ],
-      ),
-      // Pull-to-refresh. `clientEditProfileProvider` is a keepAlive singleton,
-      // so it is the invalidation target itself; the salon card follows from
-      // its own `ref.watch` edge and is refreshed by whoever owns that family
-      // (the shell's slot 0), never from here — invalidating another surface's
-      // loader out from under it is not this tab's business.
-      //
-      // Riverpod 3.x: `invalidate` retains `.value`, so the previous profile
-      // stays on screen through the refetch — never gate this UI on
-      // `value == null`.
-      onRefresh: () async {
-        ref.invalidate(clientEditProfileProvider);
-        await ref.read(clientEditProfileProvider.future);
-      },
-      // mobile-perf LOW (2026-09-05) — [AdminOwnProfileScreen.visible] gated the
-      // ENTRANCE controller only, which this State owns and stops itself. It
-      // did NOT reach the LOADING state: [SkeletonShimmerScope] owns its own
-      // `..repeat(reverse: true)` controller, and a raw `IndexedStack` inserts
-      // neither `Offstage` nor `TickerMode`, so tapping «Профіль» and away
-      // again before `GET /users/me` returns left a shimmer scheduling a vsync
-      // frame every ~16 ms on a subtree the stack never paints. `TickerMode`
-      // mutes every ticker BELOW it — the skeleton's shimmer today, and any
-      // future implicit animation in the loaded body — without touching
-      // `_controller`, whose ticker is created by this State ABOVE this point
-      // and stays under [didUpdateWidget]'s explicit `stop()`/resume control.
-      child: TickerMode(
-        enabled: widget.visible,
-        child: async.when(
-          loading: () => const _AdminProfileSkeleton(),
-          error: (Object e, _) => ErrorState(
-            failure: e is Failure ? e : UnknownFailure(cause: e),
-            onRetry: () => ref.invalidate(clientEditProfileProvider),
-          ),
-          data: (User admin) {
-            _startReveal();
-            return _AdminProfileBody(
-              admin: admin,
-              hostSalonId: widget.hostSalonId,
-              onSalonTap: widget.onSalonTap,
-              anim0: _anim0,
-              anim1: _anim1,
-              anim2: _anim2,
-              slide0: _slide0,
-              slide1: _slide1,
-              slide2: _slide2,
-            );
-          },
         ),
       ),
     );

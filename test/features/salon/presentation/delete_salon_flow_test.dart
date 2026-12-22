@@ -80,6 +80,7 @@ import 'package:go_router/go_router.dart';
 import '../../../helpers/fakes/fake_salon_repository.dart';
 import '../../../helpers/pump_app.dart';
 import '../../../helpers/velvet_snack_matchers.dart';
+import '../../../helpers/back_router.dart';
 
 const String _kSalonId = 'salon-285-1';
 const Key _kRunButtonKey = Key('btn-run-delete-salon-flow');
@@ -756,6 +757,101 @@ void main() {
 
       await tester.tap(find.byKey(const Key('btn-cancel-delete-salon')));
       await tester.pumpAndSettle();
+    });
+  });
+
+  // ── M684 (DC7) — the hub under a delete. Falsified: FC4 (condition back to
+  // `matchedLocation != target` only) turns D2 red.
+  group('runDeleteSalonFlow — the stack after a delete (M684)', () {
+    const String settings = '/salons/$_kSalonId/manage/settings';
+
+    Widget harness() =>
+        _HarnessScreen(salonId: _kSalonId, onLoadingChange: (_) {});
+
+    Future<(GoRouter, List<int>)> pumpStack(
+      WidgetTester tester, {
+      required String initial,
+      required bool harnessOnSettings,
+    }) async {
+      final List<int> redirects = <int>[0];
+      final GoRouter router = GoRouter(
+        initialLocation: initial,
+        redirect: (_, _) {
+          redirects[0]++;
+          return null;
+        },
+        routes: <RouteBase>[
+          GoRoute(
+            path: settings,
+            builder: (_, _) => harnessOnSettings ? harness() : const Scaffold(),
+          ),
+          GoRoute(path: RouteNames.mySalons, builder: (_, _) => harness()),
+        ],
+      );
+      addTearDown(router.dispose);
+      await tester.pumpRoutedApp(
+        router,
+        overrides: _overrides(
+          authNotifier: () => _AuthenticatedAs(_owner()),
+          repo: FakeSalonRepository(salon: _kStubSalon),
+        ),
+      );
+      await tester.pumpAndSettle();
+      return (router, redirects);
+    }
+
+    Future<void> delete(WidgetTester tester) async {
+      await tester.tap(find.byKey(_kRunButtonKey));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('btn-confirm-delete-salon')));
+      await tester.pumpAndSettle();
+      await pumpPastVelvetSnack(tester);
+    }
+
+    testWidgets('D1 lone hub: no navigation', (tester) async {
+      final (GoRouter router, List<int> redirects) = await pumpStack(
+        tester,
+        initial: RouteNames.mySalons,
+        harnessOnSettings: false,
+      );
+      final int before = redirects[0];
+      await delete(tester);
+      expect(redirects[0] - before, 0);
+      expect(locationOf(router), RouteNames.mySalons);
+    });
+
+    testWidgets('D2 hub pushed over settings: the stack is reset', (
+      tester,
+    ) async {
+      final (GoRouter router, _) = await pumpStack(
+        tester,
+        initial: settings,
+        harnessOnSettings: false,
+      );
+      router.push<void>(RouteNames.mySalons).ignore();
+      await tester.pumpAndSettle();
+      await delete(tester);
+      expect(locationOf(router), RouteNames.mySalons);
+      expect(router.canPop(), isFalse);
+      for (int i = 0; i < 3; i++) {
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(locationOf(router), isNot(startsWith('/salons/$_kSalonId/')));
+      }
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('D3 delete from the settings page lands on a lone hub', (
+      tester,
+    ) async {
+      final (GoRouter router, _) = await pumpStack(
+        tester,
+        initial: settings,
+        harnessOnSettings: true,
+      );
+      await delete(tester);
+      expect(locationOf(router), RouteNames.mySalons);
+      expect(router.canPop(), isFalse);
     });
   });
 }

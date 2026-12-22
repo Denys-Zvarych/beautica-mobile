@@ -16,6 +16,8 @@
 //   Item 3 (M4). Changing the service type in the picker and saving sends the
 //      NEW serviceTypeId in MasterServiceUpdate (no silent PATCH drop).
 
+import '../../../helpers/pump_app.dart';
+import '../../../helpers/back_router.dart';
 import 'dart:async';
 
 import 'package:beautica_mobile/core/errors/failures.dart';
@@ -37,6 +39,7 @@ import 'package:beautica_mobile/shared/feedback/velvet_snack.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:mocktail/mocktail.dart';
 
 import 'widgets/select_dropdown_test_helpers.dart';
@@ -54,9 +57,7 @@ class _FakeMasterServiceUpdate extends Fake implements MasterServiceUpdate {}
 class _MockServiceRepository extends Mock implements ServiceRepository {}
 
 /// Records every route pop so a test can assert that [ServiceEditScreen]
-/// popped itself. The screen's [_popServiceEditScreen] falls back to
-/// `Navigator.maybePop` when there is no GoRouter ancestor (the plain
-/// [MaterialApp] used here) — this observer captures that pop.
+/// popped itself (`_leaveServiceEdit` — a real GoRouter drives the pop).
 class _PopObserver extends NavigatorObserver {
   int popCount = 0;
 
@@ -288,9 +289,8 @@ Future<void> _pumpEditLoading(
   await tester.pump();
 }
 
-/// Pumps [ServiceEditScreen] as a SECOND route pushed onto a Navigator, so the
-/// screen's `Navigator.maybePop` fallback (used when there is no GoRouter
-/// ancestor) has a route beneath it to pop back to. The returned [_PopObserver]
+/// Pumps [ServiceEditScreen] as a SECOND GoRouter route, so there is a page
+/// beneath it to pop back to. The returned [_PopObserver]
 /// records every pop, letting a test assert that the edit screen popped itself
 /// on cancel / after a confirmed delete.
 ///
@@ -318,39 +318,43 @@ Future<_PopObserver> _pumpEditInNavigator(
 
   final observer = _PopObserver();
 
+  final GoRouter router = GoRouter(
+    observers: <NavigatorObserver>[observer],
+    routes: <RouteBase>[
+      GoRoute(
+        path: '/',
+        builder: (BuildContext context, _) => Scaffold(
+          body: Center(
+            child: ElevatedButton(
+              key: const Key('open-edit'),
+              onPressed: () => context.push('/edit'),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      ),
+      GoRoute(
+        path: '/edit',
+        builder: (_, _) {
+          final Widget screen = ServiceEditScreen(id: id);
+          return watcherStates == null
+              ? screen
+              : _ListWatcher(states: watcherStates, child: screen);
+        },
+      ),
+    ],
+  );
+  addTearDown(router.dispose);
+
   await tester.pumpWidget(
     ProviderScope(
       retry: beauticaProviderRetry,
       overrides: _overrides(repo).cast(),
-      child: MaterialApp(
+      child: MaterialApp.router(
+        routerConfig: router,
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
         locale: const Locale('uk'),
-        navigatorObservers: <NavigatorObserver>[observer],
-        home: Builder(
-          builder: (BuildContext context) => Scaffold(
-            body: Center(
-              child: ElevatedButton(
-                key: const Key('open-edit'),
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) {
-                      Widget screen = ServiceEditScreen(id: id);
-                      if (watcherStates != null) {
-                        screen = _ListWatcher(
-                          states: watcherStates,
-                          child: screen,
-                        );
-                      }
-                      return screen;
-                    },
-                  ),
-                ),
-                child: const Text('open'),
-              ),
-            ),
-          ),
-        ),
       ),
     ),
   );
@@ -1293,7 +1297,7 @@ void main() {
   // ── L2. Cancel-tap pops the screen without saving ────────────────────────
   //
   // Gap (mobile-qa): tapping the top-bar cancel icon must pop the route via
-  // the Navigator.maybePop fallback and must NOT call repository.update.
+  // the pop and must NOT call repository.update.
 
   testWidgets('L2. tapping cancel pops the screen without calling update', (
     tester,
@@ -2004,4 +2008,108 @@ void main() {
   );
 
   tearDownAll(() {});
+
+  // M684 (C25).
+  group('lone page back (M684)', () {
+    Future<GoRouter> pumpBack(
+      WidgetTester tester, {
+      required bool lone,
+      _MockServiceRepository? repository,
+    }) async {
+      tester.view.physicalSize = const Size(800, 1600);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      final GoRouter router = backRouter(
+        location: '/edit',
+        path: '/edit',
+        lone: lone,
+        fallbacks: const <String>['/fallback'],
+        builder: (_, _) => const ServiceEditScreen(
+          id: 'svc-edit-1',
+          backFallbackRoute: '/fallback',
+        ),
+      );
+      await tester.pumpRoutedApp(
+        router,
+        overrides: _overrides(repository ?? repo),
+      );
+      await tester.pump();
+      if (!lone) router.push<void>('/edit').ignore();
+      for (int i = 0; i < 6; i++) {
+        // fixed-wait-ok: bounded frames; the loading spinner never settles
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      return router;
+    }
+
+    Future<void> back(WidgetTester tester, {required bool system}) async {
+      if (system) {
+        await tester.binding.handlePopRoute();
+      } else {
+        await tester.tap(find.byKey(const Key('btn-cancel-service-edit')));
+      }
+      await tester.pumpAndSettle();
+    }
+
+    for (final bool system in <bool>[false, true]) {
+      final String how = system ? 'system' : 'tap';
+      for (final bool lone in <bool>[true, false]) {
+        testWidgets('${lone ? 'lone' : 'pushed'} clean: $how back', (
+          tester,
+        ) async {
+          final GoRouter router = await pumpBack(tester, lone: lone);
+          await tester.pumpAndSettle();
+          await back(tester, system: system);
+          expect(locationOf(router), lone ? '/fallback' : kBackStub);
+          expect(tester.takeException(), isNull);
+        });
+      }
+
+      testWidgets('lone dirty: $how back asks, discard → fallback', (
+        tester,
+      ) async {
+        final GoRouter router = await pumpBack(tester, lone: true);
+        await tester.pumpAndSettle();
+        await dirtyTheForm(tester);
+        await back(tester, system: system);
+        expect(locationOf(router), '/edit');
+        expect(find.byKey(const Key('unsaved-changes-dialog')), findsOneWidget);
+        await tester.tap(find.byKey(const Key('btn-discard-changes')));
+        await tester.pumpAndSettle();
+        expect(locationOf(router), '/fallback');
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    for (final String state in <String>['loading', 'error']) {
+      testWidgets('lone $state: system back → fallback', (tester) async {
+        final _MockServiceRepository broken = _MockServiceRepository();
+        when(broken.listMyServices).thenAnswer(
+          (_) => state == 'loading'
+              ? Completer<List<MasterService>>().future
+              : Future<List<MasterService>>.error(const NetworkFailure()),
+        );
+        when(() => broken.getMyService(any())).thenAnswer(
+          (_) => state == 'loading'
+              ? Completer<MasterService>().future
+              : Future<MasterService>.error(const NetworkFailure()),
+        );
+        final GoRouter router = await pumpBack(
+          tester,
+          lone: true,
+          repository: broken,
+        );
+        await tester.binding.handlePopRoute();
+        for (int i = 0; i < 6; i++) {
+          // fixed-wait-ok: bounded frames; the loading spinner never settles
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+        expect(locationOf(router), '/fallback');
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox());
+        // fixed-wait-ok: drains the provider retry/keepAlive timers after unmount
+        await tester.pump(const Duration(seconds: 30));
+      });
+    }
+  });
 }

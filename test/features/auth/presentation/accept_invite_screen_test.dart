@@ -64,6 +64,8 @@ import 'package:beautica_mobile/features/auth/state/login_notice_notifier.dart';
 import '../../../helpers/fakes/fake_auth_repository.dart';
 import '../../../helpers/fakes/fake_secure_storage.dart';
 import 'package:beautica_mobile/core/errors/failure_retry_policy.dart';
+import '../../../helpers/authed_router_harness.dart';
+import '../../../helpers/back_router.dart';
 
 const String _kToken = 'test-invite-token';
 
@@ -2099,6 +2101,146 @@ void main() {
       expect(find.text(l10n.socialErrUnavailableDevice), findsOneWidget);
       expect(repo.acceptInviteCalls, isEmpty);
       expect(repo.socialSignInCalls, isEmpty);
+    });
+  });
+
+  group('phase 684 — back on the invalid-invite state', () {
+    const String location = '${RouteNames.acceptInvite}?token=$_kToken';
+    final Finder back = find.byKey(
+      const ValueKey<String>('auth_scaffold_back'),
+    );
+
+    Future<GoRouter> pumpError(WidgetTester tester, {bool lone = true}) async {
+      final GoRouter router = backRouter(
+        location: location,
+        path: RouteNames.acceptInvite,
+        lone: lone,
+        fallbacks: const <String>[RouteNames.login],
+        builder: (context, state) =>
+            AcceptInviteScreen(token: state.uri.queryParameters['token'] ?? ''),
+      );
+      await tester.pumpWithRouter(
+        router,
+        push: lone ? null : location,
+        overrides: <Object>[
+          authRepositoryProvider.overrideWith((_) => FakeAuthRepository()),
+          secureStorageProvider.overrideWithValue(FakeSecureStorage()),
+          acceptInviteProvider(_kToken).overrideWith(
+            () => _StubAcceptInviteNotifier(
+              const AsyncError<InviteDetails>(
+                ValidationFailure(fieldErrors: <String, String>{}),
+                StackTrace.empty,
+              ),
+            ),
+          ),
+        ],
+      );
+      return router;
+    }
+
+    void expectInviteGone(GoRouter router) {
+      expect(router.canPop(), isFalse);
+      for (final match in router.routerDelegate.currentConfiguration.matches) {
+        expect(match.matchedLocation, isNot(contains('/invite/accept')));
+      }
+      expect(locationOf(router), isNot(contains('token=')));
+    }
+
+    testWidgets('I1 lone: tap back opens sign-in', (tester) async {
+      final GoRouter router = await pumpError(tester);
+      await tester.tap(back);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(locationOf(router), RouteNames.login);
+      expectInviteGone(router);
+    });
+
+    testWidgets('I2 lone: system back opens sign-in', (tester) async {
+      final GoRouter router = await pumpError(tester);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(locationOf(router), RouteNames.login);
+      expectInviteGone(router);
+    });
+
+    testWidgets('I3 pushed: tap back pops', (tester) async {
+      final GoRouter router = await pumpError(tester, lone: false);
+      await tester.tap(back);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(locationOf(router), kBackStub);
+    });
+
+    // I5 — a signed-in user, on the REAL router and redirect.
+    Future<GoRouter> pumpReal(WidgetTester tester, SettableAuthNotifier auth) =>
+        pumpAuthedRouter(
+          tester,
+          auth,
+          overrides: <Object>[
+            acceptInviteProvider(_kToken).overrideWith(
+              () => _StubAcceptInviteNotifier(
+                const AsyncError<InviteDetails>(
+                  ValidationFailure(fieldErrors: <String, String>{}),
+                  StackTrace.empty,
+                ),
+              ),
+            ),
+          ],
+        );
+
+    Future<void> drain(WidgetTester tester) async {
+      await tester.pumpWidget(const SizedBox());
+      // fixed-wait-ok: fires the providers' keepAlive window, nothing to await.
+      await tester.pump(const Duration(minutes: 40));
+    }
+
+    testWidgets('I5 signed in: a lone invalid invite never strands, the user '
+        'is on role home', (tester) async {
+      final SettableAuthNotifier auth = SettableAuthNotifier(harnessUser());
+      final GoRouter router = await pumpReal(tester, auth);
+
+      router.go(location);
+      await settleRouter(tester);
+
+      expect(router.state.uri.toString(), RouteNames.clientHome);
+      expect(router.canPop(), isFalse);
+      expect(tester.takeException(), isNull);
+      await drain(tester);
+    });
+
+    testWidgets('I5 signed in while on the lone error page: back → /login → '
+        'role home', (tester) async {
+      final SettableAuthNotifier auth = SettableAuthNotifier(harnessUser());
+      final GoRouter router = await pumpReal(tester, auth);
+      auth.signOut();
+      await settleRouter(tester);
+      router.go(location);
+      await settleRouter(tester);
+      expect(back, findsOneWidget);
+      expect(router.canPop(), isFalse);
+
+      // No pump between sign-in and tap: the error page is still mounted.
+      auth.emit(harnessUser());
+      await tester.tap(back);
+      await settleRouter(tester);
+
+      expect(router.state.uri.toString(), RouteNames.clientHome);
+      expect(tester.takeException(), isNull);
+      await drain(tester);
+    });
+
+    testWidgets('I4 data state: system back on the code step still returns to '
+        'the phone step', (tester) async {
+      await _pumpValid(tester, advanceToDetails: false);
+      await _sendCode(tester);
+      await tester.pumpAndSettle();
+      expect(_codeField, findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(_codeField, findsNothing);
+      expect(_phoneField, findsOneWidget);
     });
   });
 }

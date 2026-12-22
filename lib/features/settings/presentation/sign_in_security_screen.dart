@@ -12,7 +12,6 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import '../../../core/security/screen_protection.dart';
 import '../../../core/theme/velvet_geometry.dart';
@@ -28,6 +27,7 @@ import '../../auth/presentation/widgets/email_prompts.dart';
 import '../../master/presentation/widgets/section_scaffold.dart';
 import 'sign_in_methods_section.dart';
 import 'widgets/contact_phone_row.dart';
+import 'package:beautica_mobile/core/navigation/back_navigation.dart';
 
 class SignInSecurityScreen extends ConsumerStatefulWidget {
   const SignInSecurityScreen({super.key, this.unlinkProvider});
@@ -73,12 +73,8 @@ class _SignInSecurityScreenState extends ConsumerState<SignInSecurityScreen> {
       backKey: const Key('btn-back-sign-in-security'),
       backSemanticLabel: l10n.masterCancelButton,
       onBack: () {
-        if (context.canPop()) {
-          context.pop();
-          return;
-        }
         final AuthSession? s = ref.read(authProvider).value;
-        context.go(
+        context.popOrGo(
           s is Authenticated ? roleHomePath(s.user.role) : RouteNames.login,
         );
       },

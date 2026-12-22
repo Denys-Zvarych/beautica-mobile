@@ -65,6 +65,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../helpers/pump_app.dart';
+import '../../../helpers/back_router.dart';
+import 'package:beautica_mobile/routing/route_names.dart';
 
 AppLocalizations _l10n(WidgetTester tester) =>
     AppLocalizations.of(tester.element(find.byType(MyRatingScreen)));
@@ -857,6 +859,31 @@ void main() {
       expect(find.textContaining(comment), findsNothing);
       expect(find.byType(ReviewCard), findsNothing);
     });
+  });
+
+  // M684 (C4).
+  group('lone page back (M684)', () {
+    lonePageBackCases(
+      backKey: const Key('my_rating_back_button'),
+      fallback: RouteNames.clientHome,
+      pump: (tester, lone) async {
+        final GoRouter router = backRouter(
+          location: RouteNames.myRating,
+          path: RouteNames.myRating,
+          lone: lone,
+          fallbacks: <String>[RouteNames.clientHome],
+          builder: (_, _) => const MyRatingScreen(),
+        );
+        await tester.pumpWithRouter(
+          router,
+          push: lone ? null : RouteNames.myRating,
+          overrides: <Object>[
+            myRatingProvider.overrideWith((ref) async => const ClientRating()),
+          ],
+        );
+        return router;
+      },
+    );
   });
 }
 

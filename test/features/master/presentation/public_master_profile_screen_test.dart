@@ -70,6 +70,7 @@ import '../../../helpers/fakes/fake_media_upload_repository.dart';
 import '../../../helpers/fake_media_cache.dart';
 import '../../../helpers/pump_app.dart';
 import '../../../helpers/rendered_image_url.dart';
+import '../../../helpers/back_router.dart';
 
 /// UA copy resolved from the ARB (no Cyrillic literals in finders).
 final AppLocalizations _l10n = lookupAppLocalizations(const Locale('uk'));
@@ -2879,6 +2880,30 @@ void main() {
         matching: find.byIcon(Icons.favorite_border_rounded),
       ),
       findsOneWidget,
+    );
+  });
+
+  // M684 (C5).
+  group('lone page back (M684)', () {
+    lonePageBackCases(
+      backKey: const Key('public-master-back'),
+      fallback: RouteNames.clientHome,
+      pump: (tester, lone) async {
+        final GoRouter router = backRouter(
+          location: '/masters/$_kMasterId',
+          path: '/masters/:masterId',
+          lone: lone,
+          fallbacks: <String>[RouteNames.clientHome],
+          builder: (_, _) =>
+              const PublicMasterProfileScreen(masterId: _kMasterId),
+        );
+        await tester.pumpWithRouter(
+          router,
+          push: lone ? null : '/masters/$_kMasterId',
+          overrides: _overrides((ref) => _stubData),
+        );
+        return router;
+      },
     );
   });
 }

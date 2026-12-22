@@ -46,9 +46,9 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import 'package:beautica_mobile/core/errors/failures.dart';
+import 'package:beautica_mobile/core/navigation/back_navigation.dart';
 import 'package:beautica_mobile/core/navigation/single_flight.dart';
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
@@ -401,83 +401,86 @@ class _ServiceSelectorSheetState extends ConsumerState<ServiceSelectorSheet> {
     final l10n = AppLocalizations.of(context);
     final asyncData = ref.watch(publicMasterProfileProvider(widget.masterId));
 
-    return Scaffold(
-      backgroundColor: BrandColors.base,
-      // Narrow ValueListenable watch (mobile-perf finding #2): only this
-      // small bottom shelf rebuilds on a checkbox toggle, not the Scaffold
-      // or the catalogue above it.
-      bottomNavigationBar: asyncData.maybeWhen(
-        data: (PublicMasterProfileData data) {
-          final (Master master, List<MasterService> services) = data;
-          return ValueListenableBuilder<Set<String>>(
-            valueListenable: _selectionController,
-            builder: (BuildContext context, Set<String> selectedIds, _) {
-              final List<MasterService> selected = services
-                  .where((MasterService s) => selectedIds.contains(s.id))
-                  .toList(growable: false);
-              return BookingSummaryBar(
-                services: selected,
-                ctaLabel: l10n.bookingNextCta,
-                ctaIcon: Icons.arrow_forward_rounded,
-                enabled: selected.isNotEmpty,
-                onAction: () => _goNext(master, selected),
-                // Same toggle the catalogue checkbox uses, so both removal
-                // paths converge on identical end-state. (Removal is never
-                // cap-blocked.)
-                onRemove: (MasterService s) => _onToggleService(s.id),
-              );
-            },
-          );
-        },
-        orElse: () => null,
-      ),
-      body: SafeArea(
-        bottom: false,
-        child: Column(
-          children: <Widget>[
-            _TopBar(
-              title: l10n.bookingServiceSelectTitle,
-              onBack: () => context.pop(),
-            ),
-            Expanded(
-              child: asyncData.when(
-                loading: () => const _LoadingBody(),
-                error: (Object e, StackTrace _) {
-                  final Failure failure = e is Failure
-                      ? e
-                      : UnknownFailure(cause: e);
-                  return _errorScrollable(
-                    ErrorState(
-                      key: const Key('service-selector-error-state'),
-                      failure: failure,
-                      onRetry: () => ref.invalidate(
-                        publicMasterProfileProvider(widget.masterId),
-                      ),
-                    ),
-                  );
-                },
-                data: (PublicMasterProfileData data) {
-                  final (Master master, List<MasterService> services) = data;
-                  _seedOnce(services);
-                  _maybeAutoAdvance(master);
-                  _maybeWarnUnmatchedInitialService();
-                  if (services.isEmpty) {
-                    return _EmptyCatalogue(masterName: master.firstName);
-                  }
-                  return _CatalogueBody(
-                    master: master,
-                    services: services,
-                    hoistedKeys: _hoistedKeys,
-                    selectedIdsListenable: _selectionController,
-                    expandedKeys: _expandedKeys,
-                    onToggleService: _onToggleService,
-                    onToggleExpand: _toggleExpand,
-                    onFavoriteError: _showFavoriteError,
-                  );
-                },
+    return PopOrGoScope(
+      fallback: RouteNames.clientHome,
+      child: Scaffold(
+        backgroundColor: BrandColors.base,
+        // Narrow ValueListenable watch (mobile-perf finding #2): only this
+        // small bottom shelf rebuilds on a checkbox toggle, not the Scaffold
+        // or the catalogue above it.
+        bottomNavigationBar: asyncData.maybeWhen(
+          data: (PublicMasterProfileData data) {
+            final (Master master, List<MasterService> services) = data;
+            return ValueListenableBuilder<Set<String>>(
+              valueListenable: _selectionController,
+              builder: (BuildContext context, Set<String> selectedIds, _) {
+                final List<MasterService> selected = services
+                    .where((MasterService s) => selectedIds.contains(s.id))
+                    .toList(growable: false);
+                return BookingSummaryBar(
+                  services: selected,
+                  ctaLabel: l10n.bookingNextCta,
+                  ctaIcon: Icons.arrow_forward_rounded,
+                  enabled: selected.isNotEmpty,
+                  onAction: () => _goNext(master, selected),
+                  // Same toggle the catalogue checkbox uses, so both removal
+                  // paths converge on identical end-state. (Removal is never
+                  // cap-blocked.)
+                  onRemove: (MasterService s) => _onToggleService(s.id),
+                );
+              },
+            );
+          },
+          orElse: () => null,
+        ),
+        body: SafeArea(
+          bottom: false,
+          child: Column(
+            children: <Widget>[
+              _TopBar(
+                title: l10n.bookingServiceSelectTitle,
+                onBack: () => context.popOrGo(RouteNames.clientHome),
               ),
-            ),
-          ],
+              Expanded(
+                child: asyncData.when(
+                  loading: () => const _LoadingBody(),
+                  error: (Object e, StackTrace _) {
+                    final Failure failure = e is Failure
+                        ? e
+                        : UnknownFailure(cause: e);
+                    return _errorScrollable(
+                      ErrorState(
+                        key: const Key('service-selector-error-state'),
+                        failure: failure,
+                        onRetry: () => ref.invalidate(
+                          publicMasterProfileProvider(widget.masterId),
+                        ),
+                      ),
+                    );
+                  },
+                  data: (PublicMasterProfileData data) {
+                    final (Master master, List<MasterService> services) = data;
+                    _seedOnce(services);
+                    _maybeAutoAdvance(master);
+                    _maybeWarnUnmatchedInitialService();
+                    if (services.isEmpty) {
+                      return _EmptyCatalogue(masterName: master.firstName);
+                    }
+                    return _CatalogueBody(
+                      master: master,
+                      services: services,
+                      hoistedKeys: _hoistedKeys,
+                      selectedIdsListenable: _selectionController,
+                      expandedKeys: _expandedKeys,
+                      onToggleService: _onToggleService,
+                      onToggleExpand: _toggleExpand,
+                      onFavoriteError: _showFavoriteError,
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

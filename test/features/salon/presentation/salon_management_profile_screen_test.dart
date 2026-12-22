@@ -83,6 +83,8 @@ import '../../../helpers/fake_media_cache.dart';
 import '../../../helpers/pump_app.dart';
 import '../../../helpers/rendered_image_url.dart';
 import '../../../helpers/asset_star_finder.dart';
+import 'package:beautica_mobile/core/navigation/back_navigation.dart';
+import '../../../helpers/back_router.dart';
 
 const String _kSalonId = 'salon-1';
 
@@ -2876,6 +2878,67 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(links.getMineCalls, 0);
+    });
+  });
+
+  group('phase 684 — back on salon management', () {
+    const Key backKey = Key('salon-manage-back');
+    final String location = RouteNames.salonManage(_kSalonId);
+    final String shell = RouteNames.salonShell(_kSalonId);
+
+    Future<GoRouter> pumpPage(
+      WidgetTester tester, {
+      bool lone = true,
+      bool embedded = false,
+    }) async {
+      final repo = FakeSalonRepository(salon: _stubSalon);
+      final GoRouter router = backRouter(
+        location: location,
+        path: '/salons/:salonId/manage',
+        lone: lone,
+        fallbacks: const <String>['/salons/:salonId/shell'],
+        builder: (context, state) => SalonManagementProfileScreen(
+          salonId: state.pathParameters['salonId']!,
+          embedded: embedded,
+        ),
+      );
+      await tester.pumpWithRouter(
+        router,
+        push: lone ? null : location,
+        overrides: _overrides(repo),
+      );
+      return router;
+    }
+
+    testWidgets('M1 lone: tap opens the salon', (tester) async {
+      final GoRouter router = await pumpPage(tester);
+      await tester.tap(find.byKey(backKey));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(locationOf(router), shell);
+    });
+
+    testWidgets('M2 lone: system back opens the salon', (tester) async {
+      final GoRouter router = await pumpPage(tester);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(locationOf(router), shell);
+    });
+
+    testWidgets('M3 pushed: tap pops', (tester) async {
+      final GoRouter router = await pumpPage(tester, lone: false);
+      await tester.tap(find.byKey(backKey));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(locationOf(router), kBackStub);
+    });
+
+    testWidgets('M4 embedded: no back and no PopOrGoScope', (tester) async {
+      await pumpPage(tester, embedded: true);
+      expect(find.byKey(backKey), findsNothing);
+      expect(find.byType(PopOrGoScope), findsNothing);
+      expect(tester.takeException(), isNull);
     });
   });
 }

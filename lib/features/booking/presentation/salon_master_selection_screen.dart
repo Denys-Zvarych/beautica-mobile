@@ -46,9 +46,9 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import 'package:beautica_mobile/core/errors/failures.dart';
+import 'package:beautica_mobile/core/navigation/back_navigation.dart';
 import 'package:beautica_mobile/core/navigation/single_flight.dart';
 import 'package:beautica_mobile/core/security/screen_protection.dart';
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
@@ -427,19 +427,22 @@ class _SalonMasterSelectionScreenState
       );
     }
 
-    return Scaffold(
-      backgroundColor: BrandColors.base,
-      bottomNavigationBar: bottomBar,
-      body: SafeArea(
-        bottom: false,
-        child: Column(
-          children: <Widget>[
-            _TopBar(
-              title: l10n.salonBookingMastersTitle,
-              onBack: () => context.pop(),
-            ),
-            Expanded(child: body),
-          ],
+    return PopOrGoScope(
+      fallback: RouteNames.clientHome,
+      child: Scaffold(
+        backgroundColor: BrandColors.base,
+        bottomNavigationBar: bottomBar,
+        body: SafeArea(
+          bottom: false,
+          child: Column(
+            children: <Widget>[
+              _TopBar(
+                title: l10n.salonBookingMastersTitle,
+                onBack: () => context.popOrGo(RouteNames.clientHome),
+              ),
+              Expanded(child: body),
+            ],
+          ),
         ),
       ),
     );

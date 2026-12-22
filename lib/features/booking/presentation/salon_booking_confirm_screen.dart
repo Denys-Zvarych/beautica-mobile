@@ -91,6 +91,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:beautica_mobile/core/errors/failures.dart';
+import 'package:beautica_mobile/core/navigation/back_navigation.dart';
 import 'package:beautica_mobile/core/security/screen_protection.dart';
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
@@ -359,113 +360,116 @@ class _SalonBookingConfirmScreenState
         ? l10n.bookingSubmitCtaLoading
         : l10n.bookingSubmitCta;
 
-    return Scaffold(
-      backgroundColor: BrandColors.base,
-      bottomNavigationBar: BookingCtaFooter(
-        key: const Key('salon-confirm-cta-footer'),
-        buttonKey: const Key('salon-confirm-submit-cta'),
-        label: ctaLabel,
-        enabled: true,
-        loading: inFlight,
-        onPressed: _submit,
-      ),
-      body: SafeArea(
-        bottom: false,
-        child: Column(
-          children: <Widget>[
-            BookingTopBar(
-              title: l10n.salonBookingConfirmTitle,
-              backSemantics: l10n.bookingConfirmBackSemantics,
-              onBack: () => context.pop(),
-              backKey: const Key('salon-confirm-back'),
-            ),
-            // The salon identity + address card, shared by every master —
-            // stays OUTSIDE the pager (it applies to the whole visit, not to
-            // whichever page is on screen).
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                VelvetSpacing.lg,
-                VelvetSpacing.md,
-                VelvetSpacing.lg,
-                0,
+    return PopOrGoScope(
+      fallback: RouteNames.clientHome,
+      child: Scaffold(
+        backgroundColor: BrandColors.base,
+        bottomNavigationBar: BookingCtaFooter(
+          key: const Key('salon-confirm-cta-footer'),
+          buttonKey: const Key('salon-confirm-submit-cta'),
+          label: ctaLabel,
+          enabled: true,
+          loading: inFlight,
+          onPressed: _submit,
+        ),
+        body: SafeArea(
+          bottom: false,
+          child: Column(
+            children: <Widget>[
+              BookingTopBar(
+                title: l10n.salonBookingConfirmTitle,
+                backSemantics: l10n.bookingConfirmBackSemantics,
+                onBack: () => context.popOrGo(RouteNames.clientHome),
+                backKey: const Key('salon-confirm-back'),
               ),
-              child: NeumorphicCard(
-                key: const Key('salon-confirm-address-card'),
-                padding: const EdgeInsets.all(VelvetSpacing.sm + 4),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: <Widget>[
-                    if (salonName != null) ...<Widget>[
-                      LabelledRow(
-                        key: const Key('salon-confirm-salon-name'),
-                        label: l10n.bookingSalonLabel,
-                        value: salonName,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      const SectionRule(),
-                    ],
-                    LabelledRow(
-                      label: l10n.bookingAddressLabel,
-                      value: addressLine ?? l10n.bookingAddressUnknown,
-                      detail: addressDetail,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            // Each master's OWN Дата/Час + ordered services + subtotal +
-            // comment field — a dedicated [SalonAppointmentCard] per assigned
-            // master, PAGED one at a time (owner decision, 2026-08-23 — see
-            // the file header). No visit-wide total: each card's own
-            // «Разом» (inside [BookingRecap]) is the only total shown.
-            Expanded(
-              child: AppointmentPager(
-                // Test-support key — lets an integration test drive a real
-                // hand-driven swipe via `pager_drag.dart`'s
-                // `dragPagerByOnePage` in addition to the arrow controls.
-                key: const Key('appointment-pager'),
-                count: appointments.length,
-                pageBuilder: (BuildContext context, int i) =>
-                    SalonAppointmentCard(
-                      key: ValueKey<String>(
-                        'salon-confirm-appt-${appointments[i].schedule.masterId}',
-                      ),
-                      appointment: appointments[i],
-                      selections: appointments[i].schedule.services
-                          .map(BookingSelection.fromSalonCatalogService)
-                          .toList(),
-                      avatarGradient: salonAvatarGradient(i),
-                      // MAS-39 — master card → profile (no book CTA);
-                      // `push` keeps the typed comments.
-                      onMasterTap: clientViewer
-                          ? masterProfileTap(
-                              context,
-                              appointments[i].schedule.masterId,
-                            )
-                          : null,
-                      commentController: _commentFor(
-                        appointments[i].schedule.masterId,
-                      ),
-                      commentFieldKey: Key(
-                        'salon-confirm-comment-field-'
-                        '${appointments[i].schedule.masterId}',
-                      ),
-                      maxComment: _maxComment,
-                    ),
-              ),
-            ),
-            if (_failure != null)
+              // The salon identity + address card, shared by every master —
+              // stays OUTSIDE the pager (it applies to the whole visit, not to
+              // whichever page is on screen).
               Padding(
                 padding: const EdgeInsets.fromLTRB(
                   VelvetSpacing.lg,
-                  0,
-                  VelvetSpacing.lg,
                   VelvetSpacing.md,
+                  VelvetSpacing.lg,
+                  0,
                 ),
-                child: _SubmitErrorBanner(failure: _failure!),
+                child: NeumorphicCard(
+                  key: const Key('salon-confirm-address-card'),
+                  padding: const EdgeInsets.all(VelvetSpacing.sm + 4),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: <Widget>[
+                      if (salonName != null) ...<Widget>[
+                        LabelledRow(
+                          key: const Key('salon-confirm-salon-name'),
+                          label: l10n.bookingSalonLabel,
+                          value: salonName,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        const SectionRule(),
+                      ],
+                      LabelledRow(
+                        label: l10n.bookingAddressLabel,
+                        value: addressLine ?? l10n.bookingAddressUnknown,
+                        detail: addressDetail,
+                      ),
+                    ],
+                  ),
+                ),
               ),
-          ],
+              // Each master's OWN Дата/Час + ordered services + subtotal +
+              // comment field — a dedicated [SalonAppointmentCard] per assigned
+              // master, PAGED one at a time (owner decision, 2026-08-23 — see
+              // the file header). No visit-wide total: each card's own
+              // «Разом» (inside [BookingRecap]) is the only total shown.
+              Expanded(
+                child: AppointmentPager(
+                  // Test-support key — lets an integration test drive a real
+                  // hand-driven swipe via `pager_drag.dart`'s
+                  // `dragPagerByOnePage` in addition to the arrow controls.
+                  key: const Key('appointment-pager'),
+                  count: appointments.length,
+                  pageBuilder: (BuildContext context, int i) =>
+                      SalonAppointmentCard(
+                        key: ValueKey<String>(
+                          'salon-confirm-appt-${appointments[i].schedule.masterId}',
+                        ),
+                        appointment: appointments[i],
+                        selections: appointments[i].schedule.services
+                            .map(BookingSelection.fromSalonCatalogService)
+                            .toList(),
+                        avatarGradient: salonAvatarGradient(i),
+                        // MAS-39 — master card → profile (no book CTA);
+                        // `push` keeps the typed comments.
+                        onMasterTap: clientViewer
+                            ? masterProfileTap(
+                                context,
+                                appointments[i].schedule.masterId,
+                              )
+                            : null,
+                        commentController: _commentFor(
+                          appointments[i].schedule.masterId,
+                        ),
+                        commentFieldKey: Key(
+                          'salon-confirm-comment-field-'
+                          '${appointments[i].schedule.masterId}',
+                        ),
+                        maxComment: _maxComment,
+                      ),
+                ),
+              ),
+              if (_failure != null)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    VelvetSpacing.lg,
+                    0,
+                    VelvetSpacing.lg,
+                    VelvetSpacing.md,
+                  ),
+                  child: _SubmitErrorBanner(failure: _failure!),
+                ),
+            ],
+          ),
         ),
       ),
     );

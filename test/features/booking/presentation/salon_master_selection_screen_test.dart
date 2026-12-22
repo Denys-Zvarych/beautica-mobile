@@ -37,6 +37,7 @@ import 'package:mocktail/mocktail.dart';
 
 import '../../../helpers/fake_salon_master_coverage.dart';
 import '../../../helpers/pump_app.dart';
+import '../../../helpers/back_router.dart';
 
 /// Tall test surface so every row (including the contested-service candidate
 /// chips inside the per-master grouped preview, which only appear once ≥2
@@ -1622,5 +1623,29 @@ void main() {
       // cancel it on dispose, `flutter_test` would fail this test right
       // here at teardown instead of letting it reach this point clean.
     });
+  });
+
+  // M684 (C16).
+  group('lone page back (M684)', () {
+    lonePageBackCases(
+      backKey: const Key('salon-master-selection-back'),
+      fallback: RouteNames.clientHome,
+      pump: (tester, lone) async {
+        await _pumpTall(tester);
+        final GoRouter router = backRouter(
+          location: RouteNames.salonBookingMasters,
+          path: RouteNames.salonBookingMasters,
+          lone: lone,
+          fallbacks: <String>[RouteNames.clientHome],
+          builder: (_, _) => SalonMasterSelectionScreen(args: _args()),
+        );
+        await tester.pumpWithRouter(
+          router,
+          push: lone ? null : RouteNames.salonBookingMasters,
+          overrides: _overrides(),
+        );
+        return router;
+      },
+    );
   });
 }

@@ -46,9 +46,9 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import 'package:beautica_mobile/core/errors/failures.dart';
+import 'package:beautica_mobile/core/navigation/back_navigation.dart';
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/core/theme/velvet_text.dart';
@@ -59,6 +59,7 @@ import 'package:beautica_mobile/features/location/presentation/saved_settlement_
 import 'package:beautica_mobile/features/location/presentation/widgets/settlement_locality_field.dart';
 import 'package:beautica_mobile/features/location/state/location_providers.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
+import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/feedback/show_velvet_snack.dart';
 import 'package:beautica_mobile/shared/validators/building_validator.dart';
 import 'package:beautica_mobile/shared/validators/street_validator.dart';
@@ -282,17 +283,19 @@ class _SalonAddressEditScreenState
       return;
     }
     showSuccessSnack(context, l10n.savedSnackbar);
-    context.pop();
+    context.popOrGo(_backFallback);
   }
 
-  void _onBack() {
-    if (context.canPop()) {
-      context.pop();
-    }
-  }
+  /// M684 — the lone-page back target (button, system back and save).
+  String get _backFallback => RouteNames.salonManageSettings(widget.salonId);
+
+  void _onBack() => context.popOrGo(_backFallback);
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      PopOrGoScope(fallback: _backFallback, child: _page(context));
+
+  Widget _page(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final AsyncValue<SalonManagementProfileData> async = ref.watch(
       salonManagementProfileProvider(widget.salonId),

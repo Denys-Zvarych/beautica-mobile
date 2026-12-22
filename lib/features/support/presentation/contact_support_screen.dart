@@ -26,6 +26,7 @@
 
 import 'dart:developer';
 
+import 'package:beautica_mobile/core/navigation/back_navigation.dart';
 import 'package:beautica_mobile/core/security/screen_protection.dart';
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
@@ -46,7 +47,6 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 /// The support-contact screen.
 class ContactSupportScreen extends ConsumerStatefulWidget {
@@ -241,11 +241,7 @@ class _ContactSupportScreenState extends ConsumerState<ContactSupportScreen> {
   }
 
   void _onBack() {
-    if (context.canPop()) {
-      context.pop();
-    } else {
-      context.go(RouteNames.masterMenu);
-    }
+    context.popOrGo(RouteNames.masterMenu);
   }
 
   @override

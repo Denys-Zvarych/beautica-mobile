@@ -59,6 +59,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:beautica_mobile/core/errors/failures.dart';
+import 'package:beautica_mobile/core/navigation/back_navigation.dart';
 import 'package:beautica_mobile/core/security/screen_protection.dart';
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
@@ -66,6 +67,7 @@ import 'package:beautica_mobile/core/theme/velvet_text.dart';
 import 'package:beautica_mobile/core/widgets/neumorphic.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
+import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/feedback/show_velvet_snack.dart';
 import 'package:beautica_mobile/shared/formatters/ua_phone_input_formatter.dart';
 import 'package:beautica_mobile/shared/validators/identifier_classifier.dart';
@@ -214,8 +216,11 @@ class _InviteStaffScreenState extends ConsumerState<InviteStaffScreen> {
     // so the refetch covers both surfaces. Invalidated BEFORE the pop, while
     // this element is still mounted and `ref` is guaranteed usable.
     ref.invalidate(salonInvitesProvider(widget.salonId));
-    context.pop();
+    context.popOrGo(_backFallback);
   }
+
+  /// M684 — the lone-page back target (button, system back and submit).
+  String get _backFallback => RouteNames.salonManage(widget.salonId);
 
   /// Guards the top-bar back icon against the same reachable defect the
   /// enclosing `PopScope` guards for the system back gesture/hardware
@@ -229,9 +234,7 @@ class _InviteStaffScreenState extends ConsumerState<InviteStaffScreen> {
       );
       return;
     }
-    if (context.canPop()) {
-      context.pop();
-    }
+    context.popOrGo(_backFallback);
   }
 
   @override
@@ -288,11 +291,11 @@ class _InviteStaffScreenState extends ConsumerState<InviteStaffScreen> {
     // own guard too (see [_onBack]) because `PopScope.canPop` does not cover
     // an explicit imperative `context.pop()` call.
     return PopScope(
-      canPop: !_submitting,
+      canPop: !_submitting && (GoRouter.maybeOf(context)?.canPop() ?? true),
       onPopInvokedWithResult: (bool didPop, Object? result) {
-        if (!didPop) {
-          showInfoSnack(context, l10n.inviteStaffSubmitInProgressHint);
-        }
+        // M684 — the same handler as the arrow: the in-flight snack while
+        // submitting, else the lone-page fallback.
+        if (!didPop) _onBack();
       },
       child: SectionScaffold(
         title: l10n.inviteStaffTitle,

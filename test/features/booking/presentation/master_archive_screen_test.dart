@@ -29,6 +29,7 @@
 // — the PER-SERVICE endpoint) mirrors `booking_detail_screen.dart`'s own identical
 // branch verbatim and is not re-proven here.
 
+import '../../../helpers/back_router.dart';
 import 'dart:async';
 
 import 'package:beautica_mobile/core/errors/failures.dart';
@@ -4407,5 +4408,65 @@ void main() {
         );
       },
     );
+  });
+
+  // M684 (C3).
+  group('lone page back (M684)', () {
+    Future<GoRouter> pumpBack(
+      WidgetTester tester, {
+      required bool lone,
+      String? fallback = '/fallback',
+    }) async {
+      final GoRouter router = backRouter(
+        location: '/archive',
+        path: '/archive',
+        lone: lone,
+        fallbacks: const <String>['/fallback'],
+        builder: (_, _) => MasterArchiveScreen(backFallbackRoute: fallback),
+      );
+      await tester.pumpWithRouter(
+        router,
+        push: lone ? null : '/archive',
+        overrides: <Object>[
+          authProvider.overrideWith(_IndependentMasterAuthNotifier.new),
+          bookingRepositoryProvider.overrideWithValue(repo),
+          masterServiceCatalogProvider.overrideWith(
+            (ref) async => const <MasterService>[],
+          ),
+        ],
+      );
+      return router;
+    }
+
+    for (final bool system in <bool>[false, true]) {
+      for (final bool lone in <bool>[true, false]) {
+        testWidgets(
+          '${lone ? 'lone' : 'pushed'} ${system ? 'system' : 'tap'} back',
+          (tester) async {
+            final GoRouter router = await pumpBack(tester, lone: lone);
+            if (system) {
+              await tester.binding.handlePopRoute();
+            } else {
+              await tester.tap(find.byKey(const Key('master-archive-back')));
+            }
+            await tester.pumpAndSettle();
+            expect(locationOf(router), lone ? '/fallback' : kBackStub);
+            expect(tester.takeException(), isNull);
+          },
+        );
+      }
+    }
+
+    testWidgets('no fallback + lone: system back is left to the OS', (
+      tester,
+    ) async {
+      final GoRouter router = await pumpBack(
+        tester,
+        lone: true,
+        fallback: null,
+      );
+      expect(await tester.binding.handlePopRoute(), isFalse);
+      expect(locationOf(router), '/archive');
+    });
   });
 }

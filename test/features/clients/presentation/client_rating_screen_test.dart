@@ -41,6 +41,7 @@ import '../../../helpers/fakes/fake_notification_repository.dart';
 import '../../moderation/support/fake_content_report_repository.dart';
 import '../../../helpers/pump_app.dart';
 import '../../../helpers/route_pump.dart';
+import '../../../helpers/back_router.dart';
 
 const ClientListScope _scope = ClientListScope.me();
 const ClientRef _client = ClientRef.registered('u-1');
@@ -968,5 +969,41 @@ void main() {
       expect(comments.pages, <int>[0, 1, 1]);
       expect(row(25), findsOneWidget);
     });
+  });
+
+  // M684 (C8).
+  group('lone page back (M684)', () {
+    lonePageBackCases(
+      backKey: ClientRatingScreen.backKey,
+      fallback: '/card',
+      pump: (tester, lone) async {
+        final GoRouter router = backRouter(
+          location: '/rating',
+          path: '/rating',
+          lone: lone,
+          fallbacks: <String>['/card'],
+          builder: (_, _) => const ClientRatingScreen(
+            scope: _scope,
+            client: _client,
+            backFallbackRoute: '/card',
+          ),
+        );
+        await tester.pumpWithRouter(
+          router,
+          push: lone ? null : '/rating',
+          overrides: <Object>[
+            clientRepositoryProvider.overrideWithValue(_Repo(card: _rated)),
+            clientCommentsRepositoryProvider.overrideWithValue(_Comments()),
+            contentReportRepositoryProvider.overrideWithValue(
+              FakeContentReportRepository(),
+            ),
+            authProvider.overrideWith(
+              () => FixedRoleAuth(UserRole.independentMaster),
+            ),
+          ],
+        );
+        return router;
+      },
+    );
   });
 }

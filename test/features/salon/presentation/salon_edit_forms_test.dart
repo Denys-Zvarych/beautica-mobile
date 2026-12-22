@@ -14,6 +14,7 @@
 // `router.push(...)` directly (no in-app entry point exists yet — Phase 21.9,
 // the settings hub, is what will wire a row to each route).
 
+import '../../../helpers/back_router.dart';
 import 'dart:async';
 
 import 'package:beautica_api/beautica_api.dart' show UpdateSalonRequest;
@@ -876,5 +877,86 @@ void main() {
         );
       },
     );
+  });
+
+  // M684 (C20-C22, R11). One fixture for the three screens.
+  group('lone page back (M684)', () {
+    final String settings = RouteNames.salonManageSettings(_kSalonId);
+    final List<(String, Widget, String, String)> screens =
+        <(String, Widget, String, String)>[
+          (
+            'profile',
+            const SalonProfileEditScreen(salonId: _kSalonId),
+            'salon_name',
+            'save_salon_profile',
+          ),
+          (
+            'address',
+            const SalonAddressEditScreen(salonId: _kSalonId),
+            'salon_street',
+            'save_salon_address',
+          ),
+          (
+            'contacts',
+            const SalonContactsEditScreen(salonId: _kSalonId),
+            'salon_instagram',
+            'save_salon_contacts',
+          ),
+        ];
+
+    for (final (String name, Widget screen, String field, String save)
+        in screens) {
+      Future<GoRouter> pumpBack(
+        WidgetTester tester, {
+        required bool lone,
+      }) async {
+        final GoRouter router = backRouter(
+          location: '/edit',
+          path: '/edit',
+          lone: lone,
+          fallbacks: <String>[settings],
+          builder: (_, _) => screen,
+        );
+        await tester.pumpWithRouter(
+          router,
+          push: lone ? null : '/edit',
+          overrides: _overrides(FakeSalonRepository(salon: _stubSalon)),
+        );
+        return router;
+      }
+
+      for (final bool system in <bool>[false, true]) {
+        for (final bool lone in <bool>[true, false]) {
+          testWidgets('$name ${lone ? 'lone' : 'pushed'} '
+              '${system ? 'system' : 'tap'} back', (tester) async {
+            final GoRouter router = await pumpBack(tester, lone: lone);
+            if (system) {
+              await tester.binding.handlePopRoute();
+            } else {
+              await tester.tap(find.byIcon(Icons.arrow_back_ios_new_rounded));
+            }
+            await tester.pumpAndSettle();
+            expect(locationOf(router), lone ? settings : kBackStub);
+            expect(tester.takeException(), isNull);
+          });
+        }
+      }
+
+      for (final bool lone in <bool>[true, false]) {
+        testWidgets('$name ${lone ? 'lone' : 'pushed'} save leaves', (
+          tester,
+        ) async {
+          final GoRouter router = await pumpBack(tester, lone: lone);
+          await tester.enterText(find.byKey(Key(field)), 'new_value');
+          await tester.pump();
+          await tester.tap(find.byKey(Key(save)));
+          await tester.pump();
+          await pumpVelvetSnackIn(tester);
+          expect(locationOf(router), lone ? settings : kBackStub);
+          await pumpPastVelvetSnack(tester);
+          expect(tester.takeException(), isNull);
+        });
+      }
+    }
   });
 }

@@ -4,6 +4,7 @@
 // `editable: true`. The view fetches the block of the booking and renders
 // `.note` (D8).
 
+import 'package:beautica_mobile/core/navigation/back_navigation.dart';
 import 'package:beautica_mobile/core/security/screen_protection.dart';
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/core/widgets/neumorphic.dart';
@@ -24,7 +25,6 @@ import 'package:beautica_mobile/shared/widgets/error_state.dart';
 import 'package:beautica_mobile/shared/widgets/salon_notice_card.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 class NoteViewScreen extends ConsumerStatefulWidget {
   const NoteViewScreen({super.key, required this.bookingId});
@@ -61,7 +61,14 @@ class _NoteViewScreenState extends ConsumerState<NoteViewScreen> {
       bookingId,
     );
     if (!context.mounted) return;
-    if (r == NoteEditorResult.deleted) context.pop();
+    if (r == NoteEditorResult.deleted) {
+      context.popOrGo(
+        noteBookingDetailRoute(
+          authUserRoleOrNull(ref.read(authProvider)),
+          bookingId,
+        ),
+      );
+    }
   }
 
   @override
@@ -145,15 +152,25 @@ class _NoteViewScreenState extends ConsumerState<NoteViewScreen> {
         );
       },
     );
-    return ProfileScaffold(
-      title: l10n.clientNoteLabelThisVisit,
-      bodyPadding: const EdgeInsets.fromLTRB(
-        VelvetSpacing.lg,
-        VelvetSpacing.sm,
-        VelvetSpacing.lg,
-        VelvetSpacing.xxl,
+    // The button and system back share one value (DC11).
+    final String fallback = noteBookingDetailRoute(
+      ref.watch(authProvider.select(authUserRoleOrNull)),
+      bookingId,
+    );
+    return PopOrGoScope(
+      fallback: fallback,
+      child: ProfileScaffold(
+        backKey: const Key('note-view-back'),
+        onBack: () => context.popOrGo(fallback),
+        title: l10n.clientNoteLabelThisVisit,
+        bodyPadding: const EdgeInsets.fromLTRB(
+          VelvetSpacing.lg,
+          VelvetSpacing.sm,
+          VelvetSpacing.lg,
+          VelvetSpacing.xxl,
+        ),
+        child: body,
       ),
-      child: body,
     );
   }
 }

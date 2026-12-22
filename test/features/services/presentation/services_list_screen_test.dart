@@ -2460,4 +2460,63 @@ void main() {
       });
     }
   });
+
+  // ── M684 (M35). Falsified: FC5 (absorb arm removed) turns A1 red; FC6
+  // (`popOrGo` always `go`) turns PX3 red.
+  group('back (M684)', () {
+    GoRouter backHarness({String? fallback, String initial = '/page'}) =>
+        GoRouter(
+          initialLocation: initial,
+          routes: <RouteBase>[
+            GoRoute(path: '/stub', builder: (_, _) => const Scaffold()),
+            GoRoute(path: '/fallback', builder: (_, _) => const Scaffold()),
+            GoRoute(
+              path: '/page',
+              builder: (_, _) => ServicesListScreen(
+                showBack: true,
+                backFallbackRoute: fallback,
+              ),
+            ),
+          ],
+        );
+
+    Future<void> pump(WidgetTester tester, GoRouter router) async {
+      addTearDown(router.dispose);
+      await tester.pumpRoutedApp(
+        router,
+        overrides: [
+          _servicesOverride(const AsyncData(<MasterService>[])),
+          _categoriesOverride(),
+        ],
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+    }
+
+    testWidgets('A1 lone with no fallback absorbs the tap', (tester) async {
+      final GoRouter router = backHarness();
+      await pump(tester, router);
+      await tester.tap(find.byKey(ServicesListScreen.backKey));
+      await tester.pumpAndSettle();
+      expect(router.state.uri.path, '/page');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('PX3 pushed from a page other than the fallback: back pops', (
+      tester,
+    ) async {
+      final GoRouter router = backHarness(
+        fallback: '/fallback',
+        initial: '/stub',
+      );
+      await pump(tester, router);
+      router.push<void>('/page').ignore();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(ServicesListScreen.backKey));
+      await tester.pumpAndSettle();
+      expect(router.state.uri.path, '/stub');
+      expect(router.canPop(), isFalse);
+      expect(tester.takeException(), isNull);
+    });
+  });
 }

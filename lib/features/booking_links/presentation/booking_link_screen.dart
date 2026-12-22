@@ -33,6 +33,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:beautica_mobile/core/errors/failures.dart';
+import 'package:beautica_mobile/core/navigation/back_navigation.dart';
 import 'package:beautica_mobile/core/navigation/single_flight.dart';
 import 'package:beautica_mobile/core/time/clock_provider.dart';
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
@@ -80,11 +81,7 @@ class _BookingLinkScreenState extends ConsumerState<BookingLinkScreen> {
     _closing = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      if (context.canPop()) {
-        context.pop();
-      } else {
-        context.go(role == null ? RouteNames.login : roleHomePath(role));
-      }
+      context.popOrGo(role == null ? RouteNames.login : roleHomePath(role));
     });
   }
 
@@ -270,12 +267,8 @@ class _BookingLinkScreenState extends ConsumerState<BookingLinkScreen> {
   }
 
   void _onBack() {
-    if (context.canPop()) {
-      context.pop();
-    } else {
-      final UserRole? role = ref.read(authProvider.select(authUserRoleOrNull));
-      context.go(role == null ? RouteNames.login : roleHomePath(role));
-    }
+    final UserRole? role = ref.read(authProvider.select(authUserRoleOrNull));
+    context.popOrGo(role == null ? RouteNames.login : roleHomePath(role));
   }
 
   @override

@@ -27,6 +27,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:beautica_mobile/core/diagnostics/crash_reporting.dart';
+import 'package:beautica_mobile/core/navigation/back_navigation.dart';
 import 'package:beautica_mobile/core/navigation/single_flight.dart';
 
 import '../features/auth/presentation/accept_invite_screen.dart';
@@ -161,7 +162,8 @@ import '../features/salon/presentation/setup/salon_about_task_screen.dart';
 import '../features/salon/presentation/setup/salon_photos_task_screen.dart';
 import '../features/salon/presentation/setup/salon_setup_hub_screen.dart';
 import '../features/salon/presentation/setup/salon_team_task_screen.dart';
-import '../shared/widgets/salon_bottom_nav.dart' show kSalonTeamNavTab;
+import '../shared/widgets/salon_bottom_nav.dart'
+    show kSalonBookingsNavTab, kSalonTeamNavTab;
 import '../features/salon/presentation/salon_staff_profile_screen.dart';
 import '../features/shell/presentation/client_shell.dart';
 import '../features/notifications/presentation/notification_navigation.dart'
@@ -1793,6 +1795,11 @@ GoRouter appRouter(Ref ref) {
             memberId: ids[1],
             child: child,
           ),
+          // M684 (R34) — this branch renders without [child] too.
+          wrapInvalid: (Widget scaffold) => _StaffServicesGatedBack(
+            fallback: RouteNames.login,
+            child: scaffold,
+          ),
         ),
         routes: <RouteBase>[
           GoRoute(
@@ -1876,6 +1883,10 @@ GoRouter appRouter(Ref ref) {
                 salonId: ids[0],
                 memberId: ids[1],
                 serviceId: ids[2],
+                backFallbackRoute: RouteNames.salonManageStaffServices(
+                  ids[0],
+                  ids[1],
+                ),
               ),
             ),
           ),
@@ -1941,9 +1952,11 @@ GoRouter appRouter(Ref ref) {
             final String? tab = state.uri.queryParameters[kSalonShellTabQuery];
             return SalonShellScreen(
               salonId: ids[0],
-              initialNavTab: tab == kSalonShellTabTeam
-                  ? kSalonTeamNavTab
-                  : null,
+              initialNavTab: switch (tab) {
+                kSalonShellTabTeam => kSalonTeamNavTab,
+                kSalonShellTabBookings => kSalonBookingsNavTab,
+                _ => null,
+              },
               openReviewsTab: tab == kSalonShellTabReviews,
             );
           },
@@ -1965,6 +1978,7 @@ GoRouter appRouter(Ref ref) {
             client: ClientRef.registered(ids[1]),
             cardBase: RouteNames.salonClients(ids[0]),
             bookingRoute: RouteNames.salonStaffBookingDetail,
+            backFallbackRoute: RouteNames.salonShell(ids[0]),
             // M543 D3 — owner / admin book in the salon wizard.
             onBookClient: cardBookLauncher(
               RouteNames.salonStaffBookingNew,
@@ -1986,6 +2000,10 @@ GoRouter appRouter(Ref ref) {
           (ids) => ClientNotesScreen(
             client: ClientRef.registered(ids[1]),
             salonId: ids[0],
+            backFallbackRoute: RouteNames.clientCardUser(
+              RouteNames.salonClients(ids[0]),
+              ids[1],
+            ),
           ),
         ),
       ),
@@ -2000,6 +2018,10 @@ GoRouter appRouter(Ref ref) {
             (ids) => ClientNotesScreen(
               client: ClientRef.guest(bookingId),
               salonId: ids[0],
+              backFallbackRoute: RouteNames.clientCardGuest(
+                RouteNames.salonClients(ids[0]),
+                bookingId,
+              ),
             ),
           ),
         ),
@@ -2013,6 +2035,10 @@ GoRouter appRouter(Ref ref) {
           (ids) => ClientRatingScreen(
             scope: salonClientScope(state, ids[0]),
             client: ClientRef.registered(ids[1]),
+            backFallbackRoute: RouteNames.clientCardUser(
+              RouteNames.salonClients(ids[0]),
+              ids[1],
+            ),
           ),
         ),
       ),
@@ -2029,6 +2055,7 @@ GoRouter appRouter(Ref ref) {
               client: ClientRef.guest(bookingId),
               cardBase: RouteNames.salonClients(ids[0]),
               bookingRoute: RouteNames.salonStaffBookingDetail,
+              backFallbackRoute: RouteNames.salonShell(ids[0]),
               onBookClient: cardBookLauncher(
                 RouteNames.salonStaffBookingNew,
                 salonId: ids[0],
@@ -2048,6 +2075,10 @@ GoRouter appRouter(Ref ref) {
             (ids) => ClientRatingScreen(
               scope: salonClientScope(state, ids[0]),
               client: ClientRef.guest(bookingId),
+              backFallbackRoute: RouteNames.clientCardGuest(
+                RouteNames.salonClients(ids[0]),
+                bookingId,
+              ),
             ),
           ),
         ),
@@ -2447,6 +2478,7 @@ GoRouter appRouter(Ref ref) {
                 client: ClientRef.registered(ids[0]),
                 cardBase: RouteNames.masterClients,
                 bookingRoute: RouteNames.masterBookingDetail,
+                backFallbackRoute: RouteNames.masterClients,
                 // M543 D3 — the independent master's own walk-in.
                 onBookClient: cardBookLauncher(
                   RouteNames.masterBookingNew,
@@ -2463,6 +2495,10 @@ GoRouter appRouter(Ref ref) {
           (ids) => ClientRatingScreen(
             scope: const ClientListScope.me(),
             client: ClientRef.registered(ids[0]),
+            backFallbackRoute: RouteNames.clientCardUser(
+              RouteNames.masterClients,
+              ids[0],
+            ),
           ),
         ),
       ),
@@ -2475,6 +2511,7 @@ GoRouter appRouter(Ref ref) {
             client: ClientRef.guest(bookingId),
             cardBase: RouteNames.masterClients,
             bookingRoute: RouteNames.masterBookingDetail,
+            backFallbackRoute: RouteNames.masterClients,
             onBookClient: cardBookLauncher(
               RouteNames.masterBookingNew,
               servicesLocation: RouteNames.masterBookingNewServices,
@@ -2491,15 +2528,29 @@ GoRouter appRouter(Ref ref) {
       // roles ([RouteNames.isClientNotesLocation]).
       GoRoute(
         path: '${RouteNames.masterClients}/user/:userId/notes',
-        builder: (context, state) => pathIdsGuarded(state, <String>[
-          'userId',
-        ], (ids) => ClientNotesScreen(client: ClientRef.registered(ids[0]))),
+        builder: (context, state) => pathIdsGuarded(
+          state,
+          <String>['userId'],
+          (ids) => ClientNotesScreen(
+            client: ClientRef.registered(ids[0]),
+            backFallbackRoute: RouteNames.clientCardUser(
+              RouteNames.masterClients,
+              ids[0],
+            ),
+          ),
+        ),
       ),
       GoRoute(
         path: '${RouteNames.masterClients}/guest/:bookingId/notes',
         builder: (context, state) => bookingIdGuarded(
           state,
-          (bookingId) => ClientNotesScreen(client: ClientRef.guest(bookingId)),
+          (bookingId) => ClientNotesScreen(
+            client: ClientRef.guest(bookingId),
+            backFallbackRoute: RouteNames.clientCardGuest(
+              RouteNames.masterClients,
+              bookingId,
+            ),
+          ),
         ),
       ),
       GoRoute(
@@ -2509,6 +2560,10 @@ GoRouter appRouter(Ref ref) {
           (bookingId) => ClientRatingScreen(
             scope: const ClientListScope.me(),
             client: ClientRef.guest(bookingId),
+            backFallbackRoute: RouteNames.clientCardGuest(
+              RouteNames.masterClients,
+              bookingId,
+            ),
           ),
         ),
       ),
@@ -2813,6 +2868,9 @@ GoRouter appRouter(Ref ref) {
             detailRouteBuilder: RouteNames.salonStaffBookingDetail,
             reviewRouteBuilder: RouteNames.salonStaffClientReview,
             salonId: salonId,
+            backFallbackRoute: isValidIdSegment(salonId)
+                ? RouteNames.salonShell(salonId, openBookings: true)
+                : RouteNames.salonHome,
             // Phase 383 — forward the salon id to `/salon/bookings/:id` so a
             // write from an archive-opened detail drops this salon's board
             // dots.
@@ -2862,6 +2920,11 @@ GoRouter appRouter(Ref ref) {
           state,
           (bid) => BookingDetailScreen(
             bookingId: bid,
+            backFallbackRoute: switch (state.extra) {
+              final String id when isValidIdSegment(id) =>
+                RouteNames.salonShell(id, openBookings: true),
+              _ => RouteNames.salonHome,
+            },
             clientReviewRouteBuilder: RouteNames.salonStaffClientReview,
             onUnavailable: notificationUnavailableHandler(context, state),
             // The client strip opens the salon-scoped client card (the
@@ -3215,6 +3278,7 @@ GoRouter appRouter(Ref ref) {
             client: ClientRef.registered(ids[0]),
             cardBase: RouteNames.salonMasterClients,
             bookingRoute: RouteNames.salonMasterBookingDetail,
+            backFallbackRoute: RouteNames.salonMasterClients,
           ),
         ),
       ),
@@ -3226,6 +3290,10 @@ GoRouter appRouter(Ref ref) {
           (ids) => ClientRatingScreen(
             scope: const ClientListScope.me(),
             client: ClientRef.registered(ids[0]),
+            backFallbackRoute: RouteNames.clientCardUser(
+              RouteNames.salonMasterClients,
+              ids[0],
+            ),
           ),
         ),
       ),
@@ -3238,6 +3306,7 @@ GoRouter appRouter(Ref ref) {
             client: ClientRef.guest(bookingId),
             cardBase: RouteNames.salonMasterClients,
             bookingRoute: RouteNames.salonMasterBookingDetail,
+            backFallbackRoute: RouteNames.salonMasterClients,
           ),
         ),
       ),
@@ -3248,6 +3317,10 @@ GoRouter appRouter(Ref ref) {
           (bookingId) => ClientRatingScreen(
             scope: const ClientListScope.me(),
             client: ClientRef.guest(bookingId),
+            backFallbackRoute: RouteNames.clientCardGuest(
+              RouteNames.salonMasterClients,
+              bookingId,
+            ),
           ),
         ),
       ),
@@ -3268,7 +3341,7 @@ GoRouter appRouter(Ref ref) {
       //   * «Профіль» (`ownerMasterProfile`) — the labelled «‹ Салон» pill:
       //     `go(salonHome)`, the last-visited-salon resolver;
       //   * «Послуги» / «Графік» / «Записи» — the plain icon-only arrow
-      //     ([_ownerMasterTabBack]): pop if possible, else
+      //     (`popOrGo`): pop if possible, else
       //     `go(ownerMasterProfile)` — never straight to the salon.
       // `canPop` follows the router, so a genuinely pushed page underneath
       // (the archive, should a future entry ever push) still pops normally. Phase 380's
@@ -3281,16 +3354,10 @@ GoRouter appRouter(Ref ref) {
       // `services/:serviceId/edit` (380); it cannot shadow `services/setup`
       // (different segment count) — see that registration below.
       ShellRoute(
-        builder: (context, state, child) => PopScope<Object?>(
-          canPop: GoRouter.of(context).canPop(),
-          onPopInvokedWithResult: (bool didPop, Object? _) {
-            if (didPop) return;
-            context.go(
-              state.uri.path == RouteNames.ownerMasterProfile
-                  ? RouteNames.salonHome
-                  : RouteNames.ownerMasterProfile,
-            );
-          },
+        builder: (context, state, child) => PopOrGoScope(
+          fallback: state.uri.path == RouteNames.ownerMasterProfile
+              ? RouteNames.salonHome
+              : RouteNames.ownerMasterProfile,
           child: _SalonMasterTabsShell(role: UserRole.salonOwner, child: child),
         ),
         routes: <RouteBase>[
@@ -3348,7 +3415,7 @@ GoRouter appRouter(Ref ref) {
                 editRouteBuilder: RouteNames.ownerMasterServiceEdit,
                 // Plain icon-only arrow (decision 2026-10-08): the list's own
                 // `_handleBack` pops if it can, else goes to this fallback —
-                // the same pop-or-profile as [_ownerMasterTabBack].
+                // the same pop-or-profile as the tab back arrows (`popOrGo`).
                 showBack: true,
                 backFallbackRoute: RouteNames.ownerMasterProfile,
                 bottomNavBar: _kOwnerMasterNavBars[0],
@@ -3415,7 +3482,8 @@ GoRouter appRouter(Ref ref) {
                           masterId: masterId,
                         ),
                         bottomNavBar: _kOwnerMasterNavBars[2],
-                        onBack: () => _ownerMasterTabBack(context),
+                        onBack: () =>
+                            context.popOrGo(RouteNames.ownerMasterProfile),
                         freeHoursRoute: RouteNames.ownerMasterFreeHours,
                         // SCH-79 — same create `ownerMasterBookings` uses.
                         onCreateBooking: () =>
@@ -3506,7 +3574,8 @@ GoRouter appRouter(Ref ref) {
                       navScheduleRoute: RouteNames.ownerMasterSchedule,
                       navProfileRoute: RouteNames.ownerMasterProfile,
                       bottomNavBar: _kOwnerMasterNavBars[1],
-                      onBack: () => _ownerMasterTabBack(context),
+                      onBack: () =>
+                          context.popOrGo(RouteNames.ownerMasterProfile),
                     ),
               );
             },
@@ -3528,6 +3597,7 @@ GoRouter appRouter(Ref ref) {
                     String masterId,
                   ) => MasterArchiveScreen(
                     asOwnerMaster: true,
+                    backFallbackRoute: RouteNames.ownerMasterProfile,
                     detailRouteBuilder: RouteNames.salonStaffBookingDetail,
                     reviewRouteBuilder: RouteNames.salonStaffClientReview,
                     // Same `extra` contract as the «Записи» list push above:
@@ -3683,6 +3753,7 @@ GoRouter appRouter(Ref ref) {
                         ) => _SalonManageServiceEditRoute(
                           salonId: salonId,
                           serviceId: serviceId,
+                          backFallbackRoute: RouteNames.ownerMasterProfile,
                         ),
                   );
                 }),
@@ -3722,6 +3793,7 @@ GoRouter appRouter(Ref ref) {
       GoRoute(
         path: RouteNames.salonMasterBookingsArchive,
         builder: (context, state) => const MasterArchiveScreen(
+          backFallbackRoute: RouteNames.salonMasterBookings,
           detailRouteBuilder: RouteNames.salonMasterBookingDetail,
           reviewRouteBuilder: RouteNames.salonMasterClientReview,
         ),
@@ -3740,6 +3812,7 @@ GoRouter appRouter(Ref ref) {
           state,
           (bid) => BookingDetailScreen(
             bookingId: bid,
+            backFallbackRoute: RouteNames.salonMasterBookings,
             clientReviewRouteBuilder: RouteNames.salonMasterClientReview,
             onUnavailable: notificationUnavailableHandler(context, state),
             // The client strip opens the salon master's own client card.
@@ -3869,9 +3942,14 @@ GoRouter appRouter(Ref ref) {
       // Uses MaterialPage so swipe-back works on the push stack.
       GoRoute(
         path: '/services/:id/edit',
-        builder: (context, state) => pathIdsGuarded(state, <String>[
-          'id',
-        ], (ids) => ServiceEditScreen(id: ids[0])),
+        builder: (context, state) => pathIdsGuarded(
+          state,
+          <String>['id'],
+          (ids) => ServiceEditScreen(
+            id: ids[0],
+            backFallbackRoute: RouteNames.services,
+          ),
+        ),
       ),
       // Phase 6.2 — the legacy `/master/working-hours` editor route
       // (WorkingHoursScreen) was retired: it wrote the deprecated `working_hours`
@@ -4071,20 +4149,6 @@ _OwnMasterIds _selectOwnMasterIds(AsyncValue<Master> async) {
 /// [VelvetBottomNavBar.scheduleRoute], phase 383
 /// [VelvetBottomNavBar.bookingsRoute] — every tile now points at
 /// `/owner/master/*`.
-/// The plain icon-only back of the owner master-mode «Послуги» / «Графік» /
-/// «Записи» tabs (decision 2026-10-08): return to the previous page — `pop`
-/// when the router can, otherwise `go(ownerMasterProfile)`. Only the
-/// «Профіль» tab carries the labelled «‹ Салон» pill to `salonHome`. The
-/// shell's [PopScope] routes system back on these tabs the same way.
-void _ownerMasterTabBack(BuildContext context) {
-  final GoRouter router = GoRouter.of(context);
-  if (router.canPop()) {
-    router.pop();
-  } else {
-    router.go(RouteNames.ownerMasterProfile);
-  }
-}
-
 const List<VelvetBottomNavBar> _kOwnerMasterNavBars = <VelvetBottomNavBar>[
   VelvetBottomNavBar(
     activeIndex: 0,
@@ -4760,11 +4824,13 @@ class _SalonManageServiceEditRoute extends ConsumerWidget {
   const _SalonManageServiceEditRoute({
     required this.salonId,
     required this.serviceId,
+    required this.backFallbackRoute,
     this.memberId = '',
   });
 
   final String salonId;
   final String serviceId;
+  final String backFallbackRoute;
 
   /// The `:memberId` path segment of the salon-manage mount (the leaf's
   /// `pathParameters` are the same ones the shell resolves its member from);
@@ -4819,6 +4885,7 @@ class _SalonManageServiceEditRoute extends ConsumerWidget {
       id: serviceId,
       writable: writable,
       identityLocked: lock == ServiceIdentityLock.locked,
+      backFallbackRoute: backFallbackRoute,
     );
   }
 }
@@ -4913,17 +4980,12 @@ class _MissingRouteExtraState extends State<_MissingRouteExtra> {
     _leaving = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      final GoRouter router = GoRouter.of(context);
       log(
-        'route extra missing at ${router.state.matchedLocation}; leaving',
+        'route extra missing at ${GoRouter.of(context).state.matchedLocation}; leaving',
         name: 'routing.extra',
         level: 900,
       );
-      if (router.canPop()) {
-        router.pop();
-      } else {
-        router.go(widget.fallbackRoute);
-      }
+      context.popOrGo(widget.fallbackRoute);
     });
   }
 
@@ -5132,9 +5194,11 @@ class _SalonManageStaffServicesShell extends ConsumerWidget {
       // pin the LOADING STATE itself; without that pin the URI half of that
       // test is defanged by phase 316's `_pathSegment`, which rejects an empty
       // segment BEFORE any request is built.
-      loading: const Scaffold(
-        backgroundColor: BrandColors.base,
-        body: LoadingSkeleton.list(key: Key('salon_master_services_loading')),
+      loading: _gated(
+        const Scaffold(
+          backgroundColor: BrandColors.base,
+          body: LoadingSkeleton.list(key: Key('salon_master_services_loading')),
+        ),
       ),
       // QA (2026-09-10) — `onRetry` is NOT optional here in practice. This is
       // the INITIAL-load failure branch, and until phase 318's tile lands the
@@ -5145,13 +5209,15 @@ class _SalonManageStaffServicesShell extends ConsumerWidget {
       // pixels of this phase's own (D5): the button, its copy and its
       // placement all belong to the SHARED [ErrorState] and are already
       // approved wherever it renders.
-      error: (Object e, StackTrace _) => Scaffold(
-        backgroundColor: BrandColors.base,
-        body: ErrorState(
-          key: const Key('salon_master_services_error'),
-          failure: e is Failure ? e : UnknownFailure(cause: e),
-          onRetry: () =>
-              ref.invalidate(salonManagementProfileProvider(salonId)),
+      error: (Object e, StackTrace _) => _gated(
+        Scaffold(
+          backgroundColor: BrandColors.base,
+          body: ErrorState(
+            key: const Key('salon_master_services_error'),
+            failure: e is Failure ? e : UnknownFailure(cause: e),
+            onRetry: () =>
+                ref.invalidate(salonManagementProfileProvider(salonId)),
+          ),
         ),
       ),
       // Unreachable by construction — `view` only reaches `data` when the
@@ -5160,6 +5226,12 @@ class _SalonManageStaffServicesShell extends ConsumerWidget {
       data: _resolved,
     );
   }
+
+  /// M684 (DC15) — system back for the states that render without [child].
+  Widget _gated(Widget scaffold) => _StaffServicesGatedBack(
+    fallback: RouteNames.salonManageStaffMember(salonId, memberId),
+    child: scaffold,
+  );
 
   /// The resolved-roster branch: pick [memberId] out of the roster, then
   /// either the error gate or the one [ProviderScope].
@@ -5175,11 +5247,13 @@ class _SalonManageStaffServicesShell extends ConsumerWidget {
       // Stale deep link to a removed staff member — the same
       // [NotFoundFailure] `salonStaffMemberProfile` throws for this case, so
       // the rendered state is unchanged by F2's provider swap.
-      return const Scaffold(
-        backgroundColor: BrandColors.base,
-        body: ErrorState(
-          key: Key('salon_master_services_error'),
-          failure: NotFoundFailure(),
+      return _gated(
+        const Scaffold(
+          backgroundColor: BrandColors.base,
+          body: ErrorState(
+            key: Key('salon_master_services_error'),
+            failure: NotFoundFailure(),
+          ),
         ),
       );
     }
@@ -5187,11 +5261,13 @@ class _SalonManageStaffServicesShell extends ConsumerWidget {
     if (masterId == null || masterId.isEmpty) {
       // Admin roster entry (or a master row that never resolved). Never
       // build the scope with `''` — see this class's D4 doc.
-      return const Scaffold(
-        backgroundColor: BrandColors.base,
-        body: ErrorState(
-          key: Key('salon_master_services_no_master'),
-          failure: NotFoundFailure(),
+      return _gated(
+        const Scaffold(
+          backgroundColor: BrandColors.base,
+          body: ErrorState(
+            key: Key('salon_master_services_no_master'),
+            failure: NotFoundFailure(),
+          ),
         ),
       );
     }
@@ -5206,6 +5282,39 @@ class _SalonManageStaffServicesShell extends ConsumerWidget {
   }
 }
 
+/// M684 (DC15) — system back while [_SalonManageStaffServicesShell] has not
+/// mounted its nested Navigator. go_router's delegate force-unwraps that
+/// Navigator's state and throws, so this claims the event BEFORE the delegate
+/// (a `PopScope` is too late: the throw precedes any navigator's pop).
+class _StaffServicesGatedBack extends StatelessWidget {
+  const _StaffServicesGatedBack({required this.fallback, required this.child});
+
+  final String fallback;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => BackButtonListener(
+    onBackButtonPressed: () async {
+      // Claim the event only when go_router would throw, i.e. this ShellRoute
+      // tops the configuration; anything pushed over it keeps its own back.
+      final List<RouteMatchBase> m = GoRouter.of(
+        context,
+      ).routerDelegate.currentConfiguration.matches;
+      if (m.isEmpty || m.last is! ShellRouteMatch) return false;
+      final GoRouter router = GoRouter.of(context);
+      final NavigatorState? root =
+          router.routerDelegate.navigatorKey.currentState;
+      if (root != null && root.canPop()) {
+        await root.maybePop();
+      } else {
+        router.go(fallback);
+      }
+      return true;
+    },
+    child: child,
+  );
+}
+
 /// Throwaway scaffold used by the home route until Phase 3+ replaces it with
 /// a real screen.
 class _Placeholder extends StatelessWidget {
@@ -5218,9 +5327,14 @@ class _Placeholder extends StatelessWidget {
       Scaffold(body: Center(child: Text(label)));
 }
 
-Widget _invalidIdScaffold(Key key) => Scaffold(
-  backgroundColor: BrandColors.base,
-  body: ErrorState(key: key, failure: const NotFoundFailure()),
+// M684 (DC13) — system back on a lone invalid-link page: sign-in, or the role
+// home once `authRedirect` bounces a signed-in viewer.
+Widget _invalidIdScaffold(Key key) => PopOrGoScope(
+  fallback: RouteNames.login,
+  child: Scaffold(
+    backgroundColor: BrandColors.base,
+    body: ErrorState(key: key, failure: const NotFoundFailure()),
+  ),
 );
 
 /// Gate for every client route taking `:bookingId`: go_router decodes the
@@ -5242,13 +5356,17 @@ Widget bookingIdGuarded(GoRouterState state, Widget Function(String id) build) {
 Widget pathIdsGuarded(
   GoRouterState state,
   List<String> names,
-  Widget Function(List<String> ids) build,
-) {
+  Widget Function(List<String> ids) build, {
+  Widget Function(Widget scaffold)? wrapInvalid,
+}) {
   final List<String> ids = <String>[];
   for (final String name in names) {
     final String? value = state.pathParameters[name];
     if (value == null || !isValidIdSegment(value)) {
-      return _invalidIdScaffold(const Key('path_id_invalid_error'));
+      final Widget scaffold = _invalidIdScaffold(
+        const Key('path_id_invalid_error'),
+      );
+      return wrapInvalid?.call(scaffold) ?? scaffold;
     }
     ids.add(value);
   }

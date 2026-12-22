@@ -50,6 +50,7 @@ import 'package:go_router/go_router.dart';
 
 import 'package:beautica_api/beautica_api.dart';
 import 'package:beautica_mobile/core/errors/failures.dart';
+import 'package:beautica_mobile/core/navigation/back_navigation.dart';
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/core/theme/velvet_text.dart';
 import 'package:beautica_mobile/core/widgets/neumorphic.dart';
@@ -102,13 +103,9 @@ class _MoveAdminSalonScreenState extends ConsumerState<MoveAdminSalonScreen> {
   bool _moving = false;
 
   void _onBack() {
-    if (context.canPop()) {
-      context.pop();
-    } else {
-      context.go(
-        RouteNames.salonManageStaffSettings(widget.salonId, widget.memberId),
-      );
-    }
+    context.popOrGo(
+      RouteNames.salonManageStaffSettings(widget.salonId, widget.memberId),
+    );
   }
 
   /// Maps a rotate [Failure] to this screen's own copy — see
@@ -178,6 +175,8 @@ class _MoveAdminSalonScreenState extends ConsumerState<MoveAdminSalonScreen> {
         .read(salonShellProvider(widget.salonId).notifier)
         .select(kSalonTeamNavTab);
 
+    // Deliberately NOT `popOrGo` (M684): its frame lock would drop the 2nd and
+    // 3rd pop of this same-frame loop.
     for (int i = 0; i < 3; i++) {
       if (!context.mounted) return;
       if (!context.canPop()) {

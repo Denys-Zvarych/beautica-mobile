@@ -43,6 +43,7 @@ import 'package:go_router/go_router.dart';
 import 'package:uuid/uuid.dart';
 
 import 'package:beautica_mobile/core/errors/failures.dart';
+import 'package:beautica_mobile/core/navigation/back_navigation.dart';
 import 'package:beautica_mobile/core/navigation/single_flight.dart';
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
@@ -545,90 +546,93 @@ class _SlotDateScreenState extends ConsumerState<SlotDateScreen> {
               .value
         : null;
 
-    return Scaffold(
-      backgroundColor: BrandColors.base,
-      bottomNavigationBar: BookingSummaryBar(
-        services: widget.args.services,
-        ctaLabel: l10n.bookingNextCta,
-        ctaIcon: Icons.arrow_forward_rounded,
-        enabled: selectedDate != null,
-        onAction: _goToTime,
-      ),
-      body: SafeArea(
-        bottom: false,
-        child: Column(
-          children: <Widget>[
-            BookingTopBar(
-              title: l10n.bookingDateScreenTitle,
-              backSemantics: l10n.registerBackStep,
-              onBack: () => context.pop(),
-              backKey: const Key('slot-picker-back'),
-            ),
-            // Walk-in path (phase-260): the viewer IS the master, so the
-            // identity card that would otherwise show them their own strip
-            // is not built at all — collection-`if`, never `Opacity`/
-            // `Visibility`, so the `Hero` is genuinely not registered (see
-            // the file header rationale below and phase-260 D2/D3).
-            if (!widget.args.hideMasterIdentity) ...<Widget>[
-              Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  VelvetSpacing.lg,
-                  VelvetSpacing.md,
-                  VelvetSpacing.lg,
-                  0,
-                ),
-                // Hero (jank fix): `SlotTimeScreen` renders its own `MasterStrip`
-                // for the exact same master, and both screens are mounted on the
-                // SAME `go_router` Navigator (see `app_router.dart`'s nested
-                // `bookingSlots` / `bookingSlots/time` routes) via a real
-                // `CupertinoPageTransitionsBuilder` push — so a shared `Hero` tag
-                // lets the framework fly/hold this card across the transition
-                // instead of the two independently-laid-out instances swapping
-                // at mismatched y-offsets the instant the push settles.
-                child: Hero(
-                  tag: 'master-strip-${widget.args.master.id}',
-                  // TAPPABLE per the policy on `MasterStrip.onTap` (MAS-39).
-                  // Also the Hero SOURCE of the flight into «Час»: the
-                  // profile route carries no `master-strip-*` Hero, so a tap
-                  // flies nothing and the card stays in place under the
-                  // pushed route; a tap cannot land mid-flight (the flying
-                  // copy sits in an `IgnorePointer` overlay and `pushOnce`
-                  // drops a second push while the first is in flight).
-                  child: MasterStrip.fromMaster(
-                    widget.args.master,
-                    showRole: true,
-                    showRating: true,
-                    onTap: _slotMasterTap(context, ref, widget.args),
+    return PopOrGoScope(
+      fallback: RouteNames.clientHome,
+      child: Scaffold(
+        backgroundColor: BrandColors.base,
+        bottomNavigationBar: BookingSummaryBar(
+          services: widget.args.services,
+          ctaLabel: l10n.bookingNextCta,
+          ctaIcon: Icons.arrow_forward_rounded,
+          enabled: selectedDate != null,
+          onAction: _goToTime,
+        ),
+        body: SafeArea(
+          bottom: false,
+          child: Column(
+            children: <Widget>[
+              BookingTopBar(
+                title: l10n.bookingDateScreenTitle,
+                backSemantics: l10n.registerBackStep,
+                onBack: () => context.popOrGo(RouteNames.clientHome),
+                backKey: const Key('slot-picker-back'),
+              ),
+              // Walk-in path (phase-260): the viewer IS the master, so the
+              // identity card that would otherwise show them their own strip
+              // is not built at all — collection-`if`, never `Opacity`/
+              // `Visibility`, so the `Hero` is genuinely not registered (see
+              // the file header rationale below and phase-260 D2/D3).
+              if (!widget.args.hideMasterIdentity) ...<Widget>[
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    VelvetSpacing.lg,
+                    VelvetSpacing.md,
+                    VelvetSpacing.lg,
+                    0,
+                  ),
+                  // Hero (jank fix): `SlotTimeScreen` renders its own `MasterStrip`
+                  // for the exact same master, and both screens are mounted on the
+                  // SAME `go_router` Navigator (see `app_router.dart`'s nested
+                  // `bookingSlots` / `bookingSlots/time` routes) via a real
+                  // `CupertinoPageTransitionsBuilder` push — so a shared `Hero` tag
+                  // lets the framework fly/hold this card across the transition
+                  // instead of the two independently-laid-out instances swapping
+                  // at mismatched y-offsets the instant the push settles.
+                  child: Hero(
+                    tag: 'master-strip-${widget.args.master.id}',
+                    // TAPPABLE per the policy on `MasterStrip.onTap` (MAS-39).
+                    // Also the Hero SOURCE of the flight into «Час»: the
+                    // profile route carries no `master-strip-*` Hero, so a tap
+                    // flies nothing and the card stays in place under the
+                    // pushed route; a tap cannot land mid-flight (the flying
+                    // copy sits in an `IgnorePointer` overlay and `pushOnce`
+                    // drops a second push while the first is in flight).
+                    child: MasterStrip.fromMaster(
+                      widget.args.master,
+                      showRole: true,
+                      showRating: true,
+                      onTap: _slotMasterTap(context, ref, widget.args),
+                    ),
                   ),
                 ),
+                const SizedBox(height: VelvetSpacing.lg),
+              ],
+              // `_calendarBody`'s `MonthCalendar` self-pads horizontally by
+              // `VelvetSpacing.lg` (its own outer `Padding`), so this explicit
+              // wrap matches it exactly — mobile-backlog D4/D5:
+              // `CalendarWeekdayBar` itself renders NO horizontal padding any
+              // more (see `calendar_grid.dart`'s file header), so every caller,
+              // this one included, now supplies the SAME inset its sibling grid
+              // uses rather than relying on the bar's own (removed) self-pad.
+              // `master_schedule_page.dart` mirrors this same pattern at its
+              // own `CalendarWeekdayBar` usage.
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: VelvetSpacing.lg),
+                child: CalendarWeekdayBar(),
               ),
-              const SizedBox(height: VelvetSpacing.lg),
+              const SizedBox(height: VelvetSpacing.xs),
+              Expanded(
+                child: _calendarBody(
+                  l10n,
+                  selectedDate,
+                  workingDaysAsync,
+                  today,
+                  visibleMonth,
+                  effectiveDays,
+                ),
+              ),
             ],
-            // `_calendarBody`'s `MonthCalendar` self-pads horizontally by
-            // `VelvetSpacing.lg` (its own outer `Padding`), so this explicit
-            // wrap matches it exactly — mobile-backlog D4/D5:
-            // `CalendarWeekdayBar` itself renders NO horizontal padding any
-            // more (see `calendar_grid.dart`'s file header), so every caller,
-            // this one included, now supplies the SAME inset its sibling grid
-            // uses rather than relying on the bar's own (removed) self-pad.
-            // `master_schedule_page.dart` mirrors this same pattern at its
-            // own `CalendarWeekdayBar` usage.
-            const Padding(
-              padding: EdgeInsets.symmetric(horizontal: VelvetSpacing.lg),
-              child: CalendarWeekdayBar(),
-            ),
-            const SizedBox(height: VelvetSpacing.xs),
-            Expanded(
-              child: _calendarBody(
-                l10n,
-                selectedDate,
-                workingDaysAsync,
-                today,
-                visibleMonth,
-                effectiveDays,
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );
@@ -926,7 +930,7 @@ class SlotTimeScreen extends ConsumerWidget {
       // which requires a selected date first — reaching it without one (e.g.
       // a stale deep link) is a broken-flow edge case, not a normal path.
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (context.mounted) context.pop();
+        if (context.mounted) context.popOrGo(RouteNames.clientHome);
       });
       return const Scaffold(body: SizedBox.shrink());
     }
@@ -962,7 +966,7 @@ class SlotTimeScreen extends ConsumerWidget {
             BookingTopBar(
               title: l10n.bookingTimeScreenTitle,
               backSemantics: l10n.bookingTimeScreenBackSemantics,
-              onBack: () => context.pop(),
+              onBack: () => context.popOrGo(RouteNames.clientHome),
               backKey: const Key('slot-picker-back'),
             ),
             Expanded(

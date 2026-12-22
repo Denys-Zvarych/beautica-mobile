@@ -54,6 +54,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'package:beautica_mobile/core/navigation/back_navigation.dart';
 import 'package:beautica_mobile/features/moderation/application/my_reported_targets_notifier.dart';
 import 'package:beautica_mobile/core/errors/failures.dart';
 import 'package:beautica_mobile/core/media/portfolio/portfolio_notifier.dart';
@@ -279,94 +280,99 @@ class _PublicMasterProfileScreenState
     final bool showReport =
         ref.watch(isClientProvider) &&
         !watchIsReported(ref, ReportTargetType.masterProfile, widget.masterId);
-    return ProfileScaffold(
-      title: l10n.publicMasterProfileTitle,
-      // Phase 591 — the portfolio rail is full-bleed; every other section
-      // re-applies the gutter itself ([ProfileGutter]).
-      bodyPadding: ProfileScaffold.fullBleedBodyPadding,
-      onRefresh: _refreshAll,
-      // Phase 425 — with [heart, «⋯»] the title yields to the trailing pair
-      // instead of being painted over at 320–360 dp (centred when it fits).
-      fitWholeTitle: showReport,
-      // Phase 425 D1 — [heart, «⋯»]: «⋯» far right opens the report sheet
-      // directly. Client sessions only: the route is `clientOnlyGuard`ed, so
-      // a non-client here is the viewer's OWN profile (never reportable) —
-      // they keep the lone heart, byte-identical to before.
-      trailing: showReport
-          ? Row(
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                _FavoriteToggleButton(
-                  masterId: widget.masterId,
-                  initialIsFavorite: switch (async.value) {
-                    (final Master m, _) => m.isFavorite,
-                    null => null,
-                  },
-                ),
-                const SizedBox(width: VelvetSpacing.sm + 4),
-                NeumorphicIconButton(
-                  key: PublicMasterProfileScreen.reportKey,
-                  icon: Icons.more_horiz_rounded,
-                  semanticLabel: l10n.profileReportAction,
-                  onTap: () => reportProfile(
-                    context,
-                    targetType: ReportTargetType.masterProfile,
-                    targetId: widget.masterId,
-                    name: switch (async.value) {
-                      (final Master m, _) =>
-                        '${m.firstName} ${m.lastName}'.trim(),
-                      null => l10n.publicMasterProfileTitle,
+    return PopOrGoScope(
+      fallback: RouteNames.clientHome,
+      child: ProfileScaffold(
+        title: l10n.publicMasterProfileTitle,
+        backKey: const Key('public-master-back'),
+        onBack: () => context.popOrGo(RouteNames.clientHome),
+        // Phase 591 — the portfolio rail is full-bleed; every other section
+        // re-applies the gutter itself ([ProfileGutter]).
+        bodyPadding: ProfileScaffold.fullBleedBodyPadding,
+        onRefresh: _refreshAll,
+        // Phase 425 — with [heart, «⋯»] the title yields to the trailing pair
+        // instead of being painted over at 320–360 dp (centred when it fits).
+        fitWholeTitle: showReport,
+        // Phase 425 D1 — [heart, «⋯»]: «⋯» far right opens the report sheet
+        // directly. Client sessions only: the route is `clientOnlyGuard`ed, so
+        // a non-client here is the viewer's OWN profile (never reportable) —
+        // they keep the lone heart, byte-identical to before.
+        trailing: showReport
+            ? Row(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  _FavoriteToggleButton(
+                    masterId: widget.masterId,
+                    initialIsFavorite: switch (async.value) {
+                      (final Master m, _) => m.isFavorite,
+                      null => null,
                     },
                   ),
-                ),
-              ],
-            )
-          : _FavoriteToggleButton(
-              masterId: widget.masterId,
-              initialIsFavorite: switch (async.value) {
-                (final Master m, _) => m.isFavorite,
-                null => null,
-              },
+                  const SizedBox(width: VelvetSpacing.sm + 4),
+                  NeumorphicIconButton(
+                    key: PublicMasterProfileScreen.reportKey,
+                    icon: Icons.more_horiz_rounded,
+                    semanticLabel: l10n.profileReportAction,
+                    onTap: () => reportProfile(
+                      context,
+                      targetType: ReportTargetType.masterProfile,
+                      targetId: widget.masterId,
+                      name: switch (async.value) {
+                        (final Master m, _) =>
+                          '${m.firstName} ${m.lastName}'.trim(),
+                        null => l10n.publicMasterProfileTitle,
+                      },
+                    ),
+                  ),
+                ],
+              )
+            : _FavoriteToggleButton(
+                masterId: widget.masterId,
+                initialIsFavorite: switch (async.value) {
+                  (final Master m, _) => m.isFavorite,
+                  null => null,
+                },
+              ),
+        // The booking shelf is only meaningful once the master has resolved —
+        // shown for EVERY resolved master, independent or salon-affiliated
+        // (Phase 358 — restores the pre-351 behaviour; `RouteNames.bookingNew`
+        // works end to end for a salon master, see the file header's Phase 358
+        // note).
+        // MAS-39 — a booking-context entry builds no shelf at all.
+        bottomNavBar: widget.hideBookCta
+            ? null
+            : async.maybeWhen(
+                data: (_) => _BookingShelf(masterId: widget.masterId),
+                orElse: () => null,
+              ),
+        child: async.when(
+          loading: () => const ProfileGutter(child: PublicProfileSkeleton()),
+          error: (Object e, _) => ProfileGutter(
+            child: ErrorState(
+              failure: e is Failure ? e : UnknownFailure(cause: e),
+              onRetry: () =>
+                  ref.invalidate(publicMasterProfileProvider(widget.masterId)),
             ),
-      // The booking shelf is only meaningful once the master has resolved —
-      // shown for EVERY resolved master, independent or salon-affiliated
-      // (Phase 358 — restores the pre-351 behaviour; `RouteNames.bookingNew`
-      // works end to end for a salon master, see the file header's Phase 358
-      // note).
-      // MAS-39 — a booking-context entry builds no shelf at all.
-      bottomNavBar: widget.hideBookCta
-          ? null
-          : async.maybeWhen(
-              data: (_) => _BookingShelf(masterId: widget.masterId),
-              orElse: () => null,
-            ),
-      child: async.when(
-        loading: () => const ProfileGutter(child: PublicProfileSkeleton()),
-        error: (Object e, _) => ProfileGutter(
-          child: ErrorState(
-            failure: e is Failure ? e : UnknownFailure(cause: e),
-            onRetry: () =>
-                ref.invalidate(publicMasterProfileProvider(widget.masterId)),
           ),
+          data: (PublicMasterProfileData data) {
+            _startReveal();
+            return _PublicProfileBody(
+              masterId: widget.masterId,
+              master: data.$1,
+              services: data.$2,
+              tabNotifier: profileTabNotifier,
+              onSelectTab: selectProfileTab,
+              anim0: _anim0,
+              anim1: _anim1,
+              anim2: _anim2,
+              anim3: _anim3,
+              slide0: _slide0,
+              slide1: _slide1,
+              slide2: _slide2,
+              slide3: _slide3,
+            );
+          },
         ),
-        data: (PublicMasterProfileData data) {
-          _startReveal();
-          return _PublicProfileBody(
-            masterId: widget.masterId,
-            master: data.$1,
-            services: data.$2,
-            tabNotifier: profileTabNotifier,
-            onSelectTab: selectProfileTab,
-            anim0: _anim0,
-            anim1: _anim1,
-            anim2: _anim2,
-            anim3: _anim3,
-            slide0: _slide0,
-            slide1: _slide1,
-            slide2: _slide2,
-            slide3: _slide3,
-          );
-        },
       ),
     );
   }

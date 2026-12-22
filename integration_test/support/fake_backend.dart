@@ -499,6 +499,7 @@ final class FakeBackend {
     this.registrationCodeVerifyFailure,
     this.registerFailure,
     this.acceptInviteFailure,
+    this.validateInviteFailure,
     this.appCheckToken,
     this.checkCurrentPassword = false,
   }) : dio = Dio(BaseOptions(baseUrl: 'http://localhost:8080')) {
@@ -2388,6 +2389,10 @@ final class FakeBackend {
   /// (CLIENT / SALON_OWNER) instead of 200 (e.g. `(400,
   /// 'REGISTRATION_TICKET_INVALID')`).
   final (int, String)? registerFailure;
+
+  /// Phase 684 — a spent / expired invite link: `GET /auth/invite/validate`
+  /// answers `(status, code)`. `null` (default) keeps the 200 preview.
+  final (int, String)? validateInviteFailure;
 
   /// M521 (B520) — `(status, data.code)` answered by `POST
   /// /api/v1/auth/invite/accept` instead of the session (e.g. `(400,
@@ -9946,12 +9951,14 @@ final class FakeBackend {
     // exact fixture-clock/app-clock MIX that M15 names.
     _adapter.onRoute(
       '/api/v1/auth/invite/validate',
-      (server) => server.replyCallback(200, (req) {
+      (server) => server.replyCallback(validateInviteFailure?.$1 ?? 200, (req) {
         validateInviteCalls++;
         lastValidateInviteToken = _scalarQueryParam(
           req.queryParameters,
           'token',
         );
+        final (int, String)? failure = validateInviteFailure;
+        if (failure != null) return _phoneIdentityError(failure);
         final user = userJsonForRole(currentRole);
         return _ok(<String, dynamic>{
           'phoneMasked': _invitePhoneMask(user['phoneNumber'] as String?),

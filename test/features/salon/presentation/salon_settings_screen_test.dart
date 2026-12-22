@@ -604,6 +604,25 @@ void main() {
     );
   });
 
+  testWidgets('PX1 pushed from a page other than its fallback: back pops', (
+    tester,
+  ) async {
+    final GoRouter router = _router();
+    addTearDown(router.dispose);
+    await tester.pumpRoutedApp(router, overrides: _overrides(_stubOwner));
+    await tester.pumpAndSettle();
+    router.go('/salons/mine');
+    await tester.pumpAndSettle();
+    router.push<void>('/salons/$_kSalonId/manage/settings').ignore();
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('btn-close-salon-settings')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('stub-my-salons')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   group('context subheading', () {
     testWidgets('renders the salon logo + name ABOVE the first row', (
       tester,

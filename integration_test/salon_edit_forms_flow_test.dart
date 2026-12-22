@@ -567,4 +567,31 @@ void main() {
           'blank field here is the phase-346 prefill regression.',
     );
   });
+
+  testWidgets('M684: a lone edit form returns to the salon settings', (
+    tester,
+  ) async {
+    final FakeBackend fb = _salonOwnerBackend();
+    final GoRouter router = await AppHarness.boot(tester, fb);
+    await AppHarness.loginAs(tester, fb, UserRole.salonOwner);
+    await AppHarness.settle(tester);
+    const String settings = '/salons/$_kSalonId/manage/settings';
+
+    router.go(RouteNames.salonProfileEdit(_kSalonId));
+    await AppHarness.settle(tester);
+    await tester.enterText(find.byKey(const Key('salon_name')), 'Нова назва');
+    await tester.pump();
+    await AppHarness.tapVisible(
+      tester,
+      find.byKey(const Key('save_salon_profile')),
+    );
+    await AppHarness.settle(tester);
+    AppHarness.expectLocation(router, settings);
+
+    router.go(RouteNames.salonAddressEdit(_kSalonId));
+    await AppHarness.settle(tester);
+    await tester.tap(find.byIcon(Icons.arrow_back_ios_new_rounded));
+    await AppHarness.settle(tester);
+    AppHarness.expectLocation(router, settings);
+  });
 }
