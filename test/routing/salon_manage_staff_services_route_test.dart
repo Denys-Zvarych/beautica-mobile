@@ -99,6 +99,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:beautica_mobile/features/booking_links/presentation/booking_link_setup_hints_provider.dart';
 import 'package:beautica_mobile/features/booking_links/presentation/master_nav_setup_hints_provider.dart';
 
+import '../helpers/back_router.dart';
 import '../helpers/fakes/fake_auth_repository.dart';
 import '../helpers/fakes/fake_secure_storage.dart';
 import '../helpers/fakes/fake_service_repository.dart';
@@ -2020,4 +2021,166 @@ void main() {
       handle.dispose();
     },
   );
+
+  // M684 (C30, DC15) — system back while the shell has not mounted its nested
+  // Navigator. Without `_StaffServicesGatedBack` go_router force-unwraps that
+  // Navigator's state and throws.
+  group('gated states: system back (M684)', () {
+    final String list = RouteNames.salonManageStaffServices(
+      _kSalonId,
+      _kMemberUserId,
+    );
+
+    Future<void> systemBack(WidgetTester tester) async {
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+    }
+
+    Future<void> expectStaffMember(
+      WidgetTester tester,
+      GoRouter router,
+      String memberId,
+    ) async {
+      await pumpUntilFound(tester, find.byType(SalonStaffProfileScreen));
+      expect(
+        locationOf(router),
+        RouteNames.salonManageStaffMember(_kSalonId, memberId),
+      );
+      expect(tester.takeException(), isNull);
+    }
+
+    testWidgets('G1 lone + loading → the staff member page', (tester) async {
+      _ControlledRoster.gate = Completer<void>();
+      final container = makeContainer();
+      final router = await pumpRouter(tester, container);
+      router.go(list);
+      await pumpUntilFound(
+        tester,
+        find.byKey(const Key('salon_master_services_loading')),
+      );
+
+      await systemBack(tester);
+      _ControlledRoster.gate!.complete();
+
+      await expectStaffMember(tester, router, _kMemberUserId);
+    });
+
+    for (final (String name, String memberId, Key gate, bool fail)
+        in <(String, String, Key, bool)>[
+          (
+            'G2 lone + initial error',
+            _kMemberUserId,
+            const Key('salon_master_services_error'),
+            true,
+          ),
+          (
+            'G3 lone + member missing',
+            'user-gone',
+            const Key('salon_master_services_error'),
+            false,
+          ),
+          (
+            'G4 lone + no master',
+            _kAdminMemberUserId,
+            const Key('salon_master_services_no_master'),
+            false,
+          ),
+        ]) {
+      testWidgets('$name → the staff member page', (tester) async {
+        _ControlledRoster.failNext = fail;
+        final container = makeContainer();
+        final router = await pumpRouter(tester, container);
+        router.go(RouteNames.salonManageStaffServices(_kSalonId, memberId));
+        await pumpUntilFound(tester, find.byKey(gate));
+
+        await systemBack(tester);
+
+        await expectStaffMember(tester, router, memberId);
+      });
+    }
+
+    testWidgets('G5 pushed + loading → pops to the page beneath', (
+      tester,
+    ) async {
+      _ControlledRoster.gate = Completer<void>();
+      final container = makeContainer();
+      final router = await pumpRouter(tester, container);
+      router.go(RouteNames.adminSettings);
+      await tester.pumpAndSettle();
+      router.push<void>(list).ignore();
+      await pumpUntilFound(
+        tester,
+        find.byKey(const Key('salon_master_services_loading')),
+      );
+
+      await systemBack(tester);
+      await pumpUntilGone(
+        tester,
+        find.byKey(const Key('salon_master_services_loading')),
+      );
+
+      expect(locationOf(router), RouteNames.adminSettings);
+      expect(
+        find.byKey(const Key('salon_master_services_loading')),
+        findsNothing,
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('G6 resolved → system back follows the list/edit path', (
+      tester,
+    ) async {
+      final container = makeContainer();
+      final router = await pumpRouter(tester, container);
+      router.go(list);
+      await pumpUntilCount(tester, '2 послуги');
+      router
+          .push<void>(
+            RouteNames.salonManageStaffServiceEdit(
+              _kSalonId,
+              _kMemberUserId,
+              'svc-1',
+            ),
+          )
+          .ignore();
+      await pumpUntilFound(tester, find.byType(ServiceEditScreen));
+      await tester.pumpAndSettle();
+
+      await systemBack(tester);
+      await pumpUntilGone(tester, find.byType(ServiceEditScreen));
+
+      expect(find.byType(ServiceEditScreen), findsNothing);
+      expect(find.byType(ServicesListScreen), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('G7 a root page pushed over the gated shell keeps its own '
+        'back', (tester) async {
+      _ControlledRoster.gate = Completer<void>();
+      final container = makeContainer();
+      final router = await pumpRouter(tester, container);
+      router.go(list);
+      await pumpUntilFound(
+        tester,
+        find.byKey(const Key('salon_master_services_loading')),
+      );
+      router.push<void>(RouteNames.adminSettings).ignore();
+      // The cover is fully in once the shell beneath goes offstage.
+      await pumpUntilGone(
+        tester,
+        find.byKey(const Key('salon_master_services_loading')),
+      );
+      expect(locationOf(router), RouteNames.adminSettings);
+
+      await systemBack(tester);
+      await pumpUntil(tester, () => locationOf(router) == list);
+
+      expect(locationOf(router), list);
+      expect(
+        find.byKey(const Key('salon_master_services_loading')),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    });
+  });
 }

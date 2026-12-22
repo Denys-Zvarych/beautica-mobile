@@ -3020,5 +3020,46 @@ void main() {
         expect(tester.takeException(), isNull);
       });
     }
+
+    for (final bool lone in <bool>[true, false]) {
+      testWidgets(
+        '${lone ? 'lone' : 'pushed'} with no resolvable schedule: leaves once',
+        (tester) async {
+          await _pumpTall(tester);
+          final GoRouter router = backRouter(
+            location: '/time',
+            path: '/time',
+            lone: lone,
+            fallbacks: const <String>[RouteNames.clientHome],
+            builder: (_, _) => const SalonTimeScreen(args: args),
+          );
+          final List<String> visited = <String>[];
+          router.routerDelegate.addListener(() {
+            final String now = locationOf(router);
+            if (visited.isEmpty || visited.last != now) visited.add(now);
+          });
+
+          await tester.pumpWithRouter(
+            router,
+            overrides: _baseOverrides(
+              coverage: const <String, Map<String, String>>{},
+            ),
+          );
+          if (!lone) {
+            visited.clear();
+            router.push<void>('/time').ignore();
+            await tester.pumpAndSettle();
+          }
+
+          final String target = lone ? RouteNames.clientHome : kBackStub;
+          expect(locationOf(router), target);
+          expect(
+            visited.where((String location) => location == target),
+            hasLength(1),
+          );
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
   });
 }

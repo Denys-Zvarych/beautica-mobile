@@ -2074,6 +2074,32 @@ void main() {
   // pass vacuously) and records whatever value the awaited push resolves
   // with. Deliberately has NO `bookingConfirm` route registered — the whole
   // point of return mode is that the picker never reaches for it.
+  // M684 (C13, R26) — the defensive self-pop on the nested time route.
+  testWidgets('time step with no selected date pops back to the date step', (
+    tester,
+  ) async {
+    final GoRouter router = _router(dateScreen: SlotDateScreen(args: _args()));
+    await tester.pumpRoutedApp(
+      router,
+      overrides: <Object>[
+        slotRepositoryProvider.overrideWith(
+          (_) => _FakeSlotRepository(const <BookingSlot>[]),
+        ),
+      ],
+    );
+    await tester.pumpAndSettle();
+
+    router
+        .push<void>('${RouteNames.bookingSlots}/time', extra: _args())
+        .ignore();
+    await tester.pumpAndSettle();
+
+    expect(AppHarness.location(router), RouteNames.bookingSlots);
+    expect(find.byType(SlotDateScreen), findsOneWidget);
+    expect(find.byType(SlotTimeScreen), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   group('Phase 273 — returnSlotToCaller (D2)', () {
     Future<void> pumpHubHarness(
       WidgetTester tester, {

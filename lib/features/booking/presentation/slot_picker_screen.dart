@@ -930,7 +930,7 @@ class SlotTimeScreen extends ConsumerWidget {
       // which requires a selected date first — reaching it without one (e.g.
       // a stale deep link) is a broken-flow edge case, not a normal path.
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (context.mounted) context.pop();
+        if (context.mounted) context.popOrGo(RouteNames.clientHome);
       });
       return const Scaffold(body: SizedBox.shrink());
     }

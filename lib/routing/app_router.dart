@@ -5189,9 +5189,11 @@ class _SalonManageStaffServicesShell extends ConsumerWidget {
       // pin the LOADING STATE itself; without that pin the URI half of that
       // test is defanged by phase 316's `_pathSegment`, which rejects an empty
       // segment BEFORE any request is built.
-      loading: const Scaffold(
-        backgroundColor: BrandColors.base,
-        body: LoadingSkeleton.list(key: Key('salon_master_services_loading')),
+      loading: _gated(
+        const Scaffold(
+          backgroundColor: BrandColors.base,
+          body: LoadingSkeleton.list(key: Key('salon_master_services_loading')),
+        ),
       ),
       // QA (2026-09-10) — `onRetry` is NOT optional here in practice. This is
       // the INITIAL-load failure branch, and until phase 318's tile lands the
@@ -5202,13 +5204,15 @@ class _SalonManageStaffServicesShell extends ConsumerWidget {
       // pixels of this phase's own (D5): the button, its copy and its
       // placement all belong to the SHARED [ErrorState] and are already
       // approved wherever it renders.
-      error: (Object e, StackTrace _) => Scaffold(
-        backgroundColor: BrandColors.base,
-        body: ErrorState(
-          key: const Key('salon_master_services_error'),
-          failure: e is Failure ? e : UnknownFailure(cause: e),
-          onRetry: () =>
-              ref.invalidate(salonManagementProfileProvider(salonId)),
+      error: (Object e, StackTrace _) => _gated(
+        Scaffold(
+          backgroundColor: BrandColors.base,
+          body: ErrorState(
+            key: const Key('salon_master_services_error'),
+            failure: e is Failure ? e : UnknownFailure(cause: e),
+            onRetry: () =>
+                ref.invalidate(salonManagementProfileProvider(salonId)),
+          ),
         ),
       ),
       // Unreachable by construction — `view` only reaches `data` when the
@@ -5217,6 +5221,13 @@ class _SalonManageStaffServicesShell extends ConsumerWidget {
       data: _resolved,
     );
   }
+
+  /// M684 (DC15) — system back for the states that render without [child].
+  Widget _gated(Widget scaffold) => _StaffServicesGatedBack(
+    salonId: salonId,
+    memberId: memberId,
+    child: scaffold,
+  );
 
   /// The resolved-roster branch: pick [memberId] out of the roster, then
   /// either the error gate or the one [ProviderScope].
@@ -5232,11 +5243,13 @@ class _SalonManageStaffServicesShell extends ConsumerWidget {
       // Stale deep link to a removed staff member — the same
       // [NotFoundFailure] `salonStaffMemberProfile` throws for this case, so
       // the rendered state is unchanged by F2's provider swap.
-      return const Scaffold(
-        backgroundColor: BrandColors.base,
-        body: ErrorState(
-          key: Key('salon_master_services_error'),
-          failure: NotFoundFailure(),
+      return _gated(
+        const Scaffold(
+          backgroundColor: BrandColors.base,
+          body: ErrorState(
+            key: Key('salon_master_services_error'),
+            failure: NotFoundFailure(),
+          ),
         ),
       );
     }
@@ -5244,11 +5257,13 @@ class _SalonManageStaffServicesShell extends ConsumerWidget {
     if (masterId == null || masterId.isEmpty) {
       // Admin roster entry (or a master row that never resolved). Never
       // build the scope with `''` — see this class's D4 doc.
-      return const Scaffold(
-        backgroundColor: BrandColors.base,
-        body: ErrorState(
-          key: Key('salon_master_services_no_master'),
-          failure: NotFoundFailure(),
+      return _gated(
+        const Scaffold(
+          backgroundColor: BrandColors.base,
+          body: ErrorState(
+            key: Key('salon_master_services_no_master'),
+            failure: NotFoundFailure(),
+          ),
         ),
       );
     }
@@ -5261,6 +5276,40 @@ class _SalonManageStaffServicesShell extends ConsumerWidget {
       child: child,
     );
   }
+}
+
+/// M684 (DC15) — system back while [_SalonManageStaffServicesShell] has not
+/// mounted its nested Navigator. go_router's delegate force-unwraps that
+/// Navigator's state and throws, so this claims the event BEFORE the delegate
+/// (a `PopScope` is too late: the throw precedes any navigator's pop).
+class _StaffServicesGatedBack extends StatelessWidget {
+  const _StaffServicesGatedBack({
+    required this.salonId,
+    required this.memberId,
+    required this.child,
+  });
+
+  final String salonId;
+  final String memberId;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => BackButtonListener(
+    onBackButtonPressed: () async {
+      // A root page pushed over the shell keeps its own back.
+      if (ModalRoute.isCurrentOf(context) != true) return false;
+      final GoRouter router = GoRouter.of(context);
+      final NavigatorState? root =
+          router.routerDelegate.navigatorKey.currentState;
+      if (root != null && root.canPop()) {
+        await root.maybePop();
+      } else {
+        router.go(RouteNames.salonManageStaffMember(salonId, memberId));
+      }
+      return true;
+    },
+    child: child,
+  );
 }
 
 /// Throwaway scaffold used by the home route until Phase 3+ replaces it with

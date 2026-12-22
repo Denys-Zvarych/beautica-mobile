@@ -84,6 +84,7 @@ import 'package:go_router/go_router.dart';
 import 'package:beautica_mobile/features/booking_links/presentation/booking_link_setup_hints_provider.dart';
 import 'package:beautica_mobile/features/booking_links/presentation/master_nav_setup_hints_provider.dart';
 
+import '../../../helpers/back_router.dart';
 import '../../../helpers/fakes/fake_auth_repository.dart';
 import '../../../helpers/fakes/fake_master_repository.dart';
 import '../../../helpers/fakes/fake_secure_storage.dart';
@@ -312,6 +313,67 @@ class _TwoUnread extends UnreadNotifications {
 
 void main() {
   _identityAvatarTests();
+  // M684 (C28) — stand-alone only; the embedded tab has no back of its own.
+  group('lone page back (M684)', () {
+    const String location = '/profile/admin';
+
+    Future<GoRouter> pump(
+      WidgetTester tester, {
+      required bool lone,
+      bool embedded = false,
+    }) async {
+      final GoRouter router = backRouter(
+        location: location,
+        path: location,
+        lone: lone,
+        fallbacks: const <String>[RouteNames.salonHome],
+        builder: (_, _) => AdminOwnProfileScreen(embedded: embedded),
+      );
+      await tester.pumpWithRouter(
+        router,
+        push: lone ? null : location,
+        overrides: _overrides(_admin),
+      );
+      return router;
+    }
+
+    final Finder back = find.byIcon(Icons.arrow_back_ios_new_rounded);
+
+    for (final bool lone in <bool>[true, false]) {
+      for (final bool system in <bool>[false, true]) {
+        testWidgets(
+          '${lone ? 'lone' : 'pushed'}: ${system ? 'system' : 'tap'} back',
+          (tester) async {
+            final GoRouter router = await pump(tester, lone: lone);
+
+            if (system) {
+              await tester.binding.handlePopRoute();
+            } else {
+              await tester.tap(back);
+            }
+            await tester.pumpAndSettle();
+
+            expect(locationOf(router), lone ? RouteNames.salonHome : kBackStub);
+            expect(tester.takeException(), isNull);
+          },
+        );
+      }
+    }
+
+    testWidgets('embedded: no back control and system back stays put', (
+      tester,
+    ) async {
+      final GoRouter router = await pump(tester, lone: true, embedded: true);
+      expect(back, findsNothing);
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+
+      expect(locationOf(router), location);
+      expect(tester.takeException(), isNull);
+    });
+  });
+
   // Phase 365 addendum — the global notification bell, left of the tune button.
   group('notification bell in the header (phase 365 addendum)', () {
     GoRouter bellRouter() => GoRouter(

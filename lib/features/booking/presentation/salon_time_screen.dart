@@ -359,7 +359,7 @@ class _SalonTimeScreenState extends ConsumerState<SalonTimeScreen> {
         if (!_poppedForMissingSchedule) {
           _poppedForMissingSchedule = true;
           WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (context.mounted) context.pop();
+            if (context.mounted) context.popOrGo(RouteNames.clientHome);
           });
         }
         return const Scaffold(body: SizedBox.shrink());
