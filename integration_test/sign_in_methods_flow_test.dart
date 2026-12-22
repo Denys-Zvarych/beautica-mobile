@@ -7,7 +7,7 @@
 //      confirm → step-up → unlinked, `disconnect()` recorded, row back to
 //      «Підключити».
 //   2. GOOGLE-ONLY ACCOUNT (no password, one identity): «Відключити» is
-//      disabled with the last-method note and opens nothing; the password row
+//      disabled (no note) and opens nothing; the password row
 //      offers «Створити».
 //
 // The Google account picker is the scripted [FakeSocialSignInService]; the
@@ -17,6 +17,7 @@
 // All taps are key-based; copy assertions read the generated l10n.
 
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
+import 'package:beautica_mobile/features/master/presentation/widgets/settings_row.dart';
 import 'package:beautica_mobile/l10n/app_localizations_uk.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -151,40 +152,39 @@ void main() {
     },
   );
 
-  testWidgets(
-    'Google-only account: «Відключити» is disabled with the last-method '
-    'note, opens nothing, and the password row offers «Створити»',
-    (tester) async {
-      final fb = FakeBackend()
-        ..currentRole = UserRole.independentMaster
-        ..meHasPassword = false
-        ..seedIdentity('GOOGLE');
-      final sheet = FakeSocialSignInService();
-      await _boot(tester, fb, sheet);
+  testWidgets('Google-only account: «Відключити» is disabled, shows no '
+      'note, opens nothing, and the password row offers «Створити»', (
+    tester,
+  ) async {
+    final fb = FakeBackend()
+      ..currentRole = UserRole.independentMaster
+      ..meHasPassword = false
+      ..seedIdentity('GOOGLE');
+    final sheet = FakeSocialSignInService();
+    await _boot(tester, fb, sheet);
 
-      expect(find.byKey(_googleUnlink), findsOneWidget);
-      expect(
-        find.text(_l10n.signInMethodsLastMethodNote),
-        findsOneWidget,
-        reason: 'the reason is shown inline',
-      );
-      expect(
-        find.descendant(
-          of: find.byKey(const Key('signin-methods-password')),
-          matching: find.text(_l10n.signInMethodsPasswordCreate),
-        ),
-        findsOneWidget,
-      );
+    expect(find.byKey(_googleUnlink), findsOneWidget);
+    expect(find.textContaining('єдиний спосіб входу'), findsNothing);
+    expect(
+      tester.widget<SettingsRow>(find.byKey(_googleUnlink)).enabled,
+      isFalse,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('signin-methods-password')),
+        matching: find.text(_l10n.signInMethodsPasswordCreate),
+      ),
+      findsOneWidget,
+    );
 
-      await tester.tap(find.byKey(_googleUnlink), warnIfMissed: false);
-      await AppHarness.settle(tester);
-      expect(
-        find.byKey(const ValueKey<String>('unlink_confirm_sheet')),
-        findsNothing,
-        reason: 'the disabled row opens no confirmation',
-      );
-      expect(fb.identityUnlinkCalls, isEmpty);
-      expect(sheet.authenticateCalls, 0);
-    },
-  );
+    await tester.tap(find.byKey(_googleUnlink), warnIfMissed: false);
+    await AppHarness.settle(tester);
+    expect(
+      find.byKey(const ValueKey<String>('unlink_confirm_sheet')),
+      findsNothing,
+      reason: 'the disabled row opens no confirmation',
+    );
+    expect(fb.identityUnlinkCalls, isEmpty);
+    expect(sheet.authenticateCalls, 0);
+  });
 }

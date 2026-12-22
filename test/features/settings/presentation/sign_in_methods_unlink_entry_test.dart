@@ -11,6 +11,7 @@ import 'package:beautica_mobile/features/auth/domain/user.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
 import 'package:beautica_mobile/features/auth/presentation/social_providers_provider.dart';
+import 'package:beautica_mobile/features/master/presentation/widgets/settings_row.dart';
 import 'package:beautica_mobile/features/settings/presentation/sign_in_security_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -103,11 +104,16 @@ void main() {
     expect(_confirm, findsNothing);
   });
 
-  testWidgets('it is the last sign-in method: no sheet, the note shows', (
-    tester,
-  ) async {
-    await _pump(tester, unlink: SocialProvider.google, hasPassword: false);
-    expect(_confirm, findsNothing);
-    expect(find.byKey(const Key('signin-methods-last-note')), findsOneWidget);
-  });
+  testWidgets(
+    'it is the last sign-in method: no sheet, unlink disabled, no note',
+    (tester) async {
+      await _pump(tester, unlink: SocialProvider.google, hasPassword: false);
+      expect(_confirm, findsNothing);
+      expect(find.byKey(const Key('signin-methods-last-note')), findsNothing);
+      final SettingsRow row = tester.widget(
+        find.byKey(const Key('signin-methods-google-unlink')),
+      );
+      expect(row.enabled, isFalse);
+    },
+  );
 }
