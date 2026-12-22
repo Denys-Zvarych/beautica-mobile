@@ -38,6 +38,7 @@ import 'package:beautica_mobile/features/salon/presentation/salon_profile_edit_s
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:dio/dio.dart' show CancelToken;
 import 'package:flutter/material.dart';
+import 'package:beautica_mobile/core/widgets/velvet_field.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -1015,7 +1016,48 @@ void main() {
         await tester.tap(find.byKey(Key(save)));
         await tester.pump();
         await pumpVelvetSnackIn(tester);
+        // Without this the assert below also holds for a save that client
+        // validation blocked before it was ever sent.
+        expect(repo.updateRequests, hasLength(1));
         expectSave(tester, save, enabled: true);
+        await pumpPastVelvetSnack(tester);
+      });
+    }
+
+    for (final (name, route, field, save) in <(String, String, String, String)>[
+      (
+        'profile',
+        RouteNames.salonProfileEdit(_kSalonId),
+        'salon_name',
+        'save_salon_profile',
+      ),
+      (
+        'address',
+        RouteNames.salonAddressEdit(_kSalonId),
+        'salon_street',
+        'save_salon_address',
+      ),
+    ]) {
+      testWidgets('$name: saving an emptied required field still shows its '
+          'error', (tester) async {
+        final FakeSalonRepository repo = await open(tester, route);
+        await type(tester, field, '');
+        await tester.tap(find.byKey(Key(save)));
+        await pumpVelvetSnackIn(tester);
+        final AppLocalizations uk = lookupAppLocalizations(const Locale('uk'));
+        expect(find.text(uk.editValidationSummary), findsOneWidget);
+        expect(
+          tester
+              .widget<VelvetField>(
+                find.ancestor(
+                  of: find.byKey(Key(field)),
+                  matching: find.byType(VelvetField),
+                ),
+              )
+              .errorText,
+          isNotNull,
+        );
+        expect(repo.updateRequests, isEmpty);
         await pumpPastVelvetSnack(tester);
       });
     }
