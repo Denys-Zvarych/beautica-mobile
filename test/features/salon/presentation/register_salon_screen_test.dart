@@ -84,7 +84,12 @@ const _stubOwner = User(
   role: UserRole.salonOwner,
   firstName: 'Оксана',
   lastName: 'Швець',
+  phoneNumber: _kOwnerPhone,
 );
+
+/// The session owner's verified phone — deliberately unlike the primary
+/// salon's.
+const String _kOwnerPhone = '+380671112233';
 
 /// A leaf settlement — no urban districts, so [SettlementLocalityField]
 /// renders no district row for it.
@@ -162,9 +167,13 @@ const _primarySalon = Salon(
 );
 
 class _StubAuthNotifier extends AuthNotifier {
+  _StubAuthNotifier([this._user = _stubOwner]);
+
+  final User _user;
+
   @override
   Future<AuthSession> build() async =>
-      const AuthSession.authenticated(user: _stubOwner, accessToken: 'tok');
+      AuthSession.authenticated(user: _user, accessToken: 'tok');
 }
 
 /// [MySalons] stub serving a fixed list — mirrors `my_salons_screen_test
@@ -187,7 +196,14 @@ GoRouter _router() => GoRouter(
     ),
     GoRoute(
       path: RouteNames.registerSalon,
-      builder: (context, state) => const RegisterSalonScreen(),
+      // The real router keeps `authProvider` alive; without a watcher the
+      // screen's `ref.read(currentUserProvider)` would see it still loading.
+      builder: (context, state) => Consumer(
+        builder: (BuildContext context, WidgetRef ref, _) {
+          ref.watch(authProvider);
+          return const RegisterSalonScreen();
+        },
+      ),
     ),
   ],
 );
@@ -196,8 +212,9 @@ List<Object> _overrides(
   FakeSalonRepository repo, {
   List<Salon> mySalons = const <Salon>[_primarySalon],
   LocationRepository locationRepo = _locationRepo,
+  User user = _stubOwner,
 }) => <Object>[
-  authProvider.overrideWith(_StubAuthNotifier.new),
+  authProvider.overrideWith(() => _StubAuthNotifier(user)),
   salonRepositoryProvider.overrideWithValue(repo),
   mySalonsProvider.overrideWith(() => _StubMySalons(() async => mySalons)),
   locationRepositoryProvider.overrideWithValue(locationRepo),
@@ -273,7 +290,7 @@ void main() {
   group('field validators', () {
     testWidgets(
       'an empty submit blocks, never reaches create(), and surfaces inline '
-      'errors on name/locality/street/building/phone',
+      'errors on name/locality/street/building',
       (tester) async {
         final repo = FakeSalonRepository(salon: _primarySalon);
         final router = _router();
@@ -299,7 +316,7 @@ void main() {
         expect(find.text(l10n.errSalonNameRequired), findsOneWidget);
         expect(find.text(l10n.errStreetRequired), findsOneWidget);
         expect(find.text(l10n.errBuildingRequired), findsOneWidget);
-        expect(find.text(l10n.errPhoneRequired), findsOneWidget);
+        expect(find.byKey(const Key('salon_phone')), findsNothing);
 
         // `errSettlementRequired` and `settlementPlaceholder` are the SAME
         // Ukrainian string («Оберіть населений пункт») — a plain
@@ -324,7 +341,7 @@ void main() {
   });
 
   group('contacts prefill', () {
-    testWidgets('phone/Instagram seed from the PRIMARY salon and show the '
+    testWidgets('Instagram seeds from the PRIMARY salon and shows the '
         "«Підставлено...» hint", (tester) async {
       final repo = FakeSalonRepository(salon: _primarySalon);
       final router = _router();
@@ -335,13 +352,7 @@ void main() {
       unawaited(router.push(RouteNames.registerSalon));
       await tester.pumpAndSettle();
 
-      expect(
-        tester
-            .widget<TextField>(find.byKey(const Key('salon_phone')))
-            .controller!
-            .text,
-        _primarySalon.phone,
-      );
+      expect(find.byKey(const Key('salon_phone')), findsNothing);
       expect(
         tester
             .widget<TextField>(find.byKey(const Key('salon_instagram')))
@@ -370,7 +381,7 @@ void main() {
 
         expect(
           tester
-              .widget<TextField>(find.byKey(const Key('salon_phone')))
+              .widget<TextField>(find.byKey(const Key('salon_instagram')))
               .controller!
               .text,
           isEmpty,
@@ -408,8 +419,9 @@ void main() {
         expect(sent.districtId, isNull);
         expect(sent.street, 'вул. Хрещатик');
         expect(sent.buildingNo, '5');
+        // D6 — the owner's verified phone, not the primary salon's.
+        expect(sent.phone, _kOwnerPhone);
         // Prefilled from the primary salon, unmodified by this flow.
-        expect(sent.phone, _primarySalon.phone);
         expect(sent.instagramUrl, _primarySalon.instagramUrl);
 
         // Popped back to the hub.
@@ -417,6 +429,32 @@ void main() {
         await pumpPastVelvetSnack(tester);
       },
     );
+
+    testWidgets('an owner with no phone sends no phone in the body', (
+      tester,
+    ) async {
+      final repo = FakeSalonRepository(salon: _primarySalon);
+      final router = _router();
+      addTearDown(router.dispose);
+      await tester.pumpRoutedApp(
+        router,
+        overrides: _overrides(
+          repo,
+          user: _stubOwner.copyWith(phoneNumber: null),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      unawaited(router.push(RouteNames.registerSalon));
+      await tester.pumpAndSettle();
+      await _fillValidForm(tester);
+      await tester.tap(find.byKey(const Key('create_salon')));
+      await tester.pump();
+      await pumpVelvetSnackIn(tester);
+
+      expect(repo.createRequests.single.toJson(), isNot(contains('phone')));
+      await pumpPastVelvetSnack(tester);
+    });
 
     testWidgets(
       'picking a district-requiring city with no district selected blocks '

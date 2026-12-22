@@ -4,7 +4,8 @@
 // (`my_salons_screen.dart`'s `_addSalon`, wired this phase). A `SALON_OWNER`
 // can own several salons at different addresses; this form adds another
 // salon under the same owner: name → cascading locality (oblast → city →
-// district) → street/building/note → phone → Instagram (optional).
+// district) → street/building/note → Instagram (optional). No phone field (phase 686 D6):
+// the new salon stores the owner's verified phone.
 //
 // REUSE-FIRST:
 //   - The shared locality block (Phase 346: [SettlementLocalityField], which
@@ -19,29 +20,25 @@
 //   - [SectionScaffold] + [VelvetField] (Phase 21.10 family) reused instead
 //     of the approved preview's own `FormScaffold` + `NeumorphicTextField` —
 //     mirrors the SAME substitution `SalonProfileEditScreen`/
-//     `SalonAddressEditScreen`/`SalonContactsEditScreen` already made for
+//     `SalonAddressEditScreen` already made for
 //     their own preview source (`docs/signup-designs/SalonManagementDesign/
 //     lib/screens/register_salon_screen.dart`'s own `FormScaffold` heading
 //     text becomes this screen's [SectionScaffold.title] + a body subheading,
-//     exactly like those three siblings). The preview's own name/street/
-//     building/note/phone/Instagram fields, order, copy, and CTA are
-//     transcribed literally otherwise.
+//     exactly like those siblings). The preview's own name/street/
+//     building/note/Instagram fields, order, copy, and CTA are transcribed
+//     literally otherwise.
 //   - Name validator: [validateSalonName] (Phase 2.17, `register_step_2_screen
 //     .dart`'s own validator). Street/building: [validateStreet]/
-//     [validateBuilding] (Phase 2.19). Phone/Instagram: [validateSalonPhone]/
-//     [validateSalonInstagram] — PROMOTED this phase out of
-//     `SalonContactsEditScreen`'s private validators (see those files' own
-//     doc) rather than a third near-duplicate.
+//     [validateBuilding] (Phase 2.19). Instagram: [validateSalonInstagram].
 //   - Submit + `mySalonsProvider` invalidation: [RegisterSalon.submit]
 //     (`register_salon_notifier.dart`) wraps the EXISTING
 //     `SalonRepository.create` — no new write path.
 //
-// Contact prefill: phone/Instagram seed from the owner's PRIMARY salon (most
-// owners run every salon under one contact line) via `mySalonsProvider`,
-// which this screen already watches — the approved preview's own
-// `prefillPhone`/`prefillInstagram` constructor params are sourced from that
-// provider directly in this production port instead of a caller-supplied
-// param, since every entry point is the same «+ Додати салон» hub CTA.
+// Instagram prefill: seeds from the owner's PRIMARY salon via
+// `mySalonsProvider` — the approved preview's own `prefillInstagram`
+// constructor param is sourced from that provider directly in this production
+// port instead of a caller-supplied param, since every entry point is the
+// same «+ Додати салон» hub CTA.
 // Locality/address fields always start empty — each salon has a distinct
 // address.
 
@@ -59,18 +56,17 @@ import 'package:beautica_mobile/core/widgets/velvet_field.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/feedback/show_velvet_snack.dart';
-import 'package:beautica_mobile/shared/formatters/ua_phone_input_formatter.dart';
 import 'package:beautica_mobile/shared/validators/building_validator.dart';
 import 'package:beautica_mobile/shared/validators/locality_validator.dart';
 import 'package:beautica_mobile/shared/validators/location_note_validator.dart'
     show kLocationNoteMaxLength;
 import 'package:beautica_mobile/shared/validators/salon_instagram_validator.dart';
 import 'package:beautica_mobile/shared/validators/salon_name_validator.dart';
-import 'package:beautica_mobile/shared/validators/salon_phone_validator.dart';
 import 'package:beautica_mobile/shared/validators/street_validator.dart';
 import 'package:beautica_mobile/features/location/domain/city_district.dart';
 import 'package:beautica_mobile/features/location/presentation/widgets/settlement_locality_field.dart';
 
+import '../../auth/presentation/auth_selectors.dart';
 import '../../master/presentation/widgets/section_scaffold.dart';
 import '../application/my_salons_notifier.dart';
 import '../application/register_salon_notifier.dart';
@@ -95,7 +91,6 @@ class _RegisterSalonScreenState extends ConsumerState<RegisterSalonScreen> {
   final TextEditingController _streetCtrl = TextEditingController();
   final TextEditingController _buildingCtrl = TextEditingController();
   final TextEditingController _noteCtrl = TextEditingController();
-  final TextEditingController _phoneCtrl = TextEditingController();
   final TextEditingController _instagramCtrl = TextEditingController();
 
   /// Phase 346 — the «Область» + «Місто» cascade collapsed to one settlement
@@ -113,7 +108,6 @@ class _RegisterSalonScreenState extends ConsumerState<RegisterSalonScreen> {
   LocalityValidationError? _localityError;
   String? _errStreet;
   String? _errBuildingNo;
-  String? _errPhone;
   String? _errInstagram;
 
   /// Manual, non-`build()` subscription to [mySalonsProvider] — see
@@ -127,7 +121,7 @@ class _RegisterSalonScreenState extends ConsumerState<RegisterSalonScreen> {
     // mobile-perf LOW fix — decouple this form's rebuild rate from
     // `mySalonsProvider`'s lifecycle. `build()` used to `ref.watch(
     // mySalonsProvider)` purely to drive the ONE-TIME contact prefill below,
-    // which meant the WHOLE form (the locality block + all 6 VelvetFields)
+    // which meant the WHOLE form (the locality block + all the VelvetFields)
     // rebuilt on every emission of that keepAlive provider, not just the
     // first:
     //   1. `_submit()` invalidates `mySalonsProvider` immediately before
@@ -190,12 +184,11 @@ class _RegisterSalonScreenState extends ConsumerState<RegisterSalonScreen> {
     _streetCtrl.dispose();
     _buildingCtrl.dispose();
     _noteCtrl.dispose();
-    _phoneCtrl.dispose();
     _instagramCtrl.dispose();
     super.dispose();
   }
 
-  /// Seeds phone/Instagram from the owner's PRIMARY salon, once — called
+  /// Seeds Instagram from the owner's PRIMARY salon, once — called
   /// from [initState] (see its own doc for the two arrival paths). Falls
   /// back to the first owned salon if none is flagged primary. A no-op
   /// (never sets [_prefilledFromPrimary]) when the owner has no salons yet —
@@ -209,10 +202,8 @@ class _RegisterSalonScreenState extends ConsumerState<RegisterSalonScreen> {
       (Salon s) => s.isPrimary ?? false,
       orElse: () => salons.first,
     );
-    _phoneCtrl.text = primary.phone ?? '';
     _instagramCtrl.text = primary.instagramUrl ?? '';
-    _prefilledFromPrimary =
-        _phoneCtrl.text.isNotEmpty || _instagramCtrl.text.isNotEmpty;
+    _prefilledFromPrimary = _instagramCtrl.text.isNotEmpty;
   }
 
   /// A new settlement always clears the district: a `CityDistrict` belongs to
@@ -264,7 +255,6 @@ class _RegisterSalonScreenState extends ConsumerState<RegisterSalonScreen> {
     );
     final String? streetErr = validateStreet(_streetCtrl.text, l10n);
     final String? buildingErr = validateBuilding(_buildingCtrl.text, l10n);
-    final String? phoneErr = validateSalonPhone(_phoneCtrl.text, l10n);
     final String? instagramErr = validateSalonInstagram(
       _instagramCtrl.text,
       l10n,
@@ -274,14 +264,12 @@ class _RegisterSalonScreenState extends ConsumerState<RegisterSalonScreen> {
         localityErr != null ||
         streetErr != null ||
         buildingErr != null ||
-        phoneErr != null ||
         instagramErr != null) {
       setState(() {
         _errName = nameErr;
         _localityError = localityErr;
         _errStreet = streetErr;
         _errBuildingNo = buildingErr;
-        _errPhone = phoneErr;
         _errInstagram = instagramErr;
       });
       showErrorSnack(context, l10n.editValidationSummary);
@@ -303,7 +291,8 @@ class _RegisterSalonScreenState extends ConsumerState<RegisterSalonScreen> {
           street: _streetCtrl.text,
           buildingNo: _buildingCtrl.text,
           locationNote: _noteCtrl.text,
-          phone: _phoneCtrl.text,
+          // D6 — the owner's verified phone; null is omitted from the body.
+          phone: ref.read(currentUserProvider)?.phoneNumber,
           instagramUrl: _instagramCtrl.text,
         );
     if (!mounted) return;
@@ -345,7 +334,7 @@ class _RegisterSalonScreenState extends ConsumerState<RegisterSalonScreen> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     // Deliberately NOT `ref.watch(mySalonsProvider)` — see [initState]'s own
-    // doc (mobile-perf LOW fix). Contact prefill is driven entirely by the
+    // doc (mobile-perf LOW fix). Instagram prefill is driven entirely by the
     // one-time `ref.read` + `ref.listenManual` pair registered there.
     //
     // `ref.watch(registerSalonProvider)` — mobile-security/mobile-perf
@@ -546,23 +535,6 @@ class _RegisterSalonScreenState extends ConsumerState<RegisterSalonScreen> {
                 ),
               ),
             ],
-            VelvetField(
-              fieldKey: const Key('salon_phone'),
-              label: l10n.phoneLabel,
-              controller: _phoneCtrl,
-              enabled: !_submitting,
-              keyboardType: TextInputType.phone,
-              inputFormatters: const <UaPhoneInputFormatter>[
-                UaPhoneInputFormatter(),
-              ],
-              hint: '+380 __ ___ __ __',
-              errorText: _errPhone,
-              onChanged: (String v) {
-                final next = validateSalonPhone(v, l10n);
-                if (next != _errPhone) setState(() => _errPhone = next);
-              },
-            ),
-            const SizedBox(height: VelvetSpacing.lg),
             VelvetField(
               fieldKey: const Key('salon_instagram'),
               label: l10n.instagramLabel,

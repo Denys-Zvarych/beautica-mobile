@@ -29,8 +29,8 @@
 // REUSE-FIRST:
 //   - [SectionScaffold] (Phase 21.10 family) — page chrome, back button,
 //     pinned footer. Same substitution [RegisterSalonScreen]/
-//     [SalonProfileEditScreen]/[SalonAddressEditScreen]/
-//     [SalonContactsEditScreen] already made for their own preview source.
+//     [SalonProfileEditScreen]/[SalonAddressEditScreen] already made for
+//     their own preview source.
 //   - [NeumorphicTextField] + [UaPhoneInputFormatter] — the phone field.
 //   - [NeumorphicInset] + [NeumorphicButton] — the role-toggle track and the
 //     submit CTA, exactly like every other production form.

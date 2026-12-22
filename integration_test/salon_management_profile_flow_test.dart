@@ -49,7 +49,6 @@ import 'package:beautica_mobile/core/media/beautica_image.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/features/salon/presentation/admin_own_profile_screen.dart';
 import 'package:beautica_mobile/features/salon/presentation/invite_staff_screen.dart';
-import 'package:beautica_mobile/features/salon/presentation/salon_contacts_edit_screen.dart';
 import 'package:beautica_mobile/features/salon/presentation/salon_management_profile_screen.dart';
 import 'package:beautica_mobile/features/salon/presentation/salon_profile_edit_screen.dart';
 import 'package:beautica_mobile/features/salon/presentation/salon_settings_screen.dart';
@@ -77,10 +76,9 @@ const String _kSalonId = 'salon-xyz';
 /// with no PATCH of any kind.
 const String _kSeededPhone = '+380 44 500 10 20';
 
-/// A DIFFERENT number, typed into the contacts form, so an edit produces a
-/// genuine dirty diff against [_kSeededPhone] and the post-save read view can
-/// be told apart from the pre-save one.
-const String _kEditedPhone = '+380 67 111 22 33';
+/// The name typed on «Про салон», so the post-save read view can be told
+/// apart from the pre-save one.
+const String _kEditedName = 'Студія Краси «Мальва»';
 
 /// Matches `fake_backend.dart`'s `_adminUserJson.salonId`. `salonManageGuard`'s
 /// admin arm is an exact `session.user.salonId == :salonId` check, so this is
@@ -115,7 +113,7 @@ const String _kAdminSalonId = 'salon-admin-1';
 /// `salonManageGuard`'s SALON_OWNER arm ADMITS while `mySalonsProvider` has
 /// not resolved (its documented cold-deep-link fallback), but FATAL to
 /// `salonManageOwnerOnlyGuard` — the guard on the three Phase 21.10 dedicated
-/// edit routes (`profile-edit`/`address-edit`/`contacts-edit`) — which
+/// edit routes (`profile-edit`/`address-edit`) — which
 /// deliberately does NOT inherit that tolerance and fails closed, bouncing
 /// to `roleHomePath` (`/salons/home`) whenever `mySalonsProvider` is not a
 /// genuinely resolved `AsyncData`. `salon_edit_forms_flow_test.dart` hit and
@@ -237,12 +235,9 @@ void main() {
         // i18n-finder-ok: fixture data, not UI copy.
         expect(find.text('Студія Краси «Камелія»'), findsOneWidget);
 
-        // ── Cover control -> settings -> «Контакти» -> dedicated edit screen
-        // Phase 21.10 replaced the old single «Редагувати профіль» inline
-        // edit mode with three dedicated edit screens — «Контакти»
-        // (`SalonContactsEditScreen`) is the one that owns phone + Instagram,
-        // exactly the fields the old inline form used to combine with
-        // name/description (see `salon_settings_screen.dart`'s header doc).
+        // ── Cover control -> settings -> «Про салон» -> dedicated edit screen
+        // (`SalonProfileEditScreen`: name, description, Instagram). No salon
+        // page edits a phone (phase 686).
         await tester.tap(find.byKey(const Key('salon-manage-settings')));
         await tester.pumpAndSettle();
         expect(find.byType(SalonSettingsScreen), findsOneWidget);
@@ -281,43 +276,23 @@ void main() {
           reason: 'and it names THIS salon, off the real repository read',
         );
 
-        final Finder contactsRow = find.byKey(const Key('row-salon-contacts'));
-        await tester.ensureVisible(contactsRow);
+        final Finder aboutRow = find.byKey(const Key('row-salon-about'));
+        await tester.ensureVisible(aboutRow);
         await tester.pumpAndSettle();
-        await tester.tap(contactsRow);
+        await tester.tap(aboutRow);
         await tester.pumpAndSettle();
-        expect(find.byType(SalonContactsEditScreen), findsOneWidget);
+        expect(find.byType(SalonProfileEditScreen), findsOneWidget);
+        expect(find.byKey(const Key('salon_phone')), findsNothing);
 
-        expect(find.byKey(const Key('salon_phone')), findsOneWidget);
-        // The form PRE-POPULATES from the phone the public `GET` already
-        // returned. This assertion is the inverse of what it used to be
-        // (`controller.text, isEmpty`, with a comment calling the empty field
-        // "the real Phase 21.2 gap"): the gap is closed, so an empty field
-        // here is now a REGRESSION, not the contract.
-        final phoneField = tester.widget<TextField>(
-          find.byKey(const Key('salon_phone')),
-        );
-        expect(
-          phoneField.controller!.text,
-          _kSeededPhone,
-          reason:
-              'SalonContactsEditScreen seeds from `salon.phone`, which the '
-              'PUBLIC GET now carries — an empty field would mean the read '
-              'path dropped it again',
-        );
-
-        // Edit ONLY the phone — name/description/instagram stay untouched.
-        // [UaPhoneInputFormatter] masks as-typed (proven by
-        // `ua_phone_input_formatter_test.dart`); the wire value is the
-        // masked text verbatim (no strip step), same as every other
-        // masked-phone flow (`client_profile_settings_flow_test.dart`).
+        // Edit ONLY the name — description/instagram stay untouched (both
+        // stay empty, so the two add-links below still render).
         await tester.enterText(
-          find.byKey(const Key('salon_phone')),
-          _kEditedPhone,
+          find.byKey(const Key('salon_name')),
+          _kEditedName,
         );
         await tester.pump();
 
-        await tester.tap(find.byKey(const Key('save_salon_contacts')));
+        await tester.tap(find.byKey(const Key('save_salon_profile')));
         await tester.pumpAndSettle();
         // fixed-wait-ok: settles the real async PATCH round-trip + the
         // notifier's state-merge/pop sequence before the next assertion.
@@ -329,17 +304,11 @@ void main() {
         expect(fb.lastUpdateSalonBody, isNotNull);
         final body = fb.lastUpdateSalonBody!;
         expect(
-          body['phone'],
-          _kEditedPhone,
+          body['name'],
+          _kEditedName,
           reason: 'the EDITED field must reach the wire',
         );
-        expect(
-          body['name'],
-          isNull,
-          reason:
-              'an UNTOUCHED name must be OMITTED from the real PATCH body — '
-              'not re-sent verbatim',
-        );
+        expect(body['phone'], isNull, reason: 'no salon page edits a phone');
         expect(body['description'], isNull, reason: 'untouched — omitted');
         expect(body['instagramUrl'], isNull, reason: 'untouched — omitted');
         // street/buildingNo are backend-required on every partial update —
@@ -347,21 +316,12 @@ void main() {
         expect(body['street'], isNotNull);
         expect(body['buildingNo'], isNotNull);
 
-        // A successful save pops back to the settings hub — not the manage
-        // screen directly (`SalonContactsEditScreen._save` calls
-        // `context.pop()`, mirroring every other Phase 21.10 edit screen).
-        expect(find.byKey(const Key('salon_phone')), findsNothing);
+        // A successful save pops back to the settings hub.
+        expect(find.byKey(const Key('salon_name')), findsNothing);
         expect(find.byType(SalonSettingsScreen), findsOneWidget);
 
-        // Close the settings hub and confirm the read view shows the NEWLY
-        // SAVED phone — proves the notifier's merged state actually reached
-        // the still-mounted (offstage) [SalonManagementProfileScreen], not
-        // just the edit screen's own local form state.
-        //
-        // The row's mere PRESENCE is no longer the interesting half (it is
-        // asserted on FIRST LOAD, before any PATCH, by the dedicated test
-        // below) — the VALUE is: it must be the edited number, not the
-        // seeded one that was already on screen before the save.
+        // Close the settings hub: the still-mounted management profile shows
+        // the merged name, and the stored phone untouched.
         await tester.tap(find.byKey(const Key('btn-close-salon-settings')));
         await tester.pumpAndSettle();
         expect(find.byType(SalonManagementProfileScreen), findsOneWidget);
@@ -369,13 +329,10 @@ void main() {
           find.byKey(const Key('salon-manage-contact-phone')),
           findsOneWidget,
         );
-        // i18n-finder-ok: the number just typed into the form, not UI copy.
-        expect(find.text(_kEditedPhone), findsOneWidget);
-        expect(
-          find.text(_kSeededPhone),
-          findsNothing,
-          reason: 'the read view must show the SAVED value, not the stale one',
-        );
+        // i18n-finder-ok: the name just typed into the form, not UI copy.
+        expect(find.text(_kEditedName), findsWidgets);
+        // i18n-finder-ok: the seeded number, not UI copy.
+        expect(find.text(_kSeededPhone), findsOneWidget);
       });
     },
   );
@@ -1188,7 +1145,7 @@ void main() {
         // somewhere on screen.
         expect(find.byKey(const Key('salon-manage-about-text')), findsNothing);
 
-        // ── «Додати посилання» -> /manage/settings/contacts-edit ───────────
+        // ── «Додати посилання» -> /manage/settings/profile-edit ────────────
         final Finder addInstagram = find.byKey(
           const Key('salon-manage-add-instagram'),
         );
@@ -1212,10 +1169,10 @@ void main() {
 
         AppHarness.expectLocation(
           router,
-          '/salons/$_kSalonId/manage/settings/contacts-edit',
+          '/salons/$_kSalonId/manage/settings/profile-edit',
         );
         expect(
-          find.byType(SalonContactsEditScreen),
+          find.byType(SalonProfileEditScreen),
           findsOneWidget,
           reason:
               'the link must reach the REAL guarded screen — the widget tier '
@@ -1320,7 +1277,7 @@ void main() {
         await AppHarness.settle(tester);
 
         expect(
-          find.byType(SalonContactsEditScreen),
+          find.byType(SalonProfileEditScreen),
           findsNothing,
           reason:
               'salonManageOwnerOnlyGuard must bounce a SALON_ADMIN who '

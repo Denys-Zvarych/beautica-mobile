@@ -8,14 +8,13 @@
 // salon_settings_screen.dart` — ported literally onto the production shell.
 // Its own doc-comments carry decisions the code alone doesn't fully show:
 //
-//  * «Мої салони» / «Про салон» / «Локація» / «Контакти» are ALL
-//    owner-only — admins cannot edit salon info (design `:274`: "Owner-only:
-//    admins cannot edit salon info."). «Про салон»/«Локація»/«Контакти»
-//    replace the old single «Редагувати профіль» row: the design splits that
-//    one inline-edit entry into three dedicated edit screens
-//    ([SalonProfileEditScreen] / [SalonAddressEditScreen] /
-//    [SalonContactsEditScreen], all already built by Phase 21.10 with no
-//    entry point until now).
+//  * «Мої салони» / «Про салон» / «Локація» are ALL owner-only — admins
+//    cannot edit salon info (design `:274`: "Owner-only: admins cannot edit
+//    salon info."). «Про салон»/«Локація» replace the old single «Редагувати
+//    профіль» row with two dedicated edit screens ([SalonProfileEditScreen]:
+//    name, description, Instagram / [SalonAddressEditScreen]). The design's
+//    third «Контакти» row is retired (phase 686): the owner's one phone lives
+//    on «Вхід і безпека».
 //  * «Надіслані запрошення» is shown to ALL viewers (owner AND admin,
 //    outside the owner-only block). Phase 21.11 built
 //    [SalonPendingInvitesScreen] and wired this row to it
@@ -75,9 +74,8 @@ import '../application/salon_management_profile_notifier.dart';
 import 'widgets/salon_cover_widgets.dart';
 import 'package:beautica_mobile/shared/widgets/app_version_label.dart';
 
-/// The salon settings hub — «Мої салони» / «Про салон» / «Локація» /
-/// «Контакти» (all owner-only) / «Надіслані запрошення» / «Акаунт» /
-/// «Допомога» / «Вийти».
+/// The salon settings hub — «Мої салони» / «Про салон» / «Локація» (all
+/// owner-only) / «Надіслані запрошення» / «Акаунт» / «Допомога» / «Вийти».
 class SalonSettingsScreen extends ConsumerStatefulWidget {
   const SalonSettingsScreen({super.key, required this.salonId});
 
@@ -105,7 +103,6 @@ class _SalonSettingsScreenState extends ConsumerState<SalonSettingsScreen>
   late final CurvedAnimation _animMySalons; // «Мої салони» (owner-only)
   late final CurvedAnimation _animAbout; // «Про салон» (owner-only)
   late final CurvedAnimation _animLocation; // «Локація» (owner-only)
-  late final CurvedAnimation _animContacts; // «Контакти» (owner-only)
   late final CurvedAnimation _animInvites; // «Надіслані запрошення»
   late final CurvedAnimation _animGeneral; // «Акаунт»
   late final CurvedAnimation _animHelp; // «Допомога / Напишіть нам»
@@ -133,12 +130,11 @@ class _SalonSettingsScreenState extends ConsumerState<SalonSettingsScreen>
     _animMySalons = _curve(0.04, 0.42);
     _animAbout = _curve(0.06, 0.50);
     _animLocation = _curve(0.14, 0.58);
-    _animContacts = _curve(0.22, 0.66);
-    _animInvites = _curve(0.28, 0.70);
-    _animGeneral = _curve(0.34, 0.74);
-    _animHelp = _curve(0.40, 0.78);
-    _animDivider = _curve(0.46, 0.84);
-    _animLogout = _curve(0.52, 0.92);
+    _animInvites = _curve(0.22, 0.66);
+    _animGeneral = _curve(0.28, 0.70);
+    _animHelp = _curve(0.34, 0.74);
+    _animDivider = _curve(0.40, 0.78);
+    _animLogout = _curve(0.46, 0.84);
     _controller.forward();
   }
 
@@ -153,7 +149,6 @@ class _SalonSettingsScreenState extends ConsumerState<SalonSettingsScreen>
     _animMySalons.dispose();
     _animAbout.dispose();
     _animLocation.dispose();
-    _animContacts.dispose();
     _animInvites.dispose();
     _animGeneral.dispose();
     _animHelp.dispose();
@@ -259,18 +254,6 @@ class _SalonSettingsScreenState extends ConsumerState<SalonSettingsScreen>
               ),
             ),
             const SizedBox(height: VelvetSpacing.md),
-            _reveal(
-              _animContacts,
-              SettingsRow(
-                key: const Key('row-salon-contacts'),
-                icon: Icons.phone_outlined,
-                label: l10n.salonSettingsContacts,
-                onTap: () => context.pushOnce(
-                  RouteNames.salonContactsEdit(widget.salonId),
-                ),
-              ),
-            ),
-            const SizedBox(height: VelvetSpacing.md),
           ],
 
           // «Надіслані запрошення» — shown to ALL viewers (owner AND admin,
@@ -278,7 +261,7 @@ class _SalonSettingsScreenState extends ConsumerState<SalonSettingsScreen>
           // Phase 21.11 replaced this row's no-op placeholder with the real
           // push: [SalonPendingInvitesScreen] now exists, and its route is
           // gated by `salonManageGuard` (owner + admin) rather than the
-          // owner-only guard the three edit forms above use — matching this
+          // owner-only guard the two edit forms above use — matching this
           // row's position outside the owner-only block.
           _reveal(
             _animInvites,
@@ -333,12 +316,12 @@ class _SalonSettingsScreenState extends ConsumerState<SalonSettingsScreen>
           // NOT here (see this file's header doc).
           _reveal(
             _animDivider,
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: VelvetSpacing.lg),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: VelvetSpacing.lg),
               child: Divider(
-                key: Key('salon-settings-divider'),
+                key: const Key('salon-settings-divider'),
                 thickness: 0.6,
-                color: Color(0x38B89A7A), // accent @ ~22%
+                color: BrandColors.accent.withValues(alpha: 0.22),
               ),
             ),
           ),
@@ -362,7 +345,7 @@ class _SalonSettingsScreenState extends ConsumerState<SalonSettingsScreen>
 /// The design's context subheading (`docs/signup-designs/SalonManagementDesign
 /// /lib/screens/salon_settings_screen.dart:227-254`) — the salon's [SalonLogo]
 /// mark beside its name, so a hub whose every row says «Про салон» / «Локація»
-/// / «Контакти» still says WHICH salon.
+/// still says WHICH salon.
 ///
 /// Reads the name off [salonManagementProfileProvider] — the family the
 /// management profile and the salon shell already watch under this same

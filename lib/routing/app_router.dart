@@ -151,7 +151,6 @@ import '../features/salon/presentation/public_salon_profile_screen.dart';
 import '../features/salon/presentation/register_salon_screen.dart';
 import '../features/salon/presentation/salon_home_resolver_screen.dart';
 import '../features/salon/presentation/salon_address_edit_screen.dart';
-import '../features/salon/presentation/salon_contacts_edit_screen.dart';
 import '../features/salon/presentation/salon_management_profile_screen.dart';
 import '../features/salon/presentation/salon_pending_invites_screen.dart';
 import '../features/salon/presentation/salon_profile_edit_screen.dart';
@@ -564,7 +563,7 @@ GoRouter appRouter(Ref ref) {
 
   // mobile-security HIGH follow-up (2026-08-29) — owner-only gate for the
   // three Phase 21.10 edit-form routes (`/manage/settings/profile-edit`,
-  // `/address-edit`, `/contacts-edit`). The approved design is explicit
+  // `/address-edit`, and the `/contacts-edit` redirect). The approved design is explicit
   // (`docs/signup-designs/SalonManagementDesign/lib/screens/
   // salon_settings_screen.dart:274`: "Owner-only: admins cannot edit salon
   // info.") and `salon_settings_screen.dart` already gates the three rows
@@ -1504,8 +1503,9 @@ GoRouter appRouter(Ref ref) {
         builder: (context, state) => const PersonalInfoEditScreen(
           doneRoute: RouteNames.ownerMasterProfile,
           backFallbackRoute: RouteNames.ownerSettings,
-          // M679 (R-b): the owner's master profile has an Instagram handle.
-          showInstagram: true,
+          // Phase 686 (D10, reverses M679 R-b for the owner): the owner has no
+          // personal Instagram; the salon's is edited on «Про салон».
+          showInstagram: false,
         ),
       ),
       // M679 (D1) — the old SALON_ADMIN «Контакти» leaf is a redirect to
@@ -1925,12 +1925,13 @@ GoRouter appRouter(Ref ref) {
           'salonId',
         ], (ids) => SalonAddressEditScreen(salonId: ids[0])),
       ),
+      // Phase 686 (D5) — the retired salon «Контакти» leaf redirects to settings
+      // «Про салон» for one release. The owner-only guard runs FIRST.
       GoRoute(
         path: '/salons/:salonId/manage/settings/contacts-edit',
-        redirect: salonManageOwnerOnlyGuard,
-        builder: (context, state) => pathIdsGuarded(state, <String>[
-          'salonId',
-        ], (ids) => SalonContactsEditScreen(salonId: ids[0])),
+        redirect: (context, state) =>
+            salonManageOwnerOnlyGuard(context, state) ??
+            RouteNames.salonProfileEdit(state.pathParameters['salonId']!),
       ),
       // Phase 21.8 — the salon-scoped bottom-nav shell
       // ([RouteNames.salonShell]). Reuses [salonManageGuard] VERBATIM — it

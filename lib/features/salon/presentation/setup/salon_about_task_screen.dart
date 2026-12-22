@@ -5,10 +5,10 @@
 // feedback #5).
 //
 // Design source: `docs/signup-designs/SalonOnboarding/lib/screens/
-// salon_about_screen.dart` (`?s=10`), ported literally. REUSE-FIRST: the two
-// fields are the production [VelvetField]s of `salon_profile_edit_screen.dart`
-// (description, `Key('salon_description')`) and `salon_contacts_edit_screen.dart`
-// (Instagram, `Key('salon_instagram')`, `validateSalonInstagram`); the save is
+// salon_about_screen.dart` (`?s=10`), ported literally. REUSE-FIRST: the
+// description is the production [VelvetField] of
+// `salon_profile_edit_screen.dart` (`Key('salon_description')`), Instagram is
+// the shared [SalonInstagramField] both pages use; the save is
 // the existing `salonManagementProfileProvider(salonId).notifier.save(...)`
 // (name / phone threaded back unchanged, so its dirty-diff omits them).
 //
@@ -50,7 +50,6 @@ import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/feedback/show_velvet_snack.dart';
 import 'package:beautica_mobile/shared/validators/master_instagram_validator.dart'
     show normalizeMasterInstagram;
-import 'package:beautica_mobile/shared/validators/salon_instagram_validator.dart';
 import 'package:beautica_mobile/shared/widgets/error_state.dart';
 import 'package:beautica_mobile/shared/widgets/setup_hub/about_me_fields.dart';
 import 'package:beautica_mobile/shared/widgets/setup_hub/setup_hub_section.dart';
@@ -59,6 +58,7 @@ import 'package:beautica_mobile/shared/widgets/setup_hub/setup_task_intro.dart';
 import '../../../master/presentation/widgets/section_scaffold.dart';
 import '../../application/salon_management_profile_notifier.dart';
 import '../../domain/salon.dart';
+import '../widgets/salon_instagram_field.dart';
 
 /// Max length of the salon description (backend `@Size(max = 2000)`).
 const int kSalonAboutDescriptionMax = 2000;
@@ -147,42 +147,24 @@ class _SalonAboutTaskScreenState extends ConsumerState<SalonAboutTaskScreen> {
     if (next != _dirty) setState(() => _dirty = next);
   }
 
-  /// The salon validator decides; the message is the hub's own (it names the
-  /// `https://` the validator requires).
-  String? _instagramError(String value, AppLocalizations l10n) =>
-      validateSalonInstagram(value, l10n) == null
-      ? null
-      : l10n.salonSetupAboutInstagramError;
-
   void _onInstagramChanged(String v) {
-    final String? next = _instagramError(v, AppLocalizations.of(context));
+    final String? next = SalonInstagramField.errorFor(
+      v,
+      AppLocalizations.of(context),
+    );
     if (next != _errInstagram) {
       setState(() => _errInstagram = next);
-      if (next != null) _revealInstagramError();
+      if (next != null) SalonInstagramField.reveal(_instagramKey);
     }
     _refreshDirty();
   }
 
-  /// R8 — after the error line is laid out, scroll the field (error included)
-  /// to the visible end of the viewport so it clears the pinned footer.
-  void _revealInstagramError() {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      final BuildContext? target = _instagramKey.currentContext;
-      if (!mounted || target == null) return;
-      Scrollable.ensureVisible(
-        target,
-        duration: Duration.zero,
-        alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
-      );
-    });
-  }
-
   Future<void> _save(Salon current) async {
     final AppLocalizations l10n = AppLocalizations.of(context);
-    final String? err = _instagramError(_instagramCtrl.text, l10n);
+    final String? err = SalonInstagramField.errorFor(_instagramCtrl.text, l10n);
     if (err != null) {
       setState(() => _errInstagram = err);
-      _revealInstagramError();
+      SalonInstagramField.reveal(_instagramKey);
       return;
     }
     // An unchanged handle (compared NORMALISED: a stored «@name» reopens as
@@ -298,20 +280,12 @@ class _SalonAboutTaskScreenState extends ConsumerState<SalonAboutTaskScreen> {
             onChanged: (_) => _refreshDirty(),
           ),
           const SizedBox(height: VelvetSpacing.lg),
-          KeyedSubtree(
-            key: _instagramKey,
-            child: VelvetField(
-              fieldKey: const Key('salon_instagram'),
-              label: l10n.instagramLabel,
-              controller: _instagramCtrl,
-              enabled: !_saving,
-              optional: true,
-              prefixText: '@',
-              hint: l10n.masterEditInstagramHint,
-              maxLength: kSalonInstagramMaxLength,
-              errorText: _errInstagram,
-              onChanged: _onInstagramChanged,
-            ),
+          SalonInstagramField(
+            revealKey: _instagramKey,
+            controller: _instagramCtrl,
+            enabled: !_saving,
+            errorText: _errInstagram,
+            onChanged: _onInstagramChanged,
           ),
           const SizedBox(height: VelvetSpacing.lg),
           Consumer(

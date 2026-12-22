@@ -63,6 +63,7 @@
 //       /api/v1/masters/me/profile addition brought it back to 23 (a
 //       coincidence of arithmetic, not a reversion of test 18's promotion —
 //       /api/v1/users/me stays a prefix entry, not restored here).
+//       M686 added the create-salon path /api/v1/salons (see 13k).
 //  18.  kPiiPathSegments contains /services (Finding S2, mobile-security LOW
 //       2026-08-31 — GET /masters/{masterId}/services). A SEGMENT entry, so
 //       it does NOT change test 15's count either.
@@ -406,6 +407,19 @@ void main() {
       );
     });
 
+    test('13k. /api/v1/salons (create-salon POST) is redacted by exact match, '
+        'not by the /salons/ prefix', () {
+      expect(kPiiPaths, contains('/api/v1/salons'));
+      expect(kAuthPaths, isNot(contains('/api/v1/salons')));
+      expect(isPiiPath('/api/v1/salons'), isTrue);
+      expect(
+        redactLogPath('/api/v1/salons?token=secret'),
+        equals('/api/v1/salons?[REDACTED]'),
+      );
+      // Exact membership, so a look-alike sibling path is not swept in.
+      expect(isPiiPath('/api/v1/salons-search'), isFalse);
+    });
+
     test('13j. /api/v1/masters/me/profile is in kPiiPaths (phone/bio/instagram '
         'redaction) but NOT kAuthPaths — a SEPARATE entry from the sibling '
         '/api/v1/masters/me', () {
@@ -486,7 +500,7 @@ void main() {
       // 2026-06-25 address-redaction fix + Phase 14.0 + the MO-1 appointment
       // create endpoint + the track 7.x Wave B client-review create endpoint +
       // the Phase 13.x wish-list toggle endpoint + the Phase 21.1 salons/mine
-      // endpoint + the Finding S1 shared self-profile endpoint added 11
+      // endpoint + the Finding S1 shared self-profile endpoint added 12
       // authenticated PII paths that are NOT in kAuthPaths).
       expect(
         kPiiPaths.length,
@@ -496,17 +510,18 @@ void main() {
             '(/api/v1/independent-masters/me, /api/v1/independent-masters/me/profile, '
             '/api/v1/masters/me, /api/v1/masters/me/profile, /api/v1/search/masters, '
             '/api/v1/search/salons, /api/v1/bookings, /api/v1/appointments, '
-            '/api/v1/client-reviews, /api/v1/favorites and /api/v1/salons/mine; '
+            '/api/v1/client-reviews, /api/v1/favorites, /api/v1/salons/mine '
+            'and /api/v1/salons; '
             '/api/v1/users/me is covered by a kPiiPathPrefixes entry, not this set).',
       );
     });
 
     test(
-      '15. kPiiPaths has exactly 30 entries (kAuthPaths union + 11 authenticated PII paths)',
+      '15. kPiiPaths has exactly 31 entries (kAuthPaths union + 12 authenticated PII paths)',
       () {
         expect(
           kPiiPaths.length,
-          equals(30),
+          equals(31),
           reason:
               'kPiiPaths must equal kAuthPaths (19) plus '
               '/api/v1/independent-masters/me, /api/v1/independent-masters/me/profile, '
@@ -518,7 +533,9 @@ void main() {
               'endpoint /api/v1/client-reviews, the Phase 13.x CLIENT '
               'wish-list toggle endpoint /api/v1/favorites, and the Phase '
               '21.1 SALON_OWNER hub endpoint /api/v1/salons/mine '
-              '(11 authenticated PII paths = 23 total). The search paths were '
+              'and the M686 create-salon endpoint /api/v1/salons (mobile-security '
+              'LOW — street/building/note/phone in the POST body) '
+              '(12 authenticated PII paths = 31 total). The search paths were '
               'added by commit b550428 (auth-gated address redaction); '
               '/api/v1/bookings was added by the Phase 14.0 security fix '
               '(POST /bookings carries the free-text clientComment field); '
@@ -563,7 +580,7 @@ void main() {
       // The exact-match /api/v1/salons/mine entry (counted in test 15's 23)
       // is untouched by this prefix addition.
       expect(kPiiPaths, contains('/api/v1/salons/mine'));
-      expect(kPiiPaths.length, equals(30));
+      expect(kPiiPaths.length, equals(31));
     });
 
     test('17. kPiiPathSegments contains /invite (Phase 21.4, staff-invite '
@@ -582,7 +599,7 @@ void main() {
       );
       // kPiiPathSegments is a separate list from kPiiPaths — adding to it
       // must NOT move test 15's exact-count ledger.
-      expect(kPiiPaths.length, equals(30));
+      expect(kPiiPaths.length, equals(31));
     });
 
     test('18. kPiiPathPrefixes contains /api/v1/users/me (Finding S1, '
@@ -625,7 +642,7 @@ void main() {
             'routes). Mirrors the /bookings segment entry.',
       );
       // A segment entry must NOT move test 15's exact-count ledger.
-      expect(kPiiPaths.length, equals(30));
+      expect(kPiiPaths.length, equals(31));
     });
   });
 
@@ -642,7 +659,7 @@ void main() {
           expect(isPiiPath(path), isTrue, reason: path);
         }
         expect(kPiiPathPrefixes, contains('/api/v1/notifications'));
-        expect(kPiiPaths.length, equals(30));
+        expect(kPiiPaths.length, equals(31));
       },
     );
   });

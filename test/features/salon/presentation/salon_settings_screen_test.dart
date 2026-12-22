@@ -177,14 +177,6 @@ GoRouter _router() => GoRouter(
       ),
     ),
     GoRoute(
-      path: '/salons/:salonId/manage/settings/contacts-edit',
-      builder: (context, state) => Scaffold(
-        body: SizedBox(
-          key: Key('stub-contacts-${state.pathParameters['salonId']}'),
-        ),
-      ),
-    ),
-    GoRoute(
       path: '/salons/:salonId/pending-invites',
       builder: (context, state) => Scaffold(
         body: SizedBox(
@@ -309,13 +301,12 @@ List<Object> _overrides(
   ),
 ];
 
-/// The eight row keys the screen renders for an OWNER, in the design's
+/// The seven row keys the screen renders for an OWNER, in the design's
 /// declared order (plus the terminal hairline divider).
 const List<String> _ownerOrderedKeys = <String>[
   'row-my-salons',
   'row-salon-about',
   'row-salon-location',
-  'row-salon-contacts',
   'row-salon-sent-invites',
   'row-salon-general',
   'row-salon-help',
@@ -323,7 +314,7 @@ const List<String> _ownerOrderedKeys = <String>[
   'row-logout',
 ];
 
-/// The rows an ADMIN sees — the owner-only quartet dropped, same relative
+/// The rows an ADMIN sees — the owner-only trio dropped, same relative
 /// order for the rest.
 const List<String> _adminOrderedKeys = <String>[
   'row-salon-sent-invites',
@@ -335,7 +326,7 @@ const List<String> _adminOrderedKeys = <String>[
 
 void main() {
   group('SalonSettingsScreen — owner view', () {
-    testWidgets('all eight rows + the hairline render in design order', (
+    testWidgets('all seven rows + the hairline render in design order', (
       tester,
     ) async {
       final router = _router();
@@ -351,6 +342,8 @@ void main() {
           reason: '$key must render for the owner',
         );
       }
+      // Phase 686 D1 — the «Контакти» row is retired.
+      expect(find.byKey(const Key('row-salon-contacts')), findsNothing);
 
       // Order: each row's top edge must sit strictly below the previous
       // row's — a vacuous "all present" check cannot catch a reordered list.
@@ -368,29 +361,27 @@ void main() {
   });
 
   group('SalonSettingsScreen — admin view (owner gating)', () {
-    testWidgets(
-      'owner-only rows (my-salons / about / location / contacts) are absent',
-      (tester) async {
-        final router = _router();
-        addTearDown(router.dispose);
+    testWidgets('owner-only rows (my-salons / about / location) are absent', (
+      tester,
+    ) async {
+      final router = _router();
+      addTearDown(router.dispose);
 
-        await tester.pumpRoutedApp(router, overrides: _overrides(_stubAdmin));
-        await tester.pumpAndSettle();
+      await tester.pumpRoutedApp(router, overrides: _overrides(_stubAdmin));
+      await tester.pumpAndSettle();
 
-        for (final key in <String>[
-          'row-my-salons',
-          'row-salon-about',
-          'row-salon-location',
-          'row-salon-contacts',
-        ]) {
-          expect(
-            find.byKey(Key(key)),
-            findsNothing,
-            reason: '$key is owner-only and must not render for an admin',
-          );
-        }
-      },
-    );
+      for (final key in <String>[
+        'row-my-salons',
+        'row-salon-about',
+        'row-salon-location',
+      ]) {
+        expect(
+          find.byKey(Key(key)),
+          findsNothing,
+          reason: '$key is owner-only and must not render for an admin',
+        );
+      }
+    });
 
     testWidgets('the four all-viewer rows still render for an admin', (
       tester,
@@ -412,15 +403,13 @@ void main() {
   });
 
   group('navigation — owner-only edit rows push distinct routes', () {
-    // (rowKey, destinationSentinelKey) — the three edit rows are the
-    // headline case: wired to the SAME target by mistake, this table would
-    // still show three green rows while two of the three edit screens stay
+    // (rowKey, destinationSentinelKey) — the two edit rows are the headline
+    // case: wired to the SAME target by mistake, one edit screen would stay
     // unreachable.
     const cases = <(String, String)>[
       ('row-my-salons', 'stub-my-salons'),
       ('row-salon-about', 'stub-about-$_kSalonId'),
       ('row-salon-location', 'stub-location-$_kSalonId'),
-      ('row-salon-contacts', 'stub-contacts-$_kSalonId'),
     ];
 
     for (final (rowKey, destKey) in cases) {

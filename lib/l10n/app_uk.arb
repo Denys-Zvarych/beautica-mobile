@@ -1471,14 +1471,6 @@
   "@editValidationSummary": {
     "description": "SnackBar shown on the master edit screen when Save is pressed but local validation fails; the inline errors are higher up the scroll view so this summary tells the user why nothing happened."
   },
-  "errPhoneInvalidEdit": "Некоректний формат телефону",
-  "@errPhoneInvalidEdit": {
-    "description": "Validation error shown under the phone field on the master edit screen when the value does not match the accepted phone pattern (Phase 4.3)."
-  },
-  "errPhoneTooLongEdit": "Телефон занадто довгий (макс. 20 символів)",
-  "@errPhoneTooLongEdit": {
-    "description": "Validation error shown under the phone field on the master edit screen when the raw value exceeds 20 characters (Phase 4.3)."
-  },
   "phonePrivacyNote": "Клієнти не бачатимуть ваш номер — він використовується лише для внутрішнього зв'язку",
   "@phonePrivacyNote": {
     "description": "Privacy helper note rendered below the phone field (lock icon + text) on the master edit screen (Phase 4.3)."
@@ -5918,21 +5910,17 @@
   "@salonManageNameTooLong": {
     "description": "mobile-security LOW follow-up, 2026-08-27 — error shown under the salon name field when it exceeds UpdateSalonRequest's backend cap (Size max = 255)."
   },
-  "salonProfileEditTitle": "Назва та опис",
+  "salonProfileEditTitle": "Про салон",
   "@salonProfileEditTitle": {
     "description": "Phase 21.10 — SectionScaffold title for the dedicated SalonProfileEditScreen (name + description)."
   },
-  "salonProfileEditSubheading": "Як салон називається та описується для клієнтів.",
+  "salonProfileEditSubheading": "Як салон називається, описується та де його знайти в Instagram.",
   "@salonProfileEditSubheading": {
     "description": "Phase 21.10 — subheading under the title on SalonProfileEditScreen."
   },
   "salonAddressEditSubheading": "Де знаходиться салон. Адреса показується клієнтам у профілі.",
   "@salonAddressEditSubheading": {
     "description": "Phase 21.10 — subheading under the title on SalonAddressEditScreen. Screen title reuses locationTitle ('Локація')."
-  },
-  "salonContactsEditSubheading": "Як клієнти можуть звʼязатися із салоном.",
-  "@salonContactsEditSubheading": {
-    "description": "Phase 21.10 — subheading under the title on SalonContactsEditScreen. Screen title reuses contactsTitle ('Контакти')."
   },
   "salonManageStaffEmpty": "У цього салону ще немає майстрів.",
   "@salonManageStaffEmpty": {
@@ -5948,7 +5936,7 @@
   },
   "salonManageAddInstagramLink": "Додати посилання",
   "@salonManageAddInstagramLink": {
-    "description": "Owner-only inline text link shown in the «Контакти» block of the salon management profile when the salon has no Instagram on file. Opens the «Контакти» contacts-edit screen."
+    "description": "Owner-only inline text link shown in the «Контакти» block of the salon management profile when the salon has no Instagram on file. Opens the settings «Про салон» edit screen."
   },
   "salonStaffProfileMasterTitle": "Профіль майстра",
   "@salonStaffProfileMasterTitle": {
@@ -5995,10 +5983,6 @@
   "salonSettingsLocation": "Локація",
   "@salonSettingsLocation": {
     "description": "Phase 21.9 — salon settings hub row label (owner-only) that pushes RouteNames.salonAddressEdit. Distinct from locationTitle, which is that destination screen's own top-bar title."
-  },
-  "salonSettingsContacts": "Контакти",
-  "@salonSettingsContacts": {
-    "description": "Phase 21.9 — salon settings hub row label (owner-only) that pushes RouteNames.salonContactsEdit. Distinct from contactsTitle, which is that destination screen's own top-bar title."
   },
   "salonSettingsSentInvites": "Надіслані запрошення",
   "@salonSettingsSentInvites": {

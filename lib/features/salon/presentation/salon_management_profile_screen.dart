@@ -30,10 +30,10 @@
 // this screen never renders.
 //
 // EDIT — the top-right `Icons.tune_rounded` cover control pushes
-// [SalonSettingsScreen]; editing itself now lives entirely in three
+// [SalonSettingsScreen]; editing itself now lives entirely in two
 // dedicated screens reached from there — `SalonProfileEditScreen` (name/
-// description), `SalonContactsEditScreen` (phone/Instagram) and
-// `SalonAddressEditScreen` (street/building/note). This screen's «Про салон»
+// description/Instagram) and `SalonAddressEditScreen`
+// (street/building/note). This screen's «Про салон»
 // tab is read-only (see [_AboutReadView]) and never mutates state itself; the
 // inline edit-mode form this comment used to describe was removed once the
 // settings screen stopped popping a `true` result to trigger it (dead code,
@@ -184,9 +184,6 @@ class _SalonManagementProfileScreenState
 
   void _openProfileEdit() =>
       context.pushOnce(RouteNames.salonProfileEdit(widget.salonId));
-
-  void _openContactsEdit() =>
-      context.pushOnce(RouteNames.salonContactsEdit(widget.salonId));
 
   /// Handles an in-screen tab tap. Updates local state only in the
   /// uncontrolled case, then ALWAYS reports upward so a controlled caller can
@@ -491,7 +488,7 @@ class _SalonManagementProfileScreenState
                     onOpenStaffMember: _openStaffMember,
                     onInviteStaff: _openInviteStaff,
                     onAddDescription: _openProfileEdit,
-                    onAddInstagram: _openContactsEdit,
+                    onAddInstagram: _openProfileEdit,
                   );
                 },
               ),
@@ -1035,7 +1032,7 @@ class _AboutReadView extends StatelessWidget {
   final bool canEditPortfolio;
 
   /// `true` only for a `SALON_OWNER` — the two "add" links below push the
-  /// `/manage/settings/{profile-edit,contacts-edit}` routes, which are gated
+  /// `/manage/settings/profile-edit` route, which is gated
   /// by `salonManageOwnerOnlyGuard` (owner-only by locked design: "admins
   /// cannot edit salon info"). Offering an admin a link that would bounce
   /// them straight back is worse than not offering it, so the predicate here

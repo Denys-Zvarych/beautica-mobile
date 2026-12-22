@@ -494,7 +494,7 @@ void main() {
     );
     expect(
       find.byKey(const Key('owner-own-profile-contact-instagram')),
-      findsOneWidget,
+      findsNothing,
     );
     // No back chevron when embedded.
     expect(find.byIcon(Icons.arrow_back_ios_new_rounded), findsNothing);
@@ -1219,6 +1219,8 @@ void main() {
       await tester.pump();
       await tester.pump();
 
+      // Phase 686 D10 — the owner has no personal Instagram.
+      expect(find.byKey(const Key('field-instagram')), findsNothing);
       await tester.enterText(
         find.descendant(
           of: find.byKey(const Key('field-professionalTitle')),
@@ -1241,6 +1243,7 @@ void main() {
       verify(() => repo.updateMyProfile(any())).called(1);
       expect(captured?.professionalTitle, 'Візажист-стиліст');
       expect(captured?.bio, 'Унікальна біографія 399.');
+      expect(captured?.instagram, isNull, reason: 'stored value untouched');
       expect(
         // router-location-ok: `.go` only in this test.
         router.routerDelegate.currentConfiguration.uri.toString(),

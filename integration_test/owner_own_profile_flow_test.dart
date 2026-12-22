@@ -236,12 +236,9 @@ void main() {
           findsOneWidget,
           reason: 'the phone tile renders unconditionally (em-dash when unset)',
         );
-        // POPULATED contacts (mobile-qa 21.14 F3). The owner persona now
-        // carries both keys, so this crosses the wire for the arm the widget
-        // tests cannot reach: they build a Dart `User` directly and therefore
-        // cannot prove `phoneNumber`/`instagram` survive the
-        // `UserProfileResponse` decode. Asserting the VALUES, not just the
-        // keys — a tile wired to the wrong field would still be findable.
+        // POPULATED phone (mobile-qa 21.14 F3): asserting the VALUE, not just
+        // the key, proves `phoneNumber` survives the `UserProfileResponse`
+        // decode — a tile wired to the wrong field would still be findable.
         expect(
           find.descendant(
             of: find.byKey(const Key('owner-own-profile-contact-phone')),
@@ -250,19 +247,13 @@ void main() {
           findsOneWidget,
           reason: 'the phone tile shows the decoded number, not the em-dash',
         );
-        // The Instagram tile is CONDITIONAL on a non-empty handle, so its mere
-        // presence is the decode proof; the text assertion pins the value.
+        // Phase 686 D10 — no personal Instagram for the owner, even though the
+        // owner persona's `GET /users/me` still carries '@oksana_salon'.
         expect(
-          find.descendant(
-            of: find.byKey(const Key('owner-own-profile-contact-instagram')),
-            matching: find.text('@oksana_salon'),
-          ),
-          findsOneWidget,
-          reason:
-              'an owner with an Instagram handle must get the second contact '
-              'tile — previously only the unset (tile-absent) path was covered '
-              'end to end.',
+          find.byKey(const Key('owner-own-profile-contact-instagram')),
+          findsNothing,
         );
+        expect(find.text('@oksana_salon'), findsNothing);
 
         // The owner-as-master section, from GET /masters/me +
         // GET /masters/{masterRowId}/services.
