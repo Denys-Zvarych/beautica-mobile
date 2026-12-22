@@ -236,10 +236,28 @@ void main() {
       expect(find.byType(OrDivider), findsOneWidget);
     });
 
-    testWidgets('GOOGLE absent: the whole row (divider included) is absent', (
-      tester,
-    ) async {
+    testWidgets('no provider (Android): the disabled Apple alone, full width, '
+        'divider shown (AUTH-113)', (tester) async {
       await pumpRow(tester, enabled: const <SocialProvider>{});
+
+      final Finder apple = find.byKey(
+        const ValueKey<String>('social_apple_soon'),
+      );
+      expect(apple, findsOneWidget);
+      expect(
+        tester.getSize(apple).width,
+        closeTo(tester.getSize(find.byType(SocialSignInRow)).width, 1),
+      );
+      expect(find.byType(SocialSignInButton), findsOneWidget);
+      expect(find.byType(OrDivider), findsOneWidget);
+    });
+
+    testWidgets('APPLE without GOOGLE (Android): the whole row (divider '
+        'included) is absent', (tester) async {
+      await pumpRow(
+        tester,
+        enabled: const <SocialProvider>{SocialProvider.apple},
+      );
 
       expect(find.byKey(const ValueKey<String>('row-google')), findsNothing);
       expect(find.byType(OrDivider), findsNothing);

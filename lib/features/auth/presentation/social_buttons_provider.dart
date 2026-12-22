@@ -61,21 +61,14 @@ List<SocialButtonSpec> resolveSocialButtons({
 }
 
 /// The buttons for this device. While the server flags are loading, or when
-/// they failed with no last-known-good copy, the set is empty and so is the
-/// result on Android; iOS still shows the disabled Apple button.
+/// they failed with no last-known-good copy, the set is empty: the result is
+/// the disabled Apple button alone, on both platforms (AUTH-113).
 @riverpod
 List<SocialButtonSpec> socialButtons(Ref ref) {
   final Set<SocialProvider> enabled =
       ref.watch(socialProvidersProvider).value ?? const <SocialProvider>{};
-  final List<SocialButtonSpec> specs = resolveSocialButtons(
+  return resolveSocialButtons(
     enabled: enabled,
     platform: defaultTargetPlatform,
   );
-  // Only a disabled Apple chip and nothing live: not worth an «або» row on its
-  // own on Android (no Google, nothing to choose between).
-  if (defaultTargetPlatform != TargetPlatform.iOS &&
-      !specs.any((SocialButtonSpec s) => !s.comingSoon)) {
-    return const <SocialButtonSpec>[];
-  }
-  return specs;
 }

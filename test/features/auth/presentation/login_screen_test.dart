@@ -1718,12 +1718,19 @@ void main() {
     }
 
     group('visibility', () {
-      testWidgets('hidden without GOOGLE (empty list)', (tester) async {
-        await pumpLogin(tester, enabled: const <SocialProvider>{});
+      testWidgets(
+        'empty list: no Google, the disabled Apple stays (AUTH-113)',
+        (tester) async {
+          await pumpLogin(tester, enabled: const <SocialProvider>{});
 
-        expect(find.byKey(google), findsNothing);
-        expect(find.byType(OrDivider), findsNothing);
-      });
+          expect(find.byKey(google), findsNothing);
+          expect(
+            find.byKey(const ValueKey<String>('social_apple_soon')),
+            findsOneWidget,
+          );
+          expect(find.byType(OrDivider), findsOneWidget);
+        },
+      );
 
       testWidgets('hidden while the config has not loaded', (tester) async {
         await pumpLogin(tester, providers: _PendingSocialProviders.new);
