@@ -5,13 +5,27 @@
 
 import 'package:beautica_mobile/core/media/portfolio/portfolio_photo.dart';
 import 'package:beautica_mobile/core/navigation/single_flight.dart';
+import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/features/client_notes/domain/client_note.dart';
 import 'package:beautica_mobile/features/clients/domain/client_summary.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
+import 'package:beautica_mobile/routing/role_home.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/feedback/show_velvet_snack.dart';
 import 'package:beautica_mobile/shared/widgets/portfolio_photo_viewer.dart';
 import 'package:flutter/widgets.dart';
+
+/// M684 (DC11) — the booking-detail route the viewer's role may open: the back
+/// fallback of the note screens, which every provider role shares.
+String noteBookingDetailRoute(UserRole? role, String bookingId) =>
+    switch (role) {
+      UserRole.independentMaster => RouteNames.masterBookingDetail(bookingId),
+      UserRole.salonMaster => RouteNames.salonMasterBookingDetail(bookingId),
+      UserRole.salonOwner ||
+      UserRole.salonAdmin => RouteNames.salonStaffBookingDetail(bookingId),
+      null => RouteNames.login,
+      final UserRole other => roleHomePath(other),
+    };
 
 /// What the editor returns to its opener.
 enum NoteEditorResult { saved, deleted }

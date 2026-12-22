@@ -50,12 +50,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:beautica_mobile/core/errors/failures.dart';
+import 'package:beautica_mobile/core/navigation/back_navigation.dart';
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/core/theme/velvet_text.dart';
 import 'package:beautica_mobile/core/widgets/neumorphic.dart';
 import 'package:beautica_mobile/core/widgets/velvet_field.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
+import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/feedback/show_velvet_snack.dart';
 import 'package:beautica_mobile/shared/formatters/ua_phone_input_formatter.dart';
 import 'package:beautica_mobile/shared/validators/building_validator.dart';
@@ -314,8 +316,11 @@ class _RegisterSalonScreenState extends ConsumerState<RegisterSalonScreen> {
     // `mySalonsProvider` was already invalidated by `submit()` above — the
     // hub refetches on its own the moment it is watched again, no manual
     // refresh needed.
-    context.pop();
+    context.popOrGo(_backFallback);
   }
+
+  /// M684 — the lone-page back target (button, system back and submit).
+  String get _backFallback => RouteNames.mySalons;
 
   /// Guards the top-bar back icon against the SAME reachable defect the
   /// enclosing `PopScope` guards for the system back gesture/hardware
@@ -333,9 +338,7 @@ class _RegisterSalonScreenState extends ConsumerState<RegisterSalonScreen> {
       );
       return;
     }
-    if (context.canPop()) {
-      context.pop();
-    }
+    context.popOrGo(_backFallback);
   }
 
   @override
@@ -396,11 +399,11 @@ class _RegisterSalonScreenState extends ConsumerState<RegisterSalonScreen> {
     // used elsewhere on this screen -- no new visual idiom) so a blocked
     // back press is not silently swallowed with no explanation.
     return PopScope(
-      canPop: !_submitting,
+      canPop: !_submitting && (GoRouter.maybeOf(context)?.canPop() ?? true),
       onPopInvokedWithResult: (bool didPop, Object? result) {
-        if (!didPop) {
-          showInfoSnack(context, l10n.registerSalonSubmitInProgressHint);
-        }
+        // M684 — the same handler as the arrow: the in-flight snack while
+        // submitting, else the lone-page fallback.
+        if (!didPop) _onBack();
       },
       child: SectionScaffold(
         title: l10n.registerSalonTitle,

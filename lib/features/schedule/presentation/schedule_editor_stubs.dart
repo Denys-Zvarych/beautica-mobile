@@ -13,8 +13,8 @@
 // route (mirroring how /done graduated from placeholder to DoneScreen).
 
 import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart';
 
+import 'package:beautica_mobile/core/navigation/back_navigation.dart';
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/core/theme/velvet_text.dart';
@@ -49,11 +49,7 @@ class _EditorStubScaffold extends StatelessWidget {
           title: title,
           backSemanticLabel: l10n.registerBackStep,
           onBack: () {
-            if (context.canPop()) {
-              context.pop();
-            } else {
-              context.go(RouteNames.masterSchedule);
-            }
+            context.popOrGo(RouteNames.masterSchedule);
           },
         ),
       ),

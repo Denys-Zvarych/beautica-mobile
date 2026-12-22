@@ -87,6 +87,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:beautica_mobile/core/errors/failures.dart';
+import 'package:beautica_mobile/core/navigation/back_navigation.dart';
 import 'package:beautica_mobile/core/navigation/single_flight.dart';
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/core/theme/velvet_text.dart';
@@ -269,13 +270,9 @@ class _StaffSettingsScreenState extends ConsumerState<StaffSettingsScreen>
   }
 
   void _close() {
-    if (context.canPop()) {
-      context.pop();
-    } else {
-      context.go(
-        RouteNames.salonManageStaffMember(widget.salonId, widget.memberId),
-      );
-    }
+    context.popOrGo(
+      RouteNames.salonManageStaffMember(widget.salonId, widget.memberId),
+    );
   }
 
   void _openMove() {
@@ -512,11 +509,9 @@ class _StaffSettingsScreenState extends ConsumerState<StaffSettingsScreen>
     }
     context.pop();
     if (!context.mounted) return;
-    if (context.canPop()) {
-      context.pop();
-    } else {
-      context.go(RouteNames.salonManage(widget.salonId));
-    }
+    // M684 — the second pop of this two-page leave; the frame lock does not
+    // apply to the plain pop above.
+    context.popOrGo(RouteNames.salonManage(widget.salonId));
   }
 
   @override

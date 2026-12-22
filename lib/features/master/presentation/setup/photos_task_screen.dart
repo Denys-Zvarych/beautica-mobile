@@ -32,6 +32,7 @@ import 'package:beautica_mobile/core/media/portfolio/portfolio_owner.dart';
 import 'package:beautica_mobile/core/media/portfolio/portfolio_photo.dart';
 import 'package:beautica_mobile/core/media/upload/avatar_editor_binding.dart';
 import 'package:beautica_mobile/core/media/upload/upload_failure.dart';
+import 'package:beautica_mobile/core/navigation/back_navigation.dart';
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/core/theme/velvet_text.dart';
@@ -101,11 +102,7 @@ class _PhotosTaskScreenState extends ConsumerState<PhotosTaskScreen> {
   }
 
   void _back() {
-    if (context.canPop()) {
-      context.pop();
-    } else {
-      context.go(RouteNames.masterSetup);
-    }
+    context.popOrGo(RouteNames.masterSetup);
   }
 
   @override

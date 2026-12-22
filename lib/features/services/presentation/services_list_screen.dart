@@ -32,6 +32,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:beautica_mobile/core/errors/failures.dart';
+import 'package:beautica_mobile/core/navigation/back_navigation.dart';
 import 'package:beautica_mobile/core/security/screen_protection.dart';
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
@@ -513,14 +514,12 @@ class _ServicesListScreenState extends ConsumerState<ServicesListScreen> {
 /// onto THIS route), and with `showBottomNav: false` the back arrow is then the
 /// operator's only exit — so `canPop() ? pop() : <fallback>`.
 void _handleServicesBack(BuildContext context, String? backFallbackRoute) {
-  final GoRouter router = GoRouter.of(context);
-  if (router.canPop()) {
-    router.pop();
+  if (backFallbackRoute != null) {
+    context.popOrGo(backFallbackRoute);
     return;
   }
-  if (backFallbackRoute != null) {
-    router.go(backFallbackRoute);
-  }
+  final GoRouter router = GoRouter.of(context);
+  if (router.canPop()) router.pop();
   // No fallback and nothing to pop: absorb the tap.
 }
 

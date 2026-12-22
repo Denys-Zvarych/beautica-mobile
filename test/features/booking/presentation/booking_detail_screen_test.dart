@@ -23,6 +23,7 @@
 // Finders are key-first; status copy is asserted through l10n (never a raw
 // literal), matching my_bookings_screen_test.dart.
 
+import '../../../helpers/back_router.dart';
 import 'dart:async';
 
 import 'package:beautica_mobile/core/errors/failures.dart';
@@ -1080,6 +1081,71 @@ void main() {
         ground: BrandColors.base,
         expected: 1.0,
       );
+    });
+  });
+
+  // M684 (C2). The routed param-given rows live in
+  // `test/routing/lone_page_back_fallback_test.dart`.
+  group('lone page back (M684)', () {
+    Future<GoRouter> pumpBack(
+      WidgetTester tester, {
+      required bool lone,
+      String? fallback = '/fallback',
+    }) async {
+      final Booking booking = _booking(status: BookingStatus.confirmed);
+      final GoRouter router = backRouter(
+        location: '/detail',
+        path: '/detail',
+        lone: lone,
+        fallbacks: const <String>['/fallback'],
+        builder: (_, _) => BookingDetailScreen(
+          bookingId: booking.id,
+          backFallbackRoute: fallback,
+        ),
+      );
+      await tester.pumpWithRouter(
+        router,
+        push: lone ? null : '/detail',
+        overrides: <Object>[
+          screenProtectionProvider.overrideWithValue(_NoOpScreenProtection()),
+          bookingRepositoryProvider.overrideWithValue(_MockBookingRepository()),
+          bookingDetailProvider(
+            booking.id,
+          ).overrideWith((ref) async => booking),
+        ],
+      );
+      return router;
+    }
+
+    for (final bool system in <bool>[false, true]) {
+      for (final bool lone in <bool>[true, false]) {
+        testWidgets(
+          '${lone ? 'lone' : 'pushed'} ${system ? 'system' : 'tap'} back',
+          (tester) async {
+            final GoRouter router = await pumpBack(tester, lone: lone);
+            if (system) {
+              await tester.binding.handlePopRoute();
+            } else {
+              await tester.tap(find.byKey(const Key('booking-detail-back')));
+            }
+            await tester.pumpAndSettle();
+            expect(locationOf(router), lone ? '/fallback' : kBackStub);
+            expect(tester.takeException(), isNull);
+          },
+        );
+      }
+    }
+
+    testWidgets('no fallback + lone: system back is left to the OS', (
+      tester,
+    ) async {
+      final GoRouter router = await pumpBack(
+        tester,
+        lone: true,
+        fallback: null,
+      );
+      expect(await tester.binding.handlePopRoute(), isFalse);
+      expect(locationOf(router), '/detail');
     });
   });
 }

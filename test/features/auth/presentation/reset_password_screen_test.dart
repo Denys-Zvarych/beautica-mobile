@@ -205,6 +205,7 @@ void main() {
         await tester.binding.handlePopRoute();
         // Not pumpAndSettle: the CTA spinner never settles while pending.
         await tester.pump();
+        // fixed-wait-ok: asserts back did NOT navigate while saving; waits past the page-transition window (absence cannot be pumped-until)
         await tester.pump(const Duration(seconds: 1));
 
         expect(tester.takeException(), isNull);

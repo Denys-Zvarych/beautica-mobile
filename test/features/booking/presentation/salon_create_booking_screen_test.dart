@@ -13,6 +13,7 @@
 // laziness, etc.) is already covered by `master_create_booking_screen_test
 // .dart` against the SAME widgets and is not re-proven here.
 
+import '../../../helpers/back_router.dart';
 import 'package:beautica_mobile/features/booking/domain/pending_actions_scope.dart';
 import 'dart:async';
 
@@ -2487,6 +2488,69 @@ void main() {
 
   _passAGroup();
   _passBGroup();
+
+  // M684 (C19).
+  group('lone page back (M684)', () {
+    final String shell = RouteNames.salonShell(_kSalonId, openBookings: true);
+
+    Future<GoRouter> pumpBack(WidgetTester tester, {required bool lone}) async {
+      final GoRouter router = backRouter(
+        location: '/create',
+        path: '/create',
+        lone: lone,
+        fallbacks: <String>['/salons/:salonId/shell'],
+        builder: (_, _) => const SalonCreateBookingScreen(salonId: _kSalonId),
+      );
+      await tester.pumpWithRouter(
+        router,
+        push: lone ? null : '/create',
+        overrides: <Object>[
+          salonStaffMastersRosterProvider.overrideWith2(
+            (_) => FakeSalonStaffMastersRoster(
+              () => const <SalonMasterSummary>[_kMasterA, _kMasterB],
+            ),
+          ),
+          salonMasterServiceCoverageProvider.overrideWith2(
+            (_) => FakeSalonMasterServiceCoverage(
+              () => salonCoverageOf(_coverageAOnly()),
+            ),
+          ),
+          salonServiceCatalogProvider.overrideWith(
+            (ref, String salonId) async => _kCatalog,
+          ),
+          slotRepositoryProvider.overrideWith((_) => _FakeSlotRepository()),
+          bookingRepositoryProvider.overrideWith(
+            (_) => _FakeBookingRepository(),
+          ),
+          clockProvider.overrideWithValue(() => _kNow),
+          authProvider.overrideWith(_SettledOwnerAuth.new),
+        ],
+      );
+      return router;
+    }
+
+    for (final bool system in <bool>[false, true]) {
+      for (final bool lone in <bool>[true, false]) {
+        testWidgets(
+          '${lone ? 'lone' : 'pushed'} first step ${system ? 'system' : 'tap'} '
+          'back',
+          (tester) async {
+            final GoRouter router = await pumpBack(tester, lone: lone);
+            if (system) {
+              await tester.binding.handlePopRoute();
+            } else {
+              await tester.tap(
+                find.byKey(const Key('salon-create-booking-back')),
+              );
+            }
+            await tester.pumpAndSettle();
+            expect(router.state.uri.toString(), lone ? shell : kBackStub);
+            expect(tester.takeException(), isNull);
+          },
+        );
+      }
+    }
+  });
 }
 
 // ═══════════════════════════════════════════════════════════════════════════

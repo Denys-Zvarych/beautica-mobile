@@ -17,9 +17,9 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import 'package:beautica_mobile/core/errors/failures.dart';
+import 'package:beautica_mobile/core/navigation/back_navigation.dart';
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/core/theme/velvet_text.dart';
 import 'package:beautica_mobile/core/time/clock_provider.dart';
@@ -65,12 +65,8 @@ class _BlockedClientsScreenState extends ConsumerState<BlockedClientsScreen> {
   static const Duration _fold = Duration(milliseconds: 260);
 
   void _onBack() {
-    if (context.canPop()) {
-      context.pop();
-    } else {
-      final UserRole? role = ref.read(authProvider.select(authUserRoleOrNull));
-      context.go(role == null ? RouteNames.login : roleHomePath(role));
-    }
+    final UserRole? role = ref.read(authProvider.select(authUserRoleOrNull));
+    context.popOrGo(role == null ? RouteNames.login : roleHomePath(role));
   }
 
   Future<void> _unblock(ClientBlock block) async {

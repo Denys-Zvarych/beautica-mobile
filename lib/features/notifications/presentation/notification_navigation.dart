@@ -29,6 +29,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:beautica_mobile/core/navigation/back_navigation.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
 import 'package:beautica_mobile/features/salon/application/my_salons_notifier.dart';
@@ -501,15 +502,11 @@ VoidCallback? notificationUnavailableHandler(
       context,
       AppLocalizations.of(context).notificationsBookingUnavailable,
     );
-    if (context.canPop()) {
-      context.pop();
-    } else {
-      // Nothing under this route (cold entry): go to the viewer's home instead
-      // of stranding the user on the skeleton.
-      final UserRole? role = authUserRoleOrNull(
-        ProviderScope.containerOf(context).read(authProvider),
-      );
-      context.go(role == null ? RouteNames.login : roleHomePath(role));
-    }
+    // Nothing under this route (cold entry): go to the viewer's home instead
+    // of stranding the user on the skeleton.
+    final UserRole? role = authUserRoleOrNull(
+      ProviderScope.containerOf(context).read(authProvider),
+    );
+    context.popOrGo(role == null ? RouteNames.login : roleHomePath(role));
   };
 }

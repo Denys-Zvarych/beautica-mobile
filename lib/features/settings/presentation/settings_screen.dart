@@ -69,7 +69,6 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import '../../../core/diagnostics/crash_reporting_enabled_provider.dart';
 import '../../../core/errors/failures.dart';
@@ -99,6 +98,7 @@ import '../../../shared/feedback/show_velvet_snack.dart';
 import '../../../shared/utils/open_external_uri.dart';
 import '../../../shared/utils/public_web_links.dart';
 import '../../../shared/widgets/section_header.dart';
+import 'package:beautica_mobile/core/navigation/back_navigation.dart';
 
 /// Account settings page — VelvetTouch neumorphic design.
 class SettingsScreen extends ConsumerStatefulWidget {
@@ -349,21 +349,17 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
       backKey: const Key('btn-back-account'),
       backSemanticLabel: l10n.masterCancelButton,
       onBack: () {
-        if (context.canPop()) {
-          context.pop();
-        } else {
-          // /settings is reachable by any authenticated role (CLIENT via the
-          // Home Hub burger; INDEPENDENT_MASTER via the master menu). Resolve
-          // the fallback destination from the authenticated session so that a
-          // CLIENT with an empty navigator stack returns to /home rather than
-          // being sent to /master/menu (a master-only surface that the router
-          // gate would immediately redirect away from anyway, causing a flash).
-          final session = ref.read(authProvider);
-          final fallback = session.value is Authenticated
-              ? roleHomePath((session.value! as Authenticated).user.role)
-              : RouteNames.login;
-          context.go(fallback);
-        }
+        // /settings is reachable by any authenticated role (CLIENT via the
+        // Home Hub burger; INDEPENDENT_MASTER via the master menu). Resolve
+        // the fallback destination from the authenticated session so that a
+        // CLIENT with an empty navigator stack returns to /home rather than
+        // being sent to /master/menu (a master-only surface that the router
+        // gate would immediately redirect away from anyway, causing a flash).
+        final session = ref.read(authProvider);
+        final fallback = session.value is Authenticated
+            ? roleHomePath((session.value! as Authenticated).user.role)
+            : RouteNames.login;
+        context.popOrGo(fallback);
       },
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

@@ -1237,6 +1237,33 @@ void main() {
     },
     timeout: const Timeout(Duration(seconds: 60)),
   );
+
+  testWidgets('M684: a lone public salon profile goes home on back', (
+    tester,
+  ) async {
+    await mockNetworkImagesFor(() async {
+      final FakeBackend fb = FakeBackend()..currentRole = UserRole.client;
+      final GoRouter router = await AppHarness.boot(tester, fb);
+      await AppHarness.loginAs(tester, fb, UserRole.client);
+      await AppHarness.settle(tester);
+
+      for (final bool system in <bool>[false, true]) {
+        router.go('/salons/salon-xyz');
+        await AppHarness.settle(tester);
+        await AppHarness.pumpUntilFound(
+          tester,
+          find.byKey(const Key('salon-profile-back')),
+        );
+        if (system) {
+          await tester.binding.handlePopRoute();
+        } else {
+          await tester.tap(find.byKey(const Key('salon-profile-back')));
+        }
+        await AppHarness.settle(tester);
+        AppHarness.expectLocation(router, RouteNames.clientHome);
+      }
+    });
+  });
 }
 
 /// A photo tile of the 12-photo fixture.

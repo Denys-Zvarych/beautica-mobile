@@ -2137,12 +2137,21 @@ void main() {
       return router;
     }
 
+    void expectInviteGone(GoRouter router) {
+      expect(router.canPop(), isFalse);
+      for (final match in router.routerDelegate.currentConfiguration.matches) {
+        expect(match.matchedLocation, isNot(contains('/invite/accept')));
+      }
+      expect(locationOf(router), isNot(contains('token=')));
+    }
+
     testWidgets('I1 lone: tap back opens sign-in', (tester) async {
       final GoRouter router = await pumpError(tester);
       await tester.tap(back);
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       expect(locationOf(router), RouteNames.login);
+      expectInviteGone(router);
     });
 
     testWidgets('I2 lone: system back opens sign-in', (tester) async {
@@ -2151,6 +2160,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       expect(locationOf(router), RouteNames.login);
+      expectInviteGone(router);
     });
 
     testWidgets('I3 pushed: tap back pops', (tester) async {

@@ -95,6 +95,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:beautica_mobile/core/errors/failures.dart';
+import 'package:beautica_mobile/core/navigation/back_navigation.dart';
 import 'package:beautica_mobile/core/navigation/single_flight.dart';
 import 'package:beautica_mobile/core/security/screen_protection.dart';
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
@@ -187,7 +188,12 @@ class MasterArchiveScreen extends ConsumerStatefulWidget {
     this.showMasterAttribution = false,
     this.asOwnerMaster = false,
     this.detailExtra,
+    this.backFallbackRoute,
   });
+
+  /// M684 — where back goes when this page is the only one. `null` (the nested
+  /// `/master/bookings/archive` mount) keeps the plain pop.
+  final String? backFallbackRoute;
 
   /// Builds the booking-detail path from a booking id for a row tap. `null`
   /// means [RouteNames.masterBookingDetail]; the `/staff/*` mount passes
@@ -930,342 +936,346 @@ class _MasterArchiveScreenState extends ConsumerState<MasterArchiveScreen> {
     _retryNotBefore = data?.retryNotBefore;
     _scheduleClientReviewSignalPatch(async, reviewSignals);
 
-    return Scaffold(
-      key: const Key('master-archive-screen'),
-      backgroundColor: BrandColors.base,
-      body: SafeArea(
-        bottom: false,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            _ArchiveHeader(
-              title: l10n.masterArchiveTitle,
-              activeFilterCount: _activeFilterCount,
-              onOpenFilters: _applyFilters,
-              onBack: () => context.pop(),
-            ),
-            Expanded(
-              child: TickerMode(
-                enabled: !dialogVisible,
-                child: RefreshIndicator(
-                  onRefresh: _refresh,
-                  color: BrandColors.accentDeep,
-                  backgroundColor: BrandColors.base,
-                  // A RELOAD of an already-rendered list must keep that list on
-                  // screen instead of replacing every accumulated page (and the
-                  // master's scroll position) with the skeleton — mobile-perf
-                  // LOW, 2026-08-17.
-                  //
-                  // NO FLAG IS NEEDED HERE, and there deliberately isn't one.
-                  // [_reloadArchive] reloads via `ref.invalidate`, and
-                  // `AsyncValue.when` ALREADY skips the loading branch for an
-                  // invalidate/refresh — that is `skipLoadingOnRefresh`, which
-                  // defaults to `true`. Mutation-verified 2026-08-17 against a
-                  // deliberately PENDING reload: with the flag deleted,
-                  // `master_archive_screen_test.dart`'s frame-by-frame
-                  // "«Виконано» reload keeps the list" test stays GREEN.
-                  //
-                  // A `skipLoadingOnReload: true` used to sit below, covering
-                  // the OTHER trigger `skipLoadingOnRefresh` does not: a
-                  // reload caused by one of the provider's own dependencies
-                  // changing. It was removed in 2026-08-17 cycle 2 on the
-                  // grounds that `MasterArchiveNotifier.build` had NO
-                  // dependencies, so `isReloading` could never be true.
-                  //
-                  // THAT JUSTIFICATION IS NOW DEAD — DO NOT RE-ADD THE FLAG.
-                  // Phase 342 gave `MasterArchiveNotifier.build` a real
-                  // dependency: `ref.watch(authProvider.select(
-                  // authUserIdOrNull))`, the session-boundary PII watch. So
-                  // `isReloading` CAN be true today — precisely on an identity
-                  // change (logout, or a different account signing in). With
-                  // the flag back, that reload would be seamless and the
-                  // PREVIOUS ACCOUNT'S ROWS would keep painting across the
-                  // session boundary; with the salon host (phase 343) those
-                  // rows are client names across the whole salon roster.
-                  // Removing the flag is now LOAD-BEARING, not a tidy-up.
-                  //
-                  // Pinned, not merely asserted here: see
-                  // `master_archive_screen_test.dart`'s «session-boundary
-                  // reload is NOT seamless» group — "an IDENTITY CHANGE
-                  // repaints the skeleton". Re-adding the flag turns it RED
-                  // (mutation-verified).
-                  //
-                  // (The flag IS load-bearing the other way on
-                  // `leave_client_feedback_screen.dart`, whose
-                  // `bookingDetailProvider` really does `ref.watch` a detail
-                  // it wants to keep on screen — do not "consistency-clean"
-                  // that one away.)
-                  //
-                  // The FIRST load still shows the skeleton below — there is no
-                  // previous value to keep. Pull-to-refresh is unaffected too,
-                  // deliberately: `MasterArchiveNotifier.refresh` assigns a bare
-                  // `const AsyncLoading()` that DROPS the value, so no flag
-                  // could apply and the skeleton renders under the master's own
-                  // pull gesture, where a visible reload is the point.
-                  child: async.when(
-                    loading: () => ListView(
-                      key: const Key('master-archive-skeleton'),
-                      // Attached in EVERY branch, not just the non-empty one
-                      // (mobile-perf HIGH-2 fix) — a scroll/pull gesture must
-                      // always have a live `ScrollController` to drive
-                      // `_onScroll`, even though this particular branch never
-                      // has more to load.
-                      controller: _scrollController,
-                      physics: const AlwaysScrollableScrollPhysics(),
-                      padding: kMyBookingsListPadding,
-                      children: const <Widget>[BookingsSkeleton()],
-                    ),
-                    error: (Object e, StackTrace _) => ListView(
-                      controller: _scrollController,
-                      physics: const AlwaysScrollableScrollPhysics(),
-                      padding: kMyBookingsListPadding,
-                      children: <Widget>[
-                        MyBookingsErrorState(
-                          error: e,
-                          onRetry: () =>
-                              ref.invalidate(masterArchiveProvider(_query)),
-                        ),
-                      ],
-                    ),
-                    data: (MasterArchiveState state) {
-                      if (state.items.isNotEmpty) {
-                        // A page matched — any earlier auto-continue streak
-                        // is moot; a LATER empty stretch (paging further with
-                        // a narrow filter) gets its own fresh budget.
-                        _autoContinueAttempts = 0;
-                        if (state.hasMore && !state.isLoadingMore) {
-                          // Post-frame FILL CHECK. `_onScroll` is otherwise
-                          // the only `loadMore` trigger, and it only runs when
-                          // the scroll pixels CHANGE. A reload that shrinks the
-                          // list (the «Виконано» invalidate keeps page 0 only)
-                          // clamps the offset to the new max extent WITHOUT
-                          // notifying listeners, leaving the viewport resting
-                          // on the tail spinner; a drag at max extent under
-                          // clamping physics moves no pixels, so the spinner
-                          // would stay forever. Re-running `_onScroll` after
-                          // layout reuses its threshold, cooldown and
-                          // `hasClients` guards; the notifier dedupes.
-                          WidgetsBinding.instance.addPostFrameCallback((_) {
-                            if (mounted) _onScroll();
-                          });
-                        }
-                      }
-                      if (state.items.isEmpty && state.hasMore) {
-                        // mobile-perf HIGH-1 fix — server pages remain and
-                        // NONE fetched so far matched the active client-side
-                        // filter (see `master_archive_notifier.dart`'s
-                        // "Pagination interacts with client-side filtering"
-                        // header). The terminal `_ArchiveEmptyState` would be
-                        // WRONG here: a match may exist on a later raw page.
-                        // Keep advancing instead — bounded, see
-                        // [_autoContinueAttempts]'s doc for the anti-spin
-                        // reasoning and the bounded-vs-indefinite UX choice.
-                        // The SAME failure memory the scroll listener and the
-                        // notifier consult — without it this branch would
-                        // burn its whole three-attempt budget against a
-                        // cooldown that makes every attempt a guaranteed
-                        // no-op, and then fall through to the manual
-                        // affordance as if the pages had genuinely been
-                        // walked. See
-                        // [MasterArchiveState.retryNotBefore].
-                        final int autoCooldown = state.retrySecondsRemainingAt(
-                          now,
-                        );
-                        final bool budgetLeft =
-                            autoCooldown == 0 &&
-                            _autoContinueAttempts < _kMaxAutoContinueAttempts;
-                        if (budgetLeft) {
-                          WidgetsBinding.instance.addPostFrameCallback((_) {
-                            if (!mounted) return;
-                            // Re-read the LATEST provider state rather than
-                            // trusting the closed-over `state` snapshot — it
-                            // may already be stale by the time this callback
-                            // actually runs (e.g. this build fired more than
-                            // once before the frame settled).
-                            final MasterArchiveState? latest = ref
-                                .read(masterArchiveProvider(_query))
-                                .value;
-                            if (latest == null) return;
-                            if (latest.isLoadingMore || !latest.hasMore) {
-                              return;
-                            }
-                            if (latest.items.isNotEmpty) return;
-                            _autoContinueAttempts++;
-                            ref
-                                .read(masterArchiveProvider(_query).notifier)
-                                .loadMore();
-                          });
-                        }
-                        return ListView(
-                          key: const Key('master-archive-auto-continue'),
-                          controller: _scrollController,
-                          physics: const AlwaysScrollableScrollPhysics(),
-                          padding: kMyBookingsListPadding,
-                          children: <Widget>[
-                            if (autoCooldown > 0)
-                              MyBookingsRetryCooldown(
-                                textKey: const Key(
-                                  'master-archive-retry-cooldown',
-                                ),
-                                seconds: autoCooldown,
-                                // Fired from the ticker's TIMER, never from
-                                // its builder, so this `setState` is legal —
-                                // see `CooldownTicker.onElapsed`. It re-runs
-                                // the branch above, which now reads a zero
-                                // cooldown and re-arms the auto-continue.
-                                onElapsed: () {
-                                  if (!mounted) return;
-                                  setState(() {});
-                                },
-                              )
-                            else if (budgetLeft)
-                              Semantics(
-                                label: l10n.masterArchiveScanningSemantics,
-                                liveRegion: true,
-                                child: const MyBookingsLoadMoreSpinner(),
-                              )
-                            else
-                              _ArchiveContinueState(
-                                onLoadMore: () {
-                                  setState(() => _autoContinueAttempts = 0);
-                                  ref
-                                      .read(
-                                        masterArchiveProvider(_query).notifier,
-                                      )
-                                      .loadMore();
-                                },
-                              ),
-                          ],
-                        );
-                      }
-                      if (state.items.isEmpty) {
-                        return ListView(
-                          controller: _scrollController,
-                          physics: const AlwaysScrollableScrollPhysics(),
-                          padding: kMyBookingsListPadding,
-                          children: <Widget>[
-                            _ArchiveEmptyState(
-                              filtered: _query.hasFilters,
-                              onClearFilters: () => setState(() {
-                                _statuses = const <BookingStatus>{};
-                                _serviceIds = const <String>{};
-                                _autoContinueAttempts = 0;
-                              }),
-                            ),
-                          ],
-                        );
-                      }
-                      // Flattened header-or-card list over the FULL
-                      // accumulated `state.items` (every raw page fetched so
-                      // far, already merged by the notifier) — see
-                      // `archive_day_groups.dart`'s file header for why
-                      // grouping the merged list, rather than each freshly
-                      // fetched page independently, is exactly what makes a
-                      // Kyiv day that straddles a page boundary collapse to
-                      // ONE header instead of two. `ListView.separated` stays
-                      // index-addressable over this flat list, so
-                      // virtualization and the per-row `RepaintBoundary`
-                      // below are unaffected — only the index math changed,
-                      // not the widget shape.
-                      final List<ArchiveListEntry> entries = _groupedEntries(
-                        state.items,
-                      );
-                      final int extra = state.hasMore ? 1 : 0;
-                      return ListView.separated(
-                        key: const Key('master-archive-list'),
+    return PopOrGoScope(
+      fallback: widget.backFallbackRoute,
+      child: Scaffold(
+        key: const Key('master-archive-screen'),
+        backgroundColor: BrandColors.base,
+        body: SafeArea(
+          bottom: false,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              _ArchiveHeader(
+                title: l10n.masterArchiveTitle,
+                activeFilterCount: _activeFilterCount,
+                onOpenFilters: _applyFilters,
+                onBack: () {
+                  final String? target = widget.backFallbackRoute;
+                  target == null ? context.pop() : context.popOrGo(target);
+                },
+              ),
+              Expanded(
+                child: TickerMode(
+                  enabled: !dialogVisible,
+                  child: RefreshIndicator(
+                    onRefresh: _refresh,
+                    color: BrandColors.accentDeep,
+                    backgroundColor: BrandColors.base,
+                    // A RELOAD of an already-rendered list must keep that list on
+                    // screen instead of replacing every accumulated page (and the
+                    // master's scroll position) with the skeleton — mobile-perf
+                    // LOW, 2026-08-17.
+                    //
+                    // NO FLAG IS NEEDED HERE, and there deliberately isn't one.
+                    // [_reloadArchive] reloads via `ref.invalidate`, and
+                    // `AsyncValue.when` ALREADY skips the loading branch for an
+                    // invalidate/refresh — that is `skipLoadingOnRefresh`, which
+                    // defaults to `true`. Mutation-verified 2026-08-17 against a
+                    // deliberately PENDING reload: with the flag deleted,
+                    // `master_archive_screen_test.dart`'s frame-by-frame
+                    // "«Виконано» reload keeps the list" test stays GREEN.
+                    //
+                    // A `skipLoadingOnReload: true` used to sit below, covering
+                    // the OTHER trigger `skipLoadingOnRefresh` does not: a
+                    // reload caused by one of the provider's own dependencies
+                    // changing. It was removed in 2026-08-17 cycle 2 on the
+                    // grounds that `MasterArchiveNotifier.build` had NO
+                    // dependencies, so `isReloading` could never be true.
+                    //
+                    // THAT JUSTIFICATION IS NOW DEAD — DO NOT RE-ADD THE FLAG.
+                    // Phase 342 gave `MasterArchiveNotifier.build` a real
+                    // dependency: `ref.watch(authProvider.select(
+                    // authUserIdOrNull))`, the session-boundary PII watch. So
+                    // `isReloading` CAN be true today — precisely on an identity
+                    // change (logout, or a different account signing in). With
+                    // the flag back, that reload would be seamless and the
+                    // PREVIOUS ACCOUNT'S ROWS would keep painting across the
+                    // session boundary; with the salon host (phase 343) those
+                    // rows are client names across the whole salon roster.
+                    // Removing the flag is now LOAD-BEARING, not a tidy-up.
+                    //
+                    // Pinned, not merely asserted here: see
+                    // `master_archive_screen_test.dart`'s «session-boundary
+                    // reload is NOT seamless» group — "an IDENTITY CHANGE
+                    // repaints the skeleton". Re-adding the flag turns it RED
+                    // (mutation-verified).
+                    //
+                    // (The flag IS load-bearing the other way on
+                    // `leave_client_feedback_screen.dart`, whose
+                    // `bookingDetailProvider` really does `ref.watch` a detail
+                    // it wants to keep on screen — do not "consistency-clean"
+                    // that one away.)
+                    //
+                    // The FIRST load still shows the skeleton below — there is no
+                    // previous value to keep. Pull-to-refresh is unaffected too,
+                    // deliberately: `MasterArchiveNotifier.refresh` assigns a bare
+                    // `const AsyncLoading()` that DROPS the value, so no flag
+                    // could apply and the skeleton renders under the master's own
+                    // pull gesture, where a visible reload is the point.
+                    child: async.when(
+                      loading: () => ListView(
+                        key: const Key('master-archive-skeleton'),
+                        // Attached in EVERY branch, not just the non-empty one
+                        // (mobile-perf HIGH-2 fix) — a scroll/pull gesture must
+                        // always have a live `ScrollController` to drive
+                        // `_onScroll`, even though this particular branch never
+                        // has more to load.
                         controller: _scrollController,
                         physics: const AlwaysScrollableScrollPhysics(),
                         padding: kMyBookingsListPadding,
-                        itemCount: entries.length + extra,
-                        separatorBuilder: (BuildContext context, int i) {
-                          final ArchiveListEntry? current = i < entries.length
-                              ? entries[i]
-                              : null;
-                          final ArchiveListEntry? next = i + 1 < entries.length
-                              ? entries[i + 1]
-                              : null;
-                          if (current is ArchiveDayHeaderEntry) {
-                            // Header directly above its first card — a tight
-                            // gap reads as "belongs together".
-                            return const SizedBox(height: VelvetSpacing.sm);
+                        children: const <Widget>[BookingsSkeleton()],
+                      ),
+                      error: (Object e, StackTrace _) => ListView(
+                        controller: _scrollController,
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        padding: kMyBookingsListPadding,
+                        children: <Widget>[
+                          MyBookingsErrorState(
+                            error: e,
+                            onRetry: () =>
+                                ref.invalidate(masterArchiveProvider(_query)),
+                          ),
+                        ],
+                      ),
+                      data: (MasterArchiveState state) {
+                        if (state.items.isNotEmpty) {
+                          // A page matched — any earlier auto-continue streak
+                          // is moot; a LATER empty stretch (paging further with
+                          // a narrow filter) gets its own fresh budget.
+                          _autoContinueAttempts = 0;
+                          if (state.hasMore && !state.isLoadingMore) {
+                            // Post-frame FILL CHECK. `_onScroll` is otherwise
+                            // the only `loadMore` trigger, and it only runs when
+                            // the scroll pixels CHANGE. A reload that shrinks the
+                            // list (the «Виконано» invalidate keeps page 0 only)
+                            // clamps the offset to the new max extent WITHOUT
+                            // notifying listeners, leaving the viewport resting
+                            // on the tail spinner; a drag at max extent under
+                            // clamping physics moves no pixels, so the spinner
+                            // would stay forever. Re-running `_onScroll` after
+                            // layout reuses its threshold, cooldown and
+                            // `hasClients` guards; the notifier dedupes.
+                            WidgetsBinding.instance.addPostFrameCallback((_) {
+                              if (mounted) _onScroll();
+                            });
                           }
-                          if (next is ArchiveDayHeaderEntry) {
-                            // Last card of a group directly above the NEXT
-                            // day's header — a wider gap reads as "new
-                            // group".
-                            return const SizedBox(height: VelvetSpacing.lg);
+                        }
+                        if (state.items.isEmpty && state.hasMore) {
+                          // mobile-perf HIGH-1 fix — server pages remain and
+                          // NONE fetched so far matched the active client-side
+                          // filter (see `master_archive_notifier.dart`'s
+                          // "Pagination interacts with client-side filtering"
+                          // header). The terminal `_ArchiveEmptyState` would be
+                          // WRONG here: a match may exist on a later raw page.
+                          // Keep advancing instead — bounded, see
+                          // [_autoContinueAttempts]'s doc for the anti-spin
+                          // reasoning and the bounded-vs-indefinite UX choice.
+                          // The SAME failure memory the scroll listener and the
+                          // notifier consult — without it this branch would
+                          // burn its whole three-attempt budget against a
+                          // cooldown that makes every attempt a guaranteed
+                          // no-op, and then fall through to the manual
+                          // affordance as if the pages had genuinely been
+                          // walked. See
+                          // [MasterArchiveState.retryNotBefore].
+                          final int autoCooldown = state
+                              .retrySecondsRemainingAt(now);
+                          final bool budgetLeft =
+                              autoCooldown == 0 &&
+                              _autoContinueAttempts < _kMaxAutoContinueAttempts;
+                          if (budgetLeft) {
+                            WidgetsBinding.instance.addPostFrameCallback((_) {
+                              if (!mounted) return;
+                              // Re-read the LATEST provider state rather than
+                              // trusting the closed-over `state` snapshot — it
+                              // may already be stale by the time this callback
+                              // actually runs (e.g. this build fired more than
+                              // once before the frame settled).
+                              final MasterArchiveState? latest = ref
+                                  .read(masterArchiveProvider(_query))
+                                  .value;
+                              if (latest == null) return;
+                              if (latest.isLoadingMore || !latest.hasMore) {
+                                return;
+                              }
+                              if (latest.items.isNotEmpty) return;
+                              _autoContinueAttempts++;
+                              ref
+                                  .read(masterArchiveProvider(_query).notifier)
+                                  .loadMore();
+                            });
                           }
-                          return const SizedBox(height: VelvetSpacing.md);
-                        },
-                        itemBuilder: (BuildContext context, int i) {
-                          if (i >= entries.length) {
-                            // THE COOLDOWN IS SURFACED, NOT SWALLOWED
-                            // (mobile-security HIGH, 2026-09-20). A failed
-                            // next-page fetch used to leave this slot
-                            // spinning forever while the scroll listener
-                            // silently re-fired the same request; it now
-                            // parks the tail behind
-                            // `MasterArchiveState.retryNotBefore` and says
-                            // so. `MyBookingsRetryCooldown` counts the window
-                            // down in its own subtree — the 1 Hz rebuild
-                            // never reaches this `State` — and falls back to
-                            // the ordinary spinner the instant it elapses,
-                            // which is also when `_onScroll` is free again.
-                            final int cooldown = state.retrySecondsRemainingAt(
-                              now,
-                            );
-                            if (cooldown > 0) {
-                              return MyBookingsRetryCooldown(
-                                textKey: const Key(
-                                  'master-archive-retry-cooldown',
+                          return ListView(
+                            key: const Key('master-archive-auto-continue'),
+                            controller: _scrollController,
+                            physics: const AlwaysScrollableScrollPhysics(),
+                            padding: kMyBookingsListPadding,
+                            children: <Widget>[
+                              if (autoCooldown > 0)
+                                MyBookingsRetryCooldown(
+                                  textKey: const Key(
+                                    'master-archive-retry-cooldown',
+                                  ),
+                                  seconds: autoCooldown,
+                                  // Fired from the ticker's TIMER, never from
+                                  // its builder, so this `setState` is legal —
+                                  // see `CooldownTicker.onElapsed`. It re-runs
+                                  // the branch above, which now reads a zero
+                                  // cooldown and re-arms the auto-continue.
+                                  onElapsed: () {
+                                    if (!mounted) return;
+                                    setState(() {});
+                                  },
+                                )
+                              else if (budgetLeft)
+                                Semantics(
+                                  label: l10n.masterArchiveScanningSemantics,
+                                  liveRegion: true,
+                                  child: const MyBookingsLoadMoreSpinner(),
+                                )
+                              else
+                                _ArchiveContinueState(
+                                  onLoadMore: () {
+                                    setState(() => _autoContinueAttempts = 0);
+                                    ref
+                                        .read(
+                                          masterArchiveProvider(
+                                            _query,
+                                          ).notifier,
+                                        )
+                                        .loadMore();
+                                  },
                                 ),
-                                seconds: cooldown,
-                                // Fired from the ticker's TIMER once the
-                                // window closes. Without it nothing re-arms
-                                // the fetch: the tail swaps to the spinner but
-                                // `_onScroll` only runs when the pixels CHANGE,
-                                // so a list resting at max extent would spin
-                                // with no request in flight. Post-frame, so
-                                // the check sees the spinner's (shorter)
-                                // layout; `_onScroll` keeps its cooldown,
-                                // threshold and `hasClients` guards, and the
-                                // notifier dedupes.
-                                onElapsed: () {
-                                  WidgetsBinding.instance.addPostFrameCallback((
-                                    _,
-                                  ) {
-                                    if (mounted) _onScroll();
-                                  });
-                                },
-                              );
+                            ],
+                          );
+                        }
+                        if (state.items.isEmpty) {
+                          return ListView(
+                            controller: _scrollController,
+                            physics: const AlwaysScrollableScrollPhysics(),
+                            padding: kMyBookingsListPadding,
+                            children: <Widget>[
+                              _ArchiveEmptyState(
+                                filtered: _query.hasFilters,
+                                onClearFilters: () => setState(() {
+                                  _statuses = const <BookingStatus>{};
+                                  _serviceIds = const <String>{};
+                                  _autoContinueAttempts = 0;
+                                }),
+                              ),
+                            ],
+                          );
+                        }
+                        // Flattened header-or-card list over the FULL
+                        // accumulated `state.items` (every raw page fetched so
+                        // far, already merged by the notifier) — see
+                        // `archive_day_groups.dart`'s file header for why
+                        // grouping the merged list, rather than each freshly
+                        // fetched page independently, is exactly what makes a
+                        // Kyiv day that straddles a page boundary collapse to
+                        // ONE header instead of two. `ListView.separated` stays
+                        // index-addressable over this flat list, so
+                        // virtualization and the per-row `RepaintBoundary`
+                        // below are unaffected — only the index math changed,
+                        // not the widget shape.
+                        final List<ArchiveListEntry> entries = _groupedEntries(
+                          state.items,
+                        );
+                        final int extra = state.hasMore ? 1 : 0;
+                        return ListView.separated(
+                          key: const Key('master-archive-list'),
+                          controller: _scrollController,
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          padding: kMyBookingsListPadding,
+                          itemCount: entries.length + extra,
+                          separatorBuilder: (BuildContext context, int i) {
+                            final ArchiveListEntry? current = i < entries.length
+                                ? entries[i]
+                                : null;
+                            final ArchiveListEntry? next =
+                                i + 1 < entries.length ? entries[i + 1] : null;
+                            if (current is ArchiveDayHeaderEntry) {
+                              // Header directly above its first card — a tight
+                              // gap reads as "belongs together".
+                              return const SizedBox(height: VelvetSpacing.sm);
                             }
-                            return const MyBookingsLoadMoreSpinner();
-                          }
-                          final ArchiveListEntry entry = entries[i];
-                          return switch (entry) {
-                            ArchiveDayHeaderEntry() => _ArchiveDayHeader(
-                              key: ValueKey<String>(
-                                'master-archive-day-header-'
-                                '${entry.kyivDay.toIso8601String()}',
+                            if (next is ArchiveDayHeaderEntry) {
+                              // Last card of a group directly above the NEXT
+                              // day's header — a wider gap reads as "new
+                              // group".
+                              return const SizedBox(height: VelvetSpacing.lg);
+                            }
+                            return const SizedBox(height: VelvetSpacing.md);
+                          },
+                          itemBuilder: (BuildContext context, int i) {
+                            if (i >= entries.length) {
+                              // THE COOLDOWN IS SURFACED, NOT SWALLOWED
+                              // (mobile-security HIGH, 2026-09-20). A failed
+                              // next-page fetch used to leave this slot
+                              // spinning forever while the scroll listener
+                              // silently re-fired the same request; it now
+                              // parks the tail behind
+                              // `MasterArchiveState.retryNotBefore` and says
+                              // so. `MyBookingsRetryCooldown` counts the window
+                              // down in its own subtree — the 1 Hz rebuild
+                              // never reaches this `State` — and falls back to
+                              // the ordinary spinner the instant it elapses,
+                              // which is also when `_onScroll` is free again.
+                              final int cooldown = state
+                                  .retrySecondsRemainingAt(now);
+                              if (cooldown > 0) {
+                                return MyBookingsRetryCooldown(
+                                  textKey: const Key(
+                                    'master-archive-retry-cooldown',
+                                  ),
+                                  seconds: cooldown,
+                                  // Fired from the ticker's TIMER once the
+                                  // window closes. Without it nothing re-arms
+                                  // the fetch: the tail swaps to the spinner but
+                                  // `_onScroll` only runs when the pixels CHANGE,
+                                  // so a list resting at max extent would spin
+                                  // with no request in flight. Post-frame, so
+                                  // the check sees the spinner's (shorter)
+                                  // layout; `_onScroll` keeps its cooldown,
+                                  // threshold and `hasClients` guards, and the
+                                  // notifier dedupes.
+                                  onElapsed: () {
+                                    WidgetsBinding.instance
+                                        .addPostFrameCallback((_) {
+                                          if (mounted) _onScroll();
+                                        });
+                                  },
+                                );
+                              }
+                              return const MyBookingsLoadMoreSpinner();
+                            }
+                            final ArchiveListEntry entry = entries[i];
+                            return switch (entry) {
+                              ArchiveDayHeaderEntry() => _ArchiveDayHeader(
+                                key: ValueKey<String>(
+                                  'master-archive-day-header-'
+                                  '${entry.kyivDay.toIso8601String()}',
+                                ),
+                                entry: entry,
                               ),
-                              entry: entry,
-                            ),
-                            ArchiveBookingEntry(:final Booking booking) =>
-                              _archiveBookingRow(
-                                booking,
-                                completing,
-                                now,
-                                transitionsEnabled,
-                              ),
-                          };
-                        },
-                      );
-                    },
+                              ArchiveBookingEntry(:final Booking booking) =>
+                                _archiveBookingRow(
+                                  booking,
+                                  completing,
+                                  now,
+                                  transitionsEnabled,
+                                ),
+                            };
+                          },
+                        );
+                      },
+                    ),
                   ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

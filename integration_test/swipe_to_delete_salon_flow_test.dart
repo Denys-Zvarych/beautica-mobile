@@ -331,4 +331,39 @@ void main() {
       AppHarness.expectLocation(router, RouteNames.salonShell(_primarySalonId));
     },
   );
+
+  testWidgets('M684: deleting from a hub pushed over settings leaves no page '
+      'of the deleted salon to go back to', (tester) async {
+    final FakeBackend fb = FakeBackend()..currentRole = UserRole.salonOwner;
+    _seedDeletableSalon(fb);
+    final GoRouter router = await AppHarness.boot(tester, fb);
+    await AppHarness.loginAs(tester, fb, UserRole.salonOwner);
+    await AppHarness.settle(tester);
+
+    router.go(RouteNames.salonManageSettings(_deletableSalonId));
+    await AppHarness.settle(tester);
+    await AppHarness.tapVisible(tester, find.byKey(const Key('row-my-salons')));
+    await AppHarness.settle(tester);
+    expect(find.byType(MySalonsScreen), findsOneWidget);
+
+    await tester.fling(
+      find.byKey(
+        const ValueKey<String>('my_salons_dismissible_$_deletableSalonId'),
+      ),
+      const Offset(-500, 0),
+      1000,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('btn-confirm-delete-salon')));
+    await tester.pumpAndSettle();
+    AppHarness.expectLocation(router, RouteNames.mySalons);
+    expect(router.canPop(), isFalse);
+
+    await tester.binding.handlePopRoute();
+    await AppHarness.settle(tester);
+    expect(
+      AppHarness.location(router),
+      isNot(startsWith('/salons/$_deletableSalonId/')),
+    );
+  });
 }

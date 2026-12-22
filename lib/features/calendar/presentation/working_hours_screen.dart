@@ -29,9 +29,9 @@ import 'dart:developer';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import 'package:beautica_mobile/core/errors/failures.dart';
+import 'package:beautica_mobile/core/navigation/back_navigation.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
@@ -223,11 +223,7 @@ class _WorkingHoursScreenState extends ConsumerState<WorkingHoursScreen> {
               title: l10n.workingHoursTitle,
               backSemanticLabel: l10n.registerBackStep,
               onBack: () {
-                if (context.canPop()) {
-                  context.pop();
-                } else {
-                  context.go(RouteNames.masterProfile);
-                }
+                context.popOrGo(RouteNames.masterProfile);
               },
             ),
             Expanded(

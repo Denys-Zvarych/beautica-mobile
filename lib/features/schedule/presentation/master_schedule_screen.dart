@@ -24,9 +24,9 @@ import 'dart:developer';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import 'package:beautica_mobile/core/errors/failures.dart';
+import 'package:beautica_mobile/core/navigation/back_navigation.dart';
 import 'package:beautica_mobile/core/navigation/single_flight.dart';
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
 import 'package:beautica_mobile/core/time/clock_provider.dart';
@@ -883,11 +883,7 @@ class _MasterScheduleScreenState extends ConsumerState<MasterScheduleScreen>
               onBack:
                   widget.onBack ??
                   () {
-                    if (context.canPop()) {
-                      context.pop();
-                    } else {
-                      context.go(profileRoute);
-                    }
+                    context.popOrGo(profileRoute);
                   },
             ),
             Expanded(

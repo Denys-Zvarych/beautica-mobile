@@ -102,6 +102,8 @@ import 'package:beautica_mobile/features/services/domain/master_service.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/app_router.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
+import 'package:beautica_mobile/shared/widgets/salon_bottom_nav.dart'
+    show kSalonBookingsNavTab;
 import 'package:beautica_mobile/features/auth/presentation/login_screen.dart';
 import 'package:beautica_mobile/features/home/presentation/home_hub_screen.dart';
 import 'package:beautica_mobile/features/master/presentation/master_profile_screen.dart';
@@ -1604,6 +1606,51 @@ void main() {
         await tester.pumpWidget(const SizedBox());
         // fixed-wait-ok: crosses the reviews providers' 5-minute keepAlive TTL so no timer outlives the test
         await tester.pump(const Duration(minutes: 6));
+      });
+
+      testWidgets('M684: ?tab=bookings opens the shell on «Записи»', (
+        tester,
+      ) async {
+        final router = await pumpRouterAs(
+          tester,
+          _ownerSession,
+          mySalonsOverride: () => _ResolvedMySalons(const <Salon>[_kSalon]),
+        );
+
+        router.go(RouteNames.salonShell(_kSalonId, openBookings: true));
+        await tester.pumpAndSettle();
+
+        expect(
+          locationOf(router),
+          equals('/salons/$_kSalonId/shell?tab=bookings'),
+        );
+        final SalonShellScreen shell = tester.widget(
+          find.byType(SalonShellScreen),
+        );
+        expect(shell.initialNavTab, kSalonBookingsNavTab);
+        expect(shell.openReviewsTab, isFalse);
+        await tester.pumpWidget(const SizedBox());
+        // fixed-wait-ok: crosses the board's keepAlive TTLs so no timer outlives the test
+        await tester.pump(const Duration(minutes: 40));
+      });
+
+      test('M684: the salonShell tab flags are exclusive', () {
+        expect(
+          () => RouteNames.salonShell(
+            _kSalonId,
+            openTeam: true,
+            openBookings: true,
+          ),
+          throwsA(isA<AssertionError>()),
+        );
+        expect(
+          () => RouteNames.salonShell(
+            _kSalonId,
+            openReviews: true,
+            openBookings: true,
+          ),
+          throwsA(isA<AssertionError>()),
+        );
       });
 
       // `?tab` parse (allow-list, EXACT-match, case-sensitive). Documented

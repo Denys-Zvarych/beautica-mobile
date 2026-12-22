@@ -26,8 +26,8 @@ import 'dart:developer';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
+import 'package:beautica_mobile/core/navigation/back_navigation.dart';
 import 'package:beautica_mobile/features/moderation/application/my_reported_targets_notifier.dart';
 import 'package:beautica_mobile/core/errors/failures.dart';
 import 'package:beautica_mobile/core/media/portfolio/portfolio_photo.dart';
@@ -266,78 +266,81 @@ class _PublicSalonProfileScreenState
 
     final double topInset = MediaQuery.paddingOf(context).top;
 
-    return Scaffold(
-      backgroundColor: BrandColors.base,
-      bottomNavigationBar: async.maybeWhen(
-        data: (PublicSalonProfileData data) => _BookingShelf(salon: data.$1),
-        orElse: () => null,
-      ),
-      // mobile-perf LOW fix (phase 368 audit) — was a `SingleChildScrollView`
-      // wrapping a plain `Column`, which forced `_MastersTab`'s
-      // `GridView.builder` into `shrinkWrap: true` +
-      // `NeverScrollableScrollPhysics` and so built every visible card (up to
-      // [kSalonMastersPageSize], each with its own avatar fetch + decode) in
-      // one go. Same shape as `SalonManagementProfileScreen.build`: ONE
-      // `CustomScrollView` (same physics, same bottom inset via the
-      // `SliverPadding`) whose loaded body is a sliver, so `_MastersTab` can
-      // contribute a genuinely lazy `SliverGrid.builder`. Only one tab body is
-      // ever mounted (`_LoadedBody`'s `switch (tab)`), so there is no
-      // nested-scrollable hazard.
-      // Pull-to-refresh (the app-wide [AppRefreshIndicator]). The screen is
-      // edge-to-edge (cover under the status bar), so the spinner disc is
-      // offset by the inset. `AlwaysScrollable` keeps the pull available on a
-      // short tab; the bounce feel is unchanged.
-      body: AppRefreshIndicator(
-        onRefresh: _refreshAll,
-        edgeOffset: topInset,
-        child: CustomScrollView(
-          physics: const AlwaysScrollableScrollPhysics(
-            parent: BouncingScrollPhysics(),
-          ),
-          slivers: <Widget>[
-            SliverPadding(
-              padding: const EdgeInsets.only(bottom: VelvetSpacing.xxl),
-              sliver: async.when(
-                loading: () => SliverToBoxAdapter(
-                  child: _LoadingBody(
-                    salonId: widget.salonId,
-                    topInset: topInset,
-                    coverHeight: _coverHeight,
-                    heroProtrusion: _heroProtrusion,
-                  ),
-                ),
-                error: (Object e, _) => SliverToBoxAdapter(
-                  child: _ErrorBody(
-                    salonId: widget.salonId,
-                    topInset: topInset,
-                    failure: e is Failure ? e : UnknownFailure(cause: e),
-                    onRetry: () => ref.invalidate(
-                      publicSalonProfileProvider(widget.salonId),
+    return PopOrGoScope(
+      fallback: RouteNames.clientHome,
+      child: Scaffold(
+        backgroundColor: BrandColors.base,
+        bottomNavigationBar: async.maybeWhen(
+          data: (PublicSalonProfileData data) => _BookingShelf(salon: data.$1),
+          orElse: () => null,
+        ),
+        // mobile-perf LOW fix (phase 368 audit) — was a `SingleChildScrollView`
+        // wrapping a plain `Column`, which forced `_MastersTab`'s
+        // `GridView.builder` into `shrinkWrap: true` +
+        // `NeverScrollableScrollPhysics` and so built every visible card (up to
+        // [kSalonMastersPageSize], each with its own avatar fetch + decode) in
+        // one go. Same shape as `SalonManagementProfileScreen.build`: ONE
+        // `CustomScrollView` (same physics, same bottom inset via the
+        // `SliverPadding`) whose loaded body is a sliver, so `_MastersTab` can
+        // contribute a genuinely lazy `SliverGrid.builder`. Only one tab body is
+        // ever mounted (`_LoadedBody`'s `switch (tab)`), so there is no
+        // nested-scrollable hazard.
+        // Pull-to-refresh (the app-wide [AppRefreshIndicator]). The screen is
+        // edge-to-edge (cover under the status bar), so the spinner disc is
+        // offset by the inset. `AlwaysScrollable` keeps the pull available on a
+        // short tab; the bounce feel is unchanged.
+        body: AppRefreshIndicator(
+          onRefresh: _refreshAll,
+          edgeOffset: topInset,
+          child: CustomScrollView(
+            physics: const AlwaysScrollableScrollPhysics(
+              parent: BouncingScrollPhysics(),
+            ),
+            slivers: <Widget>[
+              SliverPadding(
+                padding: const EdgeInsets.only(bottom: VelvetSpacing.xxl),
+                sliver: async.when(
+                  loading: () => SliverToBoxAdapter(
+                    child: _LoadingBody(
+                      salonId: widget.salonId,
+                      topInset: topInset,
+                      coverHeight: _coverHeight,
+                      heroProtrusion: _heroProtrusion,
                     ),
                   ),
+                  error: (Object e, _) => SliverToBoxAdapter(
+                    child: _ErrorBody(
+                      salonId: widget.salonId,
+                      topInset: topInset,
+                      failure: e is Failure ? e : UnknownFailure(cause: e),
+                      onRetry: () => ref.invalidate(
+                        publicSalonProfileProvider(widget.salonId),
+                      ),
+                    ),
+                  ),
+                  data: (PublicSalonProfileData data) {
+                    _startReveal();
+                    return _LoadedBody(
+                      salonId: widget.salonId,
+                      salon: data.$1,
+                      masters: data.$2,
+                      serviceFilter: serviceFilter,
+                      topInset: topInset,
+                      coverHeight: _coverHeight,
+                      tab: _tab,
+                      onTabSelected: (int i) => setState(() => _tab = i),
+                      anim0: _anim0,
+                      anim1: _anim1,
+                      anim2: _anim2,
+                      slide0: _slide0,
+                      slide1: _slide1,
+                      slide2: _slide2,
+                    );
+                  },
                 ),
-                data: (PublicSalonProfileData data) {
-                  _startReveal();
-                  return _LoadedBody(
-                    salonId: widget.salonId,
-                    salon: data.$1,
-                    masters: data.$2,
-                    serviceFilter: serviceFilter,
-                    topInset: topInset,
-                    coverHeight: _coverHeight,
-                    tab: _tab,
-                    onTabSelected: (int i) => setState(() => _tab = i),
-                    anim0: _anim0,
-                    anim1: _anim1,
-                    anim2: _anim2,
-                    slide0: _slide0,
-                    slide1: _slide1,
-                    slide2: _slide2,
-                  );
-                },
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -467,7 +470,7 @@ class _BackButton extends StatelessWidget {
       key: const Key('salon-profile-back'),
       icon: Icons.arrow_back_ios_new_rounded,
       semanticLabel: AppLocalizations.of(context).salonProfileBackLabel,
-      onTap: () => context.pop(),
+      onTap: () => context.popOrGo(RouteNames.clientHome),
     );
   }
 }

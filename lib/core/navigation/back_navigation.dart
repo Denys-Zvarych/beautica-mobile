@@ -6,13 +6,28 @@
 /// [PopOrGoScope] with the SAME fallback so system back cannot drift.
 library;
 
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:go_router/go_router.dart';
 
+/// The elements that already navigated back in the current frame.
+final Expando<bool> _backLock = Expando<bool>('popOrGo');
+
 extension PopOrGo on BuildContext {
   /// Pops when there is a page to return to, otherwise goes to [fallback].
+  ///
+  /// A second call from the same element in the same frame is dropped, so a
+  /// double tap goes back one page. The lock is frame-scoped (not route-scoped)
+  /// because a back button living in a shell survives the pop.
   void popOrGo(String fallback) {
     final GoRouter router = GoRouter.of(this);
+    if (_backLock[this] ?? false) return;
+    _backLock[this] = true;
+    final SchedulerBinding scheduler = SchedulerBinding.instance;
+    scheduler.addPostFrameCallback((_) => _backLock[this] = null);
+    // A post-frame callback schedules no frame by itself: without this, a `go`
+    // that changes nothing would leave the lock held past this frame.
+    scheduler.ensureVisualUpdate();
     if (router.canPop()) {
       router.pop();
     } else {

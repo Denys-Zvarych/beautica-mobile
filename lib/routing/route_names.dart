@@ -541,20 +541,25 @@ abstract final class RouteNames {
   /// and [salonHome] have that concern, both literals under the shorter
   /// `/salons/` prefix).
   ///
-  /// Phase 391 — `openReviews` opens it on «Відгуки» (`?tab=reviews`);
-  /// mutually exclusive with `openTeam`.
+  /// Phase 391 — `openReviews` opens it on «Відгуки» (`?tab=reviews`).
+  /// M684 — `openBookings` opens it on «Записи» (`?tab=bookings`), the back
+  /// fallback of the `/salon/bookings/*` pages. The three are exclusive.
   static String salonShell(
     String salonId, {
     bool openTeam = false,
     bool openReviews = false,
+    bool openBookings = false,
   }) {
     assert(
-      !(openTeam && openReviews),
-      'openTeam and openReviews are exclusive',
+      <bool>[openTeam, openReviews, openBookings].where((bool b) => b).length <=
+          1,
+      'openTeam, openReviews and openBookings are exclusive',
     );
     final String? tab = openTeam
         ? kSalonShellTabTeam
-        : (openReviews ? kSalonShellTabReviews : null);
+        : (openReviews
+              ? kSalonShellTabReviews
+              : (openBookings ? kSalonShellTabBookings : null));
     return '${salonPublicProfile(salonId)}/shell${tab != null ? '?$kSalonShellTabQuery=$tab' : ''}';
   }
 
@@ -1557,6 +1562,9 @@ const String kSalonShellTabTeam = 'team';
 
 /// Phase 391 — `?tab=reviews` opens the shell on «Відгуки».
 const String kSalonShellTabReviews = 'reviews';
+
+/// M684 — `?tab=bookings` opens the shell on «Записи».
+const String kSalonShellTabBookings = 'bookings';
 
 /// MAS-39 — query key [RouteNames.masterPublicProfile] appends when
 /// `fromBooking: true`; `app_router.dart` reads it into

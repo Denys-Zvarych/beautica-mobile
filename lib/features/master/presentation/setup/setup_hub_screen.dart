@@ -19,6 +19,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:beautica_mobile/core/errors/failures.dart';
+import 'package:beautica_mobile/core/navigation/back_navigation.dart';
 import 'package:beautica_mobile/core/navigation/single_flight.dart';
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
@@ -139,11 +140,7 @@ class _SetupHubScreenState extends ConsumerState<SetupHubScreen> {
                     onBack: widget.fromRegistration
                         ? null
                         : () {
-                            if (context.canPop()) {
-                              context.pop();
-                            } else {
-                              _leaveToProfile();
-                            }
+                            context.popOrGo(RouteNames.masterProfile);
                           },
                     // Phase 666 (ruling g): «Пізніше» sits further right — the
                     // bar's lg right inset is pulled back to xs (hit-testable,

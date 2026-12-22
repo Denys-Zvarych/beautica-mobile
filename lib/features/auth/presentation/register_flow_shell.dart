@@ -113,7 +113,7 @@ class _RegisterFlowShellState extends ConsumerState<RegisterFlowShell> {
     // role first, OR the wizard is being exited via the "log in instead" link),
     // render a placeholder while the post-frame callback resolves.
     if (role == null) {
-      return const AuthScaffold(child: SizedBox.shrink());
+      return const AuthScaffold(showBack: false, child: SizedBox.shrink());
     }
 
     // Each step screen provides its own AuthScaffold + chrome via

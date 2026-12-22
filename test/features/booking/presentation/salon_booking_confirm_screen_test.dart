@@ -37,6 +37,7 @@
 // recording fake (unused by the surviving cases, kept so `_baseOverrides`
 // never needs a live Dio call) — mirrors `booking_confirm_test.dart`.
 
+import '../../../helpers/back_router.dart';
 import 'package:beautica_mobile/features/booking/domain/pending_actions_scope.dart';
 import 'dart:async';
 
@@ -1543,6 +1544,79 @@ void main() {
 
       expect(find.textContaining('profile-stub:'), findsNothing);
       expect(find.byType(SalonBookingConfirmScreen), findsOneWidget);
+    });
+  });
+
+  // M684 (C18, R2).
+  group('lone page back (M684)', () {
+    Future<GoRouter> pumpBack(
+      WidgetTester tester, {
+      required bool lone,
+      AppointmentRepository? appointments,
+    }) async {
+      await _pumpTall(tester);
+      final GoRouter router = backRouter(
+        location: '/confirm',
+        path: '/confirm',
+        lone: lone,
+        fallbacks: const <String>[RouteNames.clientHome],
+        builder: (_, _) =>
+            SalonBookingConfirmScreen(args: _singleAppointmentArgs()),
+      );
+      await tester.pumpWithRouter(
+        router,
+        push: lone ? null : '/confirm',
+        overrides: <Object>[
+          ..._baseOverrides(_FakeBookingRepository()),
+          if (appointments != null)
+            appointmentRepositoryProvider.overrideWithValue(appointments),
+        ],
+      );
+      return router;
+    }
+
+    for (final bool system in <bool>[false, true]) {
+      for (final bool lone in <bool>[true, false]) {
+        testWidgets(
+          '${lone ? 'lone' : 'pushed'} ${system ? 'system' : 'tap'} back',
+          (tester) async {
+            final GoRouter router = await pumpBack(tester, lone: lone);
+            if (system) {
+              await tester.binding.handlePopRoute();
+            } else {
+              await tester.tap(find.byKey(const Key('salon-confirm-back')));
+            }
+            await tester.pumpAndSettle();
+            expect(
+              locationOf(router),
+              lone ? RouteNames.clientHome : kBackStub,
+            );
+            expect(tester.takeException(), isNull);
+          },
+        );
+      }
+    }
+
+    testWidgets('lone, submit in flight + back leaves; the late result throws '
+        'nothing', (tester) async {
+      final Completer<Appointment> gate = Completer<Appointment>();
+      final _RecordingAppointmentRepository repo =
+          _RecordingAppointmentRepository(responder: (_) => gate.future);
+      final GoRouter router = await pumpBack(
+        tester,
+        lone: true,
+        appointments: repo,
+      );
+      await tester.tap(find.byKey(const Key('salon-confirm-submit-cta')));
+      await tester.pump();
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      // fixed-wait-ok: page transition while the submit spinner never settles
+      await tester.pump(const Duration(seconds: 1));
+      expect(locationOf(router), RouteNames.clientHome);
+      gate.complete(_apptFixtureFor(repo.requests.single));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
     });
   });
 }

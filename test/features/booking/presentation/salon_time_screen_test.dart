@@ -23,6 +23,7 @@
 // with a hand-written fake so no real Dio request is ever made — mirrors
 // `slot_picker_test.dart`'s established pattern for this feature.
 
+import '../../../helpers/back_router.dart';
 import 'dart:async';
 
 import 'package:beautica_mobile/core/security/screen_protection.dart';
@@ -2945,5 +2946,79 @@ void main() {
       expect(find.textContaining('profile-stub:'), findsNothing);
       expect(find.byType(SalonTimeScreen), findsOneWidget);
     });
+  });
+
+  // M684 (C17).
+  group('lone page back (M684)', () {
+    const SalonBookingTimeArgs args = SalonBookingTimeArgs(
+      salonId: _kSalonId,
+      selectedServiceIds: <String>['svc-1', 'svc-2'],
+      assignedServiceIdsByMaster: <String, List<String>>{
+        'm1': <String>['svc-1', 'svc-2'],
+      },
+    );
+
+    Future<GoRouter> pumpBack(WidgetTester tester, {required bool lone}) async {
+      await _pumpTall(tester);
+      final DateTime today = kyivToday(DateTime.now);
+      final GoRouter router = backRouter(
+        location: '/time',
+        path: '/time',
+        lone: lone,
+        fallbacks: const <String>[RouteNames.clientHome],
+        builder: (_, _) => const SalonTimeScreen(args: args),
+      );
+      await tester.pumpWithRouter(
+        router,
+        push: lone ? null : '/time',
+        overrides: _baseOverrides(
+          slotRepository: _FakeSlotRepository(<BookingSlot>[
+            BookingSlot(
+              startAt: DateTime(today.year, today.month, today.day, 9),
+              endAt: DateTime(today.year, today.month, today.day, 11),
+              available: true,
+            ),
+          ]),
+        ),
+      );
+      return router;
+    }
+
+    Future<void> back(WidgetTester tester, {required bool system}) async {
+      if (system) {
+        await tester.binding.handlePopRoute();
+      } else {
+        await tester.tap(find.byKey(const Key('salon-time-back')));
+      }
+      await tester.pumpAndSettle();
+    }
+
+    for (final bool system in <bool>[false, true]) {
+      final String how = system ? 'system' : 'tap';
+      for (final bool lone in <bool>[true, false]) {
+        testWidgets('${lone ? 'lone' : 'pushed'} date phase: $how back', (
+          tester,
+        ) async {
+          final GoRouter router = await pumpBack(tester, lone: lone);
+          await back(tester, system: system);
+          expect(locationOf(router), lone ? RouteNames.clientHome : kBackStub);
+          expect(tester.takeException(), isNull);
+        });
+      }
+
+      testWidgets('lone time phase: $how back exits the phase first', (
+        tester,
+      ) async {
+        final GoRouter router = await pumpBack(tester, lone: true);
+        await tester.tapCalendarDay(kyivToday(DateTime.now).day);
+        await tester.pumpAndSettle();
+        await _tapNextCta(tester);
+        expect(find.byKey(const Key('booking-month-calendar')), findsNothing);
+        await back(tester, system: system);
+        expect(locationOf(router), '/time');
+        expect(find.byKey(const Key('booking-month-calendar')), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      });
+    }
   });
 }

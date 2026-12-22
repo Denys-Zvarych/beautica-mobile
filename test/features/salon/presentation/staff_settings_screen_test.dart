@@ -1227,6 +1227,26 @@ void main() {
     });
   });
 
+  testWidgets('PX2 pushed from a page other than its fallback: back pops', (
+    tester,
+  ) async {
+    final GoRouter router = await _pump(
+      tester,
+      _repo(),
+      initial: '/salons/$_kSalonId/manage',
+    );
+    router
+        .push<void>(RouteNames.salonManageStaffSettings(_kSalonId, _kAdminId))
+        .ignore();
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('btn-close-admin-settings')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('stub-manage-$_kSalonId')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   group('leaving the settings page without acting', () {
     testWidgets('the close control returns to the staff profile', (
       tester,

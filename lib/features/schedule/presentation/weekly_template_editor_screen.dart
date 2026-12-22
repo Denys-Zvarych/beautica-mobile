@@ -43,6 +43,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:beautica_mobile/core/errors/failures.dart';
+import 'package:beautica_mobile/core/navigation/back_navigation.dart';
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
 import 'package:beautica_mobile/core/time/clock_provider.dart';
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
@@ -758,10 +759,8 @@ class _WeeklyTemplateEditorScreenState
       showSuccessSnack(context, l10n.savedSnackbar);
       if (widget.fromSetup && context.canPop()) {
         context.pop(true);
-      } else if (context.canPop()) {
-        context.pop();
       } else {
-        context.go(RouteNames.masterSchedule);
+        context.popOrGo(RouteNames.masterSchedule);
       }
     } finally {
       if (mounted) {
@@ -909,23 +908,19 @@ class _WeeklyTemplateEditorScreenState
               title: l10n.scheduleWeeklyEditorTitle,
               backSemanticLabel: l10n.registerBackStep,
               onBack: () {
-                if (context.canPop()) {
-                  context.pop();
-                } else if (scope is SalonMasterScheduleScope) {
-                  // Phase 312 — a cold-deep-linked salon-scoped editor with no
-                  // back stack must fall back to the SALON-scoped schedule
-                  // route, never the root `/schedule` (INDEPENDENT_MASTER-only
-                  // — an owner/admin would be immediately role-gate-bounced
-                  // away from it).
-                  context.go(
-                    RouteNames.salonManageStaffSchedule(
-                      scope.salonId,
-                      scope.masterId,
-                    ),
-                  );
-                } else {
-                  context.go(RouteNames.masterSchedule);
-                }
+                // Phase 312 — a cold-deep-linked salon-scoped editor with no
+                // back stack must fall back to the SALON-scoped schedule
+                // route, never the root `/schedule` (INDEPENDENT_MASTER-only
+                // — an owner/admin would be immediately role-gate-bounced
+                // away from it).
+                context.popOrGo(
+                  scope is SalonMasterScheduleScope
+                      ? RouteNames.salonManageStaffSchedule(
+                          scope.salonId,
+                          scope.masterId,
+                        )
+                      : RouteNames.masterSchedule,
+                );
               },
             ),
             if (widget.lead != null)

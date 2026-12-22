@@ -54,8 +54,8 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
+import 'package:beautica_mobile/core/navigation/back_navigation.dart';
 import 'package:beautica_mobile/core/navigation/single_flight.dart';
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/core/theme/velvet_text.dart';
@@ -172,11 +172,7 @@ class _SalonSettingsScreenState extends ConsumerState<SalonSettingsScreen>
   }
 
   void _close() {
-    if (context.canPop()) {
-      context.pop();
-    } else {
-      context.go(RouteNames.salonManage(widget.salonId));
-    }
+    context.popOrGo(RouteNames.salonManage(widget.salonId));
   }
 
   /// «Загальне» — pushes the shared account page, forwarding [widget.salonId]
