@@ -885,21 +885,13 @@ void main() {
       );
     });
 
-    test('4. Cyrillic uppercase rule: absent → fails, present → passes', () {
+    // M690 (D15) — the rule is the backend's `[A-Z]`: Latin capitals only.
+    test('4. uppercase rule: a Cyrillic capital fails, a Latin one passes', () {
       final rules = passwordRules(l10n);
       final upperRule = rules[2];
-      expect(
-        upperRule.test('пароль12'), // all Cyrillic lowercase + digits
-        isFalse,
-        reason: '"пароль12" has no uppercase — predicate must fail',
-      );
-      expect(
-        upperRule.test('Пароль12'), // Cyrillic uppercase П
-        isTrue,
-        reason:
-            '"Пароль12" has Cyrillic uppercase "П" (in [А-ЯІЇЄ]) — '
-            'predicate must pass',
-      );
+      expect(upperRule.test('пароль12'), isFalse, reason: 'no capital at all');
+      expect(upperRule.test('Пароль12'), isFalse, reason: 'Cyrillic «П» only');
+      expect(upperRule.test('Parol12'), isTrue, reason: 'Latin «P»');
     });
   });
 
