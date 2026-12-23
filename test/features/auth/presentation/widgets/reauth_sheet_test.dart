@@ -378,6 +378,46 @@ void main() {
       expect(out.result, isNull);
     });
 
+    // M688 (M-Q2) — the picker's own two failures stay inside the sheet.
+    for (final (String name, SocialAuthAttempt attempt, bool unavailable)
+        in <(String, SocialAuthAttempt, bool)>[
+          ('unavailable', const SocialSignInUnavailable(), true),
+          ('failed', const SocialSignInFailed('x'), false),
+        ]) {
+      testWidgets('a picker $name keeps the sheet open with its copy, submits '
+          'nothing, and can be retried', (tester) async {
+        final FakeSocialSignInService social = FakeSocialSignInService(
+          <SocialAuthAttempt>[attempt],
+        );
+        final _Out out = await _open(
+          tester,
+          hasPassword: false,
+          social: social,
+        );
+        final AppLocalizations l10n = AppLocalizations.of(
+          tester.element(find.byKey(const Key('reauth-google'))),
+        );
+
+        await tester.tap(find.byKey(const Key('reauth-google')));
+        await tester.pumpAndSettle();
+
+        expect(
+          find.text(
+            unavailable
+                ? l10n.socialErrUnavailableDevice(l10n.socialProviderGoogle)
+                : l10n.socialErrFailed(l10n.socialProviderGoogle),
+          ),
+          findsOneWidget,
+        );
+        expect(out.submitted, isEmpty);
+        expect(out.result, isNull);
+
+        await tester.tap(find.byKey(const Key('reauth-google')));
+        await tester.pumpAndSettle();
+        expect(out.submitted, hasLength(1));
+      });
+    }
+
     testWidgets('REAUTH_INVALID shows the wrong-account banner with the '
         'linked email', (tester) async {
       final _Out out = await _open(

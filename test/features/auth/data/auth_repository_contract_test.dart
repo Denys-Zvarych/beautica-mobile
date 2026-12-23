@@ -26,7 +26,6 @@
 import 'package:beautica_api/beautica_api.dart';
 import 'package:beautica_mobile/core/errors/failures.dart';
 import 'package:beautica_mobile/core/network/error_mapper_interceptor.dart';
-import 'package:beautica_mobile/core/network/token_refresh_lock.dart';
 import 'package:beautica_mobile/features/auth/data/http_auth_repository.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:dio/dio.dart';
@@ -105,7 +104,6 @@ Map<String, dynamic> _acceptInviteEnvelope({
   final repo = HttpAuthRepository(
     AuthControllerApi(dio, standardSerializers),
     UserControllerApi(dio, standardSerializers),
-    TokenRefreshLock(),
   );
   return (dio: dio, adapter: adapter, repo: repo);
 }

@@ -428,6 +428,90 @@ void main() {
     });
   });
 
+  // M688 (M-Q1) — the EMAIL add / change on a social-only account: the same
+  // Google step-up as the phone change.
+  group('ContactVerifyScreen — no-password email step-up (M688)', () {
+    const User socialOnly = User(
+      id: 'u-social',
+      role: UserRole.client,
+      phoneNumber: '+380671234545',
+      phoneVerified: true,
+      emailVerified: false,
+      hasPassword: false,
+    );
+
+    Future<(_Harness, FakeSocialSignInService)> toSheet(
+      WidgetTester tester,
+      User user, {
+      List<SocialAuthAttempt>? script,
+    }) async {
+      final FakeSocialSignInService social = FakeSocialSignInService(script);
+      final _Harness h = _Harness(user, social: social);
+      addTearDown(h.container.dispose);
+      await _pump(tester, h, initialLocation: '/email-host');
+      await _tapAndSettle(tester, find.byKey(const Key('email-host-open')));
+      await tester.enterText(
+        find.byKey(const Key('field-notification-email')),
+        'new@b.ua',
+      );
+      await _tapAndSettle(tester, find.byKey(const Key('btn-email-send-code')));
+      expect(_key('phone_code_current_password'), findsNothing);
+      await _enterCodeAndPassword(tester);
+      await _tapAndPump(tester, _key('phone_code_submit'));
+      return (h, social);
+    }
+
+    for (final (String name, User user) in <(String, User)>[
+      ('add', socialOnly),
+      ('change', socialOnly.copyWith(email: 'old@b.ua', emailVerified: true)),
+    ]) {
+      testWidgets('email $name: the Google token is the reauthToken, no '
+          'password sent', (tester) async {
+        final (_Harness h, FakeSocialSignInService social) = await toSheet(
+          tester,
+          user,
+        );
+
+        await _tapAndSettle(tester, find.byKey(const Key('reauth-google')));
+
+        expect(social.authenticateCalls, 1);
+        final call = h.repo.verifyNotificationEmailCodeCalls.single;
+        expect(call.email, 'new@b.ua');
+        expect(call.reauthToken, 'tok-default');
+        expect(call.currentPassword, isNull);
+        expect(h.hostResult, isTrue);
+      });
+    }
+
+    testWidgets('REAUTH_INVALID keeps the sheet open with the wrong-account '
+        'banner', (tester) async {
+      final (_Harness h, _) = await toSheet(tester, socialOnly);
+      h.repo.verifyNotificationEmailCodeFailure = const SocialAuthFailure(
+        code: SocialAuthErrorCode.reauthInvalid,
+      );
+
+      await _tapAndPump(tester, find.byKey(const Key('reauth-google')));
+
+      expect(find.byKey(const Key('reauth-google')), findsOneWidget);
+      expect(find.text(l10n.reauthWrongAccountNoEmail), findsOneWidget);
+      expect(h.hostResult, 'none');
+    });
+
+    testWidgets('a cancelled picker sends nothing', (tester) async {
+      final (_Harness h, _) = await toSheet(
+        tester,
+        socialOnly,
+        script: <SocialAuthAttempt>[const SocialSignInCancelled()],
+      );
+
+      await _tapAndPump(tester, find.byKey(const Key('reauth-google')));
+
+      expect(h.repo.verifyNotificationEmailCodeCalls, isEmpty);
+      expect(find.byKey(const Key('reauth-google')), findsOneWidget);
+      expect(h.hostResult, 'none');
+    });
+  });
+
   group('ContactVerifyScreen — phone change (AUTH-D19)', () {
     testWidgets('wrong password → inline error; success pops true', (
       tester,

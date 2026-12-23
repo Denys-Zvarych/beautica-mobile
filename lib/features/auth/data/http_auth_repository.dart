@@ -22,7 +22,6 @@ import 'dart:developer';
 import 'package:beautica_api/beautica_api.dart';
 import 'package:beautica_mobile/core/errors/failures.dart';
 import 'package:beautica_mobile/core/network/api_enum_names.dart';
-import 'package:beautica_mobile/core/network/token_refresh_lock.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 
@@ -45,19 +44,30 @@ import 'user_mapper.dart';
 final class HttpAuthRepository implements AuthRepository {
   HttpAuthRepository(
     this._authApi,
-    this._userApi,
-    this._refreshLock, {
+    this._userApi, {
     RegistrationPhoneControllerApi? registrationPhoneApi,
     UserContactControllerApi? userContactApi,
     SocialSignInApi? socialSignInApi,
     SignInMethodsApi? signInMethodsApi,
-  }) : _registrationPhoneApi = registrationPhoneApi,
+    Dio? dio,
+    Dio? refreshDio,
+  }) : _dio = dio,
+       _refreshDio = refreshDio,
+       _registrationPhoneApi = registrationPhoneApi,
        _userContactApi = userContactApi,
        _socialSignInApi = socialSignInApi,
        _signInMethodsApi = signInMethodsApi;
 
   final AuthControllerApi _authApi;
   final UserControllerApi _userApi;
+
+  /// M688 (D4) — the authenticated client, for the one call the generated API
+  /// cannot express yet (`POST /auth/logout` with a body). Optional for the same
+  /// reason as [_registrationPhoneApi].
+  final Dio? _dio;
+
+  /// M688 (D7) — the pinned, interceptor-free client.
+  final Dio? _refreshDio;
 
   /// M515 — `POST /auth/register/phone/otp/{send,verify}`. Optional so the
   /// existing constructions keep compiling; [authRepositoryProvider] always
@@ -115,16 +125,6 @@ final class HttpAuthRepository implements AuthRepository {
     }
     return api;
   }
-
-  /// Shared single-flight guard that prevents concurrent token refreshes
-  /// across both this repository's direct [refresh] path and the
-  /// [RefreshInterceptor] 401-triggered path.
-  ///
-  /// When a refresh call is already in-flight, subsequent callers await the
-  /// same [Completer.future] instead of issuing duplicate network requests.
-  /// The lock is shared at the provider level — both [HttpAuthRepository] and
-  /// [RefreshInterceptor] receive the same [TokenRefreshLock] instance.
-  final TokenRefreshLock _refreshLock;
 
   // ---------------------------------------------------------------------------
   // AuthRepository
@@ -336,19 +336,9 @@ final class HttpAuthRepository implements AuthRepository {
     }
   }
 
+  /// Pure HTTP (M688 D9): the refresh lock belongs to `refreshAndStore`.
   @override
   Future<AuthTokens> refresh(String refreshToken) async {
-    // Consult the shared lock first. If the RefreshInterceptor (or a
-    // concurrent call via this same path) already started a refresh, await
-    // its result rather than issuing a duplicate network request.
-    if (_refreshLock.pending != null) return _refreshLock.pending!.future;
-
-    final completer = _refreshLock.claim();
-    // Silence "unhandled future error" when this is the only caller (no
-    // concurrent call is subscribed to completer.future). The error still
-    // propagates to any listener that IS attached. ignore() prevents the Dart
-    // runtime from treating an unlistened error as uncaught.
-    completer.future.ignore();
     try {
       // HIGH-1 (mobile-security 2026-05-24): X-No-Retry prevents
       // RefreshInterceptor from re-intercepting a 401 response from
@@ -360,12 +350,10 @@ final class HttpAuthRepository implements AuthRepository {
         headers: const {'X-No-Retry': 'true'},
       );
       final dto = res.data!.data!;
-      final result = AuthTokens(
+      return AuthTokens(
         accessToken: dto.accessToken!,
         refreshToken: dto.refreshToken!,
       );
-      completer.complete(result);
-      return result;
     } on DioException catch (e, st) {
       if (kDebugMode) {
         log(
@@ -376,11 +364,7 @@ final class HttpAuthRepository implements AuthRepository {
           stackTrace: st,
         );
       }
-      final failure = _mapDioException(e);
-      completer.completeError(failure, st);
-      throw failure;
-    } finally {
-      _refreshLock.release();
+      throw _mapDioException(e);
     }
   }
 
@@ -411,14 +395,18 @@ final class HttpAuthRepository implements AuthRepository {
   }
 
   @override
-  Future<void> logout() async {
-    // The generated logout() sends POST /auth/logout with no request body.
-    // Session identification is handled by the Authorization: Bearer header
-    // injected by AuthInterceptor — the backend reads the token from there.
-    // Best-effort: any network / 4xx error is intentionally swallowed because
-    // the caller always wipes local storage unconditionally after this returns.
+  Future<void> logout({required String refreshToken}) async {
+    // M688 (D4, B687 D11) — the refresh token in the body is the credential;
+    // [AuthInterceptor] adds the Bearer. Sent through [_dio] because the
+    // committed client snapshot has no `LogoutRequest` body yet.
+    // Best-effort: the caller wipes local storage whatever happens here.
+    final Dio? dio = _dio;
+    if (dio == null) return;
     try {
-      await _authApi.logout();
+      await dio.post<void>(
+        _logoutPath,
+        data: <String, String>{'refreshToken': refreshToken},
+      );
     } on DioException catch (e) {
       if (kDebugMode) {
         log(
@@ -429,6 +417,35 @@ final class HttpAuthRepository implements AuthRepository {
       }
     }
   }
+
+  @override
+  Future<void> revokeIssuedSession(AuthTokens pair) async {
+    // M688 (D7) — fire-and-forget: EVERY error is caught here, since an escaped
+    // one would carry `requestOptions` (Bearer + refresh token) to the zone
+    // handler. Only the type (and status) is ever logged.
+    try {
+      final Dio? dio = _refreshDio;
+      if (dio == null) return;
+      await dio.post<void>(
+        _logoutPath,
+        data: <String, String>{'refreshToken': pair.refreshToken},
+        options: Options(
+          headers: <String, String>{
+            'Authorization': 'Bearer ${pair.accessToken}',
+          },
+        ),
+      );
+    } catch (e) {
+      final int? status = e is DioException ? e.response?.statusCode : null;
+      log(
+        'issued session not revoked: ${e.runtimeType} ${status ?? ''}',
+        name: 'auth.repository',
+        level: 900,
+      );
+    }
+  }
+
+  static const String _logoutPath = '/api/v1/auth/logout';
 
   // ---------------------------------------------------------------------------
   // OTP / email verification — backend Phase 1.5 + 1.6
@@ -926,7 +943,17 @@ final class HttpAuthRepository implements AuthRepository {
       return _parseSocialSignIn(res.data?.data);
     } on DioException catch (e, st) {
       _logDio('socialSignIn', e, st);
-      throw _mapDioException(e);
+      final Failure failure = _mapDioException(e);
+      // M688 (M-E4) — a 401 that is not SOCIAL_TOKEN_INVALID (an inactive
+      // account, AUTH-111) is a failed sign-in, never an expired session.
+      if (failure is UnauthorizedFailure) {
+        throw SocialAuthFailure(
+          code: SocialAuthErrorCode.failed,
+          provider: provider,
+          cause: failure.cause,
+        );
+      }
+      throw failure;
     }
   }
 
@@ -1111,6 +1138,9 @@ final class HttpAuthRepository implements AuthRepository {
   }) async {
     try {
       final res = await _methodsApi.unlinkIdentity(
+        // M688 (D9) — the caller holds the refresh lock: a 401 must come back
+        // untouched, never wait on the lock this very call holds.
+        headers: const {'X-No-Retry': 'true'},
         provider: provider.wire,
         unlinkIdentityRequest: UnlinkIdentityRequest(
           (b) => b

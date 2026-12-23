@@ -12,7 +12,6 @@ import 'dart:typed_data';
 import 'package:beautica_api/beautica_api.dart';
 import 'package:beautica_mobile/core/errors/failures.dart';
 import 'package:beautica_mobile/core/network/error_mapper_interceptor.dart';
-import 'package:beautica_mobile/core/network/token_refresh_lock.dart';
 import 'package:beautica_mobile/features/auth/data/http_auth_repository.dart';
 import 'package:beautica_mobile/features/auth/domain/social_provider.dart';
 import 'package:beautica_mobile/features/auth/domain/social_sign_in_result.dart';
@@ -92,7 +91,6 @@ void main() {
     repo = HttpAuthRepository(
       AuthControllerApi(dio, standardSerializers),
       UserControllerApi(dio, standardSerializers),
-      TokenRefreshLock(),
       registrationPhoneApi: RegistrationPhoneControllerApi(
         dio,
         standardSerializers,
@@ -245,6 +243,30 @@ void main() {
         },
       );
     });
+
+    // M688 (M-E4, AUTH-111) — an inactive account answers a bare 401: a failed
+    // sign-in naming the provider, never UnauthorizedFailure (session expired).
+    for (final SocialProvider provider in SocialProvider.values) {
+      test('401 without SOCIAL_TOKEN_INVALID (inactive account) on '
+          '${provider.name} -> failed, never session-expired', () async {
+        adapter
+          ..status = 401
+          ..responseBody = <String, dynamic>{
+            'success': false,
+            'message': 'account is inactive',
+          };
+
+        await expectLater(
+          repo.socialSignIn(provider: provider, idToken: 't'),
+          throwsA(
+            isA<SocialAuthFailure>()
+                .having((f) => f.code, 'code', SocialAuthErrorCode.failed)
+                .having((f) => f.provider, 'provider', provider),
+          ),
+        );
+        expect(adapter.requests, hasLength(1));
+      });
+    }
 
     test('a bare 429 on /auth/social/google -> rateLimited', () async {
       adapter

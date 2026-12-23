@@ -19,6 +19,7 @@
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/features/master/presentation/widgets/settings_row.dart';
 import 'package:beautica_mobile/l10n/app_localizations_uk.dart';
+import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -60,7 +61,21 @@ void main() {
       final sheet = FakeSocialSignInService()
         ..enqueue(googleCredential('google-link-1'))
         ..enqueue(googleCredential('google-link-2'));
-      await _boot(tester, fb, sheet);
+      final GoRouter router = await AppHarness.bootWithGoogle(
+        tester,
+        fb,
+        sheet,
+      );
+      // M688 (M-Q8): Apple off → the disabled button on login + register.
+      const Key appleSoon = ValueKey<String>('social_apple_soon');
+      expect(find.byKey(appleSoon), findsOneWidget);
+      router.go(RouteNames.registerRole);
+      await AppHarness.settle(tester);
+      expect(find.byKey(appleSoon), findsOneWidget);
+      router.go(RouteNames.login);
+      await AppHarness.settle(tester);
+      await AppHarness.loginAs(tester, fb, UserRole.independentMaster);
+      await openSignInSecurity(tester, router);
 
       expect(find.byKey(_google), findsOneWidget);
       expect(find.byKey(_googleUnlink), findsNothing);
@@ -186,5 +201,37 @@ void main() {
     );
     expect(fb.identityUnlinkCalls, isEmpty);
     expect(sheet.authenticateCalls, 0);
+  });
+
+  testWidgets('a stale list: the unlink answers 409 LAST_SIGN_IN_METHOD → the '
+      'row reloads disabled, the identity stays', (tester) async {
+    final fb = FakeBackend()
+      ..currentRole = UserRole.independentMaster
+      ..seedIdentity('GOOGLE');
+    final sheet = FakeSocialSignInService();
+    await _boot(tester, fb, sheet);
+    await AppHarness.pumpUntilFound(tester, find.byKey(_googleUnlink));
+    expect(
+      tester.widget<SettingsRow>(find.byKey(_googleUnlink)).enabled,
+      isTrue,
+    );
+
+    // Another device removed the password meanwhile.
+    fb.unlinkAnswersLastMethod = true;
+    await AppHarness.tapVisible(tester, find.byKey(_googleUnlink));
+    await AppHarness.settle(tester);
+    await tester.tap(find.byKey(const Key('unlink-confirm')));
+    await AppHarness.settle(tester);
+    await submitStepUpPassword(tester, FakeBackend.kCurrentPassword);
+    await AppHarness.settle(tester);
+
+    // Refused before the route: the fake records accepted unlinks only.
+    expect(fb.identityUnlinkCalls, isEmpty);
+    expect(fb.linkedIdentities, hasLength(1));
+    expect(
+      tester.widget<SettingsRow>(find.byKey(_googleUnlink)).enabled,
+      isFalse,
+    );
+    expect(sheet.events, isNot(contains('disconnect')));
   });
 }

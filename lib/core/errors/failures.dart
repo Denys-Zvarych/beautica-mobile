@@ -21,6 +21,7 @@ import 'package:beautica_mobile/core/network/request_id_interceptor.dart'
     show requestIdOf;
 import 'package:dio/dio.dart' show DioException;
 import 'package:flutter/material.dart';
+import 'package:beautica_mobile/features/auth/domain/social_provider.dart';
 
 /// The longest cooldown, in seconds, this app is willing to render as a live
 /// numeric countdown (10 minutes).
@@ -554,7 +555,23 @@ final class PhoneIdentityFailure extends Failure {
 /// A 401 [SocialAuthErrorCode.tokenInvalid] is returned by public routes only
 /// (`kAuthPaths`), so it never reaches the refresh / forced-logout path.
 final class SocialAuthFailure extends Failure {
-  const SocialAuthFailure({required this.code, super.cause, this.maskedEmail});
+  const SocialAuthFailure({
+    required this.code,
+    super.cause,
+    this.maskedEmail,
+    this.provider = SocialProvider.google,
+  });
+
+  /// M688 (M-E6) — the provider the copy names.
+  final SocialProvider provider;
+
+  /// The same failure naming [p].
+  SocialAuthFailure withProvider(SocialProvider p) => SocialAuthFailure(
+    code: code,
+    cause: cause,
+    maskedEmail: maskedEmail,
+    provider: p,
+  );
 
   final SocialAuthErrorCode code;
 
@@ -568,10 +585,19 @@ final class SocialAuthFailure extends Failure {
   @override
   String userMessage(BuildContext ctx) {
     final AppLocalizations l10n = AppLocalizations.of(ctx);
+    final String name = switch (provider) {
+      SocialProvider.google => l10n.socialProviderGoogle,
+      SocialProvider.apple => l10n.socialProviderApple,
+    };
     return switch (code) {
-      SocialAuthErrorCode.deviceUnavailable => l10n.socialErrUnavailableDevice,
-      SocialAuthErrorCode.providerDisabled => l10n.socialErrProviderDisabled,
-      SocialAuthErrorCode.ticketInvalid => l10n.socialErrTicketExpired,
+      SocialAuthErrorCode.deviceUnavailable => l10n.socialErrUnavailableDevice(
+        name,
+      ),
+      SocialAuthErrorCode.providerDisabled => l10n.socialErrProviderDisabled(
+        name,
+      ),
+      SocialAuthErrorCode.ticketInvalid => l10n.socialErrTicketExpired(name),
+      SocialAuthErrorCode.passwordNotSet => l10n.socialPasswordNotSet(name),
       // Retry-later copy shared with the password-reset rate limit.
       SocialAuthErrorCode.rateLimited => l10n.authResetErrRateLimited,
       SocialAuthErrorCode.providerUnavailable => l10n.errServer,
@@ -583,7 +609,7 @@ final class SocialAuthFailure extends Failure {
       SocialAuthErrorCode.identityAlreadyLinked ||
       // D6: the sign-in methods section reloads silently, with no copy.
       SocialAuthErrorCode.lastSignInMethod ||
-      SocialAuthErrorCode.failed => l10n.socialErrFailed,
+      SocialAuthErrorCode.failed => l10n.socialErrFailed(name),
     };
   }
 }
@@ -601,6 +627,10 @@ enum SocialAuthErrorCode {
 
   /// 503 `SOCIAL_PROVIDER_UNAVAILABLE` — the provider's keys are unreachable.
   providerUnavailable,
+
+  /// 409 `PASSWORD_NOT_SET` — link-login into an account with no password
+  /// (B687 D9, M688).
+  passwordNotSet,
 
   /// 409 `IDENTITY_IN_USE` — the provider account is linked to another user.
   identityInUse,

@@ -47,7 +47,6 @@ import 'dart:convert';
 
 import 'package:beautica_api/beautica_api.dart';
 import 'package:beautica_mobile/core/errors/failures.dart';
-import 'package:beautica_mobile/core/network/token_refresh_lock.dart';
 import 'package:beautica_mobile/features/auth/data/http_auth_repository.dart';
 import 'package:beautica_mobile/core/storage/secure_storage_provider.dart';
 import 'package:beautica_mobile/core/storage/storage_keys.dart';
@@ -3701,7 +3700,6 @@ void main() {
               (_) => HttpAuthRepository(
                 AuthControllerApi(fb.dio, standardSerializers),
                 UserControllerApi(fb.dio, standardSerializers),
-                TokenRefreshLock(),
               ),
             ),
             secureStorageProvider.overrideWith((_) => FakeSecureStorage()),

@@ -137,16 +137,16 @@ abstract interface class AuthRepository {
   /// - [UnknownFailure] — any other unexpected error.
   Future<User> me();
 
-  /// Best-effort server-side token revocation.
-  ///
-  /// Sends the current refresh token to `POST /auth/logout` so the backend
-  /// can invalidate it. 4xx and network errors are swallowed — the local
-  /// token wipe always proceeds regardless of the server response.
+  /// Sends [refreshToken] to `POST /auth/logout` so the backend revokes that
+  /// device's session (M688 D4). Best effort: never throws on a server error.
   ///
   /// Callers (i.e. [AuthNotifier.logout]) must NOT depend on this completing
-  /// successfully; they should wipe local storage unconditionally after the
-  /// call returns or throws.
-  Future<void> logout();
+  /// before wiping local state.
+  Future<void> logout({required String refreshToken});
+
+  /// M688 (D7) — ends a session this app received but will not use (an invite
+  /// accept that answered `SIGNED_IN`). Never throws; the pair is never stored.
+  Future<void> revokeIssuedSession(AuthTokens pair);
 
   /// Verifies the email address by submitting the [otp] code that was sent to
   /// [email].

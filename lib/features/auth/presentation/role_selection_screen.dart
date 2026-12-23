@@ -11,6 +11,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -33,6 +34,7 @@ import 'auth_notifier.dart';
 import 'auth_selectors.dart';
 import 'social_buttons_provider.dart';
 import 'social_flow_provider.dart';
+import 'social_providers_provider.dart';
 import 'user_role_l10n.dart';
 import 'widgets/auth_scaffold.dart';
 import 'widgets/social_account_exists_dialog.dart';
@@ -123,8 +125,19 @@ class _RoleSelectionScreenState extends ConsumerState<RoleSelectionScreen> {
   /// M678 — the iPhone Apple button (live only when the server enables Apple).
   Future<void> _onApple() => _onSocial(SocialProvider.apple);
 
+  /// M688 (M-P2) — one social action at a time, until the session is adopted.
+  bool get _socialBusy => _googleLoading || _appleLoading;
+
+  void _releaseBusy() {
+    if (!mounted || !_socialBusy) return;
+    setState(() {
+      _googleLoading = false;
+      _appleLoading = false;
+    });
+  }
+
   Future<void> _onSocial(SocialProvider provider) async {
-    if (_googleLoading || _appleLoading || _selectedRole == null) return;
+    if (_socialBusy || _selectedRole == null) return;
     setState(() {
       _lastSocial = provider;
       if (provider == SocialProvider.apple) {
@@ -134,23 +147,29 @@ class _RoleSelectionScreenState extends ConsumerState<RoleSelectionScreen> {
       }
       _socialError = null;
     });
-    final SocialAttempt attempt = await ref
-        .read(socialFlowProvider.notifier)
-        .exchange(provider: provider);
-    if (!mounted) return;
-    setState(() {
-      _googleLoading = false;
-      _appleLoading = false;
-    });
-    switch (attempt) {
-      case SocialAttemptBusy() || SocialAttemptCancelled():
-        return;
-      case SocialAttemptError(:final Failure failure):
-        if (!SocialErrorBanner.isSilent(failure)) {
-          setState(() => _socialError = failure);
-        }
-      case SocialAttemptResult(:final SocialSignInResult result):
-        await _dispatch(result);
+    try {
+      final SocialAttempt attempt = await ref
+          .read(socialFlowProvider.notifier)
+          .exchange(provider: provider);
+      if (!mounted) return;
+      switch (attempt) {
+        case SocialAttemptBusy() || SocialAttemptCancelled():
+          return;
+        case SocialAttemptError(:final Failure failure):
+          if (!SocialErrorBanner.isSilent(failure)) {
+            setState(() => _socialError = failure);
+          }
+          if (failure is SocialAuthFailure &&
+              failure.code == SocialAuthErrorCode.providerDisabled) {
+            unawaited(ref.read(socialProvidersProvider.notifier).refresh());
+          }
+        case SocialAttemptResult(:final SocialSignInResult result):
+          // Only a sign-in stays busy: the other outcomes open a page / dialog.
+          if (result is! SocialSignedIn) _releaseBusy();
+          await _dispatch(result);
+      }
+    } finally {
+      _releaseBusy();
     }
   }
 
@@ -160,6 +179,8 @@ class _RoleSelectionScreenState extends ConsumerState<RoleSelectionScreen> {
         // The Google account already has a Beautica account: just sign in.
         await ref.read(authProvider.notifier).adoptSocialSession(user, tokens);
         if (!mounted) return;
+        // M688 (M-E10): no password was used, so nothing to save.
+        TextInput.finishAutofillContext(shouldSave: false);
         final role = ref.read(currentUserProvider)?.role;
         context.go(role == null ? RouteNames.home : roleHomePath(role));
       case SocialSignupRequired():
@@ -224,7 +245,7 @@ class _RoleSelectionScreenState extends ConsumerState<RoleSelectionScreen> {
       bottomBar: NeumorphicButton(
         key: const ValueKey<String>('role_continue'),
         label: l10n.registerContinue,
-        onPressed: _selectedRole != null ? _continue : null,
+        onPressed: _selectedRole != null && !_socialBusy ? _continue : null,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -263,7 +284,13 @@ class _RoleSelectionScreenState extends ConsumerState<RoleSelectionScreen> {
               key: const ValueKey<String>('google_ticket_banner'),
               icon: Icons.verified_user_outlined,
               color: BrandColors.accent,
-              message: l10n.socialTicketBanner(maskedEmail),
+              message: l10n.socialTicketBanner(
+                socialProviderName(
+                  l10n,
+                  ref.read(socialFlowProvider.notifier).provider,
+                ),
+                maskedEmail,
+              ),
             ),
             const SizedBox(height: VelvetSpacing.md),
           ],
@@ -300,6 +327,7 @@ class _RoleSelectionScreenState extends ConsumerState<RoleSelectionScreen> {
               SocialErrorBanner(
                 failure: _socialError!,
                 onRetry: () => _onSocial(_lastSocial),
+                shortProviderCopy: true,
               ),
               const SizedBox(height: VelvetSpacing.md),
             ],
@@ -308,7 +336,7 @@ class _RoleSelectionScreenState extends ConsumerState<RoleSelectionScreen> {
               googleLoading: _googleLoading,
               appleKey: const ValueKey<String>('role-apple'),
               appleLoading: _appleLoading,
-              enabled: _selectedRole != null,
+              enabled: _selectedRole != null && !_socialBusy,
               onGoogle: _onGoogle,
               onApple: _onApple,
             ),

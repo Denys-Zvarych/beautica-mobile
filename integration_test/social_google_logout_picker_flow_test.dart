@@ -54,7 +54,8 @@ void main() {
       // fixed-wait-ok: integration test, real async (auth + redirect).
       await tester.pumpAndSettle(const Duration(seconds: 2));
       AppHarness.expectLocation(router, RouteNames.clientHome);
-      expect(await storage.readRefreshToken(), isNotNull);
+      final String? stored = await storage.readRefreshToken();
+      expect(stored, isNotNull);
       expect(sheet.authenticateCalls, 1);
 
       await tester.tap(find.byKey(const Key('btn-menu-client')));
@@ -70,6 +71,8 @@ void main() {
       await tester.pumpAndSettle(const Duration(seconds: 2));
 
       AppHarness.expectLocation(router, RouteNames.login);
+      // M688 (D4): the server is told WHICH refresh token to revoke.
+      expect(fb.logoutRequests.single.body['refreshToken'], stored);
       expect(await storage.readRefreshToken(), isNull);
       expect(sheet.signOutCalls, 1, reason: 'provider signOut exactly once');
       expect(

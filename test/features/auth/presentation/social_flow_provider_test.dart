@@ -11,6 +11,8 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../../helpers/fakes/fake_social_ticket_clock.dart';
+import 'package:beautica_mobile/core/time/social_ticket_clock.dart';
 import '../../../helpers/fakes/fake_auth_repository.dart';
 import '../../../helpers/fakes/fake_social_sign_in_service.dart';
 
@@ -47,16 +49,19 @@ void main() {
   late FakeSocialSignInService service;
   late FakeAuthRepository repo;
   late ProviderContainer container;
+  late FakeSocialTicketClock ticketClock;
 
   SocialFlow flow() => container.read(socialFlowProvider.notifier);
   SocialFlowState st() => container.read(socialFlowProvider);
 
   setUp(() {
     _foreground();
+    ticketClock = FakeSocialTicketClock();
     service = FakeSocialSignInService();
     repo = FakeAuthRepository()..socialSignInResult = _signup;
     container = ProviderContainer(
       overrides: [
+        socialTicketClockProvider.overrideWithValue(ticketClock),
         socialSignInServiceProvider.overrideWithValue(service),
         authRepositoryProvider.overrideWith((_) => repo),
       ],
@@ -290,32 +295,63 @@ void main() {
       expect(st().firstName, 'Олена');
     });
 
-    test('paused clears the ticket only; isSignup and names stay', () {
-      flow().beginSignup(_signup);
+    for (final (String name, void Function() go) in <(String, void Function())>[
+      ('paused', () => _lifecycle(AppLifecycleState.paused)),
+      ('hidden', () => _lifecycle(AppLifecycleState.hidden)),
+      (
+        'a background and resume',
+        () {
+          _background();
+          _foreground();
+        },
+      ),
+    ]) {
+      test('$name within the TTL KEEPS the ticket (M688 D1)', () {
+        flow().beginSignup(_signup);
+        ticketClock.advance(kSocialTicketTtl - const Duration(seconds: 1));
 
-      _lifecycle(AppLifecycleState.paused);
+        go();
+
+        expect(st().ticket, 't-signup');
+        expect(flow().liveTicket(), 't-signup');
+      });
+    }
+
+    test('resume past the TTL drops the ticket only; names stay', () {
+      flow().beginSignup(_signup);
+      _background();
+      ticketClock.advance(kSocialTicketTtl);
+      _foreground();
 
       expect(st().ticket, isNull);
       expect(st().isSignup, isTrue);
       expect(st().firstName, 'Олена');
     });
 
-    test('hidden clears the ticket too', () {
-      flow().beginSignup(_signup);
+    test('a device that slept (wall clock only) still expires the ticket', () {
+      flow().beginLink(_exists);
+      ticketClock.advanceWall(kSocialTicketTtl);
 
-      _lifecycle(AppLifecycleState.hidden);
-
-      expect(st().ticket, isNull);
-      expect(st().isSignup, isTrue);
+      expect(flow().liveTicket(), isNull);
+      expect(st().isLink, isTrue);
     });
 
-    test('paused clears a link-mode ticket; link phase stays', () {
-      flow().beginLink(_exists);
+    test('a wall clock moved back cannot extend the ticket', () {
+      flow().beginSignup(_signup);
+      ticketClock
+        ..advanceMonotonic(kSocialTicketTtl)
+        ..advanceWall(const Duration(hours: -1));
 
-      _lifecycle(AppLifecycleState.paused);
+      expect(flow().liveTicket(), isNull);
+    });
 
-      expect(st().ticket, isNull);
-      expect(st().isLink, isTrue);
+    test('a replaced ticket restarts the TTL', () {
+      flow().beginSignup(_signup);
+      ticketClock.advance(const Duration(minutes: 14));
+      flow().replaceTicket(_signup);
+      ticketClock.advance(const Duration(minutes: 14));
+
+      expect(flow().liveTicket(), 't-signup');
     });
 
     test(
@@ -328,43 +364,6 @@ void main() {
         expect(st().ticket, 't-signup');
       },
     );
-
-    test('resuming does not bring the ticket back', () {
-      flow().beginSignup(_signup);
-      _background();
-      _foreground();
-
-      expect(st().ticket, isNull);
-    });
-
-    test('a ticket arriving while paused is NOT stored (beginSignup)', () {
-      flow().beginSignup(_signup); // starts observing
-      _background();
-      flow().beginSignup(_signup);
-
-      expect(st().isSignup, isTrue);
-      expect(st().ticket, isNull);
-    });
-
-    test('a ticket arriving while hidden is NOT stored (beginLink)', () {
-      _lifecycle(AppLifecycleState.inactive);
-      _lifecycle(AppLifecycleState.hidden);
-
-      flow().beginLink(_exists);
-
-      expect(st().isLink, isTrue);
-      expect(st().ticket, isNull);
-    });
-
-    test('a replaced ticket arriving while backgrounded is NOT stored', () {
-      flow().beginSignup(_signup);
-      _background();
-
-      flow().replaceTicket(_signup);
-
-      expect(st().ticket, isNull);
-      expect(st().isSignup, isTrue);
-    });
 
     test('after clear() a later paused does nothing (observer removed)', () {
       flow().beginSignup(_signup);

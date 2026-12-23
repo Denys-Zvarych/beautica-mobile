@@ -25,7 +25,10 @@ void main() {
           kAuthPaths,
           contains('/api/v1/auth/register/independent-master'),
         );
-        expect(kAuthPaths, contains('/api/v1/auth/logout'));
+        // M688 (D4): logout carries the Bearer, so it left kAuthPaths.
+        expect(kAuthPaths, isNot(contains('/api/v1/auth/logout')));
+        expect(kOptionalAuthPaths, contains('/api/v1/auth/logout'));
+        expect(kPiiPaths, contains('/api/v1/auth/logout'));
         expect(kAuthPaths, contains('/api/v1/auth/refresh'));
       },
     );

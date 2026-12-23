@@ -35,6 +35,7 @@ import '../../../core/errors/failures.dart';
 import '../../../core/navigation/back_navigation.dart';
 import '../../../core/security/screen_protection.dart';
 import '../../../core/time/clock_provider.dart';
+import '../../../core/time/social_ticket_clock.dart';
 import '../../../routing/route_names.dart';
 import '../../../shared/feedback/show_velvet_snack.dart';
 import '../../../shared/formatters/ua_phone_input_formatter.dart';
@@ -48,6 +49,8 @@ import '../../../core/theme/velvet_geometry.dart';
 import '../../../core/theme/velvet_text.dart';
 import '../../../core/widgets/neumorphic.dart';
 import '../../../l10n/app_localizations.dart';
+import '../data/auth_repository_provider.dart';
+import '../domain/auth_tokens.dart';
 import '../domain/invite_details.dart';
 import '../domain/social_provider.dart';
 import '../domain/social_sign_in_result.dart';
@@ -57,6 +60,7 @@ import '../state/login_notice_notifier.dart';
 import 'auth_notifier.dart';
 import 'social_buttons_provider.dart';
 import 'social_flow_provider.dart';
+import 'social_providers_provider.dart';
 import 'user_role_l10n.dart';
 import 'widgets/auth_scaffold.dart';
 import 'widgets/password_checklist.dart';
@@ -128,6 +132,9 @@ class _AcceptInviteScreenState extends ConsumerState<AcceptInviteScreen>
   /// The live SIGNUP ticket once the user chose Google (memory only; sent
   /// instead of the password). `null` = the password path.
   String? _googleTicket;
+
+  /// The age of [_googleTicket] (M688 D1): dropped once 15 min old.
+  SocialTicketAge? _googleTicketAge;
 
   /// The provider account's MASKED email, shown on the chosen-Google card.
   String _googleMasked = '';
@@ -334,6 +341,21 @@ class _AcceptInviteScreenState extends ConsumerState<AcceptInviteScreen>
 
   bool get _googleChosen => _googleTicket != null;
 
+  bool get _socialBusy => _googleLoading || _appleLoading;
+
+  /// M688 (D1) — drops an expired ticket (back to the password field, with the
+  /// sign-up expiry copy). `true` when it did.
+  bool _dropExpiredTicket() {
+    if (!_googleChosen || !(_googleTicketAge?.isExpired ?? false)) return false;
+    final String message = SocialAuthFailure(
+      code: SocialAuthErrorCode.ticketInvalid,
+      provider: _lastSocial,
+    ).userMessage(context);
+    unawaited(_cancelGoogle());
+    setState(() => _inlineError = message);
+    return true;
+  }
+
   bool get _formValid =>
       _termsAccepted &&
       (_googleChosen || _passwordMeetsRules) &&
@@ -384,12 +406,15 @@ class _AcceptInviteScreenState extends ConsumerState<AcceptInviteScreen>
   // ── Details step: action ──────────────────────────────────────────────
 
   Future<void> _accept() async {
-    if (_loading || !_formValid) return;
+    // M688 (M-E3): never while a provider exchange runs.
+    if (_loading || _socialBusy || !_formValid) return;
     final String? ticket = _ticket;
     if (ticket == null) {
       _backToPhone();
       return;
     }
+
+    if (_dropExpiredTicket()) return;
 
     final l10n = AppLocalizations.of(context);
 
@@ -412,6 +437,7 @@ class _AcceptInviteScreenState extends ConsumerState<AcceptInviteScreen>
       _fieldErrors = const <String, String>{};
     });
 
+    final bool social = _googleChosen;
     await ref
         .read(authProvider.notifier)
         .acceptInvite(
@@ -430,6 +456,8 @@ class _AcceptInviteScreenState extends ConsumerState<AcceptInviteScreen>
     final authState = ref.read(authProvider);
     authState.when(
       data: (_) {
+        // M688 (M-E10): a provider accept used no password.
+        if (social) TextInput.finishAutofillContext(shouldSave: false);
         // Session is now Authenticated — the router redirect forwards to /home.
         // Show a snack as a positive confirmation before the transition.
         final l10n = AppLocalizations.of(context);
@@ -490,10 +518,27 @@ class _AcceptInviteScreenState extends ConsumerState<AcceptInviteScreen>
         // the user picks Google again for a fresh ticket.
         if (e is SocialAuthFailure &&
             e.code == SocialAuthErrorCode.ticketInvalid) {
+          final String expired = e
+              .withProvider(_lastSocial)
+              .userMessage(context);
           unawaited(_cancelGoogle());
           setState(() {
             _loading = false;
-            _inlineError = e.userMessage(context);
+            _inlineError = expired;
+          });
+          return;
+        }
+        // M688 (M-E11 / D5): the provider was switched off meanwhile.
+        if (e is SocialAuthFailure &&
+            e.code == SocialAuthErrorCode.providerDisabled) {
+          unawaited(ref.read(socialProvidersProvider.notifier).refresh());
+          final String message = l10n.socialProviderUnavailableShort(
+            socialProviderName(l10n, _lastSocial),
+          );
+          unawaited(_cancelGoogle());
+          setState(() {
+            _loading = false;
+            _inlineError = message;
           });
           return;
         }
@@ -501,9 +546,12 @@ class _AcceptInviteScreenState extends ConsumerState<AcceptInviteScreen>
         // errValidation copy. The raw serverMessage fallback was removed
         // (mobile-security, 2026-08): it could surface untranslated/technical
         // backend text on this live-narrated banner.
-        final String message = e is Failure
-            ? e.userMessage(context)
-            : l10n.errUnknown;
+        final String message = switch (e) {
+          final SocialAuthFailure f =>
+            f.withProvider(_lastSocial).userMessage(context),
+          final Failure f => f.userMessage(context),
+          _ => l10n.errUnknown,
+        };
         setState(() {
           _loading = false;
           _inlineError = message;
@@ -550,6 +598,10 @@ class _AcceptInviteScreenState extends ConsumerState<AcceptInviteScreen>
         if (!SocialErrorBanner.isSilent(failure)) {
           setState(() => _googleError = failure);
         }
+        if (failure is SocialAuthFailure &&
+            failure.code == SocialAuthErrorCode.providerDisabled) {
+          unawaited(ref.read(socialProvidersProvider.notifier).refresh());
+        }
       case SocialAttemptResult(:final SocialSignInResult result):
         switch (result) {
           case SocialSignupRequired(
@@ -558,20 +610,25 @@ class _AcceptInviteScreenState extends ConsumerState<AcceptInviteScreen>
             :final String lastName,
             :final String maskedEmail,
           ):
-            // AUTH-123: a reply that lands while paused / hidden must not
-            // leave a credential in memory — same check the flow uses.
-            if (SocialFlow.isBackgroundedNow) {
-              await flow.signOutProvider(provider);
-              return;
-            }
+            // M688 (D1): a reply that lands while backgrounded keeps the
+            // ticket (15 min TTL), like a foreground one.
             setState(() {
               _googleTicket = ticket;
+              _googleTicketAge = SocialTicketAge.start(
+                ref.read(socialTicketClockProvider),
+              );
               _googleMasked = maskedEmail;
               _password.clear();
               if (_firstName.text.trim().isEmpty) _firstName.text = firstName;
               if (_lastName.text.trim().isEmpty) _lastName.text = lastName;
             });
           case SocialSignedIn() || SocialAccountExists():
+            // M688 (M-S1): the session the server just issued is unwanted.
+            if (result case SocialSignedIn(:final AuthTokens tokens)) {
+              unawaited(
+                ref.read(authRepositoryProvider).revokeIssuedSession(tokens),
+              );
+            }
             setState(() => _googleInUse = true);
             await flow.signOutProvider(provider);
         }
@@ -583,6 +640,7 @@ class _AcceptInviteScreenState extends ConsumerState<AcceptInviteScreen>
   Future<void> _cancelGoogle() async {
     setState(() {
       _googleTicket = null;
+      _googleTicketAge = null;
       _googleMasked = '';
     });
     await ref.read(socialFlowProvider.notifier).signOutProvider(_lastSocial);
@@ -590,13 +648,9 @@ class _AcceptInviteScreenState extends ConsumerState<AcceptInviteScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    // AUTH-123 — a background trip drops the Google ticket (it is a credential
-    // held in memory); the user simply chooses again.
-    if ((state == AppLifecycleState.paused ||
-            state == AppLifecycleState.hidden) &&
-        _googleChosen) {
-      unawaited(_cancelGoogle());
-    }
+    // M688 (D1, AUTH-123) — background keeps the ticket; a resume enforces
+    // its 15 min TTL.
+    if (state == AppLifecycleState.resumed) _dropExpiredTicket();
   }
 
   // ── Build ────────────────────────────────────────────────────────────
@@ -779,7 +833,9 @@ class _AcceptInviteScreenState extends ConsumerState<AcceptInviteScreen>
             label: l10n.inviteAcceptCta,
             icon: Icons.group_add_rounded,
             loading: _loading,
-            onPressed: (_formValid && !_loading) ? _accept : null,
+            onPressed: (_formValid && !_loading && !_socialBusy)
+                ? _accept
+                : null,
           ),
         ),
       ),
@@ -805,20 +861,25 @@ class _AcceptInviteScreenState extends ConsumerState<AcceptInviteScreen>
               onCancel: _cancelGoogle,
             )
           else ...<Widget>[
+            // Outside the `hasLiveSocial` gate (M-E11): a 403 «disabled» also
+            // refreshes the flags, which hides the buttons — the copy stays.
+            if (_googleError != null) ...<Widget>[
+              SocialErrorBanner(
+                failure: _googleError!,
+                shortProviderCopy: true,
+                onRetry: () => _onSocial(_lastSocial),
+              ),
+              const SizedBox(height: VelvetSpacing.md),
+            ],
             if (hasLiveSocial) ...<Widget>[
-              if (_googleError != null) ...<Widget>[
-                SocialErrorBanner(
-                  failure: _googleError!,
-                  onRetry: () => _onSocial(_lastSocial),
-                ),
-                const SizedBox(height: VelvetSpacing.md),
-              ],
               if (_googleInUse) ...<Widget>[
                 VelvetBanner(
                   key: const ValueKey<String>('invite-google-in-use'),
                   icon: Icons.info_outline_rounded,
                   color: BrandColors.error,
-                  message: l10n.socialInviteAccountInUse,
+                  message: l10n.socialInviteAccountInUse(
+                    socialProviderName(l10n, _lastSocial),
+                  ),
                 ),
                 const SizedBox(height: VelvetSpacing.md),
               ],

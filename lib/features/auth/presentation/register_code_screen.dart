@@ -62,14 +62,16 @@ class _RegisterCodeScreenState extends ConsumerState<RegisterCodeScreen> {
       return;
     }
     try {
-      // D-dev2b — `paused` dropped the ticket (the draft stays): re-run Google
+      // D-dev2b — the ticket was dropped (the draft stays): re-run Google
       // in place BEFORE the verify, once per attempt. Null = stay on the step.
       if (!await _ensureSocialTicket()) return;
       // Phase 676 — a Google sign-up sends its ticket so the server can promote
       // it to an account-exists ticket when this phone already has an account
       // (AUTH-E08). Null for every password registration.
       final SocialFlowState flow = ref.read(socialFlowProvider);
-      final String? socialTicket = flow.isSignup ? flow.ticket : null;
+      final String? socialTicket = flow.isSignup
+          ? ref.read(socialFlowProvider.notifier).liveTicket()
+          : null;
       final String ticket = await ref
           .read(authProvider.notifier)
           .verifyRegistrationCode(
@@ -129,7 +131,10 @@ class _RegisterCodeScreenState extends ConsumerState<RegisterCodeScreen> {
   /// signed in, or abandoned to the account-exists dialog.
   Future<bool> _ensureSocialTicket() async {
     final SocialFlowState flow = ref.read(socialFlowProvider);
-    if (!flow.isSignup || flow.ticket != null) return true;
+    if (!flow.isSignup ||
+        ref.read(socialFlowProvider.notifier).liveTicket() != null) {
+      return true;
+    }
     final SocialFlow notifier = ref.read(socialFlowProvider.notifier);
     final SocialAttempt attempt = await notifier.exchange(
       provider: flow.provider,
@@ -176,7 +181,7 @@ class _RegisterCodeScreenState extends ConsumerState<RegisterCodeScreen> {
   /// server-side), instead of the plain «already registered» redirect.
   Future<void> _onPhoneHasAccount(String phone) async {
     final SocialFlow flow = ref.read(socialFlowProvider.notifier);
-    // `paused` may have dropped the ticket while the verify ran: promote is
+    // The ticket may have expired while the verify ran: promote is
     // then a no-op, so the flow is abandoned before the dialog routes.
     if (!flow.promoteToLink(phone: phone)) await flow.abandon();
     if (!mounted) return;

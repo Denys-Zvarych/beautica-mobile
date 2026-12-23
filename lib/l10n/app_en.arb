@@ -8610,10 +8610,13 @@
   "@socialSelectRoleFirst": {
     "description": "One-line reason under the disabled Google button on the role screen."
   },
-  "socialTicketBanner": "Signing up with Google · {email}",
+  "socialTicketBanner": "Signing up with {provider} · {email}",
   "@socialTicketBanner": {
     "description": "Banner naming the Google account (masked email) at the top of the social sign-up role / phone step.",
     "placeholders": {
+      "provider": {
+        "type": "String"
+      },
       "email": {
         "type": "String",
         "example": "o***@gmail.com"
@@ -8723,21 +8726,77 @@
   "@socialExistsCancel": {
     "description": "Secondary action of the account-exists dialog: discards the ticket."
   },
-  "socialErrFailed": "Could not sign in with Google. Please try again.",
+  "socialErrFailed": "Could not sign in with {provider}. Please try again.",
   "@socialErrFailed": {
-    "description": "Generic social sign-in failure (D10); never shows raw exception text."
+    "description": "Generic social sign-in failure (D10); never shows raw exception text.",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
   },
-  "socialErrUnavailableDevice": "Google sign-in is not available on this device",
+  "socialErrUnavailableDevice": "{provider} sign-in is not available on this device",
   "@socialErrUnavailableDevice": {
-    "description": "No Play Services / Credential Manager provider (D10)."
+    "description": "No Play Services / Credential Manager provider (D10).",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
   },
-  "socialErrProviderDisabled": "Google sign-in is temporarily unavailable. Sign in with your password or tap “Forgot password?”.",
+  "socialErrProviderDisabled": "{provider} sign-in is temporarily unavailable. Sign in with your password or tap “Forgot password?”.",
   "@socialErrProviderDisabled": {
-    "description": "SOCIAL_PROVIDER_DISABLED (D10): the server kill-switch."
+    "description": "SOCIAL_PROVIDER_DISABLED (D10): the server kill-switch.",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
   },
-  "socialErrTicketExpired": "The time to sign up with Google has run out. Please start again.",
+  "socialErrTicketExpired": "The time to sign up with {provider} has run out. Please start again.",
   "@socialErrTicketExpired": {
-    "description": "SOCIAL_TICKET_INVALID: the sign-up / link ticket expired or was used."
+    "description": "SOCIAL_TICKET_INVALID: the sign-up / link ticket expired or was used.",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
+  "socialPasswordNotSet": "This account has no password yet. Tap “Forgot password?” to create one, then connect {provider} under “Sign-in & security”.",
+  "@socialPasswordNotSet": {
+    "description": "M688 D6 (a) - link-login 409 PASSWORD_NOT_SET.",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
+  "socialSignedInNotLinked": "You are signed in, but {provider} is not connected. You can connect it under “Sign-in & security”.",
+  "@socialSignedInNotLinked": {
+    "description": "M688 D6 (b) - fallback password login, provider not linked.",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
+  "socialProviderUnavailableShort": "{provider} sign-in is not available right now.",
+  "@socialProviderUnavailableShort": {
+    "description": "M688 D6 (c) - provider disabled outside the login screen.",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
+  "socialSignedInProviderInUse": "You are signed in. This {provider} account is already connected to another Beautica profile.",
+  "@socialSignedInProviderInUse": {
+    "description": "M688 D6 (d) - fallback after IDENTITY_IN_USE.",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
   },
   "socialErrRetry": "Try again",
   "@socialErrRetry": {
@@ -8765,9 +8824,14 @@
   "@socialInviteSubtitleChoose": {
     "description": "Invite details subtitle while the Google option is shown and nothing is chosen."
   },
-  "socialInviteAccountInUse": "This Google account is already in use. Accept the invitation with a password or another Google account.",
+  "socialInviteAccountInUse": "This {provider} account is already in use. Accept the invitation with a password or another {provider} account.",
   "@socialInviteAccountInUse": {
-    "description": "Shown when an invite-accept Google sign-in returns SIGNED_IN or ACCOUNT_EXISTS (D7)."
+    "description": "Shown when an invite-accept Google sign-in returns SIGNED_IN or ACCOUNT_EXISTS (D7).",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
   },
   "settingsSignInSecurityRow": "Sign-in & security",
   "@settingsSignInSecurityRow": {
@@ -8874,9 +8938,14 @@
       }
     }
   },
-  "signInErrIdentityInUse": "This Google account is already connected to another Beautica account.",
+  "signInErrIdentityInUse": "This {provider} account is already connected to another Beautica account.",
   "@signInErrIdentityInUse": {
-    "description": "Error: 409 IDENTITY_IN_USE while linking (D8)."
+    "description": "Error: 409 IDENTITY_IN_USE while linking (D8).",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
   },
   "reauthTitle": "Confirm it's you",
   "@reauthTitle": {

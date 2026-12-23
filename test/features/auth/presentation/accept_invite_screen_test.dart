@@ -48,11 +48,16 @@ import 'package:beautica_mobile/features/auth/state/accept_invite_notifier.dart'
 import 'package:beautica_mobile/core/storage/secure_storage_provider.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, debugDefaultTargetPlatformOverride;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:beautica_mobile/features/auth/presentation/social_providers_provider.dart';
 import '../../../helpers/fakes/fake_social_providers.dart';
+import '../../../helpers/fakes/fake_social_ticket_clock.dart';
+import 'package:beautica_mobile/core/time/social_ticket_clock.dart';
 import 'package:beautica_mobile/features/auth/data/social_sign_in_service.dart';
 import 'package:beautica_mobile/features/auth/domain/social_provider.dart';
 import 'package:beautica_mobile/features/auth/domain/social_sign_in_result.dart';
@@ -141,6 +146,9 @@ Future<FakeAuthRepository> _pumpValid(
   // Phase 676 — server-enabled social providers + a scripted provider service.
   Set<SocialProvider> socialEnabled = const <SocialProvider>{},
   FakeSocialSignInService? socialService,
+  SocialTicketClock? ticketClock,
+  SocialProviders Function()? providers,
+  FakeSocialSignInService? appleService,
 }) async {
   final repo = FakeAuthRepository()..acceptInviteResult = acceptResult;
   configure?.call(repo);
@@ -155,10 +163,14 @@ Future<FakeAuthRepository> _pumpValid(
       retry: beauticaProviderRetry,
       overrides: [
         socialProvidersProvider.overrideWith(
-          FakeSocialProviders.with_(socialEnabled),
+          providers ?? FakeSocialProviders.with_(socialEnabled),
         ),
         if (socialService != null)
           socialSignInServiceProvider.overrideWithValue(socialService),
+        if (appleService != null)
+          appleSocialSignInServiceProvider.overrideWithValue(appleService),
+        if (ticketClock != null)
+          socialTicketClockProvider.overrideWithValue(ticketClock),
         authRepositoryProvider.overrideWith((_) => repo),
         secureStorageProvider.overrideWithValue(storage),
         acceptInviteProvider(_kToken).overrideWith(
@@ -1952,13 +1964,222 @@ void main() {
         await tapGoogle(tester);
 
         expect(find.byKey(inUse), findsOneWidget);
-        expect(find.text(l10n.socialInviteAccountInUse), findsOneWidget);
+        expect(
+          find.text(l10n.socialInviteAccountInUse('Google')),
+          findsOneWidget,
+        );
         expect(svc.signOutCalls, 1);
         expect(find.byKey(chosen), findsNothing);
         expect(find.byKey(password), findsOneWidget);
         expect(repo.acceptInviteCalls, isEmpty);
+        // M688 (M-S1): a SIGNED_IN answer's session is revoked, once.
+        final SocialSignInResult answer = c.$2;
+        expect(repo.revokedSessions, <AuthTokens>[
+          if (answer is SocialSignedIn) answer.tokens,
+        ]);
       });
     }
+
+    // ── M688 ────────────────────────────────────────────────────────────
+    testWidgets('M-E3: while the Google exchange runs, neither the password '
+        'keyboard «done» nor the CTA accepts', (tester) async {
+      final svc = FakeSocialSignInService()..hold = Completer<void>();
+      final repo = await _pumpValid(
+        tester,
+        socialEnabled: on,
+        socialService: svc,
+      );
+      svc.fallback = const SocialSignInCancelled();
+      await _fillDetails(tester);
+      await tester.ensureVisible(find.byKey(google));
+      await tester.tap(find.byKey(google));
+      await tester.pump();
+
+      await tester.ensureVisible(find.byKey(password));
+      await tester.showKeyboard(find.byKey(password));
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      await tester.ensureVisible(find.byKey(accept));
+      await tester.tap(find.byKey(accept), warnIfMissed: false);
+      await tester.pump();
+
+      expect(repo.acceptInviteCalls, isEmpty);
+      svc.hold!.complete();
+      await tester.pumpAndSettle();
+      // Released: the same form now accepts.
+      await tapAccept(tester);
+      expect(repo.acceptInviteCalls, hasLength(1));
+    });
+
+    testWidgets('M-Q4: a network error on the Google exchange shows its copy; '
+        'the password path stays, nothing accepted', (tester) async {
+      final svc = FakeSocialSignInService();
+      final repo = await _pumpValid(
+        tester,
+        socialEnabled: on,
+        socialService: svc,
+      );
+      repo.socialSignInResult = const NetworkFailure();
+      final BuildContext context = tester.element(
+        find.byType(AcceptInviteScreen),
+      );
+
+      await tapGoogle(tester);
+
+      expect(
+        find.text(const NetworkFailure().userMessage(context)),
+        findsOneWidget,
+      );
+      expect(find.byKey(password), findsOneWidget);
+      expect(find.byKey(chosen), findsNothing);
+      expect(repo.acceptInviteCalls, isEmpty);
+    });
+
+    testWidgets('M-Q4: 409 IDENTITY_IN_USE on accept shows the failed copy '
+        'and keeps the screen', (tester) async {
+      final svc = FakeSocialSignInService();
+      final repo = await _pumpValid(
+        tester,
+        socialEnabled: on,
+        socialService: svc,
+      );
+      repo.socialSignInResult = signup;
+      await tapGoogle(tester);
+      repo.acceptInviteResult = const SocialAuthFailure(
+        code: SocialAuthErrorCode.identityInUse,
+      );
+      final BuildContext context = tester.element(
+        find.byType(AcceptInviteScreen),
+      );
+
+      await tapAccept(tester);
+
+      expect(
+        find.text(
+          const SocialAuthFailure(
+            code: SocialAuthErrorCode.identityInUse,
+          ).userMessage(context),
+        ),
+        findsOneWidget,
+      );
+      expect(find.byType(AcceptInviteScreen), findsOneWidget);
+    });
+
+    for (final (String where, bool onAccept) in <(String, bool)>[
+      ('on the exchange', false),
+      ('on accept', true),
+    ]) {
+      testWidgets('M-E11: 403 SOCIAL_PROVIDER_DISABLED $where → flags re-read '
+          'once, short copy, no Google button', (tester) async {
+        final svc = FakeSocialSignInService();
+        late FlippingSocialProviders flags;
+        final repo = await _pumpValid(
+          tester,
+          socialService: svc,
+          providers: () => flags = FlippingSocialProviders(on),
+        );
+        const SocialAuthFailure disabled = SocialAuthFailure(
+          code: SocialAuthErrorCode.providerDisabled,
+        );
+        repo.socialSignInResult = onAccept ? signup : disabled;
+        final l10n = AppLocalizations.of(
+          tester.element(find.byType(AcceptInviteScreen)),
+        );
+
+        await tapGoogle(tester);
+        if (onAccept) {
+          repo.acceptInviteResult = disabled;
+          await tapAccept(tester);
+          await tester.pumpAndSettle();
+        }
+
+        expect(flags.refreshCalls, 1);
+        // The copy survives the flags refresh that hides the button.
+        expect(
+          find.text(l10n.socialProviderUnavailableShort('Google')),
+          findsOneWidget,
+        );
+        expect(find.byKey(google), findsNothing);
+        expect(find.byKey(password), findsOneWidget);
+      });
+    }
+
+    testWidgets('M-S1: the issued session is revoked once, with no logout or '
+        'change on screen', (tester) async {
+      final svc = FakeSocialSignInService();
+      final repo = await _pumpValid(
+        tester,
+        socialEnabled: on,
+        socialService: svc,
+      );
+      repo.socialSignInResult = const SocialSignInResult.signedIn(
+        user: User(id: 'x', role: UserRole.client),
+        tokens: AuthTokens(accessToken: 'a', refreshToken: 'r'),
+      );
+
+      await tapGoogle(tester);
+      await tester.pumpAndSettle();
+
+      expect(repo.revokedSessions, hasLength(1));
+      expect(repo.logoutTokens, isEmpty, reason: 'no local session to end');
+      expect(find.byKey(inUse), findsOneWidget);
+    });
+
+    testWidgets('M-E10: a Google accept asks autofill NOT to save', (
+      tester,
+    ) async {
+      final svc = FakeSocialSignInService();
+      final repo = await _pumpValid(
+        tester,
+        socialEnabled: on,
+        socialService: svc,
+      );
+      repo.socialSignInResult = signup;
+      await tapGoogle(tester);
+      tester.testTextInput.log.clear();
+
+      await tapAccept(tester);
+
+      expect(
+        tester.testTextInput.log
+            .where(
+              (MethodCall c) => c.method == 'TextInput.finishAutofillContext',
+            )
+            .map((MethodCall c) => c.arguments)
+            .first,
+        isFalse,
+      );
+    });
+
+    testWidgets('M-Q11: on iOS the live Apple button starts the Apple sheet', (
+      tester,
+    ) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      final apple = FakeSocialSignInService()
+        ..fallback = const SocialSignInCancelled();
+      final repo = await _pumpValid(
+        tester,
+        socialEnabled: const <SocialProvider>{SocialProvider.apple},
+        appleService: apple,
+      );
+
+      final Finder button = find.byKey(const ValueKey<String>('invite-apple'));
+      await tester.ensureVisible(button);
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+
+      expect(apple.authenticateCalls, 1);
+      expect(repo.acceptInviteCalls, isEmpty);
+      debugDefaultTargetPlatformOverride = null;
+    });
+
+    testWidgets('Google off: no Google button on the details step', (
+      tester,
+    ) async {
+      await _pumpValid(tester);
+
+      expect(find.byKey(google), findsNothing);
+    });
 
     testWidgets('«Скасувати» on the chosen card → password again, ticket '
         'dropped, signOut once', (tester) async {
@@ -2006,7 +2227,7 @@ void main() {
         find.text(
           AppLocalizations.of(
             tester.element(find.byType(AcceptInviteScreen)),
-          ).socialErrTicketExpired,
+          ).socialErrTicketExpired('Google'),
         ),
         findsOneWidget,
       );
@@ -2014,18 +2235,20 @@ void main() {
       expect(svc.signOutCalls, 1);
     });
 
-    for (final AppLifecycleState bg in <AppLifecycleState>[
-      AppLifecycleState.paused,
-      AppLifecycleState.hidden,
-    ]) {
-      testWidgets('${bg.name} drops the chosen ticket (AUTH-123)', (
-        tester,
-      ) async {
+    for (final (String name, Duration away, bool kept)
+        in <(String, Duration, bool)>[
+          ('within', kSocialTicketTtl - const Duration(seconds: 1), true),
+          ('past', kSocialTicketTtl, false),
+        ]) {
+      testWidgets('a background $name the TTL ${kept ? 'keeps' : 'drops'} the '
+          'chosen ticket (M688 D1)', (tester) async {
         final svc = FakeSocialSignInService();
+        final clock = FakeSocialTicketClock();
         final repo = await _pumpValid(
           tester,
           socialEnabled: on,
           socialService: svc,
+          ticketClock: clock,
         );
         repo.socialSignInResult = signup;
         await tapGoogle(tester);
@@ -2033,23 +2256,21 @@ void main() {
 
         final b = tester.binding;
         b.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
-        if (bg == AppLifecycleState.paused) {
-          b.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
-        }
-        b.handleAppLifecycleStateChanged(bg);
-        // Frames are suspended while backgrounded: resume to render the drop.
+        b.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+        b.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+        clock.advance(away);
         b.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
         b.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
         b.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
         await tester.pumpAndSettle();
 
-        expect(find.byKey(chosen), findsNothing);
-        expect(find.byKey(password), findsOneWidget);
-        expect(svc.signOutCalls, 1);
+        expect(find.byKey(chosen), kept ? findsOneWidget : findsNothing);
+        expect(find.byKey(password), kept ? findsNothing : findsOneWidget);
+        expect(svc.signOutCalls, kept ? 0 : 1);
       });
     }
 
-    testWidgets('a reply that lands while PAUSED never keeps the ticket', (
+    testWidgets('a reply that lands while PAUSED keeps the ticket (M688 D1)', (
       tester,
     ) async {
       final svc = FakeSocialSignInService()..hold = Completer<void>();
@@ -2067,14 +2288,14 @@ void main() {
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
 
       svc.hold!.complete();
-      await tester.pumpAndSettle();
-
-      expect(find.byKey(chosen), findsNothing);
-      expect(find.byKey(password), findsOneWidget);
-      expect(svc.signOutCalls, 1);
+      await tester.pump();
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(chosen), findsOneWidget);
+      expect(svc.signOutCalls, 0);
     });
 
     testWidgets('cancel / no Play Services at the sheet: nothing / the device '
@@ -2098,7 +2319,10 @@ void main() {
       );
 
       await tapGoogle(tester);
-      expect(find.text(l10n.socialErrUnavailableDevice), findsOneWidget);
+      expect(
+        find.text(l10n.socialErrUnavailableDevice('Google')),
+        findsOneWidget,
+      );
       expect(repo.acceptInviteCalls, isEmpty);
       expect(repo.socialSignInCalls, isEmpty);
     });

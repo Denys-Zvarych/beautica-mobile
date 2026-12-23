@@ -160,6 +160,13 @@ import 'wishlist_remove_failure_flow_test.dart' as wishlist_remove_failure;
 import 'wishlist_salon_service_redirect_flow_test.dart'
     as wishlist_salon_service_redirect;
 import 'update_gate_test.dart' as update_gate;
+import 'social_app_config_gating_flow_test.dart' as social_app_config_gating;
+import 'social_google_errors_flow_test.dart' as social_google_errors;
+import 'social_link_login_background_flow_test.dart'
+    as social_link_login_background;
+import 'social_link_login_fallback_flow_test.dart'
+    as social_link_login_fallback;
+import 'social_signup_background_flow_test.dart' as social_signup_background;
 import 'social_google_signup_flow_test.dart' as social_google_signup;
 import 'social_google_returning_user_flow_test.dart'
     as social_google_returning_user;
@@ -577,6 +584,12 @@ void main() {
   // build < min → gate only + market:// launch; transport error / 404 →
   // fail-open.
   group('update_gate', update_gate.main);
+  // Phase 688 — social sign-in audit fixes.
+  group('social_app_config_gating_flow', social_app_config_gating.main);
+  group('social_google_errors_flow', social_google_errors.main);
+  group('social_link_login_background_flow', social_link_login_background.main);
+  group('social_link_login_fallback_flow', social_link_login_fallback.main);
+  group('social_signup_background_flow', social_signup_background.main);
   // Phase 676 — Google sign-in / social sign-up (Android).
   group('social_google_signup_flow', social_google_signup.main);
   group('social_google_returning_user_flow', social_google_returning_user.main);

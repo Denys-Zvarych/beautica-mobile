@@ -14,9 +14,12 @@
 //   6. Login link navigates to /login and resets the draft.
 //   8. auth_scaffold_back is present and tapping it navigates to /login.
 
+import 'dart:async';
+
 import 'package:beautica_mobile/core/storage/secure_storage_provider.dart';
 import 'package:beautica_mobile/features/auth/data/auth_repository_provider.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
+import 'package:beautica_mobile/features/auth/presentation/social_buttons_provider.dart';
 import 'package:beautica_mobile/features/auth/presentation/role_selection_screen.dart';
 import 'package:beautica_mobile/features/auth/state/register_draft_notifier.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
@@ -24,6 +27,9 @@ import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:flutter/foundation.dart'
     show TargetPlatform, debugDefaultTargetPlatformOverride;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:beautica_mobile/core/errors/failures.dart';
+import 'package:beautica_mobile/core/widgets/neumorphic.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:beautica_mobile/features/auth/domain/social_sign_in_result.dart';
@@ -115,6 +121,17 @@ Future<({ProviderContainer container, GoRouter router})> _pumpRoleSelection(
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
+
+/// Holds the session adoption open at the refresh-token write.
+final class _GatedStorage extends FakeSecureStorage {
+  final Completer<void> gate = Completer<void>();
+
+  @override
+  Future<void> writeRefreshToken(String token) async {
+    await gate.future;
+    await super.writeRefreshToken(token);
+  }
+}
 
 void main() {
   group('RoleSelectionScreen (VelvetTouch)', () {
@@ -581,6 +598,159 @@ void main() {
       expect(h.container.read(socialFlowProvider).isIdle, isTrue);
     });
 
+    testWidgets('M-P2: busy until the session is adopted, so a second tap '
+        'starts no second exchange', (tester) async {
+      final repo = FakeAuthRepository()
+        ..socialSignInResult = const SocialSignInResult.signedIn(
+          user: User(id: 'u1', role: UserRole.client),
+          tokens: AuthTokens(accessToken: 'a', refreshToken: 'r'),
+        );
+      final svc = FakeSocialSignInService();
+      final storage = _GatedStorage();
+      final container = ProviderContainer(
+        retry: beauticaProviderRetry,
+        overrides: [
+          socialProvidersProvider.overrideWith(FakeSocialProviders.with_(on)),
+          socialSignInServiceProvider.overrideWithValue(svc),
+          authRepositoryProvider.overrideWith((_) => repo),
+          secureStorageProvider.overrideWith((_) => storage),
+        ],
+      );
+      addTearDown(container.dispose);
+      final router = _makeRouter();
+      addTearDown(router.dispose);
+      await tester.pumpWidget(_buildApp(router: router, container: container));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey<String>('role_client')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(google));
+      await tester.pump();
+      await tester.pump();
+      await tester.tap(find.byKey(google), warnIfMissed: false);
+      await tester.pump();
+
+      expect(svc.authenticateCalls, 1);
+      storage.gate.complete();
+      // fixed-wait-ok: lets the gated adoption and the redirect run; the
+      // spinner never settles.
+      await tester.pump(const Duration(seconds: 1));
+    });
+
+    // ── M688 ────────────────────────────────────────────────────────────
+    testWidgets('M-P3: «Продовжити» is disabled while the Google exchange '
+        'runs, enabled again after a cancel', (tester) async {
+      final h = await pump(tester);
+      h.svc
+        ..hold = Completer<void>()
+        ..fallback = const SocialSignInCancelled();
+      await tester.tap(find.byKey(const ValueKey<String>('role_client')));
+      await tester.pumpAndSettle();
+      NeumorphicButton next() => tester.widget<NeumorphicButton>(
+        find.byKey(const ValueKey<String>('role_continue')),
+      );
+      expect(next().onPressed, isNotNull);
+
+      await tester.tap(find.byKey(google));
+      await tester.pump();
+      expect(next().onPressed, isNull);
+
+      h.svc.hold!.complete();
+      await tester.pumpAndSettle();
+      expect(next().onPressed, isNotNull);
+    });
+
+    testWidgets('M-E11: 403 SOCIAL_PROVIDER_DISABLED → flags re-read once, '
+        'the short copy, no Google button', (tester) async {
+      late FlippingSocialProviders flags;
+      final repo = FakeAuthRepository()
+        ..socialSignInResult = const SocialAuthFailure(
+          code: SocialAuthErrorCode.providerDisabled,
+        );
+      final container = ProviderContainer(
+        retry: beauticaProviderRetry,
+        overrides: [
+          socialProvidersProvider.overrideWith(
+            () => flags = FlippingSocialProviders(on),
+          ),
+          socialSignInServiceProvider.overrideWithValue(
+            FakeSocialSignInService(),
+          ),
+          authRepositoryProvider.overrideWith((_) => repo),
+          secureStorageProvider.overrideWith((_) => FakeSecureStorage()),
+        ],
+      );
+      addTearDown(container.dispose);
+      final router = _makeRouter();
+      addTearDown(router.dispose);
+      await tester.pumpWidget(_buildApp(router: router, container: container));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey<String>('role_client')));
+      await tester.pumpAndSettle();
+      final l10n = AppLocalizations.of(
+        tester.element(find.byType(RoleSelectionScreen)),
+      );
+
+      await tester.tap(find.byKey(google));
+      await tester.pumpAndSettle();
+
+      expect(flags.refreshCalls, 1);
+      expect(
+        find.text(l10n.socialProviderUnavailableShort('Google')),
+        findsOneWidget,
+      );
+      expect(find.byKey(google), findsNothing);
+    });
+
+    testWidgets('M-Q6: the error banner carries the mapped copy', (
+      tester,
+    ) async {
+      final h = await pump(tester);
+      h.svc.enqueue(const SocialSignInUnavailable());
+      await tester.tap(find.byKey(const ValueKey<String>('role_client')));
+      await tester.pumpAndSettle();
+      final l10n = AppLocalizations.of(
+        tester.element(find.byType(RoleSelectionScreen)),
+      );
+
+      await tester.tap(find.byKey(google));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text(l10n.socialErrUnavailableDevice('Google')),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('M-E10: a Google sign-in asks autofill NOT to save', (
+      tester,
+    ) async {
+      final h = await pump(tester);
+      h.repo.socialSignInResult = const SocialSignInResult.signedIn(
+        user: User(id: 'u1', role: UserRole.client),
+        tokens: AuthTokens(accessToken: 'a', refreshToken: 'r'),
+      );
+      await tester.tap(find.byKey(const ValueKey<String>('role_client')));
+      await tester.pumpAndSettle();
+      tester.testTextInput.log.clear();
+
+      await tester.tap(find.byKey(google));
+      await tester.pump();
+      await tester.pump();
+      // fixed-wait-ok: lets the adoption finish; the spinner never settles.
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(
+        tester.testTextInput.log
+            .where(
+              (MethodCall c) => c.method == 'TextInput.finishAutofillContext',
+            )
+            .map((MethodCall c) => c.arguments)
+            .first,
+        isFalse,
+      );
+    });
+
     testWidgets(
       'Google ACCOUNT_EXISTS: dialog; cancel abandons (signOut once)',
       (tester) async {
@@ -759,6 +929,8 @@ void main() {
             FakeSocialProviders.with_(enabled),
           ),
           socialSignInServiceProvider.overrideWithValue(g),
+          // M688 (M-A1): an iOS build with the Google iOS client id baked in.
+          googleIosConfiguredProvider.overrideWithValue(true),
           appleSocialSignInServiceProvider.overrideWithValue(a),
           appleNameCacheProvider.overrideWithValue(
             AppleNameCache(

@@ -419,7 +419,54 @@ void _stubRefreshSucceeds(_MockDio refreshDio) {
   );
 }
 
-void _stubRefreshFails(_MockDio refreshDio) {
+/// The server REJECTS the refresh token: `POST /auth/refresh` answers 401.
+/// Phase 688 (audit cycle 1): only a rejection ([isAuthRejection]) is a dead
+/// session, so this is the stub that must drive logout + wipe.
+void _stubRefreshRejected(_MockDio refreshDio) {
+  _stubRefreshThrows(
+    refreshDio,
+    (RequestOptions req) => DioException(
+      requestOptions: req,
+      type: DioExceptionType.badResponse,
+      response: Response<Map<String, dynamic>>(
+        requestOptions: req,
+        statusCode: 401,
+      ),
+    ),
+  );
+}
+
+/// The refresh never reaches a verdict: no network (`status == null`).
+void _stubRefreshOffline(_MockDio refreshDio) {
+  _stubRefreshThrows(
+    refreshDio,
+    (RequestOptions req) => DioException(
+      requestOptions: req,
+      type: DioExceptionType.connectionError,
+      message: 'Network unreachable',
+    ),
+  );
+}
+
+/// The refresh endpoint is down: a 503 says nothing about the credentials.
+void _stubRefreshServerError(_MockDio refreshDio) {
+  _stubRefreshThrows(
+    refreshDio,
+    (RequestOptions req) => DioException(
+      requestOptions: req,
+      type: DioExceptionType.badResponse,
+      response: Response<Map<String, dynamic>>(
+        requestOptions: req,
+        statusCode: 503,
+      ),
+    ),
+  );
+}
+
+void _stubRefreshThrows(
+  _MockDio refreshDio,
+  DioException Function(RequestOptions req) build,
+) {
   when(
     () => refreshDio.post<Map<String, dynamic>>(
       kRefreshPath,
@@ -429,11 +476,7 @@ void _stubRefreshFails(_MockDio refreshDio) {
     // ASYNC throw, not `thenThrow`. A Dio-backed refresh always fails
     // asynchronously; a synchronous throw would model a shape the transport
     // cannot produce.
-    (_) async => throw DioException(
-      requestOptions: RequestOptions(path: kRefreshPath),
-      type: DioExceptionType.connectionError,
-      message: 'Network unreachable',
-    ),
+    (_) async => throw build(RequestOptions(path: kRefreshPath)),
   );
 }
 
@@ -571,16 +614,17 @@ void main() {
   });
 
   // -------------------------------------------------------------------------
-  // 2. Refresh failure -> logout (and the mapper still runs behind).
+  // 2. Refresh REJECTED (401 from /auth/refresh) -> logout (and the mapper
+  //    still runs behind). A transient refresh failure keeps the session.
   // -------------------------------------------------------------------------
-  group('refresh failure', () {
+  group('refresh rejected', () {
     test(
       'logs out exactly once and the caller receives UnauthorizedFailure',
       () async {
         final _Chain chain = await _bootAuthenticated(<_Reply>[
           const _Reply(401),
         ]);
-        _stubRefreshFails(chain.refreshDio);
+        _stubRefreshRejected(chain.refreshDio);
 
         final Failure failure = await _expectMappedFailure(
           () => chain.dio.get<dynamic>(kProtectedPath),
@@ -602,7 +646,7 @@ void main() {
       final _Chain chain = await _bootAuthenticated(<_Reply>[
         const _Reply(401),
       ]);
-      _stubRefreshFails(chain.refreshDio);
+      _stubRefreshRejected(chain.refreshDio);
 
       await _expectMappedFailure(() => chain.dio.get<dynamic>(kProtectedPath));
 
@@ -611,6 +655,33 @@ void main() {
       expect(await chain.storage.readRefreshToken(), isNull);
       expect(chain.container.read(authProvider).value, isA<Unauthenticated>());
     });
+  });
+
+  group('refresh fails transiently (phase 688: not a rejection)', () {
+    for (final ({String name, void Function(_MockDio) stub}) c
+        in <({String name, void Function(_MockDio) stub})>[
+          (name: 'offline', stub: _stubRefreshOffline),
+          (name: '503', stub: _stubRefreshServerError),
+        ]) {
+      test('${c.name}: no logout, refresh token kept, session stays '
+          'Authenticated; the caller sees its own 401', () async {
+        final _Chain chain = await _bootAuthenticated(<_Reply>[
+          const _Reply(401),
+        ]);
+        c.stub(chain.refreshDio);
+
+        final Failure failure = await _expectMappedFailure(
+          () => chain.dio.get<dynamic>(kProtectedPath),
+        );
+
+        expect(failure, isA<UnauthorizedFailure>());
+        expect(chain.logoutCalls, 0);
+        expect(chain.refreshCalls, 1);
+        expect(chain.transportCalls, 1, reason: 'no replay without new tokens');
+        expect(await chain.storage.readRefreshToken(), 'stored-refresh');
+        expect(chain.container.read(authProvider).value, isA<Authenticated>());
+      });
+    }
   });
 
   // -------------------------------------------------------------------------

@@ -432,6 +432,10 @@ void main() {
         );
         await tester.pumpAndSettle();
 
+        // Seeded AFTER the cold start: logout only calls the server when there
+        // is a refresh token to revoke (M688 D4).
+        await storage.writeRefreshToken('stored-refresh');
+
         await tester.ensureVisible(find.byKey(const Key('row-logout')));
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(const Key('row-logout')));

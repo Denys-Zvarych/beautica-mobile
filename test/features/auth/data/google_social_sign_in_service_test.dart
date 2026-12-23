@@ -81,6 +81,27 @@ void main() {
     service = _service(adapter);
   });
 
+  test('[10] (DEVELOPER_ERROR) twice: failed twice, ONE report', () async {
+    GoogleSocialSignInService.debugResetDeveloperErrorReport();
+    final List<String> reports = <String>[];
+    final GoogleSocialSignInService reporting = GoogleSocialSignInService(
+      adapter: adapter,
+      serverClientId: 'web-client.apps.googleusercontent.com',
+      random: Random(42),
+      report: (String message, Map<String, String> tags) async =>
+          reports.add('$message ${tags.keys.join(',')}'),
+    );
+    adapter.authenticateError = const GoogleAdapterException(
+      GoogleAdapterErrorCode.unknownError,
+      detail: '[10] dismissed',
+    );
+
+    expect(await reporting.authenticate(), isA<SocialSignInFailed>());
+    expect(await reporting.authenticate(), isA<SocialSignInFailed>());
+
+    expect(reports, <String>['$kGoogleDeveloperErrorEvent provider,code']);
+  });
+
   group('initialize', () {
     test(
       'each authenticate inits with a nonce right before the sheet',
@@ -313,7 +334,6 @@ void main() {
     });
 
     for (final String detail in <String>[
-      '[10] dismissed',
       '[16] reauth failed',
       'error 28444',
       'user cancelled the request',

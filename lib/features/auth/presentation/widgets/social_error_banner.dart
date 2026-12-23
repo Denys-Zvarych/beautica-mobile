@@ -9,10 +9,20 @@ import '../../../../core/errors/failures.dart';
 import '../../../../core/theme/brand_colors.dart';
 import '../../../../l10n/app_localizations.dart';
 import '../../../../shared/widgets/velvet_banner.dart';
+import 'social_sign_in_button.dart' show socialProviderName;
 
 /// The banner for [failure]; `null` when it is silent (cancelled).
 class SocialErrorBanner extends StatelessWidget {
-  const SocialErrorBanner({super.key, required this.failure, this.onRetry});
+  const SocialErrorBanner({
+    super.key,
+    required this.failure,
+    this.onRetry,
+    this.shortProviderCopy = false,
+  });
+
+  /// M688 (D5) — every screen but login: a disabled provider shows the short
+  /// «зараз недоступний» copy (no password advice).
+  final bool shortProviderCopy;
 
   final Failure failure;
 
@@ -56,6 +66,18 @@ class SocialErrorBanner extends StatelessWidget {
     return soft ? BrandColors.accent : BrandColors.error;
   }
 
+  String _message(BuildContext context, AppLocalizations l10n) {
+    final Failure f = failure;
+    if (shortProviderCopy &&
+        f is SocialAuthFailure &&
+        f.code == SocialAuthErrorCode.providerDisabled) {
+      return l10n.socialProviderUnavailableShort(
+        socialProviderName(l10n, f.provider),
+      );
+    }
+    return f.userMessage(context);
+  }
+
   @override
   Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
@@ -63,7 +85,7 @@ class SocialErrorBanner extends StatelessWidget {
       key: const ValueKey<String>('social_error_banner'),
       icon: _icon,
       color: _color,
-      message: failure.userMessage(context),
+      message: _message(context, l10n),
       actionLabel: _retryable && onRetry != null ? l10n.socialErrRetry : null,
       onAction: _retryable ? onRetry : null,
     );

@@ -32,12 +32,17 @@ final class AppleAdapterCredential {
   const AppleAdapterCredential({
     this.identityToken,
     this.authorizationCode,
+    this.userIdentifier,
     this.givenName,
     this.familyName,
   });
 
   final String? identityToken;
   final String? authorizationCode;
+
+  /// Apple's stable user id: keys the device name cache (M688 M-E12). PII:
+  /// never logged, never stored raw.
+  final String? userIdentifier;
 
   /// Present only on the FIRST authorization of this Apple ID for the app.
   final String? givenName;
@@ -74,6 +79,7 @@ final class PluginAppleSignInAdapter implements AppleSignInAdapter {
       return AppleAdapterCredential(
         identityToken: c.identityToken,
         authorizationCode: c.authorizationCode,
+        userIdentifier: c.userIdentifier,
         givenName: c.givenName,
         familyName: c.familyName,
       );

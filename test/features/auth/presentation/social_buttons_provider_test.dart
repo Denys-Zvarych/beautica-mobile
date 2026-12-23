@@ -31,12 +31,16 @@ const SocialButtonSpec _appleSoon = SocialButtonSpec(
 
 Future<List<SocialButtonSpec>> _resolve(
   TargetPlatform platform,
-  SocialProviders Function() providers,
-) async {
+  SocialProviders Function() providers, {
+  bool iosClientId = true,
+}) async {
   debugDefaultTargetPlatformOverride = platform;
   addTearDown(() => debugDefaultTargetPlatformOverride = null);
   final ProviderContainer c = ProviderContainer(
-    overrides: [socialProvidersProvider.overrideWith(providers)],
+    overrides: [
+      socialProvidersProvider.overrideWith(providers),
+      googleIosConfiguredProvider.overrideWithValue(iosClientId),
+    ],
   );
   addTearDown(c.dispose);
   c.listen(socialProvidersProvider, (_, _) {});
@@ -101,6 +105,21 @@ void main() {
   });
 
   group('iOS', () {
+    test('no iOS client id → no Google button (M688 M-A1)', () async {
+      final List<SocialButtonSpec> buttons = await _resolve(
+        TargetPlatform.iOS,
+        _with(const <SocialProvider>{
+          SocialProvider.google,
+          SocialProvider.apple,
+        }),
+        iosClientId: false,
+      );
+
+      expect(buttons, const <SocialButtonSpec>[
+        SocialButtonSpec(SocialProvider.apple),
+      ]);
+    });
+
     test('not loaded: only the disabled Apple', () async {
       expect(
         await _resolve(TargetPlatform.iOS, _NotLoaded.new),

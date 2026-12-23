@@ -169,6 +169,25 @@ void main() {
   });
 
   group('AuthInterceptor', () {
+    test('logout gets the Bearer (M688 D4: optional auth)', () async {
+      final container = _makeContainer(
+        const AsyncData<AuthSession>(
+          AuthSession.authenticated(
+            user: _fakeUser,
+            accessToken: _fakeAccessToken,
+          ),
+        ),
+      );
+      await container.read(authProvider.future);
+      final RequestOptions opts = _opts('/api/v1/auth/logout');
+
+      AuthInterceptor(
+        container.read(_refCaptureProvider),
+      ).onRequest(opts, MockRequestHandler());
+
+      expect(opts.headers['Authorization'], 'Bearer $_fakeAccessToken');
+    });
+
     // -----------------------------------------------------------------------
     // Test 1 — Authenticated state → Authorization header added
     // -----------------------------------------------------------------------

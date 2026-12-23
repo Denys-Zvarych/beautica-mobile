@@ -1,5 +1,8 @@
 // Phase 678 (D2, D3, D7; R-MQ12) — AppleSocialSignInService through a fake
 // adapter, and the AUTH-E10 name cache (injected clock).
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
 import 'dart:math';
 
 import 'package:beautica_mobile/core/diagnostics/install_id.dart';
@@ -122,6 +125,37 @@ void main() {
         expect(adapter.hashedNonces, isEmpty);
       },
     );
+
+    // M688 (M-E7) — the kill switch and "offline" keep their typed failure (so
+    // the screen shows their copy); anything else stays generic.
+    for (final (String name, Object thrown, bool typed)
+        in <(String, Object, bool)>[
+          ('offline', const NetworkFailure(), true),
+          (
+            '403 SOCIAL_PROVIDER_DISABLED',
+            const SocialAuthFailure(
+              code: SocialAuthErrorCode.providerDisabled,
+              provider: SocialProvider.apple,
+            ),
+            true,
+          ),
+          ('a 500', const ServerFailure(statusCode: 500), false),
+        ]) {
+      test(
+        'nonce $name → ${typed ? 'the typed failure' : 'generic'}',
+        () async {
+          nonceError = thrown;
+
+          final SocialAuthAttempt a = await service.authenticate();
+
+          expect(
+            (a as SocialSignInFailed).failure,
+            typed ? same(thrown) : isNull,
+          );
+          expect(adapter.hashedNonces, isEmpty);
+        },
+      );
+    }
   });
 
   group('step-up (MS-Q1, AUTH-108)', () {
@@ -237,19 +271,51 @@ void main() {
       expect(store.data, isEmpty);
     });
 
+    test('a name is only for the identifier that wrote it (M688)', () async {
+      await cache.write(userIdentifier: 'apple-user', givenName: 'Олена');
+
+      expect(await cache.read(userIdentifier: 'other-user'), isNull);
+    });
+
+    test(
+      'no identifier → nothing stored; the raw id is never stored',
+      () async {
+        await cache.write(userIdentifier: null, givenName: 'Олена');
+        expect(store.data, isEmpty);
+
+        await cache.write(userIdentifier: 'apple-user', givenName: 'Олена');
+        expect(store.data.values.single, isNot(contains('apple-user')));
+        expect(
+          store.data.values.single,
+          contains(sha256.convert(utf8.encode('apple-user')).toString()),
+        );
+      },
+    );
+
     test('a negative age (future timestamp) counts as expired', () async {
-      await cache.write(givenName: 'Олена', familyName: 'Коваль');
+      await cache.write(
+        userIdentifier: 'apple-user',
+        givenName: 'Олена',
+        familyName: 'Коваль',
+      );
       now = now.subtract(const Duration(hours: 1));
 
-      expect(await cache.read(), isNull);
+      expect(await cache.read(userIdentifier: 'apple-user'), isNull);
       expect(store.data, isEmpty);
     });
 
     test('write() keeps a name and a blank one never overwrites it', () async {
-      await cache.write(givenName: 'Олена', familyName: 'Коваль');
-      await cache.write();
+      await cache.write(
+        userIdentifier: 'apple-user',
+        givenName: 'Олена',
+        familyName: 'Коваль',
+      );
+      await cache.write(userIdentifier: 'apple-user');
 
-      expect(await cache.read(), (firstName: 'Олена', lastName: 'Коваль'));
+      expect(await cache.read(userIdentifier: 'apple-user'), (
+        firstName: 'Олена',
+        lastName: 'Коваль',
+      ));
       expect(
         store.data.containsKey(StorageKeys.socialPendingNameApple),
         isTrue,
@@ -257,10 +323,21 @@ void main() {
     });
 
     test('a blank name does not overwrite the cache', () async {
-      await cache.write(givenName: 'Олена', familyName: 'Коваль');
-      await cache.write(givenName: ' ', familyName: '');
+      await cache.write(
+        userIdentifier: 'apple-user',
+        givenName: 'Олена',
+        familyName: 'Коваль',
+      );
+      await cache.write(
+        userIdentifier: 'apple-user',
+        givenName: ' ',
+        familyName: '',
+      );
 
-      expect(await cache.read(), (firstName: 'Олена', lastName: 'Коваль'));
+      expect(await cache.read(userIdentifier: 'apple-user'), (
+        firstName: 'Олена',
+        lastName: 'Коваль',
+      ));
     });
 
     test('the key is the locked one', () {
@@ -268,20 +345,24 @@ void main() {
     });
 
     test('expires after 24 h (injected clock) and is deleted', () async {
-      await cache.write(givenName: 'Олена', familyName: 'Коваль');
+      await cache.write(
+        userIdentifier: 'apple-user',
+        givenName: 'Олена',
+        familyName: 'Коваль',
+      );
 
       now = now.add(const Duration(hours: 23, minutes: 59));
-      expect(await cache.read(), isNotNull);
+      expect(await cache.read(userIdentifier: 'apple-user'), isNotNull);
 
       now = now.add(const Duration(minutes: 1));
-      expect(await cache.read(), isNull);
+      expect(await cache.read(userIdentifier: 'apple-user'), isNull);
       expect(store.data, isEmpty);
     });
 
     test('a failed cache write never throws', () async {
       store.writeError = StateError('keychain');
 
-      await cache.write(givenName: 'Олена');
+      await cache.write(userIdentifier: 'apple-user', givenName: 'Олена');
 
       expect(store.data, isEmpty);
     });
@@ -289,13 +370,13 @@ void main() {
     test(
       'Apple signOut is a no-op (D7); disconnect (deletion) clears it',
       () async {
-        await cache.write(givenName: 'Олена');
+        await cache.write(userIdentifier: 'apple-user', givenName: 'Олена');
 
         await service.signOut();
-        expect(await cache.read(), isNotNull);
+        expect(await cache.read(userIdentifier: 'apple-user'), isNotNull);
 
         await service.disconnect();
-        expect(await cache.read(), isNull);
+        expect(await cache.read(userIdentifier: 'apple-user'), isNull);
       },
     );
 
@@ -318,12 +399,16 @@ void main() {
       test(
         'SocialFlow.clear (success / logout) drops the cached name',
         () async {
-          await cache.write(givenName: 'Олена', familyName: 'Коваль');
+          await cache.write(
+            userIdentifier: 'apple-user',
+            givenName: 'Олена',
+            familyName: 'Коваль',
+          );
 
           container.read(socialFlowProvider.notifier).clear();
           await Future<void>.delayed(Duration.zero);
 
-          expect(await cache.read(), isNull);
+          expect(await cache.read(userIdentifier: 'apple-user'), isNull);
         },
       );
 
@@ -336,6 +421,7 @@ void main() {
           final FakeSocialSignInService apple = FakeSocialSignInService()
             ..fallback = const SocialCredential(
               provider: SocialProvider.apple,
+              userIdentifier: 'apple-user',
               token: 'tok',
               rawNonce: 'raw',
               givenName: 'Олена',
@@ -366,7 +452,10 @@ void main() {
               .read(socialFlowProvider.notifier)
               .exchange(provider: SocialProvider.apple);
 
-          expect(await cache.read(), (firstName: 'Олена', lastName: 'Коваль'));
+          expect(await cache.read(userIdentifier: 'apple-user'), (
+            firstName: 'Олена',
+            lastName: 'Коваль',
+          ));
         });
 
         test('a returning user (no sign-up ticket) writes nothing', () async {
@@ -386,20 +475,29 @@ void main() {
       });
 
       test('abandon keeps it (D3 lists no abandon)', () async {
-        await cache.write(givenName: 'Олена', familyName: 'Коваль');
+        await cache.write(
+          userIdentifier: 'apple-user',
+          givenName: 'Олена',
+          familyName: 'Коваль',
+        );
 
         await container.read(socialFlowProvider.notifier).abandon();
 
-        expect(await cache.read(), isNotNull);
+        expect(await cache.read(userIdentifier: 'apple-user'), isNotNull);
       });
 
       test('an Apple SIGNUP_REQUIRED with no ticket name is pre-filled from '
           'the cache; a ticket name wins', () async {
-        await cache.write(givenName: 'Олена', familyName: 'Коваль');
+        await cache.write(
+          userIdentifier: 'apple-user',
+          givenName: 'Олена',
+          familyName: 'Коваль',
+        );
         final FakeAuthRepository repo = FakeAuthRepository();
         final FakeSocialSignInService apple = FakeSocialSignInService()
           ..fallback = const SocialCredential(
             provider: SocialProvider.apple,
+            userIdentifier: 'apple-user',
             token: 'tok',
             rawNonce: 'raw',
           );

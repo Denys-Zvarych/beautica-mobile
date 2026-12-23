@@ -28,7 +28,7 @@
 //  POST /api/v1/auth/resend-verification — 200 no-op; records calls + email
 //  GET  /api/v1/users/me                 — returns user from current session
 //  GET  /api/v1/salons/mine              — Phase 21.1 My Salons Hub (SALON_OWNER landing)
-//  POST /api/v1/auth/logout              — no-op 200
+//  POST /api/v1/auth/logout              — 200; records body + Authorization
 //  POST /api/v1/auth/forgot-password     — Beautica OTP task Phase B, generic 200
 //  POST /api/v1/auth/verify-password-reset-otp — Beautica OTP task Phase B, returns {resetTicket}
 //  POST /api/v1/users/me/change-password/request-otp — Beautica OTP task Phase B, authenticated, no-op 200
@@ -590,6 +590,69 @@ final class FakeBackend {
                 statusCode: 401,
                 data: _phoneIdentityError((401, 'SOCIAL_TOKEN_INVALID')),
               ),
+            ),
+            true,
+          );
+        },
+      ),
+    );
+    // M688 — a refused link-login (status is request-time, as above). Inert
+    // unless [socialLinkLoginFailure] is set.
+    dio.interceptors.insert(
+      0,
+      InterceptorsWrapper(
+        onRequest: (RequestOptions options, RequestInterceptorHandler h) {
+          final (int, String)? failure = socialLinkLoginFailure;
+          if (failure == null ||
+              !options.path.endsWith('/auth/social/link-login')) {
+            return h.next(options);
+          }
+          socialLinkLoginCalls++;
+          lastSocialLinkLoginBody = _decodeBody(options.data);
+          h.reject(
+            DioException(
+              requestOptions: options,
+              type: DioExceptionType.badResponse,
+              response: Response<Map<String, dynamic>>(
+                requestOptions: options,
+                statusCode: failure.$1,
+                data: _phoneIdentityError(failure),
+              ),
+            ),
+            true,
+          );
+        },
+      ),
+    );
+    // M688 — a failing `/auth/social/google`. Inert unless
+    // [socialGoogleFailure] is set.
+    dio.interceptors.insert(
+      0,
+      InterceptorsWrapper(
+        onRequest: (RequestOptions options, RequestInterceptorHandler h) {
+          final ({int? status, String? code})? failure = socialGoogleFailure;
+          if (failure == null ||
+              !options.path.endsWith('/auth/social/google')) {
+            return h.next(options);
+          }
+          socialGoogleCalls++;
+          final int? status = failure.status;
+          final String? code = failure.code;
+          h.reject(
+            DioException(
+              requestOptions: options,
+              type: status == null
+                  ? DioExceptionType.connectionError
+                  : DioExceptionType.badResponse,
+              response: status == null
+                  ? null
+                  : Response<Map<String, dynamic>>(
+                      requestOptions: options,
+                      statusCode: status,
+                      data: code == null
+                          ? <String, dynamic>{'success': false}
+                          : _phoneIdentityError((status, code)),
+                    ),
             ),
             true,
           );
@@ -2273,6 +2336,9 @@ final class FakeBackend {
   /// (`identifier` + `password`).
   Map<String, dynamic>? lastLoginBody;
   int logoutCalls = 0; // POST /api/v1/auth/logout counter
+  /// M688 (D4) — what each logout call carried.
+  final List<({Map<String, dynamic> body, String? authorization})>
+  logoutRequests = <({Map<String, dynamic> body, String? authorization})>[];
 
   // ── Phase 676 — Google sign-in (`/auth/social/*`) ───────────────────────
   /// Outcomes the next `POST /auth/social/google` calls answer, consumed in
@@ -2292,6 +2358,10 @@ final class FakeBackend {
   Map<String, dynamic>? lastSocialRegisterBody;
   int socialLinkLoginCalls = 0;
   Map<String, dynamic>? lastSocialLinkLoginBody;
+
+  /// M688 — what `POST /auth/social/google` fails with: `status: null` =
+  /// no connection, `code: null` = a bare body (an inactive account's 401).
+  ({int? status, String? code})? socialGoogleFailure;
 
   /// `(status, data.code)` answered by `POST /auth/social/link-login`.
   (int, String)? socialLinkLoginFailure;
@@ -2516,6 +2586,10 @@ final class FakeBackend {
   /// `email`, `linkedAt`); link / unlink mutate it. Empty by default.
   final List<Map<String, dynamic>> linkedIdentities = <Map<String, dynamic>>[];
 
+  /// M688 — every unlink answers 409 `LAST_SIGN_IN_METHOD` and the account
+  /// loses its password (what `/users/me` reports next).
+  bool unlinkAnswersLastMethod = false;
+
   /// The masked address a freshly linked Google identity shows.
   static const String kLinkedGoogleMaskedEmail = 'o***@gmail.com';
 
@@ -2571,6 +2645,15 @@ final class FakeBackend {
           );
           final Map<String, dynamic> body = _decodeBody(options.data);
           final bool hasPassword = meHasPassword != false;
+          // M688 — the stale-list race: another device removed the password.
+          if (unlink != null && unlinkAnswersLastMethod) {
+            meHasPassword = false;
+            return reject(409, <String, dynamic>{
+              'success': false,
+              'message': 'FAKE-409',
+              'data': <String, dynamic>{'code': 'LAST_SIGN_IN_METHOD'},
+            });
+          }
           if (hasPassword
               ? body['currentPassword'] != kCurrentPassword
               : body['reauthToken'] == null) {
@@ -10159,25 +10242,26 @@ final class FakeBackend {
     // POST /api/v1/auth/social/link-login
     _adapter.onRoute(
       '/api/v1/auth/social/link-login',
-      (server) =>
-          server.replyCallback(socialLinkLoginFailure?.$1 ?? 200, (req) {
-            socialLinkLoginCalls++;
-            lastSocialLinkLoginBody = _decodeBody(req.data);
-            final (int, String)? failure = socialLinkLoginFailure;
-            if (failure != null) return _phoneIdentityError(failure);
-            return _authResponse(userJsonForRole(currentRole));
-          }),
+      (server) => server.replyCallback(200, (req) {
+        socialLinkLoginCalls++;
+        lastSocialLinkLoginBody = _decodeBody(req.data);
+        return _authResponse(userJsonForRole(currentRole));
+      }),
       request: const Request(method: RequestMethods.post, data: Matchers.any),
     );
 
     // POST /api/v1/auth/logout
     _adapter.onRoute(
       '/api/v1/auth/logout',
-      (server) => server.replyCallback(200, (_) {
+      (server) => server.replyCallback(200, (req) {
         logoutCalls++;
+        logoutRequests.add((
+          body: _decodeBody(req.data),
+          authorization: req.headers['Authorization'] as String?,
+        ));
         return _okVoid;
       }),
-      request: const Request(method: RequestMethods.post),
+      request: const Request(method: RequestMethods.post, data: Matchers.any),
     );
 
     // ── Beautica OTP task (Phase B) — password-reset OTP flow ────────────────
@@ -15212,6 +15296,7 @@ final class FakeBackend {
         'https://play.google.com/store/apps/details?id=com.beautica.app',
     int? iosMinBuildNumber,
     String iosStoreUrl = 'https://apps.apple.com/ua/app/beautica/id123',
+    List<String>? Function()? socialProviders,
   }) {
     _adapter.onGet(
       '/api/v1/app/config',
@@ -15220,6 +15305,8 @@ final class FakeBackend {
         return <String, dynamic>{
           'success': true,
           'data': <String, dynamic>{
+            // M688 — read at request time, so a test can flip the kill switch.
+            if (socialProviders != null) 'socialProviders': socialProviders(),
             'android': <String, dynamic>{
               'minVersionCode': minVersionCode,
               'latestVersionCode': minVersionCode,
