@@ -182,7 +182,9 @@ void main() {
     // profile (`auth_notifier.dart:522`), so one mutable stub covers both.
     var meUser = _ownerA;
     when(() => authRepo.me()).thenAnswer((_) async => meUser);
-    when(() => authRepo.logout()).thenAnswer((_) async {});
+    when(
+      () => authRepo.logout(refreshToken: any(named: 'refreshToken')),
+    ).thenAnswer((_) async {});
     when(
       () => authRepo.login(identifier: _ownerB.email!, password: 'pw-b'),
     ).thenAnswer((_) async => (_ownerB, _tokensB));
@@ -301,7 +303,9 @@ void main() {
     ).thenAnswer((_) async => _tokensA);
     var meUser = _ownerA;
     when(() => authRepo.me()).thenAnswer((_) async => meUser);
-    when(() => authRepo.logout()).thenAnswer((_) async {});
+    when(
+      () => authRepo.logout(refreshToken: any(named: 'refreshToken')),
+    ).thenAnswer((_) async {});
     when(
       () => authRepo.login(identifier: _ownerB.email!, password: 'pw-b'),
     ).thenAnswer((_) async => (_ownerB, _tokensB));
@@ -423,7 +427,9 @@ void main() {
         () => authRepo.refresh(_tokensA.refreshToken),
       ).thenAnswer((_) async => _tokensA);
       when(() => authRepo.me()).thenAnswer((_) async => _ownerA);
-      when(() => authRepo.logout()).thenAnswer((_) async {});
+      when(
+        () => authRepo.logout(refreshToken: any(named: 'refreshToken')),
+      ).thenAnswer((_) async {});
 
       final container = ProviderContainer(
         retry: beauticaProviderRetry,
@@ -541,7 +547,9 @@ void main() {
     ).thenAnswer((_) async => _tokensA);
     var meUser = _ownerA;
     when(() => authRepo.me()).thenAnswer((_) async => meUser);
-    when(() => authRepo.logout()).thenAnswer((_) async {});
+    when(
+      () => authRepo.logout(refreshToken: any(named: 'refreshToken')),
+    ).thenAnswer((_) async {});
     when(
       () => authRepo.login(identifier: _ownerB.email!, password: 'pw-b'),
     ).thenAnswer((_) async => (_ownerB, _tokensB));

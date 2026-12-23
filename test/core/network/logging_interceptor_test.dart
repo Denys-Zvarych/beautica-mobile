@@ -573,6 +573,30 @@ void main() {
       expect(isPiiPath(opts.path), isTrue);
     });
   });
+  // M688 (D4) — logout now carries BOTH credentials: the refresh token in the
+  // body and the access token as Bearer.
+  group('LoggingInterceptor redaction for POST /api/v1/auth/logout (M688)', () {
+    test('neither the refresh token nor the Bearer reaches the log', () {
+      final sink = _CapturingSink();
+      final interceptor = LoggingInterceptor(sink: sink.call);
+      final handler = MockRequestHandler();
+      final opts = buildOpts(
+        '/api/v1/auth/logout',
+        headers: {'Authorization': 'Bearer logout-access-secret'},
+        data: {'refreshToken': 'logout-refresh-secret'},
+      )..method = 'POST';
+
+      interceptor.onRequest(opts, handler);
+
+      final String logged = sink.only;
+      expect(logged, contains('body: [REDACTED]'));
+      expect(logged, contains('***REDACTED***'));
+      expect(logged, isNot(contains('logout-refresh-secret')));
+      expect(logged, isNot(contains('logout-access-secret')));
+      expect(isPiiPath(opts.path), isTrue);
+    });
+  });
+
   group('LoggingInterceptor.onError — cancellations (security L1)', () {
     test('a cancelled request logs NOTHING and is still passed on', () {
       final sink = _CapturingSink();

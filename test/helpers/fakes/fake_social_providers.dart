@@ -11,6 +11,7 @@
 
 import 'package:beautica_mobile/features/auth/domain/social_provider.dart';
 import 'package:beautica_mobile/features/auth/presentation/social_providers_provider.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart' show AsyncData;
 
 /// Resolves to a fixed set synchronously; [refresh] is a no-op.
 class FakeSocialProviders extends SocialProviders {
@@ -27,4 +28,22 @@ class FakeSocialProviders extends SocialProviders {
 
   @override
   Future<void> refresh() async {}
+}
+
+/// M688 (D5) — [refresh] counts and switches [providers] off, like a kill
+/// switch read back from `/app/config`.
+class FlippingSocialProviders extends SocialProviders {
+  FlippingSocialProviders(this.providers);
+
+  final Set<SocialProvider> providers;
+  int refreshCalls = 0;
+
+  @override
+  Future<Set<SocialProvider>> build() async => providers;
+
+  @override
+  Future<void> refresh() async {
+    refreshCalls++;
+    state = const AsyncData<Set<SocialProvider>>(<SocialProvider>{});
+  }
 }

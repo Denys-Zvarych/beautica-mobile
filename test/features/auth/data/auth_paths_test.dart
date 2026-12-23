@@ -24,7 +24,7 @@
 //
 // Covered scenarios:
 //   1.  kAuthPaths contains /api/v1/auth/login.
-//   2.  kAuthPaths contains /api/v1/auth/logout.
+//   2.  /api/v1/auth/logout is in kOptionalAuthPaths + kPiiPaths, not kAuthPaths.
 //   3.  kAuthPaths contains /api/v1/auth/refresh.
 //   4.  kAuthPaths contains /api/v1/auth/register.
 //   5.  kAuthPaths contains /api/v1/auth/register/independent-master.
@@ -90,9 +90,14 @@ void main() {
       expect(kAuthPaths, contains('/api/v1/auth/login'));
     });
 
-    test('2. contains /api/v1/auth/logout', () {
-      expect(kAuthPaths, contains('/api/v1/auth/logout'));
-    });
+    test(
+      '2. /api/v1/auth/logout is optional-auth, not skip-auth (M688 D4)',
+      () {
+        expect(kAuthPaths, isNot(contains('/api/v1/auth/logout')));
+        expect(kOptionalAuthPaths, contains('/api/v1/auth/logout'));
+        expect(kPiiPaths, contains('/api/v1/auth/logout'));
+      },
+    );
 
     test('3. contains /api/v1/auth/refresh', () {
       expect(kAuthPaths, contains('/api/v1/auth/refresh'));
@@ -469,11 +474,11 @@ void main() {
     });
 
     test(
-      '14. kAuthPaths has exactly 19 entries (unauthenticated endpoints only)',
+      '14. kAuthPaths has exactly 18 entries (unauthenticated endpoints only)',
       () {
         expect(
           kAuthPaths.length,
-          equals(19),
+          equals(18),
           reason:
               'A path was added to or removed from kAuthPaths without a '
               'corresponding test update. kAuthPaths must only contain unauthenticated '

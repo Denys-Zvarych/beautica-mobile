@@ -13,10 +13,11 @@
 //   success (signed in / registered / linked)       → [clear]
 //   logout (any path)                               → [clear] (+ AuthNotifier's signOut)
 //   SOCIAL_TICKET_INVALID                           → [dropTicket] / [abandon]
-// and — ticket only — when the app goes to the background
-// (`AppLifecycleState.paused`, AUTH-123): the sign-up DRAFT survives (the user
-// is mid-wizard); the final submit re-runs the provider's sheet in place
-// (AuthNotifier.socialRegister).
+// and — ticket only — once it is 15 min old (M688 D1, AUTH-123): checked on
+// `resumed` and before every use ([SocialFlow.liveTicket]). Going to the
+// background KEEPS it (the SMS code, the password reset). The sign-up DRAFT
+// survives a dropped ticket; the final submit re-runs the provider's sheet in
+// place (AuthNotifier.socialRegister).
 //
 // Single flight (D14): [exchange] refuses a second call while one is running.
 // A used ID token or ticket is never resent: every re-tap re-runs
@@ -29,6 +30,7 @@ import 'package:flutter/widgets.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../../../core/errors/failures.dart';
+import '../../../core/time/social_ticket_clock.dart';
 import '../data/apple_name_cache.dart';
 import '../data/auth_repository_provider.dart';
 import '../data/social_sign_in_service.dart';
@@ -66,8 +68,8 @@ final class SocialFlowState {
   final SocialFlowPhase phase;
   final SocialProvider provider;
 
-  /// The social ticket — `null` when idle, or after the app was backgrounded
-  /// mid sign-up (the draft stays; the final submit re-runs the sheet).
+  /// The social ticket — `null` when idle, or once it was dropped (refused /
+  /// 15 min old; the draft stays). Read it through [SocialFlow.liveTicket].
   final String? ticket;
 
   /// The provider's suggested name (pre-fills the name step).
@@ -147,6 +149,9 @@ class SocialFlow extends _$SocialFlow with WidgetsBindingObserver {
   /// ([beginSignup] / [beginLink]) is that provider's.
   SocialProvider _lastProvider = SocialProvider.google;
 
+  /// The age of the ticket in [state] (M688 D1); `null` without one.
+  SocialTicketAge? _ticketAge;
+
   @override
   SocialFlowState build() {
     ref.onDispose(_stopObserving);
@@ -183,13 +188,20 @@ class SocialFlow extends _$SocialFlow with WidgetsBindingObserver {
         case SocialSignInCancelled():
           return const SocialAttemptCancelled();
         case SocialSignInUnavailable():
-          return const SocialAttemptError(
-            SocialAuthFailure(code: SocialAuthErrorCode.deviceUnavailable),
+          return SocialAttemptError(
+            SocialAuthFailure(
+              code: SocialAuthErrorCode.deviceUnavailable,
+              provider: provider,
+            ),
           );
-        case SocialSignInFailed(:final String code):
+        case SocialSignInFailed(:final String code, :final Failure? failure):
           log('social sheet failed: $code', name: 'auth.social', level: 900);
-          return const SocialAttemptError(
-            SocialAuthFailure(code: SocialAuthErrorCode.failed),
+          return SocialAttemptError(
+            _named(
+              failure ??
+                  const SocialAuthFailure(code: SocialAuthErrorCode.failed),
+              provider,
+            ),
           );
         case SocialCredential() when attempt.provider == provider:
           final SocialSignInResult result = await ref
@@ -209,34 +221,44 @@ class SocialFlow extends _$SocialFlow with WidgetsBindingObserver {
             await ref
                 .read(appleNameCacheProvider)
                 .write(
+                  userIdentifier: attempt.userIdentifier,
                   givenName: attempt.givenName,
                   familyName: attempt.familyName,
                 );
           }
-          return SocialAttemptResult(await _withCachedName(provider, result));
+          return SocialAttemptResult(
+            await _withCachedName(provider, attempt.userIdentifier, result),
+          );
         case SocialCredential():
           // A service answering for another provider than asked: never send it.
-          return const SocialAttemptError(
-            SocialAuthFailure(code: SocialAuthErrorCode.failed),
+          return SocialAttemptError(
+            SocialAuthFailure(
+              code: SocialAuthErrorCode.failed,
+              provider: provider,
+            ),
           );
       }
     } on Failure catch (f) {
-      return SocialAttemptError(f);
+      return SocialAttemptError(_named(f, provider));
     } on Object catch (e) {
       log('social exchange failed: ${e.runtimeType}', name: 'auth.social');
-      return const SocialAttemptError(
-        SocialAuthFailure(code: SocialAuthErrorCode.failed),
+      return SocialAttemptError(
+        SocialAuthFailure(code: SocialAuthErrorCode.failed, provider: provider),
       );
     } finally {
       _inFlight = false;
     }
   }
 
+  static Failure _named(Failure f, SocialProvider p) =>
+      f is SocialAuthFailure ? f.withProvider(p) : f;
+
   /// AUTH-E10 (D3): an Apple `SIGNUP_REQUIRED` whose ticket carries no name
   /// (a later authorization — Apple sends the name once) pre-fills the name step
   /// from the 24 h device cache; the ticket's own suggested name wins.
   Future<SocialSignInResult> _withCachedName(
     SocialProvider provider,
+    String? userIdentifier,
     SocialSignInResult result,
   ) async {
     if (provider != SocialProvider.apple) return result;
@@ -245,7 +267,9 @@ class SocialFlow extends _$SocialFlow with WidgetsBindingObserver {
       return result;
     }
     try {
-      final AppleName? cached = await ref.read(appleNameCacheProvider).read();
+      final AppleName? cached = await ref
+          .read(appleNameCacheProvider)
+          .read(userIdentifier: userIdentifier);
       if (cached == null) return result;
       return SocialSignInResult.signupRequired(
         ticket: result.ticket,
@@ -260,13 +284,25 @@ class SocialFlow extends _$SocialFlow with WidgetsBindingObserver {
 
   // ── Flow state ─────────────────────────────────────────────────────────────
 
+  /// The ticket, or `null` when there is none or it is 15 min old (then it is
+  /// dropped, M688 D1). The ONLY way to use it.
+  String? liveTicket() {
+    final SocialTicketAge? age = _ticketAge;
+    if (age != null && age.isExpired) dropTicket();
+    return state.ticket;
+  }
+
+  SocialTicketAge _startAge() =>
+      SocialTicketAge.start(ref.read(socialTicketClockProvider));
+
   /// A `SIGNUP_REQUIRED` outcome: the register wizard runs in social mode.
   void beginSignup(SocialSignupRequired r) {
     _startObserving();
+    _ticketAge = _startAge();
     state = SocialFlowState(
       phase: SocialFlowPhase.signup,
       provider: _lastProvider,
-      ticket: _liveTicket(r.ticket),
+      ticket: r.ticket,
       firstName: r.firstName,
       lastName: r.lastName,
       maskedEmail: r.maskedEmail,
@@ -277,10 +313,11 @@ class SocialFlow extends _$SocialFlow with WidgetsBindingObserver {
   /// mode. The identifier is NOT locked — only the masked address is known.
   void beginLink(SocialAccountExists r) {
     _startObserving();
+    _ticketAge = _startAge();
     state = SocialFlowState(
       phase: SocialFlowPhase.link,
       provider: _lastProvider,
-      ticket: _liveTicket(r.ticket),
+      ticket: r.ticket,
       maskedEmail: r.maskedEmail,
     );
   }
@@ -289,10 +326,10 @@ class SocialFlow extends _$SocialFlow with WidgetsBindingObserver {
   /// server promoted the sign-up ticket to an `ACCOUNT_EXISTS` one bound to
   /// that account. Link mode with [phone] as the locked identifier.
   ///
-  /// Returns `false` (a no-op) when there is no ticket — `paused` dropped it
-  /// while the verify ran: the caller must then [abandon] before routing.
+  /// Returns `false` (a no-op) when there is no live ticket: the caller must
+  /// then [abandon] before routing.
   bool promoteToLink({required String phone}) {
-    final String? ticket = state.ticket;
+    final String? ticket = liveTicket();
     if (ticket == null) return false;
     state = SocialFlowState(
       phase: SocialFlowPhase.link,
@@ -305,38 +342,24 @@ class SocialFlow extends _$SocialFlow with WidgetsBindingObserver {
   }
 
   /// Stores the fresh sign-up outcome [r] (the in-place re-run) keeping the
-  /// phase and the draft: its ticket (not kept while backgrounded), its masked
-  /// email, and its suggested names only where the draft's are still empty.
+  /// phase and the draft: its ticket, its masked email, and its suggested names
+  /// only where the draft's are still empty.
   void replaceTicket(SocialSignupRequired r) {
     if (state.isIdle) return;
     _startObserving();
-    final SocialFlowState next = state.copyWith(
-      ticket: _liveTicket(r.ticket),
-      clearTicket: _isBackgrounded,
+    _ticketAge = _startAge();
+    state = state.copyWith(
+      ticket: r.ticket,
       firstName: state.firstName.isEmpty ? r.firstName : null,
       lastName: state.lastName.isEmpty ? r.lastName : null,
       maskedEmail: r.maskedEmail,
     );
-    state = next;
   }
 
-  /// `true` while the app is `paused` / `hidden` (AUTH-123): a ticket that
-  /// arrives now must not be kept in memory.
-  bool get _isBackgrounded => isBackgroundedNow;
-
-  /// `true` while the app is `paused` / `hidden` (AUTH-123). Shared with the
-  /// invite screen's own Google path so both use one background check.
-  static bool get isBackgroundedNow {
-    final AppLifecycleState? lifecycle = WidgetsBinding.instance.lifecycleState;
-    return lifecycle == AppLifecycleState.paused ||
-        lifecycle == AppLifecycleState.hidden;
-  }
-
-  String? _liveTicket(String ticket) => _isBackgrounded ? null : ticket;
-
-  /// Drops the ticket only — `SOCIAL_TICKET_INVALID`, or the app was
-  /// backgrounded. The sign-up draft stays.
+  /// Drops the ticket only — `SOCIAL_TICKET_INVALID` or the client TTL. The
+  /// sign-up draft stays.
   void dropTicket() {
+    _ticketAge = null;
     if (state.ticket == null) return;
     state = state.copyWith(clearTicket: true);
   }
@@ -351,6 +374,7 @@ class SocialFlow extends _$SocialFlow with WidgetsBindingObserver {
   }
 
   void _reset() {
+    _ticketAge = null;
     _stopObserving();
     if (state.isIdle && state.ticket == null) return;
     state = const SocialFlowState();
@@ -386,14 +410,11 @@ class SocialFlow extends _$SocialFlow with WidgetsBindingObserver {
     }
   }
 
-  // ── Background → drop the ticket (AUTH-123) ────────────────────────────────
+  // ── Resume → enforce the ticket TTL (M688 D1) ───────────────────────────
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused ||
-        state == AppLifecycleState.hidden) {
-      dropTicket();
-    }
+    if (state == AppLifecycleState.resumed) liveTicket();
   }
 
   void _startObserving() {

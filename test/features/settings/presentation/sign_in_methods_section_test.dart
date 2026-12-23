@@ -71,6 +71,26 @@ const LinkedIdentity _google = LinkedIdentity(
   maskedEmail: 'o***@gmail.com',
 );
 
+/// Records the call, then never completes.
+final class _HangingDisconnect implements SocialSignInService {
+  final List<String> events = <String>[];
+
+  @override
+  Future<SocialAuthAttempt> authenticate() async => googleCredential();
+
+  @override
+  Future<SocialAuthAttempt> authenticateForReauth() async => googleCredential();
+
+  @override
+  Future<void> signOut() async {}
+
+  @override
+  Future<void> disconnect() {
+    events.add('disconnect');
+    return Completer<void>().future;
+  }
+}
+
 class _Harness {
   _Harness({
     this.hasPassword = true,
@@ -88,10 +108,15 @@ class _Harness {
   final FakeSecureStorage storage;
   late final _Auth auth = _Auth(hasPassword: hasPassword);
 
+  /// Flip to `false` to dispose the section while a sheet stays open.
+  final ValueNotifier<bool> shown = ValueNotifier<bool>(true);
+
   Future<void> pump(
     WidgetTester tester, {
     SocialProvider? unlinkProvider,
     List<Object> extra = const <Object>[],
+    SocialSignInService? service,
+    SocialProviders Function()? providers,
   }) async {
     tester.view.physicalSize = const Size(800, 2400);
     tester.view.devicePixelRatio = 1.0;
@@ -103,7 +128,12 @@ class _Harness {
           path: '/',
           builder: (_, _) => Scaffold(
             body: SingleChildScrollView(
-              child: SignInMethodsSection(unlinkProvider: unlinkProvider),
+              child: ValueListenableBuilder<bool>(
+                valueListenable: shown,
+                builder: (_, bool show, _) => show
+                    ? SignInMethodsSection(unlinkProvider: unlinkProvider)
+                    : const SizedBox.shrink(),
+              ),
             ),
           ),
         ),
@@ -124,9 +154,9 @@ class _Harness {
         authProvider.overrideWith(() => auth),
         authRepositoryProvider.overrideWith((_) => repo),
         secureStorageProvider.overrideWith((_) => storage),
-        socialSignInServiceProvider.overrideWithValue(social),
+        socialSignInServiceProvider.overrideWithValue(service ?? social),
         socialProvidersProvider.overrideWith(
-          FakeSocialProviders.with_(enabled),
+          providers ?? FakeSocialProviders.with_(enabled),
         ),
         ...extra,
       ],
@@ -168,7 +198,7 @@ void main() {
       // Apple is off: shown, disabled, «Незабаром».
       final SettingsRow apple = tester.widget(_k('signin-methods-apple'));
       expect(apple.enabled, isFalse);
-      expect(find.text(l10n.roleComingSoon), findsOneWidget);
+      expect(find.text(l10n.socialComingSoon), findsOneWidget);
     });
 
     testWidgets('password account + Google: unlink row, enabled, no note', (
@@ -330,6 +360,26 @@ void main() {
   });
 
   group('unlink', () {
+    testWidgets('M-P4: a disconnect that never completes does not hold the '
+        'row busy', (tester) async {
+      final _Harness h = _Harness(identities: const <LinkedIdentity>[_google]);
+      final _HangingDisconnect service = _HangingDisconnect();
+      await h.pump(tester, service: service);
+      await tester.tap(_k('signin-methods-google-unlink'));
+      await tester.pumpAndSettle();
+      await tester.tap(_k('unlink-confirm'));
+      await tester.pumpAndSettle();
+
+      await _typePasswordAndSubmit(tester, 'Beautica1');
+
+      expect(service.events, contains('disconnect'));
+      expectVelvetSnack('Google відключено');
+      expect(_k('signin-methods-google-link'), findsOneWidget);
+      await pumpPastVelvetSnack(tester);
+      // fixed-wait-ok: crosses the 5 s disconnect timeout on the fake clock.
+      await tester.pump(const Duration(seconds: 6));
+    });
+
     testWidgets('confirmation -> step-up -> tokens stored BEFORE the lists '
         'refresh -> disconnect -> snack', (tester) async {
       final _Harness h = _Harness(identities: const <LinkedIdentity>[_google]);
@@ -505,6 +555,154 @@ void main() {
         find.textContaining('Оберіть Google-акаунт o***@gmail.com'),
         findsOneWidget,
       );
+    });
+  });
+
+  group('M688 failures (M-Q3 / M-E11)', () {
+    final List<(String, Failure, String Function(BuildContext))> failures =
+        <(String, Failure, String Function(BuildContext))>[
+          (
+            'a network error',
+            const NetworkFailure(),
+            (BuildContext c) => const NetworkFailure().userMessage(c),
+          ),
+          (
+            '429',
+            const SocialAuthFailure(code: SocialAuthErrorCode.rateLimited),
+            (BuildContext c) => const SocialAuthFailure(
+              code: SocialAuthErrorCode.rateLimited,
+            ).userMessage(c),
+          ),
+          (
+            'SOCIAL_TOKEN_INVALID',
+            const SocialAuthFailure(code: SocialAuthErrorCode.tokenInvalid),
+            (BuildContext c) => l10n.socialErrFailed(l10n.socialProviderGoogle),
+          ),
+        ];
+    for (final (
+          String name,
+          Failure failure,
+          String Function(BuildContext) copy,
+        )
+        in failures) {
+      for (final bool unlink in <bool>[false, true]) {
+        testWidgets('${unlink ? 'unlink' : 'link'} $name → an error snack, the '
+            'row is unchanged and tappable again', (tester) async {
+          final _Harness h = _Harness(
+            identities: unlink
+                ? const <LinkedIdentity>[_google]
+                : const <LinkedIdentity>[],
+          );
+          if (unlink) {
+            h.repo.unlinkFailure = failure;
+          } else {
+            h.repo.linkGoogleFailure = failure;
+          }
+          await h.pump(tester);
+          final Finder row = _k(
+            unlink
+                ? 'signin-methods-google-unlink'
+                : 'signin-methods-google-link',
+          );
+          await tester.tap(row);
+          await tester.pumpAndSettle();
+          if (unlink) {
+            await tester.tap(_k('unlink-confirm'));
+            await tester.pumpAndSettle();
+          }
+          final BuildContext context = tester.element(
+            find.byType(SignInMethodsSection),
+          );
+
+          await _typePasswordAndSubmit(tester, 'Beautica1');
+
+          expectVelvetSnack(copy(context), variant: VelvetSnackVariant.error);
+          expect(row, findsOneWidget);
+          expect(h.social.events, isNot(contains('disconnect')));
+          await pumpPastVelvetSnack(tester);
+          await tester.tap(row);
+          await tester.pumpAndSettle();
+          expect(
+            find.byKey(
+              ValueKey<String>(
+                unlink ? 'unlink_confirm_sheet' : 'step_up_sheet',
+              ),
+            ),
+            findsOneWidget,
+            reason: 'the busy flag was released',
+          );
+        });
+      }
+    }
+
+    for (final (String name, SocialAuthAttempt attempt, bool unavailable)
+        in <(String, SocialAuthAttempt, bool)>[
+          ('unavailable', const SocialSignInUnavailable(), true),
+          ('failed', const SocialSignInFailed('x'), false),
+        ]) {
+      testWidgets('picker $name on link → its copy, nothing linked', (
+        tester,
+      ) async {
+        final _Harness h = _Harness(script: <SocialAuthAttempt>[attempt]);
+        await h.pump(tester);
+        await tester.tap(_k('signin-methods-google-link'));
+        await tester.pumpAndSettle();
+
+        await _typePasswordAndSubmit(tester, 'Beautica1');
+
+        expectVelvetSnack(
+          unavailable
+              ? l10n.socialErrUnavailableDevice(l10n.socialProviderGoogle)
+              : l10n.socialErrFailed(l10n.socialProviderGoogle),
+          variant: VelvetSnackVariant.error,
+        );
+        expect(h.repo.linkGoogleCalls, isEmpty);
+        await pumpPastVelvetSnack(tester);
+      });
+    }
+
+    testWidgets('M-E11: 403 SOCIAL_PROVIDER_DISABLED on link → flags re-read '
+        'once, the short copy, the link row gone', (tester) async {
+      late FlippingSocialProviders flags;
+      final _Harness h = _Harness();
+      h.repo.linkGoogleFailure = const SocialAuthFailure(
+        code: SocialAuthErrorCode.providerDisabled,
+      );
+      await h.pump(
+        tester,
+        providers: () => flags = FlippingSocialProviders(const <SocialProvider>{
+          SocialProvider.google,
+        }),
+      );
+      await tester.tap(_k('signin-methods-google-link'));
+      await tester.pumpAndSettle();
+
+      await _typePasswordAndSubmit(tester, 'Beautica1');
+
+      expect(flags.refreshCalls, 1);
+      expectVelvetSnack(
+        l10n.socialProviderUnavailableShort(l10n.socialProviderGoogle),
+        variant: VelvetSnackVariant.error,
+      );
+      expect(_k('signin-methods-google-link'), findsNothing);
+      await pumpPastVelvetSnack(tester);
+    });
+
+    testWidgets('M-E9: the section disposed while the unlink confirmation is '
+        'open → no throw, no unlink', (tester) async {
+      final _Harness h = _Harness(identities: const <LinkedIdentity>[_google]);
+      await h.pump(tester);
+      await tester.tap(_k('signin-methods-google-unlink'));
+      await tester.pumpAndSettle();
+
+      h.shown.value = false;
+      await tester.pumpAndSettle();
+      await tester.tap(_k('unlink-confirm'));
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(h.repo.unlinkCalls, isEmpty);
+      expect(find.byKey(const ValueKey<String>('step_up_sheet')), findsNothing);
     });
   });
 

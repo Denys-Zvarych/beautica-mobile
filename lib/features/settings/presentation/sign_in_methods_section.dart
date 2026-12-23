@@ -24,6 +24,7 @@
 // as the identities load; nothing is unlinked without confirmation + step-up.
 
 import 'dart:async';
+import 'dart:developer';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -165,8 +166,9 @@ class _SignInMethodsSectionState extends ConsumerState<SignInMethodsSection> {
               throw const SocialAuthFailure(
                 code: SocialAuthErrorCode.deviceUnavailable,
               );
-            case SocialSignInFailed():
-              throw const SocialAuthFailure(code: SocialAuthErrorCode.failed);
+            case SocialSignInFailed(:final Failure? failure):
+              throw failure ??
+                  const SocialAuthFailure(code: SocialAuthErrorCode.failed);
           }
         },
       );
@@ -174,7 +176,7 @@ class _SignInMethodsSectionState extends ConsumerState<SignInMethodsSection> {
       _refresh();
       showSuccessSnack(context, l10n.signInLinkedSnack(name));
     } on Failure catch (f) {
-      if (mounted) _showFailure(f);
+      if (mounted) _showFailure(f, provider);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -203,30 +205,41 @@ class _SignInMethodsSectionState extends ConsumerState<SignInMethodsSection> {
         purpose: l10n.reauthPurposeUnlink(name),
         provider: hasPassword ? null : _stepUpProvider(),
         linkedMaskedEmail: identity.maskedEmail,
-        onSubmit: (StepUp stepUp) async {
-          final tokens = await ref
-              .read(authRepositoryProvider)
-              .unlinkIdentity(provider: identity.provider, stepUp: stepUp);
-          // D7: the new pair is stored BEFORE anything else (the old refresh
-          // token died with every other session).
-          await auth.adoptRotatedTokens(tokens);
-        },
+        // M688 (D9): the whole unlink (and storing the new pair) runs in the
+        // notifier, under the token lock.
+        onSubmit: (StepUp stepUp) =>
+            auth.unlinkIdentity(provider: identity.provider, stepUp: stepUp),
       );
-      if (!done) return;
+      if (!mounted || !done) return;
       _refresh();
-      // AUTH-112: clear the device's provider sign-in state (best effort) — the
-      // UNLINKED provider's, never Google's for an Apple unlink.
-      await ref.read(socialServiceForProvider(identity.provider)).disconnect();
-      if (!mounted) return;
       showSuccessSnack(context, l10n.signInUnlinkedSnack(name));
+      // AUTH-112: clear the device's provider sign-in state (best effort) — the
+      // UNLINKED provider's, never Google's for an Apple unlink. M688 (M-P4):
+      // never awaited, so a hung plugin cannot hold the row busy.
+      unawaited(_disconnect(identity.provider));
     } on Failure catch (f) {
-      if (mounted) _showFailure(f);
+      if (mounted) _showFailure(f, identity.provider);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
-  void _showFailure(Failure f) {
+  Future<void> _disconnect(SocialProvider provider) async {
+    try {
+      await ref
+          .read(socialServiceForProvider(provider))
+          .disconnect()
+          .timeout(const Duration(seconds: 5));
+    } on Object catch (e) {
+      log(
+        'disconnect failed: ${e.runtimeType}',
+        name: 'auth.social',
+        level: 800,
+      );
+    }
+  }
+
+  void _showFailure(Failure f, SocialProvider provider) {
     final AppLocalizations l10n = AppLocalizations.of(context);
     if (f is SocialAuthFailure) {
       switch (f.code) {
@@ -243,16 +256,37 @@ class _SignInMethodsSectionState extends ConsumerState<SignInMethodsSection> {
           unawaited(ref.read(authProvider.notifier).refreshUser());
           return;
         case SocialAuthErrorCode.identityInUse:
-          showErrorSnack(context, l10n.signInErrIdentityInUse);
+          showErrorSnack(
+            context,
+            l10n.signInErrIdentityInUse(socialProviderName(l10n, provider)),
+          );
           return;
         case SocialAuthErrorCode.tokenInvalid:
-          showErrorSnack(context, l10n.socialErrFailed);
+          showErrorSnack(
+            context,
+            l10n.socialErrFailed(socialProviderName(l10n, provider)),
+          );
+          return;
+        case SocialAuthErrorCode.providerDisabled:
+          // M688 (D5, M-E11): re-read the flags; the row follows.
+          unawaited(ref.read(socialProvidersProvider.notifier).refresh());
+          showErrorSnack(
+            context,
+            l10n.socialProviderUnavailableShort(
+              socialProviderName(l10n, provider),
+            ),
+          );
           return;
         default:
           break;
       }
     }
-    showErrorSnack(context, f.userMessage(context));
+    showErrorSnack(
+      context,
+      (f is SocialAuthFailure ? f.withProvider(provider) : f).userMessage(
+        context,
+      ),
+    );
   }
 
   // ── Password (D3) ─────────────────────────────────────────────────────────

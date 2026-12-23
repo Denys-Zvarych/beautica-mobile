@@ -12,7 +12,6 @@
 /// `/api/v1/...` path, every entry here must include the `/api/v1/` prefix.
 const Set<String> kAuthPaths = {
   '/api/v1/auth/login',
-  '/api/v1/auth/logout',
   '/api/v1/auth/register',
   '/api/v1/auth/register/independent-master',
   // M515 (B514, AUTH-41) — registration phone step: unauthenticated (no
@@ -48,6 +47,13 @@ const Set<String> kAuthPaths = {
   '/api/v1/auth/social/register',
   '/api/v1/auth/social/link-login',
 };
+
+/// M688 (D4) — paths that carry the stored Bearer when there is one
+/// ([AuthInterceptor] does not skip them) but whose 401 is never an
+/// expired-token signal: `RefreshInterceptor` neither refreshes nor forces a
+/// logout on it. `POST /auth/logout` is permit-all server-side; the refresh
+/// token in the body is the credential (B687 D11).
+const Set<String> kOptionalAuthPaths = {'/api/v1/auth/logout'};
 
 /// Path prefixes for public endpoints whose URLs contain dynamic segments (UUIDs,
 /// slugs) that prevent exact membership in [kAuthPaths].
@@ -94,6 +100,9 @@ const List<String> kPublicPathPrefixes = [
 const Set<String> kPiiPaths = {
   // All unauthenticated auth paths are also PII paths.
   ...kAuthPaths,
+  // M688 (D4) — the logout body carries the refresh token; listed explicitly
+  // because it is no longer in [kAuthPaths].
+  '/api/v1/auth/logout',
   // Phase 4.2 — master/provider profile endpoints carry precise work address
   // (street, buildingNo, locationNote). Bodies must be redacted in logs even
   // though these endpoints require authentication.

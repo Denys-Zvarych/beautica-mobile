@@ -32,7 +32,6 @@ import 'dart:async';
 
 import 'package:beautica_api/beautica_api.dart';
 import 'package:beautica_mobile/core/errors/failures.dart';
-import 'package:beautica_mobile/core/network/token_refresh_lock.dart';
 import 'package:beautica_mobile/features/auth/data/http_auth_repository.dart';
 import 'package:beautica_mobile/features/auth/domain/auth_tokens.dart';
 import 'package:beautica_mobile/features/auth/domain/register_result.dart';
@@ -183,6 +182,8 @@ Response<ApiResponseRegistrationResponse> _verificationRequiredResponse({
 // Tests
 // ---------------------------------------------------------------------------
 
+class _MockDio extends Mock implements Dio {}
+
 void main() {
   late MockAuthApi mockAuthApi;
   late MockUserApi mockUserApi;
@@ -263,11 +264,7 @@ void main() {
     mockAuthApi = MockAuthApi();
     mockUserApi = MockUserApi();
     // Fresh lock per test so state from one test cannot leak into the next.
-    repository = HttpAuthRepository(
-      mockAuthApi,
-      mockUserApi,
-      TokenRefreshLock(),
-    );
+    repository = HttpAuthRepository(mockAuthApi, mockUserApi);
   });
 
   // -------------------------------------------------------------------------
@@ -1511,60 +1508,113 @@ void main() {
   // (b) the server call IS still attempted exactly once.
   // -------------------------------------------------------------------------
 
-  group('logout', () {
-    test(
-      'network failure on POST /auth/logout → does NOT propagate (swallowed)',
-      () async {
-        when(() => mockAuthApi.logout()).thenThrow(
-          DioException(
-            requestOptions: _fakeOptions('/auth/logout'),
-            type: DioExceptionType.connectionError,
-          ),
-        );
+  group('revokeIssuedSession (M688 D7)', () {
+    const AuthTokens pair = AuthTokens(accessToken: 'a9', refreshToken: 'r9');
 
-        await expectLater(repository.logout(), completes);
-      },
-    );
-
-    test('4xx DioException on logout → swallowed (still completes)', () async {
-      const failure = UnauthorizedFailure();
-      when(
-        () => mockAuthApi.logout(),
-      ).thenThrow(_dioWithFailure(failure, statusCode: 401));
-
-      await expectLater(repository.logout(), completes);
-    });
-
-    test('success → server logout invoked exactly once', () async {
-      final res = Response<void>(
-        statusCode: 200,
-        requestOptions: _fakeOptions('/auth/logout'),
+    test('POSTs on the refresh Dio with the issued Bearer and body', () async {
+      final _MockDio main = _MockDio();
+      final _MockDio refresh = _MockDio();
+      final HttpAuthRepository repo = HttpAuthRepository(
+        mockAuthApi,
+        mockUserApi,
+        dio: main,
+        refreshDio: refresh,
       );
-      when(() => mockAuthApi.logout()).thenAnswer((_) async => res);
+      when(
+        () => refresh.post<void>(
+          any(),
+          data: any(named: 'data'),
+          options: any(named: 'options'),
+        ),
+      ).thenAnswer(
+        (_) async => Response<void>(
+          statusCode: 204,
+          requestOptions: _fakeOptions('/api/v1/auth/logout'),
+        ),
+      );
 
-      await repository.logout();
+      await repo.revokeIssuedSession(pair);
 
-      verify(() => mockAuthApi.logout()).called(1);
+      final List<Object?> captured = verify(
+        () => refresh.post<void>(
+          '/api/v1/auth/logout',
+          data: captureAny(named: 'data'),
+          options: captureAny(named: 'options'),
+        ),
+      ).captured;
+      expect(captured[0], <String, String>{'refreshToken': 'r9'});
+      expect(
+        (captured[1]! as Options).headers,
+        containsPair('Authorization', 'Bearer a9'),
+      );
+      verifyZeroInteractions(main);
     });
 
-    test(
-      'server logout still attempted even though the call will fail (best-effort)',
-      () async {
-        when(() => mockAuthApi.logout()).thenThrow(
-          DioException(
-            requestOptions: _fakeOptions('/auth/logout'),
-            type: DioExceptionType.connectionError,
-          ),
-        );
+    test('a non-Dio error is swallowed, one attempt only', () async {
+      final _MockDio refresh = _MockDio();
+      final HttpAuthRepository repo = HttpAuthRepository(
+        mockAuthApi,
+        mockUserApi,
+        refreshDio: refresh,
+      );
+      when(
+        () => refresh.post<void>(
+          any(),
+          data: any(named: 'data'),
+          options: any(named: 'options'),
+        ),
+      ).thenThrow(StateError('boom'));
 
-        await repository.logout();
+      await expectLater(repo.revokeIssuedSession(pair), completes);
+    });
+  });
 
-        // The server call is made unconditionally; swallowing the error must
-        // not skip the network attempt (otherwise sessions never get
-        // server-side invalidated when the network later recovers).
-        verify(() => mockAuthApi.logout()).called(1);
-      },
+  group('logout', () {
+    late _MockDio dio;
+    late HttpAuthRepository repo;
+
+    setUp(() {
+      dio = _MockDio();
+      repo = HttpAuthRepository(mockAuthApi, mockUserApi, dio: dio);
+    });
+
+    Future<Response<void>> post() => dio.post<void>(
+      '/api/v1/auth/logout',
+      data: <String, String>{'refreshToken': 'rt-1'},
     );
+
+    test('POSTs the refresh token in the body, exactly once', () async {
+      when(post).thenAnswer(
+        (_) async => Response<void>(
+          statusCode: 204,
+          requestOptions: _fakeOptions('/api/v1/auth/logout'),
+        ),
+      );
+
+      await repo.logout(refreshToken: 'rt-1');
+
+      verify(post).called(1);
+    });
+
+    test('a network failure is swallowed, one attempt only', () async {
+      when(post).thenThrow(
+        DioException(
+          requestOptions: _fakeOptions('/api/v1/auth/logout'),
+          type: DioExceptionType.connectionError,
+        ),
+      );
+
+      await expectLater(repo.logout(refreshToken: 'rt-1'), completes);
+      verify(post).called(1);
+    });
+
+    test('a 4xx is swallowed', () async {
+      when(post).thenThrow(
+        _dioWithFailure(const UnauthorizedFailure(), statusCode: 401),
+      );
+
+      await expectLater(repo.logout(refreshToken: 'rt-1'), completes);
+    });
   });
 
   // -------------------------------------------------------------------------
@@ -1592,7 +1642,6 @@ void main() {
       repo = HttpAuthRepository(
         mockAuthApi,
         mockUserApi,
-        TokenRefreshLock(),
         registrationPhoneApi: phoneApi,
       );
     });
@@ -1789,7 +1838,6 @@ void main() {
       repo = HttpAuthRepository(
         mockAuthApi,
         mockUserApi,
-        TokenRefreshLock(),
         userContactApi: contactApi,
       );
     });

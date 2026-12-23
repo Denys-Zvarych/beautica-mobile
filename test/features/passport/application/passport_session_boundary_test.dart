@@ -99,7 +99,9 @@ void main() {
     // restore resolves client A, and `login()` re-reads it for client B.
     var meUser = _clientA;
     when(() => authRepo.me()).thenAnswer((_) async => meUser);
-    when(() => authRepo.logout()).thenAnswer((_) async {});
+    when(
+      () => authRepo.logout(refreshToken: any(named: 'refreshToken')),
+    ).thenAnswer((_) async {});
     when(
       () => authRepo.login(identifier: _clientB.email!, password: 'pw-b'),
     ).thenAnswer((_) async => (_clientB, _tokensB));

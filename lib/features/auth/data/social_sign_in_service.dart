@@ -24,8 +24,10 @@ import 'dart:math' show Random;
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
+import 'package:sentry_flutter/sentry_flutter.dart';
 
 import '../../../core/config/google_sign_in_config.dart';
+import '../../../core/errors/failures.dart';
 import '../domain/social_provider.dart';
 import 'apple_name_cache.dart';
 import 'apple_sign_in_adapter.dart';
@@ -55,6 +57,7 @@ final class SocialCredential extends SocialAuthAttempt {
     required this.token,
     this.authorizationCode,
     this.rawNonce,
+    this.userIdentifier,
     this.givenName,
     this.familyName,
   });
@@ -67,6 +70,9 @@ final class SocialCredential extends SocialAuthAttempt {
   /// All credentials / PII: never logged. `null` for Google.
   final String? authorizationCode;
   final String? rawNonce;
+
+  /// Apple only (M688 M-E12): keys the device name cache; never sent.
+  final String? userIdentifier;
   final String? givenName;
   final String? familyName;
 
@@ -86,9 +92,13 @@ final class SocialSignInUnavailable extends SocialAuthAttempt {
 
 /// Any other failure. [code] is the plugin's code NAME only (no text).
 final class SocialSignInFailed extends SocialAuthAttempt {
-  const SocialSignInFailed(this.code);
+  const SocialSignInFailed(this.code, {this.failure});
 
   final String code;
+
+  /// M688 (M-E7) — the typed failure to show instead of the generic one
+  /// (provider switched off, offline); `null` = generic.
+  final Failure? failure;
 }
 
 /// A provider's native sign-in.
@@ -110,11 +120,34 @@ abstract interface class SocialSignInService {
 }
 
 /// Credential Manager reports a dismissed sheet under some codes that the
-/// plugin surfaces as `unknownError` (D10): 10, 16 and 28444.
+/// plugin surfaces as `unknownError` (D10): 16 and 28444.
 final RegExp _kCredentialManagerCancel = RegExp(
-  r'\b28444\b|\[(?:10|16)\]|\bcancel',
+  r'\b28444\b|\[16\]|\bcancel',
   caseSensitive: false,
 );
+
+/// M688 (M-E8) — GMS DEVELOPER_ERROR: a misconfigured SHA-1 / client id.
+final RegExp _kGmsDeveloperError = RegExp(r'\[10\]');
+
+/// The fixed Sentry message of [_kGmsDeveloperError].
+const String kGoogleDeveloperErrorEvent = 'google_developer_error';
+
+/// Reports one event with tags only (no PII). The Sentry `beforeSend` scrubber
+/// and the user's opt-out apply to it like to every other event.
+typedef SocialEventReporter =
+    Future<void> Function(String message, Map<String, String> tags);
+
+Future<void> _reportToSentry(String message, Map<String, String> tags) async {
+  await Sentry.captureMessage(
+    message,
+    level: SentryLevel.error,
+    withScope: (Scope scope) async {
+      for (final MapEntry<String, String> t in tags.entries) {
+        await scope.setTag(t.key, t.value);
+      }
+    },
+  );
+}
 
 /// The Google implementation over a [GoogleSignInAdapter].
 final class GoogleSocialSignInService implements SocialSignInService {
@@ -124,7 +157,9 @@ final class GoogleSocialSignInService implements SocialSignInService {
     String? clientId,
     bool requireClientId = false,
     Random? random,
+    SocialEventReporter report = _reportToSentry,
   }) : _adapter = adapter,
+       _report = report,
        _serverClientId = serverClientId,
        _clientId = clientId,
        _random = random ?? Random.secure(),
@@ -133,6 +168,25 @@ final class GoogleSocialSignInService implements SocialSignInService {
 
   final GoogleSignInAdapter _adapter;
   final String _serverClientId;
+  final SocialEventReporter _report;
+
+  /// Once per process (M688 M-E8).
+  static bool _developerErrorReported = false;
+
+  @visibleForTesting
+  static void debugResetDeveloperErrorReport() =>
+      _developerErrorReported = false;
+
+  void _reportDeveloperError() {
+    if (_developerErrorReported) return;
+    _developerErrorReported = true;
+    unawaited(
+      _report(kGoogleDeveloperErrorEvent, const <String, String>{
+        'provider': 'google',
+        'code': '10',
+      }).catchError((Object _) {}),
+    );
+  }
 
   /// Source of the per-sheet nonce (M681 D1).
   final Random _random;
@@ -209,6 +263,10 @@ final class GoogleSocialSignInService implements SocialSignInService {
         // No Credential Manager provider / unsupported / Play Services missing.
         return const SocialSignInUnavailable();
       case GoogleAdapterErrorCode.unknownError:
+        if (_kGmsDeveloperError.hasMatch(e.detail)) {
+          _reportDeveloperError();
+          return const SocialSignInFailed('developerError');
+        }
         if (_kCredentialManagerCancel.hasMatch(e.detail)) {
           return const SocialSignInCancelled();
         }
@@ -289,7 +347,12 @@ final class AppleSocialSignInService implements SocialSignInService {
         name: 'auth.social',
         level: 900,
       );
-      return const SocialSignInFailed('nonce');
+      // M688 (M-E7) — the kill-switch and "offline" keep their own copy.
+      final bool typed =
+          e is NetworkFailure ||
+          (e is SocialAuthFailure &&
+              e.code == SocialAuthErrorCode.providerDisabled);
+      return SocialSignInFailed('nonce', failure: typed ? e as Failure : null);
     }
     if (raw.isEmpty) return const SocialSignInFailed('nonce');
     return _run(raw);
@@ -320,6 +383,7 @@ final class AppleSocialSignInService implements SocialSignInService {
         token: token,
         authorizationCode: reauth ? null : cred.authorizationCode,
         rawNonce: reauth ? null : raw,
+        userIdentifier: reauth ? null : cred.userIdentifier,
         givenName: reauth ? null : cred.givenName,
         familyName: reauth ? null : cred.familyName,
       );

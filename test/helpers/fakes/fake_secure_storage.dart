@@ -37,6 +37,11 @@ class FakeSecureStorage implements SecureStorage {
   }
 
   @override
+  Future<void> deleteRefreshToken() async {
+    _backing.remove(StorageKeys.refreshToken);
+  }
+
+  @override
   Future<String?> readUserJson() async => _backing[StorageKeys.userJson];
 
   @override

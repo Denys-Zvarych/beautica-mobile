@@ -13,8 +13,8 @@
 //   - On successful refresh: update the in-memory access token via
 //     authProvider.notifier.setAccessToken() and retry the failed request
 //     with the new token.
-//   - On failed refresh (expired/revoked RT): call logout() to wipe the
-//     session and redirect the user to the login screen via the router guard.
+//   - On a REJECTED refresh (expired/revoked RT): call logoutForced() to wipe
+//     the session; offline / 5xx / 429 keeps it.
 //   - X-No-Retry header: set on the retried request to prevent the interceptor
 //     from looping on a second 401 from the retry itself.
 //
@@ -27,14 +27,17 @@ import 'dart:developer';
 
 import 'package:flutter/foundation.dart';
 
-import 'package:beautica_mobile/core/errors/failures.dart';
+import 'package:beautica_mobile/core/errors/auth_rejection.dart';
 import 'package:beautica_mobile/core/storage/secure_storage_provider.dart';
 import 'package:beautica_mobile/features/auth/domain/auth_tokens.dart';
 import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
+import 'package:beautica_mobile/core/errors/failures.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'auth_paths.dart';
+import 'error_mapper_interceptor.dart';
+import 'refresh_and_store.dart';
 import 'refresh_dio_provider.dart';
 import 'token_refresh_lock.dart';
 
@@ -83,36 +86,52 @@ final class RefreshInterceptor extends Interceptor {
     // burn a refresh round-trip and then call `logout()` below, wiping an
     // unrelated live session. `/api/v1/auth/refresh` itself is in [kAuthPaths],
     // which is the second line of defence against refresh recursion (the first
-    // being that `_runRefresh` issues it on the interceptor-free
+    // being that the locked refresh issues it on the interceptor-free
     // [refreshDioProvider]). Mirrors the skip-lists in [AuthInterceptor].
     if (kAuthPaths.contains(opts.path) ||
+        kOptionalAuthPaths.contains(opts.path) ||
         kPublicPathPrefixes.any(opts.path.startsWith)) {
       return handler.next(err);
     }
 
     final AuthTokens tokens;
+    // Captured now: a logout (and even a new sign-in) from here on makes this
+    // refresh stale.
+    final bool Function() canStore = _ref
+        .read(authProvider.notifier)
+        .storeGuard();
     try {
-      // Consult the shared lock. If HttpAuthRepository.refresh() or a
-      // concurrent interceptor call already started a refresh, await the
-      // same Completer result rather than issuing a duplicate request.
-      final lock = _ref.read(tokenRefreshLockProvider);
-      if (lock.pending != null) {
-        tokens = await lock.pending!.future;
-      } else {
-        tokens = await _runRefresh(lock);
-      }
+      // Joins a refresh already in flight (HttpAuthRepository.refresh(), a
+      // concurrent 401 or an unlink), else runs one: see refresh_and_store.dart.
+      tokens = await refreshAndStore(
+        lock: _ref.read(tokenRefreshLockProvider),
+        storage: _ref.read(secureStorageProvider),
+        send: _postRefresh,
+        adopt: _ref.read(authProvider.notifier).setAccessToken,
+        canStore: canStore,
+      );
+    } on TokenLockAbandoned {
+      // Abandoned twice (two unlink attempts): the caller sees its own 401,
+      // the session is untouched.
+      handler.next(err);
+      return;
     } catch (e, st) {
       if (kDebugMode) {
         log(
-          'Token refresh failed — logging out',
+          'Token refresh failed',
           name: 'auth.refresh',
           level: 1000,
-          error: e,
+          error: e.runtimeType,
           stackTrace: st,
         );
       }
-      // Wipe the session; router guard will redirect to /login.
-      await _ref.read(authProvider.notifier).logoutForced();
+      // Only a REJECTED refresh is a dead session (wipe; the router guard
+      // redirects to /login). Offline / 5xx / 429 keeps it: the caller just
+      // sees its 401.
+      // A stale refresh never logs out: that session is already gone.
+      if (canStore() && isAuthRejection(e, includeValidation: true)) {
+        await _ref.read(authProvider.notifier).logoutForced();
+      }
       handler.next(err);
       return;
     }
@@ -135,7 +154,7 @@ final class RefreshInterceptor extends Interceptor {
     // skips or cannot resolve a token for. On every normal path the `_dio.fetch`
     // below re-enters [AuthInterceptor.onRequest], which OVERWRITES it from
     // `AuthNotifier.lastKnownAccessToken`. The two agree because
-    // `setAccessToken` (called by `_runRefresh`) writes the new token durably —
+    // `setAccessToken` (called by the locked refresh) writes the new token durably —
     // including while the notifier is still [AsyncLoading] on cold start. If
     // that durability is ever removed, this line silently loses to a stale
     // token again; see `setAccessToken`'s doc comment for the measured failure.
@@ -172,45 +191,21 @@ final class RefreshInterceptor extends Interceptor {
     }
   }
 
-  /// Starts a single token-refresh network call and returns the new
-  /// [AuthTokens] pair.
-  ///
-  /// Claims [lock] for the duration of the network call and releases it in
-  /// a `finally` block. Concurrent callers on either path that arrive after
-  /// [claim] is called will await [lock.pending!.future] and share the result.
-  ///
-  /// Uses [refreshDioProvider] — the clean Dio with no interceptors — to
-  /// avoid triggering [AuthInterceptor] or [RefreshInterceptor] recursively.
-  Future<AuthTokens> _runRefresh(TokenRefreshLock lock) async {
-    final completer = lock.claim();
-    // Silence "unhandled future error" for the case where this is the only
-    // caller (no concurrent waiter is subscribed to completer.future). The
-    // error still propagates to any listener that IS attached (concurrent
-    // 401 callers awaiting lock.pending!.future). ignore() prevents the Dart
-    // runtime from treating the unlistened error as uncaught.
-    completer.future.ignore();
+  /// `POST /auth/refresh` on the interceptor-free [refreshDioProvider] — never
+  /// this interceptor's own Dio, which would recurse. No response is a
+  /// [NetworkFailure], 5xx / 429 a [ServerFailure]; every other status and a
+  /// malformed body is an [UnauthorizedFailure] (the session is dead).
+  Future<AuthTokens> _postRefresh(String refreshToken) async {
     try {
-      final storage = _ref.read(secureStorageProvider);
-      final rt = await storage.readRefreshToken();
-      if (rt == null) {
-        throw const UnauthorizedFailure(
-          cause: 'No refresh token in secure storage',
-        );
-      }
-
       final response = await _ref
           .read(refreshDioProvider)
           .post<Map<String, dynamic>>(
             '/api/v1/auth/refresh',
-            data: {'refreshToken': rt},
+            data: {'refreshToken': refreshToken},
           );
 
-      // Null-safe extraction. A transient malformed/empty refresh body
-      // (connection reset, proxy 200-with-empty-body, gateway hiccup) used to
-      // throw a raw TypeError/CastError here, which then escaped _runRefresh,
-      // propagated to concurrent waiters, and bubbled past the repository's
-      // `on DioException` arm out to the screen as errUnknown. Treat any
-      // missing/mistyped field as an auth failure (typed Failure) instead.
+      // Null-safe extraction: a malformed / empty body must surface as a typed
+      // Failure, never a raw TypeError.
       final data = response.data?['data'];
       final newRefreshToken = data is Map<String, dynamic>
           ? data['refreshToken']
@@ -224,42 +219,24 @@ final class RefreshInterceptor extends Interceptor {
           newAccessToken.isEmpty) {
         throw const UnauthorizedFailure(cause: 'Malformed refresh response');
       }
-
-      // Persist the rotated refresh token.
-      await storage.writeRefreshToken(newRefreshToken);
-      // Update the in-memory access token so AuthInterceptor sends the new one.
-      _ref.read(authProvider.notifier).setAccessToken(newAccessToken);
-
-      if (kDebugMode) {
-        log('Token refreshed silently', name: 'auth.refresh', level: 800);
-      }
-
-      final tokens = AuthTokens(
+      return AuthTokens(
         accessToken: newAccessToken,
         refreshToken: newRefreshToken,
       );
-      completer.complete(tokens);
-      return tokens;
-    } catch (e, st) {
-      if (kDebugMode) {
-        log(
-          '_runRefresh failed',
-          name: 'auth.refresh',
-          level: 1000,
-          error: e,
-          stackTrace: st,
-        );
+    } on Failure {
+      rethrow;
+    } on DioException catch (e) {
+      final int? status = e.response?.statusCode;
+      if (status == null) {
+        final Failure mapped = mapDioError(e);
+        throw mapped is NetworkFailure ? mapped : NetworkFailure(cause: e);
       }
-      // Guarantee the error propagated to concurrent waiters
-      // (lock.pending!.future at onError ~:80) and back to this caller is
-      // ALWAYS a typed Failure — never a raw TypeError/CastError/DioException.
-      // A raw runtime error escaping here is what produced the flaky
-      // errUnknown on profile save.
-      final Failure failure = e is Failure ? e : UnauthorizedFailure(cause: e);
-      completer.completeError(failure, st);
-      throw failure;
-    } finally {
-      lock.release();
+      if (status == 429 || status >= 500) {
+        throw ServerFailure(statusCode: status, cause: e);
+      }
+      throw UnauthorizedFailure(cause: e);
+    } on Object catch (e) {
+      throw UnauthorizedFailure(cause: e);
     }
   }
 }

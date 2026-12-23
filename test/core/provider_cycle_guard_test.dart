@@ -942,7 +942,9 @@ void main() {
       () => repo.refresh('stored-refresh'),
     ).thenAnswer((_) async => _testTokens);
     when(() => repo.me()).thenAnswer((_) async => _testUser);
-    when(() => repo.logout()).thenAnswer((_) async {});
+    when(
+      () => repo.logout(refreshToken: any(named: 'refreshToken')),
+    ).thenAnswer((_) async {});
     return (repo: repo, storage: storage);
   }
 

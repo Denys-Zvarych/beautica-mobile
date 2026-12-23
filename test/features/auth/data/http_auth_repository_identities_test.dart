@@ -9,7 +9,6 @@ import 'dart:typed_data';
 import 'package:beautica_api/beautica_api.dart';
 import 'package:beautica_mobile/core/errors/failures.dart';
 import 'package:beautica_mobile/core/network/error_mapper_interceptor.dart';
-import 'package:beautica_mobile/core/network/token_refresh_lock.dart';
 import 'package:beautica_mobile/features/auth/data/http_auth_repository.dart';
 import 'package:beautica_mobile/features/auth/domain/auth_tokens.dart';
 import 'package:beautica_mobile/features/auth/domain/linked_identity.dart';
@@ -80,7 +79,6 @@ void main() {
     repo = HttpAuthRepository(
       AuthControllerApi(dio, standardSerializers),
       UserControllerApi(dio, standardSerializers),
-      TokenRefreshLock(),
       userContactApi: UserContactControllerApi(dio, standardSerializers),
       signInMethodsApi: SignInMethodsApi(dio, standardSerializers),
     );

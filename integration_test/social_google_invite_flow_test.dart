@@ -8,6 +8,7 @@
 //
 // NO PATROL FLOW: the provider sheet is faked; the invite App Link has its own
 // patrol coverage (booking_review_app_link / staff invite flows).
+import 'package:beautica_mobile/core/network/refresh_dio_provider.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/features/auth/presentation/accept_invite_screen.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
@@ -17,6 +18,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:network_image_mock/network_image_mock.dart';
 
+import '../test/helpers/fakes/fake_secure_storage.dart';
 import '../test/helpers/fakes/fake_social_sign_in_service.dart';
 import '../test/helpers/overflow_guard.dart';
 import 'support/app_harness.dart';
@@ -113,10 +115,16 @@ void main() {
           ..socialGoogleOutcomes.replaceRange(0, 1, <String>['SIGNED_IN']);
         final sheet = FakeSocialSignInService()
           ..enqueue(googleCredential('google-id-token'));
-        final GoRouter router = await AppHarness.bootWithGoogle(
+        final FakeSecureStorage storage = FakeSecureStorage();
+        final GoRouter router = await AppHarness.boot(
           tester,
           fb,
-          sheet,
+          storage: storage,
+          extraOverrides: <Object>[
+            ...AppHarness.googleOverrides(sheet),
+            // M688 (D7): the revoke goes through the interceptor-free client.
+            refreshDioProvider.overrideWithValue(fb.dio),
+          ],
         );
         await _toDetails(tester, router);
         final AppLocalizations l10n = AppLocalizations.of(
@@ -129,7 +137,10 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(find.text(l10n.socialInviteAccountInUse), findsOneWidget);
+        expect(
+          find.text(l10n.socialInviteAccountInUse('Google')),
+          findsOneWidget,
+        );
         expect(
           find.byKey(const ValueKey<String>('invite_password')),
           findsOneWidget,
@@ -137,6 +148,17 @@ void main() {
         expect(fb.acceptInviteCalls, 0);
         expect(find.byType(AcceptInviteScreen), findsOneWidget);
         expect(sheet.signOutCalls, 1, reason: 'the provider state is cleared');
+        // M688 (M-S1): the issued session is revoked once, never stored.
+        expect(fb.logoutRequests, hasLength(1));
+        expect(
+          fb.logoutRequests.single.body['refreshToken'],
+          'fake-refresh-token',
+        );
+        expect(
+          fb.logoutRequests.single.authorization,
+          'Bearer fake-access-token',
+        );
+        expect(await storage.readRefreshToken(), isNull);
       });
     },
   );

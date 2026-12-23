@@ -5,6 +5,10 @@
 // authorization carries no name, so the name is kept here and pre-fills the
 // name step.
 //
+// M688 (M-E12): the entry is keyed by the SHA-256 hex of the Apple user
+// identifier, so a shared device never pre-fills another Apple account's name.
+// Without an identifier nothing is stored.
+//
 // ONE secure-storage entry ([StorageKeys.socialPendingNameApple]) over the
 // app's key-value seam ([DiagnosticsStore]) — not the `SecureStorage` interface
 // every fake implements. It is PII: not device-scoped (a logout wipe takes it),
@@ -15,6 +19,7 @@
 import 'dart:convert';
 import 'dart:developer';
 
+import 'package:crypto/crypto.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../../../core/diagnostics/crash_reporting_enabled_provider.dart';
@@ -42,7 +47,13 @@ final class AppleNameCache {
 
   /// Stores the name when [givenName] / [familyName] carry one; a blank name
   /// NEVER overwrites an existing entry (a later authorization has none).
-  Future<void> write({String? givenName, String? familyName}) async {
+  Future<void> write({
+    required String? userIdentifier,
+    String? givenName,
+    String? familyName,
+  }) async {
+    final String? key = _keyOf(userIdentifier);
+    if (key == null) return;
     final String first = (givenName ?? '').trim();
     final String last = (familyName ?? '').trim();
     if (first.isEmpty && last.isEmpty) return;
@@ -50,6 +61,7 @@ final class AppleNameCache {
       await _store.write(
         StorageKeys.socialPendingNameApple,
         jsonEncode(<String, String>{
+          'u': key,
           'f': first,
           'l': last,
           // instant-ok: an absolute expiry instant, not a calendar day.
@@ -67,7 +79,9 @@ final class AppleNameCache {
 
   /// The cached name, or `null` when absent, unreadable or older than
   /// [kAppleNameTtl] (an expired entry is deleted).
-  Future<AppleName?> read() async {
+  Future<AppleName?> read({required String? userIdentifier}) async {
+    final String? key = _keyOf(userIdentifier);
+    if (key == null) return null;
     try {
       final String? raw = await _store.read(StorageKeys.socialPendingNameApple);
       if (raw == null || raw.isEmpty) return null;
@@ -84,6 +98,7 @@ final class AppleNameCache {
         await clear();
         return null;
       }
+      if (decoded['u'] != key) return null;
       final String first = '${decoded['f'] ?? ''}'.trim();
       final String last = '${decoded['l'] ?? ''}'.trim();
       if (first.isEmpty && last.isEmpty) return null;
@@ -96,6 +111,11 @@ final class AppleNameCache {
       );
       return null;
     }
+  }
+
+  static String? _keyOf(String? userIdentifier) {
+    final String id = (userIdentifier ?? '').trim();
+    return id.isEmpty ? null : sha256.convert(utf8.encode(id)).toString();
   }
 
   /// Deletes the entry. Never throws.

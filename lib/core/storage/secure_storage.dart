@@ -31,6 +31,9 @@ abstract interface class SecureStorage {
   /// Writes (or overwrites) the refresh token.
   Future<void> writeRefreshToken(String token);
 
+  /// Removes the refresh token only.
+  Future<void> deleteRefreshToken();
+
   /// Reads the serialised user JSON, or `null` if none exists.
   Future<String?> readUserJson();
 
@@ -142,6 +145,10 @@ final class FlutterSecureStorageImpl implements SecureStorage {
   @override
   Future<void> writeRefreshToken(String token) =>
       _storage.write(key: StorageKeys.refreshToken, value: token);
+
+  @override
+  Future<void> deleteRefreshToken() =>
+      _storage.delete(key: StorageKeys.refreshToken);
 
   @override
   Future<String?> readUserJson() => _storage.read(key: StorageKeys.userJson);

@@ -205,7 +205,9 @@ class _ReauthSheetState extends ConsumerState<ReauthSheet> {
       setState(() {
         _resolving = false;
         _resolveFailed = true;
-        _googleError = AppLocalizations.of(context).socialErrFailed;
+        _googleError = AppLocalizations.of(context).socialErrFailed(
+          socialProviderName(AppLocalizations.of(context), _provider),
+        );
       });
     }
   }
@@ -267,13 +269,17 @@ class _ReauthSheetState extends ConsumerState<ReauthSheet> {
         case SocialSignInUnavailable():
           setState(() {
             _busy = false;
-            _googleError = l10n.socialErrUnavailableDevice;
+            _googleError = l10n.socialErrUnavailableDevice(
+              socialProviderName(l10n, _provider),
+            );
           });
           return;
         case SocialSignInFailed():
           setState(() {
             _busy = false;
-            _googleError = l10n.socialErrFailed;
+            _googleError = l10n.socialErrFailed(
+              socialProviderName(l10n, _provider),
+            );
           });
           return;
       }

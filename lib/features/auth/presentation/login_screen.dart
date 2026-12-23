@@ -204,8 +204,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   /// the second overwrote the stored refresh token and orphaned the first.
   bool _submitInFlight = false;
 
+  /// M688 (M-P1) — a provider sheet / exchange is running: no password login
+  /// and no leaving the screen.
+  bool get _socialBusy => _googleLoading || _appleLoading;
+
   Future<void> _submit() async {
-    if (_submitInFlight) return;
+    if (_submitInFlight || _socialBusy) return;
     _submitInFlight = true;
     try {
       await _runSubmit();
@@ -232,6 +236,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     setState(() {
       _emailError = null;
       _passwordError = null;
+      _socialError = null;
       if (_showUnverified) _showUnverified = false;
     });
 
@@ -245,8 +250,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       l10n,
       ref.read(socialFlowProvider).provider,
     );
+    SocialLinkOutcome? outcome;
     if (linking) {
-      await ref
+      outcome = await ref
           .read(authProvider.notifier)
           .socialLinkLogin(identifier: email, password: password);
     } else {
@@ -258,8 +264,18 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     final authState = ref.read(authProvider);
     authState.when(
       data: (_) {
-        if (linking) {
-          showSuccessSnack(context, l10n.socialLinkedSnack(linkedName));
+        switch (outcome) {
+          case SocialLinkOutcome.linked:
+            showSuccessSnack(context, l10n.socialLinkedSnack(linkedName));
+          case SocialLinkOutcome.signedInNotLinked:
+            showInfoSnack(context, l10n.socialSignedInNotLinked(linkedName));
+          case SocialLinkOutcome.signedInProviderInUse:
+            showInfoSnack(
+              context,
+              l10n.socialSignedInProviderInUse(linkedName),
+            );
+          case null:
+            break;
         }
         _goToRoleHome();
       },
@@ -278,6 +294,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           });
           return;
         }
+        // M688 (D2) — the account has no password yet: stay in link mode and
+        // explain inline.
+        if (e is SocialAuthFailure &&
+            e.code == SocialAuthErrorCode.passwordNotSet) {
+          setState(() => _socialError = e);
+          return;
+        }
         final message = e is Failure ? e.userMessage(context) : l10n.errUnknown;
         showErrorSnack(context, message);
       },
@@ -286,12 +309,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
   /// Lands on the role's home after a session was established (password login,
   /// link login or a Google sign-in).
-  void _goToRoleHome() {
+  void _goToRoleHome({bool savePassword = true}) {
     if (kDebugMode) {
       log('Login screen: navigating to home', name: 'auth.login', level: 800);
     }
-    // Signal the OS password manager to save the credential.
-    TextInput.finishAutofillContext();
+    // Signal the OS password manager to save the credential — never after a
+    // provider sign-in (M688 M-E10): no password was used.
+    TextInput.finishAutofillContext(shouldSave: savePassword);
     final role = ref.read(currentUserProvider)?.role;
     // Phase 13.1 — resolve the landing path through the shared [roleHomePath]
     // helper, the single source of truth shared with the authenticated-on-auth-
@@ -356,7 +380,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         ref
             .read(authProvider)
             .when(
-              data: (_) => _goToRoleHome(),
+              data: (_) => _goToRoleHome(savePassword: false),
               loading: () {},
               error: (e, _) => showErrorSnack(
                 context,
@@ -584,7 +608,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
             alignment: Alignment.centerRight,
             child: GestureDetector(
               key: const ValueKey<String>('login_forgot'),
-              onTap: isLoading
+              onTap: isLoading || _socialBusy
                   ? null
                   : () => context.pushOnce(RouteNames.forgotPassword),
               child: Padding(
@@ -604,8 +628,14 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 : l10n.loginSubmit,
             loading: isLoading,
             onPressed: null,
-            onPressedAsync: isLoading ? null : _submit,
+            onPressedAsync: isLoading || _socialBusy ? null : _submit,
           ),
+
+          // M688 (D2) — link mode's inline error (`PASSWORD_NOT_SET`).
+          if (linkMode && _socialError != null) ...<Widget>[
+            const SizedBox(height: VelvetSpacing.md),
+            SocialErrorBanner(failure: _socialError!),
+          ],
 
           // ── Phase 676 — Google (hidden in link mode: the user is mid-link)
           if (showSocial) ...<Widget>[
@@ -636,7 +666,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
             prompt: l10n.loginNoAccount,
             linkLabel: l10n.loginCreateAccount,
             linkKey: const ValueKey<String>('login_signup'),
-            onTap: isLoading
+            onTap: isLoading || _socialBusy
                 ? null
                 : () => context.pushOnce(RouteNames.registerRole),
           ),

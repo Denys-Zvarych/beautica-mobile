@@ -14,6 +14,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
+import '../../../core/config/google_sign_in_config.dart';
 import '../domain/social_provider.dart';
 import 'social_providers_provider.dart';
 
@@ -43,6 +44,7 @@ final class SocialButtonSpec {
 List<SocialButtonSpec> resolveSocialButtons({
   required Set<SocialProvider> enabled,
   required TargetPlatform platform,
+  bool googleIosConfigured = true,
 }) {
   final bool google = enabled.contains(SocialProvider.google);
   final bool apple = enabled.contains(SocialProvider.apple);
@@ -51,7 +53,10 @@ List<SocialButtonSpec> resolveSocialButtons({
   if (ios) {
     return <SocialButtonSpec>[
       SocialButtonSpec(SocialProvider.apple, comingSoon: !apple),
-      if (apple && google) const SocialButtonSpec(SocialProvider.google),
+      // M688 (M-A1): without the iOS OAuth client id the Google button could
+      // only report "unavailable".
+      if (apple && google && googleIosConfigured)
+        const SocialButtonSpec(SocialProvider.google),
     ];
   }
   return <SocialButtonSpec>[
@@ -59,6 +64,11 @@ List<SocialButtonSpec> resolveSocialButtons({
     if (!apple) const SocialButtonSpec(SocialProvider.apple, comingSoon: true),
   ];
 }
+
+/// Whether this build carries the iOS Google OAuth client id (M688, M-A1).
+/// A provider only so tests can supply the compile-time define.
+@riverpod
+bool googleIosConfigured(Ref ref) => googleIosClientId != null;
 
 /// The buttons for this device. While the server flags are loading, or when
 /// they failed with no last-known-good copy, the set is empty: the result is
@@ -70,5 +80,6 @@ List<SocialButtonSpec> socialButtons(Ref ref) {
   return resolveSocialButtons(
     enabled: enabled,
     platform: defaultTargetPlatform,
+    googleIosConfigured: ref.watch(googleIosConfiguredProvider),
   );
 }

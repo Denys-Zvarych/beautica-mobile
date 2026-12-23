@@ -317,6 +317,9 @@ List<Object> _ownerOverridesMultiSalon() => <Object>[
 ///     case green because its old assertions only checked paint survived,
 ///     never WHEN the write was issued).
 class _InstrumentedSecureStorage implements SecureStorage {
+  @override
+  Future<void> deleteRefreshToken() async {}
+
   _InstrumentedSecureStorage() : _backing = FakeSecureStorage();
 
   final FakeSecureStorage _backing;

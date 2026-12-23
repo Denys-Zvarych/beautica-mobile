@@ -39,6 +39,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../helpers/fakes/fake_social_ticket_clock.dart';
+import 'package:beautica_mobile/core/time/social_ticket_clock.dart';
 import '../../../helpers/fakes/fake_auth_repository.dart';
 import '../../../helpers/fakes/fake_secure_storage.dart';
 import '../../../helpers/fakes/fake_social_providers.dart';
@@ -100,7 +102,12 @@ const AuthTokens _tokens = AuthTokens(accessToken: 'a', refreshToken: 'r');
 void _lifecycle(AppLifecycleState s) =>
     TestWidgetsFlutterBinding.instance.handleAppLifecycleStateChanged(s);
 
+final FakeSocialTicketClock _ticketClock = FakeSocialTicketClock();
+
+/// M688 (D1): backgrounding alone keeps the ticket; the drop these tests need
+/// is a background that outlives the 15-minute TTL.
 void _background() {
+  _ticketClock.advance(kSocialTicketTtl);
   _lifecycle(AppLifecycleState.inactive);
   _lifecycle(AppLifecycleState.hidden);
   _lifecycle(AppLifecycleState.paused);
@@ -127,6 +134,7 @@ class _H {
     container = ProviderContainer(
       retry: beauticaProviderRetry,
       overrides: [
+        socialTicketClockProvider.overrideWithValue(_ticketClock),
         authRepositoryProvider.overrideWith((_) => repo),
         socialSignInServiceProvider.overrideWithValue(service),
         socialProvidersProvider.overrideWith(

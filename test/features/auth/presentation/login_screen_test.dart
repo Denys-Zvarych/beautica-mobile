@@ -26,17 +26,24 @@
 
 import 'dart:async';
 
+import 'package:flutter/services.dart';
+
+import '../../../helpers/fakes/fake_social_ticket_clock.dart';
+
+import 'package:beautica_mobile/core/time/social_ticket_clock.dart';
+
 import 'package:beautica_api/beautica_api.dart';
 import 'package:beautica_mobile/core/errors/failures.dart';
 import 'package:beautica_mobile/core/network/error_mapper_interceptor.dart';
-import 'package:beautica_mobile/core/network/token_refresh_lock.dart';
 import 'package:beautica_mobile/core/storage/secure_storage_provider.dart';
 import 'package:beautica_mobile/core/widgets/neumorphic.dart';
 import 'package:beautica_mobile/features/auth/data/auth_repository_provider.dart';
 import 'package:beautica_mobile/features/auth/data/http_auth_repository.dart';
+import 'package:beautica_mobile/features/auth/domain/linked_identity.dart';
 import 'package:beautica_mobile/features/auth/domain/auth_session.dart';
 import 'package:beautica_mobile/features/auth/domain/user.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
+import 'package:beautica_mobile/features/auth/presentation/social_buttons_provider.dart';
 import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
 import 'package:beautica_mobile/features/auth/presentation/login_screen.dart';
 import 'package:beautica_mobile/features/auth/presentation/widgets/auth_scaffold.dart';
@@ -51,6 +58,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:beautica_mobile/features/auth/presentation/social_providers_provider.dart';
 import '../../../helpers/fakes/fake_social_providers.dart';
+import 'package:beautica_mobile/core/diagnostics/crash_reporting_enabled_provider.dart';
 import 'package:beautica_mobile/core/diagnostics/install_id.dart';
 import 'package:beautica_mobile/features/auth/data/apple_name_cache.dart';
 import 'package:beautica_mobile/features/auth/data/social_sign_in_service.dart';
@@ -132,6 +140,58 @@ class _SeededLoginNotice extends LoginNotice {
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
+
+/// Records every value written to secure storage.
+final class _RecordingStorage extends FakeSecureStorage {
+  final List<String> written = <String>[];
+
+  @override
+  Future<void> writeRefreshToken(String token) {
+    written.add(token);
+    return super.writeRefreshToken(token);
+  }
+
+  @override
+  Future<void> writeUserJson(String json) {
+    written.add(json);
+    return super.writeUserJson(json);
+  }
+
+  @override
+  Future<void> writePendingLocality(String json) {
+    written.add(json);
+    return super.writePendingLocality(json);
+  }
+
+  @override
+  Future<void> writeLastSalon(String json) {
+    written.add(json);
+    return super.writeLastSalon(json);
+  }
+
+  @override
+  Future<void> writePendingPick(String json) {
+    written.add(json);
+    return super.writePendingPick(json);
+  }
+}
+
+final class _RecordingDiagnostics implements DiagnosticsStore {
+  final List<String> written = <String>[];
+  final Map<String, String> _data = <String, String>{};
+
+  @override
+  Future<String?> read(String key) async => _data[key];
+
+  @override
+  Future<void> write(String key, String value) async {
+    written.add(value);
+    _data[key] = value;
+  }
+
+  @override
+  Future<void> delete(String key) async => _data.remove(key);
+}
 
 void main() {
   group('LoginScreen', () {
@@ -1364,6 +1424,8 @@ void main() {
               FakeSocialProviders.with_(enabled),
             ),
             socialSignInServiceProvider.overrideWithValue(googleService),
+            // M688 (M-A1): an iOS build with the Google iOS client id baked in.
+            googleIosConfiguredProvider.overrideWithValue(true),
             appleSocialSignInServiceProvider.overrideWithValue(appleService),
             // No platform channel in a widget test: an in-memory name cache.
             appleNameCacheProvider.overrideWithValue(
@@ -1679,6 +1741,9 @@ void main() {
       Set<SocialProvider> enabled = const <SocialProvider>{
         SocialProvider.google,
       },
+      SocialTicketClock? ticketClock,
+      FakeSecureStorage? storage,
+      DiagnosticsStore? diagnostics,
     }) async {
       repo = FakeAuthRepository();
       service = FakeSocialSignInService();
@@ -1693,7 +1758,13 @@ void main() {
             ),
             socialSignInServiceProvider.overrideWithValue(service),
             authRepositoryProvider.overrideWith((_) => repo),
-            secureStorageProvider.overrideWith((_) => FakeSecureStorage()),
+            secureStorageProvider.overrideWith(
+              (_) => storage ?? FakeSecureStorage(),
+            ),
+            if (ticketClock != null)
+              socialTicketClockProvider.overrideWithValue(ticketClock),
+            if (diagnostics != null)
+              diagnosticsStoreProvider.overrideWithValue(diagnostics),
           ],
           child: MaterialApp.router(
             routerConfig: r,
@@ -1905,6 +1976,39 @@ void main() {
       });
     });
 
+    testWidgets('M-P1: while the Google exchange runs, neither the keyboard '
+        'done action nor the CTA signs in, and the links are dead', (
+      tester,
+    ) async {
+      await pumpLogin(tester);
+      await tester.enterText(find.byKey(email), 'a@b.com');
+      await tester.enterText(find.byKey(password), 'Passw0rd!');
+      service.hold = Completer<void>();
+      service.fallback = const SocialSignInCancelled();
+      await tester.ensureVisible(find.byKey(google));
+      await tester.tap(find.byKey(google));
+      await tester.pump();
+
+      await tester.showKeyboard(find.byKey(password));
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      await tester.ensureVisible(find.byKey(submit));
+      await tester.tap(find.byKey(submit), warnIfMissed: false);
+      await tester.ensureVisible(
+        find.byKey(const ValueKey<String>('login_forgot')),
+      );
+      await tester.tap(
+        find.byKey(const ValueKey<String>('login_forgot')),
+        warnIfMissed: false,
+      );
+      await tester.pump(const Duration(milliseconds: 400));
+
+      expect(repo.loginCalls, isEmpty);
+      expect(find.byKey(const ValueKey<String>('page-forgot')), findsNothing);
+      service.hold!.complete();
+      await tester.pumpAndSettle();
+    });
+
     group('errors', () {
       testWidgets('cancel → nothing: no banner, no backend call', (
         tester,
@@ -1975,7 +2079,7 @@ void main() {
             (
               'SOCIAL_TOKEN_INVALID',
               const SocialAuthFailure(code: SocialAuthErrorCode.tokenInvalid),
-              () => l10n.socialErrFailed,
+              () => l10n.socialErrFailed('Google'),
             ),
             (
               '429 rate limited',
@@ -2014,7 +2118,10 @@ void main() {
             container.read(socialProvidersProvider.notifier)
                 as _FlippingSocialProviders;
         expect(p.refreshCalls, 1);
-        expect(find.text(l10n.socialErrProviderDisabled), findsOneWidget);
+        expect(
+          find.text(l10n.socialErrProviderDisabled('Google')),
+          findsOneWidget,
+        );
         expect(find.byKey(google), findsNothing);
       });
 
@@ -2026,7 +2133,10 @@ void main() {
 
         await tapGoogle(tester);
 
-        expect(find.text(l10n.socialErrUnavailableDevice), findsOneWidget);
+        expect(
+          find.text(l10n.socialErrUnavailableDevice('Google')),
+          findsOneWidget,
+        );
         expect(repo.socialSignInCalls, isEmpty);
       });
 
@@ -2038,7 +2148,7 @@ void main() {
 
         await tapGoogle(tester);
 
-        expect(find.text(l10n.socialErrFailed), findsOneWidget);
+        expect(find.text(l10n.socialErrFailed('Google')), findsOneWidget);
         expect(find.textContaining('interrupted'), findsNothing);
       });
 
@@ -2251,6 +2361,372 @@ void main() {
         );
       });
 
+      // ── M688 (D2 / D1 / M-P1) ─────────────────────────────────────────
+      Future<void> startLink(WidgetTester tester) async {
+        await pumpLogin(tester);
+        flow().beginLink(
+          const SocialAccountExists(
+            ticket: 't-link',
+            maskedEmail: 'o***@gmail.com',
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byKey(email), 'a@b.com');
+        await tester.enterText(find.byKey(password), 'Passw0rd!');
+      }
+
+      Future<void> send(WidgetTester tester) async {
+        await tester.ensureVisible(find.byKey(submit));
+        await tester.tap(find.byKey(submit));
+        await pumpVelvetSnackIn(tester);
+      }
+
+      for (final (
+            String name,
+            SocialAuthErrorCode code,
+            bool linkedRow,
+            String Function() copy,
+          )
+          in <(String, SocialAuthErrorCode, bool, String Function())>[
+            (
+              'IDENTITY_ALREADY_LINKED, not listed',
+              SocialAuthErrorCode.identityAlreadyLinked,
+              false,
+              () => l10n.socialSignedInNotLinked('Google'),
+            ),
+            (
+              'IDENTITY_ALREADY_LINKED, listed (lost response)',
+              SocialAuthErrorCode.identityAlreadyLinked,
+              true,
+              () => l10n.socialLinkedSnack('Google'),
+            ),
+            (
+              'IDENTITY_IN_USE',
+              SocialAuthErrorCode.identityInUse,
+              true,
+              () => l10n.socialSignedInProviderInUse('Google'),
+            ),
+            (
+              'ticket invalid (400)',
+              SocialAuthErrorCode.ticketInvalid,
+              false,
+              () => l10n.socialSignedInNotLinked('Google'),
+            ),
+            (
+              'provider disabled (403)',
+              SocialAuthErrorCode.providerDisabled,
+              false,
+              () => l10n.socialSignedInNotLinked('Google'),
+            ),
+          ]) {
+        testWidgets('fallback on $name → ONE plain login + the right snack', (
+          tester,
+        ) async {
+          await startLink(tester);
+          repo.socialLinkLoginResult = SocialAuthFailure(code: code);
+          if (linkedRow) {
+            repo.identitiesList = <LinkedIdentity>[
+              LinkedIdentity(
+                provider: SocialProvider.google,
+                maskedEmail: 'o***@gmail.com',
+                linkedAt: DateTime.utc(2026),
+              ),
+            ];
+          }
+
+          await send(tester);
+
+          expect(repo.socialLinkLoginCalls, hasLength(1));
+          expect(repo.loginCalls, hasLength(1));
+          expectVelvetSnack(
+            copy(),
+            variant: copy() == l10n.socialLinkedSnack('Google')
+                ? VelvetSnackVariant.success
+                : VelvetSnackVariant.info,
+          );
+          await pumpPastVelvetSnack(tester);
+        });
+      }
+
+      for (final (String name, Failure failure) in <(String, Failure)>[
+        ('a network error', const NetworkFailure()),
+        ('a 503', const ServerFailure(statusCode: 503)),
+        (
+          'PASSWORD_NOT_SET',
+          const SocialAuthFailure(code: SocialAuthErrorCode.passwordNotSet),
+        ),
+      ]) {
+        testWidgets('$name keeps the ticket, no plain login', (tester) async {
+          await startLink(tester);
+          repo.socialLinkLoginResult = failure;
+
+          await send(tester);
+          await pumpPastVelvetSnack(tester);
+
+          expect(repo.loginCalls, isEmpty);
+          expect(container.read(socialFlowProvider).ticket, 't-link');
+          expect(find.byKey(banner), findsOneWidget);
+          if (failure is SocialAuthFailure) {
+            expect(
+              find.text(l10n.socialPasswordNotSet('Google')),
+              findsOneWidget,
+            );
+          }
+        });
+      }
+
+      testWidgets('background and resume keep the ticket for link-login', (
+        tester,
+      ) async {
+        await startLink(tester);
+        final binding = tester.binding;
+        for (final AppLifecycleState s in <AppLifecycleState>[
+          AppLifecycleState.inactive,
+          AppLifecycleState.hidden,
+          AppLifecycleState.paused,
+          AppLifecycleState.hidden,
+          AppLifecycleState.inactive,
+          AppLifecycleState.resumed,
+        ]) {
+          binding.handleAppLifecycleStateChanged(s);
+        }
+        await tester.pumpAndSettle();
+
+        await send(tester);
+        await pumpPastVelvetSnack(tester);
+
+        expect(repo.socialLinkLoginCalls.single['socialTicket'], 't-link');
+      });
+
+      // ── M688 (second pass) ───────────────────────────────────────────
+      Iterable<Object?> autofillSaves(WidgetTester tester) => tester
+          .testTextInput
+          .log
+          .where(
+            (MethodCall c) => c.method == 'TextInput.finishAutofillContext',
+          )
+          .map((MethodCall c) => c.arguments);
+
+      testWidgets('a wrong password on link-login (401) keeps link mode and '
+          'the ticket; no plain login', (tester) async {
+        await startLink(tester);
+        repo.socialLinkLoginResult = const InvalidCredentialsFailure();
+
+        await send(tester);
+        await pumpPastVelvetSnack(tester);
+
+        expect(repo.loginCalls, isEmpty);
+        expect(container.read(socialFlowProvider).ticket, 't-link');
+        expect(find.byKey(banner), findsOneWidget);
+      });
+
+      testWidgets('the fallback login failing shows its error — no second '
+          'fallback, no loop', (tester) async {
+        await startLink(tester);
+        repo.socialLinkLoginResult = const SocialAuthFailure(
+          code: SocialAuthErrorCode.ticketInvalid,
+        );
+        repo.loginResult = const NetworkFailure();
+
+        await send(tester);
+        await pumpPastVelvetSnack(tester);
+
+        expect(repo.socialLinkLoginCalls, hasLength(1));
+        expect(repo.loginCalls, hasLength(1));
+        expect(repo.identitiesCalls, 0, reason: 'nothing to check');
+      });
+
+      testWidgets('403 on link-login re-reads the flags once', (tester) async {
+        late FlippingSocialProviders flags;
+        await pumpLogin(
+          tester,
+          providers: () => flags = FlippingSocialProviders(
+            const <SocialProvider>{SocialProvider.google},
+          ),
+        );
+        flow().beginLink(
+          const SocialAccountExists(
+            ticket: 't-link',
+            maskedEmail: 'o***@gmail.com',
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byKey(email), 'a@b.com');
+        await tester.enterText(find.byKey(password), 'Passw0rd!');
+        repo.socialLinkLoginResult = const SocialAuthFailure(
+          code: SocialAuthErrorCode.providerDisabled,
+        );
+
+        await send(tester);
+        await pumpPastVelvetSnack(tester);
+
+        expect(flags.refreshCalls, 1);
+        expect(repo.loginCalls, hasLength(1));
+      });
+
+      testWidgets('a second submit while the link-login runs is ignored', (
+        tester,
+      ) async {
+        final Completer<void> gate = Completer<void>();
+        await startLink(tester);
+        repo.socialLinkLoginResult = const SocialAuthFailure(
+          code: SocialAuthErrorCode.ticketInvalid,
+        );
+        repo.meDelay = gate.future;
+
+        await tester.ensureVisible(find.byKey(submit));
+        await tester.tap(find.byKey(submit));
+        await tester.pump();
+        await tester.showKeyboard(find.byKey(password));
+        await tester.testTextInput.receiveAction(TextInputAction.done);
+        await tester.tap(find.byKey(submit), warnIfMissed: false);
+        await tester.pump();
+        gate.complete();
+        await pumpVelvetSnackIn(tester);
+        await pumpPastVelvetSnack(tester);
+
+        expect(repo.socialLinkLoginCalls, hasLength(1));
+        expect(repo.loginCalls, hasLength(1));
+      });
+
+      for (final (String name, Duration age, int linkCalls)
+          in <(String, Duration, int)>[
+            ('14:59', kSocialTicketTtl - const Duration(seconds: 1), 1),
+            ('15:00', kSocialTicketTtl, 0),
+          ]) {
+        testWidgets('a ticket aged $name → $linkCalls link-login call(s)', (
+          tester,
+        ) async {
+          final FakeSocialTicketClock clock = FakeSocialTicketClock();
+          await pumpLogin(tester, ticketClock: clock);
+          flow().beginLink(
+            const SocialAccountExists(
+              ticket: 't-link',
+              maskedEmail: 'o***@gmail.com',
+            ),
+          );
+          await tester.pumpAndSettle();
+          await tester.enterText(find.byKey(email), 'a@b.com');
+          await tester.enterText(find.byKey(password), 'Passw0rd!');
+          clock.advance(age);
+
+          await send(tester);
+          await pumpPastVelvetSnack(tester);
+
+          expect(repo.socialLinkLoginCalls, hasLength(linkCalls));
+          expect(repo.loginCalls, hasLength(1 - linkCalls));
+        });
+      }
+
+      testWidgets('«Забули пароль?» → reset → back to login keeps the ticket', (
+        tester,
+      ) async {
+        await startLink(tester);
+        await tester.ensureVisible(
+          find.byKey(const ValueKey<String>('login_forgot')),
+        );
+        await tester.tap(find.byKey(const ValueKey<String>('login_forgot')));
+        await tester.pumpAndSettle();
+        final BuildContext forgot = tester.element(
+          find.byKey(const ValueKey<String>('page-forgot')),
+        );
+        // What the reset screens do when they finish.
+        GoRouter.of(forgot).go(RouteNames.login);
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byKey(email), 'a@b.com');
+        await tester.enterText(find.byKey(password), 'NewPassw0rd!');
+
+        await send(tester);
+        await pumpPastVelvetSnack(tester);
+
+        expect(repo.socialLinkLoginCalls.single['socialTicket'], 't-link');
+      });
+
+      testWidgets('the ticket is never written to secure storage or the '
+          'diagnostics store', (tester) async {
+        final _RecordingStorage storage = _RecordingStorage();
+        final _RecordingDiagnostics diagnostics = _RecordingDiagnostics();
+        await pumpLogin(tester, storage: storage, diagnostics: diagnostics);
+        flow().beginLink(
+          const SocialAccountExists(
+            ticket: 't-secret-ticket',
+            maskedEmail: 'o***@gmail.com',
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byKey(email), 'a@b.com');
+        await tester.enterText(find.byKey(password), 'Passw0rd!');
+        repo.socialLinkLoginResult = (
+          const User(id: 'u', role: UserRole.client),
+          const AuthTokens(accessToken: 'a', refreshToken: 'r'),
+        );
+
+        await send(tester);
+        await pumpPastVelvetSnack(tester);
+
+        expect(storage.written, isNotEmpty, reason: 'the session WAS stored');
+        for (final String v in <String>[
+          ...storage.written,
+          ...diagnostics.written,
+        ]) {
+          expect(v, isNot(contains('t-secret-ticket')));
+        }
+        expect(container.read(socialFlowProvider).ticket, isNull);
+      });
+
+      testWidgets('autofill saves after a password login', (tester) async {
+        await pumpLogin(tester);
+        await tester.enterText(find.byKey(email), 'a@b.com');
+        await tester.enterText(find.byKey(password), 'Passw0rd!');
+        tester.testTextInput.log.clear();
+
+        await tester.ensureVisible(find.byKey(submit));
+        await tester.tap(find.byKey(submit));
+        await tester.pumpAndSettle();
+
+        expect(autofillSaves(tester).first, isTrue);
+      });
+
+      testWidgets('autofill does NOT save after a Google sign-in', (
+        tester,
+      ) async {
+        await pumpLogin(tester);
+        repo.socialSignInResult = const SocialSignInResult.signedIn(
+          user: User(id: 'u', role: UserRole.client),
+          tokens: AuthTokens(accessToken: 'a', refreshToken: 'r'),
+        );
+        tester.testTextInput.log.clear();
+
+        await tapGoogle(tester);
+
+        expect(autofillSaves(tester).first, isFalse);
+      });
+
+      testWidgets('the sign-up link is dead while the Google exchange runs', (
+        tester,
+      ) async {
+        await pumpLogin(tester);
+        service
+          ..hold = Completer<void>()
+          ..fallback = const SocialSignInCancelled();
+        await tester.ensureVisible(find.byKey(google));
+        await tester.tap(find.byKey(google));
+        await tester.pump();
+
+        await tester.ensureVisible(
+          find.byKey(const ValueKey<String>('login_signup')),
+        );
+        await tester.tap(
+          find.byKey(const ValueKey<String>('login_signup')),
+          warnIfMissed: false,
+        );
+        await tester.pump(const Duration(milliseconds: 400));
+
+        expect(find.byKey(const ValueKey<String>('page-role')), findsNothing);
+        service.hold!.complete();
+        await tester.pumpAndSettle();
+      });
+
       testWidgets('SOCIAL_TICKET_INVALID on link-login → flow abandoned, '
           'signOut once, banner gone', (tester) async {
         await pumpLogin(tester);
@@ -2328,7 +2804,6 @@ class _RealAuthStackHarness {
         (_) => HttpAuthRepository(
           AuthControllerApi(dio, standardSerializers),
           UserControllerApi(dio, standardSerializers),
-          TokenRefreshLock(),
         ),
       ),
       secureStorageProvider.overrideWith((_) => FakeSecureStorage()),

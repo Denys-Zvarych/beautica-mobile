@@ -247,6 +247,26 @@ bool _logRejectedCertificate(X509Certificate cert, String host, int port) {
   return false;
 }
 
+/// Test seam: sets the cached pinned context without real cert loading.
+@visibleForTesting
+void debugSetCachedSecurityContext(SecurityContext? context) =>
+    _cachedSecurityContext = context;
+
+/// Pins [d] to the trust anchors cached by [initCertPinning] (M688 D8): the one
+/// adapter wiring of [dioProvider] and `refreshDioProvider`. A no-op while no
+/// context is cached (web, or a debug build whose certs did not load).
+void applyCertPinning(Dio d) {
+  final sc = _cachedSecurityContext;
+  if (sc == null) return;
+  d.httpClientAdapter = IOHttpClientAdapter(
+    createHttpClient: () => HttpClient(context: sc)
+      // Diagnostic only — always returns false. See
+      // [_logRejectedCertificate]; a pin miss must be identifiable in logs
+      // rather than blending into generic network failures.
+      ..badCertificateCallback = _logRejectedCertificate,
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Authenticated Dio provider
 // ---------------------------------------------------------------------------
@@ -354,18 +374,7 @@ Dio dio(Ref ref) {
     ),
   ]);
 
-  // Wire cert-pinning via IOHttpClientAdapter when the cached SecurityContext
-  // is available. On web (where dart:io is absent) this is a no-op.
-  final sc = _cachedSecurityContext;
-  if (sc != null) {
-    d.httpClientAdapter = IOHttpClientAdapter(
-      createHttpClient: () => HttpClient(context: sc)
-        // Diagnostic only — always returns false. See
-        // [_logRejectedCertificate]; a pin miss must be identifiable in
-        // logs rather than blending into generic network failures.
-        ..badCertificateCallback = _logRejectedCertificate,
-    );
-  }
+  applyCertPinning(d);
 
   return d;
 }

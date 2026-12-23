@@ -35,8 +35,14 @@ final class FakeAuthRepository implements AuthRepository {
   /// Return value for the next [refresh] call.
   Object? refreshResult;
 
+  /// Number of [refresh] calls.
+  int refreshCallCount = 0;
+
   /// Return value for the next [me] call.
   Object? meResult;
+
+  /// The first N [me] calls throw a [NetworkFailure], then [meResult] applies.
+  int meFailuresBeforeResult = 0;
 
   /// When non-null, [me] awaits this future before inspecting [meResult].
   ///
@@ -414,6 +420,7 @@ final class FakeAuthRepository implements AuthRepository {
 
   @override
   Future<AuthTokens> refresh(String refreshToken) async {
+    refreshCallCount++;
     final result = refreshResult;
     if (result is Failure) throw result;
     if (result is AuthTokens) return result;
@@ -424,6 +431,10 @@ final class FakeAuthRepository implements AuthRepository {
   Future<User> me() async {
     meCallCount++;
     if (meDelay != null) await meDelay!;
+    if (meFailuresBeforeResult > 0) {
+      meFailuresBeforeResult--;
+      throw const NetworkFailure();
+    }
     final result = meResult;
     if (result is Failure) throw result;
     if (result is User) return result;
@@ -431,7 +442,19 @@ final class FakeAuthRepository implements AuthRepository {
   }
 
   @override
-  Future<void> logout() async {
+  Future<void> revokeIssuedSession(AuthTokens pair) async {
+    revokedSessions.add(pair);
+  }
+
+  /// M688 (D7) — every pair handed to [revokeIssuedSession].
+  final List<AuthTokens> revokedSessions = <AuthTokens>[];
+
+  /// M688 (D4) — the refresh token of every [logout] call.
+  final List<String> logoutTokens = <String>[];
+
+  @override
+  Future<void> logout({required String refreshToken}) async {
+    logoutTokens.add(refreshToken);
     logoutCallCount++;
     final delay = logoutDelayDuration;
     if (delay != null) await Future<void>.delayed(delay);

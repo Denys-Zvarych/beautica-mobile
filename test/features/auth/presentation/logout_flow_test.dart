@@ -265,8 +265,9 @@ void main() {
         equals(const AuthSession.unauthenticated()),
       );
 
-      // Repository must have been called both times — no idempotency short-circuit.
-      expect(repo.logoutCallCount, equals(2));
+      // M688 (D4): the first logout wiped the refresh token, so the second run
+      // has nothing to revoke and makes no server call.
+      expect(repo.logoutCallCount, equals(1));
     });
 
     // -----------------------------------------------------------------------
