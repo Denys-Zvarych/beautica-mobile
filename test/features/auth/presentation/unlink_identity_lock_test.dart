@@ -85,6 +85,16 @@ final class _Adapter implements HttpClientAdapter {
   final List<_Reply> unlink = <_Reply>[];
   _Reply refresh = _tokens('2');
 
+  /// `GET /users/me` answers, in order; the last one repeats.
+  final List<_Reply> me = <_Reply>[];
+
+  /// Holds the FIRST `me` answer / the logout answer.
+  Completer<void>? meGate;
+  Completer<void>? logoutGate;
+
+  List<String> get meWire =>
+      wire.where((l) => l.contains('/users/me ')).toList();
+
   /// Holds the FIRST unlink answer.
   Completer<void>? unlinkGate;
 
@@ -111,7 +121,24 @@ final class _Adapter implements HttpClientAdapter {
     final Object? noRetry = options.headers['X-No-Retry'];
     wire.add('${options.method} ${options.path} $bearer $noRetry');
     final _Reply reply;
-    if (options.path.contains('identities')) {
+    if (options.path.endsWith('/users/me')) {
+      final Completer<void>? gate = meGate;
+      meGate = null;
+      // Chosen on arrival: a held answer stays the first one.
+      reply = me.length > 1 ? me.removeAt(0) : me.single;
+      if (gate != null) await gate.future;
+    } else if (options.path.endsWith('/auth/logout')) {
+      await logoutGate?.future;
+      reply = _ok(null);
+    } else if (options.path.endsWith('/auth/login')) {
+      reply = _ok({
+        'accessToken': 'b1',
+        'refreshToken': 'rt-b',
+        'userId': 'u2',
+        'email': 'b@b.test',
+        'role': 'CLIENT',
+      });
+    } else if (options.path.contains('identities')) {
       final Completer<void>? gate = unlinkGate;
       unlinkGate = null;
       if (gate != null) await gate.future;
@@ -516,5 +543,155 @@ void main() {
     await other;
 
     expect(c.read(tokenRefreshLockProvider).pending, isNull);
+  });
+
+  group('forced refreshUser after a 401 of me() (AUTH-143)', () {
+    final _Reply fresh = _ok({
+      'id': 'u1',
+      'role': 'CLIENT',
+      'email': 'a@b.test',
+      'firstName': 'Fresh',
+      'hasPassword': true,
+    });
+
+    Future<void> read({bool force = true}) =>
+        container.read(authProvider.notifier).refreshUser(force: force);
+
+    Authenticated session() =>
+        container.read(authProvider).value! as Authenticated;
+
+    Future<void> expectKept() async {
+      expect(auth.forced, 0);
+      expect(session().accessToken, 'a1');
+      expect(await storage.readRefreshToken(), 'r1');
+      expect(lock().pending, isNull);
+    }
+
+    test('refresh rejected: one refresh, logoutForced once', () async {
+      adapter.me.add(_error(401));
+      adapter.refresh = _error(401);
+
+      await read();
+
+      expect(adapter.refreshCalls, 1);
+      expect(auth.forced, 1);
+    });
+
+    test('refresh OK: me() again with the new Bearer, user updated', () async {
+      adapter.me.addAll([_error(401), fresh]);
+
+      await read();
+
+      expect(adapter.meWire, hasLength(2));
+      expect(adapter.meWire.last, endsWith('Bearer a2 true'));
+      expect(session().user.firstName, 'Fresh');
+      expect(await storage.readRefreshToken(), 'r2');
+      expect(auth.forced, 0);
+    });
+
+    for (final (String name, int? status) in <(String, int?)>[
+      ('offline', null),
+      ('500', 500),
+      ('429', 429),
+    ]) {
+      test('refresh $name: session and stored token kept', () async {
+        adapter.me.add(_error(401));
+        if (status == null) {
+          adapter.refreshDrops = true;
+        } else {
+          adapter.refresh = _error(status);
+        }
+
+        await read();
+
+        expect(adapter.refreshCalls, 1);
+        await expectKept();
+      });
+    }
+
+    for (final int status in <int>[403, 429, 500]) {
+      test('me() $status: no refresh, session kept', () async {
+        adapter.me.add(_error(status));
+
+        await read();
+
+        expect(adapter.refreshCalls, 0);
+        await expectKept();
+      });
+    }
+
+    test('a second 401: one refresh, two reads, no logout', () async {
+      adapter.me.add(_error(401));
+
+      await read();
+
+      expect(adapter.refreshCalls, 1);
+      expect(adapter.meWire, hasLength(2));
+      expect(auth.forced, 0);
+    });
+
+    test('not forced: a 401 changes nothing', () async {
+      adapter.me.add(_error(401));
+
+      await read(force: false);
+
+      expect(adapter.refreshCalls, 0);
+      await expectKept();
+    });
+
+    test('logout and a new sign-in while me() runs: no refresh, the new '
+        'session is untouched', () async {
+      final Completer<void> gate = adapter.meGate = Completer<void>();
+      adapter.me.addAll([_error(401), fresh]);
+      final Future<void> pending = read();
+      await pumpEventQueue();
+      final AuthNotifier notifier = container.read(authProvider.notifier);
+      await notifier.logout();
+      await notifier.login('b@b.test', 'Password1');
+      gate.complete();
+      await pending;
+
+      expect(adapter.refreshCalls, 0);
+      expect(auth.forced, 0);
+      expect(session().accessToken, 'b1');
+      expect(await storage.readRefreshToken(), 'rt-b');
+    });
+
+    test('a logout running when the 401 arrives: the call completes only '
+        'after it', () async {
+      final Completer<void> meGate = adapter.meGate = Completer<void>();
+      final Completer<void> logoutGate = adapter.logoutGate = Completer<void>();
+      adapter.me.add(_error(401));
+      bool done = false;
+      final Future<void> pending = read().then((_) => done = true);
+      await pumpEventQueue();
+      final Future<void> logout = container
+          .read(authProvider.notifier)
+          .logout();
+      await pumpEventQueue();
+      meGate.complete();
+      await pumpEventQueue();
+      expect(done, isFalse);
+
+      logoutGate.complete();
+      await logout;
+      await pending;
+      expect(adapter.refreshCalls, 0);
+    });
+
+    test('a token renewed by another request while me() runs: no second '
+        'refresh, user updated', () async {
+      final Completer<void> gate = adapter.meGate = Completer<void>();
+      adapter.me.addAll([_error(401), fresh]);
+      final Future<void> pending = read();
+      await pumpEventQueue();
+      await protected();
+      gate.complete();
+      await pending;
+
+      expect(adapter.refreshCalls, 1);
+      expect(session().user.firstName, 'Fresh');
+      expect(auth.forced, 0);
+    });
   });
 }

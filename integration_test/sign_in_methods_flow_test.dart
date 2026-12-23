@@ -18,13 +18,11 @@
 
 import 'package:beautica_mobile/features/auth/presentation/widgets/social_sign_in_button.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
-import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
 import 'package:beautica_mobile/features/master/presentation/widgets/settings_row.dart';
 import 'package:beautica_mobile/l10n/app_localizations_uk.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
@@ -247,26 +245,23 @@ void main() {
       '«too many attempts» notice (AUTH-143)', (tester) async {
     final fb = FakeBackend()..currentRole = UserRole.independentMaster;
     final GoRouter router = await _boot(tester, fb, FakeSocialSignInService());
-    final ProviderContainer container = ProviderScope.containerOf(
-      tester.element(find.byKey(_google)),
-    );
     // The backend answers the tenth like the other nine, then the session is
-    // dead: `me()` is 401 and (as `RefreshInterceptor` does) it signs out.
+    // dead: `me()` and the token refresh are both 401. Product code must do
+    // the rest.
     int refusals = 0;
+    int refreshes = 0;
     fb.dio.interceptors.insert(
       0,
       InterceptorsWrapper(
-        onRequest: (RequestOptions o, RequestInterceptorHandler h) async {
+        onRequest: (RequestOptions o, RequestInterceptorHandler h) {
           if (o.method == 'POST' &&
               o.path.endsWith('/users/me/identities/google')) {
             refusals++;
           }
-          if (refusals < 10 ||
-              o.method != 'GET' ||
-              !o.path.endsWith('/users/me')) {
-            return h.next(o);
-          }
-          await container.read(authProvider.notifier).logoutForced();
+          final bool me = o.method == 'GET' && o.path.endsWith('/users/me');
+          final bool refresh = o.path.endsWith('/auth/refresh');
+          if (refusals < 10 || (!me && !refresh)) return h.next(o);
+          if (refresh) refreshes++;
           h.reject(
             DioException(
               requestOptions: o,
@@ -300,5 +295,6 @@ void main() {
     await pumpPastVelvetSnack(tester);
     AppHarness.expectLocation(router, RouteNames.login);
     expect(find.byKey(_password), findsNothing);
+    expect(refreshes, 1);
   });
 }

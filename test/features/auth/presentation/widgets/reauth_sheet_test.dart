@@ -45,9 +45,17 @@ class _Auth extends AuthNotifier {
   void end() =>
       state = const AsyncData<AuthSession>(AuthSession.unauthenticated());
 
+  /// [refreshUser] starts a logout that is still running ([loggingOut]).
+  bool startsLogout = false;
+  bool loggingOut = false;
+
+  @override
+  bool get logoutInFlight => loggingOut;
+
   @override
   Future<void> refreshUser({bool force = false}) async {
     if (force) forced++;
+    if (startsLogout) loggingOut = true;
     await gate?.future;
     if (ended) end();
   }
@@ -516,6 +524,64 @@ void main() {
       await pumpVelvetSnackIn(tester);
       expect(find.text(l10n.reauthTooManyAttempts), findsOneWidget);
       await pumpPastVelvetSnack(tester);
+    });
+
+    Future<_Out> refuseIntoLogout(WidgetTester tester) async {
+      final _Out out = await refuse(tester, (_Out o) {
+        o.auth
+          ..gate = Completer<void>()
+          ..startsLogout = true;
+      });
+      // fixed-wait-ok: past the 3 s session-check limit.
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pump();
+      return out;
+    }
+
+    testWidgets('a logout still running after 3 s: busy, back blocked, no '
+        'second submit; then one notice', (tester) async {
+      final _Out out = await refuseIntoLogout(tester);
+      expect(button(tester).loading, isTrue);
+      await tester.tap(_submit, warnIfMissed: false);
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      expect(_submit, findsOneWidget, reason: 'back is blocked');
+      expect(out.submitted, hasLength(1));
+      expect(find.byType(VelvetSnack), findsNothing);
+
+      out.auth
+        ..loggingOut = false
+        ..end();
+      out.auth.gate!.complete();
+      await pumpVelvetSnackIn(tester);
+      expect(find.byType(VelvetSnack), findsOneWidget);
+      expect(find.text(l10n.reauthTooManyAttempts), findsOneWidget);
+      await pumpPastVelvetSnack(tester);
+    });
+
+    testWidgets('a failed logout: the button works again, no notice', (
+      tester,
+    ) async {
+      final _Out out = await refuseIntoLogout(tester);
+      expect(button(tester).loading, isTrue);
+
+      out.auth.loggingOut = false;
+      out.auth.gate!.complete();
+      await tester.pumpAndSettle();
+      expect(button(tester).loading, isFalse);
+      expect(button(tester).onPressed, isNotNull);
+      expect(find.byType(VelvetSnack), findsNothing);
+    });
+
+    testWidgets('a logout already running: submit sends nothing', (
+      tester,
+    ) async {
+      final _Out out = await _open(tester, hasPassword: true);
+      out.auth.loggingOut = true;
+      await _type(tester, 'Wrong1');
+      await tester.tap(_submit);
+      await tester.pumpAndSettle();
+      expect(out.submitted, isEmpty);
     });
 
     testWidgets('a session ended without a refused password: no notice', (

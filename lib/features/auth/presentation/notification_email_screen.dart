@@ -94,9 +94,9 @@ class _NotificationEmailScreenState
     if (!mounted) return;
     final AppLocalizations l10n = AppLocalizations.of(context);
     final User? user = ref.read(currentUserProvider);
-    final String? snack = user == null
-        ? null
-        : emailManagedBySnackText(l10n, user.emailManagedBy);
+    // The read ended the session: sign-in is already opening.
+    if (user == null) return;
+    final String? snack = emailManagedBySnackText(l10n, user.emailManagedBy);
     if (snack == null) {
       showErrorSnack(context, l10n.errUnknown);
     } else {

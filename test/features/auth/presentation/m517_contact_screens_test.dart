@@ -1227,6 +1227,25 @@ void main() {
       await expectLeft(tester, h, l10n.errUnknown);
     });
 
+    testWidgets('the session ends during the re-read: no snack, no pop', (
+      tester,
+    ) async {
+      final (_Harness h, _) = await toEntry(tester);
+      final Completer<void> gate = Completer<void>();
+      h.repo
+        ..meDelay = gate.future
+        ..requestNotificationEmailCodeFailure =
+            const EmailManagedByProviderFailure();
+      await _tapAndPump(tester, find.byKey(const Key('btn-email-send-code')));
+      await h.auth.logout();
+      await tester.pump();
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.byType(VelvetSnack), findsNothing);
+      expect(find.byKey(const Key('field-notification-email')), findsOneWidget);
+    });
+
     testWidgets('the screen disposed during the re-read does not throw', (
       tester,
     ) async {

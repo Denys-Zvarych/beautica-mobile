@@ -376,8 +376,9 @@ final class HttpAuthRepository implements AuthRepository {
       // me() is called right after obtaining a fresh access token (e.g. during
       // login or verifyEmail). Without this header a clock-skew / split-brain
       // 401 on /users/me would destroy the just-created session via logout().
-      // Every call to me() carries a fresh token that must not be refreshed
-      // again — the flag is unconditional, matching the pattern in refresh().
+      // The flag is unconditional, matching the pattern in refresh(), although
+      // the token is not always fresh: a 401 reaches the caller as it is, and
+      // `AuthNotifier.refreshUser(force: true)` handles it itself.
       final res = await _userApi.getMe(headers: const {'X-No-Retry': 'true'});
       return UserMapper.fromProfileDto(res.data!.data!);
     } on DioException catch (e, st) {

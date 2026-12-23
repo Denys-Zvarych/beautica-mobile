@@ -253,7 +253,7 @@ class _ReauthSheetState extends ConsumerState<ReauthSheet> {
       !_busy && (!widget.hasPassword || _password.text.isNotEmpty);
 
   Future<void> _submit() async {
-    if (_busy) return;
+    if (_busy || ref.read(authProvider.notifier).logoutInFlight) return;
     if (!widget.hasPassword && (_resolving || _resolveFailed)) return;
     // MS-Q2: no Apple flow on Android (AUTH-D33) — the plugin is never called
     // there; the sheet shows «Створити пароль» instead.
@@ -312,11 +312,16 @@ class _ReauthSheetState extends ConsumerState<ReauthSheet> {
         _passwordError = l10n.errCurrentPasswordInvalid;
       });
       // Still busy: an ended session is rejected here and signs out.
-      await ref
-          .read(authProvider.notifier)
-          .refreshUser(force: true)
-          .timeout(_sessionCheckLimit, onTimeout: () {});
+      final AuthNotifier auth = ref.read(authProvider.notifier);
+      final Future<void> check = auth.refreshUser(force: true);
+      await check.timeout(_sessionCheckLimit, onTimeout: () {});
       if (!mounted) return;
+      // The limit is for the check, never for a logout: stay busy (and closed
+      // to back / swipe) so the notice is not lost. It has limits of its own.
+      if (auth.logoutInFlight) {
+        await check;
+        if (!mounted) return;
+      }
       setState(() => _busy = false);
     } on SocialAuthFailure catch (f) {
       if (!mounted) return;
