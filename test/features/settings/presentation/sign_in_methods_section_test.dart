@@ -571,6 +571,32 @@ void main() {
     });
   });
 
+  group('step-up address', () {
+    testWidgets('both linked, removing Apple: the banner names the GOOGLE '
+        'address', (tester) async {
+      const String google = 'o***@gmail.com';
+      const String relay = 'x***@privaterelay.appleid.com';
+      final _Harness h = _Harness(
+        hasPassword: false,
+        identities: const <LinkedIdentity>[
+          _google,
+          LinkedIdentity(provider: SocialProvider.apple, maskedEmail: relay),
+        ],
+      );
+      h.repo.unlinkFailure = const SocialAuthFailure(
+        code: SocialAuthErrorCode.reauthInvalid,
+      );
+      await h.pump(tester);
+      await tester.tap(_k('signin-methods-apple-unlink'));
+      await tester.pumpAndSettle();
+      await tester.tap(_k('unlink-confirm'));
+      await tester.pumpAndSettle();
+      await tester.tap(_k('reauth-google'));
+      await tester.pumpAndSettle();
+      expect(find.text(l10n.reauthWrongAccount(google)), findsOneWidget);
+    });
+  });
+
   group('M688 failures (M-Q3 / M-E11)', () {
     final List<(String, Failure, String Function(BuildContext))> failures =
         <(String, Failure, String Function(BuildContext))>[

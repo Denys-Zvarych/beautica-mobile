@@ -18,10 +18,13 @@
 
 import 'package:beautica_mobile/features/auth/presentation/widgets/social_sign_in_button.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
+import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
 import 'package:beautica_mobile/features/master/presentation/widgets/settings_row.dart';
 import 'package:beautica_mobile/l10n/app_localizations_uk.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
@@ -238,5 +241,64 @@ void main() {
       isFalse,
     );
     expect(sheet.events, isNot(contains('disconnect')));
+  });
+
+  testWidgets('the tenth wrong password ends the session → sign-in and the '
+      '«too many attempts» notice (AUTH-143)', (tester) async {
+    final fb = FakeBackend()..currentRole = UserRole.independentMaster;
+    final GoRouter router = await _boot(tester, fb, FakeSocialSignInService());
+    final ProviderContainer container = ProviderScope.containerOf(
+      tester.element(find.byKey(_google)),
+    );
+    // The backend answers the tenth like the other nine, then the session is
+    // dead: `me()` is 401 and (as `RefreshInterceptor` does) it signs out.
+    int refusals = 0;
+    fb.dio.interceptors.insert(
+      0,
+      InterceptorsWrapper(
+        onRequest: (RequestOptions o, RequestInterceptorHandler h) async {
+          if (o.method == 'POST' &&
+              o.path.endsWith('/users/me/identities/google')) {
+            refusals++;
+          }
+          if (refusals < 10 ||
+              o.method != 'GET' ||
+              !o.path.endsWith('/users/me')) {
+            return h.next(o);
+          }
+          await container.read(authProvider.notifier).logoutForced();
+          h.reject(
+            DioException(
+              requestOptions: o,
+              type: DioExceptionType.badResponse,
+              response: Response<void>(requestOptions: o, statusCode: 401),
+            ),
+            true,
+          );
+        },
+      ),
+    );
+
+    await AppHarness.tapVisible(tester, find.byKey(_google));
+    await AppHarness.settle(tester);
+    for (int i = 0; i < 9; i++) {
+      await submitStepUpPassword(tester, 'WrongPass1');
+      await AppHarness.settle(tester);
+    }
+    expect(find.byKey(_password), findsOneWidget, reason: 'nine: still open');
+    expect(find.text(_l10n.reauthTooManyAttempts), findsNothing);
+
+    await submitStepUpPassword(tester, 'WrongPass1');
+    await AppHarness.pumpUntilFound(
+      tester,
+      find.text(_l10n.reauthTooManyAttempts),
+    );
+    await AppHarness.pumpUntilFound(
+      tester,
+      find.byKey(const Key('login_email')),
+    );
+    await pumpPastVelvetSnack(tester);
+    AppHarness.expectLocation(router, RouteNames.login);
+    expect(find.byKey(_password), findsNothing);
   });
 }

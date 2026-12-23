@@ -120,10 +120,32 @@ void main() {
       await tester.pump();
       expect(focusNode.hasFocus, isFalse);
 
-      await tester.tap(find.byKey(_kFieldKey));
+      await tester.tap(find.byType(AnimatedContainer).first);
       await tester.pump();
 
       expect(focusNode.hasFocus, isTrue);
+      expect(tester.testTextInput.isVisible, isTrue);
+      // The IME channel that paste / SMS autofill write through.
+      tester.testTextInput.enterText('123456');
+      await tester.pump();
+      expect(controller.text, '123456');
+    });
+
+    testWidgets('9. a tap on the exact centre leaves the cursor at the end: '
+        'backspace removes the last digit', (tester) async {
+      await tester.pumpWidget(
+        _harness(controller: controller, focusNode: focusNode),
+      );
+      await tester.enterText(find.byKey(_kFieldKey), '123456');
+      await tester.pump();
+
+      await tester.tapAt(tester.getCenter(find.byType(OtpCodeField)));
+      // fixed-wait-ok: past the double-tap window of the text field.
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
+      await tester.pump();
+
+      expect(controller.text, '12345');
     });
 
     testWidgets('6. semanticsLabel is applied to the OTP entry', (

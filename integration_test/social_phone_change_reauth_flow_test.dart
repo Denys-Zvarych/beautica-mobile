@@ -13,7 +13,9 @@
 // NO PATROL FLOW: the Google picker is faked (manual release check).
 
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
+import 'package:beautica_mobile/l10n/app_localizations_uk.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -39,7 +41,37 @@ void main() {
         ..seedIdentity('GOOGLE')
         ..clientPhone = '+380 50 000 00 00';
       final sheet = FakeSocialSignInService()
+        ..enqueue(googleCredential('google-reauth-wrong'))
         ..enqueue(googleCredential('google-reauth-phone'));
+      // The first proof is refused (another Google account was picked).
+      bool refused = false;
+      fb.dio.interceptors.insert(
+        0,
+        InterceptorsWrapper(
+          onRequest: (RequestOptions o, RequestInterceptorHandler h) {
+            if (refused || !o.path.endsWith('/users/me/phone/otp/verify')) {
+              return h.next(o);
+            }
+            refused = true;
+            h.reject(
+              DioException(
+                requestOptions: o,
+                type: DioExceptionType.badResponse,
+                response: Response<Map<String, dynamic>>(
+                  requestOptions: o,
+                  statusCode: 400,
+                  data: <String, dynamic>{
+                    'success': false,
+                    'message': 'FAKE-400',
+                    'data': <String, dynamic>{'code': 'REAUTH_INVALID'},
+                  },
+                ),
+              ),
+              true,
+            );
+          },
+        ),
+      );
       final GoRouter router = await AppHarness.bootWithGoogle(
         tester,
         fb,
@@ -98,9 +130,22 @@ void main() {
         find.byKey(const ValueKey<String>('reauth-google')).hitTestable(),
       );
       await tester.tap(find.byKey(const ValueKey<String>('reauth-google')));
+      // The banner names the linked account, read by the sheet itself (this
+      // flow passes no address).
+      final Finder banner = find.text(
+        AppLocalizationsUk().reauthWrongAccount(
+          fb.linkedIdentities.single['email'] as String,
+        ),
+      );
+      await AppHarness.pumpUntilFound(tester, banner);
+      await AppHarness.pumpUntilFound(
+        tester,
+        find.byKey(const ValueKey<String>('reauth-google')).hitTestable(),
+      );
+      await tester.tap(find.byKey(const ValueKey<String>('reauth-google')));
       await AppHarness.settle(tester);
 
-      expect(sheet.authenticateCalls, 1);
+      expect(sheet.authenticateCalls, 2);
       expect(fb.userPhoneVerifyBodies, hasLength(1));
       final Map<String, dynamic> body = fb.userPhoneVerifyBodies.single;
       expect(body['phone'], '+380671112233');

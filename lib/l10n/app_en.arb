@@ -8987,6 +8987,7 @@
   "@reauthPasswordLabel": {
     "description": "Password field label of the step-up sheet."
   },
+  "reauthTooManyAttempts": "Too many attempts. Sign in again.",
   "reauthPasswordRequired": "Enter your password",
   "@reauthPasswordRequired": {
     "description": "Step-up sheet: the password field is empty."

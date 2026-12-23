@@ -128,6 +128,15 @@ class _SignInMethodsSectionState extends ConsumerState<SignInMethodsSection> {
     return null;
   }
 
+  /// Masked address of the account the step-up asks for (not the one being
+  /// linked or removed).
+  String? _stepUpMaskedEmail() {
+    final SocialProvider? provider = _stepUpProvider();
+    if (provider == null) return null;
+    final List<LinkedIdentity>? list = ref.read(identitiesProvider).value;
+    return list == null ? null : _find(list, provider)?.maskedEmail;
+  }
+
   Future<void> _link(SocialProvider provider) async {
     if (_busy) return;
     setState(() => _busy = true);
@@ -142,6 +151,7 @@ class _SignInMethodsSectionState extends ConsumerState<SignInMethodsSection> {
         hasPassword: hasPassword,
         purpose: l10n.reauthPurposeLink(name),
         provider: hasPassword ? null : _stepUpProvider(),
+        linkedMaskedEmail: _stepUpMaskedEmail(),
         onSubmit: (StepUp stepUp) async {
           // AT SUBMIT (R-MS12): a fresh provider token for the link itself.
           final SocialAuthAttempt attempt = await ref
@@ -216,7 +226,7 @@ class _SignInMethodsSectionState extends ConsumerState<SignInMethodsSection> {
         hasPassword: hasPassword,
         purpose: l10n.reauthPurposeUnlink(name),
         provider: hasPassword ? null : _stepUpProvider(),
-        linkedMaskedEmail: identity.maskedEmail,
+        linkedMaskedEmail: _stepUpMaskedEmail(),
         // M688 (D9): the whole unlink (and storing the new pair) runs in the
         // notifier, under the token lock.
         onSubmit: (StepUp stepUp) =>

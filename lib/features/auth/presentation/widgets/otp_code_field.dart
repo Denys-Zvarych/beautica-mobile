@@ -84,30 +84,34 @@ class OtpCodeField extends StatelessWidget {
             // TextField in the widget tree (keyboard accessibility / focus
             // management / autofill) while rendering it invisible. Do not
             // replace with Offstage, which removes the widget from layout.
-            // dim-decorative: hidden IME TextField; constant 0, the cells draw the code
-            Opacity(
-              opacity: 0,
-              child: SizedBox(
-                height: 1,
-                width: 1,
-                child: TextField(
-                  key: fieldKey,
-                  controller: controller,
-                  focusNode: focusNode,
-                  autofocus: true,
-                  keyboardType: TextInputType.number,
-                  autofillHints: otpAutofillHints(),
-                  maxLength: length,
-                  showCursor: false,
-                  // Prevent IME from training on OTP digits (MASVS-PLATFORM).
-                  enableSuggestions: false,
-                  autocorrect: false,
-                  enableIMEPersonalizedLearning: false,
-                  inputFormatters: <TextInputFormatter>[
-                    FilteringTextInputFormatter.digitsOnly,
-                    LengthLimitingTextInputFormatter(length),
-                  ],
-                  decoration: const InputDecoration(counterText: ''),
+            // Ignores pointers: every tap belongs to the row's own handler (a tap
+            // on the 1x1 field would move the cursor to the start).
+            IgnorePointer(
+              // dim-decorative: hidden IME TextField; constant 0, the cells draw the code
+              child: Opacity(
+                opacity: 0,
+                child: SizedBox(
+                  height: 1,
+                  width: 1,
+                  child: TextField(
+                    key: fieldKey,
+                    controller: controller,
+                    focusNode: focusNode,
+                    autofocus: true,
+                    keyboardType: TextInputType.number,
+                    autofillHints: otpAutofillHints(),
+                    maxLength: length,
+                    showCursor: false,
+                    // Prevent IME from training on OTP digits (MASVS-PLATFORM).
+                    enableSuggestions: false,
+                    autocorrect: false,
+                    enableIMEPersonalizedLearning: false,
+                    inputFormatters: <TextInputFormatter>[
+                      FilteringTextInputFormatter.digitsOnly,
+                      LengthLimitingTextInputFormatter(length),
+                    ],
+                    decoration: const InputDecoration(counterText: ''),
+                  ),
                 ),
               ),
             ),

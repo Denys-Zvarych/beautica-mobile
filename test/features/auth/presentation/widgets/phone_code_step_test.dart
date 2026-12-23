@@ -59,7 +59,15 @@ void main() {
       ),
     );
     await tester.pump();
-    await tester.tap(find.byKey(_kCode));
+    // The hidden field ignores pointers: the user taps a visible cell.
+    await tester.tap(
+      find
+          .descendant(
+            of: find.byType(OtpCodeField),
+            matching: find.byType(AnimatedContainer),
+          )
+          .first,
+    );
     await tester.pump();
 
     tester.testTextInput.updateEditingValue(
