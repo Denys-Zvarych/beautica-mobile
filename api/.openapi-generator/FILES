@@ -217,6 +217,7 @@ doc/LinkIdentityRequest.md
 doc/LocationControllerApi.md
 doc/LocationFilter.md
 doc/LoginRequest.md
+doc/LogoutRequest.md
 doc/MarkAllReadRequest.md
 doc/MarkAllReadResponse.md
 doc/MasterCalendarNotesApi.md
@@ -628,6 +629,7 @@ lib/src/model/link_apple_request.dart
 lib/src/model/link_identity_request.dart
 lib/src/model/location_filter.dart
 lib/src/model/login_request.dart
+lib/src/model/logout_request.dart
 lib/src/model/mark_all_read_request.dart
 lib/src/model/mark_all_read_response.dart
 lib/src/model/master_detail_response.dart
@@ -763,3 +765,4 @@ lib/src/model/working_hours_request.dart
 lib/src/model/working_hours_response.dart
 lib/src/serializers.dart
 pubspec.yaml
+test/logout_request_test.dart

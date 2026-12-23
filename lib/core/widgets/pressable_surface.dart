@@ -72,6 +72,7 @@ class PressableSurface extends StatefulWidget {
     required this.padding,
     required this.child,
     this.semanticsLabel,
+    this.semanticsHint,
     this.inert = false,
     this.pressedScale = 0.985,
     this.pressDuration = const Duration(milliseconds: 110),
@@ -103,6 +104,10 @@ class PressableSurface extends StatefulWidget {
   /// leaves the child's semantics untouched.
   final String? semanticsLabel;
 
+  /// ADDITIVE (M690): what a tap does, announced after the label. `null`
+  /// (default) = no hint, exactly as before.
+  final String? semanticsHint;
+
   /// `true` while an action is in flight OR while the action this surface
   /// names does not exist yet. Dims the surface, absorbs taps, and reports
   /// `Semantics(enabled: false)`. Callers decide which of those two meanings
@@ -129,6 +134,7 @@ class _PressableSurfaceState extends State<PressableSurface> {
       button: widget.onTap != null,
       enabled: !widget.inert,
       label: widget.semanticsLabel,
+      hint: widget.semanticsHint,
       child: AbsorbPointer(
         // While inert, absorb taps so a second tap on a slow network is
         // VISIBLY ignored (the spinner keeps spinning) rather than silently

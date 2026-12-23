@@ -66,6 +66,7 @@ import 'package:beautica_mobile/features/auth/domain/auth_tokens.dart';
 import 'package:beautica_mobile/features/auth/domain/social_provider.dart';
 import 'package:beautica_mobile/features/auth/domain/social_sign_in_result.dart';
 import 'package:beautica_mobile/features/auth/presentation/social_flow_provider.dart';
+import 'package:beautica_mobile/features/auth/state/register_draft_notifier.dart';
 import 'package:beautica_mobile/features/auth/presentation/widgets/social_sign_in_button.dart';
 import 'package:flutter/semantics.dart';
 import '../../../helpers/fakes/fake_social_sign_in_service.dart';
@@ -1587,6 +1588,12 @@ void main() {
       expect(repo.socialSignInCalls.single.idToken, 'apple-id-token');
       expect(repo.appleSignInExtras.single.rawNonce, 'raw');
       expect(repo.appleSignInExtras.single.authorizationCode, 'code');
+      // M691 (D7) — the sign-up continues on the role screen, as Apple.
+      final SocialFlowState flowState = ProviderScope.containerOf(
+        tester.element(find.text('role-selection')),
+      ).read(socialFlowProvider);
+      expect(flowState.provider, SocialProvider.apple);
+      expect(flowState.isSignup, isTrue);
       // Reset INSIDE the body: the foundation-var invariant runs before
       // tearDowns.
       debugDefaultTargetPlatformOverride = null;
@@ -1744,6 +1751,7 @@ void main() {
       SocialTicketClock? ticketClock,
       FakeSecureStorage? storage,
       DiagnosticsStore? diagnostics,
+      LoginNoticeState? notice,
     }) async {
       repo = FakeAuthRepository();
       service = FakeSocialSignInService();
@@ -1765,6 +1773,10 @@ void main() {
               socialTicketClockProvider.overrideWithValue(ticketClock),
             if (diagnostics != null)
               diagnosticsStoreProvider.overrideWithValue(diagnostics),
+            if (notice != null)
+              loginNoticeProvider.overrideWith(
+                () => _SeededLoginNotice(notice),
+              ),
           ],
           child: MaterialApp.router(
             routerConfig: r,
@@ -2753,7 +2765,545 @@ void main() {
         expect(find.byKey(banner), findsNothing);
       });
     });
+
+    // ── M691 — Google / Apple first (D1, D2, D5, D11) ──────────────────
+    group('M691', () {
+      const Key appleSoon = ValueKey<String>('social_apple_soon');
+      const Key signup = ValueKey<String>('login_signup');
+      const Key forgot = ValueKey<String>('login_forgot');
+      const Key rolePage = ValueKey<String>('page-role');
+
+      double top(WidgetTester tester, Finder f) => tester.getTopLeft(f).dy;
+
+      void surface(WidgetTester tester, Size size, {double textScale = 1}) {
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1;
+        tester.platformDispatcher.textScaleFactorTestValue = textScale;
+        addTearDown(tester.view.reset);
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      }
+
+      void expectOrder(WidgetTester tester, List<Finder> finders) {
+        for (int i = 1; i < finders.length; i++) {
+          expect(
+            top(tester, finders[i - 1]),
+            lessThan(top(tester, finders[i])),
+            reason: '${finders[i - 1]} must sit above ${finders[i]}',
+          );
+        }
+      }
+
+      Future<void> fill(WidgetTester tester) async {
+        await tester.enterText(find.byKey(email), 'a@b.com');
+        await tester.enterText(find.byKey(password), 'Passw0rd!');
+      }
+
+      Future<void> tapVisible(WidgetTester tester, Finder f) async {
+        await tester.ensureVisible(f);
+        await tester.tap(f);
+        await tester.pumpAndSettle();
+      }
+
+      RegisterDraftNotifier draft() =>
+          container.read(registerDraftProvider.notifier);
+
+      void startSignupFlow() {
+        flow().beginSignup(
+          const SocialSignupRequired(
+            ticket: 't-up',
+            firstName: 'a',
+            lastName: 'b',
+            maskedEmail: 'o***@gmail.com',
+          ),
+        );
+        draft().start(UserRole.client);
+      }
+
+      Future<void> startLinkWithPasswordNotSet(WidgetTester tester) async {
+        await pumpLogin(tester);
+        flow().beginLink(
+          const SocialAccountExists(
+            ticket: 't-link',
+            maskedEmail: 'o***@gmail.com',
+          ),
+        );
+        await tester.pumpAndSettle();
+        repo.socialLinkLoginResult = const SocialAuthFailure(
+          code: SocialAuthErrorCode.passwordNotSet,
+        );
+        await fill(tester);
+        await tapVisible(tester, find.byKey(submit));
+        expect(find.byKey(errBanner), findsOneWidget);
+      }
+
+      for (final Size size in const <Size>[Size(360, 640), Size(390, 844)]) {
+        testWidgets('order at $size: Google, «або», identifier, «Увійти», '
+            'sign-up link', (tester) async {
+          surface(tester, size);
+          await pumpLogin(tester);
+
+          expectOrder(tester, <Finder>[
+            find.byKey(google),
+            find.byType(OrDivider),
+            find.byKey(email),
+            find.byKey(submit),
+            find.byKey(signup),
+          ]);
+        });
+      }
+
+      testWidgets('360x640 at text 1.3 with the error banner: no overflow, '
+          'order holds, «Увійти» reachable', (tester) async {
+        surface(tester, const Size(360, 640), textScale: 1.3);
+        await pumpLogin(tester);
+        service.enqueue(const SocialSignInUnavailable());
+        await tapGoogle(tester);
+
+        expect(tester.takeException(), isNull);
+        expectOrder(tester, <Finder>[
+          find.byKey(google),
+          find.byKey(errBanner),
+          find.byType(OrDivider),
+          find.byKey(email),
+          find.byKey(submit),
+        ]);
+        await fill(tester);
+        await tapVisible(tester, find.byKey(submit));
+        expect(repo.loginCalls, hasLength(1));
+      });
+
+      testWidgets('keyboard open: «Увійти» scrolls into reach and submits '
+          'once', (tester) async {
+        surface(tester, const Size(360, 640));
+        tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+        await pumpLogin(tester);
+        await fill(tester);
+        await tester.showKeyboard(find.byKey(password));
+
+        await tester.ensureVisible(find.byKey(submit));
+        await tester.pumpAndSettle();
+        expect(find.byKey(submit).hitTestable(), findsOneWidget);
+        await tester.tap(find.byKey(submit));
+        await tester.pumpAndSettle();
+
+        expect(repo.loginCalls, hasLength(1));
+      });
+
+      testWidgets('an error with buttons sits between them and «або»; the '
+          'tapped button does not move', (tester) async {
+        await pumpLogin(tester);
+        await tester.ensureVisible(find.byKey(google));
+        final Offset before = tester.getTopLeft(find.byKey(google));
+        service.enqueue(const SocialSignInUnavailable());
+
+        await tapGoogle(tester);
+
+        expect(tester.getTopLeft(find.byKey(google)), before);
+        expectOrder(tester, <Finder>[
+          find.byKey(google),
+          find.byKey(errBanner),
+          find.byType(OrDivider),
+          find.byKey(email),
+        ]);
+      });
+
+      testWidgets('Android, Apple on, Google switched off by a 403: banner '
+          'stays, no button and no «або»', (tester) async {
+        await pumpLogin(
+          tester,
+          providers: () => FlippingSocialProviders(
+            const <SocialProvider>{SocialProvider.google, SocialProvider.apple},
+            after: const <SocialProvider>{SocialProvider.apple},
+          ),
+        );
+        repo.socialSignInResult = const SocialAuthFailure(
+          code: SocialAuthErrorCode.providerDisabled,
+        );
+
+        await tapGoogle(tester);
+
+        expect(find.byKey(errBanner), findsOneWidget);
+        expect(find.byType(SocialSignInButton), findsNothing);
+        expect(find.byType(OrDivider), findsNothing);
+        expectOrder(tester, <Finder>[find.byKey(errBanner), find.byKey(email)]);
+      });
+
+      testWidgets('Android, Apple on, Google off, no error: no row, no «або», '
+          'no banner', (tester) async {
+        await pumpLogin(
+          tester,
+          enabled: const <SocialProvider>{SocialProvider.apple},
+        );
+
+        expect(find.byKey(email), findsOneWidget);
+        expect(find.byType(SocialSignInButton), findsNothing);
+        expect(find.byKey(appleSoon), findsNothing);
+        expect(find.byType(OrDivider), findsNothing);
+        expect(find.byKey(errBanner), findsNothing);
+      });
+
+      testWidgets('D5: the disabled Apple holds the height while the list '
+          'loads, so the form does not move', (tester) async {
+        final GatedSocialProviders gated = GatedSocialProviders();
+        await pumpLogin(tester, providers: () => gated);
+        expect(find.byKey(appleSoon), findsOneWidget);
+        expect(find.byKey(google), findsNothing);
+        final double before = top(tester, find.byKey(email));
+
+        gated.complete(const <SocialProvider>{SocialProvider.google});
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(google), findsOneWidget);
+        expect(top(tester, find.byKey(email)), before);
+      });
+
+      testWidgets('the invite hand-off and the unverified banners sit between '
+          '«або» and the form', (tester) async {
+        await pumpLogin(
+          tester,
+          notice: (reason: InviteHandoffReason.accountReady, email: null),
+        );
+        repo.loginResult = const UnauthorizedFailure(emailNotVerified: true);
+        await fill(tester);
+        await tapVisible(tester, find.byKey(submit));
+
+        const Key unverified = Key('login-email-not-verified-banner');
+        expect(find.byKey(unverified), findsOneWidget);
+        expectOrder(tester, <Finder>[
+          find.byType(OrDivider),
+          find.byType(AuthBanner).first,
+          find.byKey(unverified),
+          find.byKey(email),
+        ]);
+      });
+
+      testWidgets('link mode: no row, no «або»; PASSWORD_NOT_SET stays under '
+          '«Увійти»', (tester) async {
+        await startLinkWithPasswordNotSet(tester);
+
+        expect(find.byType(SocialSignInButton), findsNothing);
+        expect(find.byType(OrDivider), findsNothing);
+        expectOrder(tester, <Finder>[
+          find.byKey(submit),
+          find.byKey(errBanner),
+        ]);
+      });
+
+      // ── Audit F1 / F3 ──────────────────────────────────────────────
+      void passwordDraft() {
+        draft()
+          ..start(UserRole.client)
+          ..updatePhone(phone: '+380501112233', termsAccepted: true)
+          ..updateStep1(
+            email: '',
+            password: 'Passw0rd!',
+            confirmPassword: 'Passw0rd!',
+          );
+      }
+
+      for (final (String name, SocialSignInResult answer)
+          in <(String, SocialSignInResult)>[
+            (
+              'signed in',
+              const SocialSignInResult.signedIn(
+                user: User(id: 'u1', role: UserRole.client),
+                tokens: AuthTokens(accessToken: 'a', refreshToken: 'r'),
+              ),
+            ),
+            (
+              'sign-up required',
+              const SocialSignInResult.signupRequired(
+                ticket: 't-up',
+                firstName: 'a',
+                lastName: 'b',
+                maskedEmail: 'o***@gmail.com',
+              ),
+            ),
+            (
+              'account exists',
+              const SocialSignInResult.accountExists(
+                ticket: 't-link',
+                maskedEmail: 'o***@gmail.com',
+              ),
+            ),
+          ]) {
+        testWidgets('F1: a provider answer «$name» wipes a password sign-up '
+            'draft', (tester) async {
+          await pumpLogin(tester);
+          passwordDraft();
+          repo.socialSignInResult = answer;
+
+          await tapGoogle(tester);
+
+          expect(repo.socialSignInCalls, hasLength(1));
+          expect(container.read(registerDraftProvider), isNull);
+        });
+      }
+
+      for (final (String name, bool dismissed) in <(String, bool)>[
+        ('a dismissed sheet', true),
+        ('a provider error', false),
+      ]) {
+        testWidgets('F1: $name keeps the draft', (tester) async {
+          await pumpLogin(tester);
+          passwordDraft();
+          service.enqueue(
+            dismissed
+                ? const SocialSignInCancelled()
+                : const SocialSignInUnavailable(),
+          );
+
+          await tapGoogle(tester);
+
+          expect(container.read(registerDraftProvider), isNotNull);
+        });
+      }
+
+      const String lockedPhone = '+380501112233';
+
+      String text(WidgetTester tester, Key field) =>
+          tester.widget<NeumorphicTextField>(find.byKey(field)).controller.text;
+
+      Future<void> startLockedLink(WidgetTester tester) async {
+        await pumpLogin(tester);
+        flow().beginSignup(
+          const SocialSignupRequired(
+            ticket: 't-up',
+            firstName: 'a',
+            lastName: 'b',
+            maskedEmail: 'o***@gmail.com',
+          ),
+        );
+        expect(flow().promoteToLink(phone: lockedPhone), isTrue);
+        await tester.pumpAndSettle();
+        expect(text(tester, email), lockedPhone);
+        await tester.enterText(find.byKey(password), 'Passw0rd!');
+      }
+
+      void expectEmptyEditableForm(WidgetTester tester) {
+        expect(text(tester, email), isEmpty);
+        expect(text(tester, password), isEmpty);
+        expect(
+          tester.widget<NeumorphicTextField>(find.byKey(email)).enabled,
+          isTrue,
+        );
+      }
+
+      testWidgets('F3: «×» on a locked phone empties both fields', (
+        tester,
+      ) async {
+        await startLockedLink(tester);
+
+        await tapVisible(tester, find.byKey(linkCancel));
+
+        expectEmptyEditableForm(tester);
+      });
+
+      testWidgets('F3: «Зареєструватися» from a locked phone, then back: both '
+          'fields empty', (tester) async {
+        await startLockedLink(tester);
+
+        await tapVisible(tester, find.byKey(signup));
+        GoRouter.of(tester.element(find.byKey(rolePage))).pop();
+        await tester.pumpAndSettle();
+
+        expectEmptyEditableForm(tester);
+      });
+
+      testWidgets('F3: after an email match the typed login stays, the '
+          'password goes', (tester) async {
+        await pumpLogin(tester);
+        flow().beginLink(
+          const SocialAccountExists(
+            ticket: 't-link',
+            maskedEmail: 'o***@gmail.com',
+          ),
+        );
+        await tester.pumpAndSettle();
+        await fill(tester);
+
+        await tapVisible(tester, find.byKey(linkCancel));
+
+        expect(text(tester, email), 'a@b.com');
+        expect(text(tester, password), isEmpty);
+      });
+
+      testWidgets('F3: a failed plain login after a refused ticket keeps both '
+          'fields', (tester) async {
+        await startLockedLink(tester);
+        repo.socialLinkLoginResult = const SocialAuthFailure(
+          code: SocialAuthErrorCode.ticketInvalid,
+        );
+        repo.loginResult = const InvalidCredentialsFailure();
+
+        await tester.ensureVisible(find.byKey(submit));
+        await tester.tap(find.byKey(submit));
+        await pumpVelvetSnackIn(tester);
+
+        expect(repo.loginCalls, hasLength(1));
+        expect(container.read(socialFlowProvider).isIdle, isTrue);
+        expect(text(tester, email), lockedPhone);
+        expect(text(tester, password), 'Passw0rd!');
+        await pumpPastVelvetSnack(tester);
+      });
+
+      /// A Google sign-in whose session adoption is held at the token write.
+      Future<_GatedRefreshStorage> pumpGatedAdoption(
+        WidgetTester tester,
+      ) async {
+        final _GatedRefreshStorage storage = _GatedRefreshStorage();
+        await pumpLogin(tester, storage: storage);
+        repo.socialSignInResult = const SocialSignInResult.signedIn(
+          user: User(id: 'u1', role: UserRole.client),
+          tokens: AuthTokens(accessToken: 'a', refreshToken: 'r'),
+        );
+        await fill(tester);
+        await tester.showKeyboard(find.byKey(password));
+        await tester.ensureVisible(find.byKey(google));
+        await tester.pump();
+        await tester.tap(find.byKey(google));
+        return storage;
+      }
+
+      testWidgets('M-P2 case 1: same frame as the finished exchange, neither a '
+          'second Google tap nor the done key starts anything', (tester) async {
+        final _GatedRefreshStorage storage = await pumpGatedAdoption(tester);
+        await tester.idle();
+        expect(container.read(authProvider).isLoading, isTrue);
+
+        await tester.tap(find.byKey(google));
+        await tester.testTextInput.receiveAction(TextInputAction.done);
+        await tester.idle();
+
+        expect(service.authenticateCalls, 1);
+        expect(repo.socialSignInCalls, hasLength(1));
+        expect(repo.loginCalls, isEmpty);
+        storage.gate.complete();
+        // fixed-wait-ok: lets the gated adoption and the redirect run.
+        await tester.pump(const Duration(seconds: 1));
+      });
+
+      testWidgets('M-P2 case 2: the next frame disables the Google button', (
+        tester,
+      ) async {
+        final SemanticsHandle handle = tester.ensureSemantics();
+        final _GatedRefreshStorage storage = await pumpGatedAdoption(tester);
+        await tester.idle();
+        await tester.pump();
+
+        expect(
+          tester.getSemantics(find.byKey(google)),
+          isSemantics(hasEnabledState: true, isEnabled: false),
+        );
+        storage.gate.complete();
+        // fixed-wait-ok: lets the gated adoption and the redirect run.
+        await tester.pump(const Duration(seconds: 1));
+        handle.dispose();
+      });
+
+      for (final bool link in <bool>[true, false]) {
+        testWidgets('D11: «Зареєструватися» with a live '
+            '${link ? 'link' : 'sign-up'} flow drops flow and draft', (
+          tester,
+        ) async {
+          await pumpLogin(tester);
+          if (link) {
+            flow().beginLink(
+              const SocialAccountExists(
+                ticket: 't-link',
+                maskedEmail: 'o***@gmail.com',
+              ),
+            );
+            draft().start(UserRole.client);
+          } else {
+            startSignupFlow();
+          }
+          await tester.pumpAndSettle();
+
+          await tapVisible(tester, find.byKey(signup));
+
+          expect(find.byKey(rolePage), findsOneWidget);
+          expect(container.read(socialFlowProvider).isIdle, isTrue);
+          expect(service.signOutCalls, 1);
+          expect(container.read(registerDraftProvider), isNull);
+        });
+      }
+
+      testWidgets('D11: a password login with a live sign-up flow drops it and '
+          'makes one plain login', (tester) async {
+        await pumpLogin(tester);
+        startSignupFlow();
+        await tester.pumpAndSettle();
+        await fill(tester);
+
+        await tapVisible(tester, find.byKey(submit));
+
+        expect(container.read(socialFlowProvider).isIdle, isTrue);
+        expect(service.signOutCalls, 1);
+        expect(container.read(registerDraftProvider), isNull);
+        expect(repo.loginCalls, hasLength(1));
+        expect(repo.socialLinkLoginCalls, isEmpty);
+      });
+
+      testWidgets('D11: a password login with no flow keeps the draft', (
+        tester,
+      ) async {
+        await pumpLogin(tester);
+        draft().start(UserRole.client);
+        await fill(tester);
+
+        await tapVisible(tester, find.byKey(submit));
+
+        expect(repo.loginCalls, hasLength(1));
+        expect(container.read(registerDraftProvider), isNotNull);
+      });
+
+      testWidgets('D11: «×» clears the inline error at once, though the '
+          'provider signOut hangs', (tester) async {
+        await startLinkWithPasswordNotSet(tester);
+        service.signOutHangs = true;
+
+        await tester.ensureVisible(find.byKey(linkCancel));
+        await tester.tap(find.byKey(linkCancel));
+        await tester.pump();
+
+        expect(find.byKey(banner), findsNothing);
+        expect(find.byKey(errBanner), findsNothing);
+        // fixed-wait-ok: drains the D13 sign-out limit.
+        await tester.pump(const Duration(seconds: 3));
+      });
+
+      testWidgets('D11: the inline error is gone after «Зареєструватися» and '
+          'back', (tester) async {
+        await startLinkWithPasswordNotSet(tester);
+        service.signOutHangs = true;
+        await tester.ensureVisible(find.byKey(signup));
+        await tester.tap(find.byKey(signup));
+        await tester.pumpAndSettle();
+        expect(find.byKey(rolePage), findsOneWidget);
+
+        GoRouter.of(tester.element(find.byKey(rolePage))).pop();
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(email), findsOneWidget);
+        expect(find.byKey(errBanner), findsNothing);
+        expect(find.byKey(forgot), findsOneWidget);
+        // fixed-wait-ok: drains the D13 sign-out limit.
+        await tester.pump(const Duration(seconds: 3));
+      });
+    });
   });
+}
+
+/// M691 — holds a session adoption open at the refresh-token write.
+final class _GatedRefreshStorage extends FakeSecureStorage {
+  final Completer<void> gate = Completer<void>();
+
+  @override
+  Future<void> writeRefreshToken(String token) async {
+    await gate.future;
+    await super.writeRefreshToken(token);
+  }
 }
 
 /// Wires the REAL auth stack under [LoginScreen]: Dio + production

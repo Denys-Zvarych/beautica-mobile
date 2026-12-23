@@ -41,6 +41,7 @@ part 'user_profile_response.g.dart';
 /// * [phoneVerified] - True once the phone was confirmed by an SMS code.
 /// * [phoneRequiredBy] - ISO date by which the phone must be confirmed by SMS: today for any account without a verified phone, null once verified.
 /// * [hasPassword] - True when the account has a password; false for a social-only account (no password login until one is created).
+/// * [emailManagedBy] - Provider that manages the notifications email; null when the user manages it.
 @BuiltValue()
 abstract class UserProfileResponse
     implements Built<UserProfileResponse, UserProfileResponseBuilder> {
@@ -134,6 +135,11 @@ abstract class UserProfileResponse
   /// True when the account has a password; false for a social-only account (no password login until one is created).
   @BuiltValueField(wireName: r'hasPassword')
   bool get hasPassword;
+
+  /// Provider that manages the notifications email; null when the user manages it.
+  @BuiltValueField(wireName: r'emailManagedBy')
+  UserProfileResponseEmailManagedByEnum? get emailManagedBy;
+  // enum emailManagedByEnum {  GOOGLE,  APPLE,  };
 
   UserProfileResponse._();
 
@@ -359,6 +365,14 @@ class _$UserProfileResponseSerializer
       object.hasPassword,
       specifiedType: const FullType(bool),
     );
+    if (object.emailManagedBy != null) {
+      yield r'emailManagedBy';
+      yield serializers.serialize(
+        object.emailManagedBy,
+        specifiedType:
+            const FullType.nullable(UserProfileResponseEmailManagedByEnum),
+      );
+    }
   }
 
   @override
@@ -585,6 +599,15 @@ class _$UserProfileResponseSerializer
           ) as bool;
           result.hasPassword = valueDes;
           break;
+        case r'emailManagedBy':
+          final valueDes = serializers.deserialize(
+            value,
+            specifiedType:
+                const FullType.nullable(UserProfileResponseEmailManagedByEnum),
+          ) as UserProfileResponseEmailManagedByEnum?;
+          if (valueDes == null) continue;
+          result.emailManagedBy = valueDes;
+          break;
         default:
           unhandled.add(key);
           unhandled.add(value);
@@ -649,4 +672,31 @@ class UserProfileResponseCitySettlementTypeEnum extends EnumClass {
       _$userProfileResponseCitySettlementTypeEnumValues;
   static UserProfileResponseCitySettlementTypeEnum valueOf(String name) =>
       _$userProfileResponseCitySettlementTypeEnumValueOf(name);
+}
+
+class UserProfileResponseEmailManagedByEnum extends EnumClass {
+  /// Provider that manages the notifications email; null when the user manages it.
+  @BuiltValueEnumConst(wireName: r'GOOGLE')
+  static const UserProfileResponseEmailManagedByEnum GOOGLE =
+      _$userProfileResponseEmailManagedByEnum_GOOGLE;
+
+  /// Provider that manages the notifications email; null when the user manages it.
+  @BuiltValueEnumConst(wireName: r'APPLE')
+  static const UserProfileResponseEmailManagedByEnum APPLE =
+      _$userProfileResponseEmailManagedByEnum_APPLE;
+
+  /// Provider that manages the notifications email; null when the user manages it.
+  @BuiltValueEnumConst(wireName: r'unknown_default_open_api', fallback: true)
+  static const UserProfileResponseEmailManagedByEnum unknownDefaultOpenApi =
+      _$userProfileResponseEmailManagedByEnum_unknownDefaultOpenApi;
+
+  static Serializer<UserProfileResponseEmailManagedByEnum> get serializer =>
+      _$userProfileResponseEmailManagedByEnumSerializer;
+
+  const UserProfileResponseEmailManagedByEnum._(String name) : super(name);
+
+  static BuiltSet<UserProfileResponseEmailManagedByEnum> get values =>
+      _$userProfileResponseEmailManagedByEnumValues;
+  static UserProfileResponseEmailManagedByEnum valueOf(String name) =>
+      _$userProfileResponseEmailManagedByEnumValueOf(name);
 }

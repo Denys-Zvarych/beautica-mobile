@@ -25,7 +25,6 @@
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/features/auth/domain/social_provider.dart';
 import 'package:beautica_mobile/features/auth/presentation/login_screen.dart';
-import 'package:beautica_mobile/features/auth/presentation/role_selection_screen.dart';
 import 'package:beautica_mobile/features/auth/presentation/social_providers_provider.dart';
 import 'package:beautica_mobile/features/auth/presentation/verification_screen.dart';
 import 'package:beautica_mobile/features/auth/presentation/widgets/auth_scaffold.dart';
@@ -218,8 +217,8 @@ void main() {
   // `/app/config` is unwired, i.e. the "not loaded" set.
 
   testWidgets(
-    'Android, empty provider set: login and register entry show the disabled '
-    'Apple «Незабаром» button and no Google; tapping it does nothing',
+    'Android, empty provider set: login shows the disabled Apple «Незабаром» '
+    'button and no Google (tapping it does nothing); role choice has none',
     (tester) async {
       final fb = FakeBackend();
       final GoRouter router = await AppHarness.boot(tester, fb);
@@ -275,14 +274,16 @@ void main() {
       expect(find.byType(Dialog), findsNothing);
       expect(fb.loginCalls, equals(0));
 
-      // The sign-up link now sits below the row: it must still be reachable.
+      // The sign-up link is the last thing on the screen: still reachable.
       await AppHarness.tapVisible(
         tester,
         find.byKey(const ValueKey<String>('login_signup')),
       );
       await AppHarness.settle(tester);
       AppHarness.expectLocation(router, RouteNames.registerRole);
-      expectLoneDisabledApple(RoleSelectionScreen);
+      expect(find.byKey(const ValueKey<String>('role_client')), findsOneWidget);
+      expect(find.byType(SocialSignInButton), findsNothing);
+      expect(find.byType(OrDivider), findsNothing);
     },
     variant: TargetPlatformVariant.only(TargetPlatform.android),
   );

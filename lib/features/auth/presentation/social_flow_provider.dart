@@ -404,7 +404,11 @@ class SocialFlow extends _$SocialFlow with WidgetsBindingObserver {
 
   Future<void> _signOutBestEffort(SocialProvider provider) async {
     try {
-      await ref.read(socialServiceForProvider(provider)).signOut();
+      // M691 (D13) — bounded: the step 3 submit waits for [abandon].
+      await ref
+          .read(socialServiceForProvider(provider))
+          .signOut()
+          .timeout(const Duration(seconds: 3));
     } on Object catch (e) {
       log('social signOut failed: ${e.runtimeType}', name: 'auth.social');
     }

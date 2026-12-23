@@ -19,6 +19,7 @@
 // The auth redirect is not mounted here (it has its own matrix in
 // test/routing/auth_redirect_test.dart) — each screen is driven directly.
 
+import 'dart:async';
 import 'package:beautica_mobile/core/diagnostics/crash_reporting_enabled_provider.dart';
 import 'package:beautica_mobile/core/errors/failure_retry_policy.dart';
 import 'package:beautica_mobile/core/errors/failures.dart';
@@ -40,6 +41,7 @@ import 'package:beautica_mobile/features/auth/presentation/widgets/phone_code_st
 import 'package:beautica_mobile/features/auth/state/current_password_lockout_notifier.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
+import 'package:beautica_mobile/shared/feedback/velvet_snack.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -49,6 +51,7 @@ import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 import 'package:url_launcher_platform_interface/url_launcher_platform_interface.dart';
 
 import '../../../../integration_test/support/app_harness.dart';
+import '../../../helpers/velvet_snack_matchers.dart';
 import '../../../helpers/fakes/fake_auth_repository.dart';
 import '../../../helpers/fakes/fake_diagnostics_store.dart';
 import '../../../helpers/fakes/fake_secure_storage.dart';
@@ -1108,6 +1111,138 @@ void main() {
       expect(h.repo.sendPhoneCodeCalls, hasLength(3));
 
       await tester.pumpWidget(const SizedBox());
+    });
+  });
+
+  // M690 (D6) — 409 EMAIL_MANAGED_BY_PROVIDER: back to «Вхід і безпека»
+  // (here `/email-host`) with the managed snack, from either screen.
+  group('M690 D6 — the provider now manages the email', () {
+    final User withEmail = _verified.copyWith(
+      email: 'old@b.ua',
+      emailVerified: true,
+    );
+    final User managed = withEmail.copyWith(
+      email: 'y@gmail.com',
+      emailManagedBy: EmailManagedBy.google,
+    );
+
+    Future<(_Harness, GoRouter)> toEntry(WidgetTester tester) async {
+      final _Harness h = _Harness(withEmail);
+      addTearDown(h.container.dispose);
+      h.repo.meResult = managed;
+      final GoRouter router = await _pump(
+        tester,
+        h,
+        initialLocation: '/email-host',
+      );
+      await _tapAndSettle(tester, find.byKey(const Key('email-host-open')));
+      await tester.enterText(
+        find.byKey(const Key('field-notification-email')),
+        'new@b.ua',
+      );
+      return (h, router);
+    }
+
+    Future<(_Harness, GoRouter)> toCodeStep(WidgetTester tester) async {
+      final (_Harness h, GoRouter router) = await toEntry(tester);
+      await _tapAndSettle(tester, find.byKey(const Key('btn-email-send-code')));
+      expect(_key('phone_code_input'), findsOneWidget);
+      return (h, router);
+    }
+
+    Future<void> expectLeft(
+      WidgetTester tester,
+      _Harness h,
+      String snack,
+    ) async {
+      expect(tester.takeException(), isNull);
+      expect(find.byKey(const Key('email-host-open')), findsOneWidget);
+      expect(find.byKey(const Key('field-notification-email')), findsNothing);
+      expect(_key('phone_code_input'), findsNothing);
+      expectVelvetSnack(snack);
+      expect(h.repo.meCallCount, 1);
+      await pumpPastVelvetSnack(tester);
+    }
+
+    testWidgets('request-code 409 on the entry screen', (tester) async {
+      final (_Harness h, _) = await toEntry(tester);
+      h.repo.requestNotificationEmailCodeFailure =
+          const EmailManagedByProviderFailure();
+      await _tapAndSettle(tester, find.byKey(const Key('btn-email-send-code')));
+      await expectLeft(tester, h, l10n.emailManagedBySnack('Google'));
+    });
+
+    testWidgets('verify 409 on the code step', (tester) async {
+      final (_Harness h, _) = await toCodeStep(tester);
+      h.repo.verifyNotificationEmailCodeFailure =
+          const EmailManagedByProviderFailure();
+      await _enterCodeAndPassword(tester, password: 'Right1');
+      await _tapAndSettle(tester, _key('phone_code_submit'));
+      await expectLeft(tester, h, l10n.emailManagedBySnack('Google'));
+    });
+
+    testWidgets('resend 409 on the code step', (tester) async {
+      final (_Harness h, _) = await toCodeStep(tester);
+      h.repo.requestNotificationEmailCodeFailure =
+          const EmailManagedByProviderFailure();
+      // fixed-wait-ok: the resend link opens after the 60 s cooldown
+      await tester.pump(const Duration(seconds: 61));
+      await _tapAndSettle(tester, _key('phone_code_resend'));
+      await expectLeft(tester, h, l10n.emailManagedBySnack('Google'));
+    });
+
+    testWidgets('409 through the passwordless re-auth step', (tester) async {
+      final _Harness h = _Harness(
+        withEmail.copyWith(hasPassword: false),
+        social: FakeSocialSignInService(),
+      );
+      addTearDown(h.container.dispose);
+      h.repo.meResult = managed;
+      await _pump(tester, h, initialLocation: '/email-host');
+      await _tapAndSettle(tester, find.byKey(const Key('email-host-open')));
+      await tester.enterText(
+        find.byKey(const Key('field-notification-email')),
+        'new@b.ua',
+      );
+      await _tapAndSettle(tester, find.byKey(const Key('btn-email-send-code')));
+      h.repo.verifyNotificationEmailCodeFailure =
+          const EmailManagedByProviderFailure();
+      await _enterCodeAndPassword(tester);
+      await _tapAndPump(tester, _key('phone_code_submit'));
+      await _tapAndSettle(tester, find.byKey(const Key('reauth-google')));
+      expect(find.byKey(const Key('reauth-google')), findsNothing);
+      await expectLeft(tester, h, l10n.emailManagedBySnack('Google'));
+    });
+
+    testWidgets('409 with me() failing → the generic error, same way back', (
+      tester,
+    ) async {
+      final (_Harness h, _) = await toCodeStep(tester);
+      h.repo
+        ..meResult = const NetworkFailure()
+        ..verifyNotificationEmailCodeFailure =
+            const EmailManagedByProviderFailure();
+      await _enterCodeAndPassword(tester, password: 'Right1');
+      await _tapAndSettle(tester, _key('phone_code_submit'));
+      await expectLeft(tester, h, l10n.errUnknown);
+    });
+
+    testWidgets('the screen disposed during the re-read does not throw', (
+      tester,
+    ) async {
+      final (_Harness h, GoRouter router) = await toEntry(tester);
+      final Completer<void> gate = Completer<void>();
+      h.repo
+        ..meDelay = gate.future
+        ..requestNotificationEmailCodeFailure =
+            const EmailManagedByProviderFailure();
+      await _tapAndPump(tester, find.byKey(const Key('btn-email-send-code')));
+      router.go('/email-host');
+      await tester.pumpAndSettle();
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.byType(VelvetSnack), findsNothing);
     });
   });
 }

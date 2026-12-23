@@ -498,6 +498,16 @@ final class EmailAlreadyRegisteredFailure extends Failure {
       AppLocalizations.of(ctx).errEmailAlreadyRegistered;
 }
 
+/// M690 (D6, B689) — 409 `EMAIL_MANAGED_BY_PROVIDER`: a linked provider now
+/// manages the notifications email, so it cannot be changed by hand. The
+/// screens handle it (refresh, snack, leave); this copy is only a fallback.
+final class EmailManagedByProviderFailure extends Failure {
+  const EmailManagedByProviderFailure({super.cause});
+
+  @override
+  String userMessage(BuildContext ctx) => AppLocalizations.of(ctx).errUnknown;
+}
+
 /// M515 (AUTH-41 / AUTH-54) — the typed `data.code` rejections of the
 /// phone-first identity endpoints (registration phone OTP send / verify, the
 /// ticket-carrying register calls) and of every App Check-guarded SMS send.

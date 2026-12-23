@@ -290,6 +290,12 @@ final class FakeAuthRepository implements AuthRepository {
   Object? socialRegisterResult;
   Object? socialLinkLoginResult;
 
+  /// M691 — when non-null, [socialRegister] awaits it before answering.
+  Future<void>? socialRegisterHold;
+
+  /// M691 — runs while [verifyRegistrationCode] is "on the wire".
+  void Function()? onVerifyRegistrationCode;
+
   /// Phase 676 — captured arguments of [socialRegister] / [socialLinkLogin].
   final List<Map<String, Object?>> socialRegisterCalls = [];
   final List<Map<String, Object?>> socialLinkLoginCalls = [];
@@ -309,6 +315,15 @@ final class FakeAuthRepository implements AuthRepository {
   /// Phase 677 — result of the next [linkGoogle] / [unlinkIdentity]: a
   /// [Failure] to throw (null = success).
   Failure? linkGoogleFailure;
+
+  /// M690 — `emailOutcome` the next link answers, the masked identity email it
+  /// carries, and the `me()` result after a successful link / unlink (`null` =
+  /// [meResult] untouched).
+  EmailOutcome linkEmailOutcome = EmailOutcome.unchanged;
+  String? linkGoogleMaskedEmail = 'o***@gmail.com';
+  String? linkAppleMaskedEmail = 'x@privaterelay.appleid.com';
+  User? meAfterLink;
+  User? meAfterUnlink;
   Failure? unlinkFailure;
 
   /// When non-null, [unlinkIdentity] awaits it first (a submit held in flight).
@@ -413,6 +428,7 @@ final class FakeAuthRepository implements AuthRepository {
   }) async {
     verifyRegistrationCodeSocialTickets.add(socialTicket);
     verifyRegistrationCodeCalls.add((phone: phone, code: code));
+    onVerifyRegistrationCode?.call();
     final Object result = verifyRegistrationCodeResult;
     if (result is Failure) throw result;
     return result as String;
@@ -658,6 +674,8 @@ final class FakeAuthRepository implements AuthRepository {
       'businessName': businessName,
       'termsAccepted': termsAccepted,
     });
+    final Future<void>? hold = socialRegisterHold;
+    if (hold != null) await hold;
     final Object? result = socialRegisterResult;
     if (result is Failure) throw result;
     if (result is (User, AuthTokens)) return result;
@@ -700,12 +718,19 @@ final class FakeAuthRepository implements AuthRepository {
     linkGoogleCalls.add((idToken: idToken, stepUp: stepUp));
     final Failure? f = linkGoogleFailure;
     if (f != null) throw f;
-    const LinkedIdentity linked = LinkedIdentity(
-      provider: SocialProvider.google,
-      maskedEmail: 'o***@gmail.com',
+    return _link(SocialProvider.google, linkGoogleMaskedEmail);
+  }
+
+  /// The list always says `unchanged` (server rule); the link response carries
+  /// [linkEmailOutcome].
+  LinkedIdentity _link(SocialProvider provider, String? maskedEmail) {
+    final LinkedIdentity linked = LinkedIdentity(
+      provider: provider,
+      maskedEmail: maskedEmail,
     );
     identitiesList = <LinkedIdentity>[...identitiesList, linked];
-    return linked;
+    if (meAfterLink != null) meResult = meAfterLink;
+    return linked.copyWith(emailOutcome: linkEmailOutcome);
   }
 
   /// M678 — `appleNonce()` result / failure.
@@ -748,12 +773,7 @@ final class FakeAuthRepository implements AuthRepository {
     linkAppleCalls.add((identityToken: identityToken, stepUp: stepUp));
     final Failure? f = linkGoogleFailure;
     if (f != null) throw f;
-    const LinkedIdentity linked = LinkedIdentity(
-      provider: SocialProvider.apple,
-      maskedEmail: 'x@privaterelay.appleid.com',
-    );
-    identitiesList = <LinkedIdentity>[...identitiesList, linked];
-    return linked;
+    return _link(SocialProvider.apple, linkAppleMaskedEmail);
   }
 
   @override
@@ -769,6 +789,7 @@ final class FakeAuthRepository implements AuthRepository {
       for (final LinkedIdentity i in identitiesList)
         if (i.provider != provider) i,
     ];
+    if (meAfterUnlink != null) meResult = meAfterUnlink;
     return unlinkTokens;
   }
 }

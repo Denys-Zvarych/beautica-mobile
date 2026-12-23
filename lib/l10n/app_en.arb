@@ -255,7 +255,7 @@
   "@errPasswordNoDigit": {
     "description": "Validation error for new-password creation when no digit character is present."
   },
-  "errPasswordNoUppercase": "Add at least one uppercase letter",
+  "errPasswordNoUppercase": "Add an uppercase letter (A–Z)",
   "@errPasswordNoUppercase": {
     "description": "Validation error for new-password creation when no uppercase letter is present."
   },
@@ -625,7 +625,7 @@
   "@passwordRuleDigit": {
     "description": "Live password rule: must contain at least one digit character."
   },
-  "passwordRuleUppercase": "At least one uppercase letter",
+  "passwordRuleUppercase": "Uppercase letter (A–Z)",
   "@passwordRuleUppercase": {
     "description": "Live password rule: must contain at least one uppercase letter."
   },
@@ -3543,7 +3543,7 @@
   "@notificationTitleCancelledByClient": {
     "description": "Phase 363 — title of a BOOKING_CANCELLED_BY_CLIENT notification (provider audience). Gender-neutral: the API sends no gender."
   },
-  "notificationTitleDeclinedClient": "Your booking was cancelled",
+  "notificationTitleDeclinedClient": "Booking cancelled",
   "@notificationTitleDeclinedClient": {
     "description": "Phase 363 — title of a BOOKING_DECLINED notification for the client."
   },
@@ -3563,25 +3563,17 @@
   "@notificationTitleInviteAccepted": {
     "description": "Phase 363 — title of an INVITE_ACCEPTED notification (salon owner / admin)."
   },
-  "notificationTitleNotCompleted": "Visit marked as not completed",
+  "notificationTitleNotCompleted": "Visit not completed",
   "@notificationTitleNotCompleted": {
     "description": "Phase 363 — title of a BOOKING_NOT_COMPLETED notification for the client."
   },
-  "notificationTitleReviewRequested": "How was your visit? Leave a review",
+  "notificationTitleReviewRequested": "Leave a review",
   "@notificationTitleReviewRequested": {
     "description": "Phase 363 — title of a REVIEW_REQUESTED notification for the client."
   },
   "notificationTitleReviewReceived": "New review",
   "@notificationTitleReviewReceived": {
     "description": "Phase 363 — title of a REVIEW_RECEIVED notification for a provider."
-  },
-  "notificationTitleSalonClosed": "Salon closed, booking cancelled",
-  "@notificationTitleSalonClosed": {
-    "description": "Phase 363 — title of a BOOKING_CANCELLED_SALON_CLOSED notification for the client."
-  },
-  "notificationTitleMasterRemoved": "Master no longer available, booking cancelled",
-  "@notificationTitleMasterRemoved": {
-    "description": "Phase 363 — title of a BOOKING_CANCELLED_MASTER_REMOVED notification for the client."
   },
   "notificationTitleUnknown": "New notification",
   "@notificationTitleUnknown": {
@@ -3595,11 +3587,11 @@
   "@notificationTitleSecurityPhoneChanged": {
     "description": "Notification-feed title: the account's phone number was changed (security notice, AUTH-D19)."
   },
-  "notificationTitleSecurityEmailChanged": "Notifications email changed",
+  "notificationTitleSecurityEmailChanged": "Email changed",
   "@notificationTitleSecurityEmailChanged": {
     "description": "Notification-feed title: the notifications email was changed (security notice, AUTH-D19)."
   },
-  "notificationBodySecurityPhoneChanged": "New number: {maskedContact}. If this wasn't you, contact support.",
+  "notificationBodySecurityPhoneChanged": "{maskedContact}\nNot you? Contact us.",
   "@notificationBodySecurityPhoneChanged": {
     "description": "Body of the phone-changed security notice. {maskedContact} is the new number, masked by the backend.",
     "placeholders": {
@@ -3609,7 +3601,7 @@
       }
     }
   },
-  "notificationBodySecurityEmailChanged": "New notifications email: {maskedContact}. If this wasn't you, contact support.",
+  "notificationBodySecurityEmailChanged": "{maskedContact}\nNot you? Contact us.",
   "@notificationBodySecurityEmailChanged": {
     "description": "Body of the email-changed security notice. {maskedContact} is the new email, masked by the backend.",
     "placeholders": {
@@ -3620,7 +3612,7 @@
     }
   },
   "notificationTitleSecurityPasswordReset": "Password changed",
-  "notificationBodySecurityPasswordReset": "Your account password was changed. If this wasn't you, contact support.",
+  "notificationBodySecurityPasswordReset": "If this wasn't you, contact support.",
   "notificationBodySecuritySupport": "If this wasn't you, contact support.",
   "@notificationBodySecuritySupport": {
     "description": "Body of a phone/email-changed security notice when the backend sent no masked contact."
@@ -3679,6 +3671,10 @@
       "dateTime": { "type": "String" }
     }
   },
+  "notificationBodyClientSalonClosed": "Salon closed. {service}, {dateTime}",
+  "@notificationBodyClientSalonClosed": {"description": "M690 (D18) — client body of a salon-closed cancellation: the reason first.", "placeholders": {"service": {"type": "String"}, "dateTime": {"type": "String"}}},
+  "notificationBodyClientMasterRemoved": "Master unavailable. {service}, {dateTime}",
+  "@notificationBodyClientMasterRemoved": {"description": "M690 (D18) — client body of a master-removed cancellation: the reason first.", "placeholders": {"service": {"type": "String"}, "dateTime": {"type": "String"}}},
   "notificationBodyProviderRescheduled": "{counterpart} — {service}, new time: {dateTime}",
   "@notificationBodyProviderRescheduled": {
     "description": "Phase 363 — rescheduled body line for a provider.",
@@ -7728,7 +7724,6 @@
   "profileNotificationEmailTitle": "Email for notifications",
   "emailPromptAdd": "Add",
   "settingsContactsEmailLabel": "Email",
-  "settingsContactsCaption": "Notifications and password recovery codes are sent here.",
   "settingsContactsPhoneChangeAction": "Change number",
   "emailPromptNotNow": "Not now",
   "bookingSuccessEmailPromptTitle": "Connect an email address to get notifications and reminders by email",
@@ -8606,10 +8601,6 @@
   "@socialOrSetPassword": {
     "description": "Divider label on the invite details step, under the Google row and above the password field."
   },
-  "socialSelectRoleFirst": "Choose an account type first",
-  "@socialSelectRoleFirst": {
-    "description": "One-line reason under the disabled Google button on the role screen."
-  },
   "socialTicketBanner": "Signing up with {provider} · {email}",
   "@socialTicketBanner": {
     "description": "Banner naming the Google account (masked email) at the top of the social sign-up role / phone step.",
@@ -8938,6 +8929,12 @@
       }
     }
   },
+  "signInLinkedEmailSnack": "{provider} connected. Emails go to {email}",
+  "@signInLinkedEmailSnack": {"description": "M690 (D2) — snackbar after a link that made the provider email the notifications email. {email} is masked.", "placeholders": {"provider": {"type": "String"}, "email": {"type": "String"}}},
+  "emailManagedBySnack": "To change the email, disconnect {provider}",
+  "@emailManagedBySnack": {"description": "M690 (D5) — tap on the provider-managed «Email» row.", "placeholders": {"provider": {"type": "String"}}},
+  "signInUnlinkBodyNoRelink": "Sign-in with {provider} will be turned off. You can't connect it again on this device right now.",
+  "@signInUnlinkBodyNoRelink": {"description": "M690 (D14) — unlink confirmation body when this device cannot connect the provider again.", "placeholders": {"provider": {"type": "String"}}},
   "signInErrIdentityInUse": "This {provider} account is already connected to another Beautica account.",
   "@signInErrIdentityInUse": {
     "description": "Error: 409 IDENTITY_IN_USE while linking (D8).",
@@ -9035,11 +9032,11 @@
   "@notificationTitleSecurityIdentityLinked": {
     "description": "Feed title: a provider was linked (AUTH-117). Must equal the backend PushCopy title."
   },
-  "notificationTitleSecurityIdentityUnlinked": "Sign-in method disconnected",
+  "notificationTitleSecurityIdentityUnlinked": "Sign-in method removed",
   "@notificationTitleSecurityIdentityUnlinked": {
-    "description": "Feed title: a provider was unlinked (AUTH-117). Must equal the backend PushCopy title."
+    "description": "Feed title: a provider was unlinked (AUTH-117). One line at 360 dp (M690 D18)."
   },
-  "notificationBodySecurityIdentity": "{maskedContact}. If this wasn't you, contact support.",
+  "notificationBodySecurityIdentity": "{maskedContact}\nNot you? Contact us.",
   "@notificationBodySecurityIdentity": {
     "description": "Body of the identity link / unlink notice; {maskedContact} is shown verbatim as the backend sent it.",
     "placeholders": {
@@ -9048,10 +9045,16 @@
       }
     }
   },
-  "notificationBodySecurityPasswordResetLinked": "Your account password was changed. If this wasn't you, tap to disconnect sign-in methods.",
+  "notificationBodySecurityPasswordResetLinked": "Not you? Tap to disconnect sign-in.",
   "@notificationBodySecurityPasswordResetLinked": {
     "description": "Body of the password-reset notice when a provider is still linked (D11)."
   },
+  "notificationTitleSecurityStepUpLockout": "Too many attempts",
+  "@notificationTitleSecurityStepUpLockout": {"description": "M690 (D7) — feed title: step-up lockout, every session ended."},
+  "notificationBodySecurityStepUpLockout": "All sessions were ended — sign in again.",
+  "@notificationBodySecurityStepUpLockout": {"description": "M690 (D7) — feed body: step-up lockout."},
+  "notificationBodySecurityEmailRemoved": "Email removed. Not you? Contact support.",
+  "@notificationBodySecurityEmailRemoved": {"description": "M690 (D7) — feed body: email-changed notice without a new address."},
   "reauthConfirmWithApple": "Confirm with Apple",
   "@reauthConfirmWithApple": {
     "description": "Submit button of the step-up sheet (Apple mode: an Apple-only account without a password, AUTH-108)."
@@ -9076,13 +9079,5 @@
   "reauthWrongAccountAppleNoEmail": "That is a different Apple ID. Choose the Apple ID connected to Beautica.",
   "@reauthWrongAccountAppleNoEmail": {
     "description": "Step-up sheet banner after REAUTH_INVALID in Apple mode when no masked email is known."
-  },
-  "notificationResetUnlinkGoogle": "Not me — disconnect Google",
-  "@notificationResetUnlinkGoogle": {
-    "description": "Action under the password-reset notice, one per still-linked provider (M678, AUTH-118): opens the Google unlink confirmation."
-  },
-  "notificationResetUnlinkApple": "Not me — disconnect Apple",
-  "@notificationResetUnlinkApple": {
-    "description": "Action under the password-reset notice, one per still-linked provider (M678, AUTH-118): opens the Apple unlink confirmation."
   }
 }

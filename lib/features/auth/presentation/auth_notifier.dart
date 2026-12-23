@@ -1762,10 +1762,20 @@ class AuthNotifier extends _$AuthNotifier {
   /// no logout is in flight and the session is still [Authenticated] with the
   /// SAME access token captured before the call. A logout or token refresh
   /// during `me()` therefore wins — the stale session is never resurrected.
-  Future<void> refreshUser() async {
+  ///
+  /// M690 (D2) — [force]: a caller that needs the server state AFTER its own
+  /// write (a link / unlink does not change the access token, so joining an
+  /// in-flight `me()` could return the pre-write user) waits for any in-flight
+  /// call, then always starts its own; later non-forced callers join that one.
+  Future<void> refreshUser({bool force = false}) async {
+    if (force) {
+      // _refreshUserOnce swallows its own errors.
+      await _refreshUserInFlight;
+    }
     final s = state.value;
     final inFlight = _refreshUserInFlight;
-    if (inFlight != null &&
+    if (!force &&
+        inFlight != null &&
         s is Authenticated &&
         s.accessToken == _refreshUserInFlightToken) {
       return inFlight;

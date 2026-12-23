@@ -15,6 +15,7 @@ part 'identity_response.g.dart';
 /// * [provider]
 /// * [email] - Masked provider email; null when the provider sent none.
 /// * [linkedAt]
+/// * [emailOutcome] - ADOPTED when this link made the provider email the notifications email, else UNCHANGED; the identities list always says UNCHANGED.
 @BuiltValue()
 abstract class IdentityResponse
     implements Built<IdentityResponse, IdentityResponseBuilder> {
@@ -28,6 +29,11 @@ abstract class IdentityResponse
 
   @BuiltValueField(wireName: r'linkedAt')
   DateTime get linkedAt;
+
+  /// ADOPTED when this link made the provider email the notifications email, else UNCHANGED; the identities list always says UNCHANGED.
+  @BuiltValueField(wireName: r'emailOutcome')
+  IdentityResponseEmailOutcomeEnum? get emailOutcome;
+  // enum emailOutcomeEnum {  ADOPTED,  UNCHANGED,  };
 
   IdentityResponse._();
 
@@ -72,6 +78,13 @@ class _$IdentityResponseSerializer
       object.linkedAt,
       specifiedType: const FullType(DateTime),
     );
+    if (object.emailOutcome != null) {
+      yield r'emailOutcome';
+      yield serializers.serialize(
+        object.emailOutcome,
+        specifiedType: const FullType(IdentityResponseEmailOutcomeEnum),
+      );
+    }
   }
 
   @override
@@ -118,6 +131,13 @@ class _$IdentityResponseSerializer
             specifiedType: const FullType(DateTime),
           ) as DateTime;
           result.linkedAt = valueDes;
+          break;
+        case r'emailOutcome':
+          final valueDes = serializers.deserialize(
+            value,
+            specifiedType: const FullType(IdentityResponseEmailOutcomeEnum),
+          ) as IdentityResponseEmailOutcomeEnum;
+          result.emailOutcome = valueDes;
           break;
         default:
           unhandled.add(key);
@@ -168,4 +188,31 @@ class IdentityResponseProviderEnum extends EnumClass {
       _$identityResponseProviderEnumValues;
   static IdentityResponseProviderEnum valueOf(String name) =>
       _$identityResponseProviderEnumValueOf(name);
+}
+
+class IdentityResponseEmailOutcomeEnum extends EnumClass {
+  /// ADOPTED when this link made the provider email the notifications email, else UNCHANGED; the identities list always says UNCHANGED.
+  @BuiltValueEnumConst(wireName: r'ADOPTED')
+  static const IdentityResponseEmailOutcomeEnum ADOPTED =
+      _$identityResponseEmailOutcomeEnum_ADOPTED;
+
+  /// ADOPTED when this link made the provider email the notifications email, else UNCHANGED; the identities list always says UNCHANGED.
+  @BuiltValueEnumConst(wireName: r'UNCHANGED')
+  static const IdentityResponseEmailOutcomeEnum UNCHANGED =
+      _$identityResponseEmailOutcomeEnum_UNCHANGED;
+
+  /// ADOPTED when this link made the provider email the notifications email, else UNCHANGED; the identities list always says UNCHANGED.
+  @BuiltValueEnumConst(wireName: r'unknown_default_open_api', fallback: true)
+  static const IdentityResponseEmailOutcomeEnum unknownDefaultOpenApi =
+      _$identityResponseEmailOutcomeEnum_unknownDefaultOpenApi;
+
+  static Serializer<IdentityResponseEmailOutcomeEnum> get serializer =>
+      _$identityResponseEmailOutcomeEnumSerializer;
+
+  const IdentityResponseEmailOutcomeEnum._(String name) : super(name);
+
+  static BuiltSet<IdentityResponseEmailOutcomeEnum> get values =>
+      _$identityResponseEmailOutcomeEnumValues;
+  static IdentityResponseEmailOutcomeEnum valueOf(String name) =>
+      _$identityResponseEmailOutcomeEnumValueOf(name);
 }

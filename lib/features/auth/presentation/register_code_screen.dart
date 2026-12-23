@@ -168,6 +168,7 @@ class _RegisterCodeScreenState extends ConsumerState<RegisterCodeScreen> {
             await showSocialAccountExistsAndRoute(
               context,
               flow: notifier,
+              draft: ref.read(registerDraftProvider.notifier),
               match: SocialExistsMatch.email,
               target: maskedEmail,
             );
@@ -182,12 +183,13 @@ class _RegisterCodeScreenState extends ConsumerState<RegisterCodeScreen> {
   Future<void> _onPhoneHasAccount(String phone) async {
     final SocialFlow flow = ref.read(socialFlowProvider.notifier);
     // The ticket may have expired while the verify ran: promote is
-    // then a no-op, so the flow is abandoned before the dialog routes.
-    if (!flow.promoteToLink(phone: phone)) await flow.abandon();
-    if (!mounted) return;
+    // then a no-op, so the flow is abandoned before the dialog routes (not
+    // awaited, M691 D12: only the provider sign-out runs on).
+    if (!flow.promoteToLink(phone: phone)) unawaited(flow.abandon());
     await showSocialAccountExistsAndRoute(
       context,
       flow: flow,
+      draft: ref.read(registerDraftProvider.notifier),
       match: SocialExistsMatch.phone,
       target: maskPhoneForDisplay(phone),
     );

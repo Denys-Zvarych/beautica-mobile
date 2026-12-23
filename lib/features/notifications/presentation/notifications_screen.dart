@@ -49,10 +49,8 @@ import 'package:beautica_mobile/core/theme/brand_colors.dart';
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/core/time/clock_provider.dart';
 import 'package:beautica_mobile/core/widgets/app_refresh_indicator.dart';
-import 'package:beautica_mobile/features/auth/domain/social_provider.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
-import 'package:beautica_mobile/features/auth/presentation/widgets/social_sign_in_button.dart';
 import 'package:beautica_mobile/features/booking/presentation/widgets/my_bookings_states.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/role_home.dart';
@@ -375,8 +373,6 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen>
         showMaster: showMaster,
         onOpen: () => _open(notifier, item),
         onMarkRead: () => _markRead(notifier, item.id),
-        // M678 (AUTH-118): one unlink action per still-linked provider.
-        actions: _unlinkActions(notifier, item),
         // Phase 497: a reminder row's «сьогодні» / «завтра».
         today: _today,
         // Phase 412: sentence + «Причина: …» needs a third line.
@@ -462,49 +458,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen>
   /// FRAME in which the push was issued — NOT when the push future completes
   /// (that future only completes on pop, and never if a `go()` replaces the
   /// stack, which would leave the guard stuck). Also cleared on dispose.
-  /// The reset notice's per-provider actions (M678, AUTH-118): only when more
-  /// than one provider is still linked (the mapper sets
-  /// `params.unlinkProviders` then); `null` for every other row.
-  List<NotificationTileAction>? _unlinkActions(
-    NotificationsFeed notifier,
-    AppNotification item,
-  ) {
-    final List<String>? wires = item.params.unlinkProviders;
-    if (item.type != AppNotificationType.securityPasswordReset ||
-        wires == null ||
-        wires.length < 2) {
-      return null;
-    }
-    final AppLocalizations l10n = AppLocalizations.of(context);
-    return <NotificationTileAction>[
-      for (final String wire in wires)
-        if (SocialProvider.tryParse(wire) case final SocialProvider p)
-          NotificationTileAction(
-            key: Key('notification-unlink-${p.name}-${item.id}'),
-            glyph: switch (p) {
-              SocialProvider.google => const GoogleGMark(size: 16),
-              SocialProvider.apple => const AppleMark(size: 18),
-            },
-            label: switch (p) {
-              SocialProvider.google => l10n.notificationResetUnlinkGoogle,
-              SocialProvider.apple => l10n.notificationResetUnlinkApple,
-            },
-            onTap: () => _open(
-              notifier,
-              item,
-              target: NotificationTarget.signInMethods(unlinkProvider: wire),
-            ),
-          ),
-    ];
-  }
-
-  /// [target] overrides the item's own destination (a provider action opens ITS
-  /// provider's unlink confirmation, AUTH-118).
-  void _open(
-    NotificationsFeed notifier,
-    AppNotification item, {
-    NotificationTarget? target,
-  }) {
+  void _open(NotificationsFeed notifier, AppNotification item) {
     if (_opening) return;
     _opening = true;
     try {
@@ -512,19 +466,11 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen>
       // `router.push` is issued synchronously inside this call (no await ahead
       // of it), so the route is already in the pending stack when it returns.
       unawaited(
-        target == null
-            ? openNotification(
-                context: context,
-                item: item,
-                role: authUserRoleOrNull(ref.read(authProvider)),
-              )
-            : openNotificationTarget(
-                context: context,
-                target: target,
-                role: authUserRoleOrNull(ref.read(authProvider)),
-                type: item.type,
-                notificationId: item.id,
-              ),
+        openNotification(
+          context: context,
+          item: item,
+          role: authUserRoleOrNull(ref.read(authProvider)),
+        ),
       );
     } finally {
       WidgetsBinding.instance.addPostFrameCallback((_) {

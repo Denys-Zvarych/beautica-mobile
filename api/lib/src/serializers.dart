@@ -213,6 +213,7 @@ import 'package:beautica_api/src/model/link_apple_request.dart';
 import 'package:beautica_api/src/model/link_identity_request.dart';
 import 'package:beautica_api/src/model/location_filter.dart';
 import 'package:beautica_api/src/model/login_request.dart';
+import 'package:beautica_api/src/model/logout_request.dart';
 import 'package:beautica_api/src/model/mark_all_read_request.dart';
 import 'package:beautica_api/src/model/mark_all_read_response.dart';
 import 'package:beautica_api/src/model/master_detail_response.dart';
@@ -549,6 +550,7 @@ part 'serializers.g.dart';
   LinkIdentityRequest,
   LocationFilter,
   LoginRequest,
+  LogoutRequest,
   MarkAllReadRequest,
   MarkAllReadResponse,
   MasterDetailResponse,

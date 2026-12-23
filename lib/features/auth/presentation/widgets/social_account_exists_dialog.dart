@@ -20,6 +20,7 @@ import '../../../../core/widgets/neumorphic.dart';
 import '../../../../l10n/app_localizations.dart';
 import '../../../../routing/route_names.dart';
 import '../../domain/social_provider.dart';
+import '../../state/register_draft_notifier.dart';
 import '../social_flow_provider.dart';
 import 'social_sign_in_button.dart';
 
@@ -53,9 +54,11 @@ Future<SocialExistsChoice> showSocialAccountExistsDialog(
 /// and drops the sign-up draft): shows the dialog, then routes to the login
 /// (link mode). «Забули пароль?» also opens the forgot-password screen on top;
 /// Cancel calls `flow.abandon()` (one provider `signOut()`) before the login.
+/// M691 (D12) — the sign-up [draft] is wiped after the navigation.
 Future<void> showSocialAccountExistsAndRoute(
   BuildContext context, {
   required SocialFlow flow,
+  required RegisterDraftNotifier draft,
   required SocialExistsMatch match,
   required String target,
 }) async {
@@ -65,9 +68,12 @@ Future<void> showSocialAccountExistsAndRoute(
     target: target,
     provider: flow.provider,
   );
-  if (choice == SocialExistsChoice.cancel) await flow.abandon();
+  // M691 (D12) — not awaited: `abandon` drops ticket and phase synchronously,
+  // and a slow provider sign-out must not let the draft wipe be skipped.
+  if (choice == SocialExistsChoice.cancel) unawaited(flow.abandon());
   if (!context.mounted) return;
   context.go(RouteNames.login);
+  draft.reset();
   if (choice == SocialExistsChoice.forgotPassword) {
     unawaited(context.pushOnce(RouteNames.forgotPassword));
   }

@@ -50,6 +50,7 @@ import '../features/auth/presentation/role_selection_screen.dart';
 import '../features/auth/presentation/splash_screen.dart';
 import '../features/auth/presentation/verification_screen.dart';
 import '../features/auth/domain/auth_session.dart';
+import '../features/auth/domain/user.dart';
 import '../features/auth/domain/contact_verify_args.dart';
 import '../features/auth/domain/reset_password_args.dart';
 import '../features/auth/domain/user_role.dart';
@@ -885,18 +886,22 @@ GoRouter appRouter(Ref ref) {
               state.uri.queryParameters[RouteNames.changePasswordCreateParam] ==
               '1';
           final session = ref.read(authProvider).value;
-          final email = session is Authenticated
-              ? session.user.email ?? ''
-              : '';
+          final User? user = session is Authenticated ? session.user : null;
+          final email = user?.email ?? '';
           // M517 — the backend resolves the account from `identifier`
           // (email or phone); a phone-registered account has no email.
-          final String identifier = email.isNotEmpty
-              ? email
-              : (session is Authenticated
-                    ? session.user.phoneNumber ?? ''
-                    : '');
+          // M690 (D9) — a VERIFIED phone wins for every account: the server
+          // verifies the code through it whichever channel sent it.
+          final String phone = user?.phoneNumber ?? '';
+          final String identifier =
+              user?.phoneVerified == true && phone.isNotEmpty
+              ? phone
+              : (email.isNotEmpty ? email : phone);
+          // Copy only: an Apple-managed account gets the code by SMS.
+          final bool noEmailCopy =
+              email.isEmpty || user?.emailManagedBy == EmailManagedBy.apple;
           return ResetOtpVerificationScreen(
-            displayEmail: email.isEmpty ? null : email,
+            displayEmail: noEmailCopy ? null : email,
             fromChangePassword: true,
             create: create,
             onRequestOtp: () =>

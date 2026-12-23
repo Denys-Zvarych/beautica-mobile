@@ -3,6 +3,8 @@
 import 'package:beautica_mobile/features/auth/data/social_sign_in_service.dart';
 import 'package:beautica_mobile/features/auth/domain/social_provider.dart';
 import 'package:beautica_mobile/features/auth/domain/social_sign_in_result.dart';
+import 'package:beautica_mobile/features/auth/domain/user_role.dart';
+import 'package:beautica_mobile/features/auth/state/register_draft_notifier.dart';
 import 'package:beautica_mobile/features/auth/presentation/social_flow_provider.dart';
 import 'package:beautica_mobile/features/auth/presentation/widgets/social_account_exists_dialog.dart';
 import 'package:beautica_mobile/l10n/app_localizations_uk.dart';
@@ -55,6 +57,7 @@ class _Harness {
                     await showSocialAccountExistsAndRoute(
                       c,
                       flow: ref.read(socialFlowProvider.notifier),
+                      draft: ref.read(registerDraftProvider.notifier),
                       match: _match,
                       target: 'o***@gmail.com',
                     );
@@ -93,6 +96,7 @@ class _Harness {
     );
     container = ProviderScope.containerOf(tester.element(find.byKey(_open)));
     container.read(socialFlowProvider.notifier).beginLink(_exists);
+    container.read(registerDraftProvider.notifier).start(UserRole.client);
     await tester.tap(find.byKey(_open));
     await tester.pumpAndSettle();
   }
@@ -210,6 +214,24 @@ void main() {
       expect(h.container.read(socialFlowProvider).ticket, isNull);
       expect(h.service.signOutCalls, 1);
       expect(find.byKey(const ValueKey<String>('login-page')), findsOneWidget);
+      expect(h.container.read(registerDraftProvider), isNull);
+    });
+
+    testWidgets('F2: cancel with a hung signOut reaches login and wipes the '
+        'draft at once', (tester) async {
+      final _Harness h = _Harness(tester);
+      await h.pump(useRouteHelper: true);
+      h.service.signOutHangs = true;
+
+      await tester.tap(find.byKey(_cancel));
+      await tester.pump();
+
+      expect(h.container.read(registerDraftProvider), isNull);
+      // fixed-wait-ok: the route transition only, well under the 3 s limit.
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.byKey(const ValueKey<String>('login-page')), findsOneWidget);
+      // fixed-wait-ok: drains the D13 sign-out limit.
+      await tester.pump(const Duration(seconds: 3));
     });
 
     testWidgets('«Увійти паролем» keeps the link-mode ticket, no signOut, '
@@ -224,6 +246,7 @@ void main() {
       expect(h.container.read(socialFlowProvider).ticket, 't-link');
       expect(h.service.signOutCalls, 0);
       expect(find.byKey(const ValueKey<String>('login-page')), findsOneWidget);
+      expect(h.container.read(registerDraftProvider), isNull);
     });
 
     testWidgets('«Забули пароль?» keeps the ticket, goes to login with '
@@ -237,6 +260,7 @@ void main() {
       expect(h.container.read(socialFlowProvider).isLink, isTrue);
       expect(h.service.signOutCalls, 0);
       expect(find.byKey(const ValueKey<String>('forgot-page')), findsOneWidget);
+      expect(h.container.read(registerDraftProvider), isNull);
       h.router.pop();
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey<String>('login-page')), findsOneWidget);

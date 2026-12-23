@@ -20,6 +20,9 @@ import 'package:beautica_mobile/core/errors/failure_retry_policy.dart';
 import 'package:beautica_mobile/core/errors/failures.dart';
 import 'package:beautica_mobile/core/storage/secure_storage_provider.dart';
 import 'package:beautica_mobile/core/widgets/neumorphic.dart';
+import 'package:beautica_mobile/features/auth/data/social_sign_in_service.dart';
+import 'package:beautica_mobile/features/auth/domain/social_sign_in_result.dart';
+import 'package:beautica_mobile/features/auth/presentation/social_flow_provider.dart';
 import 'package:beautica_mobile/features/auth/data/auth_repository_provider.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/features/auth/presentation/register_code_screen.dart';
@@ -36,6 +39,7 @@ import 'package:go_router/go_router.dart';
 import '../../../../integration_test/support/app_harness.dart';
 import '../../../helpers/fakes/fake_auth_repository.dart';
 import '../../../helpers/fakes/fake_secure_storage.dart';
+import '../../../helpers/fakes/fake_social_sign_in_service.dart';
 
 const String _phone = '+380671234567';
 
@@ -536,5 +540,49 @@ void main() {
     );
 
     await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('F2: the phone has an account and the sign-in ticket expired: a '
+      'hung signOut does not hold the dialog', (tester) async {
+    final repo = FakeAuthRepository()
+      ..verifyRegistrationCodeResult = const PhoneIdentityFailure(
+        code: PhoneIdentityErrorCode.phoneAlreadyRegistered,
+      );
+    final service = FakeSocialSignInService()..signOutHangs = true;
+    final container = ProviderContainer(
+      retry: beauticaProviderRetry,
+      overrides: [
+        authRepositoryProvider.overrideWith((_) => repo),
+        secureStorageProvider.overrideWith((_) => FakeSecureStorage()),
+        socialSignInServiceProvider.overrideWithValue(service),
+      ],
+    );
+    addTearDown(container.dispose);
+    container.read(registerDraftProvider.notifier)
+      ..start(UserRole.client)
+      ..updatePhone(phone: _phone, termsAccepted: true);
+    final SocialFlow flow = container.read(socialFlowProvider.notifier)
+      ..beginSignup(
+        const SocialSignupRequired(
+          ticket: 't-up',
+          firstName: 'a',
+          lastName: 'b',
+          maskedEmail: 'o***@gmail.com',
+        ),
+      );
+    repo.onVerifyRegistrationCode = flow.dropTicket;
+    await _pump(tester, container);
+    await _enterCode(tester, '123456');
+
+    await tester.tap(find.byKey(const ValueKey<String>('phone_code_submit')));
+    await tester.pump();
+
+    expect(
+      find.byKey(const ValueKey<String>('social-exists-dialog')),
+      findsOneWidget,
+    );
+    expect(service.signOutCalls, 1);
+    // fixed-wait-ok: drains the D13 sign-out limit.
+    await tester.pump(const Duration(seconds: 3));
   });
 }

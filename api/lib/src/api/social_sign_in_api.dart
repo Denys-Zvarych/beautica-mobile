@@ -358,7 +358,7 @@ class SocialSignInApi {
   }
 
   /// Link a provider to an existing account with its password
-  /// Needs the ACCOUNT_EXISTS socialTicket plus the account&#39;s identifier and password (checked exactly like login, shared lockout). 200 AuthResponse; 400 SOCIAL_TICKET_INVALID; 401 as login; 403 SOCIAL_PROVIDER_DISABLED; 409 IDENTITY_IN_USE / IDENTITY_ALREADY_LINKED; 429.
+  /// Needs the ACCOUNT_EXISTS socialTicket plus the account&#39;s identifier and password (checked exactly like login, shared lockout). 200 AuthResponse; 400 SOCIAL_TICKET_INVALID; 401 as login; 403 SOCIAL_PROVIDER_DISABLED; 409 PASSWORD_NOT_SET (the account has no password) / IDENTITY_IN_USE / IDENTITY_ALREADY_LINKED; 429.
   ///
   /// Parameters:
   /// * [socialLinkLoginRequest]

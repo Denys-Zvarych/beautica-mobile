@@ -11,12 +11,9 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../core/errors/failures.dart';
-import '../../../core/navigation/single_flight.dart';
 import '../../../core/security/screen_protection.dart';
 import '../../../core/theme/brand_colors.dart';
 import '../../../core/theme/velvet_geometry.dart';
@@ -24,21 +21,12 @@ import '../../../core/theme/velvet_text.dart';
 import '../../../core/widgets/neumorphic.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../routing/route_names.dart';
-import '../../../routing/role_home.dart';
 import '../../../shared/widgets/velvet_banner.dart';
-import '../domain/social_provider.dart';
-import '../domain/social_sign_in_result.dart';
 import '../domain/user_role.dart';
 import '../state/register_draft_notifier.dart';
-import 'auth_notifier.dart';
-import 'auth_selectors.dart';
-import 'social_buttons_provider.dart';
 import 'social_flow_provider.dart';
-import 'social_providers_provider.dart';
 import 'user_role_l10n.dart';
 import 'widgets/auth_scaffold.dart';
-import 'widgets/social_account_exists_dialog.dart';
-import 'widgets/social_error_banner.dart';
 import 'widgets/social_sign_in_button.dart';
 
 // ---------------------------------------------------------------------------
@@ -55,14 +43,6 @@ class RoleSelectionScreen extends ConsumerStatefulWidget {
 
 class _RoleSelectionScreenState extends ConsumerState<RoleSelectionScreen> {
   UserRole? _selectedRole;
-
-  // Phase 676 — Google from the role screen: busy flag + last failure.
-  bool _googleLoading = false;
-  bool _appleLoading = false;
-
-  /// M678 — the provider of the latest social tap (the banner's retry).
-  SocialProvider _lastSocial = SocialProvider.google;
-  Failure? _socialError;
 
   // Captured in initState so dispose() never touches `ref` — under Riverpod
   // 3.x using `ref` in dispose() throws. Hold the keepAlive manager instead.
@@ -90,121 +70,44 @@ class _RoleSelectionScreenState extends ConsumerState<RoleSelectionScreen> {
   void _continue() {
     final role = _selectedRole;
     if (role == null) return;
+    // M691 (D12) — a preselected role must not carry a stale link ticket into
+    // a password sign-up either.
+    _dropStaleFlow();
     ref.read(registerDraftProvider.notifier).start(role);
     context.go(RouteNames.register);
   }
-
-  // ---------------------------------------------------------------------------
-  // Phase 676 — Google sign-up / sign-in from the role screen
-  // ---------------------------------------------------------------------------
 
   /// D-dev2b — social mode follows the sign-up draft (`isSignup`), not the
   /// ticket: `paused` drops the ticket but never ends the draft.
   static bool _isSocialMode(SocialFlowState flow) => flow.isSignup;
 
-  /// A plain role tap: a STALE social flow (a link-mode / ACCOUNT_EXISTS
-  /// leftover, no sign-up draft) is abandoned first, so it can never leak into
-  /// this password sign-up. A sign-up draft (social mode) is kept.
-  void _pickRole(UserRole role) {
+  /// A STALE social flow (a link-mode / ACCOUNT_EXISTS leftover, no sign-up
+  /// draft) is abandoned, so it can never leak into this password sign-up.
+  /// A sign-up draft (social mode) is kept.
+  void _dropStaleFlow() {
     final SocialFlowState flow = ref.read(socialFlowProvider);
     if (!flow.isIdle && !_isSocialMode(flow)) {
       unawaited(ref.read(socialFlowProvider.notifier).abandon());
     }
+  }
+
+  void _pickRole(UserRole role) {
+    _dropStaleFlow();
     setState(() => _selectedRole = role);
+  }
+
+  /// M691 (D12) — every exit to the login screen wipes the draft, AFTER the
+  /// navigation.
+  void _goToLogin() {
+    context.go(RouteNames.login);
+    ref.read(registerDraftProvider.notifier).reset();
   }
 
   /// Abandons a social sign-up (ticket + provider device state dropped, D6/D8)
   /// and returns to the login screen.
   void _abandonToLogin() {
     unawaited(ref.read(socialFlowProvider.notifier).abandon());
-    context.go(RouteNames.login);
-  }
-
-  Future<void> _onGoogle() => _onSocial(SocialProvider.google);
-
-  /// M678 — the iPhone Apple button (live only when the server enables Apple).
-  Future<void> _onApple() => _onSocial(SocialProvider.apple);
-
-  /// M688 (M-P2) — one social action at a time, until the session is adopted.
-  bool get _socialBusy => _googleLoading || _appleLoading;
-
-  void _releaseBusy() {
-    if (!mounted || !_socialBusy) return;
-    setState(() {
-      _googleLoading = false;
-      _appleLoading = false;
-    });
-  }
-
-  Future<void> _onSocial(SocialProvider provider) async {
-    if (_socialBusy || _selectedRole == null) return;
-    setState(() {
-      _lastSocial = provider;
-      if (provider == SocialProvider.apple) {
-        _appleLoading = true;
-      } else {
-        _googleLoading = true;
-      }
-      _socialError = null;
-    });
-    try {
-      final SocialAttempt attempt = await ref
-          .read(socialFlowProvider.notifier)
-          .exchange(provider: provider);
-      if (!mounted) return;
-      switch (attempt) {
-        case SocialAttemptBusy() || SocialAttemptCancelled():
-          return;
-        case SocialAttemptError(:final Failure failure):
-          if (!SocialErrorBanner.isSilent(failure)) {
-            setState(() => _socialError = failure);
-          }
-          if (failure is SocialAuthFailure &&
-              failure.code == SocialAuthErrorCode.providerDisabled) {
-            unawaited(ref.read(socialProvidersProvider.notifier).refresh());
-          }
-        case SocialAttemptResult(:final SocialSignInResult result):
-          // Only a sign-in stays busy: the other outcomes open a page / dialog.
-          if (result is! SocialSignedIn) _releaseBusy();
-          await _dispatch(result);
-      }
-    } finally {
-      _releaseBusy();
-    }
-  }
-
-  Future<void> _dispatch(SocialSignInResult result) async {
-    switch (result) {
-      case SocialSignedIn(:final user, :final tokens):
-        // The Google account already has a Beautica account: just sign in.
-        await ref.read(authProvider.notifier).adoptSocialSession(user, tokens);
-        if (!mounted) return;
-        // M688 (M-E10): no password was used, so nothing to save.
-        TextInput.finishAutofillContext(shouldSave: false);
-        final role = ref.read(currentUserProvider)?.role;
-        context.go(role == null ? RouteNames.home : roleHomePath(role));
-      case SocialSignupRequired():
-        ref.read(socialFlowProvider.notifier).beginSignup(result);
-        _continue();
-      case SocialAccountExists(:final maskedEmail):
-        ref.read(socialFlowProvider.notifier).beginLink(result);
-        final SocialExistsChoice choice = await showSocialAccountExistsDialog(
-          context,
-          match: SocialExistsMatch.email,
-          target: maskedEmail,
-          provider: ref.read(socialFlowProvider.notifier).provider,
-        );
-        if (!mounted) return;
-        switch (choice) {
-          case SocialExistsChoice.signInWithPassword:
-            context.go(RouteNames.login);
-          case SocialExistsChoice.forgotPassword:
-            context.go(RouteNames.login);
-            unawaited(context.pushOnce(RouteNames.forgotPassword));
-          case SocialExistsChoice.cancel:
-            await ref.read(socialFlowProvider.notifier).abandon();
-        }
-    }
+    _goToLogin();
   }
 
   @override
@@ -217,9 +120,6 @@ class _RoleSelectionScreenState extends ConsumerState<RoleSelectionScreen> {
     final String maskedEmail = ref.watch(
       socialFlowProvider.select((SocialFlowState s) => s.maskedEmail),
     );
-    final bool showSocialRow =
-        !socialMode &&
-        (ref.watch(socialButtonsProvider).isNotEmpty || _socialError != null);
 
     return PopScope(
       // The system back from a social sign-up abandons it (the ticket must not
@@ -228,7 +128,7 @@ class _RoleSelectionScreenState extends ConsumerState<RoleSelectionScreen> {
       onPopInvokedWithResult: (bool didPop, Object? _) {
         if (!didPop && socialMode) _abandonToLogin();
       },
-      child: _scaffold(context, l10n, maskedEmail, socialMode, showSocialRow),
+      child: _scaffold(context, l10n, maskedEmail, socialMode),
     );
   }
 
@@ -237,15 +137,14 @@ class _RoleSelectionScreenState extends ConsumerState<RoleSelectionScreen> {
     AppLocalizations l10n,
     String maskedEmail,
     bool socialMode,
-    bool showSocialRow,
   ) {
     return AuthScaffold(
       showBack: true,
-      onBack: socialMode ? _abandonToLogin : () => context.go(RouteNames.login),
+      onBack: socialMode ? _abandonToLogin : _goToLogin,
       bottomBar: NeumorphicButton(
         key: const ValueKey<String>('role_continue'),
         label: l10n.registerContinue,
-        onPressed: _selectedRole != null && !_socialBusy ? _continue : null,
+        onPressed: _selectedRole != null ? _continue : null,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -320,54 +219,14 @@ class _RoleSelectionScreenState extends ConsumerState<RoleSelectionScreen> {
             selected: _selectedRole == UserRole.independentMaster,
             onTap: () => _pickRole(UserRole.independentMaster),
           ),
-          // Phase 676 — Google (enabled once a role is chosen).
-          if (showSocialRow) ...<Widget>[
-            const SizedBox(height: VelvetSpacing.lg),
-            if (_socialError != null) ...<Widget>[
-              SocialErrorBanner(
-                failure: _socialError!,
-                onRetry: () => _onSocial(_lastSocial),
-                shortProviderCopy: true,
-              ),
-              const SizedBox(height: VelvetSpacing.md),
-            ],
-            SocialSignInRow(
-              googleKey: const ValueKey<String>('role-google'),
-              googleLoading: _googleLoading,
-              appleKey: const ValueKey<String>('role-apple'),
-              appleLoading: _appleLoading,
-              enabled: _selectedRole != null && !_socialBusy,
-              onGoogle: _onGoogle,
-              onApple: _onApple,
-            ),
-            if (_selectedRole == null)
-              Padding(
-                padding: const EdgeInsets.only(top: VelvetSpacing.sm),
-                child: Text(
-                  l10n.socialSelectRoleFirst,
-                  style: VelvetText.feedbackMutedSm,
-                  textAlign: TextAlign.center,
-                ),
-              ),
-          ],
           const SizedBox(height: VelvetSpacing.md),
           // "Вже є акаунт? Увійти" login link.
           Center(
             child: GestureDetector(
               key: const ValueKey<String>('role_login_link'),
-              onTap: () {
-                // Security — clear any in-flight draft (e.g. the user came here
-                // from Step 1 via the back link). The wizard hasn't filled
-                // credentials yet on this screen, but the role choice itself is
-                // part of the draft and must not survive a "let me log in
-                // instead" detour.
-                ref.read(registerDraftProvider.notifier).reset();
-                // Phase 676 — a Google sign-up in progress is abandoned too.
-                if (socialMode) {
-                  unawaited(ref.read(socialFlowProvider.notifier).abandon());
-                }
-                context.go(RouteNames.login);
-              },
+              // Security — the draft (the role choice included) and a social
+              // sign-up in progress must not survive a "log in instead" detour.
+              onTap: socialMode ? _abandonToLogin : _goToLogin,
               child: Padding(
                 padding: const EdgeInsets.all(VelvetSpacing.xs),
                 child: Text.rich(

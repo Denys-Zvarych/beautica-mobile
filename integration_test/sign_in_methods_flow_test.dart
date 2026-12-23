@@ -16,6 +16,7 @@
 //
 // All taps are key-based; copy assertions read the generated l10n.
 
+import 'package:beautica_mobile/features/auth/presentation/widgets/social_sign_in_button.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/features/master/presentation/widgets/settings_row.dart';
 import 'package:beautica_mobile/l10n/app_localizations_uk.dart';
@@ -66,12 +67,16 @@ void main() {
         fb,
         sheet,
       );
-      // M688 (M-Q8): Apple off → the disabled button on login + register.
+      // M688 (M-Q8): Apple off → the disabled button on login; role choice
+      // has no provider button (M691).
       const Key appleSoon = ValueKey<String>('social_apple_soon');
       expect(find.byKey(appleSoon), findsOneWidget);
       router.go(RouteNames.registerRole);
       await AppHarness.settle(tester);
-      expect(find.byKey(appleSoon), findsOneWidget);
+      AppHarness.expectLocation(router, RouteNames.registerRole);
+      expect(find.byKey(const ValueKey<String>('role_client')), findsOneWidget);
+      expect(find.byType(SocialSignInButton), findsNothing);
+      expect(find.byType(OrDivider), findsNothing);
       router.go(RouteNames.login);
       await AppHarness.settle(tester);
       await AppHarness.loginAs(tester, fb, UserRole.independentMaster);

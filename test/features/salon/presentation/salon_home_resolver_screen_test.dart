@@ -101,9 +101,9 @@ class _AdminAuthNotifier extends AuthNotifier {
   );
 
   @override
-  Future<void> refreshUser() async {
+  Future<void> refreshUser({bool force = false}) async {
     final String? refreshed = salonIdAfterRefresh;
-    if (refreshed == null) return super.refreshUser();
+    if (refreshed == null) return super.refreshUser(force: force);
     state = AsyncData(
       AuthSession.authenticated(
         user: _adminUser(salonId: refreshed),

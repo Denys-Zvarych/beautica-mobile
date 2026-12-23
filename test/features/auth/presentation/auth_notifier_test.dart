@@ -2791,6 +2791,77 @@ void main() {
       },
     );
 
+    // M690 (D2) — a forced refresh never settles on a read that started
+    // before the write it follows.
+    test('refreshUser(force) waits for the in-flight read and reads again; '
+        'a plain call joins it', () async {
+      final repo = MockAuthRepository();
+      final storage = FakeSecureStorage();
+      await storage.writeRefreshToken('stored-refresh');
+      when(
+        () => repo.refresh('stored-refresh'),
+      ).thenAnswer((_) async => rotatedTokens);
+      final stale = Completer<User>();
+      final updated = testUser.copyWith(firstName: 'Updated');
+      var meCalls = 0;
+      when(() => repo.me()).thenAnswer((_) {
+        meCalls++;
+        if (meCalls == 1) return Future.value(testUser);
+        return meCalls == 2 ? stale.future : Future.value(updated);
+      });
+
+      final container = makeContainer(repo: repo, storage: storage);
+      await container.read(authProvider.future);
+      final notifier = container.read(authProvider.notifier);
+
+      final first = notifier.refreshUser();
+      final joined = notifier.refreshUser();
+      expect(meCalls, 2);
+      final forced = notifier.refreshUser(force: true);
+      expect(meCalls, 2);
+
+      stale.complete(testUser);
+      await Future.wait(<Future<void>>[first, joined, forced]);
+
+      expect(meCalls, 3);
+      expect(
+        (container.read(authProvider).value as Authenticated).user,
+        equals(updated),
+      );
+    });
+
+    test('refreshUser(force) is discarded when logout ran during it', () async {
+      final repo = MockAuthRepository();
+      final storage = FakeSecureStorage();
+      await storage.writeRefreshToken('stored-refresh');
+      when(
+        () => repo.refresh('stored-refresh'),
+      ).thenAnswer((_) async => rotatedTokens);
+      when(
+        () => repo.logout(refreshToken: any(named: 'refreshToken')),
+      ).thenAnswer((_) async {});
+      final pendingMe = Completer<User>();
+      var meCalls = 0;
+      when(() => repo.me()).thenAnswer((_) {
+        meCalls++;
+        return meCalls == 1 ? Future.value(testUser) : pendingMe.future;
+      });
+
+      final container = makeContainer(repo: repo, storage: storage);
+      await container.read(authProvider.future);
+      final notifier = container.read(authProvider.notifier);
+
+      final forced = notifier.refreshUser(force: true);
+      await notifier.logout();
+      pendingMe.complete(testUser);
+      await forced;
+
+      expect(
+        container.read(authProvider).value,
+        equals(const AuthSession.unauthenticated()),
+      );
+    });
+
     // -----------------------------------------------------------------------
     // Test 13f — a token refresh while refreshUser's me() is pending wins: the
     //            newer access token is kept, the stale one never re-applied.

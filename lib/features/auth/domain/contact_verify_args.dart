@@ -17,6 +17,10 @@ enum ContactVerifyKind {
   notificationEmail,
 }
 
+/// M690 (D6) — what the code step pops (instead of `true`) when the server
+/// answers 409 `EMAIL_MANAGED_BY_PROVIDER`.
+const String kEmailManagedByProviderPop = 'EMAIL_MANAGED_BY_PROVIDER';
+
 /// Arguments of the contact-code step: [kind] and the normalised [target]
 /// (`+380…` phone, or the trimmed email).
 final class ContactVerifyArgs {

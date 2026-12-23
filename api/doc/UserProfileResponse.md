@@ -36,6 +36,7 @@ Name | Type | Description | Notes
 **phoneVerified** | **bool** | True once the phone was confirmed by an SMS code. | [optional] 
 **phoneRequiredBy** | [**Date**](Date.md) | ISO date by which the phone must be confirmed by SMS: today for any account without a verified phone, null once verified. | [optional] 
 **hasPassword** | **bool** | True when the account has a password; false for a social-only account (no password login until one is created). | 
+**emailManagedBy** | **String** | Provider that manages the notifications email; null when the user manages it. | [optional] 
 
 [[Back to Model list]](../README.md#documentation-for-models) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to README]](../README.md)
 

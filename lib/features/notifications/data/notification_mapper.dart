@@ -115,6 +115,10 @@ abstract final class NotificationMapper {
     if (dto == api.NotificationResponseTypeEnum.SECURITY_IDENTITY_UNLINKED) {
       return AppNotificationType.securityIdentityUnlinked;
     }
+    // M690 (D7, B689) — step-up lockout notice.
+    if (dto == api.NotificationResponseTypeEnum.SECURITY_STEP_UP_LOCKOUT) {
+      return AppNotificationType.securityStepUpLockout;
+    }
     return AppNotificationType.unknown;
   }
 
@@ -242,21 +246,12 @@ abstract final class NotificationMapper {
       decisionReason: _nonBlank(dto.decisionReason),
       contentKind: contentKindFromDto(dto.contentKind),
       maskedContact: _nonBlank(dto.maskedContact),
-      unlinkProviders: _manyUnlinkProviders(dto.unlinkActions),
     );
   }
 
   /// M678 (AUTH-118) — the known providers of a reset notice's `unlinkActions`
-  /// in wire order, de-duplicated; only when MORE than one is still linked (a
-  /// single provider keeps the one-tap target). Only the provider NAME is read,
-  /// never the wire `path`.
-  static List<String>? _manyUnlinkProviders(
-    Iterable<api.UnlinkAction>? actions,
-  ) {
-    final List<String> names = _unlinkNames(actions);
-    return names.length > 1 ? List<String>.unmodifiable(names) : null;
-  }
-
+  /// in wire order, de-duplicated. Only the provider NAME is read, never the
+  /// wire `path`.
   static List<String> _unlinkNames(Iterable<api.UnlinkAction>? actions) {
     final List<String> names = <String>[];
     for (final api.UnlinkAction a in actions ?? const <api.UnlinkAction>[]) {
@@ -338,10 +333,8 @@ abstract final class NotificationMapper {
   /// the wire carries: a link / unlink notice opens «Вхід і безпека»; a
   /// password-reset notice that still lists ONE linked provider opens it with
   /// that provider's unlink confirmation (AUTH-118; only the provider NAME is
-  /// read, never the wire `path`). With MORE than one provider (M678) the body
-  /// tap opens «Вхід і безпека» with no sheet and the tile offers one action per
-  /// provider ([NotificationParams.unlinkProviders]). `null` for every other
-  /// type.
+  /// read, never the wire `path`). With MORE than one provider the tap opens
+  /// «Вхід і безпека» with no sheet (M690 D16). `null` for every other type.
   static NotificationTarget? _securityTarget(
     AppNotificationType type,
     api.NotificationParams? params,

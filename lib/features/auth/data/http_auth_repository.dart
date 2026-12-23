@@ -397,8 +397,8 @@ final class HttpAuthRepository implements AuthRepository {
   @override
   Future<void> logout({required String refreshToken}) async {
     // M688 (D4, B687 D11) — the refresh token in the body is the credential;
-    // [AuthInterceptor] adds the Bearer. Sent through [_dio] because the
-    // committed client snapshot has no `LogoutRequest` body yet.
+    // [AuthInterceptor] adds the Bearer. Sent through [_dio] with a plain map
+    // body (the generated client's `LogoutRequest` is not used here).
     // Best-effort: the caller wipes local storage whatever happens here.
     final Dio? dio = _dio;
     if (dio == null) return;
@@ -1188,6 +1188,10 @@ final class HttpAuthRepository implements AuthRepository {
       provider: provider,
       maskedEmail: dto.email,
       linkedAt: dto.linkedAt,
+      // M690 (D1) — only an explicit ADOPTED counts.
+      emailOutcome: dto.emailOutcome == IdentityResponseEmailOutcomeEnum.ADOPTED
+          ? EmailOutcome.adopted
+          : EmailOutcome.unchanged,
     );
   }
 

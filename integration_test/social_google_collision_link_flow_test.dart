@@ -8,9 +8,11 @@
 //      PHONE_ALREADY_REGISTERED → dialog → login in link mode with the phone
 //      LOCKED → password → link-login carries THAT phone → client home.
 //   3. A wrong password in link mode keeps link mode and the ticket (retry).
+//   4. M690: the link-login adopts the Gmail — the own email is replaced.
 //
 // NO PATROL FLOW: the provider sheet is faked (manual release check).
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
+import 'package:beautica_mobile/features/master/presentation/widgets/settings_row.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -173,6 +175,46 @@ void main() {
       expect(fb.lastSocialLinkLoginBody!['identifier'], '+380671234567');
       expect(fb.lastSocialLinkLoginBody!['socialTicket'], isNotEmpty);
       expect(fb.socialRegisterCalls, 0);
+    },
+  );
+
+  testWidgets(
+    'M690: link-login replaces the own email → the «Email» row shows the '
+    'Gmail, managed',
+    (tester) async {
+      final fb = FakeBackend()
+        ..currentRole = UserRole.client
+        ..meConfirmedEmail = 'olena@salon.ua'
+        ..meEmailVerified = true
+        ..linkEmailOutcome = 'ADOPTED'
+        ..socialGoogleOutcomes.replaceRange(0, 1, <String>['ACCOUNT_EXISTS']);
+      final sheet = FakeSocialSignInService()
+        ..enqueue(googleCredential('google-id-token'));
+      final GoRouter router = await AppHarness.bootWithGoogle(
+        tester,
+        fb,
+        sheet,
+      );
+
+      await AppHarness.tapLoginGoogle(tester);
+      await tester.tap(
+        find.byKey(const ValueKey<String>('social-exists-login')),
+      );
+      await tester.pumpAndSettle();
+      await _enter(tester, 'login_email', 'client@beautica.ua');
+      await _enter(tester, 'login_password', 'Secret1234');
+      await _submitLogin(tester);
+      AppHarness.expectLocation(router, RouteNames.clientHome);
+
+      router.go(RouteNames.settingsSignInMethods);
+      await AppHarness.settle(tester);
+      AppHarness.expectLocation(router, RouteNames.settingsSignInMethods);
+
+      final SettingsRow row = tester.widget<SettingsRow>(
+        find.byKey(const Key('row-notification-email')),
+      );
+      expect(row.value, fb.linkAdoptedEmail);
+      expect(row.showChevron, isFalse);
     },
   );
 

@@ -33,7 +33,10 @@ import '../../../shared/validators/email_validator.dart';
 import '../../master/presentation/widgets/section_scaffold.dart';
 import '../domain/auth_session.dart';
 import '../domain/contact_verify_args.dart';
+import '../domain/user.dart';
 import 'auth_notifier.dart';
+import 'auth_selectors.dart';
+import 'widgets/email_prompts.dart';
 
 /// Notifications-email entry (see the file header).
 class NotificationEmailScreen extends ConsumerStatefulWidget {
@@ -81,6 +84,28 @@ class _NotificationEmailScreenState
     );
   }
 
+  /// M690 (D6) — another device linked a provider meanwhile: re-read the user,
+  /// say so and go back to the caller.
+  Future<void> _leaveManaged({bool codeStepPopped = false}) async {
+    await ref.read(authProvider.notifier).refreshUser(force: true);
+    // The code step's pop resolved the push BEFORE go_router dropped its
+    // match: without a frame in between, `_close` would pop it again.
+    if (codeStepPopped) await WidgetsBinding.instance.endOfFrame;
+    if (!mounted) return;
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    final User? user = ref.read(currentUserProvider);
+    final String? snack = user == null
+        ? null
+        : emailManagedBySnackText(l10n, user.emailManagedBy);
+    if (snack == null) {
+      showErrorSnack(context, l10n.errUnknown);
+    } else {
+      showInfoSnack(context, snack);
+    }
+    // The user may have left during the read: never pop the screen below.
+    if (ModalRoute.of(context)?.isCurrent ?? true) _close();
+  }
+
   Future<void> _submit() async {
     if (_sending) return;
     final AppLocalizations l10n = AppLocalizations.of(context);
@@ -99,7 +124,9 @@ class _NotificationEmailScreenState
           .read(authProvider.notifier)
           .requestNotificationEmailCode(email: email);
       if (!mounted) return;
-      final bool? confirmed = await context.pushOnce<bool>(
+      // M690 (D6) — `true` = confirmed; the managed code = 409 on the code
+      // step. `Object?`: a `String` popped into a `bool` route throws.
+      final Object? result = await context.pushOnce<Object?>(
         RouteNames.notificationEmailVerify,
         extra: ContactVerifyArgs(
           kind: ContactVerifyKind.notificationEmail,
@@ -113,13 +140,18 @@ class _NotificationEmailScreenState
       // code step again. The session (emailVerified + the address the row
       // shows) then refreshes; a profile-only emission no longer re-parses
       // the router stack (AuthRefreshNotifier keys on redirect fields only).
-      if (confirmed == true) {
+      if (result == kEmailManagedByProviderPop) {
+        await _leaveManaged(codeStepPopped: true);
+      } else if (result == true) {
         final AuthNotifier auth = ref.read(authProvider.notifier);
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) _close(true);
           unawaited(auth.refreshUser());
         });
       }
+    } on EmailManagedByProviderFailure {
+      if (!mounted) return;
+      await _leaveManaged();
     } on ResendThrottledFailure catch (f) {
       if (!mounted) return;
       setState(() => _error = f.userMessage(context));

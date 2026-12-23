@@ -345,7 +345,7 @@ class SocialSignInRow extends ConsumerWidget {
   final VoidCallback onGoogle;
   final bool googleLoading;
 
-  /// `false` disables Google (role not chosen yet; another sign-in in flight).
+  /// `false` disables Google (another sign-in or a submit is in flight).
   final bool enabled;
 
   @override

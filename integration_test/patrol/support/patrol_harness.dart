@@ -180,7 +180,7 @@ abstract final class PatrolHarness {
       find.byKey(const ValueKey<String>('login_password')),
       'Secret1234',
     );
-    await $.tap(find.byKey(const ValueKey<String>('login_submit')));
+    await $(const ValueKey<String>('login_submit')).scrollTo().tap();
     await $.pumpAndSettle();
   }
 }

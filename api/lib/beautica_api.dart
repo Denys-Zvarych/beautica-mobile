@@ -253,6 +253,7 @@ export 'package:beautica_api/src/model/link_apple_request.dart';
 export 'package:beautica_api/src/model/link_identity_request.dart';
 export 'package:beautica_api/src/model/location_filter.dart';
 export 'package:beautica_api/src/model/login_request.dart';
+export 'package:beautica_api/src/model/logout_request.dart';
 export 'package:beautica_api/src/model/mark_all_read_request.dart';
 export 'package:beautica_api/src/model/mark_all_read_response.dart';
 export 'package:beautica_api/src/model/master_detail_response.dart';

@@ -376,6 +376,23 @@ void main() {
   });
 
   group('signOut is best effort', () {
+    testWidgets('M691 D13: a hung signOut is dropped after 3 s; the flow is '
+        'idle at once', (tester) async {
+      flow().beginSignup(_signup);
+      service.signOutHangs = true;
+      bool done = false;
+
+      unawaited(flow().abandon().then((_) => done = true));
+
+      expect(st().isIdle, isTrue);
+      // fixed-wait-ok: the 3 s limit itself is under test.
+      await tester.pump(const Duration(milliseconds: 2999));
+      expect(done, isFalse);
+      // fixed-wait-ok: the 3 s limit itself is under test.
+      await tester.pump(const Duration(milliseconds: 1));
+      expect(done, isTrue);
+    });
+
     test('abandon completes when signOut throws', () async {
       service.signOutError = StateError('boom');
       flow().beginSignup(_signup);

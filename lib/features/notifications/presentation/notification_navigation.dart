@@ -207,6 +207,7 @@ bool isBookingNotificationType(AppNotificationType type) => switch (type) {
   AppNotificationType.securityPasswordReset ||
   AppNotificationType.securityIdentityLinked ||
   AppNotificationType.securityIdentityUnlinked ||
+  AppNotificationType.securityStepUpLockout ||
   AppNotificationType.unknown => false,
 };
 

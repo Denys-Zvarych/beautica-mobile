@@ -74,7 +74,7 @@ Class | Method | HTTP request | Description
 [*AuthControllerApi*](doc/AuthControllerApi.md) | [**acceptInvite**](doc/AuthControllerApi.md#acceptinvite) | **POST** /api/v1/auth/invite/accept | 
 [*AuthControllerApi*](doc/AuthControllerApi.md) | [**forgotPassword**](doc/AuthControllerApi.md#forgotpassword) | **POST** /api/v1/auth/forgot-password | 
 [*AuthControllerApi*](doc/AuthControllerApi.md) | [**login**](doc/AuthControllerApi.md#login) | **POST** /api/v1/auth/login | 
-[*AuthControllerApi*](doc/AuthControllerApi.md) | [**logout**](doc/AuthControllerApi.md#logout) | **POST** /api/v1/auth/logout | 
+[*AuthControllerApi*](doc/AuthControllerApi.md) | [**logout**](doc/AuthControllerApi.md#logout) | **POST** /api/v1/auth/logout | Sign out this device
 [*AuthControllerApi*](doc/AuthControllerApi.md) | [**refresh**](doc/AuthControllerApi.md#refresh) | **POST** /api/v1/auth/refresh | 
 [*AuthControllerApi*](doc/AuthControllerApi.md) | [**register**](doc/AuthControllerApi.md#register) | **POST** /api/v1/auth/register | 
 [*AuthControllerApi*](doc/AuthControllerApi.md) | [**registerIndependentMaster**](doc/AuthControllerApi.md#registerindependentmaster) | **POST** /api/v1/auth/register/independent-master | 
@@ -490,6 +490,7 @@ Class | Method | HTTP request | Description
  - [LinkIdentityRequest](doc/LinkIdentityRequest.md)
  - [LocationFilter](doc/LocationFilter.md)
  - [LoginRequest](doc/LoginRequest.md)
+ - [LogoutRequest](doc/LogoutRequest.md)
  - [MarkAllReadRequest](doc/MarkAllReadRequest.md)
  - [MarkAllReadResponse](doc/MarkAllReadResponse.md)
  - [MasterDetailResponse](doc/MasterDetailResponse.md)
