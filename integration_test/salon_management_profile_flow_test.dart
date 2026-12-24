@@ -407,43 +407,25 @@ void main() {
         final l10n = await AppLocalizations.delegate.load(const Locale('uk'));
         expect(find.text(l10n.deleteSalonSuccess), findsOneWidget);
 
-        // Post-delete landing: `runDeleteSalonFlow` now navigates to
-        // `roleHomePath(SALON_OWNER)` == `RouteNames.salonHome`
-        // (`/salons/home`), a transient stopover — `SalonHomeResolverScreen`
-        // re-watches the (invalidated-then-refetched) `mySalonsProvider` and
-        // forwards from a `postFrame` callback to whichever salon resolves as
-        // primary.
-        //
-        // NOT the empty-list branch: `FakeBackend`'s `mySalons` list ships
-        // with its OWN default entry (`salon-owner-1`, `isPrimary: true`,
-        // see `fake_backend.dart` around line 411) even before
-        // `_seedSalonXyzIntoMySalons` appends `_kSalonId` on top — so this
-        // fixture always carries 2 salons, not 1. `salon-owner-1` stays
-        // primary throughout, so this case alone CANNOT tell a resolver that
-        // correctly re-derives "remaining primary" apart from one that just
-        // never noticed the delete at all — the DELETE handler now DOES
-        // mutate `mySalons` (mobile-qa gap-closure, 2026-09-02, see
-        // `fake_backend.dart`'s DELETE handler doc), but this fixture can't
-        // prove that mutation happened. The two cases below it
-        // ("primary-salon-deleted" / "single-salon owner") are the ones that
-        // actually depend on the mutation — see their own docs. One extra
-        // `pumpAndSettle` settles past the resolver's forward hop so the
-        // assertion below lands on the FINAL location, not mid-forward. The
+        // Post-delete landing (phase 694, SAL-23): the «Мої салони» hub,
+        // with the remaining salon listed and the deleted one gone. The
         // pumpUntilCondition below is pinned by
         // test/integration_support/emulator_flaky_waits_no_settle_test.dart.
         await AppHarness.pumpUntilCondition(
           tester,
-          () =>
-              AppHarness.location(router) ==
-              RouteNames.salonShell('salon-owner-1'),
-          description: 'resolver forwarded to remaining salon',
+          () => AppHarness.location(router) == RouteNames.mySalons,
+          description: 'landed on the hub',
         );
         await tester.pumpAndSettle();
+        expect(AppHarness.location(router), equals(RouteNames.mySalons));
         expect(
-          AppHarness.location(router),
-          equals(RouteNames.salonShell('salon-owner-1')),
+          find.byKey(const Key('my_salons_card_salon-owner-1')),
+          findsOneWidget,
         );
-        expect(find.byType(SalonShellScreen), findsOneWidget);
+        expect(
+          find.byKey(const Key('my_salons_card_$_kSalonId')),
+          findsNothing,
+        );
       });
     },
   );
@@ -478,20 +460,12 @@ void main() {
 
   testWidgets(
     'mobile-qa gap-closure: deleting the PRIMARY salon out of a 2-salon '
-    'owner lands on the REMAINING salon, never the one just deleted — the '
-    'real 2+-salon repro',
+    'owner lands on the hub listing only the REMAINING salon — the real '
+    '2+-salon repro',
     (tester) async {
       await mockNetworkImagesFor(() async {
-        // The existing delete test above always keeps `salon-owner-1`
-        // primary, so it cannot tell "the DELETE mutated mySalons" apart
-        // from "the resolver never noticed the delete at all" (both land on
-        // `salon-owner-1` either way). This fixture flips that: the salon
-        // being DELETED (`salon-xyz`) is the PRIMARY one, and the surviving
-        // `salon-owner-1` is not. If the fake DELETE handler regresses back
-        // to a pure counter (never mutating `mySalons`), the resolver's
-        // `firstWhere(isPrimary)` would still find `salon-xyz` marked
-        // primary in the list and forward BACK to the just-deleted salon's
-        // shell — the exact bug this test exists to catch.
+        // The salon being DELETED (`salon-xyz`) is the PRIMARY one here: a
+        // hub or a fake DELETE that never drops the row would still list it.
         final fb = FakeBackend()..currentRole = UserRole.salonOwner;
         fb.mySalons[0]['isPrimary'] = false;
         _seedSalonXyzIntoMySalons(fb);
@@ -515,21 +489,19 @@ void main() {
 
         await AppHarness.pumpUntilCondition(
           tester,
-          () =>
-              AppHarness.location(router) ==
-              RouteNames.salonShell('salon-owner-1'),
-          description: 'resolver forwarded to remaining salon',
+          () => AppHarness.location(router) == RouteNames.mySalons,
+          description: 'landed on the hub',
         );
         await tester.pumpAndSettle();
+        expect(AppHarness.location(router), equals(RouteNames.mySalons));
         expect(
-          AppHarness.location(router),
-          equals(RouteNames.salonShell('salon-owner-1')),
-          reason:
-              'the deleted salon was primary; the resolver must forward to '
-              'the REMAINING salon (falls back to "first" since no row is '
-              'primary any more), never re-resolve to the deleted one',
+          find.byKey(const Key('my_salons_card_salon-owner-1')),
+          findsOneWidget,
         );
-        expect(find.byType(SalonShellScreen), findsOneWidget);
+        expect(
+          find.byKey(const Key('my_salons_card_$_kSalonId')),
+          findsNothing,
+        );
       });
     },
   );
@@ -543,9 +515,7 @@ void main() {
         final fb = FakeBackend()..currentRole = UserRole.salonOwner;
         // Replace the default 1-salon seed with `_kSalonId` alone, so the
         // list is provably empty (not just "down to one other salon") once
-        // the delete succeeds — `SalonHomeResolverScreen`'s
-        // `salons.isEmpty` branch (`salon_home_resolver_screen.dart:116`)
-        // was, before this test, unreachable from any fixture in this repo.
+        // the delete succeeds.
         fb.mySalons
           ..clear()
           ..add(<String, dynamic>{
@@ -578,7 +548,7 @@ void main() {
         await AppHarness.pumpUntilCondition(
           tester,
           () => AppHarness.location(router) == RouteNames.mySalons,
-          description: 'resolver landed on the My Salons hub',
+          description: 'landed on the My Salons hub',
         );
         await tester.pumpAndSettle();
         expect(

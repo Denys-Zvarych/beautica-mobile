@@ -2373,7 +2373,7 @@ void main() {
     });
 
     testWidgets('security MEDIUM: an owner whose mySalons RESOLVES without the '
-        'route salon id is redirected to role home', (tester) async {
+        'route salon id is redirected to «Мої салони»', (tester) async {
       final Completer<List<Salon>> salons = Completer<List<Salon>>();
       final container = makeTestContainer(
         overrides: <Object>[
@@ -2399,7 +2399,7 @@ void main() {
             ),
           ),
           GoRoute(
-            path: RouteNames.salonHome,
+            path: RouteNames.mySalons,
             builder: (context, state) =>
                 const Scaffold(key: Key('shell-bounce-target')),
           ),
@@ -2459,7 +2459,7 @@ void main() {
             ),
           ),
           GoRoute(
-            path: RouteNames.salonHome,
+            path: RouteNames.mySalons,
             builder: (context, state) =>
                 const Scaffold(key: Key('shell-bounce-target')),
           ),

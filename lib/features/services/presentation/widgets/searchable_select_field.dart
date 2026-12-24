@@ -173,7 +173,7 @@ class SearchableSelectSource<T> {
 /// reflects [fieldState], and — when [enabled] — opens a searchable modal
 /// bottom sheet on tap. The sheet lists [options], filters them as the user
 /// types, and pops the chosen value, which is then routed to [onSelected].
-class SearchableSelectField<T> extends StatelessWidget {
+class SearchableSelectField<T> extends StatefulWidget {
   const SearchableSelectField({
     super.key,
     required this.fieldKey,
@@ -299,6 +299,12 @@ class SearchableSelectField<T> extends StatelessWidget {
   /// — an unset settlement is a nationwide search — so that caller passes one.
   final VoidCallback? onClear;
 
+  @override
+  State<SearchableSelectField<T>> createState() =>
+      _SearchableSelectFieldState<T>();
+}
+
+class _SearchableSelectFieldState<T> extends State<SearchableSelectField<T>> {
   // Section-label style — hoisted to avoid per-frame TextStyle allocations.
   static final TextStyle _labelStyle = VelvetText.label();
 
@@ -319,25 +325,53 @@ class SearchableSelectField<T> extends StatelessWidget {
     BrandColors.error,
   );
 
+  final ValueNotifier<SearchableSelectField<T>?> _open =
+      ValueNotifier<SearchableSelectField<T>?>(null);
+
+  @override
+  void didUpdateWidget(covariant SearchableSelectField<T> oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.fieldState == widget.fieldState) return;
+    // The sheet lives in another route: it may not be marked dirty during this
+    // build, so the new state reaches it after the frame.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _open.value = widget;
+    });
+  }
+
+  @override
+  void dispose() {
+    _open.dispose();
+    super.dispose();
+  }
+
   Future<void> _openMenu(BuildContext context) async {
+    final ValueChanged<T> onSelected = widget.onSelected;
+    _open.value = widget;
     final T? picked = await showModalBottomSheetOnce<T>(
       context: context,
       isScrollControlled: true,
       isDismissible: true,
       backgroundColor: Colors.transparent,
       barrierColor: const Color(0x99000000),
-      builder: (_) => _SearchableSelectSheet<T>(
-        title: menuTitle,
-        searchHint: searchHint,
-        emptyLabel: emptyLabel,
-        errorLabel: errorLabel,
-        retryLabel: retryLabel,
-        state: fieldState,
-        options: options,
-        onRetry: onMenuRetry,
-        menuFooter: menuFooter,
-        optionMaxLines: optionMaxLines,
-        source: source,
+      builder: (_) => ValueListenableBuilder<SearchableSelectField<T>?>(
+        valueListenable: _open,
+        builder: (_, SearchableSelectField<T>? live, _) {
+          final SearchableSelectField<T> field = live ?? widget;
+          return _SearchableSelectSheet<T>(
+            title: field.menuTitle,
+            searchHint: field.searchHint,
+            emptyLabel: field.emptyLabel,
+            errorLabel: field.errorLabel,
+            retryLabel: field.retryLabel,
+            state: field.fieldState,
+            options: field.options,
+            onRetry: field.onMenuRetry,
+            menuFooter: field.menuFooter,
+            optionMaxLines: field.optionMaxLines,
+            source: field.source,
+          );
+        },
       ),
     );
     if (picked != null) {
@@ -347,23 +381,23 @@ class SearchableSelectField<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final bool hasError = errorText != null;
-    final bool isErrorState = fieldState == SelectFieldState.error;
-    final bool isLoadingState = fieldState == SelectFieldState.loading;
+    final bool hasError = widget.errorText != null;
+    final bool isErrorState = widget.fieldState == SelectFieldState.error;
+    final bool isLoadingState = widget.fieldState == SelectFieldState.loading;
 
     final String displayText;
     final TextStyle displayStyle;
     if (isErrorState) {
-      displayText = errorLabel;
+      displayText = widget.errorLabel;
       displayStyle = _errorValueStyle;
-    } else if (isLoadingState && selectedLabel == null) {
-      displayText = loadingLabel ?? placeholder;
+    } else if (isLoadingState && widget.selectedLabel == null) {
+      displayText = widget.loadingLabel ?? widget.placeholder;
       displayStyle = _placeholderStyle;
-    } else if (selectedLabel != null) {
-      displayText = selectedLabel!;
+    } else if (widget.selectedLabel != null) {
+      displayText = widget.selectedLabel!;
       displayStyle = _valueStyle;
     } else {
-      displayText = placeholder;
+      displayText = widget.placeholder;
       displayStyle = _placeholderStyle;
     }
 
@@ -375,27 +409,30 @@ class SearchableSelectField<T> extends StatelessWidget {
             left: VelvetSpacing.xs,
             bottom: VelvetSpacing.sm,
           ),
-          child: labelSuffix == null
-              ? Text(label.toUpperCase(), style: _labelStyle)
+          child: widget.labelSuffix == null
+              ? Text(widget.label.toUpperCase(), style: _labelStyle)
               : Row(
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: <Widget>[
                     Flexible(
-                      child: Text(label.toUpperCase(), style: _labelStyle),
+                      child: Text(
+                        widget.label.toUpperCase(),
+                        style: _labelStyle,
+                      ),
                     ),
-                    labelSuffix!,
+                    widget.labelSuffix!,
                   ],
                 ),
         ),
         Semantics(
           button: true,
-          enabled: enabled,
-          label: label,
-          value: selectedLabel ?? placeholder,
+          enabled: widget.enabled,
+          label: widget.label,
+          value: widget.selectedLabel ?? widget.placeholder,
           child: GestureDetector(
-            key: fieldKey,
+            key: widget.fieldKey,
             behavior: HitTestBehavior.opaque,
-            onTap: enabled ? () => _openMenu(context) : null,
+            onTap: widget.enabled ? () => _openMenu(context) : null,
             child: NeumorphicInset(
               radius: VelvetRadii.field,
               hasError: hasError || isErrorState,
@@ -408,8 +445,12 @@ class SearchableSelectField<T> extends StatelessWidget {
                   height: VelvetSizes.field - 2 * (VelvetSpacing.sm + 2),
                   child: Row(
                     children: <Widget>[
-                      if (leadingIcon != null) ...<Widget>[
-                        SizedBox(width: 20, height: 20, child: leadingIcon),
+                      if (widget.leadingIcon != null) ...<Widget>[
+                        SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: widget.leadingIcon,
+                        ),
                         const SizedBox(width: VelvetSpacing.sm),
                       ],
                       Expanded(
@@ -422,8 +463,10 @@ class SearchableSelectField<T> extends StatelessWidget {
                       ),
                       const SizedBox(width: VelvetSpacing.sm),
                       _FieldAffordance(
-                        state: fieldState,
-                        onClear: selectedLabel == null ? null : onClear,
+                        state: widget.fieldState,
+                        onClear: widget.selectedLabel == null
+                            ? null
+                            : widget.onClear,
                       ),
                     ],
                   ),
@@ -450,7 +493,9 @@ class SearchableSelectField<T> extends StatelessWidget {
                     color: BrandColors.error,
                   ),
                   const SizedBox(width: VelvetSpacing.xs + 2),
-                  Expanded(child: Text(errorText!, style: _fieldErrorStyle)),
+                  Expanded(
+                    child: Text(widget.errorText!, style: _fieldErrorStyle),
+                  ),
                 ],
               ),
             ),

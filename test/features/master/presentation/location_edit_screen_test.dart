@@ -21,6 +21,7 @@
 // `pump(kSettlementSearchDebounce)` is load-bearing. Finders use widget Keys
 // (M2). Layer: Widget.
 
+import 'package:beautica_mobile/core/errors/failures.dart';
 import 'package:beautica_mobile/features/auth/domain/auth_session.dart';
 import 'package:beautica_mobile/features/auth/domain/user.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
@@ -51,6 +52,9 @@ import 'package:mocktail/mocktail.dart';
 
 import '../../../helpers/pump_app.dart';
 import 'package:beautica_mobile/core/errors/failure_retry_policy.dart';
+import 'dart:async';
+import '../../../helpers/stale_form.dart';
+import 'package:beautica_mobile/shared/widgets/error_state.dart';
 
 class _MockMasterRepository extends Mock implements MasterRepository {}
 
@@ -691,6 +695,179 @@ void main() {
         locationNote: null,
       ),
     ).called(1);
+  });
+
+  group('694 — fresh data only', () {
+    const Master a = Master(
+      id: 'user-1',
+      firstName: 'Олена',
+      lastName: 'Ковальчук',
+      cityId: 'city-99',
+      street: 'вул. Стара',
+      buildingNo: '1',
+      avgRating: 0,
+      reviewCount: 0,
+      type: MasterType.independentMaster,
+    );
+    final Master b = a.copyWith(street: 'вул. Нова', buildingNo: '2');
+    final Finder back = find.byKey(const Key('btn-back-location'));
+    final Finder save = find.byKey(const Key('btn-save-location'));
+    late HeldRead<Master> read;
+
+    Future<StaleForm> start(WidgetTester tester) async {
+      read = HeldRead<Master>(a);
+      when(() => repo.getMyProfile(any())).thenAnswer((_) => read());
+      final StaleForm form = StaleForm(
+        tester,
+        form: () => const LocationEditScreen(),
+        provider: masterProfileProvider,
+        overrides: <Object>[
+          authProvider.overrideWith(_StubAuthNotifier.new),
+          masterRepositoryProvider.overrideWithValue(repo),
+          locationRepositoryProvider.overrideWithValue(_locationRepo),
+        ],
+      );
+      await form.start();
+      return form;
+    }
+
+    void stubPatch(Future<void> Function(Invocation) answer) => when(
+      () => repo.updateLocality(
+        cityId: any(named: 'cityId'),
+        districtId: any(named: 'districtId'),
+        street: any(named: 'street'),
+        buildingNo: any(named: 'buildingNo'),
+        locationNote: any(named: 'locationNote'),
+      ),
+    ).thenAnswer(answer);
+
+    testWidgets('a held reload: spinner, then the NEW address is edited and '
+        'saved', (tester) async {
+      final StaleForm form = await start(tester);
+      stubPatch((_) async {});
+      read.hold();
+      form.container.invalidate(masterProfileProvider);
+      await tester.pump();
+      form.expectReloading();
+
+      await form.open(settle: false);
+      form.expectSpinnerWithBack(back);
+      expect(
+        find.text('вул. Стара'), // i18n-finder-ok: fixture user data
+        findsNothing,
+      );
+
+      read.release(b);
+      await tester.pumpAndSettle();
+      expect(form.text('field-street'), 'вул. Нова');
+      await form.type('field-locationNote', 'код 5');
+      await form.tap(save);
+      verify(
+        () => repo.updateLocality(
+          cityId: 'city-99',
+          street: 'вул. Нова',
+          buildingNo: '2',
+          locationNote: 'код 5',
+        ),
+      ).called(1);
+      await form.drainSnack();
+    });
+
+    testWidgets('a failed reload with an old value: error, back, retry', (
+      tester,
+    ) async {
+      final StaleForm form = await start(tester);
+      read.hold();
+      form.container.invalidate(masterProfileProvider);
+      await tester.pump();
+      await form.failHeld(read);
+      form.expectFailedWithOldValue();
+
+      await form.open();
+      expect(find.byType(ErrorState), findsOneWidget);
+      expect(form.field('field-street'), findsNothing);
+      await form.tap(back);
+      expect(find.byType(LocationEditScreen), findsNothing);
+
+      await form.open();
+      read.value = b;
+      await form.retry();
+      expect(form.text('field-street'), 'вул. Нова');
+    });
+
+    testWidgets('a filled form keeps the typed text through a later reload '
+        'and a later failure', (tester) async {
+      final StaleForm form = await start(tester);
+      await form.open();
+      await form.type('field-street', 'вул. Моя');
+
+      read.hold();
+      form.container.invalidate(masterProfileProvider);
+      await tester.pump();
+      read.release(b);
+      await tester.pumpAndSettle();
+      expect(form.text('field-street'), 'вул. Моя');
+
+      read.hold();
+      form.container.invalidate(masterProfileProvider);
+      await tester.pump();
+      await form.failHeld(read);
+      expect(form.text('field-street'), 'вул. Моя');
+      expect(find.byType(ErrorState), findsNothing);
+    });
+
+    testWidgets('back during the PATCH: the reload still runs', (tester) async {
+      final StaleForm form = await start(tester);
+      final Completer<void> patch = Completer<void>();
+      stubPatch((_) => patch.future);
+      await form.open();
+      await form.type('field-street', 'вул. Нова');
+      await form.tap(save);
+      await form.tap(back);
+      expect(find.byType(LocationEditScreen), findsNothing);
+
+      read.value = b;
+      patch.complete();
+      await tester.pumpAndSettle();
+      await form.open();
+      expect(form.text('field-street'), 'вул. Нова');
+    });
+
+    testWidgets('an unknown outcome (timeout): one reload, the typed text '
+        'stays', (tester) async {
+      final StaleForm form = await start(tester);
+      stubPatch((_) async => throw const NetworkFailure());
+      await form.open();
+      await form.type('field-street', 'вул. Моя');
+      final int before = read.calls;
+      await form.tap(save);
+      await tester.pumpAndSettle();
+      expect(read.calls, before + 1);
+      expect(form.text('field-street'), 'вул. Моя');
+      await form.drainSnack();
+    });
+
+    testWidgets('audit S1: after an unknown outcome the restored old note is '
+        'sent', (tester) async {
+      final StaleForm form = await start(tester);
+      final List<String?> notes = <String?>[];
+      stubPatch((inv) async {
+        notes.add(inv.namedArguments[#locationNote] as String?);
+        if (notes.length == 1) throw const NetworkFailure();
+      });
+      await form.open();
+      await form.type('field-locationNote', 'код 5');
+      await form.tap(save);
+      await tester.pumpAndSettle();
+      await form.drainSnack();
+
+      await form.type('field-locationNote', '');
+      await form.tap(save);
+      await tester.pumpAndSettle();
+
+      expect(notes, <String?>['код 5', '']);
+      await form.drainSnack();
+    });
   });
 }
 

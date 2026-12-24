@@ -4,14 +4,13 @@
 // "Зберегти" CTA sits at the bottom.
 //
 // CRITICAL correctness constraint — do NOT clear sibling fields:
-//   [MasterRepository.updateMyProfile] always sends firstName/lastName/bio/
-//   instagram, and an empty string CLEARS the field server-side. This page only
-//   edits name + title + bio (+ Instagram with `showInstagram`, M679), so a
-//   save carries the cached phone and sends Instagram only when it changed (see
-//   the comment beside the PATCH in [_save]).
+//   on [MasterRepository.updateMyProfile] an empty string CLEARS the field
+//   server-side and an absent key leaves it alone, so a save sends only the
+//   fields that differ from what the form was filled with (694 D7). The phone
+//   is never sent: this page does not edit it.
 //
-// Save flow: validate → updateMyProfile(merged) → invalidate
-// masterProfileProvider → saved VelvetSnack → pop.
+// Save flow: validate → updateMyProfile(changed fields) → reload through
+// [writeThenRefresh] → saved VelvetSnack → pop.
 //
 // Multi-role reuse (SALON_MASTER's own «Особисті дані», `/staff/edit/
 // personal`): this screen is pushed by BOTH the INDEPENDENT_MASTER settings
@@ -23,13 +22,13 @@
 // admits only SALON_MASTER (`MasterController.java:486-487`) — the ONLY
 // thing "admits both roles" is `UserService.updateMasterProfile`'s
 // defence-in-depth role union, which neither `@PreAuthorize` alone
-// satisfies. This save therefore passes `masterType: cached.type` (the
-// ALREADY-LOADED [Master.type]) on the [MasterUpdate] it builds, so
+// satisfies. This save therefore passes `masterType: _type` (the
+// [Master.type] the form was filled with) on the [MasterUpdate] it builds, so
 // [HttpMasterRepository.updateMyProfile] PATCHes whichever endpoint the
 // caller's actual role admits — see that method's doc for the branch (a
 // bare unbranched call was a HIGH bug: every SALON_MASTER save 403'd).
 // The post-save `context.go` and the onBack no-pop fallback separately
-// resolve their destination from the SAME `cached.type` rather than
+// resolve their destination from the SAME `_type` rather than
 // hardcoding the INDEPENDENT_MASTER route — see the promoted
 // `masterHomeRouteFor`/`masterMenuRouteFor` in `master_role_routes.dart`
 // (shared with `contacts_edit_screen.dart`, which has the identical need).
@@ -58,6 +57,7 @@
 // nothing changed pops `true` without a PATCH (the avatar commits on pick,
 // MED-01..03).
 
+import 'package:beautica_mobile/core/state/unconfirmed_fields.dart';
 import 'dart:developer';
 
 import 'package:flutter/foundation.dart';
@@ -66,6 +66,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:beautica_mobile/core/errors/failures.dart';
+import 'package:beautica_mobile/core/state/settled_value.dart';
+import 'package:beautica_mobile/core/state/write_then_refresh.dart';
 import 'package:beautica_mobile/core/navigation/back_navigation.dart';
 import 'package:beautica_mobile/core/security/screen_protection.dart';
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
@@ -87,7 +89,6 @@ import 'package:beautica_mobile/shared/feedback/show_velvet_snack.dart';
 import 'package:beautica_mobile/shared/utils/scroll_first_error_into_view.dart';
 import 'package:beautica_mobile/shared/validators/master_instagram_validator.dart';
 import 'package:beautica_mobile/shared/validators/name_validator.dart';
-import 'package:beautica_mobile/shared/widgets/error_state.dart';
 import 'package:beautica_mobile/shared/widgets/setup_hub/about_me_fields.dart';
 
 import 'master_profile_notifier.dart';
@@ -95,6 +96,7 @@ import 'master_role_routes.dart';
 import 'widgets/master_instagram_field.dart';
 import 'widgets/master_own_avatar.dart';
 import 'package:beautica_mobile/shared/widgets/setup_hub/setup_task_intro.dart';
+import 'widgets/section_load_scaffold.dart';
 import 'widgets/section_scaffold.dart';
 
 /// Which part of the personal info a [PersonalInfoEditScreen] shows (664).
@@ -166,6 +168,13 @@ class _PersonalInfoEditScreenState extends ConsumerState<PersonalInfoEditScreen>
   late final TextEditingController _instagram;
 
   bool _initialized = false;
+
+  /// The [Master.type] the form was filled with: picks the save endpoint and
+  /// where the page leaves to.
+  late final MasterType _type;
+
+  /// Fields of a save with an unknown outcome — see [UnconfirmedFields].
+  final UnconfirmedFields _unconfirmed = UnconfirmedFields();
 
   String _origFirstName = '';
   String _origLastName = '';
@@ -251,10 +260,12 @@ class _PersonalInfoEditScreenState extends ConsumerState<PersonalInfoEditScreen>
     if (_initialized) return;
     _initialized = true;
 
-    _origFirstName = master.firstName;
-    _origLastName = master.lastName;
-    _origProfessionalTitle = master.professionalTitle ?? '';
-    _origBio = master.bio ?? '';
+    _type = master.type;
+    // Trimmed, as the fields are compared and sent.
+    _origFirstName = master.firstName.trim();
+    _origLastName = master.lastName.trim();
+    _origProfessionalTitle = (master.professionalTitle ?? '').trim();
+    _origBio = (master.bio ?? '').trim();
     _origInstagram = normalizeMasterInstagram(master.instagram);
 
     _firstName = TextEditingController(text: _origFirstName);
@@ -311,10 +322,18 @@ class _PersonalInfoEditScreenState extends ConsumerState<PersonalInfoEditScreen>
   /// one changed). Instagram is NOT part of it.
   bool get _identityDirty =>
       _initialized &&
-      (_firstName.text.trim() != _origFirstName ||
-          _lastName.text.trim() != _origLastName ||
-          _professionalTitle.text.trim() != _origProfessionalTitle ||
-          _bio.text.trim() != _origBio);
+      (_changed('firstName', _firstName, _origFirstName) != null ||
+          _changed('lastName', _lastName, _origLastName) != null ||
+          _changed(
+                'professionalTitle',
+                _professionalTitle,
+                _origProfessionalTitle,
+              ) !=
+              null ||
+          _changed('bio', _bio, _origBio) != null);
+
+  String? _changed(String field, TextEditingController c, String orig) =>
+      _unconfirmed.changed(field, c.text.trim(), orig);
 
   /// Whether the Instagram field renders: always on the setup-hub «Про себе»
   /// page, on «Особисті дані» (`all`) only for [PersonalInfoEditScreen.showInstagram].
@@ -322,9 +341,13 @@ class _PersonalInfoEditScreenState extends ConsumerState<PersonalInfoEditScreen>
       widget.section == PersonalInfoSection.about || widget.showInstagram;
 
   bool get _instagramDirty =>
-      _initialized &&
-      _instagramShown &&
-      normalizeMasterInstagram(_instagram.text) != _origInstagram;
+      _initialized && _instagramShown && _instagramChanged != null;
+
+  String? get _instagramChanged => _unconfirmed.changed(
+    'instagram',
+    normalizeMasterInstagram(_instagram.text),
+    _origInstagram,
+  );
 
   /// Save-enable / no-op-skip flag: the identity fields, plus Instagram when
   /// the field is shown.
@@ -422,7 +445,7 @@ class _PersonalInfoEditScreenState extends ConsumerState<PersonalInfoEditScreen>
     return ok;
   }
 
-  Future<void> _save(Master cached) async {
+  Future<void> _save() async {
     if (!_initialized) return;
     setState(() {
       _fieldErrors = const <String, String>{};
@@ -446,7 +469,7 @@ class _PersonalInfoEditScreenState extends ConsumerState<PersonalInfoEditScreen>
     // A setup-hub task with nothing changed (the avatar already committed on
     // pick, MED-01..03): no PATCH, just back to the hub.
     if (widget.section != PersonalInfoSection.all && !_isDirty) {
-      _leaveAfterSave(cached);
+      _leaveAfterSave();
       return;
     }
 
@@ -458,41 +481,47 @@ class _PersonalInfoEditScreenState extends ConsumerState<PersonalInfoEditScreen>
     // the intent is "what this save changed").
     final bool identityChanged = _identityDirty;
 
+    final ProviderContainer container = rootContainerOf(context);
+    final MasterRepository repository = ref.read(masterRepositoryProvider);
+
     try {
-      // CRITICAL — do NOT clear sibling fields. An empty string CLEARS a field
-      // server-side; a `null` one is OMITTED from the PATCH (the backend leaves
-      // an absent key untouched). So:
-      //   * the cached phone is carried over (this page never edits it);
-      //   * Instagram (M679 R-b, rule carried over from the retired
-      //     `contacts_edit_screen.dart`): in `all` it is sent ONLY when that
-      //     field changed (the cleared value only when the user emptied it) —
-      //     a name/bio edit never sends or clears it, an Instagram-only edit
-      //     sends only it; with the field hidden (SALON_MASTER, admins) no key
-      //     is sent at all. The setup-hub `about` save is unchanged: it always
-      //     sends the field's value.
-      await ref
-          .read(masterRepositoryProvider)
-          .updateMyProfile(
-            MasterUpdate(
-              firstName: _firstName.text.trim(),
-              lastName: _lastName.text.trim(),
-              professionalTitle: _professionalTitle.text.trim(),
-              bio: _bio.text.trim(),
-              contactPhone: cached.phoneNumber ?? '',
-              instagram: widget.section == PersonalInfoSection.about
-                  ? normalizeMasterInstagram(_instagram.text)
-                  : (_instagramDirty
-                        ? normalizeMasterInstagram(_instagram.text)
-                        : null),
-              masterType: cached.type,
-            ),
-          );
+      // Phase 694 (D7) — only the fields that differ from what the form was
+      // filled with are sent; a `null` one is OMITTED (the backend leaves an
+      // absent key untouched), `''` clears it. So an untouched field can never
+      // overwrite newer data. The phone is not sent: this page does not edit
+      // it. Instagram (M679 R-b): with the field hidden (SALON_MASTER, admins)
+      // no key is sent at all.
+      final MasterUpdate update = MasterUpdate(
+        firstName: _changed('firstName', _firstName, _origFirstName),
+        lastName: _changed('lastName', _lastName, _origLastName),
+        professionalTitle: _changed(
+          'professionalTitle',
+          _professionalTitle,
+          _origProfessionalTitle,
+        ),
+        bio: _changed('bio', _bio, _origBio),
+        instagram: _instagramShown ? _instagramChanged : null,
+        masterType: _type,
+      );
+      final List<String> sent = <String>[
+        if (update.firstName != null) 'firstName',
+        if (update.lastName != null) 'lastName',
+        if (update.professionalTitle != null) 'professionalTitle',
+        if (update.bio != null) 'bio',
+        if (update.instagram != null) 'instagram',
+      ];
+      await writeThenRefresh(
+        () =>
+            _unconfirmed.track(sent, () => repository.updateMyProfile(update)),
+        refresh: () {
+          container.invalidate(masterProfileProvider);
+          if (identityChanged) invalidateOwnIdentity(container);
+        },
+      );
 
       if (!mounted) return;
-      ref.invalidate(masterProfileProvider);
-      if (identityChanged) invalidateOwnIdentity(ref);
       showSuccessSnack(context, AppLocalizations.of(context).savedSnackbar);
-      _leaveAfterSave(cached);
+      _leaveAfterSave();
     } on ValidationFailure catch (f) {
       if (!mounted) return;
       setState(() {
@@ -548,12 +577,12 @@ class _PersonalInfoEditScreenState extends ConsumerState<PersonalInfoEditScreen>
 
   /// Post-save destination: back to the setup hub (`pop(true)`, 663 D4) or the
   /// screen's usual `go`.
-  void _leaveAfterSave(Master cached) {
+  void _leaveAfterSave() {
     if (widget.fromSetup && context.canPop()) {
       context.pop(true);
       return;
     }
-    context.go(widget.doneRoute ?? masterHomeRouteFor(cached.type));
+    context.go(widget.doneRoute ?? masterHomeRouteFor(_type));
   }
 
   String _buildInitials() {
@@ -590,40 +619,30 @@ class _PersonalInfoEditScreenState extends ConsumerState<PersonalInfoEditScreen>
     final masterAsync = ref
         .watch(masterProfileProvider.select(MasterProfileIgnoringAvatar.new))
         .profile;
-    masterAsync.whenData<void>(_maybeInit);
-
-    final cached = masterAsync.value;
-
-    // Phase 489 fix (b): a SETTLED failure with nothing cached (e.g. `GET
-    // /masters/me` 404 for an owner with no salons) renders the shared
-    // [ErrorState] with back + retry instead of an endless spinner. A failure
-    // still being retried (`isLoading`) keeps the spinner (M12).
-    final Object? error = masterAsync.error;
-    if (cached == null && error != null && !masterAsync.isLoading) {
-      return SectionScaffold(
-        title: l10n.personalInfoTitle,
-        backKey: const Key('btn-back-personal'),
-        backSemanticLabel: l10n.masterCancelButton,
-        onBack: _onBackWithoutProfile,
-        body: ErrorState(
-          failure: error is Failure ? error : UnknownFailure(cause: error),
-          onRetry: () => ref.invalidate(masterProfileProvider),
-        ),
-      );
-    }
-
-    if (!_initialized || cached == null) {
-      return const Scaffold(
-        backgroundColor: BrandColors.base,
-        body: Center(child: CircularProgressIndicator()),
-      );
-    }
+    // Phase 694 (D1) — the form fills from a settled value only.
+    final Master? settled = settledValueOrNull(masterAsync);
+    if (settled != null) _maybeInit(settled);
 
     final PersonalInfoSection section = widget.section;
     final String title = switch (section) {
       PersonalInfoSection.all => l10n.personalInfoTitle,
       PersonalInfoSection.about => l10n.setupHubTaskAboutTitle,
     };
+
+    // Phase 489 fix (b) / 694 (D2): a settled failure (e.g. `GET /masters/me`
+    // 404 for an owner with no salons) shows retry and back, a load still being
+    // retried (M12) the spinner.
+    if (!_initialized) {
+      return SectionLoadScaffold(
+        title: title,
+        backKey: const Key('btn-back-personal'),
+        backSemanticLabel: l10n.masterCancelButton,
+        onBack: _onBackWithoutProfile,
+        state: masterAsync,
+        onRetry: () => ref.invalidate(masterProfileProvider),
+      );
+    }
+
     // `all`: Save needs a change (today). A setup-hub task is always savable —
     // an unchanged save just returns to the hub (D2).
     final bool alwaysSavable = section != PersonalInfoSection.all;
@@ -634,9 +653,7 @@ class _PersonalInfoEditScreenState extends ConsumerState<PersonalInfoEditScreen>
       backSemanticLabel: l10n.masterCancelButton,
       intro: widget.intro,
       onBack: () {
-        context.popOrGo(
-          widget.backFallbackRoute ?? masterMenuRouteFor(cached.type),
-        );
+        context.popOrGo(widget.backFallbackRoute ?? masterMenuRouteFor(_type));
       },
       footer: _reveal(
         _animFooter,
@@ -649,7 +666,7 @@ class _PersonalInfoEditScreenState extends ConsumerState<PersonalInfoEditScreen>
             loading: _saving,
             onPressed: null,
             onPressedAsync: (!_saving && (dirty || alwaysSavable))
-                ? () => _save(cached)
+                ? _save
                 : null,
           ),
         ),

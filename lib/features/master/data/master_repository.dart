@@ -93,13 +93,12 @@ abstract interface class MasterRepository {
   /// defence-in-depth backstop, it does not widen either controller's gate).
   /// All [update] fields are trimmed before sending. Backend contract
   /// (`UserService.updateMasterProfile`):
-  ///   - `bio` and `instagram` are written whenever the key is **non-null**, so
-  ///     an empty string `''` clears them server-side. They are therefore ALWAYS
-  ///     included in the body (sending the trimmed value, `''` on clear).
-  ///   - `phoneNumber` / `firstName` / `lastName` are REQUIRED — the edit form
-  ///     blocks Save when any is empty, so they always arrive non-blank. They
-  ///     are also filtered for blank (`!s.isBlank()`) on the backend, so phone
-  ///     can never be cleared by design — `phoneNumber` is omitted when blank.
+  ///   - `bio`, `instagram` and `professionalTitle` are written whenever the
+  ///     key is **non-null**, so an empty string `''` clears them server-side.
+  ///     A `null` field of [update] is omitted from the body (not changed).
+  ///   - `phoneNumber` / `firstName` / `lastName` are filtered for blank
+  ///     (`!s.isBlank()`) on the backend, so phone can never be cleared by
+  ///     design — `phoneNumber` is omitted when blank.
   /// Throws a typed [Failure] on any transport or server error; throws
   /// [ValidationFailure] with [fieldErrors] when the backend returns HTTP 422.
   Future<void> updateMyProfile(MasterUpdate update);
@@ -258,29 +257,18 @@ final class HttpMasterRepository implements MasterRepository {
     // MasterProfileUpdateRequest on the backend — same body shape on both
     // endpoints.
     //
-    // Backend contract (UserService.updateMasterProfile):
-    //   - bio / instagram are persisted whenever the key is non-null, so an
-    //     empty string '' CLEARS them. We therefore ALWAYS include both keys,
-    //     sending the trimmed value ('' on clear) so a user-cleared field
-    //     actually persists. Omitting the key (the old bug) left the stale
-    //     server value untouched.
-    //   - phoneNumber is REQUIRED — the edit form blocks Save when it is empty,
-    //     so it always arrives non-blank. It is also filtered for blank
-    //     server-side (!s.isBlank()) and cannot clear by design, so the
-    //     omit-on-blank guard below is now purely defensive (unreachable in
-    //     practice) — keep it.
-    // Phase 674: a `null` firstName / lastName / instagram / contactPhone is
-    // OMITTED (the backend leaves an absent key untouched) — the salon owner's
-    // «Про вас як майстра» save sends title + bio only.
-    final String? instagram = update.instagram?.trim();
+    // Backend contract (UserService.updateMasterProfile): a key is persisted
+    // whenever it is non-null, so an empty string '' CLEARS the value and an
+    // ABSENT key leaves it untouched. A `null` field is therefore omitted
+    // (phase 694, D7: a form sends only what the user changed).
     final body = <String, dynamic>{
       'firstName': ?update.firstName,
       'lastName': ?update.lastName,
-      'bio': update.bio.trim(), // '' clears server-side
-      'instagram': ?instagram, // '' clears server-side
-      'professionalTitle': update.professionalTitle
-          .trim(), // '' clears server-side
+      'bio': ?update.bio?.trim(), // '' clears server-side
+      'instagram': ?update.instagram?.trim(), // '' clears server-side
+      'professionalTitle': ?update.professionalTitle?.trim(), // '' clears
     };
+    // Blank is filtered server-side too: the phone cannot be cleared.
     final trimmedPhone = update.contactPhone?.trim() ?? '';
     if (trimmedPhone.isNotEmpty) body['phoneNumber'] = trimmedPhone;
 

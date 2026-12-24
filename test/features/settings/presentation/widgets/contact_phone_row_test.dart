@@ -230,4 +230,38 @@ void main() {
     expect(_field(), findsOneWidget);
     expect(auth.verifyPhoneCodeCalls, isEmpty);
   });
+
+  testWidgets('694 — the sheet closed before the change finishes: the '
+      'identity still reloads', (tester) async {
+    await open(tester);
+    final int before = _CountingSalon.builds;
+    await openSheet(tester);
+    await submit(tester, '067 000 11 22');
+    // The sheet goes while the code page is on top.
+    final BuildContext sheet = tester.element(
+      find.byType(ContactPhoneChangeSheet, skipOffstage: false),
+    );
+    Navigator.of(sheet, rootNavigator: true).removeRoute(ModalRoute.of(sheet)!);
+    await tester.pumpAndSettle();
+    expect(
+      find.byType(ContactPhoneChangeSheet, skipOffstage: false),
+      findsNothing,
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('phone_code_input')),
+      '123456',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('phone_code_current_password')),
+      'Secret1',
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey<String>('phone_code_submit')));
+    await pumpVelvetSnackIn(tester);
+
+    expect(auth.verifyPhoneCodeCalls, hasLength(1));
+    expect(_CountingSalon.builds, before + 1);
+    expect(tester.takeException(), isNull);
+    await pumpPastVelvetSnack(tester);
+  });
 }

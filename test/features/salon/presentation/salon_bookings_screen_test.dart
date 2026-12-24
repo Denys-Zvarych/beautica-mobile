@@ -25,6 +25,10 @@
 
 import 'dart:async';
 
+import 'package:beautica_mobile/features/booking/application/bookings_capability.dart';
+import 'package:beautica_mobile/features/booking/application/time_blocks_week_notifier.dart';
+import 'package:beautica_mobile/features/booking/presentation/widgets/time_block_sheet.dart';
+import 'package:beautica_mobile/shared/feedback/velvet_snack.dart';
 import 'package:beautica_mobile/shared/widgets/salon_bottom_nav.dart'
     show kSalonBookingsNavTab;
 import 'package:beautica_mobile/features/booking/data/time_block_providers.dart';
@@ -220,6 +224,10 @@ class _CountingNotesRepo implements TimeBlockRepository {
   final Map<String, int> _lists = <String, int>{};
   int listsFor(String masterId) => _lists[masterId] ?? 0;
 
+  /// Phase 694 — `m1`'s notes, and the gate a read waits on while set.
+  final List<TimeBlock> notes = <TimeBlock>[];
+  Completer<void>? gate;
+
   @override
   Future<List<TimeBlock>> list({
     required String masterId,
@@ -228,7 +236,8 @@ class _CountingNotesRepo implements TimeBlockRepository {
     CancelToken? cancelToken,
   }) async {
     _lists[masterId] = listsFor(masterId) + 1;
-    return const <TimeBlock>[];
+    await gate?.future;
+    return masterId == 'm1' ? List<TimeBlock>.of(notes) : <TimeBlock>[];
   }
 
   @override
@@ -2415,6 +2424,9 @@ void main() {
     late int dayCalls;
     late _CountingNotesRepo notes;
 
+    // Not left to `mount`: a test that pumps by itself must also run alone.
+    setUp(() => dayCalls = 0);
+
     void stubCountingDay() {
       when(
         () => bookingRepo.getSalonBookings(
@@ -2515,5 +2527,265 @@ void main() {
       expect(dayCalls, day0);
       expect(notes.listsFor('m1'), m1);
     });
+
+    testWidgets('694 — a board note tapped during a reload opens the fresh '
+        'text', (WidgetTester tester) async {
+      TimeBlock note(String text) => TimeBlock(
+        id: 'n1',
+        startsAt: DateTime.utc(2026, 6, 15, 7),
+        endsAt: DateTime.utc(2026, 6, 15, 8),
+        description: text,
+      );
+      notes = _CountingNotesRepo()..notes.add(note('Old note'));
+      stubRoster(<SalonMasterSummary>[_rosterMaster('m1', 'Оля', 'Коваль')]);
+      stubSalonProfile();
+      stubCountingDay();
+      await tester.pumpApp(
+        const SalonBookingsScreen(salonId: _salonId),
+        overrides: <Object>[
+          ...overrides(clock: () => _now),
+          timeBlockRepositoryProvider.overrideWithValue(notes),
+          timeBlockReadEnabledProvider.overrideWithValue(true),
+          timeBlockWriteEnabledProvider.overrideWithValue(true),
+        ],
+        width: 360,
+        height: 1600,
+      );
+      await tester.pumpAndSettle();
+      final Finder band = find.byKey(
+        const ValueKey<String>('timeline-note-0-n1'),
+      );
+      expect(band, findsOneWidget);
+
+      notes.notes[0] = note('New note');
+      final Completer<void> gate = notes.gate = Completer<void>();
+      ProviderScope.containerOf(
+        tester.element(find.byType(SalonBookingsScreen)),
+      ).invalidate(timeBlocksWeekProvider);
+      await tester.pump();
+      await tester.tap(band);
+      await tester.pump();
+      expect(find.byKey(TimeBlockSheet.descriptionKey), findsNothing);
+
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<EditableText>(
+              find.descendant(
+                of: find.byKey(TimeBlockSheet.descriptionKey),
+                matching: find.byType(EditableText),
+              ),
+            )
+            .controller
+            .text,
+        'New note',
+      );
+    });
+
+    testWidgets(
+      'audit P2: the note check leaves no page-wide subscription behind',
+      (WidgetTester tester) async {
+        notes = _CountingNotesRepo()
+          ..notes.add(
+            TimeBlock(
+              id: 'n1',
+              startsAt: DateTime.utc(2026, 6, 15, 7),
+              endsAt: DateTime.utc(2026, 6, 15, 8),
+              description: 'Note',
+            ),
+          );
+        stubRoster(<SalonMasterSummary>[_rosterMaster('m1', 'Оля', 'Коваль')]);
+        stubSalonProfile();
+        stubCountingDay();
+        // The salon shell's tabs are an `IndexedStack`, as here.
+        final ValueNotifier<int> tab = ValueNotifier<int>(0);
+        addTearDown(tab.dispose);
+        await tester.pumpApp(
+          ValueListenableBuilder<int>(
+            valueListenable: tab,
+            builder: (_, int index, _) => IndexedStack(
+              index: index,
+              children: const <Widget>[
+                SalonBookingsScreen(salonId: _salonId),
+                SizedBox.shrink(),
+              ],
+            ),
+          ),
+          overrides: <Object>[
+            ...overrides(clock: () => _now),
+            timeBlockRepositoryProvider.overrideWithValue(notes),
+            timeBlockReadEnabledProvider.overrideWithValue(true),
+            timeBlockWriteEnabledProvider.overrideWithValue(true),
+          ],
+          width: 360,
+          height: 1600,
+        );
+        await tester.pumpAndSettle();
+
+        // Open the note once: the check runs after its await.
+        await tester.tap(
+          find.byKey(const ValueKey<String>('timeline-note-0-n1')),
+        );
+        await tester.pumpAndSettle();
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+
+        int rebuilds = 0;
+        debugOnRebuildDirtyWidget = (Element element, bool _) {
+          if (element.widget is BookingsDiscoveryView) rebuilds++;
+        };
+        addTearDown(() => debugOnRebuildDirtyWidget = null);
+        // Covering the page changes what `ModalRoute.of` would have watched.
+        unawaited(
+          showDialog<void>(
+            context: tester.element(find.byType(BookingsDiscoveryView)),
+            builder: (_) => const SizedBox.shrink(),
+          ),
+        );
+        await tester.pumpAndSettle();
+        tab.value = 1;
+        await tester.pumpAndSettle();
+        debugOnRebuildDirtyWidget = null;
+
+        expect(rebuilds, 0);
+      },
+    );
+
+    testWidgets('694 — tab switched while waiting: no sheet, no snack', (
+      WidgetTester tester,
+    ) async {
+      notes = _CountingNotesRepo()
+        ..notes.add(
+          TimeBlock(
+            id: 'n1',
+            startsAt: DateTime.utc(2026, 6, 15, 7),
+            endsAt: DateTime.utc(2026, 6, 15, 8),
+            description: 'Note',
+          ),
+        );
+      stubRoster(<SalonMasterSummary>[_rosterMaster('m1', 'Оля', 'Коваль')]);
+      stubSalonProfile();
+      stubCountingDay();
+      // The salon shell's tabs are an `IndexedStack`, as here.
+      final ValueNotifier<int> tab = ValueNotifier<int>(0);
+      addTearDown(tab.dispose);
+      await tester.pumpApp(
+        ValueListenableBuilder<int>(
+          valueListenable: tab,
+          builder: (_, int index, _) => IndexedStack(
+            index: index,
+            children: const <Widget>[
+              SalonBookingsScreen(salonId: _salonId),
+              SizedBox.shrink(),
+            ],
+          ),
+        ),
+        overrides: <Object>[
+          ...overrides(clock: () => _now),
+          timeBlockRepositoryProvider.overrideWithValue(notes),
+          timeBlockReadEnabledProvider.overrideWithValue(true),
+          timeBlockWriteEnabledProvider.overrideWithValue(true),
+        ],
+        width: 360,
+        height: 1600,
+      );
+      await tester.pumpAndSettle();
+
+      final Completer<void> gate = notes.gate = Completer<void>();
+      ProviderScope.containerOf(
+        tester.element(find.byType(SalonBookingsScreen)),
+      ).invalidate(timeBlocksWeekProvider);
+      await tester.pump();
+      await tester.tap(
+        find.byKey(const ValueKey<String>('timeline-note-0-n1')),
+      );
+      await tester.pump();
+      tab.value = 1;
+      await tester.pump();
+      gate.complete();
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(TimeBlockSheet.descriptionKey, skipOffstage: false),
+        findsNothing,
+      );
+      expect(find.byType(VelvetSnack), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets(
+      '694 — day of another week picked while waiting: no sheet, no snack',
+      (WidgetTester tester) async {
+        notes = _CountingNotesRepo()
+          ..notes.add(
+            TimeBlock(
+              id: 'n1',
+              startsAt: DateTime.utc(2026, 6, 15, 7),
+              endsAt: DateTime.utc(2026, 6, 15, 8),
+              description: 'Note',
+            ),
+          );
+        stubRoster(<SalonMasterSummary>[_rosterMaster('m1', 'Оля', 'Коваль')]);
+        stubSalonProfile();
+        stubCountingDay();
+        // The salon shell's tabs are an `IndexedStack`, as here.
+        final ValueNotifier<int> tab = ValueNotifier<int>(0);
+        addTearDown(tab.dispose);
+        await tester.pumpApp(
+          ValueListenableBuilder<int>(
+            valueListenable: tab,
+            builder: (_, int index, _) => IndexedStack(
+              index: index,
+              children: const <Widget>[
+                SalonBookingsScreen(salonId: _salonId),
+                SizedBox.shrink(),
+              ],
+            ),
+          ),
+          overrides: <Object>[
+            ...overrides(clock: () => _now),
+            timeBlockRepositoryProvider.overrideWithValue(notes),
+            timeBlockReadEnabledProvider.overrideWithValue(true),
+            timeBlockWriteEnabledProvider.overrideWithValue(true),
+          ],
+          width: 360,
+          height: 1600,
+        );
+        await tester.pumpAndSettle();
+
+        final Completer<void> gate = notes.gate = Completer<void>();
+        ProviderScope.containerOf(
+          tester.element(find.byType(SalonBookingsScreen)),
+        ).invalidate(timeBlocksWeekProvider);
+        await tester.pump();
+        await tester.tap(
+          find.byKey(const ValueKey<String>('timeline-note-0-n1')),
+        );
+        await tester.pump();
+        // Page the rail on and pick Monday 22 June: the next week.
+        await tester.fling(
+          find.byKey(const Key('master-bookings-day-rail')),
+          const Offset(-300, 0),
+          1000,
+        );
+        for (int i = 0; i < 8; i++) {
+          // fixed-wait-ok: bounded frames for the rail's page animation
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+        await tester.tap(find.byKey(dayChipKey(DateTime(2026, 6, 22))));
+        // fixed-wait-ok: waits out the rail-tap debounce in `_selectDay`
+        await tester.pump(const Duration(milliseconds: 300));
+        gate.complete();
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(TimeBlockSheet.descriptionKey, skipOffstage: false),
+          findsNothing,
+        );
+        expect(find.byType(VelvetSnack), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 }

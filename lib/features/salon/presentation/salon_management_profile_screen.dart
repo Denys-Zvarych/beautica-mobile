@@ -76,7 +76,6 @@ import 'package:beautica_mobile/features/location/state/resolved_locality_provid
 import 'package:beautica_mobile/features/master/domain/master.dart';
 import 'package:beautica_mobile/features/master/presentation/master_role_label.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
-import 'package:beautica_mobile/routing/role_home.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/utils/instagram_url.dart';
 import 'package:beautica_mobile/shared/utils/open_external_uri.dart';
@@ -254,8 +253,7 @@ class _SalonManagementProfileScreenState
     // screen TWICE in one `IndexedStack` (Салон + Команда, same `salonId`) —
     // if each instance carried its own `ref.listen` below, both would fire
     // on the SAME `mySalonsProvider` emission and race two `context.go`
-    // calls (and since `roleHomePath(salonOwner)` now points at the shell's
-    // own resolver, that race can loop). `SalonShellScreen` itself now owns
+    // calls. `SalonShellScreen` itself now owns
     // exactly ONE such listener for the whole shell instead — see its own
     // `_bounceIfNotOwned` in `salon_shell_screen.dart` — so this early
     // return just keeps this screen from adding a second, redundant one when
@@ -278,7 +276,8 @@ class _SalonManagementProfileScreenState
       if (next is! AsyncData<List<Salon>>) return;
       final List<Salon> salons = next.value;
       if (salons.any((Salon salon) => salon.id == widget.salonId)) return;
-      if (context.mounted) context.go(roleHomePath(UserRole.salonOwner));
+      // Phase 694 (D8): the hub, never another salon (SAL-23).
+      if (context.mounted) context.go(RouteNames.mySalons);
     });
   }
 

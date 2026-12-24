@@ -966,7 +966,8 @@ class _WeeklyTemplateEditorScreenState
                   );
                 },
                 data: (List<WeeklySchedule> serverList) {
-                  _seed(serverList);
+                  // 694 (D1): never seed from a list that is being reloaded.
+                  if (!asyncWeekly.isLoading) _seed(serverList);
                   return _buildLoaded(l10n, editable: editable);
                 },
               ),

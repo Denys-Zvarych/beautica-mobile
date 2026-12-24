@@ -1330,7 +1330,11 @@ abstract final class AppHarness {
   /// Delegates rather than reimplements: the patrol tier's own
   /// `PatrolHarness.tearDownHarness` calls the SAME function, so the two can no
   /// longer drift apart (they previously carried two hand-copied bodies).
-  static Future<void> tearDownHarness() => resetE2eBootPolicy();
+  static Future<void> tearDownHarness() {
+    // Phase 694 — a test that failed mid-hold must not leave a GET waiting.
+    e2eBackend?.releaseGets();
+    return resetE2eBootPolicy();
+  }
 
   // ── Text-field introspection ──────────────────────────────────────────────
 

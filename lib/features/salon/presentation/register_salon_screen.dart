@@ -46,6 +46,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:beautica_mobile/core/state/settled_value.dart';
 import 'package:beautica_mobile/core/errors/failures.dart';
 import 'package:beautica_mobile/core/navigation/back_navigation.dart';
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
@@ -156,13 +157,12 @@ class _RegisterSalonScreenState extends ConsumerState<RegisterSalonScreen> {
     // form by the time they can tap submit). No `setState`, no rebuild, for
     // every emission after the first successful prefill.
     //
-    // Riverpod trap avoided: `.value` here is read ONLY to detect "is there
-    // ANY resolved data yet", never to infer "did a reload just happen" —
-    // the latter is the documented footgun (`ref.invalidate` RETAINS the
-    // previous `.value`, so gating reload-detection on `value == null`
-    // silently lies). The actual "already done" gate is the dedicated
-    // `_contactsPrefilled` bool, checked BEFORE `.value` is even read.
-    final List<Salon>? alreadyResolved = ref.read(mySalonsProvider).value;
+    // Both reads take a SETTLED value only (694 D1): a list that is reloading
+    // or failed still carries the old one. `_contactsPrefilled` is the
+    // «already done» gate.
+    final List<Salon>? alreadyResolved = settledValueOrNull(
+      ref.read(mySalonsProvider),
+    );
     if (alreadyResolved != null) {
       _prefillContactsOnce(alreadyResolved);
     }
@@ -171,8 +171,8 @@ class _RegisterSalonScreenState extends ConsumerState<RegisterSalonScreen> {
       AsyncValue<List<Salon>> next,
     ) {
       if (_contactsPrefilled) return; // one-time — nothing left to do, ever
-      final List<Salon>? salons = next.value;
-      if (salons == null) return; // still loading / errored — wait for data
+      final List<Salon>? salons = settledValueOrNull(next);
+      if (salons == null) return; // loading / reloading / errored — wait
       setState(() => _prefillContactsOnce(salons));
     });
   }
@@ -197,7 +197,8 @@ class _RegisterSalonScreenState extends ConsumerState<RegisterSalonScreen> {
   void _prefillContactsOnce(List<Salon> salons) {
     if (_contactsPrefilled) return;
     _contactsPrefilled = true;
-    if (salons.isEmpty) return;
+    // Never over what the owner has typed meanwhile.
+    if (salons.isEmpty || _instagramCtrl.text.isNotEmpty) return;
     final Salon primary = salons.firstWhere(
       (Salon s) => s.isPrimary ?? false,
       orElse: () => salons.first,

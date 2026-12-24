@@ -1008,4 +1008,44 @@ void main() {
       );
     },
   );
+
+  testWidgets('694 — a sheet opened while loading shows the rows when they '
+      'land, without being reopened', (tester) async {
+    final Completer<List<ServiceCategoryOption>> gate =
+        Completer<List<ServiceCategoryOption>>();
+    await tester.pumpWidget(
+      ProviderScope(
+        retry: beauticaProviderRetry,
+        overrides: <Object>[
+          serviceRepositoryProvider.overrideWithValue(repo),
+          approvedCategoriesProvider.overrideWith((ref) => gate.future),
+          serviceTypesProvider.overrideWith(
+            (ref, String categoryName) async => const <ServiceTypeOption>[],
+          ),
+        ].cast(),
+        child: MaterialApp.router(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          locale: const Locale('uk'),
+          routerConfig: _formRouter(ServiceForm(onSubmit: (_) async {})),
+        ),
+      ),
+    );
+    await tester.pump();
+    // Not `openCategoryMenu`: it settles, and a load spins for ever.
+    await tester.tap(find.byKey(const Key('select-category-field')));
+    for (int i = 0; i < 8; i++) {
+      // fixed-wait-ok: sheet transition; the load spinner never settles
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(find.byKey(const Key('select-menu-loading')), findsOneWidget);
+
+    gate.complete(_options);
+    for (int i = 0; i < 8; i++) {
+      // fixed-wait-ok: sheet rebuild; the load spinner never settles
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(find.byKey(const Key('chip-category-NAIL_ART')), findsOneWidget);
+    expect(find.byKey(const Key('select-menu-loading')), findsNothing);
+  });
 }

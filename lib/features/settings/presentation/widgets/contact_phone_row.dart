@@ -15,6 +15,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../core/errors/failures.dart';
+import '../../../../core/state/write_then_refresh.dart';
 import '../../../../core/widgets/neumorphic.dart';
 import '../../../../core/widgets/velvet_field.dart';
 import '../../../../l10n/app_localizations.dart';
@@ -96,16 +97,20 @@ class _ContactPhoneChangeSheetState
       return;
     }
     setState(() => _error = null);
+    // Taken before the await: the reload must run even if this sheet closed.
+    final ProviderContainer container = rootContainerOf(context);
     try {
       final bool changed = await runPhoneChangeFlow(
         context,
         ref,
         normalizedPhone: newPhone,
       );
-      if (!mounted || !changed) return;
       // The session user is already refreshing; re-read what derives from it.
-      invalidateOwnIdentity(ref);
-      ref.invalidate(masterProfileProvider);
+      if (changed) {
+        invalidateOwnIdentity(container);
+        container.invalidate(masterProfileProvider);
+      }
+      if (!mounted || !changed) return;
       showSuccessSnack(context, l10n.savedSnackbar);
       context.pop();
     } on PhoneIdentityFailure catch (f) {

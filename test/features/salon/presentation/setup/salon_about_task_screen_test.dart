@@ -35,6 +35,8 @@ import 'package:go_router/go_router.dart';
 import '../../../../helpers/fakes/fake_salon_repository.dart';
 import '../../../../helpers/pump_app.dart';
 import '../../../../helpers/velvet_snack_matchers.dart';
+import '../../../../helpers/stale_form.dart';
+import 'package:beautica_mobile/features/salon/application/salon_management_profile_notifier.dart';
 
 final AppLocalizations _l10n = lookupAppLocalizations(const Locale('uk'));
 
@@ -113,8 +115,8 @@ final class _RecMasterRepo implements MasterRepository {
     final Failure? error = updateError;
     if (error != null) throw error;
     profile = profile.copyWith(
-      professionalTitle: update.professionalTitle,
-      bio: update.bio,
+      professionalTitle: update.professionalTitle ?? profile.professionalTitle,
+      bio: update.bio ?? profile.bio,
     );
   }
 
@@ -529,7 +531,7 @@ void main() {
       expect(saveEnabled(tester), isFalse);
     });
 
-    testWidgets('a title-only edit → ONE owner PATCH (title + bio, no '
+    testWidgets('a title-only edit → ONE owner PATCH (title only, no bio / '
         'name / instagram / phone) and NO salon update', (tester) async {
       await pump(tester);
 
@@ -542,7 +544,7 @@ void main() {
       expect(masterRepo.updates, hasLength(1));
       final MasterUpdate sent = masterRepo.updates.single;
       expect(sent.professionalTitle, 'Колорист');
-      expect(sent.bio, 'Стара біографія');
+      expect(sent.bio, isNull, reason: 'untouched (694 D7)');
       expect(sent.firstName, isNull);
       expect(sent.lastName, isNull);
       expect(sent.instagram, isNull);
@@ -707,6 +709,261 @@ void main() {
       await pump(tester);
       await type(tester, _ownerTitle, 'а' * 150);
       expect(textOf(tester, _ownerTitle).length, kAboutMeTitleMax);
+    });
+  });
+
+  group('694 — fresh data only', () {
+    final Finder back = find.byKey(const Key('btn-back-salon-about-task'));
+    final Finder save = find.byKey(_save);
+    late HeldRead<Salon> salonRead;
+    late _RecMasterRepo owner;
+    late FakeSalonRepository salons;
+
+    Future<StaleForm> start(
+      WidgetTester tester,
+      ProviderListenable<AsyncValue<Object?>> provider,
+    ) async {
+      salonRead = HeldRead<Salon>(_bare);
+      salons = FakeSalonRepository(salon: _bare)
+        ..getSalonOverride = salonRead.call;
+      owner = _RecMasterRepo(
+        _ownerMaster,
+        log: <String>[],
+        salonCount: () => salons.updateRequests.length,
+      );
+      final StaleForm form = StaleForm(
+        tester,
+        form: () => const SalonAboutTaskScreen(salonId: _kSalonId),
+        provider: provider,
+        overrides: <Object>[
+          authProvider.overrideWith(_Auth.new),
+          salonRepositoryProvider.overrideWithValue(salons),
+          masterRepositoryProvider.overrideWithValue(owner),
+        ],
+      );
+      await form.start();
+      return form;
+    }
+
+    group('owner section', () {
+      final Master b = _ownerMaster.copyWith(
+        professionalTitle: 'Колорист',
+        bio: 'Нова біографія',
+      );
+
+      Future<Completer<Master>> hold(
+        WidgetTester tester,
+        StaleForm form,
+      ) async {
+        final Completer<Master> gate = owner.getGate = Completer<Master>();
+        form.container.invalidate(masterProfileProvider);
+        await tester.pump();
+        form.expectReloading();
+        return gate;
+      }
+
+      void release(Completer<Master> gate, Master next) {
+        owner
+          ..profile = next
+          ..getGate = null;
+        gate.complete(next);
+      }
+
+      testWidgets(
+        'a held reload: spinner, then only the edited field is sent',
+        (tester) async {
+          final StaleForm form = await start(tester, masterProfileProvider);
+          final Completer<Master> gate = await hold(tester, form);
+
+          await form.open(settle: false);
+          expect(find.byKey(const Key('about-owner-loading')), findsOneWidget);
+          expect(find.byKey(_ownerTitle), findsNothing);
+          expect(back, findsOneWidget);
+
+          release(gate, b);
+          await tester.pumpAndSettle();
+          expect(form.text('salon_owner_title'), 'Колорист');
+          await form.type('salon_owner_bio', 'Моє');
+          await form.tap(save);
+          await tester.pumpAndSettle();
+          expect(owner.updates.single.bio, 'Моє');
+          expect(owner.updates.single.professionalTitle, isNull);
+        },
+      );
+
+      testWidgets('a failed reload with an old value: error in the section', (
+        tester,
+      ) async {
+        final StaleForm form = await start(tester, masterProfileProvider);
+        final Completer<Master> gate = await hold(tester, form);
+        owner.getGate = null;
+        gate.completeError(const NetworkFailure());
+        await tester.pumpAndSettle();
+        form.expectFailedWithOldValue();
+
+        await form.open();
+        expect(find.byKey(const Key('about-owner-error')), findsOneWidget);
+        expect(find.byKey(_ownerTitle), findsNothing);
+      });
+
+      testWidgets('a filled section keeps the typed text through a later '
+          'reload and failure', (tester) async {
+        final StaleForm form = await start(tester, masterProfileProvider);
+        await form.open();
+        await form.type('salon_owner_title', 'Моє');
+        release(await hold(tester, form), b);
+        await tester.pumpAndSettle();
+        expect(form.text('salon_owner_title'), 'Моє');
+        final Completer<Master> gate = await hold(tester, form);
+        owner.getGate = null;
+        gate.completeError(const NetworkFailure());
+        await tester.pumpAndSettle();
+        expect(form.text('salon_owner_title'), 'Моє');
+        expect(find.byKey(const Key('about-owner-error')), findsNothing);
+      });
+
+      testWidgets('back during the PATCH: the reload still runs', (
+        tester,
+      ) async {
+        final StaleForm form = await start(tester, masterProfileProvider);
+        final Completer<void> patch = owner.updateGate = Completer<void>();
+        await form.open();
+        await form.type('salon_owner_title', 'Колорист');
+        await form.tap(save);
+        await form.tap(back);
+        expect(find.byType(SalonAboutTaskScreen), findsNothing);
+
+        patch.complete();
+        await tester.pumpAndSettle();
+        await form.open();
+        expect(form.text('salon_owner_title'), 'Колорист');
+      });
+
+      testWidgets('an unknown outcome (timeout): one reload, the typed text '
+          'stays', (tester) async {
+        final StaleForm form = await start(tester, masterProfileProvider);
+        owner.updateError = const NetworkFailure();
+        await form.open();
+        await form.type('salon_owner_title', 'Моє');
+        final int before = owner.getCalls;
+        await form.tap(save);
+        await tester.pumpAndSettle();
+        expect(owner.getCalls, before + 1);
+        expect(form.text('salon_owner_title'), 'Моє');
+        await form.drainSnack();
+      });
+    });
+
+    group('salon section', () {
+      final Salon b = _bare.copyWith(
+        description: 'Свіжий опис',
+        instagramUrl: 'fresh_salon',
+      );
+      final ProviderListenable<AsyncValue<Object?>> provider =
+          salonManagementProfileProvider(_kSalonId);
+
+      Future<void> hold(WidgetTester tester, StaleForm form) async {
+        salonRead.hold();
+        form.container.invalidate(salonManagementProfileProvider(_kSalonId));
+        await tester.pump();
+      }
+
+      testWidgets(
+        'a held reload: spinner, then only the edited field is sent',
+        (tester) async {
+          final StaleForm form = await start(tester, provider);
+          await hold(tester, form);
+          form.expectReloading();
+
+          await form.open(settle: false);
+          expect(find.byKey(const Key('salon-about-loading')), findsOneWidget);
+          expect(find.byKey(_desc), findsNothing);
+          expect(back, findsOneWidget);
+
+          salonRead.release(b);
+          await tester.pumpAndSettle();
+          expect(form.text('salon_description'), 'Свіжий опис');
+          await form.type('salon_instagram', 'mine');
+          await form.tap(save);
+          await tester.pumpAndSettle();
+          expect(salons.updateRequests.single.instagramUrl, 'mine');
+          expect(salons.updateRequests.single.description, isNull);
+        },
+      );
+
+      testWidgets('a failed reload with an old value: error, back, retry', (
+        tester,
+      ) async {
+        final StaleForm form = await start(tester, provider);
+        await hold(tester, form);
+        await form.failHeld(salonRead);
+        form.expectFailedWithOldValue();
+
+        await form.open();
+        expect(find.byKey(const Key('salon-about-error')), findsOneWidget);
+        expect(find.byKey(_desc), findsNothing);
+        expect(back, findsOneWidget);
+        salonRead.value = b;
+        await form.retry();
+        expect(form.text('salon_description'), 'Свіжий опис');
+      });
+
+      testWidgets('a filled form keeps the typed text through a later reload '
+          'and failure', (tester) async {
+        final StaleForm form = await start(tester, provider);
+        await form.open();
+        await form.type('salon_description', 'Моє');
+        await hold(tester, form);
+        salonRead.release(b);
+        await tester.pumpAndSettle();
+        expect(form.text('salon_description'), 'Моє');
+        await hold(tester, form);
+        await form.failHeld(salonRead);
+        expect(form.text('salon_description'), 'Моє');
+        expect(find.byKey(const Key('salon-about-error')), findsNothing);
+      });
+    });
+
+    testWidgets('audit S1: salon part, after an unknown outcome the restored '
+        'old description is sent', (tester) async {
+      final StaleForm form = await start(
+        tester,
+        salonManagementProfileProvider(_kSalonId),
+      );
+      salons.updateError = const NetworkFailure();
+      await form.open();
+      await form.type('salon_description', 'Новий опис');
+      await form.tap(save);
+      await tester.pumpAndSettle();
+      await form.drainSnack();
+
+      salons.updateError = null;
+      await form.type('salon_description', '');
+      await form.tap(save);
+      await tester.pumpAndSettle();
+
+      expect(salons.updateRequests, hasLength(2));
+      expect(salons.updateRequests.last.description, '');
+    });
+
+    testWidgets('audit S1: owner part, after an unknown outcome the restored '
+        'old title is sent', (tester) async {
+      final StaleForm form = await start(tester, masterProfileProvider);
+      owner.updateError = const NetworkFailure();
+      await form.open();
+      final String old = form.text('salon_owner_title');
+      await form.type('salon_owner_title', 'Колорист');
+      await form.tap(save);
+      await tester.pumpAndSettle();
+      await form.drainSnack();
+
+      owner.updateError = null;
+      await form.type('salon_owner_title', old);
+      await form.tap(save);
+      await tester.pumpAndSettle();
+
+      expect(owner.updates, hasLength(2));
+      expect(owner.updates.last.professionalTitle, old);
     });
   });
 }

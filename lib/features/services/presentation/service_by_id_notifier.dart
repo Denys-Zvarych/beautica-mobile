@@ -9,6 +9,8 @@
 // edit screen leaves the widget tree, preventing stale service data from
 // lingering after the screen is popped.
 
+import 'package:beautica_mobile/core/errors/failures.dart';
+import 'package:beautica_mobile/core/state/settled_value.dart';
 import 'package:beautica_mobile/features/services/data/service_repository.dart';
 import 'package:beautica_mobile/features/services/domain/master_service.dart';
 import 'package:beautica_mobile/features/services/presentation/services_list_notifier.dart';
@@ -53,16 +55,11 @@ part 'service_by_id_notifier.g.dart';
 Future<MasterService> serviceById(Ref ref, String id) async {
   // Cache-hit: check the in-memory list provider first.
   //
-  // `asData?.value`, NOT `.value` — the comment here used to claim `.value`
-  // "returns the data when in AsyncData state, null otherwise", which is false:
-  // `AsyncValue.value` hands back RETAINED previous data in AsyncLoading and
-  // AsyncError too. Since N2 `servicesListProvider` is a view over
-  // `masterServiceCatalogProvider`, whose header documents that hazard in full
-  // — a logout leaves it errored while still holding the PREVIOUS master's
-  // catalogue — so a `.value` cache-hit here could have answered an edit-screen
-  // deep link with another account's service. `asData?.value` is null in every
-  // non-AsyncData state, which falls through to the network path below: the
-  // safe degradation this comment always claimed to describe.
+  // [settledValueOrNull], not `.value` and not `asData?.value` (phase 694):
+  // both hand back data while the list is RELOADING (`invalidate` keeps an
+  // `AsyncData` with `isLoading`), and `.value` also in AsyncLoading /
+  // AsyncError — after a logout that is the PREVIOUS master's catalogue. A
+  // list that is not settled is a cache miss → the network path below.
   //
   // ref.read is intentional AND STAYS read: subscribing to list changes while
   // the edit screen is open would re-run this provider — flickering the edit
@@ -70,7 +67,8 @@ Future<MasterService> serviceById(Ref ref, String id) async {
   // list refresh, including the `invalidateMasterServiceCatalogues(ref)` the
   // save path fires. The list is a pure optimisation here; it is never what
   // unblocks a failed build.
-  final cached = ref.read(servicesListProvider).asData?.value;
+  final AsyncValue<List<MasterService>> list = ref.read(servicesListProvider);
+  final cached = settledValueOrNull(list);
   final hit = cached?.where((MasterService s) => s.id == id).firstOrNull;
   if (hit != null) return hit;
 
@@ -85,5 +83,17 @@ Future<MasterService> serviceById(Ref ref, String id) async {
   // singleton rebuilt only when the profile itself changes, which cannot
   // happen from the edit screen (this provider is autoDispose and is gone by
   // the time the profile screen can be reached).
-  return ref.watch(serviceRepositoryProvider).getMyService(id);
+  final ServiceRepository repository = ref.watch(serviceRepositoryProvider);
+  // A save / delete reloads the list in the same turn: join that request
+  // instead of issuing a second identical GET. Only when the list being
+  // reloaded had this service — else it is no source for it.
+  if (list.isLoading &&
+      (list.value?.any((MasterService s) => s.id == id) ?? false)) {
+    final List<MasterService> fresh = await ref.read(
+      servicesListProvider.future,
+    );
+    return fresh.where((MasterService s) => s.id == id).firstOrNull ??
+        (throw const NotFoundFailure());
+  }
+  return repository.getMyService(id);
 }

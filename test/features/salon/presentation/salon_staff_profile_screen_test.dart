@@ -299,6 +299,7 @@ class _StubAuthNotifier extends AuthNotifier {
 GoRouter _profileRouter(String memberId) => GoRouter(
   initialLocation: RouteNames.salonManageStaffMember(_kSalonId, memberId),
   routes: <RouteBase>[
+    GoRoute(path: '/base', builder: (_, _) => const Scaffold()),
     GoRoute(
       path: '/salons/:salonId/manage/staff/:memberId',
       builder: (context, state) => SalonStaffProfileScreen(
@@ -385,6 +386,63 @@ void main() {
 
       expect(find.byType(ErrorState), findsNothing);
       expect(find.byKey(const Key('salon-staff-profile-name')), findsOneWidget);
+    });
+  });
+
+  // Phase 694 (D12) — the pages above take a removed person off the roster at
+  // once, so this page's read fails while it is leaving.
+  group('694 — a later error over a loaded page', () {
+    bool removed = false;
+
+    Future<GoRouter> loaded(WidgetTester tester) async {
+      removed = false;
+      return _pumpRouted(tester, _kMasterId, (ref) {
+        if (removed) throw const NotFoundFailure();
+        return (_masterMember, _masterServices);
+      });
+    }
+
+    void remove(WidgetTester tester) {
+      removed = true;
+      ProviderScope.containerOf(
+        tester.element(find.byType(SalonStaffProfileScreen)),
+      ).invalidate(salonStaffMemberProfileProvider(_kSalonId, _kMasterId));
+    }
+
+    testWidgets('a closing page keeps what it showed', (tester) async {
+      final GoRouter router = await loaded(tester);
+      final String location = RouteNames.salonManageStaffMember(
+        _kSalonId,
+        _kMasterId,
+      );
+      router.go('/base');
+      await tester.pumpAndSettle();
+      unawaited(router.push(location));
+      await tester.pumpAndSettle();
+
+      router.pop();
+      await tester.pump();
+      remove(tester);
+      await tester.pump();
+      // fixed-wait-ok: samples a frame inside the closing transition
+      await tester.pump(const Duration(milliseconds: 25));
+
+      expect(find.byType(SalonStaffProfileScreen), findsOneWidget);
+      expect(find.byType(ErrorState), findsNothing);
+      expect(find.byKey(const Key('salon-staff-profile-name')), findsOneWidget);
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('a current page with a real error shows ErrorState', (
+      tester,
+    ) async {
+      await loaded(tester);
+
+      remove(tester);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ErrorState), findsOneWidget);
+      expect(find.byKey(const Key('salon-staff-profile-name')), findsNothing);
     });
   });
 

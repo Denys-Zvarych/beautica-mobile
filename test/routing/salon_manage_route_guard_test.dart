@@ -2136,14 +2136,10 @@ void main() {
           ]);
           await tester.pumpAndSettle();
 
-          // Phase 21.8 — `_bounceIfNotOwned` still calls
-          // `context.go(roleHomePath(role))`, but that now resolves to the
-          // Salon Shell landing, which forwards to the salon the owner
-          // actually owns (`_kOtherOwnedSalonId`) rather than the old
-          // `RouteNames.mySalons` hub.
+          // Phase 694 (D8) — the hub, never another salon (SAL-23).
           expect(
             locationOf(router),
-            equals(RouteNames.salonShell(_kOtherOwnedSalonId)),
+            equals(RouteNames.mySalons),
             reason:
                 '_bounceIfNotOwned must fire once mySalonsProvider resolves '
                 'and the owner turns out not to own this salon',
@@ -2155,7 +2151,7 @@ void main() {
             ),
             findsNothing,
           );
-          expect(find.byType(MySalonsScreen), findsNothing);
+          expect(find.byType(MySalonsScreen), findsOneWidget);
         },
       );
 

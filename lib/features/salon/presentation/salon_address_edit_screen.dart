@@ -44,12 +44,13 @@
 // phase doc's own Step 4 prose omits it — preview wins per this phase's
 // locked 2026-08-28 decision.
 
+import 'package:beautica_mobile/core/state/unconfirmed_fields.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:beautica_mobile/core/state/settled_value.dart';
 import 'package:beautica_mobile/core/errors/failures.dart';
 import 'package:beautica_mobile/core/navigation/back_navigation.dart';
-import 'package:beautica_mobile/core/theme/brand_colors.dart';
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/core/theme/velvet_text.dart';
 import 'package:beautica_mobile/core/widgets/neumorphic.dart';
@@ -64,6 +65,7 @@ import 'package:beautica_mobile/shared/feedback/show_velvet_snack.dart';
 import 'package:beautica_mobile/shared/validators/building_validator.dart';
 import 'package:beautica_mobile/shared/validators/street_validator.dart';
 
+import '../../master/presentation/widgets/section_load_scaffold.dart';
 import '../../master/presentation/widgets/section_scaffold.dart';
 import '../application/salon_management_profile_notifier.dart';
 import '../domain/salon.dart';
@@ -104,6 +106,9 @@ class _SalonAddressEditScreenState
   /// M685 U7 — «Зберегти» is enabled only while a value differs from the
   /// loaded one, compared in the form [_save] sends it.
   final ValueNotifier<bool> _dirty = ValueNotifier<bool>(false);
+
+  /// Fields of a save with an unknown outcome — see [UnconfirmedFields].
+  final UnconfirmedFields _unconfirmed = UnconfirmedFields();
   String? _baseSettlementId;
   String? _baseDistrictId;
   String _baseStreet = '';
@@ -188,12 +193,16 @@ class _SalonAddressEditScreenState
     super.dispose();
   }
 
+  String? get _changedNote =>
+      _unconfirmed.changed('locationNote', _noteCtrl.text.trim(), _baseNote);
+
   void _syncDirty() => _dirty.value =
+      _unconfirmed.isNotEmpty ||
       _settlementId != _baseSettlementId ||
       _selectedDistrict?.id != _baseDistrictId ||
       _streetCtrl.text.trim() != _baseStreet ||
       _buildingCtrl.text.trim() != _baseBuildingNo ||
-      _noteCtrl.text.trim() != _baseNote;
+      _changedNote != null;
 
   /// A new settlement always clears the district: a `CityDistrict` belongs to
   /// exactly one settlement, so carrying one across would submit a district
@@ -297,6 +306,7 @@ class _SalonAddressEditScreenState
     }
 
     setState(() => _saving = true);
+    final String? note = _changedNote;
     final Failure? failure = await ref
         .read(salonManagementProfileProvider(widget.salonId).notifier)
         .saveAddress(
@@ -304,8 +314,12 @@ class _SalonAddressEditScreenState
           districtId: _selectedDistrict?.id,
           street: _streetCtrl.text,
           buildingNo: _buildingCtrl.text,
-          locationNote: _noteCtrl.text,
+          locationNote: note,
         );
+    _unconfirmed.settle(failure, <String>[
+      'address',
+      if (note != null) 'locationNote',
+    ]);
     if (!mounted) return;
     setState(() => _saving = false);
     if (failure != null) {
@@ -332,15 +346,19 @@ class _SalonAddressEditScreenState
       salonManagementProfileProvider(widget.salonId),
     );
 
-    final SalonManagementProfileData? data = async.value;
-    if (data == null) {
-      return const Scaffold(
-        backgroundColor: BrandColors.base,
-        body: Center(child: CircularProgressIndicator()),
+    // Phase 694 (D1) — the form fills from a settled value only.
+    final SalonManagementProfileData? data = settledValueOrNull(async);
+    if (data != null) _initControllers(data.$1);
+    if (!_initialized) {
+      return SectionLoadScaffold(
+        title: l10n.locationTitle,
+        backSemanticLabel: l10n.salonProfileBackLabel,
+        onBack: _onBack,
+        state: async,
+        onRetry: () =>
+            ref.invalidate(salonManagementProfileProvider(widget.salonId)),
       );
     }
-    final (Salon salon, _) = data;
-    _initControllers(salon);
 
     return SectionScaffold(
       title: l10n.locationTitle,

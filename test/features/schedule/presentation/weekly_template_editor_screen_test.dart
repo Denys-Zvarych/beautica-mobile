@@ -64,6 +64,8 @@ import 'package:beautica_mobile/core/errors/failure_retry_policy.dart';
 
 import '../../../helpers/clock_instant.dart';
 import '../../../helpers/velvet_snack_matchers.dart';
+import '../../../helpers/stale_form.dart';
+import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 
 class _MockScheduleRepository extends Mock implements ScheduleRepository {}
 
@@ -4291,6 +4293,119 @@ void main() {
       expect(_saveButton(tester).onPressedAsync, isNull);
       expect(find.byKey(const Key('weekly-no-changes-hint')), findsOneWidget);
       expect(find.byKey(const Key('weekly-range-applied-hint')), findsNothing);
+    });
+  });
+
+  group('694 — fresh data only', () {
+    final WeeklySchedule a = _template();
+    // Monday differs: 10:00-19:00.
+    final WeeklySchedule b = _legacyTemplate(<WorkInterval>[
+      _interval(10, 0, 19, 0),
+    ]);
+    final ProviderListenable<AsyncValue<Object?>> provider =
+        weeklyScheduleProvider(_kOwnScope);
+    late HeldRead<List<WeeklySchedule>> read;
+    late _MockScheduleRepository repo;
+
+    Future<StaleForm> start(WidgetTester tester) async {
+      registerFallbackValue(_template());
+      read = HeldRead<List<WeeklySchedule>>(<WeeklySchedule>[a]);
+      repo = _MockScheduleRepository();
+      when(() => repo.listWeeklySchedules()).thenAnswer((_) => read());
+      when(
+        () => repo.effectiveSchedule(any(), any()),
+      ).thenAnswer((_) async => <EffectiveDay>[]);
+      when(
+        () => repo.upsertWeeklySchedule(
+          any(),
+          scheduleId: any(named: 'scheduleId'),
+        ),
+      ).thenAnswer((_) async => b);
+      final StaleForm form = StaleForm(
+        tester,
+        form: () => WeeklyTemplateEditorScreen(
+          clock: () =>
+              _clock, // host-tz-ok: same fixture clock and templates as the rest of this file
+        ),
+        provider: provider,
+        overrides: <Object>[
+          authProvider.overrideWith(_StubAuthNotifier.new),
+          masterProfileProvider.overrideWith(_StubMasterProfile.new),
+          scheduleRepositoryProvider.overrideWith((ref, scope) => repo),
+        ],
+      );
+      await form.start();
+      await form.container.read(masterProfileProvider.future);
+      return form;
+    }
+
+    Future<void> hold(WidgetTester tester, StaleForm form) async {
+      read.hold();
+      form.container.invalidate(weeklyScheduleProvider(_kOwnScope));
+      await tester.pump();
+    }
+
+    final Finder toggle = find.byKey(const Key('weekly-toggle-1'));
+
+    testWidgets('a held reload: spinner, then the NEW week is edited and '
+        'saved', (tester) async {
+      final StaleForm form = await start(tester);
+      await hold(tester, form);
+      form.expectReloading();
+
+      await form.open(settle: false);
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(toggle, findsNothing);
+
+      read.release(<WeeklySchedule>[b]);
+      await tester.pumpAndSettle();
+      await form.tap(find.byKey(const Key('weekly-toggle-2')));
+      await tester.pumpAndSettle();
+      await form.tap(find.byKey(const Key('btn-save-weekly-template')));
+      await tester.pumpAndSettle();
+      final WeeklySchedule sent =
+          verify(
+                () => repo.upsertWeeklySchedule(
+                  captureAny(),
+                  scheduleId: any(named: 'scheduleId'),
+                ),
+              ).captured.single
+              as WeeklySchedule;
+      expect(sent.days[0].intervals.single.start.hour, 10);
+      await form.drainSnack();
+    });
+
+    testWidgets('a failed reload with an old value: error with retry', (
+      tester,
+    ) async {
+      final StaleForm form = await start(tester);
+      await hold(tester, form);
+      await form.failHeld(read);
+      form.expectFailedWithOldValue();
+
+      await form.open();
+      final Finder retry = find.byKey(const Key('weekly-editor-retry'));
+      expect(retry, findsOneWidget);
+      expect(toggle, findsNothing);
+      read.value = <WeeklySchedule>[b];
+      await form.tap(retry);
+      await tester.pumpAndSettle();
+      expect(toggle, findsOneWidget);
+    });
+
+    testWidgets('a seeded editor survives a later reload and failure', (
+      tester,
+    ) async {
+      final StaleForm form = await start(tester);
+      await form.open();
+      await hold(tester, form);
+      read.release(<WeeklySchedule>[b]);
+      await tester.pumpAndSettle();
+      expect(toggle, findsOneWidget);
+      await hold(tester, form);
+      await form.failHeld(read);
+      expect(toggle, findsOneWidget);
+      expect(find.byKey(const Key('weekly-editor-retry')), findsNothing);
     });
   });
 }
