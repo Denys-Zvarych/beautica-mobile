@@ -100,4 +100,5 @@ while [ "$_i" -lt 50 ]; do grep -Fqx -- "needle" <<< "$BIG" || _miss=$((_miss + 
 [ "$_miss" = 0 ] && ok "grep -q here-string survives 200 KB input with line-1 match (50 runs)" || bad "grep -q here-string false-failed $_miss/50 times on large input"
 
 echo "ios_build_workflow_test: $PASS ok, $FAIL failed"
-[ "$FAIL" = 0 ]
+[ "$FAIL" = 0 ] || exit 1
+echo "SELF-TEST OK: ios_build_workflow_test.sh"

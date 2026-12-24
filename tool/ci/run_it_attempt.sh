@@ -38,7 +38,7 @@
 # argv for host AND integration-device runs (the device is only a platform
 # plugin feeding the same Engine/reporters), see commands/test.dart `file-reporter`.
 #
-# Event semantics reused from phase 400 (report_failures.sh / tests_ran.sh): a
+# Event semantics reused from phase 400 (report_failures.sh): a
 # real test is a `testDone` with hidden=false; result=success + skipped=true is a
 # skip; result=failure, or any test with an `error` event (which also covers
 # `failed after test completion`), is a failure -- hidden "loading <file>"
@@ -148,11 +148,11 @@ last_finished_group() {
 events="$state/events.json"
 rm -f "$events"
 
-# Phase 576 D5: opt-in copy of this attempt's events for the timings refresh
-# (tool/ci/affected_tests/bin/refresh_it_timings.dart). With IT_EVENTS_KEEP set
+# Phase 576 D5: opt-in copy of this attempt's events for the diagnostics
+# (the per-test timings of a shard). With IT_EVENTS_KEEP set
 # (shard attempts only; it lands in the existing it-diag artifact), the EXIT
 # trap writes only the group/testStart/testDone lines there, projected to the
-# fields the refresh tool reads -- print/error payloads and every url/root_url
+# fields a timing read needs -- print/error payloads and every url/root_url
 # (absolute runner paths; it-diag is a PUBLIC artifact) are dropped, so the
 # file stays small. Written to a temp file and renamed: a jq failure mid-write
 # leaves no events.json at all; a stream with no group/testStart/testDone line

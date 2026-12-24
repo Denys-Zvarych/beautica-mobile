@@ -58,4 +58,5 @@ run mismatch tampered
   && ok "fresh download mismatch: exit 1, no JAR left" || bad "fresh mismatch (rc=$RC) $OUT"
 
 echo "fetch_openapi_jar_test: $PASS ok, $FAIL failed"
-[ "$FAIL" = 0 ]
+[ "$FAIL" = 0 ] || exit 1
+echo "SELF-TEST OK: fetch_openapi_jar_test.sh"

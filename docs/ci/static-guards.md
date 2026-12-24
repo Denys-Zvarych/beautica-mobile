@@ -1,12 +1,13 @@
 
-# CI: static guards (`gates-fast`, `gates`)
+# CI: static guards (`static`, `analyze`)
 
 Each `scripts/forbid_*.sh` keeps its regex-level rationale in its own header. This file keeps the
 CI-side narratives, including the incident notes from 2026-06-24, 2026-08-02, 2026-08-18 and
-2026-09-17 (mobile-security S-L2). `scripts/verify_guards.sh --self-test` (in `gates`) runs every
+2026-09-17 (mobile-security S-L2). `scripts/verify_guards.sh --self-test` (in `static`) runs every
 guard's self-test. `test/ci/forbid_scripts_wired_test.dart` checks that every guard is wired.
 
-Moved verbatim from `pr-validate.yml` comments, in file order.
+Moved verbatim from `pr-validate.yml` comments, in file order. Older notes name `gates-fast` / `gates`;
+guards now run in `static`, format / analyze / OpenAPI in `analyze`.
 
 <a id="magic-padding"></a>
 
@@ -611,7 +612,7 @@ as the arm: `// status-default-ok: <why>`. Self-test:
 
 ### Identity error-code contract in sync with backend `dev` (phone-first hardening, 2026-11-19)
 
-`scripts/sync_error_codes.sh --check --source <raw URL>` (job `gates-fast`) fetches
+`scripts/sync_error_codes.sh --check --source <raw URL>` (job `static`) fetches
 the backend golden `src/test/resources/contract/identity-error-codes.json` from the
 public `beautica-backend` repo, `dev` branch, and fails when the app copy
 `tool/contract/identity-error-codes.json` differs (the Dart contract test then maps
@@ -649,7 +650,7 @@ names any guard that produced no sentinel.
 ### iOS sim smoke watchdog harness (phase 645, 2026-12-13)
 
 `scripts/tests/ios_sim_smoke.test.sh` (run by `.github/workflows/scripts-macos.yml`, which
-loops over `scripts/tests/*.test.sh` under brew bash on macOS; phase 680 D9 removed the `gates-fast` step) drives
+loops over `scripts/tests/*.test.sh` under brew bash on macOS; phase 680 D9 removed the Linux step) drives
 `scripts/ios_sim_smoke.sh` against a fake `flutter` and proves: a VM-service hang →
 process group killed, `::warning::`, one retry; a test failure → exactly one attempt and
 the exit code passed through; two hangs → red; a clean pass → no warning; a late URL
@@ -664,7 +665,7 @@ cannot leave a `tail -f` holding the harness pipe open (regression case h).
 ### Portability guard (phase 659, 2026-12-14)
 
 `scripts/forbid_gnu_only.sh` (a byte-identical vendored copy of the root's canonical guard, with `scripts/_portable.sh`) fails
-the `gates-fast` job on a GNU-only construct (`sed -i`, `grep -P`, `timeout`, `stat -c`, `sha256sum`, `date -d`, bash 4 syntax
+the `static` job on a GNU-only construct (`sed -i`, `grep -P`, `timeout`, `stat -c`, `sha256sum`, `date -d`, bash 4 syntax
 in a bash-3.2-safe file, `/home/<user>` literals ...). Fix it with a `pt_*` helper or the BSD-safe idiom; a justified exception
 goes in `scripts/.gnu_only_allow` as `<path>:<line>:<fingerprint>` plus a `#` rationale. `scripts/.bash32_manifest` lists the
 files that must run under macOS `/bin/bash` 3.2 (the Xcode Run Script, the guard, the helper). The guard's `--self-test` runs

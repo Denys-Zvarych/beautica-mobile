@@ -1,5 +1,5 @@
 /// Linux only (phase 659 R48): execs the linux-ci-only it_diag/run_it_attempt/run_host_flow scripts (R3), which are
-/// GNU-only by design. CI runs it in the Linux `selector-tests` job; a macOS `dart test` must skip it.
+/// GNU-only by design. CI runs it in the Linux `analyze` job; a macOS `dart test` must skip it.
 @TestOn('linux')
 library;
 
@@ -1692,8 +1692,8 @@ exec "$jq" "\$@"
       expect(go([]).exitCode, 2);
     });
   });
-  // Phase 603 WP6: the host tier runner + the parity scripts' own self-test.
-  group('603 WP6 run_host_flow.sh / parity scripts', () {
+  // Phase 603 WP6: the host tier runner.
+  group('603 WP6 run_host_flow.sh', () {
     final runner = p.join(ci, 'run_host_flow.sh');
     final haveHost = File(runner).existsSync();
     late Directory w;
@@ -1780,27 +1780,6 @@ exit 1''',
         'fail not run',
       });
     }, skip: haveHost ? false : 'run_host_flow.sh not found');
-
-    test(
-      'scripts/test/parity_report_test.sh (verdicts, ledger, report) passes',
-      () {
-        final t = p.join(
-          ci,
-          '..',
-          '..',
-          'scripts',
-          'test',
-          'parity_report_test.sh',
-        );
-        final r = Process.runSync('bash', [t]);
-        expect(
-          '${r.stdout}',
-          contains('SELF-TEST OK: parity_report_test.sh'),
-          reason: '${r.stdout}${r.stderr}',
-        );
-      },
-      skip: haveHost ? false : 'run_host_flow.sh not found',
-    );
   });
 }
 

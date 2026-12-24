@@ -85,4 +85,5 @@ done
 [ -f "$ROOT/.github/workflows/promotion-source.yml" ] && ok "promotion-source.yml exists" || bad "promotion-source.yml missing"
 
 echo "scripts_macos_workflow_test: $PASS passed, $FAIL failed"
-[ "$FAIL" -eq 0 ]
+[ "$FAIL" -eq 0 ] || exit 1
+echo "SELF-TEST OK: scripts_macos_workflow_test.sh"

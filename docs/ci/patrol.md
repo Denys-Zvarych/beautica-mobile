@@ -15,20 +15,13 @@ Covers OS-level surfaces integration_test cannot reach (deep-link intents,
 permission dialogs, notifications, WebViews) via patrol's `$.native.*`.
 Tests live under integration_test/patrol/ and run through native
 instrumentation (PatrolJUnitRunner) driven by the patrol_cli global tool —
-NOT `flutter test`. The headless `integration` job above is unaffected: the
+NOT `flutter test`. The headless flow jobs are unaffected: the
 all_tests.dart aggregator does not import anything under patrol/.
 
-WHY THIS JOB IS GATED (not per-PR):
-  The native compile builds the androidTest variant + AndroidX Test
-  Orchestrator and boots a full emulator — materially slower than the fast
-  jobs. Running it on every PR is not justified, so it runs only on:
-    • the nightly (nightly.yml -> workflow_dispatch on main),
-    • manual `workflow_dispatch`,
-    • PRs explicitly labelled `run-patrol`,
-    • PRs that touch a native surface (see the `plan` job / tool/ci/plan.sh).
-    • the promotion PR (`dev`→`main`): plan forces `native=true` (phase 577).
-  It is a SEPARATE job, so it never blocks or merges into the fast
-  `gates` / `integration` jobs.
+WHEN IT RUNS (phase 692; matrix: [README](README.md#patrol-tiering)):
+  The native compile and emulator boot are slow, so: API 34 on a PR that touches a native
+  surface; API 34 + 36 with the label `run-patrol`, on a promotion PR, on a push to `dev`
+  and on dispatch.
 
   The last clause was added because label-only opt-in meant a PR that broke
   App Link routing merged green — nobody remembers to add a label for a
@@ -142,7 +135,7 @@ Scope to integration_test/patrol so patrol only bundles the
 patrolTest flows. With test_directory: integration_test in
 pubspec.yaml, a bare `patrol test` would also discover the 5
 non-patrol flow files + all_tests.dart (testWidgets, not
-patrolTest) — those stay on the fast headless `integration` job.
+patrolTest) — those stay on the headless flow jobs.
 The FCM cases are skip-marked at the Dart level (Firebase deferred)
 so they report as skipped, not failed.
 
@@ -186,7 +179,7 @@ anger), the emulator died mid-suite with
 any test started. Patrol reported 0 test failures — 1 passed, 2
 skipped, and the run simply lost its device. In that SAME workflow
 run, on the same runner image, same emulator-runner action and same
-API 34, the `integration` job — which runs NO adb loop — passed a
+API 34, the headless flow job — which runs NO adb loop — passed a
 15-minute suite on its own emulator.
 
 CADENCE IS 1s AND MUST STAY 1s. It was introduced at 1s by
@@ -283,7 +276,7 @@ composite runs `sdkmanager --install` first: skipped if `android.jar` is already
 present, 3 attempts with 10 s / 30 s backoff (download cache and partial dir
 cleared between), the log tail always printed on failure, loud failure after
 the last attempt. It runs in every
-job whose Gradle build happens on an emulator runner: `integration`,
+job whose Gradle build happens on an emulator runner: `integration-shard`,
 `integration-profile`, `patrol`. `apk` is excluded: it is not an emulator job,
 and a failed download there fails a plain build that is simply re-run.
 
@@ -315,7 +308,7 @@ when the log has no `seeded` line; hard assertion markers still veto first and
 an empty log stays fail-closed. Attempt 2 is a fresh emulator-runner step. The
 `Verify patrol passed` step judges attempt 2 when it ran, else attempt 1.
 The gate's fixture matrix is `scripts/ci/patrol_retry_gate.sh --self-test`,
-run in the `gates-fast` job. The step log is replayed with `cat` after each
+run in the `static` job. The step log is replayed with `cat` after each
 command (no `| tee`: a lingering adb/gradle daemon holding the pipe would
 hang the step).
 
@@ -345,8 +338,8 @@ swiftshader ColorBuffer release race that kills the whole emulator
 (android-emulator-runner#358, flutter#153445). Chosen over the equally stable `swangle_indirect` + RAM because it was faster and
 first to reach 10/10. Rejected: RAM alone, `swangle_indirect` without RAM, API 35 (works, but no gain over API 34 and
 fewer samples). `scripts/ci/patrol_retry_gate.sh` and attempt 2 stay as the
-safety net. The `integration` selected-flow attempts and every `integration-shard`
-attempt use `-gpu guest` too (2026-11-06, same `emulator-options`; see
+safety net. Every `integration-shard`
+attempt uses `-gpu guest` too (2026-11-06, same `emulator-options`; see
 [emulator-integration.md#integration-shards](emulator-integration.md#integration-shards)).
 `integration-profile` was not measured and keeps the default GPU.
 

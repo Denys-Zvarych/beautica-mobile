@@ -15,7 +15,6 @@ final _jobs = (_wf['jobs'] as YamlMap).cast<String, YamlMap>();
 
 const _reporters = {'ci-gate', 'dev-red-report', 'ci-health'};
 const _judges = ['plan', 'prove', 'ci-gate'];
-// Job-level permissions of the two writers, in file order.
 const _red = 'actions:write contents:read issues:write pull-requests:write';
 const _health = 'actions:read checks:read contents:read issues:write';
 const _scripts = ['ci_profile', 'ci_shards', 'prove_tests_ran', 'pr_gate'];
@@ -38,7 +37,6 @@ Iterable<(String, YamlMap)> get _allSteps => [
 bool _uses(YamlMap s, String action) => '${s['uses']}'.startsWith(action);
 YamlMap _with(YamlMap s) => s['with'] as YamlMap;
 
-// Runs a `plan` step as written, in [w]; returns (result, its outputs).
 (ProcessResult, String) _exec(Directory w, String id, Map<String, String> env) {
   final out = File(p.join(w.path, 'out'))..writeAsStringSync('');
   final r = Process.runSync(
@@ -69,6 +67,9 @@ void main() {
       };
       expect(required, contains('integration-host'));
       expect(judged.containsAll(required), isTrue);
+      final block = '${_steps('ci-gate').last['if']}';
+      expect(block, contains("head.ref == 'dev'"));
+      expect(block, isNot(contains('label')));
     });
 
     test(
@@ -232,7 +233,6 @@ void main() {
           r"${{ always() && github.event_name == 'push' && "
           r"github.ref == 'refs/heads/dev' }}",
         );
-        // The pushed dev commit, scripts/ci only: no ref, no local action.
         final co = _with(_steps(e.key).first);
         expect(co['ref'], isNull);
         expect('${co['sparse-checkout']}', startsWith('scripts/ci'));

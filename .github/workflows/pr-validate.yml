@@ -1425,7 +1425,7 @@ jobs:
         with:
           # Per-API suffix keeps the artifact name unique across the parallel
           # matrix jobs — actions/upload-artifact requires unique names.
-          name: patrol-logcat-${{ github.run_number }}-api${{ matrix.api-level }}
+          name: patrol-logcat-${{ github.run_number }}-api${{ matrix.api-level }}-a${{ github.run_attempt }}
           path: |
             patrol-logcat.txt
             patrol-logcat-attempt2.txt
@@ -1666,7 +1666,7 @@ jobs:
       # 603 WP8: a promotion PR (dev -> main) is red while an open `ci-dev-red` issue exists.
       # An unreadable issue list fails closed. why: docs/ci/README.md#dev-red-report
       - name: Block promotion while dev is red
-        if: github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.ref == 'dev' && (github.event.action != 'labeled' || github.event.label.name == 'full-ci' || github.event.label.name == 'run-patrol')
+        if: github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.ref == 'dev'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
