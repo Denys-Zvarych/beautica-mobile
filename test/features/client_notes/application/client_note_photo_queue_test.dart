@@ -160,8 +160,9 @@ void main() {
     final int calls = e.repo.calls.length;
     _q(e.c).discard('b1', _jobs(e.c).single.adds.single.id);
     expect(_jobs(e.c), isEmpty);
-    for (var i = 0; i < 20 && f.existsSync(); i++) {
-      await Future<void>.delayed(Duration.zero);
+    // The delete is real file I/O, fire-and-forget: poll the file (10 s limit).
+    for (var i = 0; i < 500 && f.existsSync(); i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
     }
     expect(f.existsSync(), isFalse);
     expect(e.repo.calls, hasLength(calls));
