@@ -290,7 +290,8 @@ void main() {
 
     // Tap a placeholder → the viewer opens on THAT photo and shows its
     // placeholder (the viewer's own broken-image glyph), still no crash.
-    await tester.tap(pfPhoto('pf-3'));
+    // `tapVisible`: a section above the rail can land late and push it down.
+    await AppHarness.tapVisible(tester, pfPhoto('pf-3'));
     await AppHarness.pumpUntilFound(
       tester,
       find.byKey(PortfolioPhotoViewer.pageKey('pf-3')),
@@ -337,6 +338,10 @@ void main() {
           matching: find.byType(Scrollable),
         )
         .first;
+    // With animations off (CI) `settle` returns while the portfolio is still
+    // loading. Its placeholder row scrolls too: dragging it right would leave
+    // `pf-1` behind the left edge, and the search below never drags back.
+    await AppHarness.pumpUntilFound(tester, pfPhoto('pf-1'));
 
     for (int i = 1; i <= kPortfolioMaxPhotos; i++) {
       final Finder tile = pfPhoto('pf-$i');
@@ -386,7 +391,7 @@ void main() {
     // ── OWNER adds to salon #2 ──
     await pfOpenManage(tester, router, pfSharedSalon);
     expect(find.byKey(const Key('salon-logo-editor')), findsOneWidget);
-    await pfScrollToSalonRail(tester);
+    await pfScrollToLoadedSalonRail(tester);
     pfExpectCount(tester, 0);
     await pfAddFromGallery(tester);
     await pfWaitSnack(tester, pfL10n(tester).portfolioPhotoAdded);
@@ -404,7 +409,7 @@ void main() {
     expect(find.byKey(const Key('salon-cover-edit')), findsNothing);
     expect(find.byKey(const Key('salon-logo-edit-badge')), findsNothing);
     expect(find.byKey(const Key('salon-logo-editor')), findsNothing);
-    await pfScrollToSalonRail(tester);
+    await pfScrollToLoadedSalonRail(tester);
     expect(find.byKey(pfAddTile), findsOneWidget);
     expect(pfBadge('pf-1'), findsOneWidget, reason: 'the OWNER\'s photo');
 
@@ -422,7 +427,7 @@ void main() {
     // ── OWNER deletes the ADMIN's photo ──
     await pfSwitchUser(tester, fb, UserRole.salonOwner);
     await pfOpenManage(tester, router, pfSharedSalon);
-    await pfScrollToSalonRail(tester);
+    await pfScrollToLoadedSalonRail(tester);
     expect(pfBadge('pf-2'), findsOneWidget, reason: 'the ADMIN\'s photo');
     await pfDeleteVia(tester, 'pf-2');
     await pfWaitSnack(tester, pfL10n(tester).portfolioPhotoDeleted);
@@ -451,7 +456,7 @@ void main() {
     );
     final GoRouter router = await pfBootAs(tester, fb, UserRole.salonOwner);
     await pfOpenManage(tester, router, pfOwnerSalon);
-    await pfScrollToSalonRail(tester);
+    await pfScrollToLoadedSalonRail(tester);
     await pfAddFromGallery(tester);
     await pfWaitSnack(tester, pfL10n(tester).portfolioPhotoAdded);
     await AppHarness.pumpUntilFound(tester, pfPhoto('pf-2'));

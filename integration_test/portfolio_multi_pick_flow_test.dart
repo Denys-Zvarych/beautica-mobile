@@ -333,6 +333,9 @@ void main() {
     await bootAs(tester, fb, UserRole.independentMaster, gateway);
     await openOwnMasterProfile(tester);
     await scrollTo(tester, find.byType(PortfolioRail).first);
+    // With animations off (CI) `settle` returns while the photos still load;
+    // the counter and the add tile exist only once they landed.
+    await AppHarness.pumpUntilFound(tester, find.byKey(_addTile));
     expectCount(tester, kPortfolioMaxPhotos);
 
     await scrollToAddTile(tester);

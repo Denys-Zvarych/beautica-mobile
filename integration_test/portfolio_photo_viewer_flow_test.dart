@@ -285,7 +285,8 @@ void main() {
       expect(find.byType(PublicMasterProfileScreen), findsOneWidget);
 
       await _scrollTo(tester, _tile('pf-1'));
-      await tester.tap(_tile('pf-1'));
+      // `tapVisible`: a section above the rail can land late and push it down.
+      await AppHarness.tapVisible(tester, _tile('pf-1'));
       await AppHarness.settle(tester);
       expect(_viewer, findsOneWidget);
       _expectCounter(1, 2);

@@ -174,8 +174,13 @@ Future<void> pfOpenManage(
   expect(find.byType(SalonManagementProfileScreen), findsOneWidget);
 }
 
-Future<void> pfScrollToSalonRail(WidgetTester tester) =>
-    pfScrollTo(tester, find.byKey(const Key('salon-manage-portfolio')));
+/// Scrolls to the salon editor's rail, then waits for the stored photos: with
+/// animations off (CI) `settle` returns while they are still loading. The
+/// counter, the add tile and the badges exist only once the portfolio landed.
+Future<void> pfScrollToLoadedSalonRail(WidgetTester tester) async {
+  await pfScrollTo(tester, find.byKey(const Key('salon-manage-portfolio')));
+  await AppHarness.pumpUntilFound(tester, find.byKey(pfAddTile));
+}
 
 Future<void> pfOpenOwnMasterProfile(WidgetTester tester) async {
   await AppHarness.pumpUntilFound(tester, find.byType(MasterProfileScreen));
