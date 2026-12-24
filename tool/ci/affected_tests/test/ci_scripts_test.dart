@@ -1010,6 +1010,80 @@ exec "\$@"
         },
       );
 
+      group('PR mode, not a device loss: stays FAILED', () {
+        String stream(String msg, {List<_T> after = const [_T.cancel]}) =>
+            _Stream(
+              {
+                'master_archive_flow': [_T.ok, _T.err, ...after],
+                'notification_bell_flow': [_T.cancel, _T.cancel],
+              },
+              done: null,
+              errorText: msg,
+            ).build();
+
+        void failed(String events, String reason) {
+          File(out).writeAsStringSync('');
+          final keep = p.join(w.path, 'keep', 'events.json');
+          final r = run(events, rc: 1, env: {...pr, 'IT_EVENTS_KEEP': keep});
+          expect(text(r), contains('FAILED'), reason: reason);
+          expect(gh(), contains('deterministic=true'), reason: reason);
+          expect(
+            File(keep).readAsStringSync(),
+            isNot(contains('deviceLost')),
+            reason: reason,
+          );
+          Directory(p.join(w.path, 'state')).deleteSync(recursive: true);
+        }
+
+        const lossText = 'Lost connection to device.';
+
+        test('a TestFailure with the loss text', () {
+          failed(
+            stream(
+              lossText,
+            ).replaceAll('"isFailure":false', '"isFailure":true'),
+            'isFailure',
+          );
+        });
+
+        test('loss words later in the text, or with more after them', () {
+          for (final msg in [
+            'Bad state: Lost connection to device',
+            'Lost connection to device banner shown',
+            'Lost connection to device.\nand more',
+            'error: device token missing',
+            'adb: device offline banner not found',
+            'getIsolate: (112) Service has disappeared from the menu',
+          ]) {
+            failed(stream(msg), msg);
+          }
+        });
+
+        test('the loss text, then a test that passes', () {
+          failed(stream(lossText, after: const [_T.ok]), 'passed after');
+        });
+      });
+
+      test('PR mode, a loss text as the LAST event is retryable', () {
+        final events = _Stream(
+          {
+            'master_archive_flow': [_T.ok, _T.err],
+            'notification_bell_flow': [_T.ok],
+          },
+          done: null,
+          errorText: 'error: no devices/emulators found',
+        );
+        // Moved behind every success: the last word of the attempt.
+        final lines = const LineSplitter().convert(events.build());
+        final at = lines.indexWhere((l) => l.contains('"type":"error"'));
+        final last = [...lines]
+          ..removeAt(at)
+          ..add(lines[at]);
+        final r = run('${last.join('\n')}\n', rc: 1, env: pr);
+        expect(text(r), contains('CRASHED'), reason: text(r));
+        expect(gh(), isNot(contains('deterministic')));
+      });
+
       test('PR mode, a failed test followed by a hang is not run again', () {
         final r = run(failing, rc: 124, env: pr);
         expect(r.exitCode, 1);

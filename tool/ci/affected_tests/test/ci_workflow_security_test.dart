@@ -25,7 +25,8 @@ const _notPr = "github.event_name != 'pull_request'";
 
 List<YamlMap> _steps(YamlMap job) =>
     ((job['steps'] ?? YamlList()) as YamlList).cast<YamlMap>().toList();
-bool _secret(Object? node) => jsonEncode(node).contains('secrets.');
+bool _secret(Object? node) =>
+    jsonEncode(node).contains(RegExp(r'secrets\s*[.\[]'));
 List<String> _writes(Object? permissions) => permissions is YamlMap
     ? [
         for (final e in permissions.entries)

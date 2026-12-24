@@ -20,7 +20,7 @@ labels_ok=false; [ "${LABELS+set}" = set ] && labels_ok=true
 labels=",${LABELS:-},"
 has_label() { [[ "$labels" == *",$1,"* ]]; }
 
-# Moved unchanged from plan.sh.
+# A change here can only be proven on a device: it asks for the Patrol run.
 is_native_path() {
   case "$1" in
     android/* | */AndroidManifest.xml | AndroidManifest.xml) return 0 ;;
