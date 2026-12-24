@@ -34,79 +34,30 @@ import 'package:go_router/go_router.dart';
 import 'package:patrol/patrol.dart';
 
 import 'support/patrol_harness.dart';
+import 'support/photo_picker.dart';
 
 const Duration _nativeTimeout = Duration(seconds: 60);
-
-/// uCrop's Done (the toolbar check) — same selector as the EXIF patrol test.
-const AndroidSelector _cropDone = AndroidSelector(
-  resourceName: 'com.beautica.app.staging:id/menu_crop',
-);
 
 AppLocalizations _l10n(PatrolIntegrationTester $) =>
     AppLocalizations.of($.tester.element(find.byType(Scaffold).first));
 
-/// Selects the newest photo in the system Photo Picker. The grid's cell labels
-/// are localised, so try each known locale's prefix; the picker closes on a
-/// single-select tap.
-Future<void> _pickFirstPhoto(PatrolIntegrationTester $) async {
-  // On API 36 a slow Photo Picker can open its PREVIEW instead of returning the
-  // photo, so uCrop never launches. Wait up to ~15 s for uCrop's Done; if it is
-  // missing, press back ONCE (closes the preview), then tap + confirm again.
-  await _tapPhotoCell($);
-  if (await _cropDoneAppears($)) return;
-  await $.platform.android.pressBack();
-  await _tapPhotoCell($);
-}
+/// Taps [editKey] -> «Обрати з галереї», picks the newest photo and confirms the
+/// crop. One span, so a failure anywhere in it closes the picker.
+Future<void> _pickAndCrop(PatrolIntegrationTester $, Key editKey) =>
+    withPickerCleanup($, () async {
+      Future<void> open() async {
+        await $(editKey).tap();
+        await $(const Key('image-source-gallery')).tap();
+      }
 
-Future<bool> _cropDoneAppears(PatrolIntegrationTester $) async {
-  try {
-    await $.platform.android.waitUntilVisible(
-      _cropDone,
-      timeout: const Duration(seconds: 15),
-    );
-    return true;
-  } on Object {
-    return false;
-  }
-}
+      await open();
+      // The system Photo Picker is in front: no runtime permission dialog.
+      expect(await $.platform.mobile.isPermissionDialogVisible(), isFalse);
+      await pickFirstPhoto($, open);
 
-Future<void> _tapPhotoCell(PatrolIntegrationTester $) async {
-  const List<String> photoLabelParts = <String>['Photo taken on', 'знято'];
-  Object? last;
-  for (final String part in photoLabelParts) {
-    try {
-      await $.platform.android.tap(
-        AndroidSelector(contentDescriptionContains: part),
-        timeout: part == photoLabelParts.first
-            ? const Duration(seconds: 15)
-            : _nativeTimeout,
-      );
-      await _confirmPickerSelection($);
-      return;
-    } on Object catch (e) {
-      last = e;
-    }
-  }
-  fail('no photo cell found in the Photo Picker: $last');
-}
-
-/// Some pickers (this repo's Samsung / Android 13 device) open the
-/// GET_CONTENT Photo Picker in a confirm mode: the tap only CHECKS the photo
-/// and a «Done» button commits it. Others return on the tap itself, so a
-/// missing button is not an error.
-Future<void> _confirmPickerSelection(PatrolIntegrationTester $) async {
-  for (final String label in <String>['Done', 'Add', 'Готово', 'Додати']) {
-    try {
-      await $.platform.android.tap(
-        AndroidSelector(text: label),
-        timeout: const Duration(seconds: 4),
-      );
-      return;
-    } on Object {
-      // try the next label / the picker already closed
-    }
-  }
-}
+      // uCrop (localised by CropLabels) — confirm the crop natively.
+      await $.platform.android.tap(cropDoneButton, timeout: _nativeTimeout);
+    });
 
 Future<void> _runAvatarPick(PatrolIntegrationTester $, FakeBackend fb) async {
   final GoRouter router = await PatrolHarness.boot($, fb);
@@ -121,15 +72,7 @@ Future<void> _runAvatarPick(PatrolIntegrationTester $, FakeBackend fb) async {
     AvatarEditState.pristine,
   );
 
-  await $(const Key('avatar-edit-badge')).tap();
-  await $(const Key('image-source-gallery')).tap();
-
-  // The system Photo Picker is in front: no runtime permission dialog.
-  expect(await $.platform.mobile.isPermissionDialogVisible(), isFalse);
-  await _pickFirstPhoto($);
-
-  // uCrop (localised by CropLabels) — confirm the crop natively.
-  await $.platform.android.tap(_cropDone, timeout: _nativeTimeout);
+  await _pickAndCrop($, const Key('avatar-edit-badge'));
 }
 
 void main() {
@@ -199,11 +142,7 @@ void main() {
       router.go(RouteNames.salonManage(FakeBackend.kOwnerSalonId));
       await $.pumpAndSettle();
 
-      await $(const Key('salon-cover-edit')).tap();
-      await $(const Key('image-source-gallery')).tap();
-      expect(await $.platform.mobile.isPermissionDialogVisible(), isFalse);
-      await _pickFirstPhoto($);
-      await $.platform.android.tap(_cropDone, timeout: _nativeTimeout);
+      await _pickAndCrop($, const Key('salon-cover-edit'));
 
       await $(_l10n($).salonCoverUpdated).waitUntilVisible();
       expect(

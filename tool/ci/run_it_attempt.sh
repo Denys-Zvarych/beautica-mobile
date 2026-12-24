@@ -14,7 +14,10 @@
 # label: prefix of every verdict line (default `SELECTED FLOWS`); only
 # letters, digits, spaces, `_` and `-` are kept.
 #
-# env: FLUTTER (flutter binary, default `flutter`), GITHUB_OUTPUT (optional).
+# env: FLUTTER (flutter binary, default `flutter`), GITHUB_OUTPUT (optional),
+#      IT_RETRY_FAILED (phase 692 D6: unset or `1` = a failed test may be run
+#      again; anything else = never. The workflow sets `0` on a pull_request.
+#      A lost device, a hang or a network failure is retried either way).
 #
 # `--no-enable-impeller` (2026-11-06): the emulator's gfxstream host renderer
 # (lavapipe+swangle software fallback, `Failed to find ColorBuffer`) dies on the
@@ -77,6 +80,10 @@
 # whitespace) defused to `: :`, so a test printing `::add-mask::` /
 # `::stop-commands::` cannot drive the runner.
 #
+# ci-flaky (phase 692 D6.2): the flows with a real failure are remembered in
+# <state-dir>/flaky across attempts; when a later attempt passes the whole
+# entry, one `::warning::ci-flaky: <flow>_test.dart` is printed per flow.
+#
 # P5: after a REAL test failure (>= 1 failing test with a name) the sorted set of
 # REAL failing test names (from the JSON testStart/testDone/error events;
 # cancelled tests excluded) is stored in <state-dir>/failset. If the next attempt
@@ -94,6 +101,28 @@ flutter_bin="${FLUTTER:-flutter}"
 mkdir -p "$state"
 failset_file="$state/failset"
 timeout_file="$state/timedout"
+flaky_file="$state/flaky"
+retry_failed=1
+[ "${IT_RETRY_FAILED-1}" = 1 ] || retry_failed=0
+
+deterministic() { [ -z "${GITHUB_OUTPUT:-}" ] || echo "deterministic=true" >>"$GITHUB_OUTPUT"; }
+
+# Flows of this attempt's events that hold a real failure (an `error` event or a
+# `failure` result; a cancelled test is not one). One flow file name per line.
+failed_flows() {
+  [ -s "$events" ] || return 0
+  jq -R -s -r '
+    split("\n") | map(fromjson? // empty) | map(select(type == "object")) as $ev
+    | ($ev | map(select(.type == "group") | .group)) as $gs
+    | ($gs | map(select(.parentID == null) | .id)) as $roots
+    | ([$ev[] | select(.type == "error") | .testID]
+       + [$ev[] | select(.type == "testDone" and .result == "failure") | .testID]) as $bad
+    | [ $ev[] | select(.type == "testStart") | .test | select(.id as $i | $bad | any(. == $i))
+        | .groupIDs as $ids
+        | ([$gs[] | select((.id as $g | $ids | any(. == $g)) and (.parentID as $p | $roots | any(. == $p))) | .name]
+           | first // "unknown") ]
+    | unique | .[] | gsub("[^A-Za-z0-9_]"; "") | . + "_test.dart"' <"$events" 2>/dev/null || true
+}
 
 clear_state() { rm -f "$failset_file" "$timeout_file"; }
 
@@ -134,7 +163,7 @@ keep_events() {
   [ -n "${IT_EVENTS_KEEP:-}" ] && [ -s "$events" ] || return 0
   local tmp="$IT_EVENTS_KEEP.tmp.$$"
   { mkdir -p "$(dirname "$IT_EVENTS_KEEP")" &&
-    jq -R -c 'fromjson? | objects | select(.type=="group" or .type=="testStart" or .type=="testDone") | {type, time, group: (.group | if type == "object" then {id, name, parentID, testCount} else null end), test: (.test | if type == "object" then {id, groupIDs} else null end), testID, result, hidden} | with_entries(select(.value != null))' <"$events" >"$tmp" 2>/dev/null &&
+    jq -R -c 'fromjson? | objects | select(.type=="group" or .type=="testStart" or .type=="testDone") | {type, time, group: (.group | if type == "object" then {id, name, parentID, testCount} else null end), test: (.test | if type == "object" then {id, groupIDs} else null end), testID, result, hidden, skipped} | with_entries(select(.value != null))' <"$events" >"$tmp" 2>/dev/null &&
     mv -f "$tmp" "$IT_EVENTS_KEEP"; } 2>/dev/null || rm -f "$tmp" 2>/dev/null
   return 0
 }
@@ -150,7 +179,15 @@ if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
   echo "$label: TIMED OUT after ${elapsed}s (bound ${bound}s, rc=$rc); last fully finished group: $(last_finished_group). Slowness or a hang: compare the elapsed time and the groups still to run with the healthy shard time (docs/ci/emulator-integration.md#integration-shards). This bound is EXTERNAL on purpose: no in-isolate bound can catch event-loop starvation (Future.timeout, pumpAndSettle's deadline, pumpUntil* and defaultTestTimeout are all timers, see AppHarness.settle's doc). For a hang, look past the last finished group for an unbounded synchronous build (e.g. a per-hour/per-row loop driven by out-of-window data)."
   if [ -f "$timeout_file" ]; then
     echo "$label: the previous attempt timed out too (deterministic); the next attempt is skipped."
-    [ -n "${GITHUB_OUTPUT:-}" ] && echo "deterministic=true" >>"$GITHUB_OUTPUT"
+    deterministic
+  fi
+  flows="$(failed_flows)"
+  if [ -n "$flows" ]; then
+    printf '%s\n' "$flows" >>"$flaky_file"
+    if [ "$retry_failed" -eq 0 ]; then
+      echo "$label: a test had already failed before the timeout; a failed test is not run again."
+      deterministic
+    fi
   fi
   : >"$timeout_file"
   exit 1
@@ -254,7 +291,12 @@ if [ -n "$cur" ]; then
   printf '  failing: %s\n' "$(tr '\n' ';' <<<"$cur")"
   if [ -f "$failset_file" ] && [ "$(cat "$failset_file")" = "$cur" ]; then
     echo "$label: the failing-test set is identical to the previous attempt's (deterministic failure); the next attempt is skipped."
-    [ -n "${GITHUB_OUTPUT:-}" ] && echo "deterministic=true" >>"$GITHUB_OUTPUT"
+    deterministic
+  fi
+  failed_flows >>"$flaky_file"
+  if [ "$retry_failed" -eq 0 ]; then
+    echo "$label: a failed test is not run again (IT_RETRY_FAILED); the next attempt is skipped."
+    deterministic
   fi
   printf '%s\n' "$cur" >"$failset_file"
   rm -f "$timeout_file"
@@ -277,6 +319,11 @@ if [ -n "$bad" ]; then
   echo "$label: FAILED — these groups did not fully pass in the JSON stream (a crash mid-group, a flow that never ran, or only skips; done=$done_state):"
   sed 's/^/  /' <<<"$bad"
   exit 1
+fi
+if [ -s "$flaky_file" ]; then
+  sort -u "$flaky_file" | while IFS= read -r flow; do
+    echo "::warning::ci-flaky: $flow"
+  done
 fi
 echo "$label: All ${#groups[@]} groups ran and every test passed (JSON protocol; done=$done_state)."
 exit 0

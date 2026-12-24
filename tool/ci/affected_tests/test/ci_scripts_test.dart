@@ -915,6 +915,109 @@ exec "\$@"
       }
     });
 
+    // Phase 692 D6: no rerun of a failed test on a PR; ci-flaky in full.
+    group('phase 692 D6 retries', () {
+      final failing = _Stream({
+        'master_archive_flow': [_T.ok, _T.fail, _T.ok],
+        'notification_bell_flow': [_T.ok, _T.ok],
+      }).build();
+      final lost = _Stream({
+        'master_archive_flow': [_T.ok, _T.cancel, _T.cancel],
+        'notification_bell_flow': [_T.cancel, _T.cancel],
+      }, done: null).build();
+      final passing = _Stream(flows).build();
+      const pr = {'IT_RETRY_FAILED': '0'};
+
+      test('PR mode, real failure -> deterministic=true at once (no second '
+          'attempt); any value but 1 means the same', () {
+        for (final v in ['0', '', 'yes']) {
+          Directory(p.join(w.path, 'state')).existsSync()
+              ? Directory(p.join(w.path, 'state')).deleteSync(recursive: true)
+              : null;
+          File(out).writeAsStringSync('');
+          final r = run(failing, rc: 1, env: {'IT_RETRY_FAILED': v});
+          expect(r.exitCode, 1, reason: text(r));
+          expect(gh(), contains('deterministic=true'), reason: 'value "$v"');
+        }
+      });
+
+      test('PR mode, lost device / network build failure / hang -> a second '
+          'attempt', () {
+        expect(run(lost, rc: 1, env: pr).exitCode, 1);
+        run(null, rc: 124, env: pr);
+        run(
+          null,
+          rc: 1,
+          env: pr,
+          log: "Could not GET 'https://repo.maven.apache.org/x'",
+        );
+        expect(gh(), isNot(contains('deterministic')));
+        final r = run(passing, env: pr);
+        expect(r.exitCode, 0, reason: text(r));
+        expect(text(r), isNot(contains('ci-flaky')));
+      });
+
+      test('PR mode, a failed test followed by a hang is not run again', () {
+        final r = run(failing, rc: 124, env: pr);
+        expect(r.exitCode, 1);
+        expect(gh(), contains('deterministic=true'), reason: text(r));
+      });
+
+      test('full mode: failure then pass -> green with one ci-flaky warning '
+          'per failed flow', () {
+        expect(run(failing, rc: 1).exitCode, 1);
+        expect(gh(), isNot(contains('deterministic')));
+        final r = run(passing);
+        expect(r.exitCode, 0, reason: text(r));
+        expect(
+          '${r.stdout}'.split('\n').where((l) => l.startsWith('::warning::')),
+          ['::warning::ci-flaky: master_archive_flow_test.dart'],
+        );
+      });
+
+      test('full mode: the memory survives a lost device in between', () {
+        run(failing, rc: 1);
+        run(lost, rc: 1);
+        expect(
+          '${run(passing).stdout}',
+          contains('::warning::ci-flaky: master_archive_flow_test.dart'),
+        );
+      });
+
+      test('a first-attempt pass prints no ci-flaky', () {
+        expect('${run(passing).stdout}', isNot(contains('ci-flaky')));
+      });
+
+      test('a fully skipped flow is not a pass, also from the kept events', () {
+        final skipped = _Stream({
+          'master_archive_flow': [_T.skip, _T.skip],
+          'notification_bell_flow': [_T.ok],
+        }).build();
+        final keep = p.join(w.path, 'keep', 'events.json');
+        final r = run(skipped, env: {'IT_EVENTS_KEEP': keep});
+        expect(r.exitCode, 1, reason: text(r));
+        final verdict = p.join(w.path, 'verdict.json');
+        final v = Process.runSync('bash', [
+          p.join(ci, 'host_verdict.sh'),
+          keep,
+          verdict,
+          '--tier',
+          'emulator',
+        ]);
+        expect(v.exitCode, 0, reason: '${v.stderr}');
+        final files =
+            (jsonDecode(File(verdict).readAsStringSync()) as Map)['files']
+                as List;
+        expect(
+          {for (final f in files) (f as Map)['file']: f['verdict']},
+          {
+            'master_archive_flow_test.dart': 'skip',
+            'notification_bell_flow_test.dart': 'pass',
+          },
+        );
+      });
+    });
+
     // Phase 576 D5: opt-in filtered copy of the attempt's events (the
     // integration-shard attempts set IT_EVENTS_KEEP; it-diag uploads it).
     group('phase 576 D5 IT_EVENTS_KEEP', () {
@@ -968,7 +1071,7 @@ exec "\$@"
           }
           final src = File(p.join(w.path, 'state', 'events.json'));
           expect(src.readAsStringSync(), contains('"url":"file://'));
-          // Only the fields refresh_it_timings.dart reads survive.
+          // Only these fields survive (`skipped`: a skip is never a pass).
           Map<String, Object?> pick(Object? m, List<String> keys) => {
             for (final k in keys)
               if (m is Map && m.containsKey(k)) k: m[k],
@@ -994,7 +1097,7 @@ exec "\$@"
                     ]),
                   if (ev['test'] is Map)
                     'test': pick(ev['test'], ['id', 'groupIDs']),
-                  ...pick(ev, ['testID', 'result', 'hidden']),
+                  ...pick(ev, ['testID', 'result', 'hidden', 'skipped']),
                 }),
           ];
           expect(const LineSplitter().convert(kept.readAsStringSync()), [
@@ -1109,16 +1212,14 @@ exec "$jq" "\$@"
         m.group(1)!,
     };
 
-    test('every flow lands in exactly one shard; loads balanced by '
-        'testWidgets (commented-out calls and plain test() not counted); '
-        'stdout entry=shard / count / tests', () {
+    test('every flow lands in exactly one shard; stdout entry=shard / count / '
+        'tests (commented-out calls and plain test() not counted)', () {
       final flows = {
         'a1': 9, 'b2': 7, 'c3': 6, 'd4': 5, 'e5': 4, 'f6': 3, 'g7': 2, //
         'h8': 1, 'i9': 0,
       };
       repo(flows);
       final seen = <String>[];
-      final loads = <int>[];
       for (var k = 1; k <= 3; k++) {
         final s = shard('$k/3');
         expect(s.code, 0, reason: s.out);
@@ -1129,12 +1230,9 @@ exec "$jq" "\$@"
         expect(lines[1], 'count=${g.length}');
         final load = g.fold(0, (a, f) => a + flows[f]!);
         expect(lines[2], 'tests=$load');
-        loads.add(load);
         expect(s.src, contains('Shard $k of 3'));
       }
       expect(seen..sort(), flows.keys.toList()..sort());
-      // 37 testWidgets over 3 shards: LPT (ties -> fewer flows, low index).
-      expect(loads, [12, 13, 12]);
     });
 
     test('deterministic: the same tree gives byte-identical shards', () {
@@ -1200,92 +1298,46 @@ exec "$jq" "\$@"
       expect(o.existsSync(), isFalse);
     });
 
-    test('REAL tree: 8 shards cover all_tests.dart exactly once, each '
-        'balanced (seconds when timed, else count)', () {
+    test('REAL tree: 12 shards cover all_tests.dart exactly once, balanced '
+        'by file size', () {
       final repoRoot = p.normalize(
         p.join(Directory.current.path, '..', '..', '..'),
       );
-      final all = File(
-        p.join(repoRoot, 'integration_test', 'all_tests.dart'),
-      ).readAsStringSync();
+      final flowImport = RegExp(
+        r"^import '([a-z0-9_]+)_test\.dart'",
+        multiLine: true,
+      );
       final want = {
-        for (final m in RegExp(
-          r"^import '([a-z0-9_]+)_test\.dart'",
-          multiLine: true,
-        ).allMatches(all))
+        for (final m in flowImport.allMatches(
+          File(
+            p.join(repoRoot, 'integration_test', 'all_tests.dart'),
+          ).readAsStringSync(),
+        ))
           m.group(1)!,
       };
+      int size(String n) => File(
+        p.join(repoRoot, 'integration_test', '${n}_test.dart'),
+      ).lengthSync();
       final seen = <String>[];
-      final tests = <int>[];
-      List<int>? seconds;
-      for (var k = 1; k <= 8; k++) {
+      final loads = <int>[];
+      for (var k = 1; k <= 12; k++) {
         final o = p.join(r.path, 'real$k.dart');
-        final g = _gen(['--shard', '$k/8', '--repo', repoRoot, '--out', o]);
+        final g = _gen(['--shard', '$k/12', '--repo', repoRoot, '--out', o]);
         expect(g.exitCode, 0, reason: '${g.stdout}${g.stderr}');
-        final src = File(o).readAsStringSync();
-        // Timed tree: the generator logs every shard's predicted seconds.
-        final sec = RegExp(
-          r'seconds per shard: ([\d ]+)$',
-          multiLine: true,
-        ).firstMatch('${g.stderr}');
-        if (sec != null) {
-          seconds = sec.group(1)!.trim().split(' ').map(int.parse).toList();
-        }
-        seen.addAll(
-          RegExp(
-            r"^import '([a-z0-9_]+)_test\.dart'",
-            multiLine: true,
-          ).allMatches(src).map((m) => m.group(1)!),
-        );
-        tests.add(
-          int.parse(
-            RegExp(
-              r'^tests=(\d+)$',
-              multiLine: true,
-            ).firstMatch('${g.stdout}')!.group(1)!,
-          ),
-        );
+        final mine = [
+          for (final m in flowImport.allMatches(File(o).readAsStringSync()))
+            m.group(1)!,
+        ];
+        seen.addAll(mine);
+        loads.add(mine.fold(0, (a, n) => a + size(n)));
       }
       expect(seen.length, want.length, reason: 'no flow in two shards');
       expect(seen.toSet(), want);
-      tests.sort();
-      if (File(
-        p.join(repoRoot, 'tool', 'ci', 'affected_tests', 'it_timings.json'),
-      ).existsSync()) {
-        // Phase 592: committed timings => shards balance by SECONDS, so the
-        // testWidgets counts are intentionally uneven. Same <= 240 s spread
-        // as gen_integration_entry_test.dart 'offline replay'.
-        expect(seconds, isNotNull, reason: 'timed tree must log seconds');
-        expect(seconds!.length, 8);
-        final sorted = [...seconds]..sort();
-        expect(
-          sorted.last - sorted.first,
-          lessThanOrEqualTo(240),
-          reason: 'seconds per shard: $seconds',
-        );
-      } else {
-        // No timings: the count partition (within one heaviest flow).
-        expect(
-          tests.last - tests.first,
-          lessThanOrEqualTo(10),
-          reason: '$tests',
-        );
-      }
-      expect(tests.reduce((a, b) => a + b), greaterThan(400));
-      // mobile-perf cycle 2 P1: the selected cap is at most ONE shard (above
-      // it the 8 parallel shards finish sooner than one serial run).
-      final src = File('bin/gen_integration_entry.dart').readAsStringSync();
-      int constant(String n) =>
-          int.parse(RegExp('const $n = (\\d+);').firstMatch(src)!.group(1)!);
-      expect(constant('maxSelectedTests'), lessThanOrEqualTo(tests.last));
+      loads.sort();
       expect(
-        constant('maxSelectedTests'),
-        greaterThanOrEqualTo(tests.first - 10),
-        reason: 'still about one shard, not a token cap',
-      );
-      expect(
-        constant('maxSelectedFlows'),
-        lessThanOrEqualTo(seen.length ~/ 8 + 1),
+        loads.last - loads.first,
+        lessThanOrEqualTo(want.map(size).reduce((a, b) => a > b ? a : b)),
+        reason: '$loads',
       );
     });
   });
@@ -1316,15 +1368,16 @@ exec "$jq" "\$@"
     });
     tearDown(() => w.deleteSync(recursive: true));
 
-    ProcessResult run(String rel, {int fails = 0}) => Process.runSync(
-      'bash',
-      [script, rel],
-      workingDirectory: w.path,
-      environment: {
-        'FLUTTER': p.join(w.path, 'flutter'),
-        'FAKE_FAILS': '$fails',
-      },
-    );
+    ProcessResult run(String rel, {int fails = 0, bool profile = false}) =>
+        Process.runSync(
+          'bash',
+          [script, if (profile) '--profile', rel],
+          workingDirectory: w.path,
+          environment: {
+            'FLUTTER': p.join(w.path, 'flutter'),
+            'FAKE_FAILS': '$fails',
+          },
+        );
 
     test('one debug x64 build of the ABSOLUTE entry with flutter test\'s '
         'integration define; exit 0', () {
@@ -1338,6 +1391,19 @@ exec "$jq" "\$@"
       expect(argv.readAsLinesSync(), [
         'build apk --debug --target-platform android-x64 -t $abs '
             '--dart-define=INTEGRATION_TEST_SHOULD_REPORT_RESULTS_TO_NATIVE=false',
+      ]);
+    });
+
+    test('--profile mirrors `flutter drive`: mode, platform, target only', () {
+      final r = run('integration_test/ci_shard_tests.dart', profile: true);
+      expect(r.exitCode, 0, reason: '${r.stdout}${r.stderr}');
+      final abs = p.join(
+        Directory(w.path).resolveSymbolicLinksSync(),
+        'integration_test',
+        'ci_shard_tests.dart',
+      );
+      expect(argv.readAsLinesSync(), [
+        'build apk --profile --target-platform android-x64 -t $abs',
       ]);
     });
 

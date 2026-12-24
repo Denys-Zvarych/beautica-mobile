@@ -255,6 +255,13 @@ host must seed it. Unseeded, the picker grid is empty: the test fails
 backgrounded, and the NEXT test hangs to the 1200s bound. Fail the step
 here (not 15 min later) if the seed or its MediaStore row is missing.
 
+On API 36 the picker can also freeze («isn't responding»).
+`integration_test/patrol/support/photo_picker.dart` taps «Wait», retries, and
+closes the picker when a test fails. Its failure message dumps the content
+descriptions on screen into the patrol log, which is public: run these tests
+only against the seeded CI fixture, never against a real-account gallery whose
+log will be shared.
+
 <a id="patrol-exit"></a>
 
 ### patrol: exit code on one line

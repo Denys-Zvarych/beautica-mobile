@@ -1,11 +1,10 @@
 #!/usr/bin/env bash
-# Runs ONE list of selected test files in ONE `flutter test` invocation
-# (phase 400 D2). Shared by every selective test step in pr-validate.yml
-# (unit, goldens, DST rail, Tokyo + Honolulu sweeps).
+# Runs ONE list of test files in ONE `flutter test` invocation (phase 400 D2,
+# 692 D4): a unit shard list of ci_shards.sh, or any other list of a test step.
 #
 #   run_list.sh <list.txt> <name> [extra flutter test args...]
 #
-#   list.txt  one repo-relative test path per line (from the selector)
+#   list.txt  one repo-relative test path per line
 #   name      event-stream basename: writes $RUN_LIST_OUT_DIR/<name>.json
 #             (default dir build/ci)
 #
@@ -42,7 +41,7 @@ while IFS= read -r line || [ -n "$line" ]; do
     bad=1; continue
   fi
   if [ ! -f "$line" ]; then
-    echo "run_list: selected test file does not exist: $line" >&2
+    echo "run_list: listed test file does not exist: $line" >&2
     bad=1; continue
   fi
   files+=("$line")
