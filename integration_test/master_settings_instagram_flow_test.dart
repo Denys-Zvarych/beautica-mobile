@@ -4,7 +4,7 @@
 //   own profile → burger → hub (no «Контакти» row) → «Особисті дані» → the
 //   Instagram field sits under the professional title and above the bio,
 //   pre-filled → edit ONLY Instagram → save → the PATCH carries the new
-//   handle, the bio is the stored one (unchanged), the profile shows the new
+//   handle and no `bio` key (the stored bio stays), the profile shows the new
 //   handle and so does the shared master detail the public profile reads.
 //
 // A second pass clears the handle (an emptied field sends the cleared value),
@@ -108,7 +108,7 @@ void main() {
         expect(fb.lastPatchBody?['instagram'], _kNewHandle);
         expect(fb.masterInstagram, _kNewHandle);
         expect(fb.masterBio, _kBio, reason: 'the bio is not touched');
-        expect(fb.lastPatchBody?['bio'], _kBio);
+        expect(fb.lastPatchBody?.containsKey('bio'), isFalse);
 
         // Back on the profile, which shows the new handle without a restart.
         expect(find.byType(PersonalInfoEditScreen), findsNothing);

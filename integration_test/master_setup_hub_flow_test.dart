@@ -972,7 +972,7 @@ void main() {
 
       expect(fb.patchProfileCalls, 1);
       expect(fb.lastPatchBody?['instagram'], _kInstagram);
-      expect(fb.lastPatchBody?['bio'], isNot(isNotEmpty));
+      expect(fb.lastPatchBody?.containsKey('bio'), isFalse);
       await tester.scrollUntilVisible(
         card,
         200,

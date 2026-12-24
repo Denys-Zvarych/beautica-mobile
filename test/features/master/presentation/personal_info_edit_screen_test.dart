@@ -1,11 +1,10 @@
 // Widget tests for PersonalInfoEditScreen (firstName + lastName + bio).
 //
-// HIGHEST-VALUE TEST (cached-master-merge): editing ONLY the name must NOT wipe
-// the cached contact siblings. updateMyProfile sends firstName/lastName/bio/
-// instagram/contactPhone together and an empty string CLEARS the field
-// server-side, so the split page MUST overlay name+bio onto the CACHED phone +
-// instagram. This file captures the MasterUpdate passed to the repository and
-// asserts the cached Instagram / phone survive.
+// HIGHEST-VALUE TEST: editing ONLY the name must NOT wipe the contact
+// siblings. An empty string CLEARS a field server-side and a `null` one is
+// omitted from the PATCH, so the page sends only the fields that changed (694
+// D7): the MasterUpdate captured here leaves an untouched Instagram and the
+// phone `null`.
 //
 // Also covers: pristine→dirty Save enable, required-field validation, the
 // save-success path (updateMyProfile called → masterProfileProvider invalidated
