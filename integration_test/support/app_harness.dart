@@ -266,10 +266,33 @@ abstract final class AppHarness {
   /// UNBOUNDED, UNATTRIBUTED hang into a BOUNDED, ATTRIBUTED failure at ~25 s,
   /// which is a strictly better failure mode even though the underlying stall
   /// is not cleanly cancelled.
+  ///
+  /// OPEN GETs (692 R21)
+  /// -------------------
+  /// "No frame scheduled" is not "the page has loaded": with animations off a
+  /// loading skeleton schedules none. So when a [FakeBackend] GET is still open
+  /// once the frames have settled, this pumps until it has answered (and any GET
+  /// that answer started), for at most [openGetsBound]; after the bound it just
+  /// returns and the caller's own assertion fails. It waits for GETs, not for
+  /// writes, and not for data that does not come from `FakeBackend.dio`.
   static Future<void> settle(
     WidgetTester tester, {
     Duration interval = const Duration(milliseconds: 100),
-  }) {
+    Duration openGetsBound = const Duration(seconds: 10),
+  }) async {
+    await _settleFrames(tester, interval);
+    final FakeBackend? backend = e2eBackend;
+    if (backend == null || backend.openGets == 0) return;
+    final _PollDeadline deadline = _PollDeadline(openGetsBound);
+    while (backend.openGets > 0 && !deadline.expired) {
+      await deadline.pump(tester, const Duration(milliseconds: 50));
+      // The answer may start the next GET: settle again, then look again.
+      if (backend.openGets == 0) await _settleFrames(tester, interval);
+    }
+  }
+
+  /// The bounded [pumpAndSettle] of [settle].
+  static Future<void> _settleFrames(WidgetTester tester, Duration interval) {
     final Future<int> settled = tester.pumpAndSettle(
       interval,
       EnginePhase.sendSemanticsUpdate,
@@ -369,7 +392,8 @@ abstract final class AppHarness {
 
   /// Generic form of [waitForArchiveFirstPage]: after a tab/route tap +
   /// [settle], waits (default 30 s) for the first fake page's [row] to render.
-  /// `settle` only proves the screen mounted, not that the page landed.
+  /// [settle] waits for open GETs for a bounded time only, and not for data from
+  /// outside [FakeBackend]; this waits for the row itself.
   static Future<void> waitForFirstPage(
     WidgetTester tester,
     Finder row, {
@@ -381,10 +405,9 @@ abstract final class AppHarness {
   ///
   /// A provider-close write (decline/complete) does its server-side work
   /// (PATCH) and then re-fetches (GET) to confirm the terminal status before
-  /// the UI reflects it. `AppHarness.settle` (a bounded `pumpAndSettle`) can
-  /// return in the LULL between the PATCH resolving and the follow-up GET
-  /// landing — `SchedulerBinding.hasScheduledFrame` genuinely goes false for
-  /// a beat between those two async hops — reporting "settled" while the
+  /// the UI reflects it. `AppHarness.settle` waits for open GETs, not for
+  /// writes: it can return while the PATCH is still open, before the follow-up
+  /// GET has even started — reporting "settled" while the
   /// screen is still showing the PRE-write state (e.g. a `booking-detail-
   /// decline` button that should already be gone). The eventual rebuild that
   /// reflects the terminal status still happens correctly, just a frame or

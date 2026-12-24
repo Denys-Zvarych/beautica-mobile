@@ -108,6 +108,11 @@ const Duration kE2eFakeHangBound = Duration(seconds: 60);
 /// failure terminal instead of a stuck job.
 const Duration kE2eFakeHangExitGrace = Duration(seconds: 5);
 
+/// The backend of the running boot, so `AppHarness.settle` can wait for its open
+/// GETs (692 R21). One per boot: a request left open by one test must not slow
+/// the next.
+FakeBackend? e2eBackend;
+
 Timer? _fakeHangWatchdog;
 Timer? _fakeHangExit;
 
@@ -281,6 +286,7 @@ void applyE2eBootPolicy(WidgetTester tester) {
 ///
 /// Idempotent.
 Future<void> resetE2eBootPolicy() async {
+  e2eBackend = null;
   AppStartTime.resetForTest();
   _fakeHangWatchdog?.cancel();
   _fakeHangWatchdog = null;
@@ -324,6 +330,7 @@ List<Object> e2eProviderOverrides({
   DateTime Function()? clock,
   DiagnosticsStore? diagnostics,
 }) {
+  e2eBackend = fakeBackend;
   return <Object>[
     // Bound like `dioProvider`'s ErrorMapperInterceptor hook (M517 AUTH-D12):
     // read lazily, so there is no construction cycle.
