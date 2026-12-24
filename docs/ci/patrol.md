@@ -248,9 +248,17 @@ host must seed it. Unseeded, the picker grid is empty: the test fails
 backgrounded, and the NEXT test hangs to the 1200s bound. Fail the step
 here (not 15 min later) if the seed or its MediaStore row is missing.
 
-On API 36 the picker can also freeze («isn't responding»).
-`integration_test/patrol/support/photo_picker.dart` taps «Wait», retries, and
-closes the picker when a test fails. Its failure message dumps the content
+On API 36 the picker can also freeze («isn't responding»). Both Patrol attempts
+run `adb shell am monitor -k -s` in the background until the approval loop ends
+(its input must stay open, or it ends at once). Android then kills a frozen
+process after about 5 s, before any dialog; only the picker's screens go, the
+app gets «cancelled» and
+`integration_test/patrol/support/photo_picker.dart` opens the picker again. It
+also closes the picker when a test fails. Do not use `hide_error_dialogs`: that
+kills through the crash path, which also closes our paused activity. Only one
+activity controller can exist, so nothing else in this job may run `monkey` or
+`am monitor`. Its output is in `patrol_approve.log`.
+Its failure message dumps the content
 descriptions on screen into the patrol log, which is public: run these tests
 only against the seeded CI fixture, never against a real-account gallery whose
 log will be shared.

@@ -95,6 +95,23 @@ void main() {
     }
   });
 
+  test('both Patrol attempts run am monitor, held open until the run ends', () {
+    final yml = File(
+      '../../../.github/workflows/pr-validate.yml',
+    ).readAsStringSync();
+    // After the sentinel is removed: a stale one would end it at once.
+    final attempts = RegExp(
+      r'rm -f /tmp/patrol_approve_done[^\n]*\n[^\n]*set-app-links[^\n]*\n'
+      r'[^\n]*#[^\n]*\n\s*'
+      r'\( \( while \[ ! -f /tmp/patrol_approve_done \]; do sleep 1; done \) '
+      r'\| adb shell am monitor -k -s; echo "am monitor ended" \) '
+      r'>> /tmp/patrol_approve\.log 2>&1 &\n',
+    );
+    expect(attempts.allMatches(yml), hasLength(2));
+    // Dialogs off would kill through the crash path, taking our activity too.
+    expect(yml, isNot(contains('hide_error_dialogs')));
+  });
+
   test('concurrency: only pull_request cancels; dev pushes never share', () {
     final c = _pr['concurrency'] as YamlMap;
     expect(

@@ -77,7 +77,7 @@ void main() {
         expect(await $.platform.mobile.isPermissionDialogVisible(), isFalse);
 
         // No Flutter signal for the native dismiss: back until the pick
-        // resolves. A frozen picker is told to «Wait» first.
+        // resolves.
         expect(await closePicker($, () => finished), isTrue);
       });
       expect(picked, isNull);

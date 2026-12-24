@@ -1,10 +1,10 @@
 // Driving the system Photo Picker on the CI emulator (phase 692 § Picker fix).
 //
-// On API 36 the picker process can freeze: Android shows «isn't responding»
-// over it. The dialog hides the photo cells, and a back press closes the
-// DIALOG, not the picker. A failed test that leaves the picker in front hangs
-// the rest of the suite, so every picker step dismisses a freeze first and every
-// picker test cleans up on failure.
+// On API 36 the picker process can freeze. CI runs `am monitor -k`
+// (pr-validate.yml), so Android kills the frozen picker before any «isn't
+// responding» dialog, our app is back in front with «cancelled», and the picker
+// is simply opened again. A failed test that leaves the picker in front hangs
+// the rest of the suite, so every picker test cleans up on failure.
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -16,16 +16,12 @@ const String _logName = 'patrol.photo_picker';
 /// Patrol output.
 void _say(String message) => debugPrint('[$_logName] $message');
 
-/// The «Wait» button of the system «isn't responding» dialog, and its title.
-const AndroidSelector _anrWait = AndroidSelector(
-  resourceName: 'android:id/aerr_wait',
-);
-const AndroidSelector _anrTitle = AndroidSelector(
-  resourceName: 'android:id/alertTitle',
-);
-
-/// `app_name` of every flavor (android/app/build.gradle.kts).
-const String _appName = 'Beautica';
+/// The system pickers: API 36, then the media module (AOSP, Google builds).
+const List<String> _pickerPackages = <String>[
+  'com.google.android.photopicker',
+  'com.android.providers.media.module',
+  'com.google.android.providers.media.module',
+];
 
 /// The picker grid is Compose with localised content descriptions
 /// («Photo taken on …» / «Фото (знято …)»).
@@ -36,55 +32,66 @@ const AndroidSelector cropDoneButton = AndroidSelector(
   resourceName: 'com.beautica.app.staging:id/menu_crop',
 );
 
-/// Taps «Wait» when a freeze dialog is on screen and returns true. A dialog
-/// naming our own app fails the test: that freeze is our bug.
-Future<bool> dismissPickerFreeze(PatrolIntegrationTester $) async {
-  if (!await _isOnScreen($, _anrWait)) return false;
-  for (final AndroidNativeView title in await _views($, _anrTitle)) {
-    final String text = title.text ?? '';
-    if (text.contains(_appName)) fail('our app is not responding: «$text»');
-  }
-  _say('the Photo Picker froze: tapping «Wait»');
-  try {
-    await $.platform.android.tap(_anrWait, timeout: const Duration(seconds: 5));
-  } on Object catch (e) {
-    _say('«Wait» was gone before the tap: ${e.runtimeType}');
-  }
-  return true;
-}
-
 /// Selects the newest photo and returns once uCrop is in front.
 ///
-/// Up to 3 rounds. A miss after a freeze retries the same picker; a miss
-/// without one presses back and calls [reopen] (the app's own buttons).
+/// Up to 3 rounds. After a miss: our app in front (the picker was killed) ->
+/// [reopen] (the app's own buttons) without a back press, which would leave the
+/// page; the picker in front -> back, then [reopen]; anything else -> fail at
+/// once.
 ///
-/// A tap that does not reach uCrop without a freeze means a slow API 36 picker
-/// opened its PREVIEW: one back press returns to the grid.
+/// A tap that does not reach uCrop with the picker still in front means a slow
+/// API 36 picker opened its PREVIEW: one back press returns to the grid.
 Future<void> pickFirstPhoto(
   PatrolIntegrationTester $,
   Future<void> Function() reopen,
 ) async {
   const int rounds = 3;
   for (var round = 1; round <= rounds; round++) {
-    var froze = await dismissPickerFreeze($);
     // The pick of the previous round may have landed late.
     if (await _isOnScreen($, cropDoneButton)) return;
 
     final bool tapped = await _tapPhotoCell($);
     if (tapped && await _cropDoneAppears($)) return;
-    froze = await dismissPickerFreeze($) || froze;
 
     _say('photo pick round $round missed (tapped: $tapped)');
-    if (round == rounds || froze) continue;
+    if (round == rounds) break;
+    if (_appInFront($)) {
+      _say('the picker is gone: opening it again');
+      await reopen();
+      continue;
+    }
+    if (!await _pickerInFront($)) {
+      fail(
+        await _screenDiagnostics(
+          $,
+          'neither the app nor the picker is in front',
+        ),
+      );
+    }
     await $.platform.android.pressBack();
     if (!tapped) await reopen();
   }
   if (await _cropDoneAppears($)) return;
-  fail(await _pickerDiagnostics($));
+  fail(await _screenDiagnostics($, 'no photo cell found in the Photo Picker'));
 }
 
-/// Closes whatever is in front of the app: up to 4 rounds of «dismiss a
-/// freeze, press back, poll 10 s». Returns whether [isDone] became true.
+/// Whether the Flutter activity is in front: not the picker, not uCrop.
+bool _appInFront(PatrolIntegrationTester $) {
+  final AppLifecycleState? state = $.tester.binding.lifecycleState;
+  return state == null || state == AppLifecycleState.resumed;
+}
+
+Future<bool> _pickerInFront(PatrolIntegrationTester $) async {
+  for (final String package in _pickerPackages) {
+    if (await _isOnScreen($, AndroidSelector(applicationPackage: package))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/// Closes whatever is in front of the app: up to 4 rounds of «press back,
+/// poll 10 s». Returns whether [isDone] became true.
 Future<bool> closePicker(
   PatrolIntegrationTester $,
   bool Function() isDone,
@@ -94,7 +101,6 @@ Future<bool> closePicker(
   const Duration step = Duration(milliseconds: 500);
   const int stepsPerRound = 20;
   for (var round = 0; round < 4 && !isDone(); round++) {
-    await dismissPickerFreeze($);
     await $.platform.android.pressBack();
     for (var i = 0; i < stepsPerRound && !isDone(); i++) {
       await Future<void>.delayed(step);
@@ -114,10 +120,7 @@ Future<void> withPickerCleanup(
   } catch (_) {
     try {
       // No back press when the app is already in front: it would navigate.
-      await closePicker($, () {
-        final AppLifecycleState? state = $.tester.binding.lifecycleState;
-        return state == null || state == AppLifecycleState.resumed;
-      });
+      await closePicker($, () => _appInFront($));
     } on Object catch (e) {
       _say('picker cleanup failed: ${e.runtimeType}');
     }
@@ -191,8 +194,10 @@ Future<void> _confirmPickerSelection(PatrolIntegrationTester $) async {
 /// The failure message: what is actually on screen. Never replaces the real
 /// failure with its own error. The dump holds gallery content descriptions, so
 /// it is for the seeded CI fixture only (docs/ci/patrol.md § gallery seed).
-Future<String> _pickerDiagnostics(PatrolIntegrationTester $) async {
-  const String head = 'no photo cell found in the Photo Picker';
+Future<String> _screenDiagnostics(
+  PatrolIntegrationTester $,
+  String head,
+) async {
   try {
     final List<AndroidNativeView> pending = <AndroidNativeView>[
       ...(await $.platform.android.getNativeViews(null)).roots,
