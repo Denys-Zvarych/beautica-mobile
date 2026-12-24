@@ -1,14 +1,23 @@
-// Deterministic waiting for plain `test()`s that drive real file IO: polls a
-// CONDITION by yielding to the event loop instead of sleeping on the wall
-// clock, so a slow machine cannot flake it and a fast one never over-waits.
+// Waiting for plain `test()`s that drive real file IO: polls a CONDITION
+// against a wall-clock limit. Counting event-loop turns is not enough — a slow
+// disk spends them all before the IO lands. A fast machine never over-waits:
+// the poll returns as soon as the condition holds.
+//
+// Real zone only: never call it inside `fakeAsync` or a `testWidgets` body,
+// where the poll timer only fires when the fake clock is elapsed.
 
 import 'package:flutter_test/flutter_test.dart';
 
-/// Yields to the event loop until [cond] holds; fails after [maxTurns] turns.
-Future<void> until(bool Function() cond, {int maxTurns = 5000}) async {
-  for (var i = 0; i < maxTurns; i++) {
-    if (cond()) return;
-    await Future<void>.delayed(Duration.zero);
+/// Polls until [cond] holds; fails after [timeout] of real time.
+Future<void> until(
+  bool Function() cond, {
+  Duration timeout = const Duration(seconds: 10),
+}) async {
+  final Stopwatch watch = Stopwatch()..start();
+  while (!cond()) {
+    if (watch.elapsed > timeout) {
+      fail('condition not met within ${timeout.inMilliseconds} ms');
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 2));
   }
-  fail('condition not met after $maxTurns event-loop turns');
 }

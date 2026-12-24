@@ -25,6 +25,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../../../helpers/fakes/fake_notification_repository.dart';
 import '../../../helpers/test_container.dart';
+import '../../../helpers/until.dart';
 import '../helpers/fake_client_note_repository.dart';
 
 PickedImage _img([String name = 'x']) =>
@@ -160,10 +161,8 @@ void main() {
     final int calls = e.repo.calls.length;
     _q(e.c).discard('b1', _jobs(e.c).single.adds.single.id);
     expect(_jobs(e.c), isEmpty);
-    // The delete is real file I/O, fire-and-forget: poll the file (10 s limit).
-    for (var i = 0; i < 500 && f.existsSync(); i++) {
-      await Future<void>.delayed(const Duration(milliseconds: 20));
-    }
+    // The delete is real file I/O, fire-and-forget: wait on the file itself.
+    await until(() => !f.existsSync());
     expect(f.existsSync(), isFalse);
     expect(e.repo.calls, hasLength(calls));
     expect(e.repo.current?.text, 'x');
