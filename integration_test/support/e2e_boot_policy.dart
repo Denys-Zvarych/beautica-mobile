@@ -160,6 +160,13 @@ void applyE2eBootPolicy(WidgetTester tester) {
   // `setUp` is harmless.
   installOverflowGuard();
 
+  // Slow-GET hunt only (see [kE2eSlowGetMs]): animations off, as on the CI emulator.
+  if (kE2eSlowGetMs > 0) {
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+  }
+
   // ── OFF-SCREEN TAP GUARD ──────────────────────────────────────────────────
   //
   // `WidgetController.hitTestWarningShouldBeFatal` is a static flag that
@@ -337,6 +344,8 @@ List<Object> e2eProviderOverrides({
     dioProvider.overrideWith((Ref ref) {
       fakeBackend.onPhoneNotVerified = () =>
           ref.read(authProvider.notifier).onPhoneNotVerified();
+      // Slow-GET hunt only: unmounting the app cancels the delayed GETs.
+      if (kE2eSlowGetMs > 0) ref.onDispose(fakeBackend.dropSlowGets);
       return fakeBackend.dio;
     }),
     secureStorageProvider.overrideWithValue(storage),

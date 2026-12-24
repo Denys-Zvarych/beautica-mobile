@@ -100,12 +100,12 @@ void main() {
       // Navigate to the settings hub to begin the test flow using the router
       // reference — no GoRouter.of(context) needed.
       router.go(RouteNames.masterMenu);
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
 
       // On the hub — drill into the personal-info section.
       expect(find.byKey(const Key('row-personal')), findsOneWidget);
       await tester.tap(find.byKey(const Key('row-personal')));
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
 
       // Personal-info page pre-populated from the fake backend.
       final firstNameField = find.descendant(
@@ -121,13 +121,13 @@ void main() {
       // Focus the field first — enterText does not replace existing text
       // unless the field is tapped/focused beforehand.
       await tester.tap(firstNameField);
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
       await tester.enterText(firstNameField, 'Оксана');
       await tester.pump();
       await tester.tap(find.byKey(const Key('btn-save-personal')));
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
       await tester.pump(const Duration(milliseconds: 500));
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
 
       // The PATCH fired and mutated the backend.
       expect(fb.masterFirstName, 'Оксана', reason: 'PATCH must mutate backend');
@@ -192,7 +192,7 @@ void main() {
 
       // Navigate directly to the personal-info edit page.
       router.go(RouteNames.masterEditPersonal);
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
 
       // The professionalTitle field must be pre-populated from the backend seed.
       final titleField = find.descendant(
@@ -210,15 +210,15 @@ void main() {
 
       // Edit the title.
       await tester.tap(titleField);
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
       await tester.enterText(titleField, 'Колорист-стиліст');
       await tester.pump();
 
       // Tap Save.
       await tester.tap(find.byKey(const Key('btn-save-personal')));
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
       await tester.pump(const Duration(milliseconds: 500));
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
 
       // The PATCH body must carry the updated professionalTitle.
       expect(fb.lastPatchBody, isNotNull);
@@ -259,7 +259,7 @@ void main() {
       // is set. RoleChip is always rendered; when professionalTitle is set it
       // switches its label to the title and acquires the key.
       router.go(RouteNames.masterProfile);
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
 
       expect(
         find.byKey(const Key('master-profile-professional-title')),

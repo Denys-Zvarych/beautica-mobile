@@ -98,31 +98,31 @@ void main() {
   ) async {
     await AppHarness.loginAs(tester, fb, UserRole.client);
     // fixed-wait-ok: settles the real async login/route-transition step; not a total-wait guess.
-    await tester.pumpAndSettle(const Duration(seconds: 1));
+    await AppHarness.settle(tester, interval: const Duration(seconds: 1));
 
     unawaited(router.push(RouteNames.masterPublicProfile('master-aaa')));
     // fixed-wait-ok: settles the real async route-push + provider-load step; not a total-wait guess.
-    await tester.pumpAndSettle(const Duration(seconds: 1));
+    await AppHarness.settle(tester, interval: const Duration(seconds: 1));
 
     final Finder cta = find.byKey(const Key('public-master-book-cta'));
     await tester.tap(cta);
     // fixed-wait-ok: settles the real async route-push step after the tap; not a total-wait guess.
-    await tester.pumpAndSettle(const Duration(seconds: 1));
+    await AppHarness.settle(tester, interval: const Duration(seconds: 1));
 
     final Finder categoryHeader = find.byKey(
       const Key('booking_category_NAILS'),
     );
     await tester.tap(categoryHeader);
-    await tester.pumpAndSettle();
+    await AppHarness.settle(tester);
 
     final Finder serviceTile = find.byKey(
       const Key('booking_service_tile_pub-assign-1'),
     );
     await tester.tap(serviceTile);
-    await tester.pumpAndSettle();
+    await AppHarness.settle(tester);
 
     await tester.tap(find.byKey(const Key('booking-summary-cta')));
-    await tester.pumpAndSettle();
+    await AppHarness.settle(tester);
 
     AppHarness.expectLocation(router, RouteNames.bookingSlots);
     expect(find.byType(SlotDateScreen), findsOneWidget);
@@ -142,7 +142,7 @@ void main() {
       // ── Log in as CLIENT → land on the client shell at /home ──────────────
       await AppHarness.loginAs(tester, fb, UserRole.client);
       // fixed-wait-ok: settles the real async login/route-transition step; duration is pumpAndSettle's poll interval, not a total-wait guess.
-      await tester.pumpAndSettle(const Duration(seconds: 1));
+      await AppHarness.settle(tester, interval: const Duration(seconds: 1));
       AppHarness.expectLocation(router, RouteNames.clientHome);
 
       // ── Navigate to /masters/master-aaa (the search/favourites card target) ─
@@ -156,7 +156,7 @@ void main() {
       // uses, so the journey under test is unchanged.
       unawaited(router.push(RouteNames.masterPublicProfile('master-aaa')));
       // fixed-wait-ok: settles the real async route-push + provider-load step; not a total-wait guess.
-      await tester.pumpAndSettle(const Duration(seconds: 1));
+      await AppHarness.settle(tester, interval: const Duration(seconds: 1));
 
       AppHarness.expectLocation(router, '/masters/master-aaa');
       expect(
@@ -252,7 +252,7 @@ void main() {
       );
 
       await tester.tap(find.byKey(const Key('public-master-profile-tab-1')));
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
 
       final Finder nailsCard = find.byKey(
         const Key('public-master-profile-category-NAILS'),
@@ -292,7 +292,7 @@ void main() {
       // ── Tap the favourite heart → optimistic flip → POST /favorites ───────
       expect(fb.addFavoriteCalls, 0);
       await tester.tap(find.byKey(const Key('public-master-favorite-toggle')));
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
 
       expect(
         fb.addFavoriteCalls,
@@ -307,7 +307,7 @@ void main() {
       expect(cta, findsOneWidget);
       await tester.tap(cta);
       // fixed-wait-ok: settles the real async route-push step after the tap; not a total-wait guess.
-      await tester.pumpAndSettle(const Duration(seconds: 1));
+      await AppHarness.settle(tester, interval: const Duration(seconds: 1));
 
       AppHarness.expectLocation(router, RouteNames.bookingNew);
 
@@ -331,18 +331,18 @@ void main() {
       );
       expect(categoryHeader, findsOneWidget);
       await tester.tap(categoryHeader);
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
 
       final Finder serviceTile = find.byKey(
         const Key('booking_service_tile_pub-assign-1'),
       );
       expect(serviceTile, findsOneWidget);
       await tester.tap(serviceTile);
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
 
       // ── «Далі» pushes /booking/slots (SlotDateScreen — «Оберіть дату») ───
       await tester.tap(find.byKey(const Key('booking-summary-cta')));
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
 
       AppHarness.expectLocation(router, RouteNames.bookingSlots);
       expect(find.byType(SlotDateScreen), findsOneWidget);
@@ -352,7 +352,7 @@ void main() {
       // FakeBackend's `_workingDaysEnvelope` marks a wide window around
       // "now" as `working: true`, so "today" stays admissible regardless of
       // the real-world date the suite runs on. ─────────────────────────────
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
       expect(
         fb.getWorkingDaysCalls,
         greaterThanOrEqualTo(1),
@@ -390,7 +390,7 @@ void main() {
       // below-the-fold row lands on the summary bar instead (see the
       // extension's doc comment in test/helpers/pump_app.dart).
       await tester.tapCalendarDay(today.day);
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
 
       expect(
         fb.getMasterSlotsCalls,
@@ -402,7 +402,7 @@ void main() {
 
       // ── «Далі» pushes /booking/slots/time (SlotTimeScreen — «Оберіть час»)
       await tester.tap(find.byKey(const Key('booking-summary-cta')));
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
 
       AppHarness.expectLocation(router, RouteNames.bookingSlotsTime);
       expect(find.byType(SlotTimeScreen), findsOneWidget);
@@ -413,10 +413,10 @@ void main() {
       );
       expect(availableChip, findsWidgets);
       await tester.tap(availableChip.first);
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
 
       await tester.tap(find.byKey(const Key('booking-summary-cta')));
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
 
       // ── Lands on the REAL /booking/confirm screen ─────────────────────────
       //
@@ -462,13 +462,13 @@ void main() {
 
       await AppHarness.loginAs(tester, fb, UserRole.independentMaster);
       // fixed-wait-ok: settles the real async login/route-transition step; not a total-wait guess.
-      await tester.pumpAndSettle(const Duration(seconds: 1));
+      await AppHarness.settle(tester, interval: const Duration(seconds: 1));
       AppHarness.expectLocation(router, RouteNames.masterProfile);
 
       // Attempt to reach the CLIENT-facing public profile.
       unawaited(router.push(RouteNames.masterPublicProfile('master-aaa')));
       // fixed-wait-ok: settles the real async guard-redirect route-push step; not a total-wait guess.
-      await tester.pumpAndSettle(const Duration(seconds: 1));
+      await AppHarness.settle(tester, interval: const Duration(seconds: 1));
 
       // clientOnlyGuard → roleHomePath(independentMaster) → /master/profile.
       AppHarness.expectLocation(router, RouteNames.masterProfile);
@@ -543,7 +543,7 @@ void main() {
       );
 
       await tester.tap(todayCell, warnIfMissed: false);
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
 
       expect(
         fb.getMasterSlotsCalls,
@@ -555,7 +555,7 @@ void main() {
 
       // «Далі» stays disabled — no date was ever accepted as selected.
       await tester.tap(find.byKey(const Key('booking-summary-cta')));
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
       AppHarness.expectLocation(router, RouteNames.bookingSlots);
       expect(
         find.byType(SlotTimeScreen),
@@ -638,7 +638,7 @@ void main() {
       // Forcing a tap never fetches slots and never advances the flow, so the
       // «Немає вільного часу» time screen is unreachable for this day.
       await tester.tap(todayCell, warnIfMissed: false);
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
       expect(
         fb.getMasterSlotsCalls,
         0,
@@ -646,7 +646,7 @@ void main() {
             'a forced tap on a service-unbookable day must never fetch slots',
       );
       await tester.tap(find.byKey(const Key('booking-summary-cta')));
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
       AppHarness.expectLocation(router, RouteNames.bookingSlots);
       expect(
         find.byType(SlotTimeScreen),
@@ -686,11 +686,11 @@ void main() {
 
       await AppHarness.loginAs(tester, fb, UserRole.client);
       // fixed-wait-ok: settles the real async login/route-transition step; not a total-wait guess.
-      await tester.pumpAndSettle(const Duration(seconds: 1));
+      await AppHarness.settle(tester, interval: const Duration(seconds: 1));
 
       unawaited(router.push(RouteNames.masterPublicProfile('master-aaa')));
       // fixed-wait-ok: settles the real async route-push + provider-load step; not a total-wait guess.
-      await tester.pumpAndSettle(const Duration(seconds: 1));
+      await AppHarness.settle(tester, interval: const Duration(seconds: 1));
       AppHarness.expectLocation(router, '/masters/master-aaa');
 
       // Asserts tab [index] / body [bodySuffix] is the one on screen, and
@@ -720,10 +720,10 @@ void main() {
         final Finder card = find.byKey(Key(key));
         expect(card, findsOneWidget);
         await tester.ensureVisible(card);
-        await tester.pumpAndSettle();
+        await AppHarness.settle(tester);
         await tester.tap(card);
         // fixed-wait-ok: settles the in-place tab switch plus the review-provider loads it may trigger; not a total-wait guess.
-        await tester.pumpAndSettle(const Duration(seconds: 1));
+        await AppHarness.settle(tester, interval: const Duration(seconds: 1));
       }
 
       // Default tab — the precondition every card tap below moves away from.
@@ -872,11 +872,11 @@ void main() {
 
       await AppHarness.loginAs(tester, fb, UserRole.client);
       // fixed-wait-ok: settles the real async login/route-transition step; not a total-wait guess.
-      await tester.pumpAndSettle(const Duration(seconds: 1));
+      await AppHarness.settle(tester, interval: const Duration(seconds: 1));
 
       unawaited(router.push(RouteNames.masterPublicProfile('master-aaa')));
       // fixed-wait-ok: settles the real async route-push + provider-load step; not a total-wait guess.
-      await tester.pumpAndSettle(const Duration(seconds: 1));
+      await AppHarness.settle(tester, interval: const Duration(seconds: 1));
       AppHarness.expectLocation(router, '/masters/master-aaa');
 
       final Finder emptyBio = find.byKey(
@@ -932,11 +932,11 @@ void main() {
 
       await AppHarness.loginAs(tester, fb, UserRole.client);
       // fixed-wait-ok: settles the real async login/route-transition step; not a total-wait guess.
-      await tester.pumpAndSettle(const Duration(seconds: 1));
+      await AppHarness.settle(tester, interval: const Duration(seconds: 1));
 
       unawaited(router.push(RouteNames.masterPublicProfile('master-aaa')));
       // fixed-wait-ok: settles the real async route-push + provider-load step; not a total-wait guess.
-      await tester.pumpAndSettle(const Duration(seconds: 1));
+      await AppHarness.settle(tester, interval: const Duration(seconds: 1));
       AppHarness.expectLocation(router, '/masters/master-aaa');
 
       final Finder cta = find.byKey(const Key('public-master-book-cta'));
@@ -950,7 +950,7 @@ void main() {
 
       await tester.tap(cta);
       // fixed-wait-ok: settles the real async route-push + provider-load step after the tap; not a total-wait guess.
-      await tester.pumpAndSettle(const Duration(seconds: 1));
+      await AppHarness.settle(tester, interval: const Duration(seconds: 1));
 
       AppHarness.expectLocation(router, RouteNames.bookingNew);
       expect(

@@ -161,6 +161,9 @@ codecov token; the PR upload is tokenless and best-effort.
 `integration-host` runs every flow except `tool/ci/host_exclude_flows.txt` on the fake-clock binding with
 plain `flutter test`, under `HOST_SHARD_TIMEOUT` (`tool/ci/run_host_flow.sh`). Blocking.
 
+Local hunt for missing waits (not run by CI): `--dart-define=E2E_SLOW_GET_MS=1500` delays every
+`FakeBackend` GET and turns animations off; without it nothing changes.
+
 ## prove
 
 `prove_tests_ran.sh` reads the raw event streams (artifacts `ev-*`, newest attempt). Red on: missing

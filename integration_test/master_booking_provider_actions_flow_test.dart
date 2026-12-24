@@ -110,6 +110,7 @@ void main() {
     final ProviderSubscription<AsyncValue<BookingsDayState>> sub = container
         .listen(bookingsDayProvider(dayQuery), (_, _) {});
     addTearDown(sub.close);
+    await AppHarness.settle(tester);
     await container.read(bookingsDayProvider(dayQuery).future);
 
     return fb.getMyBookingsCalls;

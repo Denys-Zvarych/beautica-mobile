@@ -123,20 +123,20 @@ Future<GoRouter> _openStaffSettings(WidgetTester tester, FakeBackend fb) async {
 
   await AppHarness.loginAs(tester, fb, UserRole.salonOwner);
   // fixed-wait-ok: settles the real async login/route-transition step.
-  await tester.pumpAndSettle(const Duration(seconds: 1));
+  await AppHarness.settle(tester, interval: const Duration(seconds: 1));
 
   // No «Мої салони» hub entry reaches `salon-xyz` specifically (see the
   // sibling flows' headers) — `.go` to the manage screen, then drive REAL
   // taps from there so every `context.push` under test is exercised.
   router.go(RouteNames.salonManage(_kSalonId));
   // fixed-wait-ok: settles the real async route-transition step.
-  await tester.pumpAndSettle(const Duration(seconds: 1));
+  await AppHarness.settle(tester, interval: const Duration(seconds: 1));
 
   final AppLocalizations l10n = await AppLocalizations.delegate.load(
     const Locale('uk'),
   );
   await tester.tap(find.text(l10n.salonManageTabStaff));
-  await tester.pumpAndSettle();
+  await AppHarness.settle(tester);
 
   final Finder adminCard = find.byKey(
     const Key('salon-manage-staff-card-$_kAdminId'),
@@ -147,9 +147,9 @@ Future<GoRouter> _openStaffSettings(WidgetTester tester, FakeBackend fb) async {
   // already built, so this first-row path is unchanged.
   await AppHarness.revealRosterCard(tester, adminCard);
   await tester.ensureVisible(adminCard);
-  await tester.pumpAndSettle();
+  await AppHarness.settle(tester);
   await tester.tap(adminCard);
-  await tester.pumpAndSettle();
+  await AppHarness.settle(tester);
   expect(find.byType(SalonStaffProfileScreen), findsOneWidget);
 
   await AppHarness.tapVisible(
@@ -179,17 +179,17 @@ Future<GoRouter> _openMasterStaffSettings(
 
   await AppHarness.loginAs(tester, fb, UserRole.salonOwner);
   // fixed-wait-ok: settles the real async login/route-transition step.
-  await tester.pumpAndSettle(const Duration(seconds: 1));
+  await AppHarness.settle(tester, interval: const Duration(seconds: 1));
 
   router.go(RouteNames.salonManage(_kSalonId));
   // fixed-wait-ok: settles the real async route-transition step.
-  await tester.pumpAndSettle(const Duration(seconds: 1));
+  await AppHarness.settle(tester, interval: const Duration(seconds: 1));
 
   final AppLocalizations l10n = await AppLocalizations.delegate.load(
     const Locale('uk'),
   );
   await tester.tap(find.text(l10n.salonManageTabStaff));
-  await tester.pumpAndSettle();
+  await AppHarness.settle(tester);
 
   final Finder masterCard = find.byKey(
     const Key('salon-manage-staff-card-$_kRemovableMasterUserId'),
@@ -203,9 +203,9 @@ Future<GoRouter> _openMasterStaffSettings(
   // timeout instead of failing opaquely inside the scroll).
   await AppHarness.revealRosterCard(tester, masterCard);
   await tester.ensureVisible(masterCard);
-  await tester.pumpAndSettle();
+  await AppHarness.settle(tester);
   await tester.tap(masterCard);
-  await tester.pumpAndSettle();
+  await AppHarness.settle(tester);
   expect(find.byType(SalonStaffProfileScreen), findsOneWidget);
 
   await AppHarness.tapVisible(
@@ -237,9 +237,9 @@ Future<void> _reenterStaffTab(
 ) async {
   router.go(RouteNames.salonManage(_kSalonId));
   // fixed-wait-ok: settles the real async route-transition step.
-  await tester.pumpAndSettle(const Duration(seconds: 1));
+  await AppHarness.settle(tester, interval: const Duration(seconds: 1));
   await tester.tap(find.text(l10n.salonManageTabStaff));
-  await tester.pumpAndSettle();
+  await AppHarness.settle(tester);
 }
 
 void main() {
@@ -338,6 +338,11 @@ void main() {
         // lists". That is where a re-order goes red; it cannot go red here.
 
         // ── PERSISTENCE against a SERVER-derived roster ─────────────────
+        await AppHarness.pumpUntilCondition(
+          tester,
+          () => fb.getSalonStaffCalls > staffCallsBeforeWrite,
+          description: 'the roster to be read again after the write',
+        );
         expect(
           fb.getSalonStaffCalls,
           greaterThan(staffCallsBeforeWrite),
@@ -465,6 +470,11 @@ void main() {
         expect(find.text(l10n.moveAdminSalonSuccess), findsOneWidget);
 
         // ── PERSISTENCE against a SERVER-derived roster ─────────────────
+        await AppHarness.pumpUntilCondition(
+          tester,
+          () => fb.getSalonStaffCalls > staffCallsBeforeWrite,
+          description: 'the roster to be read again after the write',
+        );
         expect(
           fb.getSalonStaffCalls,
           greaterThan(staffCallsBeforeWrite),
@@ -606,6 +616,11 @@ void main() {
         expect(find.text(l10n.removeMasterSuccess), findsOneWidget);
 
         // ── PERSISTENCE against a SERVER-derived roster ─────────────────
+        await AppHarness.pumpUntilCondition(
+          tester,
+          () => fb.getSalonStaffCalls > staffCallsBeforeWrite,
+          description: 'the roster to be read again after the write',
+        );
         expect(
           fb.getSalonStaffCalls,
           greaterThan(staffCallsBeforeWrite),

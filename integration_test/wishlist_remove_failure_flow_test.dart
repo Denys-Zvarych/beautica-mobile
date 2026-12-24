@@ -167,19 +167,19 @@ Future<void> _openWishlistPage(
   GoRouter router,
 ) async {
   await AppHarness.loginAs(tester, fb, UserRole.client);
-  await tester.pumpAndSettle();
+  await AppHarness.settle(tester);
   AppHarness.expectLocation(router, RouteNames.clientHome);
 
   await tester.tap(find.byKey(const Key('client-nav-tile-4')));
-  await tester.pumpAndSettle();
+  await AppHarness.settle(tester);
   AppHarness.expectLocation(router, RouteNames.clientPassport);
   expect(find.byType(PassportScreen), findsOneWidget);
 
   await tester.drag(find.byType(Scrollable).last, const Offset(0, -600));
-  await tester.pumpAndSettle();
+  await AppHarness.settle(tester);
 
   await tester.tap(find.byKey(_kWishlistShowAll));
-  await tester.pumpAndSettle();
+  await AppHarness.settle(tester);
   AppHarness.expectNestedPushLocation(router, RouteNames.clientWishlist);
   expect(find.byType(WishlistScreen), findsOneWidget);
 }
@@ -262,14 +262,14 @@ void main() {
       final Finder heart = find.byKey(_rowHeart('w2'));
       expect(heart, findsOneWidget);
       await tester.ensureVisible(heart);
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
       await tester.tap(heart);
 
       // Drains the heart's real 110 ms pop, the (now-instant) collapse delay,
       // and `removeService`'s optimistic edit — then stalls on the gate,
       // which holds no scheduled frame/animation open, so `pumpAndSettle`
       // returns rather than hanging.
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
       // The un-favourite runs a real-clock chain (heart pop -> removal delay
       // -> DELETE); a slow emulator can return from the settle before it ran.
       await AppHarness.pumpUntilCondition(

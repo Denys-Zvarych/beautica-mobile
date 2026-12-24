@@ -621,9 +621,15 @@ void main() {
         tester.element(find.byType(BookingSuccessScreen)),
         listen: false,
       );
-      final Booking sibling = await container.read(
+      // Held so the autoDispose provider lives while `settle` pumps the GET.
+      final ProviderSubscription<AsyncValue<Booking>> siblingSub = container
+          .listen(bookingDetailProvider('booking-2'), (_, _) {});
+      addTearDown(siblingSub.close);
+      final Future<Booking> siblingLoad = container.read(
         bookingDetailProvider('booking-2').future,
       );
+      await AppHarness.settle(tester);
+      final Booking sibling = await siblingLoad;
       expect(fb.getSiblingBookingDetailCalls, greaterThanOrEqualTo(1));
       expect(
         sibling.startAt,

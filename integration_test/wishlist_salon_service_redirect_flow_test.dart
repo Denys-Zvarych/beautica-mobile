@@ -96,7 +96,7 @@ List<Map<String, dynamic>> _salonWishlistRow(
 /// Mirrors `wishlist_rebook_flow_test.dart`'s helper of the same name.
 Future<void> _scrollToWishList(WidgetTester tester) async {
   await tester.drag(find.byType(Scrollable).last, const Offset(0, -600));
-  await tester.pumpAndSettle();
+  await AppHarness.settle(tester);
 }
 
 Future<void> _openPassportAndScrollToWishlist(
@@ -119,7 +119,7 @@ Future<void> _openPassportAndScrollToWishlist(
     tester,
     find.byKey(const Key('client-nav-tile-4')),
   );
-  await tester.pumpAndSettle();
+  await AppHarness.settle(tester);
   AppHarness.expectLocation(router, RouteNames.clientPassport);
   expect(find.byType(PassportScreen), findsOneWidget);
 
@@ -238,7 +238,7 @@ void main() {
           tester,
           find.byKey(const Key('salon_booking_master_row_master-ccc')),
         );
-        await tester.pumpAndSettle();
+        await AppHarness.settle(tester);
         await AppHarness.tapVisible(
           tester,
           find.byKey(const Key('salon-assign-confirm-cta')),
@@ -305,7 +305,7 @@ void main() {
               'step 2 to leave the tree entirely — really popped, not '
               'merely covered',
         );
-        await tester.pumpAndSettle();
+        await AppHarness.settle(tester);
 
         AppHarness.expectLocation(router, RouteNames.clientPassport);
         await _scrollToWishList(tester);

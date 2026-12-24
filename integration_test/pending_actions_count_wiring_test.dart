@@ -196,6 +196,7 @@ void main() {
           (_, _) {},
         );
         addTearDown(sub.close);
+        await AppHarness.settle(tester);
         final int count = await container.read(
           pendingBookingActionsCountProvider(
             const PendingActionsScope.salon(FakeBackend.kOwnerSalonId),

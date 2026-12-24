@@ -94,7 +94,7 @@ Future<GoRouter> _openRegisterForm(WidgetTester tester, FakeBackend fb) async {
 
   await AppHarness.loginAs(tester, fb, UserRole.salonOwner);
   // fixed-wait-ok: settles the real async login/route-transition step.
-  await tester.pumpAndSettle(const Duration(seconds: 1));
+  await AppHarness.settle(tester, interval: const Duration(seconds: 1));
 
   // Real login lands a SALON_OWNER on their primary salon's shell
   // (`salon_owner_landing_flow_test.dart`), not the hub — navigate to the
@@ -102,11 +102,11 @@ Future<GoRouter> _openRegisterForm(WidgetTester tester, FakeBackend fb) async {
   // REAL in-app push this file exists to cover.
   router.go(RouteNames.mySalons);
   // fixed-wait-ok: settles the real async route-push step.
-  await tester.pumpAndSettle(const Duration(seconds: 1));
+  await AppHarness.settle(tester, interval: const Duration(seconds: 1));
   expect(find.byType(MySalonsScreen), findsOneWidget);
 
   await tester.tap(find.byKey(const Key('my_salons_add_cta')));
-  await tester.pumpAndSettle();
+  await AppHarness.settle(tester);
   expect(
     find.byType(RegisterSalonScreen),
     findsOneWidget,
@@ -209,11 +209,11 @@ void main() {
       await _fillValidForm(tester);
 
       await tester.tap(find.byKey(const Key('create_salon')));
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
       // fixed-wait-ok: gives the real async POST round trip + the notifier's
       // invalidate/pop sequence a chance to fully land before asserting.
       await tester.pump(const Duration(milliseconds: 500));
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
 
       expect(
         fb.createSalonCalls,
@@ -329,7 +329,7 @@ void main() {
       // perpetually-repeating shimmer here (unlike the day-scoped bookings
       // skeleton elsewhere in this suite), so the refetch settles normally.
       await AppHarness.pumpUntilGone(tester, find.byType(RegisterSalonScreen));
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
 
       await _expectSubmitCompletedAndHubRefreshed(
         tester,
@@ -405,7 +405,7 @@ void main() {
       // perpetually-repeating shimmer here (unlike the day-scoped bookings
       // skeleton elsewhere in this suite), so the refetch settles normally.
       await AppHarness.pumpUntilGone(tester, find.byType(RegisterSalonScreen));
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
 
       await _expectSubmitCompletedAndHubRefreshed(
         tester,

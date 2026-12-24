@@ -238,7 +238,7 @@ void main() {
         tester.element(find.byType(E2eHarnessApp)),
       );
       container.invalidate(mySalonsProvider);
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
 
       final List<Salon> resolved = await container.read(
         mySalonsProvider.future,

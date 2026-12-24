@@ -331,6 +331,10 @@ void main() {
         scheduleRow.hitTestable(),
         timeout: const Duration(seconds: 20),
       );
+      await AppHarness.pumpUntilGone(
+        tester,
+        find.byKey(const Key('management_action_card_loading')),
+      );
       await tester.tap(scheduleRow);
       await tester.pump();
       await AppHarness.pumpUntilFound(
