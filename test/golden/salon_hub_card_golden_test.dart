@@ -38,13 +38,13 @@
 //
 // ── SCENARIOS — the two LIVE consumer configurations, no speculative ones ──
 //
-//   • «Мої салони» — a full [Salon]: primary flag set (so the «Основний»
-//     gradient badge renders), a locality line AND a street line, i.e. every
+//   • «Мої салони» — a full [Salon]: primary flag set (so the star
+//     medallion renders), a locality line AND a street line, i.e. every
 //     optional element the card can draw.
 //   • The rotate-admin picker — the display-only [Salon] that
 //     `MoveAdminSalonScreen._displaySalon` builds from a
 //     [SiblingSalonOption]: name + street/buildingNo ONLY. No `isPrimary`
-//     (no badge) and no locality (that endpoint sends none, deliberately —
+//     (no star) and no locality (that endpoint sends none, deliberately —
 //     see `SiblingSalonOption`'s schema). Two scenarios that rendered
 //     identically would mean the card ignored the difference.
 //
@@ -64,6 +64,7 @@ import 'package:beautica_mobile/features/salon/presentation/widgets/salon_hub_ca
 import 'package:flutter/material.dart';
 
 import 'helpers/golden_pump.dart';
+import 'helpers/photo_state_golden.dart';
 
 const double _kWidth = 360;
 
@@ -127,6 +128,21 @@ Widget _host() => const ColoredBox(
 void _noop() {}
 
 void main() {
+  registerPhotoGoldenMedia();
+
+  // T11 — the star medallion on a logo that carries a photo.
+  photoGolden(
+    'salon_hub_card_photo_360_1x',
+    () => Padding(
+      padding: const EdgeInsets.all(16),
+      child: SalonHubCard(
+        salon: _kHubSalon.copyWith(avatarUrl: kGoldenAllowedUrl),
+        onTap: _noop,
+      ),
+    ),
+    size: const Size(_kWidth, 140),
+  );
+
   // Pins the picker fixture to its real source row, so a change to
   // `SiblingSalonOption`'s shape cannot leave this file goldening a salon the
   // picker could never build.
@@ -136,7 +152,7 @@ void main() {
 
   for (final double scale in kGoldenTextScales) {
     goldenTest(
-      'salon hub card — «Мої салони» (badge + locality + street) above the '
+      'salon hub card — «Мої салони» (star + locality + street) above the '
       'rotate-admin picker card (street only) ${_kWidth.toInt()}dp x$scale',
       fileName: 'salon_hub_card_${widthScaleSuffix(_kWidth, scale)}',
       constraints: BoxConstraints.tight(const Size(_kWidth, 320)),

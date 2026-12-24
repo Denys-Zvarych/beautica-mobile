@@ -829,6 +829,58 @@ void main() {
     );
   });
 
+  // The shared «see all» link speaks its label once, for every caller.
+  group('HubSeeAllLink — one spoken label', () {
+    void expectSpokenOnce(WidgetTester tester, Key caller, String label) {
+      expect(
+        tester.getSemantics(
+          find.descendant(
+            of: find.byKey(caller),
+            matching: find.byKey(const Key('hub_see_all_link')),
+          ),
+        ),
+        isSemantics(label: label, isButton: true, hasTapAction: true),
+      );
+    }
+
+    testWidgets('next appointment «details» link', (tester) async {
+      final SemanticsHandle handle = tester.ensureSemantics();
+      await tester.pumpApp(
+        const HomeHubScreen(),
+        overrides: _overrides(
+          profile: const AsyncData(_sampleProfile),
+          nextAppt: AsyncData(_sampleAppointment),
+        ),
+        width: 390,
+      );
+      await tester.pumpAndSettle();
+
+      expectSpokenOnce(
+        tester,
+        const Key('next_appointment_details_link'),
+        lookupAppLocalizations(
+          const Locale('uk'),
+        ).homeHubNextAppointmentDetailsLink,
+      );
+      handle.dispose();
+    });
+
+    testWidgets('timeline «see all» link', (tester) async {
+      final SemanticsHandle handle = tester.ensureSemantics();
+      await tester.pumpApp(
+        const BeautyTimelineSection(entries: _sampleTimeline, onSeeAll: _noop),
+      );
+      await tester.pumpAndSettle();
+
+      expectSpokenOnce(
+        tester,
+        const Key('timeline_see_all'),
+        lookupAppLocalizations(const Locale('uk')).homeHubTimelineSeeAll,
+      );
+      handle.dispose();
+    });
+  });
+
   group('BeautyTimelineSection', () {
     testWidgets('empty state when entries is empty', (tester) async {
       await tester.pumpApp(

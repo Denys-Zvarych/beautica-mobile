@@ -49,6 +49,7 @@
 import 'package:beautica_mobile/features/shell/presentation/widgets/client_bottom_nav.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -128,6 +129,42 @@ void main() {
       // 22px box (proves the clip is doing its job, not silently expanding).
       final Size labelSize = tester.getSize(find.text(kBeautyPassportLabel));
       expect(labelSize.height, lessThanOrEqualTo(22.0));
+    });
+  });
+
+  // T5 — the bar's label box is fixed, so the label ignores the text scale.
+  group('ClientBottomNav — label ignores the text scale', () {
+    testWidgets('BEAUTY PASSPORT is the same size at 1.0 and 1.3', (
+      WidgetTester tester,
+    ) async {
+      Future<Size> sizeAt(double scale) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: MediaQuery(
+              data: MediaQueryData(textScaler: TextScaler.linear(scale)),
+              child: const Scaffold(
+                bottomNavigationBar: ClientBottomNav(
+                  activeIndex: 0,
+                  onTap: _noop,
+                  homeLabel: 'Головна',
+                  favoritesLabel: 'Улюблені',
+                  searchLabel: 'Пошук',
+                  bookingsLabel: 'Записи',
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final Finder label = find.text(kBeautyPassportLabel);
+        expect(
+          tester.renderObject<RenderParagraph>(label).textScaler,
+          TextScaler.noScaling,
+        );
+        return tester.getSize(label);
+      }
+
+      expect(await sizeAt(1.3), await sizeAt(1.0));
     });
   });
 

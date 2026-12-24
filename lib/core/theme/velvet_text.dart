@@ -1413,14 +1413,6 @@ abstract final class VelvetText {
     height: 1.35,
   );
 
-  /// Phase 21.1 — My Salons Hub card's "Основний" primary badge label —
-  /// feedback white, 10.5 sp, w700.
-  static final TextStyle salonHubPrimaryBadgeLabel = _feedbackBase.copyWith(
-    color: BrandColors.white,
-    fontSize: 10.5,
-    fontWeight: FontWeight.w700,
-  );
-
   // ---------------------------------------------------------------------------
   // Passport table.
   // ---------------------------------------------------------------------------

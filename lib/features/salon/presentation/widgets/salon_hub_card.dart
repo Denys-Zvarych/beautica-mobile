@@ -13,7 +13,7 @@
 // The public API is BYTE-IDENTICAL to the private original — `({Key? key,
 // required Salon salon, required VoidCallback onTap})`, no parameter added,
 // no default changed — so `my_salons_screen.dart` renders exactly as it did
-// before the move. Everything the card derives (the «Основний» badge, the
+// before the move. Everything the card derives (the main-salon star, the
 // resolved locality line, the street line, the monogram) it still derives
 // from the [Salon] it is handed; a caller holding a narrower projection
 // builds the display [Salon] itself (see [MoveAdminSalonScreen], which maps
@@ -37,7 +37,7 @@ import 'package:beautica_mobile/shared/formatters/address_lines.dart';
 import '../../domain/salon.dart';
 import 'salon_cover_widgets.dart';
 
-/// A salon card in the hub: logo + name + "Основний" badge (primary only) +
+/// A salon card in the hub: logo (starred on the primary salon) + name +
 /// locality/address. Depresses on press.
 ///
 /// `ConsumerStatefulWidget` (Phase 21.14 follow-up — was `StatefulWidget`)
@@ -168,11 +168,20 @@ class _SalonHubCardState extends ConsumerState<SalonHubCard> {
         ) ??
         legacyAddress;
 
+    final bool isPrimary = s.isPrimary ?? false;
+    final AppLocalizations l10n = AppLocalizations.of(context);
+
+    // The star is mute, so the label carries «Основний».
+    final String spokenName = isPrimary
+        ? '${s.name}, ${l10n.mySalonsPrimaryBadgeLabel}'
+        : s.name;
+
     return Semantics(
       button: true,
-      label: AppLocalizations.of(
-        context,
-      ).mySalonsCardSemanticLabel(s.name, semanticAddress ?? ''),
+      // No address: the label ends after the name, with no trailing comma.
+      label: semanticAddress == null
+          ? spokenName
+          : l10n.mySalonsCardSemanticLabel(spokenName, semanticAddress),
       child: GestureDetector(
         onTapDown: (_) => setState(() => _pressed = true),
         onTapCancel: () => setState(() => _pressed = false),
@@ -180,80 +189,83 @@ class _SalonHubCardState extends ConsumerState<SalonHubCard> {
           setState(() => _pressed = false);
           widget.onTap();
         },
-        child: AnimatedScale(
-          scale: _pressed ? 0.99 : 1,
-          duration: const Duration(milliseconds: 110),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 150),
-            decoration: BoxDecoration(
-              color: BrandColors.base,
-              borderRadius: BorderRadius.circular(VelvetRadii.card),
-              boxShadow: _pressed ? null : VelvetShadows.extrudedCard,
-            ),
-            padding: const EdgeInsets.all(VelvetSpacing.md + 2),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                SalonLogo(
-                  diameter: 58,
-                  monogram: monogram,
-                  imageUrl: s.avatarUrl,
-                ),
-                const SizedBox(width: VelvetSpacing.md),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+        child: ExcludeSemantics(
+          child: AnimatedScale(
+            scale: _pressed ? 0.99 : 1,
+            duration: const Duration(milliseconds: 110),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 150),
+              decoration: BoxDecoration(
+                color: BrandColors.base,
+                borderRadius: BorderRadius.circular(VelvetRadii.card),
+                boxShadow: _pressed ? null : VelvetShadows.extrudedCard,
+              ),
+              padding: const EdgeInsets.all(VelvetSpacing.md + 2),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Stack(
+                    clipBehavior: Clip.none,
                     children: <Widget>[
-                      Row(
-                        children: <Widget>[
-                          Flexible(
-                            child: Text(
-                              s.name,
-                              style: VelvetText.displayName21,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          if (s.isPrimary ?? false) ...<Widget>[
-                            const SizedBox(width: VelvetSpacing.sm),
-                            const _PrimaryBadge(),
-                          ],
-                        ],
+                      SalonLogo(
+                        diameter: 58,
+                        monogram: monogram,
+                        imageUrl: s.avatarUrl,
                       ),
-                      if (addressLines.isNotEmpty) ...<Widget>[
-                        const SizedBox(height: 5),
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: <Widget>[
-                            const Padding(
-                              padding: EdgeInsets.only(top: 1),
-                              child: Icon(
-                                Icons.location_on_outlined,
-                                size: 14,
-                                color: BrandColors.accentDeep,
-                              ),
-                            ),
-                            const SizedBox(width: 3),
-                            Expanded(
-                              child: Text(
-                                addressLines.join('\n'),
-                                style: VelvetText.salonHubAddressLine,
-                              ),
-                            ),
-                          ],
+                      if (isPrimary)
+                        const Positioned(
+                          right: -3,
+                          bottom: -3,
+                          child: _PrimaryStar(),
                         ),
-                      ],
                     ],
                   ),
-                ),
-                const Padding(
-                  padding: EdgeInsets.only(top: VelvetSpacing.sm),
-                  child: Icon(
-                    Icons.chevron_right_rounded,
-                    color: BrandColors.faint,
+                  const SizedBox(width: VelvetSpacing.md),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Text(
+                          s.name,
+                          style: VelvetText.displayName21,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        if (addressLines.isNotEmpty) ...<Widget>[
+                          const SizedBox(height: 5),
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: <Widget>[
+                              const Padding(
+                                padding: EdgeInsets.only(top: 1),
+                                child: Icon(
+                                  Icons.location_on_outlined,
+                                  size: 14,
+                                  color: BrandColors.accentDeep,
+                                ),
+                              ),
+                              const SizedBox(width: 3),
+                              Expanded(
+                                child: Text(
+                                  addressLines.join('\n'),
+                                  style: VelvetText.salonHubAddressLine,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ],
+                    ),
                   ),
-                ),
-              ],
+                  const Padding(
+                    padding: EdgeInsets.only(top: VelvetSpacing.sm),
+                    child: Icon(
+                      Icons.chevron_right_rounded,
+                      color: BrandColors.faint,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -262,39 +274,29 @@ class _SalonHubCardState extends ConsumerState<SalonHubCard> {
   }
 }
 
-/// The camel "Основний" primary-salon badge.
-class _PrimaryBadge extends StatelessWidget {
-  const _PrimaryBadge();
+/// The main-salon mark: a star medallion on the edge of the logo, so the name
+/// keeps its whole line. No shadow (Impeller white-square artifact).
+class _PrimaryStar extends StatelessWidget {
+  const _PrimaryStar();
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: VelvetSpacing.sm,
-        vertical: VelvetSpacing.xs - 1,
-      ),
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: <Color>[BrandColors.accentLatte, BrandColors.accentDeep],
+      key: const Key('salon_hub_card_primary_star'),
+      height: 24,
+      width: 24,
+      alignment: Alignment.center,
+      decoration: const BoxDecoration(
+        color: BrandColors.accentDeep,
+        shape: BoxShape.circle,
+        border: Border.fromBorderSide(
+          BorderSide(color: BrandColors.base, width: 2),
         ),
-        borderRadius: BorderRadius.circular(VelvetRadii.pill),
       ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          AppIcon(
-            BeauticaAssetIcons.star,
-            size: 12,
-            color: BrandColors.white.withValues(alpha: 0.95),
-          ),
-          const SizedBox(width: 3),
-          Text(
-            AppLocalizations.of(context).mySalonsPrimaryBadgeLabel,
-            style: VelvetText.salonHubPrimaryBadgeLabel,
-          ),
-        ],
+      child: const AppIcon(
+        BeauticaAssetIcons.star,
+        size: 12,
+        color: BrandColors.white,
       ),
     );
   }

@@ -397,8 +397,7 @@ Future<AppLocalizations> _loadL10n() =>
 void main() {
   group('card list rendering', () {
     testWidgets('renders one card per salon with name + address bound, and the '
-        'primary badge ONLY on the primary salon', (tester) async {
-      final l10n = await _loadL10n();
+        'primary star ONLY on the primary salon', (tester) async {
       await tester.pumpRoutedApp(
         _router(),
         overrides: <Object>[
@@ -430,11 +429,11 @@ void main() {
         findsOneWidget,
       );
 
-      // Primary badge on salon-1 (isPrimary: true) only.
+      // Star marker on salon-1 (isPrimary: true) only.
       expect(
         find.descendant(
           of: find.byKey(const ValueKey<String>('my_salons_card_salon-1')),
-          matching: find.text(l10n.mySalonsPrimaryBadgeLabel),
+          matching: find.byKey(const Key('salon_hub_card_primary_star')),
         ),
         findsOneWidget,
       );
@@ -442,10 +441,10 @@ void main() {
         expect(
           find.descendant(
             of: find.byKey(ValueKey<String>('my_salons_card_$otherId')),
-            matching: find.text(l10n.mySalonsPrimaryBadgeLabel),
+            matching: find.byKey(const Key('salon_hub_card_primary_star')),
           ),
           findsNothing,
-          reason: '$otherId is not primary and must not show the badge',
+          reason: '$otherId is not primary and must not show the star',
         );
       }
     });

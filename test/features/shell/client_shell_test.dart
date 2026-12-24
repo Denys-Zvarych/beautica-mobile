@@ -569,7 +569,7 @@ void main() {
           isSelected: true,
           isButton: true,
           isImage: true,
-          label: 'Улюблені\nУлюблені',
+          label: 'Улюблені',
           hasTapAction: true,
           hasSelectedState: true,
         ),

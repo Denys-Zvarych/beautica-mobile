@@ -684,6 +684,68 @@ void main() {
   });
 
   // Phase 412 — category-request / service-type-suggestion decisions.
+  group('bodyNamesSalon (T15)', () {
+    AppNotification row(
+      AppNotificationType type, {
+      String? counterpart = 'TestSalon',
+      String? service = 'Манікюр',
+      String? salon = 'TestSalon',
+      bool noStart = false,
+    }) => AppNotification(
+      id: '00000000-0000-4000-8000-000000000001',
+      type: type,
+      createdAt: DateTime.utc(2026, 9, 30, 10),
+      read: false,
+      target: const NotificationTarget.none(),
+      params: NotificationParams(
+        counterpartName: counterpart,
+        serviceName: service,
+        startsAt: noStart ? null : DateTime.utc(2026, 10, 3, 11, 30),
+        salonName: salon,
+      ),
+    );
+
+    const Set<AppNotificationType> named = <AppNotificationType>{
+      AppNotificationType.bookingCreated,
+      AppNotificationType.bookingDeclined,
+      AppNotificationType.bookingRescheduled,
+      AppNotificationType.reviewRequested,
+      AppNotificationType.bookingNotCompleted,
+    };
+
+    test('true only for the client types whose text ends with the salon', () {
+      for (final AppNotificationType type in AppNotificationType.values) {
+        expect(
+          NotificationCopy.bodyNamesSalon(row(type), isClient: true),
+          named.contains(type),
+          reason: type.name,
+        );
+        expect(
+          NotificationCopy.bodyNamesSalon(row(type), isClient: false),
+          isFalse,
+          reason: 'provider ${type.name}',
+        );
+      }
+    });
+
+    test('false when a field is missing or the names differ', () {
+      const AppNotificationType type = AppNotificationType.bookingCreated;
+      for (final AppNotification item in <AppNotification>[
+        row(type, counterpart: null),
+        row(type, service: null),
+        row(type, noStart: true),
+        row(type, salon: null),
+        row(type, counterpart: 'Олена Коваль'),
+      ]) {
+        expect(
+          NotificationCopy.bodyNamesSalon(item, isClient: true),
+          isFalse,
+          reason: '${item.params}',
+        );
+      }
+    });
+  });
+
   group('catalog decisions (phase 412)', () {
     final AppLocalizationsUk uk = AppLocalizationsUk();
 

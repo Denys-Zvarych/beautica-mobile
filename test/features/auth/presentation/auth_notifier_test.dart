@@ -75,6 +75,7 @@ import '../../../helpers/fakes/fake_auth_repository.dart'
 import '../../../helpers/fakes/fake_social_sign_in_service.dart';
 import '../../../helpers/fakes/fake_master_repository.dart';
 import '../../../helpers/fakes/fake_secure_storage.dart';
+import '../../../helpers/until.dart';
 import 'package:beautica_mobile/core/errors/failure_retry_policy.dart';
 
 class MockAuthRepository extends Mock implements AuthRepository {}
@@ -980,15 +981,8 @@ void main() {
       );
 
       // The wipe is fire-and-forget: wait on the artifacts themselves.
-      Future<void> waitForWipe() async {
-        for (
-          var i = 0;
-          i < 50 && (dir.existsSync() || lostFile.existsSync());
-          i++
-        ) {
-          await Future<void>.delayed(const Duration(milliseconds: 20));
-        }
-      }
+      Future<void> waitForWipe() =>
+          until(() => !dir.existsSync() && !lostFile.existsSync());
 
       test('expired refresh token (pre-check wipe)', () async {
         final repo = MockAuthRepository();
@@ -1731,9 +1725,7 @@ void main() {
       expect(dir.existsSync(), isTrue);
 
       await container.read(authProvider.notifier).logout();
-      for (var i = 0; i < 50 && dir.existsSync(); i++) {
-        await Future<void>.delayed(const Duration(milliseconds: 20));
-      }
+      await until(() => !dir.existsSync());
       expect(dir.existsSync(), isFalse);
     });
 
@@ -1775,9 +1767,7 @@ void main() {
 
       await container.read(authProvider.future);
       await container.read(authProvider.notifier).logout();
-      for (var i = 0; i < 50 && lostFile.existsSync(); i++) {
-        await Future<void>.delayed(const Duration(milliseconds: 20));
-      }
+      await until(() => !lostFile.existsSync());
 
       expect(gateway.lostReads, 1);
       expect(lostFile.existsSync(), isFalse);

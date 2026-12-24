@@ -1399,7 +1399,7 @@
     "description": "Section label above the portfolio horizontal row on the master profile screen."
   },
 
-  "masterStatsBookingsLabel": "Записів\nмісяця",
+  "masterStatsBookingsLabel": "Записи\nмісяця",
   "@masterStatsBookingsLabel": {
     "description": "Two-line caption under the bookings-this-month stat tile on the master profile screen."
   },

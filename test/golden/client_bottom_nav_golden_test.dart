@@ -55,4 +55,14 @@ void main() {
       builder: () => _host(width, activeIndex),
     );
   }
+
+  // T5 — the label ignores the text scale.
+  goldenTest(
+    'client_bottom_nav at textScale 1.3',
+    fileName: 'client_bottom_nav_active_0_360_1_3x',
+    constraints: BoxConstraints.tight(const Size(width, 140)),
+    textScaleFactor: 1.3,
+    pumpWidget: goldenPumpWidget(width: width),
+    builder: () => _host(width, 0),
+  );
 }

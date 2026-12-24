@@ -189,6 +189,9 @@ Future<void> _selectDayView(WidgetTester tester, DateTime day) async {
     settle: AppHarness.settle,
   );
   await selectWeekDay(tester, day, settle: AppHarness.settle);
+  // With animations off (CI) `settle` returns while the week is still loading.
+  // The grid exists only once its data landed, cards included.
+  await AppHarness.pumpUntilFound(tester, find.byType(WeekTimeGrid));
 }
 
 /// Opens the «Мої записи» filter sheet, TOGGLES every row in [groups], and
@@ -245,8 +248,19 @@ Future<void> _applyStatusFilter(
     await AppHarness.settle(tester);
   }
 
+  await _applyFilterSheet(tester);
+}
+
+/// Applies the open filter sheet and waits for the refetch it starts: with
+/// animations off `settle` returns while the skeleton is still up. Waits for
+/// the skeleton to go, so an EMPTY result is waited for the same way.
+Future<void> _applyFilterSheet(WidgetTester tester) async {
   await tester.tap(find.byKey(const Key('master-bookings-filter-apply')));
   await AppHarness.settle(tester);
+  await AppHarness.pumpUntilGone(
+    tester,
+    find.byKey(const Key('master-bookings-skeleton')),
+  );
 }
 
 const String _kClientRating = '4.5';
@@ -397,6 +411,7 @@ void main() {
       // ── 2. «Мої записи» (nav tile 1) pushes the MASTER route. ─────────────
       await tester.tap(find.byKey(const Key('master-nav-tile-1')));
       await AppHarness.settle(tester);
+      await AppHarness.pumpUntilFound(tester, find.byType(WeekTimeGrid));
 
       expect(
         AppHarness.location(router),
@@ -913,8 +928,7 @@ void main() {
       await tester.tap(serviceRow);
       await AppHarness.settle(tester);
 
-      await tester.tap(find.byKey(const Key('master-bookings-filter-apply')));
-      await AppHarness.settle(tester);
+      await _applyFilterSheet(tester);
 
       // ── The real request carries BOTH filters, at the wire — not just
       //      inside the notifier's own in-memory state. ───────────────────────
@@ -977,8 +991,7 @@ void main() {
       await AppHarness.settle(tester);
       await tester.tap(find.byKey(const Key('master-bookings-filter-reset')));
       await AppHarness.settle(tester);
-      await tester.tap(find.byKey(const Key('master-bookings-filter-apply')));
-      await AppHarness.settle(tester);
+      await _applyFilterSheet(tester);
 
       expect(
         badge,
@@ -2331,6 +2344,7 @@ void main() {
       // ── Let the gated request resolve. ─────────────────────────────────────
       gate.complete();
       await AppHarness.settle(tester);
+      await AppHarness.pumpUntilFound(tester, find.byType(WeekTimeGrid));
 
       expect(find.byKey(const Key('master-bookings-skeleton')), findsNothing);
       expect(
@@ -2385,6 +2399,7 @@ void main() {
 
       await tester.tap(find.byKey(const Key('master-nav-tile-1')));
       await AppHarness.settle(tester);
+      await AppHarness.pumpUntilFound(tester, find.byType(WeekTimeGrid));
 
       expect(find.byType(MasterBookingsScreen), findsOneWidget);
       expect(

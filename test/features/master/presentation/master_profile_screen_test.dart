@@ -760,6 +760,27 @@ void main() {
     // Three states, because two of them look identical if the mapper is sloppy:
     // a real 0 (an empty month) and a null (the endpoint does not report it).
 
+    for (final int count in <int>[0, 1, 5]) {
+      testWidgets('the uk caption reads «Записи місяця» for $count (T10)', (
+        tester,
+      ) async {
+        await tester.pumpApp(
+          const MasterProfileScreen(),
+          overrides: _buildOverrides(
+            masterState: AsyncData<Master>(
+              _stubMaster.copyWith(bookingsThisMonth: count),
+            ),
+            repo: repo,
+            serviceRepo: mockServiceRepo,
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // i18n-finder-ok: the exact uk wording is what is pinned here.
+        expect(find.text('Записи\nмісяця'), findsOneWidget);
+      });
+    }
+
     testWidgets('renders the monthly bookings count when supplied', (
       tester,
     ) async {

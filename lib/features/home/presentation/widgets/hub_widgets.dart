@@ -281,7 +281,8 @@ class HubSeeAllLink extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            Text(label, style: _style),
+            // Spoken by the link's own Semantics label.
+            ExcludeSemantics(child: Text(label, style: _style)),
             const Icon(
               Icons.chevron_right_rounded,
               size: 18,
