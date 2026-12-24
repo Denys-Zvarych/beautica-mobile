@@ -7,7 +7,7 @@ repo="$(cd "$here/../.." && pwd)"
 wf="$repo/.github/workflows/pr-validate.yml"
 rc=0
 
-cg_body="$(awk '/^  ci-gate:/{f=1} f' "$wf")"
+cg_body="$(awk 'f && /^  [A-Za-z0-9_-]+:/{exit} /^  ci-gate:/{f=1} f' "$wf")"
 has() { # <name> <fixed string>...
   local name="$1" s; shift
   for s in "$@"; do

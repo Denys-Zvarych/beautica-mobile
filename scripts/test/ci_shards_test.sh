@@ -67,7 +67,8 @@ ok "json matrix" "[1,2,3,4,5,6,7,8,9,10,11,12]" "$(get emu_shards)"
 
 for d in ios perf patrol; do tree 1 5 1; mkdir "$repo/integration_test/$d"; : >"$repo/integration_test/$d/x_test.dart"; run; ok "flow folder $d is allowed" 0 "$code"; done
 tree 1 5 1; : >"$repo/integration_test/support/x_test.dart"; run; ok "a test in another subfolder is red" 1 "$code"
-for g in "goldenTest(" "@Tags(['golden'])" "test('x', f, tags: 'golden');"; do
+for g in "goldenTest(" "@Tags(['golden'])" "test('x', f, tags: 'golden');" \
+  'const t = "golden";' "test('x', f, tags: <String>[g(), 'golden']);"; do
   tree 1 5 1; echo "$g" >"$repo/test/unit/u1_test.dart"; run; ok "golden outside test/golden/: $g" 1 "$code"
 done
 tree 1 5 1; echo "goldenTest(" >"$repo/test/golden/g_test.dart"; run; ok "golden inside test/golden/" 0 "$code"

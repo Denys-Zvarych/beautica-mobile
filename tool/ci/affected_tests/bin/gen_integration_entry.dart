@@ -7,7 +7,7 @@
 //
 // Shard mode writes shard K of N of the suite to
 // integration_test/ci_shard_tests.dart (or --out). The flows are the imports of
-// all_tests.dart (the single source of flows), dealt by file size, longest
+// all_tests.dart (the single source of flows), dealt by testWidgets count, most
 // first ([shard], phase 692 D4). N comes from tool/ci/ci_shards.sh. Prints
 // `entry=shard`, `count=<flows>`, `tests=<testWidgets>`. Anything wrong (bad
 // usage or K/N, unreadable all_tests.dart, a missing flow, an empty shard)
@@ -268,8 +268,6 @@ int runShard(
     }
     counts[path] = testWidgetsCount(File('$repo/$path').readAsStringSync());
   }
-  // Weight = file size (D4): no timings file, no cache.
-  final sizes = fileSizes(repo, counts.keys);
   var kept = [...counts.keys];
   var excludedCount = 0;
   if (excludeFile != null) {
@@ -337,13 +335,13 @@ int runShard(
     mine = [path];
     bins = [mine];
   } else {
-    bins = [for (var i = 1; i <= n; i++) shard(kept, i, n, weights: sizes)];
+    bins = [for (var i = 1; i <= n; i++) shard(kept, i, n, weights: counts)];
     mine = bins[k - 1];
   }
   if (mine.isEmpty) return refuse('shard $k/$n would be empty');
   int tests(List<String> b) => b.fold(0, (s, f) => s + counts[f]!);
-  int bytes(List<String> b) => b.fold(0, (s, f) => s + sizes[f]!);
-  const by = 'balanced by file size';
+  // Weight = testWidgets per flow (D4, R18): no timings file, no cache.
+  const by = 'balanced by testWidgets';
   try {
     if (fake) Directory(File(out).parent.path).createSync(recursive: true);
     _writeAtomically(
@@ -372,7 +370,7 @@ int runShard(
   }
   stderr.writeln(
     'gen_integration_entry: ${only != null ? 'only ${mine.single}' : 'shard $k/$n'}; $by; '
-    'testWidgets per shard: ${bins.map(tests).join(' ')}; bytes per shard: ${bins.map(bytes).join(' ')}',
+    'testWidgets per shard: ${bins.map(tests).join(' ')}',
   );
   stdout
     ..writeln('entry=shard')

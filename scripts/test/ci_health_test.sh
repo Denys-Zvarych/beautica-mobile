@@ -45,6 +45,7 @@ if [ "$1" = api ]; then
     check-runs/*/annotations*) s="${p#check-runs/}"; key="notes-${s%%/*}" ;;
     *) key=unknown ;;
   esac
+  case "$p" in *"&page="*) [ "${p##*&page=}" = 1 ] || key="$key-${p##*&page=}" ;; esac
   [ -f "$FX/$key.json" ] || { echo "gh: HTTP 500" >&2; exit 1; }
   cat "$FX/$key.json"
   exit 0
@@ -60,7 +61,7 @@ FX="$tmp/fx"
 reset() {
   rm -rf "$FX"; mkdir -p "$FX"
   echo '{"workflow_runs":[]}' > "$FX/pr.json"
-  echo '{"workflow_runs":[]}' > "$FX/full.json"
+  echo '{"total_count":0,"workflow_runs":[]}' > "$FX/full.json"
   echo '{"jobs":[]}' > "$FX/jobs.json"
 }
 # prs <spec>...: spec = <minutes>[:<attempt>[:<conclusion>[:<branch>]]], newest first.
@@ -85,7 +86,7 @@ jobs_fx() {
 # STUB_OLD_FLAKY=1: the runs have no `Prove tests ran` check (old workflow).
 # flaky <age in days>...: one dev push run per age, each with a ci-flaky warning for a_flow_test.dart.
 flaky() {
-  printf '%s\n' "$@" | jq -R -s --argjson now "$NOW" '{workflow_runs: ([split("\n")[] | select(. != "") | tonumber]
+  printf '%s\n' "$@" | jq -R -s --argjson now "$NOW" '{total_count: 0, workflow_runs: ([split("\n")[] | select(. != "") | tonumber]
     | to_entries | map({id: (500 + .key), event: "push", head_branch: "dev",
         head_repository: {full_name: "o/r"}, conclusion: "success",
         head_sha: ("\(.key)" * 40)[0:40], created_at: ($now - .value * 86400 | todate)}))}' > "$FX/full.json"
@@ -93,7 +94,7 @@ flaky() {
   [ -n "${STUB_OLD_FLAKY:-}" ] && mark="Tests actually ran"
   for _ in "$@"; do
     sha="$(jq -r ".workflow_runs[$i].head_sha" "$FX/full.json")"
-    printf '{"check_runs":[{"id":%d,"name":"Integration shard 1/11 (emulator)","details_url":"https://github.com/o/r/actions/runs/%d/job/1","output":{"annotations_count":2}},{"id":9,"name":"Unit tests","details_url":"x","output":{"annotations_count":1}},{"id":8,"name":"%s","details_url":"https://github.com/o/r/actions/runs/%d/job/2","output":{"annotations_count":0}}]}' \
+    printf '{"total_count":3,"check_runs":[{"id":%d,"name":"Integration shard 1/11 (emulator)","details_url":"https://github.com/o/r/actions/runs/%d/job/1","output":{"annotations_count":2}},{"id":9,"name":"Unit tests","details_url":"x","output":{"annotations_count":1}},{"id":8,"name":"%s","details_url":"https://github.com/o/r/actions/runs/%d/job/2","output":{"annotations_count":0}}]}' \
       $((700 + i)) $((500 + i)) "${mark}" $((500 + i)) > "$FX/checks-$sha.json"
     printf '[{"message":"ci-flaky: a_flow_test.dart"},{"message":"ci-flaky: a_flow_test.dart"},{"message":"Node 20 is deprecated"}]' \
       > "$FX/notes-$((700 + i)).json"
@@ -175,6 +176,24 @@ STUB_OLD_FLAKY=1 flaky 1 2 3; r=$(run)
 hasnt "F runs of the old workflow do not count" "issue create"
 hasnt "F their warnings are not queried" "annotations"
 
+# filler <file> <key> <total>: 100 entries that the report ignores, as page 1; the old file is page 2.
+filler() {
+  mv "$FX/$1.json" "$FX/$1-2.json"
+  jq -n --arg k "$2" --argjson total "$3" '{total_count: $total, ($k): [range(100)
+    | {id: (9000 + .), name: "Lint", conclusion: "cancelled", created_at: "2030-01-01T00:00:00Z"}]}' > "$FX/$1.json"
+}
+reset; flaky 1 2 3; filler full workflow_runs 103; r=$(run)
+has "F runs on the second page count" "a_flow_test.dart: 3 runs"
+reset; flaky 1 2 3; sha="$(jq -r '.workflow_runs[0].head_sha' "$FX/full.json")"; filler "checks-$sha" check_runs 103; r=$(run)
+has "F check runs on the second page count" "a_flow_test.dart: 3 runs"
+reset; flaky 1 2 3
+jq '.workflow_runs[2] |= (.event = "pull_request" | .head_branch = "feat/x")' "$FX/full.json" > "$tmp/j" && cp "$tmp/j" "$FX/full.json"
+r=$(run)
+hasnt "F a pull_request run does not count" "issue create"
+jq '.workflow_runs[2].head_branch = "dev"' "$FX/full.json" > "$tmp/j" && cp "$tmp/j" "$FX/full.json"
+r=$(run)
+has "F the dev -> main promotion run counts" "a_flow_test.dart: 3 runs"
+
 flaky 1 2 3; r=$(run STUB_OPEN=12)
 has "I edits the open issue" "issue edit 12"
 hasnt "I opens no second issue" "issue create"
@@ -189,6 +208,8 @@ warned() { # warned <label>
 }
 reset; rm "$FX/pr.json"; r=$(run STUB_OPEN=12); warned "E PR list fails"
 reset; rm "$FX/full.json"; r=$(run STUB_OPEN=12); warned "E recent run list fails"
+reset; filler full workflow_runs 100; rm "$FX/full-2.json"; r=$(run STUB_OPEN=12); warned "E second page of runs fails"
+reset; echo '{"total_count":7,"workflow_runs":[]}' > "$FX/full.json"; r=$(run STUB_OPEN=12); warned "E fewer runs than total_count"
 reset; flaky 1; rm "$FX"/notes-*.json; r=$(run STUB_OPEN=12); warned "E warnings unreadable"
 reset; prs 40 40 40; rm "$FX/jobs.json"; r=$(run STUB_OPEN=12); warned "E jobs unreadable"
 reset; echo 'not json' > "$FX/pr.json"; r=$(run STUB_OPEN=12); warned "E bad JSON"

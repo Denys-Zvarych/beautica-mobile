@@ -29,6 +29,7 @@ FLAKY_DAYS=14
 PR_RUNS=20
 NEW_MARK="Prove tests ran" # job name in pr-validate.yml (pinned by ci_health_test.sh)
 OLD_STREAK=5
+MAX_PAGES=20
 
 bail() { echo "::warning::ci_health: $* - skipped, nothing changed."; exit 0; }
 
@@ -36,6 +37,21 @@ bail() { echo "::warning::ci_health: $* - skipped, nothing changed."; exit 0; }
 [[ "$NOW" =~ ^[0-9]+$ ]] || bail "CI_HEALTH_NOW must be epoch seconds"
 
 api() { "$GH" api "repos/$REPO/$1"; }
+# <path with a query> <array key>: every page as one {"<key>": [...]}. Fails on any short read
+# (an API error, too many pages, fewer items than total_count): the caller must not judge a part.
+api_all() {
+  local page=1 body n pages=""
+  while :; do
+    body="$(api "$1&page=$page")" || return 1
+    n="$(jq -r --arg k "$2" '.[$k] | length' <<<"$body")" || return 1
+    pages+="$body"$'\n'
+    [ "$n" -eq 100 ] || break
+    page=$((page + 1))
+    [ "$page" -le "$MAX_PAGES" ] || return 1
+  done
+  jq -s -c --arg k "$2" '(.[0].total_count) as $total | [.[] | .[$k][]] | unique_by(.id)
+    | if ($total | type) == "number" and length >= $total then {($k): .} else error("short read") end' <<<"$pages"
+}
 run_link() { printf 'https://github.com/%s/actions/runs/%s' "$REPO" "$1"; }
 
 # Slowest job in a run's job list (JSON), as a name from the fixed list.
@@ -120,7 +136,7 @@ fi
 # ---- flaky flows ----
 since="$(jq -nr --argjson now "$NOW" --argjson days "$FLAKY_DAYS" '($now - $days * 86400) | todate')" \
   || bail "cannot compute the window"
-full="$(api "actions/workflows/pr-validate.yml/runs?status=completed&created=%3E%3D$since&per_page=100")" \
+full="$(api_all "actions/workflows/pr-validate.yml/runs?status=completed&created=%3E%3D$since&per_page=100" workflow_runs)" \
   || bail "cannot list recent runs"
 full_rows="$(jq -r --arg repo "$REPO" --arg since "$since" '
   .workflow_runs[]
@@ -132,7 +148,7 @@ pairs="" # "<flow> <run id>" per warning
 while IFS=$'\t' read -r id sha; do
   [ -n "$id" ] || continue
   [[ "$id" =~ ^[0-9]+$ && "$sha" =~ ^[0-9a-f]{40}$ ]] || bail "unexpected run fields"
-  checks="$(api "commits/$sha/check-runs?filter=all&per_page=100")" || bail "cannot list checks of run $id"
+  checks="$(api_all "commits/$sha/check-runs?filter=all&per_page=100" check_runs)" || bail "cannot list checks of run $id"
   new="$(jq -r --arg run "/actions/runs/$id/" --arg mark "$NEW_MARK" \
     'any(.check_runs[]; .name == $mark and ((.details_url // "") | contains($run)))' <<<"$checks")" \
     || bail "cannot read checks of run $id"

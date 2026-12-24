@@ -116,7 +116,7 @@ void main() {
     });
   });
 
-  group('--shard: dealt by file size (phase 692 D4)', () {
+  group('--shard: dealt by testWidgets (phase 692 D4, R18)', () {
     late Directory tmp;
     setUp(() => tmp = Directory.systemTemp.createTempSync('gen_ie_'));
     tearDown(() => tmp.deleteSync(recursive: true));
@@ -124,14 +124,14 @@ void main() {
     File entry() =>
         File(p.join(tmp.path, 'integration_test', 'ci_shard_tests.dart'));
 
-    /// [flows]: group name -> file size in bytes.
+    /// [flows]: group name -> number of testWidgets.
     void repo(Map<String, int> flows) {
       final b = StringBuffer();
       for (final e in flows.entries) {
         b.writeln("import '${e.key}_test.dart' as ${e.key};");
         File(p.join(tmp.path, 'integration_test', '${e.key}_test.dart'))
           ..createSync(recursive: true)
-          ..writeAsStringSync('/' * e.value);
+          ..writeAsStringSync("testWidgets('t', (t) async {});\n" * e.value);
       }
       File(p.join(tmp.path, gen.allTestsFile)).writeAsStringSync('$b');
     }
@@ -152,8 +152,12 @@ void main() {
         m.group(1)!,
     ];
 
-    test('the biggest file leads, the others balance it; every flow once', () {
-      repo({'a': 900, 'b': 300, 'c': 300, 'd': 200, 'e': 100});
+    test('the flow with the most testWidgets leads; file size is ignored', () {
+      repo({'a': 9, 'b': 3, 'c': 3, 'd': 2, 'e': 1});
+      // A big file with one test weighs 1.
+      File(
+        p.join(tmp.path, 'integration_test', 'e_test.dart'),
+      ).writeAsStringSync('//${'x' * 5000}\n', mode: FileMode.append);
       final shards = <List<String>>[];
       for (var k = 1; k <= 2; k++) {
         final g = runGen(['--shard', '$k/2']);
@@ -164,11 +168,11 @@ void main() {
         ['a'],
         ['b', 'c', 'd', 'e'],
       ]);
-      expect(entry().readAsStringSync(), contains('balanced by file size'));
+      expect(entry().readAsStringSync(), contains('balanced by testWidgets'));
     });
 
     test('the shard count is the N it is given (12 shards of 12 flows)', () {
-      repo({for (var i = 0; i < 12; i++) 'f$i': 10 + i});
+      repo({for (var i = 0; i < 12; i++) 'f$i': 1 + i});
       final seen = <String>[];
       for (var k = 1; k <= 12; k++) {
         final g = runGen(['--shard', '$k/12']);
@@ -180,7 +184,7 @@ void main() {
     });
 
     test('a timings file is ignored (no timings, no cache)', () {
-      repo({'a': 900, 'b': 100});
+      repo({'a': 9, 'b': 1});
       File(p.join(tmp.path, 'tool', 'ci', 'affected_tests', 'it_timings.json'))
         ..createSync(recursive: true)
         ..writeAsStringSync('{not json');

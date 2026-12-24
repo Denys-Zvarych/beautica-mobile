@@ -40,6 +40,7 @@
 # skip; result=failure, or any test with an `error` event (which also covers
 # `failed after test completion`), is a failure -- hidden "loading <file>"
 # pseudo-tests included, so a compile/load error is a failure.
+# A device-loss `error` event (DEVICE_LOSS_JQ below) is not an `error` event for any rule here.
 # CANCELLED: a `testDone` with result=error and NO `error` event for its testID
 # (except the hidden `loading <file>` pseudo-test: an errored load is always a
 # real failure -- it precedes every test, so no device loss can cancel it).
@@ -102,17 +103,25 @@ flaky_file="$state/flaky"
 retry_failed=1
 [ "${IT_RETRY_FAILED-1}" = 1 ] || retry_failed=0
 
+# THE decision "did this `error` event come from a lost device" (D6). It is not a test failure:
+# the attempt counts as CRASHED and prove_tests_ran.sh reads the same verdict as `deviceLost` in the
+# kept events. Only messages of the tool/adb/VM service, at the START of the error text, never a
+# TestFailure; any other error on the same test keeps it failed. No real sample yet: a message
+# outside this list stays a failure.
+DEVICE_LOSS_JQ='def device_lost: .type == "error" and .isFailure != true and (((.error | strings) // "")
+  | test("^(Lost connection to device|(adb|error): (device |no devices)|[A-Za-z0-9_.]+: \\((-32000|112)\\) Service (connection disposed|has disappeared))"));'
+
 deterministic() { [ -z "${GITHUB_OUTPUT:-}" ] || echo "deterministic=true" >>"$GITHUB_OUTPUT"; }
 
 # Flows of this attempt's events that hold a real failure (an `error` event or a
 # `failure` result; a cancelled test is not one). One flow file name per line.
 failed_flows() {
   [ -s "$events" ] || return 0
-  jq -R -s -r '
+  jq -R -s -r "$DEVICE_LOSS_JQ"'
     split("\n") | map(fromjson? // empty) | map(select(type == "object")) as $ev
     | ($ev | map(select(.type == "group") | .group)) as $gs
     | ($gs | map(select(.parentID == null) | .id)) as $roots
-    | ([$ev[] | select(.type == "error") | .testID]
+    | ([$ev[] | select(.type == "error" and (device_lost | not)) | .testID]
        + [$ev[] | select(.type == "testDone" and .result == "failure") | .testID]) as $bad
     | [ $ev[] | select(.type == "testStart") | .test | select(.id as $i | $bad | any(. == $i))
         | .groupIDs as $ids
@@ -160,7 +169,7 @@ keep_events() {
   [ -n "${IT_EVENTS_KEEP:-}" ] && [ -s "$events" ] || return 0
   local tmp="$IT_EVENTS_KEEP.tmp.$$"
   { mkdir -p "$(dirname "$IT_EVENTS_KEEP")" &&
-    jq -R -c 'fromjson? | objects | select(.type=="group" or .type=="testStart" or .type=="testDone" or .type=="error") | {type, time, group: (.group | if type == "object" then {id, name, parentID, testCount} else null end), test: (.test | if type == "object" then {id, groupIDs} else null end), testID, result, hidden, skipped} | with_entries(select(.value != null))' <"$events" >"$tmp" 2>/dev/null &&
+    jq -R -c "$DEVICE_LOSS_JQ"'fromjson? | objects | select(.type=="group" or .type=="testStart" or .type=="testDone" or .type=="error") | {type, time, group: (.group | if type == "object" then {id, name, parentID, testCount} else null end), test: (.test | if type == "object" then {id, groupIDs} else null end), testID, result, hidden, skipped, deviceLost: (if device_lost then true else null end)} | with_entries(select(.value != null))' <"$events" >"$tmp" 2>/dev/null &&
     mv -f "$tmp" "$IT_EVENTS_KEEP"; } 2>/dev/null || rm -f "$tmp" 2>/dev/null
   return 0
 }
@@ -230,7 +239,7 @@ want_json="$(printf '%s\n' "${groups[@]+"${groups[@]}"}" | jq -R -s -c 'split("\
 #   P <events>      parsed event count        D <true|false|missing>  final `done` (informational)
 #   F <name>        one per REAL failing test G <group> ok|bad <detail>
 #   C <n>           cancelled test count      L <name>  last passing test (or none)
-report="$(jq -R -s -r --argjson want "$want_json" '
+report="$(jq -R -s -r --argjson want "$want_json" "$DEVICE_LOSS_JQ"'
   def flat: gsub("[\n\r\t]"; " ");
   split("\n") | map(fromjson? // empty) | map(select(type == "object")) as $ev
   | ($ev | map(select(.type == "group") | .group)) as $gs
@@ -238,7 +247,7 @@ report="$(jq -R -s -r --argjson want "$want_json" '
   | ($ev | map(select(.type == "testStart") | .test)) as $ts
   | ($ts | map({key: (.id | tostring), value: .}) | from_entries) as $byid
   | ($ev | map(select(.type == "testDone")) | map({key: (.testID | tostring), value: .}) | from_entries) as $done
-  | ($ev | map(select(.type == "error") | .testID | tostring)) as $errids
+  | ($ev | map(select(.type == "error" and (device_lost | not)) | .testID | tostring)) as $errids
   | ($done | to_entries | map(select(.value.result == "error") | .key)
       | map(select(($byid[.].name // "") | startswith("loading ")))) as $loaderr
   | ($done | to_entries | map(select(.value.result == "error") | .key)

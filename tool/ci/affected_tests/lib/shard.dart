@@ -1,5 +1,3 @@
-import 'dart:io';
-
 /// Deterministic split of [files] into [count] shards; returns shard [index]
 /// (1-based), sorted by path.
 ///
@@ -7,11 +5,12 @@ import 'dart:io';
 /// code-unit order) and each goes to the shard with the smallest running total
 /// (ties: the lowest shard number). Shards are disjoint, their union is the
 /// input, and the input order does not matter. [weights] maps a path to its
-/// size ([fileSizes]); a missing path or a non-positive weight counts as 1.
+/// weight (the entry generator: its testWidgets count); a missing path or a
+/// non-positive weight counts as 1.
 /// With `files.length >= count` no shard is empty.
 ///
-/// Dependency-free (dart:io only): bin/gen_integration_entry.dart imports it
-/// and runs without `pub get`.
+/// Dependency-free: bin/gen_integration_entry.dart imports it and runs without
+/// `pub get`.
 List<String> shard(
   List<String> files,
   int index,
@@ -42,23 +41,6 @@ List<String> shard(
     if (best == index - 1) mine.add(f);
   }
   return mine..sort();
-}
-
-/// Size in bytes of each of [paths] (repo-relative) under [root]; 1 for
-/// anything that is not a readable, non-empty regular file.
-Map<String, int> fileSizes(String root, Iterable<String> paths) {
-  final out = <String, int>{};
-  for (final path in paths) {
-    var size = 1;
-    try {
-      final st = FileStat.statSync('$root/$path');
-      if (st.type == FileSystemEntityType.file && st.size > 0) size = st.size;
-    } on FileSystemException {
-      // unreadable: size 1
-    }
-    out[path] = size;
-  }
-  return out;
 }
 
 /// Parses `i/N`.

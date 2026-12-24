@@ -252,7 +252,7 @@ jobs:
     name: Analyze, format, OpenAPI drift
     runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.CI_RUNNER_LINUX || 'ubuntu-latest' }}
     if: (github.event.action != 'labeled' || github.event.label.name == 'full-ci' || github.event.label.name == 'run-patrol')
-    timeout-minutes: 30
+    timeout-minutes: 20
 
     steps:
       - name: Checkout
@@ -339,7 +339,7 @@ jobs:
     runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.CI_RUNNER_LINUX || 'ubuntu-latest' }}
     needs: plan
     if: (github.event.action != 'labeled' || github.event.label.name == 'full-ci' || github.event.label.name == 'run-patrol') && needs.plan.outputs.docs_only != 'true'
-    timeout-minutes: 45
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -468,7 +468,7 @@ jobs:
     runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.CI_RUNNER_LINUX || 'ubuntu-latest' }}
     needs: plan
     if: (github.event.action != 'labeled' || github.event.label.name == 'full-ci' || github.event.label.name == 'run-patrol') && needs.plan.outputs.docs_only != 'true'
-    timeout-minutes: 30
+    timeout-minutes: 15
     steps:
       - name: Checkout
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4
@@ -538,7 +538,7 @@ jobs:
     # why: docs/ci/README.md#apk-environment
     environment: ${{ (github.event_name != 'pull_request' && matrix.variant == 'release') && 'ci-trusted-secrets' || '' }}
     if: (github.event.action != 'labeled' || github.event.label.name == 'full-ci' || github.event.label.name == 'run-patrol') && needs.plan.outputs.docs_only != 'true'
-    timeout-minutes: 40
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       # 692 D2: the release build on every PR; the debug build only in `full`.
@@ -715,7 +715,7 @@ jobs:
     needs: plan
     if: (github.event.action != 'labeled' || github.event.label.name == 'full-ci' || github.event.label.name == 'run-patrol') && needs.plan.outputs.docs_only != 'true'
     # The in-script `timeout` (HOST_SHARD_TIMEOUT) is the real bound.
-    timeout-minutes: 30
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -754,11 +754,11 @@ jobs:
       # or the fake-mode watchdog exit becomes `fail (hang)` / `fail (not run)` verdicts, never a skip.
       - name: Run the host shard (fake clock)
         id: host-run
-        timeout-minutes: 20
+        timeout-minutes: 12
         shell: bash
         env:
           HOST_SHARD: ${{ matrix.shard }}
-          HOST_SHARD_TIMEOUT: 900
+          HOST_SHARD_TIMEOUT: 600
         run: bash tool/ci/run_host_flow.sh --entry "test_host/host_shard_${HOST_SHARD}_test.dart" --out "$RUNNER_TEMP/host" --shard "$HOST_SHARD"
 
       - name: Collect the verdict

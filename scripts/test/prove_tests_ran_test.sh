@@ -195,6 +195,30 @@ echo '{"type":"error","testID":21}' >>"$ev/ev-emu-1-a1/attempt-1/events.json"
 red "pr: an emulator error after completion is a failure" "attempt 1: a test failed"
 rm "$ev/ev-emu-1-a1/attempt-2/events.json"
 red "push: an error after completion does not count the attempt" "no attempt in which the whole shard passed" EVENT_NAME=push
+# the flag run_it_attempt.sh puts on a device-loss error: no failure, the retry counts
+flows "$ev/ev-emu-1-a1/attempt-1/events.json" smoke:success excl:error
+flows "$ev/ev-emu-1-a1/attempt-2/events.json" smoke:success excl:success
+echo '{"type":"error","testID":21,"deviceLost":true}' >>"$ev/ev-emu-1-a1/attempt-1/events.json"
+green "pr: a device-loss error does not stop the retry"
+echo '{"type":"error","testID":11}' >>"$ev/ev-emu-1-a1/attempt-1/events.json"
+red "pr: a real error beside a device-loss one stays red" "a later attempt does not forgive"
+printf '%s\n' '{"type":"testStart","test":{"id":1,"groupIDs":[]}}' '{"type":"error","testID":1}' \
+  '{"type":"testDone","testID":1,"result":"error","skipped":false,"hidden":true}' '{"type":"done","success":false}' \
+  >"$ev/ev-emu-1-a1/attempt-1/events.json"
+green "pr: a load error on an attempt, then a passing attempt"
+: >"$ev/ev-emu-1-a1/attempt-1/events.json"; green "pr: an attempt without kept events, then a pass"
+if grep -qF '::warning::prove: emulator shard 1 attempt 1 kept no events' "$tmp/log"; then echo "  PASS  no kept events is warned"
+else echo "  FAIL  no kept events is not warned"; rc=1; fi
+
+# 1% of each tier's OWN total: 200 host results must not hide skips of a 62-result emulator tier.
+passes() { local f="$1" n="$2" skip="$3" i=1; sed '$d' "$f" >"$f.n"
+  while [ "$i" -le "$n" ]; do
+    printf '{"type":"testStart","test":{"id":%d,"name":"k","suiteID":0,"groupIDs":[1,10]}}\n{"type":"testDone","testID":%d,"result":"success","skipped":%s,"hidden":false}\n' \
+      $((900 + i)) $((900 + i)) "$([ "$i" -le "$skip" ] && echo true || echo false)" >>"$f.n"; i=$((i + 1)); done
+  echo '{"type":"done","success":true}' >>"$f.n"; mv "$f.n" "$f"; }
+fixture; passes "$ev/ev-host-1-a1/events.json" 200 2; green "host tier: 2 skips of 202"
+passes "$ev/ev-emu-1-a1/attempt-1/events.json" 60 1; red "emulator tier counts its own total" "emulator: 1 of 62"
+
 fixture; flows "$ev/ev-emu-1-a1/attempt-1/events.json" smoke:success excl:error
 flows "$ev/ev-emu-1-a1/attempt-2/events.json" smoke:failure excl:success
 red "passes spread over two failed attempts do not add up" "no attempt in which the whole shard passed"

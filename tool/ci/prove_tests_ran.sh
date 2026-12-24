@@ -182,10 +182,11 @@ verdict() { # <events> <tier> <shard>: writes $tmp/v.json
 }
 passes() { jq -r '.files[] | select(.verdict == "pass") | .file' "$tmp/v.json"; }
 # A real failure in an attempt: an `error` event (also after completion) or a `failure` result of a test
-# inside a group. A lost device leaves no `error` event; a load error belongs to no group.
+# inside a group. A lost device leaves no `error` event, or one run_it_attempt.sh flagged `deviceLost`
+# (DEVICE_LOSS_JQ, the one decision); a load error belongs to no group.
 real_failure() {
   jq -e -s '(map(select(.type == "testStart") | .test | select((.groupIDs // []) | length > 0) | {key: (.id | tostring), value: true}) | from_entries) as $real
-    | any(.[]; (.type == "error" or (.type == "testDone" and .result == "failure")) and $real[.testID | tostring])' "$1" >/dev/null
+    | any(.[]; ((.type == "error" and .deviceLost != true) or (.type == "testDone" and .result == "failure")) and $real[.testID | tostring])' "$1" >/dev/null
 }
 # "P x" / "S x" per real test of an attempt, for the skip limit.
 emu_rows() {
@@ -220,7 +221,8 @@ while [ "$i" -le "$emus" ]; do
     counted=0
     for a in 1 2 3; do
       f="$dir/attempt-$a/events.json"
-      [ -s "$f" ] || continue
+      [ -e "$f" ] || continue
+      [ -s "$f" ] || { echo "::warning::prove: emulator shard $i attempt $a kept no events"; continue; }
       if ! verdict "$f" emulator "$i"; then red "emulator shard $i attempt $a: bad JSON"; continue; fi
       if real_failure "$f"; then
         [ "$strict" -eq 0 ] || red "emulator shard $i attempt $a: a test failed (on a pull_request a later attempt does not forgive it)"

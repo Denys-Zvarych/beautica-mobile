@@ -1,11 +1,8 @@
-import 'dart:io';
-
-import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
 import '../lib/shard.dart';
 
-/// Phase 692 D4: files are dealt longest first, by file size.
+/// Phase 692 D4: files are dealt heaviest first, by their weight.
 void main() {
   group('shard() longest-first greedy', () {
     // 7,6,5,4,3,2 over 2 shards, by hand: 7->A 6->B 5->B(11) 4->A(11)
@@ -82,30 +79,6 @@ void main() {
           }
         }
       }
-    });
-  });
-
-  group('fileSizes', () {
-    test('bytes; missing, directory and empty -> 1', () {
-      final d = Directory.systemTemp.createTempSync('sizes_');
-      addTearDown(() => d.deleteSync(recursive: true));
-      File(p.join(d.path, 'big_test.dart')).writeAsStringSync('x' * 500);
-      File(p.join(d.path, 'empty_test.dart')).writeAsStringSync('');
-      Directory(p.join(d.path, 'dir_test.dart')).createSync();
-      expect(
-        fileSizes(d.path, [
-          'big_test.dart',
-          'empty_test.dart',
-          'dir_test.dart',
-          'nope_test.dart',
-        ]),
-        {
-          'big_test.dart': 500,
-          'empty_test.dart': 1,
-          'dir_test.dart': 1,
-          'nope_test.dart': 1,
-        },
-      );
     });
   });
 }

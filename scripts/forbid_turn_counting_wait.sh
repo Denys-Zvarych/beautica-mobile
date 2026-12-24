@@ -62,13 +62,14 @@ scan() {
         }
         my $counted = 0;
         if ($kw eq "for") {
-          $counted = $head =~ /;[^;]*;.*(?:\+\+|--|\+=|-=)/s;
+          $counted = $head =~ /;[^;]*;.*(?:\+\+|--|\+=|-=|\b(\w+)\s*=\s*\1\s*[+-])/s;
         } else {
           # A counter is a name that the loop both steps and compares.
           my $loop = "$head\n$body";
           my %step;
           $step{$1} = 1 while $loop =~ /\b(\w+)\s*(?:\+\+|--|\+=|-=)/g;
           $step{$1} = 1 while $loop =~ /(?:\+\+|--)\s*(\w+)/g;
+          $step{$1} = 1 while $loop =~ /\b(\w+)\s*=\s*\1\s*[+-]/g;
           for my $v (keys %step) {
             $counted = 1 if $loop =~ /\b\Q$v\E\b\s*(?:\+\+|--)?\s*[<>]/
               || $loop =~ /[<>]=?\s*(?:\+\+|--)?\s*\b\Q$v\E\b/;
@@ -138,6 +139,12 @@ while (!done) {
   if (++m > 100) fail('gave up');
   await tester.pump();
 }
+for (var i = 0; i < 9; i = i + 1) await tester.pump();
+var k = 0;
+while (k < 20) {
+  k = k + 1;
+  await tester.pump();
+}
 DART
   cat > "$tmp/test/good_test.dart" <<'DART'
 // for (var i = 0; i < 5; i++) await tester.pump();
@@ -160,15 +167,15 @@ DART
   : > "$tmp/allow"
   out="$(check "$tmp" "$tmp/allow" 2>&1)" && { echo "SELF-TEST FAIL: planted sites passed"; exit 1; }
   got="$(printf '%s\n' "$out" | grep -E '^    test/' | sed 's/^ *//' | tr '\n' ' ')"
-  want='test/bad_test.dart:1:for test/bad_test.dart:4:for test/bad_test.dart:6:while test/bad_test.dart:10:while '
+  want='test/bad_test.dart:1:for test/bad_test.dart:4:for test/bad_test.dart:6:while test/bad_test.dart:10:while test/bad_test.dart:14:for test/bad_test.dart:16:while '
   [ "$got" = "$want" ] || { echo "SELF-TEST FAIL: flagged [$got], want [$want]"; exit 1; }
-  echo "test/bad_test.dart 4" > "$tmp/allow"
+  echo "test/bad_test.dart 6" > "$tmp/allow"
   check "$tmp" "$tmp/allow" >/dev/null || { echo "SELF-TEST FAIL: listed count is not accepted"; exit 1; }
-  echo "test/bad_test.dart 3" > "$tmp/allow"
-  check "$tmp" "$tmp/allow" >/dev/null && { echo "SELF-TEST FAIL: growth past the listed count passed"; exit 1; }
   echo "test/bad_test.dart 5" > "$tmp/allow"
+  check "$tmp" "$tmp/allow" >/dev/null && { echo "SELF-TEST FAIL: growth past the listed count passed"; exit 1; }
+  echo "test/bad_test.dart 7" > "$tmp/allow"
   check "$tmp" "$tmp/allow" >/dev/null && { echo "SELF-TEST FAIL: stale count passed"; exit 1; }
-  printf 'test/bad_test.dart 4\ntest/gone_test.dart 1\n' > "$tmp/allow"
+  printf 'test/bad_test.dart 6\ntest/gone_test.dart 1\n' > "$tmp/allow"
   check "$tmp" "$tmp/allow" >/dev/null && { echo "SELF-TEST FAIL: a deleted file kept its count"; exit 1; }
   TURN_WAIT_ROOT="$tmp" TURN_WAIT_ALLOW="$tmp/allow" bash "$self" >/dev/null && { echo "SELF-TEST FAIL: normal mode passed a stale list"; exit 1; }
   echo "SELF-TEST OK: forbid_turn_counting_wait.sh"

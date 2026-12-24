@@ -6,13 +6,15 @@
 // the rest of the suite, so every picker step dismisses a freeze first and every
 // picker test cleans up on failure.
 
-import 'dart:developer';
-
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:patrol/patrol.dart';
 
 const String _logName = 'patrol.photo_picker';
+
+/// debugPrint, not dart:developer `log`: only this reaches logcat and the
+/// Patrol output.
+void _say(String message) => debugPrint('[$_logName] $message');
 
 /// The «Wait» button of the system «isn't responding» dialog, and its title.
 const AndroidSelector _anrWait = AndroidSelector(
@@ -42,11 +44,11 @@ Future<bool> dismissPickerFreeze(PatrolIntegrationTester $) async {
     final String text = title.text ?? '';
     if (text.contains(_appName)) fail('our app is not responding: «$text»');
   }
-  log('the Photo Picker froze: tapping «Wait»', name: _logName);
+  _say('the Photo Picker froze: tapping «Wait»');
   try {
     await $.platform.android.tap(_anrWait, timeout: const Duration(seconds: 5));
   } on Object catch (e) {
-    log('«Wait» was gone before the tap: ${e.runtimeType}', name: _logName);
+    _say('«Wait» was gone before the tap: ${e.runtimeType}');
   }
   return true;
 }
@@ -72,7 +74,7 @@ Future<void> pickFirstPhoto(
     if (tapped && await _cropDoneAppears($)) return;
     froze = await dismissPickerFreeze($) || froze;
 
-    log('photo pick round $round missed (tapped: $tapped)', name: _logName);
+    _say('photo pick round $round missed (tapped: $tapped)');
     if (round == rounds || froze) continue;
     await $.platform.android.pressBack();
     if (!tapped) await reopen();
@@ -117,7 +119,7 @@ Future<void> withPickerCleanup(
         return state == null || state == AppLifecycleState.resumed;
       });
     } on Object catch (e) {
-      log('picker cleanup failed: ${e.runtimeType}', name: _logName);
+      _say('picker cleanup failed: ${e.runtimeType}');
     }
     rethrow;
   }
@@ -130,7 +132,7 @@ Future<List<AndroidNativeView>> _views(
   try {
     return (await $.platform.android.getNativeViews(selector)).roots;
   } on Object catch (e) {
-    log('native view query failed: ${e.runtimeType}', name: _logName);
+    _say('native view query failed: ${e.runtimeType}');
     return const <AndroidNativeView>[];
   }
 }
@@ -162,7 +164,7 @@ Future<bool> _tapPhotoCell(PatrolIntegrationTester $) async {
       await _confirmPickerSelection($);
       return true;
     } on Object catch (e) {
-      log('no «$part» photo cell: ${e.runtimeType}', name: _logName);
+      _say('no «$part» photo cell: ${e.runtimeType}');
     }
   }
   return false;

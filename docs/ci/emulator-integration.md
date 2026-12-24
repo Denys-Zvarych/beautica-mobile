@@ -244,7 +244,7 @@ prints a `ci-flaky` warning. Emulator GPU: [patrol.md](patrol.md#patrol-gpu-gues
 
 Flows = the imports of `integration_test/all_tests.dart`. `tool/ci/ci_shards.sh` picks the count
 (`pr`: flows/8, max 6; `full`: flows/20, max 12, at most 6 at once after a merge);
-`gen_integration_entry.dart --shard K/N` deals them by file size, longest first, into the gitignored
+`gen_integration_entry.dart --shard K/N` deals them by `testWidgets` count, most first, into the gitignored
 `integration_test/ci_shard_tests.dart`. `pr` passes `--include emu-flows.txt`. No timings file. Bad
 usage, a missing flow or an empty shard: `entry=error`, the leg fails.
 

@@ -9,6 +9,8 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
+import '../bin/gen_integration_entry.dart' show testWidgetsCount;
+
 /// Phase 401 audit cycles 1 + 4: behaviour of the base-owned
 /// `run_it_attempt.sh` the workflow runs from `trusted/` (S5 / P3 / P5 / P7,
 /// selected-flow attempts).
@@ -957,6 +959,57 @@ exec "\$@"
         expect(text(r), isNot(contains('ci-flaky')));
       });
 
+      test(
+        'PR mode, a device-loss `error` event is a crash, not a failure; the '
+        'kept events say so',
+        () {
+          for (final msg in [
+            'Lost connection to device.',
+            "adb: device 'emulator-5554' not found",
+            'getIsolate: (112) Service has disappeared',
+          ]) {
+            File(out).writeAsStringSync('');
+            final keep = p.join(w.path, 'keep', 'events.json');
+            final r = run(
+              _Stream(
+                {
+                  'master_archive_flow': [_T.ok, _T.err, _T.cancel],
+                  'notification_bell_flow': [_T.cancel, _T.cancel],
+                },
+                done: null,
+                errorText: msg,
+              ).build(),
+              rc: 1,
+              env: {...pr, 'IT_EVENTS_KEEP': keep},
+            );
+            expect(text(r), contains('CRASHED after'), reason: msg);
+            expect(gh(), isNot(contains('deterministic')), reason: msg);
+            final kept = File(keep).readAsStringSync();
+            expect(kept, contains('"deviceLost":true'), reason: msg);
+            expect(kept, isNot(contains(msg)), reason: 'it-diag is public');
+          }
+        },
+      );
+
+      test(
+        'PR mode, a real failure stays red when the device dies after it',
+        () {
+          final real = _Stream({
+            'master_archive_flow': [_T.fail, _T.cancel, _T.cancel],
+            'notification_bell_flow': [_T.cancel, _T.cancel],
+          }, done: null).build();
+          final late = jsonEncode({
+            'testID': 0,
+            'error': 'Lost connection to device.',
+            'isFailure': false,
+            'type': 'error',
+          });
+          final r = run('$real$late\n', rc: 1, env: pr);
+          expect(text(r), contains('FAILED'));
+          expect(gh(), contains('deterministic=true'), reason: text(r));
+        },
+      );
+
       test('PR mode, a failed test followed by a hang is not run again', () {
         final r = run(failing, rc: 124, env: pr);
         expect(r.exitCode, 1);
@@ -1320,7 +1373,7 @@ exec "$jq" "\$@"
     });
 
     test('REAL tree: 12 shards cover all_tests.dart exactly once, balanced '
-        'by file size', () {
+        'by testWidgets', () {
       final repoRoot = p.normalize(
         p.join(Directory.current.path, '..', '..', '..'),
       );
@@ -1336,9 +1389,11 @@ exec "$jq" "\$@"
         ))
           m.group(1)!,
       };
-      int size(String n) => File(
-        p.join(repoRoot, 'integration_test', '${n}_test.dart'),
-      ).lengthSync();
+      int size(String n) => testWidgetsCount(
+        File(
+          p.join(repoRoot, 'integration_test', '${n}_test.dart'),
+        ).readAsStringSync(),
+      );
       final seen = <String>[];
       final loads = <int>[];
       for (var k = 1; k <= 12; k++) {
@@ -1822,7 +1877,11 @@ final class _Stream {
     this.cancelledTearDownAll = false,
     this.pseudoTestFlows = const {},
     this.pseudoName = '(setUpAll)',
+    this.errorText = 'Expected: <1> Actual: <2>',
   });
+
+  /// The text of the `error` event of every [_T.fail] / [_T.err] test.
+  final String errorText;
 
   /// Flows whose group gets hidden `(setUpAll)` / `(tearDownAll)` pseudo-tests
   /// (hidden=true testDone success, groupIDs = [root, group]) — what a file
@@ -2027,7 +2086,7 @@ final class _Stream {
             ev.add(
               e('error', {
                 'testID': tid,
-                'error': 'Expected: <1> Actual: <2>',
+                'error': errorText,
                 'stackTrace': '#0 main',
                 'isFailure': failure,
               }),
