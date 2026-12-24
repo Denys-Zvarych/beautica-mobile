@@ -154,7 +154,7 @@ Future<void> _trimHubToOneSalon(
     (Map<String, dynamic> s) => s['id'] == _primarySalonId,
   );
   container.invalidate(mySalonsProvider);
-  await tester.pumpAndSettle();
+  await AppHarness.settle(tester);
   final List<Salon> before = await container.read(mySalonsProvider.future);
   expect(before, hasLength(1));
   expect(
@@ -200,6 +200,7 @@ Future<void> _swipeDeleteTheLastSalon(
   ProviderContainer container,
 ) async {
   await _swipeAndConfirmDelete(tester);
+  await AppHarness.settle(tester);
   expect(fb.deleteSalonCalls, 1);
   AppHarness.expectLocation(router, RouteNames.mySalons);
   expect(find.byType(MySalonsScreen), findsOneWidget);
@@ -289,10 +290,11 @@ Future<void> _deleteLastSalonThenAccount(
     (Map<String, dynamic> s) => s['id'] == _primarySalonId,
   );
   container.invalidate(mySalonsProvider);
-  await tester.pumpAndSettle();
+  await AppHarness.settle(tester);
   expect(await container.read(mySalonsProvider.future), hasLength(1));
 
   await _swipeAndConfirmDelete(tester);
+  await AppHarness.settle(tester);
 
   await AppHarness.tapVisible(
     tester,

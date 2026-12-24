@@ -141,6 +141,10 @@ void main() {
         // predecessor page mounted (findsNWidgets(2) observed), unrelated to
         // the tab bar itself. The keyed finders below are the load-bearing
         // proof and are immune to that: each key is unique per screen.
+        await AppHarness.pumpUntilFound(
+          tester,
+          find.byKey(const Key('salon-staff-profile-tab-0')),
+        );
         expect(
           find.byKey(const Key('salon-staff-profile-tab-0')),
           findsOneWidget,
@@ -185,6 +189,11 @@ void main() {
           tester,
           scheduleRow.hitTestable(),
           timeout: const Duration(seconds: 20),
+        );
+        // A card that is still loading ignores taps.
+        await AppHarness.pumpUntilGone(
+          tester,
+          find.byKey(const Key('management_action_card_loading')),
         );
         await tester.tap(scheduleRow);
         await tester.pump();

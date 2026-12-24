@@ -90,7 +90,7 @@ const String _salonName = 'Студія Краси «Камелія»';
 /// Mirrors `service_favourite_flow_test.dart`'s helper of the same name.
 Future<void> _scrollToWishList(WidgetTester tester) async {
   await tester.drag(find.byType(Scrollable).last, const Offset(0, -600));
-  await tester.pumpAndSettle();
+  await AppHarness.settle(tester);
 }
 
 void main() {
@@ -111,17 +111,17 @@ void main() {
         // CTA chain ────────────────────────────────────────────────────────
         await AppHarness.loginAs(tester, fb, UserRole.client);
         // fixed-wait-ok: settles a real async route-push + provider-load step; not a total-wait guess.
-        await tester.pumpAndSettle(const Duration(seconds: 1));
+        await AppHarness.settle(tester, interval: const Duration(seconds: 1));
         AppHarness.expectLocation(router, RouteNames.clientHome);
 
         unawaited(router.push(RouteNames.salonPublicProfile('salon-xyz')));
         // fixed-wait-ok: settles a real async route-push + provider-load step; not a total-wait guess.
-        await tester.pumpAndSettle(const Duration(seconds: 1));
+        await AppHarness.settle(tester, interval: const Duration(seconds: 1));
         expect(find.byType(PublicSalonProfileScreen), findsOneWidget);
 
         await tester.tap(find.byKey(_kSalonBookCta));
         // fixed-wait-ok: settles a real async route-push + provider-load step; not a total-wait guess.
-        await tester.pumpAndSettle(const Duration(seconds: 1));
+        await AppHarness.settle(tester, interval: const Duration(seconds: 1));
         AppHarness.expectLocation(router, RouteNames.salonBookingServices);
         expect(find.byType(SalonServiceSelectionScreen), findsOneWidget);
 
@@ -147,7 +147,7 @@ void main() {
 
         // ── Tap the heart → optimistic fill + a REAL POST /favorites ──────
         await tester.tap(heart);
-        await tester.pumpAndSettle();
+        await AppHarness.settle(tester);
 
         expect(
           find.descendant(
@@ -170,11 +170,11 @@ void main() {
 
         // ── Leave the booking flow entirely, go to the BEAUTY PASSPORT tab ──
         router.go(RouteNames.clientHome);
-        await tester.pumpAndSettle();
+        await AppHarness.settle(tester);
         AppHarness.expectLocation(router, RouteNames.clientHome);
 
         await tester.tap(find.byKey(_kNavTilePassport));
-        await tester.pumpAndSettle();
+        await AppHarness.settle(tester);
         AppHarness.expectLocation(router, RouteNames.clientPassport);
         expect(find.byType(PassportScreen), findsOneWidget);
 

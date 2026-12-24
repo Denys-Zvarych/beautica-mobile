@@ -100,7 +100,7 @@ void main() {
       ],
     );
     router.go(RouteNames.masterProfile);
-    await tester.pumpAndSettle();
+    await AppHarness.settle(tester);
     return router;
   }
 
@@ -115,12 +115,12 @@ void main() {
           'the test must start on MasterProfileScreen (the real stack root)',
     );
     await tester.tap(find.byKey(const Key('btn-menu-master')));
-    await tester.pumpAndSettle();
+    await AppHarness.settle(tester);
 
     // On the hub — drill into the requested section.
     expect(find.byKey(Key(rowKey)), findsOneWidget);
     await tester.tap(find.byKey(Key(rowKey)));
-    await tester.pumpAndSettle();
+    await AppHarness.settle(tester);
   }
 
   // ── Test 1 — PERSONAL: edit firstName → Save lands on PROFILE ─────────────
@@ -133,7 +133,7 @@ void main() {
     await openSection(tester, 'row-personal');
     // Let the section's entrance animation finish so the pinned Save button is
     // fully on-screen + hittable before we interact.
-    await tester.pumpAndSettle(const Duration(seconds: 1));
+    await AppHarness.settle(tester, interval: const Duration(seconds: 1));
 
     // Edit firstName and Save.
     final Finder firstNameField = find.descendant(
@@ -141,16 +141,16 @@ void main() {
       matching: find.byType(TextField),
     );
     await tester.tap(firstNameField);
-    await tester.pumpAndSettle();
+    await AppHarness.settle(tester);
     await tester.enterText(firstNameField, 'Оксана');
-    await tester.pumpAndSettle();
+    await AppHarness.settle(tester);
     final Finder saveBtn = find.byKey(const Key('btn-save-personal'));
     await tester.ensureVisible(saveBtn);
-    await tester.pumpAndSettle();
+    await AppHarness.settle(tester);
     await tester.tap(saveBtn);
-    await tester.pumpAndSettle();
+    await AppHarness.settle(tester);
     await tester.pump(const Duration(milliseconds: 500));
-    await tester.pumpAndSettle();
+    await AppHarness.settle(tester);
 
     // The PATCH fired.
     expect(fb.masterFirstName, 'Оксана', reason: 'Save must PATCH the name');
@@ -184,7 +184,7 @@ void main() {
       final GoRouter router = await bootOnProfile(tester, fb);
 
       await tester.tap(find.byKey(const Key('btn-menu-master')));
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
       expect(find.byKey(const Key('row-contacts')), findsNothing);
       await openSignInSecurityFromHub(tester, router);
       await startPhoneChange(tester, '+380501112233');
@@ -205,9 +205,9 @@ void main() {
         tester,
         find.byKey(const ValueKey<String>('phone_code_submit')),
       );
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
       await tester.pump(const Duration(milliseconds: 500));
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
 
       // The phone changed through the code step (digits, ignoring spacing).
       final String digits = (fb.masterPhone ?? '').replaceAll(
@@ -233,7 +233,7 @@ void main() {
     await bootOnProfile(tester, fb);
 
     await openSection(tester, 'row-personal');
-    await tester.pumpAndSettle(const Duration(seconds: 1));
+    await AppHarness.settle(tester, interval: const Duration(seconds: 1));
 
     // Clear firstName (required) → the draft is dirty (Save enabled) but the
     // form validator rejects it on Save.
@@ -242,12 +242,12 @@ void main() {
       matching: find.byType(TextField),
     );
     await tester.enterText(firstNameField, '');
-    await tester.pumpAndSettle();
+    await AppHarness.settle(tester);
     final Finder saveBtn = find.byKey(const Key('btn-save-personal'));
     await tester.ensureVisible(saveBtn);
-    await tester.pumpAndSettle();
+    await AppHarness.settle(tester);
     await tester.tap(saveBtn);
-    await tester.pumpAndSettle();
+    await AppHarness.settle(tester);
 
     // NO PATCH fired — validation short-circuited the save. This is the
     // deterministic proof that the save was rejected before any network write.
@@ -306,7 +306,7 @@ void main() {
     );
 
     await openSection(tester, 'row-location');
-    await tester.pumpAndSettle(const Duration(seconds: 1));
+    await AppHarness.settle(tester, interval: const Duration(seconds: 1));
     expect(
       tester.widget<TextField>(noteInput()).controller?.text,
       'Домофон 45В',
@@ -314,7 +314,7 @@ void main() {
     );
 
     await tester.enterText(noteInput(), '');
-    await tester.pumpAndSettle();
+    await AppHarness.settle(tester);
     await tester.enterText(
       find.descendant(
         of: find.byKey(const Key('field-street')),
@@ -322,15 +322,15 @@ void main() {
       ),
       'вул. Липська',
     );
-    await tester.pumpAndSettle();
+    await AppHarness.settle(tester);
 
     final Finder saveBtn = find.byKey(const Key('btn-save-location'));
     await tester.ensureVisible(saveBtn);
-    await tester.pumpAndSettle();
+    await AppHarness.settle(tester);
     await tester.tap(saveBtn);
-    await tester.pumpAndSettle();
+    await AppHarness.settle(tester);
     await tester.pump(const Duration(milliseconds: 500));
-    await tester.pumpAndSettle();
+    await AppHarness.settle(tester);
 
     // Backend state: street changed AND note actually cleared.
     expect(fb.masterStreet, 'вул. Липська');
@@ -364,7 +364,7 @@ void main() {
       scrollable: find.byType(Scrollable).first,
     );
     await openSection(tester, 'row-location');
-    await tester.pumpAndSettle(const Duration(seconds: 1));
+    await AppHarness.settle(tester, interval: const Duration(seconds: 1));
     expect(tester.widget<TextField>(noteInput()).controller?.text, isEmpty);
   }, timeout: const Timeout(Duration(seconds: 40)));
 }

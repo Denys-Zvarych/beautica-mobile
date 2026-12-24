@@ -185,6 +185,10 @@ List<Map<String, dynamic>> _archiveFixture(FakeBackend fb) =>
 /// Scrolls [row] into the archive list's viewport, then returns it.
 Future<Finder> _revealRow(WidgetTester tester, String id) async {
   final Finder row = find.byKey(Key('master-booking-card-$id'));
+  await AppHarness.pumpUntilFound(
+    tester,
+    find.byKey(const Key('master-archive-list')),
+  );
   if (row.evaluate().isEmpty) {
     await tester.scrollUntilVisible(
       row,
@@ -195,7 +199,7 @@ Future<Finder> _revealRow(WidgetTester tester, String id) async {
             matching: find.byType(Scrollable),
           )
           .first,
-      maxScrolls: 40,
+      maxScrolls: 100,
     );
     await AppHarness.settle(tester);
   }

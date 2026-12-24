@@ -34,6 +34,7 @@ import 'package:beautica_mobile/features/free_hours/presentation/widgets/free_ho
 import 'package:beautica_mobile/features/schedule/presentation/master_schedule_screen.dart';
 import 'package:beautica_mobile/l10n/app_localizations_uk.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
+import 'package:beautica_mobile/shared/feedback/velvet_snack.dart';
 import 'package:beautica_mobile/shared/formatters/api_date.dart';
 import 'package:beautica_mobile/shared/formatters/uk_calendar.dart';
 import 'package:flutter/widgets.dart' show Key;
@@ -411,9 +412,7 @@ void main() {
       // The 10:30 start gets booked by someone else before the tap.
       fb.publicFreeTimes[toApiDate(_today)] = <String>[_t1, '11:00'];
       await AppHarness.tapVisible(tester, find.byKey(FreeHoursKeys.share));
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 200)),
-      );
+      await AppHarness.pumpUntilFound(tester, find.byType(VelvetSnack));
       await pumpVelvetSnackIn(tester);
       expectVelvetSnack(_l10n.freeHoursChanged);
       await AppHarness.settle(tester);

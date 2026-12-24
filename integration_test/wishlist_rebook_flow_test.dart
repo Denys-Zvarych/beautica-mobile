@@ -93,7 +93,7 @@ List<Map<String, dynamic>> _wishlistRows() => <Map<String, dynamic>>[
 /// Mirrors `wishlist_flow_test.dart`'s helper of the same name.
 Future<void> _scrollToWishList(WidgetTester tester) async {
   await tester.drag(find.byType(Scrollable).last, const Offset(0, -600));
-  await tester.pumpAndSettle();
+  await AppHarness.settle(tester);
 }
 
 Future<void> _openPassportAndScrollToWishlist(
@@ -103,11 +103,11 @@ Future<void> _openPassportAndScrollToWishlist(
 ) async {
   await AppHarness.loginAs(tester, fb, UserRole.client);
   // fixed-wait-ok: settles a real async route-push + provider-load step; not a total-wait guess.
-  await tester.pumpAndSettle(const Duration(seconds: 1));
+  await AppHarness.settle(tester, interval: const Duration(seconds: 1));
   AppHarness.expectLocation(router, RouteNames.clientHome);
 
   await tester.tap(find.byKey(const Key('client-nav-tile-4')));
-  await tester.pumpAndSettle();
+  await AppHarness.settle(tester);
   AppHarness.expectLocation(router, RouteNames.clientPassport);
   expect(find.byType(PassportScreen), findsOneWidget);
 
@@ -217,7 +217,7 @@ void main() {
       // autoAdvance resolves off a post-frame callback once the catalogue
       // fetch lands — settle generously rather than assume one frame.
       // fixed-wait-ok: settles a real async route-push + provider-load step; not a total-wait guess.
-      await tester.pumpAndSettle(const Duration(seconds: 1));
+      await AppHarness.settle(tester, interval: const Duration(seconds: 1));
 
       // Landed DIRECTLY on the date step — Step 1 was never shown to the
       // client, exactly what pre-seeding + autoAdvance promise.
@@ -243,9 +243,9 @@ void main() {
       // sub-flow, not just its first fetch. ─────────────────────────────────
       final DateTime today = kyivToday(() => kFixedNow);
       await tester.tapCalendarDay(today.day);
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
       await tester.tap(find.byKey(const Key('booking-summary-cta')));
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
 
       AppHarness.expectLocation(router, RouteNames.bookingSlotsTime);
       expect(find.byType(SlotTimeScreen), findsOneWidget);
@@ -293,32 +293,32 @@ void main() {
 
       await tester.tap(find.byKey(const Key('wishlist_card_book_$_serviceId')));
       // fixed-wait-ok: settles a real async route-push + provider-load step; not a total-wait guess.
-      await tester.pumpAndSettle(const Duration(seconds: 1));
+      await AppHarness.settle(tester, interval: const Duration(seconds: 1));
       AppHarness.expectLocation(router, RouteNames.bookingSlots);
 
       final DateTime today = kyivToday(() => kFixedNow);
       await tester.tapCalendarDay(today.day);
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
       await tester.tap(find.byKey(const Key('booking-summary-cta')));
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
       AppHarness.expectLocation(router, RouteNames.bookingSlotsTime);
 
       final Finder availableChip = find
           .byWidgetPredicate((Widget w) => w is SlotChip && w.available)
           .first;
       await tester.ensureVisible(availableChip);
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
       await tester.tap(availableChip);
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
 
       await tester.tap(find.byKey(const Key('booking-summary-cta')));
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
       AppHarness.expectShellLocation(router, RouteNames.bookingConfirm);
       expect(find.byType(BookingConfirmScreen), findsOneWidget);
 
       // ── Submit → 404 ──────────────────────────────────────────────────
       await tester.tap(find.byKey(const Key('booking-confirm-submit-cta')));
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
 
       // The flow's OWN failure language — never a bespoke wish-list banner,
       // never a dialog, never a crash. Confirm screen STAYS.
@@ -337,22 +337,22 @@ void main() {
       // `rebook`'s own `context.push` is awaiting) → passport. Only the LAST
       // one resolves that await and fires the deferred `ref.invalidate`. ────
       await tester.tap(find.byKey(const Key('booking-confirm-back')));
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
       expect(find.byType(SlotTimeScreen), findsOneWidget);
 
       await tester.tap(find.byKey(const Key('slot-picker-back')));
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
       expect(find.byType(SlotDateScreen), findsOneWidget);
 
       await tester.tap(find.byKey(const Key('slot-picker-back')));
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
       // Back at Step 1 — ServiceSelectorSheet itself, the route `rebook`'s
       // OWN `context.push` is still awaiting (autoAdvance only ever pushed
       // FORWARD past it, never replaced it).
       AppHarness.expectLocation(router, RouteNames.bookingNew);
 
       await tester.tap(find.byKey(const Key('service-selector-back')));
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
 
       AppHarness.expectLocation(router, RouteNames.clientPassport);
       expect(find.byType(PassportScreen), findsOneWidget);

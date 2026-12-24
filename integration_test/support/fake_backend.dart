@@ -73,6 +73,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:beautica_mobile/core/config/app_check_config.dart';
 import 'package:beautica_mobile/core/config/app_config.dart';
 import 'package:beautica_mobile/core/network/app_check_interceptor.dart';
@@ -470,9 +471,16 @@ final class ClientListCall {
       'ClientListCall($path page=$page size=$size q=$q masterId=$masterId)';
 }
 
+/// Local hunt for missing waits (692 Pass 7), off by default: add
+/// `--dart-define=E2E_SLOW_GET_MS=1500` to delay every GET with animations off.
+const int kE2eSlowGetMs = int.fromEnvironment('E2E_SLOW_GET_MS');
+
 final class FakeBackend {
   /// GETs through [dio] that have not reached their caller yet.
   int get openGets => (dio as _CountingDio).openGets;
+
+  /// See [_CountingDio.dropSlowGets].
+  void dropSlowGets() => (dio as _CountingDio).dropSlowGets();
 
   FakeBackend({
     this.masterRowId = 'user-master-1',
@@ -16412,6 +16420,30 @@ final class FakeBackend {
 final class _CountingDio extends DioForNative {
   _CountingDio(super.baseOptions);
   int openGets = 0;
+  final Map<Timer, String> _slow = <Timer, String>{};
+
+  Future<void> _slowDown(String path) {
+    final Completer<void> done = Completer<void>();
+    late final Timer timer;
+    timer = Timer(const Duration(milliseconds: kE2eSlowGetMs), () {
+      _slow.remove(timer);
+      done.complete();
+    });
+    _slow[timer] = path;
+    return done.future;
+  }
+
+  /// Hunt only: the app is gone, nobody waits for these answers. Their futures
+  /// never end.
+  void dropSlowGets() {
+    if (_slow.isEmpty) return;
+    debugPrint('E2E_SLOW_GET: dropped at unmount: ${_slow.values.join(', ')}');
+    for (final Timer timer in _slow.keys) {
+      timer.cancel();
+    }
+    openGets -= _slow.length;
+    _slow.clear();
+  }
 
   @override
   Future<Response<T>> fetch<T>(RequestOptions requestOptions) async {
@@ -16420,6 +16452,9 @@ final class _CountingDio extends DioForNative {
     }
     openGets++;
     try {
+      if (kE2eSlowGetMs > 0) {
+        await _slowDown(requestOptions.path);
+      }
       return await super.fetch<T>(requestOptions);
     } finally {
       openGets--;

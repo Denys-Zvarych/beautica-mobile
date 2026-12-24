@@ -71,7 +71,7 @@ void main() {
   /// resolve. Load-bearing: `pumpAndSettle` alone fires no `Timer`.
   Future<void> settleSuggestions(WidgetTester tester) async {
     await tester.pump(kSearchSuggestionDebounce);
-    await tester.pumpAndSettle();
+    await AppHarness.settle(tester);
   }
 
   ProviderContainer containerOf(WidgetTester tester) =>
@@ -94,11 +94,11 @@ void main() {
 
       await AppHarness.loginAs(tester, fb, UserRole.client);
       // fixed-wait-ok: real-async app boot, no single pump-until condition.
-      await tester.pumpAndSettle(const Duration(seconds: 1));
+      await AppHarness.settle(tester, interval: const Duration(seconds: 1));
 
       await tester.tap(find.byKey(const Key('client-nav-search-center')));
       // fixed-wait-ok: shell-branch switch fans out to several fetches.
-      await tester.pumpAndSettle(const Duration(seconds: 1));
+      await AppHarness.settle(tester, interval: const Duration(seconds: 1));
       AppHarness.expectLocation(router, RouteNames.clientSearch);
 
       // ── (1) Select settlement A («Київ») ────────────────────────────────
@@ -233,11 +233,11 @@ void main() {
 
     await AppHarness.loginAs(tester, fb, UserRole.client);
     // fixed-wait-ok: real-async app boot, no single pump-until condition.
-    await tester.pumpAndSettle(const Duration(seconds: 1));
+    await AppHarness.settle(tester, interval: const Duration(seconds: 1));
 
     await tester.tap(find.byKey(const Key('client-nav-search-center')));
     // fixed-wait-ok: shell-branch switch fans out to several fetches.
-    await tester.pumpAndSettle(const Duration(seconds: 1));
+    await AppHarness.settle(tester, interval: const Duration(seconds: 1));
     AppHarness.expectLocation(router, RouteNames.clientSearch);
 
     // No settlement chosen — national — so «Брови» (an approved platform
@@ -309,11 +309,11 @@ void main() {
 
       await AppHarness.loginAs(tester, fb, UserRole.client);
       // fixed-wait-ok: real-async app boot, no single pump-until condition.
-      await tester.pumpAndSettle(const Duration(seconds: 1));
+      await AppHarness.settle(tester, interval: const Duration(seconds: 1));
 
       await tester.tap(find.byKey(const Key('client-nav-search-center')));
       // fixed-wait-ok: shell-branch switch fans out to several fetches.
-      await tester.pumpAndSettle(const Duration(seconds: 1));
+      await AppHarness.settle(tester, interval: const Duration(seconds: 1));
       AppHarness.expectLocation(router, RouteNames.clientSearch);
 
       await AppHarness.scrollFilterFieldIntoView(tester, _settlementField);
@@ -332,7 +332,7 @@ void main() {
         const Key('search_service_type_BROWS'),
       );
       await tester.tap(find.byKey(const Key('search_service_type_BROWS')));
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
       await AppHarness.scrollFilterFieldIntoView(
         tester,
         const Key('search_service_chip_BROW_CORRECTION'),
@@ -340,7 +340,7 @@ void main() {
       await tester.tap(
         find.byKey(const Key('search_service_chip_BROW_CORRECTION')),
       );
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
 
       final container = containerOf(tester);
       expect(
