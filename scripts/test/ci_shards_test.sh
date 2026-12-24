@@ -18,7 +18,7 @@ tree() { # <unit files> <flows> <excluded flows>
   : >"$repo/test/golden/g_test.dart"; : >"$repo/test/unit/helper.dart"
   i=1
   while [ "$i" -le "$2" ]; do : >"$repo/integration_test/f${i}_test.dart"; i=$((i + 1)); done
-  : >"$repo/integration_test/support/s_test.dart"
+  : >"$repo/integration_test/support/s.dart"
   i=1; : >"$repo/tool/ci/host_exclude_flows.txt"
   while [ "$i" -le "$3" ]; do echo "f${i}_test.dart" >>"$repo/tool/ci/host_exclude_flows.txt"; i=$((i + 1)); done
   cp "$repo/tool/ci/host_exclude_flows.txt" "$tmp/ci/host_exclude_flows.txt"
@@ -65,6 +65,12 @@ for c in "20 1" "21 2" "214 11" "220 11" "221 12" "240 12" "241 12"; do
 done
 ok "json matrix" "[1,2,3,4,5,6,7,8,9,10,11,12]" "$(get emu_shards)"
 
+for d in ios perf patrol; do tree 1 5 1; mkdir "$repo/integration_test/$d"; : >"$repo/integration_test/$d/x_test.dart"; run; ok "flow folder $d is allowed" 0 "$code"; done
+tree 1 5 1; : >"$repo/integration_test/support/x_test.dart"; run; ok "a test in another subfolder is red" 1 "$code"
+for g in "goldenTest(" "@Tags(['golden'])" "test('x', f, tags: 'golden');"; do
+  tree 1 5 1; echo "$g" >"$repo/test/unit/u1_test.dart"; run; ok "golden outside test/golden/: $g" 1 "$code"
+done
+tree 1 5 1; echo "goldenTest(" >"$repo/test/golden/g_test.dart"; run; ok "golden inside test/golden/" 0 "$code"
 tree 1 5 1; run PROFILE=; ok "empty profile is red" 1 "$code"
 run PROFILE=nightly; ok "unknown profile is red" 1 "$code"
 run EXTRA_FLOWS=nope_test.dart; ok "extra that is no flow is red" 1 "$code"

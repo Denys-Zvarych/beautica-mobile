@@ -34,7 +34,7 @@ is_native_path() {
 
 is_ci_file() {
   case "$1" in
-    .github/* | tool/ci/* | scripts/ci/* | scripts/verify_guards.sh | dart_test.yaml | test/flutter_test_config.dart | test/ci/*) return 0 ;;
+    .github/* | tool/ci/* | scripts/ci/* | scripts/verify_guards.sh | dart_test.yaml | flutter_test_config.dart | */flutter_test_config.dart | test/ci/*) return 0 ;;
   esac
   return 1
 }
@@ -45,6 +45,7 @@ done)" || { echo "ci_profile RED: cannot read the flow lists"; exit 1; }
 
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 : >"$tmp/flows"
+: >"$tmp/removed"
 docs_only=false native=false ci_files=false diff_ok=false
 
 if [ "$event" = pull_request ]; then
@@ -59,15 +60,22 @@ if [ "$event" = pull_request ]; then
       case "$st" in R* | C*) IFS= read -r -d '' b || { diff_ok=false; break; } ;; esac
       for p in "$a" ${b:+"$b"}; do
         case "$p" in
-          build/* | .dart_tool/* | trusted | trusted/*)
+          build | build/* | .dart_tool | .dart_tool/* | trusted | trusted/*)
             echo "::error::the diff contains build/, .dart_tool/ or trusted/ (path withheld: PR-controlled); they are never committed"
             exit 1 ;;
         esac
         case "$p" in docs/* | *.md) ;; *) docs_only=false ;; esac
         if is_native_path "$p"; then native=true; fi
         if is_ci_file "$p"; then ci_files=true; fi
+        # A guard or script test that changes (a new one is free).
+        case "$st:$p" in A*) ;; *:scripts/forbid_*.sh | *:scripts/test/*.sh | *:scripts/perf/tests/*.test.sh) ci_files=true ;; esac
       done
       new="${b:-$a}"
+      case "$st:$a" in
+        D*:test/*_test.dart | D*:integration_test/*_test.dart) echo "$a" >>"$tmp/removed" ;;
+        R*:test/*_test.dart | R*:integration_test/*_test.dart)
+          case "$b" in test/*_test.dart | integration_test/*_test.dart) ;; *) echo "$a" >>"$tmp/removed" ;; esac ;;
+      esac
       case "$st" in
         D*) ;;
         *) if [[ "$new" =~ ^integration_test/[A-Za-z0-9_]+_test\.dart$ ]]; then
@@ -108,6 +116,10 @@ if [ "$profile" = pr ]; then
   LC_ALL=C sort -u "$tmp/flows" >"$tmp/sorted"
   extra="$(sed -n '1,10p' "$tmp/sorted" | paste -sd, -)"
   deferred="$(sed -n '11,$p' "$tmp/sorted" | paste -sd, -)"
+fi
+
+if [ -s "$tmp/removed" ]; then
+  echo "::warning::this PR removes test files: $(tr -c 'A-Za-z0-9_./\n' '?' <"$tmp/removed" | paste -sd' ' -)"
 fi
 
 emit() {

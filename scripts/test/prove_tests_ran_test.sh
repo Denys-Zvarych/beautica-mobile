@@ -12,6 +12,7 @@ cp "$src/prove_tests_ran.sh" "$src/ci_shards.sh" "$src/host_verdict.sh" "$ci/"
 printf '# c\nsmoke_test.dart\n' >"$ci/device_smoke_flows.txt"
 printf 'excl_test.dart\n' >"$ci/host_exclude_flows.txt"
 printf '# why\ntest/web_only_test.dart\n' >"$ci/no_pass_ok.txt"
+printf '# why\ntest/dst_test.dart\n' >"$ci/dst_files.txt"
 tree="$tmp/tree"; base="$tmp/base"; ev="$tmp/ev"
 
 # unit <file> <n passes> <n skips> : events of one suite (ids from $id)
@@ -19,7 +20,7 @@ stream() { # <out> then "file:pass:skip[:fail]" specs
   local out="$1"; shift
   mkdir -p "$(dirname "$out")"
   printf '%s\n' "$@" | awk -F: '
-    { f = $1; sid = NR * 100000; printf "{\"type\":\"suite\",\"suite\":{\"id\":%d,\"path\":\"/w/r/%s\"}}\n", sid, f
+    { f = $1; sid = NR * 100000; printf "{\"type\":\"suite\",\"suite\":{\"id\":%d,\"path\":\"/w/r/r/%s\"}}\n", sid, f
       t(sid, "loading " f, "success", "false", "true")
       for (i = 1; i <= $2; i++) t(sid, "p" i, "success", "false", "false")
       for (i = 1; i <= $3; i++) t(sid, "s" i, "success", "true", "false")
@@ -66,7 +67,8 @@ full_fixture() {
   stream "$ev/ev-tz-honolulu-a1/tz.json" test/a_test.dart:1:0
 }
 run() { # [env...]
-  env EVENTS_DIR="$ev" TREE_DIR="$tree" BASE_DIR="$base" PROFILE=pr EXTRA_FLOWS= "$@" \
+  env EVENTS_DIR="$ev" TREE_DIR="$tree" BASE_DIR="$base" PROFILE=pr EXTRA_FLOWS= \
+    EVENT_NAME=pull_request GITHUB_RUN_ATTEMPT=10 GITHUB_REPOSITORY=o/r "$@" \
     bash "$ci/prove_tests_ran.sh" >"$tmp/log" 2>&1
   code=$?
 }
@@ -103,7 +105,22 @@ fixture; echo '{"type":"error","testID":100002,"error":"late"}' >>"$ev/ev-unit-1
 fixture; stream "$ev/ev-unit-1-a1/unit.json" test/dst_test.dart:200:0; red "file missing from the streams" "test/a_test.dart"
 fixture; stream "$ev/ev-unit-1-a1/unit.json" test/a_test.dart:0:1 test/dst_test.dart:200:0; red "file with only skips" "test/a_test.dart"
 fixture; : >"$tree/test/new_test.dart"; red "new file that never ran" "test/new_test.dart"
-fixture; stream "$ev/ev-unit-1-a1/unit.json" sub/test/a_test.dart_x:200:0; red "look-alike suite path" "test/a_test.dart"
+fixture; stream "$ev/ev-unit-1-a1/unit.json" sub/test/a_test.dart:200:0 test/dst_test.dart:1:0; red "look-alike suite path" "test/a_test.dart"
+fixture; stream "$ev/ev-goldens-a1/kyiv.json" test/a_test.dart:1:0; red "DST file absent from the Kyiv stream" "test/dst_test.dart did not run under the zone"
+rm "$ci/dst_files.txt"; fixture; red "missing dst_files.txt" "dst_files.txt is missing"
+printf 'test/dst_test.dart\n' >"$ci/dst_files.txt"
+fixture; echo '{"type":"done","success":true}' >"$ev/ev-unit-1-a1/unit.json"; red "a stream holding only done" "no test passed"
+fixture; sed -i.bak '$s/"success":true/"success":false/' "$ev/ev-unit-1-a1/unit.json"; rm "$ev/ev-unit-1-a1/unit.json.bak"
+red "done success=false with no failed test" "success=false"
+fixture; mv "$ev/ev-unit-1-a1" "$tmp/real-art"; ln -s "$tmp/real-art" "$ev/ev-unit-1-a1"; red "symlinked artifact directory" "unexpected artifact"
+rm -rf "$tmp/real-art"
+fixture; cp -R "$ev/ev-unit-1-a1" "$ev/ev-unit-1-a11"; red "artifact from a later attempt" "later attempt"
+# 1% per tier: 1 pass and 60 skips in one flow
+many() { local f="$1" i=1; : >"$f.t"; while [ "$i" -le 60 ]; do
+  printf '{"type":"testStart","test":{"id":%d,"name":"k","suiteID":0,"groupIDs":[1,10]}}\n{"type":"testDone","testID":%d,"result":"success","skipped":true,"hidden":false}\n' $((900 + i)) $((900 + i)) >>"$f.t"; i=$((i + 1)); done
+  sed -e '$d' "$f" >"$f.n"; cat "$f.t" >>"$f.n"; echo '{"type":"done","success":true}' >>"$f.n"; mv "$f.n" "$f"; rm "$f.t"; }
+fixture; many "$ev/ev-host-1-a1/events.json"; red "host flow with 1 pass and 60 skips" "host: 60 of"
+fixture; many "$ev/ev-emu-1-a1/attempt-1/events.json"; red "emulator flow with 1 pass and 60 skips" "emulator: 60 of"
 fixture; : >"$ci/no_pass_ok.txt"; red "exception comes from the base list only" "test/web_only_test.dart"
 rm "$ci/no_pass_ok.txt"; fixture; red "missing no_pass_ok.txt" "no_pass_ok.txt is missing"
 printf 'test/web_only_test.dart\n' >"$ci/no_pass_ok.txt"
@@ -114,7 +131,7 @@ green "exactly 1% skipped"
 fixture; stream "$ev/ev-unit-1-a1/unit.json" test/a_test.dart:196:1 test/dst_test.dart:0:1 test/web_only_test.dart:0:1
 red "one skip more than 1%" "skipped (limit 1%)"
 
-fixture; echo '{"type":"suite","suite":{"id":9,"path":"/w/r/test/z_test.dart"}}
+fixture; echo '{"type":"suite","suite":{"id":9,"path":"/w/r/r/test/z_test.dart"}}
 {"type":"testStart","test":{"id":901,"name":"loading test/z_test.dart","suiteID":9}}
 {"type":"testDone","testID":901,"result":"error","skipped":false,"hidden":true}' >>"$ev/ev-unit-1-a1/unit.json"
 red "load error" "failed: loading test/z_test.dart"
@@ -162,7 +179,23 @@ fixture; flows "$ev/ev-host-1-a1/events.json" smoke:success; red "the host line 
 
 # attempts
 fixture; flows "$ev/ev-emu-1-a1/attempt-1/events.json" smoke:success excl:error
-flows "$ev/ev-emu-1-a1/attempt-2/events.json" smoke:success excl:success; green "second attempt passes the whole shard"
+flows "$ev/ev-emu-1-a1/attempt-2/events.json" smoke:success excl:success
+green "push: the second attempt forgives a failed test" EVENT_NAME=push
+green "dispatch: the same" EVENT_NAME=workflow_dispatch
+green "pr: a lost device (error result, no error event) is forgiven"
+flows "$ev/ev-emu-1-a1/attempt-1/events.json" smoke:success excl:failure
+red "pr: a failed test is not forgiven by a later attempt" "a later attempt does not forgive"
+red "no event name is red" "EVENT_NAME is missing" EVENT_NAME=
+red "a full-ci pull_request is strict too" "a later attempt does not forgive" PROFILE=full
+flows "$ev/ev-emu-1-a1/attempt-1/events.json" smoke:success excl:error
+echo '{"type":"error","testID":21,"isFailure":false}' >>"$ev/ev-emu-1-a1/attempt-1/events.json"
+red "pr: an errored test with an error event is a real failure, not a lost device" "a later attempt does not forgive"
+flows "$ev/ev-emu-1-a1/attempt-1/events.json" smoke:success excl:success
+echo '{"type":"error","testID":21}' >>"$ev/ev-emu-1-a1/attempt-1/events.json"
+red "pr: an emulator error after completion is a failure" "attempt 1: a test failed"
+rm "$ev/ev-emu-1-a1/attempt-2/events.json"
+red "push: an error after completion does not count the attempt" "no attempt in which the whole shard passed" EVENT_NAME=push
+fixture; flows "$ev/ev-emu-1-a1/attempt-1/events.json" smoke:success excl:error
 flows "$ev/ev-emu-1-a1/attempt-2/events.json" smoke:failure excl:success
 red "passes spread over two failed attempts do not add up" "no attempt in which the whole shard passed"
 fixture; : >"$ev/ev-emu-1-a1/attempt-1/events.json"; red "empty attempt is not a pass" "no attempt in which"

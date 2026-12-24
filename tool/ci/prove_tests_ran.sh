@@ -7,6 +7,8 @@
 #      TREE_DIR    checkout of the tested tree
 #      BASE_DIR    checkout of the merge commit's first parent (scripts/)
 #      PROFILE, EXTRA_FLOWS   ci_profile.sh outputs
+#      EVENT_NAME  only `push` / `workflow_dispatch` forgive a failed emulator attempt a later one passed
+#      GITHUB_RUN_ATTEMPT, GITHUB_REPOSITORY  (Actions defaults)
 #
 # Artifacts (<a> = github.run_attempt; the newest per name is judged):
 #   ev-unit-<K>-a<a>       unit.json
@@ -29,6 +31,13 @@ ev="${EVENTS_DIR:-}" tree="${TREE_DIR:-}" basedir="${BASE_DIR:-}" profile="${PRO
 case "$profile" in pr | full) ;; *) die "unknown PROFILE" ;; esac
 ev="$(cd "$ev" && pwd)"; tree="$(cd "$tree" && pwd)"; basedir="$(cd "$basedir" && pwd)"
 [ -f "$here/no_pass_ok.txt" ] || die "no_pass_ok.txt is missing"
+[ -f "$here/dst_files.txt" ] || die "dst_files.txt is missing"
+run_attempt="${GITHUB_RUN_ATTEMPT:-}" repo="${GITHUB_REPOSITORY:-}"
+[[ "$run_attempt" =~ ^[0-9]+$ ]] || die "GITHUB_RUN_ATTEMPT is missing"
+repo="${repo##*/}"; [ -n "$repo" ] || die "GITHUB_REPOSITORY is missing"
+[ -n "${EVENT_NAME:-}" ] || die "EVENT_NAME is missing"
+# The event, not the profile: a `full-ci` pull request is strict too.
+strict=1; case "$EVENT_NAME" in push | workflow_dispatch) strict=0 ;; esac
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 
 # Expected shards, recounted here (also refuses empty trees, odd names, listed flows that are gone).
@@ -55,6 +64,7 @@ while IFS= read -r d; do
   elif [ -n "$k" ] || { [ "$profile" != full ] && [ "$kind" != goldens ]; }; then
     red "unexpected artifact '$name'"; continue
   fi
+  if [ "$att" -gt "$run_attempt" ]; then red "artifact $name is from a later attempt than this run ($run_attempt)"; continue; fi
   echo "$kind${k:+-$k} $att $name" >>"$tmp/arts"
 done <<<"$(find "$ev" -mindepth 1 -maxdepth 1 | LC_ALL=C sort)"
 LC_ALL=C sort -k1,1 -k2,2nr "$tmp/arts" | awk '!seen[$1]++ { print $1, $3 }' >"$tmp/newest"
@@ -112,21 +122,36 @@ while [ "$i" -le "$units" ]; do
   if art "unit-$i" 'unit\.json'; then stream "unit shard $i" "$dir/unit.json"; fi
   i=$((i + 1))
 done
+# Suite paths are absolute in the runner's workspace (<work>/<repo>/<repo>/): cut exactly that, so only
+# the listed file itself matches, never another path that ends the same way.
+passed_paths() { # <rows>
+  awk -v m="/$repo/$repo/" '/^P / { s = substr($0, 3); i = index(s, m); if (i) s = substr(s, i + length(m)); print s }' "$1" | LC_ALL=C sort -u
+}
+# 1% of each tier's own total: <tier> <rows>
+skip_limit() {
+  local n s; n="$(grep -c . "$2" || true)"; s="$(grep -c '^S ' "$2" || true)"
+  [ $((s * 100)) -le "$n" ] || red "$1: $s of $n tests skipped (limit 1%)"
+}
 if art goldens 'golden\.json|kyiv\.json'; then
   stream goldens "$dir/golden.json"
   cp "$tmp/rows" "$tmp/skiprows"
-  before="$(grep -c '^S ' "$tmp/rows" || true)"
+  before="$(grep -c . "$tmp/rows" || true)"
   stream "Kyiv DST" "$dir/kyiv.json"
+  tail -n "+$((before + 1))" "$tmp/rows" >"$tmp/kyivrows"
   # A DST test skips only where the zone does not shift: any skip here means TZ was not applied.
-  kyiv_skips=$(($(grep -c '^S ' "$tmp/rows" || true) - before))
+  kyiv_skips="$(grep -c '^S ' "$tmp/kyivrows" || true)"
   [ "$kyiv_skips" -eq 0 ] || red "Kyiv DST: $kyiv_skips skipped test(s)"
+  passed_paths "$tmp/kyivrows" >"$tmp/kyivpassed"
+  while IFS= read -r f; do
+    [ ! -f "$tree/$f" ] || grep -qxF -- "$f" "$tmp/kyivpassed" || red "Kyiv DST: $f did not run under the zone"
+  done < <(sed -e 's/#.*//' -e 's/[[:space:]]//g' -e '/^$/d' "$here/dst_files.txt")
 else
   cp "$tmp/rows" "$tmp/skiprows"
 fi
 total="$(grep -c . "$tmp/skiprows" || true)"
 skipped="$(grep -c '^S ' "$tmp/skiprows" || true)"
 [ "$total" -gt 0 ] || red "unit and golden streams hold no tests"
-[ $((skipped * 100)) -le "$total" ] || red "$skipped of $total tests skipped (limit 1%)"
+skip_limit "unit and golden" "$tmp/skiprows"
 cp "$tmp/rows" "$tmp/filerows"
 
 if [ "$profile" = full ]; then
@@ -135,16 +160,14 @@ if [ "$profile" = full ]; then
   done
 fi
 
-# Every test file has a real pass (suite paths are absolute: match the listed file at a "/" boundary).
+# Every test file has a real pass.
 (cd "$tree" && find test -type f -name '*_test.dart') | LC_ALL=C sort >"$tmp/files"
 [ -s "$tmp/files" ] || red "no test files in the tree"
 sed -e 's/#.*//' -e 's/[[:space:]]//g' -e '/^$/d' "$here/no_pass_ok.txt" >"$tmp/ok"
-sed -n 's/^P //p' "$tmp/filerows" | LC_ALL=C sort -u >"$tmp/passed"
+passed_paths "$tmp/filerows" >"$tmp/passed"
 missing="$(awk '
   FILENAME == ARGV[1] { ok[$0] = 1; next }
-  FILENAME == ARGV[2] { s = $0
-    while (1) { have[s] = 1; i = index(s, "/"); if (!i) break; s = substr(s, i + 1) }
-    next }
+  FILENAME == ARGV[2] { have[$0] = 1; next }
   !($0 in have) && !($0 in ok)' "$tmp/ok" "$tmp/passed" "$tmp/files")"
 if [ -n "$missing" ]; then
   red "$(grep -c . <<<"$missing") test file(s) with no real pass in unit, golden or Kyiv:"
@@ -158,12 +181,27 @@ verdict() { # <events> <tier> <shard>: writes $tmp/v.json
   bash "$here/host_verdict.sh" "$1" "$tmp/v.json" --tier "$2" --shard "$3" && [ -s "$tmp/v.json" ]
 }
 passes() { jq -r '.files[] | select(.verdict == "pass") | .file' "$tmp/v.json"; }
+# A real failure in an attempt: an `error` event (also after completion) or a `failure` result of a test
+# inside a group. A lost device leaves no `error` event; a load error belongs to no group.
+real_failure() {
+  jq -e -s '(map(select(.type == "testStart") | .test | select((.groupIDs // []) | length > 0) | {key: (.id | tostring), value: true}) | from_entries) as $real
+    | any(.[]; (.type == "error" or (.type == "testDone" and .result == "failure")) and $real[.testID | tostring])' "$1" >/dev/null
+}
+# "P x" / "S x" per real test of an attempt, for the skip limit.
+emu_rows() {
+  jq -r -s '(map(select(.type == "testStart") | .test | select((.groupIDs // []) | length > 0) | {key: (.id | tostring), value: true}) | from_entries) as $real
+    | .[] | select(.type == "testDone" and .result == "success" and .hidden != true and $real[.testID | tostring])
+    | if .skipped == true then "S x" else "P x" end' "$1"
+}
+: >"$tmp/hostrows"; : >"$tmp/emurows"
 
 : >"$tmp/host" ; : >"$tmp/emu"
 i=1
 while [ "$i" -le "$hosts" ]; do
   if art "host-$i" 'events\.json'; then
+    before="$(grep -c . "$tmp/rows" || true)"
     stream "host shard $i" "$dir/events.json"
+    tail -n "+$((before + 1))" "$tmp/rows" >>"$tmp/hostrows"
     if verdict "$dir/events.json" host "$i"; then
       bad="$(jq -r '.files[] | select(.verdict == "fail") | "  \(.file) (\(.detail))"' "$tmp/v.json")"
       [ -z "$bad" ] || { red "host shard $i: failed flows:"; safe "$bad"; echo; }
@@ -184,7 +222,12 @@ while [ "$i" -le "$emus" ]; do
       f="$dir/attempt-$a/events.json"
       [ -s "$f" ] || continue
       if ! verdict "$f" emulator "$i"; then red "emulator shard $i attempt $a: bad JSON"; continue; fi
+      if real_failure "$f"; then
+        [ "$strict" -eq 0 ] || red "emulator shard $i attempt $a: a test failed (on a pull_request a later attempt does not forgive it)"
+        continue
+      fi
       if jq -e '(.truncated | not) and (.load_error | not) and (.files | length) > 0 and all(.files[]; .verdict != "fail")' "$tmp/v.json" >/dev/null; then
+        [ "$counted" -eq 1 ] || emu_rows "$f" >>"$tmp/emurows"
         counted=1; passes >>"$tmp/emu"
       fi
     done
@@ -192,6 +235,9 @@ while [ "$i" -le "$emus" ]; do
   fi
   i=$((i + 1))
 done
+
+skip_limit host "$tmp/hostrows"
+skip_limit emulator "$tmp/emurows"
 
 (cd "$tree/integration_test" && find . -maxdepth 1 -type f -name '*_test.dart') | sed 's|^\./||' | LC_ALL=C sort >"$tmp/flows"
 list() { sed -e 's/#.*//' -e 's/[[:space:]]//g' -e '/^$/d' "$1"; }

@@ -109,7 +109,7 @@ change build/x; run "$g"; expect "forbidden path in the diff is red" 1
 # without its sibling fails closed.
 change tool/ci/ci_profile.sh
 if git cat-file -e "$base:tool/ci" 2>/dev/null; then echo "  FAIL  fixture base has tool/ci"; rc=1; fi
-g="$(needs)"; run "$g"; expect "base without the scripts, PR copy judges" 0
+g="$(needs)"; run "$g"; expect "a diff adding the CI scripts is judged by the copy that runs" 0
 mv "$ci/ci_profile.sh" "$tmp/aside"; run "$g"; expect "gate without ci_profile.sh is red" 1
 mv "$tmp/aside" "$ci/ci_profile.sh"
 

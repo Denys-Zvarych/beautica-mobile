@@ -219,6 +219,7 @@ jobs:
         run: |
           rc=0
           for t in scripts/test/*.sh scripts/perf/tests/*.test.sh; do
+            case "$t" in scripts/test/*_test.sh) continue ;; esac # run by verify_guards.sh --self-test
             echo "::group::$t"
             bash "$t" || { echo "::error::$t failed"; rc=1; }
             echo "::endgroup::"
@@ -631,6 +632,13 @@ jobs:
       - name: Remove release keystore
         if: always()
         run: rm -f "$RUNNER_TEMP/beautica-release.jks"
+
+      # A build step that was skipped must not leave a green job.
+      - name: Verify the APK was built
+        shell: bash
+        env:
+          VARIANT: ${{ matrix.variant }}
+        run: compgen -G "build/app/outputs/flutter-apk/app-*-$VARIANT.apk"
 
       # APK artifact uploads intentionally disabled (2026-07-06, storage quota).
       # why: docs/ci/README.md#apk-uploads-disabled
@@ -1375,6 +1383,18 @@ jobs:
             timeout --signal=TERM --kill-after=60 1200 patrol test --target integration_test/patrol --flavor staging --dart-define-from-file=config/env/staging.json --verbose > "$GITHUB_WORKSPACE/patrol-test-2.log" 2>&1; RC=$?; cat "$GITHUB_WORKSPACE/patrol-test-2.log"; cat "$GITHUB_WORKSPACE/patrol-test-2.log" >> "$GITHUB_WORKSPACE/patrol-attempt-2.log"; : > /tmp/patrol_approve_done; if [ "$RC" -eq 124 ] || [ "$RC" -eq 137 ]; then echo "PATROL TIMED OUT after 1200s" >> "$GITHUB_WORKSPACE/patrol-attempt-2.log"; echo "PATROL TIMED OUT after 1200s (rc=$RC). A healthy suite is ~12min, so this is a hang, not slowness. Two causes seen so far, and the logcat (uploaded on always()) tells them apart: (1) the DEEP-LINK test hanging because App Link approval was lost, so the URL opened in a browser, the app was backgrounded, and pump() blocked forever waiting for a frame the stopped engine never produced — check the re-approval loop above is still at 1s; (2) patrol_cli stuck on its post-run uninstall against a wedged adb link, which looks like the suite finishing and then nothing."; fi; bash tool/ci/it_diag.sh stop-emulator; exit $RC
 
 
+      - name: Patrol pass and skip counts
+        if: always()
+        shell: bash
+        env:
+          API: ${{ matrix.api-level }}
+        run: |
+          log=patrol-attempt-2.log; [ -s "$log" ] || log=patrol-attempt-1.log
+          {
+            echo "### Patrol API $API"
+            grep -aoE '(Total|Successful|Failed|Skipped): *[0-9]+' "$log" || echo "no summary in the log"
+          } >>"$GITHUB_STEP_SUMMARY"
+
       # The job verdict: attempt 2 when it ran, else attempt 1. Never green on a failure.
       # why: docs/ci/patrol.md#patrol-retry
       - name: Verify patrol passed on some attempt
@@ -1527,6 +1547,7 @@ jobs:
           EVENTS_DIR: ${{ runner.temp }}/ev
           PROFILE: ${{ needs.plan.outputs.profile }}
           EXTRA_FLOWS: ${{ needs.plan.outputs.extra_flows }}
+          EVENT_NAME: ${{ github.event_name }}
         run: TREE_DIR="$GITHUB_WORKSPACE/pr" BASE_DIR="$GITHUB_WORKSPACE/trusted" bash "$CI_DIR/prove_tests_ran.sh"
 
   # ci-gate (phase 397): the ONLY required check; never skipped (mirrors on noop).

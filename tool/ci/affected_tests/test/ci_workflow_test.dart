@@ -1,4 +1,5 @@
-// Phase 692: who blocks, where the judging scripts come from, security rules.
+// Phase 692: who blocks, where the judging scripts come from, security rules,
+// and the wiring that would break unseen. Keep it at 340 lines or less.
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
@@ -93,6 +94,43 @@ void main() {
       },
     );
   });
+
+  // dart format off
+  group('wiring', () {
+    YamlMap named(String j, String name) => _steps(j).singleWhere((s) => s['name'] == name);
+    Object? env(YamlMap s, String key) => (s['env'] as YamlMap)[key];
+
+    test('analyze, format, drift and the APK check can never be skipped', () {
+      final always = [for (final j in ['analyze', 'apk']) for (final s in _steps(j)) if (s['if'] == null && s['continue-on-error'] == null) s['run']];
+      expect(always, containsAll([
+        'flutter analyze --fatal-infos --fatal-warnings',
+        'dart format --output=none --set-exit-if-changed lib/ test/',
+        './scripts/regenerate_api.sh --check',
+        r'compgen -G "build/app/outputs/flutter-apk/app-*-$VARIANT.apk"',
+      ]));
+      final release = [for (final s in _steps('apk')) if ('${s['run']}'.contains('build apk --release')) '${s['if']}'];
+      expect(release, [for (final op in ['==', '!=']) "github.event_name $op 'pull_request' && matrix.variant == 'release'"]);
+    });
+
+    test('shard index and count; prove runs on the downloaded events', () {
+      expect('${_jobs['unit']!['strategy']}', contains('needs.plan.outputs.unit_shards'));
+      expect('${_jobs['integration-shard']!['strategy']}', contains('needs.plan.outputs.emu_shards'));
+      final unit = named('unit', 'Test');
+      expect(env(unit, 'SHARD'), r'${{ matrix.shard }}');
+      expect(unit['run'], contains(r'shards/unit-shard-$SHARD.txt'));
+      final gen = named('integration-shard', 'Generate the shard entry');
+      expect(env(gen, 'IT_SHARD'), r'${{ matrix.shard }}');
+      expect(env(gen, 'IT_SHARDS'), r'${{ needs.plan.outputs.emu_count }}');
+      expect(gen['run'], contains(r'--shard "$IT_SHARD/$IT_SHARDS"'));
+      final run = _steps('prove').last;
+      expect([env(run, 'EVENTS_DIR'), env(run, 'EVENT_NAME')], [_with(named('prove', 'Download the event streams'))['path'], r'${{ github.event_name }}']);
+      expect(run['run'], endsWith(r'bash "$CI_DIR/prove_tests_ran.sh"'));
+      // Patrol's pass and skip counts reach the job summary.
+      final counts = '${named('patrol', 'Patrol pass and skip counts')['run']}';
+      expect(counts, allOf(contains('Successful|Failed|Skipped'), contains(r'>>"$GITHUB_STEP_SUMMARY"')));
+    });
+  });
+  // dart format on
 
   group('base scripts (D11)', () {
     test('judges: one first-parent checkout and pick, no PR code run', () {
@@ -285,6 +323,8 @@ void main() {
       './scripts/verify_guards.sh\n',
       './scripts/verify_guards.sh --self-test',
       'for t in scripts/test/*.sh scripts/perf/tests/*.test.sh',
+      // each script test once: *_test.sh belong to --self-test
+      'scripts/test/*_test.sh) continue ;;',
       'shellcheck -S error',
       'patrol_retry_gate.sh --self-test',
       'sync_error_codes.sh --check --source',

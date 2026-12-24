@@ -165,7 +165,8 @@ plain `flutter test`, under `HOST_SHARD_TIMEOUT` (`tool/ci/run_host_flow.sh`). B
 
 `prove_tests_ran.sh` reads the raw event streams (artifacts `ev-*`, newest attempt). Red on: missing
 stream or `done`, load error, any failed test, a skip in the Kyiv stream, a test file without a real pass
-(except `tool/ci/no_pass_ok.txt`), over 1% skipped, a flow without its host or emulator pass.
+(except `tool/ci/no_pass_ok.txt`), over 1% of a tier skipped, a flow without its host or emulator pass,
+and on a pull request any failed emulator test, also when a later attempt passed.
 
 <a id="job-ci-gate"></a>
 

@@ -27,6 +27,13 @@ cd "${REPO_DIR:-.}" || die "REPO_DIR not found"
 [ -d test ] && [ -d integration_test ] || die "test/ or integration_test/ is missing"
 [ -z "$(find test integration_test -type l)" ] || die "symlink under test/ or integration_test/"
 
+# Goldens live in test/golden/ only: elsewhere the unit shards exclude the tag and nothing would run them.
+gold="$(find test -type f -name '*_test.dart' ! -path 'test/golden/*' -exec grep -lE "goldenTest\(|(tags:|@Tags\()[^)]*['\"]golden['\"]" {} + || true)"
+[ -z "$gold" ] || die "golden tests outside test/golden/: $(printf '%s' "$gold" | tr -c 'A-Za-z0-9_./\n' '?' | paste -sd' ' -)"
+# A flow in an unknown subfolder would be run by nobody.
+odd="$(find integration_test -mindepth 2 -name '*_test.dart' ! -path 'integration_test/patrol/*' ! -path 'integration_test/ios/*' ! -path 'integration_test/perf/*')"
+[ -z "$odd" ] || die "test files in an integration_test subfolder that nothing runs: $(printf '%s' "$odd" | tr -c 'A-Za-z0-9_./\n' '?' | paste -sd' ' -)"
+
 # Unit universe: every test file outside test/golden/ (the goldens job runs that directory).
 find test -type f -name '*_test.dart' ! -path 'test/golden/*' | LC_ALL=C sort >"$out/unit-all.txt"
 [ -s "$out/unit-all.txt" ] || die "no unit test files"

@@ -1049,61 +1049,82 @@ exec "\$@"
         ('timeout rc 124', passing, 124, 1),
         ('timeout rc 137', failing, 137, 1),
       ]) {
-        test('$name: a filtered copy (group/testStart/testDone only, no '
-            'print/error/done) is left, exit code $want unchanged', () {
-          final base = run(events, rc: rc);
-          expect(base.exitCode, want, reason: text(base));
-          expect(Directory(p.join(w.path, 'it-diag')).existsSync(), isFalse);
-          // Same start state for the second run (no P1/P5 memory carried).
-          Directory(p.join(w.path, 'state')).deleteSync(recursive: true);
-          File(out).writeAsStringSync('');
-          final r = run(events, rc: rc, env: {'IT_EVENTS_KEEP': keepPath()});
-          expect(r.exitCode, want, reason: text(r));
-          expect(noElapsed(r.stdout), noElapsed(base.stdout));
-          final kept = File(keepPath());
-          expect(kept.existsSync(), isTrue, reason: text(r));
-          expect(typesOf(kept), {'group', 'testStart', 'testDone'});
-          expect(kept.readAsStringSync(), isNot(contains('kept print')));
-          // it-diag is PUBLIC: no url/root_url, no absolute runner path.
-          final keptText = kept.readAsStringSync();
-          for (final leak in ['url', 'file://', '/work/', _Stream._path]) {
-            expect(keptText, isNot(contains(leak)), reason: leak);
-          }
-          final src = File(p.join(w.path, 'state', 'events.json'));
-          expect(src.readAsStringSync(), contains('"url":"file://'));
-          // Only these fields survive (`skipped`: a skip is never a pass).
-          Map<String, Object?> pick(Object? m, List<String> keys) => {
-            for (final k in keys)
-              if (m is Map && m.containsKey(k)) k: m[k],
-          };
-          final wantLines = [
+        test(
+          '$name: a filtered copy (group/testStart/testDone/error only, no '
+          'print/done, no error text) is left, exit code $want unchanged',
+          () {
+            final base = run(events, rc: rc);
+            expect(base.exitCode, want, reason: text(base));
+            expect(Directory(p.join(w.path, 'it-diag')).existsSync(), isFalse);
+            // Same start state for the second run (no P1/P5 memory carried).
+            Directory(p.join(w.path, 'state')).deleteSync(recursive: true);
+            File(out).writeAsStringSync('');
+            final r = run(events, rc: rc, env: {'IT_EVENTS_KEEP': keepPath()});
+            expect(r.exitCode, want, reason: text(r));
+            expect(noElapsed(r.stdout), noElapsed(base.stdout));
+            final kept = File(keepPath());
+            expect(kept.existsSync(), isTrue, reason: text(r));
+            // The `error` events stay: they tell a real failure from a test
+            // cancelled by a lost device (prove_tests_ran.sh).
+            expect(typesOf(kept), {
+              'group',
+              'testStart',
+              'testDone',
+              if (identical(events, failing)) 'error',
+            });
             for (final l in const LineSplitter().convert(
-              src.readAsStringSync(),
-            ))
-              if (jsonDecode(l) case final Map<String, Object?> ev
-                  when const {
-                    'group',
-                    'testStart',
-                    'testDone',
-                  }.contains(ev['type']))
-                jsonEncode({
-                  ...pick(ev, ['type', 'time']),
-                  if (ev['group'] is Map)
-                    'group': pick(ev['group'], [
-                      'id',
-                      'name',
-                      'parentID',
-                      'testCount',
-                    ]),
-                  if (ev['test'] is Map)
-                    'test': pick(ev['test'], ['id', 'groupIDs']),
-                  ...pick(ev, ['testID', 'result', 'hidden', 'skipped']),
-                }),
-          ];
-          expect(const LineSplitter().convert(kept.readAsStringSync()), [
-            for (final l in wantLines) l,
-          ]);
-        });
+              kept.readAsStringSync(),
+            )) {
+              final m = jsonDecode(l) as Map<String, Object?>;
+              if (m['type'] != 'error') continue;
+              expect(
+                m.keys.toSet().difference({'type', 'time', 'testID'}),
+                isEmpty,
+              );
+            }
+            expect(kept.readAsStringSync(), isNot(contains('kept print')));
+            // it-diag is PUBLIC: no url/root_url, no absolute runner path.
+            final keptText = kept.readAsStringSync();
+            for (final leak in ['url', 'file://', '/work/', _Stream._path]) {
+              expect(keptText, isNot(contains(leak)), reason: leak);
+            }
+            final src = File(p.join(w.path, 'state', 'events.json'));
+            expect(src.readAsStringSync(), contains('"url":"file://'));
+            // Only these fields survive (`skipped`: a skip is never a pass).
+            Map<String, Object?> pick(Object? m, List<String> keys) => {
+              for (final k in keys)
+                if (m is Map && m.containsKey(k)) k: m[k],
+            };
+            final wantLines = [
+              for (final l in const LineSplitter().convert(
+                src.readAsStringSync(),
+              ))
+                if (jsonDecode(l) case final Map<String, Object?> ev
+                    when const {
+                      'group',
+                      'testStart',
+                      'testDone',
+                      'error',
+                    }.contains(ev['type']))
+                  jsonEncode({
+                    ...pick(ev, ['type', 'time']),
+                    if (ev['group'] is Map)
+                      'group': pick(ev['group'], [
+                        'id',
+                        'name',
+                        'parentID',
+                        'testCount',
+                      ]),
+                    if (ev['test'] is Map)
+                      'test': pick(ev['test'], ['id', 'groupIDs']),
+                    ...pick(ev, ['testID', 'result', 'hidden', 'skipped']),
+                  }),
+            ];
+            expect(const LineSplitter().convert(kept.readAsStringSync()), [
+              for (final l in wantLines) l,
+            ]);
+          },
+        );
       }
 
       test('unset (selected mode): no copy anywhere, output identical', () {
@@ -1456,7 +1477,7 @@ exec "$jq" "\$@"
             'printf "List of devices attached\\nemulator-5554\\toffline\\n"; '
             'exit 0; fi\n'
             'if [ "\$2" = "-d" ]; then echo "TAIL-LINE"; exit 0; fi\n'
-            'echo "STREAM-LINE"; exec sleep 300',
+            'echo "STREAM-LINE"; exec $_sleep300',
       );
       // pgrep: default = qemu already gone (exit 1); tests override via env.
       fake(
@@ -1519,7 +1540,7 @@ exec "$jq" "\$@"
 
     test('stop-emulator: adb blocks forever and qemu never exits -> bounded, '
         'exit 0 (not 137), both pkill -KILL calls, no adb left', () {
-      fakeBin('adb', 'echo "adb \$*" >>"${calls.path}"; exec sleep 300');
+      fakeBin('adb', 'echo "adb \$*" >>"${calls.path}"; exec $_sleep300');
       fakeBin('pgrep', 'echo "pgrep \$*" >>"${calls.path}"; exit 0');
       final sw = Stopwatch()..start();
       final r = Process.runSync(
@@ -1632,8 +1653,8 @@ exec "$jq" "\$@"
       File(p.join(w.path, 'bin', 'adb')).writeAsStringSync(
         '#!/usr/bin/env bash\n'
         'echo "adb \$*" >>"${calls.path}"\n'
-        'if [ "\$1" = "devices" ]; then exec sleep 300; fi\n'
-        'echo "- waiting for device -" >&2; exec sleep 300\n',
+        'if [ "\$1" = "devices" ]; then exec $_sleep300; fi\n'
+        'echo "- waiting for device -" >&2; exec $_sleep300\n',
       );
       final d = p.join(w.path, 'diag', 'attempt-2');
       final sw = Stopwatch()..start();
@@ -2079,13 +2100,14 @@ ProcessResult _gen(List<String> args) {
   ]);
 }
 
-// Real `sleep 300` processes only: `pgrep -x sleep` matches the process name,
-// so a shell whose command line merely contains "sleep 300" is ignored.
+// Only this run's own stand-ins: they sleep `300.<pid of the test run>`, so
+// another run's (or anyone's) `sleep 300` on a busy machine never counts.
+final String _sleep300 = 'sleep 300.$pid';
 List<String> _leftSleep300() {
   final r = Process.runSync('pgrep', ['-a', '-x', 'sleep']);
   return [
     for (final l in '${r.stdout}'.split('\n'))
-      if (RegExp(r'^\d+ sleep 300$').hasMatch(l.trim())) l.trim(),
+      if (l.trim().endsWith(_sleep300)) l.trim(),
   ];
 }
 

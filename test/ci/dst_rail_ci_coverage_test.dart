@@ -46,6 +46,13 @@ void main() {
       steps = _steps(yaml);
     });
 
+    test('the base list prove_tests_ran.sh reads names the same files', () {
+      final listed = File(
+        'tool/ci/dst_files.txt',
+      ).readAsLinesSync().where((l) => l.isNotEmpty && !l.startsWith('#'));
+      expect(listed, _kDstFiles);
+    });
+
     test('ONE step sets TZ=Europe/Kyiv AND runs all three DST files', () {
       final kyiv = steps.where((s) => s.contains('TZ: Europe/Kyiv')).toList();
       expect(kyiv, hasLength(1), reason: 'exactly one market-zone step');

@@ -1,13 +1,10 @@
 #!/usr/bin/env bash
 # One attempt at an aggregating integration entry (phase 401, audit cycle 1:
 # S5 / P3 / P5 / P7). Runs inside the emulator-runner `script:` and decides
-# pass/fail for every group(...) the entry registers. Two callers:
-#   * the selected-flow attempts (generated ci_selected_tests.dart), run from
-#     the BASE checkout (trusted/);
-#   * the full-suite shard attempts (generated ci_shard_tests.dart, 3 per
-#     `integration-shard` matrix leg, 2026-11-06), run from the PR tree (full
-#     mode has no trusted/ checkout; an edit here forces FULL mode, so in
-#     selective mode the PR copy equals the base), label `SHARD K`.
+# pass/fail for every group(...) the entry registers. Caller: the
+# `integration-shard` matrix legs of pr-validate.yml (generated
+# ci_shard_tests.dart, up to 3 attempts per leg, label `SHARD K`), run from the
+# PR tree.
 #
 #   run_it_attempt.sh <entry.dart> <log> <bound-seconds> <state-dir> [label]
 #
@@ -151,7 +148,7 @@ rm -f "$events"
 # Phase 576 D5: opt-in copy of this attempt's events for the diagnostics
 # (the per-test timings of a shard). With IT_EVENTS_KEEP set
 # (shard attempts only; it lands in the existing it-diag artifact), the EXIT
-# trap writes only the group/testStart/testDone lines there, projected to the
+# trap writes only the group/testStart/testDone/error lines there, projected to the
 # fields a timing read needs -- print/error payloads and every url/root_url
 # (absolute runner paths; it-diag is a PUBLIC artifact) are dropped, so the
 # file stays small. Written to a temp file and renamed: a jq failure mid-write
@@ -163,7 +160,7 @@ keep_events() {
   [ -n "${IT_EVENTS_KEEP:-}" ] && [ -s "$events" ] || return 0
   local tmp="$IT_EVENTS_KEEP.tmp.$$"
   { mkdir -p "$(dirname "$IT_EVENTS_KEEP")" &&
-    jq -R -c 'fromjson? | objects | select(.type=="group" or .type=="testStart" or .type=="testDone") | {type, time, group: (.group | if type == "object" then {id, name, parentID, testCount} else null end), test: (.test | if type == "object" then {id, groupIDs} else null end), testID, result, hidden, skipped} | with_entries(select(.value != null))' <"$events" >"$tmp" 2>/dev/null &&
+    jq -R -c 'fromjson? | objects | select(.type=="group" or .type=="testStart" or .type=="testDone" or .type=="error") | {type, time, group: (.group | if type == "object" then {id, name, parentID, testCount} else null end), test: (.test | if type == "object" then {id, groupIDs} else null end), testID, result, hidden, skipped} | with_entries(select(.value != null))' <"$events" >"$tmp" 2>/dev/null &&
     mv -f "$tmp" "$IT_EVENTS_KEEP"; } 2>/dev/null || rm -f "$tmp" 2>/dev/null
   return 0
 }

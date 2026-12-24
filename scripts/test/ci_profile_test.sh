@@ -17,8 +17,8 @@ printf '# c\nsmoke_test.dart\n' >"$tmp/ci/device_smoke_flows.txt"
 printf 'excl_test.dart\n' >"$tmp/ci/host_exclude_flows.txt"
 cd "$tmp/repo" || exit 1
 git init -q . && git config user.email t@example.invalid && git config user.name t && git config commit.gpgsign false
-mkdir -p docs lib integration_test
-for f in docs/a.md lib/a.dart integration_test/gone_test.dart; do echo "$f $RANDOM body" >"$f"; done
+mkdir -p docs lib integration_test scripts/test scripts/perf/tests test
+for f in docs/a.md lib/a.dart integration_test/gone_test.dart scripts/forbid_b.sh scripts/test/b_test.sh scripts/perf/tests/b.test.sh test/old_test.dart; do echo "$f $RANDOM body" >"$f"; done
 git add -A && git commit -qm base
 base="$(git rev-parse HEAD)"
 
@@ -79,7 +79,8 @@ for p in android/app/build.gradle x/AndroidManifest.xml AndroidManifest.xml inte
 done
 change .github/workflows/other.yml lib/routes.dart; run; ok "non-native look-alikes" "[]" "$(get patrol_matrix)"
 
-for p in build/x trusted .dart_tool/x trusted/tool/ci/x.sh; do
+change docs/a.md x.yaml; run; ok "docs + yaml is not docs only" false "$(get docs_only)"
+for p in build build/x trusted .dart_tool .dart_tool/x trusted/tool/ci/x.sh; do
   change "$p"; run; ok "forbidden $p is red" 1 "$code"
 done
 
@@ -104,7 +105,16 @@ run; ok "deleted flow is not an extra" "pr/" "$(get profile)/$(get extra_flows)"
 for p in .github/x.yml tool/ci/x.sh scripts/ci/x.sh scripts/verify_guards.sh dart_test.yaml test/flutter_test_config.dart test/ci/x_test.dart; do
   change "$p"; run; ok "CI file $p" true "$(get ci_files)"
 done
-change lib/a.dart scripts/forbid_x.sh scripts/retired_checks.txt; run; ok "guards are not CI files" false "$(get ci_files)"
+change lib/a.dart scripts/forbid_x.sh scripts/retired_checks.txt; run; ok "new guards are not CI files" false "$(get ci_files)"
+for p in scripts/forbid_b.sh scripts/test/b_test.sh scripts/perf/tests/b.test.sh flutter_test_config.dart test/golden/flutter_test_config.dart; do
+  change "$p"; run; ok "changed $p" true "$(get ci_files)"
+done
+for f in integration_test/gone_test.dart test/old_test.dart; do
+  git checkout -q --detach "$base" && git rm -q "$f" && git commit -qm rm; head="$(git rev-parse HEAD)"
+  run; ok "removed $f is warned" 1 "$(grep -c "::warning::this PR removes test files: $f" "$tmp/out")"
+done
+git checkout -q --detach "$base" && git mv test/old_test.dart test/new_test.dart && git commit -qm mv; head="$(git rev-parse HEAD)"
+run; ok "a renamed test is not warned" 0 "$(grep -c "removes test files" "$tmp/out")"
 
 run GITHUB_OUTPUT="$tmp/gh"; ok "writes GITHUB_OUTPUT" "profile=pr" "$(grep '^profile=' "$tmp/gh")"
 rm "$tmp/ci/device_smoke_flows.txt"; run; ok "missing flow list is red" 1 "$code"
