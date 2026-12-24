@@ -1310,6 +1310,8 @@ jobs:
             # why: docs/ci/patrol.md#gallery-seed
             timeout 60 ./scripts/seed_gallery_fixture.sh && timeout 30 adb shell content query --uri content://media/external/images/media --projection _data | grep -q beautica_avatar_fixture.jpg || { echo "GALLERY SEED FAILED: no MediaStore row for beautica_avatar_fixture.jpg"; bash tool/ci/it_diag.sh stop-emulator; exit 1; }
             echo "seeded gallery fixture" >> "$GITHUB_WORKSPACE/patrol-attempt-1.log"
+            # TEMPORARY (692 § Delivery step 1): freeze the Photo Picker once. Revert before merge.
+            bash tool/ci/freeze_picker_once.sh >> /tmp/patrol_approve.log 2>&1 &
             # Run patrol, stop the loop, exit with patrol's code: ONE line (sh -c per line).
             # why: docs/ci/patrol.md#patrol-exit
             # 1200s (was 900): services_fab_cold_start_patrol_test.dart adds 5 cold-start
