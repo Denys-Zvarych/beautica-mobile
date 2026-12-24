@@ -627,6 +627,33 @@ abstract final class AppHarness {
     expectLocation(router, RouteNames.registerStep2);
   }
 
+  /// Phase 676 — the social sign-up wizard from `/register/role` (where
+  /// SIGNUP_REQUIRED lands): CLIENT → phone + consent → SMS code → name, and
+  /// stops on the address step (`/register/step-3`). No password step, unlike
+  /// [registerPhoneFirstSteps].
+  static Future<void> walkSocialClientToAddress(
+    WidgetTester tester,
+    GoRouter router,
+  ) async {
+    Future<void> tapKey(String key) async {
+      await tapVisible(tester, find.byKey(ValueKey<String>(key)));
+      await settle(tester);
+    }
+
+    await tapKey('role_client');
+    await tapKey('role_continue');
+    expectLocation(router, RouteNames.register);
+    await _enterVisible(tester, 'step1_phone', '067 123 45 67');
+    await tapKey('step1_terms_checkbox');
+    await tapKey('step1_submit');
+    expectLocation(router, RouteNames.registerCode);
+    await _enterVisible(tester, 'phone_code_input', '123456');
+    await tapKey('phone_code_submit');
+    expectLocation(router, RouteNames.registerStep2);
+    await tapKey('step2_submit');
+    expectLocation(router, RouteNames.registerStep3);
+  }
+
   static Future<void> _enterVisible(
     WidgetTester tester,
     String key,

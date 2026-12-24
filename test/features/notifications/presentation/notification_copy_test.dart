@@ -1277,8 +1277,7 @@ void main() {
     const Map<AppNotificationType, String> titles =
         <AppNotificationType, String>{
           AppNotificationType.securityPhoneChanged: 'Номер телефону змінено',
-          AppNotificationType.securityEmailChanged:
-              'Email для сповіщень змінено',
+          AppNotificationType.securityEmailChanged: 'Email змінено',
         };
 
     for (final MapEntry<AppNotificationType, String> e in titles.entries) {
@@ -1296,17 +1295,19 @@ void main() {
         expect(NotificationCopy.glyph(e.key), Icons.security_rounded);
       });
 
-      test('${e.key.name}: body is the support line when maskedContact is '
-          'null', () {
+      test('${e.key.name}: body with a null maskedContact', () {
+        final bool email = e.key == AppNotificationType.securityEmailChanged;
         for (final bool isClient in <bool>[true, false]) {
           expect(
             NotificationCopy.body(uk, row(e.key, null), isClient: isClient),
-            support,
+            email ? 'Email видалено. Не ви? Зверніться в підтримку.' : support,
           );
         }
         expect(
           NotificationCopy.body(en, row(e.key, null), isClient: true),
-          en.notificationBodySecuritySupport,
+          email
+              ? en.notificationBodySecurityEmailRemoved
+              : en.notificationBodySecuritySupport,
         );
       });
     }
@@ -1319,8 +1320,7 @@ void main() {
           row(AppNotificationType.securityPhoneChanged, masked),
           isClient: false,
         ),
-        'Новий номер: ${_iso(masked)}. Якщо це не ви — зверніться в '
-        'підтримку.',
+        '${_iso(masked)}\nНе ви? Пишіть нам.',
       );
     });
 
@@ -1332,9 +1332,58 @@ void main() {
           row(AppNotificationType.securityEmailChanged, masked),
           isClient: true,
         ),
-        'Новий email для сповіщень: ${_iso(masked)}. Якщо це не ви — '
-        'зверніться в підтримку.',
+        '${_iso(masked)}\nНе ви? Пишіть нам.',
       );
+    });
+
+    // M690 (D13) — a masked contact keeps to one line.
+    test('a contact of 21 characters is whole, 22 are cut with «…»', () {
+      const String whole = 'w***@exampleemail.com';
+      const String long = 'w***@exampleemails.com';
+      expect(whole.length, 21);
+      expect(long.length, 22);
+      String body(String masked) => NotificationCopy.body(
+        uk,
+        row(AppNotificationType.securityEmailChanged, masked),
+        isClient: true,
+      )!.split('\n').first;
+      expect(body(whole), _iso(whole));
+      // The existing sanitize keeps 19 characters and appends «…».
+      expect(body(long), _iso('${long.substring(0, 19)}…'));
+    });
+
+    test('an empty maskedContact reads as a removed email', () {
+      expect(
+        NotificationCopy.body(
+          uk,
+          row(AppNotificationType.securityEmailChanged, ''),
+          isClient: true,
+        ),
+        uk.notificationBodySecurityEmailRemoved,
+      );
+    });
+
+    test('securityStepUpLockout: the short feed title, body, glyph', () {
+      const AppNotificationType type =
+          AppNotificationType.securityStepUpLockout;
+      expect(
+        NotificationCopy.title(uk, type, isClient: true),
+        'Забагато спроб пароля',
+      );
+      expect(
+        NotificationCopy.body(uk, row(type, null), isClient: true),
+        'Усі сеанси завершено — увійдіть знову.',
+      );
+      expect(
+        NotificationCopy.title(en, type, isClient: true),
+        en.notificationTitleSecurityStepUpLockout,
+      );
+      expect(
+        NotificationCopy.body(en, row(type, null), isClient: false),
+        en.notificationBodySecurityStepUpLockout,
+      );
+      expect(NotificationCopy.glyph(type), Icons.security_rounded);
+      expect(type.isSecurityNotice, isTrue);
     });
 
     // Phone-first hardening (AUTH-D26 a) — the password-reset notice: same
@@ -1358,7 +1407,7 @@ void main() {
             row(e.key, 'o***@gmail.com'),
             isClient: false,
           ),
-          '\u2068o***@gmail.com\u2069. $support',
+          '\u2068o***@gmail.com\u2069\nНе ви? Пишіть нам.',
         );
         expect(
           NotificationCopy.body(uk, row(e.key, null), isClient: false),
@@ -1387,8 +1436,7 @@ void main() {
         );
         expect(
           NotificationCopy.body(uk, n, isClient: true),
-          'Пароль до вашого акаунта змінено. Якщо це не ви — торкніться, щоб '
-          'відключити входи.',
+          'Не ви? Торкніться, щоб відключити входи.',
         );
       },
     );
@@ -1410,7 +1458,7 @@ void main() {
             row(AppNotificationType.securityPasswordReset, null),
             isClient: isClient,
           ),
-          'Пароль до вашого акаунта змінено. $support',
+          support,
         );
       }
       // A stray maskedContact is never shown on this notice.
@@ -1420,7 +1468,7 @@ void main() {
           row(AppNotificationType.securityPasswordReset, '+380 •• 67'),
           isClient: true,
         ),
-        'Пароль до вашого акаунта змінено. $support',
+        support,
       );
       expect(
         NotificationCopy.title(
@@ -1449,5 +1497,105 @@ void main() {
         isTrue,
       );
     });
+  });
+
+  group('M690 D18 — one-line titles; the reason starts the body', () {
+    final AppLocalizationsUk uk = AppLocalizationsUk();
+    final AppLocalizationsEn en = AppLocalizationsEn();
+    AppNotification item(AppNotificationType type, NotificationParams p) =>
+        AppNotification(
+          id: type.name,
+          type: type,
+          createdAt: DateTime.utc(2026, 11, 18, 10),
+          read: false,
+          target: const NotificationTarget.none(),
+          params: p,
+        );
+
+    test('the shortened uk and en titles', () {
+      final Map<AppNotificationType, (String, String)> titles =
+          <AppNotificationType, (String, String)>{
+            AppNotificationType.reviewRequested: (
+              'Залиште відгук',
+              'Leave a review',
+            ),
+            AppNotificationType.bookingNotCompleted: (
+              'Візит не відбувся',
+              'Visit not completed',
+            ),
+            AppNotificationType.securityEmailChanged: (
+              'Email змінено',
+              'Email changed',
+            ),
+            AppNotificationType.securityStepUpLockout: (
+              'Забагато спроб пароля',
+              'Too many attempts',
+            ),
+            AppNotificationType.bookingDeclined: (
+              'Ваш запис скасовано',
+              'Booking cancelled',
+            ),
+            AppNotificationType.securityIdentityUnlinked: (
+              'Спосіб входу відключено',
+              'Sign-in method removed',
+            ),
+          };
+      titles.forEach((AppNotificationType t, (String, String) copy) {
+        expect(NotificationCopy.title(uk, t, isClient: true), copy.$1);
+        expect(NotificationCopy.title(en, t, isClient: true), copy.$2);
+      });
+    });
+
+    for (final (AppNotificationType type, String ukReason, String enReason)
+        in <(AppNotificationType, String, String)>[
+          (
+            AppNotificationType.bookingCancelledSalonClosed,
+            'Салон закрито. ',
+            'Salon closed. ',
+          ),
+          (
+            AppNotificationType.bookingCancelledMasterRemoved,
+            'Майстер не приймає. ',
+            'Master unavailable. ',
+          ),
+        ]) {
+      test('${type.name}, client: shared title, reason-first body', () {
+        final AppNotification n = item(
+          type,
+          NotificationParams(
+            counterpartName: 'Олена',
+            serviceName: 'Манікюр',
+            startsAt: DateTime.utc(2026, 11, 20, 9),
+          ),
+        );
+        for (final (AppLocalizations l, String reason)
+            in <(AppLocalizations, String)>[(uk, ukReason), (en, enReason)]) {
+          expect(
+            NotificationCopy.title(l, type, isClient: true),
+            l.notificationTitleDeclinedClient,
+          );
+          expect(
+            NotificationCopy.body(l, n, isClient: true),
+            allOf(
+              startsWith(reason),
+              contains('Манікюр'),
+              contains('11:00'),
+              isNot(contains('Олена')),
+            ),
+          );
+        }
+      });
+
+      test('${type.name}, client: a missing param → «params gone»', () {
+        expect(
+          NotificationCopy.body(
+            uk,
+            item(type, const NotificationParams(serviceName: 'Манікюр')),
+            isClient: true,
+          ),
+          uk.notificationsParamsGone,
+        );
+      });
+    }
   });
 }

@@ -56,7 +56,6 @@ class NotificationTile extends StatefulWidget {
     this.onMarkRead,
     this.bodyMaxLines = defaultBodyMaxLines,
     this.today,
-    this.actions,
   });
 
   /// Today's body clamp. A row whose body can carry a second line (phase 412:
@@ -87,12 +86,6 @@ class NotificationTile extends StatefulWidget {
   /// Phase 497 — the viewer's Kyiv «today» date token, so a reminder row says
   /// «сьогодні» / «завтра». `null` (default) → the reminder names the date.
   final DateTime? today;
-
-  /// M678 (AUTH-118) — optional per-provider actions under the body: the reset
-  /// notice with more than one provider still linked, one
-  /// [NotificationTileAction] each. `null` (default) renders the tile exactly as
-  /// before.
-  final List<NotificationTileAction>? actions;
 
   static const Duration _flip = Duration(milliseconds: 320);
   static const Curve _curve = Curves.easeOutCubic;
@@ -197,7 +190,6 @@ class _NotificationTileState extends State<NotificationTile> {
     final String? salon = NotificationCopy.sanitize(item.params.salonName);
     final bool hasMeta = salon != null || gone;
 
-    final List<NotificationTileAction>? actions = widget.actions;
     return RepaintBoundary(
       child: PressableSurface(
         onTap: tappable ? onOpen : null,
@@ -218,11 +210,6 @@ class _NotificationTileState extends State<NotificationTile> {
           VelvetSpacing.xs,
         ),
         child: Row(
-          // With actions the glyph and the ✓ align to the top of the taller
-          // content; without them the row is laid out as always.
-          crossAxisAlignment: actions == null
-              ? CrossAxisAlignment.center
-              : CrossAxisAlignment.start,
           children: <Widget>[
             _Glyph(
               icon: NotificationCopy.glyph(item.type),
@@ -291,10 +278,6 @@ class _NotificationTileState extends State<NotificationTile> {
                         ],
                       ),
                     ),
-                  if (actions != null && actions.isNotEmpty) ...<Widget>[
-                    const SizedBox(height: VelvetSpacing.xs),
-                    ...actions,
-                  ],
                 ],
               ),
             ),
@@ -454,67 +437,6 @@ class _NoTargetHint extends StatelessWidget {
           ),
         ),
       ],
-    );
-  }
-}
-
-/// M678 (AUTH-118) — one compact action line on a [NotificationTile]: provider
-/// glyph + mocha link label. Visual line ~20 dp, tap target 48 dp, left-aligned
-/// with the title so it reads as part of the notice. Ported from
-/// `docs/signup-designs/SocialSignIn/lib/screens/notifications_screen.dart`.
-class NotificationTileAction extends StatelessWidget {
-  const NotificationTileAction({
-    super.key,
-    required this.glyph,
-    required this.label,
-    required this.onTap,
-  });
-
-  /// The provider mark (excluded from semantics by the caller's widget).
-  final Widget glyph;
-  final String label;
-  final VoidCallback onTap;
-
-  static const double _glyphBox = 18;
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      button: true,
-      excludeSemantics: true,
-      label: label,
-      child: TextButton(
-        onPressed: onTap,
-        style: TextButton.styleFrom(
-          minimumSize: const Size(48, 48),
-          padding: EdgeInsets.zero,
-          alignment: Alignment.centerLeft,
-          foregroundColor: BrandColors.accentDeep,
-          shape: const RoundedRectangleBorder(
-            borderRadius: BorderRadius.all(
-              Radius.circular(VelvetRadii.field - 4),
-            ),
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            SizedBox(
-              width: _glyphBox,
-              child: Center(child: glyph),
-            ),
-            const SizedBox(width: VelvetSpacing.sm),
-            Flexible(
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: VelvetText.link(),
-              ),
-            ),
-          ],
-        ),
-      ),
     );
   }
 }

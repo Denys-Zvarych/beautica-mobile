@@ -37,7 +37,6 @@ AppLocalizations get _l10n => lookupAppLocalizations(const Locale('uk'));
 
 const Key _kPhoneRow = Key('row-contact-phone');
 const Key _kEmailRow = Key('row-notification-email');
-const Key _kCaption = Key('contacts-caption');
 
 const String _kNewPhone = '+380671112233';
 const String _kNewEmail = 'olena@beautica.ua';
@@ -105,11 +104,7 @@ void main() {
           await openSignInSecurityFromHub(tester, router);
           expect(find.byKey(_kPhoneRow), findsOneWidget);
           expect(find.byKey(_kEmailRow), findsOneWidget);
-          expect(find.byKey(_kCaption), findsOneWidget);
-          expect(
-            tester.widget<Text>(find.byKey(_kCaption)).data,
-            _l10n.settingsContactsCaption,
-          );
+          expect(find.byKey(const Key('contacts-caption')), findsNothing);
           expect(
             tester.widget<SettingsRow>(find.byKey(_kEmailRow)).label,
             _l10n.settingsContactsEmailLabel,

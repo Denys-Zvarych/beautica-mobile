@@ -1762,16 +1762,31 @@ class AuthNotifier extends _$AuthNotifier {
   /// no logout is in flight and the session is still [Authenticated] with the
   /// SAME access token captured before the call. A logout or token refresh
   /// during `me()` therefore wins — the stale session is never resurrected.
-  Future<void> refreshUser() async {
+  ///
+  /// M690 (D2) — [force]: a caller that needs the server state AFTER its own
+  /// write (a link / unlink does not change the access token, so joining an
+  /// in-flight `me()` could return the pre-write user) waits for any in-flight
+  /// call, then always starts its own; later non-forced callers join that one.
+  /// A forced call also handles an HTTP 401 of `me()` itself (see
+  /// [_refreshUserForced]) and completes only after a logout it started or met
+  /// has ended. It never throws.
+  Future<void> refreshUser({bool force = false}) async {
+    if (force) {
+      // _refreshUserOnce swallows its own errors.
+      await _refreshUserInFlight;
+    }
     final s = state.value;
     final inFlight = _refreshUserInFlight;
-    if (inFlight != null &&
+    if (!force &&
+        inFlight != null &&
         s is Authenticated &&
         s.accessToken == _refreshUserInFlightToken) {
       return inFlight;
     }
     if (s is! Authenticated) return;
-    final run = _refreshUserOnce(s.accessToken);
+    final run = force
+        ? _refreshUserForced(s.accessToken)
+        : _refreshUserOnce(s.accessToken);
     _refreshUserInFlight = run;
     _refreshUserInFlightToken = s.accessToken;
     try {
@@ -1792,7 +1807,73 @@ class AuthNotifier extends _$AuthNotifier {
   /// pending future only while the session still carries this token.
   String? _refreshUserInFlightToken;
 
-  Future<void> _refreshUserOnce(String accessToken) async {
+  /// The forced read. `me()` sends `X-No-Retry`, so [RefreshInterceptor] skips
+  /// its 401: the refresh, and the logout when the refresh is REJECTED, happen
+  /// here. Offline, 5xx, 429 and 403 keep the session.
+  Future<void> _refreshUserForced(String accessToken) async {
+    // Both captured before `me()`: they name the session the 401 belongs to.
+    final bool Function() canStore = storeGuard();
+    if (!await _refreshUserOnce(accessToken)) return;
+    if (!canStore()) return _awaitLogout();
+    try {
+      final AuthSession? session = state.value;
+      if (session is! Authenticated) return;
+      // A newer token: another request already refreshed, only read again.
+      if (session.accessToken == accessToken) {
+        await refreshAndStore(
+          lock: ref.read(tokenRefreshLockProvider),
+          storage: ref.read(secureStorageProvider),
+          send: ref.read(authRepositoryProvider).refresh,
+          adopt: setAccessToken,
+          canStore: canStore,
+        );
+      }
+    } on TokenLockAbandoned {
+      return;
+    } on Failure catch (f) {
+      if (canStore() && isAuthRejection(f, includeValidation: true)) {
+        try {
+          await logoutForced();
+        } on Object catch (e) {
+          log(
+            'refreshUser: logout failed: ${e.runtimeType}',
+            name: 'auth',
+            level: 900,
+          );
+        }
+        return;
+      }
+      return _awaitLogout();
+    } on Object catch (e) {
+      log(
+        'refreshUser: refresh failed: ${e.runtimeType}',
+        name: 'auth',
+        level: 900,
+      );
+      return;
+    }
+    if (!canStore()) return _awaitLogout();
+    final AuthSession? renewed = state.value;
+    // One more read only: a second 401 changes nothing.
+    if (renewed is Authenticated) await _refreshUserOnce(renewed.accessToken);
+  }
+
+  /// Waits for a logout already running; its failure belongs to its caller.
+  Future<void> _awaitLogout() async {
+    try {
+      await _logoutFuture;
+    } on Object catch (e) {
+      log(
+        'refreshUser: logout failed: ${e.runtimeType}',
+        name: 'auth',
+        level: 900,
+      );
+    }
+  }
+
+  /// One `me()`, applied only if the session still carries [accessToken].
+  /// `true` = the read was answered with HTTP 401.
+  Future<bool> _refreshUserOnce(String accessToken) async {
     try {
       final freshUser = await ref.read(authRepositoryProvider).me();
       final current = state.value;
@@ -1806,7 +1887,7 @@ class AuthNotifier extends _$AuthNotifier {
             level: 800,
           );
         }
-        return;
+        return false;
       }
       // Keep the interceptor's session-lifetime fallback in lock-step with the
       // preserved token (mirrors setAccessToken) so a mid-rebuild window never
@@ -1822,6 +1903,7 @@ class AuthNotifier extends _$AuthNotifier {
           level: 800,
         );
       }
+      return false;
     } catch (e) {
       // Tolerated — leave the prior Authenticated session in place so a
       // transient /users/me failure does not blow away a valid session.
@@ -1833,6 +1915,10 @@ class AuthNotifier extends _$AuthNotifier {
           level: 900,
         );
       }
+      // HTTP status, not the failure type: a 403 maps to
+      // [UnauthorizedFailure] too and must not refresh.
+      final Object? cause = e is Failure ? e.cause : null;
+      return cause is DioException && cause.response?.statusCode == 401;
     }
   }
 

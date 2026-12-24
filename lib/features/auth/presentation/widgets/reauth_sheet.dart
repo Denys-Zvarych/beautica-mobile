@@ -17,7 +17,9 @@
 //   `CURRENT_PASSWORD_INVALID` → the wrong-password copy under the field;
 //   `REAUTH_INVALID`           → «Оберіть Google-акаунт o***@…».
 // Any other failure closes the sheet and is rethrown by [showReauthSheet] for
-// the caller to render. Single flight: a second submit while one runs is
+// the caller to render. After a refused password the sheet re-reads the user
+// (AUTH-143: the tenth refusal ends the session server-side but answers like
+// the other nine) and says why if the session is gone. Single flight: a second submit while one runs is
 // ignored.
 
 import 'package:flutter/foundation.dart';
@@ -36,9 +38,11 @@ import '../../../../shared/widgets/velvet_banner.dart';
 import '../../../../shared/widgets/velvet_sheet.dart';
 import '../../data/auth_repository_provider.dart';
 import '../../data/social_sign_in_service.dart';
+import '../../domain/auth_session.dart';
 import '../../domain/linked_identity.dart';
 import '../../domain/social_provider.dart';
 import '../../domain/step_up.dart';
+import '../auth_notifier.dart';
 import '../change_password_entry.dart';
 import 'social_sign_in_button.dart';
 
@@ -156,6 +160,16 @@ class _ReauthSheetState extends ConsumerState<ReauthSheet> {
   String? _googleError;
   bool _busy = false;
 
+  /// A password was refused in this sheet / the «too many attempts» notice ran.
+  bool _passwordRefused = false;
+  bool _endNoticeShown = false;
+
+  /// Masked address of the identity the sheet itself resolved.
+  String? _resolvedMaskedEmail;
+
+  /// How long the after-refusal session check may hold the button.
+  static const Duration _sessionCheckLimit = Duration(seconds: 3);
+
   /// The provider a no-password account steps up with (M678, ruling Q2).
   SocialProvider _provider = SocialProvider.google;
 
@@ -199,6 +213,9 @@ class _ReauthSheetState extends ConsumerState<ReauthSheet> {
       setState(() {
         _resolving = false;
         if (apple && !google) _provider = SocialProvider.apple;
+        for (final LinkedIdentity i in list) {
+          if (i.provider == _provider) _resolvedMaskedEmail = i.maskedEmail;
+        }
       });
     } on Object {
       if (!mounted) return;
@@ -236,7 +253,7 @@ class _ReauthSheetState extends ConsumerState<ReauthSheet> {
       !_busy && (!widget.hasPassword || _password.text.isNotEmpty);
 
   Future<void> _submit() async {
-    if (_busy) return;
+    if (_busy || ref.read(authProvider.notifier).logoutInFlight) return;
     if (!widget.hasPassword && (_resolving || _resolveFailed)) return;
     // MS-Q2: no Apple flow on Android (AUTH-D33) — the plugin is never called
     // there; the sheet shows «Створити пароль» instead.
@@ -291,9 +308,21 @@ class _ReauthSheetState extends ConsumerState<ReauthSheet> {
     } on CurrentPasswordInvalidFailure {
       if (!mounted) return;
       setState(() {
-        _busy = false;
+        _passwordRefused = true;
         _passwordError = l10n.errCurrentPasswordInvalid;
       });
+      // Still busy: an ended session is rejected here and signs out.
+      final AuthNotifier auth = ref.read(authProvider.notifier);
+      final Future<void> check = auth.refreshUser(force: true);
+      await check.timeout(_sessionCheckLimit, onTimeout: () {});
+      if (!mounted) return;
+      // The limit is for the check, never for a logout: stay busy (and closed
+      // to back / swipe) so the notice is not lost. It has limits of its own.
+      if (auth.logoutInFlight) {
+        await check;
+        if (!mounted) return;
+      }
+      setState(() => _busy = false);
     } on SocialAuthFailure catch (f) {
       if (!mounted) return;
       if (f.isSilent) {
@@ -327,7 +356,17 @@ class _ReauthSheetState extends ConsumerState<ReauthSheet> {
   @override
   Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
-    final String? email = widget.linkedMaskedEmail;
+    final String? known = widget.linkedMaskedEmail ?? _resolvedMaskedEmail;
+    final String? email = known == null || known.isEmpty ? null : known;
+    ref.listen<AsyncValue<AuthSession>>(authProvider, (_, next) {
+      if (_passwordRefused &&
+          !_endNoticeShown &&
+          next.value is Unauthenticated) {
+        _endNoticeShown = true;
+        // The root overlay keeps the notice on screen over sign-in.
+        showErrorSnack(context, l10n.reauthTooManyAttempts);
+      }
+    });
     return PopScope(
       // Audit LOW: never dismissible while onSubmit is in flight — a server
       // success must reach the caller (disconnect, refresh, snackbar).

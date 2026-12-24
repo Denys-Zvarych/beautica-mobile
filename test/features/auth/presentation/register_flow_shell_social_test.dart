@@ -11,6 +11,7 @@ import 'package:beautica_mobile/features/auth/data/auth_repository_provider.dart
 import 'package:beautica_mobile/features/auth/data/social_sign_in_service.dart';
 import 'package:beautica_mobile/features/auth/domain/auth_session.dart';
 import 'package:beautica_mobile/features/auth/domain/auth_tokens.dart';
+import 'package:beautica_mobile/features/auth/domain/social_provider.dart';
 import 'package:beautica_mobile/features/auth/domain/social_sign_in_result.dart';
 import 'package:beautica_mobile/features/auth/domain/user.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
@@ -34,6 +35,8 @@ import 'package:beautica_mobile/features/location/domain/settlement.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:dio/dio.dart' show CancelToken;
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -46,6 +49,7 @@ import '../../../helpers/fakes/fake_secure_storage.dart';
 import '../../../helpers/fakes/fake_social_providers.dart';
 import '../../../helpers/fakes/fake_social_sign_in_service.dart';
 import '../../../helpers/pump_app.dart' show PumpUntil;
+import '../../../helpers/velvet_snack_matchers.dart';
 
 const String _phone = '+380501112233';
 const String _otherPhone = '+380677778899';
@@ -128,17 +132,22 @@ int _dots() => find
     .length;
 
 class _H {
-  _H(this.tester)
-    : repo = FakeAuthRepository(),
-      service = FakeSocialSignInService() {
+  _H(
+    this.tester, {
+    Set<SocialProvider> enabled = const <SocialProvider>{},
+    FakeSocialSignInService? apple,
+  }) : repo = FakeAuthRepository(),
+       service = FakeSocialSignInService() {
     container = ProviderContainer(
       retry: beauticaProviderRetry,
       overrides: [
         socialTicketClockProvider.overrideWithValue(_ticketClock),
         authRepositoryProvider.overrideWith((_) => repo),
         socialSignInServiceProvider.overrideWithValue(service),
+        if (apple != null)
+          appleSocialSignInServiceProvider.overrideWithValue(apple),
         socialProvidersProvider.overrideWith(
-          FakeSocialProviders.with_(const {}),
+          FakeSocialProviders.with_(enabled),
         ),
         locationRepositoryProvider.overrideWith(
           (_) => _FakeLocationRepository(),
@@ -280,8 +289,12 @@ void main() {
 
   setUp(() => _foreground());
 
-  Future<_H> start(WidgetTester tester) async {
-    h = _H(tester);
+  Future<_H> start(
+    WidgetTester tester, {
+    Set<SocialProvider> enabled = const <SocialProvider>{},
+    FakeSocialSignInService? apple,
+  }) async {
+    h = _H(tester, enabled: enabled, apple: apple);
     addTearDown(h.container.dispose);
     return h;
   }
@@ -767,8 +780,9 @@ void main() {
     Future<void> pumpStep3(
       WidgetTester tester, {
       UserRole role = UserRole.client,
+      Set<SocialProvider> enabled = const <SocialProvider>{},
     }) async {
-      await start(tester);
+      await start(tester, enabled: enabled);
       h.seedSignup(role: role, names: true);
       await h.pump(RouteNames.registerStep3);
     }
@@ -883,11 +897,24 @@ void main() {
       },
     );
 
+    final AppLocalizations l10n = lookupAppLocalizations(const Locale('uk'));
+
+    /// The wizard was ended for good: sign-in, nothing left behind.
+    void expectEndedOnLogin() {
+      expect(h.location, RouteNames.login);
+      expect(h.container.read(registerDraftProvider), isNull);
+      expect(h.flowState.isIdle, isTrue);
+      expect(h.service.signOutCalls, 1);
+    }
+
     testWidgets('SOCIAL_TICKET_INVALID right after a FRESH ticket ends the '
-        'sign-up: abandoned, signOut once, back to the role screen', (
+        'sign-up: abandoned, draft wiped, message, sign-in screen', (
       tester,
     ) async {
-      await pumpStep3(tester);
+      await pumpStep3(
+        tester,
+        enabled: const <SocialProvider>{SocialProvider.google},
+      );
       h.repo.socialRegisterResult = const SocialAuthFailure(
         code: SocialAuthErrorCode.ticketInvalid,
       );
@@ -899,10 +926,129 @@ void main() {
       // One re-run, then the retry is rejected too: no second re-run.
       expect(h.service.authenticateCalls, 1);
       expect(h.repo.socialRegisterCalls, hasLength(2));
-      expect(h.flowState.isIdle, isTrue);
-      expect(h.service.signOutCalls, 1);
-      expect(h.location, RouteNames.registerRole);
+      expectEndedOnLogin();
+      expect(find.text(l10n.socialErrTicketExpired('Google')), findsOneWidget);
+      expect(_key('login-google'), findsOneWidget);
+      await pumpPastVelvetSnack(tester);
     });
+
+    testWidgets('M691 D3: 409 IDENTITY_IN_USE with no masked email ends the '
+        'sign-up, no second sheet', (tester) async {
+      await pumpStep3(tester);
+      h.repo.socialRegisterResult = const SocialAuthFailure(
+        code: SocialAuthErrorCode.identityInUse,
+      );
+
+      await h.tapAddress('address_skip');
+
+      expect(h.repo.socialRegisterCalls, hasLength(1));
+      expect(h.service.authenticateCalls, 0);
+      expectEndedOnLogin();
+      expect(find.text(l10n.socialErrFailed('Google')), findsOneWidget);
+      await pumpPastVelvetSnack(tester);
+    });
+
+    testWidgets('M691 D3: the same refusal in an Apple sign-up names Apple', (
+      tester,
+    ) async {
+      final FakeSocialSignInService apple = FakeSocialSignInService()
+        ..fallback = const SocialCredential(
+          provider: SocialProvider.apple,
+          token: 'apple-id-token',
+          rawNonce: 'raw',
+        );
+      await start(tester, apple: apple);
+      // The exchange sets the flow's provider.
+      await h.flow.exchange(provider: SocialProvider.apple);
+      h.seedSignup(names: true);
+      expect(h.flowState.provider, SocialProvider.apple);
+      await h.pump(RouteNames.registerStep3);
+      h.repo.socialRegisterResult = const SocialAuthFailure(
+        code: SocialAuthErrorCode.identityInUse,
+      );
+
+      await h.tapAddress('address_skip');
+
+      expect(h.location, RouteNames.login);
+      expect(find.text(l10n.socialErrFailed('Apple')), findsOneWidget);
+      expect(find.text(l10n.socialErrFailed('Google')), findsNothing);
+      await pumpPastVelvetSnack(tester);
+    });
+
+    testWidgets('M691 D10: no leaving step 3 while it submits (arrow and '
+        'system back), also during the retry', (tester) async {
+      await pumpStep3(tester);
+      final Completer<void> gate = Completer<void>();
+      final Completer<void> sheet = Completer<void>();
+      h.repo.socialRegisterHold = gate.future;
+      h.repo.socialRegisterResult = const SocialAuthFailure(
+        code: SocialAuthErrorCode.ticketInvalid,
+      );
+      h.repo.socialSignInResult = _freshSignup;
+      h.service
+        ..hold = sheet
+        ..enqueue(googleCredential('tok-rerun'));
+
+      Future<void> tryToLeave() async {
+        await tester.tap(_key('auth_scaffold_back'));
+        await tester.pump();
+        // Handled by the screen: `false` would hand system back to Android,
+        // which closes the app while the submit is in flight.
+        expect(await h.router.routerDelegate.popRoute(), isTrue);
+        // fixed-wait-ok: a pop, if one started, would finish within this.
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(h.location, RouteNames.registerStep3);
+        expect(find.byType(RegisterStep3Screen), findsOneWidget);
+      }
+
+      await tester.ensureVisible(_key('address_skip'));
+      await tester.tap(_key('address_skip'));
+      await tester.pump();
+      await tryToLeave();
+      expect(h.repo.socialRegisterCalls, hasLength(1));
+
+      // The first answer is a refused ticket: the sheet re-runs, then retries.
+      h.repo.socialRegisterHold = null;
+      gate.complete();
+      await tester.pump();
+      await tryToLeave();
+
+      h.repo.socialRegisterResult = const NetworkFailure();
+      // The retry's answer: a network error, after which back works again.
+      h.service.onAuthenticate = null;
+      sheet.complete();
+      await tester.pumpAndSettle();
+      expect(h.repo.socialRegisterCalls, hasLength(2));
+      expect(h.location, RouteNames.registerStep3);
+      await pumpPastVelvetSnack(tester);
+
+      await tester.tap(_key('auth_scaffold_back'));
+      await tester.pumpAndSettle();
+      expect(h.location, RouteNames.registerStep2);
+    });
+
+    for (final (String key, bool link) in <(String, bool)>[
+      ('social-exists-login', true),
+      ('social-exists-forgot', true),
+      ('social-exists-cancel', false),
+    ]) {
+      testWidgets('M691 D12: the step 3 account-exists dialog, «$key», wipes '
+          'the draft', (tester) async {
+        await pumpStep3(tester);
+        _background();
+        _foreground();
+        h.repo.socialSignInResult = _exists;
+
+        await tester.ensureVisible(_key('address_skip'));
+        await tester.tap(_key('address_skip'));
+        await tester.pumpUntilFound(_key('social-exists-dialog'));
+        await tester.tap(_key(key));
+        await tester.pumpAndSettle();
+
+        expect(h.container.read(registerDraftProvider), isNull);
+        expect(h.flowState.isLink, link);
+      });
+    }
 
     testWidgets('a paused ticket drop before submit: Google re-runs once, '
         'then the register call carries the new ticket', (tester) async {

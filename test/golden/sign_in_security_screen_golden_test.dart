@@ -31,7 +31,14 @@ const LinkedIdentity _google = LinkedIdentity(
 );
 
 class _Auth extends AuthNotifier {
-  _Auth({this.email, this.emailVerified, this.hasPassword = true});
+  _Auth({
+    this.email,
+    this.emailVerified,
+    this.hasPassword = true,
+    this.managedBy = EmailManagedBy.none,
+  });
+
+  final EmailManagedBy managedBy;
 
   final String? email;
   final bool? emailVerified;
@@ -46,6 +53,7 @@ class _Auth extends AuthNotifier {
       phoneNumber: '+380501234567',
       emailVerified: emailVerified,
       hasPassword: hasPassword,
+      emailManagedBy: managedBy,
     ),
     accessToken: 'tok',
   );
@@ -97,6 +105,36 @@ void main() {
           hasPassword: false,
         ),
         identities: const <LinkedIdentity>[_google],
+      ),
+    );
+    // M690 (D5) — the provider owns the «Email» row: no chevron.
+    screen(
+      'Google-managed email',
+      'managed_google',
+      _overrides(
+        () => _Auth(
+          email: 'olena@gmail.com',
+          emailVerified: true,
+          managedBy: EmailManagedBy.google,
+        ),
+        identities: const <LinkedIdentity>[_google],
+      ),
+    );
+    screen(
+      'Apple-managed relay email',
+      'managed_apple',
+      _overrides(
+        () => _Auth(
+          email: 'olena7@privaterelay.appleid.com',
+          emailVerified: true,
+          managedBy: EmailManagedBy.apple,
+        ),
+        identities: const <LinkedIdentity>[
+          LinkedIdentity(
+            provider: SocialProvider.apple,
+            maskedEmail: 'o***@privaterelay.appleid.com',
+          ),
+        ],
       ),
     );
   }

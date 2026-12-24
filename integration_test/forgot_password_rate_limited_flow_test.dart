@@ -46,7 +46,10 @@ void main() {
 
       // ── Reach /forgot-password from the cold-start login screen ──────────
       expect(find.byKey(const ValueKey<String>('login_email')), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey<String>('login_forgot')));
+      await AppHarness.tapVisible(
+        tester,
+        find.byKey(const ValueKey<String>('login_forgot')),
+      );
       await tester.pumpAndSettle();
       AppHarness.expectLocation(router, RouteNames.forgotPassword);
 

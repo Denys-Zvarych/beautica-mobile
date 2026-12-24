@@ -85,15 +85,6 @@ class _SignInSecurityScreenState extends ConsumerState<SignInSecurityScreen> {
           const ContactPhoneRow(),
           const SizedBox(height: VelvetSpacing.md),
           const NotificationEmailSettingsRow(),
-          const SizedBox(height: VelvetSpacing.sm),
-          Padding(
-            padding: const EdgeInsets.only(left: VelvetSpacing.xs),
-            child: Text(
-              l10n.settingsContactsCaption,
-              key: const Key('contacts-caption'),
-              style: VelvetText.feedbackMutedSm,
-            ),
-          ),
           const SizedBox(height: VelvetSpacing.lg),
           _header(l10n.signInMethodsHeader),
           SignInMethodsSection(unlinkProvider: widget.unlinkProvider),

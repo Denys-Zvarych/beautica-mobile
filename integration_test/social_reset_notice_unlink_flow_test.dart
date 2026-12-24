@@ -4,10 +4,10 @@
 //   1. SIGNED OUT: a push tap (cold-start launch message) is DROPPED
 //      (notifications.md § 10) — signing in lands on plain home: no unlink
 //      confirmation, no step-up, the notice stays unread.
-//   3. M678 (AUTH-118): TWO providers still linked → one action per provider on
-//      the tile; the body tap opens «Вхід і безпека» with NO sheet; the Apple
-//      action opens ITS unlink confirmation → password step-up → Apple unlinked
-//      (Google stays). Reachable on Android once an Apple identity exists.
+//   3. M690 D16 (AUTH-118): TWO providers still linked → no actions on the
+//      tile; the tap opens «Вхід і безпека» with NO sheet; the Apple row opens
+//      its unlink confirmation → password step-up → Apple unlinked (Google
+//      stays). Reachable on Android once an Apple identity exists.
 //   2. SIGNED IN: bell → feed → the SECURITY_PASSWORD_RESET notice (a provider
 //      still linked) → tap → «Вхід і безпека» with the Google unlink
 //      confirmation open → confirm → step-up (password) → unlinked. Nothing is
@@ -141,8 +141,8 @@ void main() {
     timeout: const Timeout(Duration(seconds: 90)),
   );
   testWidgets(
-    'two providers linked: one action per provider, body tap opens no sheet, '
-    'the Apple action → Apple unlink confirmation → step-up → only Apple unlinked',
+    'two providers linked: the tap opens «Вхід і безпека» with no sheet, the '
+    'Apple row → Apple unlink confirmation → step-up → only Apple unlinked',
     (tester) async {
       final fb = FakeBackend()
         ..currentRole = UserRole.client
@@ -162,22 +162,9 @@ void main() {
       await AppHarness.settle(tester);
       await openFeed(tester, router, _clientBell);
 
-      // One action per provider, labels from the l10n.
-      final Finder google = find.byKey(Key('notification-unlink-google-$id'));
-      final Finder apple = find.byKey(Key('notification-unlink-apple-$id'));
-      expect(google, findsOneWidget);
-      expect(apple, findsOneWidget);
-      expect(
-        find.descendant(
-          of: apple,
-          matching: find.text(_l10n.notificationResetUnlinkApple),
-        ),
-        findsOneWidget,
-      );
-
-      // Body tap (title area, clear of the actions): the section, no sheet.
-      final Finder tile = notificationTile(id);
-      await tester.tapAt(tester.getTopLeft(tile) + const Offset(120, 16));
+      // The tile tap: the section, no sheet, no per-provider actions.
+      expect(find.byKey(Key('notification-unlink-apple-$id')), findsNothing);
+      await tester.tap(notificationTile(id));
       await AppHarness.settle(tester);
       expect(
         AppHarness.location(router),
@@ -186,10 +173,11 @@ void main() {
       expect(find.byKey(_confirmSheetApple), findsNothing);
       expect(fb.identityUnlinkCalls, isEmpty);
 
-      // Back to the feed; the Apple action opens the APPLE confirmation.
-      router.pop();
-      await AppHarness.settle(tester);
-      await tester.tap(apple);
+      // The Apple row on that screen opens the APPLE confirmation.
+      await AppHarness.tapVisible(
+        tester,
+        find.byKey(const Key('signin-methods-apple-unlink')),
+      );
       await AppHarness.pumpUntilFound(tester, find.byKey(_confirmSheetApple));
       await AppHarness.settle(tester);
       expect(

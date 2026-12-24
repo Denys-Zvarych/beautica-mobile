@@ -6,11 +6,15 @@
 // carries `socialTicket` and NO password. A Google account that is already in
 // use never turns into a session here.
 //
+// M690: a Gmail invite lands with that email managed; without adoption the
+// envelope email is not a confirmed one and the row reads «Додати».
+//
 // NO PATROL FLOW: the provider sheet is faked; the invite App Link has its own
 // patrol coverage (booking_review_app_link / staff invite flows).
 import 'package:beautica_mobile/core/network/refresh_dio_provider.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/features/auth/presentation/accept_invite_screen.dart';
+import 'package:beautica_mobile/features/master/presentation/widgets/settings_row.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:flutter/material.dart';
@@ -43,6 +47,33 @@ Future<void> _toDetails(WidgetTester tester, GoRouter router) async {
   await _fill(tester, 'phone_code_input', '123456');
   await tester.tap(find.byKey(const ValueKey<String>('phone_code_submit')));
   await AppHarness.settle(tester);
+}
+
+/// Accepts the invite with Google, from a cold boot.
+Future<GoRouter> _acceptWithGoogle(WidgetTester tester, FakeBackend fb) async {
+  final GoRouter router = await AppHarness.bootWithGoogle(
+    tester,
+    fb,
+    FakeSocialSignInService()..enqueue(googleCredential('google-id-token')),
+  );
+  await _toDetails(tester, router);
+  await AppHarness.tapVisible(
+    tester,
+    find.byKey(const ValueKey<String>('invite-google')),
+  );
+  await tester.pumpAndSettle();
+  await _fill(tester, 'invite_last_name', 'Адміністратор');
+  await AppHarness.tapVisible(
+    tester,
+    find.byKey(const ValueKey<String>('invite_terms_checkbox')),
+  );
+  await AppHarness.tapVisible(
+    tester,
+    find.byKey(const ValueKey<String>('invite_accept')),
+  );
+  await AppHarness.settle(tester);
+  expect(fb.acceptInviteCalls, 1);
+  return router;
 }
 
 void main() {
@@ -162,4 +193,39 @@ void main() {
       });
     },
   );
+
+  for (final bool adopted in <bool>[true, false]) {
+    testWidgets(
+      adopted
+          ? 'M690: invite with a Gmail → the «Email» row shows it, managed'
+          : 'M690: an envelope email without emailVerified still reads «Додати»',
+      (tester) async {
+        await mockNetworkImagesFor(() async {
+          final fb = FakeBackend()
+            ..currentRole = UserRole.salonAdmin
+            ..meHasPassword = false
+            ..linkEmailOutcome = adopted ? 'ADOPTED' : null;
+          final GoRouter router = await _acceptWithGoogle(tester, fb);
+
+          router.go(RouteNames.settingsSignInMethods);
+          await AppHarness.settle(tester);
+          AppHarness.expectLocation(router, RouteNames.settingsSignInMethods);
+          const Key emailRow = Key('row-notification-email');
+          await AppHarness.pumpUntilFound(tester, find.byKey(emailRow));
+          final SettingsRow row = tester.widget<SettingsRow>(
+            find.byKey(emailRow),
+          );
+          final AppLocalizations l10n = AppLocalizations.of(
+            tester.element(find.byKey(emailRow)),
+          );
+
+          expect(
+            row.value,
+            adopted ? fb.linkAdoptedEmail : l10n.emailPromptAdd,
+          );
+          expect(row.showChevron, !adopted);
+        });
+      },
+    );
+  }
 }

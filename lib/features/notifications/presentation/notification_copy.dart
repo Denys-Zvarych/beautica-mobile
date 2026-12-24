@@ -47,6 +47,10 @@ abstract final class NotificationCopy {
       isClient
           ? l10n.notificationTitleDeclinedClient
           : l10n.notificationTitleDeclinedProvider,
+    // M690 (D18) — a one-line title; the reason starts the body.
+    AppNotificationType.bookingCancelledSalonClosed ||
+    AppNotificationType.bookingCancelledMasterRemoved =>
+      l10n.notificationTitleDeclinedClient,
     AppNotificationType.bookingRescheduled =>
       isClient
           ? l10n.notificationTitleRescheduledClient
@@ -57,10 +61,6 @@ abstract final class NotificationCopy {
     AppNotificationType.reviewRequested =>
       l10n.notificationTitleReviewRequested,
     AppNotificationType.reviewReceived => l10n.notificationTitleReviewReceived,
-    AppNotificationType.bookingCancelledSalonClosed =>
-      l10n.notificationTitleSalonClosed,
-    AppNotificationType.bookingCancelledMasterRemoved =>
-      l10n.notificationTitleMasterRemoved,
     AppNotificationType.categoryRequestApproved =>
       l10n.notificationTitleCategoryApproved,
     AppNotificationType.categoryRequestRejected =>
@@ -89,8 +89,23 @@ abstract final class NotificationCopy {
       l10n.notificationTitleSecurityIdentityLinked,
     AppNotificationType.securityIdentityUnlinked =>
       l10n.notificationTitleSecurityIdentityUnlinked,
+    AppNotificationType.securityStepUpLockout =>
+      l10n.notificationTitleSecurityStepUpLockout,
     AppNotificationType.unknown => l10n.notificationTitleUnknown,
   };
+
+  /// M690 (D13) — a masked contact keeps to ONE line of the two-line security
+  /// row: whole up to 21 characters, else its first 19 and «…». The full value is
+  /// in the security email.
+  static String? _maskedContact(String? raw) => sanitize(
+    raw,
+    maxLength: raw != null && raw.length <= _maxWholeContact
+        ? _maxWholeContact
+        : _cutContactLength,
+  );
+
+  static const int _maxWholeContact = 21;
+  static const int _cutContactLength = 19;
 
   /// The row's second line, or `null` when there is nothing honest to say (an
   /// unknown type carries no known params shape).
@@ -151,15 +166,18 @@ abstract final class NotificationCopy {
       // Phone-first auth (AUTH-D19) — the masked new contact when the wire
       // carries it, the support line alone otherwise (never «params gone»).
       case AppNotificationType.securityPhoneChanged:
-        final String? phone = sanitize(p.maskedContact);
+        final String? phone = _maskedContact(p.maskedContact);
         return phone == null
             ? l10n.notificationBodySecuritySupport
             : l10n.notificationBodySecurityPhoneChanged(phone);
       case AppNotificationType.securityEmailChanged:
-        final String? email = sanitize(p.maskedContact);
+        final String? email = _maskedContact(p.maskedContact);
+        // M690 (D7) — no address: the email was removed.
         return email == null
-            ? l10n.notificationBodySecuritySupport
+            ? l10n.notificationBodySecurityEmailRemoved
             : l10n.notificationBodySecurityEmailChanged(email);
+      case AppNotificationType.securityStepUpLockout:
+        return l10n.notificationBodySecurityStepUpLockout;
       // AUTH-D26 a — fixed copy, no contact value.
       case AppNotificationType.securityPasswordReset:
         // AUTH-118 — a still-linked provider: the tap offers the unlink.
@@ -170,7 +188,7 @@ abstract final class NotificationCopy {
       // parsed): «Google o***@gmail.com» / «Google ***».
       case AppNotificationType.securityIdentityLinked:
       case AppNotificationType.securityIdentityUnlinked:
-        final String? provider = sanitize(p.maskedContact);
+        final String? provider = _maskedContact(p.maskedContact);
         return provider == null
             ? l10n.notificationBodySecuritySupport
             : l10n.notificationBodySecurityIdentity(provider);
@@ -205,6 +223,13 @@ abstract final class NotificationCopy {
     final bool rescheduled =
         item.type == AppNotificationType.bookingRescheduled;
     if (isClient) {
+      // M690 (D18) — the reason left the title.
+      if (item.type == AppNotificationType.bookingCancelledSalonClosed) {
+        return l10n.notificationBodyClientSalonClosed(service, when);
+      }
+      if (item.type == AppNotificationType.bookingCancelledMasterRemoved) {
+        return l10n.notificationBodyClientMasterRemoved(service, when);
+      }
       return rescheduled
           ? l10n.notificationBodyClientRescheduled(counterpart, service, when)
           : l10n.notificationBodyClient(counterpart, service, when);
@@ -546,7 +571,8 @@ abstract final class NotificationCopy {
     AppNotificationType.securityEmailChanged ||
     AppNotificationType.securityPasswordReset ||
     AppNotificationType.securityIdentityLinked ||
-    AppNotificationType.securityIdentityUnlinked => Icons.security_rounded,
+    AppNotificationType.securityIdentityUnlinked ||
+    AppNotificationType.securityStepUpLockout => Icons.security_rounded,
     AppNotificationType.unknown => Icons.notifications_rounded,
   };
 

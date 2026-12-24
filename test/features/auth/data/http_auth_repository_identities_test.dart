@@ -14,6 +14,7 @@ import 'package:beautica_mobile/features/auth/domain/auth_tokens.dart';
 import 'package:beautica_mobile/features/auth/domain/linked_identity.dart';
 import 'package:beautica_mobile/features/auth/domain/social_provider.dart';
 import 'package:beautica_mobile/features/auth/domain/step_up.dart';
+import 'package:beautica_mobile/features/auth/domain/user.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -82,6 +83,75 @@ void main() {
       userContactApi: UserContactControllerApi(dio, standardSerializers),
       signInMethodsApi: SignInMethodsApi(dio, standardSerializers),
     );
+  });
+
+  // ── M690 (D1 / D6) ──────────────────────────────────────────────────────
+  group('M690 emailOutcome', () {
+    Map<String, dynamic> identity(Object? outcome) => <String, dynamic>{
+      'provider': 'GOOGLE',
+      'email': 'o***@gmail.com',
+      'linkedAt': '2026-12-20T10:00:00Z',
+      'emailOutcome': ?outcome,
+    };
+
+    for (final (Object? wire, EmailOutcome want) in <(Object?, EmailOutcome)>[
+      ('ADOPTED', EmailOutcome.adopted),
+      ('UNCHANGED', EmailOutcome.unchanged),
+      (null, EmailOutcome.unchanged),
+      ('OFFERED', EmailOutcome.unchanged),
+      ('SOMETHING_NEW', EmailOutcome.unchanged),
+    ]) {
+      test('$wire → ${want.name} (link and list)', () async {
+        adapter.responseBody = _env(identity(wire));
+        final LinkedIdentity linked = await repo.linkGoogle(
+          idToken: 'g-tok',
+          stepUp: const PasswordStepUp('Beautica1'),
+        );
+        expect(linked.emailOutcome, want);
+
+        adapter.responseBody = _env(identity(wire)..['provider'] = 'APPLE');
+        final LinkedIdentity apple = await repo.linkApple(
+          identityToken: 'id-tok',
+          authorizationCode: 'code',
+          rawNonce: 'raw',
+          stepUp: const PasswordStepUp('Beautica1'),
+        );
+        expect(apple.emailOutcome, want);
+
+        adapter.responseBody = _env(<Object?>[identity(wire)]);
+        expect((await repo.identities()).single.emailOutcome, want);
+      });
+    }
+  });
+
+  group('M690 emailManagedBy (GET /users/me)', () {
+    for (final (Object? wire, EmailManagedBy want)
+        in <(Object?, EmailManagedBy)>[
+          ('GOOGLE', EmailManagedBy.google),
+          ('APPLE', EmailManagedBy.apple),
+          (null, EmailManagedBy.none),
+          ('SOMETHING_NEW', EmailManagedBy.none),
+        ]) {
+      test('$wire → ${want.name}', () async {
+        adapter.responseBody = _env(<String, dynamic>{
+          'id': 'u-1',
+          'role': 'CLIENT',
+          'hasPassword': true,
+          'emailManagedBy': ?wire,
+        });
+        expect((await repo.me()).emailManagedBy, want);
+      });
+    }
+
+    test('409 EMAIL_MANAGED_BY_PROVIDER → the typed failure', () async {
+      adapter
+        ..status = 409
+        ..responseBody = _err('EMAIL_MANAGED_BY_PROVIDER');
+      await expectLater(
+        repo.requestNotificationEmailCode(email: 'new@b.ua'),
+        throwsA(isA<EmailManagedByProviderFailure>()),
+      );
+    });
   });
 
   group('identities (GET /users/me/identities)', () {

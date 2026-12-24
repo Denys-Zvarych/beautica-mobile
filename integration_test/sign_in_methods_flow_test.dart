@@ -16,10 +16,12 @@
 //
 // All taps are key-based; copy assertions read the generated l10n.
 
+import 'package:beautica_mobile/features/auth/presentation/widgets/social_sign_in_button.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/features/master/presentation/widgets/settings_row.dart';
 import 'package:beautica_mobile/l10n/app_localizations_uk.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -66,12 +68,16 @@ void main() {
         fb,
         sheet,
       );
-      // M688 (M-Q8): Apple off → the disabled button on login + register.
+      // M688 (M-Q8): Apple off → the disabled button on login; role choice
+      // has no provider button (M691).
       const Key appleSoon = ValueKey<String>('social_apple_soon');
       expect(find.byKey(appleSoon), findsOneWidget);
       router.go(RouteNames.registerRole);
       await AppHarness.settle(tester);
-      expect(find.byKey(appleSoon), findsOneWidget);
+      AppHarness.expectLocation(router, RouteNames.registerRole);
+      expect(find.byKey(const ValueKey<String>('role_client')), findsOneWidget);
+      expect(find.byType(SocialSignInButton), findsNothing);
+      expect(find.byType(OrDivider), findsNothing);
       router.go(RouteNames.login);
       await AppHarness.settle(tester);
       await AppHarness.loginAs(tester, fb, UserRole.independentMaster);
@@ -233,5 +239,62 @@ void main() {
       isFalse,
     );
     expect(sheet.events, isNot(contains('disconnect')));
+  });
+
+  testWidgets('the tenth wrong password ends the session → sign-in and the '
+      '«too many attempts» notice (AUTH-143)', (tester) async {
+    final fb = FakeBackend()..currentRole = UserRole.independentMaster;
+    final GoRouter router = await _boot(tester, fb, FakeSocialSignInService());
+    // The backend answers the tenth like the other nine, then the session is
+    // dead: `me()` and the token refresh are both 401. Product code must do
+    // the rest.
+    int refusals = 0;
+    int refreshes = 0;
+    fb.dio.interceptors.insert(
+      0,
+      InterceptorsWrapper(
+        onRequest: (RequestOptions o, RequestInterceptorHandler h) {
+          if (o.method == 'POST' &&
+              o.path.endsWith('/users/me/identities/google')) {
+            refusals++;
+          }
+          final bool me = o.method == 'GET' && o.path.endsWith('/users/me');
+          final bool refresh = o.path.endsWith('/auth/refresh');
+          if (refusals < 10 || (!me && !refresh)) return h.next(o);
+          if (refresh) refreshes++;
+          h.reject(
+            DioException(
+              requestOptions: o,
+              type: DioExceptionType.badResponse,
+              response: Response<void>(requestOptions: o, statusCode: 401),
+            ),
+            true,
+          );
+        },
+      ),
+    );
+
+    await AppHarness.tapVisible(tester, find.byKey(_google));
+    await AppHarness.settle(tester);
+    for (int i = 0; i < 9; i++) {
+      await submitStepUpPassword(tester, 'WrongPass1');
+      await AppHarness.settle(tester);
+    }
+    expect(find.byKey(_password), findsOneWidget, reason: 'nine: still open');
+    expect(find.text(_l10n.reauthTooManyAttempts), findsNothing);
+
+    await submitStepUpPassword(tester, 'WrongPass1');
+    await AppHarness.pumpUntilFound(
+      tester,
+      find.text(_l10n.reauthTooManyAttempts),
+    );
+    await AppHarness.pumpUntilFound(
+      tester,
+      find.byKey(const Key('login_email')),
+    );
+    await pumpPastVelvetSnack(tester);
+    AppHarness.expectLocation(router, RouteNames.login);
+    expect(find.byKey(_password), findsNothing);
+    expect(refreshes, 1);
   });
 }

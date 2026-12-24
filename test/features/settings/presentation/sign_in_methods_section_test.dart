@@ -28,6 +28,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:beautica_mobile/shared/feedback/velvet_snack.dart';
+import 'package:flutter/rendering.dart';
+import 'package:beautica_mobile/shared/feedback/show_velvet_snack.dart';
+import 'package:beautica_mobile/core/widgets/neumorphic.dart';
 
 import '../../../helpers/fakes/fake_auth_repository.dart';
 import '../../../helpers/fakes/fake_secure_storage.dart';
@@ -40,11 +43,18 @@ class _Auth extends AuthNotifier {
   _Auth({required this.hasPassword});
   final bool hasPassword;
   int refreshUserCalls = 0;
+  int forceCalls = 0;
+
+  /// M690 — when set, [refreshUser] stays in flight until it completes.
+  Completer<void>? refreshGate;
 
   /// The server's view after the reload: the password is gone.
   @override
-  Future<void> refreshUser() async {
+  Future<void> refreshUser({bool force = false}) async {
     refreshUserCalls++;
+    if (force) forceCalls++;
+    await refreshGate?.future;
+    if (refreshGate != null) return;
     final Authenticated s = state.value! as Authenticated;
     state = AsyncData<AuthSession>(
       AuthSession.authenticated(
@@ -500,6 +510,9 @@ void main() {
       await tester.pumpAndSettle();
       await _typePasswordAndSubmit(tester, 'Beautica1');
       expect(h.repo.identitiesCalls, 2);
+      // M690 (F6) — the managing provider may have changed with it.
+      expect(h.auth.forceCalls, 1);
+      expect(find.byType(VelvetSnack), findsNothing);
     });
 
     testWidgets('stale list: a 409 LAST_SIGN_IN_METHOD reloads the lists and '
@@ -555,6 +568,32 @@ void main() {
         find.textContaining('Оберіть Google-акаунт o***@gmail.com'),
         findsOneWidget,
       );
+    });
+  });
+
+  group('step-up address', () {
+    testWidgets('both linked, removing Apple: the banner names the GOOGLE '
+        'address', (tester) async {
+      const String google = 'o***@gmail.com';
+      const String relay = 'x***@privaterelay.appleid.com';
+      final _Harness h = _Harness(
+        hasPassword: false,
+        identities: const <LinkedIdentity>[
+          _google,
+          LinkedIdentity(provider: SocialProvider.apple, maskedEmail: relay),
+        ],
+      );
+      h.repo.unlinkFailure = const SocialAuthFailure(
+        code: SocialAuthErrorCode.reauthInvalid,
+      );
+      await h.pump(tester);
+      await tester.tap(_k('signin-methods-apple-unlink'));
+      await tester.pumpAndSettle();
+      await tester.tap(_k('unlink-confirm'));
+      await tester.pumpAndSettle();
+      await tester.tap(_k('reauth-google'));
+      await tester.pumpAndSettle();
+      expect(find.text(l10n.reauthWrongAccount(google)), findsOneWidget);
     });
   });
 
@@ -958,5 +997,301 @@ void main() {
       await pumpPastVelvetSnack(tester);
       debugDefaultTargetPlatformOverride = null;
     });
+  });
+
+  // ── M690 — the provider email as the notifications email ──────────────────
+
+  Future<void> link(
+    WidgetTester tester,
+    SocialProvider provider, {
+    String password = 'Beautica1',
+  }) async {
+    await tester.tap(_k('signin-methods-${provider.name}-link'));
+    await tester.pumpAndSettle();
+    await _typePasswordAndSubmit(tester, password);
+  }
+
+  Future<void> unlink(WidgetTester tester, SocialProvider provider) async {
+    await tester.tap(_k('signin-methods-${provider.name}-unlink'));
+    await tester.pumpAndSettle();
+    await tester.tap(_k('unlink-confirm'));
+    await tester.pumpAndSettle();
+    await _typePasswordAndSubmit(tester, 'Beautica1');
+  }
+
+  _Harness adopting() =>
+      _Harness()..repo.linkEmailOutcome = EmailOutcome.adopted;
+
+  group('M690 link outcome', () {
+    testWidgets('Google adopted: the snack names the masked email and the '
+        'user is force-refreshed once', (tester) async {
+      final _Harness h = adopting();
+      await h.pump(tester);
+      await link(tester, SocialProvider.google);
+      expect(
+        l10n.signInLinkedEmailSnack('Google', 'o***@gmail.com'),
+        'Google підключено. Листи — на o***@gmail.com',
+      );
+      expectVelvetSnack(
+        l10n.signInLinkedEmailSnack('Google', 'o***@gmail.com'),
+      );
+      expect(h.auth.refreshUserCalls, 1);
+      expect(h.auth.forceCalls, 1);
+      // M8 — the app never asks which email to use.
+      expect(find.byType(BottomSheet), findsNothing);
+      expect(find.byType(Dialog), findsNothing);
+      await pumpPastVelvetSnack(tester);
+    });
+
+    testWidgets('Apple adopted (iOS): the snack names the relay mask', (
+      tester,
+    ) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      try {
+        final _Harness h = _Harness(
+          enabled: const <SocialProvider>{SocialProvider.apple},
+        )..repo.linkEmailOutcome = EmailOutcome.adopted;
+        await h.pump(
+          tester,
+          extra: <Object>[
+            appleSocialSignInServiceProvider.overrideWithValue(
+              FakeSocialSignInService()
+                ..fallback = const SocialCredential(
+                  provider: SocialProvider.apple,
+                  token: 'apple-id-token',
+                  authorizationCode: 'code',
+                  rawNonce: 'raw',
+                ),
+            ),
+          ],
+        );
+        await link(tester, SocialProvider.apple);
+        expectVelvetSnack(
+          l10n.signInLinkedEmailSnack('Apple', 'x@privaterelay.appleid.com'),
+        );
+        expect(h.auth.forceCalls, 1);
+        await pumpPastVelvetSnack(tester);
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
+    });
+
+    for (final String? masked in <String?>[null, '']) {
+      testWidgets('adopted with masked "$masked" → the plain snack', (
+        tester,
+      ) async {
+        final _Harness h = adopting()..repo.linkGoogleMaskedEmail = masked;
+        await h.pump(tester);
+        await link(tester, SocialProvider.google);
+        expectVelvetSnack(l10n.signInLinkedSnack('Google'));
+        expect(h.auth.forceCalls, 1);
+        await pumpPastVelvetSnack(tester);
+      });
+    }
+
+    testWidgets('unchanged → the plain snack and no user refresh', (
+      tester,
+    ) async {
+      final _Harness h = _Harness();
+      await h.pump(tester);
+      await link(tester, SocialProvider.google);
+      expectVelvetSnack(l10n.signInLinkedSnack('Google'));
+      expect(h.auth.refreshUserCalls, 0);
+      await pumpPastVelvetSnack(tester);
+    });
+
+    testWidgets('wrong then right password → the LAST result, one snack', (
+      tester,
+    ) async {
+      final _Harness h = adopting()
+        ..repo.linkGoogleFailure = const CurrentPasswordInvalidFailure();
+      await h.pump(tester);
+      await link(tester, SocialProvider.google, password: 'Wrong1');
+      h.repo.linkGoogleFailure = null;
+      await _typePasswordAndSubmit(tester, 'Beautica1');
+      expect(find.byType(VelvetSnack), findsOneWidget);
+      expectVelvetSnack(
+        l10n.signInLinkedEmailSnack('Google', 'o***@gmail.com'),
+      );
+      await pumpPastVelvetSnack(tester);
+    });
+
+    testWidgets('IDENTITY_ALREADY_LINKED: silent forced refresh; a section '
+        'disposed meanwhile does not throw', (tester) async {
+      final _Harness h = _Harness()
+        ..repo.linkGoogleFailure = const SocialAuthFailure(
+          code: SocialAuthErrorCode.identityAlreadyLinked,
+        );
+      await h.pump(tester);
+      h.auth.refreshGate = Completer<void>();
+      await link(tester, SocialProvider.google);
+      expect(h.auth.forceCalls, 1);
+      h.shown.value = false;
+      await tester.pumpAndSettle();
+      h.auth.refreshGate!.complete();
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.byType(VelvetSnack), findsNothing);
+    });
+
+    testWidgets('a successful unlink force-refreshes the user once', (
+      tester,
+    ) async {
+      final _Harness h = _Harness(identities: const <LinkedIdentity>[_google]);
+      await h.pump(tester);
+      await unlink(tester, SocialProvider.google);
+      expect(h.auth.refreshUserCalls, 1);
+      expect(h.auth.forceCalls, 1);
+      await pumpPastVelvetSnack(tester);
+    });
+  });
+
+  group('M690 D12 — 16 px above «Пароль»', () {
+    double gapAbovePassword(WidgetTester tester, Finder above) =>
+        tester.getTopLeft(_k('signin-methods-password')).dy -
+        tester.getBottomLeft(above).dy;
+
+    testWidgets('data', (tester) async {
+      await _Harness().pump(tester);
+      expect(gapAbovePassword(tester, _k('signin-methods-apple')), 16);
+    });
+
+    testWidgets('loading', (tester) async {
+      final Completer<List<LinkedIdentity>> gate =
+          Completer<List<LinkedIdentity>>();
+      await _Harness().pump(
+        tester,
+        extra: <Object>[identitiesProvider.overrideWith((_) => gate.future)],
+      );
+      final Finder well = find.descendant(
+        of: _k('signin-methods-loading'),
+        matching: find.byType(NeumorphicInset),
+      );
+      expect(gapAbovePassword(tester, well), 16);
+      gate.complete(const <LinkedIdentity>[]);
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('error', (tester) async {
+      await _Harness().pump(
+        tester,
+        extra: <Object>[
+          identitiesProvider.overrideWith(
+            (_) async => throw const UnknownFailure(),
+          ),
+        ],
+      );
+      expect(gapAbovePassword(tester, _k('signin-methods-error')), 16);
+    });
+  });
+
+  group(
+    'M690 D14 — the unlink sheet promises only what this device can do',
+    () {
+      const LinkedIdentity apple = LinkedIdentity(
+        provider: SocialProvider.apple,
+        maskedEmail: 'a***@privaterelay.appleid.com',
+      );
+      Future<void> open(
+        WidgetTester tester,
+        SocialProvider provider,
+        Set<SocialProvider> enabled,
+      ) async {
+        await _Harness(
+          identities: const <LinkedIdentity>[_google, apple],
+          enabled: enabled,
+        ).pump(tester);
+        await tester.tap(_k('signin-methods-${provider.name}-unlink'));
+        await tester.pumpAndSettle();
+      }
+
+      testWidgets('Apple on Android → no relink', (tester) async {
+        await open(tester, SocialProvider.apple, <SocialProvider>{
+          SocialProvider.apple,
+        });
+        expect(
+          find.text(l10n.signInUnlinkBodyNoRelink('Apple')),
+          findsOneWidget,
+        );
+        expect(find.text(l10n.signInUnlinkBody('Apple')), findsNothing);
+      });
+
+      testWidgets('Apple on iPhone → today\'s body', (tester) async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+        try {
+          await open(tester, SocialProvider.apple, <SocialProvider>{
+            SocialProvider.apple,
+          });
+          expect(find.text(l10n.signInUnlinkBody('Apple')), findsOneWidget);
+        } finally {
+          debugDefaultTargetPlatformOverride = null;
+        }
+      });
+
+      testWidgets('Google with its flag on → today\'s body', (tester) async {
+        await open(tester, SocialProvider.google, <SocialProvider>{
+          SocialProvider.google,
+        });
+        expect(find.text(l10n.signInUnlinkBody('Google')), findsOneWidget);
+      });
+
+      testWidgets('Google with its flag off → no relink', (tester) async {
+        await open(tester, SocialProvider.google, const <SocialProvider>{});
+        expect(
+          find.text(l10n.signInUnlinkBodyNoRelink('Google')),
+          findsOneWidget,
+        );
+      });
+    },
+  );
+
+  group('M690 snack fit (default maxLines, 360 dp)', () {
+    for (final Locale locale in const <Locale>[Locale('uk'), Locale('en')]) {
+      for (final double scale in <double>[1, 1.3]) {
+        testWidgets('${locale.languageCode} x$scale', (tester) async {
+          tester.view.physicalSize = const Size(360, 800);
+          tester.view.devicePixelRatio = 1;
+          addTearDown(tester.view.reset);
+          tester.platformDispatcher.textScaleFactorTestValue = scale;
+          addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+          final AppLocalizations loc = lookupAppLocalizations(locale);
+          final List<String> messages = <String>[
+            loc.signInLinkedEmailSnack('Google', 'o***@gmail.com'),
+            loc.signInLinkedEmailSnack(
+              'Apple',
+              'w***@privaterelay.appleid.com',
+            ),
+            loc.emailManagedBySnack('Google'),
+            loc.emailManagedBySnack('Apple'),
+          ];
+          for (final String message in messages) {
+            await tester.pumpWidget(const SizedBox.shrink());
+            await tester.pumpApp(
+              Scaffold(
+                body: Builder(
+                  builder: (BuildContext c) => TextButton(
+                    onPressed: () => showInfoSnack(c, message),
+                    child: const Text('go'),
+                  ),
+                ),
+              ),
+              locale: locale,
+            );
+            await tester.tap(find.text('go'));
+            await pumpVelvetSnackIn(tester);
+            final RenderParagraph p = tester.renderObject<RenderParagraph>(
+              find.byWidgetPredicate(
+                (Widget w) => w is RichText && w.text.toPlainText() == message,
+              ),
+            );
+            expect(p.didExceedMaxLines, isFalse, reason: message);
+            if (scale == 1 && message.startsWith(loc.emailManagedBySnack(''))) {
+              expect(p.size.height, lessThan(24), reason: 'one line');
+            }
+            await pumpPastVelvetSnack(tester);
+          }
+        });
+      }
+    }
   });
 }

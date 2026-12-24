@@ -27,7 +27,7 @@ class _AdminAuth extends SettableAuthNotifier {
   _AdminAuth() : super(_admin);
 
   @override
-  Future<void> refreshUser() async {}
+  Future<void> refreshUser({bool force = false}) async {}
 }
 
 class _StubEditProfile extends ClientEditProfile {

@@ -3,7 +3,8 @@
 // Two widths (360 / 414 dp) per surface: the button states, the row (with and
 // without divider), the link-mode banner, the error banners, the account
 // exists dialog, invite accept with Google, the social sign-up steps, and the
-// login screen with / without the Google row. Social
+// login screen with / without the Google row (and with a provider error),
+// and role choice in password mode. Social
 // providers are faked; no network.
 
 import 'package:beautica_mobile/core/errors/failures.dart';
@@ -184,6 +185,35 @@ void _inviteSurface(String name, {bool chosen = false}) {
   }
 }
 
+/// M691 — the login screen after a failed Google tap: `_surface` cannot tap.
+void _loginErrorSurface() {
+  const double width = 360;
+  goldenTest(
+    'login_error ${width.toInt()}dp',
+    fileName: 'social_login_error_${width.toInt()}',
+    constraints: BoxConstraints.tight(const Size(width, kGoldenHeight)),
+    pumpWidget: goldenPumpWidget(
+      overrides: <Object>[
+        ..._overrides(),
+        socialSignInServiceProvider.overrideWithValue(
+          FakeSocialSignInService()..enqueue(const SocialSignInUnavailable()),
+        ),
+      ],
+      width: width,
+    ),
+    pumpBeforeTest: (WidgetTester tester) async {
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey<String>('login-google')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey<String>('social_error_banner')),
+        findsOneWidget,
+      );
+    },
+    builder: () => const LoginScreen(),
+  );
+}
+
 void main() {
   _surface(
     'button_states',
@@ -344,4 +374,8 @@ void main() {
 
   _surface('login_with_google', () => const LoginScreen());
   _surface('login_without_google', () => const LoginScreen(), google: false);
+  _loginErrorSurface();
+
+  // M691 (D6) — role choice in password mode: no provider row.
+  _surface('role_select', () => const RoleSelectionScreen());
 }

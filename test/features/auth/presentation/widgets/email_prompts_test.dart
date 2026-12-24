@@ -7,6 +7,8 @@
 //
 // The provider home card (former (c)) was removed 2026-11-19.
 
+import 'dart:async';
+
 import 'package:beautica_mobile/core/diagnostics/crash_reporting_enabled_provider.dart';
 import 'package:beautica_mobile/features/auth/domain/auth_session.dart';
 import 'package:beautica_mobile/features/auth/domain/user.dart';
@@ -15,6 +17,7 @@ import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
 import 'package:beautica_mobile/features/auth/presentation/widgets/email_prompts.dart';
 import 'package:beautica_mobile/features/master/presentation/widgets/settings_row.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
+import 'package:beautica_mobile/shared/feedback/velvet_snack.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -24,6 +27,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../../../integration_test/support/app_harness.dart';
 import '../../../../helpers/fakes/fake_diagnostics_store.dart';
+import '../../../../helpers/velvet_snack_matchers.dart';
 
 class _AuthStub extends AuthNotifier {
   _AuthStub(this.user);
@@ -47,12 +51,42 @@ const User _master = User(
   emailVerified: false,
 );
 
+const User _managed = User(
+  id: 'g1',
+  role: UserRole.client,
+  email: 'olena@gmail.com',
+  emailVerified: true,
+  emailManagedBy: EmailManagedBy.google,
+);
+
+/// `refreshUser` is held on [gate]; [after] then becomes the session user
+/// (`null` = the read failed and the cached user stays).
+class _GatedRefreshAuth extends _AuthStub {
+  _GatedRefreshAuth({this.after}) : super(_managed);
+
+  final User? after;
+  Completer<void> gate = Completer<void>();
+  int calls = 0;
+
+  @override
+  Future<void> refreshUser({bool force = false}) async {
+    calls++;
+    await gate.future;
+    final User? next = after;
+    if (next != null) {
+      state = AsyncData<AuthSession>(
+        AuthSession.authenticated(user: next, accessToken: 't'),
+      );
+    }
+  }
+}
+
 final class _H {
-  _H(User user, {FakeDiagnosticsStore? store})
+  _H(User user, {FakeDiagnosticsStore? store, AuthNotifier? auth})
     : store = store ?? FakeDiagnosticsStore() {
     container = ProviderContainer(
       overrides: [
-        authProvider.overrideWith(() => _AuthStub(user)),
+        authProvider.overrideWith(() => auth ?? _AuthStub(user)),
         diagnosticsStoreProvider.overrideWithValue(this.store),
       ],
     );
@@ -85,6 +119,10 @@ Future<GoRouter> _pump(WidgetTester tester, _H h, Widget child) async {
         builder: (_, _) => Scaffold(
           body: Padding(padding: const EdgeInsets.all(16), child: child),
         ),
+      ),
+      GoRoute(
+        path: '/other',
+        builder: (_, _) => const Scaffold(body: Text('other-page')),
       ),
       GoRoute(
         path: RouteNames.notificationEmail,
@@ -161,6 +199,89 @@ void main() {
       );
       expect(tester.takeException(), isNull, reason: 'no overflow');
     });
+  });
+
+  group('(a) managed row tap while `me()` is in flight (M690 D5)', () {
+    const Key spinner = ValueKey<String>('settings_row_loading');
+
+    Future<(_H, GoRouter)> pumpManaged(
+      WidgetTester tester,
+      _GatedRefreshAuth auth,
+    ) async {
+      final _H h = _H(_managed, auth: auth);
+      addTearDown(h.container.dispose);
+      final GoRouter router = await _pump(
+        tester,
+        h,
+        const NotificationEmailSettingsRow(),
+      );
+      await tester.tap(find.byKey(rowKey));
+      await tester.pump();
+      return (h, router);
+    }
+
+    for (final (String name, User? after) in <(String, User?)>[
+      ('still managed', _managed),
+      ('a failed read', null),
+    ]) {
+      testWidgets('spinner, one call only, then the snack ($name)', (
+        tester,
+      ) async {
+        final _GatedRefreshAuth auth = _GatedRefreshAuth(after: after);
+        await pumpManaged(tester, auth);
+
+        expect(find.byKey(spinner), findsOneWidget);
+        await tester.tap(find.byKey(rowKey), warnIfMissed: false);
+        await tester.pump();
+        expect(auth.calls, 1);
+
+        auth.gate.complete();
+        await pumpVelvetSnackIn(tester);
+
+        expect(find.byKey(spinner), findsNothing);
+        expect(
+          find.text(l10n.emailManagedBySnack(l10n.socialProviderGoogle)),
+          findsOneWidget,
+        );
+        expect(find.text('email-entry'), findsNothing);
+        await pumpPastVelvetSnack(tester);
+      });
+    }
+
+    for (final (String name, User after) in <(String, User)>[
+      ('still managed', _managed),
+      ('no longer managed', _client),
+    ]) {
+      testWidgets('another page opened while waiting ($name): no snack, no '
+          'navigation, row usable after coming back', (tester) async {
+        final _GatedRefreshAuth auth = _GatedRefreshAuth(after: after);
+        final (_, GoRouter router) = await pumpManaged(tester, auth);
+        unawaited(router.push('/other'));
+        await tester.pump();
+        // fixed-wait-ok: the route transition; the row spinner never settles.
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(find.text('other-page'), findsOneWidget);
+
+        auth.gate.complete();
+        await tester.pumpAndSettle();
+
+        expect(find.byType(VelvetSnack), findsNothing);
+        expect(find.text('email-entry'), findsNothing);
+        expect(find.text('other-page'), findsOneWidget);
+
+        router.pop();
+        await tester.pumpAndSettle();
+        expect(find.byKey(spinner), findsNothing);
+        await tester.tap(find.byKey(rowKey));
+        await tester.pumpAndSettle();
+        if (after.emailManagedBy == EmailManagedBy.none) {
+          expect(find.text('email-entry'), findsOneWidget);
+        } else {
+          expect(auth.calls, 2);
+          await pumpPastVelvetSnack(tester);
+        }
+      });
+    }
   });
 
   group('(a) row geometry matches a neighbouring SettingsRow', () {

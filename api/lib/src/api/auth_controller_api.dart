@@ -19,6 +19,7 @@ import 'package:beautica_api/src/model/forgot_password_request.dart';
 import 'package:beautica_api/src/model/invite_accept_request.dart';
 import 'package:beautica_api/src/model/invite_request.dart';
 import 'package:beautica_api/src/model/login_request.dart';
+import 'package:beautica_api/src/model/logout_request.dart';
 import 'package:beautica_api/src/model/refresh_request.dart';
 import 'package:beautica_api/src/model/register_independent_master_request.dart';
 import 'package:beautica_api/src/model/register_request.dart';
@@ -321,10 +322,11 @@ class AuthControllerApi {
     );
   }
 
-  /// logout
-  ///
+  /// Sign out this device
+  /// Ends the session of the refresh token in the body (its whole rotation chain). 204 also for an unknown token; 400 for a missing or blank one. A bearer is optional.
   ///
   /// Parameters:
+  /// * [logoutRequest]
   /// * [cancelToken] - A [CancelToken] that can be used to cancel the operation
   /// * [headers] - Can be used to add additional headers to the request
   /// * [extras] - Can be used to add flags to the request
@@ -335,6 +337,7 @@ class AuthControllerApi {
   /// Returns a [Future]
   /// Throws [DioException] if API call or serialization fails
   Future<Response<void>> logout({
+    required LogoutRequest logoutRequest,
     CancelToken? cancelToken,
     Map<String, dynamic>? headers,
     Map<String, dynamic>? extra,
@@ -352,11 +355,30 @@ class AuthControllerApi {
         'secure': <Map<String, String>>[],
         ...?extra,
       },
+      contentType: 'application/json',
       validateStatus: validateStatus,
     );
 
+    dynamic _bodyData;
+
+    try {
+      const _type = FullType(LogoutRequest);
+      _bodyData = _serializers.serialize(logoutRequest, specifiedType: _type);
+    } catch (error, stackTrace) {
+      throw DioException(
+        requestOptions: _options.compose(
+          _dio.options,
+          _path,
+        ),
+        type: DioExceptionType.unknown,
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
+
     final _response = await _dio.request<Object>(
       _path,
+      data: _bodyData,
       options: _options,
       cancelToken: cancelToken,
       onSendProgress: onSendProgress,

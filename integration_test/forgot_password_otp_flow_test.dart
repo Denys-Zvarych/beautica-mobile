@@ -43,7 +43,10 @@ void main() {
       );
 
       // ── Step 1 — tap "Forgot password?" → /forgot-password ───────────────
-      await tester.tap(find.byKey(const ValueKey<String>('login_forgot')));
+      await AppHarness.tapVisible(
+        tester,
+        find.byKey(const ValueKey<String>('login_forgot')),
+      );
       await tester.pumpAndSettle();
       AppHarness.expectLocation(router, RouteNames.forgotPassword);
 
@@ -129,7 +132,10 @@ void main() {
       final fb = FakeBackend();
       final GoRouter router = await AppHarness.boot(tester, fb);
 
-      await tester.tap(find.byKey(const ValueKey<String>('login_forgot')));
+      await AppHarness.tapVisible(
+        tester,
+        find.byKey(const ValueKey<String>('login_forgot')),
+      );
       await tester.pumpAndSettle();
       await tester.enterText(
         find.byKey(const ValueKey<String>('forgot_identifier')),

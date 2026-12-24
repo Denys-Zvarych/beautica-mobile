@@ -380,6 +380,10 @@ final class ErrorMapperInterceptor extends Interceptor {
         if (_isEmailAlreadyRegistered(err)) {
           return EmailAlreadyRegisteredFailure(cause: err);
         }
+        // M690 (D6, B689).
+        if (dataCode == 'EMAIL_MANAGED_BY_PROVIDER') {
+          return EmailManagedByProviderFailure(cause: err);
+        }
         return ServerFailure(statusCode: statusCode, cause: err);
       }
       if (statusCode == 400 || statusCode == 422) {

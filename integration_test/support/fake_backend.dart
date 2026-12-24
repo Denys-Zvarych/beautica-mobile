@@ -596,6 +596,34 @@ final class FakeBackend {
         },
       ),
     );
+    // M691 — a refused social register (status is request-time, as above).
+    // Inert unless [socialRegisterRefusals] is positive.
+    dio.interceptors.insert(
+      0,
+      InterceptorsWrapper(
+        onRequest: (RequestOptions options, RequestInterceptorHandler h) {
+          if (socialRegisterRefusals <= 0 ||
+              !options.path.endsWith('/auth/social/register')) {
+            return h.next(options);
+          }
+          socialRegisterRefusals--;
+          socialRegisterCalls++;
+          lastSocialRegisterBody = _decodeBody(options.data);
+          h.reject(
+            DioException(
+              requestOptions: options,
+              type: DioExceptionType.badResponse,
+              response: Response<Map<String, dynamic>>(
+                requestOptions: options,
+                statusCode: 400,
+                data: _phoneIdentityError((400, 'SOCIAL_TICKET_INVALID')),
+              ),
+            ),
+            true,
+          );
+        },
+      ),
+    );
     // M688 — a refused link-login (status is request-time, as above). Inert
     // unless [socialLinkLoginFailure] is set.
     dio.interceptors.insert(
@@ -2363,6 +2391,10 @@ final class FakeBackend {
   /// no connection, `code: null` = a bare body (an inactive account's 401).
   ({int? status, String? code})? socialGoogleFailure;
 
+  /// M691 — the next N `POST /auth/social/register` calls are refused with
+  /// `SOCIAL_TICKET_INVALID` (counts down, request-time).
+  int socialRegisterRefusals = 0;
+
   /// `(status, data.code)` answered by `POST /auth/social/link-login`.
   (int, String)? socialLinkLoginFailure;
 
@@ -2572,7 +2604,50 @@ final class FakeBackend {
     'email': ?meConfirmedEmail,
     'phoneNumber': ?lastConfirmedPhone,
     'hasPassword': ?meHasPassword,
+    'emailManagedBy': ?meEmailManagedBy,
   };
+
+  // ── M690 — the provider email as the notifications email (B689) ───────────
+
+  /// `GET /users/me` `emailManagedBy` (`GOOGLE` / `APPLE`); `null` (default)
+  /// omits the key. While set, `email/request-code` and `email/verify` answer
+  /// 409 `EMAIL_MANAGED_BY_PROVIDER`.
+  String? meEmailManagedBy;
+
+  /// `emailOutcome` of the next link response; `null` (default) omits it.
+  /// `ADOPTED` also makes a social register / link-login / invite accept adopt
+  /// [linkAdoptedEmail] (B689 does it server-side; their bodies say nothing).
+  String? linkEmailOutcome;
+
+  /// The address an `ADOPTED` link makes the notifications email.
+  String linkAdoptedEmail = 'olena.new@gmail.com';
+
+  (String?, bool?)? _emailBeforeAdoption;
+
+  void _adoptOnSocialSignIn() {
+    if (linkEmailOutcome != 'ADOPTED') return;
+    seedIdentity('GOOGLE');
+    adoptProviderEmail('GOOGLE', linkAdoptedEmail);
+  }
+
+  /// [provider] now manages the notifications email [email] (also: another
+  /// device linked). The user's own email is kept for [_releaseProviderEmail].
+  void adoptProviderEmail(String provider, String email) {
+    _emailBeforeAdoption ??= (meConfirmedEmail, meEmailVerified);
+    meEmailManagedBy = provider;
+    meConfirmedEmail = email;
+    meEmailVerified = true;
+  }
+
+  /// Unlinking the managing [provider] restores the user's own email (or none).
+  void _releaseProviderEmail(String provider) {
+    if (meEmailManagedBy != provider) return;
+    meEmailManagedBy = null;
+    final (String?, bool?) own = _emailBeforeAdoption ?? (null, false);
+    meConfirmedEmail = own.$1;
+    meEmailVerified = own.$2 ?? false;
+    _emailBeforeAdoption = null;
+  }
 
   // ── Phase 677 — «Вхід і безпека» (sign-in methods) ─────────────────────────
 
@@ -2628,6 +2703,30 @@ final class FakeBackend {
           final RegExpMatch? unlink = RegExp(
             r'/users/me/identities/([A-Za-z]+)/unlink$',
           ).firstMatch(options.path);
+          // M690 — a managed email cannot be changed by hand.
+          final bool emailWrite =
+              options.path.endsWith('/users/me/email/request-code') ||
+              options.path.endsWith('/users/me/email/verify');
+          if (emailWrite && meEmailManagedBy != null) {
+            return h.reject(
+              DioException(
+                requestOptions: options,
+                type: DioExceptionType.badResponse,
+                response: Response<Map<String, dynamic>>(
+                  requestOptions: options,
+                  statusCode: 409,
+                  data: <String, dynamic>{
+                    'success': false,
+                    'message': 'FAKE-409',
+                    'data': <String, dynamic>{
+                      'code': 'EMAIL_MANAGED_BY_PROVIDER',
+                    },
+                  },
+                ),
+              ),
+              true,
+            );
+          }
           if (options.method != 'POST' || (!link && unlink == null)) {
             return h.next(options);
           }
@@ -2691,7 +2790,13 @@ final class FakeBackend {
       (server) => server.replyCallback(200, (req) {
         identityLinkBodies.add(_decodeBody(req.data));
         seedIdentity('GOOGLE');
-        return _ok(<String, dynamic>{...linkedIdentities.last});
+        if (linkEmailOutcome == 'ADOPTED') {
+          adoptProviderEmail('GOOGLE', linkAdoptedEmail);
+        }
+        return _ok(<String, dynamic>{
+          ...linkedIdentities.last,
+          'emailOutcome': ?linkEmailOutcome,
+        });
       }),
       request: const Request(method: RequestMethods.post, data: Matchers.any),
     );
@@ -2706,6 +2811,7 @@ final class FakeBackend {
           linkedIdentities.removeWhere(
             (Map<String, dynamic> i) => i['provider'] == provider,
           );
+          _releaseProviderEmail(provider);
           return _authResponse(userJsonForRole(currentRole));
         }),
         request: const Request(method: RequestMethods.post, data: Matchers.any),
@@ -10071,6 +10177,9 @@ final class FakeBackend {
         lastAcceptInviteBody = _decodeBody(req.data);
         final (int, String)? failure = acceptInviteFailure;
         if (failure != null) return _phoneIdentityError(failure);
+        if (lastAcceptInviteBody!['socialTicket'] != null) {
+          _adoptOnSocialSignIn();
+        }
         return _authResponse(userJsonForRole(currentRole));
       }),
       request: const Request(method: RequestMethods.post, data: Matchers.any),
@@ -10234,6 +10343,7 @@ final class FakeBackend {
           'INDEPENDENT_MASTER' => UserRole.independentMaster,
           _ => UserRole.client,
         };
+        _adoptOnSocialSignIn();
         return _authResponse(userJsonForRole(currentRole));
       }),
       request: const Request(method: RequestMethods.post, data: Matchers.any),
@@ -10245,6 +10355,7 @@ final class FakeBackend {
       (server) => server.replyCallback(200, (req) {
         socialLinkLoginCalls++;
         lastSocialLinkLoginBody = _decodeBody(req.data);
+        _adoptOnSocialSignIn();
         return _authResponse(userJsonForRole(currentRole));
       }),
       request: const Request(method: RequestMethods.post, data: Matchers.any),

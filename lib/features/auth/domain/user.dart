@@ -18,6 +18,10 @@ import 'user_role.dart';
 part 'user.freezed.dart';
 part 'user.g.dart';
 
+/// M690 (D1, B689) — which provider manages the notifications email. [none] =
+/// the user does (also: absent / unknown on the wire).
+enum EmailManagedBy { none, google, apple }
+
 /// [JsonConverter] that bridges [UserRole] ↔ the backend wire string.
 ///
 /// Applied via `@_UserRoleConverter()` on the [User.role] field so that
@@ -169,6 +173,14 @@ abstract class User with _$User {
     /// cached blob, the login response) so «Створити пароль» is never offered
     /// wrongly.
     @Default(true) bool hasPassword,
+
+    /// M690 (D1) — the provider that manages the notifications email (the
+    /// address is then read-only). Populated by GET /users/me only.
+    // freezed forwards it to the generated field, the lint's false positive.
+    // ignore: invalid_annotation_target
+    @JsonKey(unknownEnumValue: EmailManagedBy.none)
+    @Default(EmailManagedBy.none)
+    EmailManagedBy emailManagedBy,
   }) = _User;
 
   /// M517 (AUTH-D12) — the account has no verified phone and must add one

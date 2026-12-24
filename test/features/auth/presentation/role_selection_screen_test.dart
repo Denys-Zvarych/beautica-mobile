@@ -14,37 +14,24 @@
 //   6. Login link navigates to /login and resets the draft.
 //   8. auth_scaffold_back is present and tapping it navigates to /login.
 
-import 'dart:async';
-
 import 'package:beautica_mobile/core/storage/secure_storage_provider.dart';
 import 'package:beautica_mobile/features/auth/data/auth_repository_provider.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
-import 'package:beautica_mobile/features/auth/presentation/social_buttons_provider.dart';
 import 'package:beautica_mobile/features/auth/presentation/role_selection_screen.dart';
 import 'package:beautica_mobile/features/auth/state/register_draft_notifier.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
-import 'package:flutter/foundation.dart'
-    show TargetPlatform, debugDefaultTargetPlatformOverride;
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
-import 'package:beautica_mobile/core/errors/failures.dart';
-import 'package:beautica_mobile/core/widgets/neumorphic.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:beautica_mobile/features/auth/domain/social_sign_in_result.dart';
 import 'package:beautica_mobile/features/auth/presentation/social_flow_provider.dart';
 import 'package:beautica_mobile/features/auth/presentation/social_providers_provider.dart';
 import '../../../helpers/fakes/fake_social_providers.dart';
-import 'package:beautica_mobile/core/diagnostics/install_id.dart';
-import 'package:beautica_mobile/features/auth/data/apple_name_cache.dart';
 import 'package:beautica_mobile/features/auth/data/social_sign_in_service.dart';
-import 'package:beautica_mobile/features/auth/domain/auth_session.dart';
-import 'package:beautica_mobile/features/auth/domain/auth_tokens.dart';
 import 'package:beautica_mobile/features/auth/domain/social_provider.dart';
-import 'package:beautica_mobile/features/auth/domain/user.dart';
-import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
 import '../../../helpers/fakes/fake_social_sign_in_service.dart';
+import 'package:beautica_mobile/features/auth/presentation/widgets/social_sign_in_button.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../helpers/fakes/fake_auth_repository.dart';
@@ -121,17 +108,6 @@ Future<({ProviderContainer container, GoRouter router})> _pumpRoleSelection(
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
-
-/// Holds the session adoption open at the refresh-token write.
-final class _GatedStorage extends FakeSecureStorage {
-  final Completer<void> gate = Completer<void>();
-
-  @override
-  Future<void> writeRefreshToken(String token) async {
-    await gate.future;
-    await super.writeRefreshToken(token);
-  }
-}
 
 void main() {
   group('RoleSelectionScreen (VelvetTouch)', () {
@@ -488,11 +464,11 @@ void main() {
   });
 
   // =========================================================================
-  // Phase 676 (D-dev2/2b, S-Q1 entry) — Google on the role screen
+  // Phase 676 / M691 — no provider button on the role screen
   // =========================================================================
-  group('RoleSelectionScreen — Google (phase 676)', () {
-    const Key google = ValueKey<String>('role-google');
+  group('RoleSelectionScreen — social (phase 676, M691)', () {
     const Key banner = ValueKey<String>('google_ticket_banner');
+    const Key client = ValueKey<String>('role_client');
     const Set<SocialProvider> on = <SocialProvider>{SocialProvider.google};
 
     Future<
@@ -503,7 +479,11 @@ void main() {
         GoRouter router,
       })
     >
-    pump(WidgetTester tester, {Set<SocialProvider> enabled = on}) async {
+    pump(
+      WidgetTester tester, {
+      Set<SocialProvider> enabled = on,
+      UserRole? preselected,
+    }) async {
       final repo = FakeAuthRepository();
       final svc = FakeSocialSignInService();
       final container = ProviderContainer(
@@ -518,6 +498,9 @@ void main() {
         ],
       );
       addTearDown(container.dispose);
+      if (preselected != null) {
+        container.read(registerDraftProvider.notifier).start(preselected);
+      }
       final router = _makeRouter();
       addTearDown(router.dispose);
       await tester.pumpWidget(_buildApp(router: router, container: container));
@@ -528,295 +511,62 @@ void main() {
     String path(GoRouter r) =>
         r.routerDelegate.currentConfiguration.uri.toString();
 
-    testWidgets('the Google row is hidden when the server has no GOOGLE', (
-      tester,
-    ) async {
-      await pump(tester, enabled: const <SocialProvider>{});
+    for (final Set<SocialProvider> enabled in <Set<SocialProvider>>[
+      on,
+      <SocialProvider>{SocialProvider.google, SocialProvider.apple},
+    ]) {
+      testWidgets('password mode, ${enabled.length} provider(s) on: no '
+          'provider button and no «або»; «Далі» needs only a role', (
+        tester,
+      ) async {
+        final h = await pump(tester, enabled: enabled);
 
-      expect(find.byKey(google), findsNothing);
-    });
-
-    testWidgets('the Google row shows; it is inert until a role is chosen and '
-        'the hint explains why', (tester) async {
-      final h = await pump(tester);
-      final l10n = AppLocalizations.of(
-        tester.element(find.byType(RoleSelectionScreen)),
-      );
-      expect(find.byKey(google), findsOneWidget);
-      expect(find.text(l10n.socialSelectRoleFirst), findsOneWidget);
-
-      await tester.tap(find.byKey(google));
-      await tester.pumpAndSettle();
-      expect(h.svc.authenticateCalls, 0);
-
-      await tester.tap(find.byKey(const ValueKey<String>('role_client')));
-      await tester.pumpAndSettle();
-      expect(find.text(l10n.socialSelectRoleFirst), findsNothing);
-    });
-
-    testWidgets('Google SIGNUP_REQUIRED: social mode starts with the chosen '
-        'role, the draft is started and the wizard opens', (tester) async {
-      final h = await pump(tester);
-      h.repo.socialSignInResult = const SocialSignInResult.signupRequired(
-        ticket: 't-s',
-        firstName: 'Олена',
-        lastName: 'Коваль',
-        maskedEmail: 'o***@gmail.com',
-      );
-      await tester.tap(find.byKey(const ValueKey<String>('role_salon_owner')));
-      await tester.pumpAndSettle();
-
-      await tester.tap(find.byKey(google));
-      await tester.pumpAndSettle();
-
-      expect(h.container.read(socialFlowProvider).isSignup, isTrue);
-      expect(h.container.read(socialFlowProvider).ticket, 't-s');
-      expect(
-        h.container.read(registerDraftProvider)?.role,
-        UserRole.salonOwner,
-      );
-      expect(path(h.router), RouteNames.register);
-    });
-
-    testWidgets('Google SIGNED_IN: the session is adopted, no wizard', (
-      tester,
-    ) async {
-      final h = await pump(tester);
-      h.repo.socialSignInResult = const SocialSignInResult.signedIn(
-        user: User(id: 'u1', role: UserRole.client),
-        tokens: AuthTokens(accessToken: 'a', refreshToken: 'r'),
-      );
-      await tester.tap(find.byKey(const ValueKey<String>('role_client')));
-      await tester.pumpAndSettle();
-
-      await tester.tap(find.byKey(google));
-      await tester.pump();
-      await tester.pump();
-
-      expect(h.container.read(authProvider).value, isA<Authenticated>());
-      expect(h.container.read(registerDraftProvider), isNull);
-      expect(h.container.read(socialFlowProvider).isIdle, isTrue);
-    });
-
-    testWidgets('M-P2: busy until the session is adopted, so a second tap '
-        'starts no second exchange', (tester) async {
-      final repo = FakeAuthRepository()
-        ..socialSignInResult = const SocialSignInResult.signedIn(
-          user: User(id: 'u1', role: UserRole.client),
-          tokens: AuthTokens(accessToken: 'a', refreshToken: 'r'),
-        );
-      final svc = FakeSocialSignInService();
-      final storage = _GatedStorage();
-      final container = ProviderContainer(
-        retry: beauticaProviderRetry,
-        overrides: [
-          socialProvidersProvider.overrideWith(FakeSocialProviders.with_(on)),
-          socialSignInServiceProvider.overrideWithValue(svc),
-          authRepositoryProvider.overrideWith((_) => repo),
-          secureStorageProvider.overrideWith((_) => storage),
-        ],
-      );
-      addTearDown(container.dispose);
-      final router = _makeRouter();
-      addTearDown(router.dispose);
-      await tester.pumpWidget(_buildApp(router: router, container: container));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey<String>('role_client')));
-      await tester.pumpAndSettle();
-
-      await tester.tap(find.byKey(google));
-      await tester.pump();
-      await tester.pump();
-      await tester.tap(find.byKey(google), warnIfMissed: false);
-      await tester.pump();
-
-      expect(svc.authenticateCalls, 1);
-      storage.gate.complete();
-      // fixed-wait-ok: lets the gated adoption and the redirect run; the
-      // spinner never settles.
-      await tester.pump(const Duration(seconds: 1));
-    });
-
-    // ── M688 ────────────────────────────────────────────────────────────
-    testWidgets('M-P3: «Продовжити» is disabled while the Google exchange '
-        'runs, enabled again after a cancel', (tester) async {
-      final h = await pump(tester);
-      h.svc
-        ..hold = Completer<void>()
-        ..fallback = const SocialSignInCancelled();
-      await tester.tap(find.byKey(const ValueKey<String>('role_client')));
-      await tester.pumpAndSettle();
-      NeumorphicButton next() => tester.widget<NeumorphicButton>(
-        find.byKey(const ValueKey<String>('role_continue')),
-      );
-      expect(next().onPressed, isNotNull);
-
-      await tester.tap(find.byKey(google));
-      await tester.pump();
-      expect(next().onPressed, isNull);
-
-      h.svc.hold!.complete();
-      await tester.pumpAndSettle();
-      expect(next().onPressed, isNotNull);
-    });
-
-    testWidgets('M-E11: 403 SOCIAL_PROVIDER_DISABLED → flags re-read once, '
-        'the short copy, no Google button', (tester) async {
-      late FlippingSocialProviders flags;
-      final repo = FakeAuthRepository()
-        ..socialSignInResult = const SocialAuthFailure(
-          code: SocialAuthErrorCode.providerDisabled,
-        );
-      final container = ProviderContainer(
-        retry: beauticaProviderRetry,
-        overrides: [
-          socialProvidersProvider.overrideWith(
-            () => flags = FlippingSocialProviders(on),
-          ),
-          socialSignInServiceProvider.overrideWithValue(
-            FakeSocialSignInService(),
-          ),
-          authRepositoryProvider.overrideWith((_) => repo),
-          secureStorageProvider.overrideWith((_) => FakeSecureStorage()),
-        ],
-      );
-      addTearDown(container.dispose);
-      final router = _makeRouter();
-      addTearDown(router.dispose);
-      await tester.pumpWidget(_buildApp(router: router, container: container));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey<String>('role_client')));
-      await tester.pumpAndSettle();
-      final l10n = AppLocalizations.of(
-        tester.element(find.byType(RoleSelectionScreen)),
-      );
-
-      await tester.tap(find.byKey(google));
-      await tester.pumpAndSettle();
-
-      expect(flags.refreshCalls, 1);
-      expect(
-        find.text(l10n.socialProviderUnavailableShort('Google')),
-        findsOneWidget,
-      );
-      expect(find.byKey(google), findsNothing);
-    });
-
-    testWidgets('M-Q6: the error banner carries the mapped copy', (
-      tester,
-    ) async {
-      final h = await pump(tester);
-      h.svc.enqueue(const SocialSignInUnavailable());
-      await tester.tap(find.byKey(const ValueKey<String>('role_client')));
-      await tester.pumpAndSettle();
-      final l10n = AppLocalizations.of(
-        tester.element(find.byType(RoleSelectionScreen)),
-      );
-
-      await tester.tap(find.byKey(google));
-      await tester.pumpAndSettle();
-
-      expect(
-        find.text(l10n.socialErrUnavailableDevice('Google')),
-        findsOneWidget,
-      );
-    });
-
-    testWidgets('M-E10: a Google sign-in asks autofill NOT to save', (
-      tester,
-    ) async {
-      final h = await pump(tester);
-      h.repo.socialSignInResult = const SocialSignInResult.signedIn(
-        user: User(id: 'u1', role: UserRole.client),
-        tokens: AuthTokens(accessToken: 'a', refreshToken: 'r'),
-      );
-      await tester.tap(find.byKey(const ValueKey<String>('role_client')));
-      await tester.pumpAndSettle();
-      tester.testTextInput.log.clear();
-
-      await tester.tap(find.byKey(google));
-      await tester.pump();
-      await tester.pump();
-      // fixed-wait-ok: lets the adoption finish; the spinner never settles.
-      await tester.pump(const Duration(milliseconds: 100));
-
-      expect(
-        tester.testTextInput.log
-            .where(
-              (MethodCall c) => c.method == 'TextInput.finishAutofillContext',
-            )
-            .map((MethodCall c) => c.arguments)
-            .first,
-        isFalse,
-      );
-    });
-
-    testWidgets(
-      'Google ACCOUNT_EXISTS: dialog; cancel abandons (signOut once)',
-      (tester) async {
-        final h = await pump(tester);
-        h.repo.socialSignInResult = const SocialSignInResult.accountExists(
-          ticket: 't-x',
-          maskedEmail: 'o***@gmail.com',
-        );
-        await tester.tap(find.byKey(const ValueKey<String>('role_client')));
-        await tester.pumpAndSettle();
-
-        await tester.tap(find.byKey(google));
-        await tester.pumpAndSettle();
-        expect(
-          find.byKey(const ValueKey<String>('social-exists-dialog')),
-          findsOneWidget,
-        );
-        expect(h.container.read(socialFlowProvider).isLink, isTrue);
-
-        await tester.tap(
-          find.byKey(const ValueKey<String>('social-exists-cancel')),
-        );
-        await tester.pumpAndSettle();
-
-        expect(h.container.read(socialFlowProvider).isIdle, isTrue);
-        expect(h.svc.signOutCalls, 1);
         expect(path(h.router), RouteNames.registerRole);
-      },
-    );
+        expect(find.byKey(client), findsOneWidget);
+        expect(find.byType(SocialSignInButton), findsNothing);
+        expect(find.byType(OrDivider), findsNothing);
 
-    testWidgets('Google cancel at the sheet: nothing changes, no banner', (
-      tester,
-    ) async {
-      final h = await pump(tester);
-      h.svc.enqueue(const SocialSignInCancelled());
-      await tester.tap(find.byKey(const ValueKey<String>('role_client')));
+        await tester.tap(find.byKey(client));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey<String>('role_continue')));
+        await tester.pumpAndSettle();
+        expect(path(h.router), RouteNames.register);
+      });
+    }
+
+    testWidgets('D12: a link-mode leftover with a preselected role — «Далі» '
+        'with no role tap abandons it', (tester) async {
+      final h = await pump(tester, preselected: UserRole.client);
+      h.container
+          .read(socialFlowProvider.notifier)
+          .beginLink(
+            const SocialAccountExists(
+              ticket: 't-link',
+              maskedEmail: 'o***@gmail.com',
+            ),
+          );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(google));
+      await tester.tap(find.byKey(const ValueKey<String>('role_continue')));
       await tester.pumpAndSettle();
 
-      expect(
-        find.byKey(const ValueKey<String>('social_error_banner')),
-        findsNothing,
-      );
-      expect(path(h.router), RouteNames.registerRole);
+      expect(path(h.router), RouteNames.register);
       expect(h.container.read(socialFlowProvider).isIdle, isTrue);
+      expect(h.svc.signOutCalls, 1);
     });
 
-    testWidgets('a failure shows the error banner with a working retry', (
-      tester,
-    ) async {
-      final h = await pump(tester);
-      h.svc
-        ..enqueue(const SocialSignInUnavailable())
-        ..enqueue(const SocialSignInCancelled());
-      await tester.tap(find.byKey(const ValueKey<String>('role_client')));
+    testWidgets('D12: the password-mode arrow goes to login and wipes the '
+        'draft', (tester) async {
+      final h = await pump(tester, preselected: UserRole.client);
+      expect(h.container.read(registerDraftProvider), isNotNull);
+
+      await tester.tap(
+        find.byKey(const ValueKey<String>('auth_scaffold_back')),
+      );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(google));
-      await tester.pumpAndSettle();
-      expect(
-        find.byKey(const ValueKey<String>('social_error_banner')),
-        findsOneWidget,
-      );
-      expect(h.svc.authenticateCalls, 1);
+      expect(path(h.router), RouteNames.login);
+      expect(h.container.read(registerDraftProvider), isNull);
     });
 
     testWidgets('social mode: banner names the masked account, the Google row '
@@ -824,6 +574,7 @@ void main() {
       tester,
     ) async {
       final h = await pump(tester);
+      h.container.read(registerDraftProvider.notifier).start(UserRole.client);
       h.container
           .read(socialFlowProvider.notifier)
           .beginSignup(
@@ -837,7 +588,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byKey(banner), findsOneWidget);
-      expect(find.byKey(google), findsNothing);
+      expect(find.byType(SocialSignInButton), findsNothing);
       expect(find.textContaining('o***@gmail.com'), findsWidgets);
 
       await h.router.routerDelegate.popRoute();
@@ -846,12 +597,14 @@ void main() {
       expect(h.container.read(socialFlowProvider).isIdle, isTrue);
       expect(h.svc.signOutCalls, 1);
       expect(path(h.router), RouteNames.login);
+      expect(h.container.read(registerDraftProvider), isNull);
     });
 
     testWidgets('«Вже є акаунт? Увійти» in social mode abandons the flow', (
       tester,
     ) async {
       final h = await pump(tester);
+      h.container.read(registerDraftProvider.notifier).start(UserRole.client);
       h.container
           .read(socialFlowProvider.notifier)
           .beginSignup(
@@ -873,203 +626,7 @@ void main() {
       expect(h.container.read(socialFlowProvider).isIdle, isTrue);
       expect(h.svc.signOutCalls, 1);
       expect(path(h.router), RouteNames.login);
-    });
-
-    testWidgets('the Apple button is «coming soon»: shown, and a tap does '
-        'nothing', (tester) async {
-      final h = await pump(tester);
-      await tester.tap(find.byKey(const ValueKey<String>('role_client')));
-      await tester.pumpAndSettle();
-      final Finder apple = find.byKey(
-        const ValueKey<String>('social_apple_soon'),
-      );
-      expect(apple, findsOneWidget);
-
-      await tester.tap(apple);
-      await tester.pumpAndSettle();
-
-      expect(h.svc.authenticateCalls, 0);
-      expect(h.container.read(socialFlowProvider).isIdle, isTrue);
-      expect(path(h.router), RouteNames.registerRole);
+      expect(h.container.read(registerDraftProvider), isNull);
     });
   });
-
-  // M678 (D4) — the Apple cells of the visibility table on the register entry.
-  group('RoleSelectionScreen — Apple (phase 678, D4 table)', () {
-    const Key google = ValueKey<String>('role-google');
-    const Key apple = ValueKey<String>('role-apple');
-    const Key appleSoon = ValueKey<String>('social_apple_soon');
-
-    Future<
-      ({
-        ProviderContainer container,
-        FakeAuthRepository repo,
-        FakeSocialSignInService google,
-        FakeSocialSignInService apple,
-      })
-    >
-    pump(
-      WidgetTester tester, {
-      required TargetPlatform platform,
-      required Set<SocialProvider> enabled,
-    }) async {
-      debugDefaultTargetPlatformOverride = platform;
-      final repo = FakeAuthRepository();
-      final g = FakeSocialSignInService();
-      final a = FakeSocialSignInService()
-        ..fallback = const SocialCredential(
-          provider: SocialProvider.apple,
-          token: 'apple-id-token',
-          rawNonce: 'raw',
-        );
-      final container = ProviderContainer(
-        retry: beauticaProviderRetry,
-        overrides: [
-          socialProvidersProvider.overrideWith(
-            FakeSocialProviders.with_(enabled),
-          ),
-          socialSignInServiceProvider.overrideWithValue(g),
-          // M688 (M-A1): an iOS build with the Google iOS client id baked in.
-          googleIosConfiguredProvider.overrideWithValue(true),
-          appleSocialSignInServiceProvider.overrideWithValue(a),
-          appleNameCacheProvider.overrideWithValue(
-            AppleNameCache(
-              store: _MemStore(),
-              clock: () => DateTime.utc(2026, 12, 21, 12),
-            ),
-          ),
-          authRepositoryProvider.overrideWith((_) => repo),
-          secureStorageProvider.overrideWith((_) => FakeSecureStorage()),
-        ],
-      );
-      addTearDown(container.dispose);
-      final router = _makeRouter();
-      addTearDown(router.dispose);
-      await tester.pumpWidget(_buildApp(router: router, container: container));
-      await tester.pumpAndSettle();
-      return (container: container, repo: repo, google: g, apple: a);
-    }
-
-    testWidgets('Android + GOOGLE only: Google + the disabled Apple', (
-      tester,
-    ) async {
-      await pump(
-        tester,
-        platform: TargetPlatform.android,
-        enabled: const <SocialProvider>{SocialProvider.google},
-      );
-
-      expect(find.byKey(google), findsOneWidget);
-      expect(find.byKey(appleSoon), findsOneWidget);
-      expect(find.byKey(apple), findsNothing);
-      debugDefaultTargetPlatformOverride = null;
-    });
-
-    testWidgets('Android + both: Google only, no Apple widget', (tester) async {
-      await pump(
-        tester,
-        platform: TargetPlatform.android,
-        enabled: const <SocialProvider>{
-          SocialProvider.google,
-          SocialProvider.apple,
-        },
-      );
-
-      expect(find.byKey(google), findsOneWidget);
-      expect(find.byKey(appleSoon), findsNothing);
-      expect(find.byKey(apple), findsNothing);
-      debugDefaultTargetPlatformOverride = null;
-    });
-
-    testWidgets('iOS + GOOGLE only: only the disabled Apple', (tester) async {
-      await pump(
-        tester,
-        platform: TargetPlatform.iOS,
-        enabled: const <SocialProvider>{SocialProvider.google},
-      );
-
-      expect(find.byKey(appleSoon), findsOneWidget);
-      expect(find.byKey(google), findsNothing);
-      expect(find.byKey(apple), findsNothing);
-      debugDefaultTargetPlatformOverride = null;
-    });
-
-    testWidgets('iOS + both: Apple then Google, both live; Apple is inert '
-        'until a role is chosen, then signs up through the Apple service', (
-      tester,
-    ) async {
-      final h = await pump(
-        tester,
-        platform: TargetPlatform.iOS,
-        enabled: const <SocialProvider>{
-          SocialProvider.google,
-          SocialProvider.apple,
-        },
-      );
-
-      expect(find.byKey(apple), findsOneWidget);
-      expect(find.byKey(google), findsOneWidget);
-      expect(
-        tester.getTopLeft(find.byKey(apple)).dx,
-        lessThan(tester.getTopLeft(find.byKey(google)).dx),
-      );
-
-      await tester.tap(find.byKey(apple));
-      await tester.pumpAndSettle();
-      expect(h.apple.authenticateCalls, 0);
-
-      h.repo.socialSignInResult = const SocialSignInResult.signupRequired(
-        ticket: 't-apple',
-        firstName: '',
-        lastName: '',
-        maskedEmail: 'x@privaterelay.appleid.com',
-      );
-      await tester.tap(find.byKey(const ValueKey<String>('role_client')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(apple));
-      await tester.pumpAndSettle();
-
-      expect(h.apple.authenticateCalls, 1);
-      expect(h.google.authenticateCalls, 0);
-      expect(h.repo.socialSignInCalls.single.provider, SocialProvider.apple);
-      expect(h.container.read(socialFlowProvider).isSignup, isTrue);
-      expect(
-        h.container.read(socialFlowProvider).provider,
-        SocialProvider.apple,
-      );
-      debugDefaultTargetPlatformOverride = null;
-    });
-
-    testWidgets('the disabled Apple: tap makes no call', (tester) async {
-      final h = await pump(
-        tester,
-        platform: TargetPlatform.android,
-        enabled: const <SocialProvider>{SocialProvider.google},
-      );
-      await tester.tap(find.byKey(const ValueKey<String>('role_client')));
-      await tester.pumpAndSettle();
-
-      await tester.tap(find.byKey(appleSoon), warnIfMissed: false);
-      await tester.pumpAndSettle();
-
-      expect(h.apple.authenticateCalls, 0);
-      expect(h.google.authenticateCalls, 0);
-      expect(h.repo.socialSignInCalls, isEmpty);
-      debugDefaultTargetPlatformOverride = null;
-    });
-  });
-}
-
-/// M678 — an in-memory [DiagnosticsStore] (no platform channel).
-final class _MemStore implements DiagnosticsStore {
-  final Map<String, String> _d = <String, String>{};
-
-  @override
-  Future<String?> read(String key) async => _d[key];
-
-  @override
-  Future<void> write(String key, String value) async => _d[key] = value;
-
-  @override
-  Future<void> delete(String key) async => _d.remove(key);
 }

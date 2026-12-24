@@ -36,9 +36,44 @@ final BuiltSet<IdentityResponseProviderEnum>
   _$identityResponseProviderEnum_unknownDefaultOpenApi,
 ]);
 
+const IdentityResponseEmailOutcomeEnum
+    _$identityResponseEmailOutcomeEnum_ADOPTED =
+    const IdentityResponseEmailOutcomeEnum._('ADOPTED');
+const IdentityResponseEmailOutcomeEnum
+    _$identityResponseEmailOutcomeEnum_UNCHANGED =
+    const IdentityResponseEmailOutcomeEnum._('UNCHANGED');
+const IdentityResponseEmailOutcomeEnum
+    _$identityResponseEmailOutcomeEnum_unknownDefaultOpenApi =
+    const IdentityResponseEmailOutcomeEnum._('unknownDefaultOpenApi');
+
+IdentityResponseEmailOutcomeEnum _$identityResponseEmailOutcomeEnumValueOf(
+    String name) {
+  switch (name) {
+    case 'ADOPTED':
+      return _$identityResponseEmailOutcomeEnum_ADOPTED;
+    case 'UNCHANGED':
+      return _$identityResponseEmailOutcomeEnum_UNCHANGED;
+    case 'unknownDefaultOpenApi':
+      return _$identityResponseEmailOutcomeEnum_unknownDefaultOpenApi;
+    default:
+      return _$identityResponseEmailOutcomeEnum_unknownDefaultOpenApi;
+  }
+}
+
+final BuiltSet<IdentityResponseEmailOutcomeEnum>
+    _$identityResponseEmailOutcomeEnumValues = BuiltSet<
+        IdentityResponseEmailOutcomeEnum>(const <IdentityResponseEmailOutcomeEnum>[
+  _$identityResponseEmailOutcomeEnum_ADOPTED,
+  _$identityResponseEmailOutcomeEnum_UNCHANGED,
+  _$identityResponseEmailOutcomeEnum_unknownDefaultOpenApi,
+]);
+
 Serializer<IdentityResponseProviderEnum>
     _$identityResponseProviderEnumSerializer =
     _$IdentityResponseProviderEnumSerializer();
+Serializer<IdentityResponseEmailOutcomeEnum>
+    _$identityResponseEmailOutcomeEnumSerializer =
+    _$IdentityResponseEmailOutcomeEnumSerializer();
 
 class _$IdentityResponseProviderEnumSerializer
     implements PrimitiveSerializer<IdentityResponseProviderEnum> {
@@ -71,6 +106,38 @@ class _$IdentityResponseProviderEnumSerializer
           _fromWire[serialized] ?? (serialized is String ? serialized : ''));
 }
 
+class _$IdentityResponseEmailOutcomeEnumSerializer
+    implements PrimitiveSerializer<IdentityResponseEmailOutcomeEnum> {
+  static const Map<String, Object> _toWire = const <String, Object>{
+    'ADOPTED': 'ADOPTED',
+    'UNCHANGED': 'UNCHANGED',
+    'unknownDefaultOpenApi': 'unknown_default_open_api',
+  };
+  static const Map<Object, String> _fromWire = const <Object, String>{
+    'ADOPTED': 'ADOPTED',
+    'UNCHANGED': 'UNCHANGED',
+    'unknown_default_open_api': 'unknownDefaultOpenApi',
+  };
+
+  @override
+  final Iterable<Type> types = const <Type>[IdentityResponseEmailOutcomeEnum];
+  @override
+  final String wireName = 'IdentityResponseEmailOutcomeEnum';
+
+  @override
+  Object serialize(
+          Serializers serializers, IdentityResponseEmailOutcomeEnum object,
+          {FullType specifiedType = FullType.unspecified}) =>
+      _toWire[object.name] ?? object.name;
+
+  @override
+  IdentityResponseEmailOutcomeEnum deserialize(
+          Serializers serializers, Object serialized,
+          {FullType specifiedType = FullType.unspecified}) =>
+      IdentityResponseEmailOutcomeEnum.valueOf(
+          _fromWire[serialized] ?? (serialized is String ? serialized : ''));
+}
+
 class _$IdentityResponse extends IdentityResponse {
   @override
   final IdentityResponseProviderEnum provider;
@@ -78,13 +145,18 @@ class _$IdentityResponse extends IdentityResponse {
   final String? email;
   @override
   final DateTime linkedAt;
+  @override
+  final IdentityResponseEmailOutcomeEnum? emailOutcome;
 
   factory _$IdentityResponse(
           [void Function(IdentityResponseBuilder)? updates]) =>
       (IdentityResponseBuilder()..update(updates))._build();
 
   _$IdentityResponse._(
-      {required this.provider, this.email, required this.linkedAt})
+      {required this.provider,
+      this.email,
+      required this.linkedAt,
+      this.emailOutcome})
       : super._();
   @override
   IdentityResponse rebuild(void Function(IdentityResponseBuilder) updates) =>
@@ -100,7 +172,8 @@ class _$IdentityResponse extends IdentityResponse {
     return other is IdentityResponse &&
         provider == other.provider &&
         email == other.email &&
-        linkedAt == other.linkedAt;
+        linkedAt == other.linkedAt &&
+        emailOutcome == other.emailOutcome;
   }
 
   @override
@@ -109,6 +182,7 @@ class _$IdentityResponse extends IdentityResponse {
     _$hash = $jc(_$hash, provider.hashCode);
     _$hash = $jc(_$hash, email.hashCode);
     _$hash = $jc(_$hash, linkedAt.hashCode);
+    _$hash = $jc(_$hash, emailOutcome.hashCode);
     _$hash = $jf(_$hash);
     return _$hash;
   }
@@ -118,7 +192,8 @@ class _$IdentityResponse extends IdentityResponse {
     return (newBuiltValueToStringHelper(r'IdentityResponse')
           ..add('provider', provider)
           ..add('email', email)
-          ..add('linkedAt', linkedAt))
+          ..add('linkedAt', linkedAt)
+          ..add('emailOutcome', emailOutcome))
         .toString();
   }
 }
@@ -140,6 +215,11 @@ class IdentityResponseBuilder
   DateTime? get linkedAt => _$this._linkedAt;
   set linkedAt(DateTime? linkedAt) => _$this._linkedAt = linkedAt;
 
+  IdentityResponseEmailOutcomeEnum? _emailOutcome;
+  IdentityResponseEmailOutcomeEnum? get emailOutcome => _$this._emailOutcome;
+  set emailOutcome(IdentityResponseEmailOutcomeEnum? emailOutcome) =>
+      _$this._emailOutcome = emailOutcome;
+
   IdentityResponseBuilder() {
     IdentityResponse._defaults(this);
   }
@@ -150,6 +230,7 @@ class IdentityResponseBuilder
       _provider = $v.provider;
       _email = $v.email;
       _linkedAt = $v.linkedAt;
+      _emailOutcome = $v.emailOutcome;
       _$v = null;
     }
     return this;
@@ -176,6 +257,7 @@ class IdentityResponseBuilder
           email: email,
           linkedAt: BuiltValueNullFieldError.checkNotNull(
               linkedAt, r'IdentityResponse', 'linkedAt'),
+          emailOutcome: emailOutcome,
         );
     replace(_$result);
     return _$result;

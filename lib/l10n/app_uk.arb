@@ -255,7 +255,7 @@
   "@errPasswordNoDigit": {
     "description": "Validation error for new-password creation when no digit character is present."
   },
-  "errPasswordNoUppercase": "Додайте хоча б одну велику літеру",
+  "errPasswordNoUppercase": "Додайте велику латинську літеру (A–Z)",
   "@errPasswordNoUppercase": {
     "description": "Validation error for new-password creation when no uppercase letter is present."
   },
@@ -625,7 +625,7 @@
   "@passwordRuleDigit": {
     "description": "Live password rule: must contain at least one digit character."
   },
-  "passwordRuleUppercase": "Хоча б одна велика літера",
+  "passwordRuleUppercase": "Велика латинська літера (A–Z)",
   "@passwordRuleUppercase": {
     "description": "Live password rule: must contain at least one uppercase letter."
   },
@@ -3563,25 +3563,17 @@
   "@notificationTitleInviteAccepted": {
     "description": "Phase 363 — title of an INVITE_ACCEPTED notification (salon owner / admin)."
   },
-  "notificationTitleNotCompleted": "Візит позначено як непроведений",
+  "notificationTitleNotCompleted": "Візит не відбувся",
   "@notificationTitleNotCompleted": {
     "description": "Phase 363 — title of a BOOKING_NOT_COMPLETED notification for the client."
   },
-  "notificationTitleReviewRequested": "Як пройшов візит? Залиште відгук",
+  "notificationTitleReviewRequested": "Залиште відгук",
   "@notificationTitleReviewRequested": {
     "description": "Phase 363 — title of a REVIEW_REQUESTED notification for the client."
   },
   "notificationTitleReviewReceived": "Новий відгук",
   "@notificationTitleReviewReceived": {
     "description": "Phase 363 — title of a REVIEW_RECEIVED notification for a provider."
-  },
-  "notificationTitleSalonClosed": "Салон закрито, запис скасовано",
-  "@notificationTitleSalonClosed": {
-    "description": "Phase 363 — title of a BOOKING_CANCELLED_SALON_CLOSED notification for the client."
-  },
-  "notificationTitleMasterRemoved": "Майстер більше не приймає, запис скасовано",
-  "@notificationTitleMasterRemoved": {
-    "description": "Phase 363 — title of a BOOKING_CANCELLED_MASTER_REMOVED notification for the client."
   },
   "notificationTitleUnknown": "Нове сповіщення",
   "@notificationTitleUnknown": {
@@ -3595,11 +3587,11 @@
   "@notificationTitleSecurityPhoneChanged": {
     "description": "Notification-feed title: the account's phone number was changed (security notice, AUTH-D19)."
   },
-  "notificationTitleSecurityEmailChanged": "Email для сповіщень змінено",
+  "notificationTitleSecurityEmailChanged": "Email змінено",
   "@notificationTitleSecurityEmailChanged": {
     "description": "Notification-feed title: the notifications email was changed (security notice, AUTH-D19)."
   },
-  "notificationBodySecurityPhoneChanged": "Новий номер: {maskedContact}. Якщо це не ви — зверніться в підтримку.",
+  "notificationBodySecurityPhoneChanged": "{maskedContact}\nНе ви? Пишіть нам.",
   "@notificationBodySecurityPhoneChanged": {
     "description": "Body of the phone-changed security notice. {maskedContact} is the new number, masked by the backend.",
     "placeholders": {
@@ -3609,7 +3601,7 @@
       }
     }
   },
-  "notificationBodySecurityEmailChanged": "Новий email для сповіщень: {maskedContact}. Якщо це не ви — зверніться в підтримку.",
+  "notificationBodySecurityEmailChanged": "{maskedContact}\nНе ви? Пишіть нам.",
   "@notificationBodySecurityEmailChanged": {
     "description": "Body of the email-changed security notice. {maskedContact} is the new email, masked by the backend.",
     "placeholders": {
@@ -3623,7 +3615,7 @@
   "@notificationTitleSecurityPasswordReset": {
     "description": "Notification-feed title: the account password was reset (security notice, AUTH-D26 a). Must equal the backend PushCopy title."
   },
-  "notificationBodySecurityPasswordReset": "Пароль до вашого акаунта змінено. Якщо це не ви — зверніться в підтримку.",
+  "notificationBodySecurityPasswordReset": "Якщо це не ви — зверніться в підтримку.",
   "@notificationBodySecurityPasswordReset": {
     "description": "Body of the password-reset security notice (AUTH-D26 a). Names no contact value; matches the backend push body."
   },
@@ -3685,6 +3677,10 @@
       "dateTime": { "type": "String" }
     }
   },
+  "notificationBodyClientSalonClosed": "Салон закрито. {service}, {dateTime}",
+  "@notificationBodyClientSalonClosed": {"description": "M690 (D18) — client body of a salon-closed cancellation: the reason first.", "placeholders": {"service": {"type": "String"}, "dateTime": {"type": "String"}}},
+  "notificationBodyClientMasterRemoved": "Майстер не приймає. {service}, {dateTime}",
+  "@notificationBodyClientMasterRemoved": {"description": "M690 (D18) — client body of a master-removed cancellation: the reason first.", "placeholders": {"service": {"type": "String"}, "dateTime": {"type": "String"}}},
   "notificationBodyProviderRescheduled": "{counterpart} — {service}, новий час: {dateTime}",
   "@notificationBodyProviderRescheduled": {
     "description": "Phase 363 — rescheduled body line for a provider.",
@@ -7878,8 +7874,6 @@
   "@emailPromptAdd": {"description": "M517 (AUTH-D17) — row value / card action when no email is confirmed."},
   "settingsContactsEmailLabel": "Email",
   "@settingsContactsEmailLabel": {"description": "M679 (R-e) — the contact-email row label in «Вхід і безпека» → «Контакти». The screen it opens keeps profileNotificationEmailTitle."},
-  "settingsContactsCaption": "Сюди надходять сповіщення та коди відновлення пароля.",
-  "@settingsContactsCaption": {"description": "M679 (D3) — caption under the phone + email rows in «Вхід і безпека» → «Контакти»."},
   "settingsContactsPhoneChangeAction": "Змінити номер",
   "@settingsContactsPhoneChangeAction": {"description": "M679 — button in the phone-change sheet that sends the SMS code to the typed number."},
   "emailPromptNotNow": "Не зараз",
@@ -8859,10 +8853,6 @@
   "@socialOrSetPassword": {
     "description": "Divider label on the invite details step, under the Google row and above the password field."
   },
-  "socialSelectRoleFirst": "Спершу оберіть тип акаунту",
-  "@socialSelectRoleFirst": {
-    "description": "One-line reason under the disabled Google button on the role screen."
-  },
   "socialTicketBanner": "Реєстрація через {provider} · {email}",
   "@socialTicketBanner": {
     "description": "Banner naming the Google account (masked email) at the top of the social sign-up role / phone step.",
@@ -9191,6 +9181,12 @@
       }
     }
   },
+  "signInLinkedEmailSnack": "{provider} підключено. Листи — на {email}",
+  "@signInLinkedEmailSnack": {"description": "M690 (D2) — snackbar after a link that made the provider email the notifications email. {email} is masked.", "placeholders": {"provider": {"type": "String"}, "email": {"type": "String"}}},
+  "emailManagedBySnack": "Щоб змінити email, відключіть {provider}",
+  "@emailManagedBySnack": {"description": "M690 (D5) — tap on the provider-managed «Email» row.", "placeholders": {"provider": {"type": "String"}}},
+  "signInUnlinkBodyNoRelink": "Вхід через {provider} буде вимкнено. Підключити його знову на цьому пристрої зараз не можна.",
+  "@signInUnlinkBodyNoRelink": {"description": "M690 (D14) — unlink confirmation body when this device cannot connect the provider again.", "placeholders": {"provider": {"type": "String"}}},
   "signInErrIdentityInUse": "Цей {provider}-акаунт уже підключено до іншого акаунта Beautica.",
   "@signInErrIdentityInUse": {
     "description": "Error: 409 IDENTITY_IN_USE while linking (D8).",
@@ -9243,6 +9239,7 @@
   "@reauthPasswordLabel": {
     "description": "Password field label of the step-up sheet."
   },
+  "reauthTooManyAttempts": "Забагато спроб. Увійдіть знову.",
   "reauthPasswordRequired": "Введіть пароль",
   "@reauthPasswordRequired": {
     "description": "Step-up sheet: the password field is empty."
@@ -9290,9 +9287,9 @@
   },
   "notificationTitleSecurityIdentityUnlinked": "Спосіб входу відключено",
   "@notificationTitleSecurityIdentityUnlinked": {
-    "description": "Feed title: a provider was unlinked (AUTH-117). Must equal the backend PushCopy title."
+    "description": "Feed title: a provider was unlinked (AUTH-117). One line at 360 dp (M690 D18)."
   },
-  "notificationBodySecurityIdentity": "{maskedContact}. Якщо це не ви — зверніться в підтримку.",
+  "notificationBodySecurityIdentity": "{maskedContact}\nНе ви? Пишіть нам.",
   "@notificationBodySecurityIdentity": {
     "description": "Body of the identity link / unlink notice; {maskedContact} is shown verbatim as the backend sent it.",
     "placeholders": {
@@ -9301,10 +9298,16 @@
       }
     }
   },
-  "notificationBodySecurityPasswordResetLinked": "Пароль до вашого акаунта змінено. Якщо це не ви — торкніться, щоб відключити входи.",
+  "notificationBodySecurityPasswordResetLinked": "Не ви? Торкніться, щоб відключити входи.",
   "@notificationBodySecurityPasswordResetLinked": {
     "description": "Body of the password-reset notice when a provider is still linked (D11)."
   },
+  "notificationTitleSecurityStepUpLockout": "Забагато спроб пароля",
+  "@notificationTitleSecurityStepUpLockout": {"description": "M690 (D7) — feed title: step-up lockout, every session ended."},
+  "notificationBodySecurityStepUpLockout": "Усі сеанси завершено — увійдіть знову.",
+  "@notificationBodySecurityStepUpLockout": {"description": "M690 (D7) — feed body: step-up lockout."},
+  "notificationBodySecurityEmailRemoved": "Email видалено. Не ви? Зверніться в підтримку.",
+  "@notificationBodySecurityEmailRemoved": {"description": "M690 (D7) — feed body: email-changed notice without a new address."},
   "reauthConfirmWithApple": "Підтвердити через Apple",
   "@reauthConfirmWithApple": {
     "description": "Submit button of the step-up sheet (Apple mode: an Apple-only account without a password, AUTH-108)."
@@ -9329,13 +9332,5 @@
   "reauthWrongAccountAppleNoEmail": "Це інший Apple ID. Оберіть Apple ID, підключений до Beautica.",
   "@reauthWrongAccountAppleNoEmail": {
     "description": "Step-up sheet banner after REAUTH_INVALID in Apple mode when no masked email is known."
-  },
-  "notificationResetUnlinkGoogle": "Це не я — відключити Google",
-  "@notificationResetUnlinkGoogle": {
-    "description": "Action under the password-reset notice, one per still-linked provider (M678, AUTH-118): opens the Google unlink confirmation."
-  },
-  "notificationResetUnlinkApple": "Це не я — відключити Apple",
-  "@notificationResetUnlinkApple": {
-    "description": "Action under the password-reset notice, one per still-linked provider (M678, AUTH-118): opens the Apple unlink confirmation."
   }
 }

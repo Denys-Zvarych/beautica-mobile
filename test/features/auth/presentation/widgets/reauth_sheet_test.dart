@@ -24,6 +24,7 @@ import 'package:beautica_mobile/shared/feedback/velvet_snack.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
@@ -33,6 +34,32 @@ import '../../../../helpers/pump_app.dart';
 import '../../../../helpers/velvet_snack_matchers.dart';
 
 class _Auth extends AuthNotifier {
+  int forced = 0;
+
+  /// When set, [refreshUser] stays in flight until it completes.
+  Completer<void>? gate;
+
+  /// The server ended the session: the next [refreshUser] signs out.
+  bool ended = false;
+
+  void end() =>
+      state = const AsyncData<AuthSession>(AuthSession.unauthenticated());
+
+  /// [refreshUser] starts a logout that is still running ([loggingOut]).
+  bool startsLogout = false;
+  bool loggingOut = false;
+
+  @override
+  bool get logoutInFlight => loggingOut;
+
+  @override
+  Future<void> refreshUser({bool force = false}) async {
+    if (force) forced++;
+    if (startsLogout) loggingOut = true;
+    await gate?.future;
+    if (ended) end();
+  }
+
   @override
   Future<AuthSession> build() async => const AuthSession.authenticated(
     user: User(
@@ -51,6 +78,7 @@ class _Out {
   final List<StepUp> submitted = <StepUp>[];
   Future<void> Function(StepUp)? handler;
   final FakeAuthRepository repo = FakeAuthRepository();
+  final _Auth auth = _Auth();
 }
 
 Future<_Out> _open(
@@ -107,7 +135,7 @@ Future<_Out> _open(
   await tester.pumpRoutedApp(
     router,
     overrides: <Object>[
-      authProvider.overrideWith(_Auth.new),
+      authProvider.overrideWith(() => out.auth),
       authRepositoryProvider.overrideWith((_) => out.repo),
       socialSignInServiceProvider.overrideWithValue(
         social ?? FakeSocialSignInService(),
@@ -432,6 +460,198 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.textContaining('o***@gmail.com'), findsOneWidget);
       expect(out.result, isNull, reason: 'sheet stays open for a retry');
+    });
+  });
+
+  group('a refused password checks the session (AUTH-143)', () {
+    final AppLocalizations l10n = lookupAppLocalizations(const Locale('uk'));
+
+    Future<_Out> refuse(
+      WidgetTester tester,
+      void Function(_Out) arrange,
+    ) async {
+      final _Out out = await _open(tester, hasPassword: true);
+      out.handler = (_) async => throw const CurrentPasswordInvalidFailure();
+      arrange(out);
+      // Keeps the auth provider alive, as the app router does.
+      await tester.pump();
+      await _type(tester, 'Wrong1');
+      await tester.tap(_submit);
+      await tester.pump();
+      return out;
+    }
+
+    NeumorphicButton button(WidgetTester tester) =>
+        tester.widget<NeumorphicButton>(_submit);
+
+    testWidgets('a live session: one forced re-read, no notice, usable', (
+      tester,
+    ) async {
+      final _Out out = await refuse(tester, (_) {});
+      await tester.pumpAndSettle();
+      expect(out.auth.forced, 1);
+      expect(find.byType(VelvetSnack), findsNothing);
+      expect(button(tester).loading, isFalse);
+      expect(button(tester).onPressed, isNotNull);
+      expect(find.text(l10n.errCurrentPasswordInvalid), findsOneWidget);
+    });
+
+    testWidgets('an ended session: one «too many attempts» notice', (
+      tester,
+    ) async {
+      await refuse(tester, (_Out o) => o.auth.ended = true);
+      await pumpVelvetSnackIn(tester);
+      expect(find.byType(VelvetSnack), findsOneWidget);
+      expect(find.text(l10n.reauthTooManyAttempts), findsOneWidget);
+      await pumpPastVelvetSnack(tester);
+    });
+
+    testWidgets('a hanging re-read holds the button for 3 s only; a later end '
+        'of the session still says why', (tester) async {
+      final _Out out = await refuse(
+        tester,
+        (_Out o) => o.auth.gate = Completer<void>(),
+      );
+      expect(button(tester).loading, isTrue);
+      expect(find.text(l10n.errCurrentPasswordInvalid), findsOneWidget);
+      // fixed-wait-ok: the 3 s session-check limit itself.
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pump();
+      expect(button(tester).loading, isFalse);
+      expect(find.byType(VelvetSnack), findsNothing);
+
+      out.auth.end();
+      await pumpVelvetSnackIn(tester);
+      expect(find.text(l10n.reauthTooManyAttempts), findsOneWidget);
+      await pumpPastVelvetSnack(tester);
+    });
+
+    Future<_Out> refuseIntoLogout(WidgetTester tester) async {
+      final _Out out = await refuse(tester, (_Out o) {
+        o.auth
+          ..gate = Completer<void>()
+          ..startsLogout = true;
+      });
+      // fixed-wait-ok: past the 3 s session-check limit.
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pump();
+      return out;
+    }
+
+    testWidgets('a logout still running after 3 s: busy, back blocked, no '
+        'second submit; then one notice', (tester) async {
+      final _Out out = await refuseIntoLogout(tester);
+      expect(button(tester).loading, isTrue);
+      await tester.tap(_submit, warnIfMissed: false);
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      expect(_submit, findsOneWidget, reason: 'back is blocked');
+      expect(out.submitted, hasLength(1));
+      expect(find.byType(VelvetSnack), findsNothing);
+
+      out.auth
+        ..loggingOut = false
+        ..end();
+      out.auth.gate!.complete();
+      await pumpVelvetSnackIn(tester);
+      expect(find.byType(VelvetSnack), findsOneWidget);
+      expect(find.text(l10n.reauthTooManyAttempts), findsOneWidget);
+      await pumpPastVelvetSnack(tester);
+    });
+
+    testWidgets('a failed logout: the button works again, no notice', (
+      tester,
+    ) async {
+      final _Out out = await refuseIntoLogout(tester);
+      expect(button(tester).loading, isTrue);
+
+      out.auth.loggingOut = false;
+      out.auth.gate!.complete();
+      await tester.pumpAndSettle();
+      expect(button(tester).loading, isFalse);
+      expect(button(tester).onPressed, isNotNull);
+      expect(find.byType(VelvetSnack), findsNothing);
+    });
+
+    testWidgets('a logout already running: submit sends nothing', (
+      tester,
+    ) async {
+      final _Out out = await _open(tester, hasPassword: true);
+      out.auth.loggingOut = true;
+      await _type(tester, 'Wrong1');
+      await tester.tap(_submit);
+      await tester.pumpAndSettle();
+      expect(out.submitted, isEmpty);
+    });
+
+    testWidgets('a session ended without a refused password: no notice', (
+      tester,
+    ) async {
+      final _Out out = await _open(tester, hasPassword: true);
+      out.auth.end();
+      await tester.pumpAndSettle();
+      expect(find.byType(VelvetSnack), findsNothing);
+    });
+  });
+
+  group('the sheet-read identity names the wrong-account banner', () {
+    final AppLocalizations l10n = lookupAppLocalizations(const Locale('uk'));
+    const String google = 'o***@gmail.com';
+    const String relay = 'x***@privaterelay.appleid.com';
+
+    Future<void> run(
+      WidgetTester tester,
+      SocialProvider provider,
+      String? masked,
+      String expected,
+    ) async {
+      final _Out out = _Out();
+      out.repo.identitiesList = <LinkedIdentity>[
+        LinkedIdentity(provider: provider, maskedEmail: masked),
+      ];
+      out.handler = (_) async => throw const SocialAuthFailure(
+        code: SocialAuthErrorCode.reauthInvalid,
+      );
+      await _open(
+        tester,
+        hasPassword: false,
+        appleSocial: FakeSocialSignInService()
+          ..fallback = const SocialCredential(
+            provider: SocialProvider.apple,
+            token: 'apple-id-token',
+          ),
+        outIn: out,
+      );
+      await tester.tap(find.byKey(Key('reauth-${provider.name}')));
+      await tester.pumpAndSettle();
+      expect(find.text(expected), findsOneWidget);
+    }
+
+    testWidgets('Google', (tester) async {
+      await run(
+        tester,
+        SocialProvider.google,
+        google,
+        l10n.reauthWrongAccount(google),
+      );
+    });
+
+    _iosTest('Apple', (tester) async {
+      await run(
+        tester,
+        SocialProvider.apple,
+        relay,
+        l10n.reauthWrongAccountApple(relay),
+      );
+    });
+
+    testWidgets('an empty address → the general sentence', (tester) async {
+      await run(
+        tester,
+        SocialProvider.google,
+        '',
+        l10n.reauthWrongAccountNoEmail,
+      );
     });
   });
 

@@ -468,6 +468,7 @@ void main() {
       for (final AppNotificationType t in <AppNotificationType>[
         AppNotificationType.securityPhoneChanged,
         AppNotificationType.securityEmailChanged,
+        AppNotificationType.securityStepUpLockout,
       ]) {
         expect(isBookingNotificationType(t), isFalse, reason: t.name);
         expect(t.isModerationOutcome, isFalse, reason: t.name);
@@ -735,6 +736,7 @@ void main() {
     for (final AppNotificationType t in <AppNotificationType>[
       AppNotificationType.securityPhoneChanged,
       AppNotificationType.securityEmailChanged,
+      AppNotificationType.securityStepUpLockout,
     ]) {
       for (final UserRole role in UserRole.values) {
         testWidgets('should_openNothing_when_${t.name}_${role.name}', (

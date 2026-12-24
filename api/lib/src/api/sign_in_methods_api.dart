@@ -24,7 +24,7 @@ class SignInMethodsApi {
   const SignInMethodsApi(this._dio, this._serializers);
 
   /// Link Apple to my account
-  /// Needs identityToken, authorizationCode and rawNonce (from POST /auth/social/apple/nonce) plus step-up: currentPassword when hasPassword, else reauthToken {provider, token}. 201; 400 data.code SOCIAL_TOKEN_INVALID / CURRENT_PASSWORD_INVALID / REAUTH_INVALID (never 401); 403 SOCIAL_PROVIDER_DISABLED; 409 IDENTITY_IN_USE / IDENTITY_ALREADY_LINKED; 429; 503. Sends the security notice; does not end sessions.
+  /// Needs identityToken, authorizationCode and rawNonce (from POST /auth/social/apple/nonce) plus step-up: currentPassword when hasPassword, else reauthToken {provider, token}. 201; 400 data.code SOCIAL_TOKEN_INVALID / CURRENT_PASSWORD_INVALID / REAUTH_INVALID (never 401 for these); 401 &#x3D; the session ended during the call; 403 SOCIAL_PROVIDER_DISABLED; 409 IDENTITY_IN_USE / IDENTITY_ALREADY_LINKED; 429; 503. Sends the security notice; does not end sessions.
   ///
   /// Parameters:
   /// * [linkAppleRequest]
@@ -120,7 +120,7 @@ class SignInMethodsApi {
   }
 
   /// Link Google to my account
-  /// Needs idToken (a fresh Google ID token) plus step-up: currentPassword when hasPassword, else reauthToken {provider, token}. 201; 400 data.code SOCIAL_TOKEN_INVALID / CURRENT_PASSWORD_INVALID / REAUTH_INVALID (never 401); 403 SOCIAL_PROVIDER_DISABLED; 409 IDENTITY_IN_USE / IDENTITY_ALREADY_LINKED; 429; 503 SOCIAL_PROVIDER_UNAVAILABLE. Sends the security notice; does not end sessions.
+  /// Needs idToken (a fresh Google ID token) plus step-up: currentPassword when hasPassword, else reauthToken {provider, token}. 201; 400 data.code SOCIAL_TOKEN_INVALID / CURRENT_PASSWORD_INVALID / REAUTH_INVALID (never 401 for these); 401 &#x3D; the session ended during the call; 403 SOCIAL_PROVIDER_DISABLED; 409 IDENTITY_IN_USE / IDENTITY_ALREADY_LINKED; 429; 503 SOCIAL_PROVIDER_UNAVAILABLE. Sends the security notice; does not end sessions.
   ///
   /// Parameters:
   /// * [linkIdentityRequest]
@@ -290,7 +290,7 @@ class SignInMethodsApi {
   }
 
   /// Unlink a sign-in provider
-  /// Needs step-up: currentPassword when hasPassword, else reauthToken. Ends EVERY session of the account and returns a fresh AuthResponse for the calling device. 200; 400 data.code CURRENT_PASSWORD_INVALID / REAUTH_INVALID; 404 IDENTITY_NOT_FOUND (or an unknown provider value); 409 LAST_SIGN_IN_METHOD; 429. Allowed while the provider is switched off.
+  /// Needs step-up: currentPassword when hasPassword, else reauthToken. Ends EVERY session of the account and returns a fresh AuthResponse for the calling device. 200; 400 data.code CURRENT_PASSWORD_INVALID / REAUTH_INVALID; 401 &#x3D; the session ended during the call; 404 IDENTITY_NOT_FOUND (or an unknown provider value); 409 LAST_SIGN_IN_METHOD; 429. Allowed while the provider is switched off.
   ///
   /// Parameters:
   /// * [provider]

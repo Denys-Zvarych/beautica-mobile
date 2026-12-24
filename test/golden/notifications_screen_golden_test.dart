@@ -140,17 +140,15 @@ List<AppNotification> _identity() => <AppNotification>[
   ),
 ];
 
-// M678 (AUTH-118) — the reset notice with TWO providers still linked: no
-// single-provider target, one unlink action per provider on the tile.
+// M690 D16 — the reset notice with TWO providers still linked: no
+// single-provider target and no per-provider actions on the tile.
 List<AppNotification> _twoProviderReset() => <AppNotification>[
   notif(
     't1',
     type: AppNotificationType.securityPasswordReset,
     createdAt: DateTime.utc(2026, 9, 30, 11, 40),
     target: const NotificationTarget.signInMethods(),
-    params: const NotificationParams(
-      unlinkProviders: <String>['GOOGLE', 'APPLE'],
-    ),
+    params: NotificationParams.empty,
   ),
 ];
 

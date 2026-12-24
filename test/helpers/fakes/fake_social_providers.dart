@@ -1,13 +1,15 @@
 // Phase 676 — a [SocialProviders] notifier that never touches the network.
 //
 // `socialProvidersProvider` fetches `GET /app/config` on first read (the login /
-// role / invite screens watch it through `socialButtonsProvider`); a widget
+// invite screens watch it through `socialButtonsProvider`); a widget
 // test that mounts one of those screens without a mocked Dio would hit the real
 // client and leave its connect-timeout timer pending. Override with
 // `socialProvidersProvider.overrideWith(FakeSocialProviders.new)` for no
-// enabled providers (login / register entry still show «або» and a disabled
-// Apple «Незабаром», AUTH-113; invite accept shows nothing), or
+// enabled providers (the login screen still shows a disabled Apple «Незабаром»
+// and «або», AUTH-113; invite accept shows nothing), or
 // `FakeSocialProviders.with_(...)` to enable providers.
+
+import 'dart:async';
 
 import 'package:beautica_mobile/features/auth/domain/social_provider.dart';
 import 'package:beautica_mobile/features/auth/presentation/social_providers_provider.dart';
@@ -33,9 +35,15 @@ class FakeSocialProviders extends SocialProviders {
 /// M688 (D5) — [refresh] counts and switches [providers] off, like a kill
 /// switch read back from `/app/config`.
 class FlippingSocialProviders extends SocialProviders {
-  FlippingSocialProviders(this.providers);
+  FlippingSocialProviders(
+    this.providers, {
+    this.after = const <SocialProvider>{},
+  });
 
   final Set<SocialProvider> providers;
+
+  /// What stays enabled after [refresh].
+  final Set<SocialProvider> after;
   int refreshCalls = 0;
 
   @override
@@ -44,6 +52,19 @@ class FlippingSocialProviders extends SocialProviders {
   @override
   Future<void> refresh() async {
     refreshCalls++;
-    state = const AsyncData<Set<SocialProvider>>(<SocialProvider>{});
+    state = AsyncData<Set<SocialProvider>>(after);
   }
+}
+
+/// M691 (D5) — the provider list stays loading until [complete] is called.
+class GatedSocialProviders extends SocialProviders {
+  final Completer<Set<SocialProvider>> _gate = Completer<Set<SocialProvider>>();
+
+  void complete(Set<SocialProvider> enabled) => _gate.complete(enabled);
+
+  @override
+  Future<Set<SocialProvider>> build() => _gate.future;
+
+  @override
+  Future<void> refresh() async {}
 }

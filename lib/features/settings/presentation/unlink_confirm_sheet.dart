@@ -18,6 +18,7 @@ Future<bool> showUnlinkConfirmSheet(
   required String providerName,
   String? maskedEmail,
   SocialProvider? provider,
+  bool canRelink = true,
 }) async {
   final bool? ok = await showVelvetSheet<bool>(
     context,
@@ -25,6 +26,7 @@ Future<bool> showUnlinkConfirmSheet(
       providerName: providerName,
       maskedEmail: maskedEmail,
       provider: provider,
+      canRelink: canRelink,
     ),
   );
   return ok ?? false;
@@ -36,6 +38,7 @@ class UnlinkConfirmSheet extends StatelessWidget {
     required this.providerName,
     this.maskedEmail,
     this.provider,
+    this.canRelink = true,
   });
 
   final String providerName;
@@ -46,6 +49,10 @@ class UnlinkConfirmSheet extends StatelessWidget {
   /// M678 (AUTH-118): which provider is unlinked — Apple gets its own sheet key
   /// (`unlink_confirm_sheet_apple`); `null` / Google keep the M677 key.
   final SocialProvider? provider;
+
+  /// M690 (D14) — `false` when this device cannot connect the provider again:
+  /// the body then makes no promise.
+  final bool canRelink;
 
   @override
   Widget build(BuildContext context) {
@@ -62,7 +69,12 @@ class UnlinkConfirmSheet extends StatelessWidget {
           ? null
           : l10n.signInUnlinkSubtitle(providerName, email),
       children: <Widget>[
-        Text(l10n.signInUnlinkBody(providerName), style: VelvetText.body()),
+        Text(
+          canRelink
+              ? l10n.signInUnlinkBody(providerName)
+              : l10n.signInUnlinkBodyNoRelink(providerName),
+          style: VelvetText.body(),
+        ),
         const SizedBox(height: VelvetSpacing.sm),
         NeumorphicButton(
           key: const Key('unlink-confirm'),

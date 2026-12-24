@@ -128,11 +128,22 @@ class _SignInMethodsSectionState extends ConsumerState<SignInMethodsSection> {
     return null;
   }
 
+  /// Masked address of the account the step-up asks for (not the one being
+  /// linked or removed).
+  String? _stepUpMaskedEmail() {
+    final SocialProvider? provider = _stepUpProvider();
+    if (provider == null) return null;
+    final List<LinkedIdentity>? list = ref.read(identitiesProvider).value;
+    return list == null ? null : _find(list, provider)?.maskedEmail;
+  }
+
   Future<void> _link(SocialProvider provider) async {
     if (_busy) return;
     setState(() => _busy = true);
     final AppLocalizations l10n = AppLocalizations.of(context);
     final String name = socialProviderName(l10n, provider);
+    // M690 (D2) — the result of the LAST successful submit.
+    LinkedIdentity? linked;
     try {
       final bool hasPassword = ref.read(authProvider.select(authHasPassword));
       final bool done = await showReauthSheet(
@@ -140,6 +151,7 @@ class _SignInMethodsSectionState extends ConsumerState<SignInMethodsSection> {
         hasPassword: hasPassword,
         purpose: l10n.reauthPurposeLink(name),
         provider: hasPassword ? null : _stepUpProvider(),
+        linkedMaskedEmail: _stepUpMaskedEmail(),
         onSubmit: (StepUp stepUp) async {
           // AT SUBMIT (R-MS12): a fresh provider token for the link itself.
           final SocialAuthAttempt attempt = await ref
@@ -149,14 +161,14 @@ class _SignInMethodsSectionState extends ConsumerState<SignInMethodsSection> {
             case SocialCredential(:final String token):
               final AuthRepository repo = ref.read(authRepositoryProvider);
               if (provider == SocialProvider.apple) {
-                await repo.linkApple(
+                linked = await repo.linkApple(
                   identityToken: token,
                   authorizationCode: attempt.authorizationCode,
                   rawNonce: attempt.rawNonce,
                   stepUp: stepUp,
                 );
               } else {
-                await repo.linkGoogle(idToken: token, stepUp: stepUp);
+                linked = await repo.linkGoogle(idToken: token, stepUp: stepUp);
               }
             case SocialSignInCancelled():
               throw const SocialAuthFailure(
@@ -174,7 +186,16 @@ class _SignInMethodsSectionState extends ConsumerState<SignInMethodsSection> {
       );
       if (!mounted || !done) return;
       _refresh();
-      showSuccessSnack(context, l10n.signInLinkedSnack(name));
+      final bool adopted = linked?.emailOutcome == EmailOutcome.adopted;
+      final String? email = linked?.maskedEmail;
+      showSuccessSnack(
+        context,
+        adopted && email != null && email.isNotEmpty
+            ? l10n.signInLinkedEmailSnack(name, email)
+            : l10n.signInLinkedSnack(name),
+      );
+      // The server replaced the notifications email: re-read the user.
+      if (adopted) _refreshUser();
     } on Failure catch (f) {
       if (mounted) _showFailure(f, provider);
     } finally {
@@ -195,6 +216,7 @@ class _SignInMethodsSectionState extends ConsumerState<SignInMethodsSection> {
         providerName: name,
         maskedEmail: identity.maskedEmail,
         provider: identity.provider,
+        canRelink: _canRelink(identity.provider),
       );
       if (!mounted || !confirmed) return;
       final bool hasPassword = ref.read(authProvider.select(authHasPassword));
@@ -204,7 +226,7 @@ class _SignInMethodsSectionState extends ConsumerState<SignInMethodsSection> {
         hasPassword: hasPassword,
         purpose: l10n.reauthPurposeUnlink(name),
         provider: hasPassword ? null : _stepUpProvider(),
-        linkedMaskedEmail: identity.maskedEmail,
+        linkedMaskedEmail: _stepUpMaskedEmail(),
         // M688 (D9): the whole unlink (and storing the new pair) runs in the
         // notifier, under the token lock.
         onSubmit: (StepUp stepUp) =>
@@ -213,6 +235,8 @@ class _SignInMethodsSectionState extends ConsumerState<SignInMethodsSection> {
       if (!mounted || !done) return;
       _refresh();
       showSuccessSnack(context, l10n.signInUnlinkedSnack(name));
+      // M690 (D4) — the server restored (or cleared) the notifications email.
+      _refreshUser();
       // AUTH-112: clear the device's provider sign-in state (best effort) — the
       // UNLINKED provider's, never Google's for an Apple unlink. M688 (M-P4):
       // never awaited, so a hung plugin cannot hold the row busy.
@@ -223,6 +247,16 @@ class _SignInMethodsSectionState extends ConsumerState<SignInMethodsSection> {
       if (mounted) setState(() => _busy = false);
     }
   }
+
+  /// M690 (D14) — the rule that shows the «Підключити» row.
+  bool _canRelink(SocialProvider provider) =>
+      (ref.read(socialProvidersProvider).value?.contains(provider) ?? false) &&
+      (provider == SocialProvider.google ||
+          defaultTargetPlatform == TargetPlatform.iOS);
+
+  /// M690 (D2) — forced: an in-flight `me()` may predate the link / unlink.
+  void _refreshUser() =>
+      unawaited(ref.read(authProvider.notifier).refreshUser(force: true));
 
   Future<void> _disconnect(SocialProvider provider) async {
     try {
@@ -245,9 +279,17 @@ class _SignInMethodsSectionState extends ConsumerState<SignInMethodsSection> {
       switch (f.code) {
         case SocialAuthErrorCode.cancelled:
           return;
-        case SocialAuthErrorCode.identityAlreadyLinked ||
-            SocialAuthErrorCode.identityNotFound:
+        case SocialAuthErrorCode.identityAlreadyLinked:
           _refresh(); // D8: refresh silently.
+          // M690 (D2) — a retry after a lost response: the email may have
+          // changed with the link that did go through.
+          _refreshUser();
+          return;
+        case SocialAuthErrorCode.identityNotFound:
+          _refresh(); // D8: refresh silently.
+          // M690 — unlinked on another device: the managing provider may have
+          // changed with it.
+          _refreshUser();
           return;
         case SocialAuthErrorCode.lastSignInMethod:
           // D6 stale-list race: reload the identities and `hasPassword`, no
@@ -329,11 +371,10 @@ class _SignInMethodsSectionState extends ConsumerState<SignInMethodsSection> {
     final AsyncValue<List<LinkedIdentity>> identities = ref.watch(
       identitiesProvider,
     );
-    const Widget gap = SizedBox(height: VelvetSpacing.md);
-
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
+        // M690 (D12) — each state ends with its own 16 px above «Пароль».
         identities.when(
           skipLoadingOnReload: true,
           skipError: false,
@@ -342,7 +383,6 @@ class _SignInMethodsSectionState extends ConsumerState<SignInMethodsSection> {
           loading: () => const _MethodsSkeleton(),
           error: (Object e, StackTrace _) => _MethodsError(onRetry: _refresh),
         ),
-        gap,
         SettingsRow(
           key: const Key('signin-methods-password'),
           icon: Icons.lock_outline_rounded,

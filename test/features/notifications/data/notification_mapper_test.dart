@@ -87,6 +87,7 @@ void main() {
     // M677 (AUTH-105/106) — sign-in method linked / unlinked notices.
     'SECURITY_IDENTITY_LINKED': AppNotificationType.securityIdentityLinked,
     'SECURITY_IDENTITY_UNLINKED': AppNotificationType.securityIdentityUnlinked,
+    'SECURITY_STEP_UP_LOCKOUT': AppNotificationType.securityStepUpLockout,
   };
 
   const bookingTarget = <String, Object?>{
@@ -369,9 +370,9 @@ void main() {
       );
     });
 
-    // M678 (AUTH-118): one action per still-linked provider; the body tap opens
-    // «Вхід і безпека» with NO sheet.
-    test('should_offerOneActionPerProvider_andOpenNoSheet_forTwoProviders', () {
+    // M678 (AUTH-118): two still-linked providers, the tap opens
+    // «Вхід і безпека» with NO sheet (M690 D16).
+    test('should_openNoSheet_forTwoProviders', () {
       final n = _one(
         _row(
           type: 'SECURITY_PASSWORD_RESET',
@@ -392,10 +393,9 @@ void main() {
         ),
       );
       expect(n.target, const NotificationTarget.signInMethods());
-      expect(n.params.unlinkProviders, <String>['GOOGLE', 'APPLE']);
     });
 
-    test('should_keepTheSingleTapTarget_andNoActions_forOneProvider', () {
+    test('should_keepTheSingleTapTarget_forOneProvider', () {
       final n = _one(
         _row(
           type: 'SECURITY_PASSWORD_RESET',
@@ -413,7 +413,6 @@ void main() {
         n.target,
         const NotificationTarget.signInMethods(unlinkProvider: 'APPLE'),
       );
-      expect(n.params.unlinkProviders, isNull);
     });
 
     test('should_dedupeAndDropUnknownProviders', () {
@@ -438,7 +437,6 @@ void main() {
           },
         ),
       );
-      expect(n.params.unlinkProviders, isNull);
       expect(
         n.target,
         const NotificationTarget.signInMethods(unlinkProvider: 'GOOGLE'),

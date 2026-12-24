@@ -343,6 +343,7 @@ import 'social_delete_account_disconnect_flow_test.dart'
     as social_delete_account_disconnect;
 import 'social_reset_notice_unlink_flow_test.dart'
     as social_reset_notice_unlink;
+import 'provider_email_adoption_flow_test.dart' as provider_email_adoption;
 
 void main() {
   // Initialise the integration binding ONCE for the whole aggregated run.
@@ -1095,6 +1096,8 @@ void main() {
     social_delete_account_disconnect.main,
   );
   group('social_reset_notice_unlink_flow', social_reset_notice_unlink.main);
+  // Phase 690 — the Google / Apple address as the notifications email.
+  group('provider_email_adoption_flow', provider_email_adoption.main);
   // Phase 679 — account contacts in «Вхід і безпека» (every role) and the
   // master Instagram edit in Settings «Особисті дані».
   group(

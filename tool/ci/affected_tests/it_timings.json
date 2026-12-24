@@ -116,6 +116,7 @@
     "integration_test/portfolio_render_flow_test.dart": 59,
     "integration_test/portfolio_upload_cap_flow_test.dart": 52,
     "integration_test/portfolio_upload_flow_test.dart": 129,
+    "integration_test/provider_email_adoption_flow_test.dart": 98,
     "integration_test/public_master_profile_flow_test.dart": 100,
     "integration_test/public_salon_profile_flow_test.dart": 102,
     "integration_test/push_foreground_refresh_flow_test.dart": 25,

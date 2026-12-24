@@ -235,6 +235,9 @@ class _ContactVerifyScreenState extends ConsumerState<ContactVerifyScreen> {
       // pop here (the stack is already being torn down).
       if (!mounted || _kind == ContactVerifyKind.phoneAdd) return;
       _leave();
+    } on EmailManagedByProviderFailure {
+      if (!mounted) return;
+      _leaveManaged();
     } on CurrentPasswordInvalidFailure catch (f) {
       ref.read(currentPasswordLockoutProvider.notifier).recordFailure(_userId);
       if (!mounted) return;
@@ -281,6 +284,16 @@ class _ContactVerifyScreenState extends ConsumerState<ContactVerifyScreen> {
     );
   }
 
+  /// M690 (D6) — a provider now manages the email: hand the code back to the
+  /// email screen, which refreshes and leaves.
+  void _leaveManaged() {
+    if (context.canPop()) {
+      context.pop(kEmailManagedByProviderPop);
+      return;
+    }
+    _leave(false);
+  }
+
   Future<int?> _resend() async {
     final AuthNotifier auth = ref.read(authProvider.notifier);
     try {
@@ -291,6 +304,9 @@ class _ContactVerifyScreenState extends ConsumerState<ContactVerifyScreen> {
       }
       if (mounted) setState(() => _codeError = null);
       return kPhoneCodeResendCooldownSeconds;
+    } on EmailManagedByProviderFailure {
+      if (mounted) _leaveManaged();
+      return null;
     } on Failure catch (f) {
       if (mounted) setState(() => _codeError = f.userMessage(context));
       // A throttled send keeps the link disabled; other rejections allow an
