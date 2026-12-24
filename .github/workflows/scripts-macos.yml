@@ -39,7 +39,7 @@ jobs:
     # Fork PRs never burn macOS minutes (same gate as pr-validate.yml).
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: macos-15
-    timeout-minutes: 12
+    timeout-minutes: 20
     env:
       HOMEBREW_NO_AUTO_UPDATE: 1
       HOMEBREW_NO_INSTALL_CLEANUP: 1
@@ -50,7 +50,7 @@ jobs:
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
           persist-credentials: false
-          # plan_sh_test.sh and the base-commit fixtures walk git history and tags.
+          # Base-commit fixtures walk git history and tags.
           fetch-depth: 0
 
       - name: Guard self-test and scan under /bin/bash 3.2
@@ -122,7 +122,8 @@ jobs:
           exit "$rc"
 
       - name: Shell tests (scripts/test, scripts/tests, scripts/ios/tests, scripts/perf/tests) under brew bash
-        timeout-minutes: 5
+        # ci_profile / ci_shards / prove_tests_ran / pr_gate (phase 692) run here under BSD userland.
+        timeout-minutes: 10
         if: ${{ !cancelled() }}
         run: |
           rc=0
@@ -130,8 +131,6 @@ jobs:
             case "$t" in
               # R43: needs the Flutter SDK (a real `flutter pub get` + `flutter test`); not on the runner (Linux proves it every PR)
               scripts/test/run_list_test.sh) echo "skip - $t (needs Flutter/Dart SDK, R43)"; continue ;;
-              # R43: needs the Dart SDK (its real-selector half runs `dart pub get` + `dart run`); not on the runner
-              scripts/test/shard_scripts_test.sh) echo "skip - $t (needs Flutter/Dart SDK, R43)"; continue ;;
             esac
             echo "== $t"
             bash "$t" || { echo "FAIL: $t"; rc=1; }

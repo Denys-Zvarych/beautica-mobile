@@ -77,6 +77,11 @@ grep -Fq 'for g in scripts/forbid_*.sh; do' <<< "$CODE" && ok "guard loop globs 
 for s in $(printf '%s\n' "$CODE" | sed -n 's/^[[:space:]]*\(scripts\/[A-Za-z0-9_./-]*\.sh\)) .*skip.*/\1/p'); do
   [ -f "$ROOT/$s" ] && ok "skip target $s exists" || bad "skip target $s does not exist (stale skip)"
 done
+# 692: the four proof scripts have a macOS run (their tests are never skipped).
+for t in ci_profile ci_shards prove_tests_ran pr_gate; do
+  f="scripts/test/${t}_test.sh"
+  if [ -f "$ROOT/$f" ] && ! grep -Fq -- "$f)" <<< "$CODE"; then ok "$f runs on macOS"; else bad "$f is missing or skipped on macOS"; fi
+done
 [ -f "$ROOT/.github/workflows/promotion-source.yml" ] && ok "promotion-source.yml exists" || bad "promotion-source.yml missing"
 
 echo "scripts_macos_workflow_test: $PASS passed, $FAIL failed"
