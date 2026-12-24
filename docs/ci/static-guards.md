@@ -671,4 +671,4 @@ goes in `scripts/.gnu_only_allow` as `<path>:<line>:<fingerprint>` plus a `#` ra
 files that must run under macOS `/bin/bash` 3.2 (the Xcode Run Script, the guard, the helper). The guard's `--self-test` runs
 through `verify_guards.sh --self-test`, which accepts its own success line (`forbid_gnu_only --self-test: OK`) in place of the
 mobile `SELF-TEST OK:` sentinel because the copy cannot differ from the root's. `scripts-macos.yml` proves the same scripts on
-real macOS (BSD userland, bash 3.2); it is never a required check.
+real macOS (BSD userland, bash 3.2) after a merge to `dev` and on demand, not on PRs (692 R20); it is never a required check.

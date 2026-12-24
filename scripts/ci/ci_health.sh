@@ -5,6 +5,7 @@
 #           run's slowest job (a name from the fixed list below, never the run's own text)
 #   rerun   PR runs of those 20 that went green only after a manual re-run
 #   flaky   flows with a `ci-flaky` warning in 3 or more non-PR or promotion runs of the last 14 days
+#   macos   the newest dev run of scripts-macos.yml with a result is red, or 5 runs in a row had none
 # "PR runs" are runs of THIS workflow only: their job list has `Prove tests ran`, which the old
 # workflow did not have (its runs would report a CI that no longer exists). A run where that job is
 # `skipped` (docs-only, unrelated label) ran no tests: passed over, so it cannot hide slow ones.
@@ -170,6 +171,24 @@ done <<<"$full_rows"
 flaky_lines="$(printf '%s' "$pairs" | sort -u | awk -v min="$FLAKY_RUNS" '
   $1 != "" { n[$1]++ } END { for (f in n) if (n[f] >= min) printf "- %s: %d runs\n", f, n[f] }' | sort)"
 
+# ---- macOS script check on dev (R20): the newest run with a result decides ----
+mac_lines=""
+no_result=0
+mac="$(api "actions/workflows/scripts-macos.yml/runs?event=push&branch=dev&status=completed&per_page=5")" \
+  || bail "cannot list the macOS runs"
+mac_ids="$(jq -r '.workflow_runs[].id' <<<"$mac")" || bail "cannot read the macOS run list"
+for id in $mac_ids; do
+  [[ "$id" =~ ^[0-9]+$ ]] || bail "unexpected run fields"
+  jobs="$(api "actions/runs/$id/jobs?per_page=1")" || bail "cannot read the jobs of run $id"
+  result="$(jq -r '.jobs[0].conclusion // "none"' <<<"$jobs")" || bail "cannot read the jobs of run $id"
+  case "$result" in
+    success) no_result=0; break ;;
+    failure | timed_out) mac_lines="- red: $(run_link "$id")"$'\n'; no_result=0; break ;;
+    *) no_result=$((no_result + 1)) ;; # cancelled: no machine, or a newer merge replaced it
+  esac
+done
+[ "$no_result" -lt 5 ] || mac_lines="- no result in the last 5 runs: re-run the newest by hand"$'\n'
+
 # ---- the issue ----
 body=""
 if [ -n "$slow_lines" ]; then
@@ -180,6 +199,9 @@ if [ -n "$rerun_lines" ]; then
 fi
 if [ -n "$flaky_lines" ]; then
   body+="## Flaky flows ($FLAKY_RUNS or more runs in $FLAKY_DAYS days: must be fixed)"$'\n'"$flaky_lines"$'\n'
+fi
+if [ -n "$mac_lines" ]; then
+  body+="## macOS script check on dev"$'\n'"$mac_lines"$'\n'
 fi
 
 open="$("$GH" issue list --repo "$REPO" --label "$LABEL" --state open --json number --jq 'map(.number) | join(" ")')" \

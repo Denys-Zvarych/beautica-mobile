@@ -187,7 +187,7 @@ Pushes to `dev` and both nightlies run `full`. `dev-red-report` / `nightly.yml` 
 `scripts/ci/report_dev_red.sh`: one issue per branch labelled `ci-dev-red` (`ci-main-red`), comment on the
 PR, closed by the next green. While a `ci-dev-red` issue is open, `ci-gate` fails a `dev` -> `main` PR (on
 every event, labels included). Fix forward or revert the same day; the fix PR carries `full-ci`.
-`ci-health` (`scripts/ci/ci_health.sh`) keeps one issue about slow, re-run and flaky runs.
+`ci-health` (`scripts/ci/ci_health.sh`) keeps one issue about slow, re-run and flaky runs, and about a red macOS script check on `dev` (`scripts-macos.yml` runs after a merge and on demand, not on PRs; 692 R20).
 
 <a id="patrol-tiering"></a>
 

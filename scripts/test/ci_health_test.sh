@@ -5,6 +5,7 @@
 #   R  a green re-run is listed, a red one is not; its time is attempt 1's; cancelled and promotion runs ignored
 #   J  slowest job comes from the fixed list; an unknown job name is never printed
 #   F  2 flaky runs = silent, 3 = listed; a run 13 days old counts, 15 days old does not
+#   M  macOS check on dev: the newest run with a result decides; 5 without one = listed
 #   I  create / edit the one issue; close it when there is nothing to report
 #   E  an API or issue error = warning, exit 0, nothing written
 # Prints `SELF-TEST OK: ci_health_test.sh` on success.
@@ -25,6 +26,8 @@ echo "gh $*" >> "$STUB_LOG"
 if [ "$1" = api ]; then
   p="${2#repos/o/r/}"
   case "$p" in
+    actions/workflows/scripts-macos.yml/runs\?event=push\&branch=dev\&*) key=mac ;;
+    actions/runs/*/jobs\?per_page=1) s="${p#actions/runs/}"; key="macjob-${s%%/*}" ;;
     *"runs?event=pull_request"*) key=pr ;;
     *"runs?status=completed&created="*) key=full ;;
     actions/runs/*/attempts/1/jobs*)
@@ -63,6 +66,16 @@ reset() {
   echo '{"workflow_runs":[]}' > "$FX/pr.json"
   echo '{"total_count":0,"workflow_runs":[]}' > "$FX/full.json"
   echo '{"jobs":[]}' > "$FX/jobs.json"
+  echo '{"workflow_runs":[]}' > "$FX/mac.json"
+}
+# mac <job conclusion>...: the dev runs of scripts-macos.yml, newest first, ids 900+.
+mac() {
+  printf '%s\n' "$@" | jq -R -s '{workflow_runs: ([split("\n")[] | select(. != "")] | to_entries | map({id: (900 + .key)}))}' > "$FX/mac.json"
+  local i=0 c
+  for c in "$@"; do
+    printf '{"jobs":[{"conclusion":"%s"}]}' "$c" > "$FX/macjob-$((900 + i)).json"
+    i=$((i + 1))
+  done
 }
 # prs <spec>...: spec = <minutes>[:<attempt>[:<conclusion>[:<branch>]]], newest first.
 prs() {
@@ -202,6 +215,20 @@ has "I nothing to report closes it" "issue close 12"
 r=$(run)
 hasnt "I nothing to report, none open: no write" "issue close"
 
+reset; mac success; r=$(run)
+hasnt "M green: silent" "issue create"
+mac failure; r=$(run)
+has "M red: listed" "- red: https://github.com/o/r/actions/runs/900"
+has "M section title" "## macOS script check on dev"
+mac cancelled timed_out; r=$(run)
+has "M newest without a machine, then red: listed" "- red: https://github.com/o/r/actions/runs/901"
+mac success failure; r=$(run)
+hasnt "M newest green, older red: silent" "issue create"
+mac cancelled cancelled cancelled cancelled; r=$(run)
+hasnt "M 4 without a machine: silent" "issue create"
+mac cancelled cancelled cancelled cancelled cancelled; r=$(run)
+has "M 5 without a machine: listed" "- no result in the last 5 runs"
+
 warned() { # warned <label>
   { [ "$r" = 0 ] && grep -qF '::warning::ci_health:' "$tmp/out"; } && pass "$1: warning, exit 0" || fail "$1 (exit $r: $(cat "$tmp/out"))"
   hasnt "$1: no close" "issue close"; hasnt "$1: no edit" "issue edit"; hasnt "$1: no create" "issue create"
@@ -214,6 +241,8 @@ reset; flaky 1; rm "$FX"/notes-*.json; r=$(run STUB_OPEN=12); warned "E warnings
 reset; prs 40 40 40; rm "$FX/jobs.json"; r=$(run STUB_OPEN=12); warned "E jobs unreadable"
 reset; echo 'not json' > "$FX/pr.json"; r=$(run STUB_OPEN=12); warned "E bad JSON"
 reset; r=$(run STUB_ISSUE_FAIL=1); warned "E issue list fails"
+reset; rm "$FX/mac.json"; r=$(run STUB_OPEN=12); warned "E macOS run list fails"
+reset; mac failure; rm "$FX/macjob-900.json"; r=$(run STUB_OPEN=12); warned "E macOS jobs unreadable"
 
 [ "$rc" = 0 ] && echo "SELF-TEST OK: ci_health_test.sh"
 exit "$rc"

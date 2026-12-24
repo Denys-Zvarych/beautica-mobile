@@ -1,14 +1,15 @@
 name: scripts-macos
 
 # Real macOS proof of the vendored portability scripts and the mobile shell tests (phase 659 D7, R9, R24): BSD userland,
-# /bin/bash 3.2. Never a required check: it runs on PRs touching the portability surface or an input of a test it runs (R38),
-# and on demand; the monthly schedule is a convenience, never coverage (it fires only from main). No push trigger.
-# Public repo: standard macOS minutes are free (D7). If macOS queue time ever delays PRs, drop pull_request and keep workflow_dispatch + schedule.
+# /bin/bash 3.2. Never a required check: it runs after a merge to dev that touches the portability surface or an input of a
+# test it runs (R38), and on demand; not on PRs, macOS machines are often missing (692 R20). The monthly schedule is a
+# convenience, never coverage (it fires only from main). Public repo: standard macOS minutes are free (D7).
 on:
   workflow_dispatch:
   schedule:
     - cron: '0 5 1 * *'
-  pull_request:
+  push:
+    branches: [dev]
     paths:
       - '.shellcheckrc'
       - '.github/workflows/scripts-macos.yml'
