@@ -397,12 +397,17 @@ class _ClientNavTileState extends State<_ClientNavTile> {
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 2),
                   child: Center(
-                    child: Text(
-                      widget.item.label,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.center,
-                      style: widget.active ? _labelActive : _labelInactive,
+                    // The tile's Semantics already speaks the label; the box is
+                    // fixed, so the text ignores the system text scale.
+                    child: ExcludeSemantics(
+                      child: Text(
+                        widget.item.label,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        textScaler: TextScaler.noScaling,
+                        style: widget.active ? _labelActive : _labelInactive,
+                      ),
                     ),
                   ),
                 ),

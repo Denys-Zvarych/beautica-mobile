@@ -36,9 +36,14 @@
 // + /users/me return the CLIENT persona. We never touch /auth/verify-email here.
 
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
+import 'package:beautica_mobile/features/home/presentation/client_settings_hub_screen.dart';
+import 'package:beautica_mobile/features/notifications/presentation/notifications_screen.dart';
+import 'package:beautica_mobile/features/notifications/presentation/widgets/notification_tile.dart';
 import 'package:beautica_mobile/features/shell/presentation/client_shell.dart';
 import 'package:beautica_mobile/features/shell/presentation/widgets/client_bottom_nav.dart';
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
+import 'package:beautica_mobile/l10n/app_localizations.dart';
+import 'package:beautica_mobile/l10n/app_localizations_uk.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -47,6 +52,7 @@ import 'package:go_router/go_router.dart';
 import '../test/helpers/overflow_guard.dart';
 import 'support/app_harness.dart';
 import 'support/edge_to_edge_inset.dart';
+import 'support/notification_flow_support.dart';
 
 void main() {
   ensureE2eBinding();
@@ -434,5 +440,55 @@ void main() {
       AppHarness.expectLocation(router, branchRoute[index]!);
       expect(find.byKey(Key(branchBodyKey[index]!)), findsOneWidget);
     }
+  }, timeout: const Timeout(Duration(seconds: 60)));
+
+  // ── Test 9 — M690 T6 / T15: screen-reader path + one salon name per row ──
+  //
+  // The bar sits above the branch's REAL nested Navigator, whose route barrier
+  // used to drop it from the accessibility tree. Both controls are activated
+  // through their semantics node (what TalkBack does), not by key.
+  testWidgets('the bell and the settings button work by their semantics label '
+      'on a client tab, and a salon row names the salon once', (tester) async {
+    final SemanticsHandle handle = tester.ensureSemantics();
+    final AppLocalizations l10n = AppLocalizationsUk();
+    final fb = FakeBackend()..currentRole = UserRole.client;
+    // The fake's n-th row has counterpart «Client n»: row 1 IS its salon,
+    // row 2 is a master inside another salon.
+    final String named = fb.seedNotification(
+      type: 'BOOKING_CREATED',
+      salonName: 'Client 1',
+    );
+    final String unnamed = fb.seedNotification(
+      type: 'BOOKING_CREATED',
+      salonName: 'Studio Two',
+      age: const Duration(hours: 2),
+    );
+    final GoRouter router = await AppHarness.boot(tester, fb);
+    await AppHarness.loginAs(tester, fb, UserRole.client);
+    await tester.pumpAndSettle(const Duration(seconds: 1));
+    await tapBranch(tester, 1);
+    AppHarness.expectLocation(router, RouteNames.clientFavorites);
+
+    tester.semantics.tap(
+      find.semantics.byLabel(l10n.notificationBellUnreadLabel),
+    );
+    await AppHarness.settle(tester);
+    AppHarness.expectLocation(router, RouteNames.notifications);
+
+    Finder within(String id, Finder matching) =>
+        find.descendant(of: notificationTile(id), matching: matching);
+    expect(within(named, find.textContaining('Client 1')), findsOneWidget);
+    expect(within(named, find.byType(SalonLabel)), findsNothing);
+    expect(within(unnamed, find.byType(SalonLabel)), findsOneWidget);
+    expect(within(unnamed, find.textContaining('Studio Two')), findsOneWidget);
+
+    await tester.tap(find.byKey(NotificationsScreen.backKey));
+    await AppHarness.settle(tester);
+    AppHarness.expectLocation(router, RouteNames.clientFavorites);
+
+    tester.semantics.tap(find.semantics.byLabel(l10n.settingsHubMenuButton));
+    await AppHarness.settle(tester);
+    expect(find.byType(ClientSettingsHubScreen), findsOneWidget);
+    handle.dispose();
   }, timeout: const Timeout(Duration(seconds: 60)));
 }

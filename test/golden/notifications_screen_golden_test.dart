@@ -152,8 +152,33 @@ List<AppNotification> _twoProviderReset() => <AppNotification>[
   ),
 ];
 
-List<Object> _overrides(List<AppNotification> items, int unread) => <Object>[
-  authProvider.overrideWith(() => FixedRoleAuth(UserRole.salonOwner)),
+// T15 — a client's salon rows: the label only where the text has no salon name.
+List<AppNotification> _clientSalon() => <AppNotification>[
+  notif(
+    'c1',
+    createdAt: DateTime.utc(2026, 9, 30, 11, 40),
+    params: _params(counterpart: 'TestSalon', salon: 'TestSalon'),
+  ),
+  notif(
+    'c2',
+    type: AppNotificationType.bookingRescheduled,
+    createdAt: DateTime.utc(2026, 9, 30, 9, 5),
+    params: _params(counterpart: 'TestSalon', salon: 'TestSalon'),
+  ),
+  notif(
+    'c3',
+    type: AppNotificationType.bookingCancelledSalonClosed,
+    createdAt: DateTime.utc(2026, 9, 29, 15, 20),
+    params: _params(counterpart: 'TestSalon', salon: 'TestSalon'),
+  ),
+];
+
+List<Object> _overrides(
+  List<AppNotification> items,
+  int unread, {
+  UserRole role = UserRole.salonOwner,
+}) => <Object>[
+  authProvider.overrideWith(() => FixedRoleAuth(role)),
   notificationRepositoryProvider.overrideWithValue(
     FakeNotificationRepository(pages: <NotificationPage>[onePage(items)]),
   ),
@@ -209,6 +234,18 @@ void main() {
       pumpWidget: goldenPumpWidget(
         width: width,
         overrides: _overrides(_identity(), 2),
+      ),
+      builder: () => const NotificationsScreen(),
+    );
+
+    goldenTest(
+      'notifications — client salon rows ${width.toInt()}dp x$scale',
+      fileName: 'notifications_client_salon_${widthScaleSuffix(width, scale)}',
+      constraints: BoxConstraints.tight(const Size(width, 640)),
+      textScaleFactor: scale,
+      pumpWidget: goldenPumpWidget(
+        width: width,
+        overrides: _overrides(_clientSalon(), 3, role: UserRole.client),
       ),
       builder: () => const NotificationsScreen(),
     );

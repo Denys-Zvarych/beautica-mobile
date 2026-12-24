@@ -38,6 +38,7 @@ import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/features/salon/domain/salon.dart';
 import 'package:beautica_mobile/features/salon/presentation/widgets/salon_hub_card.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../../../helpers/pump_app.dart';
@@ -196,17 +197,10 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        final String label = tester
+        final String ownLabel = tester
             .getSemantics(find.byType(SalonHubCard))
             .getSemanticsData()
             .label;
-        // The merged SemanticsNode also carries descendant labels (e.g.
-        // SalonLogo's own "Логотип салону" announcement), joined onto ours
-        // with a Flutter-inserted `\n` separator — that merge is expected
-        // and out of scope here. What THIS card's own `Semantics.label:`
-        // annotation produced is exactly the first line: splitting on `\n`
-        // isolates it from that unrelated descendant-merge noise.
-        final String ownLabel = label.split('\n').first;
 
         // MUTATION PROOF: reverting `salon_hub_card.dart`'s
         // `semanticAddress` composition back to the pre-Phase-21.6
@@ -285,20 +279,16 @@ void main() {
         await tester.pumpApp(SalonHubCard(salon: _kLegacySalon, onTap: () {}));
         await tester.pumpAndSettle();
 
-        final String label = tester
+        final String ownLabel = tester
             .getSemantics(find.byType(SalonHubCard))
             .getSemanticsData()
             .label;
-        // See the sibling district-branch test above for why only the
-        // FIRST line (this card's own `Semantics.label:` annotation) is
-        // asserted — the rest is Flutter's own descendant-label merge.
-        final String ownLabel = label.split('\n').first;
 
         // MUTATION PROOF: if `salon_hub_card.dart` reverted to feeding the
         // RAW `salon.address` (embedded `\n` intact) into `semanticAddress`
         // instead of routing it through `buildLegacyAddressLine`, that `\n`
         // would land INSIDE this card's own label text and split it early
-        // — `ownLabel` (== `label.split('\n').first`) would then be cut off
+        // — `ownLabel` would then be cut off
         // at "…Барбершоп «Ретро», м. Одеса," and this exact-match would go
         // red.
         expect(
@@ -326,6 +316,134 @@ void main() {
         expect(find.byIcon(Icons.location_on_outlined), findsNothing);
       },
     );
+  });
+
+  // T11 — the main salon is a star on the logo; the name has the whole line.
+  group('SalonHubCard — main salon marker (312 px, its width at 360)', () {
+    const Key star = Key('salon_hub_card_primary_star');
+    Salon salon({bool? isPrimary, String? avatarUrl}) => Salon(
+      id: 'salon-main',
+      name: 'TestSalon',
+      street: 'вул. Мазепи',
+      buildingNo: '3',
+      isPrimary: isPrimary,
+      avatarUrl: avatarUrl,
+    );
+
+    Future<void> pumpCard(
+      WidgetTester tester,
+      Salon s, {
+      double scale = 1.0,
+    }) async {
+      await tester.pumpApp(
+        Align(
+          alignment: Alignment.topCenter,
+          child: SizedBox(
+            width: 312,
+            child: SalonHubCard(salon: s, onTap: () {}),
+          ),
+        ),
+        textScaleFactor: scale,
+      );
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('star on the main salon only, no «Основний» text painted', (
+      tester,
+    ) async {
+      final AppLocalizations uk = lookupAppLocalizations(const Locale('uk'));
+      await pumpCard(tester, salon(isPrimary: true));
+      expect(find.byKey(star), findsOneWidget);
+      expect(find.text(uk.mySalonsPrimaryBadgeLabel), findsNothing);
+      for (final bool? other in <bool?>[false, null]) {
+        await pumpCard(tester, salon(isPrimary: other));
+        expect(find.byKey(star), findsNothing, reason: 'isPrimary: $other');
+      }
+    });
+
+    testWidgets('star is there with a photo too', (tester) async {
+      await pumpCard(
+        tester,
+        salon(isPrimary: true, avatarUrl: 'https://evil.test/p.png'),
+      );
+      expect(find.byKey(star), findsOneWidget);
+    });
+
+    testWidgets('«TestSalon» is not cut on the main salon', (tester) async {
+      await pumpCard(tester, salon(isPrimary: true));
+      expect(
+        tester
+            .renderObject<RenderParagraph>(find.text('TestSalon'))
+            .didExceedMaxLines,
+        isFalse,
+      );
+    });
+
+    for (final double scale in <double>[1.0, 1.3]) {
+      testWidgets('main and not main are equally tall at $scale', (
+        tester,
+      ) async {
+        await pumpCard(tester, salon(isPrimary: true), scale: scale);
+        final double main = tester.getSize(find.byType(SalonHubCard)).height;
+        await pumpCard(tester, salon(isPrimary: false), scale: scale);
+        expect(tester.getSize(find.byType(SalonHubCard)).height, main);
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    testWidgets('whole label says «Основний» once and keeps the tap', (
+      tester,
+    ) async {
+      final SemanticsHandle handle = tester.ensureSemantics();
+      final AppLocalizations uk = lookupAppLocalizations(const Locale('uk'));
+      await pumpCard(tester, salon(isPrimary: true));
+      expect(
+        tester.getSemantics(find.byType(SalonHubCard)),
+        isSemantics(
+          label: 'TestSalon, ${uk.mySalonsPrimaryBadgeLabel}, вул. Мазепи, 3',
+          isButton: true,
+          hasTapAction: true,
+        ),
+      );
+      handle.dispose();
+    });
+  });
+
+  group('SalonHubCard — spoken label, no trailing comma', () {
+    for (final (bool primary, String? address) in <(bool, String?)>[
+      (true, 'вул. Мазепи, 3'),
+      (false, 'вул. Мазепи, 3'),
+      (true, null),
+      (false, null),
+    ]) {
+      testWidgets('primary: $primary, address: $address', (tester) async {
+        final SemanticsHandle handle = tester.ensureSemantics();
+        final AppLocalizations uk = lookupAppLocalizations(const Locale('uk'));
+        await tester.pumpApp(
+          SalonHubCard(
+            salon: Salon(
+              id: 'salon-label',
+              name: 'TestSalon',
+              street: address == null ? null : 'вул. Мазепи',
+              buildingNo: address == null ? null : '3',
+              isPrimary: primary,
+            ),
+            onTap: () {},
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          tester.getSemantics(find.byType(SalonHubCard)).label,
+          <String>[
+            'TestSalon',
+            if (primary) uk.mySalonsPrimaryBadgeLabel,
+            ?address,
+          ].join(', '),
+        );
+        handle.dispose();
+      });
+    }
   });
 
   group('SalonHubCard — semantics smoke (regression guard)', () {

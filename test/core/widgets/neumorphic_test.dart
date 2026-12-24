@@ -9,6 +9,7 @@
 // states rather than pixel-exact rendering. Goldens are owned by mobile-qa.
 
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -48,6 +49,83 @@ void main() {
   // 1. NeumorphicButton
   // -------------------------------------------------------------------------
   group('NeumorphicButton', () {
+    testWidgets('speaks its label once, not twice (T6)', (tester) async {
+      final SemanticsHandle handle = tester.ensureSemantics();
+      await tester.pumpWidget(
+        _wrap(
+          NeumorphicButton(
+            key: const Key('btn_sem'),
+            label: 'Продовжити',
+            onPressed: () {},
+          ),
+        ),
+      );
+      expect(
+        tester.getSemantics(
+          find.descendant(
+            of: find.byKey(const Key('btn_sem')),
+            matching: find.byType(GestureDetector),
+          ),
+        ),
+        isSemantics(label: 'Продовжити', isButton: true, hasTapAction: true),
+      );
+      handle.dispose();
+    });
+
+    // The two real wrappers (register step 1, accept invite) add a hint.
+    testWidgets('a caller adding a hint still hears one label (T6)', (
+      tester,
+    ) async {
+      final SemanticsHandle handle = tester.ensureSemantics();
+      await tester.pumpWidget(
+        _wrap(
+          Semantics(
+            hint: 'підказка',
+            child: const NeumorphicButton(
+              key: Key('btn_hint'),
+              label: 'Продовжити',
+              onPressed: null,
+            ),
+          ),
+        ),
+      );
+      final SemanticsFinder nodes = find.semantics.byPredicate(
+        (SemanticsNode n) => n.label.contains('Продовжити'),
+      );
+      expect(nodes, findsOne);
+      expect(
+        nodes.evaluate().single,
+        isSemantics(label: 'Продовжити', hint: 'підказка', isButton: true),
+      );
+      handle.dispose();
+    });
+
+    testWidgets('NeumorphicTile speaks title and subtitle once (T6)', (
+      tester,
+    ) async {
+      final SemanticsHandle handle = tester.ensureSemantics();
+      await tester.pumpWidget(
+        _wrap(
+          NeumorphicTile(
+            key: const Key('tile_sem'),
+            icon: Icons.person,
+            title: 'Клієнт',
+            subtitle: 'Записи',
+            onTap: () {},
+          ),
+        ),
+      );
+      expect(
+        tester.getSemantics(find.byKey(const Key('tile_sem'))),
+        isSemantics(
+          label: 'Клієнт. Записи',
+          isButton: true,
+          hasTapAction: true,
+        ),
+      );
+      handle.dispose();
+    });
+
     testWidgets('renders label text', (WidgetTester tester) async {
       await tester.pumpWidget(
         _wrap(

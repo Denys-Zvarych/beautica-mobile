@@ -258,6 +258,29 @@ abstract final class NotificationCopy {
         : l10n.notificationBodyProvider(counterpart, service, when);
   }
 
+  /// Whether [body] already names the salon, so the row needs no salon label:
+  /// a client's created / cancelled / moved / review request / not completed
+  /// row whose counterpart IS the salon. False when a field the sentence needs
+  /// is missing («params gone» names nobody).
+  static bool bodyNamesSalon(AppNotification item, {required bool isClient}) {
+    final NotificationParams p = item.params;
+    final String? salon = p.salonName;
+    if (salon == null || !isClient) return false;
+    final bool endsWithCounterpart = switch (item.type) {
+      AppNotificationType.bookingCreated ||
+      AppNotificationType.bookingDeclined ||
+      AppNotificationType.bookingRescheduled ||
+      AppNotificationType.reviewRequested ||
+      AppNotificationType.bookingNotCompleted => true,
+      _ => false,
+    };
+    if (!endsWithCounterpart || p.startsAt == null) return false;
+    final String? counterpart = sanitize(p.counterpartName);
+    if (counterpart == null || sanitize(p.serviceName) == null) return false;
+    // Equal raw strings clean to the same value: no second pass.
+    return p.counterpartName == salon || counterpart == sanitize(salon);
+  }
+
   /// Phase 497 — «Ваш візит завтра о 14:00». The day word is computed HERE, at
   /// render time (D2), so a row read days later never says «завтра» wrongly.
   /// A null `startsAt` (the client lost access) reads «params gone».

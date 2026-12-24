@@ -606,6 +606,92 @@ void main() {
     });
   });
 
+  // T15 — a client's row names the salon once.
+  group('client salon label (T15)', () {
+    NotificationParams at({String? salon, String counterpart = 'TestSalon'}) =>
+        NotificationParams(
+          counterpartName: counterpart,
+          serviceName: 'Манікюр',
+          serviceCount: 1,
+          startsAt: DateTime.utc(2026, 10, 3, 11, 30),
+          salonName: salon,
+        );
+
+    Future<void> pumpRow(
+      WidgetTester tester,
+      AppNotificationType type,
+      NotificationParams params, {
+      UserRole role = UserRole.client,
+    }) => _pumpFeed(
+      tester,
+      _repoOf(<AppNotification>[notif('n1', type: type, params: params)]),
+      role: role,
+      width: 400,
+      height: 1200,
+    );
+
+    for (final AppNotificationType type in <AppNotificationType>[
+      AppNotificationType.bookingCreated,
+      AppNotificationType.bookingDeclined,
+      AppNotificationType.bookingRescheduled,
+      AppNotificationType.reviewRequested,
+      AppNotificationType.bookingNotCompleted,
+    ]) {
+      testWidgets('${type.name}: no label, row as tall as a master\'s', (
+        tester,
+      ) async {
+        await pumpRow(tester, type, at(salon: 'TestSalon'));
+        expect(find.byType(SalonLabel), findsNothing);
+        expect(find.textContaining('TestSalon'), findsOneWidget);
+        final double salonRow = tester.getSize(_tile('n1')).height;
+
+        await tester.pumpWidget(const SizedBox());
+        await pumpRow(tester, type, at(counterpart: 'TestMaster'));
+        expect(tester.getSize(_tile('n1')).height, salonRow);
+      });
+    }
+
+    for (final AppNotificationType type in <AppNotificationType>[
+      AppNotificationType.bookingCancelledSalonClosed,
+      AppNotificationType.bookingCancelledMasterRemoved,
+      AppNotificationType.bookingReminder,
+    ]) {
+      testWidgets('${type.name}: the label stays, once', (tester) async {
+        await pumpRow(tester, type, at(salon: 'TestSalon'));
+        expect(find.byType(SalonLabel), findsOneWidget);
+        expect(find.textContaining('TestSalon'), findsOneWidget);
+      });
+    }
+
+    testWidgets('counterpart other than the salon: the label stays', (
+      tester,
+    ) async {
+      await pumpRow(
+        tester,
+        AppNotificationType.bookingCreated,
+        at(salon: 'TestSalon', counterpart: 'Олена Коваль'),
+      );
+      expect(find.byType(SalonLabel), findsOneWidget);
+    });
+
+    for (final UserRole role in <UserRole>[
+      UserRole.salonOwner,
+      UserRole.salonAdmin,
+      UserRole.salonMaster,
+      UserRole.independentMaster,
+    ]) {
+      testWidgets('a ${role.name} row keeps its salon label', (tester) async {
+        await pumpRow(
+          tester,
+          AppNotificationType.bookingCreated,
+          at(salon: 'TestSalon'),
+          role: role,
+        );
+        expect(find.byType(SalonLabel), findsOneWidget);
+      });
+    }
+  });
+
   group('master suffix', () {
     final NotificationParams withMaster = NotificationParams(
       counterpartName: 'Олена Коваль',

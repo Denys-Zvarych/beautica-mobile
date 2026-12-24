@@ -784,12 +784,15 @@ class _NeumorphicButtonState extends State<NeumorphicButton> {
                                 // color: BrandColors.white so no copyWith needed.
                                 // Disabled style cached in _ctaDisabledStyle.
                                 Flexible(
-                                  child: Text(
-                                    widget.label,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: _enabled
-                                        ? VelvetText.cta()
-                                        : _ctaDisabledStyle,
+                                  // Spoken by the button's own Semantics label.
+                                  child: ExcludeSemantics(
+                                    child: Text(
+                                      widget.label,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: _enabled
+                                          ? VelvetText.cta()
+                                          : _ctaDisabledStyle,
+                                    ),
                                   ),
                                 ),
                               ],
@@ -883,13 +886,16 @@ class NeumorphicTile extends StatelessWidget {
           ),
           const SizedBox(width: VelvetSpacing.md),
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Text(title, style: VelvetText.subheading()),
-                const SizedBox(height: 2),
-                Text(subtitle, style: _subtitleStyle),
-              ],
+            // Spoken by the tile's own Semantics label.
+            child: ExcludeSemantics(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text(title, style: VelvetText.subheading()),
+                  const SizedBox(height: 2),
+                  Text(subtitle, style: _subtitleStyle),
+                ],
+              ),
             ),
           ),
           const SizedBox(width: VelvetSpacing.sm),

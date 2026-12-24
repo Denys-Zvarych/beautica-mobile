@@ -185,9 +185,13 @@ class _NotificationTileState extends State<NotificationTile> {
       showMaster: widget.showMaster,
       today: widget.today,
     );
-    // Rendered whenever the backend sent one: it is null for independent-master
-    // and client-side items, present on owner / admin rows.
-    final String? salon = NotificationCopy.sanitize(item.params.salonName);
+    // The backend sends a salon name on owner / admin / master rows and on a
+    // client's salon-booking rows (null for independent masters). The label is
+    // dropped only when the text above already names that salon.
+    final String? salon =
+        NotificationCopy.bodyNamesSalon(item, isClient: isClient)
+        ? null
+        : NotificationCopy.sanitize(item.params.salonName);
     final bool hasMeta = salon != null || gone;
 
     return RepaintBoundary(
