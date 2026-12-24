@@ -119,4 +119,5 @@ mkgen gen_noapi.sh 'echo "[main] INFO done"; exit 0'
 out="$(codegen "$TMP/gen_noapi.sh")"; expect "exit 0 but no api.dart fails closed" 1 "produced no lib/src/api.dart" "$out"
 
 echo "regenerate_api_patches_test: $PASS passed, $FAIL failed"
-[ "$FAIL" -eq 0 ]
+[ "$FAIL" -eq 0 ] || exit 1
+echo "SELF-TEST OK: regenerate_api_patches_test.sh"

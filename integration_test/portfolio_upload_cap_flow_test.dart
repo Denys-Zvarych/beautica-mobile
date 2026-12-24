@@ -162,7 +162,7 @@ void main() {
     fb.adminSalonPortfolioRows.add(fb.portfolioRow('SALON', pfSharedSalon));
     final GoRouter router = await pfBootAs(tester, fb, UserRole.salonAdmin);
     await pfOpenManage(tester, router, pfSharedSalon);
-    await pfScrollToSalonRail(tester);
+    await pfScrollToLoadedSalonRail(tester);
     expect(find.byKey(pfAddTile), findsOneWidget);
     final int readsBefore = fb.portfolioReadUris.length;
 

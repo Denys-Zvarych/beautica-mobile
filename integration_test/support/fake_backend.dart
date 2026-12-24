@@ -81,6 +81,7 @@ import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/shared/time/kyiv_day.dart';
 import 'package:beautica_mobile/shared/time/time_zones.dart';
 import 'package:dio/dio.dart';
+import 'package:dio/io.dart';
 import 'package:http_mock_adapter/http_mock_adapter.dart';
 import 'package:timezone/timezone.dart' as tz;
 
@@ -470,6 +471,9 @@ final class ClientListCall {
 }
 
 final class FakeBackend {
+  /// GETs through [dio] that have not reached their caller yet.
+  int get openGets => (dio as _CountingDio).openGets;
+
   FakeBackend({
     this.masterRowId = 'user-master-1',
     this.masterSalonId,
@@ -502,7 +506,7 @@ final class FakeBackend {
     this.validateInviteFailure,
     this.appCheckToken,
     this.checkCurrentPassword = false,
-  }) : dio = Dio(BaseOptions(baseUrl: 'http://localhost:8080')) {
+  }) : dio = _CountingDio(BaseOptions(baseUrl: 'http://localhost:8080')) {
     _adapter = DioAdapter(dio: dio);
     dio.httpClientAdapter = _adapter;
     // PARITY WITH PRODUCTION. `dioProvider` (lib/core/network/dio_provider.dart)
@@ -16400,5 +16404,25 @@ final class FakeBackend {
       'SALON',
       kAdminSalonId,
     );
+  }
+}
+
+/// Counts GETs from the call until the caller has its answer, interceptors included (692 R21).
+/// An interceptor cannot do this: Dio runs them in the same order for request and response.
+final class _CountingDio extends DioForNative {
+  _CountingDio(super.baseOptions);
+  int openGets = 0;
+
+  @override
+  Future<Response<T>> fetch<T>(RequestOptions requestOptions) async {
+    if (requestOptions.method.toUpperCase() != 'GET') {
+      return super.fetch<T>(requestOptions);
+    }
+    openGets++;
+    try {
+      return await super.fetch<T>(requestOptions);
+    } finally {
+      openGets--;
+    }
   }
 }

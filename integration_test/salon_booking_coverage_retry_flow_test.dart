@@ -78,14 +78,10 @@ void main() {
         await tester.tap(find.byKey(const Key('client-nav-search-center')));
         await AppHarness.settle(tester);
         await tester.tap(find.byKey(const Key('search_show_masters_cta')));
-        await tester.pump();
-        for (
-          int i = 0;
-          i < 30 && find.byKey(const Key('results_list')).evaluate().isEmpty;
-          i++
-        ) {
-          await tester.pump();
-        }
+        await AppHarness.pumpUntilFound(
+          tester,
+          find.byKey(const Key('results_list')),
+        );
         expect(find.byKey(const Key('results_list')), findsOneWidget);
 
         final ScrollableState scrollable = tester.state<ScrollableState>(

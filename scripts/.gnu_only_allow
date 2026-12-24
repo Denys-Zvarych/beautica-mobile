@@ -7,7 +7,7 @@
 # R3 (phase 659): tool/ci/{it_diag,run_it_attempt,run_host_flow}.sh run only in pr-validate.yml ubuntu emulator jobs; no
 # macOS job and no local entry point calls them. No rewrite and no pt_require_os gate.
 #
-# linux-ci-only (pr-validate ubuntu emulator jobs, and ci_scripts_test.dart: Linux selector-tests only, R48): it_diag.sh, GNU timeout / free / ps --sort / sudo dmesg on the runner
+# linux-ci-only (pr-validate ubuntu emulator jobs, and ci_scripts_test.dart: Linux analyze job only, R48): it_diag.sh, GNU timeout / free / ps --sort / sudo dmesg on the runner
 tool/ci/it_diag.sh:46:timeout
 tool/ci/it_diag.sh:54:--sort
 tool/ci/it_diag.sh:79:free -m
@@ -16,10 +16,10 @@ tool/ci/it_diag.sh:98:timeout
 tool/ci/it_diag.sh:103:timeout
 tool/ci/it_diag.sh:121:free -m
 tool/ci/it_diag.sh:123:timeout
-# linux-ci-only (pr-validate ubuntu emulator jobs, and ci_scripts_test.dart: Linux selector-tests only, R48): run_host_flow.sh, GNU timeout --kill-after on the runner
+# linux-ci-only (pr-validate ubuntu emulator jobs, and ci_scripts_test.dart: Linux analyze job only, R48): run_host_flow.sh, GNU timeout --kill-after on the runner
 tool/ci/run_host_flow.sh:53:timeout
-# linux-ci-only (pr-validate ubuntu emulator jobs, and ci_scripts_test.dart: Linux selector-tests only, R48): run_it_attempt.sh, GNU timeout --kill-after on the runner
-tool/ci/run_it_attempt.sh:144:timeout
+# linux-ci-only (pr-validate ubuntu emulator jobs, and ci_scripts_test.dart: Linux analyze job only, R48): run_it_attempt.sh, GNU timeout --kill-after on the runner
+tool/ci/run_it_attempt.sh:188:timeout
 #
 # measure_jank.sh: the embedded python of port_owned_by() proves a vm-service relay port belongs to the relay process by
 # reading /proc/<pid>/{stat,fd} and /proc/net/tcp*. The relay is the opt-in JANK_RELAY_HOST path (Linux dev VM to the Windows

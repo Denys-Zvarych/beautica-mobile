@@ -25,6 +25,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:patrol/patrol.dart';
 
+import 'support/photo_picker.dart';
+
 void main() {
   patrolTest(
     'gallery pick opens the Photo Picker without a permission dialog; back -> null',
@@ -66,30 +68,18 @@ void main() {
         ),
       );
 
-      await $(const Key('pick-open')).tap();
-      await $(const Key('image-source-gallery')).tap();
+      await withPickerCleanup($, () async {
+        await $(const Key('pick-open')).tap();
+        await $(const Key('image-source-gallery')).tap();
 
-      // The system Photo Picker is now in front; Photo Picker needs no
-      // runtime permission.
-      expect(await $.platform.mobile.isPermissionDialogVisible(), isFalse);
+        // The system Photo Picker is now in front; Photo Picker needs no
+        // runtime permission.
+        expect(await $.platform.mobile.isPermissionDialogVisible(), isFalse);
 
-      await $.platform.android.pressBack();
-      // Poll (bounded) for the native picker dismiss; no Flutter signal. On
-      // API 36 the picker can close slowly or swallow the first back press, so
-      // wait up to ~15 s, then send ONE more back press and wait again.
-      const Duration step = Duration(milliseconds: 500);
-      const int stepsPerWindow = 30;
-      for (var i = 0; i < stepsPerWindow && !finished; i++) {
-        await $.pump(step);
-      }
-      if (!finished) {
-        await $.platform.android.pressBack();
-        for (var i = 0; i < stepsPerWindow && !finished; i++) {
-          await $.pump(step);
-        }
-      }
-
-      expect(finished, isTrue);
+        // No Flutter signal for the native dismiss: back until the pick
+        // resolves.
+        expect(await closePicker($, () => finished), isTrue);
+      });
       expect(picked, isNull);
     },
   );

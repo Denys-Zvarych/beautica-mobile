@@ -326,22 +326,37 @@ if [ "$selftest_mode" = "1" ] && [ "${#passed[@]}" -ne "${#guards[@]}" ]; then
   exit 1
 fi
 
-# Phase 397/400 — the CI scripts under tool/ci/ (plan.sh, gate.sh, run_list.sh,
-# report_failures.sh, resolve_selection.sh, shard_units.sh, verify_shards.sh) are not forbid_* guards but are
-# verified the same way: each table-driven self-test must run and emit its
-# sentinel.
+# Script self-tests (phase 692 D5): every scripts/test/*_test.sh is discovered, never listed here. Each
+# must exit 0 and print its `SELF-TEST OK: <name>` sentinel; a glob that matches nothing is red.
+# They run side by side (each works in its own mktemp dir); output is printed per test afterwards.
 if [ "$selftest_mode" = "1" ]; then
-  for ci_test in plan_sh_test.sh run_list_test.sh resolve_selection_test.sh shard_scripts_test.sh; do
-    ci_out="$(bash "$here/test/$ci_test" 2>&1)" && ci_rc=0 || ci_rc=$?
+  logs="$(mktemp -d)"
+  script_tests=0
+  for t in "$here"/test/*_test.sh; do
+    [ -f "$t" ] || continue
+    script_tests=$((script_tests + 1))
+    { rc=0; bash "$t" >"$logs/${t##*/}" 2>&1 || rc=$?; echo "$rc" >"$logs/${t##*/}.rc"; } &
+  done
+  wait
+  if [ "$script_tests" -eq 0 ]; then
+    echo "FAIL: no scripts/test/*_test.sh found"
+    exit 1
+  fi
+  script_fail=0
+  for t in "$here"/test/*_test.sh; do
+    ci_test="${t##*/}"
     echo "== test/$ci_test =="
-    echo "$ci_out"
-    if [ "$ci_rc" -ne 0 ] || ! grep -q "^SELF-TEST OK: $ci_test\$" <<<"$ci_out"; then
+    cat "$logs/$ci_test"
+    if [ "$(cat "$logs/$ci_test.rc" 2>/dev/null)" = 0 ] && grep -q "^SELF-TEST OK: $ci_test\$" "$logs/$ci_test"; then
+      echo "PASS: test/$ci_test"
+    else
       echo "FAIL: test/$ci_test"
-      exit 1
+      script_fail=1
     fi
-    echo "PASS: test/$ci_test"
     echo
   done
+  rm -rf "$logs"
+  [ "$script_fail" -eq 0 ] || exit 1
 fi
 
 if [ "$selftest_mode" = "1" ]; then

@@ -25,6 +25,7 @@ import 'package:patrol/patrol.dart';
 
 import '../support/app_harness.dart' show AppHarness;
 import 'support/patrol_harness.dart';
+import 'support/photo_picker.dart' show withPickerCleanup;
 
 const Duration _nativeTimeout = Duration(seconds: 30);
 
@@ -64,25 +65,33 @@ void main() {
       await $(const Key('row-account')).tap();
       AppHarness.expectLocation(router, RouteNames.settings);
 
-      await $(const Key('switch-notifications')).tap();
+      // Same cleanup as the picker tests: a failure here must not leave
+      // Settings on top and hang the rest of the suite.
+      await withPickerCleanup($, () async {
+        await $(const Key('switch-notifications')).tap();
 
-      // The real intent fired: the system Settings app is in front.
-      await $.platform.android.waitUntilVisible(
-        _systemSettings,
-        timeout: _nativeTimeout,
-      );
+        // The real intent fired: the system Settings app is in front.
+        await $.platform.android.waitUntilVisible(
+          _systemSettings,
+          timeout: _nativeTimeout,
+        );
 
-      await $.platform.android.pressBack();
-      // Poll (bounded) for the app to come back; no Flutter signal for it.
-      const Duration step = Duration(milliseconds: 500);
-      for (
-        var i = 0;
-        i < 20 && find.byKey(const Key('row-notifications')).evaluate().isEmpty;
-        i++
-      ) {
-        await $.pump(step);
-      }
-      await $.pumpAndSettle();
+        await $.platform.android.pressBack();
+        // Poll (bounded) for the app to come back. Real waits, not pumps: a
+        // hidden app schedules no frame, so a pump could block for good and the
+        // cleanup would never run.
+        const Duration step = Duration(milliseconds: 500);
+        bool resumed() {
+          final AppLifecycleState? state = $.tester.binding.lifecycleState;
+          return state == null || state == AppLifecycleState.resumed;
+        }
+
+        for (var i = 0; i < 20 && !resumed(); i++) {
+          await Future<void>.delayed(step);
+        }
+        expect(resumed(), isTrue, reason: 'back did not return to the app');
+        await $.pumpAndSettle();
+      });
 
       AppHarness.expectLocation(router, RouteNames.settings);
       final SemanticsHandle handle = $.tester.ensureSemantics();

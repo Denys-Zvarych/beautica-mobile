@@ -1,0 +1,5 @@
+# Test files with DST tests; prove requires each in the Kyiv stream (base copy). Pinned equal to the
+# list of test/ci/dst_rail_ci_coverage_test.dart, which also pins the workflow step.
+test/features/booking/presentation/bookings_day_rail_test.dart
+test/shared/formatters/relative_date_test.dart
+test/shared/time/kyiv_day_test.dart

@@ -4,9 +4,8 @@ description: >-
   D5). ONE definition for every job that builds or tests the APP (gates, unit,
   tz-sweeps, goldens, apk); each used to repeat these four steps.
 
-# NOT used by the selector jobs (`plan`, `selector-tests`): phase 400 D8 forbids
-# any cache feeding the selector (PR-scope cache poisoning). Those jobs keep
-# their own uncached `dart-lang/setup-dart` + `dart pub get --enforce-lockfile`.
+# NOT used by `plan`, `prove` or `ci-gate`: no cache may feed a job that decides
+# the verdict (PR-scope cache poisoning).
 #
 # Cache key: the pub cache is keyed on every file that decides what `pub get`
 # and `build_runner` resolve: pubspec.lock (the resolved set), pubspec.yaml and
@@ -39,6 +38,8 @@ runs:
       with:
         flutter-version: '3.41.x'
         channel: 'stable'
+        # Accepted exception to "no cache save on a PR" (692 R4): a PR cache is readable only by that PR, never by
+        # dev, main or a release, and without it every job downloads the 1.6 GB SDK.
         # macOS never saves the ~2 GB SDK / pub cache.
         # why: docs/ci/README.md#macos-no-flutter-cache
         cache: ${{ runner.os != 'macOS' }}

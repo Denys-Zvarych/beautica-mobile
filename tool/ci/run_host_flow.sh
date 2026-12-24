@@ -14,7 +14,7 @@
 # script turns into `fail (hang)` / `fail (not run)` verdicts, never a skip.
 #
 # env: FLUTTER (default `flutter`), HOST_SHARD_TIMEOUT (seconds; one flow default 300, a shard
-#      default 900 = 15 min), DART (default `dart`).
+#      default 600 = 10 min), DART (default `dart`).
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 root="$(cd "$here/../.." && pwd)"
@@ -33,7 +33,7 @@ cd "$root" || exit 2
 if [ -n "$entry" ]; then
   [ -z "$flow" ] || { echo "run_host_flow: --entry and a flow are exclusive" >&2; exit 2; }
   [ -n "$outdir" ] || { echo "run_host_flow: --entry needs --out" >&2; exit 2; }
-  bound="${HOST_SHARD_TIMEOUT:-900}"; tier_label="shard $shard"
+  bound="${HOST_SHARD_TIMEOUT:-600}"; tier_label="shard $shard"
 else
   [ -n "$flow" ] || { echo "usage: run_host_flow.sh <flow_file_test.dart> | --entry <entry> --out <dir>" >&2; exit 2; }
   flow="${flow##*/}"

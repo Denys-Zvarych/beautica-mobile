@@ -1,58 +1,18 @@
-// Pins the CI steps that give zone-sensitive tests somewhere to actually run
-// under a zone other than the main suite's UTC. THREE such steps are pinned
-// here:
-//   1. "DST rail guards (market zone)" — TZ=Europe/Kyiv, covering the day
-//      rail's DST guards (unchanged from the original single-step version of
-//      this file).
-//   2. "Third-timezone sweep (host-clock leak detector)" — TZ=Asia/Tokyo,
-//      added 2026-08-02 to catch host-local-clock leaks that happen to agree
-//      with the correct Kyiv-derived value on either UTC or Europe/Kyiv (see
-//      that step's own comment in pr-validate.yml, and
-//      scripts/forbid_host_local_instant_anchor.sh, for the full story).
-//   3. "Fourth-timezone sweep (west-of-Kyiv day-boundary detector)" —
-//      TZ=Pacific/Honolulu, added 2026-08-04. Asia/Tokyo is EAST of Kyiv and
-//      can therefore only push a host-local fixture BACKWARD over the Kyiv day
-//      boundary — measured, it only fires for fixture hours 00:00-05:59.
-//      Pacific/Honolulu covers the mirror band, 11:00-23:59. The two bands are
-//      DISJOINT: neither step subsumes the other, and both directions were
-//      proven by executed mutation on booking_confirm_test.dart rather than
-//      derived (probes A and B, recorded on the Honolulu step in
-//      pr-validate.yml). That is why the tests below pin BOTH zones on
-//      SEPARATE steps and additionally assert their scopes are identical —
-//      "consolidating the two sweeps into one" silently halves the covered
-//      hour band while leaving a plausible-looking single zone step behind.
+// Pins the CI steps that run zone-sensitive tests under a zone other than UTC:
+//   1. "DST rail guards (market zone)": TZ=Europe/Kyiv, the three files whose
+//      DST tests skip on any host whose offset does not shift (every UTC shard).
+//      prove_tests_ran.sh is red on any skip in that stream.
+//   2. "Third-timezone sweep (host-clock leak detector)": TZ=Asia/Tokyo.
+//   3. "Fourth-timezone sweep (west-of-Kyiv day-boundary detector)":
+//      TZ=Pacific/Honolulu. Tokyo is EAST of Kyiv and can only push a
+//      host-local fixture BACKWARD over the Kyiv day boundary (hours < 06:00);
+//      Honolulu covers the disjoint band >= 11:00. Neither subsumes the other,
+//      so both are pinned, on SEPARATE steps with identical scopes.
 //
-// THE HOLE THIS CLOSES
-// --------------------
-// `bookings_day_rail_test.dart`'s two rendered DST guards skip on any host
-// whose UTC offset does not change across the transition. CI is
-// `ubuntu-latest` with no `TZ`, i.e. UTC — so on the main test step they
-// ALWAYS skip. The only thing making them real coverage rather than decoration
-// is the dedicated `TZ=Europe/Kyiv` step in `pr-validate.yml`.
-//
-// A skipped test is silent. If that step is renamed, reordered away, or
-// dropped while "cleaning up the workflow", the two guards would go on
-// reporting green-with-a-skip forever and the DST regression they exist to
-// catch would ship unnoticed. Nothing else in the suite would react. The same
-// is true of the Asia/Tokyo sweep: it exists purely as a CI step, invisible to
-// `dart analyze` and to any assertion inside the test files it runs — the
-// step itself IS the coverage, so if the step goes, the coverage goes with it,
-// silently.
-//
-// So both workflow steps are asserted as structural facts, the same way the
-// `forbid_*` gates assert source-level ones.
-//
-// Deliberately asserts BEHAVIOUR (a zone-scoped step running specific test
-// paths), not an exact YAML string: a step may be renamed or reworded, but it
-// must keep running the right paths under the right zone. Step boundaries are
-// found via a `- name:` split at the workflow's own step indentation (6
-// spaces), so "one step contains both X and Y" genuinely means adjacency
-// within a single step block, not merely "both strings appear somewhere in
-// the file" — see backlog :369: an earlier version of this file asserted the
-// TZ and the rail path as two INDEPENDENT `contains` checks, which stayed
-// green even after the TZ override was moved onto an unrelated step, silently
-// letting the DST guards go back to skipping on CI while both assertions kept
-// passing.
+// A skipped test is silent and the steps are invisible to `dart analyze`: the
+// step IS the coverage. Boundaries are found by splitting on `- name:` at step
+// indentation, so "one step holds X and Y" means adjacency, not co-occurrence
+// (backlog :369).
 
 import 'dart:io';
 
@@ -61,16 +21,13 @@ import 'package:flutter_test/flutter_test.dart';
 /// The workflow, resolved from the package root (`flutter test`'s cwd).
 final File _workflow = File('.github/workflows/pr-validate.yml');
 
-const String _kRailTestPath =
-    'test/features/booking/presentation/bookings_day_rail_test.dart';
+/// The files with DST tests (phase 692 P5: this list is pinned HERE).
+const List<String> _kDstFiles = [
+  'test/features/booking/presentation/bookings_day_rail_test.dart',
+  'test/shared/formatters/relative_date_test.dart',
+  'test/shared/time/kyiv_day_test.dart',
+];
 
-/// Splits the raw workflow YAML into per-step chunks at each `- name:` line
-/// indented at the step level (6 spaces — a job's steps sit one level deeper
-/// than the job key itself). Step N's chunk runs from its own `- name:` up to
-/// (not including) the next step's `- name:`, so `env:`/`run:` lines that
-/// belong to a step always land in THAT step's chunk and never a
-/// neighbour's — which is exactly what "one step contains both X and Y" needs
-/// to mean adjacency rather than mere co-occurrence anywhere in the file.
 List<String> _steps(String yaml) =>
     yaml.split(RegExp(r'^      - name:', multiLine: true));
 
@@ -89,50 +46,54 @@ void main() {
       steps = _steps(yaml);
     });
 
-    test('ONE step sets TZ=Europe/Kyiv AND runs the day-rail file — not two '
-        'independent facts (backlog :369)', () {
-      final bool hasAdjacentStep = steps.any(
-        (step) =>
-            step.contains('TZ: Europe/Kyiv') && step.contains(_kRailTestPath),
-      );
-      expect(
-        hasAdjacentStep,
-        isTrue,
-        reason:
-            'No SINGLE step sets TZ=Europe/Kyiv and runs $_kRailTestPath. '
-            'backlog :369: an earlier version of this test asserted these '
-            'as two INDEPENDENT `contains(yaml, ...)` checks, which stayed '
-            'green even when the TZ override was moved onto a different '
-            'step than the one running the rail file — the day rail\'s two '
-            'rendered DST guards went back to permanently skipping on CI '
-            'while both old assertions kept passing. Restore (or keep '
-            'adjacent) the "DST rail guards (market zone)" step, with its '
-            'TZ override and the rail-file invocation on the SAME step.',
-      );
+    test('the base list prove_tests_ran.sh reads names the same files', () {
+      final listed = File(
+        'tool/ci/dst_files.txt',
+      ).readAsLinesSync().where((l) => l.isNotEmpty && !l.startsWith('#'));
+      expect(listed, _kDstFiles);
+    });
+
+    test('ONE step sets TZ=Europe/Kyiv AND runs all three DST files', () {
+      final kyiv = steps.where((s) => s.contains('TZ: Europe/Kyiv')).toList();
+      expect(kyiv, hasLength(1), reason: 'exactly one market-zone step');
+      for (final file in _kDstFiles) {
+        expect(
+          kyiv.single,
+          contains(file),
+          reason:
+              'The market-zone step must run $file: its DST tests skip on the '
+              'UTC shards, so this step is their only real run.',
+        );
+      }
+      expect(kyiv.single, contains('run_list.sh'));
+      expect(kyiv.single, contains(' kyiv\n'), reason: 'stream kyiv.json');
+    });
+
+    test('every test file with a zone-shift skip is in that list', () {
+      final found = [
+        for (final f in Directory('test').listSync(recursive: true))
+          if (f is File &&
+              f.path.endsWith('_test.dart') &&
+              !f.path.startsWith('test/ci/') &&
+              RegExp(
+                r'skip: (_skipUnlessHostShifts\(|!(spring|autumn)Observed)',
+              ).hasMatch(f.readAsStringSync()))
+            f.path,
+      ]..sort();
+      expect(found, _kDstFiles);
     });
 
     test('the Europe/Kyiv override is scoped to a step, never the whole job '
         '— the main suite must stay UTC', () {
-      // `slot_time_tz_regression_test.dart` proves the booking formatters are
-      // Kyiv-pinned IN CODE by asserting Kyiv wall-clocks on a non-Kyiv
-      // runner. Under a job-wide TZ=Europe/Kyiv a regression to `.toLocal()`
-      // passes it silently (verified by mutation), so the override must not
-      // escape its step.
-      //
-      // Step-level `env:` is indented deeper than the job-level `env:` that
-      // would sit at the job's own key depth. A job-level env block appears
-      // at exactly 4 spaces (job key at 2, its children at 4). This is
-      // deliberately "the sharp one" — a job-level env block anywhere in this
-      // file is disqualifying regardless of which zone it carries, unlike the
-      // adjacency checks above, which are step-scoped by construction.
+      // Under a job-wide TZ=Europe/Kyiv a regression to `.toLocal()` passes
+      // slot_time_tz_regression_test.dart silently. A job-level env block sits
+      // at exactly 4 spaces.
       expect(
         yaml,
         isNot(contains(RegExp(r'^    env:', multiLine: true))),
         reason:
             'A job-level `env:` block appeared in pr-validate.yml. If it '
-            'carries TZ, the whole suite leaves UTC and '
-            'slot_time_tz_regression_test.dart stops being able to catch a '
-            '.toLocal() regression — the exact bug it was written for.',
+            'carries TZ, the whole suite leaves UTC.',
       );
     });
 

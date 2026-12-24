@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Contract test for .github/workflows/scripts-macos.yml (phase 659 R36, R38, R39, R41(a), R50): literal macOS runner, fork-PR
-# gate, no push trigger, every input of a test the job runs is in pull_request.paths, and the job's loop globs cover every
+# gate, no PR trigger, every input of a test the job runs is in push.paths, and the job's loop globs cover every
 # tracked shell test and guard. Static text checks only (no YAML parser: PyYAML is not guaranteed on a dev machine).
 # MACOS_WORKFLOW overrides the subject (used to falsify). Run from anywhere.
 #
@@ -24,17 +24,19 @@ code_has() { grep -Fqx -- "$1" <<< "$CODE"; }
 code_has '    runs-on: macos-15' && ok "runs-on is the literal macos-15" || bad "runs-on: macos-15 literal missing"
 code_has "    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository" \
   && ok "fork-PR if: gate present on the job" || bad "fork-PR if: gate missing or altered"
-grep -Eq '^[[:space:]]*(push|pull_request_target):' <<< "$CODE" && bad "push / pull_request_target trigger present (never allowed)" || ok "no push / pull_request_target trigger"
+grep -Eq '^[[:space:]]*(pull_request|pull_request_target):' <<< "$CODE" && bad "pull_request / pull_request_target trigger present (never allowed)" || ok "no pull_request / pull_request_target trigger"
 code_has '  workflow_dispatch:' && ok "workflow_dispatch present" || bad "workflow_dispatch missing"
 
-# paths: block of the pull_request trigger.
-PATHS="$(printf '%s\n' "$CODE" | sed -n '/^  pull_request:/,/^permissions:/p' | sed -n "s/^[[:space:]]*- '\(.*\)'[[:space:]]*$/\1/p")"
+# paths: block of the push trigger.
+PUSH="$(printf '%s\n' "$CODE" | sed -n '/^  push:/,/^permissions:/p')"
+grep -Fqx -- '    branches: [dev]' <<< "$PUSH" && ok "push is limited to branches: [dev]" || bad "push.branches: [dev] missing"
+PATHS="$(printf '%s\n' "$PUSH" | sed -n "s/^[[:space:]]*- '\(.*\)'[[:space:]]*$/\1/p")"
 in_paths() { grep -Fqx -- "$1" <<< "$PATHS"; }
 
 # R38/R39/R51: filter entries that cover inputs of tests the job runs.
 for p in '.shellcheckrc' '.github/workflows/scripts-macos.yml' '.github/workflows/promotion-source.yml' 'scripts/**' 'tool/ci/**' \
          '.github/workflows/pr-validate.yml' 'ios/**' 'pubspec.yaml' 'release-notes/whatsnew-uk'; do
-  in_paths "$p" && ok "paths has $p" || bad "pull_request.paths is missing $p (R38/R39)"
+  in_paths "$p" && ok "paths has $p" || bad "push.paths is missing $p (R38/R39)"
 done
 
 # R39: every .bash32_manifest entry is under a paths entry (scripts/** covers scripts/*).
@@ -46,7 +48,7 @@ while IFS= read -r e; do
   while IFS= read -r p; do
     case "$p" in *'**') case "$e" in "${p%\*\*}"*) covered=1 ;; esac ;; "$e") covered=1 ;; esac
   done <<< "$PATHS"
-  [ "$covered" = 1 ] && ok "manifest entry $e is covered by paths" || bad "manifest entry $e is not covered by pull_request.paths"
+  [ "$covered" = 1 ] && ok "manifest entry $e is covered by paths" || bad "manifest entry $e is not covered by push.paths"
 done < "$MAN"
 grep -Fqx 'scripts/ios/upload_sentry_symbols.sh' "$MAN" && ok "upload_sentry_symbols.sh is in the 3.2-safe manifest" || bad "upload_sentry_symbols.sh left the 3.2-safe manifest"
 
@@ -77,7 +79,13 @@ grep -Fq 'for g in scripts/forbid_*.sh; do' <<< "$CODE" && ok "guard loop globs 
 for s in $(printf '%s\n' "$CODE" | sed -n 's/^[[:space:]]*\(scripts\/[A-Za-z0-9_./-]*\.sh\)) .*skip.*/\1/p'); do
   [ -f "$ROOT/$s" ] && ok "skip target $s exists" || bad "skip target $s does not exist (stale skip)"
 done
+# 692: the four proof scripts have a macOS run (their tests are never skipped).
+for t in ci_profile ci_shards prove_tests_ran pr_gate; do
+  f="scripts/test/${t}_test.sh"
+  if [ -f "$ROOT/$f" ] && ! grep -Fq -- "$f)" <<< "$CODE"; then ok "$f runs on macOS"; else bad "$f is missing or skipped on macOS"; fi
+done
 [ -f "$ROOT/.github/workflows/promotion-source.yml" ] && ok "promotion-source.yml exists" || bad "promotion-source.yml missing"
 
 echo "scripts_macos_workflow_test: $PASS passed, $FAIL failed"
-[ "$FAIL" -eq 0 ]
+[ "$FAIL" -eq 0 ] || exit 1
+echo "SELF-TEST OK: scripts_macos_workflow_test.sh"
