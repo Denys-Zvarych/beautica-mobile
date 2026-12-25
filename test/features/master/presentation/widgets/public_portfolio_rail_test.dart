@@ -1,12 +1,14 @@
 // Phase 621 — the promoted read-only `PublicPortfolioRail` (was the private
 // `_PublicPortfolioRail` of the public master profile; now also the staff
-// profile's «Про майстра» rail, MED-60).
+// profile's «Портфоліо» tab, MED-60).
 
+import 'package:beautica_mobile/core/errors/failures.dart';
 import 'package:beautica_mobile/core/media/beautica_image.dart';
 import 'package:beautica_mobile/core/media/media_config.dart';
 import 'package:beautica_mobile/core/media/portfolio/portfolio_photo.dart';
 import 'package:beautica_mobile/core/media/upload/media_upload_repository.dart';
 import 'package:beautica_mobile/features/master/presentation/widgets/public_portfolio_rail.dart';
+import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/shared/widgets/portfolio_rail.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -19,6 +21,8 @@ const List<PortfolioPhoto> _photos = <PortfolioPhoto>[
   PortfolioPhoto(id: 'a', url: 'https://media.test/a.webp'),
   PortfolioPhoto(id: 'b', url: 'https://media.test/b.webp'),
 ];
+
+final AppLocalizations _l10n = lookupAppLocalizations(const Locale('uk'));
 
 Future<void> _pump(
   WidgetTester tester,
@@ -77,24 +81,49 @@ void main() {
     );
   });
 
-  testWidgets('empty → nothing at all (no rail, no gap)', (tester) async {
+  testWidgets('empty → the «not added yet» line, no rail', (tester) async {
     await _pump(tester, FakeMediaUploadRepository());
 
     expect(find.byType(PortfolioRail), findsNothing);
-    expect(
-      tester.getSize(find.byType(PublicPortfolioRail)).height,
-      0,
-      reason: 'the section gap is hidden too',
-    );
+    expect(find.text(_l10n.masterPortfolioEmptyPublic), findsOneWidget);
+    expect(find.byKey(const Key('portfolio-rail-error')), findsNothing);
   });
 
-  testWidgets('error → nothing at all', (tester) async {
-    await _pump(
-      tester,
-      FakeMediaUploadRepository(masterPortfolioError: Exception('boom')),
+  testWidgets('failed → load error + retry (never the empty line); retry '
+      'shows the photos', (tester) async {
+    final FakeMediaUploadRepository media = FakeMediaUploadRepository(
+      masterPortfolioError: const NotFoundFailure(),
     );
+    await _pump(tester, media);
 
-    expect(find.byType(PortfolioRail), findsNothing);
+    expect(find.byKey(const Key('portfolio-rail-error')), findsOneWidget);
+    expect(find.text(_l10n.masterPortfolioEmptyPublic), findsNothing);
+    expect(find.text(_l10n.masterPortfolioLabel), findsNothing);
+
+    media
+      ..masterPortfolioError = null
+      ..masterPortfolio = _photos;
+    await tester.tap(find.byKey(const Key('portfolio-rail-retry')));
+    await tester.pumpAndSettle();
+
     expect(find.byKey(const Key('portfolio-rail-error')), findsNothing);
+    expect(find.byKey(const Key('portfolio-photo-a')), findsOneWidget);
+  });
+
+  testWidgets('masterId null → the empty line and no request', (tester) async {
+    final FakeMediaUploadRepository media = FakeMediaUploadRepository(
+      masterPortfolio: _photos,
+    );
+    await tester.pumpApp(
+      const Scaffold(body: PublicPortfolioRail(masterId: null)),
+      overrides: <Object>[
+        mediaUploadRepositoryProvider.overrideWithValue(media),
+      ],
+    );
+    await tester.pumpAndSettle();
+
+    expect(media.masterPortfolioReads, isEmpty);
+    expect(find.byType(PortfolioRail), findsNothing);
+    expect(find.text(_l10n.masterPortfolioEmptyPublic), findsOneWidget);
   });
 }

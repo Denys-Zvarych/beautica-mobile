@@ -5583,7 +5583,7 @@ final class FakeBackend {
 
   /// Phase 351 gap-fix (mobile-qa, 2026-09-25) — when `true`, `master-aaa`'s
   /// public detail omits `bio` (wire `null`) instead of the seeded sentence,
-  /// so a CLIENT-facing flow can drive the «Про майстра» tab's EMPTY-bio
+  /// so a CLIENT-facing flow can drive the «Про себе» tab's EMPTY-bio
   /// branch (`public-master-profile-about-empty`) end to end. Defaults to
   /// `false`; every pre-existing flow that expects the seeded bio is
   /// untouched.

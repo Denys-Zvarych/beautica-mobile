@@ -11,8 +11,8 @@
 //
 // Phase 351 (Qase defect #21, "option D") — this screen now applies to BOTH
 // independent and salon masters (one screen, `master.type` still gates every
-// independent-only affordance) and is restructured around three tabs —
-// «Про майстра» / «Послуги» / «Відгуки» — mirroring the public SALON
+// independent-only affordance) and is restructured around four tabs —
+// «Про себе» / «Портфоліо» / «Послуги» / «Відгуки» — mirroring the public SALON
 // profile's tab language exactly (U1/U3: design gate waived, build only from
 // already-existing widgets). The stat cards STAY (U5) — «Рейтинг» / «Послуги»
 // / «Відгуки», minus «Досвід» (D9, always «—», no backing field) — but each
@@ -410,8 +410,8 @@ class _PublicProfileBody extends StatelessWidget {
   /// [publicMasterProfileProvider]. Drives the «Послуги» tab.
   final List<MasterService> services;
 
-  /// [ProfileTabSelection.profileTabNotifier] — the active tab index (0 =
-  /// Про майстра, 1 = Послуги, 2 = Відгуки), as a [ValueNotifier] so only the
+  /// [ProfileTabSelection.profileTabNotifier] — the active tab index (in
+  /// [MasterProfileTab] order), as a [ValueNotifier] so only the
   /// [ProfileTabSection] below rebuilds on a tab switch (mobile-perf LOW,
   /// Phase 351 audit-fix cycle 1) — this identity card / stat-card row above
   /// it never watches it.
@@ -431,8 +431,6 @@ class _PublicProfileBody extends StatelessWidget {
   final Animation<Offset> slide1;
   final Animation<Offset> slide2;
   final Animation<Offset> slide3;
-
-  static const List<String> _tabKeys = <String>['about', 'services', 'reviews'];
 
   @override
   Widget build(BuildContext context) {
@@ -677,6 +675,7 @@ class _PublicProfileBody extends StatelessWidget {
                     selected: tab,
                     onSelect: onSelectTab,
                     keyPrefix: 'public-master-profile',
+                    fitLabels: true,
                   ),
                 ),
               ),
@@ -697,22 +696,29 @@ class _PublicProfileBody extends StatelessWidget {
                 slide: slide3,
                 child: KeyedSubtree(
                   key: ValueKey<String>(
-                    'public-master-profile-tab-body-${_tabKeys[tab]}',
+                    'public-master-profile-tab-body-'
+                    '${MasterProfileTab.values[tab].name}',
                   ),
-                  child: switch (tab) {
-                    0 => _AboutTab(
+                  child: switch (MasterProfileTab.values[tab]) {
+                    MasterProfileTab.about => _AboutTab(
                       master: master,
                       isIndependent: isIndependent,
                       instagram: instagram,
                     ),
-                    1 => ProfileGutter(
+                    // The rail pads itself: no [ProfileGutter].
+                    MasterProfileTab.portfolio => PublicPortfolioRail(
+                      masterId: master.type.hasPersonalPortfolio
+                          ? master.id
+                          : null,
+                    ),
+                    MasterProfileTab.services => ProfileGutter(
                       child: ServiceCategoryCardList(
                         services: services,
                         keyPrefix: 'public-master-profile-category',
                         interactive: false,
                       ),
                     ),
-                    _ => ProfileGutter(
+                    MasterProfileTab.reviews => ProfileGutter(
                       child: MasterReviewsBody(
                         masterId: masterId,
                         reportable: true,
@@ -741,9 +747,8 @@ class _PublicProfileBody extends StatelessWidget {
 }
 
 // ---------------------------------------------------------------------------
-// _AboutTab — "Про майстра": bio (or the empty-state text) + portfolio +
-// Instagram contact. Instagram is INDEPENDENT_MASTER-only; the portfolio shows
-// for every master type, owner-as-master included (phase 621, MED-10).
+// _AboutTab — «Про себе»: bio (or the empty-state text) + Instagram contact.
+// Instagram is INDEPENDENT_MASTER-only.
 // ---------------------------------------------------------------------------
 
 class _AboutTab extends StatelessWidget {
@@ -777,8 +782,8 @@ class _AboutTab extends StatelessWidget {
         // `AddLink` «Додати опис» affordance (that lives on the master's OWN
         // profile screens: `MasterProfileScreen` / `SalonMasterProfileScreen`).
         //
-        // No inner «Про майстра» section heading above the bio: it repeated
-        // the tab label verbatim, so the tab itself is the heading.
+        // No section heading above the bio: it would repeat the tab label
+        // «Про себе», so the tab itself is the heading.
         if (hasBio)
           ProfileGutter(
             child: NeumorphicInset(
@@ -797,14 +802,6 @@ class _AboutTab extends StatelessWidget {
               style: VelvetText.feedback(BrandColors.muted),
             ),
           ),
-
-        // Portfolio rail — phase 404 (9.9) / 613 / 621 (MED-10): a master's
-        // own portfolio — independent, salon master AND owner-as-master.
-        // Salon photos belong to the salon and never show here (MED-38).
-        // REUSE-FIRST — [PublicPortfolioRail] wraps [PortfolioRail]; no
-        // `onSeeAll`.
-        if (master.type.hasPersonalPortfolio)
-          PublicPortfolioRail(masterId: master.id),
 
         // Contacts (Instagram only; omitted when not set).
         if (instagram != null) ...<Widget>[

@@ -41,6 +41,7 @@ import 'package:beautica_mobile/features/master/data/master_repository.dart';
 import 'package:beautica_mobile/features/master/domain/master.dart';
 import 'package:beautica_mobile/features/master/presentation/master_profile_notifier.dart';
 import 'package:beautica_mobile/features/master/presentation/master_profile_screen.dart';
+import 'package:beautica_mobile/features/master/presentation/widgets/master_profile_tabs.dart';
 import 'package:beautica_mobile/features/notifications/presentation/unread_notifications_notifier.dart';
 import 'package:beautica_mobile/features/services/data/service_repository.dart';
 import 'package:beautica_mobile/features/services/domain/category_slug.dart';
@@ -245,7 +246,11 @@ void main() {
       await tester.pumpAndSettle();
 
       // Phase 351 — category cards live under the «Послуги» tab now.
-      await tester.tap(find.byKey(const Key('master-profile-tab-1')));
+      await tester.tap(
+        find.byKey(
+          Key('master-profile-tab-${MasterProfileTab.services.index}'),
+        ),
+      );
       await tester.pumpAndSettle();
 
       // Confirm the MANICURE card is rendered on the profile screen.

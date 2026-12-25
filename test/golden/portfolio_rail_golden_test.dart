@@ -113,4 +113,37 @@ void main() {
     ),
     size: _kSize,
   );
+
+  // Phase 696 — inside the «Портфоліо» tab: no heading.
+  photoGolden(
+    'portfolio_rail_no_heading_own',
+    () => _frame(
+      PortfolioRail(
+        photos: const <PortfolioPhoto>[
+          PortfolioPhoto(id: 'p1', url: kGoldenAllowedUrl),
+          PortfolioPhoto(id: 'p2', url: kGoldenAllowedUrl),
+        ],
+        onAdd: () {},
+        onDelete: (_) {},
+        showCount: true,
+        showLabel: false,
+      ),
+    ),
+    size: _kSize,
+  );
+
+  photoGolden(
+    'portfolio_rail_no_heading_public',
+    () => _frame(
+      const PortfolioRail(
+        photos: <PortfolioPhoto>[
+          PortfolioPhoto(id: 'p1', url: kGoldenAllowedUrl),
+          PortfolioPhoto(id: 'p2', url: kGoldenAllowedUrl),
+          PortfolioPhoto(id: 'p3', url: kGoldenAllowedUrl),
+        ],
+        showLabel: false,
+      ),
+    ),
+    size: _kSize,
+  );
 }

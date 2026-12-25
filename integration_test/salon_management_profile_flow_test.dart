@@ -47,6 +47,7 @@ import 'dart:async';
 
 import 'package:beautica_mobile/core/media/beautica_image.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
+import 'package:beautica_mobile/features/master/presentation/widgets/master_profile_tabs.dart';
 import 'package:beautica_mobile/features/salon/presentation/admin_own_profile_screen.dart';
 import 'package:beautica_mobile/features/salon/presentation/invite_staff_screen.dart';
 import 'package:beautica_mobile/features/salon/presentation/salon_management_profile_screen.dart';
@@ -871,9 +872,15 @@ void main() {
         // `GET /masters/master-aaa/services` fetch — the fixture's
         // master-aaa carries two active NAILS-category services.
         await tester.ensureVisible(
-          find.byKey(const Key('salon-staff-profile-tab-1')),
+          find.byKey(
+            Key('salon-staff-profile-tab-${MasterProfileTab.services.index}'),
+          ),
         );
-        await tester.tap(find.byKey(const Key('salon-staff-profile-tab-1')));
+        await tester.tap(
+          find.byKey(
+            Key('salon-staff-profile-tab-${MasterProfileTab.services.index}'),
+          ),
+        );
         await tester.pumpAndSettle();
         expect(
           find.byKey(const Key('salon-staff-profile-service-categories')),
@@ -1464,8 +1471,8 @@ void main() {
   // `ProfileTabSelection` state object surviving a push/pop round trip, not
   // merely under a directly-set `ValueNotifier`.
   testWidgets(
-    'SALON_OWNER opens master-aaa from «Команда», cycles through all three '
-    'Phase 354 tabs, and the management pair stays mounted and opens its '
+    'SALON_OWNER opens master-aaa from «Команда», cycles through all four '
+    'profile tabs, and the management pair stays mounted and opens its '
     'REAL editors from a non-default tab; a stat-tile tap never switches '
     'the active tab',
     (tester) async {
@@ -1536,14 +1543,19 @@ void main() {
         await tester.pumpAndSettle();
         expect(
           tester.widget<ProfileTabBar>(find.byType(ProfileTabBar)).selected,
-          0,
+          MasterProfileTab.about.index,
           reason:
               'a stat-tile tap must never switch the active tab — only '
               'ProfileTabBar itself may',
         );
 
         // ── the management pair stays mounted across every tab ──────────
-        for (final int tabIndex in <int>[1, 2, 0]) {
+        for (final int tabIndex in <int>[
+          MasterProfileTab.portfolio.index,
+          MasterProfileTab.services.index,
+          MasterProfileTab.reviews.index,
+          MasterProfileTab.about.index,
+        ]) {
           final Finder tab = find.byKey(
             Key('salon-staff-profile-tab-$tabIndex'),
           );
@@ -1574,22 +1586,24 @@ void main() {
           );
         }
 
-        // The loop above ends on tab 0 by construction ([1, 2, 0]). Move to
-        // tab 2 («Відгуки») — the FARTHEST non-default tab — before opening
-        // an editor, so reachability is not an artifact of tab 0 still
-        // being active underneath.
-        final Finder tab2 = find.byKey(const Key('salon-staff-profile-tab-2'));
+        // The loop above ends on the default tab «Про себе» by construction.
+        // Move to «Відгуки» — the FARTHEST non-default tab — before opening
+        // an editor, so reachability is not an artifact of the default tab
+        // still being active underneath.
+        final Finder reviewsTab = find.byKey(
+          Key('salon-staff-profile-tab-${MasterProfileTab.reviews.index}'),
+        );
         try {
-          await tester.ensureVisible(tab2);
+          await tester.ensureVisible(reviewsTab);
         } catch (_) {}
-        await tester.tap(tab2);
+        await tester.tap(reviewsTab);
         await tester.pumpAndSettle();
         expect(
           tester.widget<ProfileTabBar>(find.byType(ProfileTabBar)).selected,
-          2,
+          MasterProfileTab.reviews.index,
         );
 
-        // -- open the REAL schedule editor with tab 2 active --
+        // -- open the REAL schedule editor with «Відгуки» active --
         try {
           await tester.ensureVisible(scheduleRow);
         } catch (_) {}
@@ -1617,14 +1631,14 @@ void main() {
         expect(find.byType(SalonStaffProfileScreen), findsOneWidget);
         expect(
           tester.widget<ProfileTabBar>(find.byType(ProfileTabBar)).selected,
-          2,
+          MasterProfileTab.reviews.index,
           reason:
               'the SAME ProfileTabSelection State object survives the '
-              'push/pop round trip — it is never rebuilt, so tab 2 stays '
+              'push/pop round trip — it is never rebuilt, so «Відгуки» stays '
               'active on return',
         );
 
-        // -- open the REAL services editor, still with tab 2 active --
+        // -- open the REAL services editor, still with «Відгуки» active --
         final Finder servicesRowAfterPop = find.byKey(
           const Key('salon-staff-profile-services-row'),
         );
@@ -1647,7 +1661,7 @@ void main() {
           fb.getSalonMasterAaaServicesCalls,
           greaterThanOrEqualTo(1),
           reason:
-              'the services editor reached from tab 2 must still resolve '
+              'the services editor reached from «Відгуки» must still resolve '
               'against the REAL salon-scoped master-aaa catalogue',
         );
       });

@@ -3135,7 +3135,7 @@ GoRouter appRouter(Ref ref) {
       // content now lives on inline (its «Відгуки» tab, D15). No new
       // deep-link scheme is invented: there is no existing `?tab=`
       // mechanism to pre-select a tab (`ProfileTabSelection` always opens on
-      // «Про майстра»), so this lands on the profile itself, not a specific
+      // «Про себе»), so this lands on the profile itself, not a specific
       // tab.
       //
       // A `redirect:`-only `GoRoute` (no `builder:`) is valid — go_router's

@@ -27,8 +27,10 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:beautica_mobile/features/master/presentation/widgets/master_profile_tabs.dart';
 import 'package:beautica_mobile/features/salon/data/salon_repository.dart';
 import 'package:beautica_mobile/shared/widgets/portfolio_rail.dart';
+import 'package:beautica_mobile/shared/widgets/profile_tab_bar.dart';
 import 'package:beautica_mobile/core/widgets/upload_state_overlay.dart';
 import '../../../helpers/fakes/fake_media_upload_repository.dart';
 import '../../../helpers/fakes/scripted_portfolio_media.dart';
@@ -319,6 +321,17 @@ String _ownerRoleLabel(WidgetTester tester) => AppLocalizations.of(
   tester.element(find.byType(OwnerOwnProfileScreen)),
 ).masterRoleSalonOwner;
 
+/// Phase 696 — the portfolio lives in its own tab: open it.
+Future<void> _openPortfolio(WidgetTester tester) async {
+  final Finder tab = find.byKey(
+    Key('owner-own-profile-tab-${MasterProfileTab.portfolio.index}'),
+  );
+  await tester.ensureVisible(tab);
+  await tester.pumpAndSettle();
+  await tester.tap(tab);
+  await tester.pumpAndSettle();
+}
+
 void main() {
   setUpAll(() {
     registerFallbackValue(const ClientProfileUpdate());
@@ -481,10 +494,10 @@ void main() {
       find.byKey(const Key('owner-own-profile-rating-value')),
       findsOneWidget,
     );
-    for (final int i in <int>[0, 1, 2]) {
+    for (final int i in MasterProfileTab.values.map((t) => t.index)) {
       expect(find.byKey(Key('owner-own-profile-tab-$i')), findsOneWidget);
     }
-    // Tab 0 («Про майстра») is the default: bio + contacts; the services tab
+    // Tab 0 («Про себе») is the default: bio + contacts; the services tab
     // body is not built until tab 1.
     expect(find.byKey(const Key('owner-own-profile-bio')), findsOneWidget);
     expect(find.byKey(const Key('owner-own-profile-categories')), findsNothing);
@@ -542,7 +555,7 @@ void main() {
     expect(find.byKey(const Key('owner-own-profile-stats')), findsNothing);
     expect(find.byKey(const Key('owner-own-profile-bio')), findsNothing);
     expect(find.byKey(const Key('owner-own-profile-categories')), findsNothing);
-    for (final int i in <int>[0, 1, 2]) {
+    for (final int i in MasterProfileTab.values.map((t) => t.index)) {
       expect(find.byKey(Key('owner-own-profile-tab-$i')), findsNothing);
     }
     expect(
@@ -1049,7 +1062,11 @@ void main() {
         )),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('owner-own-profile-tab-1')));
+      await tester.tap(
+        find.byKey(
+          Key('owner-own-profile-tab-${MasterProfileTab.services.index}'),
+        ),
+      );
       await tester.pumpAndSettle();
 
       expect(
@@ -1287,7 +1304,7 @@ void main() {
   });
 
   // Phase 621 (D6/D7, MAS-48) — the owner's OWN personal portfolio rail on the
-  // «Про майстра» tab, on both mounts. Salon photos never appear here (MED-38);
+  // «Про себе» tab, on both mounts. Salon photos never appear here (MED-38);
   // an admin has no rail (admin_own_profile_screen_test.dart).
   group('owner personal portfolio rail (phase 621)', () {
     const List<PortfolioPhoto> photos3 = <PortfolioPhoto>[
@@ -1337,6 +1354,10 @@ void main() {
         ],
       );
       await tester.pumpAndSettle();
+      // Phase 696 — the rail lives in the «Портфоліо» tab (master row only).
+      if (find.byType(ProfileTabBar).evaluate().isNotEmpty) {
+        await _openPortfolio(tester);
+      }
     }
 
     FakeSalonRepository salonsFake() => FakeSalonRepository(
@@ -1376,6 +1397,42 @@ void main() {
       });
     }
 
+    testWidgets('phase 696: order and labels; no rail and no heading above the '
+        'bio on «Про себе»', (tester) async {
+      await pumpOwner(
+        tester,
+        media: FakeMediaUploadRepository(),
+        salons: salonsFake(),
+      );
+      final ProfileTabBar bar = tester.widget<ProfileTabBar>(
+        find.byType(ProfileTabBar),
+      );
+      expect(bar.tabs, <String>[
+        l10n.publicMasterTabAbout,
+        l10n.masterPortfolioLabel,
+        l10n.salonTabServices,
+        l10n.salonTabReviews,
+      ]);
+      expect(bar.fitLabels, isTrue);
+
+      await tester.tap(
+        find.byKey(
+          Key('owner-own-profile-tab-${MasterProfileTab.about.index}'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(PortfolioRail), findsNothing);
+      expect(find.text(l10n.publicMasterTabAbout), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('owner-own-profile-bio')),
+          matching: find.byType(Text),
+        ),
+        findsOneWidget,
+        reason: 'the bio text only, no section heading',
+      );
+    });
+
     testWidgets('the rail is full-bleed (left edge on the screen edge) while '
         'the other sections keep the page gutter', (tester) async {
       await pumpOwner(
@@ -1388,14 +1445,22 @@ void main() {
       final Rect stats = tester.getRect(
         find.byKey(const Key('owner-own-profile-stats')),
       );
-      final Rect bio = tester.getRect(
-        find.byKey(const Key('owner-own-profile-bio')),
-      );
       // The old code inset the rail twice (scaffold padding + its own).
       expect(rail.left, 0, reason: 'the rail spans the whole screen width');
       expect(rail.right, 800);
       expect(stats.left, VelvetSpacing.lg, reason: 'stats keep the gutter');
-      expect(bio.left, VelvetSpacing.lg, reason: 'bio keeps the gutter');
+      await tester.tap(
+        find.byKey(
+          Key('owner-own-profile-tab-${MasterProfileTab.about.index}'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(PortfolioRail), findsNothing);
+      expect(
+        tester.getRect(find.byKey(const Key('owner-own-profile-bio'))).left,
+        VelvetSpacing.lg,
+        reason: 'bio keeps the gutter',
+      );
     });
 
     testWidgets('no master row: no rail and ZERO portfolio requests', (
@@ -1465,7 +1530,11 @@ void main() {
       expect(media.uploaded.single, PortfolioOwner.masterSelf(_master.id));
       expect(find.byType(UploadProgressOverlay), findsOneWidget);
 
-      await tester.tap(find.byKey(const Key('owner-own-profile-tab-1')));
+      await tester.tap(
+        find.byKey(
+          Key('owner-own-profile-tab-${MasterProfileTab.services.index}'),
+        ),
+      );
       await tester.pumpAndSettle();
       expect(find.byType(PortfolioRail), findsNothing);
       for (int i = 0; i < 10; i++) {
@@ -1474,7 +1543,11 @@ void main() {
       }
       expect(media.cancelCalls, 0, reason: 'the screen keeps it alive');
 
-      await tester.tap(find.byKey(const Key('owner-own-profile-tab-0')));
+      await tester.tap(
+        find.byKey(
+          Key('owner-own-profile-tab-${MasterProfileTab.portfolio.index}'),
+        ),
+      );
       await tester.pumpAndSettle();
       expect(find.byType(UploadProgressOverlay), findsOneWidget);
 
@@ -1511,8 +1584,13 @@ void main() {
       expect(media.masterPortfolioReads, <String>[_master.id, _master.id]);
     });
 
-    for (final int tab in <int>[1, 2]) {
-      testWidgets('tab $tab has no rail', (tester) async {
+    for (final MasterProfileTab other in <MasterProfileTab>[
+      MasterProfileTab.about,
+      MasterProfileTab.services,
+      MasterProfileTab.reviews,
+    ]) {
+      final int tab = other.index;
+      testWidgets('tab ${other.name} has no rail', (tester) async {
         await pumpOwner(
           tester,
           media: FakeMediaUploadRepository(masterPortfolio: photos3),
@@ -2148,7 +2226,11 @@ void _profileTabsTests() {
     testWidgets('tab 1 renders interactive categories; a card tap goes to the '
         'expanded master-mode services tab', (tester) async {
       await pumpTabs(tester);
-      await tester.tap(find.byKey(const Key('owner-own-profile-tab-1')));
+      await tester.tap(
+        find.byKey(
+          Key('owner-own-profile-tab-${MasterProfileTab.services.index}'),
+        ),
+      );
       await tester.pumpAndSettle();
 
       expect(find.byKey(const Key('owner-own-profile-bio')), findsNothing);
@@ -2166,7 +2248,11 @@ void _profileTabsTests() {
     testWidgets('tab 1 «all services» link goes to the master-mode services '
         'tab', (tester) async {
       await pumpTabs(tester);
-      await tester.tap(find.byKey(const Key('owner-own-profile-tab-1')));
+      await tester.tap(
+        find.byKey(
+          Key('owner-own-profile-tab-${MasterProfileTab.services.index}'),
+        ),
+      );
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('profile-services-all-link')));
       await tester.pumpAndSettle();
@@ -2178,7 +2264,11 @@ void _profileTabsTests() {
       tester,
     ) async {
       await pumpTabs(tester, services: const <MasterService>[]);
-      await tester.tap(find.byKey(const Key('owner-own-profile-tab-1')));
+      await tester.tap(
+        find.byKey(
+          Key('owner-own-profile-tab-${MasterProfileTab.services.index}'),
+        ),
+      );
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('btn-master-add-services')));
       await tester.pumpAndSettle();
@@ -2189,7 +2279,11 @@ void _profileTabsTests() {
     testWidgets('tab 2 shows the owner master\'s reviews (keyed on '
         'master.id)', (tester) async {
       await pumpTabs(tester);
-      await tester.tap(find.byKey(const Key('owner-own-profile-tab-2')));
+      await tester.tap(
+        find.byKey(
+          Key('owner-own-profile-tab-${MasterProfileTab.reviews.index}'),
+        ),
+      );
       await tester.pumpAndSettle();
 
       expect(find.byKey(const Key('master-review-r-1')), findsOneWidget);
@@ -2211,7 +2305,11 @@ void _profileTabsTests() {
           ),
         ],
       );
-      await tester.tap(find.byKey(const Key('owner-own-profile-tab-1')));
+      await tester.tap(
+        find.byKey(
+          Key('owner-own-profile-tab-${MasterProfileTab.services.index}'),
+        ),
+      );
       await tester.pumpAndSettle();
       await tester.tap(
         find.byKey(const Key('owner-profile-category-BAD SLUG')),
@@ -2251,7 +2349,11 @@ void _profileTabsTests() {
         ],
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('owner-own-profile-tab-2')));
+      await tester.tap(
+        find.byKey(
+          Key('owner-own-profile-tab-${MasterProfileTab.reviews.index}'),
+        ),
+      );
       await tester.pumpAndSettle();
       expect(reviewCalls, 1);
       expect(summaryCalls, 1);
@@ -2276,19 +2378,31 @@ void _profileTabsTests() {
       final Finder cats = find.byKey(const Key('owner-own-profile-categories'));
       final Finder reviews = find.byType(MasterReviewsBody);
 
-      await tester.tap(find.byKey(const Key('owner-own-profile-tab-1')));
+      await tester.tap(
+        find.byKey(
+          Key('owner-own-profile-tab-${MasterProfileTab.services.index}'),
+        ),
+      );
       await tester.pumpAndSettle();
       expect(cats, findsOneWidget);
       expect(bio, findsNothing);
       expect(reviews, findsNothing);
 
-      await tester.tap(find.byKey(const Key('owner-own-profile-tab-2')));
+      await tester.tap(
+        find.byKey(
+          Key('owner-own-profile-tab-${MasterProfileTab.reviews.index}'),
+        ),
+      );
       await tester.pumpAndSettle();
       expect(reviews, findsOneWidget);
       expect(cats, findsNothing);
       expect(bio, findsNothing);
 
-      await tester.tap(find.byKey(const Key('owner-own-profile-tab-0')));
+      await tester.tap(
+        find.byKey(
+          Key('owner-own-profile-tab-${MasterProfileTab.about.index}'),
+        ),
+      );
       await tester.pumpAndSettle();
       expect(bio, findsOneWidget);
       expect(

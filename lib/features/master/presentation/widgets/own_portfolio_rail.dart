@@ -35,6 +35,7 @@ class OwnPortfolioRail extends ConsumerStatefulWidget {
     this.resultHost,
     this.tileExtent,
     this.showAddCaption = true,
+    this.showLabel = true,
   });
 
   final String masterId;
@@ -46,6 +47,9 @@ class OwnPortfolioRail extends ConsumerStatefulWidget {
   /// ADDITIVE (R6) — `false` = icon-only add tile (see
   /// [PortfolioRail.showAddCaption]). Default `true` = as before.
   final bool showAddCaption;
+
+  /// ADDITIVE (phase 696) — see [PortfolioRail.showLabel]. Default `true`.
+  final bool showLabel;
 
   /// The screen-level state the result snacks go through, so they outlive
   /// this rail (a tab switch mid-upload). Receives the rail's context.
@@ -124,6 +128,7 @@ class _OwnPortfolioRailState extends ConsumerState<OwnPortfolioRail> {
       busy: _picking,
       tileExtent: widget.tileExtent,
       showAddCaption: widget.showAddCaption,
+      showLabel: widget.showLabel,
       // Phase 407 (D3/D5) — the viewer gets the list this rail SHOWS.
       onPhotoTap: (int i) => showPortfolioPhotoViewer(
         context,

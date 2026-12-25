@@ -39,9 +39,11 @@ import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/features/master/presentation/master_profile_screen.dart';
 import 'package:beautica_mobile/features/master/presentation/public_master_profile_screen.dart';
 import 'package:beautica_mobile/features/master/presentation/salon_master_profile_screen.dart';
+import 'package:beautica_mobile/features/master/presentation/widgets/master_profile_tabs.dart';
 import 'package:beautica_mobile/features/salon/presentation/admin_own_profile_screen.dart';
 import 'package:beautica_mobile/features/salon/presentation/owner_own_profile_screen.dart';
 import 'package:beautica_mobile/features/salon/presentation/salon_management_profile_screen.dart';
+import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/widgets/portfolio_rail.dart';
 import 'package:dio/dio.dart';
@@ -52,6 +54,7 @@ import 'package:network_image_mock/network_image_mock.dart';
 
 import '../test/helpers/overflow_guard.dart';
 import 'support/app_harness.dart';
+import 'support/portfolio_flow_support.dart' show pfOpenPortfolioTab;
 
 void main() {
   ensureE2eBinding();
@@ -71,6 +74,7 @@ void main() {
     await AppHarness.pumpUntilFound(tester, find.byType(MasterProfileScreen));
     await tester.pumpAndSettle();
     expect(find.byType(MasterProfileScreen), findsOneWidget);
+    await pfOpenPortfolioTab(tester, 'master-profile');
     return fb;
   }
 
@@ -223,23 +227,109 @@ void main() {
     expect(h.requests, isNotEmpty);
   }, timeout: const Timeout(Duration(seconds: 90)));
 
+  testWidgets('CLIENT: four tabs in order, the photos only in «Портфоліо»; a '
+      'failed load shows error + retry, never the empty line', (tester) async {
+    await mockNetworkImagesFor(() async {
+      final FakeBackend fb = FakeBackend(wirePortfolio: true)
+        ..currentRole = UserRole.client;
+      fb.publicMasterPortfolioRows.add(fb.portfolioRow('MASTER', 'master-aaa'));
+      // Fails the portfolio read at the real Dio while [fail] is true. A 404
+      // is terminal (no provider retry), so the error state settles.
+      bool fail = true;
+      fb.dio.interceptors.insert(
+        0,
+        InterceptorsWrapper(
+          onRequest: (RequestOptions o, RequestInterceptorHandler handler) {
+            if (fail && o.uri.path.endsWith('/portfolio')) {
+              handler.reject(
+                DioException.badResponse(
+                  statusCode: 404,
+                  requestOptions: o,
+                  response: Response<dynamic>(
+                    requestOptions: o,
+                    statusCode: 404,
+                  ),
+                ),
+                true,
+              );
+              return;
+            }
+            handler.next(o);
+          },
+        ),
+      );
+      final GoRouter router = await AppHarness.boot(tester, fb);
+      await AppHarness.loginAs(tester, fb, UserRole.client);
+      await AppHarness.settle(tester);
+      unawaited(router.push(RouteNames.masterPublicProfile('master-aaa')));
+      await AppHarness.pumpUntilFound(
+        tester,
+        find.byKey(const Key('public-master-profile-about-tab')),
+      );
+      await AppHarness.settle(tester);
+
+      final AppLocalizations l10n = AppLocalizations.of(
+        tester.element(find.byType(PublicMasterProfileScreen)),
+      );
+      Finder tab(MasterProfileTab t) =>
+          find.byKey(Key('public-master-profile-tab-${t.index}'));
+      final Map<MasterProfileTab, String> labels = <MasterProfileTab, String>{
+        MasterProfileTab.about: l10n.publicMasterTabAbout,
+        MasterProfileTab.portfolio: l10n.masterPortfolioLabel,
+        MasterProfileTab.services: l10n.salonTabServices,
+        MasterProfileTab.reviews: l10n.salonTabReviews,
+      };
+      double previousX = double.negativeInfinity;
+      for (final MapEntry<MasterProfileTab, String> e in labels.entries) {
+        expect(
+          find.descendant(of: tab(e.key), matching: find.text(e.value)),
+          findsOneWidget,
+          reason: e.key.name,
+        );
+        final double x = tester.getTopLeft(tab(e.key)).dx;
+        expect(x, greaterThan(previousX), reason: '${e.key.name} order');
+        previousX = x;
+      }
+      expect(find.byType(PortfolioRail), findsNothing, reason: 'about');
+
+      await pfOpenPortfolioTab(tester, 'public-master-profile');
+      final Finder retry = find.byKey(const Key('portfolio-rail-retry'));
+      await AppHarness.pumpUntilFound(tester, retry);
+      expect(find.byKey(const Key('portfolio-rail-error')), findsOneWidget);
+      expect(find.text(l10n.masterPortfolioEmptyPublic), findsNothing);
+
+      fail = false;
+      await AppHarness.tapVisible(tester, retry);
+      await AppHarness.pumpUntilFound(
+        tester,
+        find.byKey(const Key('portfolio-photo-pf-1')),
+      );
+      expect(find.byKey(const Key('portfolio-rail-error')), findsNothing);
+      expect(find.byKey(const Key('portfolio-add-tile')), findsNothing);
+
+      for (final MasterProfileTab other in <MasterProfileTab>[
+        MasterProfileTab.services,
+        MasterProfileTab.reviews,
+        MasterProfileTab.about,
+      ]) {
+        await AppHarness.tapVisible(tester, tab(other));
+        await AppHarness.settle(tester);
+        expect(find.byType(PortfolioRail), findsNothing, reason: other.name);
+      }
+    });
+  }, timeout: const Timeout(Duration(seconds: 90)));
+
   testWidgets('CLIENT on an independent master with NO photos: the read '
-      'happened and answered empty, and no section renders at all', (
+      'happened and answered empty, and the «Портфоліо» tab says so', (
     tester,
   ) async {
     final _ClientHarness h = await _bootClientOnMasterAaa(tester, (_) {});
 
-    // Positive controls: the About tab rendered, and the empty answer really
-    // came over the wire (not an unwired-route error that also hides it).
-    expect(
-      find.byKey(const Key('public-master-profile-about-tab')),
-      findsOneWidget,
-    );
     expect(h.requests, contains('GET /api/v1/masters/master-aaa/portfolio'));
-    expect(
-      find.byKey(const Key('public-master-profile-portfolio')),
-      findsNothing,
+    final AppLocalizations l10n = AppLocalizations.of(
+      tester.element(find.byType(PublicMasterProfileScreen)),
     );
+    expect(find.text(l10n.masterPortfolioEmptyPublic), findsOneWidget);
     expect(find.byKey(const Key('portfolio-rail-empty')), findsNothing);
     expect(find.byKey(const Key('portfolio-rail-error')), findsNothing);
     expect(find.byType(PortfolioRail), findsNothing);
@@ -289,6 +379,7 @@ void main() {
       router.go(RouteNames.salonMasterProfile);
       await AppHarness.settle(tester);
       expect(find.byType(SalonMasterProfileScreen), findsOneWidget);
+      await pfOpenPortfolioTab(tester, 'salon-master-profile');
 
       await _scrollIntoView(tester, const Key('portfolio-photo-pf-1'));
       expect(find.byType(PortfolioRail), findsOneWidget);
@@ -328,6 +419,7 @@ void main() {
         await AppHarness.settle(tester);
 
         expect(find.byType(OwnerOwnProfileScreen), findsOneWidget);
+        await pfOpenPortfolioTab(tester, 'owner-own-profile');
         await _scrollIntoView(tester, const Key('portfolio-photo-pf-1'));
         expect(find.byType(PortfolioRail), findsOneWidget);
         expect(find.byKey(const Key('portfolio-add-tile')), findsOneWidget);
@@ -442,5 +534,7 @@ Future<_ClientHarness> _bootClientOnMasterAaa(
   );
   await AppHarness.settle(tester);
   expect(find.byType(PublicMasterProfileScreen), findsOneWidget);
+  expect(requests, isEmpty, reason: 'no portfolio read before the tab opens');
+  await pfOpenPortfolioTab(tester, 'public-master-profile');
   return _ClientHarness(fb, requests);
 }

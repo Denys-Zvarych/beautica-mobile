@@ -19,7 +19,7 @@
 //     `hasReviews: false` here for exactly this reason).
 //   2 stats — MASTER ONLY (see THE MASTER GATE).
 //   3 tabs — MASTER ONLY. The SAME tab bar as the independent master's own
-//     profile: «Про майстра» (bio + contacts) / «Послуги»
+//     profile: «Про себе» (bio + contacts) / «Портфоліо» / «Послуги»
 //     ([ProfileServicesTab], editable, routing within owner master mode) /
 //     «Відгуки» ([MasterReviewsBody]). Without a master row there are no tabs:
 //     the page is identity + contacts, as before.
@@ -611,6 +611,7 @@ class _OwnerProfileBody extends StatelessWidget {
                       selected: tab,
                       onSelect: onSelectTab,
                       keyPrefix: 'owner-own-profile',
+                      fitLabels: true,
                     ),
                   ),
                 ),
@@ -621,8 +622,8 @@ class _OwnerProfileBody extends StatelessWidget {
                   slide: slide3,
                   child: KeyedSubtree(
                     key: ValueKey<int>(tab),
-                    child: switch (tab) {
-                      0 => Column(
+                    child: switch (MasterProfileTab.values[tab]) {
+                      MasterProfileTab.about => Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: <Widget>[
                           for (final Widget w in _buildBio(
@@ -631,23 +632,23 @@ class _OwnerProfileBody extends StatelessWidget {
                             section.$1,
                           ))
                             ProfileGutter(child: w),
-                          // Phase 621 (MAS-48 / D6) — the owner's own
-                          // personal portfolio, same slot as the independent
-                          // master's About tab (bio → rail → contacts).
-                          if (section.$1.type.hasPersonalPortfolio) ...<Widget>[
-                            OwnPortfolioRail(
-                              masterId: section.$1.id,
-                              resultHost: (BuildContext c) => c
-                                  .findAncestorStateOfType<
-                                    _OwnerOwnProfileScreenState
-                                  >(),
-                            ),
-                            const SizedBox(height: VelvetSpacing.xl),
-                          ],
                           ProfileGutter(child: _buildContacts(l10n)),
                         ],
                       ),
-                      1 => ProfileGutter(
+                      // Phase 621 (MAS-48 / D6) — the owner's own personal
+                      // portfolio; the rail pads itself: no [ProfileGutter].
+                      MasterProfileTab.portfolio =>
+                        section.$1.type.hasPersonalPortfolio
+                            ? OwnPortfolioRail(
+                                masterId: section.$1.id,
+                                showLabel: false,
+                                resultHost: (BuildContext c) => c
+                                    .findAncestorStateOfType<
+                                      _OwnerOwnProfileScreenState
+                                    >(),
+                              )
+                            : const SizedBox.shrink(),
+                      MasterProfileTab.services => ProfileGutter(
                         child: ProfileServicesTab(
                           key: const Key('owner-own-profile-categories'),
                           services: AsyncData<List<MasterService>>(section.$2),
@@ -666,7 +667,7 @@ class _OwnerProfileBody extends StatelessWidget {
                               ),
                         ),
                       ),
-                      _ => ProfileGutter(
+                      MasterProfileTab.reviews => ProfileGutter(
                         child: MasterReviewsBody(
                           masterId: section.$1.id,
                           reportable: true,
@@ -719,7 +720,7 @@ class _OwnerProfileBody extends StatelessWidget {
     );
   }
 
-  /// The «Про мене» block, or nothing when the owner wrote no bio.
+  /// The bio block (the tab is its heading), or nothing when the owner wrote no bio.
   ///
   /// Returned as a list so the caller can splat it and keep the trailing
   /// spacer inside the same conditional — an empty bio must not leave a gap.
@@ -735,13 +736,6 @@ class _OwnerProfileBody extends StatelessWidget {
         key: const Key('owner-own-profile-bio'),
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          Padding(
-            padding: const EdgeInsets.only(left: 4, bottom: VelvetSpacing.xs),
-            child: Text(
-              l10n.ownerOwnProfileBioLabel,
-              style: VelvetText.sectionLabel(),
-            ),
-          ),
           NeumorphicInset(
             radius: VelvetRadii.card,
             child: Padding(

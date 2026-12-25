@@ -17,16 +17,121 @@
 //      widget does not suppress the callback — that's the caller's choice).
 //   4. Tap target — `Semantics(button: true)` per tab, not just the row.
 
+import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
+import 'package:beautica_mobile/features/master/presentation/widgets/master_profile_tabs.dart';
+import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/shared/widgets/profile_tab_bar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+/// The four master profile labels, from the ARB (phase 696).
+final List<String> _labels = masterProfileTabLabels(
+  lookupAppLocalizations(const Locale('uk')),
+);
+
 Widget _wrap(Widget child) => MaterialApp(
   home: Scaffold(body: Center(child: child)),
 );
 
+/// The bar as the master screens host it: inside the 24 dp page gutters.
+Future<void> _pumpFitted(
+  WidgetTester tester, {
+  required double width,
+  required double scale,
+  int selected = 0,
+  bool fitLabels = true,
+}) async {
+  tester.view.physicalSize = Size(width, 800);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(
+    MaterialApp(
+      home: MediaQuery(
+        data: MediaQueryData(textScaler: TextScaler.linear(scale)),
+        child: Scaffold(
+          body: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: VelvetSpacing.lg),
+            child: ProfileTabBar(
+              tabs: _labels,
+              selected: selected,
+              onSelect: (_) {},
+              keyPrefix: 'p',
+              fitLabels: fitLabels,
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+Rect _segment(WidgetTester tester, int i) =>
+    tester.getRect(find.byKey(Key('p-tab-$i')));
+
 void main() {
+  group('ProfileTabBar — fitLabels (phase 696)', () {
+    for (final double width in <double>[320, 360, 414]) {
+      for (final double scale in <double>[1.0, 1.3]) {
+        testWidgets('$width dp × $scale: no label cut, neighbours never touch, '
+            'every segment >= 48 dp, segments stay on a switch', (
+          tester,
+        ) async {
+          await _pumpFitted(tester, width: width, scale: scale);
+
+          final List<Rect> segments = <Rect>[
+            for (int i = 0; i < _labels.length; i++) _segment(tester, i),
+          ];
+          final List<Rect> labels = <Rect>[
+            for (final String label in _labels)
+              tester.getRect(find.text(label)),
+          ];
+          for (int i = 0; i < _labels.length; i++) {
+            final RenderParagraph paragraph = tester
+                .renderObject<RenderParagraph>(find.text(_labels[i]));
+            expect(paragraph.didExceedMaxLines, isFalse, reason: _labels[i]);
+            expect(
+              paragraph.getMaxIntrinsicWidth(double.infinity),
+              lessThanOrEqualTo(paragraph.size.width + 0.5),
+              reason: '${_labels[i]} is cut',
+            );
+            expect(labels[i].left, greaterThanOrEqualTo(segments[i].left));
+            expect(labels[i].right, lessThanOrEqualTo(segments[i].right));
+            expect(segments[i].width, greaterThanOrEqualTo(48));
+            if (width >= 360) {
+              expect(
+                labels[i].width / paragraph.size.width,
+                greaterThan(0.95),
+                reason: '${_labels[i]} visibly shrinks',
+              );
+            }
+            if (i > 0) {
+              expect(
+                labels[i].left - labels[i - 1].right,
+                greaterThanOrEqualTo(2 * VelvetSpacing.xs - 0.5),
+              );
+            }
+          }
+
+          await _pumpFitted(tester, width: width, scale: scale, selected: 2);
+          for (int i = 0; i < _labels.length; i++) {
+            expect(_segment(tester, i), segments[i]);
+          }
+        });
+      }
+    }
+
+    testWidgets('default (false) keeps equal segment widths', (tester) async {
+      await _pumpFitted(tester, width: 360, scale: 1.0, fitLabels: false);
+
+      final double first = _segment(tester, 0).width;
+      for (int i = 1; i < _labels.length; i++) {
+        expect(_segment(tester, i).width, closeTo(first, 0.01));
+      }
+    });
+  });
+
   group('ProfileTabBar — keys', () {
     testWidgets('keyPrefix drives each tab Key (<keyPrefix>-tab-<i>)', (
       tester,
@@ -122,7 +227,7 @@ void main() {
       await tester.pumpWidget(
         _wrap(
           ProfileTabBar(
-            tabs: const <String>['Про майстра', 'Послуги', 'Відгуки'],
+            tabs: _labels,
             selected: 0,
             onSelect: (_) {},
             keyPrefix: 'p',
@@ -130,13 +235,9 @@ void main() {
         ),
       );
 
-      // i18n-finder-ok: asserting the exact label strings passed in by the
-      // caller are rendered verbatim, not translating UI copy ourselves.
-      expect(find.text('Про майстра'), findsOneWidget);
-      // i18n-finder-ok: same rationale — caller-supplied label, not UI copy.
-      expect(find.text('Послуги'), findsOneWidget);
-      // i18n-finder-ok: same rationale — caller-supplied label, not UI copy.
-      expect(find.text('Відгуки'), findsOneWidget);
+      for (final String label in _labels) {
+        expect(find.text(label), findsOneWidget);
+      }
     });
   });
 

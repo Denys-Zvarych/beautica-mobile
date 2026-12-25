@@ -1374,10 +1374,6 @@
     "description": "Title shown in the ProfileScaffold top bar on the master profile screen."
   },
 
-  "masterBioLabel": "Про себе",
-  "@masterBioLabel": {
-    "description": "Section label above the bio inset card on the master profile screen."
-  },
 
   "masterRatingLabel": "Рейтинг",
   "@masterRatingLabel": {
@@ -4258,17 +4254,13 @@
   "@publicMasterReviewsTitle": {
     "description": "App-bar title on the CLIENT-facing public master reviews screen, reached from the public profile's reviews stat tile."
   },
-  "publicMasterBioLabel": "Про майстра",
-  "@publicMasterBioLabel": {
-    "description": "Section label above the bio on the public master profile (about the master, not self)."
-  },
-  "publicMasterTabAbout": "Про майстра",
+  "publicMasterTabAbout": "Про себе",
   "@publicMasterTabAbout": {
-    "description": "Phase 351 — tab label for the public master profile's «Про майстра» tab (identical text to publicMasterBioLabel, which is the bio SECTION heading kept inside that tab; the two are separate keys because they are separate UI elements — a tab label vs a section heading — even though the wording matches, per the phase doc's D5)."
+    "description": "Phase 351 / 696 — label (and semantics label) of the first tab «Про себе» on every master profile, for every viewer. The tab is the heading of the bio under it."
   },
   "publicMasterAboutEmpty": "Опис майстра поки не додано",
   "@publicMasterAboutEmpty": {
-    "description": "Phase 351 — muted placeholder shown in the «Про майстра» tab when a CLIENT views a master with no bio (always read-only on this screen — mirrors salonAboutEmpty's pattern). The master's OWN profile shows the AddLink «Додати опис» affordance instead, never this text."
+    "description": "Phase 351 — muted placeholder shown in the «Про себе» tab when a CLIENT views a master with no bio (always read-only on this screen — mirrors salonAboutEmpty's pattern). The master's OWN profile shows the AddLink «Додати опис» affordance instead, never this text."
   },
   "publicMasterExperienceLabel": "Досвід",
   "@publicMasterExperienceLabel": {
@@ -6819,10 +6811,6 @@
   "@ownerMasterModeBackSemantics": {
     "description": "Phase 379 (24.1b) — screen-reader label of the owner master-mode back pill that returns to the salon shell."
   },
-  "ownerOwnProfileBioLabel": "Про мене",
-  "@ownerOwnProfileBioLabel": {
-    "description": "Phase 21.14 — section label above the owner-as-master bio block on the owner's own profile."
-  },
   "adminOwnProfileTitle": "Мій профіль",
   "@adminOwnProfileTitle": {
     "description": "Phase 21.16 — top-bar title of the salon admin's own first-person profile screen. Its own key rather than a shared one with ownerOwnProfileTitle: the two screens are free to diverge, and a role-scoped key keeps the ARB readable as a per-screen inventory."
@@ -7110,7 +7098,23 @@
   },
   "portfolioEmptyOwn": "Додайте перші фото робіт",
   "@portfolioEmptyOwn": {
-    "description": "Phase 404 (9.9, D3) — muted line under the «Портфоліо» label on the OWNER's own surfaces (independent master's own profile, salon management «Про салон») when the portfolio has no photos yet. Never shown to clients — public rails hide when empty."
+    "description": "Phase 404 (9.9, D3) — muted line under the «Портфоліо» label on the OWNER's own surfaces (independent master's own profile, salon management «Про салон») when the portfolio has no photos yet. Never shown to clients — a client sees masterPortfolioEmptyPublic on a master profile, and the salon page hides its rail when empty."
+  },
+  "masterPortfolioEmptyPublic": "Фото робіт поки не додано",
+  "@masterPortfolioEmptyPublic": {
+    "description": "Phase 696 — muted line in the «Портфоліо» tab of someone else's master profile (public and staff screens) when there are no photos."
+  },
+  "portfolioCountOnly": "{count} з {max} фото",
+  "@portfolioCountOnly": {
+    "description": "Phase 696 — photo count line of the own portfolio inside the «Портфоліо» tab (no section name: the tab is the heading).",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "max": {
+        "type": "int"
+      }
+    }
   },
   "portfolioLoadError": "Не вдалося завантажити фото.",
   "@portfolioLoadError": {

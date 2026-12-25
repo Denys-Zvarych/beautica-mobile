@@ -68,6 +68,8 @@ import 'package:beautica_mobile/features/booking/presentation/slot_picker_screen
 import 'package:beautica_mobile/features/booking/presentation/widgets/slot_chip.dart';
 import 'package:beautica_mobile/features/master/presentation/public_master_profile_screen.dart';
 import 'package:beautica_mobile/features/master/presentation/public_master_reviews_screen.dart';
+import 'package:beautica_mobile/features/master/presentation/widgets/master_profile_tabs.dart';
+import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/time/kyiv_day.dart';
 import 'package:beautica_mobile/shared/widgets/profile_tab_bar.dart';
@@ -225,7 +227,7 @@ void main() {
       // multi-category / uncategorized fixtures, which would be pure
       // duplication to re-derive here against the single-category fake-
       // backend fixture. ──────────────────────────────────────────────────
-      // ── «Про майстра» tab (default) — the wire bio renders with NO inner
+      // ── «Про себе» tab (default) — the wire bio renders with NO inner
       // section heading repeating the tab label. ──────────────────────────
       final Finder aboutTab = find.byKey(
         const Key('public-master-profile-about-tab'),
@@ -243,7 +245,9 @@ void main() {
         find.descendant(
           of: aboutTab,
           // i18n-finder-ok: asserting the ABSENCE of the locked tab-label copy
-          matching: find.text('Про майстра'),
+          matching: find.text(
+            lookupAppLocalizations(const Locale('uk')).publicMasterTabAbout,
+          ),
         ),
         findsNothing,
         reason:
@@ -251,7 +255,11 @@ void main() {
             'above the bio',
       );
 
-      await tester.tap(find.byKey(const Key('public-master-profile-tab-1')));
+      await tester.tap(
+        find.byKey(
+          Key('public-master-profile-tab-${MasterProfileTab.services.index}'),
+        ),
+      );
       await AppHarness.settle(tester);
 
       final Finder nailsCard = find.byKey(
@@ -727,13 +735,25 @@ void main() {
       }
 
       // Default tab — the precondition every card tap below moves away from.
-      expectOnTab(0, 'about', 'the profile opens on «Про майстра»');
+      expectOnTab(
+        MasterProfileTab.about.index,
+        'about',
+        'the profile opens on «Про себе»',
+      );
 
       await tapCard('public-master-profile-rating-tile');
-      expectOnTab(2, 'reviews', '«Рейтинг» card must switch to «Відгуки»');
+      expectOnTab(
+        MasterProfileTab.reviews.index,
+        'reviews',
+        '«Рейтинг» card must switch to «Відгуки»',
+      );
 
       await tapCard('public-master-profile-services-tile');
-      expectOnTab(1, 'services', '«Послуги» card must switch to «Послуги»');
+      expectOnTab(
+        MasterProfileTab.services.index,
+        'services',
+        '«Послуги» card must switch to «Послуги»',
+      );
       expect(
         find.byKey(const Key('public-master-profile-category-NAILS')),
         findsOneWidget,
@@ -741,7 +761,11 @@ void main() {
       );
 
       await tapCard('public-master-profile-reviews-tile');
-      expectOnTab(2, 'reviews', '«Відгуки» card must switch to «Відгуки»');
+      expectOnTab(
+        MasterProfileTab.reviews.index,
+        'reviews',
+        '«Відгуки» card must switch to «Відгуки»',
+      );
 
       // ── The real PUBLIC reviews endpoints fired for master-aaa … ──────────
       expect(
@@ -812,10 +836,16 @@ void main() {
       unawaited(router.push(RouteNames.masterPublicProfile('master-aaa')));
       await AppHarness.pumpUntilFound(
         tester,
-        find.byKey(const Key('public-master-profile-tab-2')),
+        find.byKey(
+          Key('public-master-profile-tab-${MasterProfileTab.reviews.index}'),
+        ),
       );
       await AppHarness.settle(tester);
-      await tester.tap(find.byKey(const Key('public-master-profile-tab-2')));
+      await tester.tap(
+        find.byKey(
+          Key('public-master-profile-tab-${MasterProfileTab.reviews.index}'),
+        ),
+      );
       await AppHarness.pumpUntilFound(
         tester,
         find.byKey(const Key('master-review-pub-r2')),
@@ -853,7 +883,7 @@ void main() {
 
   // ──────────────────────────────────────────────────────────────────────────
   // Flow F — Phase 351 gap-fix (mobile-qa, 2026-09-25): CLIENT view of a
-  // master with NO bio. The «Про майстра» tab's empty-bio branch is read-only
+  // master with NO bio. The «Про себе» tab's empty-bio branch is read-only
   // for a client (the "Both rows" locked decision — only the master's OWN
   // profile gets the `AddLink` «Додати опис» affordance), so end to end it
   // must show only the muted placeholder text and NEVER the AddLink glyph —
@@ -862,7 +892,7 @@ void main() {
   // response) reaches that branch through the real repository + provider.
   // ──────────────────────────────────────────────────────────────────────────
   testWidgets(
-    'CLIENT opens a master public profile with no bio → the «Про майстра» '
+    'CLIENT opens a master public profile with no bio → the «Про себе» '
     'tab shows only the muted empty-bio placeholder, never an AddLink',
     (tester) async {
       final fb = FakeBackend()

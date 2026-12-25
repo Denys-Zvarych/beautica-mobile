@@ -13,11 +13,11 @@
 //     BOTH roles — redundant with the RoleChip;
 //   • stats row (rating / reviews / services / experience) — MASTER ONLY,
 //     admins have no service metrics;
-//   • «Про майстра» / «Послуги» / «Відгуки» tabs (Phase 354) — MASTER ONLY,
+//   • «Про себе» / «Портфоліо» / «Послуги» / «Відгуки» tabs (Phase 354) — MASTER ONLY,
 //     the same [ProfileTabBar]/[ProfileTabSelection] mechanism
 //     `PublicMasterProfileScreen`/`MasterProfileScreen`/
 //     `SalonMasterProfileScreen` already share (Phase 351, D15):
-//       - «Про майстра» — bio (or the empty-about copy, Phase 351's own
+//       - «Про себе» — bio (or the empty-about copy, Phase 351's own
 //         "always show one of two variants" rule) + the phone contact;
 //       - «Послуги» — services grouped by category via the shared
 //         [ServiceCategoryCardList]. Tappable (`interactive: true`) whenever
@@ -51,7 +51,7 @@
 //     recommended keeping the pair ABOVE the tabs);
 //   • contacts = PHONE ONLY (Instagram is intentionally not shown here — see
 //     [SalonStaffMemberProfileData]'s own header doc for the rationale). For
-//     a MASTER entry this now lives inside the «Про майстра» tab; for an
+//     a MASTER entry this now lives inside the «Про себе» tab; for an
 //     ADMIN entry (no tabs at all) it stays a top-level section, omitted when
 //     unset;
 //   • the `tune_rounded` settings action — an ADMIN entry always gets it;
@@ -179,7 +179,7 @@ class _SalonStaffProfileScreenState
       curve: const Interval(0.15, 0.68, curve: Curves.easeOutCubic),
     );
     // Phase 354 — tab bar. Was the bio section's interval pre-354; bio no
-    // longer has a section of its own (it lives inside the «Про майстра» tab
+    // longer has a section of its own (it lives inside the «Про себе» tab
     // body instead), so this interval is now spent on the tab bar, which sits
     // in the SAME visual slot (directly under the stats row).
     _anim2 = CurvedAnimation(
@@ -322,7 +322,7 @@ class _SalonStaffProfileScreenState
     final Widget page = ProfileScaffold(
       onBack: () => context.popOrGo(RouteNames.salonManage(widget.salonId)),
       backKey: const Key('salon-staff-profile-back'),
-      // Phase 621 (MED-60) — the «Про майстра» portfolio rail is full-bleed;
+      // Phase 621 (MED-60) — the «Портфоліо» tab rail is full-bleed;
       // every other section re-applies the gutter itself ([ProfileGutter]).
       bodyPadding: ProfileScaffold.fullBleedBodyPadding,
       title: async.maybeWhen(
@@ -455,8 +455,8 @@ class _StaffProfileBody extends StatelessWidget {
   /// services stat tile and the «Послуги» tab body.
   final List<MasterService> services;
 
-  /// [ProfileTabSelection.profileTabNotifier] — the active tab index (0 =
-  /// Про майстра, 1 = Послуги, 2 = Відгуки), as a [ValueNotifier] so only the
+  /// [ProfileTabSelection.profileTabNotifier] — the active tab index (in
+  /// [MasterProfileTab] order), as a [ValueNotifier] so only the
   /// [ProfileTabSection] below rebuilds on a tab switch (mobile-perf
   /// pattern, mirrors the other three master profile screens). The identity
   /// card / stat row / management pair never watch it.
@@ -648,12 +648,13 @@ class _StaffProfileBody extends StatelessWidget {
                       selected: tab,
                       onSelect: onSelectTab,
                       keyPrefix: 'salon-staff-profile',
+                      fitLabels: true,
                     ),
                   ),
                 ),
                 const SizedBox(height: VelvetSpacing.lg),
 
-                // 4 — Tab body: «Про майстра» (bio + phone contact) /
+                // 4 — Tab body: «Про себе» (bio + phone contact) /
                 // «Послуги» (read-only category grid, omitted entirely when
                 // the master has no services — mirrors
                 // `PublicMasterProfileScreen`'s own services tab, which has
@@ -667,22 +668,25 @@ class _StaffProfileBody extends StatelessWidget {
                   slide: slide3,
                   child: KeyedSubtree(
                     key: ValueKey<int>(tab),
-                    child: switch (tab) {
-                      0 => _StaffAboutTab(
+                    child: switch (MasterProfileTab.values[tab]) {
+                      MasterProfileTab.about => _StaffAboutTab(
                         bio: bio,
                         phone: phone,
-                        // Phase 621 (MED-60) — read-only portfolio rail for
-                        // every master type with a personal portfolio; a
-                        // missing `masterId` (Phase 318 anomaly) → no rail,
-                        // no request.
+                      ),
+                      // Phase 621 (MED-60) — read-only portfolio; the rail
+                      // pads itself. No personal portfolio or a missing
+                      // `masterId` (Phase 318 anomaly) → empty line, no
+                      // request.
+                      MasterProfileTab.portfolio => PublicPortfolioRail(
                         masterId:
                             (member.masterType?.hasPersonalPortfolio ??
                                     false) &&
                                 (member.masterId?.isNotEmpty ?? false)
                             ? member.masterId
                             : null,
+                        railKey: const Key('staff-profile-portfolio'),
                       ),
-                      1 => ProfileGutter(
+                      MasterProfileTab.services => ProfileGutter(
                         child: services.isEmpty
                             ? const SizedBox.shrink()
                             // 2026-09-26 (user request) — make the category
@@ -753,7 +757,7 @@ class _StaffProfileBody extends StatelessWidget {
                                 },
                               ),
                       ),
-                      _ => ProfileGutter(
+                      MasterProfileTab.reviews => ProfileGutter(
                         child: MasterReviewsBody(
                           masterId: member.masterId,
                           reportable: true,
@@ -947,7 +951,7 @@ class _StaffProfileBody extends StatelessWidget {
 
         // 6 — contacts (phone only; Instagram intentionally NOT shown here —
         // see this file's header doc). ADMIN ONLY: a MASTER entry's phone now
-        // lives inside the «Про майстра» tab body (see `_StaffAboutTab`
+        // lives inside the «Про себе» tab body (see `_StaffAboutTab`
         // above) — an admin has no tabs at all (D4), so it keeps its own
         // top-level section, omitted when unset.
         if (isAdmin && phone != null) ...<Widget>[
@@ -1027,11 +1031,11 @@ class _StaffProfileBody extends StatelessWidget {
 }
 
 // ---------------------------------------------------------------------------
-// _StaffAboutTab — «Про майстра»: bio (or the empty-about copy) + the phone
+// _StaffAboutTab — «Про себе»: bio (or the empty-about copy) + the phone
 // contact. MASTER role only — see [_StaffProfileBody.build]'s tab switch.
 // ---------------------------------------------------------------------------
 
-/// Phase 354 — the «Про майстра» tab body. Mirrors
+/// Phase 354 — the «Про себе» tab body. Mirrors
 /// `PublicMasterProfileScreen`'s own `_AboutTab` (a client's READ-ONLY view
 /// of a master — the closer analog than `SalonMasterProfileScreen`'s
 /// first-person, editable `_SalonMasterAboutTab`, per this phase's D3): bio
@@ -1039,21 +1043,14 @@ class _StaffProfileBody extends StatelessWidget {
 /// copy) rather than omitting the whole section when empty — this screen's
 /// pre-354 behaviour omitted the bio section entirely for an empty bio; the
 /// tab now shows something on every open, matching the other three master
-/// profiles. Phase 621 (MED-60): the master's portfolio shows READ-ONLY below
-/// the bio (the promoted [PublicPortfolioRail] — no add tile, no delete; empty
-/// → nothing) when [masterId] is set; the rail is full-bleed, so this tab
-/// applies the page gutter to its other sections itself ([ProfileGutter]).
-/// The contact is phone, not Instagram — an owner/admin management view, not
-/// the public client one.
+/// profiles. The page is full-bleed, so this tab applies the page gutter to
+/// its sections itself ([ProfileGutter]). The contact is phone, not Instagram —
+/// an owner/admin management view, not the public client one.
 class _StaffAboutTab extends StatelessWidget {
-  const _StaffAboutTab({required this.bio, required this.phone, this.masterId});
+  const _StaffAboutTab({required this.bio, required this.phone});
 
   final String? bio;
   final String? phone;
-
-  /// Phase 621 (MED-60) — when non-null the read-only [PublicPortfolioRail]
-  /// of this master renders below the bio. `null` → no rail, no request.
-  final String? masterId;
 
   @override
   Widget build(BuildContext context) {
@@ -1062,8 +1059,8 @@ class _StaffAboutTab extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        // No inner «Про майстра» section heading above the bio: it repeated
-        // the tab label verbatim, so the tab itself is the heading (same fix
+        // No section heading above the bio: it would repeat the tab label
+        // «Про себе», so the tab itself is the heading (same fix
         // as `PublicMasterProfileScreen`'s `_AboutTab`).
         if (bio != null)
           ProfileGutter(
@@ -1092,14 +1089,6 @@ class _StaffAboutTab extends StatelessWidget {
               key: const Key('salon-staff-profile-about-empty'),
               style: VelvetText.feedback(BrandColors.muted),
             ),
-          ),
-
-        // Phase 621 (MED-60) — the master's portfolio, read-only. Brings its
-        // own leading section gap; renders nothing when empty or failed.
-        if (masterId case final String id)
-          PublicPortfolioRail(
-            masterId: id,
-            railKey: const Key('staff-profile-portfolio'),
           ),
 
         // Contacts (phone only; omitted when unset).

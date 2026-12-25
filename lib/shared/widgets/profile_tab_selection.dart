@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 /// master profile screens ([PublicMasterProfileScreen], [MasterProfileScreen],
 /// [SalonMasterProfileScreen]).
 ///
-/// The «Про майстра» / «Послуги» / «Відгуки» [ProfileTabBar] is the only way
+/// The «Про себе» / «Портфоліо» / «Послуги» / «Відгуки» [ProfileTabBar] is the only way
 /// to switch tabs — mirroring the public salon profile's own `switch (tab)` +
 /// `KeyedSubtree` mechanism (D2), just factored out so three screens share
 /// ONE implementation instead of three hand-copied `int _tab` fields.
@@ -57,7 +57,7 @@ mixin ProfileTabSelection<T extends StatefulWidget> on State<T> {
   /// `ValueListenableBuilder` over this notifier (via [ProfileTabSection])
   /// confines the rebuild to that region.
   ///
-  /// `0` (`«Про майстра»`, D8) on every fresh open — no route param seeds it.
+  /// `0` (`«Про себе»`, D8) on every fresh open — no route param seeds it.
   /// Survives an in-screen push/pop because the `State` this mixin is applied
   /// to is kept, mirroring the public salon profile's identical `_tab` field.
   final ValueNotifier<int> profileTabNotifier = ValueNotifier<int>(0);

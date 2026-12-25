@@ -54,6 +54,7 @@ import '../test/helpers/overflow_guard.dart';
 import '../test/helpers/pump_app.dart';
 import '../test/helpers/velvet_snack_matchers.dart';
 import 'support/app_harness.dart';
+import 'support/portfolio_flow_support.dart' show pfOpenPortfolioTab;
 import 'support/fake_clipboard_service.dart';
 import 'support/fixture_avatar_gateway.dart';
 
@@ -916,6 +917,7 @@ void main() {
       );
       await AppHarness.settle(tester);
       expect(find.text(_kBio), findsOneWidget, reason: 'the saved bio shows');
+      await pfOpenPortfolioTab(tester, 'public-master-profile');
       final Finder photos = find.byWidgetPredicate(
         (Widget w) =>
             w.key is ValueKey<String> &&

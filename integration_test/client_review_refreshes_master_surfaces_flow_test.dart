@@ -98,7 +98,9 @@ void main() {
   /// the TAB itself. No navigation happens either way — still the SAME screen
   /// instance, never `PublicMasterReviewsScreen`.
   Future<void> openReviews(WidgetTester tester) async {
-    final Finder tab = find.byKey(const Key('public-master-profile-tab-2'));
+    final Finder tab = find.byKey(
+      Key('public-master-profile-tab-${MasterProfileTab.reviews.index}'),
+    );
     expect(tab, findsOneWidget);
     await tester.ensureVisible(tab);
     await tester.tap(tab);
@@ -167,7 +169,7 @@ void main() {
       expect(
         reviewsTabBody,
         findsNothing,
-        reason: 'the profile opens on «Про майстра», not on reviews',
+        reason: 'the profile opens on «Про себе», not on reviews',
       );
       final Finder reviewsTile = find.byKey(
         const Key('public-master-profile-reviews-tile'),
