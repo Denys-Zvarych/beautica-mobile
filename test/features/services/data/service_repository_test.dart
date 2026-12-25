@@ -2087,6 +2087,64 @@ void main() {
       );
     });
 
+    test('audit S3: a band PATCH rejected after the identity PATCH was saved '
+        'is a partially saved ValidationFailure', () async {
+      for (final int status in <int>[400, 422]) {
+        stubIdentity();
+        when(
+          () => serviceApi.updateMasterServiceBand(
+            salonId: any(named: 'salonId'),
+            masterId: any(named: 'masterId'),
+            serviceDefId: any(named: 'serviceDefId'),
+            updateMasterServiceBandRequest: any(
+              named: 'updateMasterServiceBandRequest',
+            ),
+          ),
+        ).thenThrow(
+          DioException(
+            requestOptions: RequestOptions(path: '/x'),
+            response: Response<void>(
+              requestOptions: RequestOptions(path: '/x'),
+              statusCode: status,
+            ),
+            type: DioExceptionType.badResponse,
+          ),
+        );
+        Future<void> save(String? name) => salonRepo.update(
+          _serviceDefId,
+          MasterServiceUpdate(
+            name: name,
+            durationMinutes: 45,
+            priceType: ServicePriceType.fixed,
+            price: 400,
+          ),
+          assignmentId: _serviceId,
+        );
+
+        await expectLater(
+          save('Нова назва'),
+          throwsA(
+            isA<ValidationFailure>().having(
+              (ValidationFailure f) => f.partiallySaved,
+              'partiallySaved',
+              isTrue,
+            ),
+          ),
+        );
+        // No identity half: nothing was saved.
+        await expectLater(
+          save(null),
+          throwsA(
+            isA<ValidationFailure>().having(
+              (ValidationFailure f) => f.partiallySaved,
+              'partiallySaved',
+              isFalse,
+            ),
+          ),
+        );
+      }
+    });
+
     test('a patch with no identity field skips the shared-definition PATCH '
         'entirely', () async {
       stubBand(_buildMasterServiceDto());

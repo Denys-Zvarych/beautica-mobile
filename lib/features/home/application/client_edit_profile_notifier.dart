@@ -97,25 +97,25 @@ class ClientEditProfile extends _$ClientEditProfile {
 ///     never leak through. A CLIENT's `User.salonId` is always null (the
 ///     field is salon-role-only), so the invalidate is skipped entirely for
 ///     that role — there is no salon-scoped family element to target.
-void invalidateOwnIdentity(WidgetRef ref) {
-  // cycle-safe: this is a free function called from a SCREEN's WidgetRef
-  // after a save resolves, never from inside a Notifier's own build/method —
+void invalidateOwnIdentity(ProviderContainer container) {
+  // cycle-safe: this is a free function called by a SCREEN (with the root
+  // container) after a save resolves, never from inside a Notifier's own build/method —
   // there is no back-edge for any of the three targets below to close.
   // cycle-safe: ClientEditProfile.build() only reads authProvider +
   // clientProfileRepositoryProvider — neither watches this provider back.
-  ref.invalidate(clientEditProfileProvider);
+  container.invalidate(clientEditProfileProvider);
   // cycle-safe: ClientProfile (home_hub_notifier.dart) derives from the
   // CLIENT session/repository layer, not from clientEditProfileProvider —
   // no back-edge.
-  ref.invalidate(clientProfileProvider);
+  container.invalidate(clientProfileProvider);
   // mobile-perf LOW (audit-fix cycle 1, 2026-09-26) — scoped by salonId, not
   // a bare family invalidate; see the doc above for why this specific
-  // derivation is safe and additive. `ref.read`, not `ref.watch`: this is a
+  // derivation is safe and additive. A `read`, not a `watch`: this is a
   // one-shot post-save read of the CURRENT session, exactly like
   // `ClientEditProfile.build()`'s own `ref.read(clientProfileRepositoryProvider)`
   // above — this free function has no `build()` of its own to re-run.
   final String? salonId = authUserSalonIdSettledOrNull(
-    ref.read(authProvider),
+    container.read(authProvider),
   )?.trim();
   if (salonId != null && salonId.isNotEmpty) {
     // cycle-safe: SalonManagementProfile.build() reads authProvider +
@@ -123,6 +123,6 @@ void invalidateOwnIdentity(WidgetRef ref) {
     // clientEditProfileProvider or on this free function's caller, so
     // invalidating it here (now keyed on the caller's own salonId, not the
     // whole family) closes no cycle.
-    ref.invalidate(salonManagementProfileProvider(salonId));
+    container.invalidate(salonManagementProfileProvider(salonId));
   }
 }

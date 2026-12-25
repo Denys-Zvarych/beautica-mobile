@@ -45,6 +45,15 @@ import 'package:mocktail/mocktail.dart';
 import 'widgets/select_dropdown_test_helpers.dart';
 import 'package:beautica_mobile/core/errors/failure_retry_policy.dart';
 import '../../../helpers/velvet_snack_matchers.dart';
+import '../../../helpers/stale_form.dart';
+import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
+import 'package:beautica_mobile/features/auth/domain/auth_session.dart';
+import 'package:beautica_mobile/features/auth/domain/user.dart';
+import 'package:beautica_mobile/features/auth/domain/user_role.dart';
+import 'package:beautica_mobile/features/services/presentation/service_by_id_notifier.dart';
+import 'package:beautica_mobile/features/salon/application/salon_service_catalog_notifier.dart';
+import 'package:beautica_mobile/features/salon/domain/salon_service_catalog.dart';
+import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 
 // ---------------------------------------------------------------------------
 // Fakes + Mocks
@@ -55,6 +64,18 @@ class _FakeMasterServiceCreate extends Fake implements MasterServiceCreate {}
 class _FakeMasterServiceUpdate extends Fake implements MasterServiceUpdate {}
 
 class _MockServiceRepository extends Mock implements ServiceRepository {}
+
+class _Auth extends AuthNotifier {
+  @override
+  Future<AuthSession> build() async => const AuthSession.authenticated(
+    user: User(
+      id: 'user-1',
+      email: 'm@beautica.ua',
+      role: UserRole.independentMaster,
+    ),
+    accessToken: 'tok',
+  );
+}
 
 /// Records every route pop so a test can assert that [ServiceEditScreen]
 /// popped itself (`_leaveServiceEdit` — a real GoRouter drives the pop).
@@ -709,6 +730,7 @@ void main() {
       // invocations from later `verify` calls, which is what makes the
       // post-save `called(1)` an exact figure rather than a running total.
       verify(() => repo.listMyServices()).called(greaterThanOrEqualTo(1));
+      clearInteractions(repo);
 
       await tester.ensureVisible(find.byKey(const Key('btn-submit-service')));
       await tester.pump();
@@ -735,6 +757,8 @@ void main() {
       // and that flag is already back to false by the frame the watcher
       // rebuilds on.
       verify(() => repo.listMyServices()).called(1);
+      // Audit P1: the edited service joins that reload, no second list GET.
+      verifyNever(() => repo.getMyService(any()));
       expect(
         listStates.length,
         greaterThan(listStatesBeforeSave),
@@ -758,6 +782,31 @@ void main() {
       );
     },
   );
+
+  testWidgets('audit S3: a partially saved validation error reloads the '
+      'catalogue', (tester) async {
+    when(
+      () => repo.update(
+        _stubService.serviceDefId,
+        any(),
+        assignmentId: _stubService.id,
+      ),
+    ).thenAnswer(
+      (_) async => throw const ValidationFailure(
+        fieldErrors: <String, String>{'price': 'x'},
+        partiallySaved: true,
+      ),
+    );
+    await _pumpEdit(tester, repo, watcherStates: <AsyncValue<Object?>>[]);
+    clearInteractions(repo);
+
+    await tester.ensureVisible(find.byKey(const Key('btn-submit-service')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('btn-submit-service')));
+    await tester.pumpAndSettle();
+
+    verify(() => repo.listMyServices()).called(1);
+  });
 
   // ── Gap 10. Delete fan-out is TRIMMED to the service catalogues ───────────
   //
@@ -798,6 +847,7 @@ void main() {
       // invocations from later `verify` calls, which is what makes the
       // post-delete `called(1)` an exact figure rather than a running total.
       verify(() => repo.listMyServices()).called(greaterThanOrEqualTo(1));
+      clearInteractions(repo);
 
       // Open the delete dialog.
       await tester.tap(find.byKey(const Key('btn-delete-service')));
@@ -825,6 +875,8 @@ void main() {
       // `serviceRepositoryProvider` (watched by `services_list_notifier.dart`)
       // and cascaded a SECOND `listMyServices()`.
       verify(() => repo.listMyServices()).called(1);
+      // Audit P1: the edited service joins that reload, no second list GET.
+      verifyNever(() => repo.getMyService(any()));
       expect(
         listStates.length,
         greaterThan(listStatesBeforeDelete),
@@ -2111,5 +2163,213 @@ void main() {
         await tester.pump(const Duration(seconds: 30));
       });
     }
+  });
+
+  group('694 — fresh data only', () {
+    final MasterService b = _stubService.copyWith(
+      name: 'Стрижка нова',
+      durationMinutes: 90,
+    );
+    const Key save = Key('btn-submit-service');
+    final ProviderListenable<AsyncValue<Object?>> provider =
+        serviceByIdProvider(_stubService.id);
+    late HeldRead<MasterService> read;
+    late _MockServiceRepository repo;
+
+    Future<StaleForm> start(
+      WidgetTester tester, {
+      bool transitions = false,
+    }) async {
+      registerFallbackValue(_FakeMasterServiceUpdate());
+      read = HeldRead<MasterService>(_stubService);
+      repo = _MockServiceRepository();
+      when(() => repo.getMyService(any())).thenAnswer((_) => read());
+      when(
+        () => repo.listMyServices(),
+      ).thenAnswer((_) async => <MasterService>[]);
+      final StaleForm form = StaleForm(
+        tester,
+        form: () => const ServiceEditScreen(id: 'svc-edit-1'),
+        provider: provider,
+        transitions: transitions,
+        overrides: <Object>[
+          authProvider.overrideWith(_Auth.new),
+          ..._overrides(repo),
+        ],
+      );
+      await form.start();
+      return form;
+    }
+
+    void stubUpdate(Future<MasterService> Function(Invocation) answer) => when(
+      () => repo.update(any(), any(), assignmentId: any(named: 'assignmentId')),
+    ).thenAnswer(answer);
+
+    Future<void> hold(WidgetTester tester, StaleForm form) async {
+      read.hold();
+      form.container.invalidate(serviceByIdProvider(_stubService.id));
+      await tester.pump();
+    }
+
+    testWidgets('a held reload: spinner, then the NEW service is edited and '
+        'saved whole', (tester) async {
+      final StaleForm form = await start(tester);
+      stubUpdate((_) async => b);
+      await hold(tester, form);
+      form.expectReloading();
+
+      await form.open(settle: false);
+      expect(find.byKey(const Key('edit_service_loading')), findsOneWidget);
+      expect(find.text(_stubService.name), findsNothing);
+
+      read.release(b);
+      await tester.pumpAndSettle();
+      expect(form.text('field-service-name'), 'Стрижка нова');
+      await form.type('field-service-name', 'Моя стрижка');
+      await form.tap(find.byKey(save));
+      final MasterServiceUpdate sent =
+          verify(
+                () => repo.update(
+                  any(),
+                  captureAny(),
+                  assignmentId: any(named: 'assignmentId'),
+                ),
+              ).captured.single
+              as MasterServiceUpdate;
+      expect(sent.name, 'Моя стрижка');
+      expect(sent.durationMinutes, 90);
+      await form.drainSnack();
+    });
+
+    testWidgets('a failed reload with an old value: error and retry', (
+      tester,
+    ) async {
+      final StaleForm form = await start(tester);
+      await hold(tester, form);
+      await form.failHeld(read);
+      form.expectFailedWithOldValue();
+
+      await form.open();
+      expect(find.byKey(const Key('service_edit_error_state')), findsOneWidget);
+      expect(form.field('field-service-name'), findsNothing);
+      read.value = b;
+      await form.retry();
+      expect(form.text('field-service-name'), 'Стрижка нова');
+    });
+
+    testWidgets('a filled form keeps the typed text through a later reload '
+        'and a later failure', (tester) async {
+      final StaleForm form = await start(tester);
+      await form.open();
+      await form.type('field-service-name', 'Моє');
+      await hold(tester, form);
+      read.release(b);
+      await tester.pumpAndSettle();
+      expect(form.text('field-service-name'), 'Моє');
+      await hold(tester, form);
+      await form.failHeld(read);
+      expect(form.text('field-service-name'), 'Моє');
+      expect(find.byKey(const Key('service_edit_error_state')), findsNothing);
+    });
+
+    testWidgets('back during the PATCH: the reload still runs', (tester) async {
+      final StaleForm form = await start(tester);
+      final Completer<MasterService> patch = Completer<MasterService>();
+      stubUpdate((_) => patch.future);
+      await form.open();
+      await form.type('field-service-name', 'Стрижка нова');
+      await form.tap(find.byKey(save));
+      form.router.pop();
+      await tester.pumpAndSettle();
+      expect(find.byType(ServiceEditScreen), findsNothing);
+
+      read.value = b;
+      patch.complete(b);
+      await tester.pumpAndSettle();
+      await form.open();
+      expect(form.text('field-service-name'), 'Стрижка нова');
+    });
+
+    testWidgets('an unknown outcome (timeout): one reload, the typed text '
+        'stays', (tester) async {
+      final StaleForm form = await start(tester);
+      stubUpdate((_) async => throw const NetworkFailure());
+      await form.open();
+      await form.type('field-service-name', 'Моє');
+      final int before = read.calls;
+      await form.tap(find.byKey(save));
+      await tester.pumpAndSettle();
+      expect(read.calls, before + 1);
+      expect(form.text('field-service-name'), 'Моє');
+      await form.drainSnack();
+    });
+
+    testWidgets('the same service tapped during the closing animation: '
+        'spinner, then the new values', (tester) async {
+      final StaleForm form = await start(tester, transitions: true);
+      stubUpdate((_) async => b);
+      await form.open();
+      await form.type('field-service-name', 'Стрижка нова');
+      read.hold();
+      await form.tap(find.byKey(save));
+      // The saved page is still on its way out.
+      expect(find.byType(ServiceEditScreen), findsOneWidget);
+      unawaited(form.router.push('/form'));
+      await tester.pump();
+      await tester.pump();
+      expect(find.byKey(const Key('edit_service_loading')), findsOneWidget);
+      read.release(b);
+      await form.drainSnack();
+      await tester.pumpAndSettle();
+      expect(form.text('field-service-name'), 'Стрижка нова');
+    });
+
+    testWidgets('leaving the whole salon scope during the PATCH: no error, the '
+        'salon catalogue reloads', (tester) async {
+      int salonLoads = 0;
+      final Completer<MasterService> patch = Completer<MasterService>();
+      repo = _MockServiceRepository();
+      registerFallbackValue(_FakeMasterServiceUpdate());
+      when(
+        () => repo.getMyService(any()),
+      ).thenAnswer((_) async => _stubService);
+      when(
+        () => repo.listMyServices(),
+      ).thenAnswer((_) async => <MasterService>[]);
+      stubUpdate((_) => patch.future);
+      final StaleForm form = StaleForm(
+        tester,
+        form: () => ProviderScope(
+          overrides: <Object>[
+            serviceTargetProvider.overrideWithValue(
+              const SalonMasterTarget(salonId: 'salon-1', masterId: 'm-1'),
+            ),
+            serviceRepositoryProvider.overrideWithValue(repo),
+          ].cast(),
+          child: const ServiceEditScreen(id: 'svc-edit-1'),
+        ),
+        provider: salonServiceCatalogProvider('salon-1'),
+        overrides: <Object>[
+          authProvider.overrideWith(_Auth.new),
+          salonServiceCatalogProvider.overrideWith((ref, String id) async {
+            salonLoads++;
+            return <SalonServiceCategoryEntry>[];
+          }),
+          ..._overrides(repo),
+        ],
+      );
+      await form.start();
+      await form.open();
+      await form.type('field-service-name', 'Моє');
+      await form.tap(find.byKey(save));
+      form.router.pop();
+      await tester.pumpAndSettle();
+      final int before = salonLoads;
+
+      patch.complete(_stubService);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(salonLoads, before + 1);
+    });
   });
 }

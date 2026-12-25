@@ -262,9 +262,18 @@ class _SalonStaffProfileScreenState
   @override
   Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
-    final AsyncValue<SalonStaffMemberProfileData> async = ref.watch(
+    final AsyncValue<SalonStaffMemberProfileData> read = ref.watch(
       salonStaffMemberProfileProvider(widget.salonId, widget.memberId),
     );
+    // Phase 694 (D12): the settings page above this one takes the person off
+    // the roster at once. A covered or closing page keeps what it showed —
+    // it must not repaint the removed person as an error on the way out.
+    final AsyncValue<SalonStaffMemberProfileData> async =
+        read.hasError &&
+            read.hasValue &&
+            ModalRoute.isCurrentOf(context) == false
+        ? AsyncData<SalonStaffMemberProfileData>(read.requireValue)
+        : read;
 
     // Phase 21.6 — the trailing management control. ADMIN entries: it opens
     // [StaffSettingsScreen], whose two actions

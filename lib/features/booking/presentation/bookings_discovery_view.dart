@@ -151,6 +151,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:beautica_mobile/core/errors/failures.dart';
+import 'package:beautica_mobile/shared/feedback/show_velvet_snack.dart';
 import 'package:beautica_mobile/core/navigation/single_flight.dart';
 import 'package:beautica_mobile/core/security/screen_protection.dart';
 import 'package:beautica_mobile/core/time/clock_provider.dart';
@@ -720,6 +722,11 @@ class BookingsDiscoveryView extends ConsumerStatefulWidget {
 
 class _BookingsDiscoveryViewState extends ConsumerState<BookingsDiscoveryView>
     with SingleTickerProviderStateMixin, WidgetsBindingObserver {
+  /// See [_stillShows].
+  final GlobalKey _visibilityProbe = GlobalKey(
+    debugLabel: 'bookings-visibility-probe',
+  );
+
   /// SCH-80 — min gap between two resume refreshes.
   static const Duration _kResumeRefreshThrottle = Duration(seconds: 30);
 
@@ -2167,13 +2174,80 @@ class _BookingsDiscoveryViewState extends ConsumerState<BookingsDiscoveryView>
 
   /// Tap on a master's note on the salon board: edit for writers, read-only
   /// otherwise.
-  Future<void> _openBoardNote(String masterId, TimeBlock block) async {
-    await showTimeBlockSheet(
-      context,
-      masterId: masterId,
-      existing: block,
-      readOnly: !ref.read(timeBlockWriteEnabledProvider),
-    );
+  Future<void> _openBoardNote(String masterId, TimeBlock block) =>
+      _openExistingNote(masterId, kyivWeekStart(_day), block);
+
+  /// Drops a second tap while the first one waits for the week's notes.
+  bool _openingNote = false;
+
+  /// Phase 694 (D5) — a writer edits the CURRENT note: the week's notes are
+  /// read first (a reload in flight is waited for, a failed week is read
+  /// again), then the sheet opens with the fresh one. A viewer who may only
+  /// read opens [tapped] at once.
+  Future<void> _openExistingNote(
+    String masterId,
+    DateTime weekStart,
+    TimeBlock tapped,
+  ) async {
+    if (!ref.read(timeBlockWriteEnabledProvider)) {
+      await showTimeBlockSheet(
+        context,
+        masterId: masterId,
+        existing: tapped,
+        readOnly: true,
+      );
+      return;
+    }
+    if (_openingNote) return;
+    _openingNote = true;
+    final provider = timeBlocksWeekProvider(masterId, weekStart);
+    // Keeps the week alive while we wait, also if the view moves off it.
+    final ProviderSubscription<AsyncValue<List<TimeBlock>>> keep = ref
+        .listenManual(provider, (_, _) {});
+    TimeBlock? fresh;
+    Object? error;
+    try {
+      final AsyncValue<List<TimeBlock>> state = ref.read(provider);
+      final List<TimeBlock> notes = await (state.hasError && !state.isLoading
+          ? ref.refresh(provider.future)
+          : ref.read(provider.future));
+      fresh = notes.where((TimeBlock b) => b.id == tapped.id).firstOrNull;
+    } on Object catch (e) {
+      error = e;
+    } finally {
+      keep.close();
+      _openingNote = false;
+    }
+    if (!mounted || !_stillShows(masterId, weekStart)) return;
+    if (error != null) {
+      showErrorSnack(
+        context,
+        error is Failure
+            ? error.userMessage(context)
+            : AppLocalizations.of(context).errUnknown,
+      );
+      return;
+    }
+    // Not found = deleted elsewhere: the grid no longer shows it either.
+    if (fresh == null) return;
+    await showTimeBlockSheet(context, masterId: masterId, existing: fresh);
+  }
+
+  /// Whether the user is still looking at [masterId]'s notes of [weekStart]:
+  /// this page is on top, its tab is the shown one, same week and master.
+  bool _stillShows(String masterId, DateTime weekStart) {
+    // Read through the leaf probe: these lookups subscribe the context they
+    // are made on, which must not be the whole calendar.
+    final BuildContext? probe = _visibilityProbe.currentContext;
+    if (probe == null) return false;
+    if (!(ModalRoute.of(probe)?.isCurrent ?? true)) return false;
+    if (!Visibility.of(probe) || !TickerMode.valuesOf(probe).enabled) {
+      return false;
+    }
+    return _isWeek
+        ? _weekStart == weekStart && _notesMasterIdNow() == masterId
+        : kyivWeekStart(_day) == weekStart &&
+              _boardNoteMasterIds().contains(masterId);
   }
 
   /// Phase 612 — the «Запис» / «Нотатка» chooser, shared by (+) and the
@@ -2215,12 +2289,7 @@ class _BookingsDiscoveryViewState extends ConsumerState<BookingsDiscoveryView>
   Future<void> _openNote(TimeBlock block) async {
     final String? masterId = _notesMasterIdNow();
     if (masterId == null) return;
-    await showTimeBlockSheet(
-      context,
-      masterId: masterId,
-      existing: block,
-      readOnly: !ref.read(timeBlockWriteEnabledProvider),
-    );
+    await _openExistingNote(masterId, _weekStart, block);
   }
 
   /// The last [_weekTimeline] result and the inputs it was built from —
@@ -2605,6 +2674,7 @@ class _BookingsDiscoveryViewState extends ConsumerState<BookingsDiscoveryView>
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
+            SizedBox.shrink(key: _visibilityProbe),
             _Header(
               title: widget.title,
               subtitle: widget.subtitle,

@@ -574,4 +574,109 @@ void main() {
       expect(state.value?.single.coverImageUrl, isNull);
     });
   });
+
+  group('removeDeletedSalon (694 D9)', () {
+    const Salon a = Salon(id: 'a', name: 'A', isPrimary: true);
+    const Salon b = Salon(id: 'b', name: 'B', isPrimary: false);
+    const Salon c = Salon(id: 'c', name: 'C', isPrimary: false);
+    int calls = 0;
+    Completer<List<Salon>>? gate;
+
+    Future<ProviderContainer> loaded(_ControllableAuthNotifier auth) async {
+      calls = 0;
+      gate = null;
+      when(() => repo.getMySalons()).thenAnswer((_) {
+        calls++;
+        return gate?.future ?? Future<List<Salon>>.value(<Salon>[a, b, c]);
+      });
+      final ProviderContainer container = _makeContainer(
+        authFactory: () => auth,
+        repo: repo,
+        retry: (_, _) => null,
+      );
+      await container.read(authProvider.future);
+      container.listen(mySalonsProvider, (_, _) {});
+      await container.read(mySalonsProvider.future);
+      return container;
+    }
+
+    List<String> ids(ProviderContainer container) => <String>[
+      for (final Salon s in container.read(mySalonsProvider).value!) s.id,
+    ];
+
+    Future<void> remove(ProviderContainer container, String id) async {
+      container.read(mySalonsProvider.notifier).removeDeletedSalon(id);
+      await pumpEventQueue();
+    }
+
+    test('a settled list: gone at once, one reload', () async {
+      final container = await loaded(_ControllableAuthNotifier(_sessionA));
+      gate = Completer<List<Salon>>();
+      await remove(container, 'a');
+      expect(ids(container), <String>['b', 'c']);
+      expect(container.read(mySalonsProvider).isLoading, isTrue);
+      expect(calls, 2);
+    });
+
+    test('a reloading list (two deletes in a row): both gone, the older '
+        'answer is dropped', () async {
+      final container = await loaded(_ControllableAuthNotifier(_sessionA));
+      final Completer<List<Salon>> first = gate = Completer<List<Salon>>();
+      await remove(container, 'a');
+      final Completer<List<Salon>> second = gate = Completer<List<Salon>>();
+      await remove(container, 'b');
+      expect(ids(container), <String>['c']);
+      expect(calls, 3);
+      first.complete(<Salon>[b, c]);
+      await pumpEventQueue();
+      expect(ids(container), <String>['c']);
+      second.complete(<Salon>[c]);
+      await pumpEventQueue();
+      expect(ids(container), <String>['c']);
+      expect(container.read(mySalonsProvider).isLoading, isFalse);
+    });
+
+    test('an account switch in flight: the old list is not written', () async {
+      final auth = _ControllableAuthNotifier(_sessionA);
+      final container = await loaded(auth);
+      gate = Completer<List<Salon>>();
+      auth.emit(_sessionB);
+      await pumpEventQueue();
+      expect(
+        container.read(mySalonsProvider),
+        isA<AsyncLoading<List<Salon>>>(),
+      );
+      final int before = calls;
+      await remove(container, 'a');
+      expect(
+        container.read(mySalonsProvider),
+        isA<AsyncLoading<List<Salon>>>(),
+      );
+      expect(ids(container), <String>['a', 'b', 'c'], reason: 'not written');
+      expect(calls, before + 1);
+    });
+
+    test('a failed list: not written, one reload', () async {
+      final container = await loaded(_ControllableAuthNotifier(_sessionA));
+      when(() => repo.getMySalons()).thenAnswer((_) async {
+        calls++;
+        throw const NotFoundFailure();
+      });
+      container.invalidate(mySalonsProvider);
+      await pumpEventQueue();
+      final int before = calls;
+      expect(container.read(mySalonsProvider), isA<AsyncError<List<Salon>>>());
+      gate = null;
+      await remove(container, 'a');
+      expect(calls, before + 1);
+      expect(ids(container), <String>['a', 'b', 'c']);
+    });
+
+    test('an unknown id: nothing changes, one reload', () async {
+      final container = await loaded(_ControllableAuthNotifier(_sessionA));
+      await remove(container, 'nope');
+      expect(ids(container), <String>['a', 'b', 'c']);
+      expect(calls, 2);
+    });
+  });
 }

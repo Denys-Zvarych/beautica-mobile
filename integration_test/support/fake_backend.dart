@@ -476,6 +476,14 @@ final class ClientListCall {
 const int kE2eSlowGetMs = int.fromEnvironment('E2E_SLOW_GET_MS');
 
 final class FakeBackend {
+  /// Phase 694 — from now on a GET whose path contains [pathPart] gets no
+  /// answer until [releaseGets]. Off by default.
+  void holdGets(String pathPart) =>
+      (dio as _CountingDio).heldParts.add(pathPart);
+
+  /// Answers every held GET and stops holding.
+  void releaseGets() => (dio as _CountingDio).releaseGets();
+
   /// GETs through [dio] that have not reached their caller yet.
   int get openGets => (dio as _CountingDio).openGets;
 
@@ -16422,6 +16430,18 @@ final class _CountingDio extends DioForNative {
   int openGets = 0;
   final Map<Timer, String> _slow = <Timer, String>{};
 
+  /// Phase 694 — path parts whose GETs wait for [releaseGets].
+  final Set<String> heldParts = <String>{};
+  final List<Completer<void>> _held = <Completer<void>>[];
+
+  void releaseGets() {
+    heldParts.clear();
+    for (final Completer<void> gate in _held) {
+      gate.complete();
+    }
+    _held.clear();
+  }
+
   Future<void> _slowDown(String path) {
     final Completer<void> done = Completer<void>();
     late final Timer timer;
@@ -16449,6 +16469,12 @@ final class _CountingDio extends DioForNative {
   Future<Response<T>> fetch<T>(RequestOptions requestOptions) async {
     if (requestOptions.method.toUpperCase() != 'GET') {
       return super.fetch<T>(requestOptions);
+    }
+    // A held GET is not an open one: nothing to wait for until the release.
+    if (heldParts.any(requestOptions.path.contains)) {
+      final Completer<void> gate = Completer<void>();
+      _held.add(gate);
+      await gate.future;
     }
     openGets++;
     try {

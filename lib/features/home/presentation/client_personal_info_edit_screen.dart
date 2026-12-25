@@ -16,6 +16,7 @@
 //
 // Security: ScreenProtector active in release builds (PII-bearing screen).
 
+import 'package:beautica_mobile/core/state/unconfirmed_fields.dart';
 import 'dart:developer';
 
 import 'package:flutter/foundation.dart';
@@ -24,6 +25,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:beautica_mobile/core/errors/failures.dart';
+import 'package:beautica_mobile/core/state/settled_value.dart';
+import 'package:beautica_mobile/core/state/write_then_refresh.dart';
 import 'package:beautica_mobile/core/media/upload/avatar_editor_binding.dart';
 import 'package:beautica_mobile/core/navigation/back_navigation.dart';
 import 'package:beautica_mobile/core/security/screen_protection.dart';
@@ -42,6 +45,7 @@ import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/feedback/show_velvet_snack.dart';
 import 'package:beautica_mobile/shared/validators/name_validator.dart';
 
+import 'package:beautica_mobile/features/master/presentation/widgets/section_load_scaffold.dart';
 import 'package:beautica_mobile/features/master/presentation/widgets/section_scaffold.dart';
 
 /// CLIENT personal-info edit page (firstName + lastName only — no bio).
@@ -85,6 +89,9 @@ class _ClientPersonalInfoEditScreenState
   late final TextEditingController _lastName;
 
   bool _initialized = false;
+
+  /// Fields of a save with an unknown outcome — see [UnconfirmedFields].
+  final UnconfirmedFields _unconfirmed = UnconfirmedFields();
 
   String _origFirstName = '';
   String _origLastName = '';
@@ -147,8 +154,9 @@ class _ClientPersonalInfoEditScreenState
     if (_initialized) return;
     _initialized = true;
 
-    _origFirstName = user.firstName ?? '';
-    _origLastName = user.lastName ?? '';
+    // Trimmed, as the fields are compared and sent.
+    _origFirstName = (user.firstName ?? '').trim();
+    _origLastName = (user.lastName ?? '').trim();
 
     _firstName = TextEditingController(text: _origFirstName);
     _lastName = TextEditingController(text: _origLastName);
@@ -188,9 +196,13 @@ class _ClientPersonalInfoEditScreenState
   }
 
   bool get _isDirty =>
-      _initialized &&
-      (_firstName.text.trim() != _origFirstName ||
-          _lastName.text.trim() != _origLastName);
+      _initialized && (_changedFirst != null || _changedLast != null);
+
+  String? get _changedFirst =>
+      _unconfirmed.changed('firstName', _firstName.text.trim(), _origFirstName);
+
+  String? get _changedLast =>
+      _unconfirmed.changed('lastName', _lastName.text.trim(), _origLastName);
 
   Widget _reveal(CurvedAnimation anim, Widget child) {
     final Animation<Offset> slide = _slideTween.animate(anim);
@@ -272,25 +284,30 @@ class _ClientPersonalInfoEditScreenState
 
     setState(() => _saving = true);
 
+    final ProviderContainer container = rootContainerOf(context);
+    final ClientProfileRepository repository = ref.read(
+      clientProfileRepositoryProvider,
+    );
+    final AuthNotifier auth = ref.read(authProvider.notifier);
     try {
-      // Only the name slice — phone + location are untouched and preserved
-      // server-side (partial-update contract).
-      await ref
-          .read(clientProfileRepositoryProvider)
-          .updateMyProfile(
-            ClientProfileUpdate(
-              firstName: _firstName.text.trim(),
-              lastName: _lastName.text.trim(),
-            ),
-          );
-
+      // Only the changed names (694 D7) — phone + location are untouched and
+      // preserved server-side (partial-update contract).
+      final ClientProfileUpdate update = ClientProfileUpdate(
+        firstName: _changedFirst,
+        lastName: _changedLast,
+      );
+      await writeThenRefresh(
+        () => _unconfirmed.track(<String>[
+          if (update.firstName != null) 'firstName',
+          if (update.lastName != null) 'lastName',
+        ], () => repository.updateMyProfile(update)),
+        // Re-read the edit seed + profile, then the session User.
+        refresh: () {
+          invalidateOwnIdentity(container);
+          return auth.refreshUser();
+        },
+      );
       if (!mounted) return;
-      // Re-fetch the session User so clientProfile (derived from authProvider)
-      // re-derives the fresh name; then invalidate the edit-seed + profile
-      // providers so they re-read from the now-current session.
-      await ref.read(authProvider.notifier).refreshUser();
-      if (!mounted) return;
-      invalidateOwnIdentity(ref);
       showSuccessSnack(context, AppLocalizations.of(context).savedSnackbar);
       context.go(widget.doneRoute ?? RouteNames.clientHome);
     } on ValidationFailure catch (f) {
@@ -329,6 +346,10 @@ class _ClientPersonalInfoEditScreenState
     }
   }
 
+  void _onBack() => context.popOrGo(
+    widget.backFallbackRoute ?? widget.doneRoute ?? RouteNames.clientMenu,
+  );
+
   String _buildInitials() {
     final first = _firstName.text.trim();
     final last = _lastName.text.trim();
@@ -344,13 +365,18 @@ class _ClientPersonalInfoEditScreenState
     final l10n = AppLocalizations.of(context);
 
     final profileAsync = ref.watch(clientEditProfileProvider);
-    profileAsync.whenData<void>(_maybeInit);
+    // Phase 694 (D1) — the form fills from a settled value only.
+    final User? settled = settledValueOrNull(profileAsync);
+    if (settled != null) _maybeInit(settled);
 
-    final cached = profileAsync.value;
-    if (!_initialized || cached == null) {
-      return const Scaffold(
-        backgroundColor: BrandColors.base,
-        body: Center(child: CircularProgressIndicator()),
+    if (!_initialized) {
+      return SectionLoadScaffold(
+        title: l10n.personalInfoTitle,
+        backKey: const Key('btn-back-personal'),
+        backSemanticLabel: l10n.masterCancelButton,
+        onBack: _onBack,
+        state: profileAsync,
+        onRetry: () => ref.invalidate(clientEditProfileProvider),
       );
     }
 
@@ -358,11 +384,7 @@ class _ClientPersonalInfoEditScreenState
       title: l10n.personalInfoTitle,
       backKey: const Key('btn-back-personal'),
       backSemanticLabel: l10n.masterCancelButton,
-      onBack: () {
-        context.popOrGo(
-          widget.backFallbackRoute ?? widget.doneRoute ?? RouteNames.clientMenu,
-        );
-      },
+      onBack: _onBack,
       footer: _reveal(
         _animFooter,
         ValueListenableBuilder<bool>(

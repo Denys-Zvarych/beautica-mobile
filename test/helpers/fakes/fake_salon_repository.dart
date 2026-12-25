@@ -137,6 +137,9 @@ class FakeSalonRepository implements SalonRepository {
   Failure? createError;
   Failure? inviteError;
 
+  /// Phase 694 — when set, answers [getSalonById] (a held / failing reload).
+  Future<Salon> Function()? getSalonOverride;
+
   /// Phase 672 — per-phone failure for [inviteStaff] (checked BEFORE
   /// [inviteError]); null for a phone that succeeds. Additive: null by default.
   Failure? Function(String phone)? inviteErrorFor;
@@ -253,7 +256,8 @@ class FakeSalonRepository implements SalonRepository {
   Future<List<Salon>> getMySalons() async => <Salon>[_salon];
 
   @override
-  Future<Salon> getSalonById(String salonId) async => _salon;
+  Future<Salon> getSalonById(String salonId) async =>
+      await getSalonOverride?.call() ?? _salon;
 
   @override
   Future<List<SalonMasterSummary>> getSalonMasters(String salonId) async =>

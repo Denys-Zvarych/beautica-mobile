@@ -9,8 +9,8 @@
 // description is the production [VelvetField] of
 // `salon_profile_edit_screen.dart` (`Key('salon_description')`), Instagram is
 // the shared [SalonInstagramField] both pages use; the save is
-// the existing `salonManagementProfileProvider(salonId).notifier.save(...)`
-// (name / phone threaded back unchanged, so its dirty-diff omits them).
+// the existing `salonManagementProfileProvider(salonId).notifier.save(...)`,
+// given only the changed fields.
 //
 // Phase 674 (SAL-60 / SAL-65, D2) — a second section «Про вас як майстра»
 // below Instagram: the owner's OWN professional title + bio, the master
@@ -29,10 +29,13 @@
 // same helper the master «Про себе» uses; an emptied Instagram sends an empty
 // string = clear.
 
+import 'package:beautica_mobile/core/state/unconfirmed_fields.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:beautica_mobile/core/state/settled_value.dart';
+import 'package:beautica_mobile/core/state/write_then_refresh.dart';
 import 'package:beautica_mobile/core/errors/failures.dart';
 import 'package:beautica_mobile/core/navigation/back_navigation.dart';
 import 'package:beautica_mobile/features/home/application/client_edit_profile_notifier.dart'
@@ -78,6 +81,10 @@ class _SalonAboutTaskScreenState extends ConsumerState<SalonAboutTaskScreen> {
   bool _initialized = false;
   late final TextEditingController _descCtrl;
   late final TextEditingController _instagramCtrl;
+
+  /// Fields of a save with an unknown outcome — see [UnconfirmedFields].
+  final UnconfirmedFields _unsureSalon = UnconfirmedFields();
+  final UnconfirmedFields _unsureOwner = UnconfirmedFields();
 
   /// What the salon had when the page opened — the dirty baseline.
   String _initialDesc = '';
@@ -133,14 +140,29 @@ class _SalonAboutTaskScreenState extends ConsumerState<SalonAboutTaskScreen> {
     super.dispose();
   }
 
+  String? get _changedDescription =>
+      _unsureSalon.changed('description', _descCtrl.text.trim(), _initialDesc);
+
+  String? get _changedInstagram => _unsureSalon.changed(
+    'instagram',
+    normalizeMasterInstagram(_instagramCtrl.text),
+    _initialInstagram,
+  );
+
+  String? get _changedTitle => _unsureOwner.changed(
+    'title',
+    _ownerTitleCtrl.text.trim(),
+    _initialOwnerTitle,
+  );
+
+  String? get _changedBio =>
+      _unsureOwner.changed('bio', _ownerBioCtrl.text.trim(), _initialOwnerBio);
+
   bool get _salonDirty =>
-      _descCtrl.text.trim() != _initialDesc ||
-      normalizeMasterInstagram(_instagramCtrl.text) != _initialInstagram;
+      _changedDescription != null || _changedInstagram != null;
 
   bool get _ownerDirty =>
-      _ownerInitialized &&
-      (_ownerTitleCtrl.text.trim() != _initialOwnerTitle ||
-          _ownerBioCtrl.text.trim() != _initialOwnerBio);
+      _ownerInitialized && (_changedTitle != null || _changedBio != null);
 
   void _refreshDirty() {
     final bool next = _salonDirty || _ownerDirty;
@@ -159,7 +181,7 @@ class _SalonAboutTaskScreenState extends ConsumerState<SalonAboutTaskScreen> {
     _refreshDirty();
   }
 
-  Future<void> _save(Salon current) async {
+  Future<void> _save() async {
     final AppLocalizations l10n = AppLocalizations.of(context);
     final String? err = SalonInstagramField.errorFor(_instagramCtrl.text, l10n);
     if (err != null) {
@@ -167,33 +189,34 @@ class _SalonAboutTaskScreenState extends ConsumerState<SalonAboutTaskScreen> {
       SalonInstagramField.reveal(_instagramKey);
       return;
     }
-    // An unchanged handle (compared NORMALISED: a stored «@name» reopens as
-    // «name») threads the STORED value back, so save()'s dirty-diff omits it.
+    // Phase 694 (D7): only the fields that differ from what the form was filled
+    // with are sent. The handle is compared NORMALISED (a stored «@name»
+    // reopens as «name»).
+    final String description = _descCtrl.text.trim();
     final String typedInstagram = normalizeMasterInstagram(_instagramCtrl.text);
-    final String instagramUrl = typedInstagram == _initialInstagram
-        ? (current.instagramUrl ?? '')
-        : typedInstagram;
     setState(() => _saving = true);
     // 1) Salon first, only when one of its fields changed (a retry after a
     // failed owner save finds it already saved: the baselines moved on).
     if (_salonDirty) {
+      final String? changedDescription = _changedDescription;
+      final String? changedInstagram = _changedInstagram;
       final Failure? failure = await ref
           .read(salonManagementProfileProvider(widget.salonId).notifier)
           .save(
-            // Unchanged — thread the CURRENT values back so save()'s own
-            // dirty-diff omits them from the PATCH body.
-            name: current.name,
-            description: _descCtrl.text,
-            phone: current.phone ?? '',
-            instagramUrl: instagramUrl,
+            description: changedDescription,
+            instagramUrl: changedInstagram,
           );
+      _unsureSalon.settle(failure, <String>[
+        if (changedDescription != null) 'description',
+        if (changedInstagram != null) 'instagram',
+      ]);
       if (!mounted) return;
       if (failure != null) {
         setState(() => _saving = false);
         showErrorSnack(context, failure.userMessage(context));
         return;
       }
-      _initialDesc = _descCtrl.text.trim();
+      _initialDesc = description;
       _initialInstagram = typedInstagram;
     }
     // 2) The owner's own title + bio, only when changed. Name / phone /
@@ -222,27 +245,33 @@ class _SalonAboutTaskScreenState extends ConsumerState<SalonAboutTaskScreen> {
   Future<Failure?> _saveOwner() async {
     final String title = _ownerTitleCtrl.text.trim();
     final String bio = _ownerBioCtrl.text.trim();
-    // Handles captured BEFORE the await: the invalidations below must still
-    // run if the page was closed while the PATCH was in flight.
-    final ProviderContainer container = ProviderScope.containerOf(context);
+    // Handles captured BEFORE the await: the reload must still run if the page
+    // was closed while the PATCH was in flight, or its outcome is unknown.
+    final ProviderContainer container = rootContainerOf(context);
     final MasterRepository repo = ref.read(masterRepositoryProvider);
+    final MasterUpdate update = MasterUpdate(
+      professionalTitle: _changedTitle,
+      bio: _changedBio,
+      // Mirrors the owner's «Особисті дані» save (the cached type).
+      masterType: _ownerType,
+    );
     try {
-      await repo.updateMyProfile(
-        MasterUpdate(
-          professionalTitle: title,
-          bio: bio,
-          // Mirrors the owner's «Особисті дані» save (the cached type).
-          masterType: _ownerType,
-        ),
+      await writeThenRefresh(
+        () => _unsureOwner.track(<String>[
+          if (update.professionalTitle != null) 'title',
+          if (update.bio != null) 'bio',
+        ], () => repo.updateMyProfile(update)),
+        // Exactly what `/profile/owner`, «Особисті дані» and the salon hub
+        // read the title from: the master row (the hub rebuilds through it)
+        // and the `/users/me` identity.
+        refresh: () {
+          container.invalidate(masterProfileProvider);
+          container.invalidate(clientEditProfileProvider);
+        },
       );
     } on Failure catch (f) {
       return f;
     }
-    // Exactly what `/profile/owner`, «Особисті дані» and the salon hub read
-    // the title from: the master row (the hub rebuilds through it) and the
-    // `/users/me` identity.
-    container.invalidate(masterProfileProvider);
-    container.invalidate(clientEditProfileProvider);
     if (!mounted) return null;
     _initialOwnerTitle = title;
     _initialOwnerBio = bio;
@@ -259,11 +288,12 @@ class _SalonAboutTaskScreenState extends ConsumerState<SalonAboutTaskScreen> {
     final AsyncValue<SalonManagementProfileData> async = ref.watch(
       salonManagementProfileProvider(widget.salonId),
     );
-    final Salon? salon = async.value?.$1;
+    // Phase 694 (D1) — the form fills from a settled value only.
+    final Salon? salon = settledValueOrNull(async)?.$1;
     if (salon != null) _initControllers(salon);
 
     final Widget body;
-    if (salon != null) {
+    if (_initialized) {
       body = Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
@@ -293,7 +323,7 @@ class _SalonAboutTaskScreenState extends ConsumerState<SalonAboutTaskScreen> {
               // Scoped: only this section follows the owner's master row; the
               // controllers initialise once, from the first loaded value.
               final AsyncValue<Master> owner = ref.watch(masterProfileProvider);
-              final Master? master = owner.value;
+              final Master? master = settledValueOrNull(owner);
               if (master != null) _initOwnerControllers(master);
               return SetupHubSection(
                 key: const Key('about-owner-section'),
@@ -375,7 +405,7 @@ class _SalonAboutTaskScreenState extends ConsumerState<SalonAboutTaskScreen> {
         label: l10n.masterSaveButton,
         onPressed: null,
         // Single-flight: the button holds its own busy state while saving.
-        onPressedAsync: salon == null || !_dirty ? null : () => _save(salon),
+        onPressedAsync: !_initialized || !_dirty ? null : _save,
       ),
       body: body,
     );

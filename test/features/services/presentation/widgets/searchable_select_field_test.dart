@@ -41,6 +41,13 @@ class _Harness {
   int retryCalls = 0;
 }
 
+/// The sheet's loading body spins for ever, so `pumpAndSettle` cannot be used.
+Future<void> _sheetFrames(WidgetTester tester) async {
+  for (int i = 0; i < 8; i++) {
+    await tester.pump(const Duration(milliseconds: 50));
+  }
+}
+
 const _options = <SelectOption<String>>[
   SelectOption<String>(
     value: 'MANICURE',
@@ -795,5 +802,152 @@ void main() {
     await tester.tap(find.byKey(lastKey));
     await tester.pumpAndSettle();
     expect(harness.selected, 'V39');
+  });
+
+  // Phase 694 (D13) — an open sheet follows its field.
+  group('694 — the open sheet follows the field', () {
+    Future<ValueNotifier<({SelectFieldState state, bool present})>> pumpLive(
+      WidgetTester tester,
+      _Harness harness, {
+      required SelectFieldState initial,
+    }) async {
+      tester.view.physicalSize = const Size(800, 1400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final ValueNotifier<({SelectFieldState state, bool present})> live =
+          ValueNotifier<({SelectFieldState state, bool present})>((
+            state: initial,
+            present: true,
+          ));
+      addTearDown(live.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          locale: const Locale('uk'),
+          home: Scaffold(
+            body:
+                ValueListenableBuilder<
+                  ({SelectFieldState state, bool present})
+                >(
+                  valueListenable: live,
+                  builder: (_, ({SelectFieldState state, bool present}) v, _) =>
+                      v.present
+                      ? SearchableSelectField<String>(
+                          fieldKey: const Key('field-under-test'),
+                          label: 'Категорія',
+                          menuTitle: 'Категорія',
+                          placeholder: 'Оберіть зі списку',
+                          searchHint: 'Пошук…',
+                          emptyLabel: 'Нічого не знайдено',
+                          errorLabel: 'Не вдалося завантажити',
+                          retryLabel: 'Спробувати знову',
+                          selectedLabel: null,
+                          fieldState: v.state,
+                          options: v.state == SelectFieldState.idle
+                              ? _options
+                              : const <SelectOption<String>>[],
+                          onSelected: (String value) =>
+                              harness.selected = value,
+                          onMenuRetry: () => harness.retryCalls++,
+                        )
+                      : const SizedBox.shrink(),
+                ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('field-under-test')));
+      await _sheetFrames(tester);
+      return live;
+    }
+
+    void set(
+      ValueNotifier<({SelectFieldState state, bool present})> live,
+      SelectFieldState state,
+    ) => live.value = (state: state, present: true);
+
+    testWidgets('loading, then loaded: rows appear and can be picked', (
+      tester,
+    ) async {
+      final _Harness harness = _Harness();
+      final live = await pumpLive(
+        tester,
+        harness,
+        initial: SelectFieldState.loading,
+      );
+      expect(find.byKey(const Key('select-menu-loading')), findsOneWidget);
+
+      set(live, SelectFieldState.idle);
+      await _sheetFrames(tester);
+      expect(find.byKey(const Key('select-menu-loading')), findsNothing);
+      await tester.tap(find.byKey(const Key('opt-PEDICURE')));
+      await tester.pumpAndSettle();
+      expect(harness.selected, 'PEDICURE');
+    });
+
+    testWidgets('loading, then error: Retry appears, tap, loaded: rows', (
+      tester,
+    ) async {
+      final _Harness harness = _Harness();
+      final live = await pumpLive(
+        tester,
+        harness,
+        initial: SelectFieldState.loading,
+      );
+      set(live, SelectFieldState.error);
+      await _sheetFrames(tester);
+      await tester.tap(find.byKey(const Key('select-menu-retry')));
+      await _sheetFrames(tester);
+      expect(harness.retryCalls, 1);
+
+      // Retry closes the sheet; the reopened one follows the next answer.
+      set(live, SelectFieldState.loading);
+      await _sheetFrames(tester);
+      await tester.tap(find.byKey(const Key('field-under-test')));
+      await _sheetFrames(tester);
+      set(live, SelectFieldState.idle);
+      await _sheetFrames(tester);
+      expect(find.byKey(const Key('opt-MANICURE')), findsOneWidget);
+    });
+
+    testWidgets('text typed before a state change stays and filters', (
+      tester,
+    ) async {
+      final _Harness harness = _Harness();
+      final live = await pumpLive(
+        tester,
+        harness,
+        initial: SelectFieldState.idle,
+      );
+      await tester.enterText(
+        find.byKey(const Key('select-menu-search')),
+        'Пед',
+      );
+      await tester.pumpAndSettle();
+      set(live, SelectFieldState.loading);
+      await _sheetFrames(tester);
+      set(live, SelectFieldState.idle);
+      await _sheetFrames(tester);
+
+      expect(find.byKey(const Key('opt-PEDICURE')), findsOneWidget);
+      expect(find.byKey(const Key('opt-MANICURE')), findsNothing);
+    });
+
+    testWidgets('the field is removed while the sheet is open: no exception', (
+      tester,
+    ) async {
+      final _Harness harness = _Harness();
+      final live = await pumpLive(
+        tester,
+        harness,
+        initial: SelectFieldState.loading,
+      );
+      live.value = (state: SelectFieldState.loading, present: false);
+      await _sheetFrames(tester);
+      expect(tester.takeException(), isNull);
+      expect(find.byKey(const Key('select-menu-loading')), findsOneWidget);
+    });
   });
 }

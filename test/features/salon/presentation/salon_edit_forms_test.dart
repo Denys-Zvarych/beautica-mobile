@@ -47,6 +47,11 @@ import 'package:go_router/go_router.dart';
 import '../../../helpers/fakes/fake_salon_repository.dart';
 import '../../../helpers/pump_app.dart';
 import '../../../helpers/velvet_snack_matchers.dart';
+import '../../../helpers/stale_form.dart';
+import 'package:beautica_mobile/shared/widgets/error_state.dart';
+import 'package:beautica_mobile/features/salon/application/salon_management_profile_notifier.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 
 const String _kSalonId = 'salon-1';
 
@@ -1375,6 +1380,171 @@ void main() {
           expect(tester.takeException(), isNull);
         });
       }
+    }
+  });
+
+  group('694 — fresh data only', () {
+    final Salon b = _stubSalon.copyWith(
+      name: 'Нова назва',
+      street: 'вул. Нова',
+      description: 'Новий опис від іншого',
+    );
+    final Finder back = find.byIcon(Icons.arrow_back_ios_new_rounded);
+    final ProviderListenable<AsyncValue<Object?>> provider =
+        salonManagementProfileProvider(_kSalonId);
+    late HeldRead<Salon> read;
+    late FakeSalonRepository repo;
+
+    Future<StaleForm> start(WidgetTester tester, Widget Function() page) async {
+      read = HeldRead<Salon>(_stubSalon);
+      repo = FakeSalonRepository(salon: _stubSalon)
+        ..getSalonOverride = read.call;
+      final StaleForm form = StaleForm(
+        tester,
+        form: page,
+        provider: provider,
+        overrides: <Object>[
+          authProvider.overrideWith(_StubAuthNotifier.new),
+          salonRepositoryProvider.overrideWithValue(repo),
+          locationRepositoryProvider.overrideWithValue(
+            _FakeLocationRepository(),
+          ),
+        ],
+      );
+      await form.start();
+      return form;
+    }
+
+    Future<void> hold(WidgetTester tester, StaleForm form) async {
+      read.hold();
+      form.container.invalidate(salonManagementProfileProvider(_kSalonId));
+      await tester.pump();
+    }
+
+    for (final (
+          String name,
+          Widget Function() page,
+          String shown,
+          String newText,
+          String edited,
+          String saveKey,
+        )
+        in <(String, Widget Function(), String, String, String, String)>[
+          (
+            'profile',
+            () => const SalonProfileEditScreen(salonId: _kSalonId),
+            'salon_name',
+            'Нова назва',
+            'salon_description',
+            'save_salon_profile',
+          ),
+          (
+            'address',
+            () => const SalonAddressEditScreen(salonId: _kSalonId),
+            'salon_street',
+            'вул. Нова',
+            'salon_location_note',
+            'save_salon_address',
+          ),
+        ]) {
+      testWidgets('$name: a held reload shows a spinner, then the NEW values '
+          'are edited and saved', (tester) async {
+        final StaleForm form = await start(tester, page);
+        await hold(tester, form);
+        form.expectReloading();
+
+        await form.open(settle: false);
+        form.expectSpinnerWithBack(back);
+        expect(form.field(shown), findsNothing);
+
+        read.release(b);
+        await tester.pumpAndSettle();
+        expect(form.text(shown), newText);
+        await form.type(edited, 'моя правка');
+        await form.tap(find.byKey(Key(saveKey)));
+        await tester.pumpAndSettle();
+        final UpdateSalonRequest sent = repo.updateRequests.single;
+        if (name == 'profile') {
+          expect(sent.description, 'моя правка');
+          expect(sent.name, isNull);
+          expect(sent.instagramUrl, isNull);
+          expect(sent.phone, isNull);
+          expect(sent.street, 'вул. Нова');
+        } else {
+          expect(sent.locationNote, 'моя правка');
+          expect(sent.street, 'вул. Нова');
+        }
+        await form.drainSnack();
+      });
+
+      testWidgets('$name: a failed reload with an old value shows error, back '
+          'and retry', (tester) async {
+        final StaleForm form = await start(tester, page);
+        await hold(tester, form);
+        await form.failHeld(read);
+        form.expectFailedWithOldValue();
+
+        await form.open();
+        expect(find.byType(ErrorState), findsOneWidget);
+        expect(form.field(shown), findsNothing);
+        expect(back, findsOneWidget);
+        read.value = b;
+        await form.retry();
+        expect(form.text(shown), newText);
+      });
+
+      testWidgets('$name: audit S1, after an unknown outcome the restored old '
+          'value is sent', (tester) async {
+        final StaleForm form = await start(tester, page);
+        final bool isProfile = name == 'profile';
+        final String key = isProfile ? 'salon_name' : 'salon_location_note';
+        repo.updateError = const NetworkFailure();
+        await form.open();
+        final String old = form.text(key);
+        await form.type(key, 'моя правка');
+        await form.tap(find.byKey(Key(saveKey)));
+        await tester.pumpAndSettle();
+        await form.drainSnack();
+
+        repo.updateError = null;
+        await form.type(key, old);
+        await form.tap(find.byKey(Key(saveKey)));
+        await tester.pumpAndSettle();
+
+        expect(repo.updateRequests, hasLength(2));
+        final UpdateSalonRequest sent = repo.updateRequests.last;
+        expect(isProfile ? sent.name : sent.locationNote, old);
+        await form.drainSnack();
+      });
+
+      testWidgets('$name: a save with an unknown outcome (timeout) reloads '
+          'once, the typed text stays', (tester) async {
+        final StaleForm form = await start(tester, page);
+        repo.updateError = const NetworkFailure();
+        await form.open();
+        await form.type(edited, 'моя правка');
+        final int before = read.calls;
+        await form.tap(find.byKey(Key(saveKey)));
+        await tester.pumpAndSettle();
+        expect(read.calls, before + 1);
+        expect(form.text(edited), 'моя правка');
+        await form.drainSnack();
+      });
+
+      testWidgets('$name: a filled form keeps the typed text through a later '
+          'reload and failure', (tester) async {
+        final StaleForm form = await start(tester, page);
+        await form.open();
+        await form.type(shown, 'моє');
+        await hold(tester, form);
+        read.release(b);
+        await tester.pumpAndSettle();
+        expect(form.text(shown), 'моє');
+        await hold(tester, form);
+        await form.failHeld(read);
+        expect(form.text(shown), 'моє');
+        expect(find.byType(ErrorState), findsNothing);
+      });
     }
   });
 }

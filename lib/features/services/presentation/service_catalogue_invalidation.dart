@@ -15,8 +15,10 @@
 //     Notifier; hosting it here keeps that guard's signal honest instead of
 //     spending a `// cycle-safe:` waiver on what would now be a real back-edge.
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:beautica_mobile/core/state/write_then_refresh.dart';
 import 'package:beautica_mobile/features/salon/application/salon_service_catalog_notifier.dart';
 import 'package:beautica_mobile/features/services/data/master_service_catalog_provider.dart';
 import 'package:beautica_mobile/features/services/data/service_repository.dart';
@@ -114,23 +116,41 @@ import 'package:beautica_mobile/features/services/presentation/services_list_not
 /// (`salon_service_selection_screen.dart`, `salon_time_screen.dart`,
 /// `salon_master_selection_screen.dart`). That is the intended blast radius:
 /// they are stale for exactly the same reason.
-void invalidateMasterServiceCatalogues(WidgetRef ref) {
-  // The shared fetch — this is the line that re-requests.
-  ref.invalidate(masterServiceCatalogProvider);
-  // The wrapper — this is the line that makes an UNLISTENED reader see it.
-  ref.invalidate(servicesListProvider);
-  // The SALON aggregate the master's list feeds — see "The SALON arm" above.
-  // No `value == null` gate anywhere on the read side: riverpod's invalidate
-  // RETAINS `.value`, so the tab keeps rendering the previous catalogue while
-  // the refetch is in flight instead of flashing a spinner. That is by design.
+void invalidateMasterServiceCatalogues(WidgetRef ref) =>
+    masterServiceCatalogueRefresher(ref)();
+
+/// Phase 694 (D6) — [invalidateMasterServiceCatalogues] split in two: reads the
+/// target, the containers and the revision notifier NOW and returns the
+/// invalidation, so a save can run it after its page is gone.
+VoidCallback masterServiceCatalogueRefresher(WidgetRef ref) {
   final ServiceTarget? target = ref.read(serviceTargetProvider);
-  if (target is SalonMasterTarget) {
-    ref.invalidate(salonServiceCatalogProvider(target.salonId));
-  }
-  // 2026-09-13 audit (M7) — the "something happened to the catalogue" signal a
-  // CALLER outside this subtree can observe across a push. See
-  // `service_catalogue_revision.dart` for why a counter and not a pop result.
-  // Bumped here, at the ONE fan-out point, rather than at the five mutation
-  // sites, so it cannot drift away from the invalidation it describes.
-  ref.read(serviceCatalogueRevisionProvider.notifier).bump();
+  // The lists may live in a nested salon scope; the salon aggregate and the
+  // revision are root-scoped.
+  final ProviderContainer scope = ProviderScope.containerOf(
+    ref.context,
+    listen: false,
+  );
+  final ProviderContainer root = rootContainerOf(ref.context);
+  final ServiceCatalogueRevision revision = root.read(
+    serviceCatalogueRevisionProvider.notifier,
+  );
+  return () {
+    // The shared fetch — this is the line that re-requests.
+    scope.invalidate(masterServiceCatalogProvider);
+    // The wrapper — this is the line that makes an UNLISTENED reader see it.
+    scope.invalidate(servicesListProvider);
+    // The SALON aggregate the master's list feeds — see "The SALON arm" above.
+    // No `value == null` gate anywhere on the read side: riverpod's invalidate
+    // RETAINS `.value`, so the tab keeps rendering the previous catalogue while
+    // the refetch is in flight instead of flashing a spinner. That is by design.
+    if (target is SalonMasterTarget) {
+      root.invalidate(salonServiceCatalogProvider(target.salonId));
+    }
+    // 2026-09-13 audit (M7) — the "something happened to the catalogue" signal a
+    // CALLER outside this subtree can observe across a push. See
+    // `service_catalogue_revision.dart` for why a counter and not a pop result.
+    // Bumped here, at the ONE fan-out point, rather than at the five mutation
+    // sites, so it cannot drift away from the invalidation it describes.
+    revision.bump();
+  };
 }

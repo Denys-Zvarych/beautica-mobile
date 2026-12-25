@@ -73,6 +73,7 @@ import '../../../helpers/fakes/fake_service_repository.dart';
 import '../../../helpers/pump_app.dart';
 import '../../../helpers/test_container.dart';
 import '../../../helpers/velvet_snack_matchers.dart';
+import '../../../helpers/stale_form.dart';
 
 // ---------------------------------------------------------------------------
 // Fixtures
@@ -805,6 +806,85 @@ void main() {
       await tester.pumpAndSettle();
       await pumpPastVelvetSnack(tester);
       expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('694 — the suggested Instagram comes from a current list only', () {
+    final Finder instagram = find.byKey(const Key('salon_instagram'));
+    String text(WidgetTester tester) =>
+        tester.widget<TextField>(instagram).controller!.text;
+
+    Future<HeldRead<List<Salon>>> openWhileReloading(
+      WidgetTester tester,
+    ) async {
+      final HeldRead<List<Salon>> read = HeldRead<List<Salon>>(const <Salon>[
+        _primarySalon,
+      ]);
+      final GoRouter router = _router();
+      addTearDown(router.dispose);
+      await tester.pumpRoutedApp(
+        router,
+        retry: (_, _) => null,
+        overrides: <Object>[
+          authProvider.overrideWith(_StubAuthNotifier.new),
+          salonRepositoryProvider.overrideWithValue(
+            FakeSalonRepository(salon: _primarySalon),
+          ),
+          mySalonsProvider.overrideWith(() => _StubMySalons(read.call)),
+          locationRepositoryProvider.overrideWithValue(_locationRepo),
+        ],
+      );
+      await tester.pumpAndSettle();
+      final ProviderContainer container = ProviderScope.containerOf(
+        tester.element(find.byKey(const Key('hub-marker'))),
+      );
+      final sub = container.listen(mySalonsProvider, (_, _) {});
+      addTearDown(sub.close);
+      await tester.pumpAndSettle();
+      read.hold();
+      container.invalidate(mySalonsProvider);
+      await tester.pump();
+      final AsyncValue<List<Salon>> state = container.read(mySalonsProvider);
+      expect(state.hasValue && state.isLoading, isTrue, reason: '$state');
+      unawaited(router.push(RouteNames.registerSalon));
+      await tester.pumpAndSettle();
+      return read;
+    }
+
+    const Salon fresh = Salon(
+      id: 'salon-1',
+      name: 'Салон',
+      isPrimary: true,
+      instagramUrl: 'fresh_handle',
+    );
+
+    testWidgets('a reloading list: no old handle, the fresh one arrives', (
+      tester,
+    ) async {
+      final HeldRead<List<Salon>> read = await openWhileReloading(tester);
+      expect(text(tester), isEmpty);
+      read.release(const <Salon>[fresh]);
+      await tester.pumpAndSettle();
+      expect(text(tester), 'fresh_handle');
+    });
+
+    testWidgets('an answer after typing keeps the typed text', (tester) async {
+      final HeldRead<List<Salon>> read = await openWhileReloading(tester);
+      await tester.enterText(instagram, 'mine');
+      read.release(const <Salon>[fresh]);
+      await tester.pumpAndSettle();
+      expect(text(tester), 'mine');
+    });
+
+    testWidgets('a failed reload leaves the field empty and usable', (
+      tester,
+    ) async {
+      final HeldRead<List<Salon>> read = await openWhileReloading(tester);
+      read.fail(const NetworkFailure());
+      await tester.pumpAndSettle();
+      expect(text(tester), isEmpty);
+      await tester.enterText(instagram, 'mine');
+      expect(text(tester), 'mine');
     });
   });
 }

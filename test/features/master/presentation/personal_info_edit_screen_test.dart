@@ -1,11 +1,10 @@
 // Widget tests for PersonalInfoEditScreen (firstName + lastName + bio).
 //
-// HIGHEST-VALUE TEST (cached-master-merge): editing ONLY the name must NOT wipe
-// the cached contact siblings. updateMyProfile sends firstName/lastName/bio/
-// instagram/contactPhone together and an empty string CLEARS the field
-// server-side, so the split page MUST overlay name+bio onto the CACHED phone +
-// instagram. This file captures the MasterUpdate passed to the repository and
-// asserts the cached Instagram / phone survive.
+// HIGHEST-VALUE TEST: editing ONLY the name must NOT wipe the contact
+// siblings. An empty string CLEARS a field server-side and a `null` one is
+// omitted from the PATCH, so the page sends only the fields that changed (694
+// D7): the MasterUpdate captured here leaves an untouched Instagram and the
+// phone `null`.
 //
 // Also covers: pristine→dirty Save enable, required-field validation, the
 // save-success path (updateMyProfile called → masterProfileProvider invalidated
@@ -41,6 +40,8 @@ import 'package:mocktail/mocktail.dart';
 import '../../../helpers/pump_app.dart';
 import '../../../helpers/velvet_snack_matchers.dart';
 import 'package:beautica_mobile/core/errors/failure_retry_policy.dart';
+import 'dart:async';
+import '../../../helpers/stale_form.dart';
 
 class _MockMasterRepository extends Mock implements MasterRepository {}
 
@@ -80,6 +81,12 @@ class _StubAuthNotifier extends AuthNotifier {
   Future<AuthSession> build() async => const AuthSession.authenticated(
     user: _stubUser,
     accessToken: 'test-token',
+  );
+}
+
+class _SwitchableAuth extends _StubAuthNotifier {
+  void switchTo(User user) => state = AsyncData<AuthSession>(
+    AuthSession.authenticated(user: user, accessToken: 'token-2'),
   );
 }
 
@@ -266,8 +273,8 @@ void main() {
 
   // ── CRITICAL: cached-master-merge — Instagram + phone NOT wiped ────────────
   testWidgets(
-    'editing only the name preserves the cached Instagram and phone in the '
-    'MasterUpdate (siblings are NOT cleared)',
+    'editing only the name sends only the name: no untouched field, no phone '
+    '(694 D4/D7)',
     (tester) async {
       MasterUpdate? captured;
       when(() => repo.updateMyProfile(any())).thenAnswer((invocation) async {
@@ -288,8 +295,9 @@ void main() {
 
       expect(captured, isNotNull, reason: 'updateMyProfile must be called');
       expect(captured!.firstName, 'Оксана');
-      expect(captured!.lastName, 'Ковальчук');
-      expect(captured!.bio, 'Майстер манікюру.');
+      expect(captured!.lastName, isNull);
+      expect(captured!.bio, isNull);
+      expect(captured!.professionalTitle, isNull);
       // THE REGRESSION GUARD: siblings never blanked. M679 (R-b): an
       // untouched Instagram is not sent at all (null = key omitted, the
       // backend leaves an absent key alone), so it can never be cleared.
@@ -302,8 +310,8 @@ void main() {
       );
       expect(
         captured!.contactPhone,
-        '+380 50 123 45 67',
-        reason: 'phone must be overlaid from the cached master, not blanked.',
+        isNull,
+        reason: 'the page does not edit the phone, so it never sends it.',
       );
     },
   );
@@ -633,7 +641,7 @@ void main() {
       );
       // Regression guard: the sibling fields must NOT be wiped.
       expect(captured!.instagram, isNull);
-      expect(captured!.contactPhone, '+380 50 123 45 67');
+      expect(captured!.contactPhone, isNull);
     },
   );
 
@@ -884,7 +892,7 @@ void main() {
     }
 
     testWidgets('owner save: sends title + bio with masterType salonOwner, '
-        'preserves phone + instagram, lands on doneRoute', (tester) async {
+        'sends no phone and no instagram, lands on doneRoute', (tester) async {
       MasterUpdate? captured;
       when(() => repo.updateMyProfile(any())).thenAnswer((i) async {
         captured = i.positionalArguments.first as MasterUpdate;
@@ -903,7 +911,7 @@ void main() {
       expect(captured!.professionalTitle, 'Майстер манікюру');
       expect(captured!.bio, 'Нова біографія.');
       expect(captured!.instagram, isNull);
-      expect(captured!.contactPhone, '+380 50 222 22 22');
+      expect(captured!.contactPhone, isNull);
       expect(find.byKey(const Key('stub-owner-profile')), findsOneWidget);
       expect(find.byKey(const Key('stub-master-profile')), findsNothing);
     });
@@ -1316,7 +1324,7 @@ void main() {
       });
 
       testWidgets('an Instagram-only edit sends one PATCH carrying the new '
-          'handle and the cached name / bio unchanged', (tester) async {
+          'handle and no name / bio', (tester) async {
         final MasterUpdate? sent = await saveWith(
           tester,
           () => tester.enterText(_field('field-instagram'), '  new_handle '),
@@ -1324,9 +1332,9 @@ void main() {
 
         verify(() => repo.updateMyProfile(any())).called(1);
         expect(sent?.instagram, 'new_handle');
-        expect(sent?.firstName, 'Олена');
-        expect(sent?.lastName, 'Ковальчук');
-        expect(sent?.bio, 'Майстер манікюру.');
+        expect(sent?.firstName, isNull);
+        expect(sent?.lastName, isNull);
+        expect(sent?.bio, isNull);
         await pumpPastVelvetSnack(tester);
       });
 
@@ -1459,8 +1467,9 @@ void main() {
         await pumpPastVelvetSnack(tester);
       });
 
-      testWidgets('the about section keeps its save behaviour: it sends the '
-          'field value (unchanged by M679)', (tester) async {
+      testWidgets('the about section sends no untouched Instagram (694 D7)', (
+        tester,
+      ) async {
         MasterUpdate? sent;
         when(() => repo.updateMyProfile(any())).thenAnswer((inv) async {
           sent = inv.positionalArguments.first as MasterUpdate;
@@ -1472,7 +1481,8 @@ void main() {
         await tester.tap(saveButton());
         await tester.pumpAndSettle();
 
-        expect(sent?.instagram, 'olena_nails');
+        expect(sent?.bio, 'Нове біо');
+        expect(sent?.instagram, isNull);
         await pumpPastVelvetSnack(tester);
       });
     });
@@ -1746,6 +1756,214 @@ void main() {
       await tester.pump();
 
       expect(_NotFoundMasterProfile.builds, 2);
+    });
+  });
+
+  group('694 — fresh data only', () {
+    const Master a = _cachedMaster;
+    final Master b = _cachedMaster.copyWith(
+      firstName: 'Ірина',
+      lastName: 'Нова',
+    );
+    final Finder back = find.byKey(const Key('btn-back-personal'));
+    final Finder save = find.byKey(const Key('btn-save-personal'));
+    late HeldRead<Master> read;
+
+    Future<StaleForm> start(WidgetTester tester, {AuthNotifier? auth}) async {
+      read = HeldRead<Master>(a);
+      when(() => repo.getMyProfile(any())).thenAnswer((_) => read());
+      final StaleForm form = StaleForm(
+        tester,
+        form: () => const PersonalInfoEditScreen(),
+        provider: masterProfileProvider,
+        overrides: <Object>[
+          authProvider.overrideWith(() => auth ?? _StubAuthNotifier()),
+          masterRepositoryProvider.overrideWithValue(repo),
+        ],
+      );
+      await form.start();
+      return form;
+    }
+
+    Future<void> hold(WidgetTester tester, StaleForm form) async {
+      read.hold();
+      form.container.invalidate(masterProfileProvider);
+      await tester.pump();
+    }
+
+    testWidgets('a held reload: spinner, then only the edited field is sent', (
+      tester,
+    ) async {
+      final StaleForm form = await start(tester);
+      when(() => repo.updateMyProfile(any())).thenAnswer((_) async {});
+      await hold(tester, form);
+      form.expectReloading();
+
+      await form.open(settle: false);
+      form.expectSpinnerWithBack(back);
+      expect(
+        find.text('Олена'), // i18n-finder-ok: fixture user data
+        findsNothing,
+      );
+
+      read.release(b);
+      await tester.pumpAndSettle();
+      expect(form.text('field-firstName'), 'Ірина');
+      await form.type('field-bio', 'Нове біо');
+      await form.tap(save);
+      final MasterUpdate sent =
+          verify(() => repo.updateMyProfile(captureAny())).captured.single
+              as MasterUpdate;
+      expect(sent.bio, 'Нове біо');
+      expect(sent.firstName, isNull);
+      expect(sent.lastName, isNull);
+      expect(sent.professionalTitle, isNull);
+      expect(sent.instagram, isNull);
+      expect(sent.contactPhone, isNull);
+      await form.drainSnack();
+    });
+
+    testWidgets('a failed reload with an old value: error, back, retry', (
+      tester,
+    ) async {
+      final StaleForm form = await start(tester);
+      await hold(tester, form);
+      await form.failHeld(read);
+      form.expectFailedWithOldValue();
+
+      await form.open();
+      expect(find.byType(ErrorState), findsOneWidget);
+      expect(form.field('field-firstName'), findsNothing);
+      expect(back, findsOneWidget);
+      read.value = b;
+      await form.retry();
+      expect(form.text('field-firstName'), 'Ірина');
+    });
+
+    testWidgets('a filled form keeps the typed text through a later reload '
+        'and a later failure', (tester) async {
+      final StaleForm form = await start(tester);
+      await form.open();
+      await form.type('field-firstName', 'Моє');
+      await hold(tester, form);
+      read.release(b);
+      await tester.pumpAndSettle();
+      expect(form.text('field-firstName'), 'Моє');
+      await hold(tester, form);
+      await form.failHeld(read);
+      expect(form.text('field-firstName'), 'Моє');
+      expect(find.byType(ErrorState), findsNothing);
+    });
+
+    testWidgets('back during the PATCH: the reload still runs', (tester) async {
+      final StaleForm form = await start(tester);
+      final Completer<void> patch = Completer<void>();
+      when(() => repo.updateMyProfile(any())).thenAnswer((_) => patch.future);
+      await form.open();
+      await form.type('field-firstName', 'Ірина');
+      await form.tap(save);
+      // Back falls back to the account's home (nothing to pop to is a stub).
+      await form.tap(back);
+      await tester.pumpAndSettle();
+      expect(find.byType(PersonalInfoEditScreen), findsNothing);
+
+      read.value = b;
+      patch.complete();
+      await tester.pumpAndSettle();
+      await form.open();
+      expect(form.text('field-firstName'), 'Ірина');
+    });
+
+    testWidgets('an unknown outcome (timeout): one reload, the typed text '
+        'stays', (tester) async {
+      final StaleForm form = await start(tester);
+      when(
+        () => repo.updateMyProfile(any()),
+      ).thenAnswer((_) async => throw const NetworkFailure());
+      await form.open();
+      await form.type('field-firstName', 'Моє');
+      final int before = read.calls;
+      await form.tap(save);
+      await tester.pumpAndSettle();
+      expect(read.calls, before + 1);
+      expect(form.text('field-firstName'), 'Моє');
+      await form.drainSnack();
+    });
+
+    testWidgets('session switch: nothing of account A while B loads; the saved '
+        'type is the one of the fill', (tester) async {
+      final _SwitchableAuth auth = _SwitchableAuth();
+      final StaleForm form = await start(tester, auth: auth);
+      when(() => repo.updateMyProfile(any())).thenAnswer((_) async {});
+      read.hold();
+      auth.switchTo(_stubUser.copyWith(id: 'user-2'));
+      await tester.pump();
+
+      await form.open(settle: false);
+      form.expectSpinnerWithBack(back);
+      expect(
+        find.text('Олена'), // i18n-finder-ok: fixture user data
+        findsNothing,
+      );
+      expect(save, findsNothing);
+
+      read.release(b.copyWith(id: 'user-2', type: MasterType.salonMaster));
+      await tester.pumpAndSettle();
+      expect(form.text('field-firstName'), 'Ірина');
+      await form.type('field-firstName', 'Моє');
+      await form.tap(save);
+      final MasterUpdate sent =
+          verify(() => repo.updateMyProfile(captureAny())).captured.single
+              as MasterUpdate;
+      expect(sent.masterType, MasterType.salonMaster);
+      await form.drainSnack();
+    });
+
+    testWidgets('audit S1: after an unknown outcome the restored old name is '
+        'sent', (tester) async {
+      final StaleForm form = await start(tester);
+      final List<MasterUpdate> sent = <MasterUpdate>[];
+      when(() => repo.updateMyProfile(any())).thenAnswer((inv) async {
+        sent.add(inv.positionalArguments.first as MasterUpdate);
+        if (sent.length == 1) throw const NetworkFailure();
+      });
+      await form.open();
+      final String old = form.text('field-firstName');
+      await form.type('field-firstName', 'Ірина');
+      await form.tap(save);
+      await tester.pumpAndSettle();
+      await form.drainSnack();
+
+      await form.type('field-firstName', old);
+      await form.tap(save);
+      await tester.pumpAndSettle();
+
+      expect(sent, hasLength(2));
+      expect(sent.last.firstName, old);
+      expect(sent.last.lastName, isNull, reason: 'never sent');
+      await form.drainSnack();
+    });
+
+    testWidgets('audit S6: stored surrounding spaces are not a change', (
+      tester,
+    ) async {
+      final StaleForm form = await start(tester);
+      read.value = a.copyWith(firstName: ' ${a.firstName} ');
+      form.container.invalidate(masterProfileProvider);
+      await tester.pumpAndSettle();
+      MasterUpdate? sent;
+      when(() => repo.updateMyProfile(any())).thenAnswer((inv) async {
+        sent = inv.positionalArguments.first as MasterUpdate;
+      });
+      await form.open();
+
+      await form.type('field-lastName', 'Нова');
+      await form.tap(save);
+      await tester.pumpAndSettle();
+
+      expect(sent?.lastName, 'Нова');
+      expect(sent?.firstName, isNull);
+      await form.drainSnack();
     });
   });
 }

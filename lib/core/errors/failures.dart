@@ -288,8 +288,13 @@ final class ValidationFailure extends Failure {
     required this.fieldErrors,
     this.serverMessage,
     this.code,
+    this.partiallySaved = false,
     super.cause,
   });
+
+  /// `true` when an earlier request of the same split write was already saved,
+  /// so the caller must reload although this input was rejected (694 D6).
+  final bool partiallySaved;
 
   /// The backend's structured `data.code` discriminator (e.g.
   /// `SCHEDULE_RANGE_END_TOO_FAR`) from the `{success:false, data:{code}}`

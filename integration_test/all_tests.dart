@@ -211,6 +211,7 @@ import 'salon_booking_flow_test.dart' as salon_booking;
 import 'salon_booking_service_cap_flow_test.dart' as salon_booking_service_cap;
 import 'salon_management_profile_flow_test.dart' as salon_management_profile;
 import 'salon_edit_forms_flow_test.dart' as salon_edit_forms;
+import 'fresh_edit_forms_flow_test.dart' as fresh_edit_forms;
 import 'settlement_autocomplete_flow_test.dart' as settlement_autocomplete;
 import 'saved_settlement_label_flow_test.dart' as saved_settlement_label;
 import 'register_salon_flow_test.dart' as register_salon;
@@ -794,6 +795,7 @@ void main() {
   // regression pin (cityId/districtId diffed independently can submit an
   // invalid pair — see the file's own header doc).
   group('salon_edit_forms_flow', salon_edit_forms.main);
+  group('fresh_edit_forms_flow', fresh_edit_forms.main);
   group('settlement_autocomplete_flow', settlement_autocomplete.main);
   // Phase 348 (Step 2.7 Rule 3b) — saved-settlement labels off the phase-330
   // wire: client village card + search prefill, village salon hub/hero short

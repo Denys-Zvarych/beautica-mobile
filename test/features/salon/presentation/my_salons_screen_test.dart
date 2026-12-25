@@ -102,6 +102,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../helpers/velvet_snack_matchers.dart';
 import '../../../helpers/fakes/fake_salon_repository.dart';
 import '../../../helpers/pump_app.dart';
 import '../../../helpers/back_router.dart';
@@ -980,7 +981,10 @@ void main() {
       'call fires, and the row is NEVER removed by the gesture itself '
       '(confirmDismiss always returns false)',
       (tester) async {
-        final repo = FakeSalonRepository(salon: _swipeSalonA);
+        // The DELETE stays held: once it succeeds the salon leaves the list at
+        // once (phase 694), and this case is about the GESTURE only.
+        final repo = FakeSalonRepository(salon: _swipeSalonA)
+          ..deleteSalonGate = Completer<void>();
         final GoRouter router = _router();
         addTearDown(router.dispose);
         // Deliberately a STABLE `_StubMySalons` (always re-serves BOTH
@@ -1057,79 +1061,84 @@ void main() {
           findsOneWidget,
           reason: 'the Dismissible element itself must also still be there',
         );
+        // Let the flow finish: its single-flight set outlives the test.
+        repo.deleteSalonGate!.complete();
+        await pumpVelvetSnackIn(tester);
+        // Bounded: the stub keeps the row and its spinner for good.
+        // fixed-wait-ok: runs out the snack; the stub spinner never settles
+        await tester.pump(const Duration(seconds: 10));
+        // fixed-wait-ok: runs out the snack exit animation
+        await tester.pump(const Duration(seconds: 1));
       },
     );
 
-    testWidgets(
-      'confirmDismiss returning false: the swiped row is removed ONLY by '
-      'the invalidated mySalonsProvider refetch, never by a race with '
-      "Dismissible's own dismiss animation, and the REMAINING salon "
-      'renders afterward',
-      (tester) async {
-        // Deliberately UNGATED (no `deleteSalonGate`) — a genuine
-        // (non-instant) round trip on this exact path IS covered, gated, by
-        // the test right below this one, which passes. This ungated variant
-        // stays alongside it because it proves something the gated test
-        // does not need to: the row's removal is driven by the provider's
-        // own invalidated refetch, not by Dismissible's confirmDismiss
-        // return value racing it — a race that only needs the delete call
-        // to resolve at all, gated or not.
-        final repo = FakeSalonRepository(salon: _swipeSalonA);
-        final notifier = _SequencedMySalons(<Future<List<Salon>> Function()>[
-          () async => <Salon>[_swipeSalonA, _swipeSalonB],
-          // Post-invalidate refetch: the deleted salon is gone, the
-          // survivor remains — proves the hub renders the REMAINING
-          // salons, not merely "the list shrank".
-          () async => <Salon>[_swipeSalonB],
-        ]);
-        final GoRouter router = _router();
-        addTearDown(router.dispose);
-        await tester.pumpRoutedApp(
-          router,
-          overrides: <Object>[
-            mySalonsProvider.overrideWith(() => notifier),
-            isSalonOwnerProvider.overrideWithValue(true),
-            salonRepositoryProvider.overrideWithValue(repo),
-            authProvider.overrideWith(_AuthenticatedAsOwner.new),
-          ],
-        );
-        await tester.pumpAndSettle();
+    testWidgets('confirmDismiss returning false: the swiped row leaves through '
+        'mySalonsProvider, never by a race with '
+        "Dismissible's own dismiss animation, and the REMAINING salon "
+        'renders afterward', (tester) async {
+      // Deliberately UNGATED (no `deleteSalonGate`) — a genuine
+      // (non-instant) round trip on this exact path IS covered, gated, by
+      // the test right below this one, which passes. This ungated variant
+      // stays alongside it because it proves something the gated test
+      // does not need to: the row's removal is driven by the provider
+      // (`removeDeletedSalon`, then the refetch), not by Dismissible's
+      // confirmDismiss return value racing it — a race that only needs the delete call
+      // to resolve at all, gated or not.
+      final repo = FakeSalonRepository(salon: _swipeSalonA);
+      final notifier = _SequencedMySalons(<Future<List<Salon>> Function()>[
+        () async => <Salon>[_swipeSalonA, _swipeSalonB],
+        // Post-invalidate refetch: the deleted salon is gone, the
+        // survivor remains — proves the hub renders the REMAINING
+        // salons, not merely "the list shrank".
+        () async => <Salon>[_swipeSalonB],
+      ]);
+      final GoRouter router = _router();
+      addTearDown(router.dispose);
+      await tester.pumpRoutedApp(
+        router,
+        overrides: <Object>[
+          mySalonsProvider.overrideWith(() => notifier),
+          isSalonOwnerProvider.overrideWithValue(true),
+          salonRepositoryProvider.overrideWithValue(repo),
+          authProvider.overrideWith(_AuthenticatedAsOwner.new),
+        ],
+      );
+      await tester.pumpAndSettle();
 
-        await _swipeSalonADismissible(tester);
-        await tester.pumpAndSettle();
-        await tester.tap(_confirmDeleteButton);
-        await tester.pumpAndSettle();
+      await _swipeSalonADismissible(tester);
+      await tester.pumpAndSettle();
+      await tester.tap(_confirmDeleteButton);
+      await tester.pumpAndSettle();
 
-        // MUTATION TARGET (mobile-qa, 2026-09-03): flipping the production
-        // `confirmDismiss`'s hard-coded `return false` to `return true`
-        // makes Dismissible race its own dismiss/resize animation against
-        // this provider-driven removal, throwing `FlutterError("A
-        // dismissed Dismissible widget is still part of the tree")` — that
-        // exception surfaces via `tester.takeException()` (or a failed
-        // `pumpAndSettle`), so this assertion goes RED under that mutation.
-        expect(
-          tester.takeException(),
-          isNull,
-          reason:
-              'a Dismissible racing its own dismiss animation against the '
-              'invalidated refetch throws — this is the exact trap '
-              'confirmDismiss always returning false avoids',
-        );
-        expect(
-          _cardA,
-          findsNothing,
-          reason:
-              'once the invalidated refetch resolves without salon-swipe-a, '
-              'its row simply stops being rendered',
-        );
-        expect(notifier.buildCalls, 2, reason: 'a genuine second fetch');
-        expect(
-          _cardB,
-          findsOneWidget,
-          reason: 'the surviving salon must still render',
-        );
-      },
-    );
+      // MUTATION TARGET (mobile-qa, 2026-09-03): flipping the production
+      // `confirmDismiss`'s hard-coded `return false` to `return true`
+      // makes Dismissible race its own dismiss/resize animation against
+      // this provider-driven removal, throwing `FlutterError("A
+      // dismissed Dismissible widget is still part of the tree")` — that
+      // exception surfaces via `tester.takeException()` (or a failed
+      // `pumpAndSettle`), so this assertion goes RED under that mutation.
+      expect(
+        tester.takeException(),
+        isNull,
+        reason:
+            'a Dismissible racing its own dismiss animation against the '
+            'invalidated refetch throws — this is the exact trap '
+            'confirmDismiss always returning false avoids',
+      );
+      expect(
+        _cardA,
+        findsNothing,
+        reason:
+            'once the invalidated refetch resolves without salon-swipe-a, '
+            'its row simply stops being rendered',
+      );
+      expect(notifier.buildCalls, 2, reason: 'a genuine second fetch');
+      expect(
+        _cardB,
+        findsOneWidget,
+        reason: 'the surviving salon must still render',
+      );
+    });
 
     // FIXED (mobile-qa CRITICAL finding, swipe-to-delete audit 2026-09-03):
     // a delete round trip that spans more than one frame (any real,
@@ -1151,10 +1160,9 @@ void main() {
     // Reproduced deterministically below with a
     // `FakeSalonRepository.deleteSalonGate` Completer.
     testWidgets(
-      'confirmDismiss returning false leaves the row in the list until '
-      'mySalonsProvider invalidation removes it, with the in-flight '
-      'overlay shown and the Dismissible element surviving the whole '
-      'round trip',
+      'confirmDismiss returning false leaves the row in the list while the '
+      'DELETE is in flight, with the in-flight overlay shown and the '
+      'Dismissible element surviving the whole round trip',
       (tester) async {
         final repo = FakeSalonRepository(salon: _swipeSalonA)
           ..deleteSalonGate = Completer<void>();
@@ -1189,7 +1197,7 @@ void main() {
         expect(notifier.buildCalls, 1, reason: 'not yet invalidated');
 
         // The row is STILL in the list — never removed by Dismissible's own
-        // slide-out/resize, only by the provider re-fetching.
+        // slide-out/resize, only by the provider.
         expect(
           _cardA,
           findsOneWidget,
@@ -1213,7 +1221,7 @@ void main() {
         );
 
         // Unblock the delete call — this lets `runDeleteSalonFlow` reach its
-        // own `container.invalidate(mySalonsProvider)` (the caller-owned
+        // own `removeDeletedSalon` on `mySalonsProvider` (through the
         // container captured before this await started), triggering the
         // SECOND _SequencedMySalons response.
         repo.deleteSalonGate!.complete();
@@ -1243,6 +1251,40 @@ void main() {
         );
       },
     );
+
+    testWidgets('694 D9: the deleted row is gone while the reload is still '
+        'held, the other one stays', (tester) async {
+      final repo = FakeSalonRepository(salon: _swipeSalonA);
+      final Completer<List<Salon>> reload = Completer<List<Salon>>();
+      final notifier = _SequencedMySalons(<Future<List<Salon>> Function()>[
+        () async => <Salon>[_swipeSalonA, _swipeSalonB],
+        () => reload.future,
+      ]);
+      final GoRouter router = _router();
+      addTearDown(router.dispose);
+      await tester.pumpRoutedApp(
+        router,
+        overrides: <Object>[
+          mySalonsProvider.overrideWith(() => notifier),
+          isSalonOwnerProvider.overrideWithValue(true),
+          salonRepositoryProvider.overrideWithValue(repo),
+          authProvider.overrideWith(_AuthenticatedAsOwner.new),
+        ],
+      );
+      await tester.pumpAndSettle();
+
+      await _swipeSalonADismissible(tester);
+      await tester.pumpAndSettle();
+      await tester.tap(_confirmDeleteButton);
+      await pumpVelvetSnackIn(tester);
+
+      expect(notifier.buildCalls, 2, reason: 'the reload is in flight');
+      expect(_cardA, findsNothing);
+      expect(_cardB, findsOneWidget);
+      expect(tester.takeException(), isNull);
+      reload.complete(<Salon>[_swipeSalonB]);
+      await pumpPastVelvetSnack(tester);
+    });
 
     // 2026-10-15 behaviour-parity restore (C1): `runDeleteSalonFlow`'s
     // single-flight is PER SALON, never a context-wide lock — while salon A's

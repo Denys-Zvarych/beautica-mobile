@@ -365,14 +365,14 @@ GoRouter _router(FakeSalonRepository repo) => GoRouter(
       builder: (context, state) =>
           SalonSettingsScreen(salonId: state.pathParameters['salonId']!),
     ),
-    // The `_bounceIfNotOwned` bounce target (`roleHomePath(salonOwner)`).
+    // The `_bounceIfNotOwned` bounce target («Мої салони», phase 694 D8).
     // Only reached by the "does not trust a stale .value" group below — a
     // trivial marker is enough since that group asserts on whether a
     // navigation happened, not on what the destination renders.
     GoRoute(
-      path: RouteNames.salonHome,
+      path: RouteNames.mySalons,
       builder: (context, state) =>
-          const Scaffold(key: Key('salon-home-bounce-target')),
+          const Scaffold(key: Key('my-salons-bounce-target')),
     ),
     GoRoute(
       path: RouteNames.notifications,
@@ -381,7 +381,7 @@ GoRouter _router(FakeSalonRepository repo) => GoRouter(
     ),
     // Phase 21.4 — the «+» staff tile's real destination
     // (`RouteNames.salonInviteStaff`). A trivial marker, same pattern as the
-    // salonHome bounce target above: the «Команда» tab group below only
+    // bounce target above: the «Команда» tab group below only
     // asserts THAT the add-staff tile navigates, not what InviteStaffScreen
     // itself renders — that screen's own form/role-toggle/error/re-entry-
     // guard coverage lives in

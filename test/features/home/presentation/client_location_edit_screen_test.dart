@@ -64,6 +64,9 @@ import 'package:mocktail/mocktail.dart';
 
 import '../../../helpers/pump_app.dart';
 import '../../../helpers/velvet_snack_matchers.dart';
+import 'dart:async';
+import '../../../helpers/stale_form.dart';
+import 'package:beautica_mobile/shared/widgets/error_state.dart';
 
 class _MockClientProfileRepository extends Mock
     implements ClientProfileRepository {}
@@ -822,6 +825,162 @@ void main() {
       );
     },
   );
+
+  group('694 — fresh data only', () {
+    final User a = _stubUser.copyWith(cityId: 'city-99', cityName: 'Київ');
+    final User b = _stubUser.copyWith(cityId: 'city-99', cityName: 'Бровари');
+    final Finder back = find.byKey(const Key('btn-back-location'));
+    final Finder save = find.byKey(const Key('btn-save-location'));
+    late HeldRead<User> read;
+
+    Future<StaleForm> start(WidgetTester tester) async {
+      read = HeldRead<User>(a);
+      when(() => repo.getMyProfile()).thenAnswer((_) => read());
+      final StaleForm form = StaleForm(
+        tester,
+        form: () => const ClientLocationEditScreen(),
+        provider: clientEditProfileProvider,
+        overrides: <Object>[
+          authProvider.overrideWith(_StubAuthNotifier.new),
+          clientProfileRepositoryProvider.overrideWithValue(repo),
+          locationRepositoryProvider.overrideWithValue(
+            _FakeLocationRepository(),
+          ),
+        ],
+      );
+      await form.start();
+      return form;
+    }
+
+    Future<void> hold(WidgetTester tester, StaleForm form) async {
+      read.hold();
+      form.container.invalidate(clientEditProfileProvider);
+      await tester.pump();
+    }
+
+    SettlementLocalityField field(WidgetTester tester) =>
+        tester.widget(find.byType(SettlementLocalityField));
+
+    Future<void> pick(WidgetTester tester) async {
+      field(tester).onSettlement('city-new', 'м. Ірпінь');
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('a held reload: spinner, then the NEW settlement is shown and '
+        'the pick is saved', (tester) async {
+      final StaleForm form = await start(tester);
+      when(() => repo.updateMyProfile(any())).thenAnswer((_) async {});
+      await hold(tester, form);
+      form.expectReloading();
+
+      await form.open(settle: false);
+      form.expectSpinnerWithBack(back);
+      expect(find.byType(SettlementLocalityField), findsNothing);
+
+      read.release(b);
+      await tester.pumpAndSettle();
+      expect(field(tester).initialSettlementLabel, contains('Бровари'));
+      await pick(tester);
+      await form.tap(save);
+      final ClientProfileUpdate sent =
+          verify(() => repo.updateMyProfile(captureAny())).captured.single
+              as ClientProfileUpdate;
+      expect(sent.cityId, 'city-new');
+      await form.drainSnack();
+    });
+
+    testWidgets('a failed reload with an old value: error, back, retry', (
+      tester,
+    ) async {
+      final StaleForm form = await start(tester);
+      await hold(tester, form);
+      await form.failHeld(read);
+      form.expectFailedWithOldValue();
+
+      await form.open();
+      expect(find.byType(ErrorState), findsOneWidget);
+      expect(find.byType(SettlementLocalityField), findsNothing);
+      await form.tap(back);
+      expect(find.byType(ClientLocationEditScreen), findsNothing);
+      await form.open();
+      read.value = b;
+      await form.retry();
+      expect(field(tester).initialSettlementLabel, contains('Бровари'));
+    });
+
+    testWidgets('a filled form keeps the pick through a later reload and a '
+        'later failure', (tester) async {
+      final StaleForm form = await start(tester);
+      await form.open();
+      await pick(tester);
+      await hold(tester, form);
+      read.release(b);
+      await tester.pumpAndSettle();
+      expect(field(tester).settlementId, 'city-new');
+      await hold(tester, form);
+      await form.failHeld(read);
+      expect(field(tester).settlementId, 'city-new');
+      expect(find.byType(ErrorState), findsNothing);
+    });
+
+    testWidgets('back during the PATCH: the reload still runs', (tester) async {
+      final StaleForm form = await start(tester);
+      final Completer<void> patch = Completer<void>();
+      when(() => repo.updateMyProfile(any())).thenAnswer((_) => patch.future);
+      await form.open();
+      await pick(tester);
+      await form.tap(save);
+      await form.tap(back);
+      expect(find.byType(ClientLocationEditScreen), findsNothing);
+
+      read.value = b;
+      patch.complete();
+      await tester.pumpAndSettle();
+      await form.open();
+      expect(field(tester).initialSettlementLabel, contains('Бровари'));
+    });
+
+    testWidgets('an unknown outcome (timeout): one reload, the pick stays', (
+      tester,
+    ) async {
+      final StaleForm form = await start(tester);
+      when(
+        () => repo.updateMyProfile(any()),
+      ).thenAnswer((_) async => throw const NetworkFailure());
+      await form.open();
+      await pick(tester);
+      final int before = read.calls;
+      await form.tap(save);
+      await tester.pumpAndSettle();
+      expect(read.calls, before + 1);
+      expect(field(tester).settlementId, 'city-new');
+      await form.drainSnack();
+    });
+
+    testWidgets('audit S1: after an unknown outcome the restored old city is '
+        'sent', (tester) async {
+      final StaleForm form = await start(tester);
+      final List<ClientProfileUpdate> sent = <ClientProfileUpdate>[];
+      when(() => repo.updateMyProfile(any())).thenAnswer((inv) async {
+        sent.add(inv.positionalArguments.first as ClientProfileUpdate);
+        if (sent.length == 1) throw const NetworkFailure();
+      });
+      await form.open();
+      await pick(tester);
+      await form.tap(save);
+      await tester.pumpAndSettle();
+      await form.drainSnack();
+
+      field(tester).onSettlement('city-99', 'м. Київ');
+      await tester.pumpAndSettle();
+      await form.tap(save);
+      await tester.pumpAndSettle();
+
+      expect(sent, hasLength(2));
+      expect(sent.last.cityId, 'city-99');
+      await form.drainSnack();
+    });
+  });
 }
 
 /// Stubbed [AuthNotifier] parameterised by the [User] under test — used by

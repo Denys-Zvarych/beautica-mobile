@@ -22,6 +22,8 @@
 import 'dart:developer';
 
 import 'package:beautica_mobile/core/errors/failures.dart';
+import 'package:beautica_mobile/core/state/settled_value.dart';
+import 'package:beautica_mobile/core/state/write_then_refresh.dart';
 import 'package:beautica_mobile/core/navigation/back_navigation.dart';
 import 'package:beautica_mobile/core/navigation/single_flight.dart';
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
@@ -151,6 +153,20 @@ class _ServiceEditScreenState extends ConsumerState<ServiceEditScreen> {
     });
   }
 
+  /// The reload both writes run: the service catalogues plus this service.
+  VoidCallback _serviceRefresher(BuildContext context, WidgetRef ref) {
+    final VoidCallback catalogues = masterServiceCatalogueRefresher(ref);
+    final ProviderContainer scope = ProviderScope.containerOf(
+      context,
+      listen: false,
+    );
+    final String id = widget.id;
+    return () {
+      catalogues();
+      scope.invalidate(serviceByIdProvider(id));
+    };
+  }
+
   @override
   void dispose() {
     _screenProtection.release();
@@ -210,28 +226,37 @@ class _ServiceEditScreenState extends ConsumerState<ServiceEditScreen> {
       // service-definition id, NOT the assignment id (service.id). With a
       // SalonMasterTarget in scope the repository dispatches to the per-master
       // unassign endpoint instead (phase 316 D1) — same call, same argument.
-      await repository.deactivate(service.serviceDefId);
-      if (context.mounted) {
-        _leaveServiceEdit(context, widget.backFallbackRoute);
-      }
-      // Invalidate AFTER the delete await completes (and after pop, so
-      // ServicesListScreen is active and listening when the re-fetch arrives).
-      // ref outlives the frame.
+      final VoidCallback refresh = _serviceRefresher(context, ref);
+      // The catalogues are reloaded straight after the DELETE, page or no page.
       //
       // This is the COMPLETE fan-out: the two catalogue views are the only
-      // cached state a service delete can falsify. masterProfileProvider is
+      // cached state a service write can falsify. masterProfileProvider is
       // deliberately NOT invalidated here (mobile-perf MEDIUM, phase 316) —
       // [Master] carries no service-derived field (see `master.dart`), and the
       // profile screen's services section and stat tile watch
-      // `servicesListProvider` directly (`master_profile_screen.dart:505,746`),
-      // which the call above already invalidates. A profile invalidation would
-      // therefore buy a redundant `GET /masters/me` plus an AsyncLoading churn
-      // through every keepAlive dependent (repositories, schedule scope, nav
-      // header) — and with a salon target it would refetch the OPERATOR's
-      // profile, never the unassigned master's, so it cannot even be right.
-      // Same reasoning `working_hours_notifier.dart` already documents for the
-      // weekly-schedule write.
-      invalidateMasterServiceCatalogues(ref);
+      // `servicesListProvider` directly. A profile invalidation would buy a
+      // redundant `GET /masters/me` plus an AsyncLoading churn through every
+      // keepAlive dependent — and with a salon target it would refetch the
+      // OPERATOR's profile, never the unassigned master's.
+      // The blocked unassign is the one refusal besides a validation error
+      // where nothing was written (319 D3): no reload for it.
+      bool blocked = false;
+      await writeThenRefresh(
+        () async {
+          try {
+            await repository.deactivate(service.serviceDefId);
+          } on ServiceUnassignBlockedFailure {
+            blocked = true;
+            rethrow;
+          }
+        },
+        refresh: () {
+          if (!blocked) refresh();
+        },
+      );
+      if (context.mounted) {
+        _leaveServiceEdit(context, widget.backFallbackRoute);
+      }
     } on ServiceUnassignBlockedFailure {
       // Reactive refusal (phase 319 D3, mirroring backend phase 307 D4 /
       // mobile phase 316 D4): the master still has a future CONFIRMED
@@ -258,7 +283,8 @@ class _ServiceEditScreenState extends ConsumerState<ServiceEditScreen> {
     } catch (e) {
       if (kDebugMode) {
         log(
-          'ServiceEditScreen: deactivate error for id=${service.id} — $e',
+          'ServiceEditScreen: deactivate error for id=${service.id} — '
+          '${e.runtimeType}',
           name: _tag,
           level: 900,
         );
@@ -271,28 +297,24 @@ class _ServiceEditScreenState extends ConsumerState<ServiceEditScreen> {
     }
   }
 
+  /// Phase 694 (D1) — the service the form was opened with: the first SETTLED
+  /// value. A later reload or failure never replaces it.
+  MasterService? _opened;
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final asyncService = ref.watch(serviceByIdProvider(widget.id));
+    _opened ??= settledValueOrNull(asyncService);
 
-    return asyncService.when(
-      loading: () => PopOrGoScope(
-        fallback: widget.backFallbackRoute,
-        child: const Scaffold(
-          backgroundColor: BrandColors.base,
-          body: Center(
-            child: CircularProgressIndicator(
-              key: Key('edit_service_loading'),
-              color: BrandColors.accentDeep,
-            ),
-          ),
-        ),
-      ),
-      error: (Object e, _) {
+    final MasterService? service = _opened;
+    if (service == null) {
+      final Object? e = asyncService.error;
+      if (e != null && !asyncService.isLoading) {
         if (kDebugMode) {
           log(
-            'ServiceEditScreen: load error for id=${widget.id} — $e',
+            'ServiceEditScreen: load error for id=${widget.id} — '
+            '${e.runtimeType}',
             name: _tag,
             level: 900,
           );
@@ -309,96 +331,102 @@ class _ServiceEditScreenState extends ConsumerState<ServiceEditScreen> {
             ),
           ),
         );
+      }
+      return PopOrGoScope(
+        fallback: widget.backFallbackRoute,
+        child: const Scaffold(
+          backgroundColor: BrandColors.base,
+          body: Center(
+            child: CircularProgressIndicator(
+              key: Key('edit_service_loading'),
+              color: BrandColors.accentDeep,
+            ),
+          ),
+        ),
+      );
+    }
+
+    return _EditBody(
+      service: service,
+      l10n: l10n,
+      writable: widget.writable,
+      identityLocked: widget.identityLocked && widget.writable,
+      backFallbackRoute: widget.backFallbackRoute,
+      onSave: (MasterServiceCreate input) async {
+        // Build the pricing patch block — all four price fields must be
+        // sent together when the price is being updated (backend rule).
+        //
+        // Phase 377: with [identityLocked] the three identity fields are left
+        // `null` ("no change"), so `_updateSalonMasterBand` sees no identity
+        // and never issues the shared-definition PATCH (the owner-performed
+        // definition would 403 it) — only the per-master band PATCH is sent.
+        final bool lockIdentity = widget.identityLocked && widget.writable;
+        final patch = MasterServiceUpdate(
+          name: lockIdentity ? null : input.name,
+          durationMinutes: input.durationMinutes,
+          priceType: input.priceType,
+          price: input.price,
+          priceMin: input.priceMin,
+          priceMax: input.priceMax,
+          category: lockIdentity ? null : input.category,
+          // Thread the chosen service type through the PATCH so a type change
+          // actually persists. Previously this was dropped, so the picker was
+          // editable in the UI but silently lost on save (M4 API-contract).
+          serviceTypeId: lockIdentity ? null : input.serviceTypeId,
+        );
+        // Every update endpoint keys on the service-DEFINITION id, so that
+        // is what is passed; the assignment id (service.id) is threaded
+        // through so the returned domain object keeps a stable id.
+        //
+        // The repository — not this screen — decides WHERE each field lands.
+        // Under a [SalonMasterTarget] it splits the patch: price + duration
+        // go to the per-master band endpoint and only name / category /
+        // serviceTypeId reach the SHARED salon definition. Do not "simplify"
+        // that back into one call here; sending the price to the definition
+        // endpoint re-prices every other master in the salon. The editable
+        // field set above is deliberately identical for both targets.
+        // Taken before the await (694 D6): the reload runs even if the page
+        // is gone, and also after a failure with an unknown outcome.
+        final ServiceRepository repository = ref.read(
+          serviceRepositoryProvider,
+        );
+        final VoidCallback refresh = _serviceRefresher(context, ref);
+        await writeThenRefresh(
+          () => repository.update(
+            service.serviceDefId,
+            patch,
+            assignmentId: service.id,
+          ),
+          refresh: refresh,
+        );
+        if (context.mounted) {
+          showSuccessSnack(context, l10n.serviceUpdatedSuccess);
+          _leaveServiceEdit(context, widget.backFallbackRoute);
+        }
       },
-      data: (MasterService service) => _EditBody(
-        service: service,
-        l10n: l10n,
-        writable: widget.writable,
-        identityLocked: widget.identityLocked && widget.writable,
-        backFallbackRoute: widget.backFallbackRoute,
-        onSave: (MasterServiceCreate input) async {
-          // Build the pricing patch block — all four price fields must be
-          // sent together when the price is being updated (backend rule).
-          //
-          // Phase 377: with [identityLocked] the three identity fields are left
-          // `null` ("no change"), so `_updateSalonMasterBand` sees no identity
-          // and never issues the shared-definition PATCH (the owner-performed
-          // definition would 403 it) — only the per-master band PATCH is sent.
-          final bool lockIdentity = widget.identityLocked && widget.writable;
-          final patch = MasterServiceUpdate(
-            name: lockIdentity ? null : input.name,
-            durationMinutes: input.durationMinutes,
-            priceType: input.priceType,
-            price: input.price,
-            priceMin: input.priceMin,
-            priceMax: input.priceMax,
-            category: lockIdentity ? null : input.category,
-            // Thread the chosen service type through the PATCH so a type change
-            // actually persists. Previously this was dropped, so the picker was
-            // editable in the UI but silently lost on save (M4 API-contract).
-            serviceTypeId: lockIdentity ? null : input.serviceTypeId,
+      onError: (Object e) {
+        if (kDebugMode) {
+          log(
+            'ServiceEditScreen: save error for id=${widget.id} — '
+            '${e.runtimeType}',
+            name: _tag,
+            level: 900,
           );
-          // Every update endpoint keys on the service-DEFINITION id, so that
-          // is what is passed; the assignment id (service.id) is threaded
-          // through so the returned domain object keeps a stable id.
-          //
-          // The repository — not this screen — decides WHERE each field lands.
-          // Under a [SalonMasterTarget] it splits the patch: price + duration
-          // go to the per-master band endpoint and only name / category /
-          // serviceTypeId reach the SHARED salon definition. Do not "simplify"
-          // that back into one call here; sending the price to the definition
-          // endpoint re-prices every other master in the salon. The editable
-          // field set above is deliberately identical for both targets.
-          await ref
-              .read(serviceRepositoryProvider)
-              .update(service.serviceDefId, patch, assignmentId: service.id);
-          if (context.mounted) {
-            showSuccessSnack(context, l10n.serviceUpdatedSuccess);
-            _leaveServiceEdit(context, widget.backFallbackRoute);
-          }
-          // Invalidate AFTER pop so ServicesListScreen is active and
-          // listening when the re-fetch arrives. ref outlives the frame.
-          //
-          // This is the COMPLETE fan-out, and it mirrors `_onDelete`'s: the two
-          // catalogue views are the only cached state a service EDIT can
-          // falsify. `masterProfileProvider` is deliberately NOT invalidated
-          // here (mobile-perf LOW, phase 316) — a rename / reprice /
-          // recategorize moves no field on [Master] (`master.dart` carries none
-          // that is service-derived), and the profile screen's services stat
-          // tile and category section both watch `servicesListProvider`
-          // directly (`master_profile_screen.dart:505,746`), which the call
-          // above already invalidates. Invalidating the profile would buy a
-          // redundant `GET /masters/me` and — because `serviceRepositoryProvider`
-          // watches it — an AsyncLoading churn through every keepAlive
-          // dependent, for a value that cannot have changed. Same reasoning
-          // `working_hours_notifier.dart` documents for the weekly-schedule
-          // write, and the same trim `_onDelete` carries, so the two writes on
-          // this screen no longer fan out asymmetrically.
-          invalidateMasterServiceCatalogues(ref);
-        },
-        onError: (Object e) {
-          if (kDebugMode) {
-            log(
-              'ServiceEditScreen: save error for id=${widget.id} — $e',
-              name: _tag,
-              level: 900,
-            );
-          }
-          if (!context.mounted) return;
-          // Phase 377 — the identity lock fails OPEN while the owner's set is
-          // unresolved (error), so an admin can still reach a save the backend
-          // 403s because the owner performs the service. Scoped to the
-          // salon-master edit (never the independent master): explain it in the
-          // owner-performed copy instead of the generic server error.
-          if (_isForbidden(e) &&
-              ref.read(serviceTargetProvider) is SalonMasterTarget) {
-            showErrorSnack(context, l10n.serviceEditOwnerPerformedHint);
-            return;
-          }
-          _showServiceEditFailureSnackbar(context, e, l10n);
-        },
-        onDelete: (MasterService svc) => _onDelete(context, ref, svc, l10n),
-      ),
+        }
+        if (!context.mounted) return;
+        // Phase 377 — the identity lock fails OPEN while the owner's set is
+        // unresolved (error), so an admin can still reach a save the backend
+        // 403s because the owner performs the service. Scoped to the
+        // salon-master edit (never the independent master): explain it in the
+        // owner-performed copy instead of the generic server error.
+        if (_isForbidden(e) &&
+            ref.read(serviceTargetProvider) is SalonMasterTarget) {
+          showErrorSnack(context, l10n.serviceEditOwnerPerformedHint);
+          return;
+        }
+        _showServiceEditFailureSnackbar(context, e, l10n);
+      },
+      onDelete: (MasterService svc) => _onDelete(context, ref, svc, l10n),
     );
   }
 }

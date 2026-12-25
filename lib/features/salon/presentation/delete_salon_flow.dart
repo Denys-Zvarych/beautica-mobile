@@ -34,8 +34,9 @@
 // on the current screen.
 //
 // mobile-qa CRITICAL fix (swipe-to-delete audit, 2026-09-03) — THIS
-// function, not `SalonManagementProfile.deleteSalon()`, invalidates
-// `mySalonsProvider` on success. It used to live in the notifier, using the
+// function, not `SalonManagementProfile.deleteSalon()`, updates
+// `mySalonsProvider` on success (`removeDeletedSalon`, phase 694: the deleted
+// salon leaves the list at once, then the list reloads). It used to live in the notifier, using the
 // notifier's OWN `ref` — but that `ref` belongs to
 // `salonManagementProfileProvider(salonId)`, an autoDispose family element
 // `MySalonsScreen`'s swipe-to-delete never watches; a real (non-instant)
@@ -71,6 +72,7 @@
 // escapes it for all three callers (`SettingsScreen`, `SalonSettingsScreen`,
 // `MySalonsScreen`'s swipe path) identically, with no per-caller branch.
 
+import 'package:beautica_mobile/core/errors/failures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -170,12 +172,15 @@ Future<void> _deleteSalonFlow({
       .deleteSalon();
 
   if (failure == null) {
-    // Keeps the «Мої салони» hub's cached list from going stale after a
-    // delete. `mySalonsProvider` is `@Riverpod(keepAlive: true)`, so this
-    // invalidation is always safe regardless of the per-salon management
-    // family's own lifecycle. UNCONDITIONAL on success — deliberately NOT
+    // Takes the deleted salon out of the «Мої салони» hub's cached list at
+    // once and reloads it (phase 694, D9). `mySalonsProvider` is
+    // `@Riverpod(keepAlive: true)`, so this is always safe regardless of the
+    // per-salon management family's own lifecycle. UNCONDITIONAL on success — deliberately NOT
     // gated behind `context.mounted` below: see this file's header doc for
     // why gating it there was itself the bug.
+    container.read(mySalonsProvider.notifier).removeDeletedSalon(salonId);
+  } else if (failure is! ValidationFailure) {
+    // Unknown outcome (694 D6): reload the hub, remove nothing locally.
     container.invalidate(mySalonsProvider);
   }
 
@@ -190,8 +195,8 @@ Future<void> _deleteSalonFlow({
   showSuccessSnack(context, l10n.deleteSalonSuccess);
   // «Мої салони» hub, not the auth-derived role home — every delete entry
   // point lands here (locked product decision, no per-caller branch). The
-  // invalidation above means the hub re-fetches the owner's remaining
-  // salons the moment it (re)builds — including when the caller was
+  // list update above means the hub shows the owner's remaining salons the
+  // moment it (re)builds — including when the caller was
   // already ON `/salons/mine` (swipe-to-delete).
   final session = ref.read(authProvider).value;
   final String target = session is Authenticated
@@ -203,7 +208,7 @@ Future<void> _deleteSalonFlow({
   // unconditionally re-ran `authRedirect` + `mySalonsGuard` (both cheap
   // synchronous reads, no I/O) for zero navigational effect: go_router's
   // stable page key means the State is never remounted, and the refresh is
-  // already driven by `mySalonsProvider`'s invalidation above, not by this
+  // already driven by `mySalonsProvider`'s update above, not by this
   // `go` call. This checks the CALLER's OWN current route via
   // [GoRouterState] — not a parameter telling the flow who called it — so
   // "every delete path lands on the hub, no per-caller branch" (the locked

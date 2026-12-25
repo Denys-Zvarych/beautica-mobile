@@ -14,6 +14,10 @@
 //     hour>` (independent), `onCreateBookingSeeded` (owner mount); the (+)
 //     push carries no `at`.
 
+import '../../../helpers/velvet_snack_matchers.dart';
+import 'package:beautica_mobile/shared/feedback/velvet_snack.dart';
+import 'package:beautica_mobile/features/booking/application/time_blocks_week_notifier.dart';
+import 'package:beautica_mobile/core/errors/failures.dart';
 import 'package:beautica_mobile/core/network/page_response.dart';
 import 'package:beautica_mobile/core/security/screen_protection.dart';
 import 'package:beautica_mobile/core/time/clock_provider.dart';
@@ -69,6 +73,12 @@ class _NotesRepo implements TimeBlockRepository {
   /// SCH-80 — how many times the notes window was read.
   int lists = 0;
 
+  /// Phase 694 — a read started while set waits for it.
+  Completer<void>? gate;
+
+  /// Phase 694 — a read fails with it.
+  Object? error;
+
   @override
   Future<List<TimeBlock>> list({
     required String masterId,
@@ -77,7 +87,9 @@ class _NotesRepo implements TimeBlockRepository {
     CancelToken? cancelToken,
   }) async {
     lists++;
-    return notes;
+    await gate?.future;
+    if (error != null) throw error!;
+    return List<TimeBlock>.of(notes);
   }
 
   @override
@@ -734,6 +746,163 @@ void main() {
       expect(find.byKey(TimeBlockSheet.descriptionKey), findsOneWidget);
       expect(find.byKey(TimeBlockSheet.saveKey), findsNothing);
       expect(find.byKey(TimeBlockSheet.deleteKey), findsNothing);
+    });
+
+    group('694 — a tapped note is read fresh before editing', () {
+      late _NotesRepo notes;
+      late GoRouter router;
+
+      TimeBlock fresh() => TimeBlock(
+        id: 'n1',
+        startsAt: todayNote().startsAt,
+        endsAt: todayNote().endsAt,
+        description: 'Стоматолог',
+      );
+
+      Finder band() => find.byKey(
+        WeekTimeGrid.noteKey(kyivDaysBetween(_weekMonday, _kyivToday), 'n1'),
+      );
+      final Finder sheet = find.byKey(TimeBlockSheet.descriptionKey);
+      String sheetText(WidgetTester tester) => tester
+          .widget<EditableText>(
+            find.descendant(of: sheet, matching: find.byType(EditableText)),
+          )
+          .controller
+          .text;
+
+      Future<void> open(WidgetTester tester, {bool write = true}) async {
+        notes = _NotesRepo(<TimeBlock>[todayNote()]);
+        router = await pump(
+          tester,
+          extraOverrides: notesOverrides(write: write, repo: notes),
+        );
+        await tester.ensureVisible(band());
+        await tester.pumpAndSettle();
+      }
+
+      /// The note changes on the server and the week reloads, held.
+      Future<Completer<void>> holdReload(WidgetTester tester) async {
+        notes.notes
+          ..clear()
+          ..add(fresh());
+        final Completer<void> gate = notes.gate = Completer<void>();
+        ProviderScope.containerOf(
+          tester.element(find.byType(WeekTimeGrid)),
+        ).invalidate(timeBlocksWeekProvider);
+        await tester.pump();
+        return gate;
+      }
+
+      testWidgets('a tap during a reload opens the fresh text; a second tap is '
+          'ignored', (WidgetTester tester) async {
+        await open(tester);
+        final Completer<void> gate = await holdReload(tester);
+        await tester.tap(band());
+        await tester.pump();
+        await tester.tap(band());
+        await tester.pump();
+        expect(sheet, findsNothing);
+
+        gate.complete();
+        await tester.pumpAndSettle();
+        expect(sheet, findsOneWidget);
+        expect(sheetText(tester), 'Стоматолог');
+      });
+
+      testWidgets('a note deleted elsewhere opens nothing', (
+        WidgetTester tester,
+      ) async {
+        await open(tester);
+        final Completer<void> gate = await holdReload(tester);
+        notes.notes.clear();
+        await tester.tap(band());
+        gate.complete();
+        await tester.pumpAndSettle();
+        expect(sheet, findsNothing);
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('a failed read: a snack, no sheet; the next tap reads again '
+          'and opens', (WidgetTester tester) async {
+        await open(tester);
+        notes.error = const NotFoundFailure();
+        final Completer<void> gate = await holdReload(tester);
+        await tester.tap(band());
+        gate.complete();
+        notes.gate = null;
+        await pumpVelvetSnackIn(tester);
+        expect(sheet, findsNothing);
+        expect(find.byType(VelvetSnack), findsOneWidget);
+        await pumpPastVelvetSnack(tester);
+
+        // The week is now settled with that error and keeps the old band.
+        notes.error = null;
+        final int before = notes.lists;
+        await tester.tap(band());
+        await tester.pumpAndSettle();
+        expect(notes.lists, before + 1);
+        expect(sheetText(tester), 'Стоматолог');
+      });
+
+      testWidgets('leaving the page while waiting: no sheet, no snack', (
+        WidgetTester tester,
+      ) async {
+        await open(tester);
+        final Completer<void> gate = await holdReload(tester);
+        await tester.tap(band());
+        await tester.pump();
+        unawaited(router.push(RouteNames.masterBookingNew));
+        await tester.pumpAndSettle();
+        gate.complete();
+        await tester.pumpAndSettle();
+        expect(sheet, findsNothing);
+        router.pop();
+        await tester.pumpAndSettle();
+        expect(sheet, findsNothing);
+      });
+
+      testWidgets('changing week while waiting: no sheet, no snack', (
+        WidgetTester tester,
+      ) async {
+        await open(tester);
+        notes.error = const NotFoundFailure();
+        final Completer<void> gate = await holdReload(tester);
+        await tester.tap(band());
+        await tester.pump();
+        await tester.tap(find.byKey(const Key('week-next')));
+        await tester.pump();
+        gate.complete();
+        await tester.pumpAndSettle();
+        expect(sheet, findsNothing);
+        expect(find.byType(VelvetSnack), findsNothing);
+      });
+
+      testWidgets('changing week while waiting: a read that succeeds opens '
+          'no sheet either', (WidgetTester tester) async {
+        await open(tester);
+        final Completer<void> gate = await holdReload(tester);
+        await tester.tap(band());
+        await tester.pump();
+        await tester.tap(find.byKey(const Key('week-next')));
+        await tester.pump();
+        gate.complete();
+        await tester.pumpAndSettle();
+        expect(sheet, findsNothing);
+      });
+
+      testWidgets('a read-only viewer opens at once', (
+        WidgetTester tester,
+      ) async {
+        await open(tester, write: false);
+        final Completer<void> gate = await holdReload(tester);
+        await tester.tap(band());
+        await tester.pump();
+        await tester.pumpAndSettle();
+        expect(sheet, findsOneWidget);
+        expect(sheetText(tester), 'Лікар');
+        gate.complete();
+        await tester.pumpAndSettle();
+      });
     });
   });
 

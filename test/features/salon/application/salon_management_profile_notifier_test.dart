@@ -468,51 +468,241 @@ void main() {
 
   // ── save() — dirty-field diff (MANDATE 3: the phone-wipe pin) ───────────
 
-  group('save() — dirty-field diff — phone', () {
-    test('phone is OMITTED from the PATCH when untouched (equals the loaded '
-        'value)', () async {
+  group('removeStaffMember (694 D12)', () {
+    const List<SalonStaffMember> roster = <SalonStaffMember>[
+      SalonStaffMember(
+        userId: 'u-1',
+        role: SalonStaffRole.admin,
+        firstName: 'Анна',
+        lastName: 'А',
+      ),
+      SalonStaffMember(
+        userId: 'u-2',
+        role: SalonStaffRole.admin,
+        firstName: 'Ніна',
+        lastName: 'Б',
+      ),
+    ];
+    late int calls;
+    Completer<List<SalonStaffMember>>? gate;
+    Object? staffError;
+
+    Future<ProviderContainer> loaded() async {
+      calls = 0;
+      gate = null;
+      staffError = null;
       when(
         () => repo.getSalonById(_kSalonId),
-      ).thenAnswer((_) async => _salonWithKnownPhone);
-      when(() => repo.getSalonStaff(_kSalonId)).thenAnswer((_) async => _staff);
+      ).thenAnswer((_) async => _freshSalon);
+      when(() => repo.getSalonStaff(_kSalonId)).thenAnswer((_) async {
+        calls++;
+        if (staffError != null) throw staffError!;
+        return gate?.future ?? Future<List<SalonStaffMember>>.value(roster);
+      });
+      final container = _makeContainer(repo);
+      await container.read(authProvider.future);
+      container.listen(salonManagementProfileProvider(_kSalonId), (_, _) {});
+      await container.read(salonManagementProfileProvider(_kSalonId).future);
+      return container;
+    }
 
+    AsyncValue<SalonManagementProfileData> read(ProviderContainer container) =>
+        container.read(salonManagementProfileProvider(_kSalonId));
+
+    List<String> ids(ProviderContainer container) => <String>[
+      for (final SalonStaffMember m in read(container).value!.$2) m.userId,
+    ];
+
+    Future<void> remove(ProviderContainer container, String id) async {
+      container
+          .read(salonManagementProfileProvider(_kSalonId).notifier)
+          .removeStaffMember(id);
+      await pumpEventQueue();
+    }
+
+    test('a settled roster: gone at once, one reload', () async {
+      final container = await loaded();
+      final List<String> before = ids(container);
+      gate = Completer<List<SalonStaffMember>>();
+      await remove(container, before.first);
+      expect(ids(container), before.skip(1).toList());
+      expect(read(container).isLoading, isTrue);
+      expect(calls, 2);
+    });
+
+    test('a reloading roster: gone at once, one reload', () async {
+      final container = await loaded();
+      final List<String> before = ids(container);
+      gate = Completer<List<SalonStaffMember>>();
+      container.invalidate(salonManagementProfileProvider(_kSalonId));
+      await pumpEventQueue();
+      await remove(container, before.first);
+      expect(ids(container), before.skip(1).toList());
+      expect(calls, 3);
+    });
+
+    test('a failed roster: not written, one reload', () async {
+      final container = await loaded();
+      final List<String> before = ids(container);
+      staffError = const NotFoundFailure();
+      container.invalidate(salonManagementProfileProvider(_kSalonId));
+      await pumpEventQueue();
+      expect(read(container).hasError, isTrue);
+      final int reads = calls;
+      await remove(container, before.first);
+      expect(ids(container), before);
+      expect(calls, reads + 1);
+    });
+
+    test('an unknown id: nothing changes, one reload', () async {
+      final container = await loaded();
+      final List<String> before = ids(container);
+      await remove(container, 'nobody');
+      expect(ids(container), before);
+      expect(calls, 2);
+    });
+  });
+
+  group('save() — only the passed fields (694 D7)', () {
+    test('the name changed by someone else after the fill, the user edits the '
+        'description: the name is not sent', () async {
+      final Salon renamed = _salonWithKnownPhone.copyWith(name: 'Чужа назва');
+      when(() => repo.getSalonById(_kSalonId)).thenAnswer((_) async => renamed);
+      when(() => repo.getSalonStaff(_kSalonId)).thenAnswer((_) async => _staff);
       UpdateSalonRequest? captured;
-      when(() => repo.updateSalon(_kSalonId, any())).thenAnswer((
-        invocation,
-      ) async {
-        captured = invocation.positionalArguments[1] as UpdateSalonRequest;
-        return _salonWithKnownPhone.copyWith(name: 'Нова назва');
+      when(() => repo.updateSalon(_kSalonId, any())).thenAnswer((i) async {
+        captured = i.positionalArguments[1] as UpdateSalonRequest;
+        return renamed;
+      });
+      final container = _makeContainer(repo);
+      final notifier = await _readyNotifier(container, renamed);
+
+      expect(await notifier.save(description: 'Мій опис'), isNull);
+
+      expect(captured!.description, 'Мій опис');
+      expect(captured!.name, isNull);
+      expect(captured!.phone, isNull);
+      expect(captured!.instagramUrl, isNull);
+      expect(captured!.cityId, renamed.cityId);
+    });
+  });
+
+  group('save() — audit S1/S5', () {
+    late List<SalonStaffMember> staffNow;
+
+    Future<(ProviderContainer, SalonManagementProfile)> ready(
+      Future<Salon> Function(UpdateSalonRequest) patch,
+    ) async {
+      staffNow = const <SalonStaffMember>[
+        SalonStaffMember(
+          userId: 'u-1',
+          role: SalonStaffRole.admin,
+          firstName: 'Анна',
+          lastName: 'А',
+        ),
+      ];
+      when(
+        () => repo.getSalonById(_kSalonId),
+      ).thenAnswer((_) async => _freshSalon);
+      when(
+        () => repo.getSalonStaff(_kSalonId),
+      ).thenAnswer((_) async => staffNow);
+      when(() => repo.updateSalon(_kSalonId, any())).thenAnswer(
+        (inv) => patch(inv.positionalArguments[1] as UpdateSalonRequest),
+      );
+      final ProviderContainer container = _makeContainer(repo);
+      container.listen(salonManagementProfileProvider(_kSalonId), (_, _) {});
+      return (container, await _readyNotifier(container, _freshSalon));
+    }
+
+    test('S1: a passed value equal to the loaded one is still sent', () async {
+      UpdateSalonRequest? sent;
+      final (_, SalonManagementProfile notifier) = await ready((req) async {
+        sent = req;
+        return _freshSalon;
       });
 
-      final container = _makeContainer(repo);
-      final notifier = await _readyNotifier(container, _salonWithKnownPhone);
-
-      // Only the NAME field is edited — phone is re-submitted at its
-      // EXACT loaded value, exactly as an untouched TextEditingController
-      // (seeded from `salon.phone ?? ''`) would submit it.
-      final failure = await notifier.save(
-        name: 'Нова назва',
-        description: _salonWithKnownPhone.description!,
-        phone: _salonWithKnownPhone.phone!,
-        instagramUrl: '',
+      await notifier.save(
+        name: _freshSalon.name,
+        description: _freshSalon.description,
       );
 
-      expect(failure, isNull);
-      expect(captured, isNotNull);
-      expect(
-        captured!.phone,
-        isNull,
-        reason:
-            'an UNTOUCHED phone (still the loaded value) must be OMITTED '
-            'from the PATCH body — sending it back verbatim risks nothing '
-            'here, but a regression that always includes phone would wipe '
-            'a real number on a salon whose GET-time phone is null (the '
-            'normal case). The baseline here is a REAL non-empty phone '
-            '(+380671112233), so this assertion actually moves — it '
-            'cannot pass by omitted-vs-empty-string coincidence.',
-      );
-      expect(captured!.name, 'Нова назва');
+      expect(sent!.name, _freshSalon.name);
+      expect(sent!.description, _freshSalon.description);
     });
+
+    test('S5: the roster that changed during the PATCH is kept', () async {
+      final Completer<Salon> gate = Completer<Salon>();
+      final (ProviderContainer container, SalonManagementProfile notifier) =
+          await ready((_) => gate.future);
+      final Future<Failure?> saving = notifier.save(name: 'Нова');
+
+      staffNow = const <SalonStaffMember>[];
+      container.invalidate(salonManagementProfileProvider(_kSalonId));
+      await pumpEventQueue();
+      gate.complete(_freshSalon);
+      expect(await saving, isNull);
+
+      expect(
+        container.read(salonManagementProfileProvider(_kSalonId)).value!.$2,
+        isEmpty,
+      );
+    });
+
+    test('S5: a state still reloading is not written over', () async {
+      final Completer<Salon> patchGate = Completer<Salon>();
+      final (ProviderContainer container, SalonManagementProfile notifier) =
+          await ready((_) => patchGate.future);
+      final Future<Failure?> saving = notifier.save(name: 'Нова');
+
+      final Completer<Salon> reload = Completer<Salon>();
+      when(() => repo.getSalonById(_kSalonId)).thenAnswer((_) => reload.future);
+      container.invalidate(salonManagementProfileProvider(_kSalonId));
+      await pumpEventQueue();
+      patchGate.complete(_freshSalon.copyWith(name: 'з PATCH'));
+      expect(await saving, isNull);
+
+      final AsyncValue<SalonManagementProfileData> state = container.read(
+        salonManagementProfileProvider(_kSalonId),
+      );
+      expect(state.isLoading, isTrue);
+      expect(state.value!.$1.name, _freshSalon.name);
+      reload.complete(_freshSalon);
+      await pumpEventQueue();
+    });
+  });
+
+  group('save() — dirty-field diff — phone', () {
+    test(
+      'phone is OMITTED from the PATCH when not passed (untouched)',
+      () async {
+        when(
+          () => repo.getSalonById(_kSalonId),
+        ).thenAnswer((_) async => _salonWithKnownPhone);
+        when(
+          () => repo.getSalonStaff(_kSalonId),
+        ).thenAnswer((_) async => _staff);
+
+        UpdateSalonRequest? captured;
+        when(() => repo.updateSalon(_kSalonId, any())).thenAnswer((
+          invocation,
+        ) async {
+          captured = invocation.positionalArguments[1] as UpdateSalonRequest;
+          return _salonWithKnownPhone.copyWith(name: 'Нова назва');
+        });
+
+        final container = _makeContainer(repo);
+        final notifier = await _readyNotifier(container, _salonWithKnownPhone);
+
+        // Only the NAME field is edited; untouched fields are not passed.
+        final failure = await notifier.save(name: 'Нова назва');
+
+        expect(failure, isNull);
+        expect(captured, isNotNull);
+        expect(captured!.phone, isNull);
+        expect(captured!.name, 'Нова назва');
+      },
+    );
 
     test(
       'phone IS included in the PATCH when the viewer actually edits it',
@@ -535,14 +725,8 @@ void main() {
         final container = _makeContainer(repo);
         final notifier = await _readyNotifier(container, _freshSalon);
 
-        // name/description/instagram stay at their loaded values (untouched);
         // phone is the ONLY field the viewer typed into.
-        final failure = await notifier.save(
-          name: _freshSalon.name,
-          description: _freshSalon.description!,
-          phone: '+380501234567',
-          instagramUrl: '',
-        );
+        final failure = await notifier.save(phone: '+380501234567');
 
         expect(failure, isNull);
         expect(captured, isNotNull);
@@ -857,8 +1041,8 @@ void main() {
       },
     );
 
-    test('locationNote is diffed — omitted when unchanged, included when '
-        'edited', () async {
+    test('locationNote is omitted when not passed, sent as passed otherwise '
+        '(694 D6: even when equal to the loaded one)', () async {
       when(
         () => repo.getSalonById(_kSalonId),
       ).thenAnswer((_) async => _salonWithLocality);
@@ -881,9 +1065,6 @@ void main() {
         districtId: _salonWithLocality.districtId,
         street: _salonWithLocality.street!,
         buildingNo: _salonWithLocality.buildingNo!,
-        // Unchanged — still the loaded value (null baseline in this
-        // fixture, so pass '' to match `salon.locationNote ?? ''`).
-        locationNote: _salonWithLocality.locationNote ?? '',
       );
 
       expect(
@@ -891,6 +1072,15 @@ void main() {
         isNull,
         reason: 'unchanged optional field — omitted, not a validation risk.',
       );
+
+      await notifier.saveAddress(
+        cityId: _salonWithLocality.cityId,
+        districtId: _salonWithLocality.districtId,
+        street: _salonWithLocality.street!,
+        buildingNo: _salonWithLocality.buildingNo!,
+        locationNote: _salonWithLocality.locationNote ?? '',
+      );
+      expect(captures.last.locationNote, _salonWithLocality.locationNote ?? '');
 
       await notifier.saveAddress(
         cityId: _salonWithLocality.cityId,

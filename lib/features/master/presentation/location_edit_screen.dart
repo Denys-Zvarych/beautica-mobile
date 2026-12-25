@@ -29,6 +29,7 @@
 // (the preview's placeholder selectors are replaced by the production
 // `SettlementLocalityField`).
 
+import 'package:beautica_mobile/core/state/unconfirmed_fields.dart';
 import 'dart:developer';
 
 import 'package:flutter/foundation.dart';
@@ -37,9 +38,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:beautica_mobile/core/errors/failures.dart';
+import 'package:beautica_mobile/core/state/settled_value.dart';
+import 'package:beautica_mobile/core/state/write_then_refresh.dart';
 import 'package:beautica_mobile/core/navigation/back_navigation.dart';
 import 'package:beautica_mobile/core/security/screen_protection.dart';
-import 'package:beautica_mobile/core/theme/brand_colors.dart';
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/core/theme/velvet_text.dart';
 import 'package:beautica_mobile/core/widgets/neumorphic.dart';
@@ -57,6 +59,7 @@ import 'package:beautica_mobile/shared/validators/building_validator.dart';
 import 'package:beautica_mobile/shared/validators/street_validator.dart';
 
 import 'master_profile_notifier.dart';
+import 'widgets/section_load_scaffold.dart';
 import 'widgets/section_scaffold.dart';
 
 /// Location edit page (locality cascade + street/buildingNo/locationNote).
@@ -84,6 +87,9 @@ class _LocationEditScreenState extends ConsumerState<LocationEditScreen>
   String? _settlementLabel;
 
   CityDistrict? _selectedDistrict;
+
+  /// Fields of a save with an unknown outcome — see [UnconfirmedFields].
+  final UnconfirmedFields _unconfirmed = UnconfirmedFields();
 
   String? _origCityId;
   String? _origDistrictId;
@@ -264,9 +270,16 @@ class _LocationEditScreenState extends ConsumerState<LocationEditScreen>
     _dirty.value = _isDirty;
   }
 
+  String? get _changedNote => _unconfirmed.changed(
+    'locationNote',
+    _locationNote.text.trim(),
+    _origLocationNote,
+  );
+
   bool get _isDirty =>
       _initialized &&
-      (_settlementId != _origCityId ||
+      (_unconfirmed.isNotEmpty ||
+          _settlementId != _origCityId ||
           _selectedDistrict?.id != _origDistrictId ||
           _street.text.trim() != _origStreet ||
           _buildingNo.text.trim() != _origBuildingNo ||
@@ -411,22 +424,26 @@ class _LocationEditScreenState extends ConsumerState<LocationEditScreen>
 
     setState(() => _saving = true);
 
+    final ProviderContainer container = rootContainerOf(context);
+    final MasterRepository repository = ref.read(masterRepositoryProvider);
+    // Absent = unchanged; '' = clear (LOC-33). Send only on change.
+    final String? note = _changedNote;
     try {
-      await ref
-          .read(masterRepositoryProvider)
-          .updateLocality(
+      await writeThenRefresh(
+        () => _unconfirmed.track(
+          <String>['address', if (note != null) 'locationNote'],
+          () => repository.updateLocality(
             cityId: selectedSettlementId,
             districtId: _selectedDistrict?.id,
             street: _street.text.trim(),
             buildingNo: _buildingNo.text.trim(),
-            // Absent = unchanged; '' = clear (LOC-33). Send only on change.
-            locationNote: _locationNote.text.trim() != _origLocationNote
-                ? _locationNote.text.trim()
-                : null,
-          );
+            locationNote: note,
+          ),
+        ),
+        refresh: () => container.invalidate(masterProfileProvider),
+      );
 
       if (!mounted) return;
-      ref.invalidate(masterProfileProvider);
       showSuccessSnack(context, AppLocalizations.of(context).savedSnackbar);
       context.go(RouteNames.masterProfile);
     } on ValidationFailure catch (f) {
@@ -470,13 +487,19 @@ class _LocationEditScreenState extends ConsumerState<LocationEditScreen>
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
 
+    // Phase 694 (D1) — the form fills from a settled value only.
     final masterAsync = ref.watch(masterProfileProvider);
-    masterAsync.whenData<void>(_maybeInit);
+    final Master? settled = settledValueOrNull(masterAsync);
+    if (settled != null) _maybeInit(settled);
 
     if (!_initialized) {
-      return const Scaffold(
-        backgroundColor: BrandColors.base,
-        body: Center(child: CircularProgressIndicator()),
+      return SectionLoadScaffold(
+        title: l10n.locationTitle,
+        backKey: const Key('btn-back-location'),
+        backSemanticLabel: l10n.masterCancelButton,
+        onBack: () => context.popOrGo(RouteNames.masterMenu),
+        state: masterAsync,
+        onRetry: () => ref.invalidate(masterProfileProvider),
       );
     }
 
