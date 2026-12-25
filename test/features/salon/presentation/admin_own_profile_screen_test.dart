@@ -1351,7 +1351,7 @@ void main() {
           ),
           _salonDetailOverride(_SalonRead.settled),
           // Phase 404 — the INDEPENDENT_MASTER bounce lands on
-          // MasterProfileScreen, whose «Про майстра» tab reads the own
+          // MasterProfileScreen, whose «Портфоліо» tab reads the own
           // portfolio; timer-free fixed portfolio (container outlives tree).
           portfolioProvider.overrideWith2((_) => FixedPortfolioNotifier()),
           // ── The BOUNCE DESTINATIONS ────────────────────────────────────

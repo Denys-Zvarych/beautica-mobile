@@ -24,8 +24,10 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:beautica_mobile/features/master/presentation/widgets/master_profile_tabs.dart';
 import 'package:beautica_mobile/features/master/presentation/widgets/own_portfolio_rail.dart';
 import 'package:beautica_mobile/shared/widgets/portfolio_rail.dart';
+import 'package:beautica_mobile/shared/widgets/profile_tab_bar.dart';
 import '../../../helpers/fakes/fake_media_upload_repository.dart';
 import '../../../helpers/fakes/fake_salon_repository.dart';
 import 'package:beautica_mobile/core/media/pick/image_source_sheet.dart';
@@ -284,6 +286,17 @@ List<Object> _overrides(SalonMasterOwnProfileData data) => <Object>[
 class _TwoUnread extends UnreadNotifications {
   @override
   FutureOr<int> build() => 2;
+}
+
+/// Phase 696 — the portfolio lives in its own tab: open it.
+Future<void> _openPortfolio(WidgetTester tester) async {
+  final Finder tab = find.byKey(
+    Key('salon-master-profile-tab-${MasterProfileTab.portfolio.index}'),
+  );
+  await tester.ensureVisible(tab);
+  await tester.pumpAndSettle();
+  await tester.tap(tab);
+  await tester.pumpAndSettle();
 }
 
 void main() {
@@ -715,7 +728,11 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const Key('salon-master-profile-tab-1')));
+      await tester.tap(
+        find.byKey(
+          Key('salon-master-profile-tab-${MasterProfileTab.services.index}'),
+        ),
+      );
       await tester.pumpAndSettle();
 
       expect(
@@ -738,7 +755,11 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const Key('salon-master-profile-tab-1')));
+      await tester.tap(
+        find.byKey(
+          Key('salon-master-profile-tab-${MasterProfileTab.services.index}'),
+        ),
+      );
       await tester.pumpAndSettle();
 
       expect(
@@ -777,7 +798,11 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        await tester.tap(find.byKey(const Key('salon-master-profile-tab-1')));
+        await tester.tap(
+          find.byKey(
+            Key('salon-master-profile-tab-${MasterProfileTab.services.index}'),
+          ),
+        );
         await tester.pumpAndSettle();
 
         expect(
@@ -836,7 +861,7 @@ void main() {
   // Phase 351's card → tab mechanism (D15): 3 cards (rating / reviews /
   // services — «Досвід» removed, D9), a tap on any of them must leave the
   // selected tab and route unchanged, and expose no button semantics. The
-  // «Про майстра» / «Послуги» / «Відгуки» tabs are the only way to switch.
+  // «Про себе» / «Послуги» / «Відгуки» tabs are the only way to switch.
   // ──────────────────────────────────────────────────────────────────────────
   group('stat cards are display-only (user decision 2026-09-26)', () {
     List<Object> overridesWithReviews(SalonMasterOwnProfileData data) =>
@@ -870,7 +895,7 @@ void main() {
       expect(find.text(l10n.publicMasterExperienceLabel), findsNothing);
     });
 
-    testWidgets('default tab is «Про майстра»; affiliation + address render '
+    testWidgets('default tab is «Про себе»; affiliation + address render '
         'above the cards', (tester) async {
       await tester.pumpApp(
         const SalonMasterProfileScreen(),
@@ -891,7 +916,11 @@ void main() {
           .getTopLeft(find.byKey(const Key('salon-master-profile-salon-name')))
           .dy;
       final double tabBarY = tester
-          .getTopLeft(find.byKey(const Key('salon-master-profile-tab-0')))
+          .getTopLeft(
+            find.byKey(
+              Key('salon-master-profile-tab-${MasterProfileTab.about.index}'),
+            ),
+          )
           .dy;
       expect(nameY, lessThan(tabBarY));
     });
@@ -902,7 +931,7 @@ void main() {
       'salon-master-profile-services-tile',
     ]) {
       testWidgets(
-        'tapping $cardKey leaves the «Про майстра» tab and route unchanged',
+        'tapping $cardKey leaves the «Про себе» tab and route unchanged',
         (tester) async {
           await tester.pumpApp(
             const SalonMasterProfileScreen(),
@@ -958,7 +987,11 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        await tester.tap(find.byKey(const Key('salon-master-profile-tab-1')));
+        await tester.tap(
+          find.byKey(
+            Key('salon-master-profile-tab-${MasterProfileTab.services.index}'),
+          ),
+        );
         await tester.pumpAndSettle();
 
         expect(
@@ -1326,7 +1359,7 @@ void main() {
   _avatarUploadNoReloadTests();
 
   // Phase 613 (Part C, MED-10 / MED-38) — a SALON_MASTER keeps a personal
-  // portfolio: «Про майстра» shows the editable own rail (owner =
+  // portfolio: «Про себе» shows the editable own rail (owner =
   // `PortfolioOwner.masterSelf(master.id)`). The master's own list is read;
   // the SALON portfolio is never requested here.
   Future<FakeMediaUploadRepository> pumpPortfolio(
@@ -1353,12 +1386,58 @@ void main() {
       ],
     );
     await tester.pumpAndSettle();
+    expect(media.masterPortfolioReads, isEmpty, reason: 'tab not opened');
+    await _openPortfolio(tester);
     expect(salons.salonPortfolioReads, isEmpty, reason: 'MED-38');
     return media;
   }
 
+  testWidgets('phase 696: order and labels; the rail only in «Портфоліо»; no '
+      'heading above the bio', (tester) async {
+    tester.view.physicalSize = const Size(800, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final FakeMediaUploadRepository media = FakeMediaUploadRepository();
+    await tester.pumpApp(
+      const SalonMasterProfileScreen(),
+      overrides: <Object>[
+        ..._overrides((_master, _services, _salon)),
+        mediaUploadRepositoryProvider.overrideWithValue(media),
+        secureStorageProvider.overrideWithValue(FakeSecureStorage()),
+      ],
+    );
+    await tester.pumpAndSettle();
+    final AppLocalizations l10n = lookupAppLocalizations(const Locale('uk'));
+    final ProfileTabBar bar = tester.widget<ProfileTabBar>(
+      find.byType(ProfileTabBar),
+    );
+    expect(bar.tabs, <String>[
+      l10n.publicMasterTabAbout,
+      l10n.masterPortfolioLabel,
+      l10n.salonTabServices,
+      l10n.salonTabReviews,
+    ]);
+    expect(bar.fitLabels, isTrue);
+    expect(find.byType(PortfolioRail), findsNothing);
+    expect(media.masterPortfolioReads, isEmpty);
+    expect(find.text(l10n.publicMasterTabAbout), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('salon-master-profile-bio')),
+        matching: find.byType(Text),
+      ),
+      findsOneWidget,
+      reason: 'the bio text only, no section heading',
+    );
+
+    await _openPortfolio(tester);
+    expect(find.byType(PortfolioRail), findsOneWidget);
+    expect(find.byKey(const Key('salon-master-profile-bio')), findsNothing);
+  });
+
   testWidgets(
-    'phase 613: the «Про майстра» tab shows the OWN portfolio rail with the '
+    'phase 613: the «Портфоліо» tab shows the OWN portfolio rail with the '
     'add tile, owned by masterSelf(master.id)',
     (tester) async {
       final FakeMediaUploadRepository media = await pumpPortfolio(

@@ -1,8 +1,8 @@
 // E2E — Master-home zero-services "Додати послуги" CTA → service-setup.
 //
 // Journey (INDEPENDENT_MASTER with ZERO services):
-//   1. Login → land on /master/profile (opens on tab 0 «Про майстра»).
-//   2. Select the «Послуги» tab (index 1, Key('master-profile-tab-1')) —
+//   1. Login → land on /master/profile (opens on tab 0 «Про себе»).
+//   2. Select the «Послуги» tab (index 1, Key('master-profile-tab-${MasterProfileTab.services.index}')) —
 //      Phase 351 moved the services section (and its CTA) behind this tab;
 //      it no longer renders on the default-open tab.
 //   3. The master-home services section renders its zero-services empty state:
@@ -36,6 +36,7 @@
 import 'package:beautica_mobile/core/icons/app_icon.dart';
 import 'package:beautica_mobile/core/icons/beautica_asset_icons.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
+import 'package:beautica_mobile/features/master/presentation/widgets/master_profile_tabs.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -72,9 +73,11 @@ void main() {
       AppHarness.expectLocation(router, RouteNames.masterProfile);
 
       // Phase 351 moved the add-services CTA behind the «Послуги» tab
-      // (index 1) — the profile opens on tab 0 («Про майстра») by default,
+      // (index 2) — the profile opens on tab 0 («Про себе») by default,
       // so select the tab before looking for the CTA.
-      final Finder servicesTab = find.byKey(const Key('master-profile-tab-1'));
+      final Finder servicesTab = find.byKey(
+        Key('master-profile-tab-${MasterProfileTab.services.index}'),
+      );
       await tester.ensureVisible(servicesTab);
       await tester.tap(servicesTab);
       await tester.pumpAndSettle();

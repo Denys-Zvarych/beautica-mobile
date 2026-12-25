@@ -32,6 +32,7 @@ import 'package:beautica_mobile/features/master/application/public_master_profil
 import 'package:beautica_mobile/features/master/domain/master.dart';
 import 'package:beautica_mobile/features/master/domain/master_review.dart';
 import 'package:beautica_mobile/features/master/presentation/public_master_profile_screen.dart';
+import 'package:beautica_mobile/features/master/presentation/widgets/master_profile_tabs.dart';
 import 'package:beautica_mobile/features/services/domain/master_service.dart';
 import 'package:beautica_mobile/features/services/domain/service_category_option.dart';
 import 'package:beautica_mobile/features/services/data/service_repository.dart';
@@ -106,12 +107,18 @@ class _StubAuthNotifier extends AuthNotifier {
   );
 }
 
-List<Object> _overrides({required PublicMasterProfileData data}) => <Object>[
+List<Object> _overrides({
+  required PublicMasterProfileData data,
+  bool emptyPortfolio = false,
+}) => <Object>[
   // Phase 404 — portfolio held in its D2 LOADING state: placeholder tiles,
   // i.e. the pre-404 render. This baseline is the screen-level proof that
   // the rail's placeholder path is unchanged; real-photo / empty-state
   // renders are pinned in portfolio_rail_golden_test.dart.
-  portfolioProvider.overrideWith2((_) => LoadingPortfolioNotifier()),
+  portfolioProvider.overrideWith2(
+    (_) =>
+        emptyPortfolio ? FixedPortfolioNotifier() : LoadingPortfolioNotifier(),
+  ),
   authProvider.overrideWith(_StubAuthNotifier.new),
   publicMasterProfileProvider(_kMasterId).overrideWith((ref) async => data),
   approvedCategoriesProvider.overrideWith(
@@ -163,6 +170,44 @@ PumpWidget _pumpTab({
 // ---------------------------------------------------------------------------
 
 void main() {
+  // Phase 696 — the portfolio tab: with stored photos still loading, and
+  // the empty text a client reads.
+  goldenTest(
+    'public_master_profile independent Portfolio 360_1x',
+    fileName: 'public_master_profile_independent_portfolio_360_1x',
+    constraints: BoxConstraints.tight(const Size(360, kGoldenHeight)),
+    textScaleFactor: 1.0,
+    pumpWidget: _pumpTab(
+      width: 360,
+      data: (_independentMaster, _services),
+      tapTabIndex: MasterProfileTab.portfolio.index,
+    ),
+    builder: () => const PublicMasterProfileScreen(masterId: _kMasterId),
+  );
+
+  goldenTest(
+    'public_master_profile Portfolio (empty) 360_1x',
+    fileName: 'public_master_profile_portfolio_empty_360_1x',
+    constraints: BoxConstraints.tight(const Size(360, kGoldenHeight)),
+    textScaleFactor: 1.0,
+    pumpWidget: (WidgetTester tester, Widget alchemistWidget) async {
+      await goldenPumpWidget(
+        overrides: _overrides(
+          data: (_independentMaster, _services),
+          emptyPortfolio: true,
+        ),
+        width: 360,
+      )(tester, alchemistWidget);
+      await tester.tap(
+        find.byKey(
+          Key('public-master-profile-tab-${MasterProfileTab.portfolio.index}'),
+        ),
+      );
+      await tester.pumpAndSettle();
+    },
+    builder: () => const PublicMasterProfileScreen(masterId: _kMasterId),
+  );
+
   for (final width in kGoldenWidths) {
     for (final scale in kGoldenTextScales) {
       final suffix = widthScaleSuffix(width, scale);
@@ -187,7 +232,7 @@ void main() {
         pumpWidget: _pumpTab(
           width: width,
           data: (_independentMaster, _services),
-          tapTabIndex: 1,
+          tapTabIndex: MasterProfileTab.services.index,
         ),
         builder: () => const PublicMasterProfileScreen(masterId: _kMasterId),
       );
@@ -200,7 +245,7 @@ void main() {
         pumpWidget: _pumpTab(
           width: width,
           data: (_independentMaster, _services),
-          tapTabIndex: 2,
+          tapTabIndex: MasterProfileTab.reviews.index,
         ),
         builder: () => const PublicMasterProfileScreen(masterId: _kMasterId),
       );

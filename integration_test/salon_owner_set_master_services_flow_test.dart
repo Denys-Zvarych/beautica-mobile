@@ -79,6 +79,7 @@
 
 import 'package:beautica_mobile/core/widgets/neumorphic.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
+import 'package:beautica_mobile/features/master/presentation/widgets/master_profile_tabs.dart';
 import 'package:beautica_mobile/features/salon/presentation/salon_shell_screen.dart';
 import 'package:beautica_mobile/features/salon/presentation/salon_staff_profile_screen.dart';
 import 'package:beautica_mobile/features/services/presentation/services_list_screen.dart';
@@ -297,6 +298,14 @@ void main() {
           tester,
           find.byType(ServicesListScreen),
           timeout: const Duration(seconds: 20),
+        );
+
+        // The screen mounts before its GET reaches the wire: wait for the
+        // read itself, not only for the screen.
+        await AppHarness.pumpUntilCondition(
+          tester,
+          () => fb.getSalonMasterServicesCalls >= 1,
+          description: 'the salon-target services read',
         );
 
         final int ownCallsBefore = fb.getServicesCalls;
@@ -1223,7 +1232,7 @@ void main() {
   // `ServicesListScreen` the management row above already reaches. Reuses
   // the file's own `master-removable` / `_kSalonServicesUri` fixture pair
   // and mirrors case 1's read-reaches-the-right-wire assertions, but drives
-  // the journey through `salon-staff-profile-tab-1` ->
+  // the journey through `salon-staff-profile-tab-<services>` ->
   // `staff-profile-category-NAILS` instead of
   // `salon-staff-profile-services-row`.
   // ---------------------------------------------------------------------
@@ -1278,7 +1287,7 @@ void main() {
 
         // ── «Послуги» TAB -> a category card -> the real salon-scoped list ──
         final Finder servicesTab = find.byKey(
-          const Key('salon-staff-profile-tab-1'),
+          Key('salon-staff-profile-tab-${MasterProfileTab.services.index}'),
         );
         await AppHarness.pumpUntilFound(
           tester,
@@ -1305,6 +1314,14 @@ void main() {
           tester,
           find.byType(ServicesListScreen),
           timeout: const Duration(seconds: 20),
+        );
+
+        // The screen mounts before its GET reaches the wire: wait for the
+        // read itself, not only for the screen.
+        await AppHarness.pumpUntilCondition(
+          tester,
+          () => fb.getSalonMasterServicesCalls >= 1,
+          description: 'the salon-target services read',
         );
 
         final int ownCallsBefore = fb.getServicesCalls;

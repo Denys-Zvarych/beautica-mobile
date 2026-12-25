@@ -60,6 +60,7 @@ import 'package:beautica_mobile/features/auth/domain/user.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
 import 'package:beautica_mobile/features/master/domain/master.dart';
+import 'package:beautica_mobile/features/master/presentation/widgets/master_profile_tabs.dart';
 import 'package:beautica_mobile/features/salon/application/salon_staff_member_notifier.dart';
 import 'package:beautica_mobile/features/salon/domain/salon_staff_member.dart';
 import 'package:beautica_mobile/features/salon/presentation/salon_staff_profile_screen.dart';
@@ -71,6 +72,7 @@ import 'package:beautica_mobile/features/services/data/service_repository.dart';
 import 'package:beautica_mobile/features/services/domain/master_service.dart';
 import 'package:beautica_mobile/features/services/domain/service_category_option.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
 
 import '../helpers/fakes/fake_media_upload_repository.dart';
 import 'helpers/golden_pump.dart';
@@ -99,7 +101,7 @@ const _masterMember = SalonStaffMember(
 );
 
 /// Phase 621 — the same master, identified as a salon master so the
-/// «Про майстра» portfolio rail (MED-60) is requested.
+/// «Портфоліо» portfolio rail (MED-60) is requested.
 final SalonStaffMember _salonMasterMember = _masterMember.copyWith(
   masterType: MasterType.salonMaster,
 );
@@ -280,7 +282,7 @@ void main() {
         const <MasterService>[],
       ), _kOwner),
     ),
-    // Phase 621 (MED-60) — «Про майстра» with bio + phone + the read-only
+    // Phase 621 (MED-60) / 696 — the «Портфоліо» tab with the read-only
     // portfolio rail. The portfolio is held LOADING (the D2 placeholder
     // tiles), exactly as `public_master_profile_golden_test.dart` does —
     // deterministic, no network image. Also pins the full-bleed rail against
@@ -299,7 +301,7 @@ void main() {
         portfolioProvider.overrideWith2((_) => LoadingPortfolioNotifier()),
       ],
     ),
-    // Empty portfolio → no rail: identical to the pre-621 baseline layout.
+    // Empty portfolio → the «not added yet» line.
     (
       name: 'salon_staff_profile_master_portfolio_empty',
       builder: () => const SalonStaffProfileScreen(
@@ -324,7 +326,23 @@ void main() {
       fileName: c.name,
       constraints: BoxConstraints.tight(const Size(_kWidth, _kHeight)),
       textScaleFactor: 1.0,
-      pumpWidget: goldenPumpWidget(overrides: c.overrides, width: _kWidth),
+      pumpWidget: (WidgetTester tester, Widget alchemistWidget) async {
+        await goldenPumpWidget(overrides: c.overrides, width: _kWidth)(
+          tester,
+          alchemistWidget,
+        );
+        // Phase 696 — the two portfolio scenes live in the «Портфоліо» tab.
+        if (c.name.startsWith('salon_staff_profile_master_portfolio_')) {
+          await tester.tap(
+            find.byKey(
+              Key(
+                'salon-staff-profile-tab-${MasterProfileTab.portfolio.index}',
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+        }
+      },
       builder: c.builder,
     );
   }

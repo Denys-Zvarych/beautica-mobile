@@ -19,6 +19,7 @@
 // AppLocalizations (ARB source), never retyped literals.
 
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
+import 'package:beautica_mobile/features/master/presentation/widgets/master_profile_tabs.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/shared/feedback/velvet_snack.dart';
 import 'package:flutter/material.dart';
@@ -60,7 +61,9 @@ void main() {
     await AppHarness.boot(tester, fb);
     await AppHarness.loginAs(tester, fb, UserRole.independentMaster);
 
-    final Finder servicesTab = find.byKey(const Key('master-profile-tab-1'));
+    final Finder servicesTab = find.byKey(
+      Key('master-profile-tab-${MasterProfileTab.services.index}'),
+    );
     await tester.ensureVisible(servicesTab);
     await tester.tap(servicesTab);
     await tester.pumpAndSettle();

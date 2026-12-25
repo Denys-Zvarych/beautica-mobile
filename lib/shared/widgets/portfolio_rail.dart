@@ -77,6 +77,7 @@ class PortfolioRail extends StatelessWidget {
     this.busy = false,
     this.tileExtent,
     this.showAddCaption = true,
+    this.showLabel = true,
   });
 
   /// Maps a portfolio read onto the rail — the ONE place the D2 state
@@ -102,6 +103,7 @@ class PortfolioRail extends StatelessWidget {
     bool busy = false,
     double? tileExtent,
     bool showAddCaption = true,
+    bool showLabel = true,
   }) {
     final List<PortfolioPhoto>? value = async.value;
     if (value != null) {
@@ -122,6 +124,7 @@ class PortfolioRail extends StatelessWidget {
         busy: busy,
         tileExtent: tileExtent,
         showAddCaption: showAddCaption,
+        showLabel: showLabel,
       );
     }
     if (async is AsyncError<List<PortfolioPhoto>>) {
@@ -139,9 +142,17 @@ class PortfolioRail extends StatelessWidget {
               railKey: railKey,
               onRetry: onRetry,
               tileExtent: tileExtent,
+              showCount: showCount,
+              showLabel: showLabel,
             );
     }
-    return PortfolioRail(key: key, railKey: railKey, tileExtent: tileExtent);
+    return PortfolioRail(
+      key: key,
+      railKey: railKey,
+      tileExtent: tileExtent,
+      showCount: showCount,
+      showLabel: showLabel,
+    );
   }
 
   /// Tiles that fill the visible width — fixed, whatever the width.
@@ -219,6 +230,14 @@ class PortfolioRail extends StatelessWidget {
   /// «Додати фото»). `true` (every existing caller) = glyph + caption.
   final bool showAddCaption;
 
+  /// ADDITIVE (phase 696) — `false` for a host whose tab already names the
+  /// section: no «Портфоліо» heading. With [showCount] the line reads
+  /// «{count} з {max} фото» (blank but full height while loading, absent on a
+  /// failed load); an empty editor's hint takes that line's place, style and
+  /// padding, so the tiles do not move after the first upload. Without
+  /// [showCount] there is no heading at all.
+  final bool showLabel;
+
   /// The gap between tiles in strip mode ([tileExtent] set).
   static const double stripGap = VelvetSpacing.xs + 2;
 
@@ -258,19 +277,31 @@ class PortfolioRail extends StatelessWidget {
     // Phase 613 (MED-39): the tile stays at the cap — the host decides what a
     // tap does (the editor shows the limit error and opens no picker).
     final bool showAdd = real != null && add != null;
-    final String label = showCount && real != null
-        ? l10n.portfolioLabelWithCount(
-            shown + queued.length,
-            kPortfolioMaxPhotos,
-          )
-        : l10n.masterPortfolioLabel;
     final bool empty = real != null && real.isEmpty && queued.isEmpty;
     final bool strip = tileExtent != null;
+    // The line above the tiles; `null` = none.
+    final String? label;
+    if (showLabel) {
+      label = showCount && real != null
+          ? l10n.portfolioLabelWithCount(
+              shown + queued.length,
+              kPortfolioMaxPhotos,
+            )
+          : l10n.masterPortfolioLabel;
+    } else if (showCount && retry == null && !empty) {
+      label = real == null
+          ? ' '
+          : l10n.portfolioCountOnly(shown + queued.length, kPortfolioMaxPhotos);
+    } else {
+      label = null;
+    }
+    // Without the heading, an empty editor's hint stands in for the count line.
+    final bool hintAsCount = !showLabel && showCount;
     return Column(
       key: railKey,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        if (!strip)
+        if (!strip && label != null)
           Padding(
             padding: _labelPadding,
             child: Text(label, style: VelvetText.sectionLabel()),
@@ -297,11 +328,15 @@ class PortfolioRail extends StatelessWidget {
         else ...<Widget>[
           if (empty && !strip)
             Padding(
-              padding: _hintPadding.copyWith(bottom: VelvetSpacing.sm),
+              padding: hintAsCount
+                  ? _labelPadding
+                  : _hintPadding.copyWith(bottom: VelvetSpacing.sm),
               child: Text(
                 l10n.portfolioEmptyOwn,
                 key: const Key('portfolio-rail-empty'),
-                style: VelvetText.feedback(BrandColors.muted),
+                style: hintAsCount
+                    ? VelvetText.sectionLabel()
+                    : VelvetText.feedback(BrandColors.muted),
               ),
             ),
           if (showAdd || queued.isNotEmpty || shown > 0)

@@ -9,7 +9,7 @@
 // INDEPENDENT_MASTER's equivalent journey), for the SALON_MASTER's own
 // profile: `SalonMasterProfileScreen` renders 3 stat cards (rating / reviews
 // / services — no «Досвід», D9) that are display-only (user decision
-// 2026-09-26) — only the «Про майстра» / «Послуги» / «Відгуки» tab bar
+// 2026-09-26) — only the «Про себе» / «Портфоліо» / «Послуги» / «Відгуки» tab bar
 // switches the screen's own tab. The dense widget-tier coverage
 // (`salon_master_profile_screen_test.dart`) proves this against a stubbed
 // provider; this flow drives the REAL post-login landing dispatch
@@ -35,6 +35,7 @@
 
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/features/master/presentation/salon_master_profile_screen.dart';
+import 'package:beautica_mobile/features/master/presentation/widgets/master_profile_tabs.dart';
 import 'package:beautica_mobile/features/master/presentation/widgets/master_reviews_body.dart';
 import 'package:beautica_mobile/features/master/presentation/widgets/service_category_cards.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
@@ -87,7 +88,7 @@ void main() {
         );
         expect(find.text(l10n.publicMasterExperienceLabel), findsNothing);
 
-        // Default tab is «Про майстра» — neither tab's body is mounted yet.
+        // Default tab is «Про себе» — neither tab's body is mounted yet.
         expect(find.byType(MasterReviewsBody), findsNothing);
         expect(find.byType(ServiceCategoryCardList), findsNothing);
 
@@ -126,7 +127,7 @@ void main() {
 
         // ── Tap the «Відгуки» TAB directly — the only way to switch. ─────
         final Finder reviewsTab = find.byKey(
-          const Key('salon-master-profile-tab-2'),
+          Key('salon-master-profile-tab-${MasterProfileTab.reviews.index}'),
         );
         await AppHarness.tapVisible(tester, reviewsTab);
         await AppHarness.settle(tester);
@@ -142,7 +143,7 @@ void main() {
 
         // ── Tap the «Послуги» TAB directly. ───────────────────────────────
         final Finder servicesTab = find.byKey(
-          const Key('salon-master-profile-tab-1'),
+          Key('salon-master-profile-tab-${MasterProfileTab.services.index}'),
         );
         await AppHarness.tapVisible(tester, servicesTab);
         await AppHarness.settle(tester);
@@ -178,7 +179,7 @@ void main() {
         expect(find.byType(SalonMasterProfileScreen), findsOneWidget);
 
         final Finder servicesTab = find.byKey(
-          const Key('salon-master-profile-tab-1'),
+          Key('salon-master-profile-tab-${MasterProfileTab.services.index}'),
         );
         await AppHarness.tapVisible(tester, servicesTab);
         await AppHarness.settle(tester);

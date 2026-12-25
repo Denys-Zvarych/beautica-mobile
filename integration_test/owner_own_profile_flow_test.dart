@@ -66,6 +66,7 @@
 // login credentials.
 
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
+import 'package:beautica_mobile/features/master/presentation/widgets/master_profile_tabs.dart';
 import 'package:beautica_mobile/features/salon/presentation/owner_own_profile_screen.dart';
 import 'package:beautica_mobile/features/salon/presentation/salon_shell_screen.dart';
 import 'package:beautica_mobile/features/salon/presentation/widgets/salon_shell_tab_placeholder.dart';
@@ -261,10 +262,10 @@ void main() {
           find.byKey(const Key('owner-own-profile-stats')),
           findsOneWidget,
         );
-        // Phase 389 — the independent master's tab bar. Tab 0 («Про майстра»)
+        // Phase 389 — the independent master's tab bar. Tab 0 («Про себе»)
         // is the default: bio + contacts (asserted above) are on it, the
         // services body is not built yet.
-        for (final int i in <int>[0, 1, 2]) {
+        for (final int i in MasterProfileTab.values.map((t) => t.index)) {
           expect(find.byKey(Key('owner-own-profile-tab-$i')), findsOneWidget);
         }
         expect(find.byKey(const Key('owner-own-profile-bio')), findsOneWidget);
@@ -274,7 +275,9 @@ void main() {
         );
         await AppHarness.tapVisible(
           tester,
-          find.byKey(const Key('owner-own-profile-tab-1')),
+          find.byKey(
+            Key('owner-own-profile-tab-${MasterProfileTab.services.index}'),
+          ),
         );
         await AppHarness.settle(tester);
         expect(
@@ -355,7 +358,9 @@ void main() {
         await AppHarness.settle(tester);
         await AppHarness.tapVisible(
           tester,
-          find.byKey(const Key('owner-own-profile-tab-2')),
+          find.byKey(
+            Key('owner-own-profile-tab-${MasterProfileTab.reviews.index}'),
+          ),
         );
         await AppHarness.pumpUntilFound(
           tester,
@@ -422,7 +427,7 @@ void main() {
 
         expect(find.byKey(const Key('owner-own-profile-stats')), findsNothing);
         expect(find.byKey(const Key('owner-own-profile-bio')), findsNothing);
-        for (final int i in <int>[0, 1, 2]) {
+        for (final int i in MasterProfileTab.values.map((t) => t.index)) {
           expect(find.byKey(Key('owner-own-profile-tab-$i')), findsNothing);
         }
         expect(
@@ -462,7 +467,9 @@ void main() {
               'COMMON case.',
         );
         expect(
-          find.byKey(const Key('owner-own-profile-tab-0')),
+          find.byKey(
+            Key('owner-own-profile-tab-${MasterProfileTab.about.index}'),
+          ),
           findsOneWidget,
         );
       });
@@ -504,7 +511,7 @@ void main() {
           reason: 'the identity the screen exists to show is still rendered',
         );
         expect(find.byKey(const Key('owner-own-profile-stats')), findsNothing);
-        for (final int i in <int>[0, 1, 2]) {
+        for (final int i in MasterProfileTab.values.map((t) => t.index)) {
           expect(find.byKey(Key('owner-own-profile-tab-$i')), findsNothing);
         }
         expect(

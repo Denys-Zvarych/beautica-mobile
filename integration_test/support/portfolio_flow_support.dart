@@ -14,6 +14,7 @@ import 'package:beautica_mobile/core/media/upload/upload_failure.dart'
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
 import 'package:beautica_mobile/features/master/presentation/master_profile_screen.dart';
+import 'package:beautica_mobile/features/master/presentation/widgets/master_profile_tabs.dart';
 import 'package:beautica_mobile/features/salon/presentation/salon_management_profile_screen.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
@@ -182,12 +183,37 @@ Future<void> pfScrollToLoadedSalonRail(WidgetTester tester) async {
   await AppHarness.pumpUntilFound(tester, find.byKey(pfAddTile));
 }
 
-Future<void> pfOpenOwnMasterProfile(WidgetTester tester) async {
-  await AppHarness.pumpUntilFound(tester, find.byType(MasterProfileScreen));
+/// Phase 696 — a master's portfolio lives in its own tab. [prefix] is the
+/// screen's tab-key prefix (`master-profile`, `public-master-profile`,
+/// `salon-master-profile`, `owner-own-profile`, `salon-staff-profile`).
+Future<void> pfOpenPortfolioTab(WidgetTester tester, String prefix) async {
+  final Finder tab = find.byKey(
+    Key('$prefix-tab-${MasterProfileTab.portfolio.index}'),
+  );
+  await AppHarness.pumpUntilFound(tester, tab);
+  // A just-pushed page is still sliding in: tap only once it has settled.
+  await AppHarness.settle(tester);
+  await Scrollable.ensureVisible(tester.element(tab), alignment: 0.5);
+  await tester.pump();
+  await tester.tap(tab);
   await AppHarness.settle(tester);
 }
 
+Future<void> pfOpenOwnMasterProfile(WidgetTester tester) async {
+  await AppHarness.pumpUntilFound(tester, find.byType(MasterProfileScreen));
+  await AppHarness.settle(tester);
+  await pfOpenPortfolioTab(tester, 'master-profile');
+}
+
+/// The counter of a MASTER's own portfolio tab («n з 30 фото»).
 void pfExpectCount(WidgetTester tester, int n) => expect(
+  find.text(pfL10n(tester).portfolioCountOnly(n, kPortfolioMaxPhotos)),
+  findsOneWidget,
+  reason: 'the editor counter reads $n/$kPortfolioMaxPhotos',
+);
+
+/// The counter of the SALON rail on «Про салон» («Портфоліо · n/30»).
+void pfExpectSalonCount(WidgetTester tester, int n) => expect(
   find.text(pfL10n(tester).portfolioLabelWithCount(n, kPortfolioMaxPhotos)),
   findsOneWidget,
   reason: 'the editor counter reads $n/$kPortfolioMaxPhotos',

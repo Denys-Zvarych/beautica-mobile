@@ -91,6 +91,7 @@ import 'package:beautica_mobile/features/booking/presentation/widgets/master_str
 import 'package:beautica_mobile/features/booking/presentation/widgets/slot_chip.dart';
 import 'package:beautica_mobile/features/master/presentation/public_master_profile_screen.dart';
 import 'package:beautica_mobile/features/master/presentation/public_master_reviews_screen.dart';
+import 'package:beautica_mobile/features/master/presentation/widgets/master_profile_tabs.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/time/kyiv_day.dart';
@@ -194,7 +195,7 @@ void main() {
     );
 
     final Finder reviewsTab = find.byKey(
-      const Key('public-master-profile-tab-2'),
+      Key('public-master-profile-tab-${MasterProfileTab.reviews.index}'),
     );
     await tester.ensureVisible(reviewsTab);
     await tester.tap(reviewsTab);
