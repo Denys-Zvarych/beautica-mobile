@@ -441,6 +441,7 @@ WHY THIS JOB IS GATED (not per-PR), matching the `patrol` job idiom exactly:
   The profile AOT compile adds ~1.5–3 min to the critical path on every PR.
   The inverse-divergence class it guards is rare and the auth flow changes
   seldom, so per-PR cost is not justified. It therefore runs only on:
+    • every push to `dev` (683 D2),
     • the nightly (nightly.yml -> workflow_dispatch on dev),
     • manual `workflow_dispatch`,
     • PRs explicitly labelled `run-patrol` (the same opt-in label the patrol

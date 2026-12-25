@@ -20,9 +20,12 @@ name: Nightly
 # when it fails or is cancelled. A failed run of THIS workflow is what GitHub notifies.
 # Cost: one idle runner for the length of the dispatched run.
 #
-# Skip rule: a scheduled run is skipped when the newest NIGHTLY run on that ref (run title
-# `dispatch:nightly:*`) succeeded on the ref's current HEAD. Manual dispatches of
-# pr-validate (reason=manual) never satisfy it. A manual run of THIS workflow never skips.
+# Skip rule (683 D1): a scheduled run skips a ref whose HEAD has a pr-validate.yml run that is a
+# push to this ref or a nightly (run title `dispatch:nightly:*`), and is not finished yet, or is
+# green and started less than 7 days ago. So a red, cancelled or missing run is tried again, and a
+# quiet branch still gets a fresh run every 7 days (date-dependent tests). Pull request runs and
+# manual dispatches of pr-validate never count. An API error fails the job, never a silent skip.
+# A manual run of THIS workflow never skips.
 #
 # Identifying the dispatched run: pr-validate.yml titles dispatched runs
 # `dispatch:<reason>:<token>` and gives each dispatch its own concurrency group
@@ -64,7 +67,7 @@ jobs:
       REF: ${{ matrix.ref }}
     steps:
       # No checkout needed anywhere: GH_REPO names the repo.
-      - name: Skip when the ref HEAD already passed a nightly run
+      - name: Skip when the ref HEAD is already tested
         id: gate
         env:
           EVENT_NAME: ${{ github.event_name }}
@@ -74,13 +77,16 @@ jobs:
           skip=false
           if [[ "$EVENT_NAME" == "schedule" ]]; then
             head=$(gh api "repos/$GH_REPO/commits/$REF" --jq .sha)
-            last_ok=$(gh run list --workflow pr-validate.yml --event workflow_dispatch --branch "$REF" --limit 30 \
-              --json headSha,conclusion,displayTitle,createdAt \
-              --jq 'map(select(.displayTitle | startswith("dispatch:nightly:"))) | sort_by(.createdAt) | last
-                    | select(. != null and .conclusion == "success") | .headSha // empty')
-            if [[ "$last_ok" == "$head" ]]; then
+            # GitHub ignores an empty head_sha filter, so a missing sha must stop here.
+            [[ "$head" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::no HEAD for $REF"; exit 1; }
+            tested=$(gh api "repos/$GH_REPO/actions/workflows/pr-validate.yml/runs?branch=$REF&head_sha=$head&per_page=100" \
+              --jq 'any(.workflow_runs[];
+                      (.event == "push" or (.event == "workflow_dispatch" and (.display_title | startswith("dispatch:nightly:"))))
+                      and (.status != "completed"
+                           or (.conclusion == "success" and (.created_at | fromdateiso8601) > now - 604800)))')
+            if [[ "$tested" == "true" ]]; then
               skip=true
-              echo "$REF HEAD $head already passed the last nightly run; skipping." | tee -a "$GITHUB_STEP_SUMMARY"
+              echo "$REF HEAD $head is already tested (running, or green in the last 7 days); skipping." | tee -a "$GITHUB_STEP_SUMMARY"
             fi
           fi
           echo "skip=$skip" >> "$GITHUB_OUTPUT"

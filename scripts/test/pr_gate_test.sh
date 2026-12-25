@@ -73,7 +73,7 @@ matrix "full-ci" "$core tz-sweeps patrol"
 context pull_request "" main dev
 matrix "promotion" "$core tz-sweeps patrol"
 context push "" "" dev
-matrix "push dev" "$core tz-sweeps patrol"
+matrix "push dev" "$core tz-sweeps patrol integration-profile"
 context push "" "" main
 matrix "push main" "$core tz-sweeps"
 context workflow_dispatch "" "" main

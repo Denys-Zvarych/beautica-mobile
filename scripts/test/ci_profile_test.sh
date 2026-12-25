@@ -51,7 +51,7 @@ run LABELS=not-full-ci-really; ok "look-alike label" pr "$(get profile)"
 env -u LABELS -u GITHUB_OUTPUT EVENT_NAME=pull_request PR_BASE_REF=dev BASE_SHA="$base" HEAD_SHA="$head" \
   bash "$tmp/ci/ci_profile.sh" >"$tmp/out" 2>&1
 ok "labels unreadable" "full false $both true" "$(sum)"
-run EVENT_NAME=push REF_NAME=dev; ok "push dev" "full false $both false" "$(sum)"
+run EVENT_NAME=push REF_NAME=dev; ok "push dev" "full false $both true" "$(sum)"
 run EVENT_NAME=push REF_NAME=main; ok "push main: no patrol" "full false [] false" "$(sum)"
 run EVENT_NAME=workflow_dispatch; ok "dispatch" "full false $both true" "$(sum)"
 run EVENT_NAME=; ok "empty event" full "$(get profile)"

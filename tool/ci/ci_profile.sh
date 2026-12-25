@@ -107,6 +107,7 @@ fi
 
 drive=false
 if [ "$event" = workflow_dispatch ] ||
+   { [ "$event" = push ] && [ "${REF_NAME:-}" = dev ]; } ||
    { [ "$event" = pull_request ] && { [ "$labels_ok" = false ] || has_label run-patrol; }; }; then
   drive=true
 fi
