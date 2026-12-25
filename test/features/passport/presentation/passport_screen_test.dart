@@ -48,6 +48,7 @@ import 'dart:async';
 
 import 'package:beautica_mobile/core/errors/failures.dart';
 import 'package:beautica_mobile/core/security/screen_protection.dart';
+import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/features/home/application/home_hub_notifier.dart';
 import 'package:beautica_mobile/features/home/domain/home_hub_models.dart';
 import 'package:beautica_mobile/features/location/domain/settlement.dart';
@@ -60,13 +61,17 @@ import 'package:beautica_mobile/features/shell/presentation/widgets/client_top_b
 import 'package:beautica_mobile/features/wishlist/application/wishlist_notifier.dart';
 import 'package:beautica_mobile/features/wishlist/domain/wishlist_service.dart';
 import 'package:beautica_mobile/features/wishlist/presentation/widgets/wishlist_compact_card.dart';
+import 'package:beautica_mobile/features/wishlist/presentation/widgets/wishlist_section.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../../helpers/bottom_bar_surface.dart';
 import '../../../helpers/fakes/fake_wishlist_repository.dart';
 import '../../../helpers/pump_app.dart';
+import '../../../helpers/scripted_avatar_upload.dart';
+import '../../../helpers/velvet_snack_matchers.dart';
 
 // ---------------------------------------------------------------------------
 // Keys
@@ -248,6 +253,44 @@ Future<AppLocalizations> _uk() =>
     AppLocalizations.delegate.load(const Locale('uk'));
 
 void main() {
+  testWidgets('the wish list scrolls clear of the shell bottom nav', (
+    tester,
+  ) async {
+    useBottomBarSurface(tester);
+    await tester.pumpApp(
+      const PassportScreen(),
+      overrides: _overrides(
+        passport: _populatedPassport,
+        wishlist: _kFiveFavourites,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await scrollPageToEnd(tester, find.byType(PassportScreen));
+
+    expectClearOfBottomBar(tester, find.byType(WishlistSection));
+  });
+
+  testWidgets('the photo-updated snack clears the client bottom nav', (
+    tester,
+  ) async {
+    await tester.pumpApp(
+      const PassportScreen(),
+      overrides: <Object>[
+        ..._overrides(passport: _populatedPassport),
+        ...scriptedAvatarOverrides,
+      ],
+    );
+    await tester.pumpAndSettle();
+    await changeAvatarFromGallery(tester);
+
+    expect(
+      velvetSnackGapBelow(tester),
+      greaterThanOrEqualTo(VelvetSizes.bottomNavClearanceClient),
+    );
+    await pumpPastVelvetSnack(tester);
+  });
+
   // -------------------------------------------------------------------------
   // 1. Chrome + profile.
   // -------------------------------------------------------------------------

@@ -308,7 +308,15 @@ class _ClientPersonalInfoEditScreenState
         },
       );
       if (!mounted) return;
-      showSuccessSnack(context, AppLocalizations.of(context).savedSnackbar);
+      // The CLIENT (no [doneRoute]) lands on Home, under its bottom nav; the
+      // admin / owner reuses land elsewhere.
+      showSuccessSnack(
+        context,
+        AppLocalizations.of(context).savedSnackbar,
+        bottomInset: widget.doneRoute == null
+            ? VelvetSizes.bottomNavClearanceClient
+            : 0,
+      );
       context.go(widget.doneRoute ?? RouteNames.clientHome);
     } on ValidationFailure catch (f) {
       if (!mounted) return;

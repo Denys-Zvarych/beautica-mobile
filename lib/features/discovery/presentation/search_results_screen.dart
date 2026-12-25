@@ -325,14 +325,18 @@ class _SearchResultsScreenState extends ConsumerState<SearchResultsScreen> {
                         refreshing: true,
                       );
                     },
-                    error: (Object e, _) => ResultsError(
-                      error: e,
-                      onRetry: () =>
-                          ref.invalidate(searchResultsProvider(_filters)),
+                    error: (Object e, _) => _ClearOfBottomNav(
+                      child: ResultsError(
+                        error: e,
+                        onRetry: () =>
+                            ref.invalidate(searchResultsProvider(_filters)),
+                      ),
                     ),
                     data: (SearchResultsState data) {
                       if (data.items.isEmpty) {
-                        return ResultsEmpty(onEditFilters: _openFilters);
+                        return _ClearOfBottomNav(
+                          child: ResultsEmpty(onEditFilters: _openFilters),
+                        );
                       }
                       return _ResultsView(
                         scrollController: _scrollController,
@@ -349,6 +353,19 @@ class _SearchResultsScreenState extends ConsumerState<SearchResultsScreen> {
       ),
     );
   }
+}
+
+/// Keeps a non-scrolling state centred above the shell's bottom nav.
+class _ClearOfBottomNav extends StatelessWidget {
+  const _ClearOfBottomNav({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
+    child: child,
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -505,7 +522,10 @@ class _ResultsListState extends State<_ResultsList> {
     return ListView.separated(
       key: const Key('results_list'),
       controller: widget.scrollController,
-      padding: kResultsListPadding,
+      // + the shell's bottom nav, which the body runs behind.
+      padding:
+          kResultsListPadding +
+          EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
       itemCount: data.items.length + extra,
       separatorBuilder: (_, _) => const SizedBox(height: VelvetSpacing.md),
       itemBuilder: (BuildContext context, int i) {

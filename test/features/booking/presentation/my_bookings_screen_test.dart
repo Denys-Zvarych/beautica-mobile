@@ -57,6 +57,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mocktail/mocktail.dart';
 
+import '../../../helpers/bottom_bar_surface.dart';
 import '../../../helpers/overflow_guard.dart';
 import 'package:beautica_mobile/core/errors/failure_retry_policy.dart';
 
@@ -191,6 +192,29 @@ AppLocalizations _l10n(WidgetTester tester) =>
 
 void main() {
   setUp(installOverflowGuard);
+
+  testWidgets('the last booking scrolls clear of the shell bottom nav', (
+    tester,
+  ) async {
+    useBottomBarSurface(tester);
+    final repo = _MockBookingRepository();
+    _stubAllTabs(
+      repo,
+      upcoming: <Booking>[
+        for (int i = 0; i < 8; i++)
+          _booking(id: 'b$i', status: BookingStatus.confirmed),
+      ],
+    );
+    await tester.pumpWidget(_host(repo));
+    await tester.pumpAndSettle();
+
+    await scrollPageToEnd(
+      tester,
+      find.byKey(const ValueKey<String>('my-bookings-list-upcoming')),
+    );
+
+    expectClearOfBottomBar(tester, find.byType(BookingCard).last);
+  });
 
   // -------------------------------------------------------------------------
   // Loading

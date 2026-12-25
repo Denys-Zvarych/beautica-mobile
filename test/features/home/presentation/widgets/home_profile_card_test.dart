@@ -19,6 +19,7 @@
 import 'package:beautica_mobile/core/icons/app_icon.dart';
 import 'package:beautica_mobile/core/icons/beautica_asset_icons.dart';
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
+import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/features/home/domain/home_hub_models.dart';
 import 'package:beautica_mobile/features/home/presentation/widgets/home_profile_card.dart';
 import 'package:beautica_mobile/features/location/domain/settlement.dart';
@@ -28,6 +29,8 @@ import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../../../helpers/pump_app.dart';
+import '../../../../helpers/scripted_avatar_upload.dart';
+import '../../../../helpers/velvet_snack_matchers.dart';
 
 const _profileWithCity = ClientProfileSummary(
   firstName: 'Олена',
@@ -408,5 +411,21 @@ void main() {
       );
       expect(cityText(tester), 'Львів');
     });
+  });
+
+  testWidgets('the photo-updated snack clears the client bottom nav', (
+    tester,
+  ) async {
+    await tester.pumpApp(
+      HomeProfileCard(profile: _profileWithCity, onLocation: () {}),
+      overrides: <Object>[...scriptedAvatarOverrides],
+    );
+    await changeAvatarFromGallery(tester);
+
+    expect(
+      velvetSnackGapBelow(tester),
+      greaterThanOrEqualTo(VelvetSizes.bottomNavClearanceClient),
+    );
+    await pumpPastVelvetSnack(tester);
   });
 }

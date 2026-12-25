@@ -92,6 +92,11 @@ mixin AvatarEditorBinding<T extends ConsumerStatefulWidget>
     }
   }
 
+  /// Extra clearance for the photo snacks, for a host that sits behind a bottom
+  /// bar (see [MediaEditActions.bottomInset]). `0` = no bar.
+  @protected
+  double get avatarSnackBottomInset => 0;
+
   /// The shared tap / retry / recovery / snack flow, bound to the own-avatar
   /// controller ([MediaEditActions], promoted out of this mixin in Phase 369).
   MediaEditActions get _actions => MediaEditActions(
@@ -102,6 +107,7 @@ mixin AvatarEditorBinding<T extends ConsumerStatefulWidget>
     precache: _precacheAvatar,
     updatedMessage: (AppLocalizations l10n) => l10n.avatarUpdated,
     removedMessage: (AppLocalizations l10n) => l10n.avatarRemoved,
+    bottomInset: avatarSnackBottomInset,
   );
 
   Future<void> _recoverLostAvatar() => _actions.recoverLost();
@@ -245,7 +251,12 @@ class SelfAvatarEditor extends ConsumerStatefulWidget {
     this.useSessionImage = true,
     this.editorKey = const Key('avatar-editor'),
     this.ringDiameter,
+    this.snackBottomInset = 0,
   });
+
+  /// ADDITIVE — extra clearance for the photo updated / removed / failed
+  /// snacks when the host sits behind a bottom bar. `0` (default) = no bar.
+  final double snackBottomInset;
 
   /// The monogram shown when there is no photo.
   final String initials;
@@ -276,6 +287,9 @@ class SelfAvatarEditor extends ConsumerStatefulWidget {
 
 class _SelfAvatarEditorState extends ConsumerState<SelfAvatarEditor>
     with AvatarEditorBinding<SelfAvatarEditor> {
+  @override
+  double get avatarSnackBottomInset => widget.snackBottomInset;
+
   @override
   void initState() {
     super.initState();
@@ -325,7 +339,11 @@ final class MediaEditActions {
     required this.precache,
     required this.updatedMessage,
     required this.removedMessage,
+    this.bottomInset = 0,
   });
+
+  /// Passed to both result snacks, so they clear the host's bottom bar.
+  final double bottomInset;
 
   /// The editor's [State].
   final State host;
@@ -422,11 +440,16 @@ final class MediaEditActions {
           choice == ImageSourceChoice.remove
               ? removedMessage(l10n)
               : updatedMessage(l10n),
+          bottomInset: bottomInset,
         );
       case AvatarChangeFailed(:final failure):
         // The controller keeps the failed photo in [AvatarFailed]; the editor
         // shows it with the retry target.
-        showErrorSnack(context, failure.message(l10n));
+        showErrorSnack(
+          context,
+          failure.message(l10n),
+          bottomInset: bottomInset,
+        );
     }
   }
 }

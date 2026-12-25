@@ -37,6 +37,7 @@
 
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/features/home/presentation/client_settings_hub_screen.dart';
+import 'package:beautica_mobile/features/home/presentation/widgets/beauty_timeline_section.dart';
 import 'package:beautica_mobile/features/notifications/presentation/notifications_screen.dart';
 import 'package:beautica_mobile/features/notifications/presentation/widgets/notification_tile.dart';
 import 'package:beautica_mobile/features/shell/presentation/client_shell.dart';
@@ -490,5 +491,59 @@ void main() {
     await AppHarness.settle(tester);
     expect(find.byType(ClientSettingsHubScreen), findsOneWidget);
     handle.dispose();
+  }, timeout: const Timeout(Duration(seconds: 60)));
+
+  // ── Test 10 — page content runs behind the floating bar ──────────────────
+  //
+  // The page used to end above the nav's whole slot, which left an empty
+  // full-width strip on both sides of the raised centre search disc.
+  testWidgets('Home content shows beside the centre button, its last section '
+      'scrolls clear of the bar, and the top half of the button opens search', (
+    tester,
+  ) async {
+    simulateBottomSystemInset(tester);
+    final fb = FakeBackend()..currentRole = UserRole.client;
+    final GoRouter router = await AppHarness.boot(tester, fb);
+    await AppHarness.loginAs(tester, fb, UserRole.client);
+    await tester.pumpAndSettle(const Duration(seconds: 1));
+    AppHarness.expectLocation(router, RouteNames.clientHome);
+
+    final Finder page = find.byKey(const Key('client-branch-home'));
+    final Finder scrollable = find
+        .descendant(of: page, matching: find.byType(Scrollable))
+        .first;
+    final Rect disc = tester.getRect(
+      find.byKey(const Key('client-nav-search-center')),
+    );
+
+    // The page's scroll surface is what a touch beside the disc lands on.
+    final RenderObject surface = tester.renderObject(scrollable);
+    for (final Offset point in <Offset>[
+      Offset(disc.left - 40, disc.top + 8),
+      Offset(disc.right + 40, disc.top + 8),
+    ]) {
+      expect(
+        tester.hitTestOnBinding(point).path.map((e) => e.target),
+        contains(surface),
+        reason: 'no page content at $point, beside the centre button',
+      );
+    }
+
+    final ScrollableState state = tester.state<ScrollableState>(scrollable);
+    expect(state.position.maxScrollExtent, greaterThan(0));
+    // Lazy list: the extent is an estimate until the tail is built.
+    for (int i = 0; i < 3; i++) {
+      state.position.jumpTo(state.position.maxScrollExtent);
+      await AppHarness.settle(tester);
+    }
+    expect(
+      tester.getRect(find.byType(BeautyTimelineSection)).bottom,
+      lessThanOrEqualTo(disc.top),
+      reason: 'the last section must scroll fully clear of the bar',
+    );
+
+    await tester.tapAt(Offset(disc.center.dx, disc.top + 4));
+    await tester.pumpAndSettle(const Duration(seconds: 1));
+    AppHarness.expectLocation(router, RouteNames.clientSearch);
   }, timeout: const Timeout(Duration(seconds: 60)));
 }

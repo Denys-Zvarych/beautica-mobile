@@ -61,6 +61,11 @@ Future<void> pumpVelvetSnackIn(WidgetTester tester) async {
   await tester.pump(VelvetSnackMotion.enter);
 }
 
+/// Distance from the showing [VelvetSnack]'s bottom edge to the screen's.
+double velvetSnackGapBelow(WidgetTester tester) =>
+    tester.view.physicalSize.height / tester.view.devicePixelRatio -
+    tester.getRect(find.byType(VelvetSnack)).bottom;
+
 /// Asserts a [VelvetSnack] is currently showing [message].
 ///
 /// Finders here are deliberately UNSCOPED — see this file's header for why a

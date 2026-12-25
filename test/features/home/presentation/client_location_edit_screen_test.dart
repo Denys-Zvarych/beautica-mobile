@@ -34,6 +34,7 @@
 // at all because `City.hasDistricts` travelled on the picked object itself.
 // Finders use widget Keys (M2). Layer: Widget.
 
+import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/core/errors/failures.dart';
 import 'package:beautica_mobile/core/widgets/neumorphic.dart';
 import 'package:beautica_mobile/features/auth/domain/auth_session.dart';
@@ -535,6 +536,27 @@ void main() {
       );
     },
   );
+
+  testWidgets('the saved snack clears the client bottom nav', (tester) async {
+    await tester.pumpRoutedApp(_buildRouter(), overrides: _overrides(repo));
+    await tester.pump();
+    await tester.pump();
+
+    tester
+        .widget<SettlementLocalityField>(
+          find.byKey(const Key('location-cascade')),
+        )
+        .onSettlement('city-99', 'Тестове, Тестівська');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('btn-save-location')));
+    await tester.pumpAndSettle();
+
+    expect(
+      velvetSnackGapBelow(tester),
+      greaterThanOrEqualTo(VelvetSizes.bottomNavClearanceClient),
+    );
+    await pumpPastVelvetSnack(tester);
+  });
 
   testWidgets(
     'a ServerFailure on save surfaces an error snackbar and does NOT navigate '

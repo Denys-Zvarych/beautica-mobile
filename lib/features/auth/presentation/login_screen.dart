@@ -49,6 +49,7 @@ import '../../../shared/validators/identifier_classifier.dart';
 import '../../../shared/validators/password_validator.dart';
 import '../domain/social_provider.dart';
 import '../domain/social_sign_in_result.dart';
+import '../domain/user_role.dart';
 import '../state/login_notice_notifier.dart';
 import '../state/register_draft_notifier.dart';
 import 'auth_notifier.dart';
@@ -301,15 +302,30 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     final authState = ref.read(authProvider);
     authState.when(
       data: (_) {
+        // The link snack outlives this screen: a CLIENT lands under the shell's
+        // bottom nav, every other role does not.
+        final double snackInset =
+            ref.read(currentUserProvider)?.role == UserRole.client
+            ? VelvetSizes.bottomNavClearanceClient
+            : 0;
         switch (outcome) {
           case SocialLinkOutcome.linked:
-            showSuccessSnack(context, l10n.socialLinkedSnack(linkedName));
+            showSuccessSnack(
+              context,
+              l10n.socialLinkedSnack(linkedName),
+              bottomInset: snackInset,
+            );
           case SocialLinkOutcome.signedInNotLinked:
-            showInfoSnack(context, l10n.socialSignedInNotLinked(linkedName));
+            showInfoSnack(
+              context,
+              l10n.socialSignedInNotLinked(linkedName),
+              bottomInset: snackInset,
+            );
           case SocialLinkOutcome.signedInProviderInUse:
             showInfoSnack(
               context,
               l10n.socialSignedInProviderInUse(linkedName),
+              bottomInset: snackInset,
             );
           case null:
             break;

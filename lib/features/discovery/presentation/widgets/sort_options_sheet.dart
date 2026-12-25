@@ -121,6 +121,10 @@ class SortOptionsSheet extends StatelessWidget {
   }) {
     return showVelvetSheet<SearchSort>(
       context,
+      // The sheet opens behind the client's bottom nav (the chrome's SafeArea
+      // keeps the rows above it); the default 9/16 height cap is then too short
+      // to show all four options.
+      isScrollControlled: true,
       builder: (BuildContext ctx) => SortOptionsSheet(active: active),
     );
   }

@@ -12,6 +12,7 @@ import 'package:beautica_mobile/core/media/media_config.dart';
 import 'package:beautica_mobile/core/media/pick/crop_labels.dart';
 import 'package:beautica_mobile/core/media/pick/image_source_sheet.dart';
 import 'package:beautica_mobile/core/media/upload/avatar_editor_binding.dart';
+import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/features/master/application/avatar_upload_controller.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
@@ -20,6 +21,8 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../../../helpers/fake_media_cache.dart';
 import '../../../helpers/pump_app.dart';
+import '../../../helpers/scripted_avatar_upload.dart';
+import '../../../helpers/velvet_snack_matchers.dart';
 
 const String _url = 'https://media.test/avatars/u1/1.jpg';
 const double _dpr = 3;
@@ -156,5 +159,17 @@ void main() {
     expect(r.expectedWarm, isTrue);
     expect(r.mountedWarm, isTrue);
     expect(r.fetches, 1);
+  });
+
+  testWidgets('without snackBottomInset (every non-client host) the photo '
+      'snack stays at the bottom edge', (tester) async {
+    await tester.pumpApp(
+      const SelfAvatarEditor(initials: 'ОК', useSessionImage: false),
+      overrides: <Object>[...scriptedAvatarOverrides],
+    );
+    await changeAvatarFromGallery(tester);
+
+    expect(velvetSnackGapBelow(tester), moreOrLessEquals(VelvetSpacing.md));
+    await pumpPastVelvetSnack(tester);
   });
 }

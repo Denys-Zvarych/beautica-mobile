@@ -10,6 +10,7 @@
 //
 // Finders use widget Keys (M2). Layer: Widget.
 
+import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/core/widgets/neumorphic.dart';
 import 'package:beautica_mobile/features/auth/domain/auth_session.dart';
 import 'package:beautica_mobile/features/auth/domain/user.dart';
@@ -400,6 +401,11 @@ void main() {
           findsOneWidget,
           reason: 'no doneRoute passed -> the original hard-coded clientHome',
         );
+        expect(
+          velvetSnackGapBelow(tester),
+          greaterThanOrEqualTo(VelvetSizes.bottomNavClearanceClient),
+          reason: 'the saved snack must clear the client bottom nav',
+        );
       },
     );
 
@@ -448,6 +454,11 @@ void main() {
         find.byKey(const Key('stub-home')),
         findsNothing,
         reason: 'a non-null doneRoute must override the clientHome default',
+      );
+      expect(
+        velvetSnackGapBelow(tester),
+        moreOrLessEquals(VelvetSpacing.md),
+        reason: 'no client bottom nav on the admin / owner routes',
       );
     });
 

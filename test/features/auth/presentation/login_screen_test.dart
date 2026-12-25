@@ -71,6 +71,7 @@ import 'package:beautica_mobile/features/auth/presentation/widgets/social_sign_i
 import 'package:flutter/semantics.dart';
 import '../../../helpers/fakes/fake_social_sign_in_service.dart';
 import 'package:go_router/go_router.dart';
+import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:http_mock_adapter/http_mock_adapter.dart';
 
 import 'package:beautica_mobile/features/auth/state/login_notice_notifier.dart';
@@ -2321,6 +2322,47 @@ void main() {
         await pumpPastVelvetSnack(tester);
         expect(container.read(socialFlowProvider).isIdle, isTrue);
       });
+
+      for (final (UserRole role, double gap) in <(UserRole, double)>[
+        (
+          UserRole.client,
+          VelvetSpacing.md + VelvetSizes.bottomNavClearanceClient,
+        ),
+        (UserRole.salonMaster, VelvetSpacing.md),
+      ]) {
+        testWidgets('link snack for ${role.name} sits $gap dp above the screen '
+            'edge (clears the CLIENT bottom nav only)', (tester) async {
+          await pumpLogin(tester);
+          final User user = User(
+            id: 'u-link',
+            email: 'link@beautica.ua',
+            role: role,
+            firstName: 'Test',
+            lastName: 'Link',
+          );
+          repo.socialLinkLoginResult = (
+            user,
+            const AuthTokens(accessToken: 'a', refreshToken: 'r'),
+          );
+          // The session user is the post-link profile load.
+          repo.meResult = user;
+          flow().beginLink(
+            const SocialAccountExists(
+              ticket: 't-link',
+              maskedEmail: 'o***@gmail.com',
+            ),
+          );
+          await tester.pumpAndSettle();
+          await tester.enterText(find.byKey(email), 'a@b.com');
+          await tester.enterText(find.byKey(password), 'Passw0rd!');
+          await tester.ensureVisible(find.byKey(submit));
+          await tester.tap(find.byKey(submit));
+          await pumpVelvetSnackIn(tester);
+
+          expect(velvetSnackGapBelow(tester), moreOrLessEquals(gap));
+          await pumpPastVelvetSnack(tester);
+        });
+      }
 
       testWidgets('a wrong password shows the error, does NOT sign out of '
           'Google, keeps the ticket and never refreshes', (tester) async {

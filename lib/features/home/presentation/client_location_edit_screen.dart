@@ -364,7 +364,12 @@ class _ClientLocationEditScreenState
             ).isNotEmpty,
           );
       if (!mounted) return;
-      showSuccessSnack(context, AppLocalizations.of(context).savedSnackbar);
+      // The snack outlives this screen and shows over Home and its bottom nav.
+      showSuccessSnack(
+        context,
+        AppLocalizations.of(context).savedSnackbar,
+        bottomInset: VelvetSizes.bottomNavClearanceClient,
+      );
       context.go(RouteNames.clientHome);
     } on ValidationFailure catch (f) {
       if (!mounted) return;
