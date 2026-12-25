@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
 
-/// The last child of a scrolling page whose body runs behind a bottom bar
-/// (the CLIENT shell's `extendBody`): as tall as the inherited bottom padding,
+/// The last child of a scrolling page whose body extends under a bottom bar
+/// (the CLIENT shell's `extendBody`, where only the strip beside the raised
+/// centre button shows the page): as tall as the inherited bottom padding,
 /// so the content above it scrolls fully clear. Zero where nothing overlaps.
 ///
 /// Reads [MediaQuery] on its own context, so a padding change rebuilds only

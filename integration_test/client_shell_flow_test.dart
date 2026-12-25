@@ -493,7 +493,7 @@ void main() {
     handle.dispose();
   }, timeout: const Timeout(Duration(seconds: 60)));
 
-  // ── Test 10 — page content runs behind the floating bar ──────────────────
+  // ── Test 10 — page content shows beside the centre button ────────────────
   //
   // The page used to end above the nav's whole slot, which left an empty
   // full-width strip on both sides of the raised centre search disc.
