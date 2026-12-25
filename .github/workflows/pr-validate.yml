@@ -1074,15 +1074,16 @@ jobs:
           # N1: the restore step's own key, never a second hashFiles() (key drift).
           key: ${{ steps.gradle-cache.outputs.cache-primary-key }}
 
-  # Profile drive: dispatch (manual / nightly) or the `run-patrol` label.
+  # Profile drive: push to `dev` (683 D2), dispatch (manual / nightly) or the `run-patrol` label.
   integration-profile:
     name: Integration profile drive (emulator)
     runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.CI_RUNNER_KVM || 'ubuntu-latest' }}
-    # Skip on ordinary push/PR; opt in via dispatch (manual or nightly), or label —
-    # mirrors the `patrol` job's gating idiom.
+    # Skip on an ordinary PR or a push to main; runs on a push to dev, dispatch, or the label.
+    # Keep in step with profile_drive in tool/ci/ci_profile.sh (pr_gate.sh requires it from that).
     if: >-
       (github.event.action != 'labeled' || github.event.label.name == 'full-ci' || github.event.label.name == 'run-patrol') &&
       (github.event_name == 'workflow_dispatch' ||
+       (github.event_name == 'push' && github.ref == 'refs/heads/dev') ||
        (github.event_name == 'pull_request' &&
         contains(github.event.pull_request.labels.*.name, 'run-patrol')))
     # Without this the job inherits GitHub's 6-HOUR default (it boots an

@@ -15,7 +15,7 @@ One workflow, no reusable workflows, no test selection (phase 692). Each YAML co
 | Emulator flows | smoke list + host-excluded list + up to 10 changed flows | all |
 | Patrol API 34 / 36 | 34 on native paths; both with `run-patrol` | both, except push to `main` |
 | Tokyo and Honolulu sweeps | no | yes |
-| Profile drive | `run-patrol` | dispatch and nightly |
+| Profile drive | `run-patrol` | push to `dev`, dispatch and nightly |
 
 A docs-only `pr` diff (`docs/**`, `**/*.md`) runs `static` and `analyze` only. Changed flows over the
 10 limit run after the merge (listed in the job summary).
@@ -54,6 +54,12 @@ Required checks: `ci-gate`, `Scan for secrets`, `Promotion source (dev|main)`. J
 No `schedule:`: it runs the workflow file of the default branch against other code. `nightly.yml`
 dispatches this workflow. Guard: `scripts/forbid_schedule_in_pr_validate.sh`. Pull request types:
 `opened, synchronize, reopened, labeled`. Draft PRs run like any other.
+
+Nightly skip rule (`nightly.yml`, scheduled start only): a ref is skipped when its HEAD has a run of
+this workflow that came from a push to the ref or is a nightly (`dispatch:nightly:*`), and is not
+finished yet, or is green and started less than 7 days ago. Else it runs: a red, cancelled or missing
+run is tried again, and a quiet branch runs every 7 days (date-dependent tests). Pull request runs and
+manual dispatches do not count. An API error is a red job. A manual start of `nightly.yml` never skips.
 
 <a id="concurrency"></a>
 
