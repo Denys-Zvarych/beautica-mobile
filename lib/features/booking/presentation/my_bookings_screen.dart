@@ -240,6 +240,12 @@ class _BookingsTabViewState extends ConsumerState<_BookingsTabView> {
     _hasMore = data?.hasMore ?? false;
     _isLoadingMore = data?.isLoadingMore ?? false;
 
+    // The shell's body runs behind its bottom nav: every state's list adds that
+    // inset so its last item can scroll clear of the bar.
+    final EdgeInsets listPadding =
+        kMyBookingsListPadding +
+        EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom);
+
     return RefreshIndicator(
       onRefresh: _refresh,
       color: BrandColors.accentDeep,
@@ -248,12 +254,12 @@ class _BookingsTabViewState extends ConsumerState<_BookingsTabView> {
         loading: () => ListView(
           key: const Key('my-bookings-skeleton'),
           physics: const AlwaysScrollableScrollPhysics(),
-          padding: kMyBookingsListPadding,
+          padding: listPadding,
           children: const <Widget>[BookingsSkeleton()],
         ),
         error: (Object e, StackTrace _) => ListView(
           physics: const AlwaysScrollableScrollPhysics(),
-          padding: kMyBookingsListPadding,
+          padding: listPadding,
           children: <Widget>[
             MyBookingsErrorState(
               error: e,
@@ -265,7 +271,7 @@ class _BookingsTabViewState extends ConsumerState<_BookingsTabView> {
           if (state.items.isEmpty) {
             return ListView(
               physics: const AlwaysScrollableScrollPhysics(),
-              padding: kMyBookingsListPadding,
+              padding: listPadding,
               children: <Widget>[
                 BookingsEmptyState(
                   onFindMaster: widget.tab == BookingTab.upcoming
@@ -289,7 +295,7 @@ class _BookingsTabViewState extends ConsumerState<_BookingsTabView> {
             key: ValueKey<String>('my-bookings-list-${widget.tab.name}'),
             controller: _scrollController,
             physics: const AlwaysScrollableScrollPhysics(),
-            padding: kMyBookingsListPadding,
+            padding: listPadding,
             itemCount: items.length + extra,
             separatorBuilder: (BuildContext context, int i) =>
                 const SizedBox(height: VelvetSpacing.md),

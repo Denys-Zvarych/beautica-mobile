@@ -186,6 +186,13 @@ class _ClientShellState extends State<ClientShell> {
       },
       child: Scaffold(
         backgroundColor: BrandColors.base,
+        // The body extends under the nav so the page shows beside the raised
+        // half of the centre disc. From the bar's top edge down the nav paints
+        // an opaque backdrop, so nothing of the page shows there. The nav keeps
+        // its slot (the whole disc stays hit-testable); the slot height reaches
+        // the branch pages as `MediaQuery.paddingOf(context).bottom`, which
+        // every scroll view with an explicit `padding` must add itself.
+        extendBody: true,
         body: SafeArea(
           bottom: false,
           child: Column(

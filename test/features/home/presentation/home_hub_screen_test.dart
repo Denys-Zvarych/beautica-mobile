@@ -68,6 +68,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../helpers/bottom_bar_surface.dart';
 import '../../../helpers/pump_app.dart';
 
 // ---------------------------------------------------------------------------
@@ -322,6 +323,21 @@ void main() {
   // pins that the home BODY still renders (a key body widget).
 
   group('HomeHubScreen', () {
+    testWidgets('the last section scrolls clear of the shell bottom nav', (
+      tester,
+    ) async {
+      useBottomBarSurface(tester);
+      await tester.pumpApp(
+        const HomeHubScreen(),
+        overrides: _overrides(profile: const AsyncData(_sampleProfile)),
+      );
+      await tester.pumpAndSettle();
+
+      await scrollPageToEnd(tester, find.byType(HomeHubScreen));
+
+      expectClearOfBottomBar(tester, find.byType(BeautyTimelineSection));
+    });
+
     testWidgets('smoke — body renders (profile card) without the top bar', (
       tester,
     ) async {

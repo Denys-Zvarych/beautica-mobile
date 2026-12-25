@@ -41,6 +41,7 @@
 // `test/routing/wishlist_route_test.dart` — a widget test has no router.
 
 import 'package:beautica_mobile/core/errors/failures.dart';
+import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:beautica_mobile/features/auth/domain/auth_session.dart';
 import 'package:beautica_mobile/features/auth/domain/user.dart';
@@ -53,12 +54,15 @@ import 'package:beautica_mobile/features/wishlist/domain/wishlist_service.dart';
 import 'package:beautica_mobile/features/wishlist/presentation/widgets/wishlist_count_pill.dart';
 import 'package:beautica_mobile/features/wishlist/presentation/widgets/wishlist_row.dart';
 import 'package:beautica_mobile/features/wishlist/presentation/wishlist_screen.dart';
+import 'package:beautica_mobile/shared/feedback/velvet_snack.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../../helpers/bottom_bar_surface.dart';
 import '../../../helpers/fakes/fake_favorite_repository.dart';
 import '../../../helpers/fakes/fake_wishlist_repository.dart';
 import '../../../helpers/pump_app.dart';
+import '../../../helpers/velvet_snack_matchers.dart';
 
 // ---------------------------------------------------------------------------
 // Fixtures
@@ -704,6 +708,47 @@ void main() {
   // -------------------------------------------------------------------------
   // Page chrome
   // -------------------------------------------------------------------------
+  group('shell bottom nav', () {
+    testWidgets('the last row scrolls clear of it', (tester) async {
+      useBottomBarSurface(tester);
+      final _Harness h = _Harness(
+        services: <WishlistService>[
+          for (int i = 0; i < 12; i++) _svc('s$i', 'Послуга $i', 60),
+        ],
+      );
+      await tester.pumpApp(const WishlistScreen(), overrides: h.overrides);
+      await tester.pumpAndSettle();
+
+      await scrollPageToEnd(tester, find.byType(WishlistScreen));
+
+      expectClearOfBottomBar(tester, find.byType(WishlistRow).last);
+    });
+
+    testWidgets('a failed removal snack stays above it', (tester) async {
+      final _Harness h = _Harness(services: _five());
+      h.favorites.removeResult = const ServerFailure(statusCode: 500);
+      await h.pump(tester);
+
+      await tester.tap(_row('c'));
+      await _pumpUntil(
+        tester,
+        () => find.byType(VelvetSnack).evaluate().isNotEmpty,
+      );
+
+      expectVelvetSnack(
+        const ServerFailure(
+          statusCode: 500,
+        ).userMessage(tester.element(find.byType(WishlistScreen))),
+        variant: VelvetSnackVariant.error,
+      );
+      expect(
+        velvetSnackGapBelow(tester),
+        greaterThanOrEqualTo(VelvetSizes.bottomNavClearanceClient),
+      );
+      await pumpPastVelvetSnack(tester);
+    });
+  });
+
   group('page chrome', () {
     testWidgets('the back control is present on every state', (tester) async {
       // This is a pushed LEAF, not a tab root: without a back affordance the

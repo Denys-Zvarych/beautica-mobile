@@ -101,6 +101,7 @@ import '../../../core/widgets/staggered_reveal.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../routing/route_names.dart';
 import '../../../shared/formatters/booking_price_labels.dart';
+import '../../../shared/widgets/bottom_inset_spacer.dart';
 import '../../../shared/widgets/profile_meta_line.dart';
 import '../../home/application/home_hub_notifier.dart';
 import '../../home/domain/home_hub_models.dart';
@@ -258,6 +259,8 @@ class _PassportScreenState extends ConsumerState<PassportScreen>
                       onShowAll: _onShowAllFavourites,
                     ),
                   ),
+                  // Clears the shell's bottom nav (the body runs behind it).
+                  const BottomInsetSpacer(),
                 ],
               );
             },
@@ -532,6 +535,7 @@ class _ProfileBlock extends StatelessWidget {
           key: const Key('passport_change_photo_button'),
           initials: profile.initials,
           editorKey: const Key('passport-avatar-editor'),
+          snackBottomInset: VelvetSizes.bottomNavClearanceClient,
         ),
         // No spacer: the editor carries its own badge→text gutter
         // ([SelfAvatarEditor.textGap]).

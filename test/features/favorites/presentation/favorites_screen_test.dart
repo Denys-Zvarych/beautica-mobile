@@ -40,6 +40,7 @@
 import 'dart:async';
 
 import 'package:beautica_mobile/core/errors/failures.dart';
+import '../../../helpers/bottom_bar_surface.dart';
 import '../../../helpers/fakes/fake_favorite_repository.dart';
 import 'package:go_router/go_router.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
@@ -138,6 +139,33 @@ void main() {
       expect(h.repo.mastersCalls, greaterThan(callsBefore));
       expect(find.byKey(const Key('favorites-error')), findsNothing);
       expect(find.byKey(const Key('favorites-master-m1')), findsOneWidget);
+    });
+
+    testWidgets('ERROR: centred above the shell bottom nav', (
+      WidgetTester tester,
+    ) async {
+      useBottomBarSurface(tester);
+      // Not [FavoritesHarness]: its SafeArea would eat the bottom padding the
+      // shell hands down.
+      await tester.pumpApp(
+        const Scaffold(body: FavoritesScreen()),
+        overrides: <Object>[
+          favoriteRepositoryProvider.overrideWithValue(
+            FakeFavoriteRepository()..mastersResult = const NotFoundFailure(),
+          ),
+        ],
+      );
+      await tester.pumpAndSettle();
+
+      final Finder error = find.byKey(const Key('favorites-error'));
+      final Rect area = tester.getRect(
+        find.ancestor(of: error, matching: find.byType(Center)).first,
+      );
+      final Rect box = tester.getRect(error);
+      expect(
+        (area.bottom - box.bottom) - (box.top - area.top),
+        moreOrLessEquals(kBottomBarSlot, epsilon: 1),
+      );
     });
 
     testWidgets('a RETRY IN FLIGHT renders LOADING, never the error surface', (

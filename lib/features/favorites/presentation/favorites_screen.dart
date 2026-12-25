@@ -54,6 +54,7 @@ import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/core/widgets/staggered_reveal.dart';
 import 'package:beautica_mobile/routing/app_router.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
+import 'package:beautica_mobile/shared/widgets/bottom_inset_spacer.dart';
 import 'package:beautica_mobile/shared/widgets/error_state.dart';
 import 'package:beautica_mobile/shared/widgets/loading_skeleton.dart';
 
@@ -582,6 +583,9 @@ class _Loaded extends StatelessWidget {
             SliverToBoxAdapter(child: _emptyState(choices))
           else
             _rowsSliver(visible),
+          // Clears the shell's bottom nav (the body runs behind it), so the
+          // last card or empty-state action is never left under the bar.
+          const SliverToBoxAdapter(child: BottomInsetSpacer()),
         ],
       ),
     );
@@ -665,9 +669,7 @@ class _Loaded extends StatelessWidget {
         VelvetSpacing.lg,
         VelvetSpacing.sm,
         VelvetSpacing.lg,
-        // Clears the shell's bottom nav so the last card is never half-hidden
-        // behind it.
-        VelvetSizes.bottomNavClearanceClient,
+        0,
       ),
       sliver: SliverList(
         delegate: SliverChildBuilderDelegate(
@@ -786,19 +788,19 @@ class _LoadingBody extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Padding(
-      key: Key('favorites-loading'),
+    return Padding(
+      key: const Key('favorites-loading'),
       padding: EdgeInsets.fromLTRB(
         VelvetSpacing.lg,
         VelvetSpacing.lg,
         VelvetSpacing.lg,
-        VelvetSizes.bottomNavClearanceClient,
+        MediaQuery.paddingOf(context).bottom,
       ),
       // The shared shimmer, not a favourites-shaped one: a placeholder that
       // mimics this card's exact silhouette would promise a layout the data
       // may not fill (a salon row and a two-line-note master row differ by
       // ~50dp), and every other list in the app waits with this.
-      child: LoadingSkeleton.list(rows: _rows),
+      child: const LoadingSkeleton.list(rows: _rows),
     );
   }
 }
@@ -813,7 +815,9 @@ class _ErrorBody extends StatelessWidget {
   Widget build(BuildContext context) {
     return Center(
       child: Padding(
-        padding: const EdgeInsets.all(VelvetSpacing.lg),
+        padding:
+            const EdgeInsets.all(VelvetSpacing.lg) +
+            EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
         child: ErrorState(
           key: const Key('favorites-error'),
           // The repository maps every DioException to a typed Failure, so the
