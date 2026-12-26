@@ -10,6 +10,12 @@
          "does not use advertising ID"). The full merged release set is pinned by
          android/release-permissions.allow and checked by scripts/verify_release_aab.sh. -->
     <uses-permission android:name="com.google.android.gms.permission.AD_ID" tools:node="remove"/>
+    <!-- androidx.biometric (google_sign_in_android -> androidx.credentials) merges these in.
+         Only the credential PROVIDER side uses them; the app has no biometric feature.
+         Remove this strip if biometric unlock, enforceBiometrics or a non-default
+         secure-storage key cipher is ever added. -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" tools:node="remove"/>
+    <uses-permission android:name="android.permission.USE_FINGERPRINT" tools:node="remove"/>
     <!-- UCropActivity below is locked to portrait, so Play implies a REQUIRED
          android.hardware.screen.portrait feature and filters out tablets, desktop
          (ChromeOS) and Android XR. Only the crop screen is portrait-locked; the
