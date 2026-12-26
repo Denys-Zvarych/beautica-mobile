@@ -119,6 +119,22 @@ abstract interface class SocialSignInService {
   Future<void> disconnect();
 }
 
+/// Time limit of [disconnectBestEffort].
+const Duration kSocialDisconnectTimeout = Duration(seconds: 5);
+
+/// [SocialSignInService.disconnect] bounded by [kSocialDisconnectTimeout]; a
+/// hang or a throw is logged (type only) and swallowed. Call it `unawaited`:
+/// `disconnect()` itself starts synchronously (M688 M-P4).
+Future<void> disconnectBestEffort(
+  SocialSignInService Function() service,
+) async {
+  try {
+    await service().disconnect().timeout(kSocialDisconnectTimeout);
+  } on Object catch (e) {
+    log('disconnect failed: ${e.runtimeType}', name: 'auth.social', level: 800);
+  }
+}
+
 /// Credential Manager reports a dismissed sheet under some codes that the
 /// plugin surfaces as `unknownError` (D10): 16 and 28444.
 final RegExp _kCredentialManagerCancel = RegExp(

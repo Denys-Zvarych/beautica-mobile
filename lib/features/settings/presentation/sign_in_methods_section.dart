@@ -24,7 +24,6 @@
 // as the identities load; nothing is unlinked without confirmation + step-up.
 
 import 'dart:async';
-import 'dart:developer';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -240,7 +239,11 @@ class _SignInMethodsSectionState extends ConsumerState<SignInMethodsSection> {
       // AUTH-112: clear the device's provider sign-in state (best effort) — the
       // UNLINKED provider's, never Google's for an Apple unlink. M688 (M-P4):
       // never awaited, so a hung plugin cannot hold the row busy.
-      unawaited(_disconnect(identity.provider));
+      unawaited(
+        disconnectBestEffort(
+          () => ref.read(socialServiceForProvider(identity.provider)),
+        ),
+      );
     } on Failure catch (f) {
       if (mounted) _showFailure(f, identity.provider);
     } finally {
@@ -257,21 +260,6 @@ class _SignInMethodsSectionState extends ConsumerState<SignInMethodsSection> {
   /// M690 (D2) — forced: an in-flight `me()` may predate the link / unlink.
   void _refreshUser() =>
       unawaited(ref.read(authProvider.notifier).refreshUser(force: true));
-
-  Future<void> _disconnect(SocialProvider provider) async {
-    try {
-      await ref
-          .read(socialServiceForProvider(provider))
-          .disconnect()
-          .timeout(const Duration(seconds: 5));
-    } on Object catch (e) {
-      log(
-        'disconnect failed: ${e.runtimeType}',
-        name: 'auth.social',
-        level: 800,
-      );
-    }
-  }
 
   void _showFailure(Failure f, SocialProvider provider) {
     final AppLocalizations l10n = AppLocalizations.of(context);

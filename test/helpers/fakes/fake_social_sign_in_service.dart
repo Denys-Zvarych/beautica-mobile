@@ -31,6 +31,12 @@ final class FakeSocialSignInService implements SocialSignInService {
   /// `signOut()` never completes when `true`.
   bool signOutHangs = false;
 
+  /// `disconnect()` throws this when set.
+  Object? disconnectError;
+
+  /// `disconnect()` never completes when `true`.
+  bool disconnectHangs = false;
+
   /// Called at the start of every `authenticate()` (e.g. to flip a backend
   /// answer once Google is re-run).
   void Function()? onAuthenticate;
@@ -68,7 +74,12 @@ final class FakeSocialSignInService implements SocialSignInService {
   }
 
   @override
-  Future<void> disconnect() async => events.add('disconnect');
+  Future<void> disconnect() async {
+    events.add('disconnect');
+    if (disconnectHangs) await Completer<void>().future;
+    final Object? e = disconnectError;
+    if (e != null) throw e;
+  }
 }
 
 /// A Google credential attempt with [token].

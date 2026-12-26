@@ -44,6 +44,7 @@ import 'package:beautica_mobile/features/auth/domain/auth_session.dart';
 import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
 import 'package:beautica_mobile/features/settings/presentation/delete_account_flow.dart';
 import 'package:beautica_mobile/features/user/data/user_repository.dart';
+import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -60,6 +61,7 @@ const Key _kHarnessKey = Key('harness-screen');
 class _TrackingAuthNotifier extends AuthNotifier {
   int logoutCalls = 0;
   int logoutForcedCalls = 0;
+  void Function()? onLogoutForced;
 
   @override
   Future<AuthSession> build() async => const AuthSession.unauthenticated();
@@ -72,6 +74,7 @@ class _TrackingAuthNotifier extends AuthNotifier {
   @override
   Future<void> logoutForced() async {
     logoutForcedCalls++;
+    onLogoutForced?.call();
   }
 }
 
@@ -126,6 +129,10 @@ GoRouter _router() => GoRouter(
   initialLocation: '/harness',
   routes: <RouteBase>[
     GoRoute(path: '/harness', builder: (_, _) => const _HarnessScreen()),
+    GoRoute(
+      path: RouteNames.login,
+      builder: (_, _) => const Scaffold(body: SizedBox(key: Key('login-stub'))),
+    ),
     GoRoute(
       path: '/elsewhere',
       builder: (_, _) =>
@@ -257,8 +264,10 @@ void main() {
   Future<FakeSocialSignInService> runDelete(
     WidgetTester tester, {
     Failure? deleteError,
+    FakeSocialSignInService? service,
+    _TrackingAuthNotifier? auth,
   }) async {
-    final FakeSocialSignInService social = FakeSocialSignInService();
+    final FakeSocialSignInService social = service ?? FakeSocialSignInService();
     final FakeUserRepository fakeRepo = FakeUserRepository()
       ..deleteMyAccountError = deleteError;
     final GoRouter router = _router();
@@ -266,7 +275,7 @@ void main() {
     await tester.pumpRoutedApp(
       router,
       overrides: <Object>[
-        authProvider.overrideWith(_TrackingAuthNotifier.new),
+        authProvider.overrideWith(() => auth ?? _TrackingAuthNotifier()),
         userRepositoryProvider.overrideWithValue(fakeRepo),
         socialSignInServiceProvider.overrideWithValue(social),
       ],
@@ -282,6 +291,48 @@ void main() {
   testWidgets('M677: disconnect is called once after a 204', (tester) async {
     final FakeSocialSignInService social = await runDelete(tester);
     expect(social.events.where((String e) => e == 'disconnect'), hasLength(1));
+  });
+
+  testWidgets('M677: disconnect has started when the local logout begins '
+      '(logout signs the provider out)', (tester) async {
+    final FakeSocialSignInService social = FakeSocialSignInService();
+    List<String>? seenAtLogout;
+    final _TrackingAuthNotifier auth = _TrackingAuthNotifier()
+      ..onLogoutForced = () => seenAtLogout = List<String>.of(social.events);
+    await runDelete(tester, service: social, auth: auth);
+    expect(seenAtLogout, contains('disconnect'));
+  });
+
+  Future<void> expectLoggedOut(
+    WidgetTester tester,
+    FakeSocialSignInService social,
+  ) async {
+    final _TrackingAuthNotifier auth = _TrackingAuthNotifier();
+    await runDelete(tester, service: social, auth: auth);
+
+    expect(social.events, contains('disconnect'));
+    expect(auth.logoutForcedCalls, 1);
+    expect(find.byKey(const Key('login-stub')), findsOneWidget);
+    // Crosses the disconnect timeout, so no timer is left pending.
+    // fixed-wait-ok: fake-clock advance past kSocialDisconnectTimeout.
+    await tester.pump(kSocialDisconnectTimeout + const Duration(seconds: 1));
+    expect(tester.takeException(), isNull);
+  }
+
+  testWidgets('a disconnect that never completes does not block the local '
+      'logout or the navigation to login', (tester) async {
+    await expectLoggedOut(
+      tester,
+      FakeSocialSignInService()..disconnectHangs = true,
+    );
+  });
+
+  testWidgets('a disconnect that throws does not block the local logout or '
+      'the navigation to login', (tester) async {
+    await expectLoggedOut(
+      tester,
+      FakeSocialSignInService()..disconnectError = StateError('boom'),
+    );
   });
 
   testWidgets('M677: disconnect is NOT called when the delete fails', (
