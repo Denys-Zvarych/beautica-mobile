@@ -178,7 +178,7 @@
   "@bookingErrDuplicateService": {
     "description": "Error message shown when POST /appointments returns HTTP 409 with data.code == DUPLICATE_SERVICE — the multi-service visit named the same service twice. Surfaced via DuplicateServiceFailure.userMessage (the selection UI dedupes up-front, so this is a backstop)."
   },
-  "bookingMaxServicesReached": "Можна обрати щонайбільше {count} послуг за один візит.",
+  "bookingMaxServicesReached": "Можна обрати щонайбільше {count, plural, one{{count} послугу} few{{count} послуги} many{{count} послуг} other{{count} послуги}} за один візит.",
   "@bookingMaxServicesReached": {
     "description": "SnackBar shown when the client tries to add more than MAX_SERVICES_PER_VISIT services to one booking visit in the service selector.",
     "placeholders": {
@@ -1768,7 +1768,7 @@
   "@serviceCategoryUncategorized": {
     "description": "Header label for the services-list expandable section that groups services with no category set."
   },
-  "servicesCategorySectionSemantics": "Категорія {category}, {count} послуг",
+  "servicesCategorySectionSemantics": "Категорія {category}, {count, plural, one{{count} послуга} few{{count} послуги} many{{count} послуг} other{{count} послуги}}",
   "@servicesCategorySectionSemantics": {
     "description": "Accessibility label for a collapsible category section header on the services list, announcing the category name and how many services it contains.",
     "placeholders": {
@@ -2000,7 +2000,7 @@
     "description": "Primary CTA shown in the master profile services section when the master has no services yet; opens the first-time bulk service-setup flow."
   },
 
-  "masterProfileCategorySemantics": "Категорія {category}, {count} послуг. Перейти до списку",
+  "masterProfileCategorySemantics": "Категорія {category}, {count, plural, one{{count} послуга} few{{count} послуги} many{{count} послуг} other{{count} послуги}}. Перейти до списку",
   "@masterProfileCategorySemantics": {
     "description": "Accessibility label for a profile category card: announces the category name, how many services it contains, and the navigation action.",
     "placeholders": {
@@ -3997,7 +3997,7 @@
       }
     }
   },
-  "searchServicesFilterChip": "{count, plural, =1{{count} послуга} few{{count} послуги} many{{count} послуг} other{{count} послуги}}",
+  "searchServicesFilterChip": "{count, plural, one{{count} послуга} few{{count} послуги} many{{count} послуг} other{{count} послуги}}",
   "@searchServicesFilterChip": {
     "description": "Applied-filter chip on the results screen summarising how many per-service filters are active (the slugs have no display label there, so a count is shown).",
     "placeholders": {
@@ -4266,7 +4266,7 @@
   "@publicMasterExperienceLabel": {
     "description": "Caption of the experience/tenure stat tile on the public master profile."
   },
-  "publicMasterProfileCategorySemantics": "Категорія {category}, {count} послуг",
+  "publicMasterProfileCategorySemantics": "Категорія {category}, {count, plural, one{{count} послуга} few{{count} послуги} many{{count} послуг} other{{count} послуги}}",
   "@publicMasterProfileCategorySemantics": {
     "description": "Accessibility label for a read-only service-category card on the CLIENT-facing public master profile: announces the category name and how many services it contains. Unlike masterProfileCategorySemantics this card is not tappable, so the label omits any navigation phrase.",
     "placeholders": {
@@ -5465,7 +5465,7 @@
   "@salonServiceCategoryCollapsed": {
     "description": "Accessibility state word appended to a salon service category header when collapsed."
   },
-  "salonServiceCategoryHeaderSemanticLabel": "{label}, {count} послуг, {state}",
+  "salonServiceCategoryHeaderSemanticLabel": "{label}, {count, plural, one{{count} послуга} few{{count} послуги} many{{count} послуг} other{{count} послуги}}, {state}",
   "@salonServiceCategoryHeaderSemanticLabel": {
     "description": "Accessibility label for a salon service category disclosure header.",
     "placeholders": {
