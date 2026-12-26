@@ -68,6 +68,8 @@ import 'package:beautica_mobile/features/booking/presentation/slot_picker_screen
 import 'package:beautica_mobile/features/booking/presentation/widgets/slot_chip.dart';
 import 'package:beautica_mobile/features/master/presentation/public_master_profile_screen.dart';
 import 'package:beautica_mobile/features/master/presentation/public_master_reviews_screen.dart';
+import 'package:beautica_mobile/features/master/presentation/widgets/master_profile_tabs.dart';
+import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/time/kyiv_day.dart';
 import 'package:beautica_mobile/shared/widgets/profile_tab_bar.dart';
@@ -98,31 +100,31 @@ void main() {
   ) async {
     await AppHarness.loginAs(tester, fb, UserRole.client);
     // fixed-wait-ok: settles the real async login/route-transition step; not a total-wait guess.
-    await tester.pumpAndSettle(const Duration(seconds: 1));
+    await AppHarness.settle(tester, interval: const Duration(seconds: 1));
 
     unawaited(router.push(RouteNames.masterPublicProfile('master-aaa')));
     // fixed-wait-ok: settles the real async route-push + provider-load step; not a total-wait guess.
-    await tester.pumpAndSettle(const Duration(seconds: 1));
+    await AppHarness.settle(tester, interval: const Duration(seconds: 1));
 
     final Finder cta = find.byKey(const Key('public-master-book-cta'));
     await tester.tap(cta);
     // fixed-wait-ok: settles the real async route-push step after the tap; not a total-wait guess.
-    await tester.pumpAndSettle(const Duration(seconds: 1));
+    await AppHarness.settle(tester, interval: const Duration(seconds: 1));
 
     final Finder categoryHeader = find.byKey(
       const Key('booking_category_NAILS'),
     );
     await tester.tap(categoryHeader);
-    await tester.pumpAndSettle();
+    await AppHarness.settle(tester);
 
     final Finder serviceTile = find.byKey(
       const Key('booking_service_tile_pub-assign-1'),
     );
     await tester.tap(serviceTile);
-    await tester.pumpAndSettle();
+    await AppHarness.settle(tester);
 
     await tester.tap(find.byKey(const Key('booking-summary-cta')));
-    await tester.pumpAndSettle();
+    await AppHarness.settle(tester);
 
     AppHarness.expectLocation(router, RouteNames.bookingSlots);
     expect(find.byType(SlotDateScreen), findsOneWidget);
@@ -142,7 +144,7 @@ void main() {
       // ── Log in as CLIENT → land on the client shell at /home ──────────────
       await AppHarness.loginAs(tester, fb, UserRole.client);
       // fixed-wait-ok: settles the real async login/route-transition step; duration is pumpAndSettle's poll interval, not a total-wait guess.
-      await tester.pumpAndSettle(const Duration(seconds: 1));
+      await AppHarness.settle(tester, interval: const Duration(seconds: 1));
       AppHarness.expectLocation(router, RouteNames.clientHome);
 
       // ── Navigate to /masters/master-aaa (the search/favourites card target) ─
@@ -156,7 +158,7 @@ void main() {
       // uses, so the journey under test is unchanged.
       unawaited(router.push(RouteNames.masterPublicProfile('master-aaa')));
       // fixed-wait-ok: settles the real async route-push + provider-load step; not a total-wait guess.
-      await tester.pumpAndSettle(const Duration(seconds: 1));
+      await AppHarness.settle(tester, interval: const Duration(seconds: 1));
 
       AppHarness.expectLocation(router, '/masters/master-aaa');
       expect(
@@ -225,7 +227,7 @@ void main() {
       // multi-category / uncategorized fixtures, which would be pure
       // duplication to re-derive here against the single-category fake-
       // backend fixture. ──────────────────────────────────────────────────
-      // ── «Про майстра» tab (default) — the wire bio renders with NO inner
+      // ── «Про себе» tab (default) — the wire bio renders with NO inner
       // section heading repeating the tab label. ──────────────────────────
       final Finder aboutTab = find.byKey(
         const Key('public-master-profile-about-tab'),
@@ -243,7 +245,9 @@ void main() {
         find.descendant(
           of: aboutTab,
           // i18n-finder-ok: asserting the ABSENCE of the locked tab-label copy
-          matching: find.text('Про майстра'),
+          matching: find.text(
+            lookupAppLocalizations(const Locale('uk')).publicMasterTabAbout,
+          ),
         ),
         findsNothing,
         reason:
@@ -251,8 +255,12 @@ void main() {
             'above the bio',
       );
 
-      await tester.tap(find.byKey(const Key('public-master-profile-tab-1')));
-      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(
+          Key('public-master-profile-tab-${MasterProfileTab.services.index}'),
+        ),
+      );
+      await AppHarness.settle(tester);
 
       final Finder nailsCard = find.byKey(
         const Key('public-master-profile-category-NAILS'),
@@ -292,7 +300,7 @@ void main() {
       // ── Tap the favourite heart → optimistic flip → POST /favorites ───────
       expect(fb.addFavoriteCalls, 0);
       await tester.tap(find.byKey(const Key('public-master-favorite-toggle')));
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
 
       expect(
         fb.addFavoriteCalls,
@@ -307,7 +315,7 @@ void main() {
       expect(cta, findsOneWidget);
       await tester.tap(cta);
       // fixed-wait-ok: settles the real async route-push step after the tap; not a total-wait guess.
-      await tester.pumpAndSettle(const Duration(seconds: 1));
+      await AppHarness.settle(tester, interval: const Duration(seconds: 1));
 
       AppHarness.expectLocation(router, RouteNames.bookingNew);
 
@@ -331,18 +339,18 @@ void main() {
       );
       expect(categoryHeader, findsOneWidget);
       await tester.tap(categoryHeader);
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
 
       final Finder serviceTile = find.byKey(
         const Key('booking_service_tile_pub-assign-1'),
       );
       expect(serviceTile, findsOneWidget);
       await tester.tap(serviceTile);
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
 
       // ── «Далі» pushes /booking/slots (SlotDateScreen — «Оберіть дату») ───
       await tester.tap(find.byKey(const Key('booking-summary-cta')));
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
 
       AppHarness.expectLocation(router, RouteNames.bookingSlots);
       expect(find.byType(SlotDateScreen), findsOneWidget);
@@ -352,7 +360,7 @@ void main() {
       // FakeBackend's `_workingDaysEnvelope` marks a wide window around
       // "now" as `working: true`, so "today" stays admissible regardless of
       // the real-world date the suite runs on. ─────────────────────────────
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
       expect(
         fb.getWorkingDaysCalls,
         greaterThanOrEqualTo(1),
@@ -390,7 +398,7 @@ void main() {
       // below-the-fold row lands on the summary bar instead (see the
       // extension's doc comment in test/helpers/pump_app.dart).
       await tester.tapCalendarDay(today.day);
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
 
       expect(
         fb.getMasterSlotsCalls,
@@ -402,7 +410,7 @@ void main() {
 
       // ── «Далі» pushes /booking/slots/time (SlotTimeScreen — «Оберіть час»)
       await tester.tap(find.byKey(const Key('booking-summary-cta')));
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
 
       AppHarness.expectLocation(router, RouteNames.bookingSlotsTime);
       expect(find.byType(SlotTimeScreen), findsOneWidget);
@@ -413,10 +421,10 @@ void main() {
       );
       expect(availableChip, findsWidgets);
       await tester.tap(availableChip.first);
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
 
       await tester.tap(find.byKey(const Key('booking-summary-cta')));
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
 
       // ── Lands on the REAL /booking/confirm screen ─────────────────────────
       //
@@ -462,13 +470,13 @@ void main() {
 
       await AppHarness.loginAs(tester, fb, UserRole.independentMaster);
       // fixed-wait-ok: settles the real async login/route-transition step; not a total-wait guess.
-      await tester.pumpAndSettle(const Duration(seconds: 1));
+      await AppHarness.settle(tester, interval: const Duration(seconds: 1));
       AppHarness.expectLocation(router, RouteNames.masterProfile);
 
       // Attempt to reach the CLIENT-facing public profile.
       unawaited(router.push(RouteNames.masterPublicProfile('master-aaa')));
       // fixed-wait-ok: settles the real async guard-redirect route-push step; not a total-wait guess.
-      await tester.pumpAndSettle(const Duration(seconds: 1));
+      await AppHarness.settle(tester, interval: const Duration(seconds: 1));
 
       // clientOnlyGuard → roleHomePath(independentMaster) → /master/profile.
       AppHarness.expectLocation(router, RouteNames.masterProfile);
@@ -543,7 +551,7 @@ void main() {
       );
 
       await tester.tap(todayCell, warnIfMissed: false);
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
 
       expect(
         fb.getMasterSlotsCalls,
@@ -555,7 +563,7 @@ void main() {
 
       // «Далі» stays disabled — no date was ever accepted as selected.
       await tester.tap(find.byKey(const Key('booking-summary-cta')));
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
       AppHarness.expectLocation(router, RouteNames.bookingSlots);
       expect(
         find.byType(SlotTimeScreen),
@@ -638,7 +646,7 @@ void main() {
       // Forcing a tap never fetches slots and never advances the flow, so the
       // «Немає вільного часу» time screen is unreachable for this day.
       await tester.tap(todayCell, warnIfMissed: false);
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
       expect(
         fb.getMasterSlotsCalls,
         0,
@@ -646,7 +654,7 @@ void main() {
             'a forced tap on a service-unbookable day must never fetch slots',
       );
       await tester.tap(find.byKey(const Key('booking-summary-cta')));
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
       AppHarness.expectLocation(router, RouteNames.bookingSlots);
       expect(
         find.byType(SlotTimeScreen),
@@ -686,11 +694,11 @@ void main() {
 
       await AppHarness.loginAs(tester, fb, UserRole.client);
       // fixed-wait-ok: settles the real async login/route-transition step; not a total-wait guess.
-      await tester.pumpAndSettle(const Duration(seconds: 1));
+      await AppHarness.settle(tester, interval: const Duration(seconds: 1));
 
       unawaited(router.push(RouteNames.masterPublicProfile('master-aaa')));
       // fixed-wait-ok: settles the real async route-push + provider-load step; not a total-wait guess.
-      await tester.pumpAndSettle(const Duration(seconds: 1));
+      await AppHarness.settle(tester, interval: const Duration(seconds: 1));
       AppHarness.expectLocation(router, '/masters/master-aaa');
 
       // Asserts tab [index] / body [bodySuffix] is the one on screen, and
@@ -720,20 +728,32 @@ void main() {
         final Finder card = find.byKey(Key(key));
         expect(card, findsOneWidget);
         await tester.ensureVisible(card);
-        await tester.pumpAndSettle();
+        await AppHarness.settle(tester);
         await tester.tap(card);
         // fixed-wait-ok: settles the in-place tab switch plus the review-provider loads it may trigger; not a total-wait guess.
-        await tester.pumpAndSettle(const Duration(seconds: 1));
+        await AppHarness.settle(tester, interval: const Duration(seconds: 1));
       }
 
       // Default tab — the precondition every card tap below moves away from.
-      expectOnTab(0, 'about', 'the profile opens on «Про майстра»');
+      expectOnTab(
+        MasterProfileTab.about.index,
+        'about',
+        'the profile opens on «Про себе»',
+      );
 
       await tapCard('public-master-profile-rating-tile');
-      expectOnTab(2, 'reviews', '«Рейтинг» card must switch to «Відгуки»');
+      expectOnTab(
+        MasterProfileTab.reviews.index,
+        'reviews',
+        '«Рейтинг» card must switch to «Відгуки»',
+      );
 
       await tapCard('public-master-profile-services-tile');
-      expectOnTab(1, 'services', '«Послуги» card must switch to «Послуги»');
+      expectOnTab(
+        MasterProfileTab.services.index,
+        'services',
+        '«Послуги» card must switch to «Послуги»',
+      );
       expect(
         find.byKey(const Key('public-master-profile-category-NAILS')),
         findsOneWidget,
@@ -741,7 +761,11 @@ void main() {
       );
 
       await tapCard('public-master-profile-reviews-tile');
-      expectOnTab(2, 'reviews', '«Відгуки» card must switch to «Відгуки»');
+      expectOnTab(
+        MasterProfileTab.reviews.index,
+        'reviews',
+        '«Відгуки» card must switch to «Відгуки»',
+      );
 
       // ── The real PUBLIC reviews endpoints fired for master-aaa … ──────────
       expect(
@@ -812,10 +836,16 @@ void main() {
       unawaited(router.push(RouteNames.masterPublicProfile('master-aaa')));
       await AppHarness.pumpUntilFound(
         tester,
-        find.byKey(const Key('public-master-profile-tab-2')),
+        find.byKey(
+          Key('public-master-profile-tab-${MasterProfileTab.reviews.index}'),
+        ),
       );
       await AppHarness.settle(tester);
-      await tester.tap(find.byKey(const Key('public-master-profile-tab-2')));
+      await tester.tap(
+        find.byKey(
+          Key('public-master-profile-tab-${MasterProfileTab.reviews.index}'),
+        ),
+      );
       await AppHarness.pumpUntilFound(
         tester,
         find.byKey(const Key('master-review-pub-r2')),
@@ -853,7 +883,7 @@ void main() {
 
   // ──────────────────────────────────────────────────────────────────────────
   // Flow F — Phase 351 gap-fix (mobile-qa, 2026-09-25): CLIENT view of a
-  // master with NO bio. The «Про майстра» tab's empty-bio branch is read-only
+  // master with NO bio. The «Про себе» tab's empty-bio branch is read-only
   // for a client (the "Both rows" locked decision — only the master's OWN
   // profile gets the `AddLink` «Додати опис» affordance), so end to end it
   // must show only the muted placeholder text and NEVER the AddLink glyph —
@@ -862,7 +892,7 @@ void main() {
   // response) reaches that branch through the real repository + provider.
   // ──────────────────────────────────────────────────────────────────────────
   testWidgets(
-    'CLIENT opens a master public profile with no bio → the «Про майстра» '
+    'CLIENT opens a master public profile with no bio → the «Про себе» '
     'tab shows only the muted empty-bio placeholder, never an AddLink',
     (tester) async {
       final fb = FakeBackend()
@@ -872,11 +902,11 @@ void main() {
 
       await AppHarness.loginAs(tester, fb, UserRole.client);
       // fixed-wait-ok: settles the real async login/route-transition step; not a total-wait guess.
-      await tester.pumpAndSettle(const Duration(seconds: 1));
+      await AppHarness.settle(tester, interval: const Duration(seconds: 1));
 
       unawaited(router.push(RouteNames.masterPublicProfile('master-aaa')));
       // fixed-wait-ok: settles the real async route-push + provider-load step; not a total-wait guess.
-      await tester.pumpAndSettle(const Duration(seconds: 1));
+      await AppHarness.settle(tester, interval: const Duration(seconds: 1));
       AppHarness.expectLocation(router, '/masters/master-aaa');
 
       final Finder emptyBio = find.byKey(
@@ -932,11 +962,11 @@ void main() {
 
       await AppHarness.loginAs(tester, fb, UserRole.client);
       // fixed-wait-ok: settles the real async login/route-transition step; not a total-wait guess.
-      await tester.pumpAndSettle(const Duration(seconds: 1));
+      await AppHarness.settle(tester, interval: const Duration(seconds: 1));
 
       unawaited(router.push(RouteNames.masterPublicProfile('master-aaa')));
       // fixed-wait-ok: settles the real async route-push + provider-load step; not a total-wait guess.
-      await tester.pumpAndSettle(const Duration(seconds: 1));
+      await AppHarness.settle(tester, interval: const Duration(seconds: 1));
       AppHarness.expectLocation(router, '/masters/master-aaa');
 
       final Finder cta = find.byKey(const Key('public-master-book-cta'));
@@ -950,7 +980,7 @@ void main() {
 
       await tester.tap(cta);
       // fixed-wait-ok: settles the real async route-push + provider-load step after the tap; not a total-wait guess.
-      await tester.pumpAndSettle(const Duration(seconds: 1));
+      await AppHarness.settle(tester, interval: const Duration(seconds: 1));
 
       AppHarness.expectLocation(router, RouteNames.bookingNew);
       expect(
@@ -967,6 +997,109 @@ void main() {
       // salon-scoped fetch.
       expect(fb.lastGetPublicMasterServicesId, 'master-aaa');
       expect(tester.takeException(), isNull);
+    },
+    timeout: const Timeout(Duration(seconds: 90)),
+  );
+
+  // Phase 697 — CLIENT on «Послуги», NAILS category.
+  const Key nailsHeader = Key('public-master-profile-category-NAILS');
+  const Key rowOne = Key('master-service-row-pub-assign-1');
+  const Key rowTwo = Key('master-service-row-pub-assign-2');
+  const Key bookOne = Key('master-service-book-pub-assign-1');
+  const Key bookTwo = Key('master-service-book-pub-assign-2');
+
+  Future<GoRouter> bootToServicesTab(
+    WidgetTester tester,
+    FakeBackend fb, {
+    bool fromBooking = false,
+  }) async {
+    final GoRouter router = await AppHarness.boot(tester, fb);
+    await AppHarness.loginAs(tester, fb, UserRole.client);
+    // fixed-wait-ok: settles the real async login/route-transition step; not a total-wait guess.
+    await AppHarness.settle(tester, interval: const Duration(seconds: 1));
+
+    unawaited(
+      router.push(
+        RouteNames.masterPublicProfile('master-aaa', fromBooking: fromBooking),
+      ),
+    );
+    // fixed-wait-ok: settles the real async route-push + provider-load step; not a total-wait guess.
+    await AppHarness.settle(tester, interval: const Duration(seconds: 1));
+
+    await tester.tap(
+      find.byKey(
+        Key('public-master-profile-tab-${MasterProfileTab.services.index}'),
+      ),
+    );
+    await AppHarness.settle(tester);
+    return router;
+  }
+
+  testWidgets(
+    'CLIENT closes and opens a category on «Послуги», taps one service\'s book '
+    'button → the date step for exactly that service; Back shows Step 1 with '
+    'only it ticked, then the profile with the category still open',
+    (tester) async {
+      final fb = FakeBackend()..currentRole = UserRole.client;
+      final GoRouter router = await bootToServicesTab(tester, fb);
+
+      expect(find.byKey(rowTwo), findsOneWidget);
+      await tester.ensureVisible(find.byKey(nailsHeader));
+      await AppHarness.settle(tester);
+      await tester.tap(find.byKey(nailsHeader));
+      await AppHarness.settle(tester);
+      expect(find.byKey(rowOne), findsNothing);
+      expect(find.byKey(rowTwo), findsNothing);
+      await tester.tap(find.byKey(nailsHeader));
+      await AppHarness.settle(tester);
+      expect(find.byKey(rowTwo), findsOneWidget);
+
+      await tester.ensureVisible(find.byKey(bookTwo));
+      await AppHarness.settle(tester);
+      await tester.tap(find.byKey(bookTwo));
+      // fixed-wait-ok: settles the push + auto-advance to the date step; not a total-wait guess.
+      await AppHarness.settle(tester, interval: const Duration(seconds: 1));
+      await AppHarness.settle(tester);
+
+      AppHarness.expectLocation(router, RouteNames.bookingSlots);
+      expect(find.byType(SlotDateScreen), findsOneWidget);
+      expect(fb.lastMasterAaaWorkingDaysServiceIds, <String>['pub-assign-2']);
+
+      // Back → Step 1, only the tapped service ticked.
+      await tester.binding.handlePopRoute();
+      await AppHarness.settle(tester);
+      AppHarness.expectLocation(router, RouteNames.bookingNew);
+      expect(find.byType(ServiceSelectorSheet), findsOneWidget);
+      Finder tick(String id) => find.descendant(
+        of: find.byKey(Key('booking_service_tile_$id')),
+        matching: find.byKey(const ValueKey<bool>(true)),
+      );
+      expect(tick('pub-assign-2'), findsOneWidget);
+      expect(tick('pub-assign-1'), findsNothing);
+
+      // Back → the profile, same category still open.
+      await tester.binding.handlePopRoute();
+      await AppHarness.settle(tester);
+      AppHarness.expectLocation(router, '/masters/master-aaa');
+      expect(find.byKey(rowOne), findsOneWidget);
+      expect(find.byKey(rowTwo), findsOneWidget);
+    },
+    timeout: const Timeout(Duration(seconds: 120)),
+  );
+
+  testWidgets(
+    'CLIENT opens the profile from an unfinished booking (fromBooking) → '
+    'services listed, no row buttons, no pinned booking button',
+    (tester) async {
+      final fb = FakeBackend()..currentRole = UserRole.client;
+      await bootToServicesTab(tester, fb, fromBooking: true);
+
+      expect(find.byType(PublicMasterProfileScreen), findsOneWidget);
+      expect(find.byKey(rowOne), findsOneWidget);
+      expect(find.byKey(rowTwo), findsOneWidget);
+      expect(find.byKey(bookOne), findsNothing);
+      expect(find.byKey(bookTwo), findsNothing);
+      expect(find.byKey(const Key('public-master-book-cta')), findsNothing);
     },
     timeout: const Timeout(Duration(seconds: 90)),
   );

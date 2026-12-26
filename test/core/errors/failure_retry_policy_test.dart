@@ -113,7 +113,9 @@ const Map<String, bool> _expectedTransience = <String, bool>{
   'ClientBlockRateLimitedFailure': false,
   'EmailAlreadyRegisteredFailure': false,
   'PhoneIdentityFailure': false,
+  'SocialAuthFailure': false,
   'CurrentPasswordInvalidFailure': false,
+  'EmailManagedByProviderFailure': false,
   'PhoneNotVerifiedFailure': false,
   'ProviderMissingCityFailure': false,
   'CategoryAlreadyExistsFailure': false,
@@ -201,7 +203,11 @@ Map<String, Failure> _instances() {
     'PhoneIdentityFailure': const PhoneIdentityFailure(
       code: PhoneIdentityErrorCode.appCheckFailed,
     ),
+    'SocialAuthFailure': const SocialAuthFailure(
+      code: SocialAuthErrorCode.tokenInvalid,
+    ),
     'CurrentPasswordInvalidFailure': const CurrentPasswordInvalidFailure(),
+    'EmailManagedByProviderFailure': const EmailManagedByProviderFailure(),
     'PhoneNotVerifiedFailure': const PhoneNotVerifiedFailure(),
     'ProviderMissingCityFailure': const ProviderMissingCityFailure(),
     'CategoryAlreadyExistsFailure': const CategoryAlreadyExistsFailure(),

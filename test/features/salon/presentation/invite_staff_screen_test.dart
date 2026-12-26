@@ -1073,4 +1073,89 @@ void main() {
       );
     });
   });
+
+  // ── M684 (C24, DC5). Falsified: FC3.
+  group('lone page back (M684)', () {
+    final String manage = RouteNames.salonManage(_kSalonId);
+
+    Future<GoRouter> lone(
+      WidgetTester tester, {
+      InviteStaff Function()? invite,
+    }) async {
+      final GoRouter router = GoRouter(
+        initialLocation: RouteNames.salonInviteStaff(_kSalonId),
+        routes: <RouteBase>[
+          GoRoute(path: manage, builder: (context, state) => const Scaffold()),
+          GoRoute(
+            path: RouteNames.salonInviteStaff(_kSalonId),
+            builder: (context, state) =>
+                const InviteStaffScreen(salonId: _kSalonId),
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+      await tester.pumpRoutedApp(
+        router,
+        overrides: <Object>[
+          salonRepositoryProvider.overrideWithValue(
+            FakeSalonRepository(salon: _kSalon),
+          ),
+          if (invite != null) inviteStaffProvider.overrideWith(invite),
+        ],
+      );
+      await tester.pumpAndSettle();
+      return router;
+    }
+
+    for (final bool system in <bool>[false, true]) {
+      testWidgets('${system ? 'system' : 'tap'} back → management, no snack', (
+        tester,
+      ) async {
+        final GoRouter router = await lone(tester);
+        if (system) {
+          await tester.binding.handlePopRoute();
+        } else {
+          await tester.tap(_backIcon);
+        }
+        await tester.pumpAndSettle();
+        expect(router.state.uri.path, manage);
+        expect(find.byType(VelvetSnack), findsNothing);
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    testWidgets('submit success → management', (tester) async {
+      final GoRouter router = await lone(tester);
+      await tester.enterText(_phoneField, '0671234545');
+      await tester.pump();
+      await tester.tap(_submitCta);
+      await tester.pump();
+      await pumpVelvetSnackIn(tester);
+      expect(router.state.uri.path, manage);
+      await pumpPastVelvetSnack(tester);
+    });
+
+    testWidgets('submitting + system back: hint, no navigation', (
+      tester,
+    ) async {
+      final _BlockingInviteStaff blocking = _BlockingInviteStaff();
+      final GoRouter router = await lone(tester, invite: () => blocking);
+      await tester.enterText(_phoneField, '0671234545');
+      await tester.pump();
+      await tester.tap(_submitCta);
+      await tester.pump();
+      await tester.binding.handlePopRoute();
+      await pumpVelvetSnackIn(tester);
+      expect(router.state.uri.path, RouteNames.salonInviteStaff(_kSalonId));
+      expect(find.byType(VelvetSnack), findsOneWidget);
+      // fixed-wait-ok: snack lifecycle; the CTA spinner never settles
+      await tester.pump(const Duration(seconds: 8));
+      // fixed-wait-ok: snack removal; the CTA spinner never settles
+      await tester.pump(const Duration(seconds: 1));
+      blocking.gate.complete(null);
+      await tester.pumpAndSettle();
+      await pumpPastVelvetSnack(tester);
+      expect(tester.takeException(), isNull);
+    });
+  });
 }

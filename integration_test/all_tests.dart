@@ -185,11 +185,17 @@ import 'salon_logo_surfaces_flow_test.dart' as salon_logo_surfaces_flow;
 import 'own_avatar_surface_matrix_test.dart' as own_avatar_surface_matrix;
 import 'master_home_add_services_flow_test.dart' as master_home_add_services;
 import 'master_setup_hint_dots_flow_test.dart' as master_setup_hint_dots;
+import 'master_setup_hub_flow_test.dart' as master_setup_hub;
+import 'salon_setup_hub_flow_test.dart' as salon_setup_hub;
 import 'master_leave_client_feedback_flow_test.dart'
     as master_leave_client_feedback;
 import 'master_profile_address_block_flow_test.dart'
     as master_profile_address_block;
 import 'master_own_profile_bio_flow_test.dart' as master_own_profile_bio;
+import 'master_settings_instagram_flow_test.dart' as master_settings_instagram;
+import 'settings_contacts_in_security_flow_test.dart'
+    as settings_contacts_in_security;
+import 'settings_parity_flow_test.dart' as settings_parity;
 import 'master_own_profile_reviews_tab_flow_test.dart'
     as master_own_profile_reviews_tab;
 import 'passport_flow_test.dart' as passport;
@@ -205,6 +211,7 @@ import 'salon_booking_flow_test.dart' as salon_booking;
 import 'salon_booking_service_cap_flow_test.dart' as salon_booking_service_cap;
 import 'salon_management_profile_flow_test.dart' as salon_management_profile;
 import 'salon_edit_forms_flow_test.dart' as salon_edit_forms;
+import 'fresh_edit_forms_flow_test.dart' as fresh_edit_forms;
 import 'settlement_autocomplete_flow_test.dart' as settlement_autocomplete;
 import 'saved_settlement_label_flow_test.dart' as saved_settlement_label;
 import 'register_salon_flow_test.dart' as register_salon;
@@ -221,6 +228,8 @@ import 'schedule_apply_range_error_flow_test.dart'
     as schedule_apply_range_error;
 import 'schedule_edit_flow_test.dart' as schedule_edit;
 import 'schedule_first_create_flow_test.dart' as schedule_first_create;
+import 'schedule_weekly_quick_fill_flow_test.dart'
+    as schedule_weekly_quick_fill;
 import 'schedule_override_conflict_flow_test.dart'
     as schedule_override_conflict;
 import 'schedule_reset_day_to_template_flow_test.dart'
@@ -263,6 +272,8 @@ import 'client_booking_service_copy_flow_test.dart'
 import 'salon_booking_service_copy_flow_test.dart'
     as salon_booking_service_copy;
 import 'service_copy_row_flow_test.dart' as service_copy_row;
+import 'services_duration_quick_pick_flow_test.dart'
+    as services_duration_quick_pick;
 import 'service_crud_flow_test.dart' as service_crud;
 import 'service_delete_flow_test.dart' as service_delete;
 import 'service_duplicate_flow_test.dart' as service_duplicate;
@@ -309,6 +320,31 @@ import 'wishlist_salon_service_redirect_flow_test.dart'
     as wishlist_salon_service_redirect;
 import 'tap_reentrancy_flow_test.dart' as tap_reentrancy;
 import 'update_gate_test.dart' as update_gate;
+import 'social_app_config_gating_flow_test.dart' as social_app_config_gating;
+import 'social_google_errors_flow_test.dart' as social_google_errors;
+import 'social_link_login_background_flow_test.dart'
+    as social_link_login_background;
+import 'social_link_login_fallback_flow_test.dart'
+    as social_link_login_fallback;
+import 'social_signup_background_flow_test.dart' as social_signup_background;
+import 'social_google_signup_flow_test.dart' as social_google_signup;
+import 'social_google_returning_user_flow_test.dart'
+    as social_google_returning_user;
+import 'social_google_collision_link_flow_test.dart'
+    as social_google_collision_link;
+import 'social_google_invite_flow_test.dart' as social_google_invite;
+import 'social_google_logout_picker_flow_test.dart'
+    as social_google_logout_picker;
+import 'social_google_fresh_token_flow_test.dart' as social_google_fresh_token;
+import 'sign_in_methods_flow_test.dart' as sign_in_methods;
+import 'social_create_password_flow_test.dart' as social_create_password;
+import 'social_phone_change_reauth_flow_test.dart'
+    as social_phone_change_reauth;
+import 'social_delete_account_disconnect_flow_test.dart'
+    as social_delete_account_disconnect;
+import 'social_reset_notice_unlink_flow_test.dart'
+    as social_reset_notice_unlink;
+import 'provider_email_adoption_flow_test.dart' as provider_email_adoption;
 
 void main() {
   // Initialise the integration binding ONCE for the whole aggregated run.
@@ -687,6 +723,12 @@ void main() {
   // 2026-10-30 — master-nav setup-hint dots: both on → add a service →
   // «Послуги» clears → save a working weekday → «Графік» clears.
   group('master_setup_hint_dots_flow', master_setup_hint_dots.main);
+  // Phase 663 — the setup hub: register → hub → quick-fill → services →
+  // bookable + link card → copy → calendar; «Пізніше»; plain sign-in.
+  group('master_setup_hub_flow', master_setup_hub.main);
+  // Phase 669 — the SALON_OWNER setup hub: register → «Готово» names the
+  // salon → hub → «Ваш графік» → Save; «Пізніше»; CTA; plain sign-in.
+  group('salon_setup_hub_flow', salon_setup_hub.main);
   // Track 7.x Wave B — the PROVIDER leave-client-feedback journey (detail →
   // «ВІДГУК ПРО КЛІЄНТА» → submit) against a real HTTP boundary (Step 2.7
   // Rule 3b).
@@ -753,6 +795,7 @@ void main() {
   // regression pin (cityId/districtId diffed independently can submit an
   // invalid pair — see the file's own header doc).
   group('salon_edit_forms_flow', salon_edit_forms.main);
+  group('fresh_edit_forms_flow', fresh_edit_forms.main);
   group('settlement_autocomplete_flow', settlement_autocomplete.main);
   // Phase 348 (Step 2.7 Rule 3b) — saved-settlement labels off the phase-330
   // wire: client village card + search prefill, village salon hub/hero short
@@ -803,6 +846,8 @@ void main() {
   group('salon_service_filter_flow', salon_service_filter.main);
   group('schedule_edit_flow', schedule_edit.main);
   group('schedule_first_create_flow', schedule_first_create.main);
+  // SCH-85 (phase 661) — weekly editor quick-fill on a first-create.
+  group('schedule_weekly_quick_fill_flow', schedule_weekly_quick_fill.main);
   // Phase M586 (Step 2.7 Rule 3b) — a rejected weekly-schedule save shows its
   // own copy keyed on the 400 `data.code` (apply sheet + editor Save).
   group('schedule_apply_range_error_flow', schedule_apply_range_error.main);
@@ -927,6 +972,7 @@ void main() {
   // Phase 471 — «+ додати ще» adds a copy row to the same add-services save:
   // free-duration seed, blank-name collision, «Прибрати» drops the copy.
   group('service_copy_row_flow', service_copy_row.main);
+  group('services_duration_quick_pick_flow', services_duration_quick_pick.main);
   group('service_crud_flow', service_crud.main);
   group('service_delete_flow', service_delete.main);
   // Service-create 409 DUPLICATE_SERVICE → inline service-type error, form stays
@@ -1031,4 +1077,36 @@ void main() {
   // build < min → gate only + market:// launch; transport error / 404 →
   // fail-open.
   group('update_gate', update_gate.main);
+  // Phase 688 — social sign-in audit fixes.
+  group('social_app_config_gating_flow', social_app_config_gating.main);
+  group('social_google_errors_flow', social_google_errors.main);
+  group('social_link_login_background_flow', social_link_login_background.main);
+  group('social_link_login_fallback_flow', social_link_login_fallback.main);
+  group('social_signup_background_flow', social_signup_background.main);
+  // Phase 676 — Google sign-in / social sign-up (Android).
+  group('social_google_signup_flow', social_google_signup.main);
+  group('social_google_returning_user_flow', social_google_returning_user.main);
+  group('social_google_collision_link_flow', social_google_collision_link.main);
+  group('social_google_invite_flow', social_google_invite.main);
+  group('social_google_logout_picker_flow', social_google_logout_picker.main);
+  group('social_google_fresh_token_flow', social_google_fresh_token.main);
+  group('sign_in_methods_flow', sign_in_methods.main);
+  group('social_create_password_flow', social_create_password.main);
+  group('social_phone_change_reauth_flow', social_phone_change_reauth.main);
+  group(
+    'social_delete_account_disconnect_flow',
+    social_delete_account_disconnect.main,
+  );
+  group('social_reset_notice_unlink_flow', social_reset_notice_unlink.main);
+  // Phase 690 — the Google / Apple address as the notifications email.
+  group('provider_email_adoption_flow', provider_email_adoption.main);
+  // Phase 679 — account contacts in «Вхід і безпека» (every role) and the
+  // master Instagram edit in Settings «Особисті дані».
+  group(
+    'settings_contacts_in_security_flow',
+    settings_contacts_in_security.main,
+  );
+  group('master_settings_instagram_flow', master_settings_instagram.main);
+  // M685 — salon-settings path: own phone only, gated salon «Зберегти».
+  group('settings_parity_flow', settings_parity.main);
 }

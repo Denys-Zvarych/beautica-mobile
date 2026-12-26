@@ -14,7 +14,7 @@
 //   4. Phone change lockout: 10 wrong current passwords → the step locks;
 //      they span two codes (5 tries per code — a 6th try on the spent code
 //      is INVALID_CODE and does not count), as on the real server.
-//   5. «Email для сповіщень»: the client hub row reads «Додати» → email →
+//   5. «Email» (M679: «Вхід і безпека» → «Контакти» row) reads «Додати» → email →
 //      code + current password (wrong, then right) → the row shows the
 //      confirmed address.
 //   6. Forgot password by phone: one identifier field, the normalised phone
@@ -108,14 +108,12 @@ Future<void> _openContactsAndChangePhone(
   GoRouter router,
   String phone,
 ) async {
-  router.go(RouteNames.clientEditContacts);
+  // M679 — the phone lives in «Вхід і безпека» → «Контакти» (a sheet).
+  router.go(RouteNames.settingsSignInMethods);
   await AppHarness.settle(tester);
-  final Finder field = find.descendant(
-    of: find.byKey(const Key('field-phone')),
-    matching: find.byType(TextField),
-  );
-  await _enter(tester, field, phone);
-  await _tap(tester, find.byKey(const Key('btn-save-contacts')));
+  await _tap(tester, find.byKey(const Key('row-contact-phone')));
+  await _enter(tester, find.byKey(const Key('field-phone')), phone);
+  await _tap(tester, find.byKey(const Key('btn-phone-change-submit')));
   await AppHarness.pumpUntilFound(tester, _key('phone_code_current_password'));
 }
 
@@ -314,7 +312,8 @@ void main() {
       fb.userPhoneVerifyBodies.last['currentPassword'],
       FakeBackend.kCurrentPassword,
     );
-    AppHarness.expectLocation(router, RouteNames.clientHome);
+    // M679 — the confirmed change leaves the user on «Вхід і безпека».
+    AppHarness.expectLocation(router, RouteNames.settingsSignInMethods);
   });
 
   testWidgets('phone change: 10 wrong current passwords lock the step', (
@@ -341,11 +340,11 @@ void main() {
     expect(find.text(_l10n.errCurrentPasswordInvalid), findsNothing);
     expect(find.text(_l10n.phoneCodeLocked), findsNothing);
 
-    // A fresh code: back to the contacts form (the step pops `false`, so the
-    // form's save settles) and save again → a new send → 5 more wrong
+    // A fresh code: back to the phone sheet (the step pops `false`, so the
+    // sheet stays open) and submit again → a new send → 5 more wrong
     // passwords.
     await _tap(tester, _key('auth_scaffold_back'));
-    await _tap(tester, find.byKey(const Key('btn-save-contacts')));
+    await _tap(tester, find.byKey(const Key('btn-phone-change-submit')));
     await AppHarness.pumpUntilFound(
       tester,
       _key('phone_code_current_password'),
@@ -367,7 +366,7 @@ void main() {
     // ONE lockout for both paths (AUTH-D19): the email step opens locked.
     router.go(RouteNames.clientHome);
     await AppHarness.settle(tester);
-    unawaited(router.push(RouteNames.clientMenu));
+    router.go(RouteNames.settingsSignInMethods);
     await AppHarness.settle(tester);
     await _tap(tester, find.byKey(const Key('row-notification-email')));
     await _enter(
@@ -388,7 +387,7 @@ void main() {
     expect(fb.meEmailVerified, isFalse);
   });
 
-  testWidgets('«Email для сповіщень»: «Додати» → code + current password → '
+  testWidgets('«Email»: «Додати» → code + current password → '
       'the row shows the confirmed address', (tester) async {
     final FakeBackend fb = FakeBackend(checkCurrentPassword: true)
       ..currentRole = UserRole.client;
@@ -396,7 +395,7 @@ void main() {
     final GoRouter router = await AppHarness.boot(tester, fb);
     await AppHarness.loginAs(tester, fb, UserRole.client);
 
-    unawaited(router.push(RouteNames.clientMenu));
+    router.go(RouteNames.settingsSignInMethods);
     await AppHarness.settle(tester);
     const Key row = Key('row-notification-email');
     await AppHarness.pumpUntilFound(tester, find.byKey(row));
@@ -515,7 +514,7 @@ void main() {
     final GoRouter router = await AppHarness.boot(tester, fb);
     await AppHarness.loginAs(tester, fb, UserRole.client);
 
-    unawaited(router.push(RouteNames.clientMenu));
+    router.go(RouteNames.settingsSignInMethods);
     await AppHarness.settle(tester);
     const Key row = Key('row-notification-email');
     await AppHarness.pumpUntilFound(tester, find.byKey(row));

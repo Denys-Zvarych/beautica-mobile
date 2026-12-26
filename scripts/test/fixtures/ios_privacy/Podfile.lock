@@ -1,0 +1,30 @@
+PODS:
+  - Flutter (1.0.0)
+  - FirebaseMessaging (11.15.0):
+    - GoogleUtilities/AppDelegateSwizzler (~> 8.1)
+    - GoogleUtilities/Environment (~> 8.1)
+    - GoogleUtilities/Reachability (~> 8.1)
+  - flutter_secure_storage_darwin (10.0.0):
+    - Flutter
+  - GoogleUtilities/AppDelegateSwizzler (8.1.0):
+    - GoogleUtilities/Environment
+    - GoogleUtilities/Logger
+  - GoogleUtilities/Environment (8.1.0):
+    - PromisesObjC (~> 2.4)
+  - GoogleUtilities/Logger (8.1.0):
+    - GoogleUtilities/Environment
+  - GoogleUtilities/Reachability (8.1.0):
+    - GoogleUtilities/Logger
+  - PromisesObjC (2.4.0)
+  - share_plus (0.0.1):
+    - Flutter
+  - url_launcher_ios (0.0.1):
+    - Flutter
+
+DEPENDENCIES:
+  - Flutter (from `Flutter`)
+  - flutter_secure_storage_darwin (from `.symlinks/plugins/flutter_secure_storage_darwin/darwin`)
+  - share_plus (from `.symlinks/plugins/share_plus/ios`)
+  - url_launcher_ios (from `.symlinks/plugins/url_launcher_ios/ios`)
+
+COCOAPODS: 1.16.2

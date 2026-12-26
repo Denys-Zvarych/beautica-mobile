@@ -56,6 +56,7 @@ import 'package:go_router/go_router.dart';
 import '../../../helpers/dim_probe.dart';
 import '../../../../integration_test/support/app_harness.dart';
 import '../../../helpers/pump_app.dart';
+import '../../../helpers/back_router.dart';
 
 // ---------------------------------------------------------------------------
 // Fixtures
@@ -2074,6 +2075,32 @@ void main() {
   // pass vacuously) and records whatever value the awaited push resolves
   // with. Deliberately has NO `bookingConfirm` route registered — the whole
   // point of return mode is that the picker never reaches for it.
+  // M684 (C13, R26) — the defensive self-pop on the nested time route.
+  testWidgets('time step with no selected date pops back to the date step', (
+    tester,
+  ) async {
+    final GoRouter router = _router(dateScreen: SlotDateScreen(args: _args()));
+    await tester.pumpRoutedApp(
+      router,
+      overrides: <Object>[
+        slotRepositoryProvider.overrideWith(
+          (_) => _FakeSlotRepository(const <BookingSlot>[]),
+        ),
+      ],
+    );
+    await tester.pumpAndSettle();
+
+    router
+        .push<void>('${RouteNames.bookingSlots}/time', extra: _args())
+        .ignore();
+    await tester.pumpAndSettle();
+
+    expect(AppHarness.location(router), RouteNames.bookingSlots);
+    expect(find.byType(SlotDateScreen), findsOneWidget);
+    expect(find.byType(SlotTimeScreen), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   group('Phase 273 — returnSlotToCaller (D2)', () {
     Future<void> pumpHubHarness(
       WidgetTester tester, {
@@ -3125,6 +3152,33 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.byKey(const Key('day-popup-add-hours')), findsNothing);
         expect(container.read(slotPickerProvider).selectedDate, isNull);
+      },
+    );
+  });
+
+  // M684 (C12).
+  group('lone page back (M684)', () {
+    lonePageBackCases(
+      backKey: const Key('slot-picker-back'),
+      fallback: RouteNames.clientHome,
+      pump: (tester, lone) async {
+        final GoRouter router = backRouter(
+          location: RouteNames.bookingSlots,
+          path: RouteNames.bookingSlots,
+          lone: lone,
+          fallbacks: <String>[RouteNames.clientHome],
+          builder: (_, _) => SlotDateScreen(args: _args()),
+        );
+        await tester.pumpWithRouter(
+          router,
+          push: lone ? null : RouteNames.bookingSlots,
+          overrides: <Object>[
+            slotRepositoryProvider.overrideWith(
+              (_) => _FakeSlotRepository(const <BookingSlot>[]),
+            ),
+          ],
+        );
+        return router;
       },
     );
   });

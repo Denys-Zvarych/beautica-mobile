@@ -10,9 +10,10 @@
 // unchanged phase 378 `velvet_top_bar_*` goldens.
 //
 // Matrix: {320, 360, 414} dp × {textScale 1.0, 1.3} = 6 golden PNGs of the
-// default tab («Про майстра»), plus 360 dp x1.0 and 414 dp x1.3 «Відгуки» cells (phase 389 —
+// default tab («Про себе»), plus 360 dp x1.0 and 414 dp x1.3 «Відгуки» cells (phase 389 —
 // the owner page now carries the independent master's tab bar).
 
+import 'package:beautica_mobile/features/master/presentation/widgets/master_profile_tabs.dart';
 import 'package:flutter/widgets.dart' show Key;
 import 'package:flutter_test/flutter_test.dart' show find;
 
@@ -110,7 +111,11 @@ void main() {
     constraints: BoxConstraints.tight(const Size(360, kGoldenHeight)),
     textScaleFactor: 1.0,
     whilePerforming: (tester) async {
-      await tester.tap(find.byKey(const Key('owner-own-profile-tab-2')));
+      await tester.tap(
+        find.byKey(
+          Key('owner-own-profile-tab-${MasterProfileTab.reviews.index}'),
+        ),
+      );
       await tester.pumpAndSettle();
       return null;
     },
@@ -135,7 +140,11 @@ void main() {
     constraints: BoxConstraints.tight(const Size(414, kGoldenHeight)),
     textScaleFactor: 1.3,
     whilePerforming: (tester) async {
-      await tester.tap(find.byKey(const Key('owner-own-profile-tab-2')));
+      await tester.tap(
+        find.byKey(
+          Key('owner-own-profile-tab-${MasterProfileTab.reviews.index}'),
+        ),
+      );
       await tester.pumpAndSettle();
       return null;
     },
@@ -170,6 +179,13 @@ void main() {
           overrides: _overrides(photos: _threePhotos),
           width: width,
         )(tester, child);
+        // Phase 696 — the rail lives in the «Портфоліо» tab.
+        await tester.tap(
+          find.byKey(
+            Key('owner-own-profile-tab-${MasterProfileTab.portfolio.index}'),
+          ),
+        );
+        await tester.pumpAndSettle();
         // Off-fake-clock image decode (see photo_state_golden.dart).
         await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 150)),

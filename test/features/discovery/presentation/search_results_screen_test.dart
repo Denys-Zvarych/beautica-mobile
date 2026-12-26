@@ -55,6 +55,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mocktail/mocktail.dart';
 
+import '../../../helpers/bottom_bar_surface.dart';
 import '../../../helpers/overflow_guard.dart';
 import '../../../helpers/velvet_snack_matchers.dart';
 import 'package:beautica_mobile/core/errors/failure_retry_policy.dart';
@@ -715,6 +716,74 @@ void main() {
   // Item 5 — sort control
   // -------------------------------------------------------------------------
 
+  group('shell bottom nav', () {
+    void stub(_MockSearchRepository repo, List<MasterSearchItem> masters) {
+      when(
+        () => repo.searchMasters(
+          filters: any(named: 'filters'),
+          page: 0,
+          cancelToken: any(named: 'cancelToken'),
+        ),
+      ).thenAnswer((_) async => _page<MasterSearchItem>(masters));
+      when(
+        () => repo.searchSalons(
+          filters: any(named: 'filters'),
+          page: 0,
+          cancelToken: any(named: 'cancelToken'),
+        ),
+      ).thenAnswer((_) async => _page<SalonSearchItem>(const []));
+    }
+
+    testWidgets('the last result scrolls clear of it', (tester) async {
+      useBottomBarSurface(tester);
+      final repo = _MockSearchRepository();
+      stub(repo, <MasterSearchItem>[
+        for (int i = 0; i < 10; i++) _master('m$i'),
+      ]);
+      await tester.pumpWidget(
+        _host(repo, favorites: _MockFavoriteRepository()),
+      );
+      await tester.pumpAndSettle();
+
+      await scrollPageToEnd(tester, find.byKey(const Key('results_list')));
+
+      expectClearOfBottomBar(tester, find.byType(MasterResultCard).last);
+    });
+
+    testWidgets('the empty state is laid out above it', (tester) async {
+      useBottomBarSurface(tester);
+      final repo = _MockSearchRepository();
+      stub(repo, const <MasterSearchItem>[]);
+      await tester.pumpWidget(_host(repo));
+      await tester.pumpAndSettle();
+
+      expect(
+        tester.getRect(find.byKey(const Key('results_empty'))).bottom,
+        kBottomBarTop,
+      );
+    });
+
+    testWidgets('the error state is laid out above it', (tester) async {
+      useBottomBarSurface(tester);
+      final repo = _MockSearchRepository();
+      stub(repo, const <MasterSearchItem>[]);
+      when(
+        () => repo.searchMasters(
+          filters: any(named: 'filters'),
+          page: 0,
+          cancelToken: any(named: 'cancelToken'),
+        ),
+      ).thenAnswer((_) async => throw const UnauthorizedFailure());
+      await tester.pumpWidget(_host(repo));
+      await tester.pumpAndSettle();
+
+      expect(
+        tester.getRect(find.byKey(const Key('results_error'))).bottom,
+        kBottomBarTop,
+      );
+    });
+  });
+
   group('sort control', () {
     /// Hosts the screen with the keepAlive filters controller overridden by an
     /// auth-free seeded double so `_setSort` can read `.notifier` without
@@ -794,6 +863,43 @@ void main() {
 
       for (final SearchSort option in SearchSort.values) {
         expect(find.byKey(Key('sort_option_${option.name}')), findsOneWidget);
+      }
+    });
+
+    testWidgets('under the shell bottom nav every sort option is tappable and '
+        'clear of it', (tester) async {
+      useBottomBarSurface(tester);
+      // A short phone, where the default 9/16 sheet cap cannot hold four rows.
+      const Size short = Size(360, 600);
+      tester.view.physicalSize = short;
+      final repo = _MockSearchRepository();
+      when(
+        () => repo.searchMasters(
+          filters: any(named: 'filters'),
+          page: 0,
+          cancelToken: any(named: 'cancelToken'),
+        ),
+      ).thenAnswer((_) async => _page<MasterSearchItem>([_master('m1')]));
+      when(
+        () => repo.searchSalons(
+          filters: any(named: 'filters'),
+          page: 0,
+          cancelToken: any(named: 'cancelToken'),
+        ),
+      ).thenAnswer((_) async => _page<SalonSearchItem>(const []));
+
+      await tester.pumpWidget(hostWithSort(repo));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('results_sort_button')));
+      await tester.pumpAndSettle();
+
+      for (final SearchSort option in SearchSort.values) {
+        final Finder row = find.byKey(Key('sort_option_${option.name}'));
+        expect(row.hitTestable(), findsOneWidget, reason: option.name);
+        expect(
+          tester.getRect(row).bottom,
+          lessThanOrEqualTo(short.height - kBottomBarSlot),
+        );
       }
     });
 

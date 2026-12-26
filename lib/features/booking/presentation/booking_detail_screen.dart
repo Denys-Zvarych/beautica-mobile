@@ -65,15 +65,17 @@
 
 import 'dart:async';
 
+import 'package:beautica_mobile/core/navigation/back_navigation.dart';
 import 'package:beautica_mobile/features/client_notes/application/client_note_providers.dart';
 import 'package:beautica_mobile/features/client_notes/domain/client_note.dart';
 import 'package:beautica_mobile/features/client_notes/presentation/widgets/client_notes_section.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:material_symbols_icons/symbols.dart';
 
 import 'package:beautica_mobile/core/errors/failures.dart';
+import 'package:beautica_mobile/core/icons/app_icon.dart';
+import 'package:beautica_mobile/core/icons/beautica_asset_icons.dart';
 import 'package:beautica_mobile/core/errors/resource_unavailable.dart';
 import 'package:beautica_mobile/core/navigation/single_flight.dart';
 import 'package:beautica_mobile/core/security/screen_protection.dart';
@@ -129,7 +131,12 @@ class BookingDetailScreen extends ConsumerStatefulWidget {
     this.leaveReviewRouteBuilder,
     this.clientCardBase,
     this.openedFromClientCard = false,
+    this.backFallbackRoute,
   });
+
+  /// M684 — where back goes when this page is the only one (a ROUTE
+  /// parameter). `null` (nested mounts) keeps the plain pop.
+  final String? backFallbackRoute;
 
   /// 2026-11-21 — the «Клієнти» list base this PROVIDER mount's client card
   /// hangs under, given the booking's salon id ([salonId] first, then
@@ -618,7 +625,10 @@ class _BookingDetailScreenState extends ConsumerState<BookingDetailScreen> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      PopOrGoScope(fallback: widget.backFallbackRoute, child: _page(context));
+
+  Widget _page(BuildContext context) {
     final AsyncValue<Booking> async = ref.watch(
       bookingDetailProvider(widget.bookingId),
     );
@@ -668,7 +678,8 @@ class _BookingDetailScreenState extends ConsumerState<BookingDetailScreen> {
         );
 
     return async.when(
-      loading: () => const _DetailLoading(),
+      loading: () =>
+          _DetailLoading(backFallbackRoute: widget.backFallbackRoute),
       error: (Object e, StackTrace _) {
         final VoidCallback? onUnavailable = widget.onUnavailable;
         if (onUnavailable != null && isResourceUnavailable(e)) {
@@ -679,9 +690,10 @@ class _BookingDetailScreenState extends ConsumerState<BookingDetailScreen> {
               if (mounted) onUnavailable();
             });
           }
-          return const _DetailLoading();
+          return _DetailLoading(backFallbackRoute: widget.backFallbackRoute);
         }
         return _DetailError(
+          backFallbackRoute: widget.backFallbackRoute,
           error: e,
           onRetry: () =>
               ref.invalidate(bookingDetailProvider(widget.bookingId)),
@@ -697,6 +709,7 @@ class _BookingDetailScreenState extends ConsumerState<BookingDetailScreen> {
             booking.performedByOwner &&
             _ownMasterIdMatches(booking.masterId);
         return _DetailBody(
+          backFallbackRoute: widget.backFallbackRoute,
           booking: booking,
           viewer: viewer,
           showClientNotes: showClientNotes,
@@ -762,9 +775,11 @@ class _DetailBody extends StatelessWidget {
     required this.onLeaveReview,
     required this.onLeaveClientFeedback,
     required this.onAddToCalendar,
+    required this.backFallbackRoute,
     this.onOpenClient,
   });
 
+  final String? backFallbackRoute;
   final Booking booking;
   final BookingViewerRole viewer;
 
@@ -873,7 +888,10 @@ class _DetailBody extends StatelessWidget {
       title: showStatusTitle ? v.label : null,
       subline: _subline(booking, l10n),
       canPop: true,
-      leading: _BackButton(semanticLabel: l10n.bookingDetailBackSemantics),
+      leading: _BackButton(
+        semanticLabel: l10n.bookingDetailBackSemantics,
+        fallback: backFallbackRoute,
+      ),
       // «Додати в календар» now lives as a header icon opposite the back
       // button (CONFIRMED-only via `canAddToCalendar`), freeing the pinned
       // footer to a clean two-button stack. It copies the appointment
@@ -1354,7 +1372,9 @@ class _DetailBody extends StatelessWidget {
 /// The un-animated back affordance — see `BookingSuccessScaffold.leading`'s
 /// doc for why the shared scaffold needed this extra slot.
 class _BackButton extends StatelessWidget {
-  const _BackButton({required this.semanticLabel});
+  const _BackButton({required this.semanticLabel, required this.fallback});
+
+  final String? fallback;
 
   final String semanticLabel;
 
@@ -1364,7 +1384,10 @@ class _BackButton extends StatelessWidget {
       key: const Key('booking-detail-back'),
       icon: Icons.arrow_back_ios_new_rounded,
       semanticLabel: semanticLabel,
-      onTap: () => context.pop(),
+      onTap: () {
+        final String? target = fallback;
+        target == null ? context.pop() : context.popOrGo(target);
+      },
     );
   }
 }
@@ -1394,17 +1417,17 @@ class _CalendarIconButton extends StatelessWidget {
       message: l10n.bookingSuccessAddCalendarCta,
       child: NeumorphicIconButton(
         key: const Key('booking-detail-add-calendar'),
-        iconWidget: const Icon(
-          // Material Symbols «calendar_add_on» (rounded cut) — a calendar page
-          // with a «+», so the textless header affordance reads as "add to
-          // calendar" on its own. The `_rounded` variant is chosen over the
-          // package's default (outlined) `Symbols.calendar_add_on` to sit with
-          // the app's `*_rounded` glyph family (e.g. `arrow_back_ios_new_rounded`
-          // on the paired back button). Default weight 400 / fill 0 keeps it a
-          // const IconData → release icon tree-shaking subsets the font.
-          Symbols.calendar_add_on_rounded,
-          color: BrandColors.accentDeep,
-          size: 22,
+        // Center: the button's 48dp Container forces tight constraints, which
+        // would stretch a bare SVG (DC-U).
+        iconWidget: const Center(
+          child: AppIcon(
+            // «calendar_add_on» — a calendar page with a «+», so the textless
+            // header affordance reads as "add to calendar" on its own. SVG
+            // asset (no Icons.* equivalent; the Symbols package was dropped).
+            BeauticaAssetIcons.calendarAddOn,
+            color: BrandColors.accentDeep,
+            size: 22,
+          ),
         ),
         semanticLabel: l10n.bookingAddCalendarSemantics,
         onTap: onTap,
@@ -1517,7 +1540,9 @@ class _DestructiveSecondaryButtonState
 /// SAME un-animated back affordance the populated screen uses, so a slow
 /// fetch never traps the client without a way out.
 class _DetailLoading extends StatelessWidget {
-  const _DetailLoading();
+  const _DetailLoading({required this.backFallbackRoute});
+
+  final String? backFallbackRoute;
 
   @override
   Widget build(BuildContext context) {
@@ -1538,7 +1563,10 @@ class _DetailLoading extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              _BackButton(semanticLabel: l10n.bookingDetailBackSemantics),
+              _BackButton(
+                semanticLabel: l10n.bookingDetailBackSemantics,
+                fallback: backFallbackRoute,
+              ),
               const Expanded(
                 child: Center(
                   child: CircularProgressIndicator(color: BrandColors.accent),
@@ -1555,7 +1583,13 @@ class _DetailLoading extends StatelessWidget {
 /// The error state — the failure message + a retry button, behind the same
 /// back affordance.
 class _DetailError extends StatelessWidget {
-  const _DetailError({required this.error, required this.onRetry});
+  const _DetailError({
+    required this.error,
+    required this.onRetry,
+    required this.backFallbackRoute,
+  });
+
+  final String? backFallbackRoute;
 
   final Object error;
   final VoidCallback onRetry;
@@ -1579,7 +1613,10 @@ class _DetailError extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              _BackButton(semanticLabel: l10n.bookingDetailBackSemantics),
+              _BackButton(
+                semanticLabel: l10n.bookingDetailBackSemantics,
+                fallback: backFallbackRoute,
+              ),
               Expanded(
                 child: Center(
                   child: ConstrainedBox(

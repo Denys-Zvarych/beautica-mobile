@@ -1186,7 +1186,21 @@ final class HttpServiceRepository implements ServiceRepository {
           stackTrace: st,
         );
       }
-      throw _remapBandFieldErrors(_mapServiceWriteException(e), patch);
+      final Failure failure = _remapBandFieldErrors(
+        _mapServiceWriteException(e),
+        patch,
+      );
+      // The definition half is already committed: the caller must reload.
+      if (hasIdentity && failure is ValidationFailure) {
+        throw ValidationFailure(
+          fieldErrors: failure.fieldErrors,
+          serverMessage: failure.serverMessage,
+          code: failure.code,
+          partiallySaved: true,
+          cause: failure.cause,
+        );
+      }
+      throw failure;
     }
   }
 
@@ -1237,6 +1251,7 @@ final class HttpServiceRepository implements ServiceRepository {
     return ValidationFailure(
       fieldErrors: remapped,
       serverMessage: failure.serverMessage,
+      code: failure.code,
       cause: failure.cause,
     );
   }

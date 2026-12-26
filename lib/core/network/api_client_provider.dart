@@ -32,6 +32,18 @@ AuthControllerApi authApi(Ref ref) =>
 RegistrationPhoneControllerApi registrationPhoneApi(Ref ref) =>
     RegistrationPhoneControllerApi(ref.watch(dioProvider), standardSerializers);
 
+/// Phase 676 (B672) — `POST /auth/social/{google,register,link-login}`. Public
+/// routes (`kAuthPaths`): no Bearer, no refresh on a 401.
+@Riverpod(keepAlive: true)
+SocialSignInApi socialSignInApi(Ref ref) =>
+    SocialSignInApi(ref.watch(dioProvider), standardSerializers);
+
+/// Phase 677 (B673) — `GET|POST /users/me/identities/**` (list, link Google,
+/// unlink). Authenticated routes: Bearer + refresh like every other call.
+@Riverpod(keepAlive: true)
+SignInMethodsApi signInMethodsApi(Ref ref) =>
+    SignInMethodsApi(ref.watch(dioProvider), standardSerializers);
+
 /// M517 (B516) — `POST /users/me/phone/otp/{send,verify}` and
 /// `POST /users/me/email/{request-code,verify}`.
 @Riverpod(keepAlive: true)

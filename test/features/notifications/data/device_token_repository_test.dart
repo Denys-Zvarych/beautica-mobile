@@ -4,6 +4,7 @@ import 'package:beautica_api/beautica_api.dart' as api;
 import 'package:beautica_mobile/core/errors/failures.dart';
 import 'package:beautica_mobile/features/notifications/data/device_token_repository.dart';
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
@@ -48,6 +49,47 @@ void main() {
             as api.RegisterDeviceTokenRequest;
     expect(req.token, 'abc:DEF-1_2');
     expect(req.platform, 'ANDROID');
+  });
+
+  test('register sends platform IOS on iOS (phase 634)', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final mock = _MockApi();
+    when(
+      () => mock.registerToken(
+        registerDeviceTokenRequest: any(named: 'registerDeviceTokenRequest'),
+      ),
+    ).thenAnswer((_) async => _ok());
+
+    await HttpDeviceTokenRepository(mock).register('ios-tok');
+
+    final req =
+        verify(
+              () => mock.registerToken(
+                registerDeviceTokenRequest: captureAny(
+                  named: 'registerDeviceTokenRequest',
+                ),
+              ),
+            ).captured.single
+            as api.RegisterDeviceTokenRequest;
+    expect(req.platform, kDevicePlatformIos);
+    expect(kDevicePlatformIos, 'IOS');
+  });
+
+  test('register on an unsupported platform sends no POST and does not '
+      'throw (D8)', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final mock = _MockApi();
+
+    await HttpDeviceTokenRepository(mock).register('linux-tok');
+
+    verifyNever(
+      () => mock.registerToken(
+        registerDeviceTokenRequest: any(named: 'registerDeviceTokenRequest'),
+        cancelToken: any(named: 'cancelToken'),
+      ),
+    );
   });
 
   test('register threads the CancelToken to the API call', () async {

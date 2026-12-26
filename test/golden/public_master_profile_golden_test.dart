@@ -7,7 +7,7 @@
 //
 // Matrix: {320, 360, 414} dp × {textScale 1.0, 1.3}, five scenarios:
 //   • independent × About  (tab 0, default — bio + portfolio + Instagram)
-//   • independent × Services (tab 1 — category cards)
+//   • independent × Services (tab 1 — category accordion with book buttons)
 //   • independent × Reviews (tab 2 — MasterReviewsBody inline)
 //   • salon master × About with bio (no portfolio/Instagram — gated off)
 //   • salon master × About empty (muted publicMasterAboutEmpty text)
@@ -32,6 +32,7 @@ import 'package:beautica_mobile/features/master/application/public_master_profil
 import 'package:beautica_mobile/features/master/domain/master.dart';
 import 'package:beautica_mobile/features/master/domain/master_review.dart';
 import 'package:beautica_mobile/features/master/presentation/public_master_profile_screen.dart';
+import 'package:beautica_mobile/features/master/presentation/widgets/master_profile_tabs.dart';
 import 'package:beautica_mobile/features/services/domain/master_service.dart';
 import 'package:beautica_mobile/features/services/domain/service_category_option.dart';
 import 'package:beautica_mobile/features/services/data/service_repository.dart';
@@ -79,6 +80,40 @@ const _services = <MasterService>[
   ),
 ];
 
+/// Phase 697 — two categories: the first opens (one long name), the second
+/// stays closed.
+const _twoCategories = <MasterService>[
+  MasterService(
+    id: 'svc-1',
+    serviceDefId: 'def-1',
+    name: 'Манікюр з покриттям',
+    durationMinutes: 90,
+    priceMin: 500,
+    priceDisplay: '500 ₴',
+    category: 'MANICURE',
+  ),
+  MasterService(
+    id: 'svc-2',
+    serviceDefId: 'def-2',
+    name: 'Комплексний апаратний манікюр з укріпленням гелем та дизайном',
+    durationMinutes: 150,
+    priceType: ServicePriceType.range,
+    priceMin: 800,
+    priceMax: 1200,
+    priceDisplay: '800 – 1 200 ₴',
+    category: 'MANICURE',
+  ),
+  MasterService(
+    id: 'svc-3',
+    serviceDefId: 'def-3',
+    name: 'Корекція брів',
+    durationMinutes: 30,
+    priceMin: 250,
+    priceDisplay: '250 ₴',
+    category: 'BROWS',
+  ),
+];
+
 const _salonMasterWithBio = Master(
   id: _kMasterId,
   firstName: 'Марта',
@@ -106,12 +141,18 @@ class _StubAuthNotifier extends AuthNotifier {
   );
 }
 
-List<Object> _overrides({required PublicMasterProfileData data}) => <Object>[
+List<Object> _overrides({
+  required PublicMasterProfileData data,
+  bool emptyPortfolio = false,
+}) => <Object>[
   // Phase 404 — portfolio held in its D2 LOADING state: placeholder tiles,
   // i.e. the pre-404 render. This baseline is the screen-level proof that
   // the rail's placeholder path is unchanged; real-photo / empty-state
   // renders are pinned in portfolio_rail_golden_test.dart.
-  portfolioProvider.overrideWith2((_) => LoadingPortfolioNotifier()),
+  portfolioProvider.overrideWith2(
+    (_) =>
+        emptyPortfolio ? FixedPortfolioNotifier() : LoadingPortfolioNotifier(),
+  ),
   authProvider.overrideWith(_StubAuthNotifier.new),
   publicMasterProfileProvider(_kMasterId).overrideWith((ref) async => data),
   approvedCategoriesProvider.overrideWith(
@@ -163,6 +204,67 @@ PumpWidget _pumpTab({
 // ---------------------------------------------------------------------------
 
 void main() {
+  // Phase 696 — the portfolio tab: with stored photos still loading, and
+  // the empty text a client reads.
+  goldenTest(
+    'public_master_profile independent Portfolio 360_1x',
+    fileName: 'public_master_profile_independent_portfolio_360_1x',
+    constraints: BoxConstraints.tight(const Size(360, kGoldenHeight)),
+    textScaleFactor: 1.0,
+    pumpWidget: _pumpTab(
+      width: 360,
+      data: (_independentMaster, _services),
+      tapTabIndex: MasterProfileTab.portfolio.index,
+    ),
+    builder: () => const PublicMasterProfileScreen(masterId: _kMasterId),
+  );
+
+  goldenTest(
+    'public_master_profile Portfolio (empty) 360_1x',
+    fileName: 'public_master_profile_portfolio_empty_360_1x',
+    constraints: BoxConstraints.tight(const Size(360, kGoldenHeight)),
+    textScaleFactor: 1.0,
+    pumpWidget: (WidgetTester tester, Widget alchemistWidget) async {
+      await goldenPumpWidget(
+        overrides: _overrides(
+          data: (_independentMaster, _services),
+          emptyPortfolio: true,
+        ),
+        width: 360,
+      )(tester, alchemistWidget);
+      await tester.tap(
+        find.byKey(
+          Key('public-master-profile-tab-${MasterProfileTab.portfolio.index}'),
+        ),
+      );
+      await tester.pumpAndSettle();
+    },
+    builder: () => const PublicMasterProfileScreen(masterId: _kMasterId),
+  );
+
+  // Phase 697 — the «Послуги» accordion: one category open, one closed, a long
+  // service name; with the row buttons and without (MAS-39).
+  for (final bool hideBookCta in <bool>[false, true]) {
+    final String name =
+        'public_master_profile_services_two_categories'
+        '${hideBookCta ? '_no_booking' : ''}_360_1x';
+    goldenTest(
+      name,
+      fileName: name,
+      constraints: BoxConstraints.tight(const Size(360, kGoldenHeight)),
+      textScaleFactor: 1.0,
+      pumpWidget: _pumpTab(
+        width: 360,
+        data: (_independentMaster, _twoCategories),
+        tapTabIndex: MasterProfileTab.services.index,
+      ),
+      builder: () => PublicMasterProfileScreen(
+        masterId: _kMasterId,
+        hideBookCta: hideBookCta,
+      ),
+    );
+  }
+
   for (final width in kGoldenWidths) {
     for (final scale in kGoldenTextScales) {
       final suffix = widthScaleSuffix(width, scale);
@@ -187,7 +289,7 @@ void main() {
         pumpWidget: _pumpTab(
           width: width,
           data: (_independentMaster, _services),
-          tapTabIndex: 1,
+          tapTabIndex: MasterProfileTab.services.index,
         ),
         builder: () => const PublicMasterProfileScreen(masterId: _kMasterId),
       );
@@ -200,7 +302,7 @@ void main() {
         pumpWidget: _pumpTab(
           width: width,
           data: (_independentMaster, _services),
-          tapTabIndex: 2,
+          tapTabIndex: MasterProfileTab.reviews.index,
         ),
         builder: () => const PublicMasterProfileScreen(masterId: _kMasterId),
       );

@@ -578,4 +578,49 @@ void main() {
     },
     timeout: const Timeout(Duration(seconds: 120)),
   );
+
+  testWidgets('M684: back walks lone client notes -> card -> salon shell', (
+    tester,
+  ) async {
+    await mockNetworkImagesFor(() async {
+      final FakeBackend fb = FakeBackend()..currentRole = UserRole.salonOwner;
+      final GoRouter router = await AppHarness.boot(
+        tester,
+        fb,
+        extraOverrides: <Object>[
+          clientNoteRepositoryProvider.overrideWithValue(
+            _SalonNotesServer(
+              salonId: FakeBackend.kOwnerSalonId,
+              viewerRole: ClientNotesViewerRole.owner,
+              stored: <ClientNote>[],
+            ),
+          ),
+        ],
+      );
+      await AppHarness.loginAs(tester, fb, UserRole.salonOwner);
+      await AppHarness.settle(tester);
+
+      router.go(
+        '${RouteNames.salonClients(FakeBackend.kOwnerSalonId)}'
+        '/user/$_clientUserId/notes',
+      );
+      await AppHarness.settle(tester);
+      await AppHarness.pumpUntilFound(
+        tester,
+        find.byKey(const Key('client-notes-back')),
+      );
+      await tester.tap(find.byKey(const Key('client-notes-back')));
+      await AppHarness.settle(tester);
+      await AppHarness.pumpUntilFound(
+        tester,
+        find.byKey(const Key('btn-back-client-card')),
+      );
+      await tester.tap(find.byKey(const Key('btn-back-client-card')));
+      await AppHarness.settle(tester);
+      AppHarness.expectLocation(
+        router,
+        '/salons/${FakeBackend.kOwnerSalonId}/shell',
+      );
+    });
+  });
 }

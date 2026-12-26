@@ -59,6 +59,7 @@ import 'package:go_router/go_router.dart';
 
 import 'package:beautica_mobile/core/errors/failures.dart';
 import 'package:beautica_mobile/core/icons/category_icons.dart';
+import 'package:beautica_mobile/core/navigation/back_navigation.dart';
 import 'package:beautica_mobile/core/security/screen_protection.dart';
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
@@ -89,7 +90,22 @@ import 'package:beautica_mobile/features/services/presentation/service_catalogue
 /// Service setup — the single "add services" screen, for a master with zero
 /// services (SETUP) and for one adding to an existing catalogue (APPEND).
 class ServiceSetupScreen extends ConsumerStatefulWidget {
-  const ServiceSetupScreen({super.key, this.exitRoute});
+  const ServiceSetupScreen({
+    super.key,
+    this.exitRoute,
+    this.fromSetup = false,
+    this.intro,
+  });
+
+  /// Phase 663 (D4) — additive. `true` when the INDEPENDENT_MASTER setup hub
+  /// opened this screen (`?from=setup`): a SUCCESSFUL save pops `true` back to
+  /// the hub. `false` (every pre-existing caller) leaves [_leave] untouched.
+  final bool fromSetup;
+
+  /// Phase 663 (D4) — additive headline + lead rendered under the top bar
+  /// (the hub's «Що ви пропонуєте?»). `null` renders nothing — the screen is
+  /// byte-identical to before for every existing caller.
+  final Widget? intro;
 
   /// Phase 317 (D3) — the `go` fallback destination when there is nothing to
   /// pop (a genuine deep link / cold start straight onto this route).
@@ -661,7 +677,9 @@ class _ServiceSetupScreenState extends ConsumerState<ServiceSetupScreen>
   }
 
   /// Bumps the aggregate listenable so the footer count + chip badges re-derive.
-  void _notifyAggregate() => _aggregate.bump();
+  void _notifyAggregate() {
+    _aggregate.bump();
+  }
 
   // -------------------------------------------------------------------------
   // Category expand / collapse + lazy service-type load
@@ -1046,7 +1064,11 @@ class _ServiceSetupScreenState extends ConsumerState<ServiceSetupScreen>
       // Success — refresh the catalogue views and pop back to the list.
       invalidateMasterServiceCatalogues(ref);
       showSuccessSnack(context, l10n.serviceSetupSuccess);
-      _leave();
+      if (widget.fromSetup && context.canPop()) {
+        context.pop(true);
+      } else {
+        _leave();
+      }
       return;
     }
 
@@ -1256,11 +1278,7 @@ class _ServiceSetupScreenState extends ConsumerState<ServiceSetupScreen>
   /// the await would leak. `go` therefore survives only as the fallback for the
   /// no-stack entries (deep link, cold start on this route).
   void _leave() {
-    if (context.canPop()) {
-      context.pop();
-    } else {
-      context.go(widget.exitRoute ?? RouteNames.services);
-    }
+    context.popOrGo(widget.exitRoute ?? RouteNames.services);
   }
 
   /// Parses a 400's `fieldErrors` map, attributing each `items[<index>].<field>`
@@ -1367,6 +1385,7 @@ class _ServiceSetupScreenState extends ConsumerState<ServiceSetupScreen>
               closeLabel: l10n.serviceSetupClose,
               onClose: _leave,
             ),
+            ?widget.intro,
             Expanded(
               child: categoriesAsync.when(
                 loading: () => const Center(
@@ -1766,10 +1785,19 @@ class _TopBar extends StatelessWidget {
                 onTap: onClose,
               ),
             ),
-            Text(
-              title,
-              style: VelvetText.subheading(),
-              textAlign: TextAlign.center,
+            // R9: symmetric room for the close button so a large-text title
+            // ellipsizes instead of running under it.
+            Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: _kCloseButtonWidth + VelvetSpacing.sm,
+              ),
+              child: Text(
+                title,
+                style: VelvetText.subheading(),
+                textAlign: TextAlign.center,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
             ),
           ],
         ),
@@ -1777,6 +1805,9 @@ class _TopBar extends StatelessWidget {
     );
   }
 }
+
+/// The icon-only [NeumorphicIconButton] is a 48 dp target.
+const double _kCloseButtonWidth = 48;
 
 // ---------------------------------------------------------------------------
 // Helper note

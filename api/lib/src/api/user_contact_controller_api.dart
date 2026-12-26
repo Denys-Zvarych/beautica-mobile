@@ -214,7 +214,7 @@ class UserContactControllerApi {
   }
 
   /// Confirm the notifications email with its code
-  /// Stores the email (emailVerified &#x3D; true) only now. Needs currentPassword (add and change), checked first. 200; 400 data.code CURRENT_PASSWORD_INVALID (counts as a failed try on the code) / INVALID_CODE / CODE_EXPIRED; 409 EMAIL_ALREADY_REGISTERED.
+  /// Stores the email (emailVerified &#x3D; true) only now. Needs currentPassword (add and change), checked first; an account with no password sends reauthToken {provider, token} instead. 200; 400 data.code CURRENT_PASSWORD_INVALID / REAUTH_INVALID (count as a failed try on the code) / INVALID_CODE / CODE_EXPIRED; 409 EMAIL_ALREADY_REGISTERED.
   ///
   /// Parameters:
   /// * [notificationEmailVerifyRequest]
@@ -310,7 +310,7 @@ class UserContactControllerApi {
   }
 
   /// Confirm the new phone with its SMS code
-  /// Swaps the phone and marks it verified in one write. A CHANGE (the account already has a verified phone) also needs currentPassword, checked first; a first add needs only the code. 200; 400 data.code CURRENT_PASSWORD_INVALID (counts as a failed try on the code) / INVALID_CODE (wrong / expired / exhausted / another account&#39;s code); 400 PHONE_NOT_UA_MOBILE; 409 PHONE_ALREADY_REGISTERED.
+  /// Swaps the phone and marks it verified in one write. A CHANGE (the account already has a verified phone) also needs currentPassword, checked first (an account with no password sends reauthToken {provider, token} instead); a first add needs only the code. 200; 400 data.code CURRENT_PASSWORD_INVALID / REAUTH_INVALID (count as a failed try on the code) / INVALID_CODE (wrong / expired / exhausted / another account&#39;s code); 400 PHONE_NOT_UA_MOBILE; 409 PHONE_ALREADY_REGISTERED.
   ///
   /// Parameters:
   /// * [phoneChangeVerifyRequest]

@@ -28,6 +28,7 @@
 
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
@@ -57,6 +58,9 @@ class BookingLinkCard extends StatefulWidget {
     this.setupHints = const <BookingLinkCardHint>[],
     this.onRegenerate,
     this.busy = false,
+    this.compact = false,
+    this.compactCaption,
+    this.showCompactCaption = true,
   });
 
   final BookingLink link;
@@ -76,6 +80,22 @@ class BookingLinkCard extends StatefulWidget {
 
   /// Phase 415 — a regenerate for this card is in flight.
   final bool busy;
+
+  /// Phase 666 (setup hub, user 2026-12-16) — ONE 72 dp row instead of the
+  /// full card: [compactCaption] above the link on the left, a copy disc and
+  /// a share disc on the right (the same [onCopy] / [onShare]; the copied
+  /// check is this card's own copied state). Additive: `false` (the default)
+  /// renders the full card byte-identically. Active links only — a revoked
+  /// link keeps the full card.
+  final bool compact;
+
+  /// Line above the link in the [compact] row; falls back to the master /
+  /// salon card title when `null`.
+  final String? compactCaption;
+
+  /// `false` omits the [compact] row's caption line (the caller renders it
+  /// itself, e.g. wrapping under the card). Additive: `true` by default.
+  final bool showCompactCaption;
 
   /// How long the copied check stays over the link well.
   static const Duration copiedDwell = Duration(milliseconds: 1600);
@@ -131,6 +151,22 @@ class BookingLinkCardState extends State<BookingLinkCard> {
     // none, so it is keyed by its stable revoked id.
     final String slug = link.keyId;
     final bool revoked = link.isRevoked;
+
+    if (widget.compact && !revoked) {
+      return _CompactRow(
+        key: Key('booking-link-compact-$slug'),
+        link: link,
+        caption:
+            widget.compactCaption ??
+            (isSalon
+                ? l10n.bookingLinkSalonTitle(link.displayName)
+                : l10n.bookingLinkMasterTitle),
+        showCaption: widget.showCompactCaption,
+        copied: _copied,
+        onCopy: _copy,
+        onShare: widget.onShare,
+      );
+    }
 
     return NeumorphicCard(
       key: Key('booking-link-card-$slug'),
@@ -253,6 +289,122 @@ class BookingLinkCardState extends State<BookingLinkCard> {
         ),
       ),
     ];
+  }
+}
+
+/// Phase 666 — the [BookingLinkCard.compact] row, a transcription of the
+/// approved preview's `_compact()` (`MasterOnboarding/lib/widgets/
+/// booking_link_card.dart`). 72 dp: 12 + the 48 dp discs + 12.
+class _CompactRow extends StatelessWidget {
+  const _CompactRow({
+    super.key,
+    required this.link,
+    required this.caption,
+    required this.showCaption,
+    required this.copied,
+    required this.onCopy,
+    required this.onShare,
+  });
+
+  final BookingLink link;
+  final String caption;
+  final bool showCaption;
+  final ValueListenable<bool> copied;
+  final VoidCallback onCopy;
+  final VoidCallback onShare;
+
+  static final RegExp _scheme = RegExp(r'^https?://');
+
+  @override
+  Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    final String slug = link.keyId;
+    final String bare = (link.url ?? '').replaceFirst(_scheme, '');
+    return NeumorphicCard(
+      key: const Key('booking-link-compact'),
+      padding: const EdgeInsets.fromLTRB(
+        VelvetSpacing.md,
+        VelvetSpacing.sm + 4,
+        VelvetSpacing.sm + 4,
+        VelvetSpacing.sm + 4,
+      ),
+      child: Row(
+        children: <Widget>[
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                if (showCaption) ...<Widget>[
+                  Text(
+                    caption,
+                    key: const Key('booking-link-compact-caption'),
+                    style: VelvetText.label(),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  const SizedBox(height: 2),
+                ],
+                Text(
+                  bare,
+                  key: Key('booking-link-url-$slug'),
+                  style: VelvetText.bodyStrong().copyWith(
+                    color: BrandColors.accentDeep,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: VelvetSpacing.sm),
+          ValueListenableBuilder<bool>(
+            valueListenable: copied,
+            builder: (BuildContext context, bool isCopied, Widget? _) =>
+                NeumorphicIconButton(
+                  key: Key('btn-booking-link-copy-$slug'),
+                  icon: isCopied
+                      ? Icons.check_rounded
+                      : Icons.content_copy_rounded,
+                  semanticLabel: isCopied
+                      ? l10n.bookingLinkCopiedSemantic
+                      : l10n.bookingLinkCopy,
+                  onTap: onCopy,
+                ),
+          ),
+          const SizedBox(width: VelvetSpacing.sm + 4),
+          Semantics(
+            button: true,
+            label: l10n.bookingLinkShare,
+            excludeSemantics: true,
+            child: GestureDetector(
+              key: Key('btn-booking-link-share-$slug'),
+              onTap: onShare,
+              child: Container(
+                width: NeumorphicIconButton.extent,
+                height: NeumorphicIconButton.extent,
+                decoration: const BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: <Color>[
+                      BrandColors.accentLatte,
+                      BrandColors.accentDeep,
+                    ],
+                  ),
+                  boxShadow: VelvetShadows.extrudedDiscAccent,
+                ),
+                child: const Icon(
+                  Icons.ios_share_rounded,
+                  size: 20,
+                  color: BrandColors.white,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
 

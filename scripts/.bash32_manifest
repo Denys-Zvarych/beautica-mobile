@@ -1,0 +1,9 @@
+# Files that must run under macOS /bin/bash 3.2 (phase 659 D5, rule 3 of .claude/reference/portable-scripts.md in the root repo):
+# the vendored guard and helper, and every script an Xcode build phase calls. `scripts/forbid_gnu_only.sh` flags any bash-4
+# construct in them and scripts-macos.yml runs `/bin/bash -n` (and the guard) on them.
+scripts/_portable.sh
+scripts/forbid_gnu_only.sh
+# Xcode Run Script of the Runner target (phase 633): `env bash` resolves to the system bash 3.2 on the Xcode build PATH.
+scripts/ios/copy_google_service_info.sh
+# phase 644: symbols upload, kept 3.2-safe like the Xcode scripts (build_ipa.sh calls it).
+scripts/ios/upload_sentry_symbols.sh

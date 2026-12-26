@@ -27,6 +27,9 @@ import '../../../core/widgets/neumorphic.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../routing/role_home.dart';
 import '../../../routing/route_names.dart';
+import '../../salon/application/my_salons_notifier.dart';
+import '../../salon/domain/primary_salon.dart';
+import '../../salon/domain/salon.dart';
 import '../domain/user.dart';
 import '../domain/user_role.dart';
 import '../state/pending_locality_store.dart';
@@ -84,6 +87,19 @@ class _DoneScreenState extends ConsumerState<DoneScreen> {
     final roleLabel = user?.role.label(l10n) ?? l10n.registerDoneChipRoleClient;
     final roleIcon = user?.role.icon ?? Icons.person_outline_rounded;
 
+    // Phase 669 (D7) — a SALON_OWNER's subtitle names the salon created at
+    // registration; while it loads (or on failure) today's subtitle shows.
+    final String? salonName = user?.role == UserRole.salonOwner
+        ? ref.watch(
+            mySalonsProvider.select(
+              (AsyncValue<List<Salon>> s) => _primarySalonName(s),
+            ),
+          )
+        : null;
+    final String subtitle = salonName == null
+        ? l10n.registerDoneSubtitle
+        : l10n.salonSetupHubDoneSubtitle(salonName);
+
     final descText = switch (user?.role) {
       UserRole.independentMaster ||
       UserRole.salonMaster => l10n.registerDoneDescMaster,
@@ -100,9 +116,17 @@ class _DoneScreenState extends ConsumerState<DoneScreen> {
         label: l10n.registerDoneCtaPrimary,
         onPressed: () {
           final role = ref.read(currentUserProvider)?.role;
-          final destination = role == null
-              ? RouteNames.home
-              : roleHomePath(role);
+          // Phase 663 (D5 / MAS-50) — an INDEPENDENT_MASTER opens the setup
+          // hub once, from here; every other role keeps its AUTH-39 home.
+          final destination = switch (role) {
+            null => RouteNames.home,
+            UserRole.independentMaster =>
+              RouteNames.masterSetupFromRegistration,
+            // Phase 669 (D7 / AUTH-95 widened) — a SALON_OWNER opens the salon
+            // setup hub once, from here.
+            UserRole.salonOwner => RouteNames.ownerSetupFromRegistration,
+            _ => roleHomePath(role),
+          };
           context.go(destination);
         },
       ),
@@ -146,7 +170,7 @@ class _DoneScreenState extends ConsumerState<DoneScreen> {
           // Italic accent subtitle.
           Text(
             key: const Key('done-subtitle'),
-            l10n.registerDoneSubtitle,
+            subtitle,
             style: VelvetText.subheadingItalicAccent,
             textAlign: TextAlign.center,
           ),
@@ -199,6 +223,17 @@ class _DoneScreenState extends ConsumerState<DoneScreen> {
       ),
     );
   }
+}
+
+/// The primary salon's non-blank name once `GET /salons/mine` has settled,
+/// else `null` (loading / error / no salon → today's subtitle).
+String? _primarySalonName(AsyncValue<List<Salon>> salons) {
+  if (salons.isLoading) return null;
+  final List<Salon>? list = salons.asData?.value;
+  if (list == null) return null;
+  final Salon? primary = primarySalonOf(list);
+  final String name = primary?.name.trim() ?? '';
+  return name.isEmpty ? null : name;
 }
 
 // ---------------------------------------------------------------------------

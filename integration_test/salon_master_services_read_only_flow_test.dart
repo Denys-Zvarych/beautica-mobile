@@ -120,6 +120,11 @@ void main() {
         // shadowing even if a different page happened to build.
         expect(find.byType(ServicesListScreen), findsOneWidget);
         AppHarness.expectLocation(router, RouteNames.salonMasterServices);
+        await AppHarness.pumpUntilCondition(
+          tester,
+          () => fb.getSalonMasterServicesCalls >= 1,
+          description: 'the salon-scoped services GET to land',
+        );
 
         // No error state — the real wire calls succeeded and resolved a
         // salonId/masterId pair.

@@ -5,7 +5,7 @@ description: "Beautica — beauty services booking platform (Flutter app)"
 publish_to: 'none'
 
 # Version: 1.0.0+1 — bumped via Phase 11.6 release discipline.
-version: 1.16.0+21
+version: 1.17.0+22
 
 environment:
   sdk: ^3.11.5
@@ -37,6 +37,10 @@ dependencies:
 
   # Secure storage — Android Keystore-backed; refresh-token home.
   flutter_secure_storage: ^10.2.0
+
+  # Phase 676 (D1) — Google sign-in on Android (Credential Manager). Wrapped by
+  # `GoogleSignInAdapter`; no google-services.json involvement.
+  google_sign_in: 7.2.0 # why: M681 D3
 
   # Push notifications — Android only (phase 066). Config comes from the
   # git-ignored android/app/google-services.json injected at build time; no
@@ -167,6 +171,7 @@ dependencies:
   # Add2Calendar.addEvent2Cal → Future<bool>) is identical to what the
   # addBookingToCalendar helper uses. Revisit ^3.1.x only after the project's
   # Android toolchain moves to AGP 9 / Gradle 9.
+  # Lifting the pin requires re-auditing the iOS calendar access usage keys in Info.plist.
   add_2_calendar: ">=3.0.1 <3.1.0"
 
   # UUID v4 idempotency-key generation for booking submits (Phase 14.2).
@@ -187,7 +192,6 @@ dependencies:
   # and failed on CI's UTC runner. `tz.initializeTimeZones()` must run once at
   # startup (main + test harnesses) before any formatter reads the zone.
   timezone: ^0.11.1
-  material_symbols_icons: ^4.2951.0
 
   # Shared disk-cached, TLS-controlled media image loader (lib/core/media/).
   # Backs `beauticaImageCacheManager` / `beauticaMediaProvider` / `RemoteImage`
@@ -213,6 +217,8 @@ dependencies:
   http: ^1.6.0
   package_info_plus: ^9.0.1
   firebase_app_check: 0.4.8
+  sign_in_with_apple: ^8.1.0
+  crypto: ^3.0.8
 
 dev_dependencies:
   flutter_test:
@@ -266,6 +272,7 @@ dev_dependencies:
   # depend_on_referenced_packages lint that CI runs.
   url_launcher_platform_interface: ^2.3.2
   plugin_platform_interface: ^2.1.8
+  google_sign_in_platform_interface: 3.1.0 # why: M681 fake platform
 
   # Regression safety net (2026-06-02): http_mock_adapter fakes the HTTP socket
   # at the Dio transport layer so the REAL repository + REAL Dio + REAL generated
@@ -426,7 +433,7 @@ patrol:
   android:
     package_name: com.beautica.app.staging
   ios:
-    bundle_id: com.beautica.beauticaMobile
+    bundle_id: com.beautica.app.staging
 
 # Launcher icon configuration — read by `dart run flutter_launcher_icons`.
 # Lives at the TOP level (not under `flutter:`) because the dev tool — not the

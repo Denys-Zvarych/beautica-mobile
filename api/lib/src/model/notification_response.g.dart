@@ -76,6 +76,15 @@ const NotificationResponseTypeEnum
     _$notificationResponseTypeEnum_SECURITY_PASSWORD_RESET =
     const NotificationResponseTypeEnum._('SECURITY_PASSWORD_RESET');
 const NotificationResponseTypeEnum
+    _$notificationResponseTypeEnum_SECURITY_IDENTITY_LINKED =
+    const NotificationResponseTypeEnum._('SECURITY_IDENTITY_LINKED');
+const NotificationResponseTypeEnum
+    _$notificationResponseTypeEnum_SECURITY_IDENTITY_UNLINKED =
+    const NotificationResponseTypeEnum._('SECURITY_IDENTITY_UNLINKED');
+const NotificationResponseTypeEnum
+    _$notificationResponseTypeEnum_SECURITY_STEP_UP_LOCKOUT =
+    const NotificationResponseTypeEnum._('SECURITY_STEP_UP_LOCKOUT');
+const NotificationResponseTypeEnum
     _$notificationResponseTypeEnum_unknownDefaultOpenApi =
     const NotificationResponseTypeEnum._('unknownDefaultOpenApi');
 
@@ -128,6 +137,12 @@ NotificationResponseTypeEnum _$notificationResponseTypeEnumValueOf(
       return _$notificationResponseTypeEnum_SECURITY_EMAIL_CHANGED;
     case 'SECURITY_PASSWORD_RESET':
       return _$notificationResponseTypeEnum_SECURITY_PASSWORD_RESET;
+    case 'SECURITY_IDENTITY_LINKED':
+      return _$notificationResponseTypeEnum_SECURITY_IDENTITY_LINKED;
+    case 'SECURITY_IDENTITY_UNLINKED':
+      return _$notificationResponseTypeEnum_SECURITY_IDENTITY_UNLINKED;
+    case 'SECURITY_STEP_UP_LOCKOUT':
+      return _$notificationResponseTypeEnum_SECURITY_STEP_UP_LOCKOUT;
     case 'unknownDefaultOpenApi':
       return _$notificationResponseTypeEnum_unknownDefaultOpenApi;
     default:
@@ -161,6 +176,9 @@ final BuiltSet<NotificationResponseTypeEnum>
   _$notificationResponseTypeEnum_SECURITY_PHONE_CHANGED,
   _$notificationResponseTypeEnum_SECURITY_EMAIL_CHANGED,
   _$notificationResponseTypeEnum_SECURITY_PASSWORD_RESET,
+  _$notificationResponseTypeEnum_SECURITY_IDENTITY_LINKED,
+  _$notificationResponseTypeEnum_SECURITY_IDENTITY_UNLINKED,
+  _$notificationResponseTypeEnum_SECURITY_STEP_UP_LOCKOUT,
   _$notificationResponseTypeEnum_unknownDefaultOpenApi,
 ]);
 
@@ -194,6 +212,9 @@ class _$NotificationResponseTypeEnumSerializer
     'SECURITY_PHONE_CHANGED': 'SECURITY_PHONE_CHANGED',
     'SECURITY_EMAIL_CHANGED': 'SECURITY_EMAIL_CHANGED',
     'SECURITY_PASSWORD_RESET': 'SECURITY_PASSWORD_RESET',
+    'SECURITY_IDENTITY_LINKED': 'SECURITY_IDENTITY_LINKED',
+    'SECURITY_IDENTITY_UNLINKED': 'SECURITY_IDENTITY_UNLINKED',
+    'SECURITY_STEP_UP_LOCKOUT': 'SECURITY_STEP_UP_LOCKOUT',
     'unknownDefaultOpenApi': 'unknown_default_open_api',
   };
   static const Map<Object, String> _fromWire = const <Object, String>{
@@ -220,6 +241,9 @@ class _$NotificationResponseTypeEnumSerializer
     'SECURITY_PHONE_CHANGED': 'SECURITY_PHONE_CHANGED',
     'SECURITY_EMAIL_CHANGED': 'SECURITY_EMAIL_CHANGED',
     'SECURITY_PASSWORD_RESET': 'SECURITY_PASSWORD_RESET',
+    'SECURITY_IDENTITY_LINKED': 'SECURITY_IDENTITY_LINKED',
+    'SECURITY_IDENTITY_UNLINKED': 'SECURITY_IDENTITY_UNLINKED',
+    'SECURITY_STEP_UP_LOCKOUT': 'SECURITY_STEP_UP_LOCKOUT',
     'unknown_default_open_api': 'unknownDefaultOpenApi',
   };
 

@@ -34,6 +34,7 @@ import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/features/clients/presentation/client_card_screen.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart' show SvgPicture;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:network_image_mock/network_image_mock.dart';
@@ -193,6 +194,15 @@ void main() {
   ) async {
     await mockNetworkImagesFor(() async {
       final FakeBackend fb = await _openCard(tester, _kFarId);
+
+      // DC-U on the real route: the header notes button's SVG keeps its 22dp
+      // size inside the 48dp NeumorphicIconButton face (not stretched).
+      final Finder notesSvg = find.descendant(
+        of: find.byKey(ClientCardScreen.notesKey),
+        matching: find.byType(SvgPicture),
+      );
+      expect(notesSvg, findsOneWidget);
+      expect(tester.getSize(notesSvg), const Size(22, 22));
 
       await AppHarness.pumpUntilFound(tester, _headOf(_kHeadAll));
       expect(find.byKey(ClientCardScreen.nextVisitKey), findsOneWidget);

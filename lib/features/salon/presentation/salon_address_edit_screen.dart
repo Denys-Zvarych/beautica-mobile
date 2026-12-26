@@ -44,12 +44,13 @@
 // phase doc's own Step 4 prose omits it — preview wins per this phase's
 // locked 2026-08-28 decision.
 
+import 'package:beautica_mobile/core/state/unconfirmed_fields.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
+import 'package:beautica_mobile/core/state/settled_value.dart';
 import 'package:beautica_mobile/core/errors/failures.dart';
-import 'package:beautica_mobile/core/theme/brand_colors.dart';
+import 'package:beautica_mobile/core/navigation/back_navigation.dart';
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/core/theme/velvet_text.dart';
 import 'package:beautica_mobile/core/widgets/neumorphic.dart';
@@ -59,10 +60,12 @@ import 'package:beautica_mobile/features/location/presentation/saved_settlement_
 import 'package:beautica_mobile/features/location/presentation/widgets/settlement_locality_field.dart';
 import 'package:beautica_mobile/features/location/state/location_providers.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
+import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/feedback/show_velvet_snack.dart';
 import 'package:beautica_mobile/shared/validators/building_validator.dart';
 import 'package:beautica_mobile/shared/validators/street_validator.dart';
 
+import '../../master/presentation/widgets/section_load_scaffold.dart';
 import '../../master/presentation/widgets/section_scaffold.dart';
 import '../application/salon_management_profile_notifier.dart';
 import '../domain/salon.dart';
@@ -100,6 +103,18 @@ class _SalonAddressEditScreenState
 
   CityDistrict? _selectedDistrict;
 
+  /// M685 U7 — «Зберегти» is enabled only while a value differs from the
+  /// loaded one, compared in the form [_save] sends it.
+  final ValueNotifier<bool> _dirty = ValueNotifier<bool>(false);
+
+  /// Fields of a save with an unknown outcome — see [UnconfirmedFields].
+  final UnconfirmedFields _unconfirmed = UnconfirmedFields();
+  String? _baseSettlementId;
+  String? _baseDistrictId;
+  String _baseStreet = '';
+  String _baseBuildingNo = '';
+  String _baseNote = '';
+
   bool _saving = false;
   String? _errStreet;
   String? _errBuildingNo;
@@ -120,6 +135,12 @@ class _SalonAddressEditScreenState
       salon.savedSettlement,
     );
     _selectedDistrict = null;
+    _baseSettlementId = _settlementId;
+    // The saved district is captured when [_prePopulateDistrict] resolves it.
+    _baseDistrictId = null;
+    _baseStreet = _streetCtrl.text.trim();
+    _baseBuildingNo = _buildingCtrl.text.trim();
+    _baseNote = _noteCtrl.text.trim();
     if (_settlementId != null && salon.districtId != null) {
       Future.microtask(() => _prePopulateDistrict(salon));
     }
@@ -147,10 +168,15 @@ class _SalonAddressEditScreenState
       // form — the same degradation `districtsOf` documents.
       return;
     }
-    if (!mounted) return;
+    // The user may have picked another settlement, or a district, while the
+    // lookup ran: neither may be overwritten by the saved district.
+    if (!mounted || _settlementId != settlementId) return;
+    if (_selectedDistrict != null) return;
     for (final CityDistrict d in districts) {
       if (d.id == districtId) {
         setState(() => _selectedDistrict = d);
+        _baseDistrictId = d.id;
+        _syncDirty();
         return;
       }
     }
@@ -163,8 +189,20 @@ class _SalonAddressEditScreenState
       _buildingCtrl.dispose();
       _noteCtrl.dispose();
     }
+    _dirty.dispose();
     super.dispose();
   }
+
+  String? get _changedNote =>
+      _unconfirmed.changed('locationNote', _noteCtrl.text.trim(), _baseNote);
+
+  void _syncDirty() => _dirty.value =
+      _unconfirmed.isNotEmpty ||
+      _settlementId != _baseSettlementId ||
+      _selectedDistrict?.id != _baseDistrictId ||
+      _streetCtrl.text.trim() != _baseStreet ||
+      _buildingCtrl.text.trim() != _baseBuildingNo ||
+      _changedNote != null;
 
   /// A new settlement always clears the district: a `CityDistrict` belongs to
   /// exactly one settlement, so carrying one across would submit a district
@@ -177,6 +215,7 @@ class _SalonAddressEditScreenState
       _errCity = null;
       _errDistrict = null;
     });
+    _syncDirty();
   }
 
   void _onDistrict(CityDistrict? d) {
@@ -184,6 +223,7 @@ class _SalonAddressEditScreenState
       _selectedDistrict = d;
       if (d != null) _errDistrict = null;
     });
+    _syncDirty();
   }
 
   /// Mirrors `LocationEditScreen._validateLocation`'s locality rules: the
@@ -266,6 +306,7 @@ class _SalonAddressEditScreenState
     }
 
     setState(() => _saving = true);
+    final String? note = _changedNote;
     final Failure? failure = await ref
         .read(salonManagementProfileProvider(widget.salonId).notifier)
         .saveAddress(
@@ -273,51 +314,65 @@ class _SalonAddressEditScreenState
           districtId: _selectedDistrict?.id,
           street: _streetCtrl.text,
           buildingNo: _buildingCtrl.text,
-          locationNote: _noteCtrl.text,
+          locationNote: note,
         );
+    _unconfirmed.settle(failure, <String>[
+      'address',
+      if (note != null) 'locationNote',
+    ]);
     if (!mounted) return;
     setState(() => _saving = false);
     if (failure != null) {
       showErrorSnack(context, failure.userMessage(context));
       return;
     }
+    _dirty.value = false;
     showSuccessSnack(context, l10n.savedSnackbar);
-    context.pop();
+    context.popOrGo(_backFallback);
   }
 
-  void _onBack() {
-    if (context.canPop()) {
-      context.pop();
-    }
-  }
+  /// M684 — the lone-page back target (button, system back and save).
+  String get _backFallback => RouteNames.salonManageSettings(widget.salonId);
+
+  void _onBack() => context.popOrGo(_backFallback);
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      PopOrGoScope(fallback: _backFallback, child: _page(context));
+
+  Widget _page(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final AsyncValue<SalonManagementProfileData> async = ref.watch(
       salonManagementProfileProvider(widget.salonId),
     );
 
-    final SalonManagementProfileData? data = async.value;
-    if (data == null) {
-      return const Scaffold(
-        backgroundColor: BrandColors.base,
-        body: Center(child: CircularProgressIndicator()),
+    // Phase 694 (D1) — the form fills from a settled value only.
+    final SalonManagementProfileData? data = settledValueOrNull(async);
+    if (data != null) _initControllers(data.$1);
+    if (!_initialized) {
+      return SectionLoadScaffold(
+        title: l10n.locationTitle,
+        backSemanticLabel: l10n.salonProfileBackLabel,
+        onBack: _onBack,
+        state: async,
+        onRetry: () =>
+            ref.invalidate(salonManagementProfileProvider(widget.salonId)),
       );
     }
-    final (Salon salon, _) = data;
-    _initControllers(salon);
 
     return SectionScaffold(
       title: l10n.locationTitle,
       backSemanticLabel: l10n.salonProfileBackLabel,
       onBack: _onBack,
-      footer: NeumorphicButton(
-        key: const Key('save_salon_address'),
-        label: l10n.masterSaveButton,
-        icon: Icons.check_rounded,
-        loading: _saving,
-        onPressed: _saving ? null : _save,
+      footer: ValueListenableBuilder<bool>(
+        valueListenable: _dirty,
+        builder: (BuildContext context, bool dirty, _) => NeumorphicButton(
+          key: const Key('save_salon_address'),
+          label: l10n.masterSaveButton,
+          icon: Icons.check_rounded,
+          loading: _saving,
+          onPressed: (_saving || !dirty) ? null : _save,
+        ),
       ),
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -345,9 +400,11 @@ class _SalonAddressEditScreenState
             label: l10n.streetLabel,
             controller: _streetCtrl,
             enabled: !_saving,
+            hint: l10n.step3FieldStreetPlaceholder,
             maxLength: kStreetMaxLength,
             errorText: _errStreet,
             onChanged: (String v) {
+              _syncDirty();
               final next = validateStreet(v, l10n);
               if (next != _errStreet) setState(() => _errStreet = next);
             },
@@ -358,9 +415,11 @@ class _SalonAddressEditScreenState
             label: l10n.buildingNoLabel,
             controller: _buildingCtrl,
             enabled: !_saving,
+            hint: l10n.step3FieldBuildingPlaceholder,
             maxLength: kBuildingMaxLength,
             errorText: _errBuildingNo,
             onChanged: (String v) {
+              _syncDirty();
               final next = validateBuilding(v, l10n);
               if (next != _errBuildingNo) {
                 setState(() => _errBuildingNo = next);
@@ -373,10 +432,12 @@ class _SalonAddressEditScreenState
             label: l10n.locationNoteLabel,
             controller: _noteCtrl,
             enabled: !_saving,
+            hint: l10n.step3FieldNotePlaceholder,
             optional: true,
             maxLines: 3,
             maxLength: _kLocationNoteMaxLength,
             showCounter: true,
+            onChanged: (_) => _syncDirty(),
           ),
         ],
       ),

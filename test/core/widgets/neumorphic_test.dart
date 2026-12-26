@@ -9,6 +9,7 @@
 // states rather than pixel-exact rendering. Goldens are owned by mobile-qa.
 
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -48,6 +49,83 @@ void main() {
   // 1. NeumorphicButton
   // -------------------------------------------------------------------------
   group('NeumorphicButton', () {
+    testWidgets('speaks its label once, not twice (T6)', (tester) async {
+      final SemanticsHandle handle = tester.ensureSemantics();
+      await tester.pumpWidget(
+        _wrap(
+          NeumorphicButton(
+            key: const Key('btn_sem'),
+            label: 'Продовжити',
+            onPressed: () {},
+          ),
+        ),
+      );
+      expect(
+        tester.getSemantics(
+          find.descendant(
+            of: find.byKey(const Key('btn_sem')),
+            matching: find.byType(GestureDetector),
+          ),
+        ),
+        isSemantics(label: 'Продовжити', isButton: true, hasTapAction: true),
+      );
+      handle.dispose();
+    });
+
+    // The two real wrappers (register step 1, accept invite) add a hint.
+    testWidgets('a caller adding a hint still hears one label (T6)', (
+      tester,
+    ) async {
+      final SemanticsHandle handle = tester.ensureSemantics();
+      await tester.pumpWidget(
+        _wrap(
+          Semantics(
+            hint: 'підказка',
+            child: const NeumorphicButton(
+              key: Key('btn_hint'),
+              label: 'Продовжити',
+              onPressed: null,
+            ),
+          ),
+        ),
+      );
+      final SemanticsFinder nodes = find.semantics.byPredicate(
+        (SemanticsNode n) => n.label.contains('Продовжити'),
+      );
+      expect(nodes, findsOne);
+      expect(
+        nodes.evaluate().single,
+        isSemantics(label: 'Продовжити', hint: 'підказка', isButton: true),
+      );
+      handle.dispose();
+    });
+
+    testWidgets('NeumorphicTile speaks title and subtitle once (T6)', (
+      tester,
+    ) async {
+      final SemanticsHandle handle = tester.ensureSemantics();
+      await tester.pumpWidget(
+        _wrap(
+          NeumorphicTile(
+            key: const Key('tile_sem'),
+            icon: Icons.person,
+            title: 'Клієнт',
+            subtitle: 'Записи',
+            onTap: () {},
+          ),
+        ),
+      );
+      expect(
+        tester.getSemantics(find.byKey(const Key('tile_sem'))),
+        isSemantics(
+          label: 'Клієнт. Записи',
+          isButton: true,
+          hasTapAction: true,
+        ),
+      );
+      handle.dispose();
+    });
+
     testWidgets('renders label text', (WidgetTester tester) async {
       await tester.pumpWidget(
         _wrap(
@@ -1055,6 +1133,111 @@ void main() {
         ground: BrandColors.base,
         expected: 0.6,
       );
+    });
+  });
+
+  group('phase 697 — outlined and fitLabel', () {
+    BoxDecoration faceOf(WidgetTester tester) =>
+        tester
+                .widgetList<Container>(
+                  find.descendant(
+                    of: find.byType(NeumorphicIconButton),
+                    matching: find.byType(Container),
+                  ),
+                )
+                .first
+                .decoration!
+            as BoxDecoration;
+
+    testWidgets('default face is raised, with no border', (tester) async {
+      await tester.pumpWidget(
+        _wrap(
+          NeumorphicIconButton(
+            icon: Icons.tune_rounded,
+            semanticLabel: 'x',
+            onTap: () {},
+          ),
+        ),
+      );
+      expect(faceOf(tester).boxShadow, VelvetShadows.extrudedSmall);
+      expect(faceOf(tester).border, isNull);
+    });
+
+    testWidgets('outlined face is flat, coloured and stroked, 48 dp target', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _wrap(
+          NeumorphicIconButton(
+            icon: Icons.tune_rounded,
+            semanticLabel: 'x',
+            faceSize: 28,
+            outlined: true,
+            onTap: () {},
+          ),
+        ),
+      );
+      expect(faceOf(tester).boxShadow, isNull);
+      expect(faceOf(tester).border, isNotNull);
+      expect(faceOf(tester).color, isNotNull);
+      expect(
+        tester.getSize(find.byType(NeumorphicIconButton)),
+        const Size(48, 48),
+      );
+    });
+
+    const String long = 'A very long call to action label indeed';
+
+    Future<void> pumpCta(WidgetTester tester, {required bool fit}) =>
+        tester.pumpWidget(
+          _wrap(
+            SizedBox(
+              width: 220,
+              child: NeumorphicButton(
+                label: long,
+                icon: Icons.add_rounded,
+                fitLabel: fit,
+                onPressed: () {},
+              ),
+            ),
+          ),
+        );
+
+    testWidgets('fitLabel false (default) keeps the Flexible ellipsis label', (
+      tester,
+    ) async {
+      await pumpCta(tester, fit: false);
+      expect(
+        find.ancestor(of: find.text(long), matching: find.byType(Flexible)),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byType(NeumorphicButton),
+          matching: find.byType(FittedBox),
+        ),
+        findsNothing,
+      );
+    });
+
+    testWidgets('fitLabel true scales icon and label inside 16 dp sides', (
+      tester,
+    ) async {
+      await pumpCta(tester, fit: true);
+      expect(tester.takeException(), isNull);
+      final Rect button = tester.getRect(find.byType(NeumorphicButton));
+      final Rect icon = tester.getRect(find.byIcon(Icons.add_rounded));
+      final Rect label = tester.getRect(find.text(long));
+      expect(icon.left - button.left, greaterThanOrEqualTo(16 - 0.01));
+      expect(button.right - label.right, greaterThanOrEqualTo(16 - 0.01));
+    });
+
+    testWidgets('fitLabel true announces the label once', (tester) async {
+      final SemanticsHandle handle = tester.ensureSemantics();
+      await pumpCta(tester, fit: true);
+      expect(find.bySemanticsLabel(long), findsOneWidget);
+      expect(find.bySemanticsLabel('$long\n$long'), findsNothing);
+      handle.dispose();
     });
   });
 

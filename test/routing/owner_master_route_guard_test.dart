@@ -48,6 +48,9 @@ final List<String> _gatedLocations = <String>[
   // query string must not slip a non-owner past it.
   RouteNames.ownerMasterServicesExpanded('NAILS'),
   RouteNames.ownerMasterServiceSetup,
+  // SAL-57 — the salon setup hub's entry: `?from=setup` is a hint, never a key
+  // past the gate.
+  RouteNames.fromSetup(RouteNames.ownerMasterServiceSetup),
   RouteNames.ownerMasterServiceEdit('svc-1'),
   // Phase 381 (24.1d) — the «Графік» tab.
   RouteNames.ownerMasterSchedule,

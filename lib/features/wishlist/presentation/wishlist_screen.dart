@@ -81,6 +81,7 @@ import '../../../routing/route_names.dart';
 import '../../home/presentation/widgets/hub_widgets.dart';
 import '../application/wishlist_notifier.dart';
 import '../domain/wishlist_service.dart';
+import '../../../shared/widgets/bottom_inset_spacer.dart';
 import 'widgets/wishlist_count_pill.dart';
 import 'widgets/wishlist_rebook.dart';
 import 'widgets/wishlist_removable.dart';
@@ -210,6 +211,8 @@ class _WishlistScreenState extends ConsumerState<WishlistScreen>
                 ),
                 const SizedBox(height: VelvetSpacing.md),
                 reveal(start: 0.12, end: 0.54, child: body),
+                // Clears the shell's bottom nav (the body runs behind it).
+                const BottomInsetSpacer(),
               ],
             );
           },
@@ -246,6 +249,9 @@ class _WishlistScreenState extends ConsumerState<WishlistScreen>
     return ListView.builder(
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
+      // Nested list: the outer one already clears the bottom nav. A null
+      // padding would add `MediaQuery.padding` a second time.
+      padding: EdgeInsets.zero,
       itemCount: items.length,
       itemBuilder: (BuildContext context, int index) {
         final WishlistService item = items[index];

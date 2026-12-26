@@ -123,6 +123,7 @@ import 'push_tap_flow_test.dart' as push_tap;
 import 'push_token_registration_flow_test.dart' as push_token_registration;
 import 'salon_management_profile_flow_test.dart' as salon_management_profile;
 import 'salon_edit_forms_flow_test.dart' as salon_edit_forms;
+import 'fresh_edit_forms_flow_test.dart' as fresh_edit_forms;
 import 'settlement_autocomplete_flow_test.dart' as settlement_autocomplete;
 import 'saved_settlement_label_flow_test.dart' as saved_settlement_label;
 import 'register_salon_flow_test.dart' as register_salon;
@@ -145,6 +146,10 @@ import 'salon_owner_edit_master_schedule_flow_test.dart'
     as salon_owner_edit_master_schedule;
 import 'tap_reentrancy_flow_test.dart' as tap_reentrancy;
 import 'staff_invite_by_phone_flow_test.dart' as staff_invite_by_phone;
+import 'schedule_weekly_quick_fill_flow_test.dart'
+    as schedule_weekly_quick_fill;
+import 'master_setup_hub_flow_test.dart' as master_setup_hub;
+import 'salon_setup_hub_flow_test.dart' as salon_setup_hub;
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -385,6 +390,7 @@ void main() {
   // regression pin (cityId/districtId diffed independently can submit an
   // invalid pair — see the file's own header doc).
   group('salon_edit_forms_flow', salon_edit_forms.main);
+  group('fresh_edit_forms_flow', fresh_edit_forms.main);
   group('settlement_autocomplete_flow', settlement_autocomplete.main);
   // Phase 348 (Step 2.7 Rule 3b) — saved-settlement labels off the phase-330
   // wire: client village card + search prefill, village salon hub/hero short
@@ -453,4 +459,11 @@ void main() {
   group('tap_reentrancy_flow', tap_reentrancy.main);
   // M521 — staff invite by phone (SMS link) for owner/admin.
   group('staff_invite_by_phone_flow', staff_invite_by_phone.main);
+  // Phase 661 — weekly editor quick-fill.
+  group('schedule_weekly_quick_fill_flow', schedule_weekly_quick_fill.main);
+  // Phase 663 — master setup hub.
+  group('master_setup_hub_flow', master_setup_hub.main);
+  // Phase 669 — the SALON_OWNER setup hub: register → «Готово» names the
+  // salon → hub → «Ваш графік» → Save; «Пізніше»; CTA; plain sign-in.
+  group('salon_setup_hub_flow', salon_setup_hub.main);
 }

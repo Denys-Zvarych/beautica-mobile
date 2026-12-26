@@ -40,6 +40,9 @@
 # Self-test:  ./scripts/forbid_unmocked_approved_categories.sh --self-test
 
 set -euo pipefail
+# shellcheck source=scripts/_portable.sh
+source "$(dirname "${BASH_SOURCE[0]}")/_portable.sh"
+pt_require_bash4   # mapfile
 
 # The constructor-mount trigger and the required-override / annotation tokens.
 mount_pattern='ServiceForm[(]'

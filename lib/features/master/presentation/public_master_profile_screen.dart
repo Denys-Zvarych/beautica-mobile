@@ -11,8 +11,8 @@
 //
 // Phase 351 (Qase defect #21, "option D") — this screen now applies to BOTH
 // independent and salon masters (one screen, `master.type` still gates every
-// independent-only affordance) and is restructured around three tabs —
-// «Про майстра» / «Послуги» / «Відгуки» — mirroring the public SALON
+// independent-only affordance) and is restructured around four tabs —
+// «Про себе» / «Портфоліо» / «Послуги» / «Відгуки» — mirroring the public SALON
 // profile's tab language exactly (U1/U3: design gate waived, build only from
 // already-existing widgets). The stat cards STAY (U5) — «Рейтинг» / «Послуги»
 // / «Відгуки», minus «Досвід» (D9, always «—», no backing field) — but each
@@ -54,6 +54,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'package:beautica_mobile/core/navigation/back_navigation.dart';
 import 'package:beautica_mobile/features/moderation/application/my_reported_targets_notifier.dart';
 import 'package:beautica_mobile/core/errors/failures.dart';
 import 'package:beautica_mobile/core/media/portfolio/portfolio_notifier.dart';
@@ -75,6 +76,7 @@ import 'package:beautica_mobile/features/location/presentation/saved_settlement_
 import 'package:beautica_mobile/features/master/domain/master.dart';
 import 'package:beautica_mobile/features/services/domain/master_service.dart';
 import 'package:beautica_mobile/features/auth/presentation/auth_selectors.dart';
+import 'package:beautica_mobile/features/booking/domain/booking_entry_args.dart';
 import 'package:beautica_mobile/features/moderation/domain/content_report.dart';
 import 'package:beautica_mobile/features/moderation/presentation/widgets/report_sheet.dart';
 import 'package:beautica_mobile/features/review/presentation/review_surface_invalidation.dart';
@@ -94,10 +96,10 @@ import 'package:beautica_mobile/shared/widgets/public_profile_skeleton.dart';
 import 'widgets/master_address_block.dart';
 import 'widgets/master_profile_tabs.dart';
 import 'widgets/master_reviews_body.dart';
+import 'widgets/master_services_accordion.dart';
 import 'widgets/profile_avatar.dart';
 import 'widgets/profile_scaffold.dart';
 import 'widgets/public_portfolio_rail.dart';
-import 'widgets/service_category_cards.dart';
 import 'widgets/services_stat_tile.dart';
 
 /// CLIENT-facing read-only profile of the master identified by [masterId].
@@ -217,6 +219,17 @@ class _PublicMasterProfileScreenState
     super.dispose();
   }
 
+  /// Phase 697 — a service row's book button. One callback on the screen's own
+  /// context serves every row, so `pushOnce` opens one flow however many rows
+  /// are tapped together. `autoAdvance` stays `true`: straight to the date step.
+  void _bookService(String serviceId) => context.pushOnce(
+    RouteNames.bookingNew,
+    extra: BookingEntryArgs(
+      masterId: widget.masterId,
+      preselectedServiceId: serviceId,
+    ),
+  );
+
   void _startReveal() {
     if (!_controller.isAnimating && _controller.value == 0) {
       _controller.forward();
@@ -279,94 +292,104 @@ class _PublicMasterProfileScreenState
     final bool showReport =
         ref.watch(isClientProvider) &&
         !watchIsReported(ref, ReportTargetType.masterProfile, widget.masterId);
-    return ProfileScaffold(
-      title: l10n.publicMasterProfileTitle,
-      // Phase 591 — the portfolio rail is full-bleed; every other section
-      // re-applies the gutter itself ([ProfileGutter]).
-      bodyPadding: ProfileScaffold.fullBleedBodyPadding,
-      onRefresh: _refreshAll,
-      // Phase 425 — with [heart, «⋯»] the title yields to the trailing pair
-      // instead of being painted over at 320–360 dp (centred when it fits).
-      fitWholeTitle: showReport,
-      // Phase 425 D1 — [heart, «⋯»]: «⋯» far right opens the report sheet
-      // directly. Client sessions only: the route is `clientOnlyGuard`ed, so
-      // a non-client here is the viewer's OWN profile (never reportable) —
-      // they keep the lone heart, byte-identical to before.
-      trailing: showReport
-          ? Row(
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                _FavoriteToggleButton(
-                  masterId: widget.masterId,
-                  initialIsFavorite: switch (async.value) {
-                    (final Master m, _) => m.isFavorite,
-                    null => null,
-                  },
-                ),
-                const SizedBox(width: VelvetSpacing.sm + 4),
-                NeumorphicIconButton(
-                  key: PublicMasterProfileScreen.reportKey,
-                  icon: Icons.more_horiz_rounded,
-                  semanticLabel: l10n.profileReportAction,
-                  onTap: () => reportProfile(
-                    context,
-                    targetType: ReportTargetType.masterProfile,
-                    targetId: widget.masterId,
-                    name: switch (async.value) {
-                      (final Master m, _) =>
-                        '${m.firstName} ${m.lastName}'.trim(),
-                      null => l10n.publicMasterProfileTitle,
+    return PopOrGoScope(
+      fallback: RouteNames.clientHome,
+      child: ProfileScaffold(
+        title: l10n.publicMasterProfileTitle,
+        backKey: const Key('public-master-back'),
+        onBack: () => context.popOrGo(RouteNames.clientHome),
+        // Phase 591 — the portfolio rail is full-bleed; every other section
+        // re-applies the gutter itself ([ProfileGutter]).
+        bodyPadding: ProfileScaffold.fullBleedBodyPadding,
+        onRefresh: _refreshAll,
+        // Phase 425 / 697 (R2) — the title yields to the trailing buttons
+        // instead of being painted over at 320–360 dp (centred when it fits).
+        // Always on: the lone heart left once «⋯» is gone needs it too.
+        fitWholeTitle: true,
+        // Phase 697 D11 — never cut at 320 dp / large text.
+        shrinkTitle: true,
+        // Phase 425 D1 — [heart, «⋯»]: «⋯» far right opens the report sheet
+        // directly. Client sessions only: the route is `clientOnlyGuard`ed, so
+        // a non-client here is the viewer's OWN profile (never reportable) —
+        // they keep the lone heart.
+        trailing: showReport
+            ? Row(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  _FavoriteToggleButton(
+                    masterId: widget.masterId,
+                    initialIsFavorite: switch (async.value) {
+                      (final Master m, _) => m.isFavorite,
+                      null => null,
                     },
                   ),
-                ),
-              ],
-            )
-          : _FavoriteToggleButton(
-              masterId: widget.masterId,
-              initialIsFavorite: switch (async.value) {
-                (final Master m, _) => m.isFavorite,
-                null => null,
-              },
+                  const SizedBox(width: VelvetSpacing.sm + 4),
+                  NeumorphicIconButton(
+                    key: PublicMasterProfileScreen.reportKey,
+                    icon: Icons.more_horiz_rounded,
+                    semanticLabel: l10n.profileReportAction,
+                    onTap: () => reportProfile(
+                      context,
+                      targetType: ReportTargetType.masterProfile,
+                      targetId: widget.masterId,
+                      name: switch (async.value) {
+                        (final Master m, _) =>
+                          '${m.firstName} ${m.lastName}'.trim(),
+                        null => l10n.publicMasterProfileTitle,
+                      },
+                    ),
+                  ),
+                ],
+              )
+            : _FavoriteToggleButton(
+                masterId: widget.masterId,
+                initialIsFavorite: switch (async.value) {
+                  (final Master m, _) => m.isFavorite,
+                  null => null,
+                },
+              ),
+        // The booking shelf is only meaningful once the master has resolved —
+        // shown for EVERY resolved master, independent or salon-affiliated
+        // (Phase 358 — restores the pre-351 behaviour; `RouteNames.bookingNew`
+        // works end to end for a salon master, see the file header's Phase 358
+        // note).
+        // MAS-39 — a booking-context entry builds no shelf at all.
+        bottomNavBar: widget.hideBookCta
+            ? null
+            : async.maybeWhen(
+                data: (_) => _BookingShelf(masterId: widget.masterId),
+                orElse: () => null,
+              ),
+        child: async.when(
+          loading: () => const ProfileGutter(child: PublicProfileSkeleton()),
+          error: (Object e, _) => ProfileGutter(
+            child: ErrorState(
+              failure: e is Failure ? e : UnknownFailure(cause: e),
+              onRetry: () =>
+                  ref.invalidate(publicMasterProfileProvider(widget.masterId)),
             ),
-      // The booking shelf is only meaningful once the master has resolved —
-      // shown for EVERY resolved master, independent or salon-affiliated
-      // (Phase 358 — restores the pre-351 behaviour; `RouteNames.bookingNew`
-      // works end to end for a salon master, see the file header's Phase 358
-      // note).
-      // MAS-39 — a booking-context entry builds no shelf at all.
-      bottomNavBar: widget.hideBookCta
-          ? null
-          : async.maybeWhen(
-              data: (_) => _BookingShelf(masterId: widget.masterId),
-              orElse: () => null,
-            ),
-      child: async.when(
-        loading: () => const ProfileGutter(child: PublicProfileSkeleton()),
-        error: (Object e, _) => ProfileGutter(
-          child: ErrorState(
-            failure: e is Failure ? e : UnknownFailure(cause: e),
-            onRetry: () =>
-                ref.invalidate(publicMasterProfileProvider(widget.masterId)),
           ),
+          data: (PublicMasterProfileData data) {
+            _startReveal();
+            return _PublicProfileBody(
+              masterId: widget.masterId,
+              master: data.$1,
+              services: data.$2,
+              // MAS-39 — the row buttons show exactly when the shelf does.
+              onBookService: widget.hideBookCta ? null : _bookService,
+              tabNotifier: profileTabNotifier,
+              onSelectTab: selectProfileTab,
+              anim0: _anim0,
+              anim1: _anim1,
+              anim2: _anim2,
+              anim3: _anim3,
+              slide0: _slide0,
+              slide1: _slide1,
+              slide2: _slide2,
+              slide3: _slide3,
+            );
+          },
         ),
-        data: (PublicMasterProfileData data) {
-          _startReveal();
-          return _PublicProfileBody(
-            masterId: widget.masterId,
-            master: data.$1,
-            services: data.$2,
-            tabNotifier: profileTabNotifier,
-            onSelectTab: selectProfileTab,
-            anim0: _anim0,
-            anim1: _anim1,
-            anim2: _anim2,
-            anim3: _anim3,
-            slide0: _slide0,
-            slide1: _slide1,
-            slide2: _slide2,
-            slide3: _slide3,
-          );
-        },
       ),
     );
   }
@@ -381,6 +404,7 @@ class _PublicProfileBody extends StatelessWidget {
     required this.masterId,
     required this.master,
     required this.services,
+    required this.onBookService,
     required this.tabNotifier,
     required this.onSelectTab,
     required this.anim0,
@@ -404,8 +428,11 @@ class _PublicProfileBody extends StatelessWidget {
   /// [publicMasterProfileProvider]. Drives the «Послуги» tab.
   final List<MasterService> services;
 
-  /// [ProfileTabSelection.profileTabNotifier] — the active tab index (0 =
-  /// Про майстра, 1 = Послуги, 2 = Відгуки), as a [ValueNotifier] so only the
+  /// Books one service; `null` (MAS-39) lists them without buttons.
+  final ValueChanged<String>? onBookService;
+
+  /// [ProfileTabSelection.profileTabNotifier] — the active tab index (in
+  /// [MasterProfileTab] order), as a [ValueNotifier] so only the
   /// [ProfileTabSection] below rebuilds on a tab switch (mobile-perf LOW,
   /// Phase 351 audit-fix cycle 1) — this identity card / stat-card row above
   /// it never watches it.
@@ -425,8 +452,6 @@ class _PublicProfileBody extends StatelessWidget {
   final Animation<Offset> slide1;
   final Animation<Offset> slide2;
   final Animation<Offset> slide3;
-
-  static const List<String> _tabKeys = <String>['about', 'services', 'reviews'];
 
   @override
   Widget build(BuildContext context) {
@@ -671,6 +696,7 @@ class _PublicProfileBody extends StatelessWidget {
                     selected: tab,
                     onSelect: onSelectTab,
                     keyPrefix: 'public-master-profile',
+                    fitLabels: true,
                   ),
                 ),
               ),
@@ -680,7 +706,7 @@ class _PublicProfileBody extends StatelessWidget {
               // `KeyedSubtree` exactly (D2) — no `IndexedStack`/
               // `TabController`, one tab mechanism only. Every arm is a
               // non-scrolling `Column` (already true for `_AboutTab`,
-              // `ServiceCategoryCardList` and `MasterReviewsBody`), sitting
+              // `MasterServicesAccordion` and `MasterReviewsBody`), sitting
               // inside `ProfileScaffold`'s own `SingleChildScrollView`
               // (which also supplies the `VelvetSpacing.lg` horizontal
               // gutter every tab gets for free — unlike the salon's bespoke
@@ -691,22 +717,29 @@ class _PublicProfileBody extends StatelessWidget {
                 slide: slide3,
                 child: KeyedSubtree(
                   key: ValueKey<String>(
-                    'public-master-profile-tab-body-${_tabKeys[tab]}',
+                    'public-master-profile-tab-body-'
+                    '${MasterProfileTab.values[tab].name}',
                   ),
-                  child: switch (tab) {
-                    0 => _AboutTab(
+                  child: switch (MasterProfileTab.values[tab]) {
+                    MasterProfileTab.about => _AboutTab(
                       master: master,
                       isIndependent: isIndependent,
                       instagram: instagram,
                     ),
-                    1 => ProfileGutter(
-                      child: ServiceCategoryCardList(
+                    // The rail pads itself: no [ProfileGutter].
+                    MasterProfileTab.portfolio => PublicPortfolioRail(
+                      masterId: master.type.hasPersonalPortfolio
+                          ? master.id
+                          : null,
+                    ),
+                    MasterProfileTab.services => ProfileGutter(
+                      child: MasterServicesAccordion(
                         services: services,
-                        keyPrefix: 'public-master-profile-category',
-                        interactive: false,
+                        categoryKeyPrefix: 'public-master-profile-category',
+                        onBook: onBookService,
                       ),
                     ),
-                    _ => ProfileGutter(
+                    MasterProfileTab.reviews => ProfileGutter(
                       child: MasterReviewsBody(
                         masterId: masterId,
                         reportable: true,
@@ -735,9 +768,8 @@ class _PublicProfileBody extends StatelessWidget {
 }
 
 // ---------------------------------------------------------------------------
-// _AboutTab — "Про майстра": bio (or the empty-state text) + portfolio +
-// Instagram contact. Instagram is INDEPENDENT_MASTER-only; the portfolio shows
-// for every master type, owner-as-master included (phase 621, MED-10).
+// _AboutTab — «Про себе»: bio (or the empty-state text) + Instagram contact.
+// Instagram is INDEPENDENT_MASTER-only.
 // ---------------------------------------------------------------------------
 
 class _AboutTab extends StatelessWidget {
@@ -771,8 +803,8 @@ class _AboutTab extends StatelessWidget {
         // `AddLink` «Додати опис» affordance (that lives on the master's OWN
         // profile screens: `MasterProfileScreen` / `SalonMasterProfileScreen`).
         //
-        // No inner «Про майстра» section heading above the bio: it repeated
-        // the tab label verbatim, so the tab itself is the heading.
+        // No section heading above the bio: it would repeat the tab label
+        // «Про себе», so the tab itself is the heading.
         if (hasBio)
           ProfileGutter(
             child: NeumorphicInset(
@@ -791,14 +823,6 @@ class _AboutTab extends StatelessWidget {
               style: VelvetText.feedback(BrandColors.muted),
             ),
           ),
-
-        // Portfolio rail — phase 404 (9.9) / 613 / 621 (MED-10): a master's
-        // own portfolio — independent, salon master AND owner-as-master.
-        // Salon photos belong to the salon and never show here (MED-38).
-        // REUSE-FIRST — [PublicPortfolioRail] wraps [PortfolioRail]; no
-        // `onSeeAll`.
-        if (master.type.hasPersonalPortfolio)
-          PublicPortfolioRail(masterId: master.id),
 
         // Contacts (Instagram only; omitted when not set).
         if (instagram != null) ...<Widget>[
@@ -1039,6 +1063,7 @@ class _BookingShelf extends StatelessWidget {
                 key: const Key('public-master-book-cta'),
                 label: l10n.publicMasterBookingCta,
                 icon: Icons.add_rounded,
+                fitLabel: true,
                 onPressed: () =>
                     context.pushOnce(RouteNames.bookingNew, extra: masterId),
               ),

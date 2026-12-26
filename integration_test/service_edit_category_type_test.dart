@@ -90,9 +90,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
     await tester.tap(field);
     final Finder chip = find.byKey(Key('chip-service-type-$id'));
-    for (int i = 0; i < 25 && chip.evaluate().isEmpty; i++) {
-      await tester.pump(const Duration(milliseconds: 100));
-    }
+    await AppHarness.pumpUntilFound(tester, chip);
     expect(chip, findsOneWidget, reason: 'service-type $id must appear');
     // The option list can extend below the fold on a tall-narrow device (CI
     // emulator 411x866) — scroll the chip into view before tapping it.
@@ -150,9 +148,7 @@ void main() {
       final Finder browsChip = find.byKey(
         const Key('chip-service-type-type-brows-correction'),
       );
-      for (int i = 0; i < 25 && browsChip.evaluate().isEmpty; i++) {
-        await tester.pump(const Duration(milliseconds: 100));
-      }
+      await AppHarness.pumpUntilFound(tester, browsChip);
       expect(
         browsChip,
         findsOneWidget,

@@ -38,7 +38,8 @@ UserProfileResponse _fullProfileDto() => UserProfileResponse(
     ..street = 'вул. Хрещатик'
     ..buildingNo = '1'
     ..locationNote = 'Поверх 3'
-    ..salonId = 'salon-uuid-1',
+    ..salonId = 'salon-uuid-1'
+    ..hasPassword = true,
 );
 
 /// Builds a profile DTO with NO location set (the "client has no city" shape).
@@ -48,7 +49,8 @@ UserProfileResponse _locationlessProfileDto() => UserProfileResponse(
     ..email = 'noloc@beautica.test'
     ..role = 'CLIENT'
     ..firstName = 'Без'
-    ..lastName = 'Міста',
+    ..lastName = 'Міста'
+    ..hasPassword = true,
 );
 
 /// Builds an [AuthResponse] with NO `salonId` — the login/verify-email shape
@@ -206,6 +208,37 @@ void main() {
       expect(user.citySettlementType, isNull);
       expect(user.cityHromadaName, isNull);
       expect(user.savedSettlement?.settlementType, isNull);
+    });
+  });
+
+  // M677 (D2, AUTH-107) — `hasPassword` reaches the domain; the domain default
+  // is `true`, so an old cached blob never offers «Створити пароль» wrongly.
+  group('UserMapper.fromProfileDto — hasPassword', () {
+    test('maps true and false', () {
+      expect(UserMapper.fromProfileDto(_fullProfileDto()).hasPassword, isTrue);
+      expect(
+        UserMapper.fromProfileDto(
+          _fullProfileDto().rebuild((b) => b..hasPassword = false),
+        ).hasPassword,
+        isFalse,
+      );
+    });
+
+    test('defaults to true when absent (login response, old cached blob)', () {
+      expect(UserMapper.fromAuthResponse(_authResponse()).hasPassword, isTrue);
+      final User fromOldBlob = User.fromJson(<String, dynamic>{
+        'id': 'u1',
+        'role': 'CLIENT',
+      });
+      expect(fromOldBlob.hasPassword, isTrue);
+      expect(
+        User.fromJson(<String, dynamic>{
+          'id': 'u1',
+          'role': 'CLIENT',
+          'hasPassword': false,
+        }).hasPassword,
+        isFalse,
+      );
     });
   });
 }

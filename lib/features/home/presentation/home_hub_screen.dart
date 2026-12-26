@@ -58,6 +58,7 @@ import '../../rating/application/my_rating_notifier.dart';
 import '../../rating/domain/client_rating.dart';
 import '../application/home_hub_notifier.dart';
 import '../domain/home_hub_models.dart';
+import '../../../shared/widgets/bottom_inset_spacer.dart';
 import 'widgets/beauty_timeline_section.dart';
 import 'widgets/home_profile_card.dart';
 import 'widgets/hub_widgets.dart';
@@ -276,6 +277,8 @@ class _HomeHubBody extends ConsumerWidget {
                   ),
                 ),
                 const SizedBox(height: VelvetSpacing.lg),
+                // Clears the shell's bottom nav (the body runs behind it).
+                const BottomInsetSpacer(),
               ],
             );
           },

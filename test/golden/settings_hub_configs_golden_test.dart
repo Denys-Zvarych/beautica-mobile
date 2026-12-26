@@ -1,10 +1,8 @@
 // Phase 137 (21.15) — pixel lock for the three `SettingsHubScreen`
 // configurations: default (INDEPENDENT_MASTER), SALON_ADMIN and SALON_OWNER.
 //
-// The default and admin baselines were recorded BEFORE `showContacts` was
-// added to the hub and re-run unchanged AFTER it, proving the additive param
-// moved no existing caller. The owner baseline is new (no «Контакти», no
-// «Локація»).
+// M679 (R-a): the baselines were regenerated without the «Контакти» row and the
+// «Email для сповіщень» card (both moved into «Вхід і безпека»).
 
 import 'package:beautica_mobile/features/master/presentation/settings_hub_screen.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
@@ -32,7 +30,6 @@ void main() {
     builder: () => const SettingsHubScreen(
       showLocation: false,
       personalInfoRoute: RouteNames.adminEditPersonal,
-      contactsRoute: RouteNames.adminEditContacts,
       fallbackHomeRoute: RouteNames.adminOwnProfile,
     ),
   );
@@ -45,7 +42,6 @@ void main() {
     pumpWidget: goldenPumpWidget(width: width),
     builder: () => const SettingsHubScreen(
       showLocation: false,
-      showContacts: false,
       personalInfoRoute: RouteNames.ownerEditPersonal,
       fallbackHomeRoute: RouteNames.ownerMasterProfile,
     ),

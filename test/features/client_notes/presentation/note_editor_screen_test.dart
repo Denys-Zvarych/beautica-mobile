@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:beautica_mobile/core/media/pick/media_pick_service.dart'
     show PickedImage;
+import 'package:beautica_mobile/core/errors/failures.dart';
 import 'package:beautica_mobile/core/widgets/neumorphic.dart';
 import 'package:beautica_mobile/features/client_notes/application/client_note_photo_queue.dart';
 import 'package:beautica_mobile/features/client_notes/domain/client_note_failure.dart';
@@ -23,7 +24,9 @@ import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:mocktail/mocktail.dart';
 
+import '../../../helpers/back_router.dart';
 import '../../../helpers/fakes/fake_notification_repository.dart';
 import '../../../helpers/pump_app.dart';
 import '../helpers/fake_client_note_repository.dart';
@@ -383,4 +386,198 @@ void main() {
       expect(find.byKey(const Key('client-note-master-row')), findsNothing);
     });
   });
+
+  // ── M684 (C10, DC11, DC12) — the lone editor. Falsified: FC7 (lone delete
+  // goes to the note) turns the delete rows red.
+  group('lone page back (M684)', () {
+    const String page = '/master/bookings/b1/note/edit';
+    const String note = '/master/bookings/b1/note';
+    const Key back = Key('note-editor-back');
+
+    Future<GoRouter> lone(
+      WidgetTester tester, {
+      ClientNoteRepository? repo,
+      UserRole role = UserRole.independentMaster,
+      List<Object> extra = const <Object>[],
+    }) async {
+      tester.view.physicalSize = const Size(800, 1600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final GoRouter router = backRouter(
+        location: page,
+        path: page,
+        builder: (_, _) => const NoteEditorScreen(bookingId: 'b1'),
+        fallbacks: const <String>[
+          note,
+          '/master/bookings/b1',
+          '/salon/bookings/b1',
+        ],
+      );
+      addTearDown(router.dispose);
+      await tester.pumpRoutedApp(
+        router,
+        retry: (_, _) => null,
+        overrides: <Object>[
+          authProvider.overrideWith(() => FixedRoleAuth(role)),
+          clientNoteRepositoryProvider.overrideWithValue(
+            repo ??
+                (FakeClientNoteRepository(
+                  block: ClientNoteBlock(note: noteOf()),
+                )..current = noteOf()),
+          ),
+          ...extra,
+        ],
+      );
+      // The loading branch spins: no settle here.
+      await tester.pump();
+      // fixed-wait-ok: route transition; the loading branch spinner never settles
+      await tester.pump(const Duration(milliseconds: 300));
+      return router;
+    }
+
+    Future<void> leave(WidgetTester tester, {required bool system}) async {
+      if (system) {
+        await tester.binding.handlePopRoute();
+      } else {
+        await tester.tap(find.byKey(back));
+      }
+      await tester.pumpAndSettle();
+    }
+
+    final Map<String, (ClientNoteRepository Function(), List<Object>)> states =
+        <String, (ClientNoteRepository Function(), List<Object>)>{
+          'clean data': (
+            () =>
+                FakeClientNoteRepository(block: ClientNoteBlock(note: noteOf()))
+                  ..current = noteOf(),
+            const <Object>[],
+          ),
+          'note loading': (() => _pendingBlockRepo(), const <Object>[]),
+          'note error': (() => _failingBlockRepo(), const <Object>[]),
+          'booking loading': (
+            () => FakeClientNoteRepository(
+              block: const ClientNoteBlock(writable: true),
+            ),
+            <Object>[
+              bookingDetailProvider(
+                'b1',
+              ).overrideWith((_) => Completer<Booking>().future),
+            ],
+          ),
+          'booking error': (
+            () => FakeClientNoteRepository(
+              block: const ClientNoteBlock(writable: true),
+            ),
+            <Object>[
+              bookingDetailProvider(
+                'b1',
+              ).overrideWith((_) async => throw const NetworkFailure()),
+            ],
+          ),
+        };
+
+    for (final MapEntry<String, (ClientNoteRepository Function(), List<Object>)>
+        state
+        in states.entries) {
+      for (final bool system in <bool>[false, true]) {
+        testWidgets('${state.key}: ${system ? 'system' : 'tap'} back → note', (
+          tester,
+        ) async {
+          final GoRouter router = await lone(
+            tester,
+            repo: state.value.$1(),
+            extra: state.value.$2,
+          );
+          await leave(tester, system: system);
+          expect(locationOf(router), note);
+          expect(tester.takeException(), isNull);
+        });
+      }
+    }
+
+    testWidgets('save → note', (tester) async {
+      final GoRouter router = await lone(tester);
+      await tester.pumpAndSettle();
+      await tester.enterText(_field, 'Нове');
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('client-note-save')));
+      await tester.pumpAndSettle();
+      expect(locationOf(router), note);
+      expect(tester.takeException(), isNull);
+    });
+
+    for (final (UserRole role, String to) in <(UserRole, String)>[
+      (UserRole.independentMaster, '/master/bookings/b1'),
+      (UserRole.salonOwner, '/salon/bookings/b1'),
+    ]) {
+      testWidgets('delete as ${role.name} → $to', (tester) async {
+        final GoRouter router = await lone(tester, role: role);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('btn-delete-client-note')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('delete-client-note-confirm')));
+        await tester.pumpAndSettle();
+        expect(locationOf(router), to);
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    testWidgets('dirty system back asks first; discard → note', (tester) async {
+      final GoRouter router = await lone(tester);
+      await tester.pumpAndSettle();
+      await tester.enterText(_field, 'змінено');
+      await tester.pump();
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(locationOf(router), page);
+      await tester.tap(find.byKey(const Key('btn-discard-changes')));
+      await tester.pumpAndSettle();
+      expect(locationOf(router), note);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('saving: back is ignored', (tester) async {
+      final _MockNoteRepo repo = _MockNoteRepo();
+      when(
+        () => repo.getBlock(any(), cancelToken: any(named: 'cancelToken')),
+      ).thenAnswer((_) async => ClientNoteBlock(note: noteOf()));
+      when(
+        () => repo.saveText(
+          any(),
+          any(),
+          any(),
+          cancelToken: any(named: 'cancelToken'),
+        ),
+      ).thenAnswer((_) => Completer<ClientNote>().future);
+      final GoRouter router = await lone(tester, repo: repo);
+      await tester.pumpAndSettle();
+      await tester.enterText(_field, 'Нове');
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('client-note-save')));
+      await tester.pump();
+      await tester.binding.handlePopRoute();
+      await tester.tap(find.byKey(back));
+      await tester.pump();
+      expect(locationOf(router), page);
+      expect(tester.takeException(), isNull);
+    });
+  });
+}
+
+class _MockNoteRepo extends Mock implements ClientNoteRepository {}
+
+ClientNoteRepository _pendingBlockRepo() {
+  final _MockNoteRepo repo = _MockNoteRepo();
+  when(
+    () => repo.getBlock(any(), cancelToken: any(named: 'cancelToken')),
+  ).thenAnswer((_) => Completer<ClientNoteBlock>().future);
+  return repo;
+}
+
+ClientNoteRepository _failingBlockRepo() {
+  final _MockNoteRepo repo = _MockNoteRepo();
+  when(
+    () => repo.getBlock(any(), cancelToken: any(named: 'cancelToken')),
+  ).thenAnswer((_) async => throw const ClientNoteNetworkFailure());
+  return repo;
 }

@@ -1,7 +1,7 @@
 // Phase 21.13 — navigation payload for `RouteNames.settings`.
 //
 // The shared account page (`SettingsScreen`) is pushed from several hubs
-// (client menu, master menu, and — this phase — a salon owner's «Загальне»
+// (client menu, master menu, and — this phase — a salon owner's «Акаунт»
 // row). Every existing caller pushes with NO `extra` at all
 // (`context.push(RouteNames.settings)`), which must keep resolving to
 // `state.extra == null` and therefore the screen's all-`false`/`null`
@@ -32,11 +32,5 @@ abstract class AccountSettingsExtras with _$AccountSettingsExtras {
     /// hairline divider. Fails closed: the row also requires [salonId] to be
     /// non-null before it renders — see `SettingsScreen`'s own doc.
     @Default(false) bool showDeleteSalon,
-
-    /// True when pushed from the salon settings hub's «Загальне» row. A
-    /// SALON_ADMIN arriving from there gets no «Змінити пароль» row — it is a
-    /// personal-account action, kept only on the admin's own-profile settings
-    /// path. The owner keeps it here. Defaults to `false`.
-    @Default(false) bool fromSalonSettings,
   }) = _AccountSettingsExtras;
 }

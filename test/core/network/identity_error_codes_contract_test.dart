@@ -101,6 +101,12 @@ _kMapped = <String, (String, bool Function(Failure))>{
         f is VerificationFailure &&
         f.code == VerificationErrorCode.alreadyVerified,
   ),
+  // M677 (AUTH-108) — the step-up Google token of a sign-in-method change.
+  'REAUTH_INVALID': (
+    '/api/v1/users/me/identities/google',
+    (Failure f) =>
+        f is SocialAuthFailure && f.code == SocialAuthErrorCode.reauthInvalid,
+  ),
   'CURRENT_PASSWORD_INVALID': (
     '/api/v1/users/me/phone/otp/verify',
     (Failure f) => f is CurrentPasswordInvalidFailure,

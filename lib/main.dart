@@ -7,18 +7,25 @@ import 'package:flutter_native_splash/flutter_native_splash.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:path_provider/path_provider.dart';
 
 import 'core/app_version/app_version_info.dart';
 import 'core/app_version/update_required_screen.dart';
 import 'core/config/app_config.dart';
 import 'core/config/env_guard.dart';
+import 'core/config/google_sign_in_config.dart';
 import 'core/diagnostics/crash_reporting.dart';
 import 'core/errors/failure_retry_policy.dart';
 import 'core/icons/beautica_asset_icons.dart';
 import 'core/network/dio_provider.dart';
 import 'core/perf/startup_trace.dart';
 import 'core/push/push_available_provider.dart';
+import 'core/storage/ios_reinstall_guard.dart';
+import 'core/storage/secure_storage.dart';
 import 'core/theme/app_theme.dart';
+import 'features/auth/data/google_sign_in_adapter.dart';
+import 'features/auth/data/social_sign_in_service.dart';
+import 'features/auth/presentation/social_providers_provider.dart';
 import 'features/notifications/presentation/push_message_listener.dart';
 import 'features/notifications/presentation/push_tap_dispatcher.dart';
 import 'features/notifications/presentation/push_registration_notifier.dart';
@@ -70,6 +77,38 @@ Future<void> main() async {
   // before any other startup work — a prod build pointed at staging (or the
   // reverse) must die here, not after it has touched the network.
   EnvGuard.assertConsistent();
+
+  // Phase 641 (D4) — iOS only: Keychain outlives an uninstall, so the first
+  // launch after a reinstall wipes the stale session AND the old install's
+  // diagnostics.install_id / enabled flag BEFORE anything reads secure storage
+  // (crash reporting below, the auth bootstrap later). Container-free: the
+  // factory builds the same default FlutterSecureStorageImpl that
+  // secureStorageProvider builds. Android returns on the first line (no
+  // factory call, no path_provider); iOS pays one support-dir lookup + one
+  // file stat. Never throws. Wrapped in a `boot:reinstall_wipe` slice for
+  // measurement only (phase 641 M3): it must stay here, awaited, before any
+  // secure-storage read — never lazy, never moved.
+  await StartupTrace.async<void>(
+    StartupSlice.reinstallWipe,
+    () => clearStaleKeychainOnFreshInstall(
+      marker: FileInstallMarker(
+        () async => (await getApplicationSupportDirectory()).path,
+      ),
+      storage: FlutterSecureStorageImpl.new,
+      // M678 (S-Q2, AUTH-112): the Google account state outlives a reinstall on
+      // iPhone; clear it container-free and best effort.
+      // Skipped while `GOOGLE_IOS_CLIENT_ID` is empty: the adapter is never
+      // initialised without the iOS client (ruling S-Q2).
+      signOutProvider: googleIosClientId == null
+          ? null
+          : () => GoogleSocialSignInService(
+              adapter: const PluginGoogleSignInAdapter(),
+              serverClientId: googleServerClientId,
+              clientId: googleIosClientId,
+              requireClientId: true,
+            ).signOut(),
+    ),
+  );
 
   // Phase 410 (R.3 D3) — crash reporting right after the (synchronous,
   // await-free) EnvGuard that phase 408 pins FIRST, and before
@@ -265,6 +304,10 @@ class BeauticaApp extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // M676 (ruling P-2a) — keep the social-provider flags alive from frame 1 so
+    // their `GET /app/config` starts before (and merges with) the update gate's
+    // (no UI). First on purpose: the router below builds the gate.
+    ref.listen(socialProvidersProvider, (_, _) {});
     final router = ref.watch(appRouterProvider);
     // Phase 067 — build the FCM registration notifier at app start (no UI).
     ref.listen(pushRegistrationProvider, (_, _) {});

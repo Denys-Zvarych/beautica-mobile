@@ -43,6 +43,7 @@ class ProfileScaffold extends StatelessWidget {
     this.onBack,
     this.backKey,
     this.fitWholeTitle = false,
+    this.shrinkTitle = false,
     this.slivers,
     this.bodyPadding,
   });
@@ -76,6 +77,9 @@ class ProfileScaffold extends StatelessWidget {
 
   /// Forwarded to [VelvetTopBar.fitWholeTitle] (opt-in; `false` = unchanged).
   final bool fitWholeTitle;
+
+  /// Forwarded to [VelvetTopBar.shrinkTitle] (opt-in; `false` = unchanged).
+  final bool shrinkTitle;
 
   /// Optional visible text beside the back chevron (Phase 24.1a), forwarded
   /// to [VelvetTopBar.backLabel]. `null` → the icon-only back button.
@@ -164,6 +168,7 @@ class ProfileScaffold extends StatelessWidget {
         backLabel: backLabel,
         backKey: backKey,
         fitWholeTitle: fitWholeTitle,
+        shrinkTitle: shrinkTitle,
       );
     }
     return VelvetTopBar(
@@ -174,6 +179,7 @@ class ProfileScaffold extends StatelessWidget {
       backLabel: backLabel,
       backKey: backKey,
       fitWholeTitle: fitWholeTitle,
+      shrinkTitle: shrinkTitle,
     );
   }
 

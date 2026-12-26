@@ -25,6 +25,16 @@ import '../../features/auth/domain/auth_tokens.dart';
 
 part 'token_refresh_lock.g.dart';
 
+/// M688 (D9) — completes a lock that was held for something other than a
+/// refresh (an unlink) and produced no token pair. NOT a refresh failure: a
+/// waiter re-acquires (or runs its own refresh) and never logs out on it.
+final class TokenLockAbandoned implements Exception {
+  const TokenLockAbandoned();
+
+  @override
+  String toString() => 'TokenLockAbandoned';
+}
+
 /// Shared in-flight guard that prevents concurrent token refreshes across
 /// both the [HttpAuthRepository.refresh] direct-call path and the
 /// [RefreshInterceptor] 401-triggered path.
@@ -61,7 +71,12 @@ class TokenRefreshLock {
   ///
   /// Always call from a `finally` block to guarantee the lock is freed even
   /// when the refresh throws.
-  void release() => _pending = null;
+  ///
+  /// Pass the [completer] that [claim] returned: a release by a holder that no
+  /// longer owns the lock is then a no-op and never frees a newer claim.
+  void release([Completer<AuthTokens>? completer]) {
+    if (completer == null || identical(_pending, completer)) _pending = null;
+  }
 }
 
 /// Provides the singleton [TokenRefreshLock] for the app lifetime.

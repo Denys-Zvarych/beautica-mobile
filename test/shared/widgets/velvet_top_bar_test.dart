@@ -291,6 +291,85 @@ void main() {
     });
   });
 
+  // ── trailingEndInset (phase 666, ruling g) ───────────────────────────────
+
+  group('VelvetTopBar — trailingEndInset', () {
+    final Finder outerPadding = find
+        .descendant(
+          of: find.byType(VelvetTopBar),
+          matching: find.byType(Padding),
+        )
+        .first;
+
+    testWidgets('null default: lg right padding, title not wrapped', (
+      tester,
+    ) async {
+      await _pump(tester, VelvetTopBar(title: _kTitle, onBack: () {}));
+      expect(
+        tester.widget<Padding>(outerPadding).padding,
+        const EdgeInsets.fromLTRB(
+          VelvetSpacing.lg,
+          VelvetSpacing.md,
+          VelvetSpacing.lg,
+          VelvetSpacing.xs,
+        ),
+      );
+      // The title's direct parent is the Stack: no compensating Padding.
+      expect(
+        find
+            .ancestor(of: _titleFinder, matching: find.byType(Padding))
+            .evaluate()
+            .where(
+              (Element e) =>
+                  (e.widget as Padding).padding ==
+                  const EdgeInsets.only(
+                    right: VelvetSpacing.lg - VelvetSpacing.xs,
+                  ),
+            ),
+        isEmpty,
+      );
+      expect(
+        tester.getRect(_titleFinder).center.dx,
+        closeTo(tester.getSize(find.byType(Scaffold)).width / 2, 0.5),
+      );
+    });
+
+    testWidgets('set: right padding = value, title stays screen-centred', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        VelvetTopBar(
+          title: _kTitle,
+          onBack: () {},
+          trailing: const SizedBox(key: Key('t'), width: 48, height: 48),
+          trailingEndInset: VelvetSpacing.xs,
+        ),
+      );
+      expect(
+        tester.widget<Padding>(outerPadding).padding,
+        const EdgeInsets.fromLTRB(
+          VelvetSpacing.lg,
+          VelvetSpacing.md,
+          VelvetSpacing.xs,
+          VelvetSpacing.xs,
+        ),
+      );
+      expect(
+        tester.getRect(_titleFinder).center.dx,
+        closeTo(tester.getSize(find.byType(Scaffold)).width / 2, 0.5),
+      );
+      // Trailing moved right by lg - xs.
+      expect(
+        tester.getRect(find.byKey(const Key('t'))).right,
+        closeTo(
+          tester.getSize(find.byType(Scaffold)).width - VelvetSpacing.xs,
+          0.5,
+        ),
+      );
+    });
+  });
+
   // ── titleWidget (new parameter) ───────────────────────────────────────────
   //
   // Added for MyRatingScreen's "beautica" wordmark (branch-root parity). Must
@@ -1140,6 +1219,58 @@ void main() {
         find.text('Профіль майстра'),
       ); // i18n-finder-ok: fixture title
       expect(title.center.dx, moreOrLessEquals(160, epsilon: 0.5));
+    });
+  });
+
+  group('phase 697 — shrinkTitle', () {
+    const String long = 'VTB_A_VERY_LONG_TITLE_THAT_CANNOT_FIT_HERE';
+
+    Future<void> pumpBar(WidgetTester tester, {required bool shrink}) async {
+      await tester.pumpApp(
+        Scaffold(
+          body: SafeArea(
+            child: Column(
+              children: <Widget>[
+                VelvetTopBar(
+                  title: long,
+                  onBack: () {},
+                  fitWholeTitle: true,
+                  shrinkTitle: shrink,
+                  trailing: const SizedBox(width: 108, height: 48),
+                ),
+              ],
+            ),
+          ),
+        ),
+        width: 320,
+        height: 800,
+      );
+      await tester.pump();
+    }
+
+    testWidgets('default false: ellipsized, no FittedBox', (tester) async {
+      await pumpBar(tester, shrink: false);
+      expect(
+        find.ancestor(of: find.text(long), matching: find.byType(FittedBox)),
+        findsNothing,
+      );
+      final RenderParagraph p = tester.renderObject(find.text(long));
+      expect(p.size.width, lessThan(p.getMaxIntrinsicWidth(double.infinity)));
+    });
+
+    testWidgets('true: whole title, scaled between the neighbours', (
+      tester,
+    ) async {
+      await pumpBar(tester, shrink: true);
+      final RenderParagraph p = tester.renderObject(find.text(long));
+      expect(
+        p.size.width,
+        greaterThanOrEqualTo(p.getMaxIntrinsicWidth(double.infinity) - 0.01),
+      );
+      // Back is 24..72; trailing starts at 320 - 24 - 108 = 188.
+      final Rect title = tester.getRect(find.text(long));
+      expect(title.left, greaterThanOrEqualTo(72 - 0.01));
+      expect(title.right, lessThanOrEqualTo(188 + 0.01));
     });
   });
 }

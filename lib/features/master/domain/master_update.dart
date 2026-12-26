@@ -13,42 +13,53 @@ import 'master.dart' show MasterType;
 /// roles reuse the same edit screens (`personal_info_edit_screen.dart`,
 /// `contacts_edit_screen.dart`) and therefore the same update shape.
 ///
-/// [firstName], [lastName] and [contactPhone] are REQUIRED — the edit form
-/// blocks Save when any is empty, so they always arrive non-blank. The
-/// repository trims each value before sending. Per the backend contract: an
-/// empty [bio] / [instagram] CLEARS the value server-side (the key is always
-/// sent), whereas a blank [contactPhone] is a no-op (the key is omitted) —
-/// phone cannot be cleared by design.
+/// Every field is optional: `null` = leave unchanged (the key is omitted from
+/// the PATCH), so a form sends only what the user changed (phase 694, D7). The
+/// repository trims each value. Per the backend contract an empty [bio] /
+/// [instagram] / [professionalTitle] CLEARS the value server-side, whereas a
+/// blank [contactPhone] is a no-op (the key is omitted).
 final class MasterUpdate {
   const MasterUpdate({
-    required this.firstName,
-    required this.lastName,
-    required this.bio,
-    required this.contactPhone,
-    required this.instagram,
-    required this.professionalTitle,
+    this.firstName,
+    this.lastName,
+    this.bio,
+    this.contactPhone,
+    this.instagram,
+    this.professionalTitle,
     this.masterType = MasterType.independentMaster,
   });
 
   /// Master's given name.
-  final String firstName;
+  ///
+  /// `null` = leave unchanged (the key is omitted from the PATCH; phase 674 —
+  /// the salon owner's «Про вас як майстра» section sends title + bio only).
+  final String? firstName;
 
   /// Master's family name.
-  final String lastName;
+  ///
+  /// `null` = leave unchanged (key omitted).
+  final String? lastName;
 
   /// Short bio text (max 2000 characters). Empty string means "clear the bio".
-  final String bio;
+  ///
+  /// `null` = leave unchanged (key omitted).
+  final String? bio;
 
-  /// Contact phone number. REQUIRED for all users — the edit form blocks Save
-  /// when empty, so this never arrives blank and is never cleared.
-  final String contactPhone;
+  /// Contact phone number; it can never be cleared. `null` (or blank) = the
+  /// key is omitted from the PATCH. No screen sends it (the phone changes only
+  /// through the verification flow).
+  final String? contactPhone;
 
   /// Optional Instagram handle (without `@`). Empty string means "clear it".
-  final String instagram;
+  ///
+  /// `null` = leave unchanged (key omitted).
+  final String? instagram;
 
   /// Optional professional title (e.g. "Майстер манікюру"). Max 100 chars.
   /// Empty string means "clear it" — same semantics as [bio] and [instagram].
-  final String professionalTitle;
+  ///
+  /// `null` = leave unchanged (key omitted).
+  final String? professionalTitle;
 
   /// The caller's role, used ONLY by [MasterRepository.updateMyProfile] to
   /// pick the endpoint that admits it — [MasterType.independentMaster] (the

@@ -1,5 +1,5 @@
 
-# CI: emulator integration (`integration`, `integration-shard`, `integration-verify`, `integration-profile`)
+# CI: emulator integration (`integration-shard`, `integration-profile`)
 
 The 2026-07-07 root-cause notes below are the ONLY copy. The original comments cited
 `docs/ci_investigation_notes.md`, which never existed in either repo.
@@ -7,42 +7,20 @@ The 2026-07-07 root-cause notes below are the ONLY copy. The original comments c
 <a id="enable-kvm"></a>
 
 `Enable KVM` (KVM is required for hardware-accelerated emulator boot on the runner) is one
-composite, `.github/actions/enable-kvm`, used by `integration`, `integration-shard`, `integration-profile` and `patrol`
-(phase 402 D14). `workflow_wiring_hygiene_test.dart` pins that and that no `udevadm` is left in the
-workflow.
+composite, `.github/actions/enable-kvm`, used by `integration-shard`, `integration-profile` and `patrol`.
 
 Moved verbatim from `pr-validate.yml` comments, in file order.
 
-<a id="job-integration"></a>
+Older notes below may name the removed `integration` entry job (selected flows, phases 401 to 603);
+the incident facts still apply to the shards.
 
-### integration (Fix 4, 2026-06-02; phase 401)
+<a id="where-the-emulator-suite-runs"></a>
 
-End-to-end integration tests (Fix 4, 2026-06-02).
+### What runs on the emulator
 
-integration_test/ drives the REAL app widget tree (real screens + real
-notifiers + real repository + real generated client + real serialization)
-with ONLY the Dio transport socket faked by http_mock_adapter — no live
-backend. IntegrationTestWidgetsFlutterBinding requires a device, so this job
-boots a headless Android emulator (KVM-accelerated on the runner).
-
-Three jobs (2026-11-06, see [integration-shards](#integration-shards)):
-
-| Job | Name | Does |
-|---|---|---|
-| `integration` | Integration entry + selected flows (emulator) | chooses the entry; on `selected` runs the selected flows; publishes `entry` (FULL mode: `parts`, nothing built; `parts` + `it_fanout=false` = `deferred`, phase 566 L3, [README](README.md#it-fanout)) |
-| `integration-shard` | Integration shard K/8 (emulator) | `entry=parts` only: 8 matrix legs, each one generated shard of the FULL suite |
-| `integration-verify` | Integration tests (emulator) | fan-in verdict: `selected` needs `integration`; `parts` needs EVERY shard |
-
-Phase 401: on a `selective` PR only the flows whose own code path changed
-run, through a generated, gitignored integration_test/ci_selected_tests.dart
-(tool/ci/affected_tests/bin/gen_integration_entry.dart, run from the BASE
-commit). D3: when the selection covers >= 70% of a part (all_tests_part1/2.dart,
-kept as the D3 reference only), or any hub changed, the entry is `parts` = the
-full sharded suite. FULL mode (push, dispatch, nightly, any fail-safe) runs the
-shards. D4: skipped when the selector found no flow (ci-gate treats a skip as ok).
-
-Run locally against a connected emulator (see scripts/connect_adb.sh) with:
-  flutter test integration_test/edit_profile_flow_test.dart
+`pr`: `device_smoke_flows.txt` + `host_exclude_flows.txt` + up to 10 flow files changed in the PR.
+`full`: every flow. `integration_test/` runs the real widget tree with only the Dio socket faked.
+Run locally: `flutter test integration_test/edit_profile_flow_test.dart` (see `scripts/connect_adb.sh`).
 
 <a id="integration-timeout"></a>
 
@@ -51,18 +29,10 @@ Run locally against a connected emulator (see scripts/connect_adb.sh) with:
 Backstop for the backstop. Every attempt is individually `timeout`-bounded
 inside run_it_attempt.sh, so the job timeouts only cover the emulator action
 wedging outside the `script:` block (else GitHub's 6-HOUR default).
-`integration` 120 min (setup ~8 min + pre-build <= 15 min + 3 selected
-attempts x (boot <= 5 min + <= 1500 s bound)); each `integration-shard` leg
-120 min (same sum with the fixed 1500 s bound). Worst case ~8 + 15 + 3 x 30
-= 113 min, so three attempts that EACH burn the full bound still fit.
-`emulator-boot-timeout: 300` on every attempt (the action's default is
-600 s) keeps three boots inside the ceiling. The shard matrix runs
-`max-parallel: 9`, so all 9 legs start in ONE wave and the critical path is
-the entry job + one 120-min shard, under the ci-gate mirror wait (205 min);
-with 6, two waves (2 x 120 min) could exceed it. When the account-wide
-limit of 20 concurrent jobs is reached, some legs may briefly queue;
-queueing does not fail a job or count toward its timeout.
-`fail-fast: false`.
+Each `integration-shard` leg: 120 min (setup ~8 min + pre-build <= 15 min + 3 attempts x (boot <= 5 min
++ <= 1500 s bound)). Worst case ~8 + 15 + 3 x 30 = 113 min. `emulator-boot-timeout: 300` on every attempt
+keeps three boots inside the ceiling. All legs together must finish under the ci-gate mirror wait
+(205 min). `fail-fast: false`.
 
 <a id="gradle-cache"></a>
 
@@ -70,7 +40,7 @@ queueing does not fail a job or count toward its timeout.
 
 P2: Gradle's downloads/transforms for the app build. RESTORE ONLY on
 pull_request: a PR can never write the cache other runs read (the save
-step runs on push/dispatch/nightly only, from shard leg 1 only so 9 legs
+step runs on push/dispatch/nightly only, from shard leg 1 only so 11 legs
 never race for one key). It saves on a red shard too (`!cancelled()` and
 attempt 1 not skipped, i.e. the pre-build succeeded; a cancelled run
 never saves): a failing test does
@@ -96,36 +66,6 @@ timeout) is classified by `run_it_attempt.sh` as `CRASHED ... retryable`, never
 `FAILED`, and never counts toward `deterministic=true`: the hidden
 `loading <file>` error it causes is judged real only when the flutter log has
 no such Gradle network line (a Dart compile error stays FAILED).
-
-<a id="choose-entry"></a>
-
-### integration: choose entry (phase 401)
-
-entry=selected only when the trusted generator ran cleanly and wrote
-integration_test/ci_selected_tests.dart, and the trusted attempt script
-and pre-build scripts exist. EVERYTHING else (generator or a script missing
-on the base, crash, no/odd entry= / count= / tests= line, `none`, D3/cap
-fallback) is `parts`: the full sharded suite. Fail-safe to FULL (400 D7).
-S1: the target is removed first (a PR-committed dangling symlink would
-redirect the write). S3: `--packages=<empty config>` makes the generator
-ignore the PR's .dart_tool/package_config.json (it has no imports;
-`/dev/null` itself is rejected by dart as an empty packages file).
-P4 cap (mobile-perf cycle 2, P1): at most ONE shard's size, 19 flows AND
-97 testWidgets (`maxSelectedFlows` / `maxSelectedTests` in the generator,
-the same numbers in the YAML, pinned by workflow_wiring_401_integration_test.dart). Above
-it the 8 parallel shards finish sooner than one serial selected run, so
-the generator answers `parts`.
-P3: bound = clamp(480 + 20 * tests, 600, 1500) seconds, `tests` = the
-generator's `tests=` line (the testWidgets of the selected flows). The APK
-is pre-built ([prebuild-apk](#prebuild-apk)), so the bound covers the tests:
-~13 s/test healthy, 20 s/test ≈ 1.5x, plus 480 s for install, the warm
-incremental build (~1–2 min) and app boots. The upper clamp is the shard
-bound (1500 s): the selection cap is one shard (74 tests), so the largest
-selection is the largest shard's workload (~17 min healthy, 1500 s ≈ 1.5x);
-the 480 s offset only pads small selections. It also keeps 3 attempts
-inside the 120-min job ([integration-timeout](#integration-timeout)). The old clamp(420 + 45 * flows,
-600, 1500) timed out healthy selections of 10+ flows (~3.95 tests/flow:
-40 flows needed ~2450 s).
 
 <a id="prebuild-apk"></a>
 
@@ -153,8 +93,7 @@ stays: it keeps the cold part (dependency download, plugin/Kotlin compile,
 resource merge) out of the bound. Two tries
 (a dependency download can fail mid-build; the attempts used to retry the
 build implicitly); a failed pre-build skips every attempt and the verify
-step fails. The selected family runs the base-owned copy from trusted/
-(absent on the base => `parts`); the shards run the PR-tree copy.
+step fails.
 
 <a id="root-cause-2026-07-07"></a>
 
@@ -224,7 +163,7 @@ trail, including two rounds that turned out NOT to fully explain it):
      hits the identical crash class with no confirmed permanent fix)
      that fires strictly AFTER the tests it's supposedly reporting on.
 (2026-11-06: superseded by the JSON verdict and `-gpu guest`, see
-[part-attempts](#part-attempts) and [integration-shards](#integration-shards).
+[the attempt verdict](#selected-attempts) and [integration-shards](#integration-shards).
 The stdout gate passed runs whose tests were cancelled.)
 Retry the WHOLE step (fresh emulator boot each attempt) up to 3 times
 regardless, as defense-in-depth for the rarer case where the crash
@@ -290,158 +229,27 @@ time and the last fully finished group. Two timeouts in a row set
 
 <a id="selected-attempts"></a>
 
-### integration: selected-flow attempts (audit cycles 1, 4)
+### Attempt verdict
 
-Selected-flow attempts (audit cycle 1). The pass/fail decision, the
-scaled timeout (P3) and the deterministic-failure detection (P5) live in
-ONE base-owned script, tool/ci/run_it_attempt.sh, run from trusted/ (P7).
-Attempt 3 is skipped when attempts 1 and 2 failed with the SAME failing
-tests (`deterministic=true` output of attempt 2); crash/hang/offline
-flakes keep all three attempts. Pass/fail is judged from the host-side JSON
-test protocol (`--file-reporter json:$RUNNER_TEMP/it-sel/events.json`, needs
-jq) -- never from stdout, which a test's print() can forge (audit cycle 4).
-
-Cancelled tests (2026-11-06). When the emulator dies mid-run (device loss,
-see [emulator-device-loss](#emulator-device-loss)), package:test emits `testDone
-result=error` with NO `error` event for every remaining test, and the
-GitHub reporter still prints those tests with a ✅, so a ✅ in the log can
-mean the test was cancelled. run_it_attempt.sh counts them as cancelled,
-not failed: if there are no real failures it prints `SELECTED FLOWS:
-CRASHED after <last passing test>; N tests cancelled ... — retryable` and
-clears the failset, so a crash point that repeats never triggers the
-deterministic skip. The failset holds real failures only. The selected
-attempts run with `-gpu guest`, same as Patrol (see
-[patrol.md#patrol-gpu-guest](patrol.md#patrol-gpu-guest)).
-
-<a id="part-attempts"></a>
-
-### integration: part attempts (2026-11-06, replaced the same day)
-
-The six full-mode part attempts (`all_tests_part1/2.dart`) used to gate on
-stdout: no `EXCEPTION CAUGHT BY FLUTTER TEST FRAMEWORK` banner and at least
-one ✅. That gate passed runs the emulator had killed partway, because the
-GitHub reporter prints ✅ for cancelled tests (PR #135 full run: part 1 ran 1
-test, part 2 ran 82 of about 300; PR #134 was similar). They also ran
-without `-gpu guest`, so the host-GPU ColorBuffer crash was what killed them.
-With the JSON verdict and `-gpu guest` every test really runs, and ~300
-tests per part at ~12-14 s each (PR #134) need 60-70 min: the 1500 s bound
-and the 180-min job could not hold them. Replaced by the shards below.
+`tool/ci/run_it_attempt.sh` judges from the `--file-reporter json:` stream, never stdout (a test's
+`print()` can forge it). A dead emulator makes the remaining tests end `error` with no `error` event and
+a green tick in the log: they are counted as cancelled (`CRASHED after ...`, retryable), not failed.
+`pr`: a real failure is not retried (`IT_RETRY_FAILED=0`); a lost device, hang or network failure is.
+`full`: up to 3 attempts; an attempt counts only if the whole shard passes, and a flow that failed first
+prints a `ci-flaky` warning. Emulator GPU: [patrol.md](patrol.md#patrol-gpu-guest).
 
 <a id="integration-shards"></a>
 
-### integration-shard: the FULL suite as 9 shards (2026-11-06)
+### integration-shard: the shards
 
-Source of flows: `integration_test/all_tests.dart` (the meta test proves it
-imports every flow on disk). Each matrix leg runs
-`gen_integration_entry.dart --shard K/9` (PR tree, `--packages=<empty>`),
-which writes the gitignored `integration_test/ci_shard_tests.dart`:
+Flows = the imports of `integration_test/all_tests.dart`. `tool/ci/ci_shards.sh` picks the count
+(`pr`: flows/8, max 6; `full`: flows/20, max 12, at most 6 at once after a merge);
+`gen_integration_entry.dart --shard K/N` deals them by `testWidgets` count, most first, into the gitignored
+`integration_test/ci_shard_tests.dart`. `pr` passes `--include emu-flows.txt`. No timings file. Bad
+usage, a missing flow or an empty shard: `entry=error`, the leg fails.
 
-- partition: deterministic greedy LPT by per-flow weight (heaviest first,
-  ties by name; into the least-loaded shard). Every flow is in exactly one
-  shard. 2026-11-06: 149 flows, 588 testWidgets, shards of 73-74 testWidgets
-  (18-19 flows);
-- weight (phase 576): the flow's measured seconds from the committed
-  `tool/ci/affected_tests/it_timings.json`
-  (`{"version": 1, "source_runs": [<run ids>], "flows": {"<path>": <seconds>}}`).
-  A flow without a timing (new or renamed) weighs `testWidgets count x
-  median(seconds per testWidgets of the timed flows)`; with no file, or no key
-  naming a current flow, the weight is the `testWidgets(` count (the behaviour
-  before 576). A key naming no flow is ignored with a stderr warning. The
-  shard header and the step log say which weighting ran and print the
-  seconds per shard;
-- fail closed: bad K/N, unreadable `all_tests.dart`, a missing or symlinked
-  flow, an empty shard, or a malformed timings file (bad JSON, another
-  `version`, an unknown key, a non-flow key, a value that is not a positive
-  int, a non-file at the path) prints `entry=error` and exits 1, so the leg
-  fails;
-- `integrationShards` (= 9) in the generator and the YAML matrix `[1..9]` /
-  `IT_SHARDS` are pinned equal by `workflow_wiring_401_integration_test.dart`.
-
-<a id="integration-shards-timings-refresh"></a>
-
-Filtered events in `it-diag` (phase 576 D5): each shard attempt step sets
-`IT_EVENTS_KEEP: ${{ runner.temp }}/it-diag/attempt-<n>/events.json` (n =
-its `IT_ATTEMPT`). `run_it_attempt.sh`'s EXIT trap then writes a copy of the
-attempt's `--file-reporter json:` stream there, keeping only the `group`,
-`testStart` and `testDone` lines, projected to the fields the refresh tool
-reads (`print`/`error` payloads and every `url`/`root_url` -- absolute runner
-paths in a public artifact -- dropped, well under 1 MB per shard). It writes a
-temp file and renames it, so a failed `jq` leaves no empty or partial
-`events.json`. It runs on pass, failure and timeout, keeps the script's exit
-code and can never fail the attempt. The existing `it-diag-shard-K` upload
-(`!cancelled()`, retention 7 days) carries it; no new artifact. Unset (the
-selected attempts, base-owned `trusted/` copy) nothing is written.
-
-Refreshing `it_timings.json` (manual, no CI auto-commit; within the 7-day
-artifact retention): for each of the 2-3 newest green full runs, from
-`beautica-mobile/`. Take timings only from `push` runs on `dev`/`main` or from
-same-repo PR runs -- never from a fork PR's run, whose artifacts the fork
-controls and could skew the committed weights. Download into a temp dir outside
-the repo, so nothing lands in the tree:
-
-```bash
-# this gh has no `-p`: one `-n <artifact>` per shard artifact
-T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
-for r in <run id> <run id> <run id>; do
-  for k in 1 2 3 4 5 6 7 8; do
-    gh run download "$r" -n "it-diag-shard-$k" -D "$T/$r/it-diag-shard-$k"
-  done
-done
-dart tool/ci/affected_tests/bin/refresh_it_timings.dart --out tool/ci/affected_tests/it_timings.json "$T/<run id>" "$T/<run id>" "$T/<run id>"
-```
-
-Only runs whose shard artifacts hold `attempt-N/events.json` count (older runs
-predate `IT_EVENTS_KEEP`; the tool reports `0 stream(s)` for them).
-
-It reads every `*.json` under each run dir (so
-`it-diag-shard-K/attempt-N/events.json`; the other diagnostics are ignored)
-and writes the file with sorted keys: per flow the last testDone minus the
-first testStart of its top-level group, only for complete flows (all tests
-`success`, all of the group's `testCount` seen, so a failed or timed-out
-attempt never under-reports), median over the streams of a run, then median
-over the runs. Commit it; `tool/ci/*` forces FULL, so the PR re-runs every
-shard with the new weights. The offline replay in
-`test/gen_integration_entry_test.dart` (phase 576b acceptance) partitions the
-real flows by the committed file and fails if the predicted max-min shard
-spread is above 240 s. 2026-12-07 (PR #243): the file was refreshed from run 47862696792 alone (9 shards, 186/186 flows; the dev push run 47869864795 held no shard artifacts), replacing the portfolio estimates; add a 2nd/3rd run at the next refresh. 2026-12-04 (phase 592): the file is committed (runs
-46986706303 + 46279705374, 181/181 flows timed, 8136 s in total): predicted
-8 shards of 1015-1019 s, max 1019 s, spread 4 s (since 2026-12-07 phase 613 the suite runs as 9 shards, see the fallback below) (count weighting was 804-1279 s,
-spread 475 s). Run 46151314179 was tried as a 3rd source but its artifacts predate
-`events.json` (0 streams), so the file stays on 2 runs. Refresh it (same commands, the 2-3 newest green full runs,
-because artifacts live 7 days) when any of these happens: the generator prints
-`IT timings stale` (untimed flows > 5 % of the weight); any shard attempt
-exceeds 1430 s or times out (rc=124) (see the 9-shard fallback below); a full run's shard attempt walls spread by
-more than 300 s; or 4 weeks after the refresh date recorded here (2026-12-04). Ship it
-as its own `fix/ci-it-timings-*` PR.
-
-9-shard fallback (phase 592 R1, separate from the refresh triggers; TAKEN 2026-12-07 on PR #243, architect decision B: the portfolio multi-pick flows pushed the 8-shard split over the capacity target, so `integrationShards = 9` with the 1500 s bound unchanged): if any
-shard attempt on the phase-592 PR run or the next 3 full `dev` runs exceeds
-1430 s, or ends rc=124, set `integrationShards = 9` (plus the shard matrix in
-`pr-validate.yml` and its wiring pins). Do NOT raise the 1500 s bound. The same
-follow-up is owed as soon as the D6 pin fails (predicted max shard > 1049 s).
-
-Each leg: fresh emulator per attempt, `-gpu guest`, `bash tool/ci/run_it_attempt.sh
-integration_test/ci_shard_tests.dart shard.log 1500 "$RUNNER_TEMP/it-shard"
-"SHARD $IT_SHARD"`, 3 attempts with the deterministic skip (same real failing
-set twice, or two timeouts in a row), after the one pre-build
-([prebuild-apk](#prebuild-apk)). Bound: tests only, ~74 tests x ~13 s ≈
-16 min + install ≈ 17 min healthy; 1500 s ≈ 1.5x. Bound rule (phase 576
-D6, pinned by `workflow_wiring_401_integration_test.dart`, partition rebuilt with the
-generator's own weights): without `it_timings.json`, bound >= 1.2 x the
-largest shard's testWidgets x 12 s; with it, bound >= ceil(1.2 x the largest
-shard's seconds) + 240 s (attempt overhead: install, launch, group start-up;
-measured mean 168 s, worst about 410 s, phase 592), and
-the count rule is not applied (a fast shard may hold more than 104
-testWidgets). Both keep 8 + 15 + 3 x (5 + bound/60) <= 120 min. Margin policy: every
-bound (shard and selected) sits at 1.2-1.5x the healthy time, the selected
-one capped at the shard bound 1500 s; these are estimates
-until the first green full run, when the bounds are re-measured from the
-real per-shard / per-test times and reset into that band.
-`fail-fast: false`: one failing leg never cancels the others.
-
-The script and the generator come from the PR tree, not `trusted/`: FULL mode
-has no trusted checkout, and an edit under `tool/ci/**` forces FULL mode
-(rules.yaml), so in a selective fallback the PR copy equals the base.
+Each leg: one pre-build ([prebuild-apk](#prebuild-apk)), fresh emulator per attempt, `-gpu guest`,
+1500 s bound. `fail-fast: false`.
 
 <a id="emulator-device-loss"></a>
 
@@ -535,8 +343,7 @@ Run 42243856309 (2026-11-06, commit f12c49b0) — the emulator process dies:
 - **Lever:** the three shard attempt steps now pass `-feature -Vulkan`, which
   hides Vulkan from the guest so Impeller falls back to OpenGLES (swangle).
   Only the `integration-shard` job carries it; the other emulator jobs are
-  unchanged. Self-test: workflow_wiring_401_integration_test.dart `shard attempts: ...` pins the
-  full `emulator-options` string. Read the next run as: shards pass => Vulkan
+  unchanged. Read the next run as: shards pass => Vulkan
   path confirmed; still `<gone>` at the same tests => not Vulkan, try
   `-gpu swangle_indirect`.
 
@@ -555,20 +362,41 @@ Run 42248335898 (2026-11-06) — `-feature -Vulkan` was a no-op:
   the diag directory (artifact `it-diag-shard-K`).
 - **Fallback if still failing:** `-gpu swiftshader_indirect` on the shard
   `emulator-options`.
+- Related: the hang AFTER a green verdict is a different failure, see
+  [Emulator teardown hang](#emulator-teardown-hang).
 
-<a id="integration-verdict"></a>
+<a id="emulator-teardown-hang"></a>
 
-### integration-verify: the verdict (fan-in)
+### Emulator teardown hang (phase 660, 2026-12-12)
 
-Named `Integration tests (emulator)` (the old single job's check name). It
-runs unless the run is cancelled or `integration` was skipped (no flow), and
-fails closed: `integration` must be `success`; `entry=selected` needs nothing
-more; `entry=parts` needs `integration-shard` = `success` (a matrix result is
-`success` only if EVERY leg passed; skipped is RED); `entry=deferred` (phase
-566 L3, draft PR / push) is green only when `plan.it_fanout` is `false`, and
-prints the deferral to the job summary; any other entry is RED.
-`ci-gate` (required, with `Scan for secrets` and `Promotion source (dev|main)`)
-needs `integration`, `integration-shard` and `integration-verify`.
+- **Symptom:** an emulator-runner step passes its tests, then hangs in the
+  action's own teardown until the step cap. The cap makes the outcome
+  `failure`, so the next attempt runs and the shard goes red with every test
+  green.
+- **Evidence:** run 48990564495, shard 6/9: 3 attempts, each 92/92 tests
+  passed, each hung after `emu kill` until `timeout-minutes: 35`. The same
+  hang in the selected-flow, profile and patrol steps had no step cap and
+  ate the job ceiling (120 / 60 / 45 min).
+- **Mechanism:** the action's `post` runs `adb emu kill`, then waits on the
+  emulator's stdio. `netsimd` (or qemu) can outlive the kill and keep it open.
+  The action only logs a failed `emu kill` (`killEmulator` catches and logs at
+  the pinned SHA), so the hang is the wait, not the kill.
+- **Fix:** the script stops the emulator itself, after the verdict and while
+  the step is still running: `bash tool/ci/it_diag.sh stop-emulator`
+  (`adb emu kill` bounded by `IT_DIAG_ADB_TIMEOUT`, poll
+  `pgrep -x qemu-system-x86` up to `IT_DIAG_EMU_EXIT_WAIT` = 30 s, then
+  `pkill -KILL -x` qemu + netsimd; always exit 0). Never `pgrep -f` (matches
+  its own command line).
+- **The wrapper:** the runner runs each script line in its own `sh -c`, so the
+  last line captures the code and exits with it:
+  `...; rc=$?; bash tool/ci/it_diag.sh stop-emulator; exit $rc`. Profile and
+  patrol lines keep `RC`. Patrol's two early exits (build failure, gallery
+  seed failure) are wrapped too. For shards it runs after `it_diag.sh run`
+  returns, so the run diagnostics still see the live emulator. A wiring test
+  requires all 9 emulator-runner steps to end with it.
+- **Step caps (D5):** patrol 32 (job ceiling 45 minus ~8 min setup); shards
+  stay 35; profile has none (last step, job ceiling 60).
+- See also [device loss](#emulator-device-loss).
 
 <a id="job-integration-profile"></a>
 
@@ -579,7 +407,7 @@ safeguard; finding 6).
 
 `flutter test` ALWAYS runs JIT/debug with asserts ON; it has no
 `--profile`/`--release` flag (verified: "Could not find an option named
---profile"). So the fast `integration` job above only catches "debug-fails /
+--profile"). So the debug flow jobs only catches "debug-fails /
 release-works" (our logout CircularDependencyError). To ALSO catch the
 INVERSE — "release-fails / debug-works", where a STRIPPED assert changes
 behaviour on a critical flow — we re-run the logout/auth-cascade flow in
@@ -613,13 +441,13 @@ WHY THIS JOB IS GATED (not per-PR), matching the `patrol` job idiom exactly:
   The profile AOT compile adds ~1.5–3 min to the critical path on every PR.
   The inverse-divergence class it guards is rare and the auth flow changes
   seldom, so per-PR cost is not justified. It therefore runs only on:
+    • every push to `dev` (683 D2),
     • the nightly (nightly.yml -> workflow_dispatch on dev),
     • manual `workflow_dispatch`,
     • PRs explicitly labelled `run-patrol` (the same opt-in label the patrol
       native-E2E job uses — both are the heavy emulator-AOT tier).
   It is a SEPARATE job, so it never blocks the fast `gates` /
-  `integration` jobs, and the per-PR debug `flutter test integration_test/
-  all_tests.dart` pass in `integration` is untouched.
+  flow jobs, and the per-PR debug flow runs are untouched.
 
 <a id="profile-one-line"></a>
 
@@ -634,8 +462,8 @@ continuations for readability. android-emulator-runner executes each
 physical line of `script:` as its own `sh -c` invocation, so a
 trailing `\` is passed as a literal argument rather than continuing
 the command: `flutter drive \` alone yields `Target file "\" not
-found.` and the job dies before the driver starts. The `integration`
-job above follows the same rule (long single lines joined with `;`).
+found.` and the job dies before the driver starts. The `integration-shard`
+job follows the same rule (long single lines joined with `;`).
 This bit us for real: the job is label-gated, so the break sat
 undetected from 2026-07-07 until a `run-patrol` label first ran it.
 
@@ -661,30 +489,7 @@ loop gets a fresh attempt. The repair runs only when
 `RUNNER_ENVIRONMENT=github-hosted`: a self-hosted runner's SDK may be shared by
 concurrent jobs, so there (or when unset) the script deletes nothing and fails
 fast with `::error::adb missing` — fix the runner's platform-tools by hand.
-The `integration` entry job's 3 selected-flow attempts run the BASE-owned copy
-(`trusted/tool/ci/ensure_adb.sh`, like their attempt script), so a PR cannot
-replace the guard; on a base that predates the script the hook is skipped
-(`test ! -f || bash`), and a failing guard still fails the attempt (no `|| true`).
+A failing guard fails the attempt (no `|| true`).
 Tests: `scripts/test/ensure_adb_test.sh` (fake SDK: present → no-op, missing +
 repaired → 0, repair fails → 1 within the 2-min budget, self-hosted/unset →
-1 with platform-tools untouched) and the 566 group in `workflow_wiring_566_test.dart`
-(hook on every shard and entry attempt, every `# why:` link resolves).
-
-<a id="where-the-emulator-suite-runs"></a>
-
-### Where the emulator suite runs (phase 598 / 603 WP10)
-
-`plan.sh` output `emu_scope` decides what `integration-shard` (9 shards) runs; details and the exact
-conditions are in `docs/ci/README.md#emulator-scope`.
-
-| Trigger | Emulator suite |
-|---|---|
-| push to `dev` | FULL |
-| promotion PR (`dev` -> `main`) | FULL |
-| nightly (dispatched on `dev` and on `main`) and manual dispatch | FULL |
-| PR into `dev`, `CI_HOST_TIER` unset or `required` (default), no `.github/**` / `tool/ci/**` change | NARROW: `device_smoke_flows.txt` ∪ `host_exclude_flows.txt` (no emulator shards at all when the exclude list is empty and `device=false`) |
-| any PR with `CI_HOST_TIER=shadow` or an unknown value | FULL |
-| any other case (other base, unknown diff, unreadable labels or flow lists) | FULL |
-
-The flows a narrowed PR leaves off the emulator run on the host tier (fake-clock binding), which is
-blocking only in `required` mode. Kill switch: `docs/ci/README.md#host-tier-kill-switch`.
+1 with platform-tools untouched).

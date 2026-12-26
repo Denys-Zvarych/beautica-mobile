@@ -1,0 +1,7 @@
+# Guards and script tests removed on purpose (phase 692 D5). One repo-relative path per line.
+# A check that exists in base and not in the PR is red until it is listed here.
+# why: tests of the test-selection scripts that phase 692 deletes.
+scripts/test/plan_sh_test.sh
+scripts/test/resolve_selection_test.sh
+scripts/test/shard_scripts_test.sh
+scripts/test/parity_report_test.sh

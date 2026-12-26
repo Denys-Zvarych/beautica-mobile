@@ -81,18 +81,11 @@ import 'package:go_router/go_router.dart';
 import '../test/helpers/overflow_guard.dart';
 import 'support/app_harness.dart';
 
-/// The default single-primary-salon fixture (`FakeBackend.mySalons`'
-/// `salon-owner-1` row) carries NO `phone` — [RegisterSalonScreen]'s own
-/// contact-prefill therefore has nothing to seed, so this flow fills phone
-/// itself (required) rather than relying on prefill, keeping the fixture the
-/// SAME default every other salon-owner flow in this suite already boots
-/// with (`salon_owner_landing_flow_test.dart` etc.) instead of forking one.
 const String _newSalonName = 'Салон Місяця';
 
-/// `UaPhoneInputFormatter` reformats the raw digits with spaces as they are
-/// typed, so the wire body carries this FORMATTED string, not the raw one
-/// entered by [_fillValidForm].
-const String _formattedPhone = '+380 50 123 45 67';
+/// The owner persona's verified phone (`FakeBackend`'s `GET /users/me`) —
+/// what a new salon stores (phase 686 D6).
+const String _ownerPhone = '+380502222222';
 
 /// Real login → real `/salons/mine` hub → real CTA tap → RegisterSalonScreen
 /// mounted. Shared by all three tests below.
@@ -101,7 +94,7 @@ Future<GoRouter> _openRegisterForm(WidgetTester tester, FakeBackend fb) async {
 
   await AppHarness.loginAs(tester, fb, UserRole.salonOwner);
   // fixed-wait-ok: settles the real async login/route-transition step.
-  await tester.pumpAndSettle(const Duration(seconds: 1));
+  await AppHarness.settle(tester, interval: const Duration(seconds: 1));
 
   // Real login lands a SALON_OWNER on their primary salon's shell
   // (`salon_owner_landing_flow_test.dart`), not the hub — navigate to the
@@ -109,11 +102,11 @@ Future<GoRouter> _openRegisterForm(WidgetTester tester, FakeBackend fb) async {
   // REAL in-app push this file exists to cover.
   router.go(RouteNames.mySalons);
   // fixed-wait-ok: settles the real async route-push step.
-  await tester.pumpAndSettle(const Duration(seconds: 1));
+  await AppHarness.settle(tester, interval: const Duration(seconds: 1));
   expect(find.byType(MySalonsScreen), findsOneWidget);
 
   await tester.tap(find.byKey(const Key('my_salons_add_cta')));
-  await tester.pumpAndSettle();
+  await AppHarness.settle(tester);
   expect(
     find.byType(RegisterSalonScreen),
     findsOneWidget,
@@ -126,7 +119,7 @@ Future<GoRouter> _openRegisterForm(WidgetTester tester, FakeBackend fb) async {
 }
 
 /// Fills every required field with a valid value (name, city-kyiv
-/// leaf-of-no-districts settlement, street, building, phone). Instagram is
+/// leaf-of-no-districts settlement, street, building). Instagram is
 /// left empty (optional).
 Future<void> _fillValidForm(WidgetTester tester) async {
   await tester.enterText(find.byKey(const Key('salon_name')), _newSalonName);
@@ -140,11 +133,6 @@ Future<void> _fillValidForm(WidgetTester tester) async {
   );
   await tester.pump();
   await tester.enterText(find.byKey(const Key('salon_building')), '5');
-  await tester.pump();
-
-  // Required, and NOT prefilled — the default fixture's primary salon
-  // carries no phone (see file header).
-  await tester.enterText(find.byKey(const Key('salon_phone')), '+380501234567');
   await tester.pump();
 }
 
@@ -221,11 +209,11 @@ void main() {
       await _fillValidForm(tester);
 
       await tester.tap(find.byKey(const Key('create_salon')));
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
       // fixed-wait-ok: gives the real async POST round trip + the notifier's
       // invalidate/pop sequence a chance to fully land before asserting.
       await tester.pump(const Duration(milliseconds: 500));
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
 
       expect(
         fb.createSalonCalls,
@@ -238,7 +226,7 @@ void main() {
       expect(body.containsKey('districtId'), isFalse);
       expect(body['street'], 'вул. Хрещатик');
       expect(body['buildingNo'], '5');
-      expect(body['phone'], _formattedPhone);
+      expect(body['phone'], _ownerPhone);
 
       // Popped back to the hub — the resolved SCREEN TYPE, not merely a
       // matching location string.
@@ -341,7 +329,7 @@ void main() {
       // perpetually-repeating shimmer here (unlike the day-scoped bookings
       // skeleton elsewhere in this suite), so the refetch settles normally.
       await AppHarness.pumpUntilGone(tester, find.byType(RegisterSalonScreen));
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
 
       await _expectSubmitCompletedAndHubRefreshed(
         tester,
@@ -417,7 +405,7 @@ void main() {
       // perpetually-repeating shimmer here (unlike the day-scoped bookings
       // skeleton elsewhere in this suite), so the refetch settles normally.
       await AppHarness.pumpUntilGone(tester, find.byType(RegisterSalonScreen));
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
 
       await _expectSubmitCompletedAndHubRefreshed(
         tester,

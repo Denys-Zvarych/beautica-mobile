@@ -66,7 +66,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:beautica_mobile/core/theme/beautica_icons.dart';
 import 'package:beautica_mobile/core/errors/failures.dart';
+import 'package:beautica_mobile/core/navigation/back_navigation.dart';
 import 'package:beautica_mobile/core/navigation/single_flight.dart';
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
@@ -267,13 +269,18 @@ class _MySalonsScreenState extends ConsumerState<MySalonsScreen>
               onRetry: () => ref.invalidate(mySalonsProvider),
             ),
           ),
-          data: (List<Salon> salons) => _HubContent(
-            salons: salons,
-            reveal: _reveal,
-            onOpenSalon: _openSalon,
-            canDelete: isOwner,
-            onDeleteSalon: _deleteSalon,
-            deletingSalonIds: _deletingSalonIds,
+          // Phase 684 — a lone hub sends system back where the arrow goes.
+          // The empty lone hub is the owner's home (SAL-23): no interception.
+          data: (List<Salon> salons) => PopOrGoScope(
+            fallback: salons.isEmpty ? null : RouteNames.salonHome,
+            child: _HubContent(
+              salons: salons,
+              reveal: _reveal,
+              onOpenSalon: _openSalon,
+              canDelete: isOwner,
+              onDeleteSalon: _deleteSalon,
+              deletingSalonIds: _deletingSalonIds,
+            ),
           ),
         ),
       ),
@@ -381,9 +388,12 @@ class _HubContent extends StatelessWidget {
               start: 0.0,
               end: 0.34,
               child: _HubTopBar(
-                onBack: () {
-                  if (context.canPop()) context.pop();
-                },
+                // Phase 684 — the empty lone hub has nowhere to go back to.
+                onBack:
+                    (GoRouter.maybeOf(context)?.canPop() ?? false) ||
+                        salons.isNotEmpty
+                    ? () => context.popOrGo(RouteNames.salonHome)
+                    : null,
                 // Phase 489 — the empty hub (every salon deleted) has no
                 // salon shell left to reach settings from, so it offers the
                 // Owner Settings Hub here («Акаунт» → «Видалити акаунт»,
@@ -555,7 +565,8 @@ class _DeleteInFlightOverlay extends StatelessWidget {
 class _HubTopBar extends StatelessWidget {
   const _HubTopBar({required this.onBack, this.onSettings});
 
-  final VoidCallback onBack;
+  /// `null` hides the back arrow.
+  final VoidCallback? onBack;
 
   /// Phase 489 — when non-null, a trailing settings button (same tune icon
   /// and label as the owner's own-profile settings action) follows the bell.
@@ -568,13 +579,15 @@ class _HubTopBar extends StatelessWidget {
       height: NeumorphicIconButton.extent,
       child: Row(
         children: <Widget>[
-          NeumorphicIconButton(
-            key: const Key('my_salons_back_button'),
-            icon: Icons.arrow_back_ios_new_rounded,
-            semanticLabel: AppLocalizations.of(context).salonProfileBackLabel,
-            onTap: onBack,
-          ),
-          const SizedBox(width: VelvetSpacing.md),
+          if (onBack case final VoidCallback back) ...<Widget>[
+            NeumorphicIconButton(
+              key: const Key('my_salons_back_button'),
+              icon: Icons.arrow_back_ios_new_rounded,
+              semanticLabel: AppLocalizations.of(context).salonProfileBackLabel,
+              onTap: back,
+            ),
+            const SizedBox(width: VelvetSpacing.md),
+          ],
           Expanded(
             child: Text(
               AppLocalizations.of(context).mySalonsTitle,
@@ -591,10 +604,8 @@ class _HubTopBar extends StatelessWidget {
             const SizedBox(width: VelvetSpacing.sm),
             NeumorphicIconButton(
               key: const Key('my_salons_settings_button'),
-              icon: Icons.tune_rounded,
-              semanticLabel: AppLocalizations.of(
-                context,
-              ).ownerOwnProfileSettingsSemanticLabel,
+              icon: BeauticaIcons.menuBurger,
+              semanticLabel: AppLocalizations.of(context).settingsHubMenuButton,
               onTap: openSettings,
             ),
           ],

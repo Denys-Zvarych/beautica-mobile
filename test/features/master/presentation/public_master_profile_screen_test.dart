@@ -14,6 +14,7 @@
 // mobile-qa deepens this suite after the screen ships.
 
 import 'package:beautica_mobile/features/auth/presentation/auth_selectors.dart';
+import 'package:beautica_mobile/features/master/presentation/widgets/master_profile_tabs.dart';
 import 'package:beautica_mobile/features/moderation/presentation/widgets/report_sheet.dart';
 import 'package:beautica_mobile/features/moderation/presentation/widgets/content_actions_sheet.dart';
 import 'package:beautica_mobile/features/moderation/domain/content_report.dart';
@@ -42,7 +43,8 @@ import 'package:beautica_mobile/features/master/presentation/public_master_profi
 import 'package:beautica_mobile/features/master/presentation/public_master_reviews_screen.dart';
 import 'package:beautica_mobile/features/master/presentation/widgets/master_reviews_body.dart';
 import 'package:beautica_mobile/features/master/presentation/widgets/profile_avatar.dart';
-import 'package:beautica_mobile/features/master/presentation/widgets/service_category_cards.dart';
+import 'package:beautica_mobile/features/booking/domain/booking_entry_args.dart';
+import 'package:beautica_mobile/features/master/presentation/widgets/master_services_accordion.dart';
 import 'package:beautica_mobile/features/services/data/service_repository.dart';
 import 'package:beautica_mobile/features/services/domain/master_service.dart';
 import 'package:beautica_mobile/features/services/domain/service_category_option.dart';
@@ -56,6 +58,7 @@ import 'package:beautica_mobile/features/favorites/data/favorite_repository_prov
 import 'package:beautica_mobile/features/moderation/application/my_reported_targets_notifier.dart';
 import 'package:beautica_mobile/features/moderation/data/content_report_repository.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -70,6 +73,7 @@ import '../../../helpers/fakes/fake_media_upload_repository.dart';
 import '../../../helpers/fake_media_cache.dart';
 import '../../../helpers/pump_app.dart';
 import '../../../helpers/rendered_image_url.dart';
+import '../../../helpers/back_router.dart';
 
 /// UA copy resolved from the ARB (no Cyrillic literals in finders).
 final AppLocalizations _l10n = lookupAppLocalizations(const Locale('uk'));
@@ -211,7 +215,7 @@ List<Object> _overrides(
   else
     authProvider.overrideWith(() => _FixedAuthNotifier(session)),
   publicMasterProfileProvider(_kMasterId).overrideWith(create),
-  // The read-only service-categories section (ServiceCategoryCardList) watches
+  // The read-only service-categories section (MasterServicesAccordion) watches
   // approvedCategoriesProvider for category-label resolution. Left
   // unoverridden it falls through to the real HTTP-backed provider and hangs
   // pumpAndSettle() on a real Dio call — see the approvedCategoriesProvider
@@ -226,6 +230,17 @@ List<Object> _overrides(
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
+
+/// Phase 696 — the portfolio lives in its own tab: open it.
+Future<void> _openPortfolio(WidgetTester tester) async {
+  final Finder tab = find.byKey(
+    Key('public-master-profile-tab-${MasterProfileTab.portfolio.index}'),
+  );
+  await tester.ensureVisible(tab);
+  await tester.pumpAndSettle();
+  await tester.tap(tab);
+  await tester.pumpAndSettle();
+}
 
 void main() {
   group('loading state', () {
@@ -869,7 +884,9 @@ void main() {
       expect(find.byKey(const Key('public-master-book-cta')), findsNothing);
       // Reviews stay reachable from inside the profile.
       expect(
-        find.byKey(const Key('public-master-profile-tab-2')),
+        find.byKey(
+          Key('public-master-profile-tab-${MasterProfileTab.reviews.index}'),
+        ),
         findsOneWidget,
       );
     });
@@ -1042,16 +1059,16 @@ void main() {
     ];
 
     // cardKey → (expected tab index, expected body is reviews?)
-    const Map<String, int> cardToTab = <String, int>{
-      'public-master-profile-rating-tile': 2,
-      'public-master-profile-reviews-tile': 2,
-      'public-master-profile-services-tile': 1,
+    const Map<String, MasterProfileTab> cardToTab = <String, MasterProfileTab>{
+      'public-master-profile-rating-tile': MasterProfileTab.reviews,
+      'public-master-profile-reviews-tile': MasterProfileTab.reviews,
+      'public-master-profile-services-tile': MasterProfileTab.services,
     };
 
-    for (final MapEntry<String, int> entry in cardToTab.entries) {
+    for (final MapEntry<String, MasterProfileTab> entry in cardToTab.entries) {
       final String cardKey = entry.key;
-      final int expectedTab = entry.value;
-      final bool toReviews = expectedTab == 2;
+      final int expectedTab = entry.value.index;
+      final bool toReviews = expectedTab == MasterProfileTab.reviews.index;
 
       testWidgets('tapping $cardKey switches to the '
           '${toReviews ? '«Відгуки»' : '«Послуги»'} tab, route unchanged', (
@@ -1068,13 +1085,13 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Default tab «Про майстра» — neither tab body mounted yet.
+        // Default tab «Про себе» — neither tab body mounted yet.
         expect(
           find.byKey(const Key('public-master-profile-about-tab')),
           findsOneWidget,
         );
         expect(find.byType(MasterReviewsBody), findsNothing);
-        expect(find.byType(ServiceCategoryCardList), findsNothing);
+        expect(find.byType(MasterServicesAccordion), findsNothing);
 
         // Default warnIfMissed: the tap MUST land on a real target.
         await tester.tap(find.byKey(Key(cardKey)));
@@ -1083,14 +1100,14 @@ void main() {
         expect(
           find.byKey(const Key('public-master-profile-about-tab')),
           findsNothing,
-          reason: 'a card tap must leave the «Про майстра» tab',
+          reason: 'a card tap must leave the «Про себе» tab',
         );
         expect(
           find.byType(MasterReviewsBody),
           toReviews ? findsOneWidget : findsNothing,
         );
         expect(
-          find.byType(ServiceCategoryCardList),
+          find.byType(MasterServicesAccordion),
           toReviews ? findsNothing : findsOneWidget,
         );
         // Same mechanism as the tab bar: the bar's own selection follows.
@@ -1155,26 +1172,30 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const Key('public-master-profile-tab-1')));
+      await tester.tap(
+        find.byKey(
+          Key('public-master-profile-tab-${MasterProfileTab.services.index}'),
+        ),
+      );
       await tester.pumpAndSettle();
-      expect(find.byType(ServiceCategoryCardList), findsOneWidget);
+      expect(find.byType(MasterServicesAccordion), findsOneWidget);
 
       await tester.tap(
         find.byKey(const Key('public-master-profile-reviews-tile')),
       );
       await tester.pumpAndSettle();
       expect(find.byType(MasterReviewsBody), findsOneWidget);
-      expect(find.byType(ServiceCategoryCardList), findsNothing);
+      expect(find.byType(MasterServicesAccordion), findsNothing);
     });
   });
 
   // ──────────────────────────────────────────────────────────────────────────
-  // Phase 351 — tab switching. Default tab is «Про майстра» (index 0). No
+  // Phase 351 — tab switching. Default tab is «Про себе» (index 0). No
   // `IndexedStack`/`TabController` — the salon's own `switch (tab)` +
   // `KeyedSubtree` mechanism, reused verbatim via `ProfileTabBar`.
   // ──────────────────────────────────────────────────────────────────────────
   group('tab switching (Phase 351)', () {
-    testWidgets('default tab is «Про майстра» — bio + portfolio visible, no '
+    testWidgets('default tab is «Про себе» — bio visible, no portfolio, no '
         'category cards, no MasterReviewsBody', (tester) async {
       tester.view.physicalSize = const Size(800, 2400);
       tester.view.devicePixelRatio = 1.0;
@@ -1191,8 +1212,44 @@ void main() {
         find.byKey(const Key('public-master-profile-about-tab')),
         findsOneWidget,
       );
-      expect(find.byType(ServiceCategoryCardList), findsNothing);
+      expect(find.byType(PortfolioRail), findsNothing);
+      expect(find.byType(MasterServicesAccordion), findsNothing);
       expect(find.byType(MasterReviewsBody), findsNothing);
+    });
+
+    testWidgets('four tabs in MasterProfileTab order, the first «Про себе»; '
+        'the portfolio is requested only once its tab opens', (tester) async {
+      tester.view.physicalSize = const Size(800, 2400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final FakeMediaUploadRepository media = FakeMediaUploadRepository();
+
+      await tester.pumpApp(
+        const PublicMasterProfileScreen(masterId: _kMasterId),
+        overrides: _overrides((ref) => _stubData, media: media),
+      );
+      await tester.pumpAndSettle();
+
+      final AppLocalizations l10n = AppLocalizations.of(
+        tester.element(find.byType(PublicMasterProfileScreen)),
+      );
+      final ProfileTabBar bar = tester.widget<ProfileTabBar>(
+        find.byType(ProfileTabBar),
+      );
+      expect(bar.tabs, <String>[
+        l10n.publicMasterTabAbout,
+        l10n.masterPortfolioLabel,
+        l10n.salonTabServices,
+        l10n.salonTabReviews,
+      ]);
+      expect(bar.fitLabels, isTrue);
+      expect(media.masterPortfolioReads, isEmpty);
+
+      await _openPortfolio(tester);
+
+      expect(media.masterPortfolioReads, <String>[_kMasterId]);
+      expect(find.text(l10n.masterPortfolioEmptyPublic), findsOneWidget);
     });
 
     testWidgets('tapping «Послуги» shows the category cards, hides the About '
@@ -1208,7 +1265,11 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const Key('public-master-profile-tab-1')));
+      await tester.tap(
+        find.byKey(
+          Key('public-master-profile-tab-${MasterProfileTab.services.index}'),
+        ),
+      );
       await tester.pumpAndSettle();
 
       expect(
@@ -1275,7 +1336,11 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const Key('public-master-profile-tab-2')));
+      await tester.tap(
+        find.byKey(
+          Key('public-master-profile-tab-${MasterProfileTab.reviews.index}'),
+        ),
+      );
       await tester.pumpAndSettle();
 
       expect(find.byType(MasterReviewsBody), findsOneWidget);
@@ -1319,7 +1384,11 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const Key('public-master-profile-tab-1')));
+      await tester.tap(
+        find.byKey(
+          Key('public-master-profile-tab-${MasterProfileTab.services.index}'),
+        ),
+      );
       await tester.pumpAndSettle();
       expect(
         find.byKey(const Key('public-master-profile-category-MANICURE')),
@@ -1523,6 +1592,8 @@ void main() {
         'MED-10)', (tester) async {
       await pumpFor(tester, MasterType.salonMaster);
 
+      await _openPortfolio(tester);
+
       expect(
         find.byKey(const Key('public-master-profile-portfolio')),
         findsOneWidget,
@@ -1532,6 +1603,8 @@ void main() {
     testWidgets('salonOwner — portfolio section DOES render (phase 621, '
         'MED-10)', (tester) async {
       await pumpFor(tester, MasterType.salonOwner);
+
+      await _openPortfolio(tester);
 
       expect(
         find.byKey(const Key('public-master-profile-portfolio')),
@@ -1543,6 +1616,8 @@ void main() {
       tester,
     ) async {
       await pumpFor(tester, MasterType.independentMaster);
+
+      await _openPortfolio(tester);
 
       expect(
         find.byKey(const Key('public-master-profile-portfolio')),
@@ -1575,6 +1650,7 @@ void main() {
         ],
       );
       await tester.pumpAndSettle();
+      await _openPortfolio(tester);
       return media;
     }
 
@@ -1830,8 +1906,10 @@ void main() {
       expect(find.byType(PortfolioTile), findsNothing);
     });
 
-    testWidgets('independentMaster whose portfolio read FAILS — section '
-        'hidden, no retry chrome for the client', (tester) async {
+    testWidgets('independentMaster whose portfolio read FAILS — error '
+        'line + retry, never the empty text; retry shows the photos', (
+      tester,
+    ) async {
       final FakeMediaUploadRepository media = await pumpWithMedia(
         tester,
         MasterType.independentMaster,
@@ -1841,22 +1919,28 @@ void main() {
       // The read DID happen (and failed) — not a never-fired read.
       expect(media.masterPortfolioReads, isNotEmpty);
       expect(media.masterPortfolioReads, everyElement(_kMasterId));
+      expect(find.byKey(const Key('portfolio-rail-error')), findsOneWidget);
       expect(
-        find.byKey(const Key('public-master-profile-portfolio')),
+        find.byKey(const Key('portfolio-rail-empty-public')),
         findsNothing,
       );
+
+      media
+        ..masterPortfolioError = null
+        ..masterPortfolio = _kPortfolio;
+      await tester.tap(find.byKey(const Key('portfolio-rail-retry')));
+      await tester.pumpAndSettle();
       expect(find.byKey(const Key('portfolio-rail-error')), findsNothing);
+      expect(find.byType(PortfolioTile), findsNWidgets(_kPortfolio.length));
     });
 
     // mobile-qa (404 re-check) — the RETRY WINDOW. A transient failure is
     // retried once (`beauticaProviderRetry`); while that retry is in flight
-    // the state is `AsyncLoading(error:, retrying)`, NOT `AsyncError`. The
-    // settled "FAILS" test above never observes it. Pins: the client sees
-    // no section (not a flash of placeholder tiles) during the retry, and the
-    // real tiles once the retry succeeds. Load-bearing on the screen's
-    // `hasError` check — `async is AsyncError` would render placeholders here.
+    // the state is `AsyncLoading(error:, retrying)`, NOT `AsyncError`. Phase
+    // 696: the tab shows the placeholder tiles (never the empty text), then
+    // the real tiles once the retry succeeds.
     testWidgets('independentMaster — while a failed read is being RETRIED the '
-        'section stays hidden; a successful retry then shows the photos', (
+        'tab shows placeholders; a successful retry then shows the photos', (
       tester,
     ) async {
       final _RetryingMediaRepository media = _RetryingMediaRepository();
@@ -1873,12 +1957,18 @@ void main() {
       );
       // Inside the first-retry backoff (200 ms): every read so far failed.
       await tester.pump();
+      await tester.tap(
+        find.byKey(
+          Key('public-master-profile-tab-${MasterProfileTab.portfolio.index}'),
+        ),
+      );
+      await tester.pump();
       // fixed-wait-ok: fake clock; must stay INSIDE the 200 ms retry backoff.
       await tester.pump(const Duration(milliseconds: 50));
       final int failedReads = media.masterPortfolioReads.length;
       expect(failedReads, greaterThan(0));
       expect(
-        find.byKey(const Key('public-master-profile-portfolio')),
+        find.byKey(const Key('portfolio-rail-empty-public')),
         findsNothing,
       );
 
@@ -1890,10 +1980,16 @@ void main() {
       expect(media.masterPortfolioReads, hasLength(failedReads + 1));
       expect(media.masterPortfolioReads, everyElement(_kMasterId));
       expect(
-        find.byKey(const Key('public-master-profile-portfolio')),
+        find.byKey(const Key('portfolio-rail-empty-public')),
         findsNothing,
       );
-      expect(find.byType(PortfolioTile), findsNothing);
+      expect(find.byKey(const Key('portfolio-rail-error')), findsNothing);
+      expect(
+        tester
+            .widgetList<PortfolioTile>(find.byType(PortfolioTile))
+            .every((PortfolioTile t) => t.imageUrl == null),
+        isTrue,
+      );
 
       media.secondAttempt.complete(const <PortfolioPhoto>[
         PortfolioPhoto(id: 'r1', url: 'https://media.test/r1.webp'),
@@ -1958,6 +2054,7 @@ void main() {
           _stubServices,
         ));
         await tester.pumpAndSettle();
+        await _openPortfolio(tester);
 
         expect(
           find.byKey(const Key('public-master-profile-portfolio')),
@@ -1993,6 +2090,7 @@ void main() {
           _stubServices,
         ));
         await tester.pumpAndSettle();
+        await _openPortfolio(tester);
 
         expect(
           find.byKey(const Key('public-master-profile-portfolio')),
@@ -2175,7 +2273,7 @@ void main() {
   // own profile section (master_profile_screen_test.dart group 14), minus the
   // owner-only navigation, PLUS the mobile-security LOW fail-open guard: this
   // screen's call site (public_master_profile_screen.dart) passes
-  // `interactive: false` to `ServiceCategoryCardList`. `interactive` is now a
+  // `interactive: false` to `MasterServicesAccordion`. `interactive` is now a
   // REQUIRED named param (no more `= true` default) so the compiler blocks a
   // call site that forgets it entirely — but a future edit could still flip
   // an explicit `false` to `true` by mistake, so this group keeps testing
@@ -2189,192 +2287,347 @@ void main() {
   // call site, which is what would actually go red if someone deleted
   // `interactive: false` from public_master_profile_screen.dart.
   // ──────────────────────────────────────────────────────────────────────────
-  group('service categories section (read-only)', () {
+  group('services section (phase 697)', () {
+    Finder header(String slug) =>
+        find.byKey(Key('public-master-profile-category-$slug'));
+    Finder row(String id) => find.byKey(Key('master-service-row-$id'));
+    Finder book(String id) => find.byKey(Key('master-service-book-$id'));
+
     Future<void> tapServicesTab(WidgetTester tester) async {
-      await tester.tap(find.byKey(const Key('public-master-profile-tab-1')));
+      await tester.tap(
+        find.byKey(
+          Key('public-master-profile-tab-${MasterProfileTab.services.index}'),
+        ),
+      );
       await tester.pumpAndSettle();
     }
 
-    testWidgets(
-      'renders one card per category grouped from the services list, with '
-      'the correct counts',
-      (tester) async {
-        tester.view.physicalSize = const Size(800, 2400);
-        tester.view.devicePixelRatio = 1.0;
-        addTearDown(tester.view.resetPhysicalSize);
-        addTearDown(tester.view.resetDevicePixelRatio);
-
-        await tester.pumpApp(
-          const PublicMasterProfileScreen(masterId: _kMasterId),
-          overrides: _overrides((ref) => (_stubMaster, _multiCategoryServices)),
-        );
-        await tester.pumpAndSettle();
-        await tapServicesTab(tester);
-
-        final Finder manicureCard = find.byKey(
-          const Key('public-master-profile-category-MANICURE'),
-        );
-        final Finder browsCard = find.byKey(
-          const Key('public-master-profile-category-BROWS'),
-        );
-        expect(
-          manicureCard,
-          findsOneWidget,
-          reason: 'MANICURE bucket (svc-cat-1 + svc-cat-2) must render a card',
-        );
-        expect(
-          browsCard,
-          findsOneWidget,
-          reason: 'BROWS bucket (svc-cat-3) must render a card',
-        );
-
-        final ServiceCategoryCard manicure = tester.widget(manicureCard);
-        final ServiceCategoryCard brows = tester.widget(browsCard);
-        expect(manicure.count, 2, reason: 'MANICURE has 2 services');
-        expect(brows.count, 1, reason: 'BROWS has 1 service');
-      },
-    );
-
-    testWidgets('services with no category are grouped under the uncategorized '
-        '(_none) bucket', (tester) async {
-      tester.view.physicalSize = const Size(800, 2400);
+    void surface(WidgetTester tester, {double width = 800}) {
+      tester.view.physicalSize = Size(width, 2400);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
+    }
 
-      await tester.pumpApp(
-        const PublicMasterProfileScreen(masterId: _kMasterId),
+    /// Pumps the screen behind a router whose booking and `/services` routes
+    /// are stubs; every `bookingNew` extra lands in [pushed].
+    Future<GoRouter> pumpRouted(
+      WidgetTester tester, {
+      required List<Object?> pushed,
+      Master master = _stubMaster,
+      bool hideBookCta = false,
+      List<Object>? overrides,
+    }) async {
+      surface(tester);
+      final GoRouter router = GoRouter(
+        initialLocation: '/masters/$_kMasterId',
+        routes: <RouteBase>[
+          GoRoute(
+            path: '/masters/:masterId',
+            builder: (context, state) => PublicMasterProfileScreen(
+              masterId: state.pathParameters['masterId']!,
+              hideBookCta: hideBookCta,
+            ),
+          ),
+          GoRoute(
+            path: RouteNames.bookingNew,
+            builder: (_, state) {
+              if (!pushed.contains(state.extra)) pushed.add(state.extra);
+              return const Scaffold(body: Text('booking-page'));
+            },
+          ),
+          GoRoute(
+            path: RouteNames.services,
+            builder: (_, _) => const Scaffold(body: Text('services-page')),
+          ),
+        ],
+      );
+      await tester.pumpRoutedApp(
+        router,
+        overrides:
+            overrides ?? _overrides((ref) => (master, _multiCategoryServices)),
+      );
+      await tester.pumpAndSettle();
+      await tapServicesTab(tester);
+      return router;
+    }
+
+    testWidgets('first category open, the other closed', (tester) async {
+      await pumpRouted(tester, pushed: <Object?>[]);
+
+      expect(header('MANICURE'), findsOneWidget);
+      expect(header('BROWS'), findsOneWidget);
+      expect(row('svc-cat-1'), findsOneWidget);
+      expect(row('svc-cat-2'), findsOneWidget);
+      expect(row('svc-cat-3'), findsNothing);
+    });
+
+    testWidgets('services with no category sit under the _none header', (
+      tester,
+    ) async {
+      await pumpRouted(
+        tester,
+        pushed: <Object?>[],
         overrides: _overrides(
           (ref) => (_stubMaster, _uncategorizedOnlyServices),
+        ),
+      );
+      expect(header('_none'), findsOneWidget);
+      expect(row('svc-none-1'), findsOneWidget);
+    });
+
+    testWidgets('no active services leaves the tab body blank', (tester) async {
+      await pumpRouted(
+        tester,
+        pushed: <Object?>[],
+        overrides: _overrides((ref) => (_stubMaster, const <MasterService>[])),
+      );
+      final Finder accordion = find.byType(MasterServicesAccordion);
+      expect(accordion, findsOneWidget);
+      expect(tester.getSize(accordion).height, 0);
+    });
+
+    testWidgets('nothing on this tab opens /services (SECURITY GUARD)', (
+      tester,
+    ) async {
+      final List<Object?> pushed = <Object?>[];
+      await pumpRouted(tester, pushed: pushed);
+
+      await tester.tap(row('svc-cat-1'));
+      await tester.pumpAndSettle();
+      await tester.tap(header('MANICURE'));
+      await tester.pumpAndSettle();
+      await tester.tap(header('MANICURE'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('services-page'), findsNothing);
+      expect(find.text('booking-page'), findsNothing);
+      expect(pushed, isEmpty);
+    });
+
+    testWidgets('the SECOND row button pushes its own id and the route '
+        'master id', (tester) async {
+      final List<Object?> pushed = <Object?>[];
+      // A master whose payload id differs from the route id.
+      await pumpRouted(
+        tester,
+        pushed: pushed,
+        master: _stubMaster.copyWith(id: 'payload-master-id'),
+      );
+
+      await tester.tap(book('svc-cat-2'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('booking-page'), findsOneWidget);
+      expect(pushed, <Object?>[
+        const BookingEntryArgs(
+          masterId: _kMasterId,
+          preselectedServiceId: 'svc-cat-2',
+        ),
+      ]);
+    });
+
+    testWidgets('two rows tapped in one frame open one flow', (tester) async {
+      final List<Object?> pushed = <Object?>[];
+      final GoRouter router = await pumpRouted(tester, pushed: pushed);
+
+      await tester.tap(book('svc-cat-1'));
+      await tester.tap(book('svc-cat-2'));
+      await tester.pumpAndSettle();
+
+      expect(router.routerDelegate.currentConfiguration.matches, hasLength(2));
+      expect(pushed, hasLength(1));
+    });
+
+    testWidgets('hideBookCta lists the services without buttons', (
+      tester,
+    ) async {
+      await pumpRouted(tester, pushed: <Object?>[], hideBookCta: true);
+
+      expect(row('svc-cat-1'), findsOneWidget);
+      expect(book('svc-cat-1'), findsNothing);
+      expect(book('svc-cat-2'), findsNothing);
+      expect(find.byKey(const Key('public-master-book-cta')), findsNothing);
+    });
+
+    for (final MasterType type in MasterType.values) {
+      testWidgets('${type.name} shows the row buttons', (tester) async {
+        await pumpRouted(
+          tester,
+          pushed: <Object?>[],
+          master: _stubMaster.copyWith(type: type),
+        );
+        expect(book('svc-cat-1'), findsOneWidget);
+        expect(book('svc-cat-2'), findsOneWidget);
+      });
+    }
+
+    testWidgets('leaving the tab resets to the first category open', (
+      tester,
+    ) async {
+      await pumpRouted(tester, pushed: <Object?>[]);
+      await tester.tap(header('BROWS'));
+      await tester.pumpAndSettle();
+      await tester.tap(header('MANICURE'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(
+        find.byKey(
+          Key('public-master-profile-tab-${MasterProfileTab.about.index}'),
         ),
       );
       await tester.pumpAndSettle();
       await tapServicesTab(tester);
 
-      final Finder noneCard = find.byKey(
-        const Key('public-master-profile-category-_none'),
-      );
-      expect(noneCard, findsOneWidget);
-      final ServiceCategoryCard card = tester.widget(noneCard);
-      expect(card.count, 1);
+      expect(row('svc-cat-1'), findsOneWidget);
+      expect(row('svc-cat-3'), findsNothing);
     });
 
-    testWidgets(
-      'a master with zero active services renders an empty «Послуги» tab '
-      '(ServiceCategoryCardList self-renders nothing)',
-      (tester) async {
+    testWidgets('open state is kept across return from booking', (
+      tester,
+    ) async {
+      final GoRouter router = await pumpRouted(tester, pushed: <Object?>[]);
+      await tester.tap(header('BROWS'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(book('svc-cat-3'));
+      await tester.pumpAndSettle();
+      router.pop();
+      await tester.pumpAndSettle();
+
+      expect(row('svc-cat-1'), findsOneWidget);
+      expect(row('svc-cat-3'), findsOneWidget);
+    });
+
+    testWidgets('open state is kept across pull-to-refresh', (tester) async {
+      int loads = 0;
+      await pumpRouted(
+        tester,
+        pushed: <Object?>[],
+        overrides: _overrides((ref) {
+          loads++;
+          return (_stubMaster, List<MasterService>.of(_multiCategoryServices));
+        }),
+      );
+      await tester.tap(header('BROWS'));
+      await tester.pumpAndSettle();
+      final int before = loads;
+
+      await tester.fling(
+        find.byType(SingleChildScrollView).first,
+        const Offset(0, 500),
+        1000,
+      );
+      await tester.pumpAndSettle();
+
+      expect(loads, greaterThan(before), reason: 'the refresh must have run');
+      expect(row('svc-cat-1'), findsOneWidget);
+      expect(row('svc-cat-3'), findsOneWidget);
+    });
+
+    for (final (double width, double scale) in <(double, double)>[
+      (320, 1.0),
+      (320, 1.3),
+      (360, 1.3),
+    ]) {
+      testWidgets('D11: whole title at ${width.toInt()} dp / $scale', (
+        tester,
+      ) async {
         await tester.pumpApp(
           const PublicMasterProfileScreen(masterId: _kMasterId),
-          overrides: _overrides(
-            (ref) => (_stubMaster, const <MasterService>[]),
+          overrides: _overrides((ref) => _stubData),
+          width: width,
+          textScaleFactor: scale,
+        );
+        await tester.pumpAndSettle();
+
+        final Finder title = find.text(_l10n.publicMasterProfileTitle);
+        final RenderParagraph paragraph = tester.renderObject(title);
+        expect(paragraph.didExceedMaxLines, isFalse);
+        expect(
+          paragraph.size.width,
+          greaterThanOrEqualTo(
+            paragraph.getMaxIntrinsicWidth(double.infinity) - 0.01,
+          ),
+          reason: 'the whole title is laid out, not ellipsized',
+        );
+        final Rect rect = tester.getRect(title);
+        expect(
+          rect.left,
+          greaterThanOrEqualTo(
+            tester.getRect(find.byKey(const Key('public-master-back'))).right,
           ),
         );
-        await tester.pumpAndSettle();
-        await tapServicesTab(tester);
-
-        expect(find.byType(ServiceCategoryCard), findsNothing);
-        // The tab bar + rating line stay visible — only the category list is
-        // empty, not the whole screen.
         expect(
-          find.byKey(const Key('public-master-profile-rating-value')),
-          findsOneWidget,
-        );
-        expect(
-          find.byKey(const Key('public-master-profile-tab-1')),
-          findsOneWidget,
-        );
-      },
-    );
-
-    // ────────────────────────────────────────────────────────────────────────
-    // SECURITY REGRESSION GUARD (mobile-security LOW, closed) — `interactive`
-    // used to default to `true` on both ServiceCategoryCardList and
-    // ServiceCategoryCard; it is now a REQUIRED named param with no default,
-    // so the compiler rejects a call site that omits it. This screen's real
-    // call site passes `interactive: false` explicitly; this test exercises
-    // the REAL production widget tree (not a hand-built
-    // ServiceCategoryCardList) so it goes RED if that argument is ever
-    // silently changed to `true`: the chevron + GestureDetector would
-    // reappear, and a tap would start pushing
-    // `/services?expandCategory=<slug>` — the AUTHENTICATED master's own
-    // service-management screen — to an unauthenticated-for-that-resource
-    // CLIENT.
-    // ────────────────────────────────────────────────────────────────────────
-    testWidgets(
-      'card renders NO chevron, NO GestureDetector, and tapping it does NOT '
-      'navigate to /services (SECURITY REGRESSION GUARD)',
-      (tester) async {
-        tester.view.physicalSize = const Size(800, 2400);
-        tester.view.devicePixelRatio = 1.0;
-        addTearDown(tester.view.resetPhysicalSize);
-        addTearDown(tester.view.resetDevicePixelRatio);
-
-        final router = GoRouter(
-          initialLocation: '/masters/$_kMasterId',
-          routes: <RouteBase>[
-            GoRoute(
-              path: '/masters/:masterId',
-              builder: (context, state) => PublicMasterProfileScreen(
-                masterId: state.pathParameters['masterId']!,
-              ),
-            ),
-            GoRoute(
-              path: RouteNames.services,
-              builder: (_, _) => const Scaffold(body: Text('services-page')),
-            ),
-          ],
-        );
-
-        await tester.pumpRoutedApp(
-          router,
-          overrides: _overrides((ref) => (_stubMaster, _multiCategoryServices)),
-        );
-        await tester.pumpAndSettle();
-        await tapServicesTab(tester);
-
-        final Finder card = find.byKey(
-          const Key('public-master-profile-category-MANICURE'),
-        );
-        expect(card, findsOneWidget);
-
-        expect(
-          find.descendant(
-            of: card,
-            matching: find.byIcon(Icons.arrow_forward_ios_rounded),
+          rect.right,
+          lessThanOrEqualTo(
+            tester
+                .getRect(find.byKey(PublicMasterProfileScreen.reportKey))
+                .left,
           ),
-          findsNothing,
-          reason:
-              'a CLIENT-facing category card must never show the owner-only '
-              'disclosure chevron',
         );
-        expect(
-          find.descendant(of: card, matching: find.byType(GestureDetector)),
-          findsNothing,
-          reason:
-              'a CLIENT-facing category card must have NO tap handler — '
-              '/services is scoped to the AUTHENTICATED master',
-        );
+      });
+    }
 
-        // Force a tap at the card's location — there is (by design) no
-        // hit-testable gesture target here, hence warnIfMissed: false.
-        await tester.tap(card, warnIfMissed: false);
-        await tester.pumpAndSettle();
+    testWidgets('R2: whole title on an already reported profile at '
+        '320 dp / 1.3', (tester) async {
+      await tester.pumpApp(
+        const PublicMasterProfileScreen(masterId: _kMasterId),
+        overrides: <Object>[
+          ..._overrides((ref) => _stubData),
+          reportedTargetsOverride(<ReportedTarget>{
+            (type: ReportTargetType.masterProfile, id: _kMasterId),
+          }),
+        ],
+        width: 320,
+        textScaleFactor: 1.3,
+      );
+      await tester.pumpAndSettle();
 
-        expect(
-          find.text('services-page'),
-          findsNothing,
-          reason:
-              'tapping a read-only public-profile category card must NEVER '
-              'navigate to /services',
-        );
-        expect(
-          find.byType(PublicMasterProfileScreen),
-          findsOneWidget,
-          reason:
-              'the screen must still be the public profile — no navigation happened',
-        );
-      },
-    );
+      expect(find.byKey(PublicMasterProfileScreen.reportKey), findsNothing);
+      final Finder title = find.text(_l10n.publicMasterProfileTitle);
+      final RenderParagraph paragraph = tester.renderObject(title);
+      expect(
+        paragraph.size.width,
+        greaterThanOrEqualTo(
+          paragraph.getMaxIntrinsicWidth(double.infinity) - 0.01,
+        ),
+      );
+      final Rect rect = tester.getRect(title);
+      final Rect back = tester.getRect(
+        find.byKey(const Key('public-master-back')),
+      );
+      final Rect heart = tester.getRect(
+        find.byKey(const Key('public-master-favorite-toggle')),
+      );
+      expect(rect.left, greaterThanOrEqualTo(back.right));
+      expect(rect.right, lessThanOrEqualTo(heart.left));
+    });
+
+    testWidgets('D11: the shelf label keeps 16 dp from the button edges at '
+        '320 dp / 1.3', (tester) async {
+      await tester.pumpApp(
+        const PublicMasterProfileScreen(masterId: _kMasterId),
+        overrides: _overrides((ref) => _stubData),
+        width: 320,
+        textScaleFactor: 1.3,
+      );
+      await tester.pumpAndSettle();
+
+      final Finder cta = find.byKey(const Key('public-master-book-cta'));
+      final Rect button = tester.getRect(cta);
+      final Rect icon = tester.getRect(
+        find.descendant(of: cta, matching: find.byIcon(Icons.add_rounded)),
+      );
+      final Rect label = tester.getRect(
+        find.descendant(
+          of: cta,
+          matching: find.text(_l10n.publicMasterBookingCta),
+        ),
+      );
+      expect(icon.left - button.left, greaterThanOrEqualTo(16 - 0.01));
+      expect(button.right - label.right, greaterThanOrEqualTo(16 - 0.01));
+    });
   });
 
   // ──────────────────────────────────────────────────────────────────────────
@@ -2384,7 +2637,7 @@ void main() {
   // ──────────────────────────────────────────────────────────────────────────
   group('About tab bio has no duplicate heading', () {
     testWidgets('with a bio, the tab panel shows the bio and no inner '
-        '«Про майстра» section heading (the tab label is the only one)', (
+        '«Про себе» section heading (the tab label is the only one)', (
       tester,
     ) async {
       tester.view.physicalSize = const Size(800, 2400);
@@ -2414,7 +2667,7 @@ void main() {
       expect(
         find.descendant(
           of: aboutTab,
-          matching: find.text(l10n.publicMasterBioLabel),
+          matching: find.text(l10n.publicMasterTabAbout),
         ),
         findsNothing,
       );
@@ -2473,12 +2726,12 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('independent master — shelf present on all 3 tabs', (
+    testWidgets('independent master — shelf present on all 4 tabs', (
       tester,
     ) async {
       await pumpFor(tester, MasterType.independentMaster);
 
-      for (final int i in const <int>[0, 1, 2]) {
+      for (final int i in MasterProfileTab.values.map((t) => t.index)) {
         await tester.tap(find.byKey(Key('public-master-profile-tab-$i')));
         await tester.pumpAndSettle();
         expect(
@@ -2489,10 +2742,10 @@ void main() {
       }
     });
 
-    testWidgets('salon master — shelf present on all 3 tabs', (tester) async {
+    testWidgets('salon master — shelf present on all 4 tabs', (tester) async {
       await pumpFor(tester, MasterType.salonMaster);
 
-      for (final int i in const <int>[0, 1, 2]) {
+      for (final int i in MasterProfileTab.values.map((t) => t.index)) {
         await tester.tap(find.byKey(Key('public-master-profile-tab-$i')));
         await tester.pumpAndSettle();
         expect(
@@ -2505,10 +2758,10 @@ void main() {
       }
     });
 
-    testWidgets('salonOwner — shelf present on all 3 tabs', (tester) async {
+    testWidgets('salonOwner — shelf present on all 4 tabs', (tester) async {
       await pumpFor(tester, MasterType.salonOwner);
 
-      for (final int i in const <int>[0, 1, 2]) {
+      for (final int i in MasterProfileTab.values.map((t) => t.index)) {
         await tester.tap(find.byKey(Key('public-master-profile-tab-$i')));
         await tester.pumpAndSettle();
         expect(
@@ -2527,8 +2780,8 @@ void main() {
       'independent-only gates it left alone)',
       (tester) async {
         await pumpFor(tester, MasterType.salonMaster);
-        // Default tab (0, «Про майстра») is where Instagram + portfolio
-        // would render if the independent-only gate had regressed.
+        // The default tab is where Instagram would render if the
+        // independent-only gate had regressed.
 
         expect(
           find.byKey(const Key('public-master-book-cta')),
@@ -2542,6 +2795,7 @@ void main() {
               'Instagram stays independent-only — Phase 358 must not have '
               'touched this pre-existing gate',
         );
+        await _openPortfolio(tester);
         expect(
           find.byKey(const Key('public-master-profile-portfolio')),
           findsOneWidget,
@@ -2787,12 +3041,13 @@ void main() {
         ],
       );
       await tester.pumpAndSettle();
+      await _openPortfolio(tester);
       final int profileBefore = profileCalls;
       final int portfolioBefore = media.masterPortfolioReads.length;
       expect(profileBefore, greaterThan(0));
       expect(portfolioBefore, greaterThan(0));
 
-      // Pull on «Про майстра»: profile + portfolio.
+      // Pull on «Про себе»: profile + portfolio.
       await tester.fling(
         find.byKey(const Key('public-master-profile-name')),
         const Offset(0, 400),
@@ -2811,7 +3066,11 @@ void main() {
       );
 
       // Pull on «Відгуки»: summary + the loaded review list.
-      await tester.tap(find.byKey(const Key('public-master-profile-tab-2')));
+      await tester.tap(
+        find.byKey(
+          Key('public-master-profile-tab-${MasterProfileTab.reviews.index}'),
+        ),
+      );
       await tester.pumpAndSettle();
       final int profileMid = profileCalls;
       final int summaryBefore = summaryCalls;
@@ -2879,6 +3138,30 @@ void main() {
         matching: find.byIcon(Icons.favorite_border_rounded),
       ),
       findsOneWidget,
+    );
+  });
+
+  // M684 (C5).
+  group('lone page back (M684)', () {
+    lonePageBackCases(
+      backKey: const Key('public-master-back'),
+      fallback: RouteNames.clientHome,
+      pump: (tester, lone) async {
+        final GoRouter router = backRouter(
+          location: '/masters/$_kMasterId',
+          path: '/masters/:masterId',
+          lone: lone,
+          fallbacks: <String>[RouteNames.clientHome],
+          builder: (_, _) =>
+              const PublicMasterProfileScreen(masterId: _kMasterId),
+        );
+        await tester.pumpWithRouter(
+          router,
+          push: lone ? null : '/masters/$_kMasterId',
+          overrides: _overrides((ref) => _stubData),
+        );
+        return router;
+      },
     );
   });
 }

@@ -66,6 +66,7 @@
 // login credentials.
 
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
+import 'package:beautica_mobile/features/master/presentation/widgets/master_profile_tabs.dart';
 import 'package:beautica_mobile/features/salon/presentation/owner_own_profile_screen.dart';
 import 'package:beautica_mobile/features/salon/presentation/salon_shell_screen.dart';
 import 'package:beautica_mobile/features/salon/presentation/widgets/salon_shell_tab_placeholder.dart';
@@ -236,12 +237,9 @@ void main() {
           findsOneWidget,
           reason: 'the phone tile renders unconditionally (em-dash when unset)',
         );
-        // POPULATED contacts (mobile-qa 21.14 F3). The owner persona now
-        // carries both keys, so this crosses the wire for the arm the widget
-        // tests cannot reach: they build a Dart `User` directly and therefore
-        // cannot prove `phoneNumber`/`instagram` survive the
-        // `UserProfileResponse` decode. Asserting the VALUES, not just the
-        // keys — a tile wired to the wrong field would still be findable.
+        // POPULATED phone (mobile-qa 21.14 F3): asserting the VALUE, not just
+        // the key, proves `phoneNumber` survives the `UserProfileResponse`
+        // decode — a tile wired to the wrong field would still be findable.
         expect(
           find.descendant(
             of: find.byKey(const Key('owner-own-profile-contact-phone')),
@@ -250,19 +248,13 @@ void main() {
           findsOneWidget,
           reason: 'the phone tile shows the decoded number, not the em-dash',
         );
-        // The Instagram tile is CONDITIONAL on a non-empty handle, so its mere
-        // presence is the decode proof; the text assertion pins the value.
+        // Phase 686 D10 — no personal Instagram for the owner, even though the
+        // owner persona's `GET /users/me` still carries '@oksana_salon'.
         expect(
-          find.descendant(
-            of: find.byKey(const Key('owner-own-profile-contact-instagram')),
-            matching: find.text('@oksana_salon'),
-          ),
-          findsOneWidget,
-          reason:
-              'an owner with an Instagram handle must get the second contact '
-              'tile — previously only the unset (tile-absent) path was covered '
-              'end to end.',
+          find.byKey(const Key('owner-own-profile-contact-instagram')),
+          findsNothing,
         );
+        expect(find.text('@oksana_salon'), findsNothing);
 
         // The owner-as-master section, from GET /masters/me +
         // GET /masters/{masterRowId}/services.
@@ -270,10 +262,10 @@ void main() {
           find.byKey(const Key('owner-own-profile-stats')),
           findsOneWidget,
         );
-        // Phase 389 — the independent master's tab bar. Tab 0 («Про майстра»)
+        // Phase 389 — the independent master's tab bar. Tab 0 («Про себе»)
         // is the default: bio + contacts (asserted above) are on it, the
         // services body is not built yet.
-        for (final int i in <int>[0, 1, 2]) {
+        for (final int i in MasterProfileTab.values.map((t) => t.index)) {
           expect(find.byKey(Key('owner-own-profile-tab-$i')), findsOneWidget);
         }
         expect(find.byKey(const Key('owner-own-profile-bio')), findsOneWidget);
@@ -283,7 +275,9 @@ void main() {
         );
         await AppHarness.tapVisible(
           tester,
-          find.byKey(const Key('owner-own-profile-tab-1')),
+          find.byKey(
+            Key('owner-own-profile-tab-${MasterProfileTab.services.index}'),
+          ),
         );
         await AppHarness.settle(tester);
         expect(
@@ -364,7 +358,9 @@ void main() {
         await AppHarness.settle(tester);
         await AppHarness.tapVisible(
           tester,
-          find.byKey(const Key('owner-own-profile-tab-2')),
+          find.byKey(
+            Key('owner-own-profile-tab-${MasterProfileTab.reviews.index}'),
+          ),
         );
         await AppHarness.pumpUntilFound(
           tester,
@@ -431,7 +427,7 @@ void main() {
 
         expect(find.byKey(const Key('owner-own-profile-stats')), findsNothing);
         expect(find.byKey(const Key('owner-own-profile-bio')), findsNothing);
-        for (final int i in <int>[0, 1, 2]) {
+        for (final int i in MasterProfileTab.values.map((t) => t.index)) {
           expect(find.byKey(Key('owner-own-profile-tab-$i')), findsNothing);
         }
         expect(
@@ -471,7 +467,9 @@ void main() {
               'COMMON case.',
         );
         expect(
-          find.byKey(const Key('owner-own-profile-tab-0')),
+          find.byKey(
+            Key('owner-own-profile-tab-${MasterProfileTab.about.index}'),
+          ),
           findsOneWidget,
         );
       });
@@ -513,7 +511,7 @@ void main() {
           reason: 'the identity the screen exists to show is still rendered',
         );
         expect(find.byKey(const Key('owner-own-profile-stats')), findsNothing);
-        for (final int i in <int>[0, 1, 2]) {
+        for (final int i in MasterProfileTab.values.map((t) => t.index)) {
           expect(find.byKey(Key('owner-own-profile-tab-$i')), findsNothing);
         }
         expect(

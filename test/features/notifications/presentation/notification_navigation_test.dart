@@ -165,6 +165,24 @@ void main() {
       }
     });
 
+    // M677 — «Вхід і безпека» exists for every role.
+    test('should_openSignInMethods_forEveryRole', () {
+      for (final UserRole r in UserRole.values) {
+        expect(
+          routeFor(const NotificationTarget.signInMethods(), r),
+          RouteNames.settingsSignInMethods,
+        );
+        expect(
+          routeFor(
+            const NotificationTarget.signInMethods(unlinkProvider: 'GOOGLE'),
+            r,
+          ),
+          RouteNames.settingsSignInMethodsUnlink('GOOGLE'),
+        );
+      }
+      expect(routeFor(const NotificationTarget.signInMethods(), null), isNull);
+    });
+
     test('should_neverReturnADifferentRouteForTheVisitThanForItsBooking', () {
       // A multi-service visit targets its representative booking: same route.
       for (final UserRole r in UserRole.values) {
@@ -450,6 +468,7 @@ void main() {
       for (final AppNotificationType t in <AppNotificationType>[
         AppNotificationType.securityPhoneChanged,
         AppNotificationType.securityEmailChanged,
+        AppNotificationType.securityStepUpLockout,
       ]) {
         expect(isBookingNotificationType(t), isFalse, reason: t.name);
         expect(t.isModerationOutcome, isFalse, reason: t.name);
@@ -717,6 +736,7 @@ void main() {
     for (final AppNotificationType t in <AppNotificationType>[
       AppNotificationType.securityPhoneChanged,
       AppNotificationType.securityEmailChanged,
+      AppNotificationType.securityStepUpLockout,
     ]) {
       for (final UserRole role in UserRole.values) {
         testWidgets('should_openNothing_when_${t.name}_${role.name}', (

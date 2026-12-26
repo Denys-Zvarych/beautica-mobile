@@ -4,6 +4,7 @@
 
 // ignore_for_file: unused_element
 import 'package:built_collection/built_collection.dart';
+import 'package:beautica_api/src/model/unlink_action.dart';
 import 'package:built_value/built_value.dart';
 import 'package:built_value/serializer.dart';
 
@@ -24,6 +25,7 @@ part 'notification_params.g.dart';
 /// * [decisionReason]
 /// * [contentKind]
 /// * [maskedContact]
+/// * [unlinkActions]
 @BuiltValue()
 abstract class NotificationParams
     implements Built<NotificationParams, NotificationParamsBuilder> {
@@ -64,6 +66,9 @@ abstract class NotificationParams
 
   @BuiltValueField(wireName: r'maskedContact')
   String? get maskedContact;
+
+  @BuiltValueField(wireName: r'unlinkActions')
+  BuiltList<UnlinkAction>? get unlinkActions;
 
   NotificationParams._();
 
@@ -175,6 +180,14 @@ class _$NotificationParamsSerializer
       yield serializers.serialize(
         object.maskedContact,
         specifiedType: const FullType.nullable(String),
+      );
+    }
+    if (object.unlinkActions != null) {
+      yield r'unlinkActions';
+      yield serializers.serialize(
+        object.unlinkActions,
+        specifiedType:
+            const FullType.nullable(BuiltList, [FullType(UnlinkAction)]),
       );
     }
   }
@@ -298,6 +311,15 @@ class _$NotificationParamsSerializer
           ) as String?;
           if (valueDes == null) continue;
           result.maskedContact = valueDes;
+          break;
+        case r'unlinkActions':
+          final valueDes = serializers.deserialize(
+            value,
+            specifiedType:
+                const FullType.nullable(BuiltList, [FullType(UnlinkAction)]),
+          ) as BuiltList<UnlinkAction>?;
+          if (valueDes == null) continue;
+          result.unlinkActions.replace(valueDes);
           break;
         default:
           unhandled.add(key);

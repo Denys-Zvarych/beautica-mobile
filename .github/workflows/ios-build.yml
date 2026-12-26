@@ -1,0 +1,474 @@
+name: iOS build
+
+# Phase 628. Compile-only iOS proof on a GitHub-hosted Apple Silicon runner (no signing, no
+# secrets). Separate from pr-validate.yml on purpose: the Android PR critical path and the
+# `ci-gate` required check are untouched; this workflow only reports and is never required.
+#
+# Triggers: workflow_dispatch (only works once this file is on the default branch; until then
+# the PR run is the proof, the file is inside its own path filter), nightly 02:40 UTC, and
+# path-filtered PRs. GitHub runs `schedule:` from the DEFAULT branch, so the scheduled run
+# checks out `dev` explicitly.
+#
+# Cost guard (D7): a scheduled run first runs a ~20 s ubuntu job; the macOS job starts only
+# when `dev` had a commit in the last 24 h. Idle nights never allocate a Mac.
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '40 2 * * *'
+  pull_request:
+    branches: [dev, main]
+    paths:
+      - 'ios/**'
+      - 'pubspec.yaml'
+      - 'pubspec.lock'
+      - 'lib/core/push/**'
+      - 'lib/core/app_version/**'
+      - 'config/env/**'
+      - 'scripts/ios/**'
+      - '.github/workflows/ios-build.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    name: Recent commits (nightly guard)
+    # Fork PRs never burn macOS minutes (both macOS jobs need this one).
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.recent.outputs.run }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4
+        with:
+          ref: ${{ github.event_name == 'schedule' && 'dev' || '' }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Any commit in the last 24 h?
+        id: recent
+        run: |
+          if [ "$GITHUB_EVENT_NAME" != "schedule" ]; then
+            echo "run=true" >>"$GITHUB_OUTPUT"; exit 0
+          fi
+          n="$(git log --since=24.hours --oneline | wc -l)"
+          echo "commits in last 24h on dev: $n"
+          if [ "$n" -gt 0 ]; then echo "run=true" >>"$GITHUB_OUTPUT"; else echo "run=false" >>"$GITHUB_OUTPUT"; fi
+
+  ios-build:
+    name: flutter build ios --no-codesign (${{ matrix.flavor }})
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
+    runs-on: macos-15
+    timeout-minutes: 45
+    # Phase 630 (D8): both flavors, mirroring Android phase 408. Each leg builds its own flavor.
+    strategy:
+      fail-fast: false
+      matrix:
+        flavor: [staging, prod]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4
+        with:
+          ref: ${{ github.event_name == 'schedule' && 'dev' || '' }}
+          persist-credentials: false
+
+      # D3: the exact Xcode version on the image is not verifiable offline, so select the
+      # newest stable /Applications/Xcode_*.app and print it. Phase 651 installs the same
+      # version on the Mac on day 1; keep them in step.
+      - name: Select Xcode
+        run: |
+          app="$(printf '%s\n' /Applications/Xcode_[0-9]*.app | grep -viE 'beta|_rc|release_candidate' | sort -V | tail -1)"
+          test -n "$app"
+          echo "Selecting $app"
+          sudo xcode-select -s "$app/Contents/Developer"
+          xcodebuild -version
+
+      - name: Flutter setup (pub get + build_runner)
+        uses: ./.github/actions/flutter-setup
+
+      - name: Gen l10n
+        run: flutter gen-l10n
+
+      # D14: cache only the CocoaPods download cache, never ios/Pods.
+      - name: Restore CocoaPods cache
+        id: cocoapods-cache
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684  # v4.2.3
+        with:
+          path: ~/Library/Caches/CocoaPods
+          key: cocoapods-${{ runner.os }}-${{ hashFiles('ios/Podfile.lock') }}
+          restore-keys: cocoapods-${{ runner.os }}-
+
+      # Phase 633 (D5): dummy plist (fake values, real shape, BUNDLE_ID = flavor id) so the Firebase
+      # path compiles and links. Git-ignored (ios/config/**), never committed; no real credentials.
+      - name: Write dummy GoogleService-Info.plist
+        env:
+          FLAVOR: ${{ matrix.flavor }}
+        run: |
+          case "$FLAVOR" in
+            prod) bundle="com.beautica.app" ;;
+            staging) bundle="com.beautica.app.staging" ;;
+            *) echo "::error::unknown flavor $FLAVOR"; exit 1 ;;
+          esac
+          mkdir -p "ios/config/$FLAVOR"
+          cat > "ios/config/$FLAVOR/GoogleService-Info.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+          	<key>API_KEY</key>
+          	<string>A-fake-ci-dummy-key-not-real-0000000000</string>
+          	<key>GCM_SENDER_ID</key>
+          	<string>000000000000</string>
+          	<key>PLIST_VERSION</key>
+          	<string>1</string>
+          	<key>BUNDLE_ID</key>
+          	<string>${bundle}</string>
+          	<key>PROJECT_ID</key>
+          	<string>beautica-ci-dummy</string>
+          	<key>STORAGE_BUCKET</key>
+          	<string>beautica-ci-dummy.appspot.com</string>
+          	<key>IS_GCM_ENABLED</key>
+          	<true/>
+          	<key>GOOGLE_APP_ID</key>
+          	<string>1:000000000000:ios:0000000000000000</string>
+          </dict>
+          </plist>
+          PLIST
+
+      - name: Build iOS (no codesign)
+        env:
+          FLAVOR: ${{ matrix.flavor }}
+        run: flutter build ios --no-codesign --release --flavor "$FLAVOR" --dart-define-from-file="config/env/${FLAVOR}.json" --dart-define=BEAUTICA_IOS_FIREBASE=true
+
+      # Restore-only on PRs (10 GB cache quota, phase 680 D1).
+      - name: Save CocoaPods cache
+        if: ${{ github.event_name != 'pull_request' && steps.cocoapods-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684  # v4.2.3
+        with:
+          path: ~/Library/Caches/CocoaPods
+          key: ${{ steps.cocoapods-cache.outputs.cache-primary-key }}
+
+      - name: Assert dummy plist copied into the built app
+        env:
+          FLAVOR: ${{ matrix.flavor }}
+        run: |
+          case "$FLAVOR" in
+            prod) expected="com.beautica.app" ;;
+            staging) expected="com.beautica.app.staging" ;;
+            *) echo "::error::unknown flavor $FLAVOR"; exit 1 ;;
+          esac
+          plist="$(find build/ios -path '*Runner.app/GoogleService-Info.plist' | head -n 1)"
+          if [ -z "$plist" ]; then
+            echo "::error::GoogleService-Info.plist is not in Runner.app (check the Copy GoogleService-Info.plist build phase)"
+            exit 1
+          fi
+          actual="$(/usr/libexec/PlistBuddy -c 'Print :BUNDLE_ID' "$plist")"
+          if [ "$actual" != "$expected" ]; then
+            echo "::error::bundled plist BUNDLE_ID mismatch for $FLAVOR: got '$actual', expected '$expected'"
+            exit 1
+          fi
+
+      # Phase 633 D9: FCM auto-init must stay off in the built bundle (a bundled plist makes native FIRMessaging configure at launch).
+      - name: Assert FirebaseMessagingAutoInitEnabled is false in the built app
+        env:
+          FLAVOR: ${{ matrix.flavor }}
+        run: |
+          info="$(find build/ios -path '*Runner.app/Info.plist' | head -n 1)"
+          if [ -z "$info" ]; then
+            echo "::error::Runner.app/Info.plist not found for $FLAVOR"
+            exit 1
+          fi
+          actual="$(/usr/libexec/PlistBuddy -c 'Print :FirebaseMessagingAutoInitEnabled' "$info" 2>/dev/null || echo missing)"
+          if [ "$actual" != "false" ]; then
+            echo "::error::FirebaseMessagingAutoInitEnabled must be false in the built Info.plist for $FLAVOR (got '$actual'); see phase 633 D9"
+            exit 1
+          fi
+
+      # Phase 632 (D1-e): the app privacy manifest must be inside the built bundle (both flavors).
+      - name: Assert PrivacyInfo.xcprivacy in the built app
+        run: |
+          if ! find build/ios -path '*Runner.app/PrivacyInfo.xcprivacy' | grep -q .; then
+            echo "::error::PrivacyInfo.xcprivacy is not in Runner.app (check the Runner target Copy Bundle Resources phase)"
+            find build/ios -maxdepth 4 -name 'Runner.app' || true
+            exit 1
+          fi
+
+      # D9: pod install has run by now; the per-flavor Pods xcconfig must exist (lowercased
+      # CocoaPods config name, see the Podfile config map).
+      - name: Assert Pods xcconfig per flavor
+        env:
+          FLAVOR: ${{ matrix.flavor }}
+        run: |
+          f="ios/Pods/Target Support Files/Pods-Runner/Pods-Runner.release-${FLAVOR}.xcconfig"
+          if [ ! -f "$f" ]; then
+            echo "::error::missing $f"
+            ls "ios/Pods/Target Support Files/Pods-Runner/" || true
+            exit 1
+          fi
+
+      - name: Podfile.lock drift check
+        run: |
+          if ! git ls-files --error-unmatch ios/Podfile.lock >/dev/null 2>&1; then
+            echo "::error file=ios/Podfile.lock::ios/Podfile.lock is not tracked by git; commit it (see phase 629)."
+            exit 1
+          fi
+          if ! git diff --exit-code -I '^COCOAPODS: ' ios/Podfile.lock; then
+            echo "::error file=ios/Podfile.lock::Podfile.lock is out of date. Regenerate it from the ios-podfile-staging artifact of a same-repo run (dev workflow_dispatch or scheduled; never a fork PR), review the diff (trunk sources only, no :git/:path/:http pods) and commit it."
+            exit 1
+          fi
+
+      - name: xcodebuild -list (both flavor schemes must exist)
+        run: |
+          out="$(xcodebuild -list -workspace ios/Runner.xcworkspace)"
+          echo "$out"
+          for scheme in staging prod; do
+            printf '%s\n' "$out" | grep -qE "^[[:space:]]+$scheme$" || { echo "::error::scheme '$scheme' missing from xcodebuild -list"; exit 1; }
+          done
+
+      - name: Assert bundle id per flavor
+        env:
+          FLAVOR: ${{ matrix.flavor }}
+        run: |
+          case "$FLAVOR" in
+            prod) expected="com.beautica.app" ;;
+            staging) expected="com.beautica.app.staging" ;;
+            *) echo "::error::unknown flavor $FLAVOR"; exit 1 ;;
+          esac
+          actual="$(xcodebuild -showBuildSettings -workspace ios/Runner.xcworkspace -scheme "$FLAVOR" -configuration "Release-$FLAVOR" 2>/dev/null \
+            | awk -F' = ' '$1 ~ /^[[:space:]]*PRODUCT_BUNDLE_IDENTIFIER$/ {print $2; exit}')"
+          echo "PRODUCT_BUNDLE_IDENTIFIER($FLAVOR) = '$actual' (expected '$expected')"
+          if [ "$actual" != "$expected" ]; then
+            echo "::error::bundle id mismatch for $FLAVOR: got '$actual', expected '$expected'"
+            exit 1
+          fi
+
+      - name: plutil lint
+        run: |
+          n=0
+          while IFS= read -r -d '' f; do
+            plutil -lint "$f"; n=$((n+1))
+          done < <(find ios \( -path ios/Pods -o -path '*/Pods/*' -o -path '*/build/*' \) -prune -o \
+                   \( -name '*.plist' -o -name '*.entitlements' -o -name '*.xcprivacy' -o -name '*.strings' \) -type f -print0)
+          echo "linted $n files"
+
+      # Phase 633: behavioural test of the Copy GoogleService-Info.plist build-phase script.
+      - name: Test copy_google_service_info.sh (phase 633)
+        run: bash scripts/ios/tests/test_copy_google_service_info.sh
+
+      # Phase 644: behavioural test of the Sentry symbols upload script (dart stubbed, no network).
+      - name: Test upload_sentry_symbols.sh (phase 644)
+        run: bash scripts/ios/tests/test_upload_sentry_symbols.sh
+
+      - name: Check usage strings (Info.plist vs uk/en InfoPlist.strings)
+        run: bash scripts/ios/check_usage_strings.sh
+
+      # Phase 632 (D2): every pod on Apple's third-party SDK list must ship a privacy manifest.
+      - name: Audit pod privacy manifests (phase 632)
+        run: bash scripts/ios/check_pod_privacy_manifests.sh
+
+      - name: Collect Pods privacy manifest list
+        if: always()
+        run: |
+          mkdir -p ios-artifacts
+          cp ios/Podfile ios-artifacts/Podfile
+          if [ -f ios/Podfile.lock ]; then
+            cp ios/Podfile.lock ios-artifacts/Podfile.lock
+          else
+            echo "Podfile.lock is missing: pod install did not complete in this run." > ios-artifacts/README.txt
+          fi
+          # Same list the audit step used (phase 632 D2-h); a failure is reported, not hidden.
+          bash scripts/ios/check_pod_privacy_manifests.sh --list-only > ios-artifacts/pods-privacy-manifests.txt \
+            || echo "::warning::could not gather the privacy manifest list"
+
+      - name: Upload Podfile artifacts
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        with:
+          name: ios-podfile-${{ matrix.flavor }}
+          path: ios-artifacts/
+          retention-days: 7
+          if-no-files-found: error
+
+  # Phase 645 (D1): nightly iOS Simulator runtime smoke. Compile proof does not prove the app
+  # launches; this boots the fake-backed app on an iPhone 16 Simulator (plugin registration, the
+  # tray channel, flavor/env guard, first frames). Schedule + workflow_dispatch only, never on PRs
+  # (D3: the test lives in integration_test/ios/, outside every Android shard/ledger). Reuses the
+  # `changes` cost guard, so an idle night allocates no Mac.
+  ios-sim-smoke:
+    name: iOS Simulator smoke (iPhone 16, staging)
+    needs: changes
+    if: needs.changes.outputs.run == 'true' && github.event_name != 'pull_request'
+    runs-on: macos-15
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    env:
+      SIM_NAME: iPhone 16
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4
+        with:
+          ref: ${{ github.event_name == 'schedule' && 'dev' || '' }}
+          persist-credentials: false
+
+      - name: Select Xcode
+        run: |
+          app="$(printf '%s\n' /Applications/Xcode_[0-9]*.app | grep -viE 'beta|_rc|release_candidate' | sort -V | tail -1)"
+          test -n "$app"
+          echo "Selecting $app"
+          sudo xcode-select -s "$app/Contents/Developer"
+          xcodebuild -version
+
+      - name: Flutter setup (pub get + build_runner)
+        uses: ./.github/actions/flutter-setup
+
+      - name: Gen l10n
+        run: flutter gen-l10n
+
+      - name: Restore CocoaPods cache
+        id: cocoapods-cache
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684  # v4.2.3
+        with:
+          path: ~/Library/Caches/CocoaPods
+          key: cocoapods-${{ runner.os }}-${{ hashFiles('ios/Podfile.lock') }}
+          restore-keys: cocoapods-${{ runner.os }}-
+
+      # Phase 633: same dummy staging plist as the ios-build job (fake values, git-ignored). The
+      # native firebase_core plugin configures Firebase at launch whenever the plist exists, so the
+      # dummy must pass FirebaseInstallations' format checks (API_KEY 39 chars, starts with `A`);
+      # the Dart gate (BEAUTICA_IOS_FIREBASE, not passed here) only controls messaging/App Check setup.
+      - name: Write dummy GoogleService-Info.plist (staging)
+        run: |
+          mkdir -p ios/config/staging
+          cat > ios/config/staging/GoogleService-Info.plist <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+          	<key>API_KEY</key>
+          	<string>A-fake-ci-dummy-key-not-real-0000000000</string>
+          	<key>GCM_SENDER_ID</key>
+          	<string>000000000000</string>
+          	<key>PLIST_VERSION</key>
+          	<string>1</string>
+          	<key>BUNDLE_ID</key>
+          	<string>com.beautica.app.staging</string>
+          	<key>PROJECT_ID</key>
+          	<string>beautica-ci-dummy</string>
+          	<key>STORAGE_BUCKET</key>
+          	<string>beautica-ci-dummy.appspot.com</string>
+          	<key>IS_GCM_ENABLED</key>
+          	<true/>
+          	<key>GOOGLE_APP_ID</key>
+          	<string>1:000000000000:ios:0000000000000000</string>
+          </dict>
+          </plist>
+          PLIST
+
+      # Resolve the udid by NAME on the newest available iOS runtime; fail clearly if absent.
+      - name: Boot iPhone 16 Simulator
+        id: sim
+        run: |
+          udid="$(xcrun simctl list devices available -j | python3 -c '
+          import json, os, re, sys
+          name = os.environ["SIM_NAME"]
+          best = None
+          for runtime, devs in json.load(sys.stdin)["devices"].items():
+              m = re.search(r"SimRuntime\.iOS-(\d+(?:-\d+)*)$", runtime)
+              if not m:
+                  continue
+              ver = tuple(int(p) for p in m.group(1).split("-"))
+              for d in devs:
+                  if d.get("name") == name and d.get("isAvailable", True):
+                      if best is None or ver > best[0]:
+                          best = (ver, d["udid"])
+          if best:
+              print(best[1])
+          ')"
+          if [ -z "$udid" ]; then
+            echo "::error::no available '$SIM_NAME' simulator on an iOS runtime"
+            xcrun simctl list devices available
+            exit 1
+          fi
+          echo "udid=$udid" >>"$GITHUB_OUTPUT"
+          echo "Booting $SIM_NAME ($udid)"
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b
+
+      - name: Start simulator log capture
+        env:
+          SIM_UDID: ${{ steps.sim.outputs.udid }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/ios-diag"
+          nohup xcrun simctl spawn "$SIM_UDID" log stream --level debug --style compact --predicate 'process == "Runner" OR subsystem == "com.apple.runningboard" OR eventMessage CONTAINS[c] "com.beautica.app.staging"' > "$RUNNER_TEMP/ios-diag/sim-log.txt" 2>&1 &
+          echo $! > "$RUNNER_TEMP/ios-diag/log-stream.pid"
+
+      # Phase 645: the script wraps flutter test with a VM-service-discovery watchdog (flutter/flutter#181771):
+      # one retry on that hang only, test/build failures fail at once. Per-attempt logs: flutter-verbose.N.log.
+      - name: Run iOS smoke test
+        id: smoke
+        timeout-minutes: 32
+        env:
+          SIM_UDID: ${{ steps.sim.outputs.udid }}
+          DIAG_DIR: ${{ runner.temp }}/ios-diag
+        run: ./scripts/ios_sim_smoke.sh
+
+      # Restore-only on PRs (10 GB cache quota, phase 680 D1).
+      - name: Save CocoaPods cache
+        if: ${{ github.event_name != 'pull_request' && steps.cocoapods-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684  # v4.2.3
+        with:
+          path: ~/Library/Caches/CocoaPods
+          key: ${{ steps.cocoapods-cache.outputs.cache-primary-key }}
+
+      - name: Stop simulator log capture
+        if: failure() || cancelled() || steps.smoke.outputs.watchdog_fired == 'true'
+        run: |
+          if [ -f "$RUNNER_TEMP/ios-diag/log-stream.pid" ]; then
+            kill "$(cat "$RUNNER_TEMP/ios-diag/log-stream.pid")" || true
+          fi
+
+      - name: Collect simulator crash reports and logs
+        if: failure() || cancelled()
+        env:
+          SIM_UDID: ${{ steps.sim.outputs.udid }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/ios-diag"
+          # Hang probe: main-thread stack if the app is hung rather than crashed.
+          pgrep -fl 'Runner.app/Runner' > "$RUNNER_TEMP/ios-diag/runner-ps.txt" || true
+          for pid in $(pgrep -f 'Runner.app/Runner' || true); do
+            sample "$pid" 5 -file "$RUNNER_TEMP/ios-diag/runner-sample-$pid.txt" || true
+          done
+          xcrun simctl spawn "$SIM_UDID" launchctl list > "$RUNNER_TEMP/ios-diag/launchctl.txt" || true
+          cp -R ~/Library/Logs/DiagnosticReports/*Runner* "$RUNNER_TEMP/ios-diag/" || true
+          sim_home="$(xcrun simctl getenv "$SIM_UDID" HOME || true)"
+          if [ -n "$sim_home" ]; then
+            cp -R "$sim_home/Library/Logs/DiagnosticReports/." "$RUNNER_TEMP/ios-diag/" || true
+          fi
+          xcrun simctl spawn "$SIM_UDID" log show --last 40m --style compact --predicate 'process == "Runner" OR subsystem == "com.apple.runningboard" OR process == "SpringBoard"' > "$RUNNER_TEMP/ios-diag/log-show.txt" || true
+
+      # Not on every green run (public repo); a watchdog hang that passed on retry keeps its per-attempt logs.
+      - name: Upload simulator diagnostics
+        if: failure() || cancelled() || steps.smoke.outputs.watchdog_fired == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        with:
+          name: ios-sim-smoke-diag
+          path: ${{ runner.temp }}/ios-diag
+          retention-days: 7
+          if-no-files-found: ignore
+
+      - name: Shut down Simulator
+        if: always()
+        env:
+          SIM_UDID: ${{ steps.sim.outputs.udid }}
+        run: |
+          if [ -n "$SIM_UDID" ]; then
+            xcrun simctl shutdown "$SIM_UDID" || true
+          fi

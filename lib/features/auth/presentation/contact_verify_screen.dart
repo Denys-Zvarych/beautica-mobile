@@ -45,10 +45,13 @@ import '../../../shared/feedback/show_velvet_snack.dart';
 import '../../../shared/formatters/ua_phone_input_formatter.dart';
 import '../domain/auth_session.dart';
 import '../domain/contact_verify_args.dart';
+import '../domain/social_provider.dart';
+import '../domain/step_up.dart';
 import '../state/current_password_lockout_notifier.dart';
 import 'auth_notifier.dart';
 import 'phone_code_resend_cooldown.dart';
 import 'widgets/phone_code_step.dart';
+import 'widgets/reauth_sheet.dart';
 
 /// The shared contact-code step (see the file header).
 class ContactVerifyScreen extends ConsumerStatefulWidget {
@@ -133,6 +136,36 @@ class _ContactVerifyScreenState extends ConsumerState<ContactVerifyScreen> {
     return s is Authenticated ? s.user.id : '';
   }
 
+  /// M677 (D5) — `false` for a social-only account: it confirms a phone /
+  /// email CHANGE with a fresh provider token ([showReauthSheet], obtained AFTER
+  /// the code was entered) instead of the current password. Read once: the
+  /// flag cannot change while this step is open.
+  bool get _hasPassword {
+    final AuthSession? s = ref.read(authProvider).value;
+    return s is! Authenticated || s.user.hasPassword;
+  }
+
+  /// Runs [verify] with a fresh provider token from the step-up sheet (R-MS12:
+  /// `authenticate()` runs at submit; M678: the sheet picks Google or Apple from
+  /// the linked identities and reports which). `false` when the user cancelled.
+  Future<bool> _verifyWithGoogle({
+    required String purpose,
+    required Future<void> Function(String token, SocialProvider provider)
+    verify,
+  }) => showReauthSheet(
+    context,
+    hasPassword: false,
+    purpose: purpose,
+    onSubmit: (StepUp stepUp) async {
+      if (stepUp case ReauthStepUp(
+        :final String token,
+        :final SocialProvider provider,
+      )) {
+        await verify(token, provider);
+      }
+    },
+  );
+
   Future<void> _confirm(String code, String password) async {
     final AuthNotifier auth = ref.read(authProvider.notifier);
     setState(() {
@@ -149,6 +182,38 @@ class _ContactVerifyScreenState extends ConsumerState<ContactVerifyScreen> {
       switch (_kind) {
         case ContactVerifyKind.phoneAdd:
           await auth.verifyPhoneCode(phone: _args.target, code: code);
+        case ContactVerifyKind.phoneChange when !_hasPassword:
+          final String purpose = AppLocalizations.of(
+            context,
+          ).reauthPurposeChangePhone;
+          final bool done = await _verifyWithGoogle(
+            purpose: purpose,
+            verify: (String token, SocialProvider provider) =>
+                auth.verifyPhoneCode(
+                  phone: _args.target,
+                  code: code,
+                  reauthToken: token,
+                  reauthProvider: provider,
+                  refreshSession: false,
+                ),
+          );
+          if (!done) return;
+        case ContactVerifyKind.notificationEmail when !_hasPassword:
+          final String purpose = AppLocalizations.of(
+            context,
+          ).reauthPurposeChangeEmail;
+          final bool done = await _verifyWithGoogle(
+            purpose: purpose,
+            verify: (String token, SocialProvider provider) =>
+                auth.verifyNotificationEmailCode(
+                  email: _args.target,
+                  code: code,
+                  reauthToken: token,
+                  reauthProvider: provider,
+                  refreshSession: false,
+                ),
+          );
+          if (!done) return;
         case ContactVerifyKind.phoneChange:
           await auth.verifyPhoneCode(
             phone: _args.target,
@@ -170,6 +235,9 @@ class _ContactVerifyScreenState extends ConsumerState<ContactVerifyScreen> {
       // pop here (the stack is already being torn down).
       if (!mounted || _kind == ContactVerifyKind.phoneAdd) return;
       _leave();
+    } on EmailManagedByProviderFailure {
+      if (!mounted) return;
+      _leaveManaged();
     } on CurrentPasswordInvalidFailure catch (f) {
       ref.read(currentPasswordLockoutProvider.notifier).recordFailure(_userId);
       if (!mounted) return;
@@ -216,6 +284,16 @@ class _ContactVerifyScreenState extends ConsumerState<ContactVerifyScreen> {
     );
   }
 
+  /// M690 (D6) — a provider now manages the email: hand the code back to the
+  /// email screen, which refreshes and leaves.
+  void _leaveManaged() {
+    if (context.canPop()) {
+      context.pop(kEmailManagedByProviderPop);
+      return;
+    }
+    _leave(false);
+  }
+
   Future<int?> _resend() async {
     final AuthNotifier auth = ref.read(authProvider.notifier);
     try {
@@ -226,6 +304,9 @@ class _ContactVerifyScreenState extends ConsumerState<ContactVerifyScreen> {
       }
       if (mounted) setState(() => _codeError = null);
       return kPhoneCodeResendCooldownSeconds;
+    } on EmailManagedByProviderFailure {
+      if (mounted) _leaveManaged();
+      return null;
     } on Failure catch (f) {
       if (mounted) setState(() => _codeError = f.userMessage(context));
       // A throttled send keeps the link disabled; other rejections allow an
@@ -239,8 +320,9 @@ class _ContactVerifyScreenState extends ConsumerState<ContactVerifyScreen> {
     final AppLocalizations l10n = AppLocalizations.of(context);
     // Rebuild when the lockout tally changes (a wrong password just counted).
     ref.watch(currentPasswordLockoutProvider);
+    final bool needsPassword = _args.requiresCurrentPassword && _hasPassword;
     final bool locked =
-        _args.requiresCurrentPassword &&
+        needsPassword &&
         ref.read(currentPasswordLockoutProvider.notifier).isLocked(_userId);
     _scheduleUnlockRebuild(
       locked
@@ -263,7 +345,7 @@ class _ContactVerifyScreenState extends ConsumerState<ContactVerifyScreen> {
           ? l10n.resetOtpCardDesc
           : l10n.phoneCodeSmsDescription,
       target: target,
-      requireCurrentPassword: _args.requiresCurrentPassword,
+      requireCurrentPassword: needsPassword,
       passwordError: _passwordError,
       locked: locked,
       codeError: _codeError,

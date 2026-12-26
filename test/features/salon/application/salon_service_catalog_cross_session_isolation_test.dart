@@ -86,7 +86,9 @@ void main() {
     ).thenAnswer((_) async => _tokensA);
     var meUser = _ownerA;
     when(() => authRepo.me()).thenAnswer((_) async => meUser);
-    when(() => authRepo.logout()).thenAnswer((_) async {});
+    when(
+      () => authRepo.logout(refreshToken: any(named: 'refreshToken')),
+    ).thenAnswer((_) async {});
     when(
       () => authRepo.login(identifier: _ownerB.email!, password: 'pw-b'),
     ).thenAnswer((_) async => (_ownerB, _tokensB));

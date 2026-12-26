@@ -1,8 +1,15 @@
+/// Linux only (phase 659 R48): execs the linux-ci-only it_diag/run_it_attempt/run_host_flow scripts (R3), which are
+/// GNU-only by design. CI runs it in the Linux `analyze` job; a macOS `dart test` must skip it.
+@TestOn('linux')
+library;
+
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
+
+import '../bin/gen_integration_entry.dart' show testWidgetsCount;
 
 /// Phase 401 audit cycles 1 + 4: behaviour of the base-owned
 /// `run_it_attempt.sh` the workflow runs from `trusted/` (S5 / P3 / P5 / P7,
@@ -910,6 +917,234 @@ exec "\$@"
       }
     });
 
+    // Phase 692 D6: no rerun of a failed test on a PR; ci-flaky in full.
+    group('phase 692 D6 retries', () {
+      final failing = _Stream({
+        'master_archive_flow': [_T.ok, _T.fail, _T.ok],
+        'notification_bell_flow': [_T.ok, _T.ok],
+      }).build();
+      final lost = _Stream({
+        'master_archive_flow': [_T.ok, _T.cancel, _T.cancel],
+        'notification_bell_flow': [_T.cancel, _T.cancel],
+      }, done: null).build();
+      final passing = _Stream(flows).build();
+      const pr = {'IT_RETRY_FAILED': '0'};
+
+      test('PR mode, real failure -> deterministic=true at once (no second '
+          'attempt); any value but 1 means the same', () {
+        for (final v in ['0', '', 'yes']) {
+          Directory(p.join(w.path, 'state')).existsSync()
+              ? Directory(p.join(w.path, 'state')).deleteSync(recursive: true)
+              : null;
+          File(out).writeAsStringSync('');
+          final r = run(failing, rc: 1, env: {'IT_RETRY_FAILED': v});
+          expect(r.exitCode, 1, reason: text(r));
+          expect(gh(), contains('deterministic=true'), reason: 'value "$v"');
+        }
+      });
+
+      test('PR mode, lost device / network build failure / hang -> a second '
+          'attempt', () {
+        expect(run(lost, rc: 1, env: pr).exitCode, 1);
+        run(null, rc: 124, env: pr);
+        run(
+          null,
+          rc: 1,
+          env: pr,
+          log: "Could not GET 'https://repo.maven.apache.org/x'",
+        );
+        expect(gh(), isNot(contains('deterministic')));
+        final r = run(passing, env: pr);
+        expect(r.exitCode, 0, reason: text(r));
+        expect(text(r), isNot(contains('ci-flaky')));
+      });
+
+      test(
+        'PR mode, a device-loss `error` event is a crash, not a failure; the '
+        'kept events say so',
+        () {
+          for (final msg in [
+            'Lost connection to device.',
+            "adb: device 'emulator-5554' not found",
+            'getIsolate: (112) Service has disappeared',
+          ]) {
+            File(out).writeAsStringSync('');
+            final keep = p.join(w.path, 'keep', 'events.json');
+            final r = run(
+              _Stream(
+                {
+                  'master_archive_flow': [_T.ok, _T.err, _T.cancel],
+                  'notification_bell_flow': [_T.cancel, _T.cancel],
+                },
+                done: null,
+                errorText: msg,
+              ).build(),
+              rc: 1,
+              env: {...pr, 'IT_EVENTS_KEEP': keep},
+            );
+            expect(text(r), contains('CRASHED after'), reason: msg);
+            expect(gh(), isNot(contains('deterministic')), reason: msg);
+            final kept = File(keep).readAsStringSync();
+            expect(kept, contains('"deviceLost":true'), reason: msg);
+            expect(kept, isNot(contains(msg)), reason: 'it-diag is public');
+          }
+        },
+      );
+
+      test(
+        'PR mode, a real failure stays red when the device dies after it',
+        () {
+          final real = _Stream({
+            'master_archive_flow': [_T.fail, _T.cancel, _T.cancel],
+            'notification_bell_flow': [_T.cancel, _T.cancel],
+          }, done: null).build();
+          final late = jsonEncode({
+            'testID': 0,
+            'error': 'Lost connection to device.',
+            'isFailure': false,
+            'type': 'error',
+          });
+          final r = run('$real$late\n', rc: 1, env: pr);
+          expect(text(r), contains('FAILED'));
+          expect(gh(), contains('deterministic=true'), reason: text(r));
+        },
+      );
+
+      group('PR mode, not a device loss: stays FAILED', () {
+        String stream(String msg, {List<_T> after = const [_T.cancel]}) =>
+            _Stream(
+              {
+                'master_archive_flow': [_T.ok, _T.err, ...after],
+                'notification_bell_flow': [_T.cancel, _T.cancel],
+              },
+              done: null,
+              errorText: msg,
+            ).build();
+
+        void failed(String events, String reason) {
+          File(out).writeAsStringSync('');
+          final keep = p.join(w.path, 'keep', 'events.json');
+          final r = run(events, rc: 1, env: {...pr, 'IT_EVENTS_KEEP': keep});
+          expect(text(r), contains('FAILED'), reason: reason);
+          expect(gh(), contains('deterministic=true'), reason: reason);
+          expect(
+            File(keep).readAsStringSync(),
+            isNot(contains('deviceLost')),
+            reason: reason,
+          );
+          Directory(p.join(w.path, 'state')).deleteSync(recursive: true);
+        }
+
+        const lossText = 'Lost connection to device.';
+
+        test('a TestFailure with the loss text', () {
+          failed(
+            stream(
+              lossText,
+            ).replaceAll('"isFailure":false', '"isFailure":true'),
+            'isFailure',
+          );
+        });
+
+        test('loss words later in the text, or with more after them', () {
+          for (final msg in [
+            'Bad state: Lost connection to device',
+            'Lost connection to device banner shown',
+            'Lost connection to device.\nand more',
+            'error: device token missing',
+            'adb: device offline banner not found',
+            'getIsolate: (112) Service has disappeared from the menu',
+          ]) {
+            failed(stream(msg), msg);
+          }
+        });
+
+        test('the loss text, then a test that passes', () {
+          failed(stream(lossText, after: const [_T.ok]), 'passed after');
+        });
+      });
+
+      test('PR mode, a loss text as the LAST event is retryable', () {
+        final events = _Stream(
+          {
+            'master_archive_flow': [_T.ok, _T.err],
+            'notification_bell_flow': [_T.ok],
+          },
+          done: null,
+          errorText: 'error: no devices/emulators found',
+        );
+        // Moved behind every success: the last word of the attempt.
+        final lines = const LineSplitter().convert(events.build());
+        final at = lines.indexWhere((l) => l.contains('"type":"error"'));
+        final last = [...lines]
+          ..removeAt(at)
+          ..add(lines[at]);
+        final r = run('${last.join('\n')}\n', rc: 1, env: pr);
+        expect(text(r), contains('CRASHED'), reason: text(r));
+        expect(gh(), isNot(contains('deterministic')));
+      });
+
+      test('PR mode, a failed test followed by a hang is not run again', () {
+        final r = run(failing, rc: 124, env: pr);
+        expect(r.exitCode, 1);
+        expect(gh(), contains('deterministic=true'), reason: text(r));
+      });
+
+      test('full mode: failure then pass -> green with one ci-flaky warning '
+          'per failed flow', () {
+        expect(run(failing, rc: 1).exitCode, 1);
+        expect(gh(), isNot(contains('deterministic')));
+        final r = run(passing);
+        expect(r.exitCode, 0, reason: text(r));
+        expect(
+          '${r.stdout}'.split('\n').where((l) => l.startsWith('::warning::')),
+          ['::warning::ci-flaky: master_archive_flow_test.dart'],
+        );
+      });
+
+      test('full mode: the memory survives a lost device in between', () {
+        run(failing, rc: 1);
+        run(lost, rc: 1);
+        expect(
+          '${run(passing).stdout}',
+          contains('::warning::ci-flaky: master_archive_flow_test.dart'),
+        );
+      });
+
+      test('a first-attempt pass prints no ci-flaky', () {
+        expect('${run(passing).stdout}', isNot(contains('ci-flaky')));
+      });
+
+      test('a fully skipped flow is not a pass, also from the kept events', () {
+        final skipped = _Stream({
+          'master_archive_flow': [_T.skip, _T.skip],
+          'notification_bell_flow': [_T.ok],
+        }).build();
+        final keep = p.join(w.path, 'keep', 'events.json');
+        final r = run(skipped, env: {'IT_EVENTS_KEEP': keep});
+        expect(r.exitCode, 1, reason: text(r));
+        final verdict = p.join(w.path, 'verdict.json');
+        final v = Process.runSync('bash', [
+          p.join(ci, 'host_verdict.sh'),
+          keep,
+          verdict,
+          '--tier',
+          'emulator',
+        ]);
+        expect(v.exitCode, 0, reason: '${v.stderr}');
+        final files =
+            (jsonDecode(File(verdict).readAsStringSync()) as Map)['files']
+                as List;
+        expect(
+          {for (final f in files) (f as Map)['file']: f['verdict']},
+          {
+            'master_archive_flow_test.dart': 'skip',
+            'notification_bell_flow_test.dart': 'pass',
+          },
+        );
+      });
+    });
+
     // Phase 576 D5: opt-in filtered copy of the attempt's events (the
     // integration-shard attempts set IT_EVENTS_KEEP; it-diag uploads it).
     group('phase 576 D5 IT_EVENTS_KEEP', () {
@@ -941,61 +1176,82 @@ exec "\$@"
         ('timeout rc 124', passing, 124, 1),
         ('timeout rc 137', failing, 137, 1),
       ]) {
-        test('$name: a filtered copy (group/testStart/testDone only, no '
-            'print/error/done) is left, exit code $want unchanged', () {
-          final base = run(events, rc: rc);
-          expect(base.exitCode, want, reason: text(base));
-          expect(Directory(p.join(w.path, 'it-diag')).existsSync(), isFalse);
-          // Same start state for the second run (no P1/P5 memory carried).
-          Directory(p.join(w.path, 'state')).deleteSync(recursive: true);
-          File(out).writeAsStringSync('');
-          final r = run(events, rc: rc, env: {'IT_EVENTS_KEEP': keepPath()});
-          expect(r.exitCode, want, reason: text(r));
-          expect(noElapsed(r.stdout), noElapsed(base.stdout));
-          final kept = File(keepPath());
-          expect(kept.existsSync(), isTrue, reason: text(r));
-          expect(typesOf(kept), {'group', 'testStart', 'testDone'});
-          expect(kept.readAsStringSync(), isNot(contains('kept print')));
-          // it-diag is PUBLIC: no url/root_url, no absolute runner path.
-          final keptText = kept.readAsStringSync();
-          for (final leak in ['url', 'file://', '/work/', _Stream._path]) {
-            expect(keptText, isNot(contains(leak)), reason: leak);
-          }
-          final src = File(p.join(w.path, 'state', 'events.json'));
-          expect(src.readAsStringSync(), contains('"url":"file://'));
-          // Only the fields refresh_it_timings.dart reads survive.
-          Map<String, Object?> pick(Object? m, List<String> keys) => {
-            for (final k in keys)
-              if (m is Map && m.containsKey(k)) k: m[k],
-          };
-          final wantLines = [
+        test(
+          '$name: a filtered copy (group/testStart/testDone/error only, no '
+          'print/done, no error text) is left, exit code $want unchanged',
+          () {
+            final base = run(events, rc: rc);
+            expect(base.exitCode, want, reason: text(base));
+            expect(Directory(p.join(w.path, 'it-diag')).existsSync(), isFalse);
+            // Same start state for the second run (no P1/P5 memory carried).
+            Directory(p.join(w.path, 'state')).deleteSync(recursive: true);
+            File(out).writeAsStringSync('');
+            final r = run(events, rc: rc, env: {'IT_EVENTS_KEEP': keepPath()});
+            expect(r.exitCode, want, reason: text(r));
+            expect(noElapsed(r.stdout), noElapsed(base.stdout));
+            final kept = File(keepPath());
+            expect(kept.existsSync(), isTrue, reason: text(r));
+            // The `error` events stay: they tell a real failure from a test
+            // cancelled by a lost device (prove_tests_ran.sh).
+            expect(typesOf(kept), {
+              'group',
+              'testStart',
+              'testDone',
+              if (identical(events, failing)) 'error',
+            });
             for (final l in const LineSplitter().convert(
-              src.readAsStringSync(),
-            ))
-              if (jsonDecode(l) case final Map<String, Object?> ev
-                  when const {
-                    'group',
-                    'testStart',
-                    'testDone',
-                  }.contains(ev['type']))
-                jsonEncode({
-                  ...pick(ev, ['type', 'time']),
-                  if (ev['group'] is Map)
-                    'group': pick(ev['group'], [
-                      'id',
-                      'name',
-                      'parentID',
-                      'testCount',
-                    ]),
-                  if (ev['test'] is Map)
-                    'test': pick(ev['test'], ['id', 'groupIDs']),
-                  ...pick(ev, ['testID', 'result', 'hidden']),
-                }),
-          ];
-          expect(const LineSplitter().convert(kept.readAsStringSync()), [
-            for (final l in wantLines) l,
-          ]);
-        });
+              kept.readAsStringSync(),
+            )) {
+              final m = jsonDecode(l) as Map<String, Object?>;
+              if (m['type'] != 'error') continue;
+              expect(
+                m.keys.toSet().difference({'type', 'time', 'testID'}),
+                isEmpty,
+              );
+            }
+            expect(kept.readAsStringSync(), isNot(contains('kept print')));
+            // it-diag is PUBLIC: no url/root_url, no absolute runner path.
+            final keptText = kept.readAsStringSync();
+            for (final leak in ['url', 'file://', '/work/', _Stream._path]) {
+              expect(keptText, isNot(contains(leak)), reason: leak);
+            }
+            final src = File(p.join(w.path, 'state', 'events.json'));
+            expect(src.readAsStringSync(), contains('"url":"file://'));
+            // Only these fields survive (`skipped`: a skip is never a pass).
+            Map<String, Object?> pick(Object? m, List<String> keys) => {
+              for (final k in keys)
+                if (m is Map && m.containsKey(k)) k: m[k],
+            };
+            final wantLines = [
+              for (final l in const LineSplitter().convert(
+                src.readAsStringSync(),
+              ))
+                if (jsonDecode(l) case final Map<String, Object?> ev
+                    when const {
+                      'group',
+                      'testStart',
+                      'testDone',
+                      'error',
+                    }.contains(ev['type']))
+                  jsonEncode({
+                    ...pick(ev, ['type', 'time']),
+                    if (ev['group'] is Map)
+                      'group': pick(ev['group'], [
+                        'id',
+                        'name',
+                        'parentID',
+                        'testCount',
+                      ]),
+                    if (ev['test'] is Map)
+                      'test': pick(ev['test'], ['id', 'groupIDs']),
+                    ...pick(ev, ['testID', 'result', 'hidden', 'skipped']),
+                  }),
+            ];
+            expect(const LineSplitter().convert(kept.readAsStringSync()), [
+              for (final l in wantLines) l,
+            ]);
+          },
+        );
       }
 
       test('unset (selected mode): no copy anywhere, output identical', () {
@@ -1104,16 +1360,14 @@ exec "$jq" "\$@"
         m.group(1)!,
     };
 
-    test('every flow lands in exactly one shard; loads balanced by '
-        'testWidgets (commented-out calls and plain test() not counted); '
-        'stdout entry=shard / count / tests', () {
+    test('every flow lands in exactly one shard; stdout entry=shard / count / '
+        'tests (commented-out calls and plain test() not counted)', () {
       final flows = {
         'a1': 9, 'b2': 7, 'c3': 6, 'd4': 5, 'e5': 4, 'f6': 3, 'g7': 2, //
         'h8': 1, 'i9': 0,
       };
       repo(flows);
       final seen = <String>[];
-      final loads = <int>[];
       for (var k = 1; k <= 3; k++) {
         final s = shard('$k/3');
         expect(s.code, 0, reason: s.out);
@@ -1124,12 +1378,9 @@ exec "$jq" "\$@"
         expect(lines[1], 'count=${g.length}');
         final load = g.fold(0, (a, f) => a + flows[f]!);
         expect(lines[2], 'tests=$load');
-        loads.add(load);
         expect(s.src, contains('Shard $k of 3'));
       }
       expect(seen..sort(), flows.keys.toList()..sort());
-      // 37 testWidgets over 3 shards: LPT (ties -> fewer flows, low index).
-      expect(loads, [12, 13, 12]);
     });
 
     test('deterministic: the same tree gives byte-identical shards', () {
@@ -1195,92 +1446,48 @@ exec "$jq" "\$@"
       expect(o.existsSync(), isFalse);
     });
 
-    test('REAL tree: 8 shards cover all_tests.dart exactly once, each '
-        'balanced (seconds when timed, else count)', () {
+    test('REAL tree: 12 shards cover all_tests.dart exactly once, balanced '
+        'by testWidgets', () {
       final repoRoot = p.normalize(
         p.join(Directory.current.path, '..', '..', '..'),
       );
-      final all = File(
-        p.join(repoRoot, 'integration_test', 'all_tests.dart'),
-      ).readAsStringSync();
+      final flowImport = RegExp(
+        r"^import '([a-z0-9_]+)_test\.dart'",
+        multiLine: true,
+      );
       final want = {
-        for (final m in RegExp(
-          r"^import '([a-z0-9_]+)_test\.dart'",
-          multiLine: true,
-        ).allMatches(all))
+        for (final m in flowImport.allMatches(
+          File(
+            p.join(repoRoot, 'integration_test', 'all_tests.dart'),
+          ).readAsStringSync(),
+        ))
           m.group(1)!,
       };
+      int size(String n) => testWidgetsCount(
+        File(
+          p.join(repoRoot, 'integration_test', '${n}_test.dart'),
+        ).readAsStringSync(),
+      );
       final seen = <String>[];
-      final tests = <int>[];
-      List<int>? seconds;
-      for (var k = 1; k <= 8; k++) {
+      final loads = <int>[];
+      for (var k = 1; k <= 12; k++) {
         final o = p.join(r.path, 'real$k.dart');
-        final g = _gen(['--shard', '$k/8', '--repo', repoRoot, '--out', o]);
+        final g = _gen(['--shard', '$k/12', '--repo', repoRoot, '--out', o]);
         expect(g.exitCode, 0, reason: '${g.stdout}${g.stderr}');
-        final src = File(o).readAsStringSync();
-        // Timed tree: the generator logs every shard's predicted seconds.
-        final sec = RegExp(
-          r'seconds per shard: ([\d ]+)$',
-          multiLine: true,
-        ).firstMatch('${g.stderr}');
-        if (sec != null) {
-          seconds = sec.group(1)!.trim().split(' ').map(int.parse).toList();
-        }
-        seen.addAll(
-          RegExp(
-            r"^import '([a-z0-9_]+)_test\.dart'",
-            multiLine: true,
-          ).allMatches(src).map((m) => m.group(1)!),
-        );
-        tests.add(
-          int.parse(
-            RegExp(
-              r'^tests=(\d+)$',
-              multiLine: true,
-            ).firstMatch('${g.stdout}')!.group(1)!,
-          ),
-        );
+        final mine = [
+          for (final m in flowImport.allMatches(File(o).readAsStringSync()))
+            m.group(1)!,
+        ];
+        seen.addAll(mine);
+        loads.add(mine.fold(0, (a, n) => a + size(n)));
       }
       expect(seen.length, want.length, reason: 'no flow in two shards');
       expect(seen.toSet(), want);
-      tests.sort();
-      if (File(
-        p.join(repoRoot, 'tool', 'ci', 'affected_tests', 'it_timings.json'),
-      ).existsSync()) {
-        // Phase 592: committed timings => shards balance by SECONDS, so the
-        // testWidgets counts are intentionally uneven. Same <= 240 s spread
-        // as gen_integration_entry_test.dart 'offline replay'.
-        expect(seconds, isNotNull, reason: 'timed tree must log seconds');
-        expect(seconds!.length, 8);
-        final sorted = [...seconds]..sort();
-        expect(
-          sorted.last - sorted.first,
-          lessThanOrEqualTo(240),
-          reason: 'seconds per shard: $seconds',
-        );
-      } else {
-        // No timings: the count partition (within one heaviest flow).
-        expect(
-          tests.last - tests.first,
-          lessThanOrEqualTo(10),
-          reason: '$tests',
-        );
-      }
-      expect(tests.reduce((a, b) => a + b), greaterThan(400));
-      // mobile-perf cycle 2 P1: the selected cap is at most ONE shard (above
-      // it the 8 parallel shards finish sooner than one serial run).
-      final src = File('bin/gen_integration_entry.dart').readAsStringSync();
-      int constant(String n) =>
-          int.parse(RegExp('const $n = (\\d+);').firstMatch(src)!.group(1)!);
-      expect(constant('maxSelectedTests'), lessThanOrEqualTo(tests.last));
+      loads.sort();
       expect(
-        constant('maxSelectedTests'),
-        greaterThanOrEqualTo(tests.first - 10),
-        reason: 'still about one shard, not a token cap',
-      );
-      expect(
-        constant('maxSelectedFlows'),
-        lessThanOrEqualTo(seen.length ~/ 8 + 1),
+        loads.last - loads.first,
+        lessThanOrEqualTo(want.map(size).reduce((a, b) => a > b ? a : b)),
+        reason: '$loads',
       );
     });
   });
@@ -1311,15 +1518,16 @@ exec "$jq" "\$@"
     });
     tearDown(() => w.deleteSync(recursive: true));
 
-    ProcessResult run(String rel, {int fails = 0}) => Process.runSync(
-      'bash',
-      [script, rel],
-      workingDirectory: w.path,
-      environment: {
-        'FLUTTER': p.join(w.path, 'flutter'),
-        'FAKE_FAILS': '$fails',
-      },
-    );
+    ProcessResult run(String rel, {int fails = 0, bool profile = false}) =>
+        Process.runSync(
+          'bash',
+          [script, if (profile) '--profile', rel],
+          workingDirectory: w.path,
+          environment: {
+            'FLUTTER': p.join(w.path, 'flutter'),
+            'FAKE_FAILS': '$fails',
+          },
+        );
 
     test('one debug x64 build of the ABSOLUTE entry with flutter test\'s '
         'integration define; exit 0', () {
@@ -1333,6 +1541,19 @@ exec "$jq" "\$@"
       expect(argv.readAsLinesSync(), [
         'build apk --debug --target-platform android-x64 -t $abs '
             '--dart-define=INTEGRATION_TEST_SHOULD_REPORT_RESULTS_TO_NATIVE=false',
+      ]);
+    });
+
+    test('--profile mirrors `flutter drive`: mode, platform, target only', () {
+      final r = run('integration_test/ci_shard_tests.dart', profile: true);
+      expect(r.exitCode, 0, reason: '${r.stdout}${r.stderr}');
+      final abs = p.join(
+        Directory(w.path).resolveSymbolicLinksSync(),
+        'integration_test',
+        'ci_shard_tests.dart',
+      );
+      expect(argv.readAsLinesSync(), [
+        'build apk --profile --target-platform android-x64 -t $abs',
       ]);
     });
 
@@ -1385,7 +1606,12 @@ exec "$jq" "\$@"
             'printf "List of devices attached\\nemulator-5554\\toffline\\n"; '
             'exit 0; fi\n'
             'if [ "\$2" = "-d" ]; then echo "TAIL-LINE"; exit 0; fi\n'
-            'echo "STREAM-LINE"; exec sleep 300',
+            'echo "STREAM-LINE"; exec $_sleep300',
+      );
+      // pgrep: default = qemu already gone (exit 1); tests override via env.
+      fake(
+        'pgrep',
+        'echo "pgrep \$*" >>"${calls.path}"; exit \${FAKE_PGREP_RC:-1}',
       );
       fake('pkill', 'echo "pkill \$*" >>"${calls.path}"; exit 1');
       fake('free', 'echo "Mem: 15990 14000 120"');
@@ -1405,15 +1631,71 @@ exec "$jq" "\$@"
     });
     tearDown(() => w.deleteSync(recursive: true));
 
-    ProcessResult go(List<String> args) => Process.runSync(
-      'bash',
-      [script, ...args],
-      workingDirectory: w.path,
-      environment: {
-        'PATH': '${p.join(w.path, 'bin')}:${Platform.environment['PATH']}',
-        'IT_DIAG_INTERVAL': '1',
-      },
-    );
+    ProcessResult go(List<String> args, {Map<String, String> env = const {}}) =>
+        Process.runSync(
+          'bash',
+          [script, ...args],
+          workingDirectory: w.path,
+          environment: {
+            'PATH': '${p.join(w.path, 'bin')}:${Platform.environment['PATH']}',
+            'IT_DIAG_INTERVAL': '1',
+            ...env,
+          },
+        );
+
+    void fakeBin(String name, String body) {
+      final f = File(p.join(w.path, 'bin', name))
+        ..writeAsStringSync('#!/usr/bin/env bash\n$body\n');
+      Process.runSync('chmod', ['+x', f.path]);
+    }
+
+    // Phase 660: stop-emulator is bounded and never fails.
+    // why: docs/ci/emulator-integration.md#emulator-teardown-hang
+    test('stop-emulator: emu kill, qemu poll, both pkill -KILL, exit 0, '
+        'no 30 s wait when qemu is already gone', () {
+      fakeBin('adb', 'echo "adb \$*" >>"${calls.path}"; exit 0');
+      final sw = Stopwatch()..start();
+      final r = go(['stop-emulator']);
+      expect(r.exitCode, 0, reason: '${r.stdout}${r.stderr}');
+      expect(sw.elapsed, lessThan(const Duration(seconds: 5)));
+      expect(calls.readAsLinesSync(), [
+        'adb -s emulator-5554 emu kill',
+        'pgrep -x qemu-system-x86',
+        'pkill -KILL -x qemu-system-x86',
+        'pkill -KILL -x netsimd',
+      ]);
+      expect('${r.stdout}', contains('it_diag: emulator stopped'));
+    });
+
+    test('stop-emulator: adb blocks forever and qemu never exits -> bounded, '
+        'exit 0 (not 137), both pkill -KILL calls, no adb left', () {
+      fakeBin('adb', 'echo "adb \$*" >>"${calls.path}"; exec $_sleep300');
+      fakeBin('pgrep', 'echo "pgrep \$*" >>"${calls.path}"; exit 0');
+      final sw = Stopwatch()..start();
+      final r = Process.runSync(
+        'timeout',
+        ['--signal=KILL', '60', 'bash', script, 'stop-emulator'],
+        workingDirectory: w.path,
+        environment: {
+          'PATH': '${p.join(w.path, 'bin')}:${Platform.environment['PATH']}',
+          'IT_DIAG_ADB_TIMEOUT': '2',
+          'IT_DIAG_EMU_EXIT_WAIT': '2',
+        },
+      );
+      expect(r.exitCode, 0, reason: '${r.stdout}${r.stderr}');
+      expect(sw.elapsed, lessThan(const Duration(seconds: 15)));
+      final c = calls.readAsStringSync();
+      expect(c, contains('pkill -KILL -x qemu-system-x86'));
+      expect(c, contains('pkill -KILL -x netsimd'));
+      expect('${r.stdout}', contains('still alive -> killed'));
+      expect(_leftSleep300(), isEmpty, reason: 'adb left running');
+    });
+
+    test('stop-emulator never fails (adb and both pkill exit 1)', () {
+      fakeBin('adb', 'exit 1');
+      final r = go(['stop-emulator']);
+      expect(r.exitCode, 0, reason: '${r.stdout}${r.stderr}');
+    });
 
     test('stop-build-daemons: gradlew --stop in android/ + pkill the Kotlin '
         'daemon; exit 0 even when both fail', () {
@@ -1500,8 +1782,8 @@ exec "$jq" "\$@"
       File(p.join(w.path, 'bin', 'adb')).writeAsStringSync(
         '#!/usr/bin/env bash\n'
         'echo "adb \$*" >>"${calls.path}"\n'
-        'if [ "\$1" = "devices" ]; then exec sleep 300; fi\n'
-        'echo "- waiting for device -" >&2; exec sleep 300\n',
+        'if [ "\$1" = "devices" ]; then exec $_sleep300; fi\n'
+        'echo "- waiting for device -" >&2; exec $_sleep300\n',
       );
       final d = p.join(w.path, 'diag', 'attempt-2');
       final sw = Stopwatch()..start();
@@ -1556,11 +1838,12 @@ exec "$jq" "\$@"
       expect(go(['run', d, 'bash', '-c', 'true']).exitCode, 2);
       expect(go(['run', d, '--']).exitCode, 2);
       expect(go(['nope']).exitCode, 2);
+      expect('${go(['nope']).stdout}', contains('stop-emulator'));
       expect(go([]).exitCode, 2);
     });
   });
-  // Phase 603 WP6: the host tier runner + the parity scripts' own self-test.
-  group('603 WP6 run_host_flow.sh / parity scripts', () {
+  // Phase 603 WP6: the host tier runner.
+  group('603 WP6 run_host_flow.sh', () {
     final runner = p.join(ci, 'run_host_flow.sh');
     final haveHost = File(runner).existsSync();
     late Directory w;
@@ -1647,27 +1930,6 @@ exit 1''',
         'fail not run',
       });
     }, skip: haveHost ? false : 'run_host_flow.sh not found');
-
-    test(
-      'scripts/test/parity_report_test.sh (verdicts, ledger, report) passes',
-      () {
-        final t = p.join(
-          ci,
-          '..',
-          '..',
-          'scripts',
-          'test',
-          'parity_report_test.sh',
-        );
-        final r = Process.runSync('bash', [t]);
-        expect(
-          '${r.stdout}',
-          contains('SELF-TEST OK: parity_report_test.sh'),
-          reason: '${r.stdout}${r.stderr}',
-        );
-      },
-      skip: haveHost ? false : 'run_host_flow.sh not found',
-    );
   });
 }
 
@@ -1689,7 +1951,11 @@ final class _Stream {
     this.cancelledTearDownAll = false,
     this.pseudoTestFlows = const {},
     this.pseudoName = '(setUpAll)',
+    this.errorText = 'Expected: <1> Actual: <2>',
   });
+
+  /// The text of the `error` event of every [_T.fail] / [_T.err] test.
+  final String errorText;
 
   /// Flows whose group gets hidden `(setUpAll)` / `(tearDownAll)` pseudo-tests
   /// (hidden=true testDone success, groupIDs = [root, group]) — what a file
@@ -1894,7 +2160,7 @@ final class _Stream {
             ev.add(
               e('error', {
                 'testID': tid,
-                'error': 'Expected: <1> Actual: <2>',
+                'error': errorText,
                 'stackTrace': '#0 main',
                 'isFailure': failure,
               }),
@@ -1967,13 +2233,14 @@ ProcessResult _gen(List<String> args) {
   ]);
 }
 
-// Real `sleep 300` processes only: `pgrep -x sleep` matches the process name,
-// so a shell whose command line merely contains "sleep 300" is ignored.
+// Only this run's own stand-ins: they sleep `300.<pid of the test run>`, so
+// another run's (or anyone's) `sleep 300` on a busy machine never counts.
+final String _sleep300 = 'sleep 300.$pid';
 List<String> _leftSleep300() {
   final r = Process.runSync('pgrep', ['-a', '-x', 'sleep']);
   return [
     for (final l in '${r.stdout}'.split('\n'))
-      if (RegExp(r'^\d+ sleep 300$').hasMatch(l.trim())) l.trim(),
+      if (l.trim().endsWith(_sleep300)) l.trim(),
   ];
 }
 

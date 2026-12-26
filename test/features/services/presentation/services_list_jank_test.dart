@@ -153,6 +153,10 @@ void main() {
         reason: 'a re-mounted card must be settled, not replay its 460 ms fade',
       );
       await tester.pumpAndSettle();
+      // fixed-wait-ok: the return drag's last frame may have built cards whose
+      // 450 ms stagger timers are not frames (viewport-height dependent); run
+      // them out.
+      await tester.pump(const Duration(seconds: 1));
     });
   });
 

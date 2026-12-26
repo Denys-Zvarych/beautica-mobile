@@ -42,8 +42,8 @@ const _masterSession = AsyncData<AuthSession>(
 );
 
 // Phase 356 D3 — a SALON_ADMIN gets its OWN `/profile/admin/settings/*`
-// leaves (`RouteNames.adminEditPersonal`/`adminEditContacts`) that reuse the
-// SAME `ClientPersonalInfoEditScreen`/`ClientContactsEditScreen` widgets
+// leaves (`RouteNames.adminEditPersonal`; M679: `adminEditContacts` is now a
+// redirect) that reuse the SAME `ClientPersonalInfoEditScreen` widget
 // these `/client/edit/*` routes render — precisely BECAUSE this `/client/*`
 // prefix gate below bounces every non-CLIENT role, admin included, off the
 // CLIENT-owned path. This session pins that invariant: it must stay true
@@ -65,6 +65,9 @@ void main() {
     const clientRoutes = <String>[
       RouteNames.clientMenu,
       RouteNames.clientEditPersonal,
+      // M679 (D1): `clientEditContacts` is a redirect-only route to
+      // `/settings/sign-in-methods`, but it still sits behind this `/client/*`
+      // gate (a CLIENT reaches the redirect; every other role is bounced).
       RouteNames.clientEditContacts,
       RouteNames.clientEditLocation,
     ];

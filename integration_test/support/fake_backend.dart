@@ -28,7 +28,7 @@
 //  POST /api/v1/auth/resend-verification — 200 no-op; records calls + email
 //  GET  /api/v1/users/me                 — returns user from current session
 //  GET  /api/v1/salons/mine              — Phase 21.1 My Salons Hub (SALON_OWNER landing)
-//  POST /api/v1/auth/logout              — no-op 200
+//  POST /api/v1/auth/logout              — 200; records body + Authorization
 //  POST /api/v1/auth/forgot-password     — Beautica OTP task Phase B, generic 200
 //  POST /api/v1/auth/verify-password-reset-otp — Beautica OTP task Phase B, returns {resetTicket}
 //  POST /api/v1/users/me/change-password/request-otp — Beautica OTP task Phase B, authenticated, no-op 200
@@ -73,6 +73,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:beautica_mobile/core/config/app_check_config.dart';
 import 'package:beautica_mobile/core/config/app_config.dart';
 import 'package:beautica_mobile/core/network/app_check_interceptor.dart';
@@ -81,6 +82,7 @@ import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/shared/time/kyiv_day.dart';
 import 'package:beautica_mobile/shared/time/time_zones.dart';
 import 'package:dio/dio.dart';
+import 'package:dio/io.dart';
 import 'package:http_mock_adapter/http_mock_adapter.dart';
 import 'package:timezone/timezone.dart' as tz;
 
@@ -157,6 +159,7 @@ const Map<String, dynamic> _clientUserJson = <String, dynamic>{
   'id': 'user-client-1',
   'email': 'client@beautica.ua',
   'role': 'CLIENT',
+  'hasPassword': true,
   'firstName': 'Дмитро',
   'lastName': 'Клієнт',
 };
@@ -173,6 +176,7 @@ const Map<String, dynamic> _ownerUserJson = <String, dynamic>{
   'id': 'user-owner-1',
   'email': 'owner@beautica.ua',
   'role': 'SALON_OWNER',
+  'hasPassword': true,
   'firstName': 'Оксана',
   'lastName': 'Власник',
   'phoneNumber': '+380502222222',
@@ -183,6 +187,7 @@ const Map<String, dynamic> _masterUserJson = <String, dynamic>{
   'id': 'user-master-1',
   'email': 'master@beautica.ua',
   'role': 'INDEPENDENT_MASTER',
+  'hasPassword': true,
   'firstName': 'Олена',
   'lastName': 'Ковальчук',
 };
@@ -213,6 +218,7 @@ const Map<String, dynamic> _adminUserJson = <String, dynamic>{
   'id': 'user-admin-1',
   'email': 'admin@beautica.ua',
   'role': 'SALON_ADMIN',
+  'hasPassword': true,
   'firstName': 'Ірина',
   'lastName': 'Адміністратор',
   'phoneNumber': '+380663334455',
@@ -238,6 +244,7 @@ const Map<String, dynamic> _salonMasterUserJson = <String, dynamic>{
   'id': 'user-salon-master-1',
   'email': 'salonmaster@beautica.ua',
   'role': 'SALON_MASTER',
+  'hasPassword': true,
   'firstName': 'Тарас',
   'lastName': 'Майстренко',
 };
@@ -464,7 +471,25 @@ final class ClientListCall {
       'ClientListCall($path page=$page size=$size q=$q masterId=$masterId)';
 }
 
+/// Local hunt for missing waits (692 Pass 7), off by default: add
+/// `--dart-define=E2E_SLOW_GET_MS=1500` to delay every GET with animations off.
+const int kE2eSlowGetMs = int.fromEnvironment('E2E_SLOW_GET_MS');
+
 final class FakeBackend {
+  /// Phase 694 — from now on a GET whose path contains [pathPart] gets no
+  /// answer until [releaseGets]. Off by default.
+  void holdGets(String pathPart) =>
+      (dio as _CountingDio).heldParts.add(pathPart);
+
+  /// Answers every held GET and stops holding.
+  void releaseGets() => (dio as _CountingDio).releaseGets();
+
+  /// GETs through [dio] that have not reached their caller yet.
+  int get openGets => (dio as _CountingDio).openGets;
+
+  /// See [_CountingDio.dropSlowGets].
+  void dropSlowGets() => (dio as _CountingDio).dropSlowGets();
+
   FakeBackend({
     this.masterRowId = 'user-master-1',
     this.masterSalonId,
@@ -494,9 +519,10 @@ final class FakeBackend {
     this.registrationCodeVerifyFailure,
     this.registerFailure,
     this.acceptInviteFailure,
+    this.validateInviteFailure,
     this.appCheckToken,
     this.checkCurrentPassword = false,
-  }) : dio = Dio(BaseOptions(baseUrl: 'http://localhost:8080')) {
+  }) : dio = _CountingDio(BaseOptions(baseUrl: 'http://localhost:8080')) {
     _adapter = DioAdapter(dio: dio);
     dio.httpClientAdapter = _adapter;
     // PARITY WITH PRODUCTION. `dioProvider` (lib/core/network/dio_provider.dart)
@@ -525,6 +551,160 @@ final class FakeBackend {
     dio.interceptors.add(
       ErrorMapperInterceptor(
         onPhoneNotVerified: () => onPhoneNotVerified?.call(),
+      ),
+    );
+    // DC-A / DC-D (device check 2026-12-16) — opt-in LOST RESPONSE: the handler
+    // ran (state changed, call counted) but the client gives up waiting, i.e. a
+    // `receiveTimeout` → `NetworkFailure(mayHaveReachedServer: true)` through
+    // the production mapper. Inert unless [registrationCodeVerifyTimesOut] /
+    // [weeklyCreateResponseLost] is set, so every other flow is unchanged.
+    dio.interceptors.insert(
+      0,
+      InterceptorsWrapper(
+        onResponse: (Response<dynamic> r, ResponseInterceptorHandler h) {
+          final String path = r.requestOptions.path;
+          final String method = r.requestOptions.method;
+          final bool verify =
+              registrationCodeVerifyTimesOut &&
+              path.endsWith('/auth/register/phone/otp/verify');
+          final bool create =
+              weeklyCreateResponseLost &&
+              method == 'POST' &&
+              path.endsWith('/weekly-schedules');
+          if (!verify && !create) return h.next(r);
+          if (create) weeklyCreateResponseLost = false; // lose ONLY the first
+          h.reject(
+            DioException(
+              requestOptions: r.requestOptions,
+              type: DioExceptionType.receiveTimeout,
+            ),
+            true,
+          );
+        },
+      ),
+    );
+    // M681 — the backend's Google ID-token replay guard (a route's status is
+    // baked in at registration, so the 401 is rejected here, request-time).
+    // Inert unless [socialGoogleRejectReusedTokens] is set.
+    dio.interceptors.insert(
+      0,
+      InterceptorsWrapper(
+        onRequest: (RequestOptions options, RequestInterceptorHandler h) {
+          if (!socialGoogleRejectReusedTokens ||
+              !options.path.endsWith('/auth/social/google')) {
+            return h.next(options);
+          }
+          final Map<String, dynamic> body = _decodeBody(options.data);
+          final String token = body['idToken'] as String;
+          final bool reused = socialGoogleIdTokens.contains(token);
+          socialGoogleIdTokens.add(token);
+          if (!reused) return h.next(options);
+          socialGoogleCalls++;
+          lastSocialGoogleBody = body;
+          h.reject(
+            DioException(
+              requestOptions: options,
+              type: DioExceptionType.badResponse,
+              response: Response<Map<String, dynamic>>(
+                requestOptions: options,
+                statusCode: 401,
+                data: _phoneIdentityError((401, 'SOCIAL_TOKEN_INVALID')),
+              ),
+            ),
+            true,
+          );
+        },
+      ),
+    );
+    // M691 — a refused social register (status is request-time, as above).
+    // Inert unless [socialRegisterRefusals] is positive.
+    dio.interceptors.insert(
+      0,
+      InterceptorsWrapper(
+        onRequest: (RequestOptions options, RequestInterceptorHandler h) {
+          if (socialRegisterRefusals <= 0 ||
+              !options.path.endsWith('/auth/social/register')) {
+            return h.next(options);
+          }
+          socialRegisterRefusals--;
+          socialRegisterCalls++;
+          lastSocialRegisterBody = _decodeBody(options.data);
+          h.reject(
+            DioException(
+              requestOptions: options,
+              type: DioExceptionType.badResponse,
+              response: Response<Map<String, dynamic>>(
+                requestOptions: options,
+                statusCode: 400,
+                data: _phoneIdentityError((400, 'SOCIAL_TICKET_INVALID')),
+              ),
+            ),
+            true,
+          );
+        },
+      ),
+    );
+    // M688 — a refused link-login (status is request-time, as above). Inert
+    // unless [socialLinkLoginFailure] is set.
+    dio.interceptors.insert(
+      0,
+      InterceptorsWrapper(
+        onRequest: (RequestOptions options, RequestInterceptorHandler h) {
+          final (int, String)? failure = socialLinkLoginFailure;
+          if (failure == null ||
+              !options.path.endsWith('/auth/social/link-login')) {
+            return h.next(options);
+          }
+          socialLinkLoginCalls++;
+          lastSocialLinkLoginBody = _decodeBody(options.data);
+          h.reject(
+            DioException(
+              requestOptions: options,
+              type: DioExceptionType.badResponse,
+              response: Response<Map<String, dynamic>>(
+                requestOptions: options,
+                statusCode: failure.$1,
+                data: _phoneIdentityError(failure),
+              ),
+            ),
+            true,
+          );
+        },
+      ),
+    );
+    // M688 — a failing `/auth/social/google`. Inert unless
+    // [socialGoogleFailure] is set.
+    dio.interceptors.insert(
+      0,
+      InterceptorsWrapper(
+        onRequest: (RequestOptions options, RequestInterceptorHandler h) {
+          final ({int? status, String? code})? failure = socialGoogleFailure;
+          if (failure == null ||
+              !options.path.endsWith('/auth/social/google')) {
+            return h.next(options);
+          }
+          socialGoogleCalls++;
+          final int? status = failure.status;
+          final String? code = failure.code;
+          h.reject(
+            DioException(
+              requestOptions: options,
+              type: status == null
+                  ? DioExceptionType.connectionError
+                  : DioExceptionType.badResponse,
+              response: status == null
+                  ? null
+                  : Response<Map<String, dynamic>>(
+                      requestOptions: options,
+                      statusCode: status,
+                      data: code == null
+                          ? <String, dynamic>{'success': false}
+                          : _phoneIdentityError((status, code)),
+                    ),
+            ),
+            true,
+          );
+        },
       ),
     );
     // Phase 608 (mobile-qa) — the public link's «date too far ahead» refusal:
@@ -701,7 +881,19 @@ final class FakeBackend {
     _wirePublicBook();
     _wireDeviceTokens();
     _wireBlocks();
-    if (wirePortfolio) _wirePortfolio();
+    _wireIdentities();
+    if (wirePortfolio) {
+      _wirePortfolio();
+    } else {
+      // Default: the master's own portfolio read is an empty page, so master
+      // flows (setup hub, own profile) never hit an unmatched route.
+      _adapter.onRoute(
+        '/api/v1/masters/$masterRowId/portfolio',
+        (server) =>
+            server.reply(200, _portfolioPage(const <Map<String, dynamic>>[])),
+        request: const Request(method: RequestMethods.get),
+      );
+    }
   }
 
   /// The Master-ROW UUID that `GET /masters/me` reports for the authenticated
@@ -799,6 +991,12 @@ final class FakeBackend {
   /// a salon link to match the owner's salon gives the salon a UUID id here
   /// (and as [masterSalonId]). `null` = no alias (every other flow).
   final String? ownerSalonAliasId;
+
+  /// Phase 671 — what a `PATCH /salons/{ownerSalonAliasId}` wrote (the keys
+  /// `description` / `phone` / `instagramUrl`), read back by that salon's GET.
+  /// Empty until a flow saves — the alias read answers `null` for each, as it
+  /// always did.
+  final Map<String, Object?> ownerAliasSalonEdits = <String, Object?>{};
 
   /// Phase 381 — the [wireOwnRowSchedule] templates; POSTs append here.
   List<Map<String, dynamic>> ownRowWeeklySchedule = <Map<String, dynamic>>[];
@@ -2186,6 +2384,42 @@ final class FakeBackend {
   /// (`identifier` + `password`).
   Map<String, dynamic>? lastLoginBody;
   int logoutCalls = 0; // POST /api/v1/auth/logout counter
+  /// M688 (D4) — what each logout call carried.
+  final List<({Map<String, dynamic> body, String? authorization})>
+  logoutRequests = <({Map<String, dynamic> body, String? authorization})>[];
+
+  // ── Phase 676 — Google sign-in (`/auth/social/*`) ───────────────────────
+  /// Outcomes the next `POST /auth/social/google` calls answer, consumed in
+  /// order; once empty the last one repeats. Values: `SIGNED_IN`,
+  /// `SIGNUP_REQUIRED`, `ACCOUNT_EXISTS`.
+  final List<String> socialGoogleOutcomes = <String>['SIGNUP_REQUIRED'];
+  int socialGoogleCalls = 0;
+  Map<String, dynamic>? lastSocialGoogleBody;
+
+  /// M681 — opt-in AUTH-100 replay guard: a repeated ID token on
+  /// `POST /auth/social/google` is answered 401 `SOCIAL_TOKEN_INVALID`.
+  bool socialGoogleRejectReusedTokens = false;
+
+  /// The ID tokens seen while [socialGoogleRejectReusedTokens] is on.
+  final List<String> socialGoogleIdTokens = <String>[];
+  int socialRegisterCalls = 0;
+  Map<String, dynamic>? lastSocialRegisterBody;
+  int socialLinkLoginCalls = 0;
+  Map<String, dynamic>? lastSocialLinkLoginBody;
+
+  /// M688 — what `POST /auth/social/google` fails with: `status: null` =
+  /// no connection, `code: null` = a bare body (an inactive account's 401).
+  ({int? status, String? code})? socialGoogleFailure;
+
+  /// M691 — the next N `POST /auth/social/register` calls are refused with
+  /// `SOCIAL_TICKET_INVALID` (counts down, request-time).
+  int socialRegisterRefusals = 0;
+
+  /// `(status, data.code)` answered by `POST /auth/social/link-login`.
+  (int, String)? socialLinkLoginFailure;
+
+  /// The ticket the fake mints for SIGNUP_REQUIRED / ACCOUNT_EXISTS.
+  static const String kFakeSocialTicket = 'fake-social-ticket';
   int registerCalls = 0;
 
   /// The full decoded body of the most recent `POST /api/v1/auth/register`
@@ -2263,10 +2497,24 @@ final class FakeBackend {
   /// `(400, 'INVALID_CODE')`, `(409, 'PHONE_ALREADY_REGISTERED')`).
   final (int, String)? registrationCodeVerifyFailure;
 
+  /// DC-A — `POST /auth/register/phone/otp/verify` is served (the code is
+  /// burned, the ticket minted) but the response never reaches the client: a
+  /// `receiveTimeout` (`NetworkFailure(mayHaveReachedServer: true)`).
+  bool registrationCodeVerifyTimesOut = false;
+
+  /// DC-D — the NEXT weekly-schedule POST is persisted (under id
+  /// `schedule-1`, so the existing PUT route serves the retry) but its response
+  /// is lost (`receiveTimeout`). Self-clears after one lost response.
+  bool weeklyCreateResponseLost = false;
+
   /// M515 QA — `(status, data.code)` answered by `POST /api/v1/auth/register`
   /// (CLIENT / SALON_OWNER) instead of 200 (e.g. `(400,
   /// 'REGISTRATION_TICKET_INVALID')`).
   final (int, String)? registerFailure;
+
+  /// Phase 684 — a spent / expired invite link: `GET /auth/invite/validate`
+  /// answers `(status, code)`. `null` (default) keeps the 200 preview.
+  final (int, String)? validateInviteFailure;
 
   /// M521 (B520) — `(status, data.code)` answered by `POST
   /// /api/v1/auth/invite/accept` instead of the session (e.g. `(400,
@@ -2375,7 +2623,221 @@ final class FakeBackend {
     'emailVerified': ?meEmailVerified,
     'email': ?meConfirmedEmail,
     'phoneNumber': ?lastConfirmedPhone,
+    'hasPassword': ?meHasPassword,
+    'emailManagedBy': ?meEmailManagedBy,
   };
+
+  // ── M690 — the provider email as the notifications email (B689) ───────────
+
+  /// `GET /users/me` `emailManagedBy` (`GOOGLE` / `APPLE`); `null` (default)
+  /// omits the key. While set, `email/request-code` and `email/verify` answer
+  /// 409 `EMAIL_MANAGED_BY_PROVIDER`.
+  String? meEmailManagedBy;
+
+  /// `emailOutcome` of the next link response; `null` (default) omits it.
+  /// `ADOPTED` also makes a social register / link-login / invite accept adopt
+  /// [linkAdoptedEmail] (B689 does it server-side; their bodies say nothing).
+  String? linkEmailOutcome;
+
+  /// The address an `ADOPTED` link makes the notifications email.
+  String linkAdoptedEmail = 'olena.new@gmail.com';
+
+  (String?, bool?)? _emailBeforeAdoption;
+
+  void _adoptOnSocialSignIn() {
+    if (linkEmailOutcome != 'ADOPTED') return;
+    seedIdentity('GOOGLE');
+    adoptProviderEmail('GOOGLE', linkAdoptedEmail);
+  }
+
+  /// [provider] now manages the notifications email [email] (also: another
+  /// device linked). The user's own email is kept for [_releaseProviderEmail].
+  void adoptProviderEmail(String provider, String email) {
+    _emailBeforeAdoption ??= (meConfirmedEmail, meEmailVerified);
+    meEmailManagedBy = provider;
+    meConfirmedEmail = email;
+    meEmailVerified = true;
+  }
+
+  /// Unlinking the managing [provider] restores the user's own email (or none).
+  void _releaseProviderEmail(String provider) {
+    if (meEmailManagedBy != provider) return;
+    meEmailManagedBy = null;
+    final (String?, bool?) own = _emailBeforeAdoption ?? (null, false);
+    meConfirmedEmail = own.$1;
+    meEmailVerified = own.$2 ?? false;
+    _emailBeforeAdoption = null;
+  }
+
+  // ── Phase 677 — «Вхід і безпека» (sign-in methods) ─────────────────────────
+
+  /// `GET /users/me` `hasPassword`. `null` (default) keeps the persona
+  /// fixture's `true`; `false` = a Google-only account. A completed
+  /// `POST /auth/reset-password` flips it to `true` (AUTH-107: the reset is how
+  /// a no-password account creates one).
+  bool? meHasPassword;
+
+  /// The identities `GET /users/me/identities` answers (`provider`, masked
+  /// `email`, `linkedAt`); link / unlink mutate it. Empty by default.
+  final List<Map<String, dynamic>> linkedIdentities = <Map<String, dynamic>>[];
+
+  /// M688 — every unlink answers 409 `LAST_SIGN_IN_METHOD` and the account
+  /// loses its password (what `/users/me` reports next).
+  bool unlinkAnswersLastMethod = false;
+
+  /// The masked address a freshly linked Google identity shows.
+  static const String kLinkedGoogleMaskedEmail = 'o***@gmail.com';
+
+  int identitiesListCalls = 0;
+
+  /// `POST /users/me/identities/google` bodies, in order (accepted calls only).
+  final List<Map<String, dynamic>> identityLinkBodies =
+      <Map<String, dynamic>>[];
+
+  /// `POST /users/me/identities/{provider}/unlink` — `(provider, body)` of the
+  /// accepted calls, in order.
+  final List<(String, Map<String, dynamic>)> identityUnlinkCalls =
+      <(String, Map<String, dynamic>)>[];
+
+  /// Seeds one linked identity (`GOOGLE` / `APPLE`).
+  void seedIdentity(String provider, {String? maskedEmail}) {
+    linkedIdentities.add(<String, dynamic>{
+      'provider': provider,
+      'email': maskedEmail ?? kLinkedGoogleMaskedEmail,
+      'linkedAt': kFixedNow.toUtc().toIso8601String(),
+    });
+  }
+
+  /// The step-up check the real backend runs on link / unlink (AUTH-108): a
+  /// password account must send the current password, a no-password account a
+  /// `reauthToken`. A mismatch is the REAL 400 envelope (an interceptor,
+  /// because a reply callback cannot choose its status).
+  void _wireIdentities() {
+    dio.interceptors.insert(
+      0,
+      InterceptorsWrapper(
+        onRequest: (RequestOptions options, RequestInterceptorHandler h) {
+          final bool link = options.path.endsWith(
+            '/users/me/identities/google',
+          );
+          final RegExpMatch? unlink = RegExp(
+            r'/users/me/identities/([A-Za-z]+)/unlink$',
+          ).firstMatch(options.path);
+          // M690 — a managed email cannot be changed by hand.
+          final bool emailWrite =
+              options.path.endsWith('/users/me/email/request-code') ||
+              options.path.endsWith('/users/me/email/verify');
+          if (emailWrite && meEmailManagedBy != null) {
+            return h.reject(
+              DioException(
+                requestOptions: options,
+                type: DioExceptionType.badResponse,
+                response: Response<Map<String, dynamic>>(
+                  requestOptions: options,
+                  statusCode: 409,
+                  data: <String, dynamic>{
+                    'success': false,
+                    'message': 'FAKE-409',
+                    'data': <String, dynamic>{
+                      'code': 'EMAIL_MANAGED_BY_PROVIDER',
+                    },
+                  },
+                ),
+              ),
+              true,
+            );
+          }
+          if (options.method != 'POST' || (!link && unlink == null)) {
+            return h.next(options);
+          }
+          void reject(int status, Map<String, dynamic> body) => h.reject(
+            DioException(
+              requestOptions: options,
+              type: DioExceptionType.badResponse,
+              response: Response<Map<String, dynamic>>(
+                requestOptions: options,
+                statusCode: status,
+                data: body,
+              ),
+            ),
+            true,
+          );
+          final Map<String, dynamic> body = _decodeBody(options.data);
+          final bool hasPassword = meHasPassword != false;
+          // M688 — the stale-list race: another device removed the password.
+          if (unlink != null && unlinkAnswersLastMethod) {
+            meHasPassword = false;
+            return reject(409, <String, dynamic>{
+              'success': false,
+              'message': 'FAKE-409',
+              'data': <String, dynamic>{'code': 'LAST_SIGN_IN_METHOD'},
+            });
+          }
+          if (hasPassword
+              ? body['currentPassword'] != kCurrentPassword
+              : body['reauthToken'] == null) {
+            return reject(400, _currentPasswordInvalid());
+          }
+          if (unlink != null && !hasPassword && linkedIdentities.length == 1) {
+            return reject(409, <String, dynamic>{
+              'success': false,
+              'message': 'FAKE-409',
+              'data': <String, dynamic>{'code': 'LAST_SIGN_IN_METHOD'},
+            });
+          }
+          h.next(options);
+        },
+      ),
+    );
+
+    // GET /api/v1/users/me/identities
+    _adapter.onRoute(
+      '/api/v1/users/me/identities',
+      (server) => server.replyCallback(200, (_) {
+        identitiesListCalls++;
+        return _okList(
+          linkedIdentities
+              .map((Map<String, dynamic> i) => <String, dynamic>{...i})
+              .toList(),
+        );
+      }),
+      request: const Request(method: RequestMethods.get),
+    );
+
+    // POST /api/v1/users/me/identities/google — link.
+    _adapter.onRoute(
+      '/api/v1/users/me/identities/google',
+      (server) => server.replyCallback(200, (req) {
+        identityLinkBodies.add(_decodeBody(req.data));
+        seedIdentity('GOOGLE');
+        if (linkEmailOutcome == 'ADOPTED') {
+          adoptProviderEmail('GOOGLE', linkAdoptedEmail);
+        }
+        return _ok(<String, dynamic>{
+          ...linkedIdentities.last,
+          'emailOutcome': ?linkEmailOutcome,
+        });
+      }),
+      request: const Request(method: RequestMethods.post, data: Matchers.any),
+    );
+
+    // POST /api/v1/users/me/identities/{provider}/unlink — answers the NEW token
+    // pair (the other sessions died, this one is re-issued).
+    for (final String provider in <String>['GOOGLE', 'APPLE']) {
+      _adapter.onRoute(
+        '/api/v1/users/me/identities/$provider/unlink',
+        (server) => server.replyCallback(200, (req) {
+          identityUnlinkCalls.add((provider, _decodeBody(req.data)));
+          linkedIdentities.removeWhere(
+            (Map<String, dynamic> i) => i['provider'] == provider,
+          );
+          _releaseProviderEmail(provider);
+          return _authResponse(userJsonForRole(currentRole));
+        }),
+        request: const Request(method: RequestMethods.post, data: Matchers.any),
+      );
+    }
+  }
 
   /// `POST /api/v1/auth/verify-password-reset-otp` call count + the last
   /// email/code submitted. Always succeeds with [resetTicketToIssue] unless
@@ -2413,6 +2875,12 @@ final class FakeBackend {
   /// When set, `POST /api/v1/salons` replies with this status instead of 200
   /// — lets a flow exercise `RegisterSalonScreen`'s error-snack path.
   int? createSalonFailureStatusCode;
+
+  /// When set, `POST /api/v1/salons` answers this id instead of
+  /// `salon-created-<n>`. Real salon ids are UUIDs and the booking-links
+  /// mapper keeps only a UUID `salonId`, so a flow whose created salon must
+  /// match a SALON link (SAL-57) sets a UUID here. `null` = the old ids.
+  String? createdSalonId;
 
   /// `GET /api/v1/clients/me/passport` call counter (Phase 13.8 wire-up).
   int getPassportCalls = 0;
@@ -3228,6 +3696,26 @@ final class FakeBackend {
     _inviteStaffFailureErrorCode = errorCode;
     _wireInviteStaff();
   }
+
+  /// Phase 672 — opt-in PER-PHONE failure for `POST .../invite`: a request
+  /// whose body `phone` equals [phone] (wire form, `+380…`) answers
+  /// [statusCode] (+ optional `data.code` [errorCode]) while every other phone
+  /// keeps the route's normal answer, so the «Команда» multi-row send can be
+  /// driven through a PARTIAL failure (row 2 rejected, rows 1 and 3 sent).
+  /// Registered AFTER the default route for both invite roles —
+  /// `http_mock_adapter` resolves the LAST matching entry. Empty by default,
+  /// so every other flow is unchanged.
+  void forceInviteStaffFailureForPhone(
+    String phone,
+    int statusCode, {
+    String? errorCode,
+  }) {
+    _inviteStaffFailureByPhone[phone] = (statusCode, errorCode);
+    _wireInviteStaff();
+  }
+
+  final Map<String, (int, String?)> _inviteStaffFailureByPhone =
+      <String, (int, String?)>{};
 
   // ─── Staff-invitation HISTORY ────────────────────────────────────────────
   //
@@ -4866,6 +5354,7 @@ final class FakeBackend {
     'id': 'user-client-1',
     'email': 'client@beautica.ua',
     'role': 'CLIENT',
+    'hasPassword': true,
     'firstName': clientFirstName,
     'lastName': clientLastName,
     'phoneNumber': clientPhone,
@@ -4897,6 +5386,7 @@ final class FakeBackend {
     'id': 'user-admin-1',
     'email': 'admin@beautica.ua',
     'role': 'SALON_ADMIN',
+    'hasPassword': true,
     'firstName': adminFirstName,
     'lastName': adminLastName,
     'phoneNumber': adminPhone,
@@ -5093,7 +5583,7 @@ final class FakeBackend {
 
   /// Phase 351 gap-fix (mobile-qa, 2026-09-25) — when `true`, `master-aaa`'s
   /// public detail omits `bio` (wire `null`) instead of the seeded sentence,
-  /// so a CLIENT-facing flow can drive the «Про майстра» tab's EMPTY-bio
+  /// so a CLIENT-facing flow can drive the «Про себе» tab's EMPTY-bio
   /// branch (`public-master-profile-about-empty`) end to end. Defaults to
   /// `false`; every pre-existing flow that expects the seeded bio is
   /// untouched.
@@ -5718,6 +6208,12 @@ final class FakeBackend {
   /// test appends to [salonStaff] are `/staff`-only — which is the
   /// post-backend-change world `salon_owner_bookings_board_flow_test.dart`'s
   /// staff-only-column test pins.
+  /// Phase 669 — when `true` the `/staff` roster lists ONLY the [own] rows
+  /// (the owner's own master row): a brand-new salon with no colleagues, so the
+  /// salon setup hub's «Команда» task is genuinely open. Off by default, so
+  /// every other flow keeps the static fixture roster byte-identical.
+  bool salonRosterOwnOnly = false;
+
   List<Map<String, dynamic>> _boardSalonStaff(List<Map<String, dynamic>> own) {
     final Set<Object?> listedMasterIds = <Object?>{
       for (final Map<String, dynamic> row in own) row['masterId'],
@@ -5729,7 +6225,8 @@ final class FakeBackend {
       for (final Map<String, dynamic> row in own)
         Map<String, dynamic>.from(row),
       for (final Map<String, dynamic> m in _salonMasters)
-        if (!listedMasterIds.contains(m['masterId']) &&
+        if (!salonRosterOwnOnly &&
+            !listedMasterIds.contains(m['masterId']) &&
             !listedUserIds.contains(m['masterId']))
           <String, dynamic>{
             'userId': m['masterId'],
@@ -8777,7 +9274,9 @@ final class FakeBackend {
           // Build a WeeklyScheduleResponse-shaped envelope from the request.
           // Use a deterministic counter ID — never wall-clock (MEDIUM-1 fix).
           final newEntry = <String, dynamic>{
-            'id': 'schedule-${_scheduleSeq++}',
+            'id': weeklyCreateResponseLost
+                ? 'schedule-1'
+                : 'schedule-${_scheduleSeq++}',
             'validFrom': body['validFrom'] ?? '2026-06-14',
             'validTo': body['validTo'],
             'days': body['days'] ?? <dynamic>[],
@@ -8886,49 +9385,75 @@ final class FakeBackend {
   /// `expiresAt`, both nullable.
   void _wireInviteStaff() {
     final int? failStatus = _inviteStaffFailureStatusCode;
-    _adapter.onRoute(
-      '/api/v1/salons/salon-xyz/invite',
-      (server) => server.replyCallback(failStatus ?? 200, (req) {
-        inviteStaffCalls++;
-        final body = _decodeBody(req.data);
-        lastInviteStaffBody = body;
-        if (failStatus != null) {
-          final String? errorCode = _inviteStaffFailureErrorCode;
-          return <String, dynamic>{
-            'success': false,
-            'data': errorCode == null
-                ? null
-                : <String, dynamic>{'code': errorCode},
-            'message': 'Failed to invite staff',
-          };
+    // Phase 672 — the salon a registration creates ([ownerSalonAliasId]) is
+    // the same salon under a second id.
+    for (final String salonId in <String>['salon-xyz', ?ownerSalonAliasId]) {
+      _adapter.onRoute(
+        '/api/v1/salons/$salonId/invite',
+        (server) => server.replyCallback(failStatus ?? 200, (req) {
+          inviteStaffCalls++;
+          final body = _decodeBody(req.data);
+          lastInviteStaffBody = body;
+          if (failStatus != null) {
+            final String? errorCode = _inviteStaffFailureErrorCode;
+            return <String, dynamic>{
+              'success': false,
+              'data': errorCode == null
+                  ? null
+                  : <String, dynamic>{'code': errorCode},
+              'message': 'Failed to invite staff',
+            };
+          }
+          // Phase 21.11 — a real POST does not just answer 200, it CREATES an
+          // `InviteToken` row that the history GET then returns. The fake
+          // mints one here for the same reason the DELETE handler below really
+          // revokes one: without it, "the invite you just sent appears
+          // in the list" would be indistinguishable from the bug where the
+          // list is never invalidated, and the fixture would silently defang
+          // the assertion.
+          // Prepended, not appended: the history endpoint serves newest first,
+          // and a freshly minted invitation is the newest row there is.
+          pendingInvites.insert(0, <String, dynamic>{
+            'inviteId': 'invite-minted-${++_mintedInviteSeq}',
+            'recipientPhone': body['phone'],
+            'role': body['role'],
+            'status': 'PENDING',
+            'createdAt': kFixedNow.toUtc().toIso8601String(),
+            'expiresAt': kFixedNow
+                .toUtc()
+                .add(const Duration(hours: 48))
+                .toIso8601String(),
+          });
+          return _ok(<String, dynamic>{
+            'invitedPhone': body['phone'],
+            'expiresAt': null,
+          });
+        }),
+        request: const Request(method: RequestMethods.post, data: Matchers.any),
+      );
+      // Phase 672 — per-phone failures, registered LAST so they win (see
+      // [forceInviteStaffFailureForPhone]); one entry per invite role.
+      _inviteStaffFailureByPhone.forEach((String phone, (int, String?) f) {
+        for (final String role in <String>['SALON_MASTER', 'SALON_ADMIN']) {
+          _adapter.onRoute(
+            '/api/v1/salons/$salonId/invite',
+            (server) => server.replyCallback(f.$1, (req) {
+              inviteStaffCalls++;
+              lastInviteStaffBody = _decodeBody(req.data);
+              return <String, dynamic>{
+                'success': false,
+                'data': f.$2 == null ? null : <String, dynamic>{'code': f.$2},
+                'message': 'Failed to invite staff',
+              };
+            }),
+            request: Request(
+              method: RequestMethods.post,
+              data: <String, dynamic>{'phone': phone, 'role': role},
+            ),
+          );
         }
-        // Phase 21.11 — a real POST does not just answer 200, it CREATES an
-        // `InviteToken` row that the history GET then returns. The fake
-        // mints one here for the same reason the DELETE handler below really
-        // revokes one: without it, "the invite you just sent appears
-        // in the list" would be indistinguishable from the bug where the
-        // list is never invalidated, and the fixture would silently defang
-        // the assertion.
-        // Prepended, not appended: the history endpoint serves newest first,
-        // and a freshly minted invitation is the newest row there is.
-        pendingInvites.insert(0, <String, dynamic>{
-          'inviteId': 'invite-minted-${++_mintedInviteSeq}',
-          'recipientPhone': body['phone'],
-          'role': body['role'],
-          'status': 'PENDING',
-          'createdAt': kFixedNow.toUtc().toIso8601String(),
-          'expiresAt': kFixedNow
-              .toUtc()
-              .add(const Duration(hours: 48))
-              .toIso8601String(),
-        });
-        return _ok(<String, dynamic>{
-          'invitedPhone': body['phone'],
-          'expiresAt': null,
-        });
-      }),
-      request: const Request(method: RequestMethods.post, data: Matchers.any),
-    );
+      });
+    }
   }
 
   /// (Re-)registers `GET /api/v1/salons/salon-xyz/invites`.
@@ -8943,26 +9468,28 @@ final class FakeBackend {
   /// history envelope carries the truncation flag alongside the rows.
   void _wirePendingInvites() {
     final int? failStatus = _pendingInvitesFailureStatusCode;
-    _adapter.onRoute(
-      '/api/v1/salons/salon-xyz/invites',
-      (server) => server.replyCallback(failStatus ?? 200, (req) {
-        listSalonInvitesCalls++;
-        if (failStatus != null) {
-          return <String, dynamic>{
-            'success': false,
-            'data': null,
-            'message': 'Failed to list salon invites',
-          };
-        }
-        return _ok(<String, dynamic>{
-          'invites': List<Map<String, dynamic>>.from(
-            pendingInvites.map(Map<String, dynamic>.from),
-          ),
-          'truncated': salonInvitesTruncated,
-        });
-      }),
-      request: const Request(method: RequestMethods.get),
-    );
+    for (final String salonId in <String>['salon-xyz', ?ownerSalonAliasId]) {
+      _adapter.onRoute(
+        '/api/v1/salons/$salonId/invites',
+        (server) => server.replyCallback(failStatus ?? 200, (req) {
+          listSalonInvitesCalls++;
+          if (failStatus != null) {
+            return <String, dynamic>{
+              'success': false,
+              'data': null,
+              'message': 'Failed to list salon invites',
+            };
+          }
+          return _ok(<String, dynamic>{
+            'invites': List<Map<String, dynamic>>.from(
+              pendingInvites.map(Map<String, dynamic>.from),
+            ),
+            'truncated': salonInvitesTruncated,
+          });
+        }),
+        request: const Request(method: RequestMethods.get),
+      );
+    }
   }
 
   /// (Re-)registers `DELETE /api/v1/salons/salon-xyz/invites/{inviteId}` —
@@ -9633,12 +10160,14 @@ final class FakeBackend {
     // exact fixture-clock/app-clock MIX that M15 names.
     _adapter.onRoute(
       '/api/v1/auth/invite/validate',
-      (server) => server.replyCallback(200, (req) {
+      (server) => server.replyCallback(validateInviteFailure?.$1 ?? 200, (req) {
         validateInviteCalls++;
         lastValidateInviteToken = _scalarQueryParam(
           req.queryParameters,
           'token',
         );
+        final (int, String)? failure = validateInviteFailure;
+        if (failure != null) return _phoneIdentityError(failure);
         final user = userJsonForRole(currentRole);
         return _ok(<String, dynamic>{
           'phoneMasked': _invitePhoneMask(user['phoneNumber'] as String?),
@@ -9668,6 +10197,9 @@ final class FakeBackend {
         lastAcceptInviteBody = _decodeBody(req.data);
         final (int, String)? failure = acceptInviteFailure;
         if (failure != null) return _phoneIdentityError(failure);
+        if (lastAcceptInviteBody!['socialTicket'] != null) {
+          _adoptOnSocialSignIn();
+        }
         return _authResponse(userJsonForRole(currentRole));
       }),
       request: const Request(method: RequestMethods.post, data: Matchers.any),
@@ -9798,14 +10330,69 @@ final class FakeBackend {
       request: const Request(method: RequestMethods.post, data: Matchers.any),
     );
 
+    // ── Phase 676 — POST /api/v1/auth/social/google ───────────────────────
+    _adapter.onRoute(
+      '/api/v1/auth/social/google',
+      (server) => server.replyCallback(200, (req) {
+        socialGoogleCalls++;
+        lastSocialGoogleBody = _decodeBody(req.data);
+        final String outcome = socialGoogleOutcomes.length > 1
+            ? socialGoogleOutcomes.removeAt(0)
+            : socialGoogleOutcomes.first;
+        return _ok(<String, dynamic>{
+          'outcome': outcome,
+          if (outcome != 'SIGNED_IN') 'socialTicket': kFakeSocialTicket,
+          if (outcome != 'SIGNED_IN') 'maskedEmail': 'o***@gmail.com',
+          if (outcome == 'SIGNUP_REQUIRED') 'suggestedName': 'Олена Коваль',
+          if (outcome == 'SIGNED_IN')
+            'auth': _authResponse(userJsonForRole(currentRole))['data'],
+        });
+      }),
+      request: const Request(method: RequestMethods.post, data: Matchers.any),
+    );
+
+    // POST /api/v1/auth/social/register — the account is created here; the
+    // session role follows the body's `role`.
+    _adapter.onRoute(
+      '/api/v1/auth/social/register',
+      (server) => server.replyCallback(200, (req) {
+        socialRegisterCalls++;
+        lastSocialRegisterBody = _decodeBody(req.data);
+        currentRole = switch (lastSocialRegisterBody!['role']) {
+          'SALON_OWNER' => UserRole.salonOwner,
+          'INDEPENDENT_MASTER' => UserRole.independentMaster,
+          _ => UserRole.client,
+        };
+        _adoptOnSocialSignIn();
+        return _authResponse(userJsonForRole(currentRole));
+      }),
+      request: const Request(method: RequestMethods.post, data: Matchers.any),
+    );
+
+    // POST /api/v1/auth/social/link-login
+    _adapter.onRoute(
+      '/api/v1/auth/social/link-login',
+      (server) => server.replyCallback(200, (req) {
+        socialLinkLoginCalls++;
+        lastSocialLinkLoginBody = _decodeBody(req.data);
+        _adoptOnSocialSignIn();
+        return _authResponse(userJsonForRole(currentRole));
+      }),
+      request: const Request(method: RequestMethods.post, data: Matchers.any),
+    );
+
     // POST /api/v1/auth/logout
     _adapter.onRoute(
       '/api/v1/auth/logout',
-      (server) => server.replyCallback(200, (_) {
+      (server) => server.replyCallback(200, (req) {
         logoutCalls++;
+        logoutRequests.add((
+          body: _decodeBody(req.data),
+          authorization: req.headers['Authorization'] as String?,
+        ));
         return _okVoid;
       }),
-      request: const Request(method: RequestMethods.post),
+      request: const Request(method: RequestMethods.post, data: Matchers.any),
     );
 
     // ── Beautica OTP task (Phase B) — password-reset OTP flow ────────────────
@@ -9865,6 +10452,8 @@ final class FakeBackend {
         final body = _decodeBody(req.data);
         lastResetPasswordTicket = body['resetTicket'] as String?;
         lastResetPasswordNewPassword = body['newPassword'] as String?;
+        // AUTH-107 — a Google-only account creates its password this way.
+        if (meHasPassword == false) meHasPassword = true;
         return _okVoid;
       }),
       request: const Request(method: RequestMethods.post, data: Matchers.any),
@@ -10107,7 +10696,8 @@ final class FakeBackend {
                 'message': 'Failed to create salon',
               };
             }
-            final String newId = 'salon-created-$createSalonCalls';
+            final String newId =
+                createdSalonId ?? 'salon-created-$createSalonCalls';
             mySalons.add(
               withSeededSalonLocality(<String, dynamic>{
                 'id': newId,
@@ -11139,63 +11729,93 @@ final class FakeBackend {
     // of the dirty-diff contract on a real (fake) wire round-trip: an
     // untouched field never overwrites the persisted value, an edited one
     // does.
-    _adapter.onRoute(
-      '/api/v1/salons/salon-xyz',
-      (server) =>
-          server.replyCallback(updateSalonFailureStatusCode ?? 200, (req) {
-            updateSalonCalls++;
-            final body = _decodeBody(req.data);
-            lastUpdateSalonBody = body;
-            if (updateSalonFailureStatusCode != null) {
-              return <String, dynamic>{
-                'success': false,
-                'data': null,
-                'message': 'Failed to update salon',
-              };
-            }
-            if (body['name'] is String) {
-              _salonManageName = body['name'] as String;
-            }
-            if (body.containsKey('description')) {
-              salonDescription = body['description'] as String?;
-            }
-            if (body.containsKey('phone')) {
-              salonPhone = body['phone'] as String?;
-            }
-            if (body.containsKey('instagramUrl')) {
-              salonInstagramUrl = body['instagramUrl'] as String?;
-            }
-            // `saveAddress` sends `cityId` UNCONDITIONALLY (never diffed —
-            // see this handler's own doc above), so a real save always
-            // carries it; `districtId` stays diffed-by-omission (a leaf
-            // city legitimately sends none). Falls back to the current
-            // mutable value so an untouched-locality PATCH (e.g. Test 4,
-            // editing only `street`) still echoes a valid, non-null pair.
-            if (body['cityId'] is String) {
-              salonManageCityId = body['cityId'] as String;
-            }
-            if (body.containsKey('districtId')) {
-              _salonManageDistrictId = body['districtId'] as String?;
-            }
-            // `city`/`region` re-derived from the (possibly just-PATCHed)
-            // `cityId` — backend Phase 328.
-            return _ok(
-              withSeededSalonLocality(<String, dynamic>{
-                'id': 'salon-xyz',
-                'name': _salonManageName,
-                'description': salonDescription,
-                'cityId': salonManageCityId,
-                'oblastId': _salonManageOblastId,
-                'districtId': _salonManageDistrictId,
-                'street': (body['street'] as String?) ?? 'вул. Хрещатик',
-                'buildingNo': (body['buildingNo'] as String?) ?? '12',
-                'phone': salonPhone,
-                'instagramUrl': salonInstagramUrl,
-              }),
-            );
-          }),
-      request: const Request(method: RequestMethods.patch, data: Matchers.any),
-    );
+    for (final String patchSalonId in <String>[
+      'salon-xyz',
+      ?ownerSalonAliasId,
+    ]) {
+      _adapter.onRoute(
+        '/api/v1/salons/$patchSalonId',
+        (server) =>
+            server.replyCallback(updateSalonFailureStatusCode ?? 200, (req) {
+              updateSalonCalls++;
+              final body = _decodeBody(req.data);
+              lastUpdateSalonBody = body;
+              if (updateSalonFailureStatusCode != null) {
+                return <String, dynamic>{
+                  'success': false,
+                  'data': null,
+                  'message': 'Failed to update salon',
+                };
+              }
+              if (body['name'] is String) {
+                _salonManageName = body['name'] as String;
+              }
+              if (body.containsKey('description')) {
+                salonDescription = body['description'] as String?;
+              }
+              if (body.containsKey('phone')) {
+                salonPhone = body['phone'] as String?;
+              }
+              if (body.containsKey('instagramUrl')) {
+                salonInstagramUrl = body['instagramUrl'] as String?;
+              }
+              if (patchSalonId != 'salon-xyz') {
+                // Phase 671 — the registration-created salon keeps its own
+                // description / Instagram (its GET below reads them back).
+                for (final String k in <String>[
+                  'description',
+                  'phone',
+                  'instagramUrl',
+                ]) {
+                  if (body.containsKey(k)) ownerAliasSalonEdits[k] = body[k];
+                }
+              }
+              // `saveAddress` sends `cityId` UNCONDITIONALLY (never diffed —
+              // see this handler's own doc above), so a real save always
+              // carries it; `districtId` stays diffed-by-omission (a leaf
+              // city legitimately sends none). Falls back to the current
+              // mutable value so an untouched-locality PATCH (e.g. Test 4,
+              // editing only `street`) still echoes a valid, non-null pair.
+              if (body['cityId'] is String) {
+                salonManageCityId = body['cityId'] as String;
+              }
+              if (body.containsKey('districtId')) {
+                _salonManageDistrictId = body['districtId'] as String?;
+              }
+              // `city`/`region` re-derived from the (possibly just-PATCHed)
+              // `cityId` — backend Phase 328.
+              final bool alias = patchSalonId != 'salon-xyz';
+              return _ok(
+                withSeededSalonLocality(<String, dynamic>{
+                  'id': patchSalonId,
+                  'name': _salonManageName,
+                  'description': alias
+                      ? ownerAliasSalonEdits['description']
+                      : salonDescription,
+                  'cityId': salonManageCityId,
+                  'oblastId': _salonManageOblastId,
+                  'districtId': _salonManageDistrictId,
+                  'street': (body['street'] as String?) ?? 'вул. Хрещатик',
+                  'buildingNo': (body['buildingNo'] as String?) ?? '12',
+                  // The real PATCH answers the whole SalonResponse: the
+                  // salon's images ride along (phase 671).
+                  if (alias) ...<String, dynamic>{
+                    'avatarUrl': mySalons.first['avatarUrl'],
+                    'coverImageUrl': mySalons.first['coverImageUrl'],
+                  },
+                  'phone': alias ? ownerAliasSalonEdits['phone'] : salonPhone,
+                  'instagramUrl': alias
+                      ? ownerAliasSalonEdits['instagramUrl']
+                      : salonInstagramUrl,
+                }),
+              );
+            }),
+        request: const Request(
+          method: RequestMethods.patch,
+          data: Matchers.any,
+        ),
+      );
+    }
 
     // DELETE /api/v1/salons/salon-xyz — owner-only salon deactivation
     // (Phase 21.2). Backend soft-deactivates; the fake counts the call and
@@ -11301,8 +11921,14 @@ final class FakeBackend {
           ownerLastName = masterLastName;
         }
         if (body['bio'] is String) masterBio = body['bio'] as String;
-        masterInstagram = body['instagram'] as String?;
-        masterPhone = body['phoneNumber'] as String?;
+        // Real backend: an ABSENT key is left untouched (674: the salon owner's
+        // title + bio save omits instagram / phone).
+        if (body.containsKey('instagram')) {
+          masterInstagram = body['instagram'] as String?;
+        }
+        if (body.containsKey('phoneNumber')) {
+          masterPhone = body['phoneNumber'] as String?;
+        }
         // professionalTitle: '' means "clear it" (null on next GET); a non-empty
         // value updates the stored title.
         if (body.containsKey('professionalTitle')) {
@@ -13339,11 +13965,12 @@ final class FakeBackend {
         (server) => server.replyCallback(200, (_) {
           getSalonByIdCalls++;
           lastGetSalonId = kOwnerSalonId;
+          final bool alias = salonRouteId != kOwnerSalonId;
           return _ok(<String, dynamic>{
             ...mySalons.first,
-            'description': null,
+            'description': alias ? ownerAliasSalonEdits['description'] : null,
             'phone': null,
-            'instagramUrl': null,
+            'instagramUrl': alias ? ownerAliasSalonEdits['instagramUrl'] : null,
             'districtId': null,
             'locationNote': null,
           });
@@ -14589,6 +15216,9 @@ final class FakeBackend {
     // AUTH-D19 — opt-in (default off): the masked new phone / email a
     // SECURITY_*_CHANGED notice carries.
     String? maskedContact,
+    // M677 (AUTH-118) — opt-in: the providers a SECURITY_PASSWORD_RESET notice
+    // still offers to unlink (`GOOGLE` / `APPLE`).
+    List<String> unlinkProviders = const <String>[],
     bool read = false,
     Duration age = const Duration(hours: 1),
   }) {
@@ -14626,6 +15256,14 @@ final class FakeBackend {
         'categoryName': ?categoryName,
         'decisionReason': ?decisionReason,
         'maskedContact': ?maskedContact,
+        if (unlinkProviders.isNotEmpty)
+          'unlinkActions': <Map<String, dynamic>>[
+            for (final String p in unlinkProviders)
+              <String, dynamic>{
+                'provider': p,
+                'path': '/settings/sign-in-methods?unlink=$p',
+              },
+          ],
       },
     });
     _adapter.onRoute(
@@ -14779,11 +15417,17 @@ final class FakeBackend {
   /// [storeUrl] (status [statusCode]). NOT wired by default: an unwired route
   /// fails in the mock adapter, which the gate treats as fail-open, so every
   /// other flow is unaffected. Call BEFORE boot.
+  ///
+  /// Phase 639 — [iosMinBuildNumber] adds the `ios` block (null = the backend
+  /// has no iOS values yet, the `ios` key is absent), served with [iosStoreUrl].
   void wireAppConfig({
     required int minVersionCode,
     int statusCode = 200,
     String storeUrl =
         'https://play.google.com/store/apps/details?id=com.beautica.app',
+    int? iosMinBuildNumber,
+    String iosStoreUrl = 'https://apps.apple.com/ua/app/beautica/id123',
+    List<String>? Function()? socialProviders,
   }) {
     _adapter.onGet(
       '/api/v1/app/config',
@@ -14792,11 +15436,19 @@ final class FakeBackend {
         return <String, dynamic>{
           'success': true,
           'data': <String, dynamic>{
+            // M688 — read at request time, so a test can flip the kill switch.
+            if (socialProviders != null) 'socialProviders': socialProviders(),
             'android': <String, dynamic>{
               'minVersionCode': minVersionCode,
               'latestVersionCode': minVersionCode,
               'storeUrl': storeUrl,
             },
+            if (iosMinBuildNumber != null)
+              'ios': <String, dynamic>{
+                'minBuildNumber': iosMinBuildNumber,
+                'latestBuildNumber': iosMinBuildNumber,
+                'storeUrl': iosStoreUrl,
+              },
           },
         };
       }),
@@ -15285,49 +15937,64 @@ final class FakeBackend {
     for (final String slot in <String>['logo', 'cover']) {
       final String field = slot == 'logo' ? 'avatarUrl' : 'coverImageUrl';
 
-      // The owner's salon.
-      final String ownerPath = '/api/v1/salons/$kOwnerSalonId/media/$slot';
-      final int? fail = _salonMediaFailStatus;
-      _adapter.onRoute(
-        ownerPath,
-        (server) => server.replyCallback(
-          fail ?? 200,
-          (RequestOptions options) {
-            salonMediaUploadUris.add(options.uri);
-            salonMediaUploadPartNames.add(partNames(options.data));
-            if (fail != null) return failBody;
-            final String url =
-                'https://media.test/salons/$kOwnerSalonId/$slot-'
-                '${++_salonMediaSeq}.jpg';
-            mySalons.first[field] = url;
-            return _ok(<String, dynamic>{
-              ...withSeededSalonLocality(mySalons.first),
-            });
-          },
-          headers: fail == 429
-              ? <String, List<String>>{
-                  Headers.contentTypeHeader: <String>[Headers.jsonContentType],
-                  'retry-after': <String>['$salonMediaRetryAfterSeconds'],
-                }
-              : <String, List<String>>{
-                  Headers.contentTypeHeader: <String>[Headers.jsonContentType],
-                },
-        ),
-        request: const Request(method: RequestMethods.post, data: Matchers.any),
-      );
-      _adapter.onRoute(
-        ownerPath,
-        (server) => server.replyCallback(fail ?? 204, (RequestOptions options) {
-          salonMediaDeleteUris.add(options.uri);
-          if (fail != null) return failBody;
-          mySalons.first[field] = null;
-          return null;
-        }),
-        request: const Request(
-          method: RequestMethods.delete,
-          data: Matchers.any,
-        ),
-      );
+      // The owner's salon — and, when the flow gives it a second id
+      // ([ownerSalonAliasId], phase 671: the salon a registration creates),
+      // the same salon under that id.
+      for (final String ownerSalonId in <String>[
+        kOwnerSalonId,
+        ?ownerSalonAliasId,
+      ]) {
+        final String ownerPath = '/api/v1/salons/$ownerSalonId/media/$slot';
+        final int? fail = _salonMediaFailStatus;
+        _adapter.onRoute(
+          ownerPath,
+          (server) => server.replyCallback(
+            fail ?? 200,
+            (RequestOptions options) {
+              salonMediaUploadUris.add(options.uri);
+              salonMediaUploadPartNames.add(partNames(options.data));
+              if (fail != null) return failBody;
+              final String url =
+                  'https://media.test/salons/$ownerSalonId/$slot-'
+                  '${++_salonMediaSeq}.jpg';
+              mySalons.first[field] = url;
+              return _ok(<String, dynamic>{
+                ...withSeededSalonLocality(mySalons.first),
+              });
+            },
+            headers: fail == 429
+                ? <String, List<String>>{
+                    Headers.contentTypeHeader: <String>[
+                      Headers.jsonContentType,
+                    ],
+                    'retry-after': <String>['$salonMediaRetryAfterSeconds'],
+                  }
+                : <String, List<String>>{
+                    Headers.contentTypeHeader: <String>[
+                      Headers.jsonContentType,
+                    ],
+                  },
+          ),
+          request: const Request(
+            method: RequestMethods.post,
+            data: Matchers.any,
+          ),
+        );
+        _adapter.onRoute(
+          ownerPath,
+          (server) =>
+              server.replyCallback(fail ?? 204, (RequestOptions options) {
+                salonMediaDeleteUris.add(options.uri);
+                if (fail != null) return failBody;
+                mySalons.first[field] = null;
+                return null;
+              }),
+          request: const Request(
+            method: RequestMethods.delete,
+            data: Matchers.any,
+          ),
+        );
+      }
 
       // The admin's salon: never the caller's to change.
       final String adminPath = '/api/v1/salons/$kAdminSalonId/media/$slot';
@@ -15753,5 +16420,70 @@ final class FakeBackend {
       'SALON',
       kAdminSalonId,
     );
+  }
+}
+
+/// Counts GETs from the call until the caller has its answer, interceptors included (692 R21).
+/// An interceptor cannot do this: Dio runs them in the same order for request and response.
+final class _CountingDio extends DioForNative {
+  _CountingDio(super.baseOptions);
+  int openGets = 0;
+  final Map<Timer, String> _slow = <Timer, String>{};
+
+  /// Phase 694 — path parts whose GETs wait for [releaseGets].
+  final Set<String> heldParts = <String>{};
+  final List<Completer<void>> _held = <Completer<void>>[];
+
+  void releaseGets() {
+    heldParts.clear();
+    for (final Completer<void> gate in _held) {
+      gate.complete();
+    }
+    _held.clear();
+  }
+
+  Future<void> _slowDown(String path) {
+    final Completer<void> done = Completer<void>();
+    late final Timer timer;
+    timer = Timer(const Duration(milliseconds: kE2eSlowGetMs), () {
+      _slow.remove(timer);
+      done.complete();
+    });
+    _slow[timer] = path;
+    return done.future;
+  }
+
+  /// Hunt only: the app is gone, nobody waits for these answers. Their futures
+  /// never end.
+  void dropSlowGets() {
+    if (_slow.isEmpty) return;
+    debugPrint('E2E_SLOW_GET: dropped at unmount: ${_slow.values.join(', ')}');
+    for (final Timer timer in _slow.keys) {
+      timer.cancel();
+    }
+    openGets -= _slow.length;
+    _slow.clear();
+  }
+
+  @override
+  Future<Response<T>> fetch<T>(RequestOptions requestOptions) async {
+    if (requestOptions.method.toUpperCase() != 'GET') {
+      return super.fetch<T>(requestOptions);
+    }
+    // A held GET is not an open one: nothing to wait for until the release.
+    if (heldParts.any(requestOptions.path.contains)) {
+      final Completer<void> gate = Completer<void>();
+      _held.add(gate);
+      await gate.future;
+    }
+    openGets++;
+    try {
+      if (kE2eSlowGetMs > 0) {
+        await _slowDown(requestOptions.path);
+      }
+      return await super.fetch<T>(requestOptions);
+    } finally {
+      openGets--;
+    }
   }
 }

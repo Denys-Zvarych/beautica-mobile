@@ -20,6 +20,9 @@ import 'package:beautica_mobile/core/errors/failure_retry_policy.dart';
 import 'package:beautica_mobile/core/errors/failures.dart';
 import 'package:beautica_mobile/core/storage/secure_storage_provider.dart';
 import 'package:beautica_mobile/core/widgets/neumorphic.dart';
+import 'package:beautica_mobile/features/auth/data/social_sign_in_service.dart';
+import 'package:beautica_mobile/features/auth/domain/social_sign_in_result.dart';
+import 'package:beautica_mobile/features/auth/presentation/social_flow_provider.dart';
 import 'package:beautica_mobile/features/auth/data/auth_repository_provider.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/features/auth/presentation/register_code_screen.dart';
@@ -36,6 +39,7 @@ import 'package:go_router/go_router.dart';
 import '../../../../integration_test/support/app_harness.dart';
 import '../../../helpers/fakes/fake_auth_repository.dart';
 import '../../../helpers/fakes/fake_secure_storage.dart';
+import '../../../helpers/fakes/fake_social_sign_in_service.dart';
 
 const String _phone = '+380671234567';
 
@@ -428,5 +432,157 @@ void main() {
     expect(h.repo.sendRegistrationCodeCalls, hasLength(1));
 
     await tester.pumpWidget(const SizedBox());
+  });
+
+  // ── DC-A — ambiguous verify timeout ────────────────────────────────────
+
+  testWidgets('14. verify timeout that may have reached the server → inline '
+      'text, no snack', (tester) async {
+    final h = _setUp();
+    addTearDown(h.container.dispose);
+    h.repo.verifyRegistrationCodeResult = const NetworkFailure(
+      mayHaveReachedServer: true,
+    );
+    await _pump(tester, h.container);
+
+    await _enterCode(tester, '123456');
+    await _confirm(tester);
+
+    expect(find.text(l10n.registerCodeVerifyInterrupted), findsOneWidget);
+    expect(find.text(l10n.errNetwork), findsNothing);
+    expect(
+      h.repo.sendRegistrationCodeCalls,
+      isEmpty,
+      reason: 'never auto-resend',
+    );
+
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('15. verify failure that never reached the server → snack, no '
+      'inline text', (tester) async {
+    final h = _setUp();
+    addTearDown(h.container.dispose);
+    h.repo.verifyRegistrationCodeResult = const NetworkFailure();
+    await _pump(tester, h.container);
+
+    await _enterCode(tester, '123456');
+    await _confirm(tester);
+
+    expect(find.text(l10n.errNetwork), findsOneWidget);
+    expect(find.text(l10n.registerCodeVerifyInterrupted), findsNothing);
+
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('16. a successful resend clears the interrupted-verify text', (
+    tester,
+  ) async {
+    final h = _setUp();
+    addTearDown(h.container.dispose);
+    h.repo.verifyRegistrationCodeResult = const NetworkFailure(
+      mayHaveReachedServer: true,
+    );
+    await _pump(tester, h.container);
+    await _enterCode(tester, '123456');
+    await _confirm(tester);
+    expect(find.text(l10n.registerCodeVerifyInterrupted), findsOneWidget);
+
+    // fixed-wait-ok: TTL crossing — the arrival cooldown must fully elapse.
+    await tester.pump(const Duration(seconds: kPhoneCodeResendCooldownSeconds));
+    await tester.tap(find.byKey(const ValueKey<String>('phone_code_resend')));
+    await tester.pump();
+    await tester.pump();
+
+    expect(h.repo.sendRegistrationCodeCalls, <String>[_phone]);
+    expect(find.text(l10n.registerCodeVerifyInterrupted), findsNothing);
+
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  // ── DC-L — AUTH-96: verify 503, code stays valid ───────────────────────
+
+  testWidgets('17. verify 503 → inline 503 copy, code kept, no navigation, no '
+      'snack', (tester) async {
+    final h = _setUp();
+    addTearDown(h.container.dispose);
+    h.repo.verifyRegistrationCodeResult = const ServerFailure(statusCode: 503);
+    final GoRouter router = await _pump(tester, h.container);
+
+    await _enterCode(tester, '123456');
+    await _confirm(tester);
+
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey<String>('phone_code_error')),
+        matching: find.text(l10n.errServer),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.byType(SnackBar),
+      findsNothing,
+      reason: 'inline slot, never a snack',
+    );
+    expect(
+      tester
+          .widget<TextField>(
+            find.byKey(const ValueKey<String>('phone_code_input')),
+          )
+          .controller
+          ?.text,
+      '123456',
+      reason: 'entered code kept so a re-tap retries it',
+    );
+    expect(
+      router.routeInformationProvider.value.uri.path,
+      RouteNames.registerCode,
+    );
+
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('F2: the phone has an account and the sign-in ticket expired: a '
+      'hung signOut does not hold the dialog', (tester) async {
+    final repo = FakeAuthRepository()
+      ..verifyRegistrationCodeResult = const PhoneIdentityFailure(
+        code: PhoneIdentityErrorCode.phoneAlreadyRegistered,
+      );
+    final service = FakeSocialSignInService()..signOutHangs = true;
+    final container = ProviderContainer(
+      retry: beauticaProviderRetry,
+      overrides: [
+        authRepositoryProvider.overrideWith((_) => repo),
+        secureStorageProvider.overrideWith((_) => FakeSecureStorage()),
+        socialSignInServiceProvider.overrideWithValue(service),
+      ],
+    );
+    addTearDown(container.dispose);
+    container.read(registerDraftProvider.notifier)
+      ..start(UserRole.client)
+      ..updatePhone(phone: _phone, termsAccepted: true);
+    final SocialFlow flow = container.read(socialFlowProvider.notifier)
+      ..beginSignup(
+        const SocialSignupRequired(
+          ticket: 't-up',
+          firstName: 'a',
+          lastName: 'b',
+          maskedEmail: 'o***@gmail.com',
+        ),
+      );
+    repo.onVerifyRegistrationCode = flow.dropTicket;
+    await _pump(tester, container);
+    await _enterCode(tester, '123456');
+
+    await tester.tap(find.byKey(const ValueKey<String>('phone_code_submit')));
+    await tester.pump();
+
+    expect(
+      find.byKey(const ValueKey<String>('social-exists-dialog')),
+      findsOneWidget,
+    );
+    expect(service.signOutCalls, 1);
+    // fixed-wait-ok: drains the D13 sign-out limit.
+    await tester.pump(const Duration(seconds: 3));
   });
 }

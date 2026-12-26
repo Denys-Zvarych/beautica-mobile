@@ -77,6 +77,9 @@ import 'package:beautica_mobile/shared/widgets/skeleton_shimmer.dart';
 import 'dart:async';
 
 import 'package:dio/dio.dart';
+import 'package:beautica_mobile/features/salon/application/salon_management_profile_notifier.dart';
+import 'package:beautica_mobile/features/salon/presentation/salon_staff_profile_screen.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -1227,6 +1230,26 @@ void main() {
     });
   });
 
+  testWidgets('PX2 pushed from a page other than its fallback: back pops', (
+    tester,
+  ) async {
+    final GoRouter router = await _pump(
+      tester,
+      _repo(),
+      initial: '/salons/$_kSalonId/manage',
+    );
+    router
+        .push<void>(RouteNames.salonManageStaffSettings(_kSalonId, _kAdminId))
+        .ignore();
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('btn-close-admin-settings')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('stub-manage-$_kSalonId')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   group('leaving the settings page without acting', () {
     testWidgets('the close control returns to the staff profile', (
       tester,
@@ -2022,4 +2045,318 @@ void main() {
       },
     );
   });
+
+  // Phase 694 (D12) — a removed or moved person is not in «Персонал» any more
+  // when the page appears, whatever the roster reload costs. Real staff
+  // profile under the settings page; the page under that lists the roster.
+  group('694 — the removed person leaves the roster at once', () {
+    const String keptId = 'user-admin-2';
+    const SalonStaffMember kept = SalonStaffMember(
+      userId: keptId,
+      role: SalonStaffRole.admin,
+      firstName: 'Ніна',
+      lastName: 'Бойко',
+    );
+
+    Future<(_HeldStaffRepo, GoRouter)> open(
+      WidgetTester tester,
+      SalonStaffMember member,
+    ) async {
+      final _HeldStaffRepo repo = _HeldStaffRepo(<SalonStaffMember>[
+        member,
+        kept,
+      ]);
+      final GoRouter router = GoRouter(
+        initialLocation: RouteNames.salonManage(_kSalonId),
+        routes: <RouteBase>[
+          GoRoute(
+            path: '/salons/:salonId/manage',
+            builder: (_, _) => const _RosterPage(),
+          ),
+          GoRoute(
+            path: '/salons/:salonId/manage/staff/:memberId',
+            builder: (_, GoRouterState state) => SalonStaffProfileScreen(
+              salonId: state.pathParameters['salonId']!,
+              memberId: state.pathParameters['memberId']!,
+            ),
+          ),
+          GoRoute(
+            path: '/salons/:salonId/manage/staff/:memberId/settings',
+            builder: (_, GoRouterState state) => StaffSettingsScreen(
+              salonId: state.pathParameters['salonId']!,
+              memberId: state.pathParameters['memberId']!,
+            ),
+          ),
+          GoRoute(
+            path: '/salons/:salonId/manage/staff/:memberId/move',
+            builder: (_, GoRouterState state) => MoveAdminSalonScreen(
+              salonId: state.pathParameters['salonId']!,
+              memberId: state.pathParameters['memberId']!,
+            ),
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+      await tester.pumpRoutedApp(
+        router,
+        overrides: <Object>[
+          salonRepositoryProvider.overrideWithValue(repo),
+          ..._masterViewerOverrides(_kOwner),
+        ],
+        retry: (_, _) => null,
+      );
+      await _frames(tester);
+      unawaited(
+        router.push(
+          RouteNames.salonManageStaffMember(_kSalonId, member.userId),
+        ),
+      );
+      await _frames(tester);
+      unawaited(
+        router.push(
+          RouteNames.salonManageStaffSettings(_kSalonId, member.userId),
+        ),
+      );
+      await _frames(tester);
+      expect(find.byType(StaffSettingsScreen), findsOneWidget);
+      return (repo, router);
+    }
+
+    Future<void> tapKey(WidgetTester tester, String key) async {
+      await tester.tap(find.byKey(Key(key)));
+      await _frames(tester);
+    }
+
+    void expectGone(String userId) {
+      expect(find.byKey(Key('roster-$userId')), findsNothing);
+      expect(find.byKey(const Key('roster-$keptId')), findsOneWidget);
+    }
+
+    for (final (String name, SalonStaffMember member, String kind, Failure? e)
+        in <(String, SalonStaffMember, String, Failure?)>[
+          ('removed admin', _kAdmin, 'admin', null),
+          ('removed master', _kMaster, 'master', null),
+          (
+            'master already gone (404)',
+            _kMaster,
+            'master',
+            const ServerFailure(statusCode: 404),
+          ),
+        ]) {
+      testWidgets('$name: the card is gone while the roster reload is held', (
+        tester,
+      ) async {
+        final (_HeldStaffRepo repo, _) = await open(tester, member);
+        repo.removeMasterError = e;
+        final Completer<void> gate = repo.staffGate = Completer<void>();
+        final int before = repo.reads.length;
+
+        await tapKey(tester, 'row-$kind-remove');
+        await tapKey(
+          tester,
+          kind == 'admin'
+              ? 'remove-admin-confirm'
+              : 'btn-confirm-remove-master',
+        );
+
+        expect(find.byType(_RosterPage), findsOneWidget);
+        expectGone(member.userId);
+        expect(repo.reads.length, before + 1);
+        gate.complete();
+        await _settleTimers(tester);
+      });
+    }
+
+    for (final (String name, SalonStaffMember member, String kind)
+        in <(String, SalonStaffMember, String)>[
+          ('remove admin', _kAdmin, 'admin'),
+          ('remove master', _kMaster, 'master'),
+          ('move', _kAdmin, 'move'),
+        ]) {
+      testWidgets('$name times out: the roster reloads, the person stays until '
+          'the answer arrives', (tester) async {
+        final (_HeldStaffRepo repo, GoRouter router) = await open(
+          tester,
+          member,
+        );
+        repo.removeAdminError = const NetworkFailure();
+        repo.removeMasterError = const NetworkFailure();
+        repo.rotateAdminError = const NetworkFailure();
+        if (kind == 'move') await tapKey(tester, 'row-admin-move-salon');
+        // The server did remove them; only the answer was lost.
+        repo.gone = member.userId;
+        final Completer<void> gate = repo.staffGate = Completer<void>();
+        repo.reads.clear();
+
+        if (kind == 'move') {
+          await tester.tap(
+            find.byKey(const ValueKey<String>('move-admin-target-salon-2')),
+          );
+          await _frames(tester);
+          await tapKey(tester, 'move-admin-confirm');
+        } else {
+          await tapKey(tester, 'row-$kind-remove');
+          await tapKey(
+            tester,
+            kind == 'admin'
+                ? 'remove-admin-confirm'
+                : 'btn-confirm-remove-master',
+          );
+        }
+        // Back down to the roster page, the reload still held.
+        while (router.canPop()) {
+          router.pop();
+          await _frames(tester);
+        }
+
+        expect(repo.reads, <String>[_kSalonId]);
+        expect(
+          find.byKey(Key('roster-${member.userId}')),
+          findsOneWidget,
+          reason: 'not removed locally',
+        );
+        gate.complete();
+        await _frames(tester);
+        expectGone(member.userId);
+        await _settleTimers(tester);
+      });
+    }
+
+    testWidgets('moved: the card is gone while the reload is held, and the '
+        'destination roster reloads', (tester) async {
+      final (_HeldStaffRepo repo, _) = await open(tester, _kAdmin);
+      // The destination is cached without the arriving person.
+      final ProviderContainer container = ProviderScope.containerOf(
+        tester.element(find.byType(StaffSettingsScreen)),
+      );
+      container.listen(salonManagementProfileProvider('salon-2'), (_, _) {});
+      await _frames(tester);
+      await tapKey(tester, 'row-admin-move-salon');
+      repo.staffGate = Completer<void>();
+      repo.reads.clear();
+
+      await tester.tap(
+        find.byKey(const ValueKey<String>('move-admin-target-salon-2')),
+      );
+      await _frames(tester);
+      await tapKey(tester, 'move-admin-confirm');
+
+      expect(find.byType(_RosterPage), findsOneWidget);
+      expectGone(_kAdminId);
+      expect(repo.reads, unorderedEquals(<String>[_kSalonId, 'salon-2']));
+      repo.staffGate!.complete();
+      await _settleTimers(tester);
+    });
+
+    testWidgets('Back during the request: the roster still reloads', (
+      tester,
+    ) async {
+      final (_HeldStaffRepo repo, GoRouter router) = await open(
+        tester,
+        _kAdmin,
+      );
+      repo.removeAdminGate = Completer<void>();
+      final int before = repo.reads.length;
+      await tapKey(tester, 'row-admin-remove');
+      await tester.tap(find.byKey(const Key('remove-admin-confirm')));
+      await _frames(tester);
+      router.pop();
+      await _frames(tester);
+      expect(find.byType(StaffSettingsScreen), findsNothing);
+
+      repo.removeAdminGate!.complete();
+      await _frames(tester);
+      router.pop();
+      await _frames(tester);
+
+      expect(repo.reads.length, before + 1);
+      expectGone(_kAdminId);
+      await _settleTimers(tester);
+    });
+
+    testWidgets('no ErrorState of the removed person while the pages close', (
+      tester,
+    ) async {
+      final (_HeldStaffRepo repo, _) = await open(tester, _kAdmin);
+      await tapKey(tester, 'row-admin-remove');
+      await tester.tap(find.byKey(const Key('remove-admin-confirm')));
+      for (int i = 0; i < 40; i++) {
+        // fixed-wait-ok: samples every frame of the closing transition
+        await tester.pump(const Duration(milliseconds: 25));
+        expect(
+          find.byType(ErrorState).hitTestable(),
+          findsNothing,
+          reason: 'visible at ${(i + 1) * 25} ms',
+        );
+        expect(
+          find.byType(ErrorState),
+          findsNothing,
+          reason: 'painted at ${(i + 1) * 25} ms',
+        );
+      }
+      expect(find.byType(_RosterPage), findsOneWidget);
+      expect(repo.removeAdminRequests, hasLength(1));
+      await _settleTimers(tester);
+    });
+  });
+}
+
+/// The roster reload is holdable and every read records its salon.
+class _HeldStaffRepo extends FakeSalonRepository {
+  _HeldStaffRepo(List<SalonStaffMember> staff)
+    : super(salon: _kSalon, staff: staff, siblingSalons: _siblings());
+
+  final List<String> reads = <String>[];
+  Completer<void>? staffGate;
+
+  /// Dropped from every later answer: the server's side of a lost response.
+  String? gone;
+
+  @override
+  Future<List<SalonStaffMember>> getSalonStaff(String salonId) async {
+    reads.add(salonId);
+    final List<SalonStaffMember> answer = <SalonStaffMember>[
+      for (final SalonStaffMember m in staff)
+        if (m.userId != gone) m,
+    ];
+    await staffGate?.future;
+    return answer;
+  }
+}
+
+/// Stands where the «Персонал» tab stands: one keyed line per roster entry.
+class _RosterPage extends ConsumerWidget {
+  const _RosterPage();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final SalonManagementProfileData? data = ref
+        .watch(salonManagementProfileProvider(_kSalonId))
+        .value;
+    return Scaffold(
+      body: Column(
+        children: <Widget>[
+          for (final SalonStaffMember m
+              in data?.$2 ?? const <SalonStaffMember>[])
+            Text(m.userId, key: Key('roster-${m.userId}')),
+        ],
+      ),
+    );
+  }
+}
+
+Future<void> _frames(WidgetTester tester) async {
+  for (int i = 0; i < 12; i++) {
+    // fixed-wait-ok: bounded frames, repeating shimmers never settle
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+}
+
+Future<void> _settleTimers(WidgetTester tester) async {
+  // fixed-wait-ok: runs out the snack timer
+  await tester.pump(const Duration(seconds: 10));
+  await _frames(tester);
+  await tester.pumpWidget(const SizedBox.shrink());
+  // fixed-wait-ok: runs out the provider cache-window timers
+  await tester.pump(const Duration(minutes: 2));
 }

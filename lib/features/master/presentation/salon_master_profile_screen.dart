@@ -92,6 +92,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:beautica_mobile/core/theme/beautica_icons.dart';
 import 'package:beautica_mobile/core/media/portfolio/portfolio_edit_controller.dart';
 import 'package:beautica_mobile/core/media/upload/avatar_editor_binding.dart';
 import 'package:beautica_mobile/core/errors/failures.dart';
@@ -297,7 +298,7 @@ class _SalonMasterProfileScreenState
           const SizedBox(width: VelvetSpacing.sm + 4),
           NeumorphicIconButton(
             key: const Key('btn-menu-salon-master'),
-            icon: Icons.tune_rounded,
+            icon: BeauticaIcons.menuBurger,
             semanticLabel: l10n.settingsHubMenuButton,
             onTap: () => context.pushOnce(RouteNames.salonMasterSettings),
           ),
@@ -372,8 +373,8 @@ class _SalonMasterProfileBody extends StatelessWidget {
   /// this is null (no `salonId`, or the salon read failed).
   final Salon? salon;
 
-  /// [ProfileTabSelection.profileTabNotifier] — the active tab index (0 =
-  /// Про майстра, 1 = Послуги, 2 = Відгуки), as a [ValueNotifier] so only the
+  /// [ProfileTabSelection.profileTabNotifier] — the active tab index (in
+  /// [MasterProfileTab] order), as a [ValueNotifier] so only the
   /// [ProfileTabSection] below rebuilds on a tab switch (mobile-perf LOW,
   /// Phase 351 audit-fix cycle 1) — the identity card / stat-card row above
   /// it never watches it.
@@ -575,12 +576,13 @@ class _SalonMasterProfileBody extends StatelessWidget {
                     selected: tab,
                     onSelect: onSelectTab,
                     keyPrefix: 'salon-master-profile',
+                    fitLabels: true,
                   ),
                 ),
               ),
               const SizedBox(height: VelvetSpacing.lg),
 
-              // 4 — Tab body: «Про майстра» (bio + phone contact) /
+              // 4 — Tab body: «Про себе» (bio + phone contact) /
               // «Послуги» (D12 — read-only, same empty state as the public
               // tab) / «Відгуки» (own reviews — «the salon master can read
               // their review texts, which are public anyway», scope table).
@@ -590,13 +592,26 @@ class _SalonMasterProfileBody extends StatelessWidget {
                 slide: slide3,
                 child: KeyedSubtree(
                   key: ValueKey<int>(tab),
-                  child: switch (tab) {
-                    0 => _SalonMasterAboutTab(
-                      masterId: master.id,
+                  child: switch (MasterProfileTab.values[tab]) {
+                    MasterProfileTab.about => _SalonMasterAboutTab(
                       bio: bio,
                       phone: phone,
                     ),
-                    1 => ProfileGutter(
+                    // Phase 613 (MED-10) — the salon master's OWN portfolio
+                    // (promoted [OwnPortfolioRail]; it pads itself), never on
+                    // the salon's pages (MED-38).
+                    MasterProfileTab.portfolio =>
+                      master.type.hasPersonalPortfolio
+                          ? OwnPortfolioRail(
+                              masterId: master.id,
+                              showLabel: false,
+                              resultHost: (BuildContext c) => c
+                                  .findAncestorStateOfType<
+                                    _SalonMasterProfileScreenState
+                                  >(),
+                            )
+                          : const SizedBox.shrink(),
+                    MasterProfileTab.services => ProfileGutter(
                       child: services.isEmpty
                           // Read-only SALON_MASTER — same audience/fact as
                           // `/staff/services`'s own empty state (D12): this
@@ -634,7 +649,7 @@ class _SalonMasterProfileBody extends StatelessWidget {
                               ],
                             ),
                     ),
-                    _ => ProfileGutter(
+                    MasterProfileTab.reviews => ProfileGutter(
                       child: MasterReviewsBody(
                         masterId: master.id,
                         reportable: true,
@@ -652,19 +667,13 @@ class _SalonMasterProfileBody extends StatelessWidget {
 }
 
 // ---------------------------------------------------------------------------
-// _SalonMasterAboutTab — «Про майстра»: bio (or the AddLink empty-state) +
+// _SalonMasterAboutTab — «Про себе»: bio (or the AddLink empty-state) +
 // phone contact.
 // ---------------------------------------------------------------------------
 
 class _SalonMasterAboutTab extends StatelessWidget {
-  const _SalonMasterAboutTab({
-    required this.masterId,
-    required this.bio,
-    required this.phone,
-  });
+  const _SalonMasterAboutTab({required this.bio, required this.phone});
 
-  /// The signed-in salon master — owner of the personal portfolio rail.
-  final String masterId;
   final String? bio;
   final String? phone;
 
@@ -675,7 +684,7 @@ class _SalonMasterAboutTab extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        // Bio («Про себе», first-person). Phase 351 (U-locked "Both rows"
+        // Bio (the tab «Про себе» is its heading). Phase 351 (U-locked "Both rows"
         // empty-state decision) — an empty bio shows the promoted [AddLink]
         // «Додати опис» (REUSE-FIRST, promoted from the salon management
         // screen's `_AddLink`) opening this master's own bio editor via
@@ -686,16 +695,6 @@ class _SalonMasterAboutTab extends StatelessWidget {
             key: const Key('salon-master-profile-bio'),
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              Padding(
-                padding: const EdgeInsets.only(
-                  left: 4,
-                  bottom: VelvetSpacing.xs,
-                ),
-                child: Text(
-                  l10n.masterBioLabel,
-                  style: VelvetText.sectionLabel(),
-                ),
-              ),
               if (bio != null)
                 NeumorphicInset(
                   radius: VelvetRadii.card,
@@ -713,17 +712,6 @@ class _SalonMasterAboutTab extends StatelessWidget {
                 ),
             ],
           ),
-        ),
-        const SizedBox(height: VelvetSpacing.xl),
-
-        // Phase 613 (Part C, MED-10) — the salon master's OWN portfolio, in
-        // the same position as on `MasterProfileScreen`. REUSE-FIRST: the
-        // promoted [OwnPortfolioRail]; shown on this profile only, never on
-        // the salon's pages (MED-38).
-        OwnPortfolioRail(
-          masterId: masterId,
-          resultHost: (BuildContext c) =>
-              c.findAncestorStateOfType<_SalonMasterProfileScreenState>(),
         ),
 
         // Contacts (phone only; the design omits any other contact method

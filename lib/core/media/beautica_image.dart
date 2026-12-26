@@ -395,12 +395,13 @@ ImageProvider beauticaMediaProvider(String url, {String? cacheKey}) =>
 /// `ResizeImagePolicy.fit` (not `exact`) so a non-square source keeps its
 /// aspect ratio at decode time and the widget's `BoxFit.cover` upsizes from a
 /// correctly-shaped bitmap — a full-res R2 object is never decoded into a
-/// tiny disc. Both axes are bound so the decode ceiling is `w*h*4` bytes
-/// regardless of source shape.
+/// tiny disc. When `height` is null the decode is width-only and bounded by
+/// `GuardedResizeImage`'s 4096 px / 16.7 M px cap (decode_guard.dart), not by
+/// `w*h*4`.
 ImageProvider beauticaResizedProvider(
   String url,
   int width,
-  int height, {
+  int? height, {
   String? cacheKey,
 }) => GuardedResizeImage(
   beauticaMediaProvider(url, cacheKey: cacheKey),
@@ -618,6 +619,7 @@ Future<void> precacheRemoteImage(
   double width,
   double height, {
   String? cacheKey,
+  bool decodeByWidthOnly = false,
 }) async {
   if (!isAllowedMediaUrl(url)) return;
   final double dpr = MediaQuery.devicePixelRatioOf(context);
@@ -626,7 +628,7 @@ Future<void> precacheRemoteImage(
       beauticaResizedProvider(
         url!,
         (width * dpr).round(),
-        (height * dpr).round(),
+        decodeByWidthOnly ? null : (height * dpr).round(),
         cacheKey: cacheKey,
       ),
       context,
@@ -691,6 +693,7 @@ class RemoteImage extends StatefulWidget {
     this.loadingPlaceholder,
     this.autoRetry = false,
     this.cacheKey,
+    this.decodeByWidthOnly = false,
   }) : assert(
          shape != RemoteImageShape.roundedRect || borderRadius != null,
          'roundedRect requires a borderRadius',
@@ -742,6 +745,13 @@ class RemoteImage extends StatefulWidget {
   /// a URL that changes on every fetch (a signed client-note photo URL). `null`
   /// (the default) keys on the URL, as before.
   final String? cacheKey;
+
+  /// Device pass 2026-12-17 (L3), ADDITIVE: bound the decode by WIDTH only
+  /// (`ResizeImagePolicy.fit` with no height). A wide, short banner (the 84 dp
+  /// setup-hub cover) otherwise gets a height-bound decode — a bitmap far
+  /// narrower than the box, upscaled soft. `false` (the default) decodes
+  /// exactly as before.
+  final bool decodeByWidthOnly;
 
   @override
   State<RemoteImage> createState() => _RemoteImageState();
@@ -834,7 +844,12 @@ class _RemoteImageState extends State<RemoteImage> {
     final int h = (height * dpr).round();
     final ImageProvider provider = widget.decodeToCover
         ? beauticaCoverResizedProvider(allowed, w, h, cacheKey: widget.cacheKey)
-        : beauticaResizedProvider(allowed, w, h, cacheKey: widget.cacheKey);
+        : beauticaResizedProvider(
+            allowed,
+            w,
+            widget.decodeByWidthOnly ? null : h,
+            cacheKey: widget.cacheKey,
+          );
 
     Widget image = Image(
       key: widget.autoRetry ? ValueKey<int>(_attempt) : null,

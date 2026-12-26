@@ -39,6 +39,7 @@ import 'package:beautica_mobile/routing/app_router.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/widgets/notification_bell_button.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -54,6 +55,46 @@ void main() {
     ),
   );
   tearDown(AppStartTime.resetForTest);
+
+  // T6 — the active branch is a REAL nested Navigator; its route barrier used
+  // to drop the bar painted above it from the accessibility tree. Walks the
+  // semantics tree itself, so a widget that is merely built does not count.
+  group('ClientTopBar stays in the accessibility tree', () {
+    testWidgets('bell and settings are announced, tappable, on every tab', (
+      tester,
+    ) async {
+      final SemanticsHandle handle = tester.ensureSemantics();
+      final harness = await _ShellHarness.boot(tester);
+      final AppLocalizations l10n = lookupAppLocalizations(const Locale('uk'));
+
+      for (final (int branch, bool burger) in <(int, bool)>[
+        (kClientHomeBranch, true),
+        (kClientFavoritesBranch, true),
+        (kClientSearchBranch, false),
+        (kClientBookingsBranch, true),
+        (kClientPassportBranch, true),
+      ]) {
+        if (branch != kClientHomeBranch) await harness.goBranch(branch);
+        for (final String label in <String>[
+          l10n.notificationBellLabel,
+          if (burger) l10n.settingsHubMenuButton,
+        ]) {
+          final SemanticsFinder node = find.semantics.byLabel(label);
+          expect(node, findsOne, reason: 'branch $branch: «$label»');
+          expect(
+            node.evaluate().single.getSemanticsData().hasAction(
+              SemanticsAction.tap,
+            ),
+            isTrue,
+            reason: 'branch $branch: «$label» must be tappable',
+          );
+        }
+      }
+
+      handle.dispose();
+      harness.dispose();
+    });
+  });
 
   group('shell-owned ClientTopBar — per-branch config', () {
     testWidgets('home (branch 0) mounts the bar with btn-menu-client + bell', (

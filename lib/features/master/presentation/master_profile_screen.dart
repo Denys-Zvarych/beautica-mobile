@@ -12,7 +12,7 @@
 // Phase 351 (U4′/U5-U7) — restructured around the SAME card→tab mechanism as
 // the public master profile and the salon master's own profile: the 4 stat
 // cards (bookings / rating / services / reviews) STAY under the identity
-// card, then «Про майстра» / «Послуги» / «Відгуки» tabs follow. Tapping
+// card, then «Про себе» / «Портфоліо» / «Послуги» / «Відгуки» tabs follow. Tapping
 // «Рейтинг»/«Відгуки» switches to the «Відгуки» tab (the exact list the
 // deleted standalone «Мої відгуки» screen used to show, unchanged, D11);
 // tapping «Послуги» switches to the «Послуги» tab (D16) — a
@@ -330,8 +330,8 @@ class _ProfileBody extends StatelessWidget {
 
   final Master master;
 
-  /// [ProfileTabSelection.profileTabNotifier] — the active tab index (0 =
-  /// Про майстра, 1 = Послуги, 2 = Відгуки), as a [ValueNotifier] so only the
+  /// [ProfileTabSelection.profileTabNotifier] — the active tab index (in
+  /// [MasterProfileTab] order), as a [ValueNotifier] so only the
   /// [ProfileTabSection] below rebuilds on a tab switch (mobile-perf LOW,
   /// Phase 351 audit-fix cycle 1) — the identity card / stat-card row above
   /// it never watches it.
@@ -633,12 +633,13 @@ class _ProfileBody extends StatelessWidget {
                     selected: tab,
                     onSelect: onSelectTab,
                     keyPrefix: 'master-profile',
+                    fitLabels: true,
                   ),
                 ),
               ),
               const SizedBox(height: VelvetSpacing.lg),
 
-              // 4 — Tab body: «Про майстра» (bio + portfolio + contacts) /
+              // 4 — Tab body: «Про себе» (bio + contacts) / «Портфоліо» /
               // «Послуги» (D16 — interactive category cards, unchanged) /
               // «Відгуки» (the SAME `MasterReviewsBody` the deleted
               // standalone «Мої відгуки» screen rendered — D11).
@@ -647,10 +648,25 @@ class _ProfileBody extends StatelessWidget {
                 slide3,
                 KeyedSubtree(
                   key: ValueKey<int>(tab),
-                  child: switch (tab) {
-                    0 => _AboutTab(master: master),
-                    1 => const ProfileGutter(child: _ProfileServicesTabBody()),
-                    _ => ProfileGutter(
+                  child: switch (MasterProfileTab.values[tab]) {
+                    MasterProfileTab.about => _AboutTab(master: master),
+                    // The rail pads itself: no [ProfileGutter]. REUSE-FIRST —
+                    // the promoted [OwnPortfolioRail] (phase 404/613).
+                    MasterProfileTab.portfolio =>
+                      master.type.hasPersonalPortfolio
+                          ? OwnPortfolioRail(
+                              masterId: master.id,
+                              showLabel: false,
+                              resultHost: (BuildContext c) => c
+                                  .findAncestorStateOfType<
+                                    _MasterProfileScreenState
+                                  >(),
+                            )
+                          : const SizedBox.shrink(),
+                    MasterProfileTab.services => const ProfileGutter(
+                      child: _ProfileServicesTabBody(),
+                    ),
+                    MasterProfileTab.reviews => ProfileGutter(
                       child: MasterReviewsBody(
                         masterId: master.id,
                         reportable: true,
@@ -680,8 +696,8 @@ class _ProfileBody extends StatelessWidget {
 }
 
 // ---------------------------------------------------------------------------
-// _AboutTab — «Про майстра»: bio (or the AddLink empty-state) + portfolio +
-// contacts (phone/Instagram).
+// _AboutTab — «Про себе»: bio (or the AddLink empty-state) + contacts
+// (phone/Instagram).
 // ---------------------------------------------------------------------------
 
 class _AboutTab extends StatelessWidget {
@@ -692,9 +708,6 @@ class _AboutTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    // Phase 621 (MED-10) — every master type has a personal portfolio
-    // (`MasterType.hasPersonalPortfolio`); salon photos never show here.
-
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
@@ -711,16 +724,6 @@ class _AboutTab extends StatelessWidget {
             key: const Key('master-profile-bio'),
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              Padding(
-                padding: const EdgeInsets.only(
-                  left: 4,
-                  bottom: VelvetSpacing.xs,
-                ),
-                child: Text(
-                  l10n.masterBioLabel,
-                  style: VelvetText.sectionLabel(),
-                ),
-              ),
               if (master.bio != null && master.bio!.isNotEmpty)
                 NeumorphicInset(
                   radius: VelvetRadii.card,
@@ -739,20 +742,6 @@ class _AboutTab extends StatelessWidget {
           ),
         ),
         const SizedBox(height: VelvetSpacing.xl),
-
-        // Portfolio section — phase 404 (9.9): the master's real portfolio.
-        // REUSE-FIRST — [PortfolioRail] (shared/widgets/portfolio_rail.dart),
-        // also used by public_master_profile_screen.dart and the salon
-        // owner/admin «Про салон» tab. D4: no «Всі фото» link (the no-op stub
-        // is gone; the full viewer arrives with 407).
-        if (master.type.hasPersonalPortfolio) ...<Widget>[
-          OwnPortfolioRail(
-            masterId: master.id,
-            resultHost: (BuildContext c) =>
-                c.findAncestorStateOfType<_MasterProfileScreenState>(),
-          ),
-          const SizedBox(height: VelvetSpacing.xl),
-        ],
 
         // Contacts section: phone and Instagram from domain model; both
         // fall back to '—' when the field is not set by the master.

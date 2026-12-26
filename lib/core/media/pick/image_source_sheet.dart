@@ -8,7 +8,6 @@ import 'package:beautica_mobile/core/theme/velvet_text.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/shared/widgets/velvet_sheet.dart';
 import 'package:flutter/material.dart';
-import 'package:material_symbols_icons/symbols.dart';
 
 // Viewing the current photo is NOT a row here (2026-11-21): tapping the photo
 // opens the shared viewer, whose «Змінити фото» opens this sheet.
@@ -45,7 +44,7 @@ class ImageSourceSheet extends StatelessWidget {
           tapKey: const Key('image-source-gallery'),
           label: l10n.imageSourceGallery,
           leading: const Icon(
-            Symbols.photo_library,
+            Icons.photo_library_outlined,
             color: BrandColors.textSecondary,
             size: _iconSize,
           ),
@@ -55,7 +54,7 @@ class ImageSourceSheet extends StatelessWidget {
           tapKey: const Key('image-source-camera'),
           label: l10n.imageSourceCamera,
           leading: const Icon(
-            Symbols.photo_camera,
+            Icons.photo_camera_outlined,
             color: BrandColors.textSecondary,
             size: _iconSize,
           ),
@@ -69,7 +68,7 @@ class ImageSourceSheet extends StatelessWidget {
               color: BrandColors.error,
             ),
             leading: const Icon(
-              Symbols.delete,
+              Icons.delete_outlined,
               color: BrandColors.error,
               size: _iconSize,
             ),

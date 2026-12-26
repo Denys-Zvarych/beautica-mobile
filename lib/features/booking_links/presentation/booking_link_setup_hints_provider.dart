@@ -248,6 +248,37 @@ class BookingLinkSetupHintsNotifier extends _$BookingLinkSetupHintsNotifier {
     return days == null ? null : !days.any(_isWorkingDay);
   }
 
+  /// Phase 669 (D3) — the SALON_OWNER's own schedule verdict, or `null` (no
+  /// hint) while the own master row (`GET /masters/me`, which admits the
+  /// owner) is not settled. Same identity gate as [_masterNoSchedule]: only a
+  /// SETTLED row (`asData`, null on a reload or error) scopes the read, so a
+  /// previous account's ids never answer for the next one.
+  bool? _ownerNoSchedule({required bool allowPrevious}) {
+    final ({String salonId, String masterId})? ids = ref.watch(
+      masterProfileProvider.select((AsyncValue<Master> s) {
+        final Master? m = s.asData?.value;
+        final String? salonId = m?.salonId;
+        if (m == null || salonId == null || salonId.isEmpty) return null;
+        return (salonId: salonId, masterId: m.id);
+      }),
+    );
+    if (ids == null) return null;
+    final List<EffectiveDay>? days = _settledOrPrevious(
+      'ownerSchedule',
+      ref.watch(
+        effectiveScheduleProvider(
+          ScheduleScope.salonMaster(
+            salonId: ids.salonId,
+            masterId: ids.masterId,
+          ),
+          masterReadinessRange(kyivToday(ref.watch(clockProvider))),
+        ),
+      ),
+      allowPrevious: allowPrevious,
+    );
+    return days == null ? null : !days.any(_isWorkingDay);
+  }
+
   BookingLinkSetupHints _compute(
     BookingLinkKind kind,
     String salonId, {
@@ -264,7 +295,19 @@ class BookingLinkSetupHintsNotifier extends _$BookingLinkSetupHintsNotifier {
         if (ref.watch(authProvider.select(authUserIdOrNull)) == null) {
           return BookingLinkSetupHints.none;
         }
-        noSchedule = _masterNoSchedule(allowPrevious: allowPrevious);
+        // Phase 669 (D3) — a SALON_OWNER's master-kind hints are the owner's
+        // OWN MAS-02 predicate. `ownScheduleScopeProvider` REFUSES the owner
+        // (its header, OQ-4), so [_masterNoSchedule] would read nothing and
+        // never flag a missing schedule: the owner reads their own master row
+        // through the `salonMaster` scope instead. Every other role is
+        // byte-identical. The own services come from the SAME
+        // `masterServiceCatalogProvider`, retargeted to the owner's salon
+        // master by the hub's `serviceTargetProvider` scope.
+        noSchedule =
+            ref.watch(authProvider.select(authUserRoleOrNull)) ==
+                UserRole.salonOwner
+            ? _ownerNoSchedule(allowPrevious: allowPrevious)
+            : _masterNoSchedule(allowPrevious: allowPrevious);
         final List<MasterService>? services = _settledOrPrevious(
           'masterServices',
           ref.watch(masterServiceCatalogProvider),

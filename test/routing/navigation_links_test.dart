@@ -289,6 +289,9 @@ void main() {
       'resetOtpVerification': RouteNames.resetOtpVerification,
       'resetPassword': RouteNames.resetPassword,
       'changePassword': RouteNames.changePassword,
+      // M677 — «Створити пароль» (the `?create=1` form) + «Вхід і безпека».
+      'changePasswordCreate': RouteNames.changePasswordCreate,
+      'settingsSignInMethods': RouteNames.settingsSignInMethods,
       'acceptInvite': RouteNames.acceptInvite,
       'verification': RouteNames.verification,
       'done': RouteNames.done,
@@ -397,11 +400,13 @@ void main() {
         kSampleId,
         kSampleId,
       ),
-      // Phase 21.10 — the three lightweight edit-form screens the (unbuilt)
+      // Phase 21.10 — the lightweight edit-form screens the
       // Phase 21.9 settings hub will push to. Standalone top-level routes,
       // same rationale as `salonManage()`/`salonManageSettings()` above.
       'salonProfileEdit()': RouteNames.salonProfileEdit(kSampleId),
       'salonAddressEdit()': RouteNames.salonAddressEdit(kSampleId),
+      // Phase 686 — redirect-only route to `salonProfileEdit` for one release
+      // (still registered, still a builder — see salon_manage_route_guard_test).
       'salonContactsEdit()': RouteNames.salonContactsEdit(kSampleId),
       // Phase 21.1 — My Salons Hub, the SALON_OWNER landing. A literal
       // `/salons/mine` registered BEFORE the dynamic `/salons/:salonId`
@@ -437,8 +442,10 @@ void main() {
       'bookingLinks': RouteNames.bookingLinks,
       // Phase 426 — «Заблоковані клієнти», pushed from «Акаунт».
       'blockedClients': RouteNames.blockedClients,
-      // Phase 356 — the admin hub's «Особисті дані» / «Контакти» edit leaves,
-      // reusing the CLIENT editor screens via `doneRoute`.
+      // Phase 356 — the admin hub's «Особисті дані» edit leaf, reusing the
+      // CLIENT editor screen via `doneRoute`. M679 (D1): `adminEditContacts`
+      // is a redirect-only route to `settingsSignInMethods` for one release
+      // (still registered, still a constant — see contacts_redirect_test).
       'adminEditPersonal': RouteNames.adminEditPersonal,
       'adminEditContacts': RouteNames.adminEditContacts,
       // Phase 367 — the owner's «Особисті дані» (same reused screen).
@@ -533,6 +540,21 @@ void main() {
         kSampleId,
       ),
       'masterProfile': RouteNames.masterProfile,
+      // Phase 663 — the INDEPENDENT_MASTER setup hub + its registration entry.
+      // Phase 669 — the SALON_OWNER setup hub + its registration entry.
+      'ownerSetup': RouteNames.ownerSetup,
+      'ownerSetupFromRegistration': RouteNames.ownerSetupFromRegistration,
+      'ownerSetupPhotos': RouteNames.ownerSetupPhotos,
+      'ownerSetupAbout': RouteNames.ownerSetupAbout,
+      'ownerSetupTeam': RouteNames.ownerSetupTeam,
+      'masterSetup': RouteNames.masterSetup,
+      'masterSetupFromRegistration': RouteNames.masterSetupFromRegistration,
+      // Phase 664 / 666 — the hub's one «Фото» task leaf, and
+      // `masterEditPersonal` opened by the hub as the «Про себе» task.
+      'masterSetupPhotos': RouteNames.masterSetupPhotos,
+      'masterEditPersonalFromSetup()': RouteNames.masterEditPersonalFromSetup(
+        RouteNames.setupSectionAbout,
+      ),
       'masterBookings': RouteNames.masterBookings,
       'masterBookingNew': RouteNames.masterBookingNew,
       'masterBookingNewServices': RouteNames.masterBookingNewServices,
@@ -639,6 +661,25 @@ void main() {
       // there is no GoRoute for the bare base — only for the two card leaves
       // (`test/routing/clients_routes_test.dart`).
       'salonClients',
+      // Phase 663 — setup-hub query vocabulary, not paths: the `entry` /
+      // `from` keys + values, and `fromSetup(route)` which only appends
+      // `?from=setup` to an already-registered route. The two real paths
+      // (`masterSetup`, `masterSetupFromRegistration`) are in `allRoutes`.
+      'setupEntryParam',
+      'setupEntryRegistration',
+      'setupFromParam',
+      'setupFromValue',
+      'fromSetup',
+      // Phase 664 — the `section` query key + its value on
+      // `masterEditPersonalFromSetup` (covered in `allRoutes`).
+      'setupSectionParam',
+      'setupSectionAbout',
+      // M677 — query vocabulary, not paths: the `create` / `unlink` keys, and
+      // `settingsSignInMethodsUnlink(wire)` which only appends `?unlink=` to the
+      // registered `settingsSignInMethods` (in `allRoutes`).
+      'changePasswordCreateParam',
+      'signInMethodsUnlinkParam',
+      'settingsSignInMethodsUnlink',
     };
 
     test('NL-R01: every RouteNames constant resolves to a registered GoRoute '

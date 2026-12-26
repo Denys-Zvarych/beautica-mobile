@@ -51,7 +51,8 @@ void main() {
           ..email = 'test@beautica.ua'
           ..role = 'CLIENT'
           ..firstName = 'Тест'
-          ..lastName = 'Юзер',
+          ..lastName = 'Юзер'
+          ..hasPassword = true,
       );
 
       final user = UserMapper.fromProfileDto(dto);
@@ -68,7 +69,8 @@ void main() {
         (b) => b
           ..id = 'master-999'
           ..email = 'master@beautica.ua'
-          ..role = 'INDEPENDENT_MASTER',
+          ..role = 'INDEPENDENT_MASTER'
+          ..hasPassword = true,
       );
 
       final user = UserMapper.fromProfileDto(dto);
@@ -83,7 +85,8 @@ void main() {
         (b) => b
           ..id = 'u-1'
           ..email = 'a@b.ua'
-          ..role = 'CLIENT',
+          ..role = 'CLIENT'
+          ..hasPassword = true,
       );
 
       final user = UserMapper.fromProfileDto(dto);
@@ -151,7 +154,8 @@ void main() {
             ..email = 'test@beautica.ua'
             ..role = 'CLIENT'
             ..firstName = 'Тест'
-            ..lastName = 'Юзер',
+            ..lastName = 'Юзер'
+            ..hasPassword = true,
         );
         final envelope = ApiResponseUserProfileResponse(
           (b) => b

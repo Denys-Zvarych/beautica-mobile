@@ -93,13 +93,12 @@ abstract interface class MasterRepository {
   /// defence-in-depth backstop, it does not widen either controller's gate).
   /// All [update] fields are trimmed before sending. Backend contract
   /// (`UserService.updateMasterProfile`):
-  ///   - `bio` and `instagram` are written whenever the key is **non-null**, so
-  ///     an empty string `''` clears them server-side. They are therefore ALWAYS
-  ///     included in the body (sending the trimmed value, `''` on clear).
-  ///   - `phoneNumber` / `firstName` / `lastName` are REQUIRED — the edit form
-  ///     blocks Save when any is empty, so they always arrive non-blank. They
-  ///     are also filtered for blank (`!s.isBlank()`) on the backend, so phone
-  ///     can never be cleared by design — `phoneNumber` is omitted when blank.
+  ///   - `bio`, `instagram` and `professionalTitle` are written whenever the
+  ///     key is **non-null**, so an empty string `''` clears them server-side.
+  ///     A `null` field of [update] is omitted from the body (not changed).
+  ///   - `phoneNumber` / `firstName` / `lastName` are filtered for blank
+  ///     (`!s.isBlank()`) on the backend, so phone can never be cleared by
+  ///     design — `phoneNumber` is omitted when blank.
   /// Throws a typed [Failure] on any transport or server error; throws
   /// [ValidationFailure] with [fieldErrors] when the backend returns HTTP 422.
   Future<void> updateMyProfile(MasterUpdate update);
@@ -250,33 +249,27 @@ final class HttpMasterRepository implements MasterRepository {
     // `personal_info_edit_screen.dart` and `contacts_edit_screen.dart` are
     // shared between INDEPENDENT_MASTER and SALON_MASTER and pass the
     // caller's actual [MasterUpdate.masterType] (from the already-loaded
-    // cached [Master.type]); [MasterType.salonOwner] and any future role
-    // fall through to the [MasterType.independentMaster] endpoint (the
-    // pre-existing default — no salon-owner-as-master caller exists yet).
+    // cached [Master.type]); [MasterType.salonOwner] (the owner's «Особисті
+    // дані» and the salon hub «Про салон» owner section) and any future role
+    // fall through to the [MasterType.independentMaster] endpoint, which
+    // admits SALON_OWNER.
     // Field name is 'phoneNumber' (not 'contactPhone') to match
     // MasterProfileUpdateRequest on the backend — same body shape on both
     // endpoints.
     //
-    // Backend contract (UserService.updateMasterProfile):
-    //   - bio / instagram are persisted whenever the key is non-null, so an
-    //     empty string '' CLEARS them. We therefore ALWAYS include both keys,
-    //     sending the trimmed value ('' on clear) so a user-cleared field
-    //     actually persists. Omitting the key (the old bug) left the stale
-    //     server value untouched.
-    //   - phoneNumber is REQUIRED — the edit form blocks Save when it is empty,
-    //     so it always arrives non-blank. It is also filtered for blank
-    //     server-side (!s.isBlank()) and cannot clear by design, so the
-    //     omit-on-blank guard below is now purely defensive (unreachable in
-    //     practice) — keep it.
+    // Backend contract (UserService.updateMasterProfile): a key is persisted
+    // whenever it is non-null, so an empty string '' CLEARS the value and an
+    // ABSENT key leaves it untouched. A `null` field is therefore omitted
+    // (phase 694, D7: a form sends only what the user changed).
     final body = <String, dynamic>{
-      'firstName': update.firstName,
-      'lastName': update.lastName,
-      'bio': update.bio.trim(), // '' clears server-side
-      'instagram': update.instagram.trim(), // '' clears server-side
-      'professionalTitle': update.professionalTitle
-          .trim(), // '' clears server-side
+      'firstName': ?update.firstName,
+      'lastName': ?update.lastName,
+      'bio': ?update.bio?.trim(), // '' clears server-side
+      'instagram': ?update.instagram?.trim(), // '' clears server-side
+      'professionalTitle': ?update.professionalTitle?.trim(), // '' clears
     };
-    final trimmedPhone = update.contactPhone.trim();
+    // Blank is filtered server-side too: the phone cannot be cleared.
+    final trimmedPhone = update.contactPhone?.trim() ?? '';
     if (trimmedPhone.isNotEmpty) body['phoneNumber'] = trimmedPhone;
 
     final String path = switch (update.masterType) {

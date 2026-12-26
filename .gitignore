@@ -51,6 +51,9 @@ test/**/failures/
 # Beautica — secrets and signing material (never commit).
 **/*google-services*.json
 **/*GoogleService-Info*.plist
+# Phase 633: per-flavor iOS Firebase config is injected at build time.
+ios/config/*
+!ios/config/.gitkeep
 android/key.properties
 android/app/upload-keystore.jks
 android/app/*.jks
@@ -58,6 +61,11 @@ android/app/*.jks
 # "Decode keystore" step) — ignore at the repo root so it can never be committed.
 *.jks
 beautica-release.jks
+# iOS signing material (certs, keys, provisioning profiles) — never commit.
+*.p12
+*.p8
+*.mobileprovision
+*.cer
 build/symbols/
 .env
 .env.*

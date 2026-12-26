@@ -27,6 +27,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:beautica_mobile/core/diagnostics/crash_reporting.dart';
+import 'package:beautica_mobile/core/navigation/back_navigation.dart';
 import 'package:beautica_mobile/core/navigation/single_flight.dart';
 
 import '../features/auth/presentation/accept_invite_screen.dart';
@@ -49,6 +50,7 @@ import '../features/auth/presentation/role_selection_screen.dart';
 import '../features/auth/presentation/splash_screen.dart';
 import '../features/auth/presentation/verification_screen.dart';
 import '../features/auth/domain/auth_session.dart';
+import '../features/auth/domain/user.dart';
 import '../features/auth/domain/contact_verify_args.dart';
 import '../features/auth/domain/reset_password_args.dart';
 import '../features/auth/domain/user_role.dart';
@@ -96,9 +98,11 @@ import '../features/discovery/domain/search_filters.dart';
 import '../features/discovery/presentation/search_filters_screen.dart';
 import '../features/discovery/presentation/search_results_screen.dart';
 import '../features/master/domain/master.dart';
-import '../features/master/presentation/contacts_edit_screen.dart';
 import '../features/master/presentation/location_edit_screen.dart';
 import '../features/master/presentation/master_profile_screen.dart';
+import '../features/master/presentation/setup/photos_task_screen.dart';
+import '../features/master/presentation/setup/setup_hub_screen.dart';
+import 'package:beautica_mobile/shared/widgets/setup_hub/setup_task_intro.dart';
 import '../features/master/presentation/personal_info_edit_screen.dart';
 import '../features/master/presentation/public_master_profile_screen.dart';
 import '../features/master/presentation/public_master_reviews_screen.dart';
@@ -120,7 +124,8 @@ import '../features/services/presentation/service_setup_screen.dart';
 import '../features/services/presentation/services_list_screen.dart';
 import '../features/settings/domain/account_settings_extras.dart';
 import '../features/settings/presentation/settings_screen.dart';
-import '../features/home/presentation/client_contacts_edit_screen.dart';
+import '../features/settings/presentation/sign_in_security_screen.dart';
+import '../features/auth/domain/social_provider.dart';
 import '../features/home/presentation/client_location_edit_screen.dart';
 import '../features/home/presentation/client_personal_info_edit_screen.dart';
 import '../features/home/presentation/client_settings_hub_screen.dart';
@@ -147,13 +152,18 @@ import '../features/salon/presentation/public_salon_profile_screen.dart';
 import '../features/salon/presentation/register_salon_screen.dart';
 import '../features/salon/presentation/salon_home_resolver_screen.dart';
 import '../features/salon/presentation/salon_address_edit_screen.dart';
-import '../features/salon/presentation/salon_contacts_edit_screen.dart';
 import '../features/salon/presentation/salon_management_profile_screen.dart';
 import '../features/salon/presentation/salon_pending_invites_screen.dart';
 import '../features/salon/presentation/salon_profile_edit_screen.dart';
 import '../features/salon/presentation/salon_settings_screen.dart';
 import '../features/salon/presentation/salon_shell_screen.dart';
-import '../shared/widgets/salon_bottom_nav.dart' show kSalonTeamNavTab;
+import '../features/salon/domain/primary_salon.dart';
+import '../features/salon/presentation/setup/salon_about_task_screen.dart';
+import '../features/salon/presentation/setup/salon_photos_task_screen.dart';
+import '../features/salon/presentation/setup/salon_setup_hub_screen.dart';
+import '../features/salon/presentation/setup/salon_team_task_screen.dart';
+import '../shared/widgets/salon_bottom_nav.dart'
+    show kSalonBookingsNavTab, kSalonTeamNavTab;
 import '../features/salon/presentation/salon_staff_profile_screen.dart';
 import '../features/shell/presentation/client_shell.dart';
 import '../features/notifications/presentation/notification_navigation.dart'
@@ -554,7 +564,7 @@ GoRouter appRouter(Ref ref) {
 
   // mobile-security HIGH follow-up (2026-08-29) — owner-only gate for the
   // three Phase 21.10 edit-form routes (`/manage/settings/profile-edit`,
-  // `/address-edit`, `/contacts-edit`). The approved design is explicit
+  // `/address-edit`, and the `/contacts-edit` redirect). The approved design is explicit
   // (`docs/signup-designs/SalonManagementDesign/lib/screens/
   // salon_settings_screen.dart:274`: "Owner-only: admins cannot edit salon
   // info.") and `salon_settings_screen.dart` already gates the three rows
@@ -858,22 +868,42 @@ GoRouter appRouter(Ref ref) {
       // for display; the backend resolves the authoritative identity from the
       // JWT for the request-otp call itself.
       GoRoute(
+        path: RouteNames.settingsSignInMethods,
+        builder: (context, state) {
+          // M677 D11 — `?unlink=GOOGLE|APPLE` opens that provider's unlink
+          // confirmation; an unknown value is ignored.
+          final SocialProvider? unlink = SocialProvider.tryParse(
+            state.uri.queryParameters[RouteNames.signInMethodsUnlinkParam],
+          );
+          return SignInSecurityScreen(unlinkProvider: unlink);
+        },
+      ),
+      GoRoute(
         path: RouteNames.changePassword,
         builder: (context, state) {
+          // M677 D3 — `?create=1` only changes the titles.
+          final bool create =
+              state.uri.queryParameters[RouteNames.changePasswordCreateParam] ==
+              '1';
           final session = ref.read(authProvider).value;
-          final email = session is Authenticated
-              ? session.user.email ?? ''
-              : '';
+          final User? user = session is Authenticated ? session.user : null;
+          final email = user?.email ?? '';
           // M517 — the backend resolves the account from `identifier`
           // (email or phone); a phone-registered account has no email.
-          final String identifier = email.isNotEmpty
-              ? email
-              : (session is Authenticated
-                    ? session.user.phoneNumber ?? ''
-                    : '');
+          // M690 (D9) — a VERIFIED phone wins for every account: the server
+          // verifies the code through it whichever channel sent it.
+          final String phone = user?.phoneNumber ?? '';
+          final String identifier =
+              user?.phoneVerified == true && phone.isNotEmpty
+              ? phone
+              : (email.isNotEmpty ? email : phone);
+          // Copy only: an Apple-managed account gets the code by SMS.
+          final bool noEmailCopy =
+              email.isEmpty || user?.emailManagedBy == EmailManagedBy.apple;
           return ResetOtpVerificationScreen(
-            displayEmail: email.isEmpty ? null : email,
+            displayEmail: noEmailCopy ? null : email,
             fromChangePassword: true,
+            create: create,
             onRequestOtp: () =>
                 ref.read(authProvider.notifier).requestChangePasswordOtp(),
             onVerify: (code) => ref
@@ -899,6 +929,7 @@ GoRouter appRouter(Ref ref) {
             ResetPasswordScreen(
               resetTicket: args?.resetTicket ?? '',
               fromChangePassword: args?.fromChangePassword ?? false,
+              create: args?.create ?? false,
             ),
           );
         },
@@ -1154,7 +1185,7 @@ GoRouter appRouter(Ref ref) {
       // none at all, which resolves `state.extra` to `null` here and falls
       // through to `SettingsScreen`'s own all-`false`/`null` defaults,
       // rendering EXACTLY as before this phase. Only a caller that already
-      // knows a salonId (the owner-only «Загальне» row, Phase 21.9) passes
+      // knows a salonId (salon «Налаштування» → «Акаунт», Phase 21.9) passes
       // an [AccountSettingsExtras].
       GoRoute(
         path: RouteNames.settings,
@@ -1166,7 +1197,6 @@ GoRouter appRouter(Ref ref) {
           return SettingsScreen(
             salonId: extras?.salonId,
             showDeleteSalon: extras?.showDeleteSalon ?? false,
-            fromSalonSettings: extras?.fromSalonSettings ?? false,
           );
         },
       ),
@@ -1422,19 +1452,15 @@ GoRouter appRouter(Ref ref) {
       // unchanged, where «Видалити акаунт» stays at the bottom exactly as
       // before this fix.
       //
-      // Phase 356 — «Особисті дані» / «Контакти» are now LIVE: routed to
-      // the two admin edit leaves below via `personalInfoRoute`/
-      // `contactsRoute` (the additive `contactsEnabled` param stays at its
-      // `true` default — `personalInfoEnabled` no longer exists at all,
-      // removed audit-fix cycle 1, 2026-09-26, once no caller ever passed it
-      // `false`; the «Особисті дані» row is now unconditionally live).
+      // Phase 356 — «Особисті дані» is routed to the admin edit leaf below
+      // via `personalInfoRoute`. M679: the hub has no «Контакти» row any more
+      // (phone + email live in «Вхід і безпека»).
       GoRoute(
         path: RouteNames.adminSettings,
         redirect: salonAdminOnlyGuard,
         builder: (context, state) => const SettingsHubScreen(
           showLocation: false,
           personalInfoRoute: RouteNames.adminEditPersonal,
-          contactsRoute: RouteNames.adminEditContacts,
           fallbackHomeRoute: RouteNames.adminOwnProfile,
           // No `showBookingLinks` — SALON_ADMIN reaches «Посилання для
           // запису» from salon «Налаштування» only (user decision
@@ -1443,28 +1469,27 @@ GoRouter appRouter(Ref ref) {
       ),
       // Phase 356 — «Особисті дані» edit for a SALON_ADMIN. REUSES
       // [ClientPersonalInfoEditScreen] VERBATIM via its additive `doneRoute`
-      // param (`RouteNames.adminSettings` — saving returns to the admin hub,
-      // not the CLIENT default). See `RouteNames.adminEditPersonal`'s own
-      // doc for why this is a new top-level sibling rather than a reuse of
+      // and `backFallbackRoute` params (saving lands on the admin's own
+      // profile, M685 U2; a lone back falls to the admin hub). See
+      // `RouteNames.adminEditPersonal`'s own doc for why this is a new top-level sibling rather than a reuse of
       // `RouteNames.clientEditPersonal` (the `/client/*` role gate in
       // `auth_redirect.dart` would bounce a SALON_ADMIN off it).
       GoRoute(
         path: RouteNames.adminEditPersonal,
         redirect: salonAdminOnlyGuard,
         builder: (context, state) => const ClientPersonalInfoEditScreen(
-          doneRoute: RouteNames.adminSettings,
+          doneRoute: RouteNames.adminOwnProfile,
+          backFallbackRoute: RouteNames.adminSettings,
         ),
       ),
       // Phase 137 (21.15) — the SALON_OWNER own settings hub. REUSES
       // [SettingsHubScreen] VERBATIM in a third configuration (additive
-      // `showContacts: false` + `showLocation: false`; the owner is always a
-      // master, so no toggle). Gated by [mySalonsGuard] (SALON_OWNER only).
+      // `showLocation: false`; the owner is always a master, so no toggle). Gated by [mySalonsGuard] (SALON_OWNER only).
       GoRoute(
         path: RouteNames.ownerSettings,
         redirect: mySalonsGuard,
         builder: (context, state) => const SettingsHubScreen(
           showLocation: false,
-          showContacts: false,
           personalInfoRoute: RouteNames.ownerEditPersonal,
           fallbackHomeRoute: RouteNames.ownerMasterProfile,
           // No `showBookingLinks` — SALON_OWNER reaches «Посилання для
@@ -1483,17 +1508,21 @@ GoRouter appRouter(Ref ref) {
         builder: (context, state) => const PersonalInfoEditScreen(
           doneRoute: RouteNames.ownerMasterProfile,
           backFallbackRoute: RouteNames.ownerSettings,
+          // Phase 686 (D10, reverses M679 R-b for the owner): the owner has no
+          // personal Instagram; the salon's is edited on «Про салон».
+          showInstagram: false,
         ),
       ),
-      // Phase 356 — «Контакти» edit for a SALON_ADMIN — phone only. REUSES
-      // [ClientContactsEditScreen] VERBATIM (Instagram already removed from
-      // that screen) via the same additive `doneRoute` param. See
-      // `RouteNames.adminEditContacts`'s own doc.
+      // M679 (D1) — the old SALON_ADMIN «Контакти» leaf is a redirect to
+      // «Вхід і безпека» for one release (saved back stacks, notification
+      // payloads). The route-level [salonAdminOnlyGuard] runs first and sends a
+      // non-admin to its role home; a signed-out user is still sent to /login
+      // by `authRedirect`.
       GoRoute(
         path: RouteNames.adminEditContacts,
-        redirect: salonAdminOnlyGuard,
-        builder: (context, state) =>
-            const ClientContactsEditScreen(doneRoute: RouteNames.adminSettings),
+        redirect: (context, state) =>
+            salonAdminOnlyGuard(context, state) ??
+            RouteNames.settingsSignInMethods,
       ),
       GoRoute(
         path: '/salons/:salonId',
@@ -1682,8 +1711,15 @@ GoRouter appRouter(Ref ref) {
           }
           return null;
         },
-        builder: (context, state) =>
-            WeeklyTemplateEditorScreen(scope: state.extra as ScheduleScope),
+        builder: (context, state) => WeeklyTemplateEditorScreen(
+          scope: state.extra as ScheduleScope,
+          // Phase 669 (D8) — opened by the SALON_OWNER setup hub: a save pops
+          // `true` back to it. Absent → `false` → today's behaviour.
+          fromSetup: RouteNames.isFromSetup(state.uri),
+          lead: RouteNames.isFromSetup(state.uri)
+              ? AppLocalizations.of(context).salonSetupHubScheduleLead
+              : null,
+        ),
       ),
       // Phase 312 (D9) — registered for symmetry with the root
       // `/schedule/day` immediately below in this file: auth-guarded, but
@@ -1763,6 +1799,11 @@ GoRouter appRouter(Ref ref) {
             salonId: ids[0],
             memberId: ids[1],
             child: child,
+          ),
+          // M684 (R34) — this branch renders without [child] too.
+          wrapInvalid: (Widget scaffold) => _StaffServicesGatedBack(
+            fallback: RouteNames.login,
+            child: scaffold,
           ),
         ),
         routes: <RouteBase>[
@@ -1847,6 +1888,10 @@ GoRouter appRouter(Ref ref) {
                 salonId: ids[0],
                 memberId: ids[1],
                 serviceId: ids[2],
+                backFallbackRoute: RouteNames.salonManageStaffServices(
+                  ids[0],
+                  ids[1],
+                ),
               ),
             ),
           ),
@@ -1885,12 +1930,13 @@ GoRouter appRouter(Ref ref) {
           'salonId',
         ], (ids) => SalonAddressEditScreen(salonId: ids[0])),
       ),
+      // Phase 686 (D5) — the retired salon «Контакти» leaf redirects to settings
+      // «Про салон» for one release. The owner-only guard runs FIRST.
       GoRoute(
         path: '/salons/:salonId/manage/settings/contacts-edit',
-        redirect: salonManageOwnerOnlyGuard,
-        builder: (context, state) => pathIdsGuarded(state, <String>[
-          'salonId',
-        ], (ids) => SalonContactsEditScreen(salonId: ids[0])),
+        redirect: (context, state) =>
+            salonManageOwnerOnlyGuard(context, state) ??
+            RouteNames.salonProfileEdit(state.pathParameters['salonId']!),
       ),
       // Phase 21.8 — the salon-scoped bottom-nav shell
       // ([RouteNames.salonShell]). Reuses [salonManageGuard] VERBATIM — it
@@ -1912,9 +1958,11 @@ GoRouter appRouter(Ref ref) {
             final String? tab = state.uri.queryParameters[kSalonShellTabQuery];
             return SalonShellScreen(
               salonId: ids[0],
-              initialNavTab: tab == kSalonShellTabTeam
-                  ? kSalonTeamNavTab
-                  : null,
+              initialNavTab: switch (tab) {
+                kSalonShellTabTeam => kSalonTeamNavTab,
+                kSalonShellTabBookings => kSalonBookingsNavTab,
+                _ => null,
+              },
               openReviewsTab: tab == kSalonShellTabReviews,
             );
           },
@@ -1936,6 +1984,7 @@ GoRouter appRouter(Ref ref) {
             client: ClientRef.registered(ids[1]),
             cardBase: RouteNames.salonClients(ids[0]),
             bookingRoute: RouteNames.salonStaffBookingDetail,
+            backFallbackRoute: RouteNames.salonShell(ids[0]),
             // M543 D3 — owner / admin book in the salon wizard.
             onBookClient: cardBookLauncher(
               RouteNames.salonStaffBookingNew,
@@ -1957,6 +2006,10 @@ GoRouter appRouter(Ref ref) {
           (ids) => ClientNotesScreen(
             client: ClientRef.registered(ids[1]),
             salonId: ids[0],
+            backFallbackRoute: RouteNames.clientCardUser(
+              RouteNames.salonClients(ids[0]),
+              ids[1],
+            ),
           ),
         ),
       ),
@@ -1971,6 +2024,10 @@ GoRouter appRouter(Ref ref) {
             (ids) => ClientNotesScreen(
               client: ClientRef.guest(bookingId),
               salonId: ids[0],
+              backFallbackRoute: RouteNames.clientCardGuest(
+                RouteNames.salonClients(ids[0]),
+                bookingId,
+              ),
             ),
           ),
         ),
@@ -1984,6 +2041,10 @@ GoRouter appRouter(Ref ref) {
           (ids) => ClientRatingScreen(
             scope: salonClientScope(state, ids[0]),
             client: ClientRef.registered(ids[1]),
+            backFallbackRoute: RouteNames.clientCardUser(
+              RouteNames.salonClients(ids[0]),
+              ids[1],
+            ),
           ),
         ),
       ),
@@ -2000,6 +2061,7 @@ GoRouter appRouter(Ref ref) {
               client: ClientRef.guest(bookingId),
               cardBase: RouteNames.salonClients(ids[0]),
               bookingRoute: RouteNames.salonStaffBookingDetail,
+              backFallbackRoute: RouteNames.salonShell(ids[0]),
               onBookClient: cardBookLauncher(
                 RouteNames.salonStaffBookingNew,
                 salonId: ids[0],
@@ -2019,6 +2081,10 @@ GoRouter appRouter(Ref ref) {
             (ids) => ClientRatingScreen(
               scope: salonClientScope(state, ids[0]),
               client: ClientRef.guest(bookingId),
+              backFallbackRoute: RouteNames.clientCardGuest(
+                RouteNames.salonClients(ids[0]),
+                bookingId,
+              ),
             ),
           ),
         ),
@@ -2318,6 +2384,76 @@ GoRouter appRouter(Ref ref) {
         path: RouteNames.masterProfile,
         builder: (context, state) => const MasterProfileScreen(),
       ),
+      // Phase 663 — INDEPENDENT_MASTER setup hub. A literal path, registered
+      // before any dynamic `/master/:x` sibling; the `/master/` prefix fence in
+      // `auth_redirect.dart` admits INDEPENDENT_MASTER only (D1).
+      GoRoute(
+        path: RouteNames.masterSetup,
+        builder: (context, state) => SetupHubScreen(
+          fromRegistration:
+              state.uri.queryParameters[RouteNames.setupEntryParam] ==
+              RouteNames.setupEntryRegistration,
+        ),
+      ),
+      // Phase 669 — SALON_OWNER setup hub (SAL-57). A literal `/owner/setup`,
+      // registered before any dynamic `/owner/:x` sibling (none exists); the
+      // `/owner/setup` fence in `auth_redirect.dart` admits SALON_OWNER only.
+      GoRoute(
+        path: RouteNames.ownerSetup,
+        builder: (context, state) =>
+            const _OwnerSetupSalonGate(child: _SalonSetupHubRoute()),
+      ),
+      // Phase 671 — the salon hub's «Фото» and «Про салон» tasks. Literal
+      // siblings of the hub under the same `/owner/setup` SALON_OWNER fence.
+      // The owner's own-row gate supplies the salon id (and the owner's master
+      // row for «Ваші роботи») exactly as the hub does, so neither page can
+      // mount before both exist.
+      GoRoute(
+        path: RouteNames.ownerSetupPhotos,
+        builder: (context, state) => _OwnerSetupSalonGate(
+          child: _OwnMasterRowGate(
+            role: UserRole.salonOwner,
+            builder:
+                (
+                  BuildContext context,
+                  WidgetRef ref,
+                  String salonId,
+                  String masterId,
+                ) =>
+                    SalonPhotosTaskScreen(salonId: salonId, masterId: masterId),
+          ),
+        ),
+      ),
+      GoRoute(
+        path: RouteNames.ownerSetupAbout,
+        builder: (context, state) => _OwnerSetupSalonGate(
+          child: _OwnMasterRowGate(
+            role: UserRole.salonOwner,
+            builder:
+                (
+                  BuildContext context,
+                  WidgetRef ref,
+                  String salonId,
+                  String masterId,
+                ) => SalonAboutTaskScreen(salonId: salonId),
+          ),
+        ),
+      ),
+      // Phase 672 — the salon hub's «Команда» task (SAL-59). Same SHARED
+      // no-salon gate as the pages above (outermost); the salon is the owner's
+      // primary one. No master row is needed, so no `_OwnMasterRowGate`.
+      GoRoute(
+        path: RouteNames.ownerSetupTeam,
+        builder: (context, state) =>
+            const _OwnerSetupSalonGate(child: _OwnerSetupTeamRoute()),
+      ),
+      // Phase 666 — the hub's one «Фото» task (avatar + portfolio). A literal
+      // path (no dynamic `/master/setup/:x` sibling exists); the `/master/`
+      // prefix fence admits INDEPENDENT_MASTER only.
+      GoRoute(
+        path: RouteNames.masterSetupPhotos,
+        builder: (context, state) => const PhotosTaskScreen(),
+      ),
       // M509 — the independent master's «Клієнти» (tab 3 of the master bar):
       // `GET /masters/me/clients`. A flat tab root like its siblings
       // (`VelvetBottomNavBar` navigates by `context.go`); the `/master/*`
@@ -2348,6 +2484,7 @@ GoRouter appRouter(Ref ref) {
                 client: ClientRef.registered(ids[0]),
                 cardBase: RouteNames.masterClients,
                 bookingRoute: RouteNames.masterBookingDetail,
+                backFallbackRoute: RouteNames.masterClients,
                 // M543 D3 — the independent master's own walk-in.
                 onBookClient: cardBookLauncher(
                   RouteNames.masterBookingNew,
@@ -2364,6 +2501,10 @@ GoRouter appRouter(Ref ref) {
           (ids) => ClientRatingScreen(
             scope: const ClientListScope.me(),
             client: ClientRef.registered(ids[0]),
+            backFallbackRoute: RouteNames.clientCardUser(
+              RouteNames.masterClients,
+              ids[0],
+            ),
           ),
         ),
       ),
@@ -2376,6 +2517,7 @@ GoRouter appRouter(Ref ref) {
             client: ClientRef.guest(bookingId),
             cardBase: RouteNames.masterClients,
             bookingRoute: RouteNames.masterBookingDetail,
+            backFallbackRoute: RouteNames.masterClients,
             onBookClient: cardBookLauncher(
               RouteNames.masterBookingNew,
               servicesLocation: RouteNames.masterBookingNewServices,
@@ -2392,15 +2534,29 @@ GoRouter appRouter(Ref ref) {
       // roles ([RouteNames.isClientNotesLocation]).
       GoRoute(
         path: '${RouteNames.masterClients}/user/:userId/notes',
-        builder: (context, state) => pathIdsGuarded(state, <String>[
-          'userId',
-        ], (ids) => ClientNotesScreen(client: ClientRef.registered(ids[0]))),
+        builder: (context, state) => pathIdsGuarded(
+          state,
+          <String>['userId'],
+          (ids) => ClientNotesScreen(
+            client: ClientRef.registered(ids[0]),
+            backFallbackRoute: RouteNames.clientCardUser(
+              RouteNames.masterClients,
+              ids[0],
+            ),
+          ),
+        ),
       ),
       GoRoute(
         path: '${RouteNames.masterClients}/guest/:bookingId/notes',
         builder: (context, state) => bookingIdGuarded(
           state,
-          (bookingId) => ClientNotesScreen(client: ClientRef.guest(bookingId)),
+          (bookingId) => ClientNotesScreen(
+            client: ClientRef.guest(bookingId),
+            backFallbackRoute: RouteNames.clientCardGuest(
+              RouteNames.masterClients,
+              bookingId,
+            ),
+          ),
         ),
       ),
       GoRoute(
@@ -2410,6 +2566,10 @@ GoRouter appRouter(Ref ref) {
           (bookingId) => ClientRatingScreen(
             scope: const ClientListScope.me(),
             client: ClientRef.guest(bookingId),
+            backFallbackRoute: RouteNames.clientCardGuest(
+              RouteNames.masterClients,
+              bookingId,
+            ),
           ),
         ),
       ),
@@ -2714,6 +2874,9 @@ GoRouter appRouter(Ref ref) {
             detailRouteBuilder: RouteNames.salonStaffBookingDetail,
             reviewRouteBuilder: RouteNames.salonStaffClientReview,
             salonId: salonId,
+            backFallbackRoute: isValidIdSegment(salonId)
+                ? RouteNames.salonShell(salonId, openBookings: true)
+                : RouteNames.salonHome,
             // Phase 383 — forward the salon id to `/salon/bookings/:id` so a
             // write from an archive-opened detail drops this salon's board
             // dots.
@@ -2763,6 +2926,11 @@ GoRouter appRouter(Ref ref) {
           state,
           (bid) => BookingDetailScreen(
             bookingId: bid,
+            backFallbackRoute: switch (state.extra) {
+              final String id when isValidIdSegment(id) =>
+                RouteNames.salonShell(id, openBookings: true),
+              _ => RouteNames.salonHome,
+            },
             clientReviewRouteBuilder: RouteNames.salonStaffClientReview,
             onUnavailable: notificationUnavailableHandler(context, state),
             // The client strip opens the salon-scoped client card (the
@@ -2918,11 +3086,40 @@ GoRouter appRouter(Ref ref) {
       ),
       GoRoute(
         path: RouteNames.masterEditPersonal,
-        builder: (context, state) => const PersonalInfoEditScreen(),
+        builder: (context, state) {
+          // Phase 664 — `?from=setup&section=about`: a setup-hub task.
+          // Anything else renders today's full form.
+          final bool fromSetup = RouteNames.isFromSetup(state.uri);
+          final PersonalInfoSection section = fromSetup
+              ? switch (state.uri.queryParameters[RouteNames
+                    .setupSectionParam]) {
+                  RouteNames.setupSectionAbout => PersonalInfoSection.about,
+                  _ => PersonalInfoSection.all,
+                }
+              : PersonalInfoSection.all;
+          final AppLocalizations l10n = AppLocalizations.of(context);
+          return PersonalInfoEditScreen(
+            fromSetup: fromSetup,
+            section: section,
+            // M679 (R-b): Instagram lives under the title in Settings
+            // «Особисті дані» (INDEPENDENT_MASTER). The setup-hub `about`
+            // section always shows it regardless.
+            showInstagram: !fromSetup,
+            intro: switch (section) {
+              PersonalInfoSection.about => SetupTaskIntro(
+                title: l10n.setupHubAboutIntroTitle,
+                lead: l10n.setupHubAboutIntroLead,
+              ),
+              PersonalInfoSection.all => null,
+            },
+          );
+        },
       ),
+      // M679 (D1) — the old «Контакти» leaf: a redirect to «Вхід і безпека»
+      // for one release, then removed.
       GoRoute(
         path: RouteNames.masterEditContacts,
-        builder: (context, state) => const ContactsEditScreen(),
+        redirect: (context, state) => RouteNames.settingsSignInMethods,
       ),
       GoRoute(
         path: RouteNames.masterEditLocation,
@@ -2938,7 +3135,7 @@ GoRouter appRouter(Ref ref) {
       // content now lives on inline (its «Відгуки» tab, D15). No new
       // deep-link scheme is invented: there is no existing `?tab=`
       // mechanism to pre-select a tab (`ProfileTabSelection` always opens on
-      // «Про майстра»), so this lands on the profile itself, not a specific
+      // «Про себе»), so this lands on the profile itself, not a specific
       // tab.
       //
       // A `redirect:`-only `GoRoute` (no `builder:`) is valid — go_router's
@@ -3087,6 +3284,7 @@ GoRouter appRouter(Ref ref) {
             client: ClientRef.registered(ids[0]),
             cardBase: RouteNames.salonMasterClients,
             bookingRoute: RouteNames.salonMasterBookingDetail,
+            backFallbackRoute: RouteNames.salonMasterClients,
           ),
         ),
       ),
@@ -3098,6 +3296,10 @@ GoRouter appRouter(Ref ref) {
           (ids) => ClientRatingScreen(
             scope: const ClientListScope.me(),
             client: ClientRef.registered(ids[0]),
+            backFallbackRoute: RouteNames.clientCardUser(
+              RouteNames.salonMasterClients,
+              ids[0],
+            ),
           ),
         ),
       ),
@@ -3110,6 +3312,7 @@ GoRouter appRouter(Ref ref) {
             client: ClientRef.guest(bookingId),
             cardBase: RouteNames.salonMasterClients,
             bookingRoute: RouteNames.salonMasterBookingDetail,
+            backFallbackRoute: RouteNames.salonMasterClients,
           ),
         ),
       ),
@@ -3120,6 +3323,10 @@ GoRouter appRouter(Ref ref) {
           (bookingId) => ClientRatingScreen(
             scope: const ClientListScope.me(),
             client: ClientRef.guest(bookingId),
+            backFallbackRoute: RouteNames.clientCardGuest(
+              RouteNames.salonMasterClients,
+              bookingId,
+            ),
           ),
         ),
       ),
@@ -3140,7 +3347,7 @@ GoRouter appRouter(Ref ref) {
       //   * «Профіль» (`ownerMasterProfile`) — the labelled «‹ Салон» pill:
       //     `go(salonHome)`, the last-visited-salon resolver;
       //   * «Послуги» / «Графік» / «Записи» — the plain icon-only arrow
-      //     ([_ownerMasterTabBack]): pop if possible, else
+      //     (`popOrGo`): pop if possible, else
       //     `go(ownerMasterProfile)` — never straight to the salon.
       // `canPop` follows the router, so a genuinely pushed page underneath
       // (the archive, should a future entry ever push) still pops normally. Phase 380's
@@ -3153,16 +3360,10 @@ GoRouter appRouter(Ref ref) {
       // `services/:serviceId/edit` (380); it cannot shadow `services/setup`
       // (different segment count) — see that registration below.
       ShellRoute(
-        builder: (context, state, child) => PopScope<Object?>(
-          canPop: GoRouter.of(context).canPop(),
-          onPopInvokedWithResult: (bool didPop, Object? _) {
-            if (didPop) return;
-            context.go(
-              state.uri.path == RouteNames.ownerMasterProfile
-                  ? RouteNames.salonHome
-                  : RouteNames.ownerMasterProfile,
-            );
-          },
+        builder: (context, state, child) => PopOrGoScope(
+          fallback: state.uri.path == RouteNames.ownerMasterProfile
+              ? RouteNames.salonHome
+              : RouteNames.ownerMasterProfile,
           child: _SalonMasterTabsShell(role: UserRole.salonOwner, child: child),
         ),
         routes: <RouteBase>[
@@ -3220,7 +3421,7 @@ GoRouter appRouter(Ref ref) {
                 editRouteBuilder: RouteNames.ownerMasterServiceEdit,
                 // Plain icon-only arrow (decision 2026-10-08): the list's own
                 // `_handleBack` pops if it can, else goes to this fallback —
-                // the same pop-or-profile as [_ownerMasterTabBack].
+                // the same pop-or-profile as the tab back arrows (`popOrGo`).
                 showBack: true,
                 backFallbackRoute: RouteNames.ownerMasterProfile,
                 bottomNavBar: _kOwnerMasterNavBars[0],
@@ -3287,7 +3488,8 @@ GoRouter appRouter(Ref ref) {
                           masterId: masterId,
                         ),
                         bottomNavBar: _kOwnerMasterNavBars[2],
-                        onBack: () => _ownerMasterTabBack(context),
+                        onBack: () =>
+                            context.popOrGo(RouteNames.ownerMasterProfile),
                         freeHoursRoute: RouteNames.ownerMasterFreeHours,
                         // SCH-79 — same create `ownerMasterBookings` uses.
                         onCreateBooking: () =>
@@ -3378,7 +3580,8 @@ GoRouter appRouter(Ref ref) {
                       navScheduleRoute: RouteNames.ownerMasterSchedule,
                       navProfileRoute: RouteNames.ownerMasterProfile,
                       bottomNavBar: _kOwnerMasterNavBars[1],
-                      onBack: () => _ownerMasterTabBack(context),
+                      onBack: () =>
+                          context.popOrGo(RouteNames.ownerMasterProfile),
                     ),
               );
             },
@@ -3400,6 +3603,7 @@ GoRouter appRouter(Ref ref) {
                     String masterId,
                   ) => MasterArchiveScreen(
                     asOwnerMaster: true,
+                    backFallbackRoute: RouteNames.ownerMasterProfile,
                     detailRouteBuilder: RouteNames.salonStaffBookingDetail,
                     reviewRouteBuilder: RouteNames.salonStaffClientReview,
                     // Same `extra` contract as the «Записи» list push above:
@@ -3529,6 +3733,10 @@ GoRouter appRouter(Ref ref) {
                   ) => _SalonManageServiceSetupRoute(
                     salonId: salonId,
                     exitRoute: RouteNames.ownerMasterServices,
+                    // Phase 670 (D1) — `?from=setup`: the salon setup hub
+                    // opened this screen; the full master page + intro, success
+                    // pops `true`. Absent → byte-identical to before.
+                    fromSetup: RouteNames.isFromSetup(state.uri),
                   ),
             ),
           ),
@@ -3551,6 +3759,7 @@ GoRouter appRouter(Ref ref) {
                         ) => _SalonManageServiceEditRoute(
                           salonId: salonId,
                           serviceId: serviceId,
+                          backFallbackRoute: RouteNames.ownerMasterProfile,
                         ),
                   );
                 }),
@@ -3590,6 +3799,7 @@ GoRouter appRouter(Ref ref) {
       GoRoute(
         path: RouteNames.salonMasterBookingsArchive,
         builder: (context, state) => const MasterArchiveScreen(
+          backFallbackRoute: RouteNames.salonMasterBookings,
           detailRouteBuilder: RouteNames.salonMasterBookingDetail,
           reviewRouteBuilder: RouteNames.salonMasterClientReview,
         ),
@@ -3608,6 +3818,7 @@ GoRouter appRouter(Ref ref) {
           state,
           (bid) => BookingDetailScreen(
             bookingId: bid,
+            backFallbackRoute: RouteNames.salonMasterBookings,
             clientReviewRouteBuilder: RouteNames.salonMasterClientReview,
             onUnavailable: notificationUnavailableHandler(context, state),
             // The client strip opens the salon master's own client card.
@@ -3644,17 +3855,12 @@ GoRouter appRouter(Ref ref) {
       // Settings hub reached from the profile's trailing `tune_rounded`
       // action. REUSE-FIRST: the SAME [SettingsHubScreen] widget
       // `RouteNames.masterMenu` renders, via its additive
-      // `showLocation`/`contactsEnabled`/`contactsRoute`/`personalInfoRoute`/
-      // `fallbackHomeRoute` params — see that widget's own class doc. The
-      // «Контакти» row is live here (`contactsEnabled: true`), pushing the
-      // phone-only [ContactsEditScreen] variant at
-      // [RouteNames.salonMasterEditContacts].
+      // `showLocation`/`personalInfoRoute`/`fallbackHomeRoute` params — see
+      // that widget's own class doc.
       GoRoute(
         path: RouteNames.salonMasterSettings,
         builder: (context, state) => const SettingsHubScreen(
           showLocation: false,
-          contactsEnabled: true,
-          contactsRoute: RouteNames.salonMasterEditContacts,
           personalInfoRoute: RouteNames.salonMasterEditPersonal,
           fallbackHomeRoute: RouteNames.salonMasterProfile,
         ),
@@ -3667,15 +3873,11 @@ GoRouter appRouter(Ref ref) {
         path: RouteNames.salonMasterEditPersonal,
         builder: (context, state) => const PersonalInfoEditScreen(),
       ),
-      // «Контакти» edit for a SALON_MASTER — phone only. Reuses
-      // [ContactsEditScreen] via its additive `showInstagram: false` param
-      // (see `route_names.dart`'s [RouteNames.salonMasterEditContacts] doc
-      // and `contacts_edit_screen.dart`'s class doc for why Instagram is
-      // excluded for this role).
+      // M679 (D1) — the old SALON_MASTER «Контакти» leaf: a redirect to
+      // «Вхід і безпека» for one release, then removed.
       GoRoute(
         path: RouteNames.salonMasterEditContacts,
-        builder: (context, state) =>
-            const ContactsEditScreen(showInstagram: false),
+        redirect: (context, state) => RouteNames.settingsSignInMethods,
       ),
       // CLIENT settings hub + per-section edit pages. Mirror the master
       // /master/menu + /master/edit/* block above but for the CLIENT role.
@@ -3691,9 +3893,11 @@ GoRouter appRouter(Ref ref) {
         path: RouteNames.clientEditPersonal,
         builder: (context, state) => const ClientPersonalInfoEditScreen(),
       ),
+      // M679 (D1) — the old CLIENT «Контакти» leaf: a redirect to «Вхід і
+      // безпека» for one release, then removed.
       GoRoute(
         path: RouteNames.clientEditContacts,
-        builder: (context, state) => const ClientContactsEditScreen(),
+        redirect: (context, state) => RouteNames.settingsSignInMethods,
       ),
       GoRoute(
         path: RouteNames.clientEditLocation,
@@ -3720,7 +3924,21 @@ GoRouter appRouter(Ref ref) {
       // Uses MaterialPage so swipe-back works on the push stack.
       GoRoute(
         path: RouteNames.serviceSetup,
-        builder: (context, state) => const ServiceSetupScreen(),
+        builder: (context, state) {
+          // Phase 663 (D4) — `?from=setup`: the setup hub opened this screen;
+          // success pops `true` and the hub's headline/lead sits under the bar.
+          final bool fromSetup = RouteNames.isFromSetup(state.uri);
+          final AppLocalizations l10n = AppLocalizations.of(context);
+          return ServiceSetupScreen(
+            fromSetup: fromSetup,
+            intro: fromSetup
+                ? SetupTaskIntro(
+                    title: l10n.setupHubServicesIntroTitle,
+                    lead: l10n.setupHubServicesIntroLead,
+                  )
+                : null,
+          );
+        },
       ),
       // Phase 5.4 — Service edit form (INDEPENDENT_MASTER).
       // Parameterised route — extracts `id` from the path. go_router compiles
@@ -3730,9 +3948,14 @@ GoRouter appRouter(Ref ref) {
       // Uses MaterialPage so swipe-back works on the push stack.
       GoRoute(
         path: '/services/:id/edit',
-        builder: (context, state) => pathIdsGuarded(state, <String>[
-          'id',
-        ], (ids) => ServiceEditScreen(id: ids[0])),
+        builder: (context, state) => pathIdsGuarded(
+          state,
+          <String>['id'],
+          (ids) => ServiceEditScreen(
+            id: ids[0],
+            backFallbackRoute: RouteNames.services,
+          ),
+        ),
       ),
       // Phase 6.2 — the legacy `/master/working-hours` editor route
       // (WorkingHoursScreen) was retired: it wrote the deprecated `working_hours`
@@ -3802,7 +4025,9 @@ GoRouter appRouter(Ref ref) {
       // from MasterScheduleScreen.
       GoRoute(
         path: RouteNames.scheduleWeeklyEditor,
-        builder: (context, state) => const WeeklyTemplateEditorScreen(),
+        builder: (context, state) => WeeklyTemplateEditorScreen(
+          fromSetup: RouteNames.isFromSetup(state.uri),
+        ),
       ),
       // Phase 15.4 — the per-date override surface graduated to the modal
       // [DayHoursSheet] (opened by the day pencil on `master_schedule_screen`),
@@ -3930,20 +4155,6 @@ _OwnMasterIds _selectOwnMasterIds(AsyncValue<Master> async) {
 /// [VelvetBottomNavBar.scheduleRoute], phase 383
 /// [VelvetBottomNavBar.bookingsRoute] — every tile now points at
 /// `/owner/master/*`.
-/// The plain icon-only back of the owner master-mode «Послуги» / «Графік» /
-/// «Записи» tabs (decision 2026-10-08): return to the previous page — `pop`
-/// when the router can, otherwise `go(ownerMasterProfile)`. Only the
-/// «Профіль» tab carries the labelled «‹ Салон» pill to `salonHome`. The
-/// shell's [PopScope] routes system back on these tabs the same way.
-void _ownerMasterTabBack(BuildContext context) {
-  final GoRouter router = GoRouter.of(context);
-  if (router.canPop()) {
-    router.pop();
-  } else {
-    router.go(RouteNames.ownerMasterProfile);
-  }
-}
-
 const List<VelvetBottomNavBar> _kOwnerMasterNavBars = <VelvetBottomNavBar>[
   VelvetBottomNavBar(
     activeIndex: 0,
@@ -4116,6 +4327,100 @@ class _SalonMasterTabsShell extends ConsumerWidget {
     return ProviderScope(
       overrides: <Override>[serviceTargetProvider.overrideWithValue(target)],
       child: child,
+    );
+  }
+}
+
+/// Phase 671 R1 — the ONE no-salon redirect for every `/owner/setup/*` route
+/// (hub, «Фото», «Про салон»). A settled owner with no primary salon is sent to
+/// the salon home resolver (D2) BEFORE [child] (and so its `_OwnMasterRowGate`)
+/// mounts, so no page shows a master-row error. The predicate is the hub's own
+/// (`primarySalonOf`), unchanged.
+class _OwnerSetupSalonGate extends ConsumerWidget {
+  const _OwnerSetupSalonGate({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final bool noSalon = ref.watch(
+      mySalonsProvider.select(
+        (AsyncValue<List<Salon>> s) =>
+            !s.isLoading &&
+            s.hasValue &&
+            primarySalonOf(s.value ?? const <Salon>[]) == null,
+      ),
+    );
+    if (noSalon) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (context.mounted) context.go(RouteNames.salonHome);
+      });
+      return const Scaffold(backgroundColor: BrandColors.base);
+    }
+    return child;
+  }
+}
+
+/// Phase 672 — resolves the owner's primary salon id for «Команда». Mounted
+/// inside [_OwnerSetupSalonGate], which has already sent a settled owner with
+/// no salon to the salon home, so the no-salon branch here only covers the one
+/// frame before that redirect lands.
+class _OwnerSetupTeamRoute extends ConsumerWidget {
+  const _OwnerSetupTeamRoute();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final AsyncValue<List<Salon>> salons = ref.watch(mySalonsProvider);
+    final Salon? salon = primarySalonOf(salons.value ?? const <Salon>[]);
+    if (salon != null) return SalonTeamTaskScreen(salonId: salon.id);
+    if (salons.hasError && !salons.isLoading) {
+      final Object error = salons.error ?? const UnknownFailure();
+      return Scaffold(
+        backgroundColor: BrandColors.base,
+        body: ErrorState(
+          key: const Key('salon-team-error'),
+          failure: error is Failure ? error : UnknownFailure(cause: error),
+          onRetry: () => ref.invalidate(mySalonsProvider),
+        ),
+      );
+    }
+    return const Scaffold(
+      backgroundColor: BrandColors.base,
+      body: Center(
+        key: Key('salon-team-loading'),
+        child: CircularProgressIndicator(color: BrandColors.accent),
+      ),
+    );
+  }
+}
+
+/// Phase 669 — the SALON_OWNER setup hub route: resolves the owner's own master
+/// row (`_OwnMasterRowGate`) and mounts the hub inside the SAME
+/// `serviceTargetProvider` scope the owner's `/owner/master/*` pages use, so
+/// the hub's `masterServiceCatalogProvider` reads the OWNER'S own services
+/// (`GET /salons/{s}/masters/{m}/services`), never the INDEPENDENT_MASTER
+/// endpoint (403 for an owner). Wrapped in [_OwnerSetupSalonGate] at the route.
+class _SalonSetupHubRoute extends ConsumerWidget {
+  const _SalonSetupHubRoute();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return _OwnMasterRowGate(
+      role: UserRole.salonOwner,
+      builder:
+          (
+            BuildContext context,
+            WidgetRef ref,
+            String salonId,
+            String masterId,
+          ) => ProviderScope(
+            overrides: <Override>[
+              serviceTargetProvider.overrideWithValue(
+                ServiceTarget.salonMaster(salonId: salonId, masterId: masterId),
+              ),
+            ],
+            child: const SalonSetupHubScreen(),
+          ),
     );
   }
 }
@@ -4449,10 +4754,17 @@ class _SalonManageServiceSetupRoute extends ConsumerWidget {
     required this.salonId,
     this.memberId = '',
     this.exitRoute,
+    this.fromSetup = false,
   });
 
   final String salonId;
   final String memberId;
+
+  /// Phase 670 (D1) — the salon setup hub opened the owner's own service
+  /// setup (`?from=setup`): the hub's headline + lead (same full layout as the
+  /// master's page), a save
+  /// pops `true`. `false` (every other mount) renders exactly as before.
+  final bool fromSetup;
 
   /// Phase 380 (24.1c) — additive no-stack fallback override. `null` (the
   /// salon-manage mount) keeps `salonManageStaffServices(salonId, memberId)`;
@@ -4493,11 +4805,19 @@ class _SalonManageServiceSetupRoute extends ConsumerWidget {
         ),
       );
     }
+    final AppLocalizations l10n = AppLocalizations.of(context);
     return ServiceSetupScreen(
       // D3 — the no-stack fallback. Without it a cold start on this
       // path would `go` to the OPERATOR's own `/services`.
       exitRoute:
           exitRoute ?? RouteNames.salonManageStaffServices(salonId, memberId),
+      fromSetup: fromSetup,
+      intro: fromSetup
+          ? SetupTaskIntro(
+              title: l10n.salonSetupServicesIntroTitle,
+              lead: l10n.salonSetupServicesIntroLead,
+            )
+          : null,
     );
   }
 }
@@ -4510,11 +4830,13 @@ class _SalonManageServiceEditRoute extends ConsumerWidget {
   const _SalonManageServiceEditRoute({
     required this.salonId,
     required this.serviceId,
+    required this.backFallbackRoute,
     this.memberId = '',
   });
 
   final String salonId;
   final String serviceId;
+  final String backFallbackRoute;
 
   /// The `:memberId` path segment of the salon-manage mount (the leaf's
   /// `pathParameters` are the same ones the shell resolves its member from);
@@ -4569,6 +4891,7 @@ class _SalonManageServiceEditRoute extends ConsumerWidget {
       id: serviceId,
       writable: writable,
       identityLocked: lock == ServiceIdentityLock.locked,
+      backFallbackRoute: backFallbackRoute,
     );
   }
 }
@@ -4663,17 +4986,12 @@ class _MissingRouteExtraState extends State<_MissingRouteExtra> {
     _leaving = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      final GoRouter router = GoRouter.of(context);
       log(
-        'route extra missing at ${router.state.matchedLocation}; leaving',
+        'route extra missing at ${GoRouter.of(context).state.matchedLocation}; leaving',
         name: 'routing.extra',
         level: 900,
       );
-      if (router.canPop()) {
-        router.pop();
-      } else {
-        router.go(widget.fallbackRoute);
-      }
+      context.popOrGo(widget.fallbackRoute);
     });
   }
 
@@ -4882,9 +5200,11 @@ class _SalonManageStaffServicesShell extends ConsumerWidget {
       // pin the LOADING STATE itself; without that pin the URI half of that
       // test is defanged by phase 316's `_pathSegment`, which rejects an empty
       // segment BEFORE any request is built.
-      loading: const Scaffold(
-        backgroundColor: BrandColors.base,
-        body: LoadingSkeleton.list(key: Key('salon_master_services_loading')),
+      loading: _gated(
+        const Scaffold(
+          backgroundColor: BrandColors.base,
+          body: LoadingSkeleton.list(key: Key('salon_master_services_loading')),
+        ),
       ),
       // QA (2026-09-10) — `onRetry` is NOT optional here in practice. This is
       // the INITIAL-load failure branch, and until phase 318's tile lands the
@@ -4895,13 +5215,15 @@ class _SalonManageStaffServicesShell extends ConsumerWidget {
       // pixels of this phase's own (D5): the button, its copy and its
       // placement all belong to the SHARED [ErrorState] and are already
       // approved wherever it renders.
-      error: (Object e, StackTrace _) => Scaffold(
-        backgroundColor: BrandColors.base,
-        body: ErrorState(
-          key: const Key('salon_master_services_error'),
-          failure: e is Failure ? e : UnknownFailure(cause: e),
-          onRetry: () =>
-              ref.invalidate(salonManagementProfileProvider(salonId)),
+      error: (Object e, StackTrace _) => _gated(
+        Scaffold(
+          backgroundColor: BrandColors.base,
+          body: ErrorState(
+            key: const Key('salon_master_services_error'),
+            failure: e is Failure ? e : UnknownFailure(cause: e),
+            onRetry: () =>
+                ref.invalidate(salonManagementProfileProvider(salonId)),
+          ),
         ),
       ),
       // Unreachable by construction — `view` only reaches `data` when the
@@ -4910,6 +5232,12 @@ class _SalonManageStaffServicesShell extends ConsumerWidget {
       data: _resolved,
     );
   }
+
+  /// M684 (DC15) — system back for the states that render without [child].
+  Widget _gated(Widget scaffold) => _StaffServicesGatedBack(
+    fallback: RouteNames.salonManageStaffMember(salonId, memberId),
+    child: scaffold,
+  );
 
   /// The resolved-roster branch: pick [memberId] out of the roster, then
   /// either the error gate or the one [ProviderScope].
@@ -4925,11 +5253,13 @@ class _SalonManageStaffServicesShell extends ConsumerWidget {
       // Stale deep link to a removed staff member — the same
       // [NotFoundFailure] `salonStaffMemberProfile` throws for this case, so
       // the rendered state is unchanged by F2's provider swap.
-      return const Scaffold(
-        backgroundColor: BrandColors.base,
-        body: ErrorState(
-          key: Key('salon_master_services_error'),
-          failure: NotFoundFailure(),
+      return _gated(
+        const Scaffold(
+          backgroundColor: BrandColors.base,
+          body: ErrorState(
+            key: Key('salon_master_services_error'),
+            failure: NotFoundFailure(),
+          ),
         ),
       );
     }
@@ -4937,11 +5267,13 @@ class _SalonManageStaffServicesShell extends ConsumerWidget {
     if (masterId == null || masterId.isEmpty) {
       // Admin roster entry (or a master row that never resolved). Never
       // build the scope with `''` — see this class's D4 doc.
-      return const Scaffold(
-        backgroundColor: BrandColors.base,
-        body: ErrorState(
-          key: Key('salon_master_services_no_master'),
-          failure: NotFoundFailure(),
+      return _gated(
+        const Scaffold(
+          backgroundColor: BrandColors.base,
+          body: ErrorState(
+            key: Key('salon_master_services_no_master'),
+            failure: NotFoundFailure(),
+          ),
         ),
       );
     }
@@ -4956,6 +5288,39 @@ class _SalonManageStaffServicesShell extends ConsumerWidget {
   }
 }
 
+/// M684 (DC15) — system back while [_SalonManageStaffServicesShell] has not
+/// mounted its nested Navigator. go_router's delegate force-unwraps that
+/// Navigator's state and throws, so this claims the event BEFORE the delegate
+/// (a `PopScope` is too late: the throw precedes any navigator's pop).
+class _StaffServicesGatedBack extends StatelessWidget {
+  const _StaffServicesGatedBack({required this.fallback, required this.child});
+
+  final String fallback;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => BackButtonListener(
+    onBackButtonPressed: () async {
+      // Claim the event only when go_router would throw, i.e. this ShellRoute
+      // tops the configuration; anything pushed over it keeps its own back.
+      final List<RouteMatchBase> m = GoRouter.of(
+        context,
+      ).routerDelegate.currentConfiguration.matches;
+      if (m.isEmpty || m.last is! ShellRouteMatch) return false;
+      final GoRouter router = GoRouter.of(context);
+      final NavigatorState? root =
+          router.routerDelegate.navigatorKey.currentState;
+      if (root != null && root.canPop()) {
+        await root.maybePop();
+      } else {
+        router.go(fallback);
+      }
+      return true;
+    },
+    child: child,
+  );
+}
+
 /// Throwaway scaffold used by the home route until Phase 3+ replaces it with
 /// a real screen.
 class _Placeholder extends StatelessWidget {
@@ -4968,9 +5333,14 @@ class _Placeholder extends StatelessWidget {
       Scaffold(body: Center(child: Text(label)));
 }
 
-Widget _invalidIdScaffold(Key key) => Scaffold(
-  backgroundColor: BrandColors.base,
-  body: ErrorState(key: key, failure: const NotFoundFailure()),
+// M684 (DC13) — system back on a lone invalid-link page: sign-in, or the role
+// home once `authRedirect` bounces a signed-in viewer.
+Widget _invalidIdScaffold(Key key) => PopOrGoScope(
+  fallback: RouteNames.login,
+  child: Scaffold(
+    backgroundColor: BrandColors.base,
+    body: ErrorState(key: key, failure: const NotFoundFailure()),
+  ),
 );
 
 /// Gate for every client route taking `:bookingId`: go_router decodes the
@@ -4992,13 +5362,17 @@ Widget bookingIdGuarded(GoRouterState state, Widget Function(String id) build) {
 Widget pathIdsGuarded(
   GoRouterState state,
   List<String> names,
-  Widget Function(List<String> ids) build,
-) {
+  Widget Function(List<String> ids) build, {
+  Widget Function(Widget scaffold)? wrapInvalid,
+}) {
   final List<String> ids = <String>[];
   for (final String name in names) {
     final String? value = state.pathParameters[name];
     if (value == null || !isValidIdSegment(value)) {
-      return _invalidIdScaffold(const Key('path_id_invalid_error'));
+      final Widget scaffold = _invalidIdScaffold(
+        const Key('path_id_invalid_error'),
+      );
+      return wrapInvalid?.call(scaffold) ?? scaffold;
     }
     ids.add(value);
   }

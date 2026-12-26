@@ -41,6 +41,7 @@
 
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/features/master/presentation/master_profile_screen.dart';
+import 'package:beautica_mobile/features/master/presentation/widgets/master_profile_tabs.dart';
 import 'package:beautica_mobile/features/master/presentation/widgets/master_reviews_body.dart';
 import 'package:beautica_mobile/features/services/presentation/services_list_screen.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
@@ -97,7 +98,9 @@ void main() {
     }
 
     // ── Tap the «Відгуки» TAB directly — the only way to switch. ────────
-    final Finder tab = find.byKey(const Key('master-profile-tab-2'));
+    final Finder tab = find.byKey(
+      Key('master-profile-tab-${MasterProfileTab.reviews.index}'),
+    );
     await tester.ensureVisible(tab);
     await tester.tap(tab);
     // fixed-wait-ok: settles the real async tab-switch + review-provider loads.
@@ -220,7 +223,9 @@ void main() {
     // fixed-wait-ok: settles the real async login/route-transition + profile load.
     await tester.pumpAndSettle(const Duration(seconds: 1));
 
-    final Finder tab = find.byKey(const Key('master-profile-tab-1'));
+    final Finder tab = find.byKey(
+      Key('master-profile-tab-${MasterProfileTab.services.index}'),
+    );
     await tester.ensureVisible(tab);
     await tester.tap(tab);
     // fixed-wait-ok: settles the tab switch + services provider load.
@@ -233,6 +238,20 @@ void main() {
     await tester.pumpAndSettle(const Duration(seconds: 1));
 
     expect(find.byType(ServicesListScreen), findsOneWidget);
+    // Regression (back inset): the PUSHED independent-master /services shows
+    // the shared back at 24 dp from the Scaffold edge, not the stock arrow.
+    final double edge = tester
+        .getTopLeft(
+          find.descendant(
+            of: find.byType(ServicesListScreen),
+            matching: find.byType(Scaffold),
+          ),
+        )
+        .dx;
+    expect(
+      tester.getTopLeft(find.byKey(ServicesListScreen.backKey)).dx - edge,
+      closeTo(24, 0.5),
+    );
     AppHarness.expectLocation(
       router,
       '${RouteNames.services}?expandCategory=FACE',

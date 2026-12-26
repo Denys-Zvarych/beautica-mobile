@@ -92,6 +92,15 @@ abstract final class UserMapper {
     phoneVerified: dto.phoneVerified,
     phoneRequiredBy: dto.phoneRequiredBy?.toString(),
     emailVerified: dto.emailVerified,
+    // M677 (D2) — required in the OpenAPI schema (B673). The domain default
+    // (`true`) covers a cached blob / a login-response user that lacks it.
+    hasPassword: dto.hasPassword,
+    // M690 (D1) — null / absent / the unknown-value fallback read as `none`.
+    emailManagedBy: switch (dto.emailManagedBy) {
+      UserProfileResponseEmailManagedByEnum.GOOGLE => EmailManagedBy.google,
+      UserProfileResponseEmailManagedByEnum.APPLE => EmailManagedBy.apple,
+      _ => EmailManagedBy.none,
+    },
   );
 
   /// Parses the wire role, turning an absent or unrecognised one — including

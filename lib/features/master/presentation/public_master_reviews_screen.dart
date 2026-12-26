@@ -19,8 +19,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:beautica_mobile/core/navigation/back_navigation.dart';
 import 'package:beautica_mobile/core/security/screen_protection.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
+import 'package:beautica_mobile/routing/route_names.dart';
 
 import 'widgets/master_reviews_body.dart';
 import 'widgets/profile_scaffold.dart';
@@ -63,9 +65,15 @@ class _PublicMasterReviewsScreenState
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    return ProfileScaffold(
-      title: l10n.publicMasterReviewsTitle,
-      child: MasterReviewsBody(masterId: widget.masterId, reportable: true),
+    final String fallback = RouteNames.masterPublicProfile(widget.masterId);
+    return PopOrGoScope(
+      fallback: fallback,
+      child: ProfileScaffold(
+        title: l10n.publicMasterReviewsTitle,
+        backKey: const Key('public-master-reviews-back'),
+        onBack: () => context.popOrGo(fallback),
+        child: MasterReviewsBody(masterId: widget.masterId, reportable: true),
+      ),
     );
   }
 }

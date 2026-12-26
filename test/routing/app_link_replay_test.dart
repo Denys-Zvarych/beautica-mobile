@@ -64,6 +64,56 @@ void main() {
       );
     });
 
+    // M677 (D11, AUTH-118) — «Це не я — відключити» deep link.
+    test(
+      'accepts the sign-in methods link with an optional unlink provider',
+      () {
+        expect(
+          appLinkReplayPath(
+            Uri.parse('https://beautica.app/settings/sign-in-methods'),
+          ),
+          RouteNames.settingsSignInMethods,
+        );
+        expect(
+          appLinkReplayPath(
+            Uri.parse(
+              'https://beautica.app/settings/sign-in-methods?unlink=google',
+            ),
+          ),
+          RouteNames.settingsSignInMethodsUnlink('GOOGLE'),
+        );
+        expect(
+          appLinkReplayPath(
+            Uri.parse(
+              'https://beautica.app/settings/sign-in-methods?unlink=APPLE&x=1',
+            ),
+          ),
+          RouteNames.settingsSignInMethodsUnlink('APPLE'),
+        );
+      },
+    );
+
+    test('an unknown unlink value is dropped, the plain route is kept', () {
+      expect(
+        appLinkReplayPath(
+          Uri.parse(
+            'https://beautica.app/settings/sign-in-methods?unlink=../../x',
+          ),
+        ),
+        RouteNames.settingsSignInMethods,
+      );
+      expect(
+        appLinkReplayPath(
+          Uri.parse('https://evil.example/settings/sign-in-methods'),
+        ),
+        isNull,
+      );
+      expect(
+        appLinkReplayPath(Uri.parse('https://beautica.app/settings/other')),
+        isNull,
+      );
+    });
+
     for (final String rejected in <String>[
       'https://evil.example/bookings/b-1/review', // foreign host
       'https://beautica.app.evil.example/bookings/b-1', // look-alike host

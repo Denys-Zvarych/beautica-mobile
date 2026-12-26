@@ -33,6 +33,10 @@ import 'package:flutter/foundation.dart';
 
 import '../errors/failures.dart';
 
+/// The one [DioException] → [Failure] mapping, pure: used by
+/// [ErrorMapperInterceptor] and by callers on an interceptor-free Dio.
+Failure mapDioError(DioException err) => ErrorMapperInterceptor._mapError(err);
+
 /// Dio interceptor that maps [DioException] → typed [Failure].
 ///
 /// Must be the last interceptor in the chain (after LoggingInterceptor,
@@ -48,7 +52,7 @@ final class ErrorMapperInterceptor extends Interceptor {
 
   @override
   void onError(DioException err, ErrorInterceptorHandler handler) {
-    final failure = _mapError(err);
+    final failure = mapDioError(err);
     if (failure is PhoneNotVerifiedFailure) onPhoneNotVerified?.call();
 
     // A deliberate cancellation is not worth a WARNING line (security L1) —
@@ -81,7 +85,7 @@ final class ErrorMapperInterceptor extends Interceptor {
   // Mapping logic
   // ---------------------------------------------------------------------------
 
-  Failure _mapError(DioException err) {
+  static Failure _mapError(DioException err) {
     // Invite-accept post-success design (2026-09-01): a 2xx response
     // attached to a DioException means Dio's response transformer (or a
     // downstream mapper) threw AFTER the server already answered success —
@@ -129,6 +133,17 @@ final class ErrorMapperInterceptor extends Interceptor {
         dataCode,
       );
       if (identity != null) return identity;
+
+      // Phase 676 (D10) — social sign-in: keyed on the body code (any path) so
+      // the 401 SOCIAL_TOKEN_INVALID never degrades to a generic
+      // UnauthorizedFailure, plus a bare 429 on a `/auth/social/*` route.
+      final SocialAuthFailure? social = _socialAuthFailure(
+        err,
+        statusCode,
+        path,
+        dataCode,
+      );
+      if (social != null) return social;
 
       // M517 (AUTH-D19 / AUTH-45) — keyed on the body code (any path): a
       // wrong current password on the phone-change / email verify step, and
@@ -365,6 +380,10 @@ final class ErrorMapperInterceptor extends Interceptor {
         if (_isEmailAlreadyRegistered(err)) {
           return EmailAlreadyRegisteredFailure(cause: err);
         }
+        // M690 (D6, B689).
+        if (dataCode == 'EMAIL_MANAGED_BY_PROVIDER') {
+          return EmailManagedByProviderFailure(cause: err);
+        }
         return ServerFailure(statusCode: statusCode, cause: err);
       }
       if (statusCode == 400 || statusCode == 422) {
@@ -383,13 +402,44 @@ final class ErrorMapperInterceptor extends Interceptor {
     return UnknownFailure(cause: err);
   }
 
+  /// Phase 676 — maps the social sign-in envelope `{success:false,
+  /// data:{code}}` (and a bare 429 on `/auth/social/*`) to a
+  /// [SocialAuthFailure], or `null` when the response is not one of them.
+  static SocialAuthFailure? _socialAuthFailure(
+    DioException err,
+    int statusCode,
+    String path,
+    String? code,
+  ) {
+    final SocialAuthErrorCode? mapped = switch ((statusCode, code)) {
+      (401, 'SOCIAL_TOKEN_INVALID') ||
+      (400, 'SOCIAL_TOKEN_INVALID') => SocialAuthErrorCode.tokenInvalid,
+      (400, 'SOCIAL_TICKET_INVALID') => SocialAuthErrorCode.ticketInvalid,
+      (403, 'SOCIAL_PROVIDER_DISABLED') => SocialAuthErrorCode.providerDisabled,
+      (503, 'SOCIAL_PROVIDER_UNAVAILABLE') =>
+        SocialAuthErrorCode.providerUnavailable,
+      (409, 'PASSWORD_NOT_SET') => SocialAuthErrorCode.passwordNotSet,
+      (409, 'IDENTITY_IN_USE') => SocialAuthErrorCode.identityInUse,
+      (409, 'IDENTITY_ALREADY_LINKED') =>
+        SocialAuthErrorCode.identityAlreadyLinked,
+      // M677 — sign-in method management (`/users/me/identities/**`).
+      (400, 'REAUTH_INVALID') => SocialAuthErrorCode.reauthInvalid,
+      (409, 'LAST_SIGN_IN_METHOD') => SocialAuthErrorCode.lastSignInMethod,
+      (404, 'IDENTITY_NOT_FOUND') => SocialAuthErrorCode.identityNotFound,
+      (429, _) when path.contains('/auth/social/') =>
+        SocialAuthErrorCode.rateLimited,
+      _ => null,
+    };
+    return mapped == null ? null : SocialAuthFailure(code: mapped, cause: err);
+  }
+
   /// M515 — maps the phone-first identity / App Check envelope
   /// `{success:false, data:{code}}` to a [PhoneIdentityFailure], or `null` when
   /// the response is not one of them. The App Check and identity codes are
   /// keyed on the body code + status (any path); `INVALID_CODE` and a bare 429
   /// are scoped to the registration phone-OTP paths, whose siblings
   /// (`/auth/verify-email`, the reset OTP) keep their own typed failures.
-  PhoneIdentityFailure? _phoneIdentityFailure(
+  static PhoneIdentityFailure? _phoneIdentityFailure(
     DioException err,
     int statusCode,
     String path,
@@ -456,7 +506,7 @@ final class ErrorMapperInterceptor extends Interceptor {
       '/auth/register/phone/otp/verify';
 
   /// `data.code` of the error envelope, or `null` for any other shape.
-  String? _dataCode(DioException err) {
+  static String? _dataCode(DioException err) {
     final Object? body = err.response?.data;
     if (body is! Map<String, dynamic>) return null;
     final Object? data = body['data'];
@@ -479,7 +529,7 @@ final class ErrorMapperInterceptor extends Interceptor {
   /// Returns `false` for any other 409 shape so the caller falls through to
   /// the generic [ServerFailure] mapping (other resource-conflict variants
   /// continue to surface their existing retryable behaviour).
-  bool _isEmailAlreadyRegistered(DioException err) {
+  static bool _isEmailAlreadyRegistered(DioException err) {
     try {
       final body = err.response?.data;
       if (body is Map<String, dynamic>) {
@@ -505,7 +555,7 @@ final class ErrorMapperInterceptor extends Interceptor {
   /// Returns `false` on any other 401/403 shape (wrong credentials, expired
   /// token, malformed body) so that the fallback handling applies (generic
   /// unauthorized for 401, `UnknownFailure` for 403).
-  bool _extractEmailNotVerified(DioException err) {
+  static bool _extractEmailNotVerified(DioException err) {
     try {
       final body = err.response?.data;
       if (body is Map<String, dynamic>) {
@@ -528,7 +578,7 @@ final class ErrorMapperInterceptor extends Interceptor {
   /// Strict variant of [_extractEmailNotVerified] for the 403 login branch:
   /// `true` only when the body carries `data.code == "EMAIL_NOT_VERIFIED"`.
   /// No top-level `message` fallback.
-  bool _hasEmailNotVerifiedDataCode(DioException err) {
+  static bool _hasEmailNotVerifiedDataCode(DioException err) {
     final body = err.response?.data;
     if (body is! Map<String, dynamic>) return false;
     final data = body['data'];
@@ -542,7 +592,7 @@ final class ErrorMapperInterceptor extends Interceptor {
   /// that case the caller falls through to the generic ValidationFailure
   /// mapping (so genuinely-malformed responses still surface as 400 errors
   /// instead of swallowing the typed-code branch).
-  VerificationErrorCode? _extractVerificationCode(DioException err) {
+  static VerificationErrorCode? _extractVerificationCode(DioException err) {
     try {
       final body = err.response?.data;
       if (body is Map<String, dynamic>) {
@@ -573,7 +623,9 @@ final class ErrorMapperInterceptor extends Interceptor {
   /// that case the caller falls through to the generic ValidationFailure
   /// mapping (so genuinely-malformed responses still surface as 400 errors
   /// instead of swallowing the typed-code branch).
-  PasswordResetOtpErrorCode? _extractPasswordResetOtpCode(DioException err) {
+  static PasswordResetOtpErrorCode? _extractPasswordResetOtpCode(
+    DioException err,
+  ) {
     try {
       final body = err.response?.data;
       if (body is Map<String, dynamic>) {
@@ -718,7 +770,7 @@ final class ErrorMapperInterceptor extends Interceptor {
   ///   - the body does not contain an `"errors"` key
   ///   - the `"errors"` value is not a map
   ///   - any parse exception is thrown
-  Map<String, String> _extractFieldErrors(DioException err) {
+  static Map<String, String> _extractFieldErrors(DioException err) {
     try {
       final data = err.response?.data;
       if (data is Map<String, dynamic>) {
@@ -756,7 +808,7 @@ final class ErrorMapperInterceptor extends Interceptor {
   /// Truncated to 200 characters (SECURITY M1: untrusted server strings must
   /// not reach UI labels unbounded). Returns `null` when the body is absent,
   /// not a JSON object, has no string `message`, or the message is blank.
-  String? _extractServerMessage(DioException err) {
+  static String? _extractServerMessage(DioException err) {
     try {
       final data = err.response?.data;
       if (data is Map<String, dynamic>) {

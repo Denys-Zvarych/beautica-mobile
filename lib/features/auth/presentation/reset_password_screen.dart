@@ -83,6 +83,7 @@ class ResetPasswordScreen extends ConsumerStatefulWidget {
     super.key,
     required this.resetTicket,
     this.fromChangePassword = false,
+    this.create = false,
   });
 
   /// Single-use reset ticket minted by `POST /auth/verify-password-reset-otp`.
@@ -91,6 +92,10 @@ class ResetPasswordScreen extends ConsumerStatefulWidget {
   /// `true` when this screen was reached from the settings change-password
   /// flow rather than the forgot-password flow.
   final bool fromChangePassword;
+
+  /// M677 (D3) — the flow creates a FIRST password (a social-only account):
+  /// only the headline and sub-text change.
+  final bool create;
 
   @override
   ConsumerState<ResetPasswordScreen> createState() =>
@@ -273,20 +278,34 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
 
   void _requestNewLink() => context.go(RouteNames.forgotPassword);
 
+  /// Back returns to where the flow started. The screen is reached by `go`, so
+  /// there is nothing to pop. Ignored while the new password is being saved.
+  void _back() {
+    if (_submitting) return;
+    context.go(
+      widget.fromChangePassword
+          ? RouteNames.settingsSignInMethods
+          : RouteNames.login,
+    );
+  }
+
   // ── Build ─────────────────────────────────────────────────────────────
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
 
-    switch (_state) {
-      case _ResetState.form:
-        return _buildForm(l10n);
-      case _ResetState.success:
-        return _buildSuccess(l10n);
-      case _ResetState.invalid:
-        return _buildInvalid(l10n);
-    }
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (bool didPop, Object? _) {
+        if (!didPop) _back();
+      },
+      child: switch (_state) {
+        _ResetState.form => _buildForm(l10n),
+        _ResetState.success => _buildSuccess(l10n),
+        _ResetState.invalid => _buildInvalid(l10n),
+      },
+    );
   }
 
   // ── Form state ──────────────────────────────────────────────────────────
@@ -294,6 +313,7 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
   Widget _buildForm(AppLocalizations l10n) {
     return AuthScaffold(
       showBack: true,
+      onBack: _back,
       bottomBar: NeumorphicButton(
         key: const ValueKey<String>('reset_submit'),
         label: l10n.resetPasswordSubmit,
@@ -304,9 +324,19 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
           const VelvetHeader(),
-          Text(l10n.resetPasswordHeadline, style: VelvetText.heading()),
+          Text(
+            widget.create
+                ? l10n.resetPasswordHeadlineCreate
+                : l10n.resetPasswordHeadline,
+            style: VelvetText.heading(),
+          ),
           const SizedBox(height: VelvetSpacing.sm),
-          Text(l10n.resetPasswordSubText, style: VelvetText.body()),
+          Text(
+            widget.create
+                ? l10n.resetPasswordSubTextCreate
+                : l10n.resetPasswordSubText,
+            style: VelvetText.body(),
+          ),
           const SizedBox(height: VelvetSpacing.xl),
           NeumorphicTextField(
             key: const ValueKey<String>('reset_password'),
@@ -421,6 +451,7 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
   Widget _buildInvalid(AppLocalizations l10n) {
     return AuthScaffold(
       showBack: true,
+      onBack: _back,
       bottomBar: NeumorphicButton(
         key: const ValueKey<String>('reset_invalid_cta'),
         label: l10n.resetPasswordInvalidCta,

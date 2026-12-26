@@ -27,42 +27,23 @@
 import 'dart:async';
 
 import 'package:beautica_mobile/core/app_start_time.dart';
-import 'package:beautica_mobile/core/media/portfolio/portfolio_notifier.dart';
-import 'package:beautica_mobile/core/storage/secure_storage_provider.dart';
-import 'package:beautica_mobile/features/auth/data/auth_repository_provider.dart';
-import 'package:beautica_mobile/features/auth/domain/auth_session.dart';
 import 'package:beautica_mobile/features/auth/domain/user.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
-import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
 import 'package:beautica_mobile/features/booking/application/salon_master_coverage_notifier.dart';
 import 'package:beautica_mobile/features/booking/domain/salon_booking_args.dart';
 import 'package:beautica_mobile/features/booking/presentation/salon_master_selection_screen.dart';
 import 'package:beautica_mobile/features/booking/presentation/salon_service_selection_screen.dart';
-import 'package:beautica_mobile/features/booking_links/presentation/booking_link_setup_hints_provider.dart';
-import 'package:beautica_mobile/features/booking_links/presentation/master_nav_setup_hints_provider.dart';
-import 'package:beautica_mobile/features/rating/application/my_rating_notifier.dart';
-import 'package:beautica_mobile/features/rating/domain/client_rating.dart';
 import 'package:beautica_mobile/features/salon/application/public_salon_profile_notifier.dart';
 import 'package:beautica_mobile/features/salon/application/salon_service_catalog_notifier.dart';
 import 'package:beautica_mobile/features/salon/domain/salon.dart';
 import 'package:beautica_mobile/features/salon/domain/salon_master_summary.dart';
-import 'package:beautica_mobile/features/services/data/service_repository.dart';
-import 'package:beautica_mobile/features/services/domain/service_category_option.dart';
-import 'package:beautica_mobile/features/wishlist/application/wishlist_notifier.dart';
-import 'package:beautica_mobile/features/wishlist/domain/wishlist_service.dart';
-import 'package:beautica_mobile/l10n/app_localizations.dart';
-import 'package:beautica_mobile/routing/app_router.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
+import '../helpers/authed_router_harness.dart';
 import '../helpers/fake_salon_master_coverage.dart';
-import '../helpers/fakes/fake_auth_repository.dart';
-import '../helpers/fakes/fake_media_upload_repository.dart';
-import '../helpers/fakes/fake_secure_storage.dart';
-import '../helpers/test_container.dart';
 
 const String _kSalonId = 'salon-1';
 
@@ -82,39 +63,14 @@ const SalonBookingMasterSelectionArgs _masterArgs =
 
 const Key _fallbackKey = Key('route_missing_extra_fallback');
 
-/// Settles to the CLIENT session; the test then assigns `state` directly.
-class _SettableAuthNotifier extends AuthNotifier {
-  @override
-  Future<AuthSession> build() async =>
-      const AuthSession.authenticated(user: _client, accessToken: 'token-0');
-
-  void emit(User user) => state = AsyncData<AuthSession>(
-    AuthSession.authenticated(user: user, accessToken: 'token-0'),
-  );
-}
-
-class _SettledWishlistNotifier extends Wishlist {
-  @override
-  Future<List<WishlistService>> build() async => const <WishlistService>[];
-}
-
 Future<GoRouter> _pumpRouter(
   WidgetTester tester,
-  _SettableAuthNotifier auth,
+  SettableAuthNotifier auth,
 ) async {
-  final ProviderContainer container = makeTestContainer(
-    retry: (_, _) => null,
-    overrides: [
-      masterNavSetupHintsProvider.overrideWithValue(BookingLinkSetupHints.none),
-      portfolioProvider.overrideWith2((_) => FixedPortfolioNotifier()),
-      authProvider.overrideWith(() => auth),
-      authRepositoryProvider.overrideWith((_) => FakeAuthRepository()),
-      secureStorageProvider.overrideWith((_) => FakeSecureStorage()),
-      approvedCategoriesProvider.overrideWith(
-        (ref) async => const <ServiceCategoryOption>[],
-      ),
-      wishlistProvider.overrideWith(_SettledWishlistNotifier.new),
-      myRatingProvider.overrideWith((ref) async => const ClientRating()),
+  final GoRouter router = await pumpAuthedRouter(
+    tester,
+    auth,
+    overrides: <Object>[
       salonServiceCatalogProvider.overrideWith((ref, salonId) async => []),
       salonMasterServiceCoverageProvider.overrideWith2(
         (_) => FakeSalonMasterServiceCoverage(
@@ -128,19 +84,6 @@ Future<GoRouter> _pumpRouter(
         ),
       ),
     ],
-  );
-  final GoRouter router = container.read(appRouterProvider);
-  addTearDown(router.dispose);
-  await tester.pumpWidget(
-    UncontrolledProviderScope(
-      container: container,
-      child: MaterialApp.router(
-        routerConfig: router,
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        locale: const Locale('uk', 'UA'),
-      ),
-    ),
   );
   await tester.pumpAndSettle();
   expect(router.state.matchedLocation, RouteNames.clientHome);
@@ -160,7 +103,7 @@ void main() {
     'change drops the typed extra, nothing throws, and the fallback pops back '
     'to the services step, whose String extra survives',
     (tester) async {
-      final _SettableAuthNotifier auth = _SettableAuthNotifier();
+      final SettableAuthNotifier auth = SettableAuthNotifier(_client);
       final GoRouter router = await _pumpRouter(tester, auth);
       unawaited(
         router.push<void>(RouteNames.salonBookingServices, extra: _kSalonId),

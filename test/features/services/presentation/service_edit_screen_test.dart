@@ -16,6 +16,8 @@
 //   Item 3 (M4). Changing the service type in the picker and saving sends the
 //      NEW serviceTypeId in MasterServiceUpdate (no silent PATCH drop).
 
+import '../../../helpers/pump_app.dart';
+import '../../../helpers/back_router.dart';
 import 'dart:async';
 
 import 'package:beautica_mobile/core/errors/failures.dart';
@@ -30,17 +32,28 @@ import 'package:beautica_mobile/features/services/domain/service_target.dart';
 import 'package:beautica_mobile/features/services/presentation/service_edit_screen.dart';
 import 'package:beautica_mobile/features/services/presentation/service_types_provider.dart';
 import 'package:beautica_mobile/features/services/presentation/services_list_notifier.dart';
+import 'package:beautica_mobile/features/services/presentation/widgets/duration_quick_picks.dart';
 import 'package:beautica_mobile/features/services/presentation/widgets/service_photo_slot.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/shared/feedback/velvet_snack.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:mocktail/mocktail.dart';
 
 import 'widgets/select_dropdown_test_helpers.dart';
 import 'package:beautica_mobile/core/errors/failure_retry_policy.dart';
 import '../../../helpers/velvet_snack_matchers.dart';
+import '../../../helpers/stale_form.dart';
+import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
+import 'package:beautica_mobile/features/auth/domain/auth_session.dart';
+import 'package:beautica_mobile/features/auth/domain/user.dart';
+import 'package:beautica_mobile/features/auth/domain/user_role.dart';
+import 'package:beautica_mobile/features/services/presentation/service_by_id_notifier.dart';
+import 'package:beautica_mobile/features/salon/application/salon_service_catalog_notifier.dart';
+import 'package:beautica_mobile/features/salon/domain/salon_service_catalog.dart';
+import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 
 // ---------------------------------------------------------------------------
 // Fakes + Mocks
@@ -52,10 +65,20 @@ class _FakeMasterServiceUpdate extends Fake implements MasterServiceUpdate {}
 
 class _MockServiceRepository extends Mock implements ServiceRepository {}
 
+class _Auth extends AuthNotifier {
+  @override
+  Future<AuthSession> build() async => const AuthSession.authenticated(
+    user: User(
+      id: 'user-1',
+      email: 'm@beautica.ua',
+      role: UserRole.independentMaster,
+    ),
+    accessToken: 'tok',
+  );
+}
+
 /// Records every route pop so a test can assert that [ServiceEditScreen]
-/// popped itself. The screen's [_popServiceEditScreen] falls back to
-/// `Navigator.maybePop` when there is no GoRouter ancestor (the plain
-/// [MaterialApp] used here) — this observer captures that pop.
+/// popped itself (`_leaveServiceEdit` — a real GoRouter drives the pop).
 class _PopObserver extends NavigatorObserver {
   int popCount = 0;
 
@@ -287,9 +310,8 @@ Future<void> _pumpEditLoading(
   await tester.pump();
 }
 
-/// Pumps [ServiceEditScreen] as a SECOND route pushed onto a Navigator, so the
-/// screen's `Navigator.maybePop` fallback (used when there is no GoRouter
-/// ancestor) has a route beneath it to pop back to. The returned [_PopObserver]
+/// Pumps [ServiceEditScreen] as a SECOND GoRouter route, so there is a page
+/// beneath it to pop back to. The returned [_PopObserver]
 /// records every pop, letting a test assert that the edit screen popped itself
 /// on cancel / after a confirmed delete.
 ///
@@ -317,39 +339,43 @@ Future<_PopObserver> _pumpEditInNavigator(
 
   final observer = _PopObserver();
 
+  final GoRouter router = GoRouter(
+    observers: <NavigatorObserver>[observer],
+    routes: <RouteBase>[
+      GoRoute(
+        path: '/',
+        builder: (BuildContext context, _) => Scaffold(
+          body: Center(
+            child: ElevatedButton(
+              key: const Key('open-edit'),
+              onPressed: () => context.push('/edit'),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      ),
+      GoRoute(
+        path: '/edit',
+        builder: (_, _) {
+          final Widget screen = ServiceEditScreen(id: id);
+          return watcherStates == null
+              ? screen
+              : _ListWatcher(states: watcherStates, child: screen);
+        },
+      ),
+    ],
+  );
+  addTearDown(router.dispose);
+
   await tester.pumpWidget(
     ProviderScope(
       retry: beauticaProviderRetry,
       overrides: _overrides(repo).cast(),
-      child: MaterialApp(
+      child: MaterialApp.router(
+        routerConfig: router,
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
         locale: const Locale('uk'),
-        navigatorObservers: <NavigatorObserver>[observer],
-        home: Builder(
-          builder: (BuildContext context) => Scaffold(
-            body: Center(
-              child: ElevatedButton(
-                key: const Key('open-edit'),
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) {
-                      Widget screen = ServiceEditScreen(id: id);
-                      if (watcherStates != null) {
-                        screen = _ListWatcher(
-                          states: watcherStates,
-                          child: screen,
-                        );
-                      }
-                      return screen;
-                    },
-                  ),
-                ),
-                child: const Text('open'),
-              ),
-            ),
-          ),
-        ),
       ),
     ),
   );
@@ -606,6 +632,8 @@ void main() {
       reason: 'anti-vacuity: the loaded form must be on screen',
     );
     expect(find.byType(ServicePhotoSlot), findsNothing);
+    // Phase 662: the edit form never gets the add-services duration chips.
+    expect(find.byType(DurationQuickPicks), findsNothing);
   });
 
   // ── 7. Tapping btn-delete-service opens the dialog ───────────────────────
@@ -702,6 +730,7 @@ void main() {
       // invocations from later `verify` calls, which is what makes the
       // post-save `called(1)` an exact figure rather than a running total.
       verify(() => repo.listMyServices()).called(greaterThanOrEqualTo(1));
+      clearInteractions(repo);
 
       await tester.ensureVisible(find.byKey(const Key('btn-submit-service')));
       await tester.pump();
@@ -728,6 +757,8 @@ void main() {
       // and that flag is already back to false by the frame the watcher
       // rebuilds on.
       verify(() => repo.listMyServices()).called(1);
+      // Audit P1: the edited service joins that reload, no second list GET.
+      verifyNever(() => repo.getMyService(any()));
       expect(
         listStates.length,
         greaterThan(listStatesBeforeSave),
@@ -751,6 +782,31 @@ void main() {
       );
     },
   );
+
+  testWidgets('audit S3: a partially saved validation error reloads the '
+      'catalogue', (tester) async {
+    when(
+      () => repo.update(
+        _stubService.serviceDefId,
+        any(),
+        assignmentId: _stubService.id,
+      ),
+    ).thenAnswer(
+      (_) async => throw const ValidationFailure(
+        fieldErrors: <String, String>{'price': 'x'},
+        partiallySaved: true,
+      ),
+    );
+    await _pumpEdit(tester, repo, watcherStates: <AsyncValue<Object?>>[]);
+    clearInteractions(repo);
+
+    await tester.ensureVisible(find.byKey(const Key('btn-submit-service')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('btn-submit-service')));
+    await tester.pumpAndSettle();
+
+    verify(() => repo.listMyServices()).called(1);
+  });
 
   // ── Gap 10. Delete fan-out is TRIMMED to the service catalogues ───────────
   //
@@ -791,6 +847,7 @@ void main() {
       // invocations from later `verify` calls, which is what makes the
       // post-delete `called(1)` an exact figure rather than a running total.
       verify(() => repo.listMyServices()).called(greaterThanOrEqualTo(1));
+      clearInteractions(repo);
 
       // Open the delete dialog.
       await tester.tap(find.byKey(const Key('btn-delete-service')));
@@ -818,6 +875,8 @@ void main() {
       // `serviceRepositoryProvider` (watched by `services_list_notifier.dart`)
       // and cascaded a SECOND `listMyServices()`.
       verify(() => repo.listMyServices()).called(1);
+      // Audit P1: the edited service joins that reload, no second list GET.
+      verifyNever(() => repo.getMyService(any()));
       expect(
         listStates.length,
         greaterThan(listStatesBeforeDelete),
@@ -1290,7 +1349,7 @@ void main() {
   // ── L2. Cancel-tap pops the screen without saving ────────────────────────
   //
   // Gap (mobile-qa): tapping the top-bar cancel icon must pop the route via
-  // the Navigator.maybePop fallback and must NOT call repository.update.
+  // the pop and must NOT call repository.update.
 
   testWidgets('L2. tapping cancel pops the screen without calling update', (
     tester,
@@ -2001,4 +2060,316 @@ void main() {
   );
 
   tearDownAll(() {});
+
+  // M684 (C25).
+  group('lone page back (M684)', () {
+    Future<GoRouter> pumpBack(
+      WidgetTester tester, {
+      required bool lone,
+      _MockServiceRepository? repository,
+    }) async {
+      tester.view.physicalSize = const Size(800, 1600);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      final GoRouter router = backRouter(
+        location: '/edit',
+        path: '/edit',
+        lone: lone,
+        fallbacks: const <String>['/fallback'],
+        builder: (_, _) => const ServiceEditScreen(
+          id: 'svc-edit-1',
+          backFallbackRoute: '/fallback',
+        ),
+      );
+      await tester.pumpRoutedApp(
+        router,
+        overrides: _overrides(repository ?? repo),
+      );
+      await tester.pump();
+      if (!lone) router.push<void>('/edit').ignore();
+      for (int i = 0; i < 6; i++) {
+        // fixed-wait-ok: bounded frames; the loading spinner never settles
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      return router;
+    }
+
+    Future<void> back(WidgetTester tester, {required bool system}) async {
+      if (system) {
+        await tester.binding.handlePopRoute();
+      } else {
+        await tester.tap(find.byKey(const Key('btn-cancel-service-edit')));
+      }
+      await tester.pumpAndSettle();
+    }
+
+    for (final bool system in <bool>[false, true]) {
+      final String how = system ? 'system' : 'tap';
+      for (final bool lone in <bool>[true, false]) {
+        testWidgets('${lone ? 'lone' : 'pushed'} clean: $how back', (
+          tester,
+        ) async {
+          final GoRouter router = await pumpBack(tester, lone: lone);
+          await tester.pumpAndSettle();
+          await back(tester, system: system);
+          expect(locationOf(router), lone ? '/fallback' : kBackStub);
+          expect(tester.takeException(), isNull);
+        });
+      }
+
+      testWidgets('lone dirty: $how back asks, discard → fallback', (
+        tester,
+      ) async {
+        final GoRouter router = await pumpBack(tester, lone: true);
+        await tester.pumpAndSettle();
+        await dirtyTheForm(tester);
+        await back(tester, system: system);
+        expect(locationOf(router), '/edit');
+        expect(find.byKey(const Key('unsaved-changes-dialog')), findsOneWidget);
+        await tester.tap(find.byKey(const Key('btn-discard-changes')));
+        await tester.pumpAndSettle();
+        expect(locationOf(router), '/fallback');
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    for (final String state in <String>['loading', 'error']) {
+      testWidgets('lone $state: system back → fallback', (tester) async {
+        final _MockServiceRepository broken = _MockServiceRepository();
+        when(broken.listMyServices).thenAnswer(
+          (_) => state == 'loading'
+              ? Completer<List<MasterService>>().future
+              : Future<List<MasterService>>.error(const NetworkFailure()),
+        );
+        when(() => broken.getMyService(any())).thenAnswer(
+          (_) => state == 'loading'
+              ? Completer<MasterService>().future
+              : Future<MasterService>.error(const NetworkFailure()),
+        );
+        final GoRouter router = await pumpBack(
+          tester,
+          lone: true,
+          repository: broken,
+        );
+        await tester.binding.handlePopRoute();
+        for (int i = 0; i < 6; i++) {
+          // fixed-wait-ok: bounded frames; the loading spinner never settles
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+        expect(locationOf(router), '/fallback');
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox());
+        // fixed-wait-ok: drains the provider retry/keepAlive timers after unmount
+        await tester.pump(const Duration(seconds: 30));
+      });
+    }
+  });
+
+  group('694 — fresh data only', () {
+    final MasterService b = _stubService.copyWith(
+      name: 'Стрижка нова',
+      durationMinutes: 90,
+    );
+    const Key save = Key('btn-submit-service');
+    final ProviderListenable<AsyncValue<Object?>> provider =
+        serviceByIdProvider(_stubService.id);
+    late HeldRead<MasterService> read;
+    late _MockServiceRepository repo;
+
+    Future<StaleForm> start(
+      WidgetTester tester, {
+      bool transitions = false,
+    }) async {
+      registerFallbackValue(_FakeMasterServiceUpdate());
+      read = HeldRead<MasterService>(_stubService);
+      repo = _MockServiceRepository();
+      when(() => repo.getMyService(any())).thenAnswer((_) => read());
+      when(
+        () => repo.listMyServices(),
+      ).thenAnswer((_) async => <MasterService>[]);
+      final StaleForm form = StaleForm(
+        tester,
+        form: () => const ServiceEditScreen(id: 'svc-edit-1'),
+        provider: provider,
+        transitions: transitions,
+        overrides: <Object>[
+          authProvider.overrideWith(_Auth.new),
+          ..._overrides(repo),
+        ],
+      );
+      await form.start();
+      return form;
+    }
+
+    void stubUpdate(Future<MasterService> Function(Invocation) answer) => when(
+      () => repo.update(any(), any(), assignmentId: any(named: 'assignmentId')),
+    ).thenAnswer(answer);
+
+    Future<void> hold(WidgetTester tester, StaleForm form) async {
+      read.hold();
+      form.container.invalidate(serviceByIdProvider(_stubService.id));
+      await tester.pump();
+    }
+
+    testWidgets('a held reload: spinner, then the NEW service is edited and '
+        'saved whole', (tester) async {
+      final StaleForm form = await start(tester);
+      stubUpdate((_) async => b);
+      await hold(tester, form);
+      form.expectReloading();
+
+      await form.open(settle: false);
+      expect(find.byKey(const Key('edit_service_loading')), findsOneWidget);
+      expect(find.text(_stubService.name), findsNothing);
+
+      read.release(b);
+      await tester.pumpAndSettle();
+      expect(form.text('field-service-name'), 'Стрижка нова');
+      await form.type('field-service-name', 'Моя стрижка');
+      await form.tap(find.byKey(save));
+      final MasterServiceUpdate sent =
+          verify(
+                () => repo.update(
+                  any(),
+                  captureAny(),
+                  assignmentId: any(named: 'assignmentId'),
+                ),
+              ).captured.single
+              as MasterServiceUpdate;
+      expect(sent.name, 'Моя стрижка');
+      expect(sent.durationMinutes, 90);
+      await form.drainSnack();
+    });
+
+    testWidgets('a failed reload with an old value: error and retry', (
+      tester,
+    ) async {
+      final StaleForm form = await start(tester);
+      await hold(tester, form);
+      await form.failHeld(read);
+      form.expectFailedWithOldValue();
+
+      await form.open();
+      expect(find.byKey(const Key('service_edit_error_state')), findsOneWidget);
+      expect(form.field('field-service-name'), findsNothing);
+      read.value = b;
+      await form.retry();
+      expect(form.text('field-service-name'), 'Стрижка нова');
+    });
+
+    testWidgets('a filled form keeps the typed text through a later reload '
+        'and a later failure', (tester) async {
+      final StaleForm form = await start(tester);
+      await form.open();
+      await form.type('field-service-name', 'Моє');
+      await hold(tester, form);
+      read.release(b);
+      await tester.pumpAndSettle();
+      expect(form.text('field-service-name'), 'Моє');
+      await hold(tester, form);
+      await form.failHeld(read);
+      expect(form.text('field-service-name'), 'Моє');
+      expect(find.byKey(const Key('service_edit_error_state')), findsNothing);
+    });
+
+    testWidgets('back during the PATCH: the reload still runs', (tester) async {
+      final StaleForm form = await start(tester);
+      final Completer<MasterService> patch = Completer<MasterService>();
+      stubUpdate((_) => patch.future);
+      await form.open();
+      await form.type('field-service-name', 'Стрижка нова');
+      await form.tap(find.byKey(save));
+      form.router.pop();
+      await tester.pumpAndSettle();
+      expect(find.byType(ServiceEditScreen), findsNothing);
+
+      read.value = b;
+      patch.complete(b);
+      await tester.pumpAndSettle();
+      await form.open();
+      expect(form.text('field-service-name'), 'Стрижка нова');
+    });
+
+    testWidgets('an unknown outcome (timeout): one reload, the typed text '
+        'stays', (tester) async {
+      final StaleForm form = await start(tester);
+      stubUpdate((_) async => throw const NetworkFailure());
+      await form.open();
+      await form.type('field-service-name', 'Моє');
+      final int before = read.calls;
+      await form.tap(find.byKey(save));
+      await tester.pumpAndSettle();
+      expect(read.calls, before + 1);
+      expect(form.text('field-service-name'), 'Моє');
+      await form.drainSnack();
+    });
+
+    testWidgets('the same service tapped during the closing animation: '
+        'spinner, then the new values', (tester) async {
+      final StaleForm form = await start(tester, transitions: true);
+      stubUpdate((_) async => b);
+      await form.open();
+      await form.type('field-service-name', 'Стрижка нова');
+      read.hold();
+      await form.tap(find.byKey(save));
+      // The saved page is still on its way out.
+      expect(find.byType(ServiceEditScreen), findsOneWidget);
+      unawaited(form.router.push('/form'));
+      await tester.pump();
+      await tester.pump();
+      expect(find.byKey(const Key('edit_service_loading')), findsOneWidget);
+      read.release(b);
+      await form.drainSnack();
+      await tester.pumpAndSettle();
+      expect(form.text('field-service-name'), 'Стрижка нова');
+    });
+
+    testWidgets('leaving the whole salon scope during the PATCH: no error, the '
+        'salon catalogue reloads', (tester) async {
+      int salonLoads = 0;
+      final Completer<MasterService> patch = Completer<MasterService>();
+      repo = _MockServiceRepository();
+      registerFallbackValue(_FakeMasterServiceUpdate());
+      when(
+        () => repo.getMyService(any()),
+      ).thenAnswer((_) async => _stubService);
+      when(
+        () => repo.listMyServices(),
+      ).thenAnswer((_) async => <MasterService>[]);
+      stubUpdate((_) => patch.future);
+      final StaleForm form = StaleForm(
+        tester,
+        form: () => ProviderScope(
+          overrides: <Object>[
+            serviceTargetProvider.overrideWithValue(
+              const SalonMasterTarget(salonId: 'salon-1', masterId: 'm-1'),
+            ),
+            serviceRepositoryProvider.overrideWithValue(repo),
+          ].cast(),
+          child: const ServiceEditScreen(id: 'svc-edit-1'),
+        ),
+        provider: salonServiceCatalogProvider('salon-1'),
+        overrides: <Object>[
+          authProvider.overrideWith(_Auth.new),
+          salonServiceCatalogProvider.overrideWith((ref, String id) async {
+            salonLoads++;
+            return <SalonServiceCategoryEntry>[];
+          }),
+          ..._overrides(repo),
+        ],
+      );
+      await form.start();
+      await form.open();
+      await form.type('field-service-name', 'Моє');
+      await form.tap(find.byKey(save));
+      form.router.pop();
+      await tester.pumpAndSettle();
+      final int before = salonLoads;
+
+      patch.complete(_stubService);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(salonLoads, before + 1);
+    });
+  });
 }

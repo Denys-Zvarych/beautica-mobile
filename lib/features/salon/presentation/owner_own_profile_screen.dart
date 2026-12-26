@@ -19,7 +19,7 @@
 //     `hasReviews: false` here for exactly this reason).
 //   2 stats — MASTER ONLY (see THE MASTER GATE).
 //   3 tabs — MASTER ONLY. The SAME tab bar as the independent master's own
-//     profile: «Про майстра» (bio + contacts) / «Послуги»
+//     profile: «Про себе» (bio + contacts) / «Портфоліо» / «Послуги»
 //     ([ProfileServicesTab], editable, routing within owner master mode) /
 //     «Відгуки» ([MasterReviewsBody]). Without a master row there are no tabs:
 //     the page is identity + contacts, as before.
@@ -66,6 +66,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:beautica_mobile/core/theme/beautica_icons.dart';
 import 'package:beautica_mobile/core/errors/failures.dart';
 import 'package:beautica_mobile/core/media/portfolio/portfolio_edit_controller.dart';
 import 'package:beautica_mobile/core/media/portfolio/portfolio_notifier.dart';
@@ -361,6 +362,11 @@ class _OwnerOwnProfileScreenState extends ConsumerState<OwnerOwnProfileScreen>
 
     return ProfileScaffold(
       title: l10n.ownerOwnProfileTitle,
+      // The personal-portfolio rail is full-bleed (it pads itself), exactly as
+      // on the independent master's own profile; every other section re-applies
+      // the gutter itself ([ProfileGutter]). The default body padding would
+      // inset the rail a second time and shift it to the right.
+      bodyPadding: ProfileScaffold.fullBleedBodyPadding,
       showBack: widget.onBack != null || !widget.embedded,
       bottomNavBar: widget.bottomNavBar,
       backLabel: widget.backLabel,
@@ -380,8 +386,8 @@ class _OwnerOwnProfileScreenState extends ConsumerState<OwnerOwnProfileScreen>
           const SizedBox(width: VelvetSpacing.sm + 4),
           NeumorphicIconButton(
             key: const Key('btn-owner-own-profile-settings'),
-            icon: Icons.tune_rounded,
-            semanticLabel: l10n.ownerOwnProfileSettingsSemanticLabel,
+            icon: BeauticaIcons.menuBurger,
+            semanticLabel: l10n.settingsHubMenuButton,
             // Phase 137 (21.15) — opens the Owner Settings Hub.
             onTap: () => context.pushOnce(RouteNames.ownerSettings),
           ),
@@ -441,12 +447,14 @@ class _OwnerOwnProfileScreenState extends ConsumerState<OwnerOwnProfileScreen>
       child: TickerMode(
         enabled: widget.visible,
         child: async.when(
-          loading: () => const _OwnerProfileSkeleton(),
-          error: (Object e, _) => ErrorState(
-            failure: e is Failure ? e : UnknownFailure(cause: e),
-            // Only the `/users/me` read can land here (see the provider), so
-            // that is the one upstream retry has to clear.
-            onRetry: () => ref.invalidate(clientEditProfileProvider),
+          loading: () => const ProfileGutter(child: _OwnerProfileSkeleton()),
+          error: (Object e, _) => ProfileGutter(
+            child: ErrorState(
+              failure: e is Failure ? e : UnknownFailure(cause: e),
+              // Only the `/users/me` read can land here (see the provider), so
+              // that is the one upstream retry has to clear.
+              onRetry: () => ref.invalidate(clientEditProfileProvider),
+            ),
           ),
           data: (OwnerOwnProfileData data) {
             _startReveal();
@@ -533,11 +541,6 @@ class _OwnerProfileBody extends StatelessWidget {
         ? title
         : null;
 
-    final String? instagram = owner.instagram?.trim();
-    final String? instagramValue = (instagram != null && instagram.isNotEmpty)
-        ? instagram
-        : null;
-
     final OwnerMasterSection? section = master;
 
     return Column(
@@ -553,25 +556,27 @@ class _OwnerProfileBody extends StatelessWidget {
         // one widget; the keys below are unchanged, and the extraction is
         // pixel-proven by `test/golden/staff_identity_card_golden_test.dart`
         // against baselines generated from THIS file's pre-promotion markup.
-        RevealTransition(
-          key: const Key('owner-own-profile-reveal-0'),
-          fade: anim0,
-          slide: slide0,
-          child: StaffIdentityCard(
-            displayName: displayName,
-            roleLabel: l10n.masterRoleSalonOwner,
-            professionalTitle: professionalTitle,
-            nameKey: const Key('owner-own-profile-name'),
-            roleChipKey: const Key('owner-own-profile-role-chip'),
-            professionalTitleKey: const Key(
-              'owner-own-profile-professional-title',
-            ),
-            // Phase 367 — the OWN photo with the live camera badge (the shared
-            // own-avatar flow); the URL comes from the session user, patched
-            // in place on upload / remove.
-            avatar: SelfAvatarEditor(
-              initials: avatarMonogram(displayName),
-              editorKey: const Key('owner-own-profile-avatar-editor'),
+        ProfileGutter(
+          child: RevealTransition(
+            key: const Key('owner-own-profile-reveal-0'),
+            fade: anim0,
+            slide: slide0,
+            child: StaffIdentityCard(
+              displayName: displayName,
+              roleLabel: l10n.masterRoleSalonOwner,
+              professionalTitle: professionalTitle,
+              nameKey: const Key('owner-own-profile-name'),
+              roleChipKey: const Key('owner-own-profile-role-chip'),
+              professionalTitleKey: const Key(
+                'owner-own-profile-professional-title',
+              ),
+              // Phase 367 — the OWN photo with the live camera badge (the shared
+              // own-avatar flow); the URL comes from the session user, patched
+              // in place on upload / remove.
+              avatar: SelfAvatarEditor(
+                initials: avatarMonogram(displayName),
+                editorKey: const Key('owner-own-profile-avatar-editor'),
+              ),
             ),
           ),
         ),
@@ -580,11 +585,13 @@ class _OwnerProfileBody extends StatelessWidget {
         // 2/3 — the owner-as-master sections: stats + tabs. Absent entirely
         // when the owner performs no services (identity + contacts only).
         if (section != null) ...<Widget>[
-          RevealTransition(
-            key: const Key('owner-own-profile-reveal-1'),
-            fade: anim1,
-            slide: slide1,
-            child: _OwnerStatsRow(master: section.$1, services: section.$2),
+          ProfileGutter(
+            child: RevealTransition(
+              key: const Key('owner-own-profile-reveal-1'),
+              fade: anim1,
+              slide: slide1,
+              child: _OwnerStatsRow(master: section.$1, services: section.$2),
+            ),
           ),
           const SizedBox(height: VelvetSpacing.xl),
           // Tab bar + body behind ONE `ProfileTabSection` — same structure as
@@ -594,15 +601,18 @@ class _OwnerProfileBody extends StatelessWidget {
             builder: (BuildContext context, int tab) => Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
-                RevealTransition(
-                  key: const Key('owner-own-profile-reveal-2'),
-                  fade: anim2,
-                  slide: slide2,
-                  child: ProfileTabBar(
-                    tabs: masterProfileTabLabels(l10n),
-                    selected: tab,
-                    onSelect: onSelectTab,
-                    keyPrefix: 'owner-own-profile',
+                ProfileGutter(
+                  child: RevealTransition(
+                    key: const Key('owner-own-profile-reveal-2'),
+                    fade: anim2,
+                    slide: slide2,
+                    child: ProfileTabBar(
+                      tabs: masterProfileTabLabels(l10n),
+                      selected: tab,
+                      onSelect: onSelectTab,
+                      keyPrefix: 'owner-own-profile',
+                      fitLabels: true,
+                    ),
                   ),
                 ),
                 const SizedBox(height: VelvetSpacing.lg),
@@ -612,47 +622,56 @@ class _OwnerProfileBody extends StatelessWidget {
                   slide: slide3,
                   child: KeyedSubtree(
                     key: ValueKey<int>(tab),
-                    child: switch (tab) {
-                      0 => Column(
+                    child: switch (MasterProfileTab.values[tab]) {
+                      MasterProfileTab.about => Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: <Widget>[
-                          ..._buildBio(context, l10n, section.$1),
-                          // Phase 621 (MAS-48 / D6) — the owner's own
-                          // personal portfolio, same slot as the independent
-                          // master's About tab (bio → rail → contacts).
-                          if (section.$1.type.hasPersonalPortfolio) ...<Widget>[
-                            OwnPortfolioRail(
-                              masterId: section.$1.id,
-                              resultHost: (BuildContext c) => c
-                                  .findAncestorStateOfType<
-                                    _OwnerOwnProfileScreenState
-                                  >(),
-                            ),
-                            const SizedBox(height: VelvetSpacing.xl),
-                          ],
-                          _buildContacts(l10n, instagramValue),
+                          for (final Widget w in _buildBio(
+                            context,
+                            l10n,
+                            section.$1,
+                          ))
+                            ProfileGutter(child: w),
+                          ProfileGutter(child: _buildContacts(l10n)),
                         ],
                       ),
-                      1 => ProfileServicesTab(
-                        key: const Key('owner-own-profile-categories'),
-                        services: AsyncData<List<MasterService>>(section.$2),
-                        keyPrefix: 'owner-profile-category',
-                        onAllServices: () =>
-                            context.go(RouteNames.ownerMasterServices),
-                        onAddServices: () =>
-                            context.go(RouteNames.ownerMasterServiceSetup),
-                        onCategoryTap: (BuildContext ctx, String? slug) =>
-                            ctx.go(
-                              slug == null || !isValidCategorySlug(slug)
-                                  ? RouteNames.ownerMasterServices
-                                  : RouteNames.ownerMasterServicesExpanded(
-                                      slug,
-                                    ),
-                            ),
+                      // Phase 621 (MAS-48 / D6) — the owner's own personal
+                      // portfolio; the rail pads itself: no [ProfileGutter].
+                      MasterProfileTab.portfolio =>
+                        section.$1.type.hasPersonalPortfolio
+                            ? OwnPortfolioRail(
+                                masterId: section.$1.id,
+                                showLabel: false,
+                                resultHost: (BuildContext c) => c
+                                    .findAncestorStateOfType<
+                                      _OwnerOwnProfileScreenState
+                                    >(),
+                              )
+                            : const SizedBox.shrink(),
+                      MasterProfileTab.services => ProfileGutter(
+                        child: ProfileServicesTab(
+                          key: const Key('owner-own-profile-categories'),
+                          services: AsyncData<List<MasterService>>(section.$2),
+                          keyPrefix: 'owner-profile-category',
+                          onAllServices: () =>
+                              context.go(RouteNames.ownerMasterServices),
+                          onAddServices: () =>
+                              context.go(RouteNames.ownerMasterServiceSetup),
+                          onCategoryTap: (BuildContext ctx, String? slug) =>
+                              ctx.go(
+                                slug == null || !isValidCategorySlug(slug)
+                                    ? RouteNames.ownerMasterServices
+                                    : RouteNames.ownerMasterServicesExpanded(
+                                        slug,
+                                      ),
+                              ),
+                        ),
                       ),
-                      _ => MasterReviewsBody(
-                        masterId: section.$1.id,
-                        reportable: true,
+                      MasterProfileTab.reviews => ProfileGutter(
+                        child: MasterReviewsBody(
+                          masterId: section.$1.id,
+                          reportable: true,
+                        ),
                       ),
                     },
                   ),
@@ -663,19 +682,21 @@ class _OwnerProfileBody extends StatelessWidget {
         ] else
           // No master row: identity + contacts, no tab bar (nothing to show in
           // «Послуги»/«Відгуки»).
-          RevealTransition(
-            key: const Key('owner-own-profile-reveal-4'),
-            fade: anim4,
-            slide: slide4,
-            child: _buildContacts(l10n, instagramValue),
+          ProfileGutter(
+            child: RevealTransition(
+              key: const Key('owner-own-profile-reveal-4'),
+              fade: anim4,
+              slide: slide4,
+              child: _buildContacts(l10n),
+            ),
           ),
       ],
     );
   }
 
   /// Contacts — phone always (em-dash when unset, matching every other
-  /// profile screen); Instagram only when the owner set one.
-  Widget _buildContacts(AppLocalizations l10n, String? instagramValue) {
+  /// profile screen). No personal Instagram (phase 686 D10).
+  Widget _buildContacts(AppLocalizations l10n) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
@@ -695,22 +716,11 @@ class _OwnerProfileBody extends StatelessWidget {
           // identical phone tile on `salon_staff_profile_screen.dart`.
           onTap: () {},
         ),
-        if (instagramValue != null) ...<Widget>[
-          const SizedBox(height: VelvetSpacing.sm),
-          ContactTile(
-            key: const Key('owner-own-profile-contact-instagram'),
-            icon: Icons.alternate_email,
-            label: l10n.masterInstagramLabel,
-            value: instagramValue,
-            semanticLabel: l10n.masterInstagramLabel,
-            onTap: () {},
-          ),
-        ],
       ],
     );
   }
 
-  /// The «Про мене» block, or nothing when the owner wrote no bio.
+  /// The bio block (the tab is its heading), or nothing when the owner wrote no bio.
   ///
   /// Returned as a list so the caller can splat it and keep the trailing
   /// spacer inside the same conditional — an empty bio must not leave a gap.
@@ -726,13 +736,6 @@ class _OwnerProfileBody extends StatelessWidget {
         key: const Key('owner-own-profile-bio'),
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          Padding(
-            padding: const EdgeInsets.only(left: 4, bottom: VelvetSpacing.xs),
-            child: Text(
-              l10n.ownerOwnProfileBioLabel,
-              style: VelvetText.sectionLabel(),
-            ),
-          ),
           NeumorphicInset(
             radius: VelvetRadii.card,
             child: Padding(

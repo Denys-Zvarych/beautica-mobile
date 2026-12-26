@@ -56,9 +56,9 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import 'package:beautica_mobile/core/errors/failures.dart';
+import 'package:beautica_mobile/core/navigation/back_navigation.dart';
 import 'package:beautica_mobile/core/navigation/single_flight.dart';
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
@@ -297,84 +297,90 @@ class _SalonServiceSelectionScreenState
       salonServiceCatalogProvider(widget.salonId),
     );
 
-    return Scaffold(
-      backgroundColor: BrandColors.base,
-      bottomNavigationBar: async.maybeWhen(
-        data: (List<SalonServiceCategoryEntry> categories) {
-          final List<SalonCatalogService> all = <SalonCatalogService>[
-            for (final SalonServiceCategoryEntry c in categories) ...c.services,
-          ];
-          return ValueListenableBuilder<Set<String>>(
-            valueListenable: _selectionController,
-            builder: (BuildContext context, Set<String> selectedIds, _) {
-              final List<SalonCatalogService> selected = all
-                  .where((SalonCatalogService s) => selectedIds.contains(s.id))
-                  .toList(growable: false);
-              return BookingSummaryBar(
-                services: <MasterService>[
-                  for (final SalonCatalogService s in selected)
-                    salonServiceForShelf(s),
-                ],
-                ctaLabel: l10n.bookingNextCta,
-                ctaIcon: Icons.arrow_forward_rounded,
-                enabled: selected.isNotEmpty,
-                onAction: () => _goNext(selected),
-                // The mapped MasterService.id round-trips to the original
-                // SalonCatalogService.id (see salonServiceForShelf's doc
-                // comment), so this is the same toggle the catalogue
-                // checkbox uses — both removal paths converge on identical
-                // end-state.
-                onRemove: (MasterService s) =>
-                    _selectionController.toggleService(s.id),
-              );
-            },
-          );
-        },
-        orElse: () => null,
-      ),
-      body: SafeArea(
-        bottom: false,
-        child: Column(
-          children: <Widget>[
-            _TopBar(
-              title: l10n.salonBookingServicesTitle,
-              onBack: () => context.pop(),
-            ),
-            Expanded(
-              child: async.when(
-                loading: () => const _LoadingBody(),
-                error: (Object e, StackTrace _) {
-                  final Failure failure = e is Failure
-                      ? e
-                      : UnknownFailure(cause: e);
-                  return _errorScrollable(
-                    ErrorState(
-                      key: const Key('salon-service-selection-error-state'),
-                      failure: failure,
-                      onRetry: () => ref.invalidate(
-                        salonServiceCatalogProvider(widget.salonId),
-                      ),
-                    ),
-                  );
-                },
-                data: (List<SalonServiceCategoryEntry> categories) {
-                  _seedOnce(categories);
-                  if (categories.isEmpty) {
-                    return const _EmptyCatalogue();
-                  }
-                  return _CatalogueBody(
-                    categories: categories,
-                    hoistedKeys: _hoistedKeys,
-                    expandedKeys: _expandedKeys,
-                    selectedIdsListenable: _selectionController,
-                    onToggleService: _onToggleService,
-                    onToggleExpand: _toggleExpand,
-                    onFavoriteError: _showFavoriteError,
-                  );
-                },
+    return PopOrGoScope(
+      fallback: RouteNames.clientHome,
+      child: Scaffold(
+        backgroundColor: BrandColors.base,
+        bottomNavigationBar: async.maybeWhen(
+          data: (List<SalonServiceCategoryEntry> categories) {
+            final List<SalonCatalogService> all = <SalonCatalogService>[
+              for (final SalonServiceCategoryEntry c in categories)
+                ...c.services,
+            ];
+            return ValueListenableBuilder<Set<String>>(
+              valueListenable: _selectionController,
+              builder: (BuildContext context, Set<String> selectedIds, _) {
+                final List<SalonCatalogService> selected = all
+                    .where(
+                      (SalonCatalogService s) => selectedIds.contains(s.id),
+                    )
+                    .toList(growable: false);
+                return BookingSummaryBar(
+                  services: <MasterService>[
+                    for (final SalonCatalogService s in selected)
+                      salonServiceForShelf(s),
+                  ],
+                  ctaLabel: l10n.bookingNextCta,
+                  ctaIcon: Icons.arrow_forward_rounded,
+                  enabled: selected.isNotEmpty,
+                  onAction: () => _goNext(selected),
+                  // The mapped MasterService.id round-trips to the original
+                  // SalonCatalogService.id (see salonServiceForShelf's doc
+                  // comment), so this is the same toggle the catalogue
+                  // checkbox uses — both removal paths converge on identical
+                  // end-state.
+                  onRemove: (MasterService s) =>
+                      _selectionController.toggleService(s.id),
+                );
+              },
+            );
+          },
+          orElse: () => null,
+        ),
+        body: SafeArea(
+          bottom: false,
+          child: Column(
+            children: <Widget>[
+              _TopBar(
+                title: l10n.salonBookingServicesTitle,
+                onBack: () => context.popOrGo(RouteNames.clientHome),
               ),
-            ),
-          ],
+              Expanded(
+                child: async.when(
+                  loading: () => const _LoadingBody(),
+                  error: (Object e, StackTrace _) {
+                    final Failure failure = e is Failure
+                        ? e
+                        : UnknownFailure(cause: e);
+                    return _errorScrollable(
+                      ErrorState(
+                        key: const Key('salon-service-selection-error-state'),
+                        failure: failure,
+                        onRetry: () => ref.invalidate(
+                          salonServiceCatalogProvider(widget.salonId),
+                        ),
+                      ),
+                    );
+                  },
+                  data: (List<SalonServiceCategoryEntry> categories) {
+                    _seedOnce(categories);
+                    if (categories.isEmpty) {
+                      return const _EmptyCatalogue();
+                    }
+                    return _CatalogueBody(
+                      categories: categories,
+                      hoistedKeys: _hoistedKeys,
+                      expandedKeys: _expandedKeys,
+                      selectedIdsListenable: _selectionController,
+                      onToggleService: _onToggleService,
+                      onToggleExpand: _toggleExpand,
+                      onFavoriteError: _showFavoriteError,
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

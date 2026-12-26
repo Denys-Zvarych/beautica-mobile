@@ -43,6 +43,7 @@ import 'package:beautica_mobile/core/media/upload/upload_failure.dart'
 import 'package:beautica_mobile/core/widgets/upload_state_overlay.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/features/master/presentation/public_master_profile_screen.dart';
+import 'package:beautica_mobile/features/master/presentation/widgets/master_profile_tabs.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/widgets/portfolio_photo_viewer.dart';
 import 'package:beautica_mobile/shared/widgets/portfolio_rail.dart';
@@ -152,10 +153,12 @@ void main() {
     await pfAddFromGallery(tester);
     await AppHarness.pumpUntilFound(tester, pfPendingTile());
 
-    // «Послуги» unmounts the «Про мене» rail — the rail's own watch of the
+    // «Послуги» unmounts the «Портфоліо» rail — the rail's own watch of the
     // write controller goes away while the upload is still in flight. No
     // settle here: the in-flight overlay may keep frames scheduled.
-    final Finder services = find.byKey(const Key('master-profile-tab-1'));
+    final Finder services = find.byKey(
+      Key('master-profile-tab-${MasterProfileTab.services.index}'),
+    );
     await Scrollable.ensureVisible(tester.element(services), alignment: 0.5);
     await tester.pump();
     await tester.tap(services);
@@ -166,10 +169,12 @@ void main() {
     expect(find.text(pfL10n(tester).portfolioPhotoAdded), findsNothing);
     expect(fb.portfolioUploadUris, hasLength(1));
 
-    final Finder about = find.byKey(const Key('master-profile-tab-0'));
-    await Scrollable.ensureVisible(tester.element(about), alignment: 0.5);
+    final Finder portfolio = find.byKey(
+      Key('master-profile-tab-${MasterProfileTab.portfolio.index}'),
+    );
+    await Scrollable.ensureVisible(tester.element(portfolio), alignment: 0.5);
     await tester.pump();
-    await tester.tap(about);
+    await tester.tap(portfolio);
     // Back BEFORE the reply lands: the SAME upload is still pending (a
     // disposed controller would have cancelled it and come back empty).
     await AppHarness.pumpUntilFound(tester, pfPendingTile());
@@ -196,12 +201,39 @@ void main() {
     );
     expect(fb.portfolioUploadUris, hasLength(2));
     await pfWaitSnackGone(tester, pfL10n(tester).portfolioPhotoAdded);
-    await Scrollable.ensureVisible(tester.element(about), alignment: 0.5);
+    await Scrollable.ensureVisible(tester.element(portfolio), alignment: 0.5);
     await tester.pump();
-    await tester.tap(about);
+    await tester.tap(portfolio);
     await AppHarness.pumpUntilFound(tester, pfPhoto('pf-2'));
     pfExpectCount(tester, 2);
     await AppHarness.settle(tester);
+
+    // ── MED-48: a FAILED tile survives the same tab switch ──
+    fb.failPortfolioUploads(503, retryAfterSeconds: 2);
+    await pfAddFromGallery(tester);
+    await pfWaitPill(tester, pfL10n(tester).portfolioPhotosAddFailed(1, 1));
+    await pfWaitPillGone(tester);
+    final Finder failedRetry = find.descendant(
+      of: pfPendingTile(),
+      matching: find.byKey(const Key('upload-retry')),
+    );
+    await AppHarness.pumpUntilFound(tester, failedRetry);
+    await Scrollable.ensureVisible(tester.element(services), alignment: 0.5);
+    await tester.pump();
+    await tester.tap(services);
+    await AppHarness.pumpUntilGone(tester, find.byType(PortfolioRail));
+    await Scrollable.ensureVisible(tester.element(portfolio), alignment: 0.5);
+    await tester.pump();
+    await tester.tap(portfolio);
+    await AppHarness.pumpUntilFound(tester, failedRetry);
+    expect(failedRetry, findsOneWidget, reason: 'the failed tile survived');
+    await AppHarness.tapVisible(
+      tester,
+      pfKeyed('portfolio-pending-discard-').first,
+    );
+    await AppHarness.pumpUntilGone(tester, pfPendingTile());
+    fb.failPortfolioUploads(null);
+    pfExpectCount(tester, 2);
 
     // ── A CLIENT on the public master profile ──
     await pfSwitchUser(tester, fb, UserRole.client);
@@ -210,6 +242,7 @@ void main() {
       tester,
       find.byKey(const Key('public-master-profile-about-tab')),
     );
+    await pfOpenPortfolioTab(tester, 'public-master-profile');
     expect(find.byType(PublicMasterProfileScreen), findsOneWidget);
     await pfScrollTo(
       tester,
@@ -257,6 +290,7 @@ void main() {
       tester,
       find.byKey(const Key('public-master-profile-about-tab')),
     );
+    await pfOpenPortfolioTab(tester, 'public-master-profile');
     await pfScrollTo(
       tester,
       pfPhoto('pf-1'),
@@ -290,7 +324,8 @@ void main() {
 
     // Tap a placeholder → the viewer opens on THAT photo and shows its
     // placeholder (the viewer's own broken-image glyph), still no crash.
-    await tester.tap(pfPhoto('pf-3'));
+    // `tapVisible`: a section above the rail can land late and push it down.
+    await AppHarness.tapVisible(tester, pfPhoto('pf-3'));
     await AppHarness.pumpUntilFound(
       tester,
       find.byKey(PortfolioPhotoViewer.pageKey('pf-3')),
@@ -329,6 +364,7 @@ void main() {
       tester,
       find.byKey(const Key('public-master-profile-about-tab')),
     );
+    await pfOpenPortfolioTab(tester, 'public-master-profile');
     final Finder screen = find.byType(PublicMasterProfileScreen);
     await pfScrollTo(tester, find.byType(PortfolioRail).first, within: screen);
     final Finder row = find
@@ -337,6 +373,10 @@ void main() {
           matching: find.byType(Scrollable),
         )
         .first;
+    // With animations off (CI) `settle` returns while the portfolio is still
+    // loading. Its placeholder row scrolls too: dragging it right would leave
+    // `pf-1` behind the left edge, and the search below never drags back.
+    await AppHarness.pumpUntilFound(tester, pfPhoto('pf-1'));
 
     for (int i = 1; i <= kPortfolioMaxPhotos; i++) {
       final Finder tile = pfPhoto('pf-$i');
@@ -386,12 +426,12 @@ void main() {
     // ── OWNER adds to salon #2 ──
     await pfOpenManage(tester, router, pfSharedSalon);
     expect(find.byKey(const Key('salon-logo-editor')), findsOneWidget);
-    await pfScrollToSalonRail(tester);
-    pfExpectCount(tester, 0);
+    await pfScrollToLoadedSalonRail(tester);
+    pfExpectSalonCount(tester, 0);
     await pfAddFromGallery(tester);
     await pfWaitSnack(tester, pfL10n(tester).portfolioPhotoAdded);
     await AppHarness.pumpUntilFound(tester, pfPhoto('pf-1')); // owner's
-    pfExpectCount(tester, 1);
+    pfExpectSalonCount(tester, 1);
     expect(fb.portfolioUploadUris.map((Uri u) => u.path), <String>[
       '/api/v1/salons/$pfSharedSalon/portfolio',
     ]);
@@ -404,7 +444,7 @@ void main() {
     expect(find.byKey(const Key('salon-cover-edit')), findsNothing);
     expect(find.byKey(const Key('salon-logo-edit-badge')), findsNothing);
     expect(find.byKey(const Key('salon-logo-editor')), findsNothing);
-    await pfScrollToSalonRail(tester);
+    await pfScrollToLoadedSalonRail(tester);
     expect(find.byKey(pfAddTile), findsOneWidget);
     expect(pfBadge('pf-1'), findsOneWidget, reason: 'the OWNER\'s photo');
 
@@ -422,12 +462,12 @@ void main() {
     // ── OWNER deletes the ADMIN's photo ──
     await pfSwitchUser(tester, fb, UserRole.salonOwner);
     await pfOpenManage(tester, router, pfSharedSalon);
-    await pfScrollToSalonRail(tester);
+    await pfScrollToLoadedSalonRail(tester);
     expect(pfBadge('pf-2'), findsOneWidget, reason: 'the ADMIN\'s photo');
     await pfDeleteVia(tester, 'pf-2');
     await pfWaitSnack(tester, pfL10n(tester).portfolioPhotoDeleted);
     expect(pfPhoto('pf-2'), findsNothing);
-    pfExpectCount(tester, 0);
+    pfExpectSalonCount(tester, 0);
 
     expect(fb.portfolioUploadUris.map((Uri u) => u.path), <String>[
       '/api/v1/salons/$pfSharedSalon/portfolio',
@@ -451,12 +491,12 @@ void main() {
     );
     final GoRouter router = await pfBootAs(tester, fb, UserRole.salonOwner);
     await pfOpenManage(tester, router, pfOwnerSalon);
-    await pfScrollToSalonRail(tester);
+    await pfScrollToLoadedSalonRail(tester);
     await pfAddFromGallery(tester);
     await pfWaitSnack(tester, pfL10n(tester).portfolioPhotoAdded);
     await AppHarness.pumpUntilFound(tester, pfPhoto('pf-2'));
     pfExpectLeftOf(tester, pfPhoto('pf-2'), pfPhoto('pf-1'));
-    pfExpectCount(tester, 2);
+    pfExpectSalonCount(tester, 2);
     await pfWaitSnackGone(tester, pfL10n(tester).portfolioPhotoAdded);
 
     await pfSwitchUser(tester, fb, UserRole.client);

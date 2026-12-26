@@ -5,6 +5,7 @@ doc/AddExtraHoursRequest.md
 doc/AddFavoriteRequest.md
 doc/AndroidAppConfig.md
 doc/ApiResponseAppConfigResponse.md
+doc/ApiResponseAppleNonceResponse.md
 doc/ApiResponseAppointmentDetailResponse.md
 doc/ApiResponseAuthResponse.md
 doc/ApiResponseAvailableSlotsResponse.md
@@ -24,6 +25,7 @@ doc/ApiResponseEffectiveDayResponse.md
 doc/ApiResponseExtraHoursResponse.md
 doc/ApiResponseFavoriteResponse.md
 doc/ApiResponseGuestTokenResponse.md
+doc/ApiResponseIdentityResponse.md
 doc/ApiResponseInvitePreviewResponse.md
 doc/ApiResponseInviteResponse.md
 doc/ApiResponseListApprovedCategoryResponse.md
@@ -34,6 +36,7 @@ doc/ApiResponseListCityDistrictResponse.md
 doc/ApiResponseListCityResponse.md
 doc/ApiResponseListEffectiveDayResponse.md
 doc/ApiResponseListExtraHoursResponse.md
+doc/ApiResponseListIdentityResponse.md
 doc/ApiResponseListLocalDate.md
 doc/ApiResponseListMasterServiceResponse.md
 doc/ApiResponseListMasterWorkingDayResponse.md
@@ -90,6 +93,7 @@ doc/ApiResponseSalonReviewSummaryResponse.md
 doc/ApiResponseSalonServiceCatalogResponse.md
 doc/ApiResponseScheduleOverrideResponse.md
 doc/ApiResponseServiceDefinitionResponse.md
+doc/ApiResponseSocialSignInResponse.md
 doc/ApiResponseTimeBlockResponse.md
 doc/ApiResponseUnclosedCountResponse.md
 doc/ApiResponseUnreadCountResponse.md
@@ -100,6 +104,9 @@ doc/ApiResponseVoid.md
 doc/ApiResponseWeeklyScheduleResponse.md
 doc/AppConfigApi.md
 doc/AppConfigResponse.md
+doc/AppleNonceResponse.md
+doc/AppleNotificationRequest.md
+doc/AppleSignInRequest.md
 doc/AppointmentControllerApi.md
 doc/AppointmentDetailResponse.md
 doc/AppointmentItemRescheduleRequest.md
@@ -181,6 +188,7 @@ doc/FavoriteResponse.md
 doc/FavoriteSalonResponse.md
 doc/FavoriteServiceResponse.md
 doc/ForgotPasswordRequest.md
+doc/GoogleSignInRequest.md
 doc/GuestBookingRequest.md
 doc/GuestBookingResponse.md
 doc/GuestCancelRequest.md
@@ -195,16 +203,21 @@ doc/GuestTelegramLinkResponse.md
 doc/GuestTelegramStatusResponse.md
 doc/GuestTelegramTokenRequest.md
 doc/GuestTokenResponse.md
+doc/IdentityResponse.md
 doc/IndependentMasterControllerApi.md
 doc/IndependentMasterUpdateRequest.md
 doc/InviteAcceptRequest.md
 doc/InvitePreviewResponse.md
 doc/InviteRequest.md
 doc/InviteResponse.md
+doc/IosAppConfig.md
 doc/Item.md
+doc/LinkAppleRequest.md
+doc/LinkIdentityRequest.md
 doc/LocationControllerApi.md
 doc/LocationFilter.md
 doc/LoginRequest.md
+doc/LogoutRequest.md
 doc/MarkAllReadRequest.md
 doc/MarkAllReadResponse.md
 doc/MasterCalendarNotesApi.md
@@ -263,6 +276,7 @@ doc/PublicBookingControllerApi.md
 doc/PublicSalonBookingControllerApi.md
 doc/PublicSalonResponse.md
 doc/RatingBucket.md
+doc/ReauthTokenDto.md
 doc/RefreshRequest.md
 doc/RegisterDeviceTokenRequest.md
 doc/RegisterIndependentMasterRequest.md
@@ -325,6 +339,11 @@ doc/ServiceSummaryDto.md
 doc/SettlementSearchControllerApi.md
 doc/SettlementSearchResponse.md
 doc/SiblingSalonOption.md
+doc/SignInMethodsApi.md
+doc/SocialLinkLoginRequest.md
+doc/SocialRegisterRequest.md
+doc/SocialSignInApi.md
+doc/SocialSignInResponse.md
 doc/SortObject.md
 doc/StaffBookingsApi.md
 doc/Stats.md
@@ -336,6 +355,8 @@ doc/TimeBlockRequest.md
 doc/TimeBlockResponse.md
 doc/TimelineItemResponse.md
 doc/UnclosedCountResponse.md
+doc/UnlinkAction.md
+doc/UnlinkIdentityRequest.md
 doc/UnreadCountResponse.md
 doc/UnregisterDeviceTokenRequest.md
 doc/UpdateMasterServiceBandRequest.md
@@ -395,6 +416,8 @@ lib/src/api/search_suggestion_controller_api.dart
 lib/src/api/service_catalog_controller_api.dart
 lib/src/api/service_controller_api.dart
 lib/src/api/settlement_search_controller_api.dart
+lib/src/api/sign_in_methods_api.dart
+lib/src/api/social_sign_in_api.dart
 lib/src/api/staff_bookings_api.dart
 lib/src/api/support_controller_api.dart
 lib/src/api/user_contact_controller_api.dart
@@ -410,6 +433,7 @@ lib/src/model/add_extra_hours_request.dart
 lib/src/model/add_favorite_request.dart
 lib/src/model/android_app_config.dart
 lib/src/model/api_response_app_config_response.dart
+lib/src/model/api_response_apple_nonce_response.dart
 lib/src/model/api_response_appointment_detail_response.dart
 lib/src/model/api_response_auth_response.dart
 lib/src/model/api_response_available_slots_response.dart
@@ -429,6 +453,7 @@ lib/src/model/api_response_effective_day_response.dart
 lib/src/model/api_response_extra_hours_response.dart
 lib/src/model/api_response_favorite_response.dart
 lib/src/model/api_response_guest_token_response.dart
+lib/src/model/api_response_identity_response.dart
 lib/src/model/api_response_invite_preview_response.dart
 lib/src/model/api_response_invite_response.dart
 lib/src/model/api_response_list_approved_category_response.dart
@@ -439,6 +464,7 @@ lib/src/model/api_response_list_city_district_response.dart
 lib/src/model/api_response_list_city_response.dart
 lib/src/model/api_response_list_effective_day_response.dart
 lib/src/model/api_response_list_extra_hours_response.dart
+lib/src/model/api_response_list_identity_response.dart
 lib/src/model/api_response_list_local_date.dart
 lib/src/model/api_response_list_master_service_response.dart
 lib/src/model/api_response_list_master_working_day_response.dart
@@ -495,6 +521,7 @@ lib/src/model/api_response_salon_review_summary_response.dart
 lib/src/model/api_response_salon_service_catalog_response.dart
 lib/src/model/api_response_schedule_override_response.dart
 lib/src/model/api_response_service_definition_response.dart
+lib/src/model/api_response_social_sign_in_response.dart
 lib/src/model/api_response_time_block_response.dart
 lib/src/model/api_response_unclosed_count_response.dart
 lib/src/model/api_response_unread_count_response.dart
@@ -504,6 +531,9 @@ lib/src/model/api_response_verify_password_reset_otp_response.dart
 lib/src/model/api_response_void.dart
 lib/src/model/api_response_weekly_schedule_response.dart
 lib/src/model/app_config_response.dart
+lib/src/model/apple_nonce_response.dart
+lib/src/model/apple_notification_request.dart
+lib/src/model/apple_sign_in_request.dart
 lib/src/model/appointment_detail_response.dart
 lib/src/model/appointment_item_reschedule_request.dart
 lib/src/model/appointment_item_response.dart
@@ -574,6 +604,7 @@ lib/src/model/favorite_response.dart
 lib/src/model/favorite_salon_response.dart
 lib/src/model/favorite_service_response.dart
 lib/src/model/forgot_password_request.dart
+lib/src/model/google_sign_in_request.dart
 lib/src/model/guest_booking_request.dart
 lib/src/model/guest_booking_response.dart
 lib/src/model/guest_cancel_request.dart
@@ -586,14 +617,19 @@ lib/src/model/guest_telegram_link_response.dart
 lib/src/model/guest_telegram_status_response.dart
 lib/src/model/guest_telegram_token_request.dart
 lib/src/model/guest_token_response.dart
+lib/src/model/identity_response.dart
 lib/src/model/independent_master_update_request.dart
 lib/src/model/invite_accept_request.dart
 lib/src/model/invite_preview_response.dart
 lib/src/model/invite_request.dart
 lib/src/model/invite_response.dart
+lib/src/model/ios_app_config.dart
 lib/src/model/item.dart
+lib/src/model/link_apple_request.dart
+lib/src/model/link_identity_request.dart
 lib/src/model/location_filter.dart
 lib/src/model/login_request.dart
+lib/src/model/logout_request.dart
 lib/src/model/mark_all_read_request.dart
 lib/src/model/mark_all_read_response.dart
 lib/src/model/master_detail_response.dart
@@ -643,6 +679,7 @@ lib/src/model/phone_otp_verify_request.dart
 lib/src/model/platform_service_type_response.dart
 lib/src/model/public_salon_response.dart
 lib/src/model/rating_bucket.dart
+lib/src/model/reauth_token_dto.dart
 lib/src/model/refresh_request.dart
 lib/src/model/register_device_token_request.dart
 lib/src/model/register_independent_master_request.dart
@@ -694,6 +731,9 @@ lib/src/model/service_definition_response.dart
 lib/src/model/service_summary_dto.dart
 lib/src/model/settlement_search_response.dart
 lib/src/model/sibling_salon_option.dart
+lib/src/model/social_link_login_request.dart
+lib/src/model/social_register_request.dart
+lib/src/model/social_sign_in_response.dart
 lib/src/model/sort_object.dart
 lib/src/model/stats.dart
 lib/src/model/status_update_request.dart
@@ -703,6 +743,8 @@ lib/src/model/time_block_request.dart
 lib/src/model/time_block_response.dart
 lib/src/model/timeline_item_response.dart
 lib/src/model/unclosed_count_response.dart
+lib/src/model/unlink_action.dart
+lib/src/model/unlink_identity_request.dart
 lib/src/model/unread_count_response.dart
 lib/src/model/unregister_device_token_request.dart
 lib/src/model/update_master_service_band_request.dart
@@ -723,3 +765,4 @@ lib/src/model/working_hours_request.dart
 lib/src/model/working_hours_response.dart
 lib/src/serializers.dart
 pubspec.yaml
+test/logout_request_test.dart

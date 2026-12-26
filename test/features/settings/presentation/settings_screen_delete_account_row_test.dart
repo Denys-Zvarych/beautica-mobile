@@ -286,7 +286,7 @@ void main() {
       expect(_rowFinder, findsOneWidget);
 
       final double changePasswordY = tester
-          .getTopLeft(find.byKey(const Key('row-change-password')))
+          .getTopLeft(find.byKey(const Key('row-sign-in-security')))
           .dy;
       final double deleteAccountY = tester.getTopLeft(_rowFinder).dy;
       expect(

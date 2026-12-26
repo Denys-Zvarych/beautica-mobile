@@ -50,6 +50,7 @@ import 'package:beautica_mobile/features/auth/domain/register_result.dart';
 import 'package:beautica_mobile/features/auth/domain/user.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
+import 'package:beautica_mobile/features/auth/presentation/social_flow_provider.dart';
 import 'package:beautica_mobile/features/booking/application/bookings_day_notifier.dart';
 import 'package:beautica_mobile/features/booking/application/bookings_week_notifier.dart';
 import 'package:beautica_mobile/features/booking/application/master_bookings_view_mode.dart';
@@ -67,8 +68,14 @@ import 'package:beautica_mobile/features/services/data/service_repository.dart';
 import 'package:beautica_mobile/features/services/domain/master_service.dart';
 import 'package:beautica_mobile/features/services/presentation/services_list_notifier.dart';
 
+import 'package:beautica_mobile/features/auth/data/social_sign_in_service.dart';
+import 'package:beautica_mobile/features/auth/domain/social_sign_in_result.dart';
+import '../../../helpers/fakes/fake_auth_repository.dart'
+    show FakeAuthRepository;
+import '../../../helpers/fakes/fake_social_sign_in_service.dart';
 import '../../../helpers/fakes/fake_master_repository.dart';
 import '../../../helpers/fakes/fake_secure_storage.dart';
+import '../../../helpers/until.dart';
 import 'package:beautica_mobile/core/errors/failure_retry_policy.dart';
 
 class MockAuthRepository extends Mock implements AuthRepository {}
@@ -93,6 +100,9 @@ Override _pushStub(List<String> log, {bool throwOnUnregister = false}) =>
 /// The seam for the ONE scenario that still discriminates `logout()`'s
 /// `finally` gate — see the `_logoutInFlight` test that uses it.
 final class _DeleteAllThrowsStorage implements SecureStorage {
+  @override
+  Future<void> deleteRefreshToken() async {}
+
   _DeleteAllThrowsStorage(this._inner);
 
   final FakeSecureStorage _inner;
@@ -113,6 +123,8 @@ final class _DeleteAllThrowsStorage implements SecureStorage {
   Future<void> writePushRevokePending() => _inner.writePushRevokePending();
   @override
   Future<void> clearPushRevokePending() => _inner.clearPushRevokePending();
+  @override
+  Future<void> wipeForReinstall() => _inner.wipeForReinstall();
 
   @override
   Future<void> deleteAll() async => throw StateError('keystore wedged');
@@ -214,6 +226,9 @@ class SpySecureStorage extends Mock implements SecureStorage {
 /// [SpySecureStorage] above) so tests can still assert on reads that must
 /// stay untouched (e.g. no refresh token ever lands in storage).
 final class _ThrowingWriteStorage implements SecureStorage {
+  @override
+  Future<void> deleteRefreshToken() async {}
+
   final FakeSecureStorage _backing = FakeSecureStorage();
 
   @override
@@ -233,6 +248,9 @@ final class _ThrowingWriteStorage implements SecureStorage {
   Future<void> writePushRevokePending() => _backing.writePushRevokePending();
   @override
   Future<void> clearPushRevokePending() => _backing.clearPushRevokePending();
+
+  @override
+  Future<void> wipeForReinstall() => _backing.wipeForReinstall();
 
   @override
   Future<void> writeRefreshToken(String token) async {
@@ -437,7 +455,9 @@ void main() {
         () => repo.refresh('stored-refresh'),
       ).thenAnswer((_) async => rotatedTokens);
       when(() => repo.me()).thenAnswer((_) async => testUser);
-      when(() => repo.logout()).thenAnswer((_) async {});
+      when(
+        () => repo.logout(refreshToken: any(named: 'refreshToken')),
+      ).thenAnswer((_) async {});
 
       final container = makeContainer(repo: repo, storage: storage);
       await container.read(authProvider.future);
@@ -606,7 +626,9 @@ void main() {
         () => repo.refresh('stored-refresh'),
       ).thenAnswer((_) async => testTokens);
       when(() => repo.me()).thenAnswer((_) async => testUser);
-      when(() => repo.logout()).thenAnswer((_) async {});
+      when(
+        () => repo.logout(refreshToken: any(named: 'refreshToken')),
+      ).thenAnswer((_) async {});
 
       final container = makeContainer(repo: repo, storage: storage);
       // async build() completes with Authenticated once repo.refresh() + repo.me() settle.
@@ -637,7 +659,9 @@ void main() {
           () => repo.refresh('stored-refresh'),
         ).thenAnswer((_) async => testTokens);
         when(() => repo.me()).thenAnswer((_) async => testUser);
-        when(() => repo.logout()).thenAnswer((_) async {
+        when(
+          () => repo.logout(refreshToken: any(named: 'refreshToken')),
+        ).thenAnswer((_) async {
           log.add('server-logout');
         });
 
@@ -663,7 +687,9 @@ void main() {
         () => repo.refresh('stored-refresh'),
       ).thenAnswer((_) async => testTokens);
       when(() => repo.me()).thenAnswer((_) async => testUser);
-      when(() => repo.logout()).thenAnswer((_) async {
+      when(
+        () => repo.logout(refreshToken: any(named: 'refreshToken')),
+      ).thenAnswer((_) async {
         log.add('server-logout');
       });
       final container = makeContainer(
@@ -678,7 +704,8 @@ void main() {
       // The flag does not leak into the next (ordinary) logout.
       log.clear();
       await container.read(authProvider.notifier).logout();
-      expect(log, ['push-unregister', 'server-logout']);
+      // M688 (D4): the wiped store holds no refresh token — no server call.
+      expect(log, ['push-unregister']);
     });
 
     test('logout: a HUNG server logout call is bounded by '
@@ -690,7 +717,9 @@ void main() {
         () => repo.refresh('stored-refresh'),
       ).thenAnswer((_) async => testTokens);
       when(() => repo.me()).thenAnswer((_) async => testUser);
-      when(() => repo.logout()).thenAnswer((_) => Completer<void>().future);
+      when(
+        () => repo.logout(refreshToken: any(named: 'refreshToken')),
+      ).thenAnswer((_) => Completer<void>().future);
 
       final container = makeContainer(repo: repo, storage: storage);
       await container.read(authProvider.future);
@@ -721,7 +750,9 @@ void main() {
         () => repo.refresh('stored-refresh'),
       ).thenAnswer((_) async => testTokens);
       when(() => repo.me()).thenAnswer((_) async => testUser);
-      when(() => repo.logout()).thenAnswer((_) async {});
+      when(
+        () => repo.logout(refreshToken: any(named: 'refreshToken')),
+      ).thenAnswer((_) async {});
 
       final container = makeContainer(
         repo: repo,
@@ -747,7 +778,9 @@ void main() {
         () => repo.refresh('stored-refresh'),
       ).thenAnswer((_) async => testTokens);
       when(() => repo.me()).thenAnswer((_) async => testUser);
-      when(() => repo.logout()).thenAnswer((_) async {});
+      when(
+        () => repo.logout(refreshToken: any(named: 'refreshToken')),
+      ).thenAnswer((_) async {});
 
       final container = makeContainer(
         repo: repo,
@@ -778,7 +811,9 @@ void main() {
         () => repo.refresh('stored-refresh'),
       ).thenAnswer((_) async => testTokens);
       when(() => repo.me()).thenAnswer((_) async => testUser);
-      when(() => repo.logout()).thenAnswer((_) async {
+      when(
+        () => repo.logout(refreshToken: any(named: 'refreshToken')),
+      ).thenAnswer((_) async {
         log.add('server-logout');
         await gate.future;
       });
@@ -799,11 +834,16 @@ void main() {
       await Future.wait([first, second]);
 
       expect(log, ['push-unregister', 'server-logout']);
-      verify(() => repo.logout()).called(1);
+      verify(
+        () => repo.logout(refreshToken: any(named: 'refreshToken')),
+      ).called(1);
 
-      // Once finished, a later logout runs again (not a stuck future).
+      // Once finished, a later logout runs again (not a stuck future). The
+      // wiped store holds no refresh token, so no second server call (M688 D4).
+      log.clear();
       await notifier.logout();
-      verify(() => repo.logout()).called(1);
+      expect(log, ['push-unregister']);
+      verifyNever(() => repo.logout(refreshToken: any(named: 'refreshToken')));
     });
 
     // Phase 067 audit — non-logout wipes must revoke the device's FCM token
@@ -941,15 +981,8 @@ void main() {
       );
 
       // The wipe is fire-and-forget: wait on the artifacts themselves.
-      Future<void> waitForWipe() async {
-        for (
-          var i = 0;
-          i < 50 && (dir.existsSync() || lostFile.existsSync());
-          i++
-        ) {
-          await Future<void>.delayed(const Duration(milliseconds: 20));
-        }
-      }
+      Future<void> waitForWipe() =>
+          until(() => !dir.existsSync() && !lostFile.existsSync());
 
       test('expired refresh token (pre-check wipe)', () async {
         final repo = MockAuthRepository();
@@ -1052,7 +1085,9 @@ void main() {
           () => repo.refresh('stored-refresh'),
         ).thenAnswer((_) async => testTokens);
         when(() => repo.me()).thenAnswer((_) async => testUser);
-        when(() => repo.logout()).thenAnswer((_) async {});
+        when(
+          () => repo.logout(refreshToken: any(named: 'refreshToken')),
+        ).thenAnswer((_) async {});
 
         final screenProtection = ScreenProtectionManager();
 
@@ -1132,7 +1167,9 @@ void main() {
         () => repo.refresh('stored-refresh'),
       ).thenAnswer((_) async => testTokens);
       when(() => repo.me()).thenAnswer((_) async => testUser);
-      when(() => repo.logout()).thenAnswer((_) async {});
+      when(
+        () => repo.logout(refreshToken: any(named: 'refreshToken')),
+      ).thenAnswer((_) async {});
 
       final screenProtection = _ThrowingScreenProtection();
       when(screenProtection.reset).thenThrow(StateError('cleanup exploded'));
@@ -1214,7 +1251,9 @@ void main() {
         () => repo.refresh('stored-refresh'),
       ).thenAnswer((_) async => testTokens);
       when(() => repo.me()).thenAnswer((_) async => testUser);
-      when(() => repo.logout()).thenAnswer((_) async {});
+      when(
+        () => repo.logout(refreshToken: any(named: 'refreshToken')),
+      ).thenAnswer((_) async {});
 
       final screenProtection = _ThrowingScreenProtection();
       when(screenProtection.reset).thenThrow(StateError('cleanup exploded'));
@@ -1300,7 +1339,9 @@ void main() {
         () => repo.refresh('stored-refresh'),
       ).thenAnswer((_) async => testTokens);
       when(() => repo.me()).thenAnswer((_) async => testUser);
-      when(() => repo.logout()).thenAnswer((_) async {});
+      when(
+        () => repo.logout(refreshToken: any(named: 'refreshToken')),
+      ).thenAnswer((_) async {});
 
       final container = ProviderContainer(
         retry: beauticaProviderRetry,
@@ -1388,7 +1429,9 @@ void main() {
       () async {
         final repo = MockAuthRepository();
         final storage = _DeleteAllThrowsStorage(FakeSecureStorage());
-        when(() => repo.logout()).thenAnswer((_) async {});
+        when(
+          () => repo.logout(refreshToken: any(named: 'refreshToken')),
+        ).thenAnswer((_) async {});
 
         final container = ProviderContainer(
           retry: beauticaProviderRetry,
@@ -1490,7 +1533,9 @@ void main() {
         () => repo.refresh('stored-refresh'),
       ).thenAnswer((_) async => testTokens);
       when(() => repo.me()).thenAnswer((_) async => testUser);
-      when(() => repo.logout()).thenAnswer((_) async {});
+      when(
+        () => repo.logout(refreshToken: any(named: 'refreshToken')),
+      ).thenAnswer((_) async {});
       when(() => lruSpy.clear()).thenReturn(null);
 
       final container = ProviderContainer(
@@ -1529,7 +1574,9 @@ void main() {
         () => repo.refresh('stored-refresh'),
       ).thenAnswer((_) async => testTokens);
       when(() => repo.me()).thenAnswer((_) async => testUser);
-      when(() => repo.logout()).thenAnswer((_) async {});
+      when(
+        () => repo.logout(refreshToken: any(named: 'refreshToken')),
+      ).thenAnswer((_) async {});
       when(() => weekSpy.clear()).thenReturn(null);
 
       final container = ProviderContainer(
@@ -1566,7 +1613,9 @@ void main() {
         () => repo.refresh('stored-refresh'),
       ).thenAnswer((_) async => testTokens);
       when(() => repo.me()).thenAnswer((_) async => testUser);
-      when(() => repo.logout()).thenAnswer((_) async {});
+      when(
+        () => repo.logout(refreshToken: any(named: 'refreshToken')),
+      ).thenAnswer((_) async {});
 
       final container = ProviderContainer(
         retry: beauticaProviderRetry,
@@ -1614,7 +1663,9 @@ void main() {
         () => repo.refresh('stored-refresh'),
       ).thenAnswer((_) async => testTokens);
       when(() => repo.me()).thenAnswer((_) async => testUser);
-      when(() => repo.logout()).thenAnswer((_) async {});
+      when(
+        () => repo.logout(refreshToken: any(named: 'refreshToken')),
+      ).thenAnswer((_) async {});
 
       final container = ProviderContainer(
         retry: beauticaProviderRetry,
@@ -1654,7 +1705,9 @@ void main() {
         () => repo.refresh('stored-refresh'),
       ).thenAnswer((_) async => testTokens);
       when(() => repo.me()).thenAnswer((_) async => testUser);
-      when(() => repo.logout()).thenAnswer((_) async {});
+      when(
+        () => repo.logout(refreshToken: any(named: 'refreshToken')),
+      ).thenAnswer((_) async {});
 
       final container = ProviderContainer(
         retry: beauticaProviderRetry,
@@ -1672,9 +1725,7 @@ void main() {
       expect(dir.existsSync(), isTrue);
 
       await container.read(authProvider.notifier).logout();
-      for (var i = 0; i < 50 && dir.existsSync(); i++) {
-        await Future<void>.delayed(const Duration(milliseconds: 20));
-      }
+      await until(() => !dir.existsSync());
       expect(dir.existsSync(), isFalse);
     });
 
@@ -1698,7 +1749,9 @@ void main() {
         () => repo.refresh('stored-refresh'),
       ).thenAnswer((_) async => testTokens);
       when(() => repo.me()).thenAnswer((_) async => testUser);
-      when(() => repo.logout()).thenAnswer((_) async {});
+      when(
+        () => repo.logout(refreshToken: any(named: 'refreshToken')),
+      ).thenAnswer((_) async {});
 
       final container = ProviderContainer(
         retry: beauticaProviderRetry,
@@ -1714,9 +1767,7 @@ void main() {
 
       await container.read(authProvider.future);
       await container.read(authProvider.notifier).logout();
-      for (var i = 0; i < 50 && lostFile.existsSync(); i++) {
-        await Future<void>.delayed(const Duration(milliseconds: 20));
-      }
+      await until(() => !lostFile.existsSync());
 
       expect(gateway.lostReads, 1);
       expect(lostFile.existsSync(), isFalse);
@@ -1758,7 +1809,9 @@ void main() {
           () => repo.refresh('stored-refresh'),
         ).thenAnswer((_) async => testTokens);
         when(() => repo.me()).thenAnswer((_) async => testUser);
-        when(() => repo.logout()).thenAnswer((_) async {});
+        when(
+          () => repo.logout(refreshToken: any(named: 'refreshToken')),
+        ).thenAnswer((_) async {});
 
         final container = ProviderContainer(
           retry: beauticaProviderRetry,
@@ -1806,7 +1859,9 @@ void main() {
         () => repo.refresh('stored-refresh'),
       ).thenAnswer((_) async => testTokens);
       when(() => repo.me()).thenAnswer((_) async => testUser);
-      when(() => repo.logout()).thenAnswer((_) async {});
+      when(
+        () => repo.logout(refreshToken: any(named: 'refreshToken')),
+      ).thenAnswer((_) async {});
 
       // Production serviceRepository + servicesList providers — NOT stubbed.
       // Only the leaf data-layer masterRepositoryProvider is overridden so the
@@ -1896,7 +1951,9 @@ void main() {
         () => repo.refresh('stored-refresh'),
       ).thenAnswer((_) async => testTokens);
       when(() => repo.me()).thenAnswer((_) async => testUser);
-      when(() => repo.logout()).thenAnswer((_) async {});
+      when(
+        () => repo.logout(refreshToken: any(named: 'refreshToken')),
+      ).thenAnswer((_) async {});
 
       // Production serviceRepository + masterProfile graph. Only the leaf
       // masterRepositoryProvider is stubbed, so masterProfileProvider builds
@@ -2505,7 +2562,9 @@ void main() {
         final repo = MockAuthRepository();
         final storage = FakeSecureStorage(); // empty — no stored token
 
-        when(() => repo.logout()).thenAnswer((_) async {});
+        when(
+          () => repo.logout(refreshToken: any(named: 'refreshToken')),
+        ).thenAnswer((_) async {});
 
         final container = makeContainer(repo: repo, storage: storage);
         // Cold start with no token → Unauthenticated.
@@ -2691,7 +2750,9 @@ void main() {
         when(
           () => repo.refresh('stored-refresh'),
         ).thenAnswer((_) async => rotatedTokens);
-        when(() => repo.logout()).thenAnswer((_) async {});
+        when(
+          () => repo.logout(refreshToken: any(named: 'refreshToken')),
+        ).thenAnswer((_) async {});
         final pendingMe = Completer<User>();
         var meCalls = 0;
         when(() => repo.me()).thenAnswer((_) {
@@ -2719,6 +2780,77 @@ void main() {
         );
       },
     );
+
+    // M690 (D2) — a forced refresh never settles on a read that started
+    // before the write it follows.
+    test('refreshUser(force) waits for the in-flight read and reads again; '
+        'a plain call joins it', () async {
+      final repo = MockAuthRepository();
+      final storage = FakeSecureStorage();
+      await storage.writeRefreshToken('stored-refresh');
+      when(
+        () => repo.refresh('stored-refresh'),
+      ).thenAnswer((_) async => rotatedTokens);
+      final stale = Completer<User>();
+      final updated = testUser.copyWith(firstName: 'Updated');
+      var meCalls = 0;
+      when(() => repo.me()).thenAnswer((_) {
+        meCalls++;
+        if (meCalls == 1) return Future.value(testUser);
+        return meCalls == 2 ? stale.future : Future.value(updated);
+      });
+
+      final container = makeContainer(repo: repo, storage: storage);
+      await container.read(authProvider.future);
+      final notifier = container.read(authProvider.notifier);
+
+      final first = notifier.refreshUser();
+      final joined = notifier.refreshUser();
+      expect(meCalls, 2);
+      final forced = notifier.refreshUser(force: true);
+      expect(meCalls, 2);
+
+      stale.complete(testUser);
+      await Future.wait(<Future<void>>[first, joined, forced]);
+
+      expect(meCalls, 3);
+      expect(
+        (container.read(authProvider).value as Authenticated).user,
+        equals(updated),
+      );
+    });
+
+    test('refreshUser(force) is discarded when logout ran during it', () async {
+      final repo = MockAuthRepository();
+      final storage = FakeSecureStorage();
+      await storage.writeRefreshToken('stored-refresh');
+      when(
+        () => repo.refresh('stored-refresh'),
+      ).thenAnswer((_) async => rotatedTokens);
+      when(
+        () => repo.logout(refreshToken: any(named: 'refreshToken')),
+      ).thenAnswer((_) async {});
+      final pendingMe = Completer<User>();
+      var meCalls = 0;
+      when(() => repo.me()).thenAnswer((_) {
+        meCalls++;
+        return meCalls == 1 ? Future.value(testUser) : pendingMe.future;
+      });
+
+      final container = makeContainer(repo: repo, storage: storage);
+      await container.read(authProvider.future);
+      final notifier = container.read(authProvider.notifier);
+
+      final forced = notifier.refreshUser(force: true);
+      await notifier.logout();
+      pendingMe.complete(testUser);
+      await forced;
+
+      expect(
+        container.read(authProvider).value,
+        equals(const AuthSession.unauthenticated()),
+      );
+    });
 
     // -----------------------------------------------------------------------
     // Test 13f — a token refresh while refreshUser's me() is pending wins: the
@@ -2814,7 +2946,9 @@ void main() {
         when(
           () => repo.refresh('stored-refresh'),
         ).thenAnswer((_) async => rotatedTokens);
-        when(() => repo.logout()).thenAnswer((_) async {});
+        when(
+          () => repo.logout(refreshToken: any(named: 'refreshToken')),
+        ).thenAnswer((_) async {});
 
         const userB = User(
           id: 'u2',
@@ -2896,7 +3030,9 @@ void main() {
       when(
         () => repo.refresh('stored-refresh'),
       ).thenAnswer((_) async => rotatedTokens);
-      when(() => repo.logout()).thenAnswer((_) async {});
+      when(
+        () => repo.logout(refreshToken: any(named: 'refreshToken')),
+      ).thenAnswer((_) async {});
 
       const userB = User(
         id: 'u2',
@@ -5381,7 +5517,9 @@ void main() {
       ).thenAnswer((_) async => testTokens);
       when(() => repo.me()).thenAnswer((_) async => testUser);
       // Server revocation fails with a typed Failure — must be swallowed.
-      when(() => repo.logout()).thenThrow(const NetworkFailure());
+      when(
+        () => repo.logout(refreshToken: any(named: 'refreshToken')),
+      ).thenThrow(const NetworkFailure());
 
       final container = makeM5Container(repo: repo, storage: storage);
       await container.read(authProvider.future);
@@ -5426,7 +5564,9 @@ void main() {
         () => repo.refresh('stored-refresh'),
       ).thenAnswer((_) async => testTokens);
       when(() => repo.me()).thenAnswer((_) async => testUser);
-      when(() => repo.logout()).thenAnswer((_) async {});
+      when(
+        () => repo.logout(refreshToken: any(named: 'refreshToken')),
+      ).thenAnswer((_) async {});
 
       final container = makeM5Container(repo: repo, storage: storage);
       await container.read(authProvider.future);
@@ -5435,7 +5575,9 @@ void main() {
       await expectLater(notifier.logout(), completes);
 
       // Both the server revocation and the local wipe happened exactly once.
-      verify(() => repo.logout()).called(1);
+      verify(
+        () => repo.logout(refreshToken: any(named: 'refreshToken')),
+      ).called(1);
       verify(() => storage.deleteAll()).called(1);
 
       expect(
@@ -5471,7 +5613,9 @@ void main() {
       ).thenAnswer((_) async => testTokens);
       when(() => repo.me()).thenAnswer((_) async => testUser);
       // A raw, NON-Failure error — the catch-all `catch (e)` must swallow it.
-      when(() => repo.logout()).thenThrow(StateError('boom'));
+      when(
+        () => repo.logout(refreshToken: any(named: 'refreshToken')),
+      ).thenThrow(StateError('boom'));
 
       final container = makeM5Container(repo: repo, storage: storage);
       await container.read(authProvider.future);
@@ -5519,7 +5663,9 @@ void main() {
       ).thenAnswer((_) async => testTokens);
       when(() => repo.me()).thenAnswer((_) async => testUser);
       // Network half fails — logout() must tolerate/swallow this.
-      when(() => repo.logout()).thenThrow(const NetworkFailure());
+      when(
+        () => repo.logout(refreshToken: any(named: 'refreshToken')),
+      ).thenThrow(const NetworkFailure());
 
       final container = makeM5Container(repo: repo, storage: storage);
       await container.read(authProvider.future);
@@ -5593,7 +5739,9 @@ void main() {
           () => repo.refresh('stored-refresh'),
         ).thenAnswer((_) async => testTokens);
         when(() => repo.me()).thenAnswer((_) async => testUser);
-        when(() => repo.logout()).thenAnswer((_) async {});
+        when(
+          () => repo.logout(refreshToken: any(named: 'refreshToken')),
+        ).thenAnswer((_) async {});
 
         // Override ONLY the leaf data-layer deps. masterProfileProvider,
         // serviceRepositoryProvider and servicesListProvider are LEFT REAL so
@@ -5663,6 +5811,217 @@ void main() {
         expect(await storage.readRefreshToken(), isNull);
       },
     );
+  });
+
+  // =========================================================================
+  // Phase 676 (D8, P-4, S-Q1) — provider signOut on logout paths + the
+  // socialRegister outcome decision
+  // =========================================================================
+  group('AuthNotifier — Google (phase 676)', () {
+    Future<
+      (
+        ProviderContainer,
+        FakeSocialSignInService,
+        FakeSecureStorage,
+        MockAuthRepository,
+      )
+    >
+    social({bool storedToken = true}) async {
+      final repo = MockAuthRepository();
+      final storage = FakeSecureStorage();
+      if (storedToken) await storage.writeRefreshToken('stored-refresh');
+      when(
+        () => repo.refresh('stored-refresh'),
+      ).thenAnswer((_) async => testTokens);
+      when(() => repo.me()).thenAnswer((_) async => testUser);
+      when(
+        () => repo.logout(refreshToken: any(named: 'refreshToken')),
+      ).thenAnswer((_) async {});
+      final svc = FakeSocialSignInService();
+      final container = makeContainer(
+        repo: repo,
+        storage: storage,
+        extraOverrides: [socialSignInServiceProvider.overrideWithValue(svc)],
+      );
+      await container.read(authProvider.future);
+      return (container, svc, storage, repo);
+    }
+
+    test(
+      'user logout signs the provider out ONCE, AFTER the token wipe',
+      () async {
+        final (container, svc, storage, _) = await social();
+        String? tokenAtSignOut = 'unset';
+        svc.onSignOut = () {
+          // `async` body: the map is read synchronously at call time.
+          unawaited(storage.readRefreshToken().then((v) => tokenAtSignOut = v));
+        };
+
+        await container.read(authProvider.notifier).logout();
+        await Future<void>.value();
+
+        expect(svc.signOutCalls, 1);
+        expect(tokenAtSignOut, isNull, reason: 'signOut ran after deleteAll');
+      },
+    );
+
+    test('forced logout signs the provider out ONCE', () async {
+      final (container, svc, _, _) = await social();
+
+      await container.read(authProvider.notifier).logoutForced();
+      await Future<void>.value();
+
+      expect(svc.signOutCalls, 1);
+    });
+
+    test('a failed backend logout still wipes and still signs out', () async {
+      final (container, svc, storage, repo) = await social();
+      when(
+        () => repo.logout(refreshToken: any(named: 'refreshToken')),
+      ).thenThrow(const NetworkFailure());
+
+      await container.read(authProvider.notifier).logout();
+      await Future<void>.value();
+
+      expect(await storage.readRefreshToken(), isNull);
+      expect(svc.signOutCalls, 1);
+    });
+
+    test('a password session (no Google ever used) STILL signs out — the '
+        'adapter owns the "nothing to do" decision', () async {
+      final (container, svc, _, _) = await social();
+      expect(svc.authenticateCalls, 0);
+
+      await container.read(authProvider.notifier).logout();
+      await Future<void>.value();
+
+      expect(svc.signOutCalls, 1);
+    });
+
+    test('a THROWING signOut never breaks the logout', () async {
+      final (container, svc, storage, _) = await social();
+      svc.signOutError = StateError('boom');
+
+      await container.read(authProvider.notifier).logout();
+      await Future<void>.value();
+
+      expect(
+        container.read(authProvider).value,
+        equals(const AuthSession.unauthenticated()),
+      );
+      expect(await storage.readRefreshToken(), isNull);
+    });
+
+    test('a HANGING signOut never delays the logout (P-4)', () async {
+      final (container, svc, _, _) = await social();
+      svc.signOutHangs = true;
+
+      // Completes without the signOut completing: a delay would time out.
+      await container
+          .read(authProvider.notifier)
+          .logout()
+          .timeout(const Duration(seconds: 2));
+
+      expect(
+        container.read(authProvider).value,
+        equals(const AuthSession.unauthenticated()),
+      );
+      expect(svc.signOutCalls, 1);
+    });
+
+    test('the social flow is cleared on logout (no ticket survives)', () async {
+      final (container, _, _, _) = await social();
+      container
+          .read(socialFlowProvider.notifier)
+          .beginSignup(
+            const SocialSignupRequired(
+              ticket: 't',
+              firstName: 'a',
+              lastName: 'b',
+              maskedEmail: 'x***@gmail.com',
+            ),
+          );
+
+      await container.read(authProvider.notifier).logout();
+
+      expect(container.read(socialFlowProvider).isIdle, isTrue);
+    });
+
+    group('socialRegister outcome (S-Q1)', () {
+      const String draftPhone = '+380501112233';
+
+      Future<SocialRegisterOutcome?> run({
+        required User signedIn,
+        required User? me,
+        UserRole role = UserRole.client,
+      }) async {
+        final repo = FakeAuthRepository()
+          ..socialSignInResult = SocialSignInResult.signedIn(
+            user: signedIn,
+            tokens: testTokens,
+          )
+          ..meResult = me;
+        final svc = FakeSocialSignInService()..enqueue(googleCredential('tok'));
+        final container = makeContainer(
+          repo: repo,
+          storage: FakeSecureStorage(),
+          extraOverrides: [socialSignInServiceProvider.overrideWithValue(svc)],
+        );
+        await container.read(authProvider.future);
+        // No live ticket in the flow: socialRegister re-runs Google first.
+        return container
+            .read(authProvider.notifier)
+            .socialRegister(
+              registrationTicket: 'reg',
+              draftPhone: draftPhone,
+              role: role,
+              firstName: 'Олена',
+              lastName: 'Коваль',
+              termsAccepted: true,
+            );
+      }
+
+      User u({String? phone, UserRole role = UserRole.client}) =>
+          User(id: 'u9', email: 'o@g.com', role: role, phoneNumber: phone);
+
+      test('same phone + same role → SameAccount', () async {
+        final out = await run(
+          signedIn: u(phone: null),
+          me: u(phone: '0501112233'),
+        );
+        expect(out, isA<SocialRegisterSameAccount>());
+      });
+
+      test('a DIFFERENT phone → ExistingAccount', () async {
+        final out = await run(
+          signedIn: u(phone: null),
+          me: u(phone: '+380677778899'),
+        );
+        expect(out, isA<SocialRegisterExistingAccount>());
+      });
+
+      test('a different ROLE with the same phone → ExistingAccount', () async {
+        final out = await run(
+          signedIn: u(phone: null, role: UserRole.salonOwner),
+          me: u(phone: draftPhone, role: UserRole.salonOwner),
+        );
+        expect(out, isA<SocialRegisterExistingAccount>());
+      });
+
+      test(
+        'an account with NO phone → ExistingAccount (never the same)',
+        () async {
+          final out = await run(signedIn: u(phone: null), me: u(phone: null));
+          expect(out, isA<SocialRegisterExistingAccount>());
+        },
+      );
+
+      test('/users/me failure falls back to the response user (null phone) → '
+          'ExistingAccount', () async {
+        final out = await run(signedIn: u(phone: null), me: null);
+        expect(out, isA<SocialRegisterExistingAccount>());
+      });
+    });
   });
 }
 

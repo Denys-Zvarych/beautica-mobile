@@ -459,4 +459,46 @@ void main() {
       });
     },
   );
+
+  testWidgets(
+    'phase 684: a consumed invite link is the only page — back (arrow and '
+    'system) opens sign-in',
+    (tester) async {
+      await mockNetworkImagesFor(() async {
+        final fb = FakeBackend(
+          validateInviteFailure: (400, 'INVITE_ALREADY_USED'),
+        );
+        final GoRouter router = await AppHarness.boot(tester, fb);
+        final Finder back = find.byKey(
+          const ValueKey<String>('auth_scaffold_back'),
+        );
+        final Finder loginField = find.byKey(
+          const ValueKey<String>('login_email'),
+        );
+
+        router.go('${RouteNames.acceptInvite}?token=$_kToken');
+        await AppHarness.settle(tester);
+        final AppLocalizations l10n = AppLocalizations.of(
+          tester.element(find.byType(AcceptInviteScreen)),
+        );
+        expect(find.text(l10n.inviteInvalidError), findsOneWidget);
+
+        await tester.tap(back);
+        await AppHarness.settle(tester);
+        expect(tester.takeException(), isNull);
+        AppHarness.expectLocation(router, RouteNames.login);
+        expect(loginField, findsOneWidget);
+
+        router.go('${RouteNames.acceptInvite}?token=$_kToken');
+        await AppHarness.settle(tester);
+        expect(find.text(l10n.inviteInvalidError), findsOneWidget);
+
+        await tester.binding.handlePopRoute();
+        await AppHarness.settle(tester);
+        expect(tester.takeException(), isNull);
+        AppHarness.expectLocation(router, RouteNames.login);
+        expect(loginField, findsOneWidget);
+      });
+    },
+  );
 }

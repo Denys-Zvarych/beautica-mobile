@@ -413,6 +413,31 @@ abstract final class BeauticaAssetIcons {
   static const String teamFilled = '$_base/team_filled.svg';
 
   // ---------------------------------------------------------------------------
+  // Material Symbols exports (DC-C, 2026-12-16 — replaces material_symbols_icons)
+  // ---------------------------------------------------------------------------
+
+  /// Calendar page with a «+» (Material Symbols Rounded `calendar_add_on`,
+  /// FILL 0 / wght 400, Apache-2.0). No `Icons.*` equivalent exists. See
+  /// `assets/icons/calendar_add_on.svg`.
+  static const String calendarAddOn = '$_base/calendar_add_on.svg';
+
+  /// Clipboard with a magnifier (Material Symbols Rounded `clinical_notes`,
+  /// FILL 0 / wght 400, Apache-2.0). No `Icons.*` equivalent exists. See
+  /// `assets/icons/clinical_notes.svg`.
+  static const String clinicalNotes = '$_base/clinical_notes.svg';
+
+  /// The official four-colour Google «G» (Phase 676 / M675 D2). MULTICOLOUR:
+  /// render with `AppIcon(…, multicolor: true)` and no tint; excluded from
+  /// semantics (the button's own label speaks).
+  static const String googleG = '$_base/google_g.svg';
+
+  /// The Apple logo (Phase 678 / M678 scope 8). MONOCHROME: tinted with
+  /// `AppIcon(…, color: …)` (espresso when live, faint when «Незабаром»);
+  /// excluded from semantics (`ExcludeSemantics` / the button's own label).
+  /// Source: the Simple Icons «apple» glyph (CC0).
+  static const String appleLogo = '$_base/apple_logo.svg';
+
+  // ---------------------------------------------------------------------------
   // Add new icons below, grouped by feature / category.
   // Convention: feature_glyph, e.g. booking_calendar, review_star.
   // ---------------------------------------------------------------------------

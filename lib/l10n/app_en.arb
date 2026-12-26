@@ -178,7 +178,7 @@
   "@bookingErrDuplicateService": {
     "description": "Error message shown when POST /appointments returns HTTP 409 with data.code == DUPLICATE_SERVICE — the multi-service visit named the same service twice. Surfaced via DuplicateServiceFailure.userMessage (the selection UI dedupes up-front, so this is a backstop)."
   },
-  "bookingMaxServicesReached": "You can pick at most {count} services per visit.",
+  "bookingMaxServicesReached": "You can pick at most {count, plural, one{{count} service} other{{count} services}} per visit.",
   "@bookingMaxServicesReached": {
     "description": "SnackBar shown when the client tries to add more than MAX_SERVICES_PER_VISIT services to one booking visit in the service selector.",
     "placeholders": {
@@ -255,7 +255,7 @@
   "@errPasswordNoDigit": {
     "description": "Validation error for new-password creation when no digit character is present."
   },
-  "errPasswordNoUppercase": "Add at least one uppercase letter",
+  "errPasswordNoUppercase": "Add an uppercase letter (A–Z)",
   "@errPasswordNoUppercase": {
     "description": "Validation error for new-password creation when no uppercase letter is present."
   },
@@ -625,7 +625,7 @@
   "@passwordRuleDigit": {
     "description": "Live password rule: must contain at least one digit character."
   },
-  "passwordRuleUppercase": "At least one uppercase letter",
+  "passwordRuleUppercase": "Uppercase letter (A–Z)",
   "@passwordRuleUppercase": {
     "description": "Live password rule: must contain at least one uppercase letter."
   },
@@ -740,6 +740,10 @@
   "verificationErrCodeExpired": "The code has expired. Please request a new one.",
   "@verificationErrCodeExpired": {
     "description": "Inline error shown when the backend returns CODE_EXPIRED for POST /auth/verify-email (OTP older than 15 min)."
+  },
+  "registerCodeVerifyInterrupted": "Couldn't check the code — the connection dropped. Please send the code again.",
+  "@registerCodeVerifyInterrupted": {
+    "description": "Inline error under the registration code field when the verify request timed out after it may have reached the server (the code may already be spent). The user must request a new code; never auto-resent (DC-A)."
   },
   "verificationErrAlreadyVerified": "This account is already verified. Please sign in.",
   "@verificationErrAlreadyVerified": {
@@ -1370,10 +1374,6 @@
     "description": "Title shown in the ProfileScaffold top bar on the master profile screen."
   },
 
-  "masterBioLabel": "About",
-  "@masterBioLabel": {
-    "description": "Section label above the bio inset card on the master profile screen."
-  },
 
   "masterRatingLabel": "Rating",
   "@masterRatingLabel": {
@@ -1466,14 +1466,6 @@
   "editValidationSummary": "Check the highlighted fields",
   "@editValidationSummary": {
     "description": "SnackBar shown on the master edit screen when Save is pressed but local validation fails; the inline errors are higher up the scroll view so this summary tells the user why nothing happened."
-  },
-  "errPhoneInvalidEdit": "Invalid phone format",
-  "@errPhoneInvalidEdit": {
-    "description": "Validation error shown under the phone field on the master edit screen when the value does not match the accepted phone pattern (Phase 4.3)."
-  },
-  "errPhoneTooLongEdit": "Phone number is too long (max 20 characters)",
-  "@errPhoneTooLongEdit": {
-    "description": "Validation error shown under the phone field on the master edit screen when the raw value exceeds 20 characters (Phase 4.3)."
   },
   "phonePrivacyNote": "Clients will not see your number — it is used only for internal contact",
   "@phonePrivacyNote": {
@@ -1776,7 +1768,7 @@
   "@serviceCategoryUncategorized": {
     "description": "Header label for the services-list expandable section that groups services with no category set."
   },
-  "servicesCategorySectionSemantics": "Category {category}, {count} services",
+  "servicesCategorySectionSemantics": "Category {category}, {count, plural, one{{count} service} other{{count} services}}",
   "@servicesCategorySectionSemantics": {
     "description": "Accessibility label for a collapsible category section header on the services list, announcing the category name and how many services it contains.",
     "placeholders": {
@@ -2008,7 +2000,7 @@
     "description": "Primary CTA shown in the master profile services section when the master has no services yet; opens the first-time bulk service-setup flow."
   },
 
-  "masterProfileCategorySemantics": "Category {category}, {count} services. Go to list",
+  "masterProfileCategorySemantics": "Category {category}, {count, plural, one{{count} service} other{{count} services}}. Go to list",
   "@masterProfileCategorySemantics": {
     "description": "Accessibility label for a profile category card: announces the category name, how many services it contains, and the navigation action.",
     "placeholders": {
@@ -2385,9 +2377,9 @@
   "@weeklyEditorNoChangesHint": {
     "description": "Hint shown above the Save button on the weekly-template editor when the draft matches the saved schedule (a clean no-op), explaining why Save is disabled. Covers the all-days-off, no-existing-template case so a day-off selection never looks broken."
   },
-  "weeklyEditorWindowUnsetHint": "First choose the «Schedule starts…» period",
-  "@weeklyEditorWindowUnsetHint": {
-    "description": "Hint shown above the Save button on the weekly-template editor for a first-time create when the validity window («Schedule starts…») has not yet been explicitly chosen. Explains why Save is disabled and invites the user to tap the active-window card to pick the effective-from period before the first schedule can be saved."
+  "weeklyEditorQuickFillWeekdays": "Fill Mon–Fri 9:00–18:00",
+  "@weeklyEditorQuickFillWeekdays": {
+    "description": "Quiet action on the weekly-template editor, shown only while no template exists and every day is off. Stages Monday to Friday as 09:00-18:00 (no breaks, Saturday and Sunday off); writes nothing."
   },
   "scheduleValidityRangeRequired": "Select the schedule validity period",
   "@scheduleValidityRangeRequired": {
@@ -2998,6 +2990,33 @@
   "@serviceSetupPriceInvalid": {
     "description": "Fallback inline price-field error used when the backend's own message is absent, blank, or unreasonably long. Untrusted server strings never reach a UI label unbounded."
   },
+  "durationQuickPick30": "30 min",
+  "@durationQuickPick30": {
+    "description": "Phase 662 — add-services duration quick-pick chip label (tap fills the duration field)."
+  },
+  "durationQuickPick45": "45 min",
+  "@durationQuickPick45": {
+    "description": "Phase 662 — add-services duration quick-pick chip label (tap fills the duration field)."
+  },
+  "durationQuickPick60": "1 h",
+  "@durationQuickPick60": {
+    "description": "Phase 662 — add-services duration quick-pick chip label (tap fills the duration field)."
+  },
+  "durationQuickPick90": "1.5 h",
+  "@durationQuickPick90": {
+    "description": "Phase 662 — add-services duration quick-pick chip label (tap fills the duration field)."
+  },
+  "durationQuickPick120": "2 h",
+  "@durationQuickPick120": {
+    "description": "Phase 662 — add-services duration quick-pick chip label (tap fills the duration field)."
+  },
+  "durationQuickPickSemantics": "Duration {label}",
+  "@durationQuickPickSemantics": {
+    "description": "Semantics label of a duration quick-pick chip.",
+    "placeholders": {
+      "label": {"type": "String"}
+    }
+  },
   "settingsHubMenuButton": "Settings",
   "@settingsHubMenuButton": {
     "description": "Semantic label for the menu icon on the master profile screen that opens the settings hub."
@@ -3014,14 +3033,6 @@
   "@settingsHubPersonal": {
     "description": "Settings hub row label that opens the personal-info edit page."
   },
-  "settingsHubContacts": "Contacts",
-  "@settingsHubContacts": {
-    "description": "Settings hub row label that opens the contacts edit page."
-  },
-  "settingsHubContactsSoon": "coming soon",
-  "@settingsHubContactsSoon": {
-    "description": "Trailing value on the disabled «Контакти» row in the SALON_MASTER own-profile settings hub — no contacts-edit destination exists yet for this role. Mirrors adminSettingsConvertToMasterSoon's convention."
-  },
   "settingsHubLocation": "Location",
   "@settingsHubLocation": {
     "description": "Settings hub row label that opens the location edit page."
@@ -3037,10 +3048,6 @@
   "contactsTitle": "Contacts",
   "@contactsTitle": {
     "description": "Top-bar title of the contacts edit page."
-  },
-  "contactsSubheading": "How clients can reach you",
-  "@contactsSubheading": {
-    "description": "Subheading on the contacts edit page."
   },
   "locationTitle": "Location",
   "@locationTitle": {
@@ -3532,7 +3539,7 @@
   "@notificationTitleCancelledByClient": {
     "description": "Phase 363 — title of a BOOKING_CANCELLED_BY_CLIENT notification (provider audience). Gender-neutral: the API sends no gender."
   },
-  "notificationTitleDeclinedClient": "Your booking was cancelled",
+  "notificationTitleDeclinedClient": "Booking cancelled",
   "@notificationTitleDeclinedClient": {
     "description": "Phase 363 — title of a BOOKING_DECLINED notification for the client."
   },
@@ -3552,25 +3559,17 @@
   "@notificationTitleInviteAccepted": {
     "description": "Phase 363 — title of an INVITE_ACCEPTED notification (salon owner / admin)."
   },
-  "notificationTitleNotCompleted": "Visit marked as not completed",
+  "notificationTitleNotCompleted": "Visit not completed",
   "@notificationTitleNotCompleted": {
     "description": "Phase 363 — title of a BOOKING_NOT_COMPLETED notification for the client."
   },
-  "notificationTitleReviewRequested": "How was your visit? Leave a review",
+  "notificationTitleReviewRequested": "Leave a review",
   "@notificationTitleReviewRequested": {
     "description": "Phase 363 — title of a REVIEW_REQUESTED notification for the client."
   },
   "notificationTitleReviewReceived": "New review",
   "@notificationTitleReviewReceived": {
     "description": "Phase 363 — title of a REVIEW_RECEIVED notification for a provider."
-  },
-  "notificationTitleSalonClosed": "Salon closed, booking cancelled",
-  "@notificationTitleSalonClosed": {
-    "description": "Phase 363 — title of a BOOKING_CANCELLED_SALON_CLOSED notification for the client."
-  },
-  "notificationTitleMasterRemoved": "Master no longer available, booking cancelled",
-  "@notificationTitleMasterRemoved": {
-    "description": "Phase 363 — title of a BOOKING_CANCELLED_MASTER_REMOVED notification for the client."
   },
   "notificationTitleUnknown": "New notification",
   "@notificationTitleUnknown": {
@@ -3584,11 +3583,11 @@
   "@notificationTitleSecurityPhoneChanged": {
     "description": "Notification-feed title: the account's phone number was changed (security notice, AUTH-D19)."
   },
-  "notificationTitleSecurityEmailChanged": "Notifications email changed",
+  "notificationTitleSecurityEmailChanged": "Email changed",
   "@notificationTitleSecurityEmailChanged": {
     "description": "Notification-feed title: the notifications email was changed (security notice, AUTH-D19)."
   },
-  "notificationBodySecurityPhoneChanged": "New number: {maskedContact}. If this wasn't you, contact support.",
+  "notificationBodySecurityPhoneChanged": "{maskedContact}\nNot you? Contact us.",
   "@notificationBodySecurityPhoneChanged": {
     "description": "Body of the phone-changed security notice. {maskedContact} is the new number, masked by the backend.",
     "placeholders": {
@@ -3598,7 +3597,7 @@
       }
     }
   },
-  "notificationBodySecurityEmailChanged": "New notifications email: {maskedContact}. If this wasn't you, contact support.",
+  "notificationBodySecurityEmailChanged": "{maskedContact}\nNot you? Contact us.",
   "@notificationBodySecurityEmailChanged": {
     "description": "Body of the email-changed security notice. {maskedContact} is the new email, masked by the backend.",
     "placeholders": {
@@ -3609,7 +3608,7 @@
     }
   },
   "notificationTitleSecurityPasswordReset": "Password changed",
-  "notificationBodySecurityPasswordReset": "Your account password was changed. If this wasn't you, contact support.",
+  "notificationBodySecurityPasswordReset": "If this wasn't you, contact support.",
   "notificationBodySecuritySupport": "If this wasn't you, contact support.",
   "@notificationBodySecuritySupport": {
     "description": "Body of a phone/email-changed security notice when the backend sent no masked contact."
@@ -3668,6 +3667,10 @@
       "dateTime": { "type": "String" }
     }
   },
+  "notificationBodyClientSalonClosed": "Salon closed. {service}, {dateTime}",
+  "@notificationBodyClientSalonClosed": {"description": "M690 (D18) — client body of a salon-closed cancellation: the reason first.", "placeholders": {"service": {"type": "String"}, "dateTime": {"type": "String"}}},
+  "notificationBodyClientMasterRemoved": "Master unavailable. {service}, {dateTime}",
+  "@notificationBodyClientMasterRemoved": {"description": "M690 (D18) — client body of a master-removed cancellation: the reason first.", "placeholders": {"service": {"type": "String"}, "dateTime": {"type": "String"}}},
   "notificationBodyProviderRescheduled": "{counterpart} — {service}, new time: {dateTime}",
   "@notificationBodyProviderRescheduled": {
     "description": "Phase 363 — rescheduled body line for a provider.",
@@ -3988,7 +3991,7 @@
       }
     }
   },
-  "searchServicesFilterChip": "{count, plural, =1{{count} service} other{{count} services}}",
+  "searchServicesFilterChip": "{count, plural, one{{count} service} other{{count} services}}",
   "@searchServicesFilterChip": {
     "description": "Applied-filter chip on the results screen summarising how many per-service filters are active (the slugs have no display label there, so a count is shown).",
     "placeholders": {
@@ -4245,23 +4248,19 @@
   "@publicMasterReviewsTitle": {
     "description": "App-bar title on the CLIENT-facing public master reviews screen, reached from the public profile's reviews stat tile."
   },
-  "publicMasterBioLabel": "About the master",
-  "@publicMasterBioLabel": {
-    "description": "Section label above the bio on the public master profile (about the master, not self)."
-  },
-  "publicMasterTabAbout": "About the master",
+  "publicMasterTabAbout": "About",
   "@publicMasterTabAbout": {
-    "description": "Phase 351 — tab label for the public master profile's «Про майстра» tab (identical text to publicMasterBioLabel, which is the bio SECTION heading kept inside that tab; the two are separate keys because they are separate UI elements — a tab label vs a section heading — even though the wording matches, per the phase doc's D5)."
+    "description": "Phase 351 / 696 — label (and semantics label) of the first tab «Про себе» on every master profile, for every viewer. The tab is the heading of the bio under it."
   },
   "publicMasterAboutEmpty": "No bio added yet",
   "@publicMasterAboutEmpty": {
-    "description": "Phase 351 — muted placeholder shown in the «Про майстра» tab when a CLIENT views a master with no bio (always read-only on this screen — mirrors salonAboutEmpty's pattern). The master's OWN profile shows the AddLink «Додати опис» affordance instead, never this text."
+    "description": "Phase 351 — muted placeholder shown in the «Про себе» tab when a CLIENT views a master with no bio (always read-only on this screen — mirrors salonAboutEmpty's pattern). The master's OWN profile shows the AddLink «Додати опис» affordance instead, never this text."
   },
   "publicMasterExperienceLabel": "Experience",
   "@publicMasterExperienceLabel": {
     "description": "Caption of the experience/tenure stat tile on the public master profile."
   },
-  "publicMasterProfileCategorySemantics": "Category {category}, {count} services",
+  "publicMasterProfileCategorySemantics": "Category {category}, {count, plural, one{{count} service} other{{count} services}}",
   "@publicMasterProfileCategorySemantics": {
     "description": "Accessibility label for a read-only service-category card on the CLIENT-facing public master profile: announces the category name and how many services it contains. Unlike masterProfileCategorySemantics this card is not tappable, so the label omits any navigation phrase.",
     "placeholders": {
@@ -4280,6 +4279,13 @@
   "publicMasterBookingCta": "Book with master",
   "@publicMasterBookingCta": {
     "description": "Primary CTA in the booking shelf empty state; opens the Phase 14.1 booking flow."
+  },
+  "masterServiceBookSemantics": "Book: {service}",
+  "@masterServiceBookSemantics": {
+    "description": "Accessibility label of the round book button on a service row of the client-facing public master profile (phase 697). {service} is the service name with its copy hint.",
+    "placeholders": {
+      "service": { "type": "String" }
+    }
   },
   "bookingNewPlaceholderTitle": "Booking",
   "@bookingNewPlaceholderTitle": {
@@ -5453,7 +5459,7 @@
   "@salonServiceCategoryCollapsed": {
     "description": "Accessibility state word appended to a salon service category header when collapsed."
   },
-  "salonServiceCategoryHeaderSemanticLabel": "{label}, {count} services, {state}",
+  "salonServiceCategoryHeaderSemanticLabel": "{label}, {count, plural, one{{count} service} other{{count} services}}, {state}",
   "@salonServiceCategoryHeaderSemanticLabel": {
     "description": "Accessibility label for a salon service category disclosure header.",
     "placeholders": {
@@ -5893,21 +5899,17 @@
   "@salonManageNameTooLong": {
     "description": "mobile-security LOW follow-up, 2026-08-27 — error shown under the salon name field when it exceeds UpdateSalonRequest's backend cap (Size max = 255)."
   },
-  "salonProfileEditTitle": "Name & description",
+  "salonProfileEditTitle": "About the salon",
   "@salonProfileEditTitle": {
     "description": "Phase 21.10 — SectionScaffold title for the dedicated SalonProfileEditScreen (name + description)."
   },
-  "salonProfileEditSubheading": "How the salon is named and described to clients.",
+  "salonProfileEditSubheading": "How clients see the salon's name, description and Instagram.",
   "@salonProfileEditSubheading": {
     "description": "Phase 21.10 — subheading under the title on SalonProfileEditScreen."
   },
   "salonAddressEditSubheading": "Where the salon is located. The address is shown to clients on the profile.",
   "@salonAddressEditSubheading": {
     "description": "Phase 21.10 — subheading under the title on SalonAddressEditScreen. Screen title reuses locationTitle ('Location')."
-  },
-  "salonContactsEditSubheading": "How clients can reach the salon.",
-  "@salonContactsEditSubheading": {
-    "description": "Phase 21.10 — subheading under the title on SalonContactsEditScreen. Screen title reuses contactsTitle ('Contacts')."
   },
   "salonManageStaffEmpty": "This salon has no masters yet.",
   "@salonManageStaffEmpty": {
@@ -5923,7 +5925,7 @@
   },
   "salonManageAddInstagramLink": "Add a link",
   "@salonManageAddInstagramLink": {
-    "description": "Owner-only inline text link shown in the «Контакти» block of the salon management profile when the salon has no Instagram on file. Opens the «Контакти» contacts-edit screen."
+    "description": "Owner-only inline text link shown in the «Контакти» block of the salon management profile when the salon has no Instagram on file. Opens the settings «Про салон» edit screen."
   },
   "salonStaffProfileMasterTitle": "Master profile",
   "@salonStaffProfileMasterTitle": {
@@ -5971,17 +5973,9 @@
   "@salonSettingsLocation": {
     "description": "Phase 21.9 — salon settings hub row label (owner-only) that pushes RouteNames.salonAddressEdit. Distinct from locationTitle, which is that destination screen's own top-bar title."
   },
-  "salonSettingsContacts": "Contacts",
-  "@salonSettingsContacts": {
-    "description": "Phase 21.9 — salon settings hub row label (owner-only) that pushes RouteNames.salonContactsEdit. Distinct from contactsTitle, which is that destination screen's own top-bar title."
-  },
   "salonSettingsSentInvites": "Sent invitations",
   "@salonSettingsSentInvites": {
     "description": "Phase 21.9 — salon settings hub row for the sent-invitations screen (Phase 21.11, not yet built). The row renders fully and looks enabled; onTap is a no-op placeholder until that phase wires the real screen — mirrors the salon management profile cover's notification-bell placeholder treatment."
-  },
-  "salonSettingsGeneral": "General",
-  "@salonSettingsGeneral": {
-    "description": "Phase 21.9 — salon settings hub row that pushes RouteNames.settings (the shared account page), carrying the owner-only «Delete salon» capability via AccountSettingsExtras."
   },
   "salonShellTabSalon": "Salon",
   "@salonShellTabSalon": {
@@ -6818,21 +6812,9 @@
   "@ownerMasterModeBackSemantics": {
     "description": "Phase 379 (24.1b) — screen-reader label of the owner master-mode back pill that returns to the salon shell."
   },
-  "ownerOwnProfileSettingsSemanticLabel": "Account settings",
-  "@ownerOwnProfileSettingsSemanticLabel": {
-    "description": "Phase 21.14 — screen-reader label for the trailing tune action on the owner's own profile. Rendered disabled until the Phase 21.15 Owner Settings Hub ships."
-  },
-  "ownerOwnProfileBioLabel": "About me",
-  "@ownerOwnProfileBioLabel": {
-    "description": "Phase 21.14 — section label above the owner-as-master bio block on the owner's own profile."
-  },
   "adminOwnProfileTitle": "My profile",
   "@adminOwnProfileTitle": {
     "description": "Phase 21.16 — top-bar title of the salon admin's own first-person profile screen. Its own key rather than a shared one with ownerOwnProfileTitle: the two screens are free to diverge, and a role-scoped key keeps the ARB readable as a per-screen inventory."
-  },
-  "adminOwnProfileSettingsSemanticLabel": "Account settings",
-  "@adminOwnProfileSettingsSemanticLabel": {
-    "description": "Phase 21.16 — screen-reader label for the trailing tune action on the admin's own profile. Rendered disabled until the Phase 21.17 Admin Personal Settings screen ships."
   },
   "adminOwnProfileRoleLabel": "Admin",
   "@adminOwnProfileRoleLabel": {
@@ -7117,7 +7099,23 @@
   },
   "portfolioEmptyOwn": "Add your first work photos",
   "@portfolioEmptyOwn": {
-    "description": "Phase 404 (9.9, D3) — muted line under the «Портфоліо» label on the OWNER's own surfaces (independent master's own profile, salon management «Про салон») when the portfolio has no photos yet. Never shown to clients — public rails hide when empty."
+    "description": "Phase 404 (9.9, D3) — muted line under the «Портфоліо» label on the OWNER's own surfaces (independent master's own profile, salon management «Про салон») when the portfolio has no photos yet. Never shown to clients — a client sees masterPortfolioEmptyPublic on a master profile, and the salon page hides its rail when empty."
+  },
+  "masterPortfolioEmptyPublic": "No work photos yet",
+  "@masterPortfolioEmptyPublic": {
+    "description": "Phase 696 — muted line in the «Портфоліо» tab of someone else's master profile (public and staff screens) when there are no photos."
+  },
+  "portfolioCountOnly": "{count} of {max} photos",
+  "@portfolioCountOnly": {
+    "description": "Phase 696 — photo count line of the own portfolio inside the «Портфоліо» tab (no section name: the tab is the heading).",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "max": {
+        "type": "int"
+      }
+    }
   },
   "portfolioLoadError": "Couldn't load photos.",
   "@portfolioLoadError": {
@@ -7685,6 +7683,8 @@
   "updateRequiredBody": "This version of Beautica is no longer supported. Update it on Google Play to keep using bookings. Your account and bookings will be kept.",
   "updateRequiredButton": "Update",
   "updateRequiredPlayError": "Couldn't open Google Play. Open the Play Store and search for «Beautica» manually.",
+  "updateRequiredBodyAppStore": "This version of Beautica is no longer supported. Update it on the App Store to keep using bookings. Your account and bookings will be kept.",
+  "updateRequiredAppStoreError": "Couldn't open the App Store. Open the App Store and search for «Beautica» manually.",
   "updateRequiredInstalledVersion": "Installed version {version}",
   "weekGridDayHeader": "{weekday} {day}",
   "weekGridDayHeaderTodaySemantics": "{weekday} {day}, today",
@@ -7711,6 +7711,7 @@
   "errRegistrationTicketInvalid": "Phone confirmation has expired. Confirm your number again.",
   "errPhoneCodeRateLimited": "Too many code requests. Try again later.",
   "errAppCheckFailed": "We could not confirm the request came from the Beautica app. Update the app from Google Play and try again.",
+  "errAppCheckFailedAppStore": "We could not confirm the request came from the Beautica app. Update the app from the App Store and try again.",
   "errAppCheckUnavailable": "Verification is temporarily unavailable. Try again in a minute.",
   "registerPhoneHelper": "We will send an SMS with a confirmation code",
   "registerSendCode": "Send code",
@@ -7733,6 +7734,8 @@
   "@contactsPhoneChangeHelper": {"placeholders": {"phone": {"type": "String", "example": "+380 67 123 45 45"}}},
   "profileNotificationEmailTitle": "Email for notifications",
   "emailPromptAdd": "Add",
+  "settingsContactsEmailLabel": "Email",
+  "settingsContactsPhoneChangeAction": "Change number",
   "emailPromptNotNow": "Not now",
   "bookingSuccessEmailPromptTitle": "Connect an email address to get notifications and reminders by email",
   "notificationEmailIntro": "Booking confirmations and the access-recovery code will come here. Email is optional.",
@@ -8010,5 +8013,1083 @@
   "clientNotesPageOwnerSemantics": "Client notes: salon owner view",
   "@clientNotesPageOwnerSemantics": {"description": "Phase 625 — List page semantics for the owner (viewerRole OWNER)."},
   "clientNotesPageAdminSemantics": "Client notes: salon admin view",
-  "@clientNotesPageAdminSemantics": {"description": "Phase 625 — List page semantics for the admin (viewerRole ADMIN)."}
+  "@clientNotesPageAdminSemantics": {"description": "Phase 625 — List page semantics for the admin (viewerRole ADMIN)."},
+  "setupHubTitle": "Profile setup",
+  "@setupHubTitle": {
+    "description": "App-bar title of the INDEPENDENT_MASTER setup hub."
+  },
+  "setupHubLater": "Later",
+  "@setupHubLater": {
+    "description": "Hub top-bar action on the registration entry while not bookable; leaves to the master profile."
+  },
+  "setupHubRequiredHeader": "Needed for bookings",
+  "@setupHubRequiredHeader": {
+    "description": "Group header over the two required tasks (MAS-02)."
+  },
+  "setupHubRequiredNote": "{done} of 2",
+  "@setupHubRequiredNote": {
+    "description": "Right-hand fact of the required group header.",
+    "placeholders": {
+      "done": {
+        "type": "int"
+      }
+    }
+  },
+  "setupHubRingCount": "{done} of {total}",
+  "@setupHubRingCount": {
+    "description": "Progress ring centre while setting up.",
+    "placeholders": {
+      "done": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "setupHubRingCaption": "done",
+  "@setupHubRingCaption": {
+    "description": "Caption under the ring count."
+  },
+  "setupHubRingSemantics": "Done {done} of {total}",
+  "@setupHubRingSemantics": {
+    "description": "Semantics label of the progress ring.",
+    "placeholders": {
+      "done": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "setupHubRingSemanticsReady": "Done {done} of {total}, ready for bookings",
+  "@setupHubRingSemanticsReady": {
+    "description": "Semantics label of the ring once bookable.",
+    "placeholders": {
+      "done": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "setupHubTaskScheduleTitle": "Schedule",
+  "@setupHubTaskScheduleTitle": {
+    "description": "Task card title."
+  },
+  "setupHubTaskScheduleCaption": "The days and hours you take clients",
+  "@setupHubTaskScheduleCaption": {
+    "description": "Open schedule task caption."
+  },
+  "setupHubTaskServicesTitle": "Services",
+  "@setupHubTaskServicesTitle": {
+    "description": "Task card title."
+  },
+  "setupHubTaskServicesCaption": "At least one, with a duration and price",
+  "@setupHubTaskServicesCaption": {
+    "description": "Open services task caption."
+  },
+  "setupHubTaskAboutTitle": "About you",
+  "@setupHubTaskAboutTitle": {
+    "description": "Task card title."
+  },
+  "setupHubTaskAboutCaption": "Experience and specialisation",
+  "@setupHubTaskAboutCaption": {
+    "description": "Open about task caption."
+  },
+  "setupHubTaskSemanticsDone": "{title}, done: {summary}",
+  "@setupHubTaskSemanticsDone": {
+    "description": "Semantics label of a done task card.",
+    "placeholders": {
+      "title": {
+        "type": "String"
+      },
+      "summary": {
+        "type": "String"
+      }
+    }
+  },
+  "setupHubTaskSemanticsOpen": "{title}, not done",
+  "@setupHubTaskSemanticsOpen": {
+    "description": "Semantics label of an open task card.",
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "setupHubSummaryScheduleSet": "Schedule set",
+  "@setupHubSummaryScheduleSet": {
+    "description": "Done summary of the schedule task when no weekly template line can be built (e.g. override-only schedule)."
+  },
+  "setupHubSummaryServices": "{count, plural, one{{count} service} other{{count} services}}",
+  "@setupHubSummaryServices": {
+    "description": "Done summary of the services task, count only.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "setupHubSummaryServicesFrom": "{count, plural, one{{count} service} other{{count} services}}, from {price}",
+  "@setupHubSummaryServicesFrom": {
+    "description": "Done summary of the services task with the price floor; price is already formatted with the hryvnia sign.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "price": {
+        "type": "String"
+      }
+    }
+  },
+  "setupHubSummaryServicesPrice": "{count, plural, one{{count} service} other{{count} services}}, {price}",
+  "@setupHubSummaryServicesPrice": {
+    "description": "Hub services card summary for ONE priced service: the count and that service's server-formatted price (never a «from» floor).",
+    "placeholders": {
+      "count": {"type": "int"},
+      "price": {"type": "String"}
+    }
+  },
+  "setupHubScheduleSummary": "{days} {hours}",
+  "@setupHubScheduleSummary": {
+    "description": "Schedule done summary, e.g. «Пн–Пт 9:00–18:00».",
+    "placeholders": {
+      "days": {
+        "type": "String"
+      },
+      "hours": {
+        "type": "String"
+      }
+    }
+  },
+  "setupHubScheduleDaysRange": "{first}–{last}",
+  "@setupHubScheduleDaysRange": {
+    "description": "Contiguous working days, e.g. «Пн–Пт».",
+    "placeholders": {
+      "first": {
+        "type": "String"
+      },
+      "last": {
+        "type": "String"
+      }
+    }
+  },
+  "setupHubScheduleHoursRange": "{start}–{end}",
+  "@setupHubScheduleHoursRange": {
+    "description": "Working hours, e.g. «9:00–18:00».",
+    "placeholders": {
+      "start": {
+        "type": "String"
+      },
+      "end": {
+        "type": "String"
+      }
+    }
+  },
+  "setupHubScheduleHoursMixed": "different hours",
+  "@setupHubScheduleHoursMixed": {
+    "description": "Working days have different hours."
+  },
+  "setupHubScheduleHoursExplicit": "separate times",
+  "@setupHubScheduleHoursExplicit": {
+    "description": "A working day uses discrete start times."
+  },
+  "setupHubNotReadyBoth": "Set up your schedule and add at least one service, and clients will be able to book.",
+  "@setupHubNotReadyBoth": {
+    "description": "Explanation: schedule and services both missing."
+  },
+  "setupHubNotReadySchedule": "Only the schedule is left, and clients will be able to book.",
+  "@setupHubNotReadySchedule": {
+    "description": "Explanation: schedule missing."
+  },
+  "setupHubNotReadyServices": "Only a service is left, and clients will be able to book.",
+  "@setupHubNotReadyServices": {
+    "description": "Explanation: services missing."
+  },
+  "setupHubReadyTitle": "Online booking link",
+  "@setupHubReadyTitle": {
+    "description": "Caption above the booking link in the compact link row of the master/salon setup hub once bookable."
+  },
+  "setupHubServicesIntroTitle": "What do you offer?",
+  "@setupHubServicesIntroTitle": {
+    "description": "Headline of the service-setup screen when opened from the hub."
+  },
+  "setupHubServicesIntroLead": "Start with 1–3 services. You can add the rest any time in «Services».",
+  "@setupHubServicesIntroLead": {
+    "description": "Lead under the service-setup headline when opened from the hub."
+  },
+  "salonSetupServicesIntroTitle": "What do you do yourself?",
+  "@salonSetupServicesIntroTitle": {
+    "description": "Headline of the service-setup screen when the salon owner's hub opens it (the owner's OWN services)."
+  },
+  "salonSetupServicesIntroLead": "Start with 1–3 services that you perform.",
+  "@salonSetupServicesIntroLead": {
+    "description": "Lead under the salon-hub service-setup headline."
+  },
+  "serviceSetupCompactSummary": "{minutes} min, {price}",
+  "@serviceSetupCompactSummary": {
+    "description": "Second line of a compact service-setup row once duration and price are set. {price} is an already formatted amount with the currency sign.",
+    "placeholders": {
+      "minutes": {"type": "int"},
+      "price": {"type": "String"}
+    }
+  },
+  "serviceSetupCompactAlsoChosen": "Also chosen: {names}",
+  "@serviceSetupCompactAlsoChosen": {
+    "description": "Line under the compact service rows naming services chosen in other categories.",
+    "placeholders": {
+      "names": {"type": "String"}
+    }
+  },
+  "serviceSetupCompactSheetDone": "Done",
+  "@serviceSetupCompactSheetDone": {
+    "description": "Button closing the compact service-setup duration and price sheet."
+  },
+  "setupHubAboutIntroTitle": "Tell us about yourself",
+  "@setupHubAboutIntroTitle": {
+    "description": "Headline of the personal-info screen when opened from the hub as the about task."
+  },
+  "setupHubAboutIntroLead": "A few sentences about your experience and specialty.",
+  "@setupHubAboutIntroLead": {
+    "description": "Lead under the hub about-task headline."
+  },
+  "setupHubPortfolioEmptyHint": "You can pick several photos at once",
+  "@setupHubPortfolioEmptyHint": {
+    "description": "Second line of the hub portfolio-task empty state (under «Додайте перші фото робіт»)."
+  },
+  "setupHubCtaProfile": "Go to profile",
+  "@setupHubCtaProfile": {
+    "description": "Hub bottom CTA in every state; goes to the master profile (MAS-50)."
+  },
+  "setupHubTaskPhotosTitle": "Photos",
+  "@setupHubTaskPhotosTitle": {
+    "description": "Title of the one hub «Photo» task (avatar + own portfolio)."
+  },
+  "setupHubTaskPhotosCaption": "Your photo and work photos",
+  "@setupHubTaskPhotosCaption": {
+    "description": "Caption of the open «Photo» card, nothing done yet."
+  },
+  "setupHubTaskPhotosNeedWorks": "Work photos still to add",
+  "@setupHubTaskPhotosNeedWorks": {
+    "description": "Open «Photo» card caption: the avatar is set, work photos are missing."
+  },
+  "setupHubTaskPhotosNeedAvatar": "Your own photo still to add",
+  "@setupHubTaskPhotosNeedAvatar": {
+    "description": "Open «Photo» card caption: work photos exist, the avatar is missing."
+  },
+  "setupHubSummaryPhotos": "Profile photo and {n, plural, one{{n} work photo} other{{n} work photos}}",
+  "@setupHubSummaryPhotos": {
+    "description": "Done summary of the «Photo» task.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "setupHubPhotosIntroTitle": "How clients will see you",
+  "@setupHubPhotosIntroTitle": {
+    "description": "Headline of the hub «Photo» task screen."
+  },
+  "setupHubPhotosIntroLead": "Your photo and a few work photos help clients choose you.",
+  "@setupHubPhotosIntroLead": {
+    "description": "Lead under the hub «Photo» task headline."
+  },
+  "setupHubPhotosAvatarTitle": "Profile photo",
+  "@setupHubPhotosAvatarTitle": {
+    "description": "Heading beside the avatar on the hub «Photo» task screen."
+  },
+  "setupHubPhotosAvatarHintEmpty": "A clear face photo builds more trust.",
+  "@setupHubPhotosAvatarHintEmpty": {
+    "description": "Hint beside the avatar when none is set."
+  },
+  "setupHubPhotosAvatarHintSet": "Tap the photo to change it.",
+  "@setupHubPhotosAvatarHintSet": {
+    "description": "Hint beside the avatar when it is set."
+  },
+  "setupHubPhotosWorksTitle": "Work photos",
+  "@setupHubPhotosWorksTitle": {
+    "description": "Heading over the work-photo grid on the hub «Photo» task screen."
+  },
+  "setupHubPhotosWorksCount": "{count} of {max}",
+  "@setupHubPhotosWorksCount": {
+    "description": "Count of own work photos over the cap, next to the work-photo heading.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "salonSetupHubTitle": "Salon setup",
+  "@salonSetupHubTitle": {
+    "description": "Title of the SALON_OWNER setup hub."
+  },
+  "salonSetupHubNotReadyBoth": "Set up your schedule and add at least one service, and clients will be able to book.",
+  "@salonSetupHubNotReadyBoth": {
+    "description": "Salon hub: nothing required is done yet."
+  },
+  "salonSetupHubNotReadySchedule": "Only your schedule is left, and clients will be able to book.",
+  "@salonSetupHubNotReadySchedule": {
+    "description": "Salon hub: only the schedule is open."
+  },
+  "salonSetupHubNotReadyServices": "Only a service is left, and clients will be able to book.",
+  "@salonSetupHubNotReadyServices": {
+    "description": "Salon hub: only a service is open."
+  },
+  "salonSetupHubCtaSalon": "Go to the salon",
+  "@salonSetupHubCtaSalon": {
+    "description": "Salon hub bottom CTA (every state)."
+  },
+  "salonSetupHubTaskScheduleTitle": "Your schedule",
+  "@salonSetupHubTaskScheduleTitle": {
+    "description": "Salon hub task title."
+  },
+  "salonSetupHubTaskScheduleCaption": "When you see clients yourself",
+  "@salonSetupHubTaskScheduleCaption": {
+    "description": "Salon hub task caption."
+  },
+  "salonSetupHubTaskServicesTitle": "Your services",
+  "@salonSetupHubTaskServicesTitle": {
+    "description": "Salon hub task title."
+  },
+  "salonSetupHubTaskServicesCaption": "At least one, with a price",
+  "@salonSetupHubTaskServicesCaption": {
+    "description": "Salon hub task caption."
+  },
+  "salonSetupHubTaskPhotosTitle": "Photos",
+  "@salonSetupHubTaskPhotosTitle": {
+    "description": "Salon hub task title."
+  },
+  "salonSetupHubTaskPhotosCaption": "Salon logo and cover",
+  "@salonSetupHubTaskPhotosCaption": {
+    "description": "Salon hub task caption."
+  },
+  "salonSetupHubTaskPhotosNeedCover": "The salon has no cover",
+  "@salonSetupHubTaskPhotosNeedCover": {
+    "description": "Photos caption: logo set, cover missing."
+  },
+  "salonSetupHubTaskPhotosNeedLogo": "The salon has no logo",
+  "@salonSetupHubTaskPhotosNeedLogo": {
+    "description": "Photos caption: cover set, logo missing."
+  },
+  "salonSetupHubSummaryPhotosWithOwner": "Salon photos and your photo",
+  "@salonSetupHubSummaryPhotosWithOwner": {
+    "description": "Photos done summary, owner avatar set."
+  },
+  "salonSetupHubSummaryPhotosSalonOnly": "The salon is ready, add your own photo",
+  "@salonSetupHubSummaryPhotosSalonOnly": {
+    "description": "Photos done summary, owner avatar missing."
+  },
+  "salonSetupHubTaskAboutTitle": "About the salon",
+  "@salonSetupHubTaskAboutTitle": {
+    "description": "Salon hub task title."
+  },
+  "salonSetupHubTaskAboutCaption": "Description and Instagram",
+  "@salonSetupHubTaskAboutCaption": {
+    "description": "Salon hub task caption."
+  },
+  "salonSetupHubTaskTeamTitle": "Team",
+  "@salonSetupHubTaskTeamTitle": {
+    "description": "Salon hub task title."
+  },
+  "salonSetupHubTaskTeamCaption": "Invite masters by phone number",
+  "@salonSetupHubTaskTeamCaption": {
+    "description": "Salon hub task caption."
+  },
+  "salonSetupHubSummaryTeamJoined": "{n} on the team",
+  "@salonSetupHubSummaryTeamJoined": {
+    "description": "Team done summary, joined only.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "salonSetupHubSummaryTeamPending": "{n, plural, one{{n} invitation pending} other{{n} invitations pending}}",
+  "@salonSetupHubSummaryTeamPending": {
+    "description": "Team done summary, pending invites only.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "salonSetupHubSummaryTeamBoth": "{joined} on the team, {pending} pending",
+  "@salonSetupHubSummaryTeamBoth": {
+    "description": "Team done summary, joined and pending.",
+    "placeholders": {
+      "joined": {
+        "type": "int"
+      },
+      "pending": {
+        "type": "int"
+      }
+    }
+  },
+  "salonSetupHubDoneSubtitle": "Salon \"{name}\" created",
+  "@salonSetupHubDoneSubtitle": {
+    "description": "Registration done screen subtitle for SALON_OWNER, names the salon.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "salonSetupHubScheduleLead": "Your own hours as a master of the salon.",
+  "@salonSetupHubScheduleLead": {
+    "description": "One line under the top bar of the weekly editor opened from the salon hub."
+  },
+  "salonSetupPhotosIntroTitle": "Salon photos and yours",
+  "@salonSetupPhotosIntroTitle": {
+    "description": "Headline of the salon hub «Photos» task."
+  },
+  "salonSetupPhotosIntroLead": "Only the logo and the cover are required.",
+  "@salonSetupPhotosIntroLead": {
+    "description": "Lead under the salon «Photos» headline."
+  },
+  "salonSetupPhotosSalonTitle": "Salon photos",
+  "@salonSetupPhotosSalonTitle": {
+    "description": "Heading of the salon section on the salon hub «Photos» page."
+  },
+  "salonSetupPhotosSalonWhere": "Shown on the salon page and in search",
+  "@salonSetupPhotosSalonWhere": {
+    "description": "Where the salon photos are seen."
+  },
+  "salonSetupPhotosGalleryTitle": "Salon gallery",
+  "@salonSetupPhotosGalleryTitle": {
+    "description": "Heading of the salon gallery strip."
+  },
+  "salonSetupPhotosMasterTitle": "Your photos as a master",
+  "@salonSetupPhotosMasterTitle": {
+    "description": "Heading of the owner-as-master section."
+  },
+  "salonSetupPhotosMasterWhere": "Shown on your master profile",
+  "@salonSetupPhotosMasterWhere": {
+    "description": "Where the owner's own master photos are seen."
+  },
+  "salonSetupPhotosWorksTitle": "Your photo and works",
+  "@salonSetupPhotosWorksTitle": {
+    "description": "Heading of the owner's avatar + works strip."
+  },
+  "salonSetupAboutIntroTitle": "Tell us about the salon",
+  "@salonSetupAboutIntroTitle": {
+    "description": "Headline of the salon hub «About» task."
+  },
+  "salonSetupAboutIntroLead": "What makes you special: the atmosphere, the services, who you work for.",
+  "@salonSetupAboutIntroLead": {
+    "description": "Lead under the salon «About» headline."
+  },
+  "salonSetupAboutDescriptionHint": "E.g. “A nail and brow studio near Khreshchatyk metro”",
+  "@salonSetupAboutDescriptionHint": {
+    "description": "Hint of the salon description field on the hub «About» page."
+  },
+  "salonSetupAboutInstagramError": "Invalid format. Enter an @handle or a https://instagram.com/… link",
+  "@salonSetupAboutInstagramError": {
+    "description": "Salon Instagram validation error on the hub «About» page."
+  },
+  "salonSetupAboutOwnerSection": "About you as a master",
+  "@salonSetupAboutOwnerSection": {
+    "description": "Title of the owner's own-master section (professional title + bio) on the salon hub «About» page."
+  },
+  "salonSetupTeamIntroTitle": "Who works with you?",
+  "@salonSetupTeamIntroTitle": {
+    "description": "Headline of the salon hub «Team» task."
+  },
+  "salonSetupTeamIntroLead": "An SMS with a link, valid for 48 hours.",
+  "@salonSetupTeamIntroLead": {
+    "description": "Lead under the salon «Team» headline."
+  },
+  "salonSetupTeamRowsLabel": "Who to invite",
+  "@salonSetupTeamRowsLabel": {
+    "description": "Section label above the invite rows."
+  },
+  "salonSetupTeamAddRow": "Add another",
+  "@salonSetupTeamAddRow": {
+    "description": "Adds one more invite row."
+  },
+  "salonSetupTeamMaxRows": "No more than {max} at a time",
+  "@salonSetupTeamMaxRows": {
+    "description": "Shown instead of «Add another» at the row cap.",
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "salonSetupTeamSend": "Send invitations ({n})",
+  "@salonSetupTeamSend": {
+    "description": "Footer CTA; n = filled rows.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "salonSetupTeamDone": "Done",
+  "@salonSetupTeamDone": {
+    "description": "Footer CTA when no row is filled; returns to the hub."
+  },
+  "salonSetupTeamJoined": "Already on the team: {n}",
+  "@salonSetupTeamJoined": {
+    "description": "Count of joined staff.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "salonSetupTeamRoleAdminShort": "Admin",
+  "@salonSetupTeamRoleAdminShort": {
+    "description": "Short admin label of the compact role toggle."
+  },
+  "salonSetupTeamRemoveRow": "Remove",
+  "@salonSetupTeamRemoveRow": {
+    "description": "Tooltip of the row remove button."
+  },
+  "salonSetupTeamErrDuplicate": "This number is already in the list",
+  "@salonSetupTeamErrDuplicate": {
+    "description": "Inline error: a phone repeated among rows or already invited."
+  },
+  "salonSetupTeamSent": "{n, plural, =1{Invitation SMS sent} other{Invitations sent: {n}}}",
+  "@salonSetupTeamSent": {
+    "description": "Snack after a send with n successes.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "socialContinueWithGoogle": "Continue with Google",
+  "@socialContinueWithGoogle": {
+    "description": "Spoken (semantics) label of the Google sign-in button; the visible label is socialProviderGoogle (M675 D2)."
+  },
+  "socialContinueWithApple": "Continue with Apple",
+  "@socialContinueWithApple": {
+    "description": "Spoken (semantics) label of the Apple sign-in button (shown disabled until M678 enables it)."
+  },
+  "socialProviderGoogle": "Google",
+  "@socialProviderGoogle": {
+    "description": "Visible label of the Google button: the provider name only (half-width in the row)."
+  },
+  "socialProviderApple": "Apple",
+  "@socialProviderApple": {
+    "description": "Visible label of the Apple button: the provider name only."
+  },
+  "socialComingSoon": "Coming soon",
+  "@socialComingSoon": {
+    "description": "Chip + semantics hint on the disabled Apple button (M675 D2, user 2026-12-19)."
+  },
+  "socialButtonBusySemantics": "{label}, please wait",
+  "@socialButtonBusySemantics": {
+    "description": "Spoken label of a social button while its call is in flight.",
+    "placeholders": {
+      "label": {
+        "type": "String",
+        "example": "Продовжити з Google"
+      }
+    }
+  },
+  "socialButtonSoonSemantics": "{label}, coming soon",
+  "@socialButtonSoonSemantics": {
+    "description": "Spoken label of the disabled social button.",
+    "placeholders": {
+      "label": {
+        "type": "String",
+        "example": "Продовжити з Apple"
+      }
+    }
+  },
+  "socialOrDivider": "or",
+  "@socialOrDivider": {
+    "description": "Divider label above the social sign-in row."
+  },
+  "socialOrSetPassword": "or set a password",
+  "@socialOrSetPassword": {
+    "description": "Divider label on the invite details step, under the Google row and above the password field."
+  },
+  "socialTicketBanner": "Signing up with {provider} · {email}",
+  "@socialTicketBanner": {
+    "description": "Banner naming the Google account (masked email) at the top of the social sign-up role / phone step.",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      },
+      "email": {
+        "type": "String",
+        "example": "o***@gmail.com"
+      }
+    }
+  },
+  "socialLinkBannerTitle": "Connecting {provider}",
+  "@socialLinkBannerTitle": {
+    "description": "Title of the link-mode banner on the login screen.",
+    "placeholders": {
+      "provider": {
+        "type": "String",
+        "example": "Google"
+      }
+    }
+  },
+  "socialLinkCancelSemantics": "Cancel connecting {provider}",
+  "@socialLinkCancelSemantics": {
+    "description": "Semantics label of the link-mode banner close button.",
+    "placeholders": {
+      "provider": {
+        "type": "String",
+        "example": "Google"
+      }
+    }
+  },
+  "socialLinkIdentifierHelper": "The account {provider} will be connected to",
+  "@socialLinkIdentifierHelper": {
+    "description": "Helper text under the identifier field in link mode.",
+    "placeholders": {
+      "provider": {
+        "type": "String",
+        "example": "Google"
+      }
+    }
+  },
+  "socialLinkIdentifierHelperEmail": "The account with email {maskedEmail} {provider} will be connected to",
+  "@socialLinkIdentifierHelperEmail": {
+    "description": "Helper text under the editable identifier field in link mode for an email match; names the server-masked email.",
+    "placeholders": {
+      "maskedEmail": {
+        "type": "String"
+      },
+      "provider": {
+        "type": "String",
+        "example": "Google"
+      }
+    }
+  },
+  "socialLinkSubmit": "Sign in and connect {provider}",
+  "@socialLinkSubmit": {
+    "description": "Login CTA label in link mode.",
+    "placeholders": {
+      "provider": {
+        "type": "String",
+        "example": "Google"
+      }
+    }
+  },
+  "socialLinkedSnack": "{provider} connected. You are signed in.",
+  "@socialLinkedSnack": {
+    "description": "Success snack after a link-mode login.",
+    "placeholders": {
+      "provider": {
+        "type": "String",
+        "example": "Google"
+      }
+    }
+  },
+  "socialExistsTitle": "Account already exists",
+  "@socialExistsTitle": {
+    "description": "Title of the account-exists dialog (M675 D1.5)."
+  },
+  "socialExistsBodyEmail": "An account with the address {target} already exists in Beautica. Sign in with your password and {provider} will be connected to it. Next time you can sign in with one tap.",
+  "@socialExistsBodyEmail": {
+    "description": "Body of the account-exists dialog when the Google email matched.",
+    "placeholders": {
+      "target": {
+        "type": "String",
+        "example": "o***@gmail.com"
+      },
+      "provider": {
+        "type": "String",
+        "example": "Google"
+      }
+    }
+  },
+  "socialExistsBodyPhone": "An account with the number {target} already exists in Beautica. Sign in with your password and {provider} will be connected to it. Next time you can sign in with one tap.",
+  "@socialExistsBodyPhone": {
+    "description": "Body of the account-exists dialog when the sign-up phone matched (AUTH-E08).",
+    "placeholders": {
+      "target": {
+        "type": "String",
+        "example": "+380 67 *** 45 45"
+      },
+      "provider": {
+        "type": "String",
+        "example": "Google"
+      }
+    }
+  },
+  "socialExistsLogin": "Sign in with password",
+  "@socialExistsLogin": {
+    "description": "Primary action of the account-exists dialog."
+  },
+  "socialExistsCancel": "Cancel",
+  "@socialExistsCancel": {
+    "description": "Secondary action of the account-exists dialog: discards the ticket."
+  },
+  "socialErrFailed": "Could not sign in with {provider}. Please try again.",
+  "@socialErrFailed": {
+    "description": "Generic social sign-in failure (D10); never shows raw exception text.",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
+  "socialErrUnavailableDevice": "{provider} sign-in is not available on this device",
+  "@socialErrUnavailableDevice": {
+    "description": "No Play Services / Credential Manager provider (D10).",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
+  "socialErrProviderDisabled": "{provider} sign-in is temporarily unavailable. Sign in with your password or tap “Forgot password?”.",
+  "@socialErrProviderDisabled": {
+    "description": "SOCIAL_PROVIDER_DISABLED (D10): the server kill-switch.",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
+  "socialErrTicketExpired": "The time to sign up with {provider} has run out. Please start again.",
+  "@socialErrTicketExpired": {
+    "description": "SOCIAL_TICKET_INVALID: the sign-up / link ticket expired or was used.",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
+  "socialPasswordNotSet": "This account has no password yet. Tap “Forgot password?” to create one, then connect {provider} under “Sign-in & security”.",
+  "@socialPasswordNotSet": {
+    "description": "M688 D6 (a) - link-login 409 PASSWORD_NOT_SET.",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
+  "socialSignedInNotLinked": "You are signed in, but {provider} is not connected. You can connect it under “Sign-in & security”.",
+  "@socialSignedInNotLinked": {
+    "description": "M688 D6 (b) - fallback password login, provider not linked.",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
+  "socialProviderUnavailableShort": "{provider} sign-in is not available right now.",
+  "@socialProviderUnavailableShort": {
+    "description": "M688 D6 (c) - provider disabled outside the login screen.",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
+  "socialSignedInProviderInUse": "You are signed in. This {provider} account is already connected to another Beautica profile.",
+  "@socialSignedInProviderInUse": {
+    "description": "M688 D6 (d) - fallback after IDENTITY_IN_USE.",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
+  "socialErrRetry": "Try again",
+  "@socialErrRetry": {
+    "description": "Action label on a retryable social error banner."
+  },
+  "socialInviteGoogleTitle": "Signing in with {provider}",
+  "@socialInviteGoogleTitle": {
+    "description": "Title of the card that replaces the password field once Google is chosen on the invite details step.",
+    "placeholders": {
+      "provider": {
+        "type": "String",
+        "example": "Google"
+      }
+    }
+  },
+  "socialInviteGoogleCancel": "Cancel",
+  "@socialInviteGoogleCancel": {
+    "description": "Restores the password field on the invite details step."
+  },
+  "socialInviteSubtitleChosen": "Phone confirmed. Check your name and join.",
+  "@socialInviteSubtitleChosen": {
+    "description": "Invite details subtitle once Google is chosen."
+  },
+  "socialInviteSubtitleChoose": "Phone confirmed. Sign in with Google or set a password.",
+  "@socialInviteSubtitleChoose": {
+    "description": "Invite details subtitle while the Google option is shown and nothing is chosen."
+  },
+  "socialInviteAccountInUse": "This {provider} account is already in use. Accept the invitation with a password or another {provider} account.",
+  "@socialInviteAccountInUse": {
+    "description": "Shown when an invite-accept Google sign-in returns SIGNED_IN or ACCOUNT_EXISTS (D7).",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsSignInSecurityRow": "Sign-in & security",
+  "@settingsSignInSecurityRow": {
+    "description": "Account page row (replaces «Змінити пароль») that opens the sign-in methods screen (M677 D1)."
+  },
+  "signInSecurityTitle": "Sign-in & security",
+  "@signInSecurityTitle": {
+    "description": "Title of the sign-in methods screen."
+  },
+  "signInMethodsHeader": "Sign-in methods",
+  "@signInMethodsHeader": {
+    "description": "Section header above the Google / Apple / password rows."
+  },
+  "signInMethodsConnected": "Connected",
+  "@signInMethodsConnected": {
+    "description": "Value of a linked provider row."
+  },
+  "signInMethodsConnect": "Connect",
+  "@signInMethodsConnect": {
+    "description": "Value of an unlinked provider row."
+  },
+  "signInMethodsPasswordLabel": "Password",
+  "@signInMethodsPasswordLabel": {
+    "description": "Label of the password row."
+  },
+  "signInMethodsPasswordSet": "Set",
+  "@signInMethodsPasswordSet": {
+    "description": "Value of the password row when the account has a password."
+  },
+  "signInMethodsPasswordCreate": "Create",
+  "@signInMethodsPasswordCreate": {
+    "description": "Value of the password row when the account has no password."
+  },
+  "signInMethodsChangePasswordSemantics": "Change password",
+  "@signInMethodsChangePasswordSemantics": {
+    "description": "Spoken label of the password row (account has a password)."
+  },
+  "signInMethodsCreatePasswordSemantics": "Create password",
+  "@signInMethodsCreatePasswordSemantics": {
+    "description": "Spoken label of the password row (account has no password)."
+  },
+  "signInMethodsLoadError": "Couldn't load sign-in methods",
+  "@signInMethodsLoadError": {
+    "description": "Error row of the sign-in methods section."
+  },
+  "signInMethodsRetry": "Try again",
+  "@signInMethodsRetry": {
+    "description": "Retry action of the sign-in methods error row."
+  },
+  "signInUnlinkTitle": "Disconnect {provider}?",
+  "@signInUnlinkTitle": {
+    "description": "Title of the unlink confirmation sheet.",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
+  "signInUnlinkSubtitle": "{provider} · {maskedEmail}",
+  "@signInUnlinkSubtitle": {
+    "description": "Subtitle of the unlink confirmation: provider and its masked email.",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      },
+      "maskedEmail": {
+        "type": "String"
+      }
+    }
+  },
+  "signInUnlinkBody": "Sign-in with {provider} will be turned off. You can connect it again any time here, in «Sign-in & security».",
+  "@signInUnlinkBody": {
+    "description": "Body of the unlink confirmation sheet (D7).",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
+  "signInUnlinkConfirm": "Disconnect {provider}",
+  "@signInUnlinkConfirm": {
+    "description": "Confirm button of the unlink confirmation sheet.",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
+  "signInUnlinkedSnack": "{provider} disconnected",
+  "@signInUnlinkedSnack": {
+    "description": "Snackbar after a successful unlink (one template for every provider).",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
+  "signInLinkedSnack": "{provider} connected",
+  "@signInLinkedSnack": {
+    "description": "Snackbar after a successful link.",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
+  "signInLinkedEmailSnack": "{provider} connected. Emails go to {email}",
+  "@signInLinkedEmailSnack": {"description": "M690 (D2) — snackbar after a link that made the provider email the notifications email. {email} is masked.", "placeholders": {"provider": {"type": "String"}, "email": {"type": "String"}}},
+  "emailManagedBySnack": "To change the email, disconnect {provider}",
+  "@emailManagedBySnack": {"description": "M690 (D5) — tap on the provider-managed «Email» row.", "placeholders": {"provider": {"type": "String"}}},
+  "signInUnlinkBodyNoRelink": "Sign-in with {provider} will be turned off. You can't connect it again on this device right now.",
+  "@signInUnlinkBodyNoRelink": {"description": "M690 (D14) — unlink confirmation body when this device cannot connect the provider again.", "placeholders": {"provider": {"type": "String"}}},
+  "signInErrIdentityInUse": "This {provider} account is already connected to another Beautica account.",
+  "@signInErrIdentityInUse": {
+    "description": "Error: 409 IDENTITY_IN_USE while linking (D8).",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
+  "reauthTitle": "Confirm it's you",
+  "@reauthTitle": {
+    "description": "Title of the step-up sheet."
+  },
+  "reauthSubtitle": "To {purpose}",
+  "@reauthSubtitle": {
+    "description": "Subtitle of the step-up sheet; {purpose} is one of the reauthPurpose* values.",
+    "placeholders": {
+      "purpose": {
+        "type": "String"
+      }
+    }
+  },
+  "reauthPurposeUnlink": "disconnect {provider}",
+  "@reauthPurposeUnlink": {
+    "description": "Step-up purpose: unlink.",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
+  "reauthPurposeLink": "connect {provider}",
+  "@reauthPurposeLink": {
+    "description": "Step-up purpose: link.",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
+  "reauthPurposeChangePhone": "change your phone number",
+  "@reauthPurposeChangePhone": {
+    "description": "Step-up purpose: phone change."
+  },
+  "reauthPurposeChangeEmail": "change your notifications email",
+  "@reauthPurposeChangeEmail": {
+    "description": "Step-up purpose: notifications email add / change."
+  },
+  "reauthPasswordLabel": "Password",
+  "@reauthPasswordLabel": {
+    "description": "Password field label of the step-up sheet."
+  },
+  "reauthTooManyAttempts": "Too many attempts. Sign in again.",
+  "reauthPasswordRequired": "Enter your password",
+  "@reauthPasswordRequired": {
+    "description": "Step-up sheet: the password field is empty."
+  },
+  "reauthConfirm": "Confirm",
+  "@reauthConfirm": {
+    "description": "Submit button of the step-up sheet (password mode)."
+  },
+  "reauthConfirmWithGoogle": "Confirm with Google",
+  "@reauthConfirmWithGoogle": {
+    "description": "Submit button of the step-up sheet (Google mode)."
+  },
+  "reauthWrongAccount": "That's a different Google account. Choose the Google account {maskedEmail}",
+  "@reauthWrongAccount": {
+    "description": "Step-up sheet banner after REAUTH_INVALID (D4).",
+    "placeholders": {
+      "maskedEmail": {
+        "type": "String"
+      }
+    }
+  },
+  "reauthWrongAccountNoEmail": "That's a different Google account. Choose the Google account connected to Beautica.",
+  "@reauthWrongAccountNoEmail": {
+    "description": "Step-up sheet banner after REAUTH_INVALID when the linked email is unknown."
+  },
+  "resetOtpHeadlineCreate": "Confirm to create a password",
+  "@resetOtpHeadlineCreate": {
+    "description": "Headline of the OTP step when the flow creates a first password (M677 D3)."
+  },
+  "resetPasswordHeadlineCreate": "Create a password",
+  "@resetPasswordHeadlineCreate": {
+    "description": "Headline of the new-password step when the account has no password yet."
+  },
+  "resetPasswordSubTextCreate": "Choose a strong password. You'll be able to sign in with it.",
+  "@resetPasswordSubTextCreate": {
+    "description": "Sub-text of the new-password step when creating a first password."
+  },
+  "errPasswordTooLongBytes": "Password is too long (up to 72 bytes; Cyrillic letters and emoji take more space)",
+  "@errPasswordTooLongBytes": {
+    "description": "Validation error: the password exceeds 72 UTF-8 bytes (AUTH-11)."
+  },
+  "notificationTitleSecurityIdentityLinked": "Sign-in method added",
+  "@notificationTitleSecurityIdentityLinked": {
+    "description": "Feed title: a provider was linked (AUTH-117). Must equal the backend PushCopy title."
+  },
+  "notificationTitleSecurityIdentityUnlinked": "Sign-in method removed",
+  "@notificationTitleSecurityIdentityUnlinked": {
+    "description": "Feed title: a provider was unlinked (AUTH-117). One line at 360 dp (M690 D18)."
+  },
+  "notificationBodySecurityIdentity": "{maskedContact}\nNot you? Contact us.",
+  "@notificationBodySecurityIdentity": {
+    "description": "Body of the identity link / unlink notice; {maskedContact} is shown verbatim as the backend sent it.",
+    "placeholders": {
+      "maskedContact": {
+        "type": "String"
+      }
+    }
+  },
+  "notificationBodySecurityPasswordResetLinked": "Not you? Tap to disconnect sign-in.",
+  "@notificationBodySecurityPasswordResetLinked": {
+    "description": "Body of the password-reset notice when a provider is still linked (D11)."
+  },
+  "notificationTitleSecurityStepUpLockout": "Too many attempts",
+  "@notificationTitleSecurityStepUpLockout": {"description": "M690 (D7) — feed title: step-up lockout, every session ended."},
+  "notificationBodySecurityStepUpLockout": "All sessions were ended — sign in again.",
+  "@notificationBodySecurityStepUpLockout": {"description": "M690 (D7) — feed body: step-up lockout."},
+  "notificationBodySecurityEmailRemoved": "Email removed. Not you? Contact support.",
+  "@notificationBodySecurityEmailRemoved": {"description": "M690 (D7) — feed body: email-changed notice without a new address."},
+  "reauthConfirmWithApple": "Confirm with Apple",
+  "@reauthConfirmWithApple": {
+    "description": "Submit button of the step-up sheet (Apple mode: an Apple-only account without a password, AUTH-108)."
+  },
+  "reauthApplePasswordNeeded": "Sign in with Apple is not available on Android. To confirm this change, create a password first.",
+  "@reauthApplePasswordNeeded": {
+    "description": "Step-up sheet info line (Android, Apple-only account without a password, MS-Q2)."
+  },
+  "reauthCreatePassword": "Create password",
+  "@reauthCreatePassword": {
+    "description": "Step-up sheet button that opens the create-password flow (MS-Q2)."
+  },
+  "reauthWrongAccountApple": "That is a different Apple ID. Choose the Apple ID {maskedEmail}",
+  "@reauthWrongAccountApple": {
+    "description": "Step-up sheet banner after REAUTH_INVALID in Apple mode.",
+    "placeholders": {
+      "maskedEmail": {
+        "type": "String"
+      }
+    }
+  },
+  "reauthWrongAccountAppleNoEmail": "That is a different Apple ID. Choose the Apple ID connected to Beautica.",
+  "@reauthWrongAccountAppleNoEmail": {
+    "description": "Step-up sheet banner after REAUTH_INVALID in Apple mode when no masked email is known."
+  }
 }

@@ -50,9 +50,44 @@ final BuiltSet<UserProfileResponseCitySettlementTypeEnum>
   _$userProfileResponseCitySettlementTypeEnum_unknownDefaultOpenApi,
 ]);
 
+const UserProfileResponseEmailManagedByEnum
+    _$userProfileResponseEmailManagedByEnum_GOOGLE =
+    const UserProfileResponseEmailManagedByEnum._('GOOGLE');
+const UserProfileResponseEmailManagedByEnum
+    _$userProfileResponseEmailManagedByEnum_APPLE =
+    const UserProfileResponseEmailManagedByEnum._('APPLE');
+const UserProfileResponseEmailManagedByEnum
+    _$userProfileResponseEmailManagedByEnum_unknownDefaultOpenApi =
+    const UserProfileResponseEmailManagedByEnum._('unknownDefaultOpenApi');
+
+UserProfileResponseEmailManagedByEnum
+    _$userProfileResponseEmailManagedByEnumValueOf(String name) {
+  switch (name) {
+    case 'GOOGLE':
+      return _$userProfileResponseEmailManagedByEnum_GOOGLE;
+    case 'APPLE':
+      return _$userProfileResponseEmailManagedByEnum_APPLE;
+    case 'unknownDefaultOpenApi':
+      return _$userProfileResponseEmailManagedByEnum_unknownDefaultOpenApi;
+    default:
+      return _$userProfileResponseEmailManagedByEnum_unknownDefaultOpenApi;
+  }
+}
+
+final BuiltSet<UserProfileResponseEmailManagedByEnum>
+    _$userProfileResponseEmailManagedByEnumValues = BuiltSet<
+        UserProfileResponseEmailManagedByEnum>(const <UserProfileResponseEmailManagedByEnum>[
+  _$userProfileResponseEmailManagedByEnum_GOOGLE,
+  _$userProfileResponseEmailManagedByEnum_APPLE,
+  _$userProfileResponseEmailManagedByEnum_unknownDefaultOpenApi,
+]);
+
 Serializer<UserProfileResponseCitySettlementTypeEnum>
     _$userProfileResponseCitySettlementTypeEnumSerializer =
     _$UserProfileResponseCitySettlementTypeEnumSerializer();
+Serializer<UserProfileResponseEmailManagedByEnum>
+    _$userProfileResponseEmailManagedByEnumSerializer =
+    _$UserProfileResponseEmailManagedByEnumSerializer();
 
 class _$UserProfileResponseCitySettlementTypeEnumSerializer
     implements PrimitiveSerializer<UserProfileResponseCitySettlementTypeEnum> {
@@ -89,6 +124,40 @@ class _$UserProfileResponseCitySettlementTypeEnumSerializer
           Serializers serializers, Object serialized,
           {FullType specifiedType = FullType.unspecified}) =>
       UserProfileResponseCitySettlementTypeEnum.valueOf(
+          _fromWire[serialized] ?? (serialized is String ? serialized : ''));
+}
+
+class _$UserProfileResponseEmailManagedByEnumSerializer
+    implements PrimitiveSerializer<UserProfileResponseEmailManagedByEnum> {
+  static const Map<String, Object> _toWire = const <String, Object>{
+    'GOOGLE': 'GOOGLE',
+    'APPLE': 'APPLE',
+    'unknownDefaultOpenApi': 'unknown_default_open_api',
+  };
+  static const Map<Object, String> _fromWire = const <Object, String>{
+    'GOOGLE': 'GOOGLE',
+    'APPLE': 'APPLE',
+    'unknown_default_open_api': 'unknownDefaultOpenApi',
+  };
+
+  @override
+  final Iterable<Type> types = const <Type>[
+    UserProfileResponseEmailManagedByEnum
+  ];
+  @override
+  final String wireName = 'UserProfileResponseEmailManagedByEnum';
+
+  @override
+  Object serialize(
+          Serializers serializers, UserProfileResponseEmailManagedByEnum object,
+          {FullType specifiedType = FullType.unspecified}) =>
+      _toWire[object.name] ?? object.name;
+
+  @override
+  UserProfileResponseEmailManagedByEnum deserialize(
+          Serializers serializers, Object serialized,
+          {FullType specifiedType = FullType.unspecified}) =>
+      UserProfileResponseEmailManagedByEnum.valueOf(
           _fromWire[serialized] ?? (serialized is String ? serialized : ''));
 }
 
@@ -147,6 +216,10 @@ class _$UserProfileResponse extends UserProfileResponse {
   final bool? phoneVerified;
   @override
   final Date? phoneRequiredBy;
+  @override
+  final bool hasPassword;
+  @override
+  final UserProfileResponseEmailManagedByEnum? emailManagedBy;
 
   factory _$UserProfileResponse(
           [void Function(UserProfileResponseBuilder)? updates]) =>
@@ -179,7 +252,9 @@ class _$UserProfileResponse extends UserProfileResponse {
       this.cityHromadaNameUk,
       this.avatarUrl,
       this.phoneVerified,
-      this.phoneRequiredBy})
+      this.phoneRequiredBy,
+      required this.hasPassword,
+      this.emailManagedBy})
       : super._();
   @override
   UserProfileResponse rebuild(
@@ -220,7 +295,9 @@ class _$UserProfileResponse extends UserProfileResponse {
         cityHromadaNameUk == other.cityHromadaNameUk &&
         avatarUrl == other.avatarUrl &&
         phoneVerified == other.phoneVerified &&
-        phoneRequiredBy == other.phoneRequiredBy;
+        phoneRequiredBy == other.phoneRequiredBy &&
+        hasPassword == other.hasPassword &&
+        emailManagedBy == other.emailManagedBy;
   }
 
   @override
@@ -253,6 +330,8 @@ class _$UserProfileResponse extends UserProfileResponse {
     _$hash = $jc(_$hash, avatarUrl.hashCode);
     _$hash = $jc(_$hash, phoneVerified.hashCode);
     _$hash = $jc(_$hash, phoneRequiredBy.hashCode);
+    _$hash = $jc(_$hash, hasPassword.hashCode);
+    _$hash = $jc(_$hash, emailManagedBy.hashCode);
     _$hash = $jf(_$hash);
     return _$hash;
   }
@@ -286,7 +365,9 @@ class _$UserProfileResponse extends UserProfileResponse {
           ..add('cityHromadaNameUk', cityHromadaNameUk)
           ..add('avatarUrl', avatarUrl)
           ..add('phoneVerified', phoneVerified)
-          ..add('phoneRequiredBy', phoneRequiredBy))
+          ..add('phoneRequiredBy', phoneRequiredBy)
+          ..add('hasPassword', hasPassword)
+          ..add('emailManagedBy', emailManagedBy))
         .toString();
   }
 }
@@ -412,6 +493,16 @@ class UserProfileResponseBuilder
   set phoneRequiredBy(Date? phoneRequiredBy) =>
       _$this._phoneRequiredBy = phoneRequiredBy;
 
+  bool? _hasPassword;
+  bool? get hasPassword => _$this._hasPassword;
+  set hasPassword(bool? hasPassword) => _$this._hasPassword = hasPassword;
+
+  UserProfileResponseEmailManagedByEnum? _emailManagedBy;
+  UserProfileResponseEmailManagedByEnum? get emailManagedBy =>
+      _$this._emailManagedBy;
+  set emailManagedBy(UserProfileResponseEmailManagedByEnum? emailManagedBy) =>
+      _$this._emailManagedBy = emailManagedBy;
+
   UserProfileResponseBuilder() {
     UserProfileResponse._defaults(this);
   }
@@ -446,6 +537,8 @@ class UserProfileResponseBuilder
       _avatarUrl = $v.avatarUrl;
       _phoneVerified = $v.phoneVerified;
       _phoneRequiredBy = $v.phoneRequiredBy;
+      _hasPassword = $v.hasPassword;
+      _emailManagedBy = $v.emailManagedBy;
       _$v = null;
     }
     return this;
@@ -494,6 +587,9 @@ class UserProfileResponseBuilder
           avatarUrl: avatarUrl,
           phoneVerified: phoneVerified,
           phoneRequiredBy: phoneRequiredBy,
+          hasPassword: BuiltValueNullFieldError.checkNotNull(
+              hasPassword, r'UserProfileResponse', 'hasPassword'),
+          emailManagedBy: emailManagedBy,
         );
     replace(_$result);
     return _$result;

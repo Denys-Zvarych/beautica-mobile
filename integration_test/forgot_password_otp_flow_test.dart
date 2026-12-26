@@ -43,7 +43,10 @@ void main() {
       );
 
       // ── Step 1 — tap "Forgot password?" → /forgot-password ───────────────
-      await tester.tap(find.byKey(const ValueKey<String>('login_forgot')));
+      await AppHarness.tapVisible(
+        tester,
+        find.byKey(const ValueKey<String>('login_forgot')),
+      );
       await tester.pumpAndSettle();
       AppHarness.expectLocation(router, RouteNames.forgotPassword);
 
@@ -119,6 +122,45 @@ void main() {
       await tester.pumpAndSettle();
 
       AppHarness.expectLocation(router, RouteNames.login);
+    },
+  );
+
+  // The reset screen is reached by `go`, so it is the only page on the stack.
+  testWidgets(
+    'forgot-password journey: back on the new-password screen → login',
+    (tester) async {
+      final fb = FakeBackend();
+      final GoRouter router = await AppHarness.boot(tester, fb);
+
+      await AppHarness.tapVisible(
+        tester,
+        find.byKey(const ValueKey<String>('login_forgot')),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey<String>('forgot_identifier')),
+        _kEmail,
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey<String>('forgot_submit')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey<String>('reset_otp_code_input')),
+        '123456',
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey<String>('reset_otp_submit')));
+      await tester.pumpAndSettle();
+      AppHarness.expectLocation(router, RouteNames.resetPassword);
+
+      await tester.tap(
+        find.byKey(const ValueKey<String>('auth_scaffold_back')),
+      );
+      await tester.pumpAndSettle();
+
+      AppHarness.expectLocation(router, RouteNames.login);
+      expect(find.byKey(const ValueKey<String>('login_email')), findsOneWidget);
+      expect(fb.resetPasswordCalls, equals(0));
     },
   );
 }

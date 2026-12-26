@@ -59,7 +59,13 @@ import '../test/helpers/overflow_guard.dart';
 import 'support/app_harness.dart';
 import 'support/fixture_avatar_gateway.dart';
 import 'support/portfolio_flow_support.dart'
-    show pfExpectPillVariant, pfPill, pfPillWith, pfWaitPill, pfWaitPillGone;
+    show
+        pfExpectPillVariant,
+        pfOpenPortfolioTab,
+        pfPill,
+        pfPillWith,
+        pfWaitPill,
+        pfWaitPillGone;
 
 const String _ownerSalon = FakeBackend.kOwnerSalonId;
 const String _masterRow = 'master-aaa';
@@ -173,8 +179,14 @@ void main() {
     reason: 'a $variant snack reads «$text»',
   );
 
-  void expectCount(WidgetTester tester, int n) => expect(
+  void expectSalonCount(WidgetTester tester, int n) => expect(
     find.text(l10n(tester).portfolioLabelWithCount(n, kPortfolioMaxPhotos)),
+    findsOneWidget,
+    reason: 'the salon counter reads $n/$kPortfolioMaxPhotos',
+  );
+
+  void expectCount(WidgetTester tester, int n) => expect(
+    find.text(l10n(tester).portfolioCountOnly(n, kPortfolioMaxPhotos)),
     findsOneWidget,
     reason: 'the editor counter reads $n/$kPortfolioMaxPhotos',
   );
@@ -194,6 +206,7 @@ void main() {
   Future<void> openOwnMasterProfile(WidgetTester tester) async {
     await AppHarness.pumpUntilFound(tester, find.byType(MasterProfileScreen));
     await AppHarness.settle(tester);
+    await pfOpenPortfolioTab(tester, 'master-profile');
   }
 
   testWidgets('MED-33/35: picking 3 from the gallery skips the crop, sends 3 '
@@ -212,7 +225,8 @@ void main() {
       24,
       reason: 'Part D: the rail row is inset by the page gutter',
     );
-    expectCount(tester, 0);
+    // Phase 696 — an empty own portfolio shows the hint and no counter.
+    expect(find.byKey(const Key('portfolio-rail-empty')), findsOneWidget);
 
     await tapAddThenGallery(tester);
     await pfWaitPill(tester, l10n(tester).portfolioPhotosAdded(3));
@@ -287,6 +301,7 @@ void main() {
       gateway,
     );
     expect(find.byType(SalonMasterProfileScreen), findsOneWidget);
+    await pfOpenPortfolioTab(tester, 'salon-master-profile');
 
     await tapAddThenGallery(tester);
     await pfWaitPill(tester, l10n(tester).portfolioPhotosAdded(2));
@@ -333,6 +348,9 @@ void main() {
     await bootAs(tester, fb, UserRole.independentMaster, gateway);
     await openOwnMasterProfile(tester);
     await scrollTo(tester, find.byType(PortfolioRail).first);
+    // With animations off (CI) `settle` returns while the photos still load;
+    // the counter and the add tile exist only once they landed.
+    await AppHarness.pumpUntilFound(tester, find.byKey(_addTile));
     expectCount(tester, kPortfolioMaxPhotos);
 
     await scrollToAddTile(tester);
@@ -455,7 +473,7 @@ void main() {
     expect(fb.masterPortfolioRows, isEmpty);
     expect(gateway.cropCalls, 0);
     expect(gateway.lastLimit, kPortfolioMaxPhotos);
-    expectCount(tester, 2);
+    expectSalonCount(tester, 2);
   }, timeout: const Timeout(Duration(seconds: 120)));
 
   testWidgets('MED-D07: after a portfolio add (no crop) the avatar flow still '
@@ -742,6 +760,7 @@ void main() {
       timeout: const Duration(seconds: 20),
     );
     await AppHarness.settle(tester);
+    await pfOpenPortfolioTab(tester, 'owner-own-profile');
   }
 
   testWidgets('MED-D11/MAS-48: a SALON_OWNER adds 3 photos on master-mode '
@@ -813,6 +832,7 @@ void main() {
     );
     await AppHarness.settle(tester);
     AppHarness.expectLocation(router, RouteNames.ownerOwnProfile);
+    await pfOpenPortfolioTab(tester, 'owner-own-profile');
     await scrollTo(tester, find.byType(PortfolioRail).first);
     for (final String id in <String>['pf-1', 'pf-2', 'pf-3']) {
       expect(_photo(id), findsOneWidget, reason: 'tile $id on /profile/owner');
@@ -835,6 +855,7 @@ void main() {
       timeout: const Duration(seconds: 20),
     );
     await AppHarness.settle(tester);
+    await pfOpenPortfolioTab(tester, 'public-master-profile');
     await scrollTo(tester, _photo('pf-1'));
     final Finder publicRail = find.byKey(
       const Key('public-master-profile-portfolio'),
@@ -901,7 +922,8 @@ void main() {
     expect(fb.ownerSalonPortfolioRows, isEmpty);
     expect(find.byKey(const Key('upload-retry')), findsNothing);
     expect(_pendingTile(), findsNothing, reason: 'failed tile discarded');
-    expectCount(tester, 0);
+    // Phase 696 — an empty own portfolio shows the hint and no counter.
+    expect(find.byKey(const Key('portfolio-rail-empty')), findsOneWidget);
   }, timeout: const Timeout(Duration(seconds: 120)));
 }
 

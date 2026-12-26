@@ -62,6 +62,7 @@ import 'package:beautica_mobile/core/storage/secure_storage_provider.dart';
 import 'package:beautica_mobile/core/theme/app_theme.dart';
 import 'package:beautica_mobile/core/time/clock_provider.dart';
 import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
+import 'package:beautica_mobile/features/auth/presentation/social_providers_provider.dart';
 import 'package:beautica_mobile/features/notifications/presentation/push_tap_dispatcher.dart';
 import 'package:beautica_mobile/features/services/presentation/category_icon_urls_provider.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
@@ -106,6 +107,11 @@ const Duration kE2eFakeHangBound = Duration(seconds: 60);
 /// runner would otherwise wait for it forever; ending the process makes the
 /// failure terminal instead of a stuck job.
 const Duration kE2eFakeHangExitGrace = Duration(seconds: 5);
+
+/// The backend of the running boot, so `AppHarness.settle` can wait for its open
+/// GETs (692 R21). One per boot: a request left open by one test must not slow
+/// the next.
+FakeBackend? e2eBackend;
 
 Timer? _fakeHangWatchdog;
 Timer? _fakeHangExit;
@@ -153,6 +159,13 @@ void applyE2eBootPolicy(WidgetTester tester) {
   // Idempotent and re-wrap aware, so calling it here as well as in a flow's own
   // `setUp` is harmless.
   installOverflowGuard();
+
+  // Slow-GET hunt only (see [kE2eSlowGetMs]): animations off, as on the CI emulator.
+  if (kE2eSlowGetMs > 0) {
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+  }
 
   // ── OFF-SCREEN TAP GUARD ──────────────────────────────────────────────────
   //
@@ -280,6 +293,7 @@ void applyE2eBootPolicy(WidgetTester tester) {
 ///
 /// Idempotent.
 Future<void> resetE2eBootPolicy() async {
+  e2eBackend = null;
   AppStartTime.resetForTest();
   _fakeHangWatchdog?.cancel();
   _fakeHangWatchdog = null;
@@ -323,12 +337,15 @@ List<Object> e2eProviderOverrides({
   DateTime Function()? clock,
   DiagnosticsStore? diagnostics,
 }) {
+  e2eBackend = fakeBackend;
   return <Object>[
     // Bound like `dioProvider`'s ErrorMapperInterceptor hook (M517 AUTH-D12):
     // read lazily, so there is no construction cycle.
     dioProvider.overrideWith((Ref ref) {
       fakeBackend.onPhoneNotVerified = () =>
           ref.read(authProvider.notifier).onPhoneNotVerified();
+      // Slow-GET hunt only: unmounting the app cancels the delayed GETs.
+      if (kE2eSlowGetMs > 0) ref.onDispose(fakeBackend.dropSlowGets);
       return fakeBackend.dio;
     }),
     secureStorageProvider.overrideWithValue(storage),
@@ -382,6 +399,13 @@ class E2eHarnessApp extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // M676 (ruling P-2a) — mirrors `BeauticaApp`'s eager
+    // `ref.listen(socialProvidersProvider)`, FIRST (before the router/gate), so
+    // its `GET /app/config` merges with the gate's. Tied to [mountUpdateGate]:
+    // only the flows that serve `/app/config` see the call.
+    if (mountUpdateGate) {
+      ref.listen(socialProvidersProvider, (_, _) {});
+    }
     final router = ref.watch(appRouterProvider);
     if (mountPushTapDispatcher) {
       ref.listen(pushTapDispatcherProvider, (_, _) {});

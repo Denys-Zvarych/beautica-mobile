@@ -87,6 +87,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:beautica_mobile/core/errors/failures.dart';
+import 'package:beautica_mobile/core/navigation/back_navigation.dart';
+import 'package:beautica_mobile/core/state/write_then_refresh.dart';
 import 'package:beautica_mobile/core/navigation/single_flight.dart';
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/core/theme/velvet_text.dart';
@@ -269,13 +271,9 @@ class _StaffSettingsScreenState extends ConsumerState<StaffSettingsScreen>
   }
 
   void _close() {
-    if (context.canPop()) {
-      context.pop();
-    } else {
-      context.go(
-        RouteNames.salonManageStaffMember(widget.salonId, widget.memberId),
-      );
-    }
+    context.popOrGo(
+      RouteNames.salonManageStaffMember(widget.salonId, widget.memberId),
+    );
   }
 
   void _openMove() {
@@ -361,9 +359,15 @@ class _StaffSettingsScreenState extends ConsumerState<StaffSettingsScreen>
     if (confirmed != true) return;
 
     setState(() => _removing = true);
-    final Failure? failure = await ref
-        .read(staffSettingsProvider.notifier)
-        .removeAdmin(salonId: widget.salonId, userId: widget.memberId);
+    final ProviderContainer container = rootContainerOf(context);
+    final Failure? failure = await refreshOnFailedWrite(
+      () => ref
+          .read(staffSettingsProvider.notifier)
+          .removeAdmin(salonId: widget.salonId, userId: widget.memberId),
+      refresh: () => _reloadRoster(container),
+    );
+    // Before the `mounted` check: the person is gone even if the page is too.
+    if (failure == null) _refreshAfterRemoval(container);
     if (!mounted) return;
 
     if (failure != null) {
@@ -388,12 +392,9 @@ class _StaffSettingsScreenState extends ConsumerState<StaffSettingsScreen>
   ///   * 404 — the member is already gone. Unwinds via [_returnToStaffTab]
   ///     exactly like a success, with the not-found copy instead of the
   ///     success snack.
-  ///   * 409 — every cause means this page's picture of the roster is
-  ///     stale. Stays on the page, re-enables the row, and invalidates
-  ///     [salonManagementProfileProvider] so the NEXT visit to «Персонал»
-  ///     is not stale too.
-  ///   * 403 / other — stays on the page, re-enables the row. No
-  ///     invalidation: nothing about the roster is known to be wrong.
+  ///   * 409 / 403 / other — stays on the page, re-enables the row. The
+  ///     roster reloads ([_reloadRoster], phase 694 D6): after a timeout or a
+  ///     5xx the person may be gone.
   Future<void> _confirmRemoveMaster(SalonStaffMember member) async {
     if (_removing || _confirmOpen) return;
     final String? masterId = member.masterId;
@@ -413,9 +414,22 @@ class _StaffSettingsScreenState extends ConsumerState<StaffSettingsScreen>
     if (confirmed != true) return;
 
     setState(() => _removing = true);
-    final Failure? failure = await ref
-        .read(staffSettingsProvider.notifier)
-        .removeMaster(salonId: widget.salonId, masterId: masterId);
+    final ProviderContainer container = rootContainerOf(context);
+    // 404 = already removed: the removal is known, no plain reload for it.
+    Failure? gone;
+    final Failure? failed = await refreshOnFailedWrite(() async {
+      final Failure? answer = await ref
+          .read(staffSettingsProvider.notifier)
+          .removeMaster(salonId: widget.salonId, masterId: masterId);
+      if (answer == null || _failureStatusCode(answer) != 404) return answer;
+      gone = answer;
+      return null;
+    }, refresh: () => _reloadRoster(container));
+    final Failure? failure = failed ?? gone;
+    // Before the `mounted` check.
+    if (failure == null || _failureStatusCode(failure) == 404) {
+      _refreshAfterRemoval(container);
+    }
     if (!mounted) return;
 
     if (failure != null) {
@@ -428,9 +442,6 @@ class _StaffSettingsScreenState extends ConsumerState<StaffSettingsScreen>
       }
       setState(() => _removing = false);
       showErrorSnack(context, message);
-      if (statusCode == 409) {
-        ref.invalidate(salonManagementProfileProvider(widget.salonId));
-      }
       return;
     }
 
@@ -438,35 +449,36 @@ class _StaffSettingsScreenState extends ConsumerState<StaffSettingsScreen>
     _returnToStaffTab();
   }
 
-  /// Leaves for the salon profile's «Персонал» tab after a successful
-  /// removal, refreshing the roster on the way.
+  /// Drops the removed person from everything that lists them (phase 694,
+  /// D12). Runs on [container] straight after the request, so it happens also
+  /// when this page is already gone.
   ///
-  /// Order matters. The roster is invalidated FIRST, while this element is
-  /// still mounted and `ref` is guaranteed usable (the
-  /// `InviteStaffScreen._submit` precedent) — `salonManagementProfileProvider`
-  /// is the family the «Персонал» grid AND the staff profile we are popping
-  /// through both read, so without this the admin the viewer just watched
-  /// disappear is still in the list they land on.
+  ///   * `salonStaffMemberProfileProvider` first: the staff profile underneath
+  ///     must not repaint a `NotFoundFailure` on its way out.
+  ///   * the roster: `removeStaffMember` takes the card out of «Персонал» at
+  ///     once and reloads. Nothing to do when nobody holds the roster.
+  ///   * `publicSalonProfileProvider`, a keepAlive family with the public
+  ///     masters rail.
+  void _refreshAfterRemoval(ProviderContainer container) {
+    container.invalidate(
+      salonStaffMemberProfileProvider(widget.salonId, widget.memberId),
+    );
+    final roster = salonManagementProfileProvider(widget.salonId);
+    if (container.exists(roster)) {
+      container.read(roster.notifier).removeStaffMember(widget.memberId);
+    }
+    container.invalidate(publicSalonProfileProvider(widget.salonId));
+  }
+
+  /// Plain reload after a failed removal (phase 694, D6): the outcome may be
+  /// unknown, so the person stays until the server answers.
+  void _reloadRoster(ProviderContainer container) =>
+      container.invalidate(salonManagementProfileProvider(widget.salonId));
+
+  /// Leaves for the salon profile's «Персонал» tab after a removal
+  /// ([_refreshAfterRemoval] has already run).
   ///
-  /// WHAT THAT INVALIDATE ACTUALLY DOES — it is NOT a seamless in-place
-  /// refetch, and nothing here should be written as if it were. At this
-  /// moment the salon profile below is obscured by this pushed route, so
-  /// every remaining listener of the family is offstage-PAUSED; per the
-  /// documented Riverpod trap, invalidating an `autoDispose` provider whose
-  /// only listeners are paused DISPOSES it rather than refetching it (and
-  /// `SalonManagementProfile` is a plain `@riverpod` family — see its own
-  /// header for why it deliberately carries no `keepAlive`). So the grid the
-  /// viewer lands on re-builds from scratch and shows its skeleton for one
-  /// fetch before the corrected roster paints.
-  ///
-  /// That beat of loading is the intended trade, not a defect: the
-  /// alternative is landing on a stale list that still names the
-  /// administrator the viewer just watched disappear. Promoting the family
-  /// to `keepAlive` to get a seamless swap would keep every visited salon's
-  /// roster resident for the session and is a separate decision, not a
-  /// silent side effect of this screen's unwind.
-  ///
-  /// Then the two shell indices are reconciled, exactly as
+  /// The two shell indices are reconciled, exactly as
   /// `SalonShellScreen._onSubTabSelected` does: the sub-tab moves to
   /// «Персонал» and the bottom-nav highlight follows it to «Команда».
   /// Setting only one of the two is what makes the nav and the in-screen row
@@ -478,27 +490,7 @@ class _StaffSettingsScreenState extends ConsumerState<StaffSettingsScreen>
   /// the roster (it would render `NotFoundFailure`). `context.canPop()` is
   /// re-checked before each pop, so a cold deep link straight to this route
   /// falls back to `context.go` on the management profile instead.
-  ///
-  /// EXTENDED (Phase 307, D6) with two more invalidations, ahead of the
-  /// roster one, harmless for the admin flow that already called this
-  /// method unmodified:
-  ///
-  ///   * `salonStaffMemberProfileProvider(salonId, memberId)` — the SAME
-  ///     family this screen's own `build()` reads for the display name.
-  ///     Invalidating it FIRST means the staff profile underneath, on its
-  ///     way past during the pops below, cannot repaint a `NotFoundFailure`
-  ///     mid-transition.
-  ///   * `publicSalonProfileProvider(salonId)` — a **keepAlive** family
-  ///     holding the public masters rail. Being keepAlive, invalidating it
-  ///     is a seamless refetch, not a dispose; left alone it would keep
-  ///     serving a removed master to the owner's own public-profile view for
-  ///     the rest of the session.
   void _returnToStaffTab() {
-    ref.invalidate(
-      salonStaffMemberProfileProvider(widget.salonId, widget.memberId),
-    );
-    ref.invalidate(salonManagementProfileProvider(widget.salonId));
-    ref.invalidate(publicSalonProfileProvider(widget.salonId));
     ref
         .read(salonManageTabProvider(widget.salonId).notifier)
         .select(kSalonStaffSubTab);
@@ -512,11 +504,9 @@ class _StaffSettingsScreenState extends ConsumerState<StaffSettingsScreen>
     }
     context.pop();
     if (!context.mounted) return;
-    if (context.canPop()) {
-      context.pop();
-    } else {
-      context.go(RouteNames.salonManage(widget.salonId));
-    }
+    // M684 — the second pop of this two-page leave; the frame lock does not
+    // apply to the plain pop above.
+    context.popOrGo(RouteNames.salonManage(widget.salonId));
   }
 
   @override

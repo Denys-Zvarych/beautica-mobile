@@ -29,6 +29,9 @@
 //       in a 200 dp wide viewport and Flexible is present.
 // Note: Test 6 (done_setup_later secondary CTA) was removed — widget no longer exists.
 
+import 'dart:async';
+
+import 'package:beautica_mobile/core/errors/failures.dart';
 import 'package:beautica_mobile/core/storage/secure_storage_provider.dart';
 import 'package:beautica_mobile/core/widgets/neumorphic.dart';
 import 'package:beautica_mobile/features/auth/data/auth_repository_provider.dart';
@@ -37,10 +40,13 @@ import 'package:beautica_mobile/features/auth/domain/user.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/features/auth/presentation/done_screen.dart';
 import 'package:beautica_mobile/features/auth/state/register_draft_notifier.dart';
+import 'package:beautica_mobile/features/salon/application/my_salons_notifier.dart';
+import 'package:beautica_mobile/features/salon/domain/salon.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
@@ -75,6 +81,29 @@ const _testTokens = AuthTokens(
 // Helpers
 // ---------------------------------------------------------------------------
 
+/// Phase 669 — the owner's salons: data, never-completing, or failing.
+class _FakeMySalons extends MySalons {
+  _FakeMySalons(this._salons) : _pending = null, _fail = false;
+  _FakeMySalons.pending(Completer<List<Salon>> pending)
+    : _salons = const <Salon>[],
+      _pending = pending,
+      _fail = false;
+  _FakeMySalons.failing()
+    : _salons = const <Salon>[],
+      _pending = null,
+      _fail = true;
+
+  final List<Salon> _salons;
+  final Completer<List<Salon>>? _pending;
+  final bool _fail;
+
+  @override
+  Future<List<Salon>> build() async {
+    if (_fail) throw const NotFoundFailure();
+    return _pending?.future ?? _salons;
+  }
+}
+
 /// Builds a minimal GoRouter with DoneScreen at /done and a /home placeholder.
 GoRouter _makeRouter() => GoRouter(
   initialLocation: RouteNames.done,
@@ -92,9 +121,11 @@ GoRouter _makeRouter() => GoRouter(
   ],
 );
 
-/// Builds a router that additionally includes a /master/profile placeholder.
+/// Builds a router that additionally includes a /master/setup placeholder
+/// (phase 663: the independentMaster CTA opens the setup hub) and a
+/// /master/profile one (which it must NOT reach).
 ///
-/// Required by Test D — independentMaster CTA navigates to masterProfile.
+/// Required by Test D.
 GoRouter _makeRouterWithMaster() => GoRouter(
   initialLocation: RouteNames.done,
   redirect: (context, state) => null,
@@ -113,6 +144,28 @@ GoRouter _makeRouterWithMaster() => GoRouter(
       builder: (context, state) =>
           const Scaffold(body: Center(child: Text('master-profile-route'))),
     ),
+    GoRoute(
+      path: RouteNames.masterSetup,
+      builder: (context, state) => Scaffold(
+        body: Center(
+          child: Text('master-setup-route:${state.uri.queryParameters}'),
+        ),
+      ),
+    ),
+    GoRoute(
+      path: RouteNames.salonHome,
+      builder: (context, state) =>
+          const Scaffold(body: Center(child: Text('salon-home-route'))),
+    ),
+    // Phase 669 — the SALON_OWNER setup hub.
+    GoRoute(
+      path: RouteNames.ownerSetup,
+      builder: (context, state) => Scaffold(
+        body: Center(
+          child: Text('owner-setup-route:${state.uri.queryParameters}'),
+        ),
+      ),
+    ),
   ],
 );
 
@@ -124,6 +177,7 @@ Future<ProviderContainer> _pumpDoneScreen(
   WidgetTester tester, {
   User? authenticatedUser,
   required GoRouter router,
+  List<Object> extraOverrides = const <Object>[],
 }) async {
   final storage = FakeSecureStorage();
   final repo = FakeAuthRepository();
@@ -140,6 +194,7 @@ Future<ProviderContainer> _pumpDoneScreen(
     overrides: [
       secureStorageProvider.overrideWith((_) => storage),
       authRepositoryProvider.overrideWith((_) => repo),
+      ...extraOverrides.cast<Override>(),
     ],
   );
   addTearDown(container.dispose);
@@ -942,11 +997,11 @@ void main() {
     );
 
     // -----------------------------------------------------------------------
-    // Test D — independentMaster CTA navigates to masterProfile
+    // Test D — independentMaster CTA opens the setup hub (phase 663, MAS-50)
     // -----------------------------------------------------------------------
     testWidgets(
-      'D. tapping done_to_app navigates to masterProfile when role is '
-      'independentMaster',
+      'D. tapping done_to_app opens /master/setup?entry=registration when '
+      'role is independentMaster',
       (tester) async {
         // _userWithoutName has role == UserRole.independentMaster.
         final router = _makeRouterWithMaster();
@@ -958,8 +1013,7 @@ void main() {
           router: router,
         );
 
-        // masterProfile placeholder must not be visible yet.
-        expect(find.text('master-profile-route'), findsNothing);
+        expect(find.textContaining('master-setup-route'), findsNothing);
 
         await tester.ensureVisible(
           find.byKey(const ValueKey<String>('done_to_app')),
@@ -970,21 +1024,226 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(
-          find.text('master-profile-route'),
-          findsOneWidget,
-          reason:
-              'done_to_app must call context.go(RouteNames.masterProfile) '
-              'when the authenticated user has role independentMaster',
+          router.state.uri.toString(),
+          RouteNames.masterSetupFromRegistration,
         );
-        // Home placeholder must not be shown — wrong destination.
         expect(
-          find.text('home-route'),
-          findsNothing,
-          reason:
-              'independentMaster CTA must route to masterProfile, not /home',
+          find.text('master-setup-route:{entry: registration}'),
+          findsOneWidget,
+        );
+        expect(find.text('master-profile-route'), findsNothing);
+        expect(find.text('home-route'), findsNothing);
+      },
+    );
+
+    // -----------------------------------------------------------------------
+    // Test D2 — every other role still goes to its AUTH-39 home
+    // -----------------------------------------------------------------------
+    testWidgets(
+      'D2. salonOwner CTA opens /owner/setup?entry=registration (AUTH-95 '
+      'widened, phase 669), not the salon home',
+      (tester) async {
+        const owner = User(
+          id: 'u-owner',
+          email: 'owner@salon.test',
+          role: UserRole.salonOwner,
+          firstName: 'Ірина',
+        );
+        final router = _makeRouterWithMaster();
+        addTearDown(router.dispose);
+
+        await _pumpDoneScreen(tester, authenticatedUser: owner, router: router);
+        await tester.ensureVisible(
+          find.byKey(const ValueKey<String>('done_to_app')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey<String>('done_to_app')));
+        await tester.pumpAndSettle();
+
+        expect(
+          router.state.uri.toString(),
+          RouteNames.ownerSetupFromRegistration,
+        );
+        expect(
+          find.text('owner-setup-route:{entry: registration}'),
+          findsOneWidget,
+        );
+        expect(find.text('salon-home-route'), findsNothing);
+        expect(find.textContaining('master-setup-route'), findsNothing);
+      },
+    );
+
+    testWidgets('D3. salonAdmin CTA still goes to its AUTH-39 home', (
+      tester,
+    ) async {
+      const admin = User(
+        id: 'u-admin',
+        email: 'admin@salon.test',
+        role: UserRole.salonAdmin,
+        firstName: 'Ірина',
+      );
+      final router = _makeRouterWithMaster();
+      addTearDown(router.dispose);
+
+      await _pumpDoneScreen(tester, authenticatedUser: admin, router: router);
+      await tester.ensureVisible(
+        find.byKey(const ValueKey<String>('done_to_app')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey<String>('done_to_app')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('salon-home-route'), findsOneWidget);
+      expect(find.textContaining('owner-setup-route'), findsNothing);
+    });
+
+    // Phase 669 (D7) — the SALON_OWNER subtitle names the salon.
+    const salonOwnerUser = User(
+      id: 'u-owner',
+      email: 'owner@salon.test',
+      role: UserRole.salonOwner,
+      firstName: 'Ірина',
+    );
+
+    testWidgets('D4. salonOwner subtitle names the primary salon', (
+      tester,
+    ) async {
+      final router = _makeRouterWithMaster();
+      addTearDown(router.dispose);
+      await _pumpDoneScreen(
+        tester,
+        authenticatedUser: salonOwnerUser,
+        router: router,
+        extraOverrides: <Object>[
+          mySalonsProvider.overrideWith(
+            () => _FakeMySalons(const <Salon>[
+              Salon(id: 's1', name: 'Studio Lumière', isPrimary: true),
+            ]),
+          ),
+        ],
+      );
+      final l10n = _l10n(tester);
+      expect(
+        tester.widget<Text>(find.byKey(const Key('done-subtitle'))).data,
+        l10n.salonSetupHubDoneSubtitle('Studio Lumière'),
+      );
+      // i18n-finder-ok: the phase doc (D7) pins this copy literally.
+      expect(
+        l10n.salonSetupHubDoneSubtitle('Studio Lumière'),
+        'Салон «Studio Lumière» створено',
+      );
+    });
+
+    testWidgets('D5. salonOwner subtitle falls back while the salon loads', (
+      tester,
+    ) async {
+      final router = _makeRouterWithMaster();
+      addTearDown(router.dispose);
+      final Completer<List<Salon>> never = Completer<List<Salon>>();
+      await _pumpDoneScreen(
+        tester,
+        authenticatedUser: salonOwnerUser,
+        router: router,
+        extraOverrides: <Object>[
+          mySalonsProvider.overrideWith(() => _FakeMySalons.pending(never)),
+        ],
+      );
+      final l10n = _l10n(tester);
+      expect(
+        tester.widget<Text>(find.byKey(const Key('done-subtitle'))).data,
+        l10n.registerDoneSubtitle,
+      );
+    });
+
+    testWidgets(
+      'D6. salonOwner subtitle falls back when the salon read fails',
+      (tester) async {
+        final router = _makeRouterWithMaster();
+        addTearDown(router.dispose);
+        await _pumpDoneScreen(
+          tester,
+          authenticatedUser: salonOwnerUser,
+          router: router,
+          extraOverrides: <Object>[
+            mySalonsProvider.overrideWith(() => _FakeMySalons.failing()),
+          ],
+        );
+        expect(
+          tester.widget<Text>(find.byKey(const Key('done-subtitle'))).data,
+          _l10n(tester).registerDoneSubtitle,
         );
       },
     );
+
+    // Primary-salon-name branches (`primarySalonOf` + the blank-name rule).
+    Future<String?> ownerSubtitle(
+      WidgetTester tester,
+      List<Salon> salons,
+    ) async {
+      final router = _makeRouterWithMaster();
+      addTearDown(router.dispose);
+      await _pumpDoneScreen(
+        tester,
+        authenticatedUser: salonOwnerUser,
+        router: router,
+        extraOverrides: <Object>[
+          mySalonsProvider.overrideWith(() => _FakeMySalons(salons)),
+        ],
+      );
+      return tester.widget<Text>(find.byKey(const Key('done-subtitle'))).data;
+    }
+
+    testWidgets('owner_subtitle_picks_primary_among_many', (tester) async {
+      final String? data = await ownerSubtitle(tester, const <Salon>[
+        Salon(id: 's1', name: 'Перший', isPrimary: false),
+        Salon(id: 's2', name: 'Головний', isPrimary: true),
+        Salon(id: 's3', name: 'Третій'),
+      ]);
+      expect(data, _l10n(tester).salonSetupHubDoneSubtitle('Головний'));
+    });
+
+    testWidgets('owner_subtitle_single_salon_without_flag', (tester) async {
+      final String? data = await ownerSubtitle(tester, const <Salon>[
+        Salon(id: 's1', name: 'Єдиний'),
+      ]);
+      expect(data, _l10n(tester).salonSetupHubDoneSubtitle('Єдиний'));
+    });
+
+    testWidgets('owner_subtitle_blank_name_falls_back', (tester) async {
+      final String? data = await ownerSubtitle(tester, const <Salon>[
+        Salon(id: 's1', name: '   ', isPrimary: true),
+      ]);
+      expect(data, _l10n(tester).registerDoneSubtitle);
+    });
+
+    testWidgets('owner_subtitle_loaded_but_empty_falls_back', (tester) async {
+      final String? data = await ownerSubtitle(tester, const <Salon>[]);
+      expect(data, _l10n(tester).registerDoneSubtitle);
+    });
+
+    testWidgets('owner_subtitle_many_without_primary_falls_back', (
+      tester,
+    ) async {
+      final String? data = await ownerSubtitle(tester, const <Salon>[
+        Salon(id: 's1', name: 'А'),
+        Salon(id: 's2', name: 'Б', isPrimary: false),
+      ]);
+      expect(data, _l10n(tester).registerDoneSubtitle);
+    });
+
+    testWidgets('D7. other roles keep today\'s subtitle', (tester) async {
+      final router = _makeRouter();
+      addTearDown(router.dispose);
+      await _pumpDoneScreen(
+        tester,
+        authenticatedUser: _userWithName,
+        router: router,
+      );
+      expect(
+        tester.widget<Text>(find.byKey(const Key('done-subtitle'))).data,
+        _l10n(tester).registerDoneSubtitle,
+      );
+    });
 
     // -----------------------------------------------------------------------
     // Test E — shows registerDoneDescSalonOwner when role is salonOwner

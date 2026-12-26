@@ -522,4 +522,50 @@ void main() {
       expect(find.text('Тип не належить обраній категорії'), findsOneWidget);
     },
   );
+
+  testWidgets('694 — the type sheet opened while loading shows the rows when '
+      'they land, without being reopened', (tester) async {
+    final Completer<List<ServiceTypeOption>> gate =
+        Completer<List<ServiceTypeOption>>();
+    await tester.pumpWidget(
+      ProviderScope(
+        retry: beauticaProviderRetry,
+        overrides: [
+          serviceRepositoryProvider.overrideWithValue(repo),
+          approvedCategoriesProvider.overrideWith((ref) async => _categories),
+          serviceTypesProvider.overrideWith(
+            (ref, String categoryName) => gate.future,
+          ),
+        ],
+        child: MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          locale: const Locale('uk'),
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: ServiceForm(onSubmit: neverSubmit),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await openCategoryMenu(tester);
+    await tester.tap(find.byKey(const Key('chip-category-MANICURE')));
+    for (int i = 0; i < 8; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    await tester.tap(find.byKey(const Key('select-service-type-field')));
+    for (int i = 0; i < 8; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(find.byKey(const Key('select-menu-loading')), findsOneWidget);
+
+    gate.complete(const <ServiceTypeOption>[]);
+    for (int i = 0; i < 8; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(find.byKey(const Key('select-menu-loading')), findsNothing);
+    expect(find.byKey(const Key('select-menu-empty')), findsOneWidget);
+  });
 }

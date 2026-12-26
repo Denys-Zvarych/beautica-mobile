@@ -16,6 +16,7 @@
 //      400 PHONE_NOT_UA_MOBILE render an inline banner; the code step sends
 //      the user back here with 409 PHONE_ALREADY_REGISTERED («Увійти»).
 
+import 'dart:async';
 import 'dart:developer';
 
 import 'package:flutter/foundation.dart';
@@ -39,6 +40,7 @@ import '../../../shared/widgets/terms_consent_checkbox.dart';
 import '../state/register_draft_notifier.dart';
 import 'auth_notifier.dart';
 import 'register_flow_shell.dart';
+import 'social_flow_provider.dart';
 import 'widgets/auth_icon_tile.dart';
 import 'widgets/auth_scaffold.dart';
 
@@ -141,6 +143,9 @@ class _RegisterStep1ScreenState extends ConsumerState<RegisterStep1Screen> {
     context.go(RouteNames.login);
     // Security (Phase 2.16 HIGH-1) — wipe the in-progress draft.
     ref.read(registerDraftProvider.notifier).reset();
+    // Phase 676 D5 — every shell exit abandons a Google flow (ticket,
+    // isSignup, one best-effort Google signOut); a no-op when idle.
+    unawaited(ref.read(socialFlowProvider.notifier).abandon());
   }
 
   // ── Build ────────────────────────────────────────────────────────────────

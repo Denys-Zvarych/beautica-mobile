@@ -16,6 +16,8 @@
 
 import 'dart:async';
 
+import '../../../helpers/back_router.dart';
+
 import 'package:beautica_mobile/core/errors/failures.dart';
 import 'package:beautica_mobile/core/widgets/neumorphic.dart';
 import 'package:beautica_mobile/features/auth/presentation/auth_selectors.dart';
@@ -215,6 +217,45 @@ GoRouter _router() => GoRouter(
 );
 
 void main() {
+  // M684 (C29) — `/booking/new` is a routed page.
+  group('lone page back (M684)', () {
+    for (final bool lone in <bool>[true, false]) {
+      for (final bool system in <bool>[false, true]) {
+        testWidgets(
+          '${lone ? 'lone' : 'pushed'}: ${system ? 'system' : 'tap'} back',
+          (tester) async {
+            final GoRouter router = backRouter(
+              location: RouteNames.bookingNew,
+              path: RouteNames.bookingNew,
+              lone: lone,
+              fallbacks: const <String>[RouteNames.clientHome],
+              builder: (_, _) =>
+                  const ServiceSelectorSheet(masterId: _kMasterId),
+            );
+            await tester.pumpWithRouter(
+              router,
+              push: lone ? null : RouteNames.bookingNew,
+              overrides: _overrides((ref) => _twoCategoryData),
+            );
+
+            if (system) {
+              await tester.binding.handlePopRoute();
+            } else {
+              await tester.tap(find.byKey(const Key('service-selector-back')));
+            }
+            await tester.pumpAndSettle();
+
+            expect(
+              locationOf(router),
+              lone ? RouteNames.clientHome : kBackStub,
+            );
+            expect(tester.takeException(), isNull);
+          },
+        );
+      }
+    }
+  });
+
   group('loading state', () {
     testWidgets('shows a skeleton while the profile loads', (tester) async {
       await tester.pumpApp(

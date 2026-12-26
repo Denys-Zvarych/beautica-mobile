@@ -58,7 +58,7 @@ List<PasswordRule> passwordRules(AppLocalizations l10n, {int minLength = 8}) =>
 
 // Module-level compiled patterns — constructed once, not on every keystroke.
 final RegExp _digitPattern = RegExp(r'\d');
-final RegExp _uppercasePattern = RegExp(r'[A-ZА-ЯІЇЄ]');
+final RegExp _uppercasePattern = RegExp(r'[A-Z]');
 
 bool _hasDigit(String v) => v.contains(_digitPattern);
 bool _hasUppercase(String v) => v.contains(_uppercasePattern);

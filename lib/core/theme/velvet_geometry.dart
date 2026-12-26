@@ -92,7 +92,7 @@ abstract final class VelvetSizes {
   /// number in sync if `VelvetBottomNavBar`'s own dimensions ever change.
   static const double bottomNavClearanceMaster = 62 + VelvetSpacing.md;
 
-  /// Same as [bottomNavClearanceMaster], for a screen sitting behind the
+  /// Same as [bottomNavClearanceMaster], for a SNACK on a screen behind the
   /// CLIENT's 5-tab `ClientBottomNav`
   /// (`features/shell/presentation/widgets/client_bottom_nav.dart`) while
   /// that bar is NOT suppressed by `ClientShell` (it only hides on the exact
@@ -101,6 +101,10 @@ abstract final class VelvetSizes {
   /// 64dp rectangle plus its outer `VelvetSpacing.md` bottom margin; same
   /// device-safe-area exclusion rationale as [bottomNavClearanceMaster]. Keep
   /// this number in sync if `ClientBottomNav`'s own dimensions ever change.
+  ///
+  /// Snacks only (they sit in the root overlay). Page CONTENT behind that bar
+  /// reads `MediaQuery.paddingOf(context).bottom`, which `ClientShell`'s
+  /// `extendBody` sets to the nav's whole slot.
   static const double bottomNavClearanceClient = 64 + VelvetSpacing.md;
 }
 

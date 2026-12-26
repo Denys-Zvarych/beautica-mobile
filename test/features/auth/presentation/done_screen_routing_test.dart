@@ -6,12 +6,13 @@
 // no-bottom-bar "Скоро…" placeholder at '/' instead of the real 5-tab
 // ClientShell at '/home' (RouteNames.clientHome). The fix routes the CTA
 // through the shared roleHomePath() helper:
-//   - INDEPENDENT_MASTER → [RouteNames.masterProfile]
+//   - INDEPENDENT_MASTER → [RouteNames.masterSetup] with entry=registration
+//                          (MAS-50 / AUTH-95)
 //   - CLIENT             → [RouteNames.clientHome] ('/home', the client shell)
 //   - all other roles    → [RouteNames.home] ('/', the "coming soon" shell)
 //
 // Covered cases:
-//   R1. INDEPENDENT_MASTER → /master/profile (regression guard)
+//   R1. INDEPENDENT_MASTER → /master/setup?entry=registration (MAS-50)
 //   R2. CLIENT             → /home (clientHome) — the bug this file now pins
 //   R3. SALON_OWNER        → /salons/home (Phase 21.8 Salon Shell landing,
 //                            the shared resolver stopover) — was
@@ -85,7 +86,9 @@ const _testTokens = AuthTokens(
 const _homeMarker = 'stub-home-route';
 const _clientHomeMarker = 'stub-client-home-route';
 const _masterProfileMarker = 'stub-master-profile-route';
+const _masterSetupMarker = 'stub-master-setup-route';
 const _salonHomeMarker = 'stub-salon-home-route';
+const _ownerSetupMarker = 'stub-owner-setup-route';
 
 GoRouter _makeFullRouter() => GoRouter(
   initialLocation: RouteNames.done,
@@ -111,6 +114,32 @@ GoRouter _makeFullRouter() => GoRouter(
       path: RouteNames.masterProfile,
       builder: (context, state) =>
           const Scaffold(body: Center(child: Text(_masterProfileMarker))),
+    ),
+    // Phase 663 — INDEPENDENT_MASTER setup hub (MAS-50). The marker embeds the
+    // `entry` query value so the registration variant is pinned.
+    GoRoute(
+      path: RouteNames.masterSetup,
+      builder: (context, state) => Scaffold(
+        body: Center(
+          child: Text(
+            '$_masterSetupMarker:'
+            '${state.uri.queryParameters[RouteNames.setupEntryParam]}',
+          ),
+        ),
+      ),
+    ),
+    // Phase 669 — the SALON_OWNER setup hub (SAL-57). The marker embeds the
+    // `entry` query value so the registration variant is pinned.
+    GoRoute(
+      path: RouteNames.ownerSetup,
+      builder: (context, state) => Scaffold(
+        body: Center(
+          child: Text(
+            '$_ownerSetupMarker:'
+            '${state.uri.queryParameters[RouteNames.setupEntryParam]}',
+          ),
+        ),
+      ),
     ),
     // Phase 21.8 — the shared SALON_OWNER/SALON_ADMIN landing (Salon Shell
     // resolver stopover).
@@ -186,7 +215,9 @@ void main() {
     // gates the master's first-use onboarding flow.
     // -----------------------------------------------------------------------
     testWidgets('R1. INDEPENDENT_MASTER: tapping done_to_app navigates to '
-        'RouteNames.masterProfile (/master/profile)', (tester) async {
+        'RouteNames.masterSetup (/master/setup?entry=registration)', (
+      tester,
+    ) async {
       final router = _makeFullRouter();
       addTearDown(router.dispose);
 
@@ -197,7 +228,9 @@ void main() {
       );
 
       // DoneScreen is on screen; master profile stub is not yet visible.
-      expect(find.text(_masterProfileMarker), findsNothing);
+      const setupMarker =
+          '$_masterSetupMarker:${RouteNames.setupEntryRegistration}';
+      expect(find.text(setupMarker), findsNothing);
       expect(find.text(_homeMarker), findsNothing);
 
       await tester.ensureVisible(
@@ -209,11 +242,11 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(
-        find.text(_masterProfileMarker),
+        find.text(setupMarker),
         findsOneWidget,
         reason:
-            'INDEPENDENT_MASTER must be routed to RouteNames.masterProfile '
-            'after tapping the primary CTA — not to /home',
+            'INDEPENDENT_MASTER must be routed to RouteNames.masterSetup '
+            '(entry=registration) after tapping the primary CTA — not to /home',
       );
       expect(
         find.text(_homeMarker),
@@ -292,7 +325,9 @@ void main() {
     // /master/profile).
     // -----------------------------------------------------------------------
     testWidgets('R3. SALON_OWNER: tapping done_to_app navigates to '
-        'RouteNames.salonHome (/salons/home)', (tester) async {
+        'RouteNames.ownerSetup (/owner/setup?entry=registration, Phase 669)', (
+      tester,
+    ) async {
       final router = _makeFullRouter();
       addTearDown(router.dispose);
 
@@ -315,12 +350,14 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(
-        find.text(_salonHomeMarker),
+        find.text('$_ownerSetupMarker:${RouteNames.setupEntryRegistration}'),
         findsOneWidget,
         reason:
-            'SALON_OWNER must land on RouteNames.salonHome (the Phase 21.8 '
-            'Salon Shell landing) — not the bare /home wildcard placeholder',
+            'Phase 669 / AUTH-95: SALON_OWNER finishing registration lands on '
+            'the salon setup hub (entry=registration) — not the bare /home '
+            'wildcard placeholder',
       );
+      expect(find.text(_salonHomeMarker), findsNothing);
       expect(
         find.text(_homeMarker),
         findsNothing,

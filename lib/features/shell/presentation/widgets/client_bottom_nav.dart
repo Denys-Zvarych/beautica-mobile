@@ -171,108 +171,129 @@ class ClientBottomNav extends StatelessWidget {
     // rebuild this bar on every keyboard `viewInsets` frame). A zero inset
     // (API <= 34, every test surface) gives the exact pre-422 geometry.
     final double bottomInset = MediaQuery.paddingOf(context).bottom;
-    return Padding(
-      padding: EdgeInsets.fromLTRB(
-        VelvetSpacing.md,
-        0,
-        VelvetSpacing.md,
-        VelvetSpacing.md + bottomInset,
-      ),
-      // The center disc overflows the bar's top edge, so the stack is taller
-      // than the bar and clipping is disabled.
-      child: SizedBox(
-        height: _barHeight + _centerSize / 2,
-        child: Stack(
-          clipBehavior: Clip.none,
-          alignment: Alignment.bottomCenter,
-          children: <Widget>[
-            // ── The raised taupe bar ───────────────────────────────────────
-            Align(
+    // The shell's body runs behind this whole slot; the page may show only
+    // ABOVE the bar. The backdrop hides it from the pill's top edge to the
+    // bottom of the screen (side margins, rounded corners, system inset) and
+    // absorbs taps there. The strip beside the raised half of the disc is not
+    // covered, so the page shows and stays tappable there. Painted first, so
+    // the bar's shadows draw over it.
+    return Stack(
+      clipBehavior: Clip.none,
+      children: <Widget>[
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: 0,
+          height: _barHeight + VelvetSpacing.md + bottomInset,
+          child: const ColoredBox(
+            key: Key('client-nav-backdrop'),
+            color: BrandColors.base,
+          ),
+        ),
+        Padding(
+          padding: EdgeInsets.fromLTRB(
+            VelvetSpacing.md,
+            0,
+            VelvetSpacing.md,
+            VelvetSpacing.md + bottomInset,
+          ),
+          // The center disc overflows the bar's top edge, so the stack is taller
+          // than the bar and clipping is disabled.
+          child: SizedBox(
+            height: _barHeight + _centerSize / 2,
+            child: Stack(
+              clipBehavior: Clip.none,
               alignment: Alignment.bottomCenter,
-              child: Container(
-                decoration: const BoxDecoration(
-                  color: BrandColors.base,
-                  borderRadius: _barRadius,
-                  boxShadow: _barShadow,
-                ),
-                child: ClipRRect(
-                  borderRadius: _barRadius,
-                  child: SafeArea(
-                    top: false,
-                    bottom: false,
-                    child: SizedBox(
-                      height: _barHeight,
-                      // Tighter layout: instead of spreading four Expanded
-                      // tiles edge-to-edge, the items are a centered cluster of
-                      // fixed-width tiles separated by a small uniform gap. The
-                      // same gap sits on both sides of the center reservation,
-                      // so the floating disc stays centered over its notch and
-                      // visually equidistant from its two neighbors.
-                      //
-                      // The cluster's natural width is fixed (312px =
-                      // 4×_tileWidth(60) + (_centerSize(52)+_itemGap(4)) +
-                      // 4×_itemGap(4) = 240 + 56 + 16). Symmetric inner padding
-                      // of _innerPad(12) on each side insets the cluster from
-                      // the rounded border, so the bar's natural width is
-                      // 312 + 2×_innerPad = 336px. On wide phones (≥390dp the
-                      // bar offers ≥358px after the 32px outer padding) the
-                      // cluster renders at natural size with the full inset and
-                      // looks balanced. On narrow phones (360/320dp) the bar is
-                      // given a TIGHT width; the padding is honoured first and
-                      // the FittedBox receives a bounded width = bar width −
-                      // 2×_innerPad, so FittedBox.scaleDown shrinks the whole
-                      // cluster just enough to fit, leaving wider screens
-                      // untouched and introducing no overflow. The padding is
-                      // OUTSIDE the FittedBox so the inset is preserved (not
-                      // scaled away). Because the padding is symmetric, the
-                      // cluster is symmetric, and FittedBox scales about its
-                      // center, the center reservation stays horizontally
-                      // centered — so the floating disc (centered independently
-                      // by the outer Stack) keeps aligning over the notch at
-                      // every width.
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: _innerPad,
-                        ),
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          alignment: Alignment.center,
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: <Widget>[
-                              _tile(homeItem, kClientHomeBranch),
-                              const SizedBox(width: _itemGap),
-                              _tile(favItem, kClientFavoritesBranch),
-                              const SizedBox(width: _itemGap),
-                              // Center gap reserved for the floating disc.
-                              const SizedBox(width: _centerSize + _itemGap),
-                              _tile(bookItem, kClientBookingsBranch),
-                              const SizedBox(width: _itemGap),
-                              _tile(passItem, kClientPassportBranch),
-                            ],
+              children: <Widget>[
+                // ── The raised taupe bar ───────────────────────────────────────
+                Align(
+                  alignment: Alignment.bottomCenter,
+                  child: Container(
+                    decoration: const BoxDecoration(
+                      color: BrandColors.base,
+                      borderRadius: _barRadius,
+                      boxShadow: _barShadow,
+                    ),
+                    child: ClipRRect(
+                      borderRadius: _barRadius,
+                      child: SafeArea(
+                        top: false,
+                        bottom: false,
+                        child: SizedBox(
+                          height: _barHeight,
+                          // Tighter layout: instead of spreading four Expanded
+                          // tiles edge-to-edge, the items are a centered cluster of
+                          // fixed-width tiles separated by a small uniform gap. The
+                          // same gap sits on both sides of the center reservation,
+                          // so the floating disc stays centered over its notch and
+                          // visually equidistant from its two neighbors.
+                          //
+                          // The cluster's natural width is fixed (312px =
+                          // 4×_tileWidth(60) + (_centerSize(52)+_itemGap(4)) +
+                          // 4×_itemGap(4) = 240 + 56 + 16). Symmetric inner padding
+                          // of _innerPad(12) on each side insets the cluster from
+                          // the rounded border, so the bar's natural width is
+                          // 312 + 2×_innerPad = 336px. On wide phones (≥390dp the
+                          // bar offers ≥358px after the 32px outer padding) the
+                          // cluster renders at natural size with the full inset and
+                          // looks balanced. On narrow phones (360/320dp) the bar is
+                          // given a TIGHT width; the padding is honoured first and
+                          // the FittedBox receives a bounded width = bar width −
+                          // 2×_innerPad, so FittedBox.scaleDown shrinks the whole
+                          // cluster just enough to fit, leaving wider screens
+                          // untouched and introducing no overflow. The padding is
+                          // OUTSIDE the FittedBox so the inset is preserved (not
+                          // scaled away). Because the padding is symmetric, the
+                          // cluster is symmetric, and FittedBox scales about its
+                          // center, the center reservation stays horizontally
+                          // centered — so the floating disc (centered independently
+                          // by the outer Stack) keeps aligning over the notch at
+                          // every width.
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: _innerPad,
+                            ),
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.center,
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: <Widget>[
+                                  _tile(homeItem, kClientHomeBranch),
+                                  const SizedBox(width: _itemGap),
+                                  _tile(favItem, kClientFavoritesBranch),
+                                  const SizedBox(width: _itemGap),
+                                  // Center gap reserved for the floating disc.
+                                  const SizedBox(width: _centerSize + _itemGap),
+                                  _tile(bookItem, kClientBookingsBranch),
+                                  const SizedBox(width: _itemGap),
+                                  _tile(passItem, kClientPassportBranch),
+                                ],
+                              ),
+                            ),
                           ),
                         ),
                       ),
                     ),
                   ),
                 ),
-              ),
-            ),
 
-            // ── The elevated center Пошук disc ─────────────────────────────
-            Positioned(
-              top: 0,
-              child: _CenterSearchButton(
-                key: const Key('client-nav-search-center'),
-                size: _centerSize,
-                active: activeIndex == kClientSearchBranch,
-                semanticLabel: searchLabel,
-                onTap: () => onTap(kClientSearchBranch),
-              ),
+                // ── The elevated center Пошук disc ─────────────────────────────
+                Positioned(
+                  top: 0,
+                  child: _CenterSearchButton(
+                    key: const Key('client-nav-search-center'),
+                    size: _centerSize,
+                    active: activeIndex == kClientSearchBranch,
+                    semanticLabel: searchLabel,
+                    onTap: () => onTap(kClientSearchBranch),
+                  ),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
-      ),
+      ],
     );
   }
 
@@ -397,12 +418,17 @@ class _ClientNavTileState extends State<_ClientNavTile> {
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 2),
                   child: Center(
-                    child: Text(
-                      widget.item.label,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.center,
-                      style: widget.active ? _labelActive : _labelInactive,
+                    // The tile's Semantics already speaks the label; the box is
+                    // fixed, so the text ignores the system text scale.
+                    child: ExcludeSemantics(
+                      child: Text(
+                        widget.item.label,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        textScaler: TextScaler.noScaling,
+                        style: widget.active ? _labelActive : _labelInactive,
+                      ),
                     ),
                   ),
                 ),

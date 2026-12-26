@@ -1,12 +1,13 @@
 
-# CI: static guards (`gates-fast`, `gates`)
+# CI: static guards (`static`, `analyze`)
 
 Each `scripts/forbid_*.sh` keeps its regex-level rationale in its own header. This file keeps the
 CI-side narratives, including the incident notes from 2026-06-24, 2026-08-02, 2026-08-18 and
-2026-09-17 (mobile-security S-L2). `scripts/verify_guards.sh --self-test` (in `gates`) runs every
+2026-09-17 (mobile-security S-L2). `scripts/verify_guards.sh --self-test` (in `static`) runs every
 guard's self-test. `test/ci/forbid_scripts_wired_test.dart` checks that every guard is wired.
 
-Moved verbatim from `pr-validate.yml` comments, in file order.
+Moved verbatim from `pr-validate.yml` comments, in file order. Older notes name `gates-fast` / `gates`;
+guards now run in `static`, format / analyze / OpenAPI in `analyze`.
 
 <a id="magic-padding"></a>
 
@@ -524,6 +525,10 @@ openapi_generator_cli JAR download can stall — job 108694409797's
 PR-event run sat here >27min while the push run on the SAME commit
 finished it in 63s. Fail fast instead of burning the 6h default.
 
+JAR pin (phase 680 D2): `scripts/fetch_openapi_jar.sh` hard-codes the SHA-256 of the JAR and verifies it on
+every run, cache hits included (a corrupt cached file is deleted and fetched again; a bad download exits 1).
+Update `SHA256` together with `VERSION`. Test: `scripts/test/fetch_openapi_jar_test.sh`.
+
 <a id="custom-lint-removed"></a>
 
 ### custom_lint step removed (2026-08-18)
@@ -607,7 +612,7 @@ as the arm: `// status-default-ok: <why>`. Self-test:
 
 ### Identity error-code contract in sync with backend `dev` (phone-first hardening, 2026-11-19)
 
-`scripts/sync_error_codes.sh --check --source <raw URL>` (job `gates-fast`) fetches
+`scripts/sync_error_codes.sh --check --source <raw URL>` (job `static`) fetches
 the backend golden `src/test/resources/contract/identity-error-codes.json` from the
 public `beautica-backend` repo, `dev` branch, and fails when the app copy
 `tool/contract/identity-error-codes.json` differs (the Dart contract test then maps
@@ -639,3 +644,31 @@ It requires every discovered guard to BOTH exit 0 AND print
 `SELF-TEST OK: <basename>` (exit 0 alone is exactly the failure mode
 being retired), asserts sentinel count == discovered count, and
 names any guard that produced no sentinel.
+
+<a id="ios-sim-smoke-harness"></a>
+
+### iOS sim smoke watchdog harness (phase 645, 2026-12-13)
+
+`scripts/tests/ios_sim_smoke.test.sh` (run by `.github/workflows/scripts-macos.yml`, which
+loops over `scripts/tests/*.test.sh` under brew bash on macOS; phase 680 D9 removed the Linux step) drives
+`scripts/ios_sim_smoke.sh` against a fake `flutter` and proves: a VM-service hang →
+process group killed, `::warning::`, one retry; a test failure → exactly one attempt and
+the exit code passed through; two hangs → red; a clean pass → no warning; a late URL
+inside the window is not killed; the hung attempt's process group is reaped. It is
+falsified with the watchdog disabled (case a must fail) and with a leader-only kill. It
+guards the workaround for flutter/flutter#181771. Each case runs in its own process group
+with output to a file, so a `timeout` that kills only the script (uutils, ubuntu-26.04)
+cannot leave a `tail -f` holding the harness pipe open (regression case h).
+
+<a id="portability-guard"></a>
+
+### Portability guard (phase 659, 2026-12-14)
+
+`scripts/forbid_gnu_only.sh` (a byte-identical vendored copy of the root's canonical guard, with `scripts/_portable.sh`) fails
+the `static` job on a GNU-only construct (`sed -i`, `grep -P`, `timeout`, `stat -c`, `sha256sum`, `date -d`, bash 4 syntax
+in a bash-3.2-safe file, `/home/<user>` literals ...). Fix it with a `pt_*` helper or the BSD-safe idiom; a justified exception
+goes in `scripts/.gnu_only_allow` as `<path>:<line>:<fingerprint>` plus a `#` rationale. `scripts/.bash32_manifest` lists the
+files that must run under macOS `/bin/bash` 3.2 (the Xcode Run Script, the guard, the helper). The guard's `--self-test` runs
+through `verify_guards.sh --self-test`, which accepts its own success line (`forbid_gnu_only --self-test: OK`) in place of the
+mobile `SELF-TEST OK:` sentinel because the copy cannot differ from the root's. `scripts-macos.yml` proves the same scripts on
+real macOS (BSD userland, bash 3.2) after a merge to `dev` and on demand, not on PRs (692 R20); it is never a required check.

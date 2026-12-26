@@ -34,6 +34,7 @@ import 'package:beautica_mobile/core/media/beautica_image.dart';
 import 'package:beautica_mobile/core/media/media_config.dart';
 import 'package:beautica_mobile/core/media/portfolio/portfolio_photo.dart';
 import 'package:beautica_mobile/core/media/upload/media_upload_repository.dart';
+import 'package:beautica_mobile/features/master/presentation/widgets/master_profile_tabs.dart';
 import 'package:beautica_mobile/shared/widgets/portfolio_photo_viewer.dart';
 import 'package:beautica_mobile/features/salon/data/salon_repository.dart';
 import 'package:beautica_mobile/shared/widgets/portfolio_rail.dart';
@@ -81,6 +82,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../helpers/pump_app.dart';
+import '../../../helpers/back_router.dart';
 
 // ---------------------------------------------------------------------------
 // Fixtures
@@ -298,6 +300,7 @@ class _StubAuthNotifier extends AuthNotifier {
 GoRouter _profileRouter(String memberId) => GoRouter(
   initialLocation: RouteNames.salonManageStaffMember(_kSalonId, memberId),
   routes: <RouteBase>[
+    GoRoute(path: '/base', builder: (_, _) => const Scaffold()),
     GoRoute(
       path: '/salons/:salonId/manage/staff/:memberId',
       builder: (context, state) => SalonStaffProfileScreen(
@@ -387,6 +390,63 @@ void main() {
     });
   });
 
+  // Phase 694 (D12) — the pages above take a removed person off the roster at
+  // once, so this page's read fails while it is leaving.
+  group('694 — a later error over a loaded page', () {
+    bool removed = false;
+
+    Future<GoRouter> loaded(WidgetTester tester) async {
+      removed = false;
+      return _pumpRouted(tester, _kMasterId, (ref) {
+        if (removed) throw const NotFoundFailure();
+        return (_masterMember, _masterServices);
+      });
+    }
+
+    void remove(WidgetTester tester) {
+      removed = true;
+      ProviderScope.containerOf(
+        tester.element(find.byType(SalonStaffProfileScreen)),
+      ).invalidate(salonStaffMemberProfileProvider(_kSalonId, _kMasterId));
+    }
+
+    testWidgets('a closing page keeps what it showed', (tester) async {
+      final GoRouter router = await loaded(tester);
+      final String location = RouteNames.salonManageStaffMember(
+        _kSalonId,
+        _kMasterId,
+      );
+      router.go('/base');
+      await tester.pumpAndSettle();
+      unawaited(router.push(location));
+      await tester.pumpAndSettle();
+
+      router.pop();
+      await tester.pump();
+      remove(tester);
+      await tester.pump();
+      // fixed-wait-ok: samples a frame inside the closing transition
+      await tester.pump(const Duration(milliseconds: 25));
+
+      expect(find.byType(SalonStaffProfileScreen), findsOneWidget);
+      expect(find.byType(ErrorState), findsNothing);
+      expect(find.byKey(const Key('salon-staff-profile-name')), findsOneWidget);
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('a current page with a real error shows ErrorState', (
+      tester,
+    ) async {
+      await loaded(tester);
+
+      remove(tester);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ErrorState), findsOneWidget);
+      expect(find.byKey(const Key('salon-staff-profile-name')), findsNothing);
+    });
+  });
+
   // ── Gap 1 (build-verifier FAIL) — MASTER branch: stats + bio + categories
   // + phone must ALL be present. ─────────────────────────────────────────
   group('MASTER role — full render', () {
@@ -465,17 +525,38 @@ void main() {
               'roster entry\'s own serviceCount field',
         );
 
-        // Phase 354 — tab bar present, default tab «Про майстра» (0) active.
+        // Phase 696 — four tabs in order, fitted widths.
+        final AppLocalizations tabL10n = lookupAppLocalizations(
+          const Locale('uk'),
+        );
+        final ProfileTabBar bar = tester.widget<ProfileTabBar>(
+          find.byType(ProfileTabBar),
+        );
+        expect(bar.tabs, <String>[
+          tabL10n.publicMasterTabAbout,
+          tabL10n.masterPortfolioLabel,
+          tabL10n.salonTabServices,
+          tabL10n.salonTabReviews,
+        ]);
+        expect(bar.fitLabels, isTrue);
+
+        // Phase 354 — tab bar present, default tab «Про себе» (0) active.
         expect(
-          find.byKey(const Key('salon-staff-profile-tab-0')),
+          find.byKey(
+            Key('salon-staff-profile-tab-${MasterProfileTab.about.index}'),
+          ),
           findsOneWidget,
         );
         expect(
-          find.byKey(const Key('salon-staff-profile-tab-1')),
+          find.byKey(
+            Key('salon-staff-profile-tab-${MasterProfileTab.services.index}'),
+          ),
           findsOneWidget,
         );
         expect(
-          find.byKey(const Key('salon-staff-profile-tab-2')),
+          find.byKey(
+            Key('salon-staff-profile-tab-${MasterProfileTab.reviews.index}'),
+          ),
           findsOneWidget,
         );
         expect(
@@ -483,7 +564,7 @@ void main() {
           0,
         );
 
-        // Bio + phone contact — under the default «Про майстра» tab, no tap
+        // Bio + phone contact — under the default «Про себе» tab, no tap
         // needed.
         expect(
           find.byKey(const Key('salon-staff-profile-bio')),
@@ -508,9 +589,15 @@ void main() {
           reason: 'not visible before the «Послуги» tab is selected',
         );
         await tester.ensureVisible(
-          find.byKey(const Key('salon-staff-profile-tab-1')),
+          find.byKey(
+            Key('salon-staff-profile-tab-${MasterProfileTab.services.index}'),
+          ),
         );
-        await tester.tap(find.byKey(const Key('salon-staff-profile-tab-1')));
+        await tester.tap(
+          find.byKey(
+            Key('salon-staff-profile-tab-${MasterProfileTab.services.index}'),
+          ),
+        );
         await tester.pumpAndSettle();
 
         expect(
@@ -666,9 +753,15 @@ void main() {
         // the «Послуги» tab (mirrors `PublicMasterProfileScreen`'s own
         // services tab, which has no dedicated empty state either).
         await tester.ensureVisible(
-          find.byKey(const Key('salon-staff-profile-tab-1')),
+          find.byKey(
+            Key('salon-staff-profile-tab-${MasterProfileTab.services.index}'),
+          ),
         );
-        await tester.tap(find.byKey(const Key('salon-staff-profile-tab-1')));
+        await tester.tap(
+          find.byKey(
+            Key('salon-staff-profile-tab-${MasterProfileTab.services.index}'),
+          ),
+        );
         await tester.pumpAndSettle();
         expect(
           find.byKey(const Key('salon-staff-profile-service-categories')),
@@ -759,7 +852,9 @@ void main() {
         // Phase 354 (D4) — NO tab bar at all for an admin target.
         expect(find.byType(ProfileTabBar), findsNothing);
         expect(
-          find.byKey(const Key('salon-staff-profile-tab-0')),
+          find.byKey(
+            Key('salon-staff-profile-tab-${MasterProfileTab.about.index}'),
+          ),
           findsNothing,
         );
 
@@ -824,11 +919,11 @@ void main() {
   });
 
   // -------------------------------------------------------------------
-  // «Про майстра» tab — no inner heading repeating the tab label.
+  // «Про себе» tab — no inner heading repeating the tab label.
   // -------------------------------------------------------------------
   group('About tab bio has no duplicate heading', () {
     testWidgets('with a bio, the tab panel shows the bio and no inner '
-        '«Про майстра» section heading (the tab label is the only one)', (
+        '«Про себе» section heading (the tab label is the only one)', (
       tester,
     ) async {
       tester.view.physicalSize = const Size(800, 2400);
@@ -866,7 +961,7 @@ void main() {
       expect(
         find.descendant(
           of: panel,
-          matching: find.text(l10n.publicMasterBioLabel),
+          matching: find.text(l10n.publicMasterTabAbout),
         ),
         findsNothing,
       );
@@ -904,7 +999,7 @@ void main() {
   });
 
   // -------------------------------------------------------------------
-  // Phase 354 — «Про майстра» / «Послуги» / «Відгуки» tabs (MASTER only).
+  // Phase 354 — «Про себе» / «Послуги» / «Відгуки» tabs (MASTER only).
   // -------------------------------------------------------------------
   group('tabs (Phase 354)', () {
     testWidgets('tapping «Відгуки» renders MasterReviewsBody with the resolved '
@@ -947,9 +1042,15 @@ void main() {
       await tester.pumpAndSettle();
 
       await tester.ensureVisible(
-        find.byKey(const Key('salon-staff-profile-tab-2')),
+        find.byKey(
+          Key('salon-staff-profile-tab-${MasterProfileTab.reviews.index}'),
+        ),
       );
-      await tester.tap(find.byKey(const Key('salon-staff-profile-tab-2')));
+      await tester.tap(
+        find.byKey(
+          Key('salon-staff-profile-tab-${MasterProfileTab.reviews.index}'),
+        ),
+      );
       await tester.pumpAndSettle();
 
       final Finder body = find.byType(MasterReviewsBody);
@@ -993,9 +1094,15 @@ void main() {
         await tester.pumpAndSettle();
 
         await tester.ensureVisible(
-          find.byKey(const Key('salon-staff-profile-tab-2')),
+          find.byKey(
+            Key('salon-staff-profile-tab-${MasterProfileTab.reviews.index}'),
+          ),
         );
-        await tester.tap(find.byKey(const Key('salon-staff-profile-tab-2')));
+        await tester.tap(
+          find.byKey(
+            Key('salon-staff-profile-tab-${MasterProfileTab.reviews.index}'),
+          ),
+        );
         await tester.pumpAndSettle();
 
         final l10n = await AppLocalizations.delegate.load(const Locale('uk'));
@@ -2295,7 +2402,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Sanity — default tab (0, «Про майстра») renders the muted
+      // Sanity — default tab (0, «Про себе») renders the muted
       // empty-about copy (no bio) and no phone (`_masterMemberNoExtras`
       // carries neither), so the tab-body reveal is a small, predictable
       // block.
@@ -2407,7 +2514,12 @@ void main() {
           _masterServices.length,
         );
 
-        for (final int tab in <int>[1, 2, 0]) {
+        for (final int tab in <int>[
+          MasterProfileTab.portfolio.index,
+          MasterProfileTab.services.index,
+          MasterProfileTab.reviews.index,
+          MasterProfileTab.about.index,
+        ]) {
           await tester.ensureVisible(
             find.byKey(Key('salon-staff-profile-tab-$tab')),
           );
@@ -2472,9 +2584,15 @@ void main() {
 
     Future<void> openServicesTab(WidgetTester tester) async {
       await tester.ensureVisible(
-        find.byKey(const Key('salon-staff-profile-tab-1')),
+        find.byKey(
+          Key('salon-staff-profile-tab-${MasterProfileTab.services.index}'),
+        ),
       );
-      await tester.tap(find.byKey(const Key('salon-staff-profile-tab-1')));
+      await tester.tap(
+        find.byKey(
+          Key('salon-staff-profile-tab-${MasterProfileTab.services.index}'),
+        ),
+      );
       await tester.pumpAndSettle();
     }
 
@@ -2901,7 +3019,7 @@ void main() {
   });
 
   // Phase 621 (MED-60 / SAL-54) — the master's portfolio, READ-ONLY, on the
-  // «Про майстра» tab. Context isolation (MED-38) still holds: salon photos
+  // «Про себе» tab. Context isolation (MED-38) still holds: salon photos
   // are never requested here.
   group('portfolio rail (phase 621)', () {
     const List<PortfolioPhoto> photos = <PortfolioPhoto>[
@@ -2965,6 +3083,16 @@ void main() {
           salonRepositoryProvider.overrideWithValue(salons),
         ],
       );
+      // Phase 696 — the rail lives in the «Портфоліо» tab (masters only).
+      if (member.role == SalonStaffRole.master) {
+        expect(media.masterPortfolioReads, isEmpty, reason: 'tab not opened');
+        final Finder tab = find.byKey(
+          Key('salon-staff-profile-tab-${MasterProfileTab.portfolio.index}'),
+        );
+        await tester.ensureVisible(tab);
+        await tester.tap(tab);
+        await tester.pumpAndSettle();
+      }
       return (media, salons);
     }
 
@@ -3039,7 +3167,9 @@ void main() {
       expect(find.byType(PortfolioPhotoViewer), findsOneWidget);
     });
 
-    testWidgets('empty portfolio → no rail at all', (tester) async {
+    testWidgets('empty portfolio → the «not added yet» line, no rail', (
+      tester,
+    ) async {
       await pumpRail(
         tester,
         salonMasterRow,
@@ -3049,6 +3179,10 @@ void main() {
 
       expect(find.byKey(railKey), findsNothing);
       expect(find.byType(PortfolioRail), findsNothing);
+      expect(
+        find.byKey(const Key('portfolio-rail-empty-public')),
+        findsOneWidget,
+      );
     });
 
     testWidgets('a master row without a masterId → no rail and NO request '
@@ -3068,6 +3202,10 @@ void main() {
       expect(media.masterPortfolioReads, isEmpty);
       expect(salons.salonPortfolioReads, isEmpty);
       expect(find.byType(PortfolioRail), findsNothing);
+      expect(
+        find.byKey(const Key('portfolio-rail-empty-public')),
+        findsOneWidget,
+      );
     });
 
     testWidgets('an admin row → no rail, no portfolio request at all', (
@@ -3090,12 +3228,73 @@ void main() {
 
       final Rect screen = tester.getRect(find.byType(Scaffold).first);
       final Rect rail = tester.getRect(find.byKey(railKey));
+      expect(rail.left, screen.left);
+      expect(rail.right, screen.right);
+      final Finder about = find.byKey(
+        Key('salon-staff-profile-tab-${MasterProfileTab.about.index}'),
+      );
+      await tester.ensureVisible(about);
+      await tester.tap(about);
+      await tester.pumpAndSettle();
       final Rect bio = tester.getRect(
         find.byKey(const Key('salon-staff-profile-bio')),
       );
-      expect(rail.left, screen.left);
-      expect(rail.right, screen.right);
       expect(bio.left, screen.left + VelvetSpacing.lg);
+    });
+  });
+
+  group('phase 684 — back on the staff profile', () {
+    const Key backKey = Key('salon-staff-profile-back');
+    final String location = RouteNames.salonManageStaffMember(
+      _kSalonId,
+      _kMasterId,
+    );
+    final String manage = RouteNames.salonManage(_kSalonId);
+
+    Future<GoRouter> pumpPage(WidgetTester tester, {bool lone = true}) async {
+      final GoRouter router = backRouter(
+        location: location,
+        path: '/salons/:salonId/manage/staff/:memberId',
+        lone: lone,
+        fallbacks: const <String>['/salons/:salonId/manage'],
+        builder: (context, state) => SalonStaffProfileScreen(
+          salonId: state.pathParameters['salonId']!,
+          memberId: state.pathParameters['memberId']!,
+        ),
+      );
+      await tester.pumpWithRouter(
+        router,
+        push: lone ? null : location,
+        overrides: _overrides(
+          _kMasterId,
+          (ref) => (_masterMember, _masterServices),
+        ),
+      );
+      return router;
+    }
+
+    testWidgets('P1 lone: tap opens salon management', (tester) async {
+      final GoRouter router = await pumpPage(tester);
+      await tester.tap(find.byKey(backKey));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(locationOf(router), manage);
+    });
+
+    testWidgets('P2 lone: system back opens salon management', (tester) async {
+      final GoRouter router = await pumpPage(tester);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(locationOf(router), manage);
+    });
+
+    testWidgets('P3 pushed: tap pops', (tester) async {
+      final GoRouter router = await pumpPage(tester, lone: false);
+      await tester.tap(find.byKey(backKey));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(locationOf(router), kBackStub);
     });
   });
 }

@@ -1,10 +1,10 @@
 
 # CI: timezone sweeps (`tz-sweeps` job)
 
-The `tz-sweeps` job runs one matrix leg per zone: `kyiv-dst`, `tokyo`, `honolulu`. The unit shards
-stay on the runner's UTC. Every zone is set by a STEP-level `env: TZ:`, never job-level, which
-`test/ci/dst_rail_ci_coverage_test.dart` pins. The step `run:` bodies are pinned to the pre-400
-text by `tool/ci/affected_tests/test/pipeline_e2e_test.dart`.
+The `tz-sweeps` job (`full` profile only) runs one matrix leg per zone: `tokyo`, `honolulu`. The
+Kyiv DST files run in the `goldens` job, on every PR. The unit shards stay on the runner's UTC. Every
+zone is set by a STEP-level `env: TZ:`, never job-level, which
+`test/ci/dst_rail_ci_coverage_test.dart` pins.
 
 Moved verbatim from `pr-validate.yml` comments, in file order.
 
@@ -12,10 +12,8 @@ Moved verbatim from `pr-validate.yml` comments, in file order.
 
 ### tz-sweeps (phase 402 D1)
 
-tz-sweeps (D1): one leg per zone. The three zone steps below keep their
-names, their STEP-level `env: TZ:` (never job-level, see the DST step) and
-their commands; a matrix leg only selects which one runs. Zones are
-independent processes, so they no longer queue behind each other.
+tz-sweeps (D1): one leg per zone, each with its STEP-level `env: TZ:` (never job-level, see the DST
+step). Zones are independent processes, so they do not queue behind each other.
 
 <a id="dst-rail"></a>
 
@@ -23,10 +21,10 @@ independent processes, so they no longer queue behind each other.
 
 The day rail's two RENDERED DST guards can only observe the bug they
 exist to catch on a host whose UTC offset actually changes across the
-transition. A UTC runner SKIPS them in the unit shards; this leg re-runs
-that one file under the market zone so they genuinely execute on CI.
+transition. A UTC runner SKIPS them in the unit shards; the `goldens` job re-runs
+the three files with DST tests under the market zone so they genuinely execute.
 
-Deliberately scoped to a single file rather than set as a job-level
+Deliberately scoped to those files rather than set as a job-level
 `env: TZ`. The booking formatters are pinned to Europe/Kyiv in code and
 `slot_time_tz_regression_test.dart` proves it by asserting Kyiv
 wall-clocks on a NON-Kyiv runner — under `TZ=Europe/Kyiv` a regression

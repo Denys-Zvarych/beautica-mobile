@@ -74,7 +74,7 @@ Class | Method | HTTP request | Description
 [*AuthControllerApi*](doc/AuthControllerApi.md) | [**acceptInvite**](doc/AuthControllerApi.md#acceptinvite) | **POST** /api/v1/auth/invite/accept | 
 [*AuthControllerApi*](doc/AuthControllerApi.md) | [**forgotPassword**](doc/AuthControllerApi.md#forgotpassword) | **POST** /api/v1/auth/forgot-password | 
 [*AuthControllerApi*](doc/AuthControllerApi.md) | [**login**](doc/AuthControllerApi.md#login) | **POST** /api/v1/auth/login | 
-[*AuthControllerApi*](doc/AuthControllerApi.md) | [**logout**](doc/AuthControllerApi.md#logout) | **POST** /api/v1/auth/logout | 
+[*AuthControllerApi*](doc/AuthControllerApi.md) | [**logout**](doc/AuthControllerApi.md#logout) | **POST** /api/v1/auth/logout | Sign out this device
 [*AuthControllerApi*](doc/AuthControllerApi.md) | [**refresh**](doc/AuthControllerApi.md#refresh) | **POST** /api/v1/auth/refresh | 
 [*AuthControllerApi*](doc/AuthControllerApi.md) | [**register**](doc/AuthControllerApi.md#register) | **POST** /api/v1/auth/register | 
 [*AuthControllerApi*](doc/AuthControllerApi.md) | [**registerIndependentMaster**](doc/AuthControllerApi.md#registerindependentmaster) | **POST** /api/v1/auth/register/independent-master | 
@@ -266,6 +266,16 @@ Class | Method | HTTP request | Description
 [*ServiceControllerApi*](doc/ServiceControllerApi.md) | [**updateServiceDefinition**](doc/ServiceControllerApi.md#updateservicedefinition) | **PATCH** /api/v1/services/{serviceDefId} | 
 [*ServiceControllerApi*](doc/ServiceControllerApi.md) | [**uploadServicePhoto**](doc/ServiceControllerApi.md#uploadservicephoto) | **POST** /api/v1/services/{serviceDefId}/photo | 
 [*SettlementSearchControllerApi*](doc/SettlementSearchControllerApi.md) | [**searchSettlements**](doc/SettlementSearchControllerApi.md#searchsettlements) | **GET** /api/v1/settlements | 
+[*SignInMethodsApi*](doc/SignInMethodsApi.md) | [**linkAppleIdentity**](doc/SignInMethodsApi.md#linkappleidentity) | **POST** /api/v1/users/me/identities/apple | Link Apple to my account
+[*SignInMethodsApi*](doc/SignInMethodsApi.md) | [**linkGoogleIdentity**](doc/SignInMethodsApi.md#linkgoogleidentity) | **POST** /api/v1/users/me/identities/google | Link Google to my account
+[*SignInMethodsApi*](doc/SignInMethodsApi.md) | [**listIdentities**](doc/SignInMethodsApi.md#listidentities) | **GET** /api/v1/users/me/identities | List my linked sign-in providers
+[*SignInMethodsApi*](doc/SignInMethodsApi.md) | [**unlinkIdentity**](doc/SignInMethodsApi.md#unlinkidentity) | **POST** /api/v1/users/me/identities/{provider}/unlink | Unlink a sign-in provider
+[*SocialSignInApi*](doc/SocialSignInApi.md) | [**appleNonce**](doc/SocialSignInApi.md#applenonce) | **POST** /api/v1/auth/social/apple/nonce | Issue an Apple sign-in nonce
+[*SocialSignInApi*](doc/SocialSignInApi.md) | [**appleNotification**](doc/SocialSignInApi.md#applenotification) | **POST** /api/v1/auth/apple/notifications | Apple server-to-server notification
+[*SocialSignInApi*](doc/SocialSignInApi.md) | [**appleSignIn**](doc/SocialSignInApi.md#applesignin) | **POST** /api/v1/auth/social/apple | Continue with Apple
+[*SocialSignInApi*](doc/SocialSignInApi.md) | [**socialGoogleSignIn**](doc/SocialSignInApi.md#socialgooglesignin) | **POST** /api/v1/auth/social/google | Continue with Google
+[*SocialSignInApi*](doc/SocialSignInApi.md) | [**socialLinkLogin**](doc/SocialSignInApi.md#sociallinklogin) | **POST** /api/v1/auth/social/link-login | Link a provider to an existing account with its password
+[*SocialSignInApi*](doc/SocialSignInApi.md) | [**socialRegister**](doc/SocialSignInApi.md#socialregister) | **POST** /api/v1/auth/social/register | Finish a social sign-up
 [*StaffBookingsApi*](doc/StaffBookingsApi.md) | [**createStaffBooking**](doc/StaffBookingsApi.md#createstaffbooking) | **POST** /api/v1/masters/{masterId}/bookings | Create a walk-in visit on a master&#39;s calendar
 [*SupportControllerApi*](doc/SupportControllerApi.md) | [**contact**](doc/SupportControllerApi.md#contact) | **POST** /api/v1/support/contact | Send a Help / Contact-us message to support
 [*UserContactControllerApi*](doc/UserContactControllerApi.md) | [**requestEmailCode**](doc/UserContactControllerApi.md#requestemailcode) | **POST** /api/v1/users/me/email/request-code | Email a code to a new notifications email
@@ -285,6 +295,7 @@ Class | Method | HTTP request | Description
  - [AddFavoriteRequest](doc/AddFavoriteRequest.md)
  - [AndroidAppConfig](doc/AndroidAppConfig.md)
  - [ApiResponseAppConfigResponse](doc/ApiResponseAppConfigResponse.md)
+ - [ApiResponseAppleNonceResponse](doc/ApiResponseAppleNonceResponse.md)
  - [ApiResponseAppointmentDetailResponse](doc/ApiResponseAppointmentDetailResponse.md)
  - [ApiResponseAuthResponse](doc/ApiResponseAuthResponse.md)
  - [ApiResponseAvailableSlotsResponse](doc/ApiResponseAvailableSlotsResponse.md)
@@ -304,6 +315,7 @@ Class | Method | HTTP request | Description
  - [ApiResponseExtraHoursResponse](doc/ApiResponseExtraHoursResponse.md)
  - [ApiResponseFavoriteResponse](doc/ApiResponseFavoriteResponse.md)
  - [ApiResponseGuestTokenResponse](doc/ApiResponseGuestTokenResponse.md)
+ - [ApiResponseIdentityResponse](doc/ApiResponseIdentityResponse.md)
  - [ApiResponseInvitePreviewResponse](doc/ApiResponseInvitePreviewResponse.md)
  - [ApiResponseInviteResponse](doc/ApiResponseInviteResponse.md)
  - [ApiResponseListApprovedCategoryResponse](doc/ApiResponseListApprovedCategoryResponse.md)
@@ -314,6 +326,7 @@ Class | Method | HTTP request | Description
  - [ApiResponseListCityResponse](doc/ApiResponseListCityResponse.md)
  - [ApiResponseListEffectiveDayResponse](doc/ApiResponseListEffectiveDayResponse.md)
  - [ApiResponseListExtraHoursResponse](doc/ApiResponseListExtraHoursResponse.md)
+ - [ApiResponseListIdentityResponse](doc/ApiResponseListIdentityResponse.md)
  - [ApiResponseListLocalDate](doc/ApiResponseListLocalDate.md)
  - [ApiResponseListMasterServiceResponse](doc/ApiResponseListMasterServiceResponse.md)
  - [ApiResponseListMasterWorkingDayResponse](doc/ApiResponseListMasterWorkingDayResponse.md)
@@ -370,6 +383,7 @@ Class | Method | HTTP request | Description
  - [ApiResponseSalonServiceCatalogResponse](doc/ApiResponseSalonServiceCatalogResponse.md)
  - [ApiResponseScheduleOverrideResponse](doc/ApiResponseScheduleOverrideResponse.md)
  - [ApiResponseServiceDefinitionResponse](doc/ApiResponseServiceDefinitionResponse.md)
+ - [ApiResponseSocialSignInResponse](doc/ApiResponseSocialSignInResponse.md)
  - [ApiResponseTimeBlockResponse](doc/ApiResponseTimeBlockResponse.md)
  - [ApiResponseUnclosedCountResponse](doc/ApiResponseUnclosedCountResponse.md)
  - [ApiResponseUnreadCountResponse](doc/ApiResponseUnreadCountResponse.md)
@@ -379,6 +393,9 @@ Class | Method | HTTP request | Description
  - [ApiResponseVoid](doc/ApiResponseVoid.md)
  - [ApiResponseWeeklyScheduleResponse](doc/ApiResponseWeeklyScheduleResponse.md)
  - [AppConfigResponse](doc/AppConfigResponse.md)
+ - [AppleNonceResponse](doc/AppleNonceResponse.md)
+ - [AppleNotificationRequest](doc/AppleNotificationRequest.md)
+ - [AppleSignInRequest](doc/AppleSignInRequest.md)
  - [AppointmentDetailResponse](doc/AppointmentDetailResponse.md)
  - [AppointmentItemRescheduleRequest](doc/AppointmentItemRescheduleRequest.md)
  - [AppointmentItemResponse](doc/AppointmentItemResponse.md)
@@ -448,6 +465,7 @@ Class | Method | HTTP request | Description
  - [FavoriteSalonResponse](doc/FavoriteSalonResponse.md)
  - [FavoriteServiceResponse](doc/FavoriteServiceResponse.md)
  - [ForgotPasswordRequest](doc/ForgotPasswordRequest.md)
+ - [GoogleSignInRequest](doc/GoogleSignInRequest.md)
  - [GuestBookingRequest](doc/GuestBookingRequest.md)
  - [GuestBookingResponse](doc/GuestBookingResponse.md)
  - [GuestCancelRequest](doc/GuestCancelRequest.md)
@@ -460,14 +478,19 @@ Class | Method | HTTP request | Description
  - [GuestTelegramStatusResponse](doc/GuestTelegramStatusResponse.md)
  - [GuestTelegramTokenRequest](doc/GuestTelegramTokenRequest.md)
  - [GuestTokenResponse](doc/GuestTokenResponse.md)
+ - [IdentityResponse](doc/IdentityResponse.md)
  - [IndependentMasterUpdateRequest](doc/IndependentMasterUpdateRequest.md)
  - [InviteAcceptRequest](doc/InviteAcceptRequest.md)
  - [InvitePreviewResponse](doc/InvitePreviewResponse.md)
  - [InviteRequest](doc/InviteRequest.md)
  - [InviteResponse](doc/InviteResponse.md)
+ - [IosAppConfig](doc/IosAppConfig.md)
  - [Item](doc/Item.md)
+ - [LinkAppleRequest](doc/LinkAppleRequest.md)
+ - [LinkIdentityRequest](doc/LinkIdentityRequest.md)
  - [LocationFilter](doc/LocationFilter.md)
  - [LoginRequest](doc/LoginRequest.md)
+ - [LogoutRequest](doc/LogoutRequest.md)
  - [MarkAllReadRequest](doc/MarkAllReadRequest.md)
  - [MarkAllReadResponse](doc/MarkAllReadResponse.md)
  - [MasterDetailResponse](doc/MasterDetailResponse.md)
@@ -517,6 +540,7 @@ Class | Method | HTTP request | Description
  - [PlatformServiceTypeResponse](doc/PlatformServiceTypeResponse.md)
  - [PublicSalonResponse](doc/PublicSalonResponse.md)
  - [RatingBucket](doc/RatingBucket.md)
+ - [ReauthTokenDto](doc/ReauthTokenDto.md)
  - [RefreshRequest](doc/RefreshRequest.md)
  - [RegisterDeviceTokenRequest](doc/RegisterDeviceTokenRequest.md)
  - [RegisterIndependentMasterRequest](doc/RegisterIndependentMasterRequest.md)
@@ -568,6 +592,9 @@ Class | Method | HTTP request | Description
  - [ServiceSummaryDto](doc/ServiceSummaryDto.md)
  - [SettlementSearchResponse](doc/SettlementSearchResponse.md)
  - [SiblingSalonOption](doc/SiblingSalonOption.md)
+ - [SocialLinkLoginRequest](doc/SocialLinkLoginRequest.md)
+ - [SocialRegisterRequest](doc/SocialRegisterRequest.md)
+ - [SocialSignInResponse](doc/SocialSignInResponse.md)
  - [SortObject](doc/SortObject.md)
  - [Stats](doc/Stats.md)
  - [StatusUpdateRequest](doc/StatusUpdateRequest.md)
@@ -577,6 +604,8 @@ Class | Method | HTTP request | Description
  - [TimeBlockResponse](doc/TimeBlockResponse.md)
  - [TimelineItemResponse](doc/TimelineItemResponse.md)
  - [UnclosedCountResponse](doc/UnclosedCountResponse.md)
+ - [UnlinkAction](doc/UnlinkAction.md)
+ - [UnlinkIdentityRequest](doc/UnlinkIdentityRequest.md)
  - [UnreadCountResponse](doc/UnreadCountResponse.md)
  - [UnregisterDeviceTokenRequest](doc/UnregisterDeviceTokenRequest.md)
  - [UpdateMasterServiceBandRequest](doc/UpdateMasterServiceBandRequest.md)

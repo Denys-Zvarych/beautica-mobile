@@ -108,6 +108,17 @@ abstract final class NotificationMapper {
     if (dto == api.NotificationResponseTypeEnum.SECURITY_PASSWORD_RESET) {
       return AppNotificationType.securityPasswordReset;
     }
+    // M677 (AUTH-117) — sign-in method link / unlink notices.
+    if (dto == api.NotificationResponseTypeEnum.SECURITY_IDENTITY_LINKED) {
+      return AppNotificationType.securityIdentityLinked;
+    }
+    if (dto == api.NotificationResponseTypeEnum.SECURITY_IDENTITY_UNLINKED) {
+      return AppNotificationType.securityIdentityUnlinked;
+    }
+    // M690 (D7, B689) — step-up lockout notice.
+    if (dto == api.NotificationResponseTypeEnum.SECURITY_STEP_UP_LOCKOUT) {
+      return AppNotificationType.securityStepUpLockout;
+    }
     return AppNotificationType.unknown;
   }
 
@@ -208,10 +219,11 @@ abstract final class NotificationMapper {
       type: type,
       // Unknown types, moderation outcomes (phase 428) AND security notices
       // (AUTH-D19) never navigate, whatever target the wire carries.
-      target:
-          type == AppNotificationType.unknown ||
-              type.isModerationOutcome ||
-              type.isSecurityNotice
+      target: type.isIdentityNotice
+          ? const NotificationTarget.signInMethods()
+          : type == AppNotificationType.unknown ||
+                type.isModerationOutcome ||
+                type.isSecurityNotice
           ? const NotificationTarget.none()
           : targetFromPushData(d),
     );
@@ -235,6 +247,18 @@ abstract final class NotificationMapper {
       contentKind: contentKindFromDto(dto.contentKind),
       maskedContact: _nonBlank(dto.maskedContact),
     );
+  }
+
+  /// M678 (AUTH-118) — the known providers of a reset notice's `unlinkActions`
+  /// in wire order, de-duplicated. Only the provider NAME is read, never the
+  /// wire `path`.
+  static List<String> _unlinkNames(Iterable<api.UnlinkAction>? actions) {
+    final List<String> names = <String>[];
+    for (final api.UnlinkAction a in actions ?? const <api.UnlinkAction>[]) {
+      final String? wire = knownEnumName(a.provider);
+      if (wire != null && !names.contains(wire)) names.add(wire);
+    }
+    return names;
   }
 
   /// Phase 428 — `null` for an absent or unrecognised wire value (the copy
@@ -295,13 +319,32 @@ abstract final class NotificationMapper {
       // moderation outcome (phase 428) or security notice (AUTH-D19) never
       // navigates, whatever it carries.
       target:
-          type == AppNotificationType.unknown ||
-              type.isModerationOutcome ||
-              type.isSecurityNotice
-          ? const NotificationTarget.none()
-          : targetFromDto(dto.target),
+          _securityTarget(type, dto.params) ??
+          (type == AppNotificationType.unknown ||
+                  type.isModerationOutcome ||
+                  type.isSecurityNotice
+              ? const NotificationTarget.none()
+              : targetFromDto(dto.target)),
       params: paramsFromDto(dto.params),
     );
+  }
+
+  /// M677 — the destination of the sign-in security notices, whatever target
+  /// the wire carries: a link / unlink notice opens «Вхід і безпека»; a
+  /// password-reset notice that still lists ONE linked provider opens it with
+  /// that provider's unlink confirmation (AUTH-118; only the provider NAME is
+  /// read, never the wire `path`). With MORE than one provider the tap opens
+  /// «Вхід і безпека» with no sheet (M690 D16). `null` for every other type.
+  static NotificationTarget? _securityTarget(
+    AppNotificationType type,
+    api.NotificationParams? params,
+  ) {
+    if (type.isIdentityNotice) return const NotificationTarget.signInMethods();
+    if (type != AppNotificationType.securityPasswordReset) return null;
+    final List<String> names = _unlinkNames(params?.unlinkActions);
+    if (names.isEmpty) return null;
+    if (names.length > 1) return const NotificationTarget.signInMethods();
+    return NotificationTarget.signInMethods(unlinkProvider: names.first);
   }
 
   static NotificationPage pageFromDto(

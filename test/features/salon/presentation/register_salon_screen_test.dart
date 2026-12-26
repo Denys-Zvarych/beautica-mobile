@@ -60,6 +60,7 @@ import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/app_router.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:dio/dio.dart' show CancelToken;
+import 'package:beautica_mobile/shared/feedback/velvet_snack.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -72,6 +73,7 @@ import '../../../helpers/fakes/fake_service_repository.dart';
 import '../../../helpers/pump_app.dart';
 import '../../../helpers/test_container.dart';
 import '../../../helpers/velvet_snack_matchers.dart';
+import '../../../helpers/stale_form.dart';
 
 // ---------------------------------------------------------------------------
 // Fixtures
@@ -83,7 +85,12 @@ const _stubOwner = User(
   role: UserRole.salonOwner,
   firstName: 'Оксана',
   lastName: 'Швець',
+  phoneNumber: _kOwnerPhone,
 );
+
+/// The session owner's verified phone — deliberately unlike the primary
+/// salon's.
+const String _kOwnerPhone = '+380671112233';
 
 /// A leaf settlement — no urban districts, so [SettlementLocalityField]
 /// renders no district row for it.
@@ -161,9 +168,13 @@ const _primarySalon = Salon(
 );
 
 class _StubAuthNotifier extends AuthNotifier {
+  _StubAuthNotifier([this._user = _stubOwner]);
+
+  final User _user;
+
   @override
   Future<AuthSession> build() async =>
-      const AuthSession.authenticated(user: _stubOwner, accessToken: 'tok');
+      AuthSession.authenticated(user: _user, accessToken: 'tok');
 }
 
 /// [MySalons] stub serving a fixed list — mirrors `my_salons_screen_test
@@ -186,7 +197,14 @@ GoRouter _router() => GoRouter(
     ),
     GoRoute(
       path: RouteNames.registerSalon,
-      builder: (context, state) => const RegisterSalonScreen(),
+      // The real router keeps `authProvider` alive; without a watcher the
+      // screen's `ref.read(currentUserProvider)` would see it still loading.
+      builder: (context, state) => Consumer(
+        builder: (BuildContext context, WidgetRef ref, _) {
+          ref.watch(authProvider);
+          return const RegisterSalonScreen();
+        },
+      ),
     ),
   ],
 );
@@ -195,8 +213,9 @@ List<Object> _overrides(
   FakeSalonRepository repo, {
   List<Salon> mySalons = const <Salon>[_primarySalon],
   LocationRepository locationRepo = _locationRepo,
+  User user = _stubOwner,
 }) => <Object>[
-  authProvider.overrideWith(_StubAuthNotifier.new),
+  authProvider.overrideWith(() => _StubAuthNotifier(user)),
   salonRepositoryProvider.overrideWithValue(repo),
   mySalonsProvider.overrideWith(() => _StubMySalons(() async => mySalons)),
   locationRepositoryProvider.overrideWithValue(locationRepo),
@@ -272,7 +291,7 @@ void main() {
   group('field validators', () {
     testWidgets(
       'an empty submit blocks, never reaches create(), and surfaces inline '
-      'errors on name/locality/street/building/phone',
+      'errors on name/locality/street/building',
       (tester) async {
         final repo = FakeSalonRepository(salon: _primarySalon);
         final router = _router();
@@ -298,7 +317,7 @@ void main() {
         expect(find.text(l10n.errSalonNameRequired), findsOneWidget);
         expect(find.text(l10n.errStreetRequired), findsOneWidget);
         expect(find.text(l10n.errBuildingRequired), findsOneWidget);
-        expect(find.text(l10n.errPhoneRequired), findsOneWidget);
+        expect(find.byKey(const Key('salon_phone')), findsNothing);
 
         // `errSettlementRequired` and `settlementPlaceholder` are the SAME
         // Ukrainian string («Оберіть населений пункт») — a plain
@@ -323,7 +342,7 @@ void main() {
   });
 
   group('contacts prefill', () {
-    testWidgets('phone/Instagram seed from the PRIMARY salon and show the '
+    testWidgets('Instagram seeds from the PRIMARY salon and shows the '
         "«Підставлено...» hint", (tester) async {
       final repo = FakeSalonRepository(salon: _primarySalon);
       final router = _router();
@@ -334,13 +353,7 @@ void main() {
       unawaited(router.push(RouteNames.registerSalon));
       await tester.pumpAndSettle();
 
-      expect(
-        tester
-            .widget<TextField>(find.byKey(const Key('salon_phone')))
-            .controller!
-            .text,
-        _primarySalon.phone,
-      );
+      expect(find.byKey(const Key('salon_phone')), findsNothing);
       expect(
         tester
             .widget<TextField>(find.byKey(const Key('salon_instagram')))
@@ -369,7 +382,7 @@ void main() {
 
         expect(
           tester
-              .widget<TextField>(find.byKey(const Key('salon_phone')))
+              .widget<TextField>(find.byKey(const Key('salon_instagram')))
               .controller!
               .text,
           isEmpty,
@@ -407,8 +420,9 @@ void main() {
         expect(sent.districtId, isNull);
         expect(sent.street, 'вул. Хрещатик');
         expect(sent.buildingNo, '5');
+        // D6 — the owner's verified phone, not the primary salon's.
+        expect(sent.phone, _kOwnerPhone);
         // Prefilled from the primary salon, unmodified by this flow.
-        expect(sent.phone, _primarySalon.phone);
         expect(sent.instagramUrl, _primarySalon.instagramUrl);
 
         // Popped back to the hub.
@@ -416,6 +430,32 @@ void main() {
         await pumpPastVelvetSnack(tester);
       },
     );
+
+    testWidgets('an owner with no phone sends no phone in the body', (
+      tester,
+    ) async {
+      final repo = FakeSalonRepository(salon: _primarySalon);
+      final router = _router();
+      addTearDown(router.dispose);
+      await tester.pumpRoutedApp(
+        router,
+        overrides: _overrides(
+          repo,
+          user: _stubOwner.copyWith(phoneNumber: null),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      unawaited(router.push(RouteNames.registerSalon));
+      await tester.pumpAndSettle();
+      await _fillValidForm(tester);
+      await tester.tap(find.byKey(const Key('create_salon')));
+      await tester.pump();
+      await pumpVelvetSnackIn(tester);
+
+      expect(repo.createRequests.single.toJson(), isNot(contains('phone')));
+      await pumpPastVelvetSnack(tester);
+    });
 
     testWidgets(
       'picking a district-requiring city with no district selected blocks '
@@ -682,6 +722,170 @@ void main() {
         );
       },
     );
+  });
+
+  // ── M684 (C23, DC5). Falsified: FC3.
+  group('lone page back (M684)', () {
+    Future<GoRouter> lone(
+      WidgetTester tester, {
+      LocationRepository location = _locationRepo,
+    }) async {
+      final GoRouter router = GoRouter(
+        initialLocation: RouteNames.registerSalon,
+        routes: <RouteBase>[
+          GoRoute(
+            path: RouteNames.mySalons,
+            builder: (context, state) => const Scaffold(key: Key('hub-marker')),
+          ),
+          GoRoute(
+            path: RouteNames.registerSalon,
+            builder: (context, state) => const RegisterSalonScreen(),
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+      await tester.pumpRoutedApp(
+        router,
+        overrides: _overrides(
+          FakeSalonRepository(salon: _primarySalon),
+          locationRepo: location,
+        ),
+      );
+      await tester.pumpAndSettle();
+      return router;
+    }
+
+    for (final bool system in <bool>[false, true]) {
+      testWidgets(
+        '${system ? 'system' : 'tap'} back → /salons/mine, no snack',
+        (tester) async {
+          final GoRouter router = await lone(tester);
+          if (system) {
+            await tester.binding.handlePopRoute();
+          } else {
+            await tester.tap(find.byIcon(Icons.arrow_back_ios_new_rounded));
+          }
+          await tester.pumpAndSettle();
+          expect(router.state.uri.path, RouteNames.mySalons);
+          expect(find.byType(VelvetSnack), findsNothing);
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
+
+    testWidgets('submit success → /salons/mine', (tester) async {
+      final GoRouter router = await lone(tester);
+      await _fillValidForm(tester);
+      await tester.tap(find.byKey(const Key('create_salon')));
+      await tester.pump();
+      await pumpVelvetSnackIn(tester);
+      expect(router.state.uri.path, RouteNames.mySalons);
+      await pumpPastVelvetSnack(tester);
+    });
+
+    testWidgets('submitting + system back: hint, no navigation', (
+      tester,
+    ) async {
+      final Completer<void> gate = Completer<void>();
+      final GoRouter router = await lone(
+        tester,
+        location: _GatedLocationRepository(gate),
+      );
+      await _fillValidForm(tester);
+      await tester.tap(find.byKey(const Key('create_salon')));
+      await tester.pump();
+      await tester.binding.handlePopRoute();
+      await pumpVelvetSnackIn(tester);
+      expect(router.state.uri.path, RouteNames.registerSalon);
+      expect(find.byType(VelvetSnack), findsOneWidget);
+      // fixed-wait-ok: snack lifecycle; the CTA spinner never settles
+      await tester.pump(const Duration(seconds: 8));
+      // fixed-wait-ok: snack removal; the CTA spinner never settles
+      await tester.pump(const Duration(seconds: 1));
+      gate.complete();
+      await tester.pumpAndSettle();
+      await pumpPastVelvetSnack(tester);
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('694 — the suggested Instagram comes from a current list only', () {
+    final Finder instagram = find.byKey(const Key('salon_instagram'));
+    String text(WidgetTester tester) =>
+        tester.widget<TextField>(instagram).controller!.text;
+
+    Future<HeldRead<List<Salon>>> openWhileReloading(
+      WidgetTester tester,
+    ) async {
+      final HeldRead<List<Salon>> read = HeldRead<List<Salon>>(const <Salon>[
+        _primarySalon,
+      ]);
+      final GoRouter router = _router();
+      addTearDown(router.dispose);
+      await tester.pumpRoutedApp(
+        router,
+        retry: (_, _) => null,
+        overrides: <Object>[
+          authProvider.overrideWith(_StubAuthNotifier.new),
+          salonRepositoryProvider.overrideWithValue(
+            FakeSalonRepository(salon: _primarySalon),
+          ),
+          mySalonsProvider.overrideWith(() => _StubMySalons(read.call)),
+          locationRepositoryProvider.overrideWithValue(_locationRepo),
+        ],
+      );
+      await tester.pumpAndSettle();
+      final ProviderContainer container = ProviderScope.containerOf(
+        tester.element(find.byKey(const Key('hub-marker'))),
+      );
+      final sub = container.listen(mySalonsProvider, (_, _) {});
+      addTearDown(sub.close);
+      await tester.pumpAndSettle();
+      read.hold();
+      container.invalidate(mySalonsProvider);
+      await tester.pump();
+      final AsyncValue<List<Salon>> state = container.read(mySalonsProvider);
+      expect(state.hasValue && state.isLoading, isTrue, reason: '$state');
+      unawaited(router.push(RouteNames.registerSalon));
+      await tester.pumpAndSettle();
+      return read;
+    }
+
+    const Salon fresh = Salon(
+      id: 'salon-1',
+      name: 'Салон',
+      isPrimary: true,
+      instagramUrl: 'fresh_handle',
+    );
+
+    testWidgets('a reloading list: no old handle, the fresh one arrives', (
+      tester,
+    ) async {
+      final HeldRead<List<Salon>> read = await openWhileReloading(tester);
+      expect(text(tester), isEmpty);
+      read.release(const <Salon>[fresh]);
+      await tester.pumpAndSettle();
+      expect(text(tester), 'fresh_handle');
+    });
+
+    testWidgets('an answer after typing keeps the typed text', (tester) async {
+      final HeldRead<List<Salon>> read = await openWhileReloading(tester);
+      await tester.enterText(instagram, 'mine');
+      read.release(const <Salon>[fresh]);
+      await tester.pumpAndSettle();
+      expect(text(tester), 'mine');
+    });
+
+    testWidgets('a failed reload leaves the field empty and usable', (
+      tester,
+    ) async {
+      final HeldRead<List<Salon>> read = await openWhileReloading(tester);
+      read.fail(const NetworkFailure());
+      await tester.pumpAndSettle();
+      expect(text(tester), isEmpty);
+      await tester.enterText(instagram, 'mine');
+      expect(text(tester), 'mine');
+    });
   });
 }
 

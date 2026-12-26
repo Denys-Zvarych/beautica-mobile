@@ -3,7 +3,7 @@
 // The inline edit-mode form (settings row popping `true` to flip this
 // screen into an edit form) was removed once the settings screen was
 // rebuilt to the design — editing now lives in three dedicated screens
-// (`SalonProfileEditScreen`, `SalonContactsEditScreen`,
+// (`SalonProfileEditScreen`,
 // `SalonAddressEditScreen`) reached from `SalonSettingsScreen`. The 7 tests
 // that drove that dead path (top-right-cover-control round-trip, edit mode
 // round-trip ×2, edit-form validation ×4) were deleted alongside the
@@ -83,6 +83,8 @@ import '../../../helpers/fake_media_cache.dart';
 import '../../../helpers/pump_app.dart';
 import '../../../helpers/rendered_image_url.dart';
 import '../../../helpers/asset_star_finder.dart';
+import 'package:beautica_mobile/core/navigation/back_navigation.dart';
+import '../../../helpers/back_router.dart';
 
 const String _kSalonId = 'salon-1';
 
@@ -363,14 +365,14 @@ GoRouter _router(FakeSalonRepository repo) => GoRouter(
       builder: (context, state) =>
           SalonSettingsScreen(salonId: state.pathParameters['salonId']!),
     ),
-    // The `_bounceIfNotOwned` bounce target (`roleHomePath(salonOwner)`).
+    // The `_bounceIfNotOwned` bounce target («Мої салони», phase 694 D8).
     // Only reached by the "does not trust a stale .value" group below — a
     // trivial marker is enough since that group asserts on whether a
     // navigation happened, not on what the destination renders.
     GoRoute(
-      path: RouteNames.salonHome,
+      path: RouteNames.mySalons,
       builder: (context, state) =>
-          const Scaffold(key: Key('salon-home-bounce-target')),
+          const Scaffold(key: Key('my-salons-bounce-target')),
     ),
     GoRoute(
       path: RouteNames.notifications,
@@ -379,7 +381,7 @@ GoRouter _router(FakeSalonRepository repo) => GoRouter(
     ),
     // Phase 21.4 — the «+» staff tile's real destination
     // (`RouteNames.salonInviteStaff`). A trivial marker, same pattern as the
-    // salonHome bounce target above: the «Команда» tab group below only
+    // bounce target above: the «Команда» tab group below only
     // asserts THAT the add-staff tile navigates, not what InviteStaffScreen
     // itself renders — that screen's own form/role-toggle/error/re-entry-
     // guard coverage lives in
@@ -414,11 +416,6 @@ GoRouter _router(FakeSalonRepository repo) => GoRouter(
       path: '/salons/:salonId/manage/settings/profile-edit',
       builder: (context, state) =>
           const Scaffold(key: Key('profile-edit-marker')),
-    ),
-    GoRoute(
-      path: '/salons/:salonId/manage/settings/contacts-edit',
-      builder: (context, state) =>
-          const Scaffold(key: Key('contacts-edit-marker')),
     ),
   ],
 );
@@ -1975,7 +1972,7 @@ void main() {
       expect(find.byKey(const Key('profile-edit-marker')), findsOneWidget);
     });
 
-    testWidgets('«Додати посилання» pushes the contacts-edit screen', (
+    testWidgets('«Додати посилання» pushes the profile-edit screen', (
       tester,
     ) async {
       await pumpAs(tester, _stubSalon);
@@ -1988,7 +1985,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(addInstagram);
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('contacts-edit-marker')), findsOneWidget);
+      expect(find.byKey(const Key('profile-edit-marker')), findsOneWidget);
     });
   });
 
@@ -2876,6 +2873,67 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(links.getMineCalls, 0);
+    });
+  });
+
+  group('phase 684 — back on salon management', () {
+    const Key backKey = Key('salon-manage-back');
+    final String location = RouteNames.salonManage(_kSalonId);
+    final String shell = RouteNames.salonShell(_kSalonId);
+
+    Future<GoRouter> pumpPage(
+      WidgetTester tester, {
+      bool lone = true,
+      bool embedded = false,
+    }) async {
+      final repo = FakeSalonRepository(salon: _stubSalon);
+      final GoRouter router = backRouter(
+        location: location,
+        path: '/salons/:salonId/manage',
+        lone: lone,
+        fallbacks: const <String>['/salons/:salonId/shell'],
+        builder: (context, state) => SalonManagementProfileScreen(
+          salonId: state.pathParameters['salonId']!,
+          embedded: embedded,
+        ),
+      );
+      await tester.pumpWithRouter(
+        router,
+        push: lone ? null : location,
+        overrides: _overrides(repo),
+      );
+      return router;
+    }
+
+    testWidgets('M1 lone: tap opens the salon', (tester) async {
+      final GoRouter router = await pumpPage(tester);
+      await tester.tap(find.byKey(backKey));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(locationOf(router), shell);
+    });
+
+    testWidgets('M2 lone: system back opens the salon', (tester) async {
+      final GoRouter router = await pumpPage(tester);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(locationOf(router), shell);
+    });
+
+    testWidgets('M3 pushed: tap pops', (tester) async {
+      final GoRouter router = await pumpPage(tester, lone: false);
+      await tester.tap(find.byKey(backKey));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(locationOf(router), kBackStub);
+    });
+
+    testWidgets('M4 embedded: no back and no PopOrGoScope', (tester) async {
+      await pumpPage(tester, embedded: true);
+      expect(find.byKey(backKey), findsNothing);
+      expect(find.byType(PopOrGoScope), findsNothing);
+      expect(tester.takeException(), isNull);
     });
   });
 }

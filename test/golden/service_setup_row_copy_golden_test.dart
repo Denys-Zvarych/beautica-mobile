@@ -257,7 +257,7 @@ void main() {
           'owned row OFF + ON (empty duration) ${width.toInt()}dp x$scale',
           fileName:
               'service_setup_row_copy_owned_${widthScaleSuffix(width, scale)}',
-          constraints: BoxConstraints.tight(Size(width, 520)),
+          constraints: BoxConstraints.tight(Size(width, 640)),
           textScaleFactor: scale,
           pumpWidget: goldenPumpWidget(width: width),
           builder: () => _ownedFixture(width),
@@ -266,7 +266,7 @@ void main() {
           'owned row ON at the owned duration (taken) ${width.toInt()}dp x$scale',
           fileName:
               'service_setup_row_copy_duration_taken_${widthScaleSuffix(width, scale)}',
-          constraints: BoxConstraints.tight(Size(width, 360)),
+          constraints: BoxConstraints.tight(Size(width, 480)),
           textScaleFactor: scale,
           pumpWidget: goldenPumpWidget(width: width),
           builder: () => _takenFixture(width),
@@ -275,7 +275,7 @@ void main() {
           'type with an extra copy row (phase 471) ${width.toInt()}dp x$scale',
           fileName:
               'service_setup_row_copy_extra_copy_${widthScaleSuffix(width, scale)}',
-          constraints: BoxConstraints.tight(Size(width, 880)),
+          constraints: BoxConstraints.tight(Size(width, 1100)),
           textScaleFactor: scale,
           pumpWidget: goldenPumpWidget(width: width),
           builder: () => _extraCopyFixture(width),
@@ -285,7 +285,7 @@ void main() {
           '${width.toInt()}dp x$scale',
           fileName:
               'service_setup_row_copy_name_pencil_${widthScaleSuffix(width, scale)}',
-          constraints: BoxConstraints.tight(Size(width, 1200)),
+          constraints: BoxConstraints.tight(Size(width, 1450)),
           textScaleFactor: scale,
           pumpWidget: goldenPumpWidget(width: width),
           builder: () => _namePencilFixture(width),

@@ -37,6 +37,7 @@ import 'package:beautica_mobile/features/services/presentation/services_list_scr
 import 'package:beautica_mobile/features/services/presentation/widgets/service_category_list.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/widgets/velvet_bottom_nav_bar.dart';
+import 'package:beautica_mobile/shared/widgets/velvet_top_bar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -956,22 +957,21 @@ void main() {
         'Повернутися до салону',
       );
       expect(
-        find.descendant(of: find.byType(AppBar), matching: find.text('Салон')),
+        find.descendant(
+          of: find.byType(VelvetTopBar),
+          matching: find.text('Салон'),
+        ),
         findsOneWidget,
       );
-      final double? leadingWidth = tester
-          .widget<AppBar>(find.byType(AppBar))
-          .leadingWidth;
-      expect(leadingWidth, isNotNull);
       expect(
-        tester.getSize(back).width,
-        lessThanOrEqualTo(leadingWidth!),
-        reason: 'the pill must fit the widened leading slot',
+        tester.getTopLeft(back).dx,
+        VelvetSpacing.lg,
+        reason: 'the shared VelvetTopBar insets the pill by lg (24)',
       );
       expect(
         tester.getSize(back).width,
-        greaterThan(kToolbarHeight),
-        reason: 'a pill wider than the default 56 dp slot proves it fits',
+        greaterThan(NeumorphicIconButton.extent),
+        reason: 'a labelled pill is wider than the 48 dp chevron',
       );
 
       await tester.tap(back);
@@ -991,7 +991,8 @@ void main() {
 
       final Finder back = find.byKey(ServicesListScreen.backKey);
       expect(tester.widget<NeumorphicIconButton>(back).label, isNull);
-      expect(tester.widget<AppBar>(find.byType(AppBar)).leadingWidth, isNull);
+      expect(tester.getTopLeft(back).dx, VelvetSpacing.lg);
+      expect(tester.getSize(back), const Size(48, 48));
       final l10n = AppLocalizations.of(
         tester.element(find.byType(ServicesListScreen)),
       );
@@ -1046,13 +1047,16 @@ void main() {
         reason: 'no room for the label — the pill must collapse',
       );
       expect(
-        find.descendant(of: find.byType(AppBar), matching: find.text('Салон')),
+        find.descendant(
+          of: find.byType(VelvetTopBar),
+          matching: find.text('Салон'),
+        ),
         findsNothing,
       );
       expect(
-        tester.widget<AppBar>(find.byType(AppBar)).leadingWidth,
-        isNull,
-        reason: 'the collapsed chevron sits in the default leading slot',
+        tester.getSize(back),
+        const Size(48, 48),
+        reason: 'the collapsed chevron is the plain 48 dp button',
       );
       final SemanticsHandle handle = tester.ensureSemantics();
       expect(
@@ -1074,13 +1078,45 @@ void main() {
       final Finder back = find.byKey(ServicesListScreen.backKey);
       expect(tester.widget<NeumorphicIconButton>(back).label, 'Салон');
       expect(
-        find.descendant(of: find.byType(AppBar), matching: find.text('Салон')),
+        find.descendant(
+          of: find.byType(VelvetTopBar),
+          matching: find.text('Салон'),
+        ),
         findsOneWidget,
       );
-      expect(
-        tester.widget<AppBar>(find.byType(AppBar)).leadingWidth,
-        isNotNull,
+      expect(tester.getSize(back).width, greaterThan(48));
+    });
+
+    testWidgets('a tab root with nothing to pop has no back button; a pushed '
+        'screen has one at x = 24', (tester) async {
+      final GoRouter router = GoRouter(
+        initialLocation: '/tab',
+        routes: <RouteBase>[
+          GoRoute(path: '/tab', builder: (_, _) => const ServicesListScreen()),
+          GoRoute(
+            path: '/pushed',
+            builder: (_, _) => const ServicesListScreen(),
+          ),
+        ],
       );
+      await tester.pumpRoutedApp(
+        router,
+        overrides: [
+          _servicesOverride(const AsyncData(_stubServiceList)),
+          serviceRepositoryProvider.overrideWithValue(mockRepo),
+          _categoriesOverride(),
+        ],
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(find.byKey(ServicesListScreen.backKey), findsNothing);
+
+      unawaited(router.push('/pushed'));
+      await tester.pumpAndSettle();
+      final Finder back = find.byKey(ServicesListScreen.backKey);
+      expect(back, findsOneWidget);
+      expect(tester.getTopLeft(back).dx, VelvetSpacing.lg);
+      expect(tester.getSize(back), const Size(48, 48));
     });
 
     testWidgets('bottomNavBar replaces the default bar; null keeps it', (
@@ -2036,7 +2072,10 @@ void main() {
       await tester.pump();
       await tester.pump();
       final Text titleText = tester.widget<Text>(
-        find.descendant(of: find.byType(AppBar), matching: find.byType(Text)),
+        find.descendant(
+          of: find.byType(VelvetTopBar),
+          matching: find.byType(Text),
+        ),
       );
       return titleText.data ?? '';
     }
@@ -2420,5 +2459,64 @@ void main() {
         );
       });
     }
+  });
+
+  // ── M684 (M35). Falsified: FC5 (absorb arm removed) turns A1 red; FC6
+  // (`popOrGo` always `go`) turns PX3 red.
+  group('back (M684)', () {
+    GoRouter backHarness({String? fallback, String initial = '/page'}) =>
+        GoRouter(
+          initialLocation: initial,
+          routes: <RouteBase>[
+            GoRoute(path: '/stub', builder: (_, _) => const Scaffold()),
+            GoRoute(path: '/fallback', builder: (_, _) => const Scaffold()),
+            GoRoute(
+              path: '/page',
+              builder: (_, _) => ServicesListScreen(
+                showBack: true,
+                backFallbackRoute: fallback,
+              ),
+            ),
+          ],
+        );
+
+    Future<void> pump(WidgetTester tester, GoRouter router) async {
+      addTearDown(router.dispose);
+      await tester.pumpRoutedApp(
+        router,
+        overrides: [
+          _servicesOverride(const AsyncData(<MasterService>[])),
+          _categoriesOverride(),
+        ],
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+    }
+
+    testWidgets('A1 lone with no fallback absorbs the tap', (tester) async {
+      final GoRouter router = backHarness();
+      await pump(tester, router);
+      await tester.tap(find.byKey(ServicesListScreen.backKey));
+      await tester.pumpAndSettle();
+      expect(router.state.uri.path, '/page');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('PX3 pushed from a page other than the fallback: back pops', (
+      tester,
+    ) async {
+      final GoRouter router = backHarness(
+        fallback: '/fallback',
+        initial: '/stub',
+      );
+      await pump(tester, router);
+      router.push<void>('/page').ignore();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(ServicesListScreen.backKey));
+      await tester.pumpAndSettle();
+      expect(router.state.uri.path, '/stub');
+      expect(router.canPop(), isFalse);
+      expect(tester.takeException(), isNull);
+    });
   });
 }

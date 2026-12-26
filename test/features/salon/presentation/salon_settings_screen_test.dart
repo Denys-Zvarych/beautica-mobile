@@ -26,7 +26,7 @@
 //      this row shipped with. It is the ONLY all-viewer navigational row
 //      whose destination is owner+admin (not owner-only), so the assertion
 //      pins the resolved `:salonId` too.
-//   6. «Загальне» forwards `AccountSettingsExtras(salonId, showDeleteSalon:
+//   6. «Акаунт» forwards `AccountSettingsExtras(salonId, showDeleteSalon:
 //      isOwner)` — asserted via the pushed screen's own resolved payload,
 //      for both the owner (flag true) and the admin (flag false) case.
 //   7. «Видалити салон» (`row-salon-delete`) and the superseded «Редагувати
@@ -56,6 +56,9 @@ import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
 import 'dart:async';
 
 import 'package:beautica_mobile/core/errors/failures.dart';
+import 'package:beautica_mobile/core/icons/app_icon.dart';
+import 'package:beautica_mobile/core/icons/beautica_asset_icons.dart';
+import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/features/booking_links/data/booking_links_repository.dart';
 import 'package:beautica_mobile/features/booking_links/domain/booking_link.dart';
 import 'package:beautica_mobile/features/salon/application/salon_management_profile_notifier.dart';
@@ -122,6 +125,19 @@ const _stubAdmin = User(
   lastName: 'Бойко',
 );
 
+/// Logout blocks forever (or counts), so the in-flight state can be observed.
+class _TrackingAuthNotifier extends _StubAuthNotifier {
+  _TrackingAuthNotifier(super.user);
+
+  int logoutCalls = 0;
+
+  @override
+  Future<void> logout() async {
+    logoutCalls++;
+    await Completer<void>().future;
+  }
+}
+
 class _StubAuthNotifier extends AuthNotifier {
   _StubAuthNotifier(this._user);
 
@@ -161,14 +177,6 @@ GoRouter _router() => GoRouter(
       ),
     ),
     GoRoute(
-      path: '/salons/:salonId/manage/settings/contacts-edit',
-      builder: (context, state) => Scaffold(
-        body: SizedBox(
-          key: Key('stub-contacts-${state.pathParameters['salonId']}'),
-        ),
-      ),
-    ),
-    GoRoute(
       path: '/salons/:salonId/pending-invites',
       builder: (context, state) => Scaffold(
         body: SizedBox(
@@ -196,8 +204,6 @@ GoRouter _router() => GoRouter(
               SizedBox(key: Key('stub-account-salonId-${typed?.salonId}')),
               if (typed?.showDeleteSalon ?? false)
                 const SizedBox(key: Key('stub-account-show-delete-salon')),
-              if (typed?.fromSalonSettings ?? false)
-                const SizedBox(key: Key('stub-account-from-salon-settings')),
             ],
           ),
         );
@@ -295,13 +301,12 @@ List<Object> _overrides(
   ),
 ];
 
-/// The eight row keys the screen renders for an OWNER, in the design's
+/// The seven row keys the screen renders for an OWNER, in the design's
 /// declared order (plus the terminal hairline divider).
 const List<String> _ownerOrderedKeys = <String>[
   'row-my-salons',
   'row-salon-about',
   'row-salon-location',
-  'row-salon-contacts',
   'row-salon-sent-invites',
   'row-salon-general',
   'row-salon-help',
@@ -309,7 +314,7 @@ const List<String> _ownerOrderedKeys = <String>[
   'row-logout',
 ];
 
-/// The rows an ADMIN sees — the owner-only quartet dropped, same relative
+/// The rows an ADMIN sees — the owner-only trio dropped, same relative
 /// order for the rest.
 const List<String> _adminOrderedKeys = <String>[
   'row-salon-sent-invites',
@@ -321,7 +326,7 @@ const List<String> _adminOrderedKeys = <String>[
 
 void main() {
   group('SalonSettingsScreen — owner view', () {
-    testWidgets('all eight rows + the hairline render in design order', (
+    testWidgets('all seven rows + the hairline render in design order', (
       tester,
     ) async {
       final router = _router();
@@ -337,6 +342,8 @@ void main() {
           reason: '$key must render for the owner',
         );
       }
+      // Phase 686 D1 — the «Контакти» row is retired.
+      expect(find.byKey(const Key('row-salon-contacts')), findsNothing);
 
       // Order: each row's top edge must sit strictly below the previous
       // row's — a vacuous "all present" check cannot catch a reordered list.
@@ -354,29 +361,27 @@ void main() {
   });
 
   group('SalonSettingsScreen — admin view (owner gating)', () {
-    testWidgets(
-      'owner-only rows (my-salons / about / location / contacts) are absent',
-      (tester) async {
-        final router = _router();
-        addTearDown(router.dispose);
+    testWidgets('owner-only rows (my-salons / about / location) are absent', (
+      tester,
+    ) async {
+      final router = _router();
+      addTearDown(router.dispose);
 
-        await tester.pumpRoutedApp(router, overrides: _overrides(_stubAdmin));
-        await tester.pumpAndSettle();
+      await tester.pumpRoutedApp(router, overrides: _overrides(_stubAdmin));
+      await tester.pumpAndSettle();
 
-        for (final key in <String>[
-          'row-my-salons',
-          'row-salon-about',
-          'row-salon-location',
-          'row-salon-contacts',
-        ]) {
-          expect(
-            find.byKey(Key(key)),
-            findsNothing,
-            reason: '$key is owner-only and must not render for an admin',
-          );
-        }
-      },
-    );
+      for (final key in <String>[
+        'row-my-salons',
+        'row-salon-about',
+        'row-salon-location',
+      ]) {
+        expect(
+          find.byKey(Key(key)),
+          findsNothing,
+          reason: '$key is owner-only and must not render for an admin',
+        );
+      }
+    });
 
     testWidgets('the four all-viewer rows still render for an admin', (
       tester,
@@ -398,15 +403,13 @@ void main() {
   });
 
   group('navigation — owner-only edit rows push distinct routes', () {
-    // (rowKey, destinationSentinelKey) — the three edit rows are the
-    // headline case: wired to the SAME target by mistake, this table would
-    // still show three green rows while two of the three edit screens stay
+    // (rowKey, destinationSentinelKey) — the two edit rows are the headline
+    // case: wired to the SAME target by mistake, one edit screen would stay
     // unreachable.
     const cases = <(String, String)>[
       ('row-my-salons', 'stub-my-salons'),
       ('row-salon-about', 'stub-about-$_kSalonId'),
       ('row-salon-location', 'stub-location-$_kSalonId'),
-      ('row-salon-contacts', 'stub-contacts-$_kSalonId'),
     ];
 
     for (final (rowKey, destKey) in cases) {
@@ -490,7 +493,7 @@ void main() {
     });
   });
 
-  group('navigation — «Загальне» forwards showDeleteSalon', () {
+  group('navigation — «Акаунт» forwards showDeleteSalon', () {
     testWidgets('owner: forwards salonId AND showDeleteSalon: true', (
       tester,
     ) async {
@@ -513,13 +516,6 @@ void main() {
         find.byKey(const Key('stub-account-show-delete-salon')),
         findsOneWidget,
         reason: 'an owner must forward showDeleteSalon: true',
-      );
-      expect(
-        find.byKey(const Key('stub-account-from-salon-settings')),
-        findsOneWidget,
-        reason:
-            'the account page must know it came from salon settings, so it '
-            'can hide «Змінити пароль» for an admin',
       );
     });
 
@@ -545,13 +541,6 @@ void main() {
         find.byKey(const Key('stub-account-show-delete-salon')),
         findsNothing,
         reason: 'an admin must NOT forward showDeleteSalon: true',
-      );
-      expect(
-        find.byKey(const Key('stub-account-from-salon-settings')),
-        findsOneWidget,
-        reason:
-            'the account page must know it came from salon settings, so it '
-            'can hide «Змінити пароль» for an admin',
       );
     });
   });
@@ -602,6 +591,25 @@ void main() {
         expect(find.byKey(const Key('stub-manage-$_kSalonId')), findsOneWidget);
       },
     );
+  });
+
+  testWidgets('PX1 pushed from a page other than its fallback: back pops', (
+    tester,
+  ) async {
+    final GoRouter router = _router();
+    addTearDown(router.dispose);
+    await tester.pumpRoutedApp(router, overrides: _overrides(_stubOwner));
+    await tester.pumpAndSettle();
+    router.go('/salons/mine');
+    await tester.pumpAndSettle();
+    router.push<void>('/salons/$_kSalonId/manage/settings').ignore();
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('btn-close-salon-settings')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('stub-my-salons')), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   group('context subheading', () {
@@ -877,7 +885,7 @@ void main() {
       ('admin', _stubAdmin),
     ]) {
       testWidgets('$label: renders between «Надіслані запрошення» and '
-          '«Загальне»', (tester) async {
+          '«Акаунт»', (tester) async {
         final router = _router();
         addTearDown(router.dispose);
 
@@ -949,5 +957,113 @@ void main() {
 
       expect(find.byKey(row), findsNothing);
     });
+  });
+
+  group('M685 — rows shared with the personal hubs', () {
+    final AppLocalizations uk = lookupAppLocalizations(const Locale('uk'));
+
+    Future<void> pump(WidgetTester tester, User user) async {
+      final GoRouter router = _router();
+      addTearDown(router.dispose);
+      await tester.pumpRoutedApp(router, overrides: _overrides(user));
+      await tester.pumpAndSettle();
+    }
+
+    for (final (String role, User user) in <(String, User)>[
+      ('owner', _stubOwner),
+      ('admin', _stubAdmin),
+    ]) {
+      testWidgets('$role: row-salon-general reads «Акаунт» with the settings '
+          'icon', (tester) async {
+        await pump(tester, user);
+        final Finder row = find.byKey(const Key('row-salon-general'));
+        expect(
+          find.descendant(of: row, matching: find.text(uk.settingsHubAccount)),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: row,
+            matching: find.byIcon(Icons.settings_outlined),
+          ),
+          findsOneWidget,
+        );
+      });
+    }
+
+    testWidgets('«Локація» renders the location-marker AppIcon', (
+      tester,
+    ) async {
+      await pump(tester, _stubOwner);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('row-salon-location')),
+          matching: find.byWidgetPredicate(
+            (Widget w) =>
+                w is AppIcon && w.asset == BeauticaAssetIcons.locationMarker,
+          ),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    Future<_TrackingAuthNotifier> pumpLogout(WidgetTester tester) async {
+      final _TrackingAuthNotifier auth = _TrackingAuthNotifier(_stubOwner);
+      final GoRouter router = _router();
+      addTearDown(router.dispose);
+      await tester.pumpRoutedApp(
+        router,
+        overrides: <Object>[
+          authProvider.overrideWith(() => auth),
+          ..._overrides(_stubOwner).skip(1),
+        ],
+      );
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const Key('row-logout')));
+      await tester.pumpAndSettle();
+      return auth;
+    }
+
+    final Finder spinner = find.descendant(
+      of: find.byKey(const Key('row-logout')),
+      matching: find.byType(CircularProgressIndicator),
+    );
+
+    testWidgets('«Вийти» shows the spinner while logout is in flight', (
+      tester,
+    ) async {
+      final _TrackingAuthNotifier auth = await pumpLogout(tester);
+      await tester.tap(find.byKey(const Key('row-logout')));
+      await tester.pumpAndSettle();
+      expect(spinner, findsNothing, reason: 'no spinner before consent');
+      await tester.tap(find.byKey(const Key('btn-logout-confirm')));
+      // fixed-wait-ok: the spinner never settles; advance past the dialog exit.
+      for (int i = 0; i < 6; i++) {
+        // fixed-wait-ok: advances past a transition while a spinner never settles.
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.byKey(const Key('btn-logout-confirm')), findsNothing);
+      expect(spinner, findsOneWidget);
+      expect(auth.logoutCalls, 1);
+
+      await tester.tap(find.byKey(const Key('row-logout')));
+      // fixed-wait-ok: advances past a transition while a spinner never settles.
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.byKey(const Key('btn-logout-confirm')), findsNothing);
+      expect(auth.logoutCalls, 1, reason: 'a double tap logs out once');
+    });
+
+    testWidgets(
+      'cancelling the consent shows no spinner and does not log out',
+      (tester) async {
+        final _TrackingAuthNotifier auth = await pumpLogout(tester);
+        await tester.tap(find.byKey(const Key('row-logout')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('btn-logout-cancel')));
+        await tester.pumpAndSettle();
+        expect(spinner, findsNothing);
+        expect(auth.logoutCalls, 0);
+      },
+    );
   });
 }

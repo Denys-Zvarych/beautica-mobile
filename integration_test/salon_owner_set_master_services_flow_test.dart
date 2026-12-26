@@ -79,6 +79,7 @@
 
 import 'package:beautica_mobile/core/widgets/neumorphic.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
+import 'package:beautica_mobile/features/master/presentation/widgets/master_profile_tabs.dart';
 import 'package:beautica_mobile/features/salon/presentation/salon_shell_screen.dart';
 import 'package:beautica_mobile/features/salon/presentation/salon_staff_profile_screen.dart';
 import 'package:beautica_mobile/features/services/presentation/services_list_screen.dart';
@@ -171,6 +172,19 @@ void main() {
       await tester.pump(step);
     }
   }
+
+  /// Waits until the in-flight bulk save has RESOLVED (the setup screen leaves
+  /// on success). A test that ends right after observing the POST tears the
+  /// scope down while `ServiceSetup.submit` still awaits the response, which
+  /// throws `UnmountedRefException` after the test completed — a teardown race
+  /// that depends on pure timing.
+  Future<void> awaitSaveResolved(WidgetTester tester) =>
+      AppHarness.pumpUntilCondition(
+        tester,
+        () => find.byKey(const Key('btn-setup-save')).evaluate().isEmpty,
+        description: 'the bulk save to resolve and the setup screen to leave',
+        timeout: const Duration(seconds: 20),
+      );
 
   /// Drags the salon profile's one `CustomScrollView` until [target] is BUILT
   /// and visible, in bounded steps and WITHOUT a settle.
@@ -284,6 +298,14 @@ void main() {
           tester,
           find.byType(ServicesListScreen),
           timeout: const Duration(seconds: 20),
+        );
+
+        // The screen mounts before its GET reaches the wire: wait for the
+        // read itself, not only for the screen.
+        await AppHarness.pumpUntilCondition(
+          tester,
+          () => fb.getSalonMasterServicesCalls >= 1,
+          description: 'the salon-target services read',
         );
 
         final int ownCallsBefore = fb.getServicesCalls;
@@ -735,6 +757,7 @@ void main() {
         0,
         reason: 'the salon-scoped read must never fire for this persona',
       );
+      await awaitSaveResolved(tester);
     },
     timeout: const Timeout(Duration(seconds: 60)),
   );
@@ -1209,7 +1232,7 @@ void main() {
   // `ServicesListScreen` the management row above already reaches. Reuses
   // the file's own `master-removable` / `_kSalonServicesUri` fixture pair
   // and mirrors case 1's read-reaches-the-right-wire assertions, but drives
-  // the journey through `salon-staff-profile-tab-1` ->
+  // the journey through `salon-staff-profile-tab-<services>` ->
   // `staff-profile-category-NAILS` instead of
   // `salon-staff-profile-services-row`.
   // ---------------------------------------------------------------------
@@ -1264,7 +1287,7 @@ void main() {
 
         // ── «Послуги» TAB -> a category card -> the real salon-scoped list ──
         final Finder servicesTab = find.byKey(
-          const Key('salon-staff-profile-tab-1'),
+          Key('salon-staff-profile-tab-${MasterProfileTab.services.index}'),
         );
         await AppHarness.pumpUntilFound(
           tester,
@@ -1291,6 +1314,14 @@ void main() {
           tester,
           find.byType(ServicesListScreen),
           timeout: const Duration(seconds: 20),
+        );
+
+        // The screen mounts before its GET reaches the wire: wait for the
+        // read itself, not only for the screen.
+        await AppHarness.pumpUntilCondition(
+          tester,
+          () => fb.getSalonMasterServicesCalls >= 1,
+          description: 'the salon-target services read',
         );
 
         final int ownCallsBefore = fb.getServicesCalls;
@@ -1555,6 +1586,7 @@ void main() {
         );
         expect(item['durationMinutes'], 90);
         expect(item['price'], 650);
+        await awaitSaveResolved(tester);
       });
     },
     timeout: const Timeout(Duration(seconds: 90)),
@@ -1835,6 +1867,7 @@ void main() {
         // D4: typed by the master (no seed).
         expect(second['durationMinutes'], 60);
         expect(second['name'], 'Гель авторський');
+        await awaitSaveResolved(tester);
       });
     },
     timeout: const Timeout(Duration(seconds: 90)),

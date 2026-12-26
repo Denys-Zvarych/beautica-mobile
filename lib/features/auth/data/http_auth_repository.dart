@@ -21,14 +21,18 @@ import 'dart:developer';
 
 import 'package:beautica_api/beautica_api.dart';
 import 'package:beautica_mobile/core/errors/failures.dart';
-import 'package:beautica_mobile/core/network/token_refresh_lock.dart';
+import 'package:beautica_mobile/core/network/api_enum_names.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 
 import '../../../shared/utils/legal_versions.dart';
 import '../domain/auth_tokens.dart';
 import '../domain/invite_details.dart';
+import '../domain/linked_identity.dart';
 import '../domain/register_result.dart';
+import '../domain/social_provider.dart';
+import '../domain/social_sign_in_result.dart';
+import '../domain/step_up.dart';
 import '../domain/user.dart';
 import '../domain/user_role.dart';
 import 'auth_repository.dart';
@@ -40,15 +44,30 @@ import 'user_mapper.dart';
 final class HttpAuthRepository implements AuthRepository {
   HttpAuthRepository(
     this._authApi,
-    this._userApi,
-    this._refreshLock, {
+    this._userApi, {
     RegistrationPhoneControllerApi? registrationPhoneApi,
     UserContactControllerApi? userContactApi,
-  }) : _registrationPhoneApi = registrationPhoneApi,
-       _userContactApi = userContactApi;
+    SocialSignInApi? socialSignInApi,
+    SignInMethodsApi? signInMethodsApi,
+    Dio? dio,
+    Dio? refreshDio,
+  }) : _dio = dio,
+       _refreshDio = refreshDio,
+       _registrationPhoneApi = registrationPhoneApi,
+       _userContactApi = userContactApi,
+       _socialSignInApi = socialSignInApi,
+       _signInMethodsApi = signInMethodsApi;
 
   final AuthControllerApi _authApi;
   final UserControllerApi _userApi;
+
+  /// M688 (D4) — the authenticated client, for the one call the generated API
+  /// cannot express yet (`POST /auth/logout` with a body). Optional for the same
+  /// reason as [_registrationPhoneApi].
+  final Dio? _dio;
+
+  /// M688 (D7) — the pinned, interceptor-free client.
+  final Dio? _refreshDio;
 
   /// M515 — `POST /auth/register/phone/otp/{send,verify}`. Optional so the
   /// existing constructions keep compiling; [authRepositoryProvider] always
@@ -58,6 +77,34 @@ final class HttpAuthRepository implements AuthRepository {
   /// M517 — `POST /users/me/phone/otp/*` + `/users/me/email/*`. Optional for
   /// the same reason as [_registrationPhoneApi].
   final UserContactControllerApi? _userContactApi;
+
+  /// Phase 676 — `POST /auth/social/*`. Optional for the same reason as
+  /// [_registrationPhoneApi]; [authRepositoryProvider] always passes it.
+  final SocialSignInApi? _socialSignInApi;
+
+  /// Phase 677 — `GET|POST /users/me/identities/**`. Optional for the same
+  /// reason as [_registrationPhoneApi].
+  final SignInMethodsApi? _signInMethodsApi;
+
+  SignInMethodsApi get _methodsApi {
+    final SignInMethodsApi? api = _signInMethodsApi;
+    if (api == null) {
+      throw const UnknownFailure(
+        cause: 'HttpAuthRepository built without signInMethodsApi',
+      );
+    }
+    return api;
+  }
+
+  SocialSignInApi get _socialApi {
+    final SocialSignInApi? api = _socialSignInApi;
+    if (api == null) {
+      throw const UnknownFailure(
+        cause: 'HttpAuthRepository built without socialSignInApi',
+      );
+    }
+    return api;
+  }
 
   UserContactControllerApi get _contactApi {
     final UserContactControllerApi? api = _userContactApi;
@@ -78,16 +125,6 @@ final class HttpAuthRepository implements AuthRepository {
     }
     return api;
   }
-
-  /// Shared single-flight guard that prevents concurrent token refreshes
-  /// across both this repository's direct [refresh] path and the
-  /// [RefreshInterceptor] 401-triggered path.
-  ///
-  /// When a refresh call is already in-flight, subsequent callers await the
-  /// same [Completer.future] instead of issuing duplicate network requests.
-  /// The lock is shared at the provider level — both [HttpAuthRepository] and
-  /// [RefreshInterceptor] receive the same [TokenRefreshLock] instance.
-  final TokenRefreshLock _refreshLock;
 
   // ---------------------------------------------------------------------------
   // AuthRepository
@@ -267,13 +304,16 @@ final class HttpAuthRepository implements AuthRepository {
   Future<String> verifyRegistrationCode({
     required String phone,
     required String code,
+    String? socialTicket,
   }) async {
     try {
       final res = await _phoneApi.verify1(
         registrationOtpVerifyRequest: RegistrationOtpVerifyRequest(
           (b) => b
             ..phone = phone
-            ..code = code,
+            ..code = code
+            // Phase 676 (B672 D4b) — null for every password registration.
+            ..socialTicket = socialTicket,
         ),
       );
       final String? ticket = res.data?.data?.registrationTicket;
@@ -296,19 +336,9 @@ final class HttpAuthRepository implements AuthRepository {
     }
   }
 
+  /// Pure HTTP (M688 D9): the refresh lock belongs to `refreshAndStore`.
   @override
   Future<AuthTokens> refresh(String refreshToken) async {
-    // Consult the shared lock first. If the RefreshInterceptor (or a
-    // concurrent call via this same path) already started a refresh, await
-    // its result rather than issuing a duplicate network request.
-    if (_refreshLock.pending != null) return _refreshLock.pending!.future;
-
-    final completer = _refreshLock.claim();
-    // Silence "unhandled future error" when this is the only caller (no
-    // concurrent call is subscribed to completer.future). The error still
-    // propagates to any listener that IS attached. ignore() prevents the Dart
-    // runtime from treating an unlistened error as uncaught.
-    completer.future.ignore();
     try {
       // HIGH-1 (mobile-security 2026-05-24): X-No-Retry prevents
       // RefreshInterceptor from re-intercepting a 401 response from
@@ -320,12 +350,10 @@ final class HttpAuthRepository implements AuthRepository {
         headers: const {'X-No-Retry': 'true'},
       );
       final dto = res.data!.data!;
-      final result = AuthTokens(
+      return AuthTokens(
         accessToken: dto.accessToken!,
         refreshToken: dto.refreshToken!,
       );
-      completer.complete(result);
-      return result;
     } on DioException catch (e, st) {
       if (kDebugMode) {
         log(
@@ -336,11 +364,7 @@ final class HttpAuthRepository implements AuthRepository {
           stackTrace: st,
         );
       }
-      final failure = _mapDioException(e);
-      completer.completeError(failure, st);
-      throw failure;
-    } finally {
-      _refreshLock.release();
+      throw _mapDioException(e);
     }
   }
 
@@ -352,8 +376,9 @@ final class HttpAuthRepository implements AuthRepository {
       // me() is called right after obtaining a fresh access token (e.g. during
       // login or verifyEmail). Without this header a clock-skew / split-brain
       // 401 on /users/me would destroy the just-created session via logout().
-      // Every call to me() carries a fresh token that must not be refreshed
-      // again — the flag is unconditional, matching the pattern in refresh().
+      // The flag is unconditional, matching the pattern in refresh(), although
+      // the token is not always fresh: a 401 reaches the caller as it is, and
+      // `AuthNotifier.refreshUser(force: true)` handles it itself.
       final res = await _userApi.getMe(headers: const {'X-No-Retry': 'true'});
       return UserMapper.fromProfileDto(res.data!.data!);
     } on DioException catch (e, st) {
@@ -371,14 +396,18 @@ final class HttpAuthRepository implements AuthRepository {
   }
 
   @override
-  Future<void> logout() async {
-    // The generated logout() sends POST /auth/logout with no request body.
-    // Session identification is handled by the Authorization: Bearer header
-    // injected by AuthInterceptor — the backend reads the token from there.
-    // Best-effort: any network / 4xx error is intentionally swallowed because
-    // the caller always wipes local storage unconditionally after this returns.
+  Future<void> logout({required String refreshToken}) async {
+    // M688 (D4, B687 D11) — the refresh token in the body is the credential;
+    // [AuthInterceptor] adds the Bearer. Sent through [_dio] with a plain map
+    // body (the generated client's `LogoutRequest` is not used here).
+    // Best-effort: the caller wipes local storage whatever happens here.
+    final Dio? dio = _dio;
+    if (dio == null) return;
     try {
-      await _authApi.logout();
+      await dio.post<void>(
+        _logoutPath,
+        data: <String, String>{'refreshToken': refreshToken},
+      );
     } on DioException catch (e) {
       if (kDebugMode) {
         log(
@@ -389,6 +418,35 @@ final class HttpAuthRepository implements AuthRepository {
       }
     }
   }
+
+  @override
+  Future<void> revokeIssuedSession(AuthTokens pair) async {
+    // M688 (D7) — fire-and-forget: EVERY error is caught here, since an escaped
+    // one would carry `requestOptions` (Bearer + refresh token) to the zone
+    // handler. Only the type (and status) is ever logged.
+    try {
+      final Dio? dio = _refreshDio;
+      if (dio == null) return;
+      await dio.post<void>(
+        _logoutPath,
+        data: <String, String>{'refreshToken': pair.refreshToken},
+        options: Options(
+          headers: <String, String>{
+            'Authorization': 'Bearer ${pair.accessToken}',
+          },
+        ),
+      );
+    } catch (e) {
+      final int? status = e is DioException ? e.response?.statusCode : null;
+      log(
+        'issued session not revoked: ${e.runtimeType} ${status ?? ''}',
+        name: 'auth.repository',
+        level: 900,
+      );
+    }
+  }
+
+  static const String _logoutPath = '/api/v1/auth/logout';
 
   // ---------------------------------------------------------------------------
   // OTP / email verification — backend Phase 1.5 + 1.6
@@ -593,6 +651,8 @@ final class HttpAuthRepository implements AuthRepository {
     required String phone,
     required String code,
     String? currentPassword,
+    String? reauthToken,
+    SocialProvider? reauthProvider,
   }) => _contactCall(
     'verifyPhoneCode',
     () => _contactApi.verifyPhoneCode(
@@ -600,7 +660,11 @@ final class HttpAuthRepository implements AuthRepository {
         (b) => b
           ..phone = phone
           ..code = code
-          ..currentPassword = currentPassword,
+          ..currentPassword = currentPassword
+          ..reauthToken = _stepUpReauth(
+            reauthToken,
+            reauthProvider,
+          )?.toBuilder(),
       ),
     ),
   );
@@ -620,7 +684,9 @@ final class HttpAuthRepository implements AuthRepository {
   Future<void> verifyNotificationEmailCode({
     required String email,
     required String code,
-    required String currentPassword,
+    String? currentPassword,
+    String? reauthToken,
+    SocialProvider? reauthProvider,
   }) => _contactCall(
     'verifyNotificationEmailCode',
     () => _contactApi.verifyEmailCode(
@@ -628,10 +694,31 @@ final class HttpAuthRepository implements AuthRepository {
         (b) => b
           ..email = email
           ..code = code
-          ..currentPassword = currentPassword,
+          ..currentPassword = currentPassword
+          ..reauthToken = _stepUpReauth(
+            reauthToken,
+            reauthProvider,
+          )?.toBuilder(),
       ),
     ),
   );
+
+  /// The wire `reauthToken` for a provider step-up [token]; `null` when none.
+  /// [provider] defaults to Google (the only step-up before M678); an Apple-only
+  /// account steps up with Apple (AUTH-108).
+  static ReauthTokenDto? _stepUpReauth(
+    String? token,
+    SocialProvider? provider,
+  ) => token == null
+      ? null
+      : ReauthTokenDto(
+          (b) => b
+            ..provider = switch (provider ?? SocialProvider.google) {
+              SocialProvider.google => ReauthTokenDtoProviderEnum.GOOGLE,
+              SocialProvider.apple => ReauthTokenDtoProviderEnum.APPLE,
+            }
+            ..token = token,
+        );
 
   /// One error funnel for the four contact calls: a [DioException] becomes
   /// its typed [Failure]; the log line names the call, never the body (it
@@ -755,7 +842,8 @@ final class HttpAuthRepository implements AuthRepository {
   @override
   Future<(User, AuthTokens)> acceptInvite({
     required String token,
-    required String password,
+    String? password,
+    String? socialTicket,
     required String firstName,
     required String lastName,
     String? phoneNumber,
@@ -770,7 +858,9 @@ final class HttpAuthRepository implements AuthRepository {
         inviteAcceptRequest: InviteAcceptRequest(
           (b) => b
             ..token = token
+            // Phase 676 (AUTH-104) — exactly one of password / socialTicket.
             ..password = password
+            ..socialTicket = socialTicket
             ..firstName = firstName
             ..lastName = lastName
             ..phoneNumber = phoneShape ? null : trimmedPhone
@@ -819,6 +909,372 @@ final class HttpAuthRepository implements AuthRepository {
         );
       }
       throw _mapDioException(e);
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Phase 676 — social sign-in
+  // ---------------------------------------------------------------------------
+
+  @override
+  Future<SocialSignInResult> socialSignIn({
+    required SocialProvider provider,
+    required String idToken,
+    String? authorizationCode,
+    String? rawNonce,
+    String? givenName,
+    String? familyName,
+  }) async {
+    try {
+      final Response<ApiResponseSocialSignInResponse> res = switch (provider) {
+        SocialProvider.google => await _socialApi.socialGoogleSignIn(
+          googleSignInRequest: GoogleSignInRequest((b) => b..idToken = idToken),
+        ),
+        SocialProvider.apple => await _socialApi.appleSignIn(
+          appleSignInRequest: AppleSignInRequest(
+            (b) => b
+              ..identityToken = idToken
+              ..authorizationCode = authorizationCode
+              ..rawNonce = rawNonce
+              ..givenName = _blankToNull(givenName)
+              ..familyName = _blankToNull(familyName),
+          ),
+        ),
+      };
+      return _parseSocialSignIn(res.data?.data);
+    } on DioException catch (e, st) {
+      _logDio('socialSignIn', e, st);
+      final Failure failure = _mapDioException(e);
+      // M688 (M-E4) — a 401 that is not SOCIAL_TOKEN_INVALID (an inactive
+      // account, AUTH-111) is a failed sign-in, never an expired session.
+      if (failure is UnauthorizedFailure) {
+        throw SocialAuthFailure(
+          code: SocialAuthErrorCode.failed,
+          provider: provider,
+          cause: failure.cause,
+        );
+      }
+      throw failure;
+    }
+  }
+
+  @override
+  Future<String> appleNonce() async {
+    try {
+      final res = await _socialApi.appleNonce();
+      final String? nonce = res.data?.data?.nonce;
+      if (nonce == null || nonce.isEmpty) {
+        throw const ResponseUnusableFailure(cause: 'appleNonce: no nonce');
+      }
+      return nonce;
+    } on DioException catch (e, st) {
+      _logDio('appleNonce', e, st);
+      throw _mapDioException(e);
+    }
+  }
+
+  static String? _blankToNull(String? v) {
+    final String t = (v ?? '').trim();
+    return t.isEmpty ? null : t;
+  }
+
+  @override
+  Future<(User, AuthTokens)> socialRegister({
+    required String socialTicket,
+    required String registrationTicket,
+    required UserRole role,
+    required String firstName,
+    required String lastName,
+    String? businessName,
+    required bool termsAccepted,
+  }) async {
+    final SocialRegisterRequestRoleEnum wireRole = switch (role) {
+      UserRole.client => SocialRegisterRequestRoleEnum.CLIENT,
+      UserRole.salonOwner => SocialRegisterRequestRoleEnum.SALON_OWNER,
+      UserRole.independentMaster =>
+        SocialRegisterRequestRoleEnum.INDEPENDENT_MASTER,
+      _ => throw const UnknownFailure(
+        cause: 'socialRegister: unsupported role',
+      ),
+    };
+    try {
+      final res = await _socialApi.socialRegister(
+        socialRegisterRequest: SocialRegisterRequest(
+          (b) => b
+            ..socialTicket = socialTicket
+            ..registrationTicket = registrationTicket
+            ..role = wireRole
+            ..firstName = firstName.trim()
+            ..lastName = lastName.trim()
+            ..businessName = role == UserRole.salonOwner
+                ? businessName?.trim()
+                : null
+            // Phase 443 / AUTH-26 — the consent triple, all-or-nothing.
+            ..termsAccepted = termsAccepted ? true : null
+            ..termsVersion = termsAccepted ? kTermsVersion : null
+            ..privacyPolicyVersion = termsAccepted
+                ? kPrivacyPolicyVersion
+                : null,
+        ),
+      );
+      return _authPair(res.data?.data);
+    } on DioException catch (e, st) {
+      _logDio('socialRegister', e, st);
+      throw _mapDioException(e);
+    }
+  }
+
+  @override
+  Future<(User, AuthTokens)> socialLinkLogin({
+    required String socialTicket,
+    required String identifier,
+    required String password,
+  }) async {
+    try {
+      final res = await _socialApi.socialLinkLogin(
+        socialLinkLoginRequest: SocialLinkLoginRequest(
+          (b) => b
+            ..socialTicket = socialTicket
+            ..identifier = identifier
+            ..password = password,
+        ),
+      );
+      return _authPair(res.data?.data);
+    } on DioException catch (e, st) {
+      _logDio('socialLinkLogin', e, st);
+      final Failure failure = _mapDioException(e);
+      // A wrong password is a deterministic credential error, exactly as on
+      // `/auth/login` (AUTH-102: "checked exactly like AUTH-08"). The 401 is on
+      // a public route, so it never triggers refresh or a forced logout (D11).
+      if (failure is UnauthorizedFailure && !failure.emailNotVerified) {
+        throw InvalidCredentialsFailure(cause: failure.cause);
+      }
+      throw failure;
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Phase 677 — sign-in methods («Вхід і безпека»)
+  // ---------------------------------------------------------------------------
+
+  @override
+  Future<List<LinkedIdentity>> identities() async {
+    try {
+      final res = await _methodsApi.listIdentities();
+      return <LinkedIdentity>[
+        for (final IdentityResponse dto
+            in res.data?.data ?? <IdentityResponse>[])
+          ?_identityOf(dto),
+      ];
+    } on DioException catch (e, st) {
+      _logDio('identities', e, st);
+      throw _mapDioException(e);
+    }
+  }
+
+  @override
+  Future<LinkedIdentity> linkGoogle({
+    required String idToken,
+    required StepUp stepUp,
+  }) async {
+    try {
+      final res = await _methodsApi.linkGoogleIdentity(
+        linkIdentityRequest: LinkIdentityRequest(
+          (b) => b
+            ..idToken = idToken
+            ..currentPassword = stepUp is PasswordStepUp
+                ? stepUp.password
+                : null
+            ..reauthToken = _reauthOf(stepUp)?.toBuilder(),
+        ),
+      );
+      final IdentityResponse? dto = res.data?.data;
+      final LinkedIdentity? identity = dto == null ? null : _identityOf(dto);
+      if (identity == null) {
+        throw const ResponseUnusableFailure(cause: 'linkGoogle: no identity');
+      }
+      return identity;
+    } on DioException catch (e, st) {
+      _logDio('linkGoogle', e, st);
+      throw _mapDioException(e);
+    }
+  }
+
+  @override
+  Future<LinkedIdentity> linkApple({
+    required String identityToken,
+    required StepUp stepUp,
+    String? authorizationCode,
+    String? rawNonce,
+  }) async {
+    try {
+      final res = await _methodsApi.linkAppleIdentity(
+        linkAppleRequest: LinkAppleRequest(
+          (b) => b
+            ..identityToken = identityToken
+            ..authorizationCode = authorizationCode
+            ..rawNonce = rawNonce
+            ..currentPassword = stepUp is PasswordStepUp
+                ? stepUp.password
+                : null
+            ..reauthToken = _reauthOf(stepUp)?.toBuilder(),
+        ),
+      );
+      final IdentityResponse? dto = res.data?.data;
+      final LinkedIdentity? identity = dto == null ? null : _identityOf(dto);
+      if (identity == null) {
+        throw const ResponseUnusableFailure(cause: 'linkApple: no identity');
+      }
+      return identity;
+    } on DioException catch (e, st) {
+      _logDio('linkApple', e, st);
+      throw _mapDioException(e);
+    }
+  }
+
+  @override
+  Future<AuthTokens> unlinkIdentity({
+    required SocialProvider provider,
+    required StepUp stepUp,
+  }) async {
+    try {
+      final res = await _methodsApi.unlinkIdentity(
+        // M688 (D9) — the caller holds the refresh lock: a 401 must come back
+        // untouched, never wait on the lock this very call holds.
+        headers: const {'X-No-Retry': 'true'},
+        provider: provider.wire,
+        unlinkIdentityRequest: UnlinkIdentityRequest(
+          (b) => b
+            ..currentPassword = stepUp is PasswordStepUp
+                ? stepUp.password
+                : null
+            ..reauthToken = _reauthOf(stepUp)?.toBuilder(),
+        ),
+      );
+      final AuthResponse? dto = res.data?.data;
+      final String? access = dto?.accessToken;
+      final String? refresh = dto?.refreshToken;
+      if (access == null || refresh == null) {
+        throw const ResponseUnusableFailure(
+          cause: 'unlink: response without tokens',
+        );
+      }
+      return AuthTokens(accessToken: access, refreshToken: refresh);
+    } on DioException catch (e, st) {
+      _logDio('unlinkIdentity', e, st);
+      throw _mapDioException(e);
+    }
+  }
+
+  static ReauthTokenDto? _reauthOf(StepUp stepUp) => switch (stepUp) {
+    PasswordStepUp() => null,
+    ReauthStepUp(:final SocialProvider provider, :final String token) =>
+      ReauthTokenDto(
+        (b) => b
+          ..provider = switch (provider) {
+            SocialProvider.google => ReauthTokenDtoProviderEnum.GOOGLE,
+            SocialProvider.apple => ReauthTokenDtoProviderEnum.APPLE,
+          }
+          ..token = token,
+      ),
+  };
+
+  /// `null` for a row whose provider this build does not know (never throws).
+  static LinkedIdentity? _identityOf(IdentityResponse dto) {
+    final SocialProvider? provider = SocialProvider.tryParse(
+      knownEnumName(dto.provider),
+    );
+    if (provider == null) return null;
+    return LinkedIdentity(
+      provider: provider,
+      maskedEmail: dto.email,
+      linkedAt: dto.linkedAt,
+      // M690 (D1) — only an explicit ADOPTED counts.
+      emailOutcome: dto.emailOutcome == IdentityResponseEmailOutcomeEnum.ADOPTED
+          ? EmailOutcome.adopted
+          : EmailOutcome.unchanged,
+    );
+  }
+
+  /// Splits `suggestedName` ("Олена Коваль") into first / last on the first
+  /// space (B672 D12); either part may be empty.
+  static (String, String) splitSuggestedName(String? suggestedName) {
+    final String name = (suggestedName ?? '').trim();
+    if (name.isEmpty) return ('', '');
+    final int space = name.indexOf(RegExp(r'\s'));
+    if (space == -1) return (name, '');
+    return (name.substring(0, space), name.substring(space + 1).trim());
+  }
+
+  SocialSignInResult _parseSocialSignIn(SocialSignInResponse? data) {
+    final SocialSignInResponseOutcomeEnum? outcome = data?.outcome;
+    if (data == null || outcome == null) {
+      throw const ResponseUnusableFailure(cause: 'socialSignIn: no outcome');
+    }
+    switch (outcome) {
+      case SocialSignInResponseOutcomeEnum.SIGNED_IN:
+        final (User user, AuthTokens tokens) = _authPair(data.auth);
+        return SocialSignInResult.signedIn(user: user, tokens: tokens);
+      case SocialSignInResponseOutcomeEnum.SIGNUP_REQUIRED:
+        final String? ticket = data.socialTicket;
+        if (ticket == null || ticket.isEmpty) {
+          throw const ResponseUnusableFailure(
+            cause: 'socialSignIn: signup without a ticket',
+          );
+        }
+        final (String first, String last) = splitSuggestedName(
+          data.suggestedName,
+        );
+        return SocialSignInResult.signupRequired(
+          ticket: ticket,
+          firstName: first,
+          lastName: last,
+          maskedEmail: data.maskedEmail ?? '',
+        );
+      case SocialSignInResponseOutcomeEnum.ACCOUNT_EXISTS:
+        final String? ticket = data.socialTicket;
+        if (ticket == null || ticket.isEmpty) {
+          throw const ResponseUnusableFailure(
+            cause: 'socialSignIn: exists without a ticket',
+          );
+        }
+        return SocialSignInResult.accountExists(
+          ticket: ticket,
+          maskedEmail: data.maskedEmail ?? '',
+        );
+      default:
+        // `unknown_default_open_api` (a newer server outcome this build does
+        // not know): never guess — surface a generic failure.
+        throw const ResponseUnusableFailure(
+          cause: 'socialSignIn: unknown outcome',
+        );
+    }
+  }
+
+  /// Maps an [AuthResponse] to the session pair; a missing field is a client
+  /// mapping defect, not a server failure.
+  (User, AuthTokens) _authPair(AuthResponse? dto) {
+    final String? access = dto?.accessToken;
+    final String? refresh = dto?.refreshToken;
+    if (dto == null || access == null || refresh == null) {
+      throw const ResponseUnusableFailure(
+        cause: 'social auth response without tokens',
+      );
+    }
+    return (
+      UserMapper.fromAuthResponse(dto),
+      AuthTokens(accessToken: access, refreshToken: refresh),
+    );
+  }
+
+  void _logDio(String op, DioException e, StackTrace st) {
+    if (kDebugMode) {
+      log(
+        '$op failed: ${e.type} ${e.response?.statusCode}',
+        name: 'auth.repository',
+        level: 900,
+        stackTrace: st,
+      );
     }
   }
 

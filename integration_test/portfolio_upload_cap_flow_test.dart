@@ -54,7 +54,7 @@ void main() {
     );
     await pfOpenManage(tester, router, pfOwnerSalon);
     await pfScrollTo(tester, pfPhoto('pf-1'));
-    pfExpectCount(tester, kPortfolioMaxPhotos);
+    pfExpectSalonCount(tester, kPortfolioMaxPhotos);
     expect(pfBadge('pf-1'), findsOneWidget, reason: 'still deletable at cap');
 
     // ── Full: the tile is there; a tap = the limit error, nothing opens ──
@@ -73,7 +73,7 @@ void main() {
 
     await pfDeleteVia(tester, 'pf-1');
     await pfWaitSnack(tester, pfL10n(tester).portfolioPhotoDeleted);
-    pfExpectCount(tester, kPortfolioMaxPhotos - 1);
+    pfExpectSalonCount(tester, kPortfolioMaxPhotos - 1);
     await pfWaitSnackGone(tester, pfL10n(tester).portfolioPhotoDeleted);
 
     // The server is authoritative (e.g. another manager filled the slot).
@@ -162,7 +162,7 @@ void main() {
     fb.adminSalonPortfolioRows.add(fb.portfolioRow('SALON', pfSharedSalon));
     final GoRouter router = await pfBootAs(tester, fb, UserRole.salonAdmin);
     await pfOpenManage(tester, router, pfSharedSalon);
-    await pfScrollToSalonRail(tester);
+    await pfScrollToLoadedSalonRail(tester);
     expect(find.byKey(pfAddTile), findsOneWidget);
     final int readsBefore = fb.portfolioReadUris.length;
 
@@ -183,6 +183,6 @@ void main() {
     // S3 — no failed tile is left behind: its retry could only 403 again.
     await AppHarness.pumpUntilGone(tester, pfPendingTile());
     expect(find.byKey(const Key('upload-retry')), findsNothing);
-    pfExpectCount(tester, 1);
+    pfExpectSalonCount(tester, 1);
   }, timeout: const Timeout(Duration(seconds: 90)));
 }

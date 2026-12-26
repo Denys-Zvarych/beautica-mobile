@@ -289,6 +289,38 @@ void main() {
       );
     });
 
+    // M679 — «Вхід і безпека» (hosts «Контакти» + «Способи входу») is reachable
+    // by ALL five roles: it is not under the /master, /staff, /salon or
+    // /client role-gated prefixes.
+    for (final UserRole role in UserRole.values) {
+      test(
+        '${role.name} at ${RouteNames.settingsSignInMethods} stays (null)',
+        () {
+          final AsyncData<AuthSession> session = AsyncData<AuthSession>(
+            AuthSession.authenticated(
+              user: User(id: 'u-m679', email: 'x@y.ua', role: role),
+              accessToken: 'token',
+            ),
+          );
+          expect(
+            authRedirectForLocation(session, RouteNames.settingsSignInMethods),
+            isNull,
+          );
+        },
+      );
+    }
+
+    test('anonymous user at ${RouteNames.settingsSignInMethods} is sent to '
+        '/login', () {
+      expect(
+        authRedirectForLocation(
+          _unauthenticatedSession,
+          RouteNames.settingsSignInMethods,
+        ),
+        equals(RouteNames.login),
+      );
+    });
+
     // Beautica OTP task Phase B5 — RouteNames.changePassword is a protected
     // route like /settings (default behaviour: no allow-list entry needed).
     // Unlike /reset-password, it is NEVER reachable unauthenticated — the
@@ -387,6 +419,16 @@ void main() {
         );
       },
     );
+
+    // M677 A2 — the step-up «Забули пароль?» uses the signed-in change-password
+    // flow; /forgot-password itself must stay signed-out only for EVERY role.
+    test('CLIENT at /forgot-password is still redirected away (signed-out '
+        'only; M677 A2 pin)', () {
+      expect(
+        authRedirectForLocation(_clientSession, RouteNames.forgotPassword),
+        isNot(isNull),
+      );
+    });
 
     // mobile-qa gap fix — Beautica OTP task Phase B post-audit addition.
     // RouteNames.resetOtpVerification sits in the SAME `isAtUnauthOnlyRoute`
@@ -719,6 +761,178 @@ void main() {
       );
     });
 
+    // Phase 663 (D1) — /master/setup (the setup hub) rides the /master/*
+    // fence: INDEPENDENT_MASTER only; every other role bounces to its home and
+    // a signed-out visitor to login. The entry query does not change that.
+
+    test('INDEPENDENT_MASTER at /master/setup is allowed (null), with and '
+        'without the registration entry query', () {
+      expect(
+        authRedirectForLocation(_authenticatedSession, RouteNames.masterSetup),
+        isNull,
+      );
+      expect(
+        authRedirectForLocation(
+          _authenticatedSession,
+          RouteNames.masterSetupFromRegistration,
+        ),
+        isNull,
+      );
+    });
+
+    test(
+      'every other role at /master/setup is redirected to its role home',
+      () {
+        AsyncData<AuthSession> sessionOf(UserRole role) =>
+            AsyncData<AuthSession>(
+              AuthSession.authenticated(
+                user: User(
+                  id: 'u-$role',
+                  email: '$role@example.com',
+                  role: role,
+                ),
+                accessToken: 'token',
+              ),
+            );
+        const expected = <UserRole, String>{
+          UserRole.client: RouteNames.clientHome,
+          UserRole.salonOwner: RouteNames.salonHome,
+          UserRole.salonAdmin: RouteNames.salonHome,
+          UserRole.salonMaster: RouteNames.salonMasterProfile,
+        };
+        for (final MapEntry<UserRole, String> e in expected.entries) {
+          expect(
+            authRedirectForLocation(sessionOf(e.key), RouteNames.masterSetup),
+            equals(e.value),
+            reason: '${e.key} must not reach the setup hub',
+          );
+          expect(
+            authRedirectForLocation(
+              sessionOf(e.key),
+              RouteNames.masterSetupFromRegistration,
+            ),
+            equals(e.value),
+          );
+        }
+      },
+    );
+
+    test('every non-master role at /master/setup/portfolio are redirected '
+        'to their role home', () {
+      AsyncData<AuthSession> sessionOf(UserRole role) => AsyncData<AuthSession>(
+        AuthSession.authenticated(
+          user: User(id: 'u-$role', email: '$role@example.com', role: role),
+          accessToken: 'token',
+        ),
+      );
+      expect(
+        authRedirectForLocation(
+          sessionOf(UserRole.client),
+          RouteNames.masterSetupPhotos,
+        ),
+        equals(RouteNames.clientHome),
+      );
+      expect(
+        authRedirectForLocation(
+          sessionOf(UserRole.salonMaster),
+          RouteNames.masterSetupPhotos,
+        ),
+        equals(RouteNames.salonMasterProfile),
+      );
+      expect(
+        authRedirectForLocation(
+          sessionOf(UserRole.salonOwner),
+          RouteNames.masterSetupPhotos,
+        ),
+        equals(roleHomePath(UserRole.salonOwner)),
+      );
+      expect(
+        authRedirectForLocation(
+          sessionOf(UserRole.salonAdmin),
+          RouteNames.masterSetupPhotos,
+        ),
+        equals(roleHomePath(UserRole.salonAdmin)),
+      );
+      expect(
+        authRedirectForLocation(
+          _authenticatedSession,
+          RouteNames.masterSetupPhotos,
+        ),
+        isNull,
+      );
+    });
+
+    test('a signed-out visitor at /master/setup is sent to login', () {
+      expect(
+        authRedirectForLocation(
+          _unauthenticatedSession,
+          RouteNames.masterSetup,
+        ),
+        equals(RouteNames.login),
+      );
+    });
+
+    // Phase 669 (D1) — /owner/setup (the salon setup hub) is fenced to
+    // SALON_OWNER; every other role bounces to its home, signed-out to login.
+    // The entry query does not change that; neither does a 671-672 sub-route.
+
+    AsyncData<AuthSession> ownerFenceSession(UserRole role) =>
+        AsyncData<AuthSession>(
+          AuthSession.authenticated(
+            user: User(id: 'u-$role', email: '$role@example.com', role: role),
+            accessToken: 'token',
+          ),
+        );
+
+    test('SALON_OWNER at /owner/setup is allowed (null), with and without '
+        'the registration entry query and for a sub-route', () {
+      final AsyncData<AuthSession> owner = ownerFenceSession(
+        UserRole.salonOwner,
+      );
+      expect(authRedirectForLocation(owner, RouteNames.ownerSetup), isNull);
+      expect(
+        authRedirectForLocation(owner, RouteNames.ownerSetupFromRegistration),
+        isNull,
+      );
+      expect(
+        authRedirectForLocation(owner, '${RouteNames.ownerSetup}/photos'),
+        isNull,
+      );
+    });
+
+    test('every other role at /owner/setup is redirected to its role home', () {
+      const expected = <UserRole, String>{
+        UserRole.client: RouteNames.clientHome,
+        UserRole.independentMaster: RouteNames.masterProfile,
+        UserRole.salonAdmin: RouteNames.salonHome,
+        UserRole.salonMaster: RouteNames.salonMasterProfile,
+      };
+      for (final MapEntry<UserRole, String> e in expected.entries) {
+        expect(
+          authRedirectForLocation(
+            ownerFenceSession(e.key),
+            RouteNames.ownerSetup,
+          ),
+          equals(e.value),
+          reason: '${e.key} must not reach the salon setup hub',
+        );
+        expect(
+          authRedirectForLocation(
+            ownerFenceSession(e.key),
+            RouteNames.ownerSetupFromRegistration,
+          ),
+          equals(e.value),
+        );
+      }
+    });
+
+    test('a signed-out visitor at /owner/setup goes to login', () {
+      expect(
+        authRedirectForLocation(_unauthenticatedSession, RouteNames.ownerSetup),
+        equals(RouteNames.login),
+      );
+    });
+
     // Phase 250 — /salon/* role gate (new prefix guard).
     //
     // `/salon/bookings/new` (the SALON «Новий запис» wizard) is the first
@@ -970,6 +1184,9 @@ void main() {
         RouteNames.salonMasterProfile, // /staff/profile
         RouteNames.salonMasterSettings, // /staff/settings
         RouteNames.salonMasterEditPersonal, // /staff/edit/personal
+        // M679 (D1): /staff/edit/contacts is still gated by this /staff/* role
+        // gate; its route-level redirect then sends the SALON_MASTER to
+        // /settings/sign-in-methods (contacts_redirect_test.dart).
         RouteNames.salonMasterEditContacts, // /staff/edit/contacts
         // Phase 309 — /staff/schedule (read-only MasterScheduleScreen reuse).
         // Added to this EXISTING matrix rather than a new group: the row

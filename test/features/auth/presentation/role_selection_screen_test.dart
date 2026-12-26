@@ -24,6 +24,14 @@ import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:beautica_mobile/features/auth/domain/social_sign_in_result.dart';
+import 'package:beautica_mobile/features/auth/presentation/social_flow_provider.dart';
+import 'package:beautica_mobile/features/auth/presentation/social_providers_provider.dart';
+import '../../../helpers/fakes/fake_social_providers.dart';
+import 'package:beautica_mobile/features/auth/data/social_sign_in_service.dart';
+import 'package:beautica_mobile/features/auth/domain/social_provider.dart';
+import '../../../helpers/fakes/fake_social_sign_in_service.dart';
+import 'package:beautica_mobile/features/auth/presentation/widgets/social_sign_in_button.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../helpers/fakes/fake_auth_repository.dart';
@@ -62,6 +70,7 @@ _makeContainerWithRepo() {
   final container = ProviderContainer(
     retry: beauticaProviderRetry,
     overrides: [
+      socialProvidersProvider.overrideWith(FakeSocialProviders.new),
       authRepositoryProvider.overrideWith((_) => repo),
       secureStorageProvider.overrideWith((_) => storage),
     ],
@@ -401,5 +410,223 @@ void main() {
         );
       },
     );
+
+    // -----------------------------------------------------------------------
+    // D-dev2 / D-dev2b — a plain role tap abandons a STALE social flow (no
+    // sign-up draft); a sign-up draft survives it, even when `paused` dropped
+    // its ticket.
+    // -----------------------------------------------------------------------
+    testWidgets(
+      'D-dev2b. a role tap abandons a link-mode leftover but keeps a sign-up '
+      'draft, also after `paused` dropped its ticket',
+      (tester) async {
+        final (:container, router: _) = await _pumpRoleSelection(tester);
+        final flow = container.read(socialFlowProvider.notifier);
+
+        flow.beginLink(
+          const SocialSignInResult.accountExists(
+                ticket: 't-link',
+                maskedEmail: 'o***@gmail.com',
+              )
+              as SocialAccountExists,
+        );
+        expect(container.read(socialFlowProvider).isLink, isTrue);
+        await tester.tap(find.byKey(const ValueKey<String>('role_client')));
+        await tester.pumpAndSettle();
+        expect(container.read(socialFlowProvider).isIdle, isTrue);
+
+        flow.beginSignup(
+          const SocialSignInResult.signupRequired(
+                ticket: 't-signup',
+                firstName: 'O',
+                lastName: 'K',
+                maskedEmail: 'o***@gmail.com',
+              )
+              as SocialSignupRequired,
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey<String>('role_master')));
+        await tester.pumpAndSettle();
+        expect(container.read(socialFlowProvider).isSignup, isTrue);
+        expect(container.read(socialFlowProvider).ticket, 't-signup');
+
+        // `paused` drops the ticket only: the draft (social mode) stays, and a
+        // role tap must NOT flip it into password registration.
+        flow.dropTicket();
+        await tester.pumpAndSettle();
+        expect(container.read(socialFlowProvider).ticket, isNull);
+        await tester.tap(find.byKey(const ValueKey<String>('role_client')));
+        await tester.pumpAndSettle();
+        expect(container.read(socialFlowProvider).isSignup, isTrue);
+        expect(container.read(socialFlowProvider).isIdle, isFalse);
+      },
+    );
+  });
+
+  // =========================================================================
+  // Phase 676 / M691 — no provider button on the role screen
+  // =========================================================================
+  group('RoleSelectionScreen — social (phase 676, M691)', () {
+    const Key banner = ValueKey<String>('google_ticket_banner');
+    const Key client = ValueKey<String>('role_client');
+    const Set<SocialProvider> on = <SocialProvider>{SocialProvider.google};
+
+    Future<
+      ({
+        ProviderContainer container,
+        FakeAuthRepository repo,
+        FakeSocialSignInService svc,
+        GoRouter router,
+      })
+    >
+    pump(
+      WidgetTester tester, {
+      Set<SocialProvider> enabled = on,
+      UserRole? preselected,
+    }) async {
+      final repo = FakeAuthRepository();
+      final svc = FakeSocialSignInService();
+      final container = ProviderContainer(
+        retry: beauticaProviderRetry,
+        overrides: [
+          socialProvidersProvider.overrideWith(
+            FakeSocialProviders.with_(enabled),
+          ),
+          socialSignInServiceProvider.overrideWithValue(svc),
+          authRepositoryProvider.overrideWith((_) => repo),
+          secureStorageProvider.overrideWith((_) => FakeSecureStorage()),
+        ],
+      );
+      addTearDown(container.dispose);
+      if (preselected != null) {
+        container.read(registerDraftProvider.notifier).start(preselected);
+      }
+      final router = _makeRouter();
+      addTearDown(router.dispose);
+      await tester.pumpWidget(_buildApp(router: router, container: container));
+      await tester.pumpAndSettle();
+      return (container: container, repo: repo, svc: svc, router: router);
+    }
+
+    String path(GoRouter r) =>
+        r.routerDelegate.currentConfiguration.uri.toString();
+
+    for (final Set<SocialProvider> enabled in <Set<SocialProvider>>[
+      on,
+      <SocialProvider>{SocialProvider.google, SocialProvider.apple},
+    ]) {
+      testWidgets('password mode, ${enabled.length} provider(s) on: no '
+          'provider button and no «або»; «Далі» needs only a role', (
+        tester,
+      ) async {
+        final h = await pump(tester, enabled: enabled);
+
+        expect(path(h.router), RouteNames.registerRole);
+        expect(find.byKey(client), findsOneWidget);
+        expect(find.byType(SocialSignInButton), findsNothing);
+        expect(find.byType(OrDivider), findsNothing);
+
+        await tester.tap(find.byKey(client));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey<String>('role_continue')));
+        await tester.pumpAndSettle();
+        expect(path(h.router), RouteNames.register);
+      });
+    }
+
+    testWidgets('D12: a link-mode leftover with a preselected role — «Далі» '
+        'with no role tap abandons it', (tester) async {
+      final h = await pump(tester, preselected: UserRole.client);
+      h.container
+          .read(socialFlowProvider.notifier)
+          .beginLink(
+            const SocialAccountExists(
+              ticket: 't-link',
+              maskedEmail: 'o***@gmail.com',
+            ),
+          );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey<String>('role_continue')));
+      await tester.pumpAndSettle();
+
+      expect(path(h.router), RouteNames.register);
+      expect(h.container.read(socialFlowProvider).isIdle, isTrue);
+      expect(h.svc.signOutCalls, 1);
+    });
+
+    testWidgets('D12: the password-mode arrow goes to login and wipes the '
+        'draft', (tester) async {
+      final h = await pump(tester, preselected: UserRole.client);
+      expect(h.container.read(registerDraftProvider), isNotNull);
+
+      await tester.tap(
+        find.byKey(const ValueKey<String>('auth_scaffold_back')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(path(h.router), RouteNames.login);
+      expect(h.container.read(registerDraftProvider), isNull);
+    });
+
+    testWidgets('social mode: banner names the masked account, the Google row '
+        'is gone, and system back abandons to login (signOut once)', (
+      tester,
+    ) async {
+      final h = await pump(tester);
+      h.container.read(registerDraftProvider.notifier).start(UserRole.client);
+      h.container
+          .read(socialFlowProvider.notifier)
+          .beginSignup(
+            const SocialSignupRequired(
+              ticket: 't',
+              firstName: 'a',
+              lastName: 'b',
+              maskedEmail: 'o***@gmail.com',
+            ),
+          );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(banner), findsOneWidget);
+      expect(find.byType(SocialSignInButton), findsNothing);
+      expect(find.textContaining('o***@gmail.com'), findsWidgets);
+
+      await h.router.routerDelegate.popRoute();
+      await tester.pumpAndSettle();
+
+      expect(h.container.read(socialFlowProvider).isIdle, isTrue);
+      expect(h.svc.signOutCalls, 1);
+      expect(path(h.router), RouteNames.login);
+      expect(h.container.read(registerDraftProvider), isNull);
+    });
+
+    testWidgets('«Вже є акаунт? Увійти» in social mode abandons the flow', (
+      tester,
+    ) async {
+      final h = await pump(tester);
+      h.container.read(registerDraftProvider.notifier).start(UserRole.client);
+      h.container
+          .read(socialFlowProvider.notifier)
+          .beginSignup(
+            const SocialSignupRequired(
+              ticket: 't',
+              firstName: 'a',
+              lastName: 'b',
+              maskedEmail: 'o***@gmail.com',
+            ),
+          );
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(
+        find.byKey(const ValueKey<String>('role_login_link')),
+      );
+      await tester.tap(find.byKey(const ValueKey<String>('role_login_link')));
+      await tester.pumpAndSettle();
+
+      expect(h.container.read(socialFlowProvider).isIdle, isTrue);
+      expect(h.svc.signOutCalls, 1);
+      expect(path(h.router), RouteNames.login);
+      expect(h.container.read(registerDraftProvider), isNull);
+    });
   });
 }

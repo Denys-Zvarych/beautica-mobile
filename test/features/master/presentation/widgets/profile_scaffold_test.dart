@@ -143,6 +143,34 @@ void main() {
     );
   });
 
+  testWidgets('shrinkTitle reaches the VelvetTopBar (default false)', (
+    tester,
+  ) async {
+    for (final String? semantic in <String?>[null, 'x']) {
+      await _open(
+        tester,
+        () => ProfileScaffold(
+          title: 'T',
+          backSemanticLabel: semantic,
+          shrinkTitle: true,
+          child: const SizedBox(),
+        ),
+      );
+      expect(
+        tester.widget<VelvetTopBar>(find.byType(VelvetTopBar)).shrinkTitle,
+        isTrue,
+      );
+    }
+    await _open(
+      tester,
+      () => const ProfileScaffold(title: 'T', child: SizedBox()),
+    );
+    expect(
+      tester.widget<VelvetTopBar>(find.byType(VelvetTopBar)).shrinkTitle,
+      isFalse,
+    );
+  });
+
   testWidgets('null backSemanticLabel keeps the bar default «Назад»', (
     tester,
   ) async {

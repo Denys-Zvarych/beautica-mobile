@@ -177,6 +177,7 @@ class ReviewCard extends StatelessWidget {
     final String? tag = tagLabel;
     final String? comment = data.comment;
     return NeumorphicCard(
+      showBorder: true,
       key: Key('$keyPrefix-${data.id}'),
       // Right padding 4: the «⋮» hit box (44 wide, nudged 10 dp right) sits in
       // the corner; the text gets the missing 8 back (right edge = 12).
@@ -245,6 +246,7 @@ class ReviewCard extends StatelessWidget {
     final String? comment = data.comment;
     final String? service = serviceName;
     return NeumorphicCard(
+      showBorder: true,
       key: Key('$keyPrefix-${data.id}'),
       padding: const EdgeInsets.all(VelvetSpacing.md + 2),
       child: Column(
@@ -605,13 +607,16 @@ class ReviewAvatar extends StatelessWidget {
       height: 40,
       width: 40,
       decoration: BoxDecoration(
-        shape: BoxShape.circle,
+        // RRect (radius = half the 40dp side) reads as a circle but avoids
+        // Impeller-GLES's circle box-shadow artifact; borderedButton is the
+        // non-offset, alpha-attenuated safe recipe.
+        borderRadius: BorderRadius.circular(20),
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: gradient,
         ),
-        boxShadow: VelvetShadows.extrudedSmall,
+        boxShadow: VelvetShadows.borderedButton,
       ),
       child: Center(
         child: Icon(

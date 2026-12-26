@@ -28,6 +28,8 @@ HARD_VETO_RE="EXCEPTION CAUGHT BY FLUTTER TEST FRAMEWORK|TestFailure|(^|[^[:alnu
 # A hang. Vetoes UNLESS a hard device-lost signature is present (emulator died,
 # patrol then hung until the timeout). `device offline` is NOT accepted here.
 TIMEOUT_RE="PATROL TIMED OUT"
+# A `patrol build` killed by its own 900s bound (Gradle hang, no test ran yet).
+BUILD_TIMEOUT_RE="PATROL BUILD TIMED OUT"
 DEVICE_LOST_RE="device '(emulator-[0-9]+)' not found|AdbCommandRejectedException"
 
 gate() {
@@ -43,6 +45,10 @@ gate() {
   if grep -aEq "$HARD_VETO_RE" "$clean"; then
     echo "patrol-retry-gate: test-failure marker present -> no retry (fail closed)"
     rm -f "$clean"; return 1
+  fi
+  if grep -aEq "$BUILD_TIMEOUT_RE" "$clean" && ! grep -aEq "$SEED_RE" "$clean"; then
+    echo "patrol-retry-gate: build-phase hang (no test ran) -> retry"
+    rm -f "$clean"; return 0
   fi
   if grep -aEq "$TIMEOUT_RE" "$clean"; then
     if grep -aEq "$DEVICE_LOST_RE" "$clean"; then
@@ -130,6 +136,14 @@ self_test() {
   expect "lost device + Unhandled exception (patrol_cli adb noise)" 0 "$d/unh_noise"
   { cat "$d/lost"; printf '%s\n' '[ERROR:flutter/runtime/dart_vm_initializer.cc(41)] Unhandled Exception: Bad state'; } > "$d/unh_real"
   expect "lost device + Unhandled Exception (engine)" 1 "$d/unh_real"
+
+  # 7c build-phase hang: no seed line -> retry; seeded or assertion -> no retry
+  printf '%s\n' 'PATROL BUILD TIMED OUT after 900s (rc=124)' > "$d/btimeout"
+  expect "build timeout, no seed" 0 "$d/btimeout"
+  printf '%s\n' 'seeded /sdcard/x.jpg' 'PATROL BUILD TIMED OUT after 900s (rc=124)' > "$d/btimeout_seed"
+  expect "build timeout + seed line" 1 "$d/btimeout_seed"
+  printf '%s\n' 'Expected: <2>' 'PATROL BUILD TIMED OUT after 900s (rc=124)' > "$d/btimeout_assert"
+  expect "build timeout + assertion" 1 "$d/btimeout_assert"
 
   # 8 unrelated failure, missing and empty logs -> no retry
   printf '%s\n' 'seeded /sdcard/x.jpg' 'some other build error' > "$d/other"

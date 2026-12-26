@@ -15,20 +15,13 @@ Covers OS-level surfaces integration_test cannot reach (deep-link intents,
 permission dialogs, notifications, WebViews) via patrol's `$.native.*`.
 Tests live under integration_test/patrol/ and run through native
 instrumentation (PatrolJUnitRunner) driven by the patrol_cli global tool —
-NOT `flutter test`. The headless `integration` job above is unaffected: the
+NOT `flutter test`. The headless flow jobs are unaffected: the
 all_tests.dart aggregator does not import anything under patrol/.
 
-WHY THIS JOB IS GATED (not per-PR):
-  The native compile builds the androidTest variant + AndroidX Test
-  Orchestrator and boots a full emulator — materially slower than the fast
-  jobs. Running it on every PR is not justified, so it runs only on:
-    • the nightly (nightly.yml -> workflow_dispatch on main),
-    • manual `workflow_dispatch`,
-    • PRs explicitly labelled `run-patrol`,
-    • PRs that touch a native surface (see the `plan` job / tool/ci/plan.sh).
-    • the promotion PR (`dev`→`main`): plan forces `native=true` (phase 577).
-  It is a SEPARATE job, so it never blocks or merges into the fast
-  `gates` / `integration` jobs.
+WHEN IT RUNS (phase 692; matrix: [README](README.md#patrol-tiering)):
+  The native compile and emulator boot are slow, so: API 34 on a PR that touches a native
+  surface; API 34 + 36 with the label `run-patrol`, on a promotion PR, on a push to `dev`
+  and on dispatch.
 
   The last clause was added because label-only opt-in meant a PR that broke
   App Link routing merged green — nobody remembers to add a label for a
@@ -57,6 +50,42 @@ hung emulator burns six hours of runner time before anyone notices. On
 2026-07-22 this job sat ~90 minutes on the test step before the emulator
 died; a healthy run is well under 30. 45 gives generous headroom for a
 cold native compile without letting a hang run away.
+
+2026-12 update: each `patrol build android` is wrapped in `timeout --kill-after=60 900`
+(one value, no knob) because the API 34 leg hung inside Gradle for 31 min with no output
+(about 4-8% of runs: 49604296602, 49006567617), the step cap killed it, and the
+gate refused a retry on the empty log. The patrol job restores the `gradle-it-` cache
+(restore only, no save, no new key).
+
+2026-12-21 update (phase 680 D7): the in-step `patrol build` bound is 300 s (the warm step leaves the
+Gradle cache warm, so the rebuild takes about 1 min), `emulator-boot-timeout` is 300 s and each attempt
+step is capped at 36 min, so every inner bound fires inside the cap:
+boot 5 + build (300+60)/60 = 6 + seed 1.5 + test (1200+60)/60 = 21 + stop-emulator 1 = 34.5 < 36.
+The test bound stays 1200 s. Job `timeout-minutes` is 110 = 8 setup + 25 warm + 2 x 36 + 5 tail.
+
+<a id="patrol-warm-offline"></a>
+
+### patrol: warm online, then offline (2026-12)
+
+Gradle dependency resolution stalled about 12 min per call on the runner. The step
+"Build patrol APKs online (warms Gradle cache)" (25 min cap) runs the same
+`patrol build android` with the network, up to 2 tries (phase 680 D8), each under
+`timeout --kill-after=60 540` and appended to `patrol-warm.log`. A failed try prints
+`PATROL WARM BUILD try <n> failed (rc=<rc>)`, takes `jstack` of the Gradle daemons on 124/137 and runs
+`gradlew --stop` before the retry: 2 x (540+60) + 2 x 60 = 22 min. After a successful try it writes the first 50 network-error lines of
+`patrol-warm.log` to the step summary. It then writes `~/.gradle/init.d/zz-offline.init.gradle`,
+which sets `gradle.startParameter.offline = true` ONLY when a task named `dependencies`
+(or `*:dependencies`) is requested, and logs `[zz-offline] offline ON for dependencies task`.
+Offline is NOT global: `connectedStagingDebugAndroidTest` resolves the
+`_internal-unified-test-platform-*` configs (com.android.tools.utp 31.11.1,
+com.google.testing.platform 0.0.9-alpha03, ...) only at connected-test time, so the warm
+build never caches them and a global offline run failed (run 50388300479).
+`patrol-warm.log` is in the logcat artifact.
+
+A failure with "No cached version ... offline mode" means the warm step did not resolve
+that configuration: add it to the warm command.
+
+Job budget: 110 min = 8 setup + 25 warm + 36 attempt 1 + 36 attempt 2 + 5 post.
 
 <a id="patrol-matrix"></a>
 
@@ -106,7 +135,7 @@ Scope to integration_test/patrol so patrol only bundles the
 patrolTest flows. With test_directory: integration_test in
 pubspec.yaml, a bare `patrol test` would also discover the 5
 non-patrol flow files + all_tests.dart (testWidgets, not
-patrolTest) — those stay on the fast headless `integration` job.
+patrolTest) — those stay on the headless flow jobs.
 The FCM cases are skip-marked at the Dart level (Firebase deferred)
 so they report as skipped, not failed.
 
@@ -150,7 +179,7 @@ anger), the emulator died mid-suite with
 any test started. Patrol reported 0 test failures — 1 passed, 2
 skipped, and the run simply lost its device. In that SAME workflow
 run, on the same runner image, same emulator-runner action and same
-API 34, the `integration` job — which runs NO adb loop — passed a
+API 34, the headless flow job — which runs NO adb loop — passed a
 15-minute suite on its own emulator.
 
 CADENCE IS 1s AND MUST STAY 1s. It was introduced at 1s by
@@ -219,6 +248,21 @@ host must seed it. Unseeded, the picker grid is empty: the test fails
 backgrounded, and the NEXT test hangs to the 1200s bound. Fail the step
 here (not 15 min later) if the seed or its MediaStore row is missing.
 
+On API 36 the picker can also freeze («isn't responding»). Both Patrol attempts
+run `adb shell am monitor -k -s` in the background until the approval loop ends
+(its input must stay open, or it ends at once). Android then kills a frozen
+process after about 5 s, before any dialog; only the picker's screens go, the
+app gets «cancelled» and
+`integration_test/patrol/support/photo_picker.dart` opens the picker again. It
+also closes the picker when a test fails. Do not use `hide_error_dialogs`: that
+kills through the crash path, which also closes our paused activity. Only one
+activity controller can exist, so nothing else in this job may run `monkey` or
+`am monitor`. Its output is in `patrol_approve.log`.
+Its failure message dumps the content
+descriptions on screen into the patrol log, which is public: run these tests
+only against the seeded CI fixture, never against a real-account gallery whose
+log will be shared.
+
 <a id="patrol-exit"></a>
 
 ### patrol: exit code on one line
@@ -240,7 +284,7 @@ composite runs `sdkmanager --install` first: skipped if `android.jar` is already
 present, 3 attempts with 10 s / 30 s backoff (download cache and partial dir
 cleared between), the log tail always printed on failure, loud failure after
 the last attempt. It runs in every
-job whose Gradle build happens on an emulator runner: `integration`,
+job whose Gradle build happens on an emulator runner: `integration-shard`,
 `integration-profile`, `patrol`. `apk` is excluded: it is not an emulator job,
 and a failed download there fails a plain build that is simply re-run.
 
@@ -265,10 +309,14 @@ patrol_cli itself crashing on a dead adb link, which is infrastructure noise.
 (`device 'emulator-N' not found` or `AdbCommandRejectedException`, nothing else:
 not `device offline`) is also present: then the emulator died (ColorBuffer
 crash) and patrol hung on the dead link, so it is retried. A timeout alone, or
-timeout plus a hard assertion marker, is never retried. Attempt 2 is a fresh emulator-runner step. The
+timeout plus a hard assertion marker, is never retried. `PATROL BUILD TIMED OUT` (written by the
+workflow when `patrol build` hits its 300s bound, followed by a `jstack` of each
+Gradle daemon) means a build-phase hang: no test ran, so it is retried, but only
+when the log has no `seeded` line; hard assertion markers still veto first and
+an empty log stays fail-closed. Attempt 2 is a fresh emulator-runner step. The
 `Verify patrol passed` step judges attempt 2 when it ran, else attempt 1.
 The gate's fixture matrix is `scripts/ci/patrol_retry_gate.sh --self-test`,
-run in the `gates-fast` job. The step log is replayed with `cat` after each
+run in the `static` job. The step log is replayed with `cat` after each
 command (no `| tee`: a lingering adb/gradle daemon holding the pipe would
 hang the step).
 
@@ -298,8 +346,8 @@ swiftshader ColorBuffer release race that kills the whole emulator
 (android-emulator-runner#358, flutter#153445). Chosen over the equally stable `swangle_indirect` + RAM because it was faster and
 first to reach 10/10. Rejected: RAM alone, `swangle_indirect` without RAM, API 35 (works, but no gain over API 34 and
 fewer samples). `scripts/ci/patrol_retry_gate.sh` and attempt 2 stay as the
-safety net. The `integration` selected-flow attempts and every `integration-shard`
-attempt use `-gpu guest` too (2026-11-06, same `emulator-options`; see
+safety net. Every `integration-shard`
+attempt uses `-gpu guest` too (2026-11-06, same `emulator-options`; see
 [emulator-integration.md#integration-shards](emulator-integration.md#integration-shards)).
 `integration-profile` was not measured and keeps the default GPU.
 

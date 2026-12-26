@@ -43,6 +43,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:beautica_mobile/core/errors/failures.dart';
+import 'package:beautica_mobile/core/navigation/back_navigation.dart';
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
 import 'package:beautica_mobile/core/time/clock_provider.dart';
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
@@ -52,6 +53,7 @@ import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/feedback/show_velvet_snack.dart';
 import 'package:beautica_mobile/shared/time/kyiv_day.dart';
+import 'package:beautica_mobile/shared/widgets/destructive_action.dart';
 import 'package:beautica_mobile/shared/widgets/salon_notice_card.dart';
 import 'package:beautica_mobile/shared/widgets/velvet_top_bar.dart';
 
@@ -71,6 +73,9 @@ import 'widgets/interval_editor.dart';
 /// Number of ISO days in a week.
 const int _kDaysInWeek = 7;
 
+/// Weekdays (Mon..Fri) the quick-fill stages.
+const int _kQuickFillDays = 5;
+
 /// Why the Save button is in its current state — drives both the button's
 /// enabled flag and the inline hint that explains a disabled Save, so a day-off
 /// selection never leaves the user staring at a silently-dead button.
@@ -89,12 +94,6 @@ enum _SaveGate {
   /// Save would surface the errors banner).
   hasErrors,
 
-  /// First-time create where the validity window («Графік діє з…») has NOT yet
-  /// been explicitly chosen → Save is disabled and the inline hint routes the
-  /// user to the «Період дії графіка» sheet. Prevents the editor from silently
-  /// persisting a `validFrom = today` the master never picked.
-  windowUnset,
-
   /// A save/delete is in flight → Save shows its loading state.
   saving,
 }
@@ -105,7 +104,21 @@ class WeeklyTemplateEditorScreen extends ConsumerStatefulWidget {
     super.key,
     DateTime Function()? clock,
     this.scope,
+    this.fromSetup = false,
+    this.lead,
   }) : _clock = clock;
+
+  /// Phase 669 (D8) — additive. One line rendered under the top bar (the
+  /// SALON_OWNER setup hub's «Ваші власні години як майстра салону.»). `null`
+  /// (every pre-existing caller) renders nothing, byte-identical to before.
+  final String? lead;
+
+  /// Phase 663 (D4) — additive. `true` when the INDEPENDENT_MASTER setup hub
+  /// opened this editor (`?from=setup`): a SUCCESSFUL save pops `true` back to
+  /// the hub instead of the post-save navigation below. `false` (every
+  /// pre-existing caller) is byte-identical to before; a failed save never
+  /// reaches the pop in either mode.
+  final bool fromSetup;
 
   /// Additive (Phase 312) — `null` (every pre-existing call site, both root
   /// `/schedule/weekly` push sites) resolves through `ownScheduleScopeProvider`,
@@ -501,9 +514,9 @@ class _WeeklyTemplateEditorScreenState
     if (!_isDirty) return _SaveGate.noChanges;
     // A dirty draft (days, or for an existing template a staged range) is
     // saveable. The «Період дії графіка» sheet only STAGES the window into
-    // `_draftWindow`; Save is the single commit point. An unchosen first-create
-    // window defaults to open-ended at build time. `_SaveGate.windowUnset` is
-    // retained for the informational hint only and is never returned here.
+    // `_draftWindow`; Save is the single commit point. An unset first-create
+    // window does NOT disable Save: the button stays enabled on a dirty draft
+    // and `_save` refuses the tap with the inline window-required error.
     return _SaveGate.saveable;
   }
 
@@ -569,6 +582,23 @@ class _WeeklyTemplateEditorScreenState
       mode: td?.mode ?? WeekdayMode.interval,
       times: td?.times ?? const <TimeOfDay>[],
     );
+  }
+
+  /// «Заповнити Пн–Пт 9:00–18:00»: stages Mon–Fri as the default day
+  /// (09:00–18:00, interval, no breaks) through the same [_toggleDay] path a
+  /// manual toggle uses, so dirty tracking and validation behave identically.
+  /// Writes nothing and leaves the validity window untouched (SCH-57).
+  void _quickFillWeekdays() {
+    setState(() {
+      for (int i = 0; i < _kQuickFillDays; i++) {
+        // Reset the stash so a day previously edited then switched off does
+        // not leak its old hours into the fill.
+        _stash[i] = DayHours.defaultDay();
+        _modeStash[i] = WeekdayMode.interval;
+        _timesStash[i] = <TimeOfDay>[];
+        _toggleDay(i, true);
+      }
+    });
   }
 
   /// Called by `_DayCard` when the mode toggle is flipped. Updates the
@@ -716,21 +746,52 @@ class _WeeklyTemplateEditorScreenState
         if (result.hasError) {
           final Object? error = result.error;
           showErrorSnack(context, scheduleSaveErrorMessage(error, context));
+          // DC-D: a failed CREATE may have reached the server (lost response).
+          // Look the template up again so the next Save is an update, not a
+          // second create.
+          if (existing == null && !allOff) {
+            await _adoptServerTemplateAfterFailedCreate(scope);
+          }
           return;
         }
       }
 
       showSuccessSnack(context, l10n.savedSnackbar);
-      if (context.canPop()) {
-        context.pop();
+      if (widget.fromSetup && context.canPop()) {
+        context.pop(true);
       } else {
-        context.go(RouteNames.masterSchedule);
+        context.popOrGo(RouteNames.masterSchedule);
       }
     } finally {
       if (mounted) {
         setState(() => _saving = false);
         _saveGateNotifier.value = _saveGate;
       }
+    }
+  }
+
+  /// DC-D (same lost-response class as DC-A): after a failed CREATE, refetch
+  /// what [_seed] reads. When a template now exists, adopt it as
+  /// [_serverTemplate] so the next Save PUTs it. [_days] and the staged range
+  /// stay untouched (SCH-57) and [_seed] is NOT re-run. A failed refetch (still
+  /// offline) changes nothing.
+  Future<void> _adoptServerTemplateAfterFailedCreate(
+    ScheduleScope scope,
+  ) async {
+    try {
+      final List<WeeklySchedule> fresh = await ref.refresh(
+        weeklyScheduleProvider(scope).future,
+      );
+      if (!mounted || fresh.isEmpty) return;
+      setState(() => _serverTemplate = fresh.first);
+    } on Object catch (e, st) {
+      log(
+        'save: refetch after failed create failed',
+        name: _tag,
+        level: 900,
+        error: e,
+        stackTrace: st,
+      );
     }
   }
 
@@ -847,30 +908,50 @@ class _WeeklyTemplateEditorScreenState
               title: l10n.scheduleWeeklyEditorTitle,
               backSemanticLabel: l10n.registerBackStep,
               onBack: () {
-                if (context.canPop()) {
-                  context.pop();
-                } else if (scope is SalonMasterScheduleScope) {
-                  // Phase 312 — a cold-deep-linked salon-scoped editor with no
-                  // back stack must fall back to the SALON-scoped schedule
-                  // route, never the root `/schedule` (INDEPENDENT_MASTER-only
-                  // — an owner/admin would be immediately role-gate-bounced
-                  // away from it).
-                  context.go(
-                    RouteNames.salonManageStaffSchedule(
-                      scope.salonId,
-                      scope.masterId,
-                    ),
-                  );
-                } else {
-                  context.go(RouteNames.masterSchedule);
-                }
+                // Phase 312 — a cold-deep-linked salon-scoped editor with no
+                // back stack must fall back to the SALON-scoped schedule
+                // route, never the root `/schedule` (INDEPENDENT_MASTER-only
+                // — an owner/admin would be immediately role-gate-bounced
+                // away from it).
+                context.popOrGo(
+                  scope is SalonMasterScheduleScope
+                      ? RouteNames.salonManageStaffSchedule(
+                          scope.salonId,
+                          scope.masterId,
+                        )
+                      : RouteNames.masterSchedule,
+                );
               },
             ),
+            if (widget.lead != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  VelvetSpacing.md + VelvetSpacing.sm,
+                  VelvetSpacing.sm,
+                  VelvetSpacing.md + VelvetSpacing.sm,
+                  0,
+                ),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    widget.lead!,
+                    key: const Key('schedule-owner-lead'),
+                    style: VelvetText.updateGateBody,
+                  ),
+                ),
+              ),
             Expanded(
               child: asyncWeekly.when(
-                loading: () => const Center(
-                  child: CircularProgressIndicator(color: BrandColors.accent),
-                ),
+                loading: () {
+                  // DC-E: a refetch (DC-D) or a save in flight keeps the seeded
+                  // editor mounted; only the first load shows the spinner.
+                  if (_days != null) {
+                    return _buildLoaded(l10n, editable: editable);
+                  }
+                  return const Center(
+                    child: CircularProgressIndicator(color: BrandColors.accent),
+                  );
+                },
                 error: (Object e, _) {
                   // SCH-57 — a rejected SAVE keeps the editor (already seeded)
                   // open with its staged range and day edits; only a failed
@@ -885,7 +966,8 @@ class _WeeklyTemplateEditorScreenState
                   );
                 },
                 data: (List<WeeklySchedule> serverList) {
-                  _seed(serverList);
+                  // 694 (D1): never seed from a list that is being reloaded.
+                  if (!asyncWeekly.isLoading) _seed(serverList);
                   return _buildLoaded(l10n, editable: editable);
                 },
               ),
@@ -937,6 +1019,7 @@ class _WeeklyTemplateEditorScreenState
       onTimesChanged: _onTimesChanged,
       onSave: _save,
       onTapWindow: _openApplyWindowSheet,
+      onQuickFill: _serverTemplate == null ? _quickFillWeekdays : null,
     );
   }
 
@@ -1023,6 +1106,7 @@ class _LoadedBody extends StatelessWidget {
     required this.onTimesChanged,
     required this.onSave,
     required this.onTapWindow,
+    this.onQuickFill,
   });
 
   /// Filled active-window label style — committed value (Nunito 13/700, text).
@@ -1080,6 +1164,10 @@ class _LoadedBody extends StatelessWidget {
 
   /// Opens the «Період дії графіка» sheet to set the validity window.
   final Future<void> Function() onTapWindow;
+
+  /// Quick-fill Mon–Fri action; `null` hides it (a template already exists).
+  /// When set, it is shown only while every day is off.
+  final VoidCallback? onQuickFill;
 
   /// `IntervalEditorStrings` is invariant for the screen's lifetime — resolve
   /// it once instead of rebuilding it on every `build`.
@@ -1181,6 +1269,24 @@ class _LoadedBody extends StatelessWidget {
                   ),
                 ),
               ],
+              if (onQuickFill != null)
+                ValueListenableBuilder<int>(
+                  valueListenable: openCountListenable,
+                  builder: (BuildContext context, int openCount, _) {
+                    if (openCount != 0) return const SizedBox.shrink();
+                    return Padding(
+                      padding: const EdgeInsets.only(top: VelvetSpacing.sm),
+                      child: Center(
+                        child: QuietAction(
+                          key: const Key('weekly-quick-fill'),
+                          label: l10n.weeklyEditorQuickFillWeekdays,
+                          icon: Icons.auto_fix_high_outlined,
+                          onPressed: onQuickFill!,
+                        ),
+                      ),
+                    );
+                  },
+                ),
               const SizedBox(height: VelvetSpacing.lg),
               for (int i = 0; i < _kDaysInWeek; i++) ...<Widget>[
                 _DayCard(
@@ -1235,23 +1341,6 @@ class _LoadedBody extends StatelessWidget {
                       l10n.weeklyEditorNoChangesHint,
                       style: VelvetText.feedback(BrandColors.muted),
                       textAlign: TextAlign.center,
-                    ),
-                    const SizedBox(height: VelvetSpacing.xs),
-                  ],
-                  // First-time create with working days but no chosen validity
-                  // window: explain why Save is disabled and route the tap to the
-                  // «Період дії графіка» sheet so the dead button becomes an
-                  // actionable affordance.
-                  if (gate == _SaveGate.windowUnset) ...<Widget>[
-                    GestureDetector(
-                      key: const Key('weekly-window-unset-hint'),
-                      onTap: onTapWindow,
-                      behavior: HitTestBehavior.opaque,
-                      child: Text(
-                        l10n.weeklyEditorWindowUnsetHint,
-                        style: VelvetText.feedback(BrandColors.accentDeep),
-                        textAlign: TextAlign.center,
-                      ),
                     ),
                     const SizedBox(height: VelvetSpacing.xs),
                   ],

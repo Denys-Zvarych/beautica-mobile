@@ -49,9 +49,11 @@ import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:material_symbols_icons/symbols.dart';
 
 import 'package:beautica_mobile/core/errors/failures.dart';
+import 'package:beautica_mobile/core/icons/app_icon.dart';
+import 'package:beautica_mobile/core/icons/beautica_asset_icons.dart';
+import 'package:beautica_mobile/core/navigation/back_navigation.dart';
 import 'package:beautica_mobile/core/navigation/single_flight.dart';
 import 'package:beautica_mobile/core/security/screen_protection.dart';
 import 'package:beautica_mobile/core/share/clipboard_service.dart';
@@ -111,7 +113,12 @@ class ClientCardScreen extends ConsumerStatefulWidget {
     required this.cardBase,
     required this.bookingRoute,
     this.onBookClient,
+    this.backFallbackRoute,
   });
+
+  /// M684 — where back goes when this page is the only one; `null` keeps the
+  /// plain pop.
+  final String? backFallbackRoute;
 
   /// Which clients the card is read from (salon / salon + masterId / me).
   final ClientListScope scope;
@@ -162,6 +169,12 @@ class ClientCardScreen extends ConsumerStatefulWidget {
 }
 
 class _ClientCardScreenState extends ConsumerState<ClientCardScreen> {
+  /// `null` = the scaffold's default pop.
+  VoidCallback? get _backOverride {
+    final String? fallback = widget.backFallbackRoute;
+    return fallback == null ? null : () => context.popOrGo(fallback);
+  }
+
   /// `my_bookings_screen`'s load-more threshold.
   static const double _loadMoreThreshold = 320;
 
@@ -353,7 +366,15 @@ class _ClientCardScreenState extends ConsumerState<ClientCardScreen> {
           excludeFromSemantics: true,
           child: NeumorphicIconButton(
             key: ClientCardScreen.notesKey,
-            icon: Symbols.clinical_notes_rounded,
+            // Center: NeumorphicIconButton's 48dp Container forces tight
+            // constraints, which would stretch a bare SVG (DC-U).
+            iconWidget: const Center(
+              child: AppIcon(
+                BeauticaAssetIcons.clinicalNotes,
+                size: 22,
+                color: BrandColors.textSecondary,
+              ),
+            ),
             semanticLabel: l10n.clientNotesTitle,
             onTap: () => openClientNotes(
               context,
@@ -435,7 +456,12 @@ class _ClientCardScreenState extends ConsumerState<ClientCardScreen> {
         );
       },
     );
-    if (context.canPop()) context.pop();
+    final String? fallback = widget.backFallbackRoute;
+    if (fallback != null) {
+      context.popOrGo(fallback);
+    } else if (context.canPop()) {
+      context.pop();
+    }
   }
 
   /// The first element under [navigatorContext] that sits INSIDE the root
@@ -628,33 +654,37 @@ class _ClientCardScreenState extends ConsumerState<ClientCardScreen> {
       ),
     );
 
-    return NotificationListener<ScrollNotification>(
-      onNotification: _onScroll,
-      child: ProfileScaffold(
-        key: ClientCardScreen.screenKey,
-        title: l10n.clientCardTitle,
-        backKey: ClientCardScreen.backKey,
-        backSemanticLabel: l10n.registerBackStep,
-        trailing: card.hasValue && _showMore(role)
-            ? _trailing(
-                role: role,
-                l10n: l10n,
-                more: _MoreButton(
-                  client: widget.client,
-                  filterMasterId: _filterMasterId,
-                  visitsFor: (String? masterId) =>
-                      clientVisitsControllerProvider(
-                        _visitsScopeFor(masterId),
-                        widget.client,
-                      ),
-                  semanticLabel: l10n.clientMoreActions,
-                  onTap: () => _onMore(role),
-                ),
-              )
-            : null,
-        onRefresh: _refresh,
-        slivers: slivers,
-        child: body,
+    return PopOrGoScope(
+      fallback: widget.backFallbackRoute,
+      child: NotificationListener<ScrollNotification>(
+        onNotification: _onScroll,
+        child: ProfileScaffold(
+          key: ClientCardScreen.screenKey,
+          title: l10n.clientCardTitle,
+          backKey: ClientCardScreen.backKey,
+          onBack: _backOverride,
+          backSemanticLabel: l10n.registerBackStep,
+          trailing: card.hasValue && _showMore(role)
+              ? _trailing(
+                  role: role,
+                  l10n: l10n,
+                  more: _MoreButton(
+                    client: widget.client,
+                    filterMasterId: _filterMasterId,
+                    visitsFor: (String? masterId) =>
+                        clientVisitsControllerProvider(
+                          _visitsScopeFor(masterId),
+                          widget.client,
+                        ),
+                    semanticLabel: l10n.clientMoreActions,
+                    onTap: () => _onMore(role),
+                  ),
+                )
+              : null,
+          onRefresh: _refresh,
+          slivers: slivers,
+          child: body,
+        ),
       ),
     );
   }

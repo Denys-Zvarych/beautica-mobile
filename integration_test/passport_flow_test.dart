@@ -287,11 +287,11 @@ Future<void> _openPassportTab(
   GoRouter router,
 ) async {
   await AppHarness.loginAs(tester, fb, UserRole.client);
-  await tester.pumpAndSettle(const Duration(seconds: 1));
+  await AppHarness.settle(tester, interval: const Duration(seconds: 1));
   AppHarness.expectLocation(router, RouteNames.clientHome);
 
   await tester.tap(find.byKey(const Key('client-nav-tile-4')));
-  await tester.pumpAndSettle(const Duration(seconds: 1));
+  await AppHarness.settle(tester, interval: const Duration(seconds: 1));
 
   AppHarness.expectLocation(router, RouteNames.clientPassport);
   expect(
@@ -316,7 +316,7 @@ Future<void> _openPassportTab(
 /// below the fold on the 800x600 flutter-tester surface — is built and laid out.
 Future<void> _scrollToWishList(WidgetTester tester) async {
   await tester.drag(find.byType(Scrollable).last, const Offset(0, -600));
-  await tester.pumpAndSettle();
+  await AppHarness.settle(tester);
 }
 
 /// Pulls the passport body's `ListView` down and waits for
@@ -589,9 +589,9 @@ void main() {
       );
       expect(cta, findsOneWidget);
       await tester.ensureVisible(cta);
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
       await tester.tap(cta);
-      await tester.pumpAndSettle(const Duration(seconds: 1));
+      await AppHarness.settle(tester, interval: const Duration(seconds: 1));
 
       AppHarness.expectLocation(router, RouteNames.clientSearch);
       expect(
@@ -690,7 +690,7 @@ void main() {
       // point of this tier is that the eviction happens on the journey the
       // user actually takes.
       await tester.tap(find.byKey(const Key('client-nav-tile-0')));
-      await tester.pumpAndSettle(const Duration(seconds: 1));
+      await AppHarness.settle(tester, interval: const Duration(seconds: 1));
       expect(
         find.descendant(
           of: find.byType(MyRatingStatCard),
@@ -700,17 +700,17 @@ void main() {
         reason: 'the home hub pill shows session A\'s own rating',
       );
       await tester.tap(find.byKey(const Key('btn-menu-client')));
-      await tester.pumpAndSettle(const Duration(seconds: 1));
+      await AppHarness.settle(tester, interval: const Duration(seconds: 1));
       AppHarness.expectLocation(router, RouteNames.clientMenu);
 
       final Finder logoutRow = find.byKey(const Key('row-logout'));
       expect(logoutRow, findsOneWidget);
       await tester.ensureVisible(logoutRow);
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
       await tester.tap(logoutRow);
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
       await tester.tap(find.byKey(const Key('btn-logout-confirm')));
-      await tester.pumpAndSettle(const Duration(seconds: 3));
+      await AppHarness.settle(tester, interval: const Duration(seconds: 3));
       AppHarness.expectLocation(router, RouteNames.login);
 
       // ── SESSION B, a DIFFERENT passport on the same endpoint ───────────
@@ -771,7 +771,7 @@ void main() {
 
       // ── AND THE THIRD, ON THE HOME HUB ─────────────────────────────────
       await tester.tap(find.byKey(const Key('client-nav-tile-0')));
-      await tester.pumpAndSettle(const Duration(seconds: 1));
+      await AppHarness.settle(tester, interval: const Duration(seconds: 1));
       expect(
         find.descendant(
           of: find.byType(MyRatingStatCard),

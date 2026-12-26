@@ -88,6 +88,30 @@ abstract final class RouteNames {
   /// `verifyPasswordResetOtp` calls instead — see `app_router.dart`.
   static const String changePassword = '/settings/change-password';
 
+  /// Query key of [changePassword] (M677 D3): `?create=1` runs the same flow
+  /// to CREATE a first password (a social-only account). Only the titles
+  /// change. Pinned by the route ledger.
+  static const String changePasswordCreateParam = 'create';
+
+  /// [changePassword] in create mode (M677 D3, AUTH-107).
+  static const String changePasswordCreate =
+      '$changePassword?$changePasswordCreateParam=1';
+
+  /// M677 (D1) — «Вхід і безпека» ([SignInSecurityScreen]): the sign-in
+  /// methods of the account, reached from the «Акаунт» page row by every role.
+  /// A standalone literal leaf like [bookingLinks]; no role gate.
+  static const String settingsSignInMethods = '/settings/sign-in-methods';
+
+  /// Query key of [settingsSignInMethods] (M677 D11, AUTH-118): the provider
+  /// name (`GOOGLE` / `APPLE`) whose unlink confirmation opens at once. Never a
+  /// ticket or any credential.
+  static const String signInMethodsUnlinkParam = 'unlink';
+
+  /// [settingsSignInMethods] opening the unlink confirmation of [providerWire].
+  static String settingsSignInMethodsUnlink(String providerWire) =>
+      '$settingsSignInMethods?$signInMethodsUnlinkParam='
+      '${Uri.encodeQueryComponent(providerWire)}';
+
   // Phase 2.20 — accept-invite deep link. The invite token arrives as the
   // `token` query parameter from the emailed link (`/invite/accept?token=...`).
   // Unauthenticated users may land here directly; the router guard allows it.
@@ -479,9 +503,8 @@ abstract final class RouteNames {
   static String salonAddressEdit(String salonId) =>
       '${salonManageSettings(salonId)}/address-edit';
 
-  /// Phase 21.10 — dedicated «Контакти» edit screen (phone + Instagram).
-  /// Sibling of [salonProfileEdit] — same gating, same "no entry point yet"
-  /// caveat.
+  /// Phase 686 — the retired salon «Контакти» leaf: redirects to
+  /// [salonProfileEdit] for one release (saved back stacks).
   static String salonContactsEdit(String salonId) =>
       '${salonManageSettings(salonId)}/contacts-edit';
 
@@ -517,20 +540,25 @@ abstract final class RouteNames {
   /// and [salonHome] have that concern, both literals under the shorter
   /// `/salons/` prefix).
   ///
-  /// Phase 391 — `openReviews` opens it on «Відгуки» (`?tab=reviews`);
-  /// mutually exclusive with `openTeam`.
+  /// Phase 391 — `openReviews` opens it on «Відгуки» (`?tab=reviews`).
+  /// M684 — `openBookings` opens it on «Записи» (`?tab=bookings`), the back
+  /// fallback of the `/salon/bookings/*` pages. The three are exclusive.
   static String salonShell(
     String salonId, {
     bool openTeam = false,
     bool openReviews = false,
+    bool openBookings = false,
   }) {
     assert(
-      !(openTeam && openReviews),
-      'openTeam and openReviews are exclusive',
+      <bool>[openTeam, openReviews, openBookings].where((bool b) => b).length <=
+          1,
+      'openTeam, openReviews and openBookings are exclusive',
     );
     final String? tab = openTeam
         ? kSalonShellTabTeam
-        : (openReviews ? kSalonShellTabReviews : null);
+        : (openReviews
+              ? kSalonShellTabReviews
+              : (openBookings ? kSalonShellTabBookings : null));
     return '${salonPublicProfile(salonId)}/shell${tab != null ? '?$kSalonShellTabQuery=$tab' : ''}';
   }
 
@@ -623,15 +651,9 @@ abstract final class RouteNames {
   /// Settings screen remains unbuilt — this reuses the shared hub instead of
   /// waiting on it.
   ///
-  /// Phase 356 — «Особисті дані» and «Контакти» are now LIVE rows: the hub
-  /// is wired with `personalInfoRoute: adminEditPersonal` and
-  /// `contactsRoute: adminEditContacts` (both below), replacing the
-  /// `contactsEnabled: false` this route used to pass for «Контакти» while
-  /// neither destination existed. «Особисті дані» used a matching
-  /// `personalInfoEnabled: false` switch at the time; that param was removed
-  /// entirely (audit-fix cycle 1, 2026-09-26) once no caller anywhere passed
-  /// it `false` — the row is now unconditionally live, see
-  /// `settings_hub_screen.dart`'s class doc.
+  /// Phase 356 — «Особисті дані» is a LIVE row: the hub is wired with
+  /// `personalInfoRoute: adminEditPersonal` (below). M679: no hub has a
+  /// «Контакти» row any more — phone + email live in «Вхід і безпека».
   ///
   /// Gated by `salonAdminOnlyGuard`, reused VERBATIM — see
   /// [adminOwnProfile]'s own doc for why no other shipped guard expresses
@@ -659,17 +681,14 @@ abstract final class RouteNames {
   /// reused as-is. Registered the SAME way [adminSettings] is — a top-level
   /// literal, not nested — gated by `salonAdminOnlyGuard`.
   ///
-  /// [ClientPersonalInfoEditScreen]'s additive `doneRoute` param is passed
-  /// as [adminSettings] here, so saving returns to the admin hub instead of
-  /// the CLIENT default ([clientHome]).
+  /// [ClientPersonalInfoEditScreen]'s additive `doneRoute` /
+  /// `backFallbackRoute` params are passed as [adminOwnProfile] (save) and
+  /// [adminSettings] (lone back) here.
   static const String adminEditPersonal = '/profile/admin/settings/personal';
 
-  /// Phase 356 — «Контакти» edit for a SALON_ADMIN — phone only. Reuses
-  /// [ClientContactsEditScreen] VERBATIM (Instagram is already removed from
-  /// that screen, matching the admin profile, which deliberately has no
-  /// Instagram tile either). See [adminEditPersonal]'s doc for why this is a
-  /// new top-level sibling rather than a reuse of [clientEditContacts], and
-  /// why `doneRoute: adminSettings` is passed.
+  /// M679 (D1) — the retired SALON_ADMIN «Контакти» leaf. Registered as a
+  /// redirect to [settingsSignInMethods] for one release (saved back stacks,
+  /// notification payloads), then removed.
   static const String adminEditContacts = '/profile/admin/settings/contacts';
 
   /// Phase 367 (9.6, D6) / 399 — «Особисті дані» edit for a SALON_OWNER:
@@ -686,6 +705,30 @@ abstract final class RouteNames {
   /// ([ownerSettings]). The owner's avatar itself is already live on the
   /// own-profile identity card.
   static const String ownerEditPersonal = '/owner/edit/personal';
+
+  /// Phase 669 — the SALON_OWNER setup hub «Налаштування салону» (SAL-57).
+  /// A literal `/owner/*` path (no dynamic `/owner/:x` sibling exists to shadow
+  /// it; sub-routes `/owner/setup/photos|about|team` follow in 671-672),
+  /// fenced to SALON_OWNER in `auth_redirect.dart`. Opened once, from the
+  /// registration «Готово» screen ([ownerSetupFromRegistration]).
+  static const String ownerSetup = '/owner/setup';
+
+  /// Phase 671 — the salon hub's «Фото» task (salon cover / logo / gallery +
+  /// the owner's own avatar / works). Literal, under the [ownerSetup]
+  /// SALON_OWNER fence; saves on pick, back / «Зберегти» pop `true`.
+  static const String ownerSetupPhotos = '$ownerSetup/photos';
+
+  /// Phase 671 — the salon hub's «Про салон» task (description + Instagram,
+  /// one `PATCH /salons/{id}`); a successful save pops `true`.
+  static const String ownerSetupAbout = '$ownerSetup/about';
+
+  /// Phase 672 — the salon hub's «Команда» task (several invites in one go,
+  /// SAL-59); closing / «Готово» pops `true`.
+  static const String ownerSetupTeam = '$ownerSetup/team';
+
+  /// [ownerSetup] opened from the registration «Готово» screen (AUTH-95).
+  static const String ownerSetupFromRegistration =
+      '$ownerSetup?$setupEntryParam=$setupEntryRegistration';
 
   /// Phase 379 (24.1b) — the SALON_OWNER's «master mode» «Профіль» tab: the
   /// owner's own profile ([OwnerOwnProfileScreen], reused verbatim) mounted
@@ -883,6 +926,9 @@ abstract final class RouteNames {
   // are never cleared. Role-gated to CLIENT in [authRedirect].
   static const String clientMenu = '/client/menu';
   static const String clientEditPersonal = '/client/edit/personal';
+
+  /// M679 (D1) — retired «Контакти» leaf: a redirect to
+  /// [settingsSignInMethods] for one release, then removed.
   static const String clientEditContacts = '/client/edit/contacts';
   static const String clientEditLocation = '/client/edit/location';
 
@@ -913,6 +959,47 @@ abstract final class RouteNames {
 
   // Phase 4.2 — Master profile (read-only).
   static const String masterProfile = '/master/profile';
+
+  /// Phase 663 — the INDEPENDENT_MASTER setup hub «Налаштування профілю».
+  /// A literal `/master/*` path, so the existing `/master/` role fence admits
+  /// INDEPENDENT_MASTER only (D1). Registered BEFORE any dynamic `/master/:x`.
+  static const String masterSetup = '/master/setup';
+
+  /// Query key + value marking the one-time registration entry (D5/D6):
+  /// no back arrow, «Пізніше» visible while not bookable.
+  static const String setupEntryParam = 'entry';
+  static const String setupEntryRegistration = 'registration';
+
+  /// [masterSetup] opened from the registration «Готово» screen (MAS-50).
+  static const String masterSetupFromRegistration =
+      '$masterSetup?$setupEntryParam=$setupEntryRegistration';
+
+  /// Query marking a task screen opened FROM the setup hub: a successful
+  /// save pops `true` back to the hub instead of its usual post-save
+  /// navigation (D4). Absent → the screen behaves exactly as before.
+  static const String setupFromParam = 'from';
+  static const String setupFromValue = 'setup';
+
+  /// [route] opened from the setup hub (`?from=setup`).
+  static String fromSetup(String route) =>
+      '$route?$setupFromParam=$setupFromValue';
+
+  /// True when [uri] carries `from=setup`.
+  static bool isFromSetup(Uri uri) =>
+      uri.queryParameters[setupFromParam] == setupFromValue;
+
+  /// Phase 666 — the hub's one «Фото» task (avatar + own portfolio;
+  /// INDEPENDENT_MASTER, the `/master/` prefix fence in `auth_redirect.dart`
+  /// admits only that role). Replaces 664's `/master/setup/portfolio`. A
+  /// literal path; a successful «Зберегти» pops `true` back to the hub.
+  static const String masterSetupPhotos = '/master/setup/photos';
+
+  /// Phase 664 — [masterEditPersonal] opened by the hub as the «Про себе»
+  /// (`section=about`) task.
+  static const String setupSectionParam = 'section';
+  static const String setupSectionAbout = 'about';
+  static String masterEditPersonalFromSetup(String section) =>
+      '${fromSetup(masterEditPersonal)}&$setupSectionParam=$section';
 
   /// Phase 7.6 — the independent master's «Мої записи», the destination of the
   /// master bottom-nav tab at index 1 (which had no route until this phase).
@@ -1162,9 +1249,10 @@ abstract final class RouteNames {
   static const String masterMenu = '/master/menu';
 
   // Master profile section edit pages — each edits one slice of the profile.
-  // Personal-info and Contacts both call updateMyProfile (merging onto the
-  // cached master so sibling fields are never cleared); Location calls
-  // updateLocality. The old monolithic /master/edit form they replace is
+  // Personal-info calls updateMyProfile (merging onto the cached master so
+  // sibling fields are never cleared); Location calls updateLocality.
+  // [masterEditContacts] is a retired leaf (M679 D1): a redirect to
+  // [settingsSignInMethods] for one release, then removed. The old monolithic /master/edit form they replace is
   // retired.
   static const String masterEditPersonal = '/master/edit/personal';
   static const String masterEditContacts = '/master/edit/contacts';
@@ -1189,9 +1277,7 @@ abstract final class RouteNames {
   /// Settings hub reached from [salonMasterProfile]'s trailing
   /// `tune_rounded` action. Renders the SAME [SettingsHubScreen] widget
   /// [masterMenu] does (additive `showLocation: false` — a SALON_MASTER has
-  /// no personal location — plus `contactsEnabled: true` +
-  /// `contactsRoute: salonMasterEditContacts`, a phone-only «Контакти» edit
-  /// — see `settings_hub_screen.dart`).
+  /// no personal location — see `settings_hub_screen.dart`).
   static const String salonMasterSettings = '/staff/settings';
 
   /// «Особисті дані» edit for a SALON_MASTER. Reuses [PersonalInfoEditScreen]
@@ -1208,12 +1294,8 @@ abstract final class RouteNames {
   /// before.
   static const String salonMasterEditPersonal = '/staff/edit/personal';
 
-  /// «Контакти» edit for a SALON_MASTER — phone only (product decision: no
-  /// Instagram, no location, for this role). Reuses [ContactsEditScreen] via
-  /// its additive `showInstagram: false` param — the same widget
-  /// [masterEditContacts] pushes for INDEPENDENT_MASTER, same shape as
-  /// [salonMasterEditPersonal] above. Registered under its own `/staff/*`
-  /// path rather than widening [masterEditContacts]'s guard.
+  /// M679 (D1) — the retired SALON_MASTER «Контакти» leaf: a redirect to
+  /// [settingsSignInMethods] for one release, then removed.
   static const String salonMasterEditContacts = '/staff/edit/contacts';
 
   /// «Графік роботи» read-only view for a SALON_MASTER. Renders the SAME
@@ -1479,6 +1561,9 @@ const String kSalonShellTabTeam = 'team';
 
 /// Phase 391 — `?tab=reviews` opens the shell on «Відгуки».
 const String kSalonShellTabReviews = 'reviews';
+
+/// M684 — `?tab=bookings` opens the shell on «Записи».
+const String kSalonShellTabBookings = 'bookings';
 
 /// MAS-39 — query key [RouteNames.masterPublicProfile] appends when
 /// `fromBooking: true`; `app_router.dart` reads it into

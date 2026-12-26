@@ -45,6 +45,7 @@ import 'package:beautica_mobile/features/schedule/presentation/effective_schedul
 import 'package:beautica_mobile/features/schedule/presentation/overrides_revision_provider.dart';
 import 'package:beautica_mobile/features/schedule/presentation/schedule_range.dart';
 import 'package:beautica_mobile/features/schedule/presentation/weekly_schedule_notifier.dart';
+import 'package:beautica_mobile/features/schedule/presentation/schedule_capability.dart';
 import 'package:beautica_mobile/features/schedule/presentation/weekly_template_editor_screen.dart';
 import 'package:beautica_mobile/features/schedule/presentation/widgets/discrete_times_editor.dart';
 import 'package:beautica_mobile/features/schedule/presentation/widgets/interval_editor.dart';
@@ -63,6 +64,8 @@ import 'package:beautica_mobile/core/errors/failure_retry_policy.dart';
 
 import '../../../helpers/clock_instant.dart';
 import '../../../helpers/velvet_snack_matchers.dart';
+import '../../../helpers/stale_form.dart';
+import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 
 class _MockScheduleRepository extends Mock implements ScheduleRepository {}
 
@@ -316,6 +319,59 @@ class _FailingWeeklyNotifier extends WeeklyScheduleNotifier {
   }
 }
 
+/// DC-D: a CREATE whose response is lost — the first save fails (AsyncError)
+/// but the server DID persist the template, so the next load returns it. The
+/// second save must therefore be an UPDATE against that template's id.
+class _LostResponseWeekly {
+  List<WeeklySchedule> server = const <WeeklySchedule>[];
+  final List<String?> saveIds = <String?>[];
+  final List<WeeklySchedule> saved = <WeeklySchedule>[];
+}
+
+class _LostResponseWeeklyNotifier extends WeeklyScheduleNotifier {
+  _LostResponseWeeklyNotifier(this._delegate);
+
+  final _LostResponseWeekly _delegate;
+
+  @override
+  Future<List<WeeklySchedule>> build(ScheduleScope scope) async =>
+      _delegate.server;
+
+  @override
+  Future<void> save(WeeklySchedule schedule, {String? scheduleId}) async {
+    _delegate.saveIds.add(scheduleId);
+    _delegate.saved.add(schedule);
+    if (_delegate.saveIds.length == 1) {
+      _delegate.server = <WeeklySchedule>[_template(id: 'sched-lost')];
+      state = AsyncError<List<WeeklySchedule>>(
+        const NetworkFailure(mayHaveReachedServer: true),
+        StackTrace.current,
+      );
+      return;
+    }
+    state = AsyncData<List<WeeklySchedule>>(<WeeklySchedule>[schedule]);
+  }
+}
+
+/// DC-E: a save that stays in flight — mirrors the real notifier's
+/// `state = AsyncLoading()` until [gate] completes.
+class _PendingSaveWeeklyNotifier extends WeeklyScheduleNotifier {
+  _PendingSaveWeeklyNotifier(this._gate);
+
+  final Completer<void> _gate;
+
+  @override
+  Future<List<WeeklySchedule>> build(ScheduleScope scope) async =>
+      <WeeklySchedule>[_template()];
+
+  @override
+  Future<void> save(WeeklySchedule schedule, {String? scheduleId}) async {
+    state = const AsyncLoading<List<WeeklySchedule>>();
+    await _gate.future;
+    state = AsyncData<List<WeeklySchedule>>(<WeeklySchedule>[schedule]);
+  }
+}
+
 /// Never-completing weekly load — the loading branch.
 class _LoadingWeekly extends WeeklyScheduleNotifier {
   @override
@@ -402,6 +458,13 @@ Future<ProviderContainer> _pump(
   WidgetTester tester, {
   required List<Object> overrides,
   bool settle = true,
+  // Phase 663 — when non-null the editor is PUSHED over a stub `/hub` page
+  // (as the setup hub does) and every pop result is appended here;
+  // [fromSetup] is the editor's additive `?from=setup` flag.
+  List<Object?>? popResults,
+  bool fromSetup = false,
+  // Phase 669 — the editor's additive one-line `lead` (null = unchanged).
+  String? lead,
 }) async {
   final ProviderContainer container = ProviderContainer(
     retry: beauticaProviderRetry,
@@ -430,12 +493,30 @@ Future<ProviderContainer> _pump(
   // was observed to corrupt this suite's state assertions.
   await container.read(masterProfileProvider.future);
   final GoRouter router = GoRouter(
-    initialLocation: RouteNames.scheduleWeeklyEditor,
+    initialLocation: popResults == null
+        ? RouteNames.scheduleWeeklyEditor
+        : '/hub',
     routes: <RouteBase>[
+      GoRoute(
+        path: '/hub',
+        builder: (BuildContext context, GoRouterState state) => Scaffold(
+          body: TextButton(
+            key: const Key('hub-stub-open'),
+            onPressed: () async => popResults?.add(
+              await context.push<bool>(RouteNames.scheduleWeeklyEditor),
+            ),
+            child: const Text('open'),
+          ),
+        ),
+      ),
       GoRoute(
         path: RouteNames.scheduleWeeklyEditor,
         builder: (BuildContext context, GoRouterState state) =>
-            WeeklyTemplateEditorScreen(clock: () => asClockInstant(_clock)),
+            WeeklyTemplateEditorScreen(
+              clock: () => asClockInstant(_clock),
+              fromSetup: fromSetup,
+              lead: lead,
+            ),
       ),
       GoRoute(
         path: RouteNames.masterSchedule,
@@ -455,6 +536,10 @@ Future<ProviderContainer> _pump(
       ),
     ),
   );
+  if (popResults != null) {
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('hub-stub-open')));
+  }
   if (settle) {
     await tester.pumpAndSettle();
   } else {
@@ -761,7 +846,7 @@ void main() {
 
         // Save is ENABLED immediately (the validity range is not in the enable
         // gate — it is enforced at submit time). No window pick needed for the
-        // button to enable; the windowUnset hint is never shown.
+        // button to enable; no window hint is ever shown.
         expect(
           _saveButton(tester).onPressedAsync,
           isNotNull,
@@ -943,8 +1028,7 @@ void main() {
   // SINGLE commit point, and the validity window is now REQUIRED to persist it.
   // Two-layer contract:
   //   • ENABLE GATE — a dirty first-create with ≥1 valid working day ENABLES
-  //     Save immediately (the validity range is NOT in the enable gate; the old
-  //     `_SaveGate.windowUnset` gate is gone).
+  //     Save immediately (the validity range is NOT in the enable gate).
   //   • SUBMIT GATE — pressing Save with no window chosen (`_draftWindow ==
   //     null`) surfaces the inline `error-validity-window` error and persists
   //     NOTHING. Choosing a window (via the «Період дії графіка» sheet, which
@@ -973,7 +1057,7 @@ void main() {
         await tester.tap(find.byKey(const Key('weekly-toggle-1')));
         await tester.pumpAndSettle();
 
-        // NEW: Save is ENABLED — the windowUnset gate is gone (Bug 2 fix).
+        // NEW: Save is ENABLED — the validity range is not in the enable gate.
         // Reverting the fix re-introduces the gate and this fails.
         expect(
           _saveButton(tester).onPressedAsync,
@@ -983,7 +1067,7 @@ void main() {
               'directly — there is no validity-window pre-gate',
         );
         // Neither hint is shown: the draft is dirty (no no-changes hint) and
-        // the windowUnset hint is retired.
+        // the window hint is retired.
         expect(find.byKey(const Key('weekly-no-changes-hint')), findsNothing);
         expect(
           find.byKey(const Key('weekly-window-unset-hint')),
@@ -1219,14 +1303,12 @@ void main() {
 
   // ── Bug 2(a) — first-create Save-enable gate (focused regression) ─────────
   //
-  // BUG: `_saveGate` returned `_SaveGate.windowUnset` for a dirty first-create
-  // whose validity window was unset, so `onPressed` stayed null even when the
-  // master had toggled a valid working day on — the Save button looked dead.
-  // FIX: `_saveGate` no longer returns `windowUnset`; a dirty first-create with
-  // ≥1 valid working day is `saveable`. This focused test pins exactly that: ONE
+  // A dirty first-create with ≥1 valid working day is `saveable` even though
+  // its validity window is unset (the window is enforced at submit, not by
+  // disabling Save). This focused test pins exactly that: ONE
   // open day, a valid interval, NO second day, and NO Apply-window interaction →
-  // `btn-save-weekly-template` has a non-null `onPressed`. Restoring the
-  // `windowUnset` gate flips this back to null and the test fails.
+  // `btn-save-weekly-template` has a non-null `onPressed`. A gate on the
+  // window would flip this back to null and fail the test.
   group('WeeklyTemplateEditorScreen — Bug 2(a) first-create Save-enable', () {
     testWidgets(
       'a first-create with exactly ONE open day (valid interval) ENABLES Save '
@@ -1268,20 +1350,280 @@ void main() {
         );
 
         // THE BUG-2(a) ASSERTION: Save is ENABLED with one open day, no second
-        // day, no Apply-window pick. If the windowUnset gate were restored this
+        // day, no Apply-window pick. If Save were gated on the window this
         // is null and the test fails.
         expect(
           _saveButton(tester).onPressedAsync,
           isNotNull,
           reason:
               'a dirty first-create with one valid working day must enable '
-              'Save directly — the windowUnset gate is removed (Bug 2 fix)',
+              'Save directly — the validity window is not an enable gate',
         );
         // And no gate hint of either kind is shown.
         expect(find.byKey(const Key('weekly-no-changes-hint')), findsNothing);
         expect(find.byKey(const Key('weekly-window-unset-hint')), findsNothing);
       },
     );
+  });
+
+  // ── Phase 661 — «Заповнити Пн–Пт 9:00–18:00» quick-fill ───────────────────
+
+  group('WeeklyTemplateEditorScreen — quick-fill (SCH-85)', () {
+    const Key quickFill = Key('weekly-quick-fill');
+
+    testWidgets(
+      'no template + all off: shown; tap stages Mon–Fri 09:00–18:00, Sat/Sun '
+      'stay off, action hides, nothing is written, Save enabled',
+      (tester) async {
+        final _RecordingWeekly weekly = _RecordingWeekly(
+          const <WeeklySchedule>[],
+        );
+        final ProviderContainer c = await _pump(
+          tester,
+          overrides: _overridesFor(weekly),
+        );
+        addTearDown(c.dispose);
+
+        expect(find.byKey(quickFill), findsOneWidget);
+        expect(_saveButton(tester).onPressedAsync, isNull);
+
+        await tester.tap(find.byKey(quickFill));
+        await tester.pumpAndSettle();
+
+        // Days beyond the viewport are built lazily — scroll each into view.
+        for (int d = 1; d <= 7; d++) {
+          await tester.scrollUntilVisible(
+            find.byKey(Key('weekly-toggle-$d')),
+            200,
+            scrollable: find.byType(Scrollable).first,
+          );
+          await tester.pumpAndSettle();
+          if (d <= 5) {
+            expect(
+              _workEndText(tester, d),
+              '18:00',
+              reason: 'day $d ends 18:00',
+            );
+          } else {
+            expect(
+              find.byKey(Key('weekly-day-$d-work-end')),
+              findsNothing,
+              reason: 'day $d stays off',
+            );
+          }
+        }
+        await tester.drag(find.byType(Scrollable).first, const Offset(0, 3000));
+        await tester.pumpAndSettle();
+        expect(
+          find.text(_l10n(tester).weeklyEditorOpenCount(5)),
+          findsOneWidget,
+        );
+        expect(find.byKey(quickFill), findsNothing);
+        expect(weekly.saveCalled, isFalse);
+        expect(_saveButton(tester).onPressedAsync, isNotNull);
+      },
+    );
+
+    testWidgets('toggling every filled day off again re-shows the action', (
+      tester,
+    ) async {
+      final ProviderContainer c = await _pumpEmpty(tester);
+      addTearDown(c.dispose);
+
+      await tester.tap(find.byKey(quickFill));
+      await tester.pumpAndSettle();
+      for (int d = 1; d <= 5; d++) {
+        await tester.scrollUntilVisible(
+          find.byKey(Key('weekly-toggle-$d')),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.tap(find.byKey(Key('weekly-toggle-$d')));
+        await tester.pumpAndSettle();
+      }
+      await tester.scrollUntilVisible(
+        find.byKey(quickFill),
+        -200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.byKey(quickFill), findsOneWidget);
+    });
+
+    testWidgets('quick-fill then Save without a period: inline period error, '
+        'no write', (tester) async {
+      final _RecordingWeekly weekly = _RecordingWeekly(
+        const <WeeklySchedule>[],
+      );
+      final ProviderContainer c = await _pump(
+        tester,
+        overrides: _overridesFor(weekly),
+      );
+      addTearDown(c.dispose);
+
+      await tester.tap(find.byKey(quickFill));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('btn-save-weekly-template')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('error-validity-window')), findsOneWidget);
+      expect(weekly.saveCalled, isFalse);
+    });
+
+    testWidgets('quick-fill + «Постійно» + Save: one create, Mon–Fri 540–1080, '
+        'Sat/Sun off, validTo null', (tester) async {
+      final _RecordingWeekly weekly = _RecordingWeekly(
+        const <WeeklySchedule>[],
+      );
+      final ProviderContainer c = await _pump(
+        tester,
+        overrides: _overridesFor(weekly),
+      );
+      addTearDown(c.dispose);
+
+      await tester.tap(find.byKey(quickFill));
+      await tester.pumpAndSettle();
+      await _pickOpenEndedViaCard(tester);
+      await tester.tap(find.byKey(const Key('btn-save-weekly-template')));
+      await tester.pumpAndSettle();
+
+      expect(weekly.saveCalled, isTrue);
+      final WeeklySchedule saved = weekly.savedSchedule!;
+      expect(saved.validTo, isNull);
+      for (final TemplateDay d in saved.days) {
+        if (d.dayOfWeek <= 5) {
+          expect(d.intervals, hasLength(1), reason: 'day ${d.dayOfWeek}');
+          expect(d.intervals.single.startMinutes, 540);
+          expect(d.intervals.single.endMinutes, 1080);
+        } else {
+          expect(d.intervals, isEmpty, reason: 'day ${d.dayOfWeek}');
+        }
+      }
+    });
+
+    testWidgets('DC-D: a create that failed with a lost response adopts the '
+        'server template — the next Save is an update, edits and range kept', (
+      tester,
+    ) async {
+      final _LostResponseWeekly weekly = _LostResponseWeekly();
+      final ProviderContainer c = await _pump(
+        tester,
+        overrides: <Object>[
+          weeklyScheduleProvider.overrideWith2(
+            (_) => _LostResponseWeeklyNotifier(weekly),
+          ),
+          effectiveScheduleProvider.overrideWith2((_) => _CountingEffective()),
+        ],
+      );
+      addTearDown(c.dispose);
+
+      await tester.tap(find.byKey(quickFill));
+      await tester.pumpAndSettle();
+      await _pickOpenEndedViaCard(tester);
+
+      await tester.tap(find.byKey(const Key('btn-save-weekly-template')));
+      await pumpVelvetSnackIn(tester);
+      expect(weekly.saveIds, <String?>[null]);
+      expect(find.byType(WeeklyTemplateEditorScreen), findsOneWidget);
+
+      await pumpPastVelvetSnack(tester);
+      await tester.tap(find.byKey(const Key('btn-save-weekly-template')));
+      await tester.pumpAndSettle();
+
+      expect(weekly.saveIds, <String?>[null, 'sched-lost']);
+      // Staged days survived (quick-fill Mon–Fri 540–1080), not the server's.
+      final WeeklySchedule second = weekly.saved.last;
+      expect(second.days.first.intervals.single.startMinutes, 540);
+      expect(second.days.first.intervals.single.endMinutes, 1080);
+    });
+
+    testWidgets('DC-E: while a save is pending the seeded editor stays '
+        'mounted — no full-page spinner', (tester) async {
+      final Completer<void> gate = Completer<void>();
+      final ProviderContainer c = await _pump(
+        tester,
+        overrides: <Object>[
+          weeklyScheduleProvider.overrideWith2(
+            (_) => _PendingSaveWeeklyNotifier(gate),
+          ),
+          effectiveScheduleProvider.overrideWith2((_) => _CountingEffective()),
+        ],
+      );
+      addTearDown(c.dispose);
+      // Flip a day so the Save is a real edit (existing template → update).
+      await tester.tap(find.byKey(const Key('weekly-toggle-1')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('btn-save-weekly-template')));
+      await tester.pump();
+      await tester.pump();
+
+      expect(
+        c.read(weeklyScheduleProvider(_kOwnScope)).isLoading,
+        isTrue,
+        reason: 'precondition: the save is in flight (AsyncLoading)',
+      );
+      // The editor body is still mounted (the Save button owns its own small
+      // in-button spinner; a full-page spinner would unmount every day card).
+      expect(find.byKey(const Key('weekly-toggle-1')), findsOneWidget);
+      expect(find.byKey(const Key('btn-save-weekly-template')), findsOneWidget);
+
+      gate.complete();
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('an existing template (with hours) hides the action', (
+      tester,
+    ) async {
+      final ProviderContainer c = await _pumpLoaded(tester, _template());
+      addTearDown(c.dispose);
+      expect(find.byKey(quickFill), findsNothing);
+    });
+
+    testWidgets(
+      'an existing template whose days are all off hides the action',
+      (tester) async {
+        final WeeklySchedule allOff = WeeklySchedule(
+          id: 'sched-off',
+          validFrom: _clock,
+          validTo: null,
+          days: <TemplateDay>[
+            for (int dow = 1; dow <= 7; dow++)
+              TemplateDay(
+                dayOfWeek: dow,
+                label: 'd$dow',
+                intervals: const <WorkInterval>[],
+              ),
+          ],
+        );
+        final ProviderContainer c = await _pumpLoaded(tester, allOff);
+        addTearDown(c.dispose);
+        expect(find.byKey(quickFill), findsNothing);
+      },
+    );
+
+    testWidgets('a read-only viewer never sees the action', (tester) async {
+      final ProviderContainer c = await _pump(
+        tester,
+        overrides: <Object>[
+          ..._overridesFor(_RecordingWeekly(const <WeeklySchedule>[])),
+          scheduleEditableProvider.overrideWith((ref, scope) => false),
+        ],
+      );
+      addTearDown(c.dispose);
+      expect(
+        find.byKey(const Key('weekly-editor-read-only-notice')),
+        findsOneWidget,
+      );
+      expect(find.byKey(quickFill), findsNothing);
+    });
+
+    testWidgets('the retired window-unset hint never renders', (tester) async {
+      final ProviderContainer c = await _pumpEmpty(tester);
+      addTearDown(c.dispose);
+      await tester.tap(find.byKey(quickFill));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('weekly-window-unset-hint')), findsNothing);
+    });
   });
 
   // ── Save → correct CRUD (M4: exact call assertion) ────────────────────────
@@ -1592,6 +1934,143 @@ void main() {
         expect(find.text(l10n.savedSnackbar), findsNothing);
       },
     );
+
+    testWidgets('phase 663: pushed with from=setup, a successful save pops '
+        '`true` back to the caller (not the schedule screen)', (tester) async {
+      final List<Object?> results = <Object?>[];
+      final _RecordingWeekly weekly = _RecordingWeekly(<WeeklySchedule>[
+        _template(id: 'sched-1'),
+      ]);
+      final ProviderContainer c = await _pump(
+        tester,
+        overrides: _overridesFor(weekly),
+        popResults: results,
+        fromSetup: true,
+      );
+      addTearDown(c.dispose);
+
+      await tester.tap(find.byKey(const Key('weekly-toggle-1')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('btn-save-weekly-template')));
+      await tester.pumpAndSettle();
+
+      expect(weekly.saveCalled, isTrue);
+      expect(results, <Object?>[true]);
+      expect(find.byKey(const Key('hub-stub-open')), findsOneWidget);
+      expect(find.byKey(const Key('schedule-stub')), findsNothing);
+    });
+
+    testWidgets('phase 669: `lead: null` renders no lead line (unchanged)', (
+      tester,
+    ) async {
+      final ProviderContainer c = await _pump(
+        tester,
+        overrides: _overridesFor(
+          _RecordingWeekly(<WeeklySchedule>[_template(id: 'sched-1')]),
+        ),
+      );
+      addTearDown(c.dispose);
+      expect(find.byKey(const Key('schedule-owner-lead')), findsNothing);
+    });
+
+    testWidgets('phase 669: `lead` set renders the one line under the top '
+        'bar and the editor body still shows', (tester) async {
+      final ProviderContainer c = await _pump(
+        tester,
+        overrides: _overridesFor(
+          _RecordingWeekly(<WeeklySchedule>[_template(id: 'sched-1')]),
+        ),
+        lead: lookupAppLocalizations(
+          const Locale('uk'),
+        ).salonSetupHubScheduleLead,
+      );
+      addTearDown(c.dispose);
+      final Finder lead = find.byKey(const Key('schedule-owner-lead'));
+      expect(lead, findsOneWidget);
+      expect(
+        tester.widget<Text>(lead).data,
+        lookupAppLocalizations(const Locale('uk')).salonSetupHubScheduleLead,
+      );
+      expect(find.byKey(const Key('btn-save-weekly-template')), findsOneWidget);
+      // Under the top bar, above the editor body.
+      expect(
+        tester.getTopLeft(lead).dy,
+        greaterThan(tester.getBottomLeft(find.byType(VelvetTopBar)).dy - 1),
+      );
+    });
+
+    testWidgets(
+      'phase 669: the salon-manage route WITHOUT from=setup passes '
+      'neither `lead` nor `fromSetup` — no lead line, a save pops NO `true`',
+      (tester) async {
+        final List<Object?> results = <Object?>[];
+        final _RecordingWeekly weekly = _RecordingWeekly(<WeeklySchedule>[
+          _template(id: 'sched-1'),
+        ]);
+        // Exactly what `app_router.dart` hands the editor off `from=setup`:
+        // `fromSetup: false, lead: null`.
+        final ProviderContainer c = await _pump(
+          tester,
+          overrides: _overridesFor(weekly),
+          popResults: results,
+        );
+        addTearDown(c.dispose);
+        expect(find.byKey(const Key('schedule-owner-lead')), findsNothing);
+
+        await tester.tap(find.byKey(const Key('weekly-toggle-1')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('btn-save-weekly-template')));
+        await tester.pumpAndSettle();
+
+        expect(weekly.saveCalled, isTrue);
+        expect(results, <Object?>[null], reason: 'a plain pop, never `true`');
+      },
+    );
+
+    testWidgets('phase 663: pushed WITHOUT from=setup, today\'s pop is '
+        'unchanged (no result)', (tester) async {
+      final List<Object?> results = <Object?>[];
+      final _RecordingWeekly weekly = _RecordingWeekly(<WeeklySchedule>[
+        _template(id: 'sched-1'),
+      ]);
+      final ProviderContainer c = await _pump(
+        tester,
+        overrides: _overridesFor(weekly),
+        popResults: results,
+      );
+      addTearDown(c.dispose);
+
+      await tester.tap(find.byKey(const Key('weekly-toggle-1')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('btn-save-weekly-template')));
+      await tester.pumpAndSettle();
+
+      expect(results, <Object?>[null]);
+    });
+
+    testWidgets('phase 663: from=setup + a FAILED save stays on the editor '
+        'and returns nothing', (tester) async {
+      final List<Object?> results = <Object?>[];
+      final _FailingWeekly weekly = _FailingWeekly(<WeeklySchedule>[
+        _template(id: 'sched-1'),
+      ]);
+      final ProviderContainer c = await _pump(
+        tester,
+        overrides: _failingOverridesFor(weekly),
+        popResults: results,
+        fromSetup: true,
+      );
+      addTearDown(c.dispose);
+
+      await tester.tap(find.byKey(const Key('weekly-toggle-1')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('btn-save-weekly-template')));
+      await tester.pumpAndSettle();
+
+      expect(weekly.saveCalled, isTrue);
+      expect(find.byType(WeeklyTemplateEditorScreen), findsOneWidget);
+      expect(results, isEmpty);
+    });
 
     testWidgets(
       'a failed delete (all-off WITH an existing template) surfaces the error '
@@ -3814,6 +4293,119 @@ void main() {
       expect(_saveButton(tester).onPressedAsync, isNull);
       expect(find.byKey(const Key('weekly-no-changes-hint')), findsOneWidget);
       expect(find.byKey(const Key('weekly-range-applied-hint')), findsNothing);
+    });
+  });
+
+  group('694 — fresh data only', () {
+    final WeeklySchedule a = _template();
+    // Monday differs: 10:00-19:00.
+    final WeeklySchedule b = _legacyTemplate(<WorkInterval>[
+      _interval(10, 0, 19, 0),
+    ]);
+    final ProviderListenable<AsyncValue<Object?>> provider =
+        weeklyScheduleProvider(_kOwnScope);
+    late HeldRead<List<WeeklySchedule>> read;
+    late _MockScheduleRepository repo;
+
+    Future<StaleForm> start(WidgetTester tester) async {
+      registerFallbackValue(_template());
+      read = HeldRead<List<WeeklySchedule>>(<WeeklySchedule>[a]);
+      repo = _MockScheduleRepository();
+      when(() => repo.listWeeklySchedules()).thenAnswer((_) => read());
+      when(
+        () => repo.effectiveSchedule(any(), any()),
+      ).thenAnswer((_) async => <EffectiveDay>[]);
+      when(
+        () => repo.upsertWeeklySchedule(
+          any(),
+          scheduleId: any(named: 'scheduleId'),
+        ),
+      ).thenAnswer((_) async => b);
+      final StaleForm form = StaleForm(
+        tester,
+        form: () => WeeklyTemplateEditorScreen(
+          clock: () =>
+              _clock, // host-tz-ok: same fixture clock and templates as the rest of this file
+        ),
+        provider: provider,
+        overrides: <Object>[
+          authProvider.overrideWith(_StubAuthNotifier.new),
+          masterProfileProvider.overrideWith(_StubMasterProfile.new),
+          scheduleRepositoryProvider.overrideWith((ref, scope) => repo),
+        ],
+      );
+      await form.start();
+      await form.container.read(masterProfileProvider.future);
+      return form;
+    }
+
+    Future<void> hold(WidgetTester tester, StaleForm form) async {
+      read.hold();
+      form.container.invalidate(weeklyScheduleProvider(_kOwnScope));
+      await tester.pump();
+    }
+
+    final Finder toggle = find.byKey(const Key('weekly-toggle-1'));
+
+    testWidgets('a held reload: spinner, then the NEW week is edited and '
+        'saved', (tester) async {
+      final StaleForm form = await start(tester);
+      await hold(tester, form);
+      form.expectReloading();
+
+      await form.open(settle: false);
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(toggle, findsNothing);
+
+      read.release(<WeeklySchedule>[b]);
+      await tester.pumpAndSettle();
+      await form.tap(find.byKey(const Key('weekly-toggle-2')));
+      await tester.pumpAndSettle();
+      await form.tap(find.byKey(const Key('btn-save-weekly-template')));
+      await tester.pumpAndSettle();
+      final WeeklySchedule sent =
+          verify(
+                () => repo.upsertWeeklySchedule(
+                  captureAny(),
+                  scheduleId: any(named: 'scheduleId'),
+                ),
+              ).captured.single
+              as WeeklySchedule;
+      expect(sent.days[0].intervals.single.start.hour, 10);
+      await form.drainSnack();
+    });
+
+    testWidgets('a failed reload with an old value: error with retry', (
+      tester,
+    ) async {
+      final StaleForm form = await start(tester);
+      await hold(tester, form);
+      await form.failHeld(read);
+      form.expectFailedWithOldValue();
+
+      await form.open();
+      final Finder retry = find.byKey(const Key('weekly-editor-retry'));
+      expect(retry, findsOneWidget);
+      expect(toggle, findsNothing);
+      read.value = <WeeklySchedule>[b];
+      await form.tap(retry);
+      await tester.pumpAndSettle();
+      expect(toggle, findsOneWidget);
+    });
+
+    testWidgets('a seeded editor survives a later reload and failure', (
+      tester,
+    ) async {
+      final StaleForm form = await start(tester);
+      await form.open();
+      await hold(tester, form);
+      read.release(<WeeklySchedule>[b]);
+      await tester.pumpAndSettle();
+      expect(toggle, findsOneWidget);
+      await hold(tester, form);
+      await form.failHeld(read);
+      expect(toggle, findsOneWidget);
+      expect(find.byKey(const Key('weekly-editor-retry')), findsNothing);
     });
   });
 }

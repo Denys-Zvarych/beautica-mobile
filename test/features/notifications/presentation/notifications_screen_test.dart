@@ -33,6 +33,7 @@ import 'package:beautica_mobile/l10n/app_localizations_en.dart';
 import 'package:beautica_mobile/l10n/app_localizations_uk.dart';
 import 'package:beautica_mobile/shared/feedback/velvet_snack.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -210,9 +211,9 @@ void main() {
             uk.notificationTitleReviewRequested,
         AppNotificationType.reviewReceived: uk.notificationTitleReviewReceived,
         AppNotificationType.bookingCancelledSalonClosed:
-            uk.notificationTitleSalonClosed,
+            uk.notificationTitleDeclinedClient,
         AppNotificationType.bookingCancelledMasterRemoved:
-            uk.notificationTitleMasterRemoved,
+            uk.notificationTitleDeclinedClient,
         AppNotificationType.unknown: uk.notificationTitleUnknown,
       };
       int i = 0;
@@ -223,7 +224,14 @@ void main() {
       await _pumpFeed(tester, _repoOf(items), width: 400, height: 4000);
 
       for (final String title in expected.values) {
-        expect(find.text(title), findsOneWidget, reason: title);
+        // M690 (D18) — the two cancellation types share one title.
+        expect(
+          find.text(title),
+          title == uk.notificationTitleDeclinedClient
+              ? findsNWidgets(2)
+              : findsOneWidget,
+          reason: title,
+        );
       }
     });
 
@@ -598,6 +606,92 @@ void main() {
     });
   });
 
+  // T15 — a client's row names the salon once.
+  group('client salon label (T15)', () {
+    NotificationParams at({String? salon, String counterpart = 'TestSalon'}) =>
+        NotificationParams(
+          counterpartName: counterpart,
+          serviceName: 'Манікюр',
+          serviceCount: 1,
+          startsAt: DateTime.utc(2026, 10, 3, 11, 30),
+          salonName: salon,
+        );
+
+    Future<void> pumpRow(
+      WidgetTester tester,
+      AppNotificationType type,
+      NotificationParams params, {
+      UserRole role = UserRole.client,
+    }) => _pumpFeed(
+      tester,
+      _repoOf(<AppNotification>[notif('n1', type: type, params: params)]),
+      role: role,
+      width: 400,
+      height: 1200,
+    );
+
+    for (final AppNotificationType type in <AppNotificationType>[
+      AppNotificationType.bookingCreated,
+      AppNotificationType.bookingDeclined,
+      AppNotificationType.bookingRescheduled,
+      AppNotificationType.reviewRequested,
+      AppNotificationType.bookingNotCompleted,
+    ]) {
+      testWidgets('${type.name}: no label, row as tall as a master\'s', (
+        tester,
+      ) async {
+        await pumpRow(tester, type, at(salon: 'TestSalon'));
+        expect(find.byType(SalonLabel), findsNothing);
+        expect(find.textContaining('TestSalon'), findsOneWidget);
+        final double salonRow = tester.getSize(_tile('n1')).height;
+
+        await tester.pumpWidget(const SizedBox());
+        await pumpRow(tester, type, at(counterpart: 'TestMaster'));
+        expect(tester.getSize(_tile('n1')).height, salonRow);
+      });
+    }
+
+    for (final AppNotificationType type in <AppNotificationType>[
+      AppNotificationType.bookingCancelledSalonClosed,
+      AppNotificationType.bookingCancelledMasterRemoved,
+      AppNotificationType.bookingReminder,
+    ]) {
+      testWidgets('${type.name}: the label stays, once', (tester) async {
+        await pumpRow(tester, type, at(salon: 'TestSalon'));
+        expect(find.byType(SalonLabel), findsOneWidget);
+        expect(find.textContaining('TestSalon'), findsOneWidget);
+      });
+    }
+
+    testWidgets('counterpart other than the salon: the label stays', (
+      tester,
+    ) async {
+      await pumpRow(
+        tester,
+        AppNotificationType.bookingCreated,
+        at(salon: 'TestSalon', counterpart: 'Олена Коваль'),
+      );
+      expect(find.byType(SalonLabel), findsOneWidget);
+    });
+
+    for (final UserRole role in <UserRole>[
+      UserRole.salonOwner,
+      UserRole.salonAdmin,
+      UserRole.salonMaster,
+      UserRole.independentMaster,
+    ]) {
+      testWidgets('a ${role.name} row keeps its salon label', (tester) async {
+        await pumpRow(
+          tester,
+          AppNotificationType.bookingCreated,
+          at(salon: 'TestSalon'),
+          role: role,
+        );
+        expect(find.byType(SalonLabel), findsOneWidget);
+      });
+    }
+  });
+
   group('master suffix', () {
     final NotificationParams withMaster = NotificationParams(
       counterpartName: 'Олена Коваль',
@@ -868,6 +962,28 @@ void main() {
       expect(_check('u1'), findsNothing);
       expect(_check('u2'), findsOneWidget);
       expect(find.text(uk.notificationsUnreadCount(1)), findsOneWidget);
+    });
+
+    // M690 (D7) — a lockout notice leads nowhere: the tap only marks it read.
+    testWidgets('should_onlyMarkRead_when_lockoutNoticeTapped', (
+      WidgetTester tester,
+    ) async {
+      final FakeNotificationRepository repo = _repoOf(<AppNotification>[
+        notif(
+          's1',
+          type: AppNotificationType.securityStepUpLockout,
+          params: NotificationParams.empty,
+          target: const NotificationTarget.none(),
+        ),
+      ]);
+      await _pumpFeed(tester, repo, unread: 1);
+
+      await tester.tap(_tile('s1'));
+      await tester.pumpAndSettle();
+
+      expect(repo.markedRead, <String>['s1']);
+      expect(find.byType(NotificationsScreen), findsOneWidget);
+      expect(find.text(uk.notificationsBookingUnavailable), findsNothing);
     });
 
     testWidgets(
@@ -1837,5 +1953,248 @@ void main() {
       );
       expect(tester.getSize(_tile('long')).height, lessThanOrEqualTo(96));
     });
+  });
+
+  // M690 D16 (AUTH-118) — the password-reset notice has no per-provider
+  // actions: with more than one provider the tap opens «Вхід і безпека».
+  group('reset notice with two providers (M690 D16)', () {
+    AppNotification reset({bool two = true}) => notif(
+      'reset',
+      type: AppNotificationType.securityPasswordReset,
+      target: two
+          ? const NotificationTarget.signInMethods()
+          : const NotificationTarget.signInMethods(unlinkProvider: 'GOOGLE'),
+    );
+    Future<FakeNotificationRepository> pump(
+      WidgetTester tester,
+      AppNotification item,
+    ) async {
+      final FakeNotificationRepository repo = _repoOf(<AppNotification>[item]);
+      final GoRouter router = GoRouter(
+        initialLocation: '/n',
+        routes: <RouteBase>[
+          GoRoute(
+            path: '/n',
+            builder: (BuildContext _, GoRouterState _) =>
+                const NotificationsScreen(),
+          ),
+          GoRoute(
+            path: '/settings/sign-in-methods',
+            builder: (BuildContext _, GoRouterState st) => Scaffold(
+              body: Text('methods|${st.uri.queryParameters['unlink']}'),
+            ),
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+      await tester.pumpRoutedApp(
+        router,
+        retry: (int _, Object _) => null,
+        overrides: _overrides(repo, RecordingUnread(1), UserRole.client, null),
+      );
+      await tester.pumpAndSettle();
+      return repo;
+    }
+
+    testWidgets('the body tap opens «Вхід і безпека» with NO sheet', (
+      tester,
+    ) async {
+      await pump(tester, reset());
+
+      await tester.tap(find.byKey(const Key('notification-tile-reset')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('methods|null'), findsOneWidget);
+    });
+
+    for (final double scale in <double>[1, 1.3]) {
+      testWidgets('x$scale: no action lines, same height as the one-provider '
+          'row', (tester) async {
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        tester.view.physicalSize = const Size(360, 800);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        await pump(tester, reset());
+
+        expect(
+          find.byKey(const Key('notification-unlink-google-reset')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const Key('notification-unlink-apple-reset')),
+          findsNothing,
+        );
+        final double two = tester.getSize(_tile('reset')).height;
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await pump(tester, reset(two: false));
+        expect(tester.getSize(_tile('reset')).height, two);
+      });
+    }
+  });
+
+  // M690 D13 — one box size: every security body fits its two lines.
+  group('security bodies fit two lines at 360 dp (M690 D13)', () {
+    const List<String?> contacts = <String?>[
+      '+380*****4567',
+      'Google w***@gmail.com',
+      'Google w***@googlemail.com',
+      'w***@privaterelay.appleid.com',
+      'Apple w***@privaterelay.appleid.com',
+      null,
+    ];
+    final List<AppNotificationType> types = AppNotificationType.values
+        .where((AppNotificationType t) => t.isSecurityNotice)
+        .toList();
+
+    for (final String locale in <String>['uk', 'en']) {
+      for (final double scale in <double>[1, 1.3]) {
+        testWidgets('$locale x$scale', (WidgetTester tester) async {
+          tester.platformDispatcher.textScaleFactorTestValue = scale;
+          addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+          final List<AppNotification> items = <AppNotification>[
+            for (final AppNotificationType type in types)
+              for (int i = 0; i < contacts.length; i++)
+                notif(
+                  '${type.name}$i',
+                  type: type,
+                  target: const NotificationTarget.none(),
+                  params: NotificationParams(maskedContact: contacts[i]),
+                ),
+            notif(
+              'linkedReset',
+              type: AppNotificationType.securityPasswordReset,
+              target: const NotificationTarget.signInMethods(),
+            ),
+          ];
+          final List<String> cut = <String>[];
+          for (final AppNotification item in items) {
+            await tester.pumpWidget(const SizedBox.shrink());
+            await _pumpFeed(
+              tester,
+              _repoOf(<AppNotification>[item], unread: 1),
+              unread: 1,
+              width: 360,
+              height: 800,
+              locale: Locale(locale),
+            );
+            final String body = NotificationCopy.body(
+              lookupAppLocalizations(Locale(locale)),
+              item,
+              isClient: false,
+            )!;
+            final RenderParagraph paragraph = tester
+                .renderObject<RenderParagraph>(
+                  find.descendant(
+                    of: _tile(item.id),
+                    matching: find.byWidgetPredicate(
+                      (Widget w) =>
+                          w is RichText && w.text.toPlainText() == body,
+                    ),
+                  ),
+                );
+            expect(paragraph.maxLines, NotificationTile.defaultBodyMaxLines);
+            if (paragraph.didExceedMaxLines) cut.add('${item.id}: $body');
+          }
+          expect(cut, isEmpty, reason: cut.join(' || '));
+        });
+      }
+    }
+  });
+
+  group('M690 D18 — every title is one line at 360 dp', () {
+    for (final String locale in <String>['uk', 'en']) {
+      for (final double scale in <double>[1, 1.3]) {
+        testWidgets('$locale x$scale', (WidgetTester tester) async {
+          tester.platformDispatcher.textScaleFactorTestValue = scale;
+          addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+          final AppLocalizations l = lookupAppLocalizations(Locale(locale));
+          final List<String> wrapped = <String>[];
+          for (final UserRole role in <UserRole>[
+            UserRole.client,
+            UserRole.independentMaster,
+          ]) {
+            for (final AppNotificationType type in AppNotificationType.values) {
+              final AppNotification item = notif(type.name, type: type);
+              await tester.pumpWidget(const SizedBox.shrink());
+              await _pumpFeed(
+                tester,
+                _repoOf(<AppNotification>[item], unread: 1),
+                role: role,
+                unread: 1,
+                width: 360,
+                height: 800,
+                locale: Locale(locale),
+              );
+              final String title = NotificationCopy.title(
+                l,
+                type,
+                isClient: role == UserRole.client,
+              );
+              final RenderParagraph p = tester.renderObject<RenderParagraph>(
+                find.descendant(
+                  of: _tile(item.id),
+                  matching: find.byWidgetPredicate(
+                    (Widget w) =>
+                        w is RichText && w.text.toPlainText() == title,
+                  ),
+                ),
+              );
+              final int lines = p
+                  .getBoxesForSelection(
+                    TextSelection(baseOffset: 0, extentOffset: title.length),
+                  )
+                  .map((TextBox b) => b.top.round())
+                  .toSet()
+                  .length;
+              if (p.didExceedMaxLines || lines > (scale == 1 ? 1 : 2)) {
+                wrapped.add('${role.name}/${type.name}: $title ($lines)');
+              }
+            }
+          }
+          expect(wrapped, isEmpty, reason: wrapped.join(' || '));
+        });
+      }
+    }
+  });
+
+  group('M690 D19 — the unread counter never breaks', () {
+    for (final int count in <int>[1, 2, 21, 98, 99]) {
+      for (final double scale in <double>[1, 1.3]) {
+        testWidgets('count $count x$scale', (WidgetTester tester) async {
+          tester.platformDispatcher.textScaleFactorTestValue = scale;
+          addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+          final _Harness h = await _pumpFeed(
+            tester,
+            _repoOf(<AppNotification>[notif('n1')], unread: count),
+            unread: count,
+            width: 360,
+            height: 800,
+          );
+          final String label = count >= NotificationsMarkAllBar.unreadCap
+              ? uk.notificationsUnreadCountCapped
+              : uk.notificationsUnreadCount(count);
+          final Finder counter = find.text(label);
+          final Finder action = find.byKey(NotificationsMarkAllBar.actionKey);
+          expect(tester.getSize(counter).height, lessThan(20 * scale));
+          if (scale == 1) {
+            expect(
+              tester.getCenter(action).dy,
+              moreOrLessEquals(tester.getCenter(counter).dy, epsilon: 1),
+            );
+          } else {
+            expect(
+              tester.getTopLeft(action).dy,
+              greaterThanOrEqualTo(tester.getBottomLeft(counter).dy),
+            );
+          }
+          expect(tester.takeException(), isNull);
+          await tester.tap(action);
+          await tester.pumpAndSettle();
+          expect(_readInState(h, 'n1'), isTrue);
+        });
+      }
+    }
   });
 }

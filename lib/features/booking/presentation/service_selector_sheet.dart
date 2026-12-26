@@ -37,18 +37,18 @@
 // / `_CheckControl` / `_ServiceSelectTile`) now lives in the shared
 // `widgets/service_catalogue_accordion.dart`, unified with the near-identical
 // implementation `SalonServiceSelectionScreen` (Phase 14.12) had hand-copied.
-// This screen keeps its own category-GROUPING logic (bucketing services by
-// category + resolving each category's display name via
-// [approvedCategoriesProvider]) — that stays Riverpod-aware and screen-owned
-// — but the grouped output is now the shared `CatalogueCategoryGroup` shape
-// instead of a private `_CategoryGroup` class.
+// The category grouping (bucketing services by category + resolving each
+// category's display name) is `groupMasterServices` in
+// `widgets/master_service_catalogue.dart` (phase 697), shared with the public
+// master profile; this screen watches [approvedCategoriesProvider] and feeds
+// it the loaded options.
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import 'package:beautica_mobile/core/errors/failures.dart';
+import 'package:beautica_mobile/core/navigation/back_navigation.dart';
 import 'package:beautica_mobile/core/navigation/single_flight.dart';
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
@@ -59,15 +59,11 @@ import 'package:beautica_mobile/features/master/domain/master.dart';
 import 'package:beautica_mobile/features/services/data/service_repository.dart';
 import 'package:beautica_mobile/features/booking/data/slot_repository.dart'
     show maxServicesPerVisit;
-import 'package:beautica_mobile/features/services/domain/category_slug.dart';
 import 'package:beautica_mobile/features/services/domain/master_service.dart';
 import 'package:beautica_mobile/features/services/domain/service_category_option.dart';
-import 'package:beautica_mobile/features/services/domain/service_name_hint.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/feedback/show_velvet_snack.dart';
-import 'package:beautica_mobile/shared/formatters/duration_minutes.dart';
-import 'package:beautica_mobile/shared/formatters/service_price_display.dart';
 import 'package:beautica_mobile/shared/widgets/error_state.dart';
 import 'package:beautica_mobile/shared/widgets/skeleton_shimmer.dart';
 
@@ -76,6 +72,7 @@ import '../domain/booking_slot_picker_args.dart';
 import '../domain/pending_service_preselection.dart';
 import 'widgets/booking_summary_bar.dart';
 import 'widgets/master_profile_tap.dart';
+import 'widgets/master_service_catalogue.dart';
 import 'widgets/master_strip.dart';
 import 'widgets/service_catalogue_accordion.dart';
 
@@ -225,9 +222,12 @@ class _ServiceSelectorSheetState extends ConsumerState<ServiceSelectorSheet> {
   /// resolves. A no-op on every later rebuild (guarded by [_seeded]), so
   /// toggling a section afterward is never overwritten by a stale re-seed.
   ///
-  /// Two independent seed sources, unioned:
+  /// Two independent seed sources, unioned (except that an auto-advancing
+  /// [widget.initialServiceId] suppresses the second):
   ///   1. [widget.initialServiceId] — a specific service tapped before this
-  ///      screen (extension point; not currently threaded from any call site).
+  ///      screen, carried by `BookingEntryArgs` from the public master
+  ///      profile's row button and the wish-list rebook (both auto-advance),
+  ///      and from booking detail's «Записатись знову» (`autoAdvance: false`).
   ///   2. [_preselection] — the discovery search service filter, matched by
   ///      EXACT `serviceTypeSlug` equality across ALL of the master's services
   ///      (multi-select), with a defensive fallback to the service-type display
@@ -262,9 +262,11 @@ class _ServiceSelectorSheetState extends ConsumerState<ServiceSelectorSheet> {
       }
     }
 
+    // Phase 697 D6 — a service the client tapped (auto-advance) wins over the
+    // search filter: Back from the date step must show only that service.
     final PendingServicePreselection? pre = _preselection;
     bool droppedOverCap = false;
-    if (pre != null) {
+    if (pre != null && _autoAdvanceTarget == null) {
       for (final MasterService s in services) {
         if (_matchesPreselection(s.serviceTypeSlug, s.serviceTypeNameUk, pre)) {
           // Phase 420: the seed obeys the same [maxServicesPerVisit] cap as a
@@ -401,83 +403,86 @@ class _ServiceSelectorSheetState extends ConsumerState<ServiceSelectorSheet> {
     final l10n = AppLocalizations.of(context);
     final asyncData = ref.watch(publicMasterProfileProvider(widget.masterId));
 
-    return Scaffold(
-      backgroundColor: BrandColors.base,
-      // Narrow ValueListenable watch (mobile-perf finding #2): only this
-      // small bottom shelf rebuilds on a checkbox toggle, not the Scaffold
-      // or the catalogue above it.
-      bottomNavigationBar: asyncData.maybeWhen(
-        data: (PublicMasterProfileData data) {
-          final (Master master, List<MasterService> services) = data;
-          return ValueListenableBuilder<Set<String>>(
-            valueListenable: _selectionController,
-            builder: (BuildContext context, Set<String> selectedIds, _) {
-              final List<MasterService> selected = services
-                  .where((MasterService s) => selectedIds.contains(s.id))
-                  .toList(growable: false);
-              return BookingSummaryBar(
-                services: selected,
-                ctaLabel: l10n.bookingNextCta,
-                ctaIcon: Icons.arrow_forward_rounded,
-                enabled: selected.isNotEmpty,
-                onAction: () => _goNext(master, selected),
-                // Same toggle the catalogue checkbox uses, so both removal
-                // paths converge on identical end-state. (Removal is never
-                // cap-blocked.)
-                onRemove: (MasterService s) => _onToggleService(s.id),
-              );
-            },
-          );
-        },
-        orElse: () => null,
-      ),
-      body: SafeArea(
-        bottom: false,
-        child: Column(
-          children: <Widget>[
-            _TopBar(
-              title: l10n.bookingServiceSelectTitle,
-              onBack: () => context.pop(),
-            ),
-            Expanded(
-              child: asyncData.when(
-                loading: () => const _LoadingBody(),
-                error: (Object e, StackTrace _) {
-                  final Failure failure = e is Failure
-                      ? e
-                      : UnknownFailure(cause: e);
-                  return _errorScrollable(
-                    ErrorState(
-                      key: const Key('service-selector-error-state'),
-                      failure: failure,
-                      onRetry: () => ref.invalidate(
-                        publicMasterProfileProvider(widget.masterId),
-                      ),
-                    ),
-                  );
-                },
-                data: (PublicMasterProfileData data) {
-                  final (Master master, List<MasterService> services) = data;
-                  _seedOnce(services);
-                  _maybeAutoAdvance(master);
-                  _maybeWarnUnmatchedInitialService();
-                  if (services.isEmpty) {
-                    return _EmptyCatalogue(masterName: master.firstName);
-                  }
-                  return _CatalogueBody(
-                    master: master,
-                    services: services,
-                    hoistedKeys: _hoistedKeys,
-                    selectedIdsListenable: _selectionController,
-                    expandedKeys: _expandedKeys,
-                    onToggleService: _onToggleService,
-                    onToggleExpand: _toggleExpand,
-                    onFavoriteError: _showFavoriteError,
-                  );
-                },
+    return PopOrGoScope(
+      fallback: RouteNames.clientHome,
+      child: Scaffold(
+        backgroundColor: BrandColors.base,
+        // Narrow ValueListenable watch (mobile-perf finding #2): only this
+        // small bottom shelf rebuilds on a checkbox toggle, not the Scaffold
+        // or the catalogue above it.
+        bottomNavigationBar: asyncData.maybeWhen(
+          data: (PublicMasterProfileData data) {
+            final (Master master, List<MasterService> services) = data;
+            return ValueListenableBuilder<Set<String>>(
+              valueListenable: _selectionController,
+              builder: (BuildContext context, Set<String> selectedIds, _) {
+                final List<MasterService> selected = services
+                    .where((MasterService s) => selectedIds.contains(s.id))
+                    .toList(growable: false);
+                return BookingSummaryBar(
+                  services: selected,
+                  ctaLabel: l10n.bookingNextCta,
+                  ctaIcon: Icons.arrow_forward_rounded,
+                  enabled: selected.isNotEmpty,
+                  onAction: () => _goNext(master, selected),
+                  // Same toggle the catalogue checkbox uses, so both removal
+                  // paths converge on identical end-state. (Removal is never
+                  // cap-blocked.)
+                  onRemove: (MasterService s) => _onToggleService(s.id),
+                );
+              },
+            );
+          },
+          orElse: () => null,
+        ),
+        body: SafeArea(
+          bottom: false,
+          child: Column(
+            children: <Widget>[
+              _TopBar(
+                title: l10n.bookingServiceSelectTitle,
+                onBack: () => context.popOrGo(RouteNames.clientHome),
               ),
-            ),
-          ],
+              Expanded(
+                child: asyncData.when(
+                  loading: () => const _LoadingBody(),
+                  error: (Object e, StackTrace _) {
+                    final Failure failure = e is Failure
+                        ? e
+                        : UnknownFailure(cause: e);
+                    return _errorScrollable(
+                      ErrorState(
+                        key: const Key('service-selector-error-state'),
+                        failure: failure,
+                        onRetry: () => ref.invalidate(
+                          publicMasterProfileProvider(widget.masterId),
+                        ),
+                      ),
+                    );
+                  },
+                  data: (PublicMasterProfileData data) {
+                    final (Master master, List<MasterService> services) = data;
+                    _seedOnce(services);
+                    _maybeAutoAdvance(master);
+                    _maybeWarnUnmatchedInitialService();
+                    if (services.isEmpty) {
+                      return _EmptyCatalogue(masterName: master.firstName);
+                    }
+                    return _CatalogueBody(
+                      master: master,
+                      services: services,
+                      hoistedKeys: _hoistedKeys,
+                      selectedIdsListenable: _selectionController,
+                      expandedKeys: _expandedKeys,
+                      onToggleService: _onToggleService,
+                      onToggleExpand: _toggleExpand,
+                      onFavoriteError: _showFavoriteError,
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -624,27 +629,6 @@ class _EmptyCatalogue extends StatelessWidget {
 // Catalogue body — category accordions
 // ---------------------------------------------------------------------------
 
-/// Pure display projection — [MasterService] → [CatalogueRow] — so the
-/// shared `widgets/service_catalogue_accordion.dart` widgets never depend on
-/// this feature's domain model. Preserves the pre-existing name-fallback
-/// (custom name, else the platform service-type's Ukrainian name) and the
-/// server-formatted duration/price strings. Phase 470: [hint] is this
-/// service's copy hint from [masterServiceNameHints] over the master's whole
-/// list (computed once in `_CatalogueBodyState`'s memo).
-CatalogueRow _toCatalogueRow(MasterService s, {String? hint}) {
-  final String typeName = (s.serviceTypeNameUk ?? '').trim();
-  final String customName = s.name.trim();
-  final String name = customName.isNotEmpty ? customName : typeName;
-  return CatalogueRow(
-    id: s.id,
-    name: name,
-    categoryLabel: s.category ?? '',
-    durationLabel: DurationMinutes.format(s.durationMinutes),
-    priceLabel: ServicePriceDisplay.format(s),
-    hint: hint,
-  );
-}
-
 /// This screen always shows the plain count / selected-count badges in the
 /// header's trailing slot (unlike the salon flow, which shows neither — see
 /// `showCountBadges` on `CatalogueCategorySection`).
@@ -729,7 +713,7 @@ class _CatalogueBodyState extends ConsumerState<_CatalogueBody> {
     // stable reference for this screen's lifetime (seeded once), so it needs no
     // separate cache key.
     _cachedGroups = _hoistMatched(
-      _group(widget.services, categoriesAsync, l10n),
+      groupMasterServices(widget.services, options, l10n),
     );
     _cachedServices = widget.services;
     _cachedOptions = options;
@@ -854,53 +838,5 @@ class _CatalogueBodyState extends ConsumerState<_CatalogueBody> {
         ),
       ],
     );
-  }
-
-  /// Groups [services] into category buckets in first-appearance order,
-  /// mirroring `services_list_screen.dart`'s `_LoadedBodyState._group`.
-  List<CatalogueCategoryGroup> _group(
-    List<MasterService> services,
-    AsyncValue<List<ServiceCategoryOption>> categoriesAsync,
-    AppLocalizations l10n,
-  ) {
-    // Phase 470 — copy hints over the master's WHOLE list (D1), once per memo
-    // pass (this runs only inside `_rebuildIfNeeded`).
-    final Map<String, String> hints = masterServiceNameHints(services);
-    final Map<String, List<MasterService>> buckets =
-        <String, List<MasterService>>{};
-    for (final MasterService s in services) {
-      final String key = (s.category ?? '').trim().toUpperCase();
-      (buckets[key] ??= <MasterService>[]).add(s);
-    }
-    return buckets.entries
-        .map((MapEntry<String, List<MasterService>> entry) {
-          final bool isUncategorized = entry.key.isEmpty;
-          final String label = isUncategorized
-              ? l10n.serviceCategoryUncategorized
-              : _resolveCategoryLabel(entry.key, categoriesAsync) ??
-                    l10n.serviceCategoryUncategorized;
-          return CatalogueCategoryGroup(
-            key: entry.key,
-            label: label,
-            rows: <CatalogueRow>[
-              for (final MasterService s in entry.value)
-                _toCatalogueRow(s, hint: hints[s.id]),
-            ],
-          );
-        })
-        .toList(growable: false);
-  }
-
-  String? _resolveCategoryLabel(
-    String slug,
-    AsyncValue<List<ServiceCategoryOption>> categoriesAsync,
-  ) {
-    final List<ServiceCategoryOption>? options = categoriesAsync.value;
-    if (options != null) {
-      for (final ServiceCategoryOption option in options) {
-        if (categorySlugMatches(slug, option.name)) return option.displayName;
-      }
-    }
-    return humanizeCategorySlug(slug);
   }
 }

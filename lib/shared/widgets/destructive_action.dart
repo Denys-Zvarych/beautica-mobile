@@ -177,33 +177,50 @@ class _DestructiveButtonState extends State<DestructiveButton> {
 /// moves. Every caller passes its own [label]; this widget only supplies the
 /// quiet treatment and the 48 dp target.
 class QuietAction extends StatelessWidget {
-  const QuietAction({super.key, required this.label, required this.onPressed});
+  const QuietAction({
+    super.key,
+    required this.label,
+    required this.onPressed,
+    this.icon,
+  });
 
   final String label;
   final VoidCallback onPressed;
+
+  /// Optional leading glyph (e.g. the weekly editor's quick-fill). Null — the
+  /// default — renders the text-only action exactly as before.
+  final IconData? icon;
+
+  Widget _button() {
+    final ButtonStyle style = TextButton.styleFrom(
+      foregroundColor: BrandColors.accentDeep,
+      overlayColor: BrandColors.accent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(VelvetRadii.button),
+      ),
+    );
+    final Text text = Text(
+      label,
+      style: VelvetText.feedback(BrandColors.textSecondary),
+    );
+    final IconData? glyph = icon;
+    if (glyph == null) {
+      return TextButton(onPressed: onPressed, style: style, child: text);
+    }
+    return TextButton.icon(
+      onPressed: onPressed,
+      style: style,
+      icon: Icon(glyph, size: 18, color: BrandColors.accentDeep),
+      label: text,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     return Semantics(
       button: true,
       label: label,
-      child: SizedBox(
-        height: 48,
-        child: TextButton(
-          onPressed: onPressed,
-          style: TextButton.styleFrom(
-            foregroundColor: BrandColors.accentDeep,
-            overlayColor: BrandColors.accent,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(VelvetRadii.button),
-            ),
-          ),
-          child: Text(
-            label,
-            style: VelvetText.feedback(BrandColors.textSecondary),
-          ),
-        ),
-      ),
+      child: SizedBox(height: 48, child: _button()),
     );
   }
 }

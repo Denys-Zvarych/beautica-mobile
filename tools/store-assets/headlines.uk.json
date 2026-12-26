@@ -1,34 +1,34 @@
 {
-  "01-pick-time.png": {
-    "raw": "pick-time.png",
-    "headline": "Запис до майстра краси —\nонлайн, без дзвінків"
-  },
-  "02-search.png": {
-    "raw": "search-results.png",
-    "headline": "Знайдіть майстра\nпоруч із вами"
-  },
-  "03-master-calendar.png": {
-    "raw": "master-calendar-3day.png",
-    "headline": "Майстрам: клієнти\nзаписуються самі"
-  },
-  "04-master-profile.png": {
-    "raw": "master-profile.png",
-    "headline": "Портфоліо і відгуки —\nще до запису"
-  },
-  "05-next-booking.png": {
-    "raw": "client-home.png",
-    "headline": "Нагадаємо про запис\nзаздалегідь"
-  },
-  "06-booking-link.png": {
-    "raw": "master-share-link.png",
-    "headline": "Посилання для запису\nв Instagram"
-  },
-  "07-salon-board.png": {
-    "raw": "salon-board.png",
-    "headline": "Салонам: уся команда\nв одному календарі"
-  },
-  "08-clients.png": {
-    "raw": "clients.png",
-    "headline": "Ваші клієнти\nта історія візитів"
-  }
+ "client/play-store/01-pick-time.png": {
+  "raw": "client/screens/04-pick-time.png",
+  "headline": "Запис до майстра краси —\nонлайн, без дзвінків"
+ },
+ "client/play-store/02-search.png": {
+  "raw": "client/screens/02-search-results.png",
+  "headline": "Знайдіть майстра\nпоруч із вами"
+ },
+ "master/play-store/03-master-calendar.png": {
+  "raw": "master/screens/01-calendar-3day.png",
+  "headline": "Майстрам: клієнти\nзаписуються самі"
+ },
+ "client/play-store/04-master-profile.png": {
+  "raw": "client/screens/03-master-profile.png",
+  "headline": "Портфоліо і відгуки —\nще до запису"
+ },
+ "client/play-store/05-next-booking.png": {
+  "raw": "client/screens/01-home.png",
+  "headline": "Нагадаємо про запис\nзаздалегідь"
+ },
+ "master/play-store/06-booking-link.png": {
+  "raw": "master/screens/02-share-link.png",
+  "headline": "Посилання для запису\nв Instagram"
+ },
+ "salon/play-store/07-salon-board.png": {
+  "raw": "salon/screens/01-board.png",
+  "headline": "Салонам: уся команда\nв одному календарі"
+ },
+ "master/play-store/08-clients.png": {
+  "raw": "master/screens/03-client-card.png",
+  "headline": "Ваші клієнти\nта історія візитів"
+ }
 }

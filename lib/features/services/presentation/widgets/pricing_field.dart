@@ -30,6 +30,7 @@ import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/core/theme/velvet_text.dart';
 import 'package:beautica_mobile/core/widgets/neumorphic.dart';
 import 'package:beautica_mobile/features/services/domain/master_service.dart';
+import 'package:beautica_mobile/features/services/presentation/widgets/duration_quick_picks.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 
 // Re-export the domain enum so callers only need to import this file.
@@ -66,6 +67,7 @@ class PricingField extends StatelessWidget {
     this.durationLabel,
     this.showSectionLabel = true,
     this.compact = false,
+    this.showDurationQuickPicks = false,
   });
 
   /// Optional controller for the DURATION (minutes) field.
@@ -104,6 +106,12 @@ class PricingField extends StatelessWidget {
   /// duration+price row fits a single line at ~320 dp. Used by the bulk
   /// service-setup row. The create/edit form uses false (default).
   final bool compact;
+
+  /// Phase 662: tap-to-fill duration chips (SVC-66) beneath the wells. Only
+  /// the add-services row passes true; needs [durationController]. The chips
+  /// write through the controller, so the owner's listener sees a tap exactly
+  /// like typing.
+  final bool showDurationQuickPicks;
 
   /// Currently selected pricing mode.
   final ServicePriceType mode;
@@ -350,6 +358,9 @@ class PricingField extends StatelessWidget {
         // RANGE (hasDuration): Row[duration | gap | min | dash | max] + rangeError
         // Legacy (no duration): delegated to _buildFixed / _buildRange.
         pricingBody,
+        if (showDurationQuickPicks)
+          if (durationController case final TextEditingController c)
+            DurationQuickPicks(controller: c),
       ],
     );
   }
@@ -698,7 +709,7 @@ class _PricingModeToggle extends StatelessWidget {
                         _Segment(
                           segmentKey: const Key('pricing-toggle-fixed'),
                           label: l10n.pricingModeFixed,
-                          icon: Icons.attach_money_rounded,
+                          icon: Icons.sell_rounded,
                           selected: mode == ServicePriceType.fixed,
                           onTap: enabled
                               ? () => onChanged(ServicePriceType.fixed)

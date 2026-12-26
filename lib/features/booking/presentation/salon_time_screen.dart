@@ -42,6 +42,7 @@ import 'package:go_router/go_router.dart';
 import 'package:uuid/uuid.dart';
 
 import 'package:beautica_mobile/core/errors/failures.dart';
+import 'package:beautica_mobile/core/navigation/back_navigation.dart';
 import 'package:beautica_mobile/core/navigation/single_flight.dart';
 import 'package:beautica_mobile/core/security/screen_protection.dart';
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
@@ -250,7 +251,7 @@ class _SalonTimeScreenState extends ConsumerState<SalonTimeScreen> {
       _exitActiveMasterTimePhase();
       return;
     }
-    context.pop();
+    context.popOrGo(RouteNames.clientHome);
   }
 
   /// Shared `select` predicate for "is the ACTIVE slide in its time phase" —
@@ -358,7 +359,7 @@ class _SalonTimeScreenState extends ConsumerState<SalonTimeScreen> {
         if (!_poppedForMissingSchedule) {
           _poppedForMissingSchedule = true;
           WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (context.mounted) context.pop();
+            if (context.mounted) context.popOrGo(RouteNames.clientHome);
           });
         }
         return const Scaffold(body: SizedBox.shrink());
@@ -593,9 +594,11 @@ class _SalonTimeScreenState extends ConsumerState<SalonTimeScreen> {
           // handled case below, so `ScreenProtectionManager.release()` and
           // the pinned `SelectedServicesShelf` (via `bottomBar`, inside
           // `child`) are unaffected by a blocked back press.
-          canPop: !inTimePhase,
+          canPop: !inTimePhase && (GoRouter.maybeOf(context)?.canPop() ?? true),
           onPopInvokedWithResult: (bool didPop, Object? result) {
-            if (!didPop) _exitActiveMasterTimePhase();
+            // M684 — the same handler as the arrow: leave the time phase, else
+            // the lone-page fallback.
+            if (!didPop) _handleTopBarBack();
           },
           child: child!,
         );

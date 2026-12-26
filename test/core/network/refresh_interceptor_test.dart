@@ -8,7 +8,7 @@
 //   1. 401 → refresh → retry with new Bearer token (exactly one refresh call).
 //   2. 401 with X-No-Retry set → no second refresh attempt; handler.next called.
 //   3. Multiple concurrent 401s → exactly one /auth/refresh call (single-flight).
-//   4. Refresh call throws (network error) → logout() called; handler.next called.
+//   4. Refresh rejected → logoutForced(); network / 5xx / 429 → session kept.
 
 import 'dart:async';
 
@@ -17,7 +17,10 @@ import 'package:beautica_mobile/core/network/refresh_dio_provider.dart';
 import 'package:beautica_mobile/core/network/refresh_interceptor.dart';
 import 'package:beautica_mobile/core/network/token_refresh_lock.dart';
 import 'package:beautica_mobile/core/storage/secure_storage_provider.dart';
+import 'package:beautica_mobile/features/auth/domain/auth_session.dart';
 import 'package:beautica_mobile/features/auth/domain/auth_tokens.dart';
+import 'package:beautica_mobile/features/auth/domain/user.dart';
+import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/features/auth/data/auth_repository_provider.dart';
 import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
 import 'package:dio/dio.dart';
@@ -79,6 +82,17 @@ class _RecordingAuth extends AuthNotifier {
 
   @override
   Future<void> logoutForced() async => calls.add('logoutForced');
+}
+
+/// Real [AuthNotifier] that only counts `logoutForced`.
+class _ForcedCountingAuth extends AuthNotifier {
+  int forced = 0;
+
+  @override
+  Future<void> logoutForced() {
+    forced++;
+    return super.logoutForced();
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -381,57 +395,22 @@ void main() {
 
   // Refresh failure must end the session through logoutForced() — the access
   // token is already dead, so the push DELETE (a certain 401) must be skipped.
-  test('refresh failure calls logoutForced(), never plain logout()', () async {
-    final storage = FakeSecureStorage();
-    await storage.writeRefreshToken('stored-refresh');
-    final repo = FakeAuthRepository();
-    final refreshDio = MockDio();
-    final mainDio = MockDio();
-    when(
-      () => refreshDio.post<Map<String, dynamic>>(
-        '/api/v1/auth/refresh',
-        data: any(named: 'data'),
-      ),
-    ).thenThrow(
-      DioException(
-        requestOptions: _opts('/api/v1/auth/refresh'),
-        type: DioExceptionType.connectionError,
-      ),
-    );
-    final auth = _RecordingAuth();
-    final container = makeContainer(
-      storage: storage,
-      repo: repo,
-      refreshDio: refreshDio,
-      extraOverrides: [authProvider.overrideWith(() => auth)],
-    );
-    final ref = container.read(testRefProvider);
-    await container.read(authProvider.future);
-
-    final handler = MockInterceptorHandler();
-    await RefreshInterceptor(
-      ref,
-      mainDio,
-    ).onError(make401(_opts('/protected')), handler);
-
-    expect(auth.calls, <String>['logoutForced']);
-    verify(() => handler.next(any())).called(1);
-  });
-
-  // -------------------------------------------------------------------------
-  // Test 3a — Refresh call fails → logout; handler.next called (not resolve)
-  // -------------------------------------------------------------------------
-  test(
-    'calls logout and handler.next when refresh fails with network error',
-    () async {
+  // M688 audit-fix: only a REJECTED refresh ends the session.
+  for (final (String name, int? status, bool forced) in <(String, int?, bool)>[
+    ('connection error', null, false),
+    ('503', 503, false),
+    ('429', 429, false),
+    ('401', 401, true),
+    ('400', 400, true),
+    ('403', 403, true),
+  ]) {
+    test('refresh $name → ${forced ? 'one logoutForced()' : 'session kept'}; '
+        'the caller sees its 401', () async {
       final storage = FakeSecureStorage();
-      // Write a refresh token so the interceptor attempts the refresh call.
       await storage.writeRefreshToken('stored-refresh');
-      final repo = FakeAuthRepository();
       final refreshDio = MockDio();
       final mainDio = MockDio();
-
-      // Stub the refresh call to throw a network-level DioException.
+      final opts = _opts('/api/v1/auth/refresh');
       when(
         () => refreshDio.post<Map<String, dynamic>>(
           '/api/v1/auth/refresh',
@@ -439,40 +418,228 @@ void main() {
         ),
       ).thenThrow(
         DioException(
-          requestOptions: _opts('/api/v1/auth/refresh'),
-          type: DioExceptionType.connectionError,
-          message: 'Network unreachable',
+          requestOptions: opts,
+          type: status == null
+              ? DioExceptionType.connectionError
+              : DioExceptionType.badResponse,
+          response: status == null
+              ? null
+              : Response<dynamic>(requestOptions: opts, statusCode: status),
         ),
       );
+      final auth = _RecordingAuth();
+      final container = makeContainer(
+        storage: storage,
+        repo: FakeAuthRepository(),
+        refreshDio: refreshDio,
+        extraOverrides: [authProvider.overrideWith(() => auth)],
+      );
+      final ref = container.read(testRefProvider);
+      await container.read(authProvider.future);
+      // Cold start used the stored token: put a known one back.
+      await storage.writeRefreshToken('stored-refresh');
 
+      final handler = MockInterceptorHandler();
+      final err = make401(_opts('/protected'));
+      await RefreshInterceptor(ref, mainDio).onError(err, handler);
+
+      expect(auth.calls, forced ? <String>['logoutForced'] : <String>[]);
+      expect(await storage.readRefreshToken(), 'stored-refresh');
+      verify(() => handler.next(err)).called(1);
+      verifyNever(() => handler.resolve(any()));
+      verifyNever(() => mainDio.fetch<dynamic>(any()));
+    });
+  }
+
+  test('a logout while the refresh is in flight: storage stays empty, one '
+      'server logout', () async {
+    final storage = FakeSecureStorage();
+    await storage.writeRefreshToken('stored-refresh');
+    final repo = FakeAuthRepository();
+    final refreshDio = MockDio();
+    final gate = Completer<void>();
+    when(
+      () => refreshDio.post<Map<String, dynamic>>(
+        '/api/v1/auth/refresh',
+        data: any(named: 'data'),
+      ),
+    ).thenAnswer((_) async {
+      await gate.future;
+      return Response(
+        requestOptions: _opts('/api/v1/auth/refresh'),
+        statusCode: 200,
+        data: refreshEnvelope(),
+      );
+    });
+    final container = makeContainer(
+      storage: storage,
+      repo: repo,
+      refreshDio: refreshDio,
+    );
+    final ref = container.read(testRefProvider);
+    await container.read(authProvider.future);
+    await storage.writeRefreshToken('stored-refresh');
+
+    final mainDio = MockDio();
+    final handler = MockInterceptorHandler();
+    final Future<void> pending = RefreshInterceptor(
+      ref,
+      mainDio,
+    ).onError(make401(_opts('/protected')), handler);
+    await pumpEventQueue();
+    await container.read(authProvider.notifier).logout();
+    gate.complete();
+    await pending;
+
+    expect(await storage.readRefreshToken(), isNull);
+    expect(repo.logoutCallCount, 1);
+    verify(() => handler.next(any())).called(1);
+    verifyNever(() => mainDio.fetch<dynamic>(any()));
+  });
+
+  test('logout then sign-in while the refresh is in flight: the new token '
+      'stays, the old pair is never adopted, no second logout', () async {
+    final storage = FakeSecureStorage();
+    await storage.writeRefreshToken('rt-a');
+    final repo = FakeAuthRepository()
+      ..loginResult = (
+        const User(id: 'b', role: UserRole.client),
+        const AuthTokens(accessToken: 'access-b', refreshToken: 'rt-b'),
+      );
+    final refreshDio = MockDio();
+    final gate = Completer<void>();
+    when(
+      () => refreshDio.post<Map<String, dynamic>>(
+        '/api/v1/auth/refresh',
+        data: any(named: 'data'),
+      ),
+    ).thenAnswer((_) async {
+      await gate.future;
+      return Response(
+        requestOptions: _opts('/api/v1/auth/refresh'),
+        statusCode: 200,
+        data: refreshEnvelope(access: 'access-a2', refresh: 'rt-a2'),
+      );
+    });
+    final lock = _RecordingRefreshLock();
+    final container = makeContainer(
+      storage: storage,
+      repo: repo,
+      refreshDio: refreshDio,
+      lock: lock,
+    );
+    final ref = container.read(testRefProvider);
+    await container.read(authProvider.future);
+    await storage.writeRefreshToken('rt-a');
+
+    final mainDio = MockDio();
+    final handler = MockInterceptorHandler();
+    final Future<void> pending = RefreshInterceptor(
+      ref,
+      mainDio,
+    ).onError(make401(_opts('/protected')), handler);
+    await pumpEventQueue();
+    final AuthNotifier auth = container.read(authProvider.notifier);
+    await auth.logout();
+    await auth.login('b@b.test', 'Passw0rd!');
+    expect(await storage.readRefreshToken(), 'rt-b');
+    gate.complete();
+    await pending;
+
+    expect(await storage.readRefreshToken(), 'rt-b');
+    expect(auth.lastKnownAccessToken, 'access-b');
+    // Stale owner: joiners are told to take their own turn.
+    expect(lock.capturedError, isA<TokenLockAbandoned>());
+    expect(repo.logoutCallCount, 1);
+    expect(container.read(authProvider).value, isA<Authenticated>());
+    verify(() => handler.next(any())).called(1);
+    verifyNever(() => mainDio.fetch<dynamic>(any()));
+  });
+
+  // Both rows: a new-session 401 joins the old session's held refresh.
+  for (final bool rejected in <bool>[true, false]) {
+    test('a new-session 401 joining a stale refresh that '
+        '${rejected ? 'is rejected' : 'returns a pair'}: it refreshes with the '
+        'new token and replays; no logoutForced', () async {
+      final storage = FakeSecureStorage();
+      final repo = FakeAuthRepository()
+        ..loginResult = (
+          const User(id: 'b', role: UserRole.client),
+          const AuthTokens(accessToken: 'access-b', refreshToken: 'rt-b'),
+        );
+      final refreshDio = MockDio();
+      final gate = Completer<void>();
+      final sent = <String>[];
+      final opts = _opts('/api/v1/auth/refresh');
+      when(
+        () => refreshDio.post<Map<String, dynamic>>(
+          '/api/v1/auth/refresh',
+          data: any(named: 'data'),
+        ),
+      ).thenAnswer((invocation) async {
+        final data = invocation.namedArguments[#data] as Map<String, dynamic>;
+        final String rt = data['refreshToken'] as String;
+        sent.add(rt);
+        if (rt == 'rt-a') {
+          await gate.future;
+          if (rejected) {
+            throw DioException(
+              requestOptions: opts,
+              response: Response<dynamic>(
+                requestOptions: opts,
+                statusCode: 401,
+              ),
+              type: DioExceptionType.badResponse,
+            );
+          }
+        }
+        return Response(
+          requestOptions: opts,
+          statusCode: 200,
+          data: refreshEnvelope(access: '$rt-access', refresh: '$rt-next'),
+        );
+      });
+      final mainDio = MockDio();
+      when(() => mainDio.fetch<dynamic>(any())).thenAnswer(
+        (_) async => Response(requestOptions: _opts('/b'), statusCode: 200),
+      );
+      final auth = _ForcedCountingAuth();
       final container = makeContainer(
         storage: storage,
         repo: repo,
         refreshDio: refreshDio,
+        extraOverrides: [authProvider.overrideWith(() => auth)],
       );
-
       final ref = container.read(testRefProvider);
-      // Allow authProvider cold-start to settle before running the interceptor.
       await container.read(authProvider.future);
-
-      final handler = MockInterceptorHandler();
+      await storage.writeRefreshToken('rt-a');
       final interceptor = RefreshInterceptor(ref, mainDio);
 
-      // M6 (MEDIUM-2): awaiting onError is deterministic — it awaits the
-      // single-flight refresh future and only then calls logout()/handler.next.
-      await interceptor.onError(make401(_opts('/protected')), handler);
+      final oldHandler = MockInterceptorHandler();
+      final Future<void> old = interceptor.onError(
+        make401(_opts('/a')),
+        oldHandler,
+      );
+      await pumpEventQueue();
+      await auth.logout();
+      await auth.login('b@b.test', 'Passw0rd!');
+      final newHandler = MockInterceptorHandler();
+      final Future<void> joined = interceptor.onError(
+        make401(_opts('/b')),
+        newHandler,
+      );
+      await pumpEventQueue();
+      expect(sent, <String>['rt-a']);
+      gate.complete();
+      await Future.wait(<Future<void>>[old, joined]);
 
-      // logout() must have been called on the auth notifier.
-      expect(repo.logoutCallCount, equals(1));
-
-      // handler.next must be called (not handler.resolve — the request failed).
-      verify(() => handler.next(any())).called(1);
-      verifyNever(() => handler.resolve(any()));
-
-      // The main Dio should NOT have been asked to retry the request.
-      verifyNever(() => mainDio.fetch<dynamic>(any()));
-    },
-  );
+      expect(sent, <String>['rt-a', 'rt-b']);
+      expect(await storage.readRefreshToken(), 'rt-b-next');
+      verify(() => newHandler.resolve(any())).called(1);
+      verify(() => oldHandler.next(any())).called(1);
+      expect(auth.forced, 0);
+    });
+  }
 
   // -------------------------------------------------------------------------
   // Test 3 — Concurrent 401s → single-flight (exactly one refresh)
@@ -540,6 +707,24 @@ void main() {
     ).called(1);
   });
 
+  test('a 401 on /auth/logout: no refresh, no logout (M688 D4)', () async {
+    final refreshDio = MockDio();
+    final container = makeContainer(
+      storage: FakeSecureStorage(),
+      repo: FakeAuthRepository(),
+      refreshDio: refreshDio,
+    );
+    final handler = MockInterceptorHandler();
+
+    await RefreshInterceptor(
+      container.read(testRefProvider),
+      MockDio(),
+    ).onError(make401(_opts('/api/v1/auth/logout')), handler);
+
+    verify(() => handler.next(any())).called(1);
+    verifyZeroInteractions(refreshDio);
+  });
+
   // -------------------------------------------------------------------------
   // Test 5 — null refresh token path
   // -------------------------------------------------------------------------
@@ -567,9 +752,9 @@ void main() {
       // throws inside _runRefresh, the catch awaits logout(), then handler.next.
       await interceptor.onError(make401(_opts('/protected')), handler);
 
-      // logout() must be called (RefreshInterceptor calls
-      // _ref.read(authProvider.notifier).logout() on any refresh failure).
-      expect(repo.logoutCallCount, equals(1));
+      // The interceptor forces a logout on any refresh failure; with no stored
+      // refresh token there is nothing to revoke, so no server call (M688 D4).
+      expect(repo.logoutCallCount, equals(0));
 
       // handler.next must be called (not handler.resolve — the request failed).
       verify(() => handler.next(any())).called(1);

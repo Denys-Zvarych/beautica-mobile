@@ -13,6 +13,7 @@ Serializers _$serializers = (Serializers().toBuilder()
       ..add(AddFavoriteRequestTargetTypeEnum.serializer)
       ..add(AndroidAppConfig.serializer)
       ..add(ApiResponseAppConfigResponse.serializer)
+      ..add(ApiResponseAppleNonceResponse.serializer)
       ..add(ApiResponseAppointmentDetailResponse.serializer)
       ..add(ApiResponseAuthResponse.serializer)
       ..add(ApiResponseAvailableSlotsResponse.serializer)
@@ -32,6 +33,7 @@ Serializers _$serializers = (Serializers().toBuilder()
       ..add(ApiResponseExtraHoursResponse.serializer)
       ..add(ApiResponseFavoriteResponse.serializer)
       ..add(ApiResponseGuestTokenResponse.serializer)
+      ..add(ApiResponseIdentityResponse.serializer)
       ..add(ApiResponseInvitePreviewResponse.serializer)
       ..add(ApiResponseInviteResponse.serializer)
       ..add(ApiResponseListApprovedCategoryResponse.serializer)
@@ -42,6 +44,7 @@ Serializers _$serializers = (Serializers().toBuilder()
       ..add(ApiResponseListCityResponse.serializer)
       ..add(ApiResponseListEffectiveDayResponse.serializer)
       ..add(ApiResponseListExtraHoursResponse.serializer)
+      ..add(ApiResponseListIdentityResponse.serializer)
       ..add(ApiResponseListLocalDate.serializer)
       ..add(ApiResponseListMasterServiceResponse.serializer)
       ..add(ApiResponseListMasterWorkingDayResponse.serializer)
@@ -98,6 +101,7 @@ Serializers _$serializers = (Serializers().toBuilder()
       ..add(ApiResponseSalonServiceCatalogResponse.serializer)
       ..add(ApiResponseScheduleOverrideResponse.serializer)
       ..add(ApiResponseServiceDefinitionResponse.serializer)
+      ..add(ApiResponseSocialSignInResponse.serializer)
       ..add(ApiResponseTimeBlockResponse.serializer)
       ..add(ApiResponseUnclosedCountResponse.serializer)
       ..add(ApiResponseUnreadCountResponse.serializer)
@@ -107,6 +111,9 @@ Serializers _$serializers = (Serializers().toBuilder()
       ..add(ApiResponseVoid.serializer)
       ..add(ApiResponseWeeklyScheduleResponse.serializer)
       ..add(AppConfigResponse.serializer)
+      ..add(AppleNonceResponse.serializer)
+      ..add(AppleNotificationRequest.serializer)
+      ..add(AppleSignInRequest.serializer)
       ..add(AppointmentDetailResponse.serializer)
       ..add(AppointmentDetailResponseMasterTypeEnum.serializer)
       ..add(AppointmentDetailResponseStatusEnum.serializer)
@@ -207,6 +214,7 @@ Serializers _$serializers = (Serializers().toBuilder()
       ..add(FavoriteServiceResponsePriceTypeEnum.serializer)
       ..add(FavoriteServiceResponseSourceTypeEnum.serializer)
       ..add(ForgotPasswordRequest.serializer)
+      ..add(GoogleSignInRequest.serializer)
       ..add(GuestBookingRequest.serializer)
       ..add(GuestBookingResponse.serializer)
       ..add(GuestCancelRequest.serializer)
@@ -219,6 +227,9 @@ Serializers _$serializers = (Serializers().toBuilder()
       ..add(GuestTelegramStatusResponse.serializer)
       ..add(GuestTelegramTokenRequest.serializer)
       ..add(GuestTokenResponse.serializer)
+      ..add(IdentityResponse.serializer)
+      ..add(IdentityResponseEmailOutcomeEnum.serializer)
+      ..add(IdentityResponseProviderEnum.serializer)
       ..add(IndependentMasterUpdateRequest.serializer)
       ..add(InviteAcceptRequest.serializer)
       ..add(InvitePreviewResponse.serializer)
@@ -226,10 +237,14 @@ Serializers _$serializers = (Serializers().toBuilder()
       ..add(InviteRequest.serializer)
       ..add(InviteRequestRoleEnum.serializer)
       ..add(InviteResponse.serializer)
+      ..add(IosAppConfig.serializer)
       ..add(Item.serializer)
       ..add(ItemStatusEnum.serializer)
+      ..add(LinkAppleRequest.serializer)
+      ..add(LinkIdentityRequest.serializer)
       ..add(LocationFilter.serializer)
       ..add(LoginRequest.serializer)
+      ..add(LogoutRequest.serializer)
       ..add(MarkAllReadRequest.serializer)
       ..add(MarkAllReadResponse.serializer)
       ..add(MasterDetailResponse.serializer)
@@ -294,6 +309,8 @@ Serializers _$serializers = (Serializers().toBuilder()
       ..add(PublicSalonResponse.serializer)
       ..add(PublicSalonResponseCitySettlementTypeEnum.serializer)
       ..add(RatingBucket.serializer)
+      ..add(ReauthTokenDto.serializer)
+      ..add(ReauthTokenDtoProviderEnum.serializer)
       ..add(RefreshRequest.serializer)
       ..add(RegisterDeviceTokenRequest.serializer)
       ..add(RegisterIndependentMasterRequest.serializer)
@@ -362,6 +379,11 @@ Serializers _$serializers = (Serializers().toBuilder()
       ..add(SettlementSearchResponse.serializer)
       ..add(SettlementSearchResponseSettlementTypeEnum.serializer)
       ..add(SiblingSalonOption.serializer)
+      ..add(SocialLinkLoginRequest.serializer)
+      ..add(SocialRegisterRequest.serializer)
+      ..add(SocialRegisterRequestRoleEnum.serializer)
+      ..add(SocialSignInResponse.serializer)
+      ..add(SocialSignInResponseOutcomeEnum.serializer)
       ..add(SortObject.serializer)
       ..add(Stats.serializer)
       ..add(StatusUpdateRequest.serializer)
@@ -372,6 +394,9 @@ Serializers _$serializers = (Serializers().toBuilder()
       ..add(TimeBlockResponse.serializer)
       ..add(TimelineItemResponse.serializer)
       ..add(UnclosedCountResponse.serializer)
+      ..add(UnlinkAction.serializer)
+      ..add(UnlinkActionProviderEnum.serializer)
+      ..add(UnlinkIdentityRequest.serializer)
       ..add(UnreadCountResponse.serializer)
       ..add(UnregisterDeviceTokenRequest.serializer)
       ..add(UpdateMasterServiceBandRequest.serializer)
@@ -382,6 +407,7 @@ Serializers _$serializers = (Serializers().toBuilder()
       ..add(UpdateServiceDefinitionRequestPriceTypeEnum.serializer)
       ..add(UserProfileResponse.serializer)
       ..add(UserProfileResponseCitySettlementTypeEnum.serializer)
+      ..add(UserProfileResponseEmailManagedByEnum.serializer)
       ..add(UserRatingResponse.serializer)
       ..add(VerifyEmailRequest.serializer)
       ..add(VerifyPasswordResetOtpRequest.serializer)
@@ -545,6 +571,13 @@ Serializers _$serializers = (Serializers().toBuilder()
           const FullType(
               BuiltList, const [const FullType(GuestReviewItemRequest)]),
           () => ListBuilder<GuestReviewItemRequest>())
+      ..addBuilderFactory(
+          const FullType(BuiltList, const [const FullType(IdentityResponse)]),
+          () => ListBuilder<IdentityResponse>())
+      ..addBuilderFactory(
+          const FullType(
+              BuiltMap, const [const FullType(String), const FullType(String)]),
+          () => MapBuilder<String, String>())
       ..addBuilderFactory(
           const FullType(BuiltList, const [const FullType(Item)]),
           () => ListBuilder<Item>())
@@ -794,6 +827,9 @@ Serializers _$serializers = (Serializers().toBuilder()
           const FullType(BuiltList, const [const FullType(String)]),
           () => ListBuilder<String>())
       ..addBuilderFactory(
+          const FullType(BuiltList, const [const FullType(String)]),
+          () => ListBuilder<String>())
+      ..addBuilderFactory(
           const FullType(BuiltList, const [const FullType(TimeBlockResponse)]),
           () => ListBuilder<TimeBlockResponse>())
       ..addBuilderFactory(
@@ -804,6 +840,9 @@ Serializers _$serializers = (Serializers().toBuilder()
           const FullType(
               BuiltList, const [const FullType(TimelineItemResponse)]),
           () => ListBuilder<TimelineItemResponse>())
+      ..addBuilderFactory(
+          const FullType(BuiltList, const [const FullType(UnlinkAction)]),
+          () => ListBuilder<UnlinkAction>())
       ..addBuilderFactory(
           const FullType(
               BuiltList, const [const FullType(WeeklyScheduleDayRequest)]),
@@ -900,6 +939,18 @@ Serializers _$serializers = (Serializers().toBuilder()
           const FullType(
               BuiltList, const [const FullType(WorkingHoursResponse)]),
           () => ListBuilder<WorkingHoursResponse>())
+      ..addBuilderFactory(
+          const FullType(
+              BuiltMap, const [const FullType(String), const FullType(String)]),
+          () => MapBuilder<String, String>())
+      ..addBuilderFactory(
+          const FullType(
+              BuiltMap, const [const FullType(String), const FullType(String)]),
+          () => MapBuilder<String, String>())
+      ..addBuilderFactory(
+          const FullType(
+              BuiltMap, const [const FullType(String), const FullType(String)]),
+          () => MapBuilder<String, String>())
       ..addBuilderFactory(
           const FullType(
               BuiltMap, const [const FullType(String), const FullType(String)]),

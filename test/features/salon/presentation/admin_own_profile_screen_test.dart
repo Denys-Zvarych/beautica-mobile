@@ -49,9 +49,9 @@ import 'package:beautica_mobile/features/auth/presentation/splash_screen.dart';
 import 'package:beautica_mobile/features/home/application/client_edit_profile_notifier.dart';
 import 'package:beautica_mobile/features/home/application/home_hub_notifier.dart';
 import 'package:beautica_mobile/features/home/domain/home_hub_models.dart';
-import 'package:beautica_mobile/features/home/presentation/client_contacts_edit_screen.dart';
 import 'package:beautica_mobile/features/home/presentation/client_personal_info_edit_screen.dart';
 import 'package:beautica_mobile/features/home/presentation/home_hub_screen.dart';
+import 'package:beautica_mobile/features/settings/presentation/sign_in_security_screen.dart';
 import 'package:beautica_mobile/features/master/data/master_repository.dart';
 import 'package:beautica_mobile/features/master/domain/master.dart';
 import 'package:beautica_mobile/features/master/presentation/master_profile_notifier.dart';
@@ -84,6 +84,7 @@ import 'package:go_router/go_router.dart';
 import 'package:beautica_mobile/features/booking_links/presentation/booking_link_setup_hints_provider.dart';
 import 'package:beautica_mobile/features/booking_links/presentation/master_nav_setup_hints_provider.dart';
 
+import '../../../helpers/back_router.dart';
 import '../../../helpers/fakes/fake_auth_repository.dart';
 import '../../../helpers/fakes/fake_master_repository.dart';
 import '../../../helpers/fakes/fake_secure_storage.dart';
@@ -312,6 +313,67 @@ class _TwoUnread extends UnreadNotifications {
 
 void main() {
   _identityAvatarTests();
+  // M684 (C28) — stand-alone only; the embedded tab has no back of its own.
+  group('lone page back (M684)', () {
+    const String location = '/profile/admin';
+
+    Future<GoRouter> pump(
+      WidgetTester tester, {
+      required bool lone,
+      bool embedded = false,
+    }) async {
+      final GoRouter router = backRouter(
+        location: location,
+        path: location,
+        lone: lone,
+        fallbacks: const <String>[RouteNames.salonHome],
+        builder: (_, _) => AdminOwnProfileScreen(embedded: embedded),
+      );
+      await tester.pumpWithRouter(
+        router,
+        push: lone ? null : location,
+        overrides: _overrides(_admin),
+      );
+      return router;
+    }
+
+    final Finder back = find.byKey(const Key('admin-own-profile-back'));
+
+    for (final bool lone in <bool>[true, false]) {
+      for (final bool system in <bool>[false, true]) {
+        testWidgets(
+          '${lone ? 'lone' : 'pushed'}: ${system ? 'system' : 'tap'} back',
+          (tester) async {
+            final GoRouter router = await pump(tester, lone: lone);
+
+            if (system) {
+              await tester.binding.handlePopRoute();
+            } else {
+              await tester.tap(back);
+            }
+            await tester.pumpAndSettle();
+
+            expect(locationOf(router), lone ? RouteNames.salonHome : kBackStub);
+            expect(tester.takeException(), isNull);
+          },
+        );
+      }
+    }
+
+    testWidgets('embedded: no back control and system back stays put', (
+      tester,
+    ) async {
+      final GoRouter router = await pump(tester, lone: true, embedded: true);
+      expect(back, findsNothing);
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+
+      expect(locationOf(router), location);
+      expect(tester.takeException(), isNull);
+    });
+  });
+
   // Phase 365 addendum — the global notification bell, left of the tune button.
   group('notification bell in the header (phase 365 addendum)', () {
     GoRouter bellRouter() => GoRouter(
@@ -459,10 +521,14 @@ void main() {
       expect(find.byKey(const Key('admin-own-profile-name')), findsOneWidget);
       expect(
         find.byKey(const Key('admin-own-profile-role-chip')),
-        findsOneWidget,
+        findsNothing,
       );
       expect(
-        find.byKey(const Key('admin-own-profile-professional-title')),
+        find.descendant(
+          of: find.byKey(const Key('admin-own-profile-professional-title')),
+          // i18n-finder-ok: user-typed fixture title, locale-invariant data
+          matching: find.text('Старший адміністратор'),
+        ),
         findsOneWidget,
       );
       expect(find.byKey(const Key('admin-own-profile-salon')), findsOneWidget);
@@ -474,13 +540,13 @@ void main() {
         find.byKey(const Key('admin-own-profile-contact-phone')),
         findsOneWidget,
       );
-      // The «Адмін» chip carries the SHORT role noun the approved preview
-      // draws, not the roster's «Адміністратор» — read from l10n so the
-      // assertion survives an EN build (no Cyrillic literal).
+      // MAS-38 / SAL-66: with a title set the single chip shows the TITLE, so
+      // neither role noun appears. Read from l10n so the assertion survives an
+      // EN build (no Cyrillic literal).
       final AppLocalizations l10n = AppLocalizations.of(
         tester.element(find.byType(AdminOwnProfileScreen)),
       );
-      expect(find.text(l10n.adminOwnProfileRoleLabel), findsOneWidget);
+      expect(find.text(l10n.adminOwnProfileRoleLabel), findsNothing);
       expect(find.text(l10n.salonStaffRoleAdmin), findsNothing);
       // Instagram is a public-marketing handle, not staff-internal data. The
       // fixture HAS one, so this deny arm is real rather than vacuous — the
@@ -488,6 +554,30 @@ void main() {
       expect(find.byIcon(Icons.alternate_email), findsNothing);
       // Embedded: nothing to pop.
       expect(find.byIcon(Icons.arrow_back_ios_new_rounded), findsNothing);
+    });
+
+    testWidgets('whitespace-only professionalTitle falls back to the role '
+        'label', (tester) async {
+      await tester.pumpApp(
+        const AdminOwnProfileScreen(embedded: true),
+        overrides: _overrides(_admin.copyWith(professionalTitle: '   ')),
+      );
+      await tester.pumpAndSettle();
+
+      final AppLocalizations l10n = AppLocalizations.of(
+        tester.element(find.byType(AdminOwnProfileScreen)),
+      );
+      expect(
+        find.byKey(const Key('admin-own-profile-professional-title')),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('admin-own-profile-role-chip')),
+          matching: find.text(l10n.adminOwnProfileRoleLabel),
+        ),
+        findsOneWidget,
+      );
     });
 
     testWidgets(
@@ -506,11 +596,16 @@ void main() {
           find.byKey(const Key('admin-own-profile-professional-title')),
           findsNothing,
         );
-        // …but the chip that the title supplements is still there. Without
-        // this the assertion above would also pass on a card that rendered
-        // nothing.
+        // …and the chip falls back to the role label. Without this the
+        // assertion above would also pass on a card that rendered nothing.
+        final AppLocalizations l10n = AppLocalizations.of(
+          tester.element(find.byType(AdminOwnProfileScreen)),
+        );
         expect(
-          find.byKey(const Key('admin-own-profile-role-chip')),
+          find.descendant(
+            of: find.byKey(const Key('admin-own-profile-role-chip')),
+            matching: find.text(l10n.adminOwnProfileRoleLabel),
+          ),
           findsOneWidget,
         );
 
@@ -1256,7 +1351,7 @@ void main() {
           ),
           _salonDetailOverride(_SalonRead.settled),
           // Phase 404 — the INDEPENDENT_MASTER bounce lands on
-          // MasterProfileScreen, whose «Про майстра» tab reads the own
+          // MasterProfileScreen, whose «Портфоліо» tab reads the own
           // portfolio; timer-free fixed portfolio (container outlives tree).
           portfolioProvider.overrideWith2((_) => FixedPortfolioNotifier()),
           // ── The BOUNCE DESTINATIONS ────────────────────────────────────
@@ -1404,6 +1499,19 @@ void main() {
       router.go(RouteNames.adminOwnProfile);
       await tester.pumpAndSettle();
 
+      // M685 U1 — the label, not the glyph, is what tells the entry apart.
+      expect(
+        tester
+            .getSemantics(
+              find.descendant(
+                of: find.byKey(const Key('btn-admin-own-profile-settings')),
+                matching: find.byType(GestureDetector),
+              ),
+            )
+            .label,
+        lookupAppLocalizations(const Locale('uk')).settingsHubMenuButton,
+      );
+
       await tester.tap(find.byKey(const Key('btn-admin-own-profile-settings')));
       await tester.pumpAndSettle();
 
@@ -1417,10 +1525,12 @@ void main() {
       );
       // No location row — an admin has no personal location.
       expect(find.byKey(const Key('row-location')), findsNothing);
-      // «Особисті дані» and «Контакти» are present and LIVE (Phase 356) —
-      // the dedicated guard group below proves where each one pushes.
+      // «Особисті дані» is present and LIVE (Phase 356) — the dedicated guard
+      // group below proves where it pushes. M679 (R-a): no «Контакти» row and
+      // no email card on the hub any more.
       expect(find.byKey(const Key('row-personal')), findsOneWidget);
-      expect(find.byKey(const Key('row-contacts')), findsOneWidget);
+      expect(find.byKey(const Key('row-contacts')), findsNothing);
+      expect(find.byKey(const Key('row-notification-email')), findsNothing);
       // The terminal sign-out row is now reachable on this path.
       await tester.ensureVisible(find.byKey(const Key('row-logout')));
       await tester.pumpAndSettle();
@@ -1724,7 +1834,7 @@ void main() {
     });
 
     // -----------------------------------------------------------------------
-    // Phase 356 — `RouteNames.adminEditPersonal`/`adminEditContacts` reuse
+    // Phase 356 — `RouteNames.adminEditPersonal` reuses
     // `salonAdminOnlyGuard` VERBATIM (see each constant's own doc and D3 in
     // the phase doc). Mirrors `salon_manage_route_guard_test.dart`'s per-leaf
     // reuse-proof convention: proves the SAME guard is actually WIRED onto
@@ -1737,7 +1847,6 @@ void main() {
             RouteNames.adminEditPersonal,
             ClientPersonalInfoEditScreen,
           ),
-          'contacts': (RouteNames.adminEditContacts, ClientContactsEditScreen),
         };
 
     for (final MapEntry<String, (String, Type)> entry
@@ -1856,27 +1965,22 @@ void main() {
           expect(find.byType(ClientPersonalInfoEditScreen), findsNothing);
         },
       );
+    });
 
-      testWidgets(
-        '«Контакти»: the back button pops back to SettingsHubScreen, not '
-        'the clientMenu fallback',
-        (tester) async {
-          final GoRouter router = await pumpRouterAs(tester, _routerAdmin);
+    // M679 (D1) — the retired «Контакти» leaf is a redirect: an admin opening
+    // the old path lands on «Вхід і безпека».
+    testWidgets('the retired adminEditContacts path redirects an admin to '
+        '«Вхід і безпека»', (tester) async {
+      final GoRouter router = await pumpRouterAs(tester, _routerAdmin);
 
-          router.go(RouteNames.adminSettings);
-          await tester.pumpAndSettle();
-          expect(find.byType(SettingsHubScreen), findsOneWidget);
+      router.go(RouteNames.adminEditContacts);
+      await tester.pumpAndSettle();
 
-          await tester.tap(find.byKey(const Key('row-contacts')));
-          await tester.pumpAndSettle();
-          expect(find.byType(ClientContactsEditScreen), findsOneWidget);
-
-          await tester.tap(find.byKey(const Key('btn-back-contacts')));
-          await tester.pumpAndSettle();
-
-          expect(find.byType(SettingsHubScreen), findsOneWidget);
-          expect(find.byType(ClientContactsEditScreen), findsNothing);
-        },
+      expect(find.byType(SignInSecurityScreen), findsOneWidget);
+      expect(
+        // router-location-ok: only router.go(...) is used in this test.
+        router.routerDelegate.currentConfiguration.uri.path,
+        RouteNames.settingsSignInMethods,
       );
     });
 

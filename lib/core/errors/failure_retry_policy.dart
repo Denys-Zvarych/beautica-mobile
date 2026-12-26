@@ -268,6 +268,12 @@ bool isTransientFailure(Failure failure) => switch (failure) {
   // M517 — wrong current password / unverified-phone gate: deterministic.
   CurrentPasswordInvalidFailure() => false,
   PhoneNotVerifiedFailure() => false,
+  // M690 — 409: a provider manages the email until it is unlinked.
+  EmailManagedByProviderFailure() => false,
+  // Phase 676 — a rejected / used ticket, a bad ID token, a kill-switch: all
+  // deterministic. A used ID token or ticket is NEVER resent (D6); the user's
+  // next tap re-runs the provider's own sheet for a fresh one.
+  SocialAuthFailure() => false,
   ProviderMissingCityFailure() => false,
   CategoryAlreadyExistsFailure() => false,
   SupportAttachmentTooLargeFailure() => false,

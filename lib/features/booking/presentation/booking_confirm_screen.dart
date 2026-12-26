@@ -85,6 +85,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:beautica_mobile/core/errors/failures.dart';
+import 'package:beautica_mobile/core/navigation/back_navigation.dart';
 import 'package:beautica_mobile/core/navigation/single_flight.dart';
 import 'package:beautica_mobile/core/security/screen_protection.dart';
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
@@ -703,127 +704,131 @@ class _BookingConfirmScreenState extends ConsumerState<BookingConfirmScreen> {
         ? l10n.masterCreateBookingSubmitCta
         : l10n.bookingSubmitCta;
 
-    return Scaffold(
-      backgroundColor: BrandColors.base,
-      bottomNavigationBar: ready
-          ? ValueListenableBuilder<bool>(
-              // Phase 262 D5 (user-locked narrowing) — scoped ONLY to the
-              // walk-in branch's own submitting window; `_submitting` never
-              // flips true on the reschedule/client-create branches, so this
-              // builder rebuilds on those paths for exactly the same
-              // `inFlight` changes it always did, rendering the SAME
-              // `BookingCtaFooter` it built before this phase (golden-safe:
-              // the footer widget is never re-parented).
-              //
-              // AUDIT-FIX CYCLE 2 (FIX 4) — this wrapper is NOT here to
-              // narrow rebuild blast radius (unlike the retired wizard's
-              // `_stagedDate`/`_submitting`, which genuinely did: see
-              // `_submitting`'s own doc above for why that framing does not
-              // apply here — `inFlight` and `_submitting.value` both flip in
-              // the same tap-handler stack turn, so the outer `build()`
-              // (which already watches `masterCreateBookingProvider.select
-              // (isLoading)`) reruns on the SAME frame regardless of this
-              // builder). It exists only so [_submitting]'s reentrancy-guard
-              // value can reach `BookingCtaFooter.loading` without a
-              // `setState` call on this screen's `State`.
-              valueListenable: _submitting,
-              builder: (BuildContext context, bool submitting, Widget? _) =>
-                  BookingCtaFooter(
-                    key: const Key('booking-confirm-cta-footer'),
-                    buttonKey: const Key('booking-confirm-submit-cta'),
-                    label: ctaLabel,
-                    enabled: true,
-                    loading: inFlight || submitting,
-                    onPressed: () => _submit(master, widget.args.services),
-                  ),
-            )
-          : null,
-      body: SafeArea(
-        bottom: false,
-        child: Column(
-          children: <Widget>[
-            BookingTopBar(
-              title: l10n.bookingConfirmScreenTitle,
-              backSemantics: l10n.bookingConfirmBackSemantics,
-              onBack: () => context.pop(),
-              backKey: const Key('booking-confirm-back'),
-            ),
-            Expanded(
-              child: asyncData.when(
-                loading: () => const _LoadingBody(),
-                error: (Object e, StackTrace _) => ErrorState(
-                  key: const Key('booking-confirm-error-state'),
-                  failure: e is Failure ? e : UnknownFailure(cause: e),
-                  onRetry: () => ref.invalidate(
-                    publicMasterProfileProvider(widget.args.masterId),
-                  ),
-                ),
-                data: (PublicMasterProfileData _) {
-                  if (!ready) return const SizedBox.shrink();
-                  return _ConfirmBody(
-                    master: master,
-                    selections: _selections,
-                    startAt: widget.args.startAt,
-                    totalDurationMinutes: _totalDurationMinutes,
-                    comment: _comment,
-                    maxComment: _maxComment,
-                    // FIX 1 (audit-fix cycle 3) — the walk-in guest identity,
-                    // `null` on every client/reschedule call site (they never
-                    // set `BookingConfirmArgs.guest`), so this is a purely
-                    // additive read.
-                    guest: widget.args.guest,
-                    // CLIENT IDENTITY PARITY (2026-08-22) — the reschedule
-                    // counterpart of `guest` just above; `null` on every
-                    // call site except a PROVIDER rescheduling a booking
-                    // with a registered client (see
-                    // `reschedule_navigation.dart`).
-                    rescheduleClientName: widget.args.rescheduleClientName,
-                    rescheduleClientAvatarUrl:
-                        widget.args.rescheduleClientAvatarUrl,
-                    rescheduleClientInitials:
-                        widget.args.rescheduleClientInitials,
-                    rescheduleClientRating: widget.args.rescheduleClientRating,
-                    rescheduleClientReviewCount:
-                        widget.args.rescheduleClientReviewCount,
-                    // M569 (CLI-101 / CLI-D20) — the client strip's route
-                    // into the card: the reschedule target's, or a walk-in's
-                    // picked-and-unchanged client (`WalkInGuest.clientRef`).
-                    // `null` (no card base on this chain, or a hand-typed /
-                    // edited walk-in) keeps the strip inert.
-                    onOpenClient: clientCardOpener(
-                      context,
-                      base: widget.args.clientCardBase,
-                      ref:
-                          widget.args.guest?.clientRef ??
-                          widget.args.clientCardRef,
+    return PopOrGoScope(
+      fallback: RouteNames.clientHome,
+      child: Scaffold(
+        backgroundColor: BrandColors.base,
+        bottomNavigationBar: ready
+            ? ValueListenableBuilder<bool>(
+                // Phase 262 D5 (user-locked narrowing) — scoped ONLY to the
+                // walk-in branch's own submitting window; `_submitting` never
+                // flips true on the reschedule/client-create branches, so this
+                // builder rebuilds on those paths for exactly the same
+                // `inFlight` changes it always did, rendering the SAME
+                // `BookingCtaFooter` it built before this phase (golden-safe:
+                // the footer widget is never re-parented).
+                //
+                // AUDIT-FIX CYCLE 2 (FIX 4) — this wrapper is NOT here to
+                // narrow rebuild blast radius (unlike the retired wizard's
+                // `_stagedDate`/`_submitting`, which genuinely did: see
+                // `_submitting`'s own doc above for why that framing does not
+                // apply here — `inFlight` and `_submitting.value` both flip in
+                // the same tap-handler stack turn, so the outer `build()`
+                // (which already watches `masterCreateBookingProvider.select
+                // (isLoading)`) reruns on the SAME frame regardless of this
+                // builder). It exists only so [_submitting]'s reentrancy-guard
+                // value can reach `BookingCtaFooter.loading` without a
+                // `setState` call on this screen's `State`.
+                valueListenable: _submitting,
+                builder: (BuildContext context, bool submitting, Widget? _) =>
+                    BookingCtaFooter(
+                      key: const Key('booking-confirm-cta-footer'),
+                      buttonKey: const Key('booking-confirm-submit-cta'),
+                      label: ctaLabel,
+                      enabled: true,
+                      loading: inFlight || submitting,
+                      onPressed: () => _submit(master, widget.args.services),
                     ),
-                    // The reschedule endpoint takes only the new start — a
-                    // note-to-master input would be silently ignored, so it is
-                    // hidden on the reschedule path. Also hidden on the
-                    // walk-in path (phase-261 D5): `clientComment` is a note
-                    // FROM the client TO the provider, and on a walk-in the
-                    // provider is the author with no client account — there
-                    // is nowhere for the value to go
-                    // (`CreateMasterBookingRequest` has no comment field).
-                    showComment:
-                        !_isReschedule && !widget.args.hideMasterIdentity,
-                    failure: _failure,
-                    hideMasterIdentity: widget.args.hideMasterIdentity,
-                    // Phase 262 D6 — only the walk-in branch gets a
-                    // recoverable refresh action on a duplicate-409; `null`
-                    // on every other path renders `_SubmitErrorBanner`
-                    // exactly as before this phase. The wizard's equivalent
-                    // action returned to `dateTime`; on the routed chain
-                    // that is popping back to `SlotTimeScreen`, whose slots
-                    // refetch on re-entry.
-                    onDuplicateRefresh: widget.args.guest != null
-                        ? () => context.pop()
-                        : null,
-                  );
-                },
+              )
+            : null,
+        body: SafeArea(
+          bottom: false,
+          child: Column(
+            children: <Widget>[
+              BookingTopBar(
+                title: l10n.bookingConfirmScreenTitle,
+                backSemantics: l10n.bookingConfirmBackSemantics,
+                onBack: () => context.popOrGo(RouteNames.clientHome),
+                backKey: const Key('booking-confirm-back'),
               ),
-            ),
-          ],
+              Expanded(
+                child: asyncData.when(
+                  loading: () => const _LoadingBody(),
+                  error: (Object e, StackTrace _) => ErrorState(
+                    key: const Key('booking-confirm-error-state'),
+                    failure: e is Failure ? e : UnknownFailure(cause: e),
+                    onRetry: () => ref.invalidate(
+                      publicMasterProfileProvider(widget.args.masterId),
+                    ),
+                  ),
+                  data: (PublicMasterProfileData _) {
+                    if (!ready) return const SizedBox.shrink();
+                    return _ConfirmBody(
+                      master: master,
+                      selections: _selections,
+                      startAt: widget.args.startAt,
+                      totalDurationMinutes: _totalDurationMinutes,
+                      comment: _comment,
+                      maxComment: _maxComment,
+                      // FIX 1 (audit-fix cycle 3) — the walk-in guest identity,
+                      // `null` on every client/reschedule call site (they never
+                      // set `BookingConfirmArgs.guest`), so this is a purely
+                      // additive read.
+                      guest: widget.args.guest,
+                      // CLIENT IDENTITY PARITY (2026-08-22) — the reschedule
+                      // counterpart of `guest` just above; `null` on every
+                      // call site except a PROVIDER rescheduling a booking
+                      // with a registered client (see
+                      // `reschedule_navigation.dart`).
+                      rescheduleClientName: widget.args.rescheduleClientName,
+                      rescheduleClientAvatarUrl:
+                          widget.args.rescheduleClientAvatarUrl,
+                      rescheduleClientInitials:
+                          widget.args.rescheduleClientInitials,
+                      rescheduleClientRating:
+                          widget.args.rescheduleClientRating,
+                      rescheduleClientReviewCount:
+                          widget.args.rescheduleClientReviewCount,
+                      // M569 (CLI-101 / CLI-D20) — the client strip's route
+                      // into the card: the reschedule target's, or a walk-in's
+                      // picked-and-unchanged client (`WalkInGuest.clientRef`).
+                      // `null` (no card base on this chain, or a hand-typed /
+                      // edited walk-in) keeps the strip inert.
+                      onOpenClient: clientCardOpener(
+                        context,
+                        base: widget.args.clientCardBase,
+                        ref:
+                            widget.args.guest?.clientRef ??
+                            widget.args.clientCardRef,
+                      ),
+                      // The reschedule endpoint takes only the new start — a
+                      // note-to-master input would be silently ignored, so it is
+                      // hidden on the reschedule path. Also hidden on the
+                      // walk-in path (phase-261 D5): `clientComment` is a note
+                      // FROM the client TO the provider, and on a walk-in the
+                      // provider is the author with no client account — there
+                      // is nowhere for the value to go
+                      // (`CreateMasterBookingRequest` has no comment field).
+                      showComment:
+                          !_isReschedule && !widget.args.hideMasterIdentity,
+                      failure: _failure,
+                      hideMasterIdentity: widget.args.hideMasterIdentity,
+                      // Phase 262 D6 — only the walk-in branch gets a
+                      // recoverable refresh action on a duplicate-409; `null`
+                      // on every other path renders `_SubmitErrorBanner`
+                      // exactly as before this phase. The wizard's equivalent
+                      // action returned to `dateTime`; on the routed chain
+                      // that is popping back to `SlotTimeScreen`, whose slots
+                      // refetch on re-entry.
+                      onDuplicateRefresh: widget.args.guest != null
+                          ? () => context.pop()
+                          : null,
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

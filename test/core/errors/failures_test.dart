@@ -12,6 +12,7 @@
 import 'package:beautica_mobile/core/errors/failures.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -279,4 +280,33 @@ void main() {
     expect(text, contains('500'));
     expect(const NetworkFailure().toString(), 'NetworkFailure()');
   });
+
+  group(
+    'PhoneIdentityFailure appCheckFailed names the platform store (639)',
+    () {
+      const PhoneIdentityFailure failure = PhoneIdentityFailure(
+        code: PhoneIdentityErrorCode.appCheckFailed,
+      );
+
+      testWidgets('iPhone → the App Store copy', (tester) async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+        final AppLocalizations l10n = await _pumpAndGetL10n(tester);
+        final String text = await _resolveMessage(tester, failure);
+        // testWidgets checks foundation vars before tearDown: reset in the body.
+        debugDefaultTargetPlatformOverride = null;
+        expect(text, l10n.errAppCheckFailedAppStore);
+        expect(text, contains('App Store'));
+        expect(text, isNot(contains('Google Play')));
+      });
+
+      testWidgets('Android → the Google Play copy (unchanged)', (tester) async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.android;
+        final AppLocalizations l10n = await _pumpAndGetL10n(tester);
+        final String text = await _resolveMessage(tester, failure);
+        debugDefaultTargetPlatformOverride = null;
+        expect(text, l10n.errAppCheckFailed);
+        expect(text, contains('Google Play'));
+      });
+    },
+  );
 }

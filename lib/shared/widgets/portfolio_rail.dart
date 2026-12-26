@@ -75,6 +75,9 @@ class PortfolioRail extends StatelessWidget {
     this.showCount = false,
     this.onPhotoTap,
     this.busy = false,
+    this.tileExtent,
+    this.showAddCaption = true,
+    this.showLabel = true,
   });
 
   /// Maps a portfolio read onto the rail — the ONE place the D2 state
@@ -98,6 +101,9 @@ class PortfolioRail extends StatelessWidget {
     bool showCount = false,
     ValueChanged<int>? onPhotoTap,
     bool busy = false,
+    double? tileExtent,
+    bool showAddCaption = true,
+    bool showLabel = true,
   }) {
     final List<PortfolioPhoto>? value = async.value;
     if (value != null) {
@@ -116,6 +122,9 @@ class PortfolioRail extends StatelessWidget {
         showCount: showCount,
         onPhotoTap: onPhotoTap,
         busy: busy,
+        tileExtent: tileExtent,
+        showAddCaption: showAddCaption,
+        showLabel: showLabel,
       );
     }
     if (async is AsyncError<List<PortfolioPhoto>>) {
@@ -128,9 +137,22 @@ class PortfolioRail extends StatelessWidget {
               photos: const <PortfolioPhoto>[],
               hideWhenEmpty: true,
             )
-          : PortfolioRail(key: key, railKey: railKey, onRetry: onRetry);
+          : PortfolioRail(
+              key: key,
+              railKey: railKey,
+              onRetry: onRetry,
+              tileExtent: tileExtent,
+              showCount: showCount,
+              showLabel: showLabel,
+            );
     }
-    return PortfolioRail(key: key, railKey: railKey);
+    return PortfolioRail(
+      key: key,
+      railKey: railKey,
+      tileExtent: tileExtent,
+      showCount: showCount,
+      showLabel: showLabel,
+    );
   }
 
   /// Tiles that fill the visible width — fixed, whatever the width.
@@ -194,6 +216,31 @@ class PortfolioRail extends StatelessWidget {
   /// busy state an in-flight upload already gives it).
   final bool busy;
 
+  /// ADDITIVE (phase 671) — STRIP mode for a host that draws its own heading
+  /// and sits inside a padded card (the salon setup hub «Фото» page). Non-null
+  /// → every tile is this many dp square (a fixed side, not a third of the
+  /// width), the row has no page gutter and a [stripGap] between tiles, and the
+  /// rail renders neither its own label nor the «Додайте перші фото» hint (the
+  /// leading add tile already says it). `null` (every existing caller) → the
+  /// rail renders exactly as before.
+  final double? tileExtent;
+
+  /// ADDITIVE (device pass 2026-12-17, R6) — `false` renders the leading add
+  /// tile icon-only (the approved `_AddThumb`; its semantics label stays
+  /// «Додати фото»). `true` (every existing caller) = glyph + caption.
+  final bool showAddCaption;
+
+  /// ADDITIVE (phase 696) — `false` for a host whose tab already names the
+  /// section: no «Портфоліо» heading. With [showCount] the line reads
+  /// «{count} з {max} фото» (blank but full height while loading, absent on a
+  /// failed load); an empty editor's hint takes that line's place, style and
+  /// padding, so the tiles do not move after the first upload. Without
+  /// [showCount] there is no heading at all.
+  final bool showLabel;
+
+  /// The gap between tiles in strip mode ([tileExtent] set).
+  static const double stripGap = VelvetSpacing.xs + 2;
+
   static const Key _addTileKey = Key('portfolio-add-tile');
   static Key _pendingKey(String id) => Key('portfolio-pending-$id');
   static Key _photoKey(String id) => Key('portfolio-photo-$id');
@@ -230,25 +277,39 @@ class PortfolioRail extends StatelessWidget {
     // Phase 613 (MED-39): the tile stays at the cap — the host decides what a
     // tap does (the editor shows the limit error and opens no picker).
     final bool showAdd = real != null && add != null;
-    final String label = showCount && real != null
-        ? l10n.portfolioLabelWithCount(
-            shown + queued.length,
-            kPortfolioMaxPhotos,
-          )
-        : l10n.masterPortfolioLabel;
     final bool empty = real != null && real.isEmpty && queued.isEmpty;
+    final bool strip = tileExtent != null;
+    // The line above the tiles; `null` = none.
+    final String? label;
+    if (showLabel) {
+      label = showCount && real != null
+          ? l10n.portfolioLabelWithCount(
+              shown + queued.length,
+              kPortfolioMaxPhotos,
+            )
+          : l10n.masterPortfolioLabel;
+    } else if (showCount && retry == null && !empty) {
+      label = real == null
+          ? ' '
+          : l10n.portfolioCountOnly(shown + queued.length, kPortfolioMaxPhotos);
+    } else {
+      label = null;
+    }
+    // Without the heading, an empty editor's hint stands in for the count line.
+    final bool hintAsCount = !showLabel && showCount;
     return Column(
       key: railKey,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        Padding(
-          padding: _labelPadding,
-          child: Text(label, style: VelvetText.sectionLabel()),
-        ),
+        if (!strip && label != null)
+          Padding(
+            padding: _labelPadding,
+            child: Text(label, style: VelvetText.sectionLabel()),
+          ),
         if (retry != null)
           Padding(
             key: const Key('portfolio-rail-error'),
-            padding: _hintPadding,
+            padding: strip ? EdgeInsets.zero : _hintPadding,
             child: PromptLinkText(
               prompt: l10n.portfolioLoadError,
               linkLabel: l10n.retryLabel,
@@ -259,18 +320,23 @@ class PortfolioRail extends StatelessWidget {
         else if (real == null)
           // Loading placeholders — the same square geometry.
           _TileRow(
+            extent: tileExtent,
             itemCount: count,
             itemBuilder: (int i, double side) =>
                 PortfolioTile(index: i, size: side),
           )
         else ...<Widget>[
-          if (empty)
+          if (empty && !strip)
             Padding(
-              padding: _hintPadding.copyWith(bottom: VelvetSpacing.sm),
+              padding: hintAsCount
+                  ? _labelPadding
+                  : _hintPadding.copyWith(bottom: VelvetSpacing.sm),
               child: Text(
                 l10n.portfolioEmptyOwn,
                 key: const Key('portfolio-rail-empty'),
-                style: VelvetText.feedback(BrandColors.muted),
+                style: hintAsCount
+                    ? VelvetText.sectionLabel()
+                    : VelvetText.feedback(BrandColors.muted),
               ),
             ),
           if (showAdd || queued.isNotEmpty || shown > 0)
@@ -353,6 +419,7 @@ class PortfolioRail extends StatelessWidget {
         _photoKey(real[i].id): lead + queued.length + i,
     };
     return _TileRow(
+      extent: tileExtent,
       itemCount: lead + queued.length + shown,
       findItemIndexCallback: (Key key) => itemIndexByKey[key],
       itemBuilder: (int i, double side) {
@@ -362,6 +429,7 @@ class PortfolioRail extends StatelessWidget {
             onTap: add,
             busy: busy,
             size: side,
+            showCaption: showAddCaption,
           );
         }
         final int q = i - lead;
@@ -399,7 +467,11 @@ class _TileRow extends StatelessWidget {
     required this.itemCount,
     required this.itemBuilder,
     this.findItemIndexCallback,
+    this.extent,
   });
+
+  /// Strip mode ([PortfolioRail.tileExtent]): a fixed tile side, no gutter.
+  final double? extent;
 
   final int itemCount;
   final Widget Function(int index, double side) itemBuilder;
@@ -409,15 +481,16 @@ class _TileRow extends StatelessWidget {
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints c) {
-        final double side = PortfolioRail.tileSide(c.maxWidth);
+        final double? fixed = extent;
+        final double side = fixed ?? PortfolioRail.tileSide(c.maxWidth);
         return SizedBox(
           height: side,
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             physics: const BouncingScrollPhysics(),
-            padding: const EdgeInsets.symmetric(
-              horizontal: PortfolioRail._gutter,
-            ),
+            padding: fixed == null
+                ? const EdgeInsets.symmetric(horizontal: PortfolioRail._gutter)
+                : EdgeInsets.zero,
             // One row width ahead/behind: a fast flick lands on built tiles
             // instead of popping in (the default 250 dp is < 1 tile here).
             cacheExtent: c.maxWidth,
@@ -425,8 +498,9 @@ class _TileRow extends StatelessWidget {
             // Item (not child) indices — `.separated` maps them past the
             // separators itself.
             findItemIndexCallback: findItemIndexCallback,
-            separatorBuilder: (BuildContext _, int _) =>
-                const SizedBox(width: PortfolioRail.gap),
+            separatorBuilder: (BuildContext _, int _) => SizedBox(
+              width: fixed == null ? PortfolioRail.gap : PortfolioRail.stripGap,
+            ),
             itemBuilder: (BuildContext _, int i) => itemBuilder(i, side),
           ),
         );
@@ -449,7 +523,18 @@ class PortfolioAddTile extends StatefulWidget {
     required this.onTap,
     this.busy = false,
     this.size = 72,
+    this.radius,
+    this.showCaption = true,
   });
+
+  /// `false` → icon only (the semantics label «Додати фото» is kept). Default
+  /// `true` = glyph over caption, as every existing caller renders.
+  final bool showCaption;
+
+  /// Corner radius of the well, in dp. `null` (default) → the rail's 12 dp
+  /// ([VelvetRadii.snackIcon]); the override is optional, no caller
+  /// passes `0` today.
+  final double? radius;
 
   /// Opens the image-source sheet. Never called while [busy].
   final VoidCallback onTap;
@@ -495,7 +580,7 @@ class _PortfolioAddTileState extends State<PortfolioAddTile> {
           height: widget.size,
           width: widget.size,
           child: NeumorphicInset(
-            radius: VelvetRadii.snackIcon,
+            radius: widget.radius ?? VelvetRadii.snackIcon,
             focused: _pressed,
             child: Center(
               child: Column(
@@ -508,13 +593,15 @@ class _PortfolioAddTileState extends State<PortfolioAddTile> {
                     size: 26,
                     color: tint,
                   ),
-                  const SizedBox(height: VelvetSpacing.xs + 2),
-                  Text(
-                    l10n.portfolioAddPhoto,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: VelvetText.bodyStrong13.copyWith(color: tint),
-                  ),
+                  if (widget.showCaption) ...<Widget>[
+                    const SizedBox(height: VelvetSpacing.xs + 2),
+                    Text(
+                      l10n.portfolioAddPhoto,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: VelvetText.bodyStrong13.copyWith(color: tint),
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -614,9 +701,15 @@ class PortfolioTile extends StatefulWidget {
     this.removeSemanticLabel,
     this.onTap,
     this.heroTag,
+    this.radius,
   });
 
   final int index;
+
+  /// Corner radius of the tile clip, in dp. `null` (default) → the rail's
+  /// 12 dp ([VelvetRadii.snackIcon]); the override is optional, no caller passes `0`
+  /// today.
+  final double? radius;
 
   /// Phase 591 — non-null → the photo is a `Hero` with this tag (the viewer's
   /// page carries the same tag). `null` (default) → no Hero.
@@ -787,7 +880,9 @@ class _PortfolioTileState extends State<PortfolioTile> {
         onTapUp: (_) => _setPressed(false),
         onTap: widget.onTap,
         child: ClipRRect(
-          borderRadius: BorderRadius.circular(VelvetRadii.snackIcon),
+          borderRadius: BorderRadius.circular(
+            widget.radius ?? VelvetRadii.snackIcon,
+          ),
           child: RepaintBoundary(
             child: DecoratedBox(
               decoration: BoxDecoration(

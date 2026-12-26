@@ -1,4 +1,4 @@
-// Phase 067 — FCM token registration (Android only).
+// Phase 067 — FCM token registration (Android; iOS since phase 634).
 //
 // One keepAlive notifier, built eagerly at app start (see `BeauticaApp`).
 // Locked rules:
@@ -30,6 +30,8 @@ import 'dart:developer';
 
 import 'package:dio/dio.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
@@ -53,6 +55,16 @@ const Duration kPushUnregisterTimeout = Duration(seconds: 5);
 /// waits longer than this on push, however many steps hang.
 const Duration kPushLogoutBudget = Duration(seconds: 3);
 
+/// Phase 634 (D4) — iOS only: waits between `getAPNSToken()` retries (the APNs
+/// token arrives asynchronously after launch). Initial attempt + one retry per
+/// entry; still null after the last → registration is skipped until the next
+/// app resume (M7: each resume reruns the start sequence until a token lands).
+const List<Duration> kApnsTokenRetryDelays = <Duration>[
+  Duration(seconds: 1),
+  Duration(seconds: 2),
+  Duration(seconds: 4),
+];
+
 @Riverpod(keepAlive: true)
 class PushRegistration extends _$PushRegistration {
   StreamSubscription<String>? _refreshSub;
@@ -71,6 +83,13 @@ class PushRegistration extends _$PushRegistration {
 
   /// The token a logout already DELETEd — `_start` must not DELETE it twice.
   String? _unregisteredByLogout;
+
+  /// iOS only (M7): the APNs token was still missing after the bounded backoff,
+  /// so registration was skipped. Set per authenticated build; each
+  /// `AppLifecycleState.resumed` while set (and the same user signed in) reruns
+  /// [_start] once, which clears it and re-sets it if the token is still absent.
+  bool _apnsSkipped = false;
+  AppLifecycleListener? _resumeListener;
 
   @override
   PushRegistrationState build() {
@@ -98,8 +117,12 @@ class PushRegistration extends _$PushRegistration {
       // continuation woken by the cancel below would still look current.
       _generation++;
       _cancelRegisters();
+      _resumeListener?.dispose();
+      _resumeListener = null;
+      _apnsSkipped = false;
     });
     _token = null;
+    _apnsSkipped = false;
     if (userId == null) {
       // While auth is still resolving the user may turn out signed in, whose
       // `_start` reads the flag itself — skip the read (one read per cold start).
@@ -109,8 +132,22 @@ class PushRegistration extends _$PushRegistration {
       return const PushRegistrationState.idle();
     }
     _sessionEpoch++;
+    if (defaultTargetPlatform == TargetPlatform.iOS) {
+      _resumeListener = AppLifecycleListener(
+        onResume: () => _onResumeRetryApns(generation),
+      );
+    }
     unawaited(_start(generation));
     return const PushRegistrationState.idle();
+  }
+
+  /// M7: once per resume, retry a registration that was skipped for a missing
+  /// APNs token. No-op unless this build is still current and a user is signed in.
+  void _onResumeRetryApns(int generation) {
+    if (!_apnsSkipped || !_current(generation)) return;
+    if (authUserIdOrNull(ref.read(authProvider)) == null) return;
+    _apnsSkipped = false;
+    unawaited(_start(generation));
   }
 
   bool _current(int generation) => ref.mounted && generation == _generation;
@@ -134,6 +171,16 @@ class PushRegistration extends _$PushRegistration {
       if (!_current(generation)) return;
       final FirebaseMessaging messaging = ref.read(firebaseMessagingProvider);
       final bool denied = await _resolvePermissionDenied(messaging);
+      if (!_current(generation)) return;
+
+      // Phase 634 (D4): on iOS the FCM token needs the APNs token first. Android
+      // makes no APNs call.
+      if (defaultTargetPlatform == TargetPlatform.iOS &&
+          !await _awaitApnsToken(messaging, generation)) {
+        // Exhausted backoff (not superseded): retry on the next app resume.
+        if (_current(generation)) _apnsSkipped = true;
+        return;
+      }
       if (!_current(generation)) return;
 
       final String? token = await messaging.getToken();
@@ -165,6 +212,23 @@ class PushRegistration extends _$PushRegistration {
           : const PushRegistrationState.registered();
     } on Object catch (e) {
       _logFailure('start', e);
+    }
+  }
+
+  /// iOS only (D4): polls `getAPNSToken()` with [kApnsTokenRetryDelays]. Returns
+  /// `false` when it is still null (or the start was superseded) — the caller
+  /// skips registration this session.
+  Future<bool> _awaitApnsToken(
+    FirebaseMessaging messaging,
+    int generation,
+  ) async {
+    for (var i = 0; ; i++) {
+      final String? apns = await messaging.getAPNSToken();
+      if (!_current(generation)) return false;
+      if (apns != null && apns.isNotEmpty) return true;
+      if (i >= kApnsTokenRetryDelays.length) return false;
+      await Future<void>.delayed(kApnsTokenRetryDelays[i]);
+      if (!_current(generation)) return false;
     }
   }
 
@@ -359,6 +423,11 @@ class PushRegistration extends _$PushRegistration {
       if (!stale()) state = const PushRegistrationState.idle();
     } on Object catch (e) {
       _logFailure('revokeLocal', e);
+    } finally {
+      // Security L1: a push in flight to the old user can land while the
+      // token deletion above ran; clear again once it settles (never for the
+      // NEXT user's session — see stale()).
+      if (!stale()) await _clearTray();
     }
   }
 
@@ -447,7 +516,15 @@ class PushRegistration extends _$PushRegistration {
       await _markRevokePending();
       if (stale()) return;
       final FirebaseMessaging messaging = ref.read(firebaseMessagingProvider);
-      final String? token = await messaging.getToken();
+      // iOS: logout during the APNs wait makes getToken() throw
+      // (apns-token-not-set). No token is resolvable then, but the local
+      // deleteToken() below must still run. Type-only log: never the token.
+      String? token;
+      try {
+        token = await messaging.getToken();
+      } on Object catch (e) {
+        _logFailure('cleanupGetToken', e);
+      }
       if (stale()) return;
       if (!forced && token != null && token.isNotEmpty) {
         await _unregisterQuietly(token, canSend: canSend);
@@ -456,6 +533,11 @@ class PushRegistration extends _$PushRegistration {
       await _deleteLocalToken();
     } on Object catch (e) {
       _logFailure('logoutCleanup', e);
+    } finally {
+      // Security L1: a push in flight to the old user can land while the
+      // DELETE / deleteToken() ran; clear again once the cleanup settles
+      // (skipped if the next session already started). Never throws.
+      if (!stale()) await _clearTray();
     }
   }
 

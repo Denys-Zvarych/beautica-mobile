@@ -79,15 +79,11 @@ void main() {
     await tester.tap(find.byKey(const Key('search_show_masters_cta')));
     // The shared /search/masters fixture returns totalPages:2, so the trailing
     // _LoadMoreSpinner ticks immediately and no settle can converge until page
-    // 1 drains. Pump-until-results (microtask-resolved fake — bare pump()).
-    await tester.pump();
-    for (
-      int i = 0;
-      i < 30 && find.byKey(const Key('results_list')).evaluate().isEmpty;
-      i++
-    ) {
-      await tester.pump();
-    }
+    // 1 drains. Pump-until-results (bounded, not a settle).
+    await AppHarness.pumpUntilFound(
+      tester,
+      find.byKey(const Key('results_list')),
+    );
     expect(find.byKey(const Key('results_list')), findsOneWidget);
 
     // Force a real scroll delta so the final jumpTo notifies _onScroll →

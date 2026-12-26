@@ -19,3 +19,11 @@
 # protectDataLeakageWithBlur/…Off become silent no-ops.
 -keep class com.prongbang.screen_protector.** { *; }
 -keepclassmembers class com.prongbang.screen_protector.** { *; }
+
+# google_sign_in (Phase 676, D13) — Credential Manager + Google ID helper libs
+# are reached by reflection / service loaders from the plugin. R8 must keep them
+# or `authenticate()` fails only in the release build.
+-keep class androidx.credentials.playservices.** { *; }
+-keep class com.google.android.libraries.identity.googleid.** { *; }
+-dontwarn androidx.credentials.playservices.**
+-dontwarn com.google.android.libraries.identity.googleid.**

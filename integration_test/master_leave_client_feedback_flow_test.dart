@@ -65,8 +65,9 @@ void main() {
     'PROVIDER opens a COMPLETED booking, leaves 5★ feedback about the client '
     'with a comment, and a real POST /client-reviews reaches FakeBackend',
     (tester) async {
-      // 2 s detail latency pins the stale-CTA flake: `pumpAndSettle`
-      // does not wait on a Timer, so the invalidate re-fetch lands AFTER settle.
+      // 2 s detail latency pins the stale-CTA flake: a bare `pumpAndSettle` does
+      // not wait on a Timer; `AppHarness.settle` waits for this open GET
+      // (692 R21).
       final fb = FakeBackend(bookingDetailDelay: const Duration(seconds: 2))
         ..currentRole = UserRole.independentMaster
         // Seed the booking as a finished visit — the client-feedback footer

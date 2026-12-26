@@ -321,6 +321,23 @@ Future<void> _tapMasterTile(
   expect(find.byType(SalonShellScreen), findsNothing);
 }
 
+/// Regression (empty-state back inset): the owner services back button sits at
+/// the canonical 24 dp from the screen's Scaffold edge, not flush at x = 0.
+void _expectServicesBackInset(WidgetTester tester) {
+  final double edge = tester
+      .getTopLeft(
+        find.descendant(
+          of: find.byType(ServicesListScreen),
+          matching: find.byType(Scaffold),
+        ),
+      )
+      .dx;
+  expect(
+    tester.getTopLeft(find.byKey(ServicesListScreen.backKey)).dx - edge,
+    closeTo(24, 0.5),
+  );
+}
+
 void main() {
   ensureE2eBinding();
 
@@ -661,6 +678,7 @@ void main() {
       await AppHarness.settle(tester);
       expect(find.byType(OwnerOwnProfileScreen), findsNothing);
       expect(find.byKey(ServicesListScreen.backKey), findsOneWidget);
+      _expectServicesBackInset(tester);
       expect(find.byType(VelvetBottomNavBar), findsOneWidget);
 
       // ── 2. Empty state → «Додати послугу» → setup ───────────────────────

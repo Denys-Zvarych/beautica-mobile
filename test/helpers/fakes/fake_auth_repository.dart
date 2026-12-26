@@ -1,3 +1,4 @@
+import 'dart:async';
 // Fake [AuthRepository] for widget and unit tests.
 //
 // Captures calls to login/register so tests can assert which arguments were
@@ -8,7 +9,11 @@ import 'package:beautica_mobile/core/errors/failures.dart';
 import 'package:beautica_mobile/features/auth/data/auth_repository.dart';
 import 'package:beautica_mobile/features/auth/domain/auth_tokens.dart';
 import 'package:beautica_mobile/features/auth/domain/invite_details.dart';
+import 'package:beautica_mobile/features/auth/domain/linked_identity.dart';
 import 'package:beautica_mobile/features/auth/domain/register_result.dart';
+import 'package:beautica_mobile/features/auth/domain/social_provider.dart';
+import 'package:beautica_mobile/features/auth/domain/social_sign_in_result.dart';
+import 'package:beautica_mobile/features/auth/domain/step_up.dart';
 import 'package:beautica_mobile/features/auth/domain/user.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 
@@ -30,8 +35,14 @@ final class FakeAuthRepository implements AuthRepository {
   /// Return value for the next [refresh] call.
   Object? refreshResult;
 
+  /// Number of [refresh] calls.
+  int refreshCallCount = 0;
+
   /// Return value for the next [me] call.
   Object? meResult;
+
+  /// The first N [me] calls throw a [NetworkFailure], then [meResult] applies.
+  int meFailuresBeforeResult = 0;
 
   /// When non-null, [me] awaits this future before inspecting [meResult].
   ///
@@ -216,7 +227,9 @@ final class FakeAuthRepository implements AuthRepository {
   /// M517 — captured `verifyPhoneCode` calls; [verifyPhoneCodeFailure] is
   /// thrown when set (else the verify succeeds and, when
   /// [userAfterPhoneVerify] is set, [me] returns it from then on).
-  final List<({String phone, String code, String? currentPassword})>
+  final List<
+    ({String phone, String code, String? currentPassword, String? reauthToken})
+  >
   verifyPhoneCodeCalls = [];
   Failure? verifyPhoneCodeFailure;
   User? userAfterPhoneVerify;
@@ -224,7 +237,9 @@ final class FakeAuthRepository implements AuthRepository {
   /// M517 — captured notifications-email calls + their failures.
   final List<String> requestNotificationEmailCodeCalls = [];
   Failure? requestNotificationEmailCodeFailure;
-  final List<({String email, String code, String currentPassword})>
+  final List<
+    ({String email, String code, String? currentPassword, String? reauthToken})
+  >
   verifyNotificationEmailCodeCalls = [];
   Failure? verifyNotificationEmailCodeFailure;
   User? userAfterEmailVerify;
@@ -240,7 +255,7 @@ final class FakeAuthRepository implements AuthRepository {
   final List<
     ({
       String token,
-      String password,
+      String? password,
       String firstName,
       String lastName,
       String? phoneNumber,
@@ -255,6 +270,70 @@ final class FakeAuthRepository implements AuthRepository {
   /// Phase 443 — `termsAccepted` captured per [acceptInvite] call
   /// (index-aligned with [acceptInviteCalls]).
   final List<bool> acceptInviteTermsAcceptedCalls = [];
+
+  /// Phase 676 — `socialTicket` captured per [verifyRegistrationCode] call.
+  final List<String?> verifyRegistrationCodeSocialTickets = [];
+
+  /// Phase 676 — `socialTicket` captured per [acceptInvite] call.
+  final List<String?> acceptInviteSocialTickets = [];
+
+  /// Phase 676 — result of the next [socialSignIn]: a [SocialSignInResult], or
+  /// a [Failure] to throw.
+  Object? socialSignInResult;
+
+  /// Phase 676 — captured `(provider, idToken)` per [socialSignIn] call.
+  final List<({SocialProvider provider, String idToken})> socialSignInCalls =
+      [];
+
+  /// Phase 676 — result of the next [socialRegister] / [socialLinkLogin]: a
+  /// `(User, AuthTokens)` or a [Failure] to throw.
+  Object? socialRegisterResult;
+  Object? socialLinkLoginResult;
+
+  /// M691 — when non-null, [socialRegister] awaits it before answering.
+  Future<void>? socialRegisterHold;
+
+  /// M691 — runs while [verifyRegistrationCode] is "on the wire".
+  void Function()? onVerifyRegistrationCode;
+
+  /// Phase 676 — captured arguments of [socialRegister] / [socialLinkLogin].
+  final List<Map<String, Object?>> socialRegisterCalls = [];
+  final List<Map<String, Object?>> socialLinkLoginCalls = [];
+
+  /// Phase 677 — the linked identities [identities] returns (mutated by
+  /// [linkGoogle] / [unlinkIdentity]), or a [Failure] in [identitiesResult].
+  List<LinkedIdentity> identitiesList = <LinkedIdentity>[];
+  Object? identitiesResult;
+  int identitiesCalls = 0;
+
+  /// Called at the start of every [identities] call (order assertions).
+  void Function()? onIdentities;
+
+  /// When set, [identities] waits for it (an unresolved read).
+  Completer<void>? identitiesHold;
+
+  /// Phase 677 — result of the next [linkGoogle] / [unlinkIdentity]: a
+  /// [Failure] to throw (null = success).
+  Failure? linkGoogleFailure;
+
+  /// M690 — `emailOutcome` the next link answers, the masked identity email it
+  /// carries, and the `me()` result after a successful link / unlink (`null` =
+  /// [meResult] untouched).
+  EmailOutcome linkEmailOutcome = EmailOutcome.unchanged;
+  String? linkGoogleMaskedEmail = 'o***@gmail.com';
+  String? linkAppleMaskedEmail = 'x@privaterelay.appleid.com';
+  User? meAfterLink;
+  User? meAfterUnlink;
+  Failure? unlinkFailure;
+
+  /// When non-null, [unlinkIdentity] awaits it first (a submit held in flight).
+  Future<void>? unlinkDelay;
+  AuthTokens unlinkTokens = const AuthTokens(
+    accessToken: 'unlink-access',
+    refreshToken: 'unlink-refresh',
+  );
+  final List<({String idToken, StepUp stepUp})> linkGoogleCalls = [];
+  final List<({SocialProvider provider, StepUp stepUp})> unlinkCalls = [];
 
   /// M521 — `registrationTicket` captured per [acceptInvite] call
   /// (index-aligned with [acceptInviteCalls]).
@@ -345,8 +424,11 @@ final class FakeAuthRepository implements AuthRepository {
   Future<String> verifyRegistrationCode({
     required String phone,
     required String code,
+    String? socialTicket,
   }) async {
+    verifyRegistrationCodeSocialTickets.add(socialTicket);
     verifyRegistrationCodeCalls.add((phone: phone, code: code));
+    onVerifyRegistrationCode?.call();
     final Object result = verifyRegistrationCodeResult;
     if (result is Failure) throw result;
     return result as String;
@@ -354,6 +436,7 @@ final class FakeAuthRepository implements AuthRepository {
 
   @override
   Future<AuthTokens> refresh(String refreshToken) async {
+    refreshCallCount++;
     final result = refreshResult;
     if (result is Failure) throw result;
     if (result is AuthTokens) return result;
@@ -364,6 +447,10 @@ final class FakeAuthRepository implements AuthRepository {
   Future<User> me() async {
     meCallCount++;
     if (meDelay != null) await meDelay!;
+    if (meFailuresBeforeResult > 0) {
+      meFailuresBeforeResult--;
+      throw const NetworkFailure();
+    }
     final result = meResult;
     if (result is Failure) throw result;
     if (result is User) return result;
@@ -371,7 +458,19 @@ final class FakeAuthRepository implements AuthRepository {
   }
 
   @override
-  Future<void> logout() async {
+  Future<void> revokeIssuedSession(AuthTokens pair) async {
+    revokedSessions.add(pair);
+  }
+
+  /// M688 (D7) — every pair handed to [revokeIssuedSession].
+  final List<AuthTokens> revokedSessions = <AuthTokens>[];
+
+  /// M688 (D4) — the refresh token of every [logout] call.
+  final List<String> logoutTokens = <String>[];
+
+  @override
+  Future<void> logout({required String refreshToken}) async {
+    logoutTokens.add(refreshToken);
     logoutCallCount++;
     final delay = logoutDelayDuration;
     if (delay != null) await Future<void>.delayed(delay);
@@ -440,11 +539,15 @@ final class FakeAuthRepository implements AuthRepository {
     required String phone,
     required String code,
     String? currentPassword,
+    String? reauthToken,
+    SocialProvider? reauthProvider,
   }) async {
+    reauthProviders.add(reauthProvider);
     verifyPhoneCodeCalls.add((
       phone: phone,
       code: code,
       currentPassword: currentPassword,
+      reauthToken: reauthToken,
     ));
     final Failure? failure = verifyPhoneCodeFailure;
     if (failure != null) throw failure;
@@ -463,12 +566,16 @@ final class FakeAuthRepository implements AuthRepository {
   Future<void> verifyNotificationEmailCode({
     required String email,
     required String code,
-    required String currentPassword,
+    String? currentPassword,
+    String? reauthToken,
+    SocialProvider? reauthProvider,
   }) async {
+    reauthProviders.add(reauthProvider);
     verifyNotificationEmailCodeCalls.add((
       email: email,
       code: code,
       currentPassword: currentPassword,
+      reauthToken: reauthToken,
     ));
     final Failure? failure = verifyNotificationEmailCodeFailure;
     if (failure != null) throw failure;
@@ -502,13 +609,15 @@ final class FakeAuthRepository implements AuthRepository {
   @override
   Future<(User, AuthTokens)> acceptInvite({
     required String token,
-    required String password,
+    String? password,
+    String? socialTicket,
     required String firstName,
     required String lastName,
     String? phoneNumber,
     bool termsAccepted = false,
     String? registrationTicket,
   }) async {
+    acceptInviteSocialTickets.add(socialTicket);
     acceptInviteTermsAcceptedCalls.add(termsAccepted);
     acceptInviteTicketCalls.add(registrationTicket);
     acceptInviteCalls.add((
@@ -522,5 +631,165 @@ final class FakeAuthRepository implements AuthRepository {
     if (result is Failure) throw result;
     if (result is (User, AuthTokens)) return result;
     return (_defaultUser, _defaultTokens);
+  }
+
+  @override
+  Future<SocialSignInResult> socialSignIn({
+    required SocialProvider provider,
+    required String idToken,
+    String? authorizationCode,
+    String? rawNonce,
+    String? givenName,
+    String? familyName,
+  }) async {
+    socialSignInCalls.add((provider: provider, idToken: idToken));
+    appleSignInExtras.add((
+      authorizationCode: authorizationCode,
+      rawNonce: rawNonce,
+      givenName: givenName,
+      familyName: familyName,
+    ));
+    final Object? result = socialSignInResult;
+    if (result is Failure) throw result;
+    if (result is SocialSignInResult) return result;
+    throw UnimplementedError('socialSignInResult not configured');
+  }
+
+  @override
+  Future<(User, AuthTokens)> socialRegister({
+    required String socialTicket,
+    required String registrationTicket,
+    required UserRole role,
+    required String firstName,
+    required String lastName,
+    String? businessName,
+    required bool termsAccepted,
+  }) async {
+    socialRegisterCalls.add(<String, Object?>{
+      'socialTicket': socialTicket,
+      'registrationTicket': registrationTicket,
+      'role': role,
+      'firstName': firstName,
+      'lastName': lastName,
+      'businessName': businessName,
+      'termsAccepted': termsAccepted,
+    });
+    final Future<void>? hold = socialRegisterHold;
+    if (hold != null) await hold;
+    final Object? result = socialRegisterResult;
+    if (result is Failure) throw result;
+    if (result is (User, AuthTokens)) return result;
+    return (_defaultUser, _defaultTokens);
+  }
+
+  @override
+  Future<(User, AuthTokens)> socialLinkLogin({
+    required String socialTicket,
+    required String identifier,
+    required String password,
+  }) async {
+    socialLinkLoginCalls.add(<String, Object?>{
+      'socialTicket': socialTicket,
+      'identifier': identifier,
+      'password': password,
+    });
+    final Object? result = socialLinkLoginResult;
+    if (result is Failure) throw result;
+    if (result is (User, AuthTokens)) return result;
+    return (_defaultUser, _defaultTokens);
+  }
+
+  @override
+  Future<List<LinkedIdentity>> identities() async {
+    identitiesCalls++;
+    onIdentities?.call();
+    final Completer<void>? hold = identitiesHold;
+    if (hold != null) await hold.future;
+    final Object? r = identitiesResult;
+    if (r is Failure) throw r;
+    return List<LinkedIdentity>.of(identitiesList);
+  }
+
+  @override
+  Future<LinkedIdentity> linkGoogle({
+    required String idToken,
+    required StepUp stepUp,
+  }) async {
+    linkGoogleCalls.add((idToken: idToken, stepUp: stepUp));
+    final Failure? f = linkGoogleFailure;
+    if (f != null) throw f;
+    return _link(SocialProvider.google, linkGoogleMaskedEmail);
+  }
+
+  /// The list always says `unchanged` (server rule); the link response carries
+  /// [linkEmailOutcome].
+  LinkedIdentity _link(SocialProvider provider, String? maskedEmail) {
+    final LinkedIdentity linked = LinkedIdentity(
+      provider: provider,
+      maskedEmail: maskedEmail,
+    );
+    identitiesList = <LinkedIdentity>[...identitiesList, linked];
+    if (meAfterLink != null) meResult = meAfterLink;
+    return linked.copyWith(emailOutcome: linkEmailOutcome);
+  }
+
+  /// M678 — `appleNonce()` result / failure.
+  String appleNonceResult = 'raw-nonce';
+  Failure? appleNonceFailure;
+  int appleNonceCalls = 0;
+
+  /// M678 — the `provider` of every step-up `verify*Code` call.
+  final List<SocialProvider?> reauthProviders = <SocialProvider?>[];
+
+  /// M678 — the Apple-only extras of every [socialSignIn] call.
+  final List<
+    ({
+      String? authorizationCode,
+      String? rawNonce,
+      String? givenName,
+      String? familyName,
+    })
+  >
+  appleSignInExtras = [];
+
+  /// M678 — captured [linkApple] calls.
+  final List<({String identityToken, StepUp stepUp})> linkAppleCalls = [];
+
+  @override
+  Future<String> appleNonce() async {
+    appleNonceCalls++;
+    final Failure? f = appleNonceFailure;
+    if (f != null) throw f;
+    return appleNonceResult;
+  }
+
+  @override
+  Future<LinkedIdentity> linkApple({
+    required String identityToken,
+    required StepUp stepUp,
+    String? authorizationCode,
+    String? rawNonce,
+  }) async {
+    linkAppleCalls.add((identityToken: identityToken, stepUp: stepUp));
+    final Failure? f = linkGoogleFailure;
+    if (f != null) throw f;
+    return _link(SocialProvider.apple, linkAppleMaskedEmail);
+  }
+
+  @override
+  Future<AuthTokens> unlinkIdentity({
+    required SocialProvider provider,
+    required StepUp stepUp,
+  }) async {
+    unlinkCalls.add((provider: provider, stepUp: stepUp));
+    await unlinkDelay;
+    final Failure? f = unlinkFailure;
+    if (f != null) throw f;
+    identitiesList = <LinkedIdentity>[
+      for (final LinkedIdentity i in identitiesList)
+        if (i.provider != provider) i,
+    ];
+    if (meAfterUnlink != null) meResult = meAfterUnlink;
+    return unlinkTokens;
   }
 }

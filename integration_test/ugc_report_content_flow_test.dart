@@ -33,6 +33,7 @@ import 'package:beautica_mobile/features/booking/presentation/booking_detail_scr
 import 'package:beautica_mobile/features/booking/presentation/widgets/client_review_section.dart';
 import 'package:beautica_mobile/features/master/presentation/master_profile_screen.dart';
 import 'package:beautica_mobile/features/master/presentation/public_master_profile_screen.dart';
+import 'package:beautica_mobile/features/master/presentation/widgets/master_profile_tabs.dart';
 import 'package:beautica_mobile/features/moderation/application/my_reported_targets_notifier.dart';
 import 'package:beautica_mobile/features/moderation/data/content_report_repository.dart';
 import 'package:beautica_mobile/features/moderation/domain/content_report.dart';
@@ -54,6 +55,7 @@ import '../test/helpers/fake_media_cache.dart';
 import '../test/helpers/overflow_guard.dart';
 import '../test/helpers/velvet_snack_matchers.dart';
 import 'support/app_harness.dart';
+import 'support/portfolio_flow_support.dart' show pfOpenPortfolioTab;
 
 final AppLocalizations _l10n = lookupAppLocalizations(const Locale('uk'));
 
@@ -101,7 +103,9 @@ Future<GoRouter> _bootClientOnPublicMaster(
 Future<void> _openReviewSheet(WidgetTester tester) async {
   await AppHarness.tapVisible(
     tester,
-    find.byKey(const Key('public-master-profile-tab-2')),
+    find.byKey(
+      Key('public-master-profile-tab-${MasterProfileTab.reviews.index}'),
+    ),
   );
   await AppHarness.settle(tester);
   await AppHarness.pumpUntilFound(tester, _more);
@@ -346,6 +350,7 @@ void main() {
           ..add(fb.portfolioRow('MASTER', 'master-aaa')); // pf-2
         final FakeContentReportRepository repo = FakeContentReportRepository();
         await _bootClientOnPublicMaster(tester, fb, repo);
+        await pfOpenPortfolioTab(tester, 'public-master-profile');
 
         await tester.scrollUntilVisible(
           _tile('pf-2'),
@@ -409,6 +414,7 @@ void main() {
       await AppHarness.loginAs(tester, fb, UserRole.independentMaster);
       await AppHarness.pumpUntilFound(tester, find.byType(MasterProfileScreen));
       await AppHarness.settle(tester);
+      await pfOpenPortfolioTab(tester, 'master-profile');
       await tester.scrollUntilVisible(
         _tile('pf-1'),
         200,

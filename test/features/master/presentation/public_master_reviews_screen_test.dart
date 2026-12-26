@@ -36,6 +36,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../helpers/pump_app.dart';
+import '../../../helpers/back_router.dart';
 
 const String _kMasterId = 'master-public-1';
 
@@ -303,5 +304,29 @@ void main() {
       expect(find.byType(ErrorState), findsNothing);
       expect(find.byKey(Key('master-review-${_review.id}')), findsOneWidget);
     });
+  });
+
+  // M684 (C6).
+  group('lone page back (M684)', () {
+    lonePageBackCases(
+      backKey: const Key('public-master-reviews-back'),
+      fallback: '/masters/$_kMasterId',
+      pump: (tester, lone) async {
+        final GoRouter router = backRouter(
+          location: '/masters/$_kMasterId/reviews',
+          path: '/masters/:masterId/reviews',
+          lone: lone,
+          fallbacks: <String>['/masters/$_kMasterId'],
+          builder: (_, _) =>
+              const PublicMasterReviewsScreen(masterId: _kMasterId),
+        );
+        await tester.pumpWithRouter(
+          router,
+          push: lone ? null : '/masters/$_kMasterId/reviews',
+          overrides: _dataOverrides(),
+        );
+        return router;
+      },
+    );
   });
 }

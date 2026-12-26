@@ -12,12 +12,25 @@
 // new callers (the password-reset OTP screen) supply their own key + l10n
 // string instead of inheriting email-verification-specific copy.
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/core/theme/velvet_text.dart';
+
+/// Autofill hints for the SMS-code input (phase 640 D3). iOS offers the
+/// domain-bound code from Messages via `oneTimeCode`; Android keeps its
+/// pre-phase behaviour: an empty list, which is [TextField]'s own default and
+/// leaves Android autofill enabled. Never `null` — passing `null` switches
+/// Android to `AutofillConfiguration.disabled`. Reads [defaultTargetPlatform]
+/// so tests can override it.
+@visibleForTesting
+Iterable<String> otpAutofillHints() =>
+    defaultTargetPlatform == TargetPlatform.iOS
+    ? const <String>[AutofillHints.oneTimeCode]
+    : const <String>[];
 
 /// A row of [length] neumorphic OTP cells backed by a single hidden
 /// [TextField] that owns the real text input + system keyboard.
@@ -71,29 +84,34 @@ class OtpCodeField extends StatelessWidget {
             // TextField in the widget tree (keyboard accessibility / focus
             // management / autofill) while rendering it invisible. Do not
             // replace with Offstage, which removes the widget from layout.
-            // dim-decorative: hidden IME TextField; constant 0, the cells draw the code
-            Opacity(
-              opacity: 0,
-              child: SizedBox(
-                height: 1,
-                width: 1,
-                child: TextField(
-                  key: fieldKey,
-                  controller: controller,
-                  focusNode: focusNode,
-                  autofocus: true,
-                  keyboardType: TextInputType.number,
-                  maxLength: length,
-                  showCursor: false,
-                  // Prevent IME from training on OTP digits (MASVS-PLATFORM).
-                  enableSuggestions: false,
-                  autocorrect: false,
-                  enableIMEPersonalizedLearning: false,
-                  inputFormatters: <TextInputFormatter>[
-                    FilteringTextInputFormatter.digitsOnly,
-                    LengthLimitingTextInputFormatter(length),
-                  ],
-                  decoration: const InputDecoration(counterText: ''),
+            // Ignores pointers: every tap belongs to the row's own handler (a tap
+            // on the 1x1 field would move the cursor to the start).
+            IgnorePointer(
+              // dim-decorative: hidden IME TextField; constant 0, the cells draw the code
+              child: Opacity(
+                opacity: 0,
+                child: SizedBox(
+                  height: 1,
+                  width: 1,
+                  child: TextField(
+                    key: fieldKey,
+                    controller: controller,
+                    focusNode: focusNode,
+                    autofocus: true,
+                    keyboardType: TextInputType.number,
+                    autofillHints: otpAutofillHints(),
+                    maxLength: length,
+                    showCursor: false,
+                    // Prevent IME from training on OTP digits (MASVS-PLATFORM).
+                    enableSuggestions: false,
+                    autocorrect: false,
+                    enableIMEPersonalizedLearning: false,
+                    inputFormatters: <TextInputFormatter>[
+                      FilteringTextInputFormatter.digitsOnly,
+                      LengthLimitingTextInputFormatter(length),
+                    ],
+                    decoration: const InputDecoration(counterText: ''),
+                  ),
                 ),
               ),
             ),

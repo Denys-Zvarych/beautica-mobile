@@ -135,6 +135,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../app_version/app_version_info.dart';
 import '../config/app_config.dart';
+import '../push/firebase_bootstrap.dart' show appCheckActive;
 import 'app_check_prefetch.dart';
 import 'app_check_interceptor.dart';
 import 'app_version_interceptor.dart';
@@ -246,6 +247,26 @@ bool _logRejectedCertificate(X509Certificate cert, String host, int port) {
   return false;
 }
 
+/// Test seam: sets the cached pinned context without real cert loading.
+@visibleForTesting
+void debugSetCachedSecurityContext(SecurityContext? context) =>
+    _cachedSecurityContext = context;
+
+/// Pins [d] to the trust anchors cached by [initCertPinning] (M688 D8): the one
+/// adapter wiring of [dioProvider] and `refreshDioProvider`. A no-op while no
+/// context is cached (web, or a debug build whose certs did not load).
+void applyCertPinning(Dio d) {
+  final sc = _cachedSecurityContext;
+  if (sc == null) return;
+  d.httpClientAdapter = IOHttpClientAdapter(
+    createHttpClient: () => HttpClient(context: sc)
+      // Diagnostic only — always returns false. See
+      // [_logRejectedCertificate]; a pin miss must be identifiable in logs
+      // rather than blending into generic network failures.
+      ..badCertificateCallback = _logRejectedCertificate,
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Authenticated Dio provider
 // ---------------------------------------------------------------------------
@@ -263,14 +284,20 @@ const Duration kAppCheckTokenTimeout = Duration(seconds: 5);
 /// The whole fetch is capped by [timeout]; a timeout or any error yields
 /// `null` (request proceeds without the header). [firebaseReady] and
 /// [getToken] are seams — production passes the push-available future and
-/// leaves [getToken] to the SDK.
+/// leaves [getToken] to the SDK. Phase 633 (D7): the token is fetched
+/// only once App Check activation has started ([appCheckActive]), whether or
+/// not [getToken] is supplied; iOS attaches it too since phase 636 (when iOS
+/// Firebase is enabled).
+/// [isActive] overrides that gate (test seam).
 Future<String?> appCheckToken({
   required Future<bool> Function() firebaseReady,
   Future<String?> Function()? getToken,
+  bool Function()? isActive,
   Duration timeout = kAppCheckTokenTimeout,
 }) async {
   Future<String?> fetch() async {
     if (!await firebaseReady()) return null;
+    if (!(isActive ?? () => appCheckActive)()) return null;
     return (getToken ?? FirebaseAppCheck.instance.getLimitedUseToken)();
   }
 
@@ -347,18 +374,7 @@ Dio dio(Ref ref) {
     ),
   ]);
 
-  // Wire cert-pinning via IOHttpClientAdapter when the cached SecurityContext
-  // is available. On web (where dart:io is absent) this is a no-op.
-  final sc = _cachedSecurityContext;
-  if (sc != null) {
-    d.httpClientAdapter = IOHttpClientAdapter(
-      createHttpClient: () => HttpClient(context: sc)
-        // Diagnostic only — always returns false. See
-        // [_logRejectedCertificate]; a pin miss must be identifiable in
-        // logs rather than blending into generic network failures.
-        ..badCertificateCallback = _logRejectedCertificate,
-    );
-  }
+  applyCertPinning(d);
 
   return d;
 }

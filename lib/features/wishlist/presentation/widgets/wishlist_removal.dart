@@ -55,6 +55,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../../../../core/errors/failures.dart';
+import '../../../../core/theme/velvet_geometry.dart';
 import '../../../../shared/feedback/show_velvet_snack.dart';
 import '../../application/wishlist_notifier.dart';
 import 'wishlist_removable.dart';
@@ -124,6 +125,11 @@ mixin WishlistRemovalHost<T extends ConsumerStatefulWidget>
         level: 900,
       );
     }
-    showErrorSnack(context, failure.userMessage(context));
+    // Both hosts (passport, wish list) sit behind the client's bottom nav.
+    showErrorSnack(
+      context,
+      failure.userMessage(context),
+      bottomInset: VelvetSizes.bottomNavClearanceClient,
+    );
   }
 }

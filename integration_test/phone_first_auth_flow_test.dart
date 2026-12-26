@@ -18,7 +18,7 @@
 //   9. 409 PHONE_ALREADY_REGISTERED — back to the phone step, «Увійти» → /login.
 //  10. Expired ticket (400 REGISTRATION_TICKET_INVALID) at submit — back to the
 //      phone step, which re-sends the code.
-//  11. 403 APP_CHECK_FAILED on send — «update from Google Play» banner.
+//  11. 403 APP_CHECK_FAILED on send — «update the app from the store» banner.
 //  12. Phone-first hardening M1 (AUTH-D27 a) — a 429 on the code RESEND,
 //      through the production mapper and its real `Retry-After` header:
 //      0 → the full 60 s cooldown, 45 → 45 s, over the 600 s ceiling →
@@ -371,6 +371,14 @@ void main() {
       () => AppHarness.location(router) == RouteNames.done,
       description: 'owner register + POST /salons → /done',
     );
+    // SAL-58: /done watches mySalonsProvider for the subtitle — let the
+    // GET /salons/mine round trip finish so no Dio timer is left pending.
+    await AppHarness.pumpUntilFound(
+      tester,
+      find.byKey(const Key('done-subtitle')),
+    );
+    await AppHarness.settle(tester);
+    expect(fb.getMySalonsCalls, greaterThanOrEqualTo(1));
     _expectPhoneFirstRegisterBody(fb, role: 'SALON_OWNER');
     expect(fb.lastRegisterBody?['businessName'], 'Салон Марти');
     expect(fb.createSalonCalls, 1);
@@ -444,6 +452,58 @@ void main() {
       find.descendant(
         of: find.byKey(const ValueKey<String>('phone_code_error')),
         matching: find.text(_l10n.errPhoneCodeInvalid),
+      ),
+      findsOneWidget,
+    );
+    expect(fb.registrationCodeVerifyCalls, 1);
+    expect(fb.registerCalls, 0);
+  });
+
+  testWidgets('DC-A: a verify timeout that may have reached the server shows '
+      'the inline «send the code again» error and stays on the code step', (
+    tester,
+  ) async {
+    final fb = FakeBackend()
+      ..registrationCodeVerifyTimesOut = true
+      ..currentRole = UserRole.client;
+    final GoRouter router = await AppHarness.boot(tester, fb);
+
+    await _submitPhoneStep(tester, router);
+    AppHarness.expectLocation(router, RouteNames.registerCode);
+    await _submitCode(tester);
+
+    AppHarness.expectLocation(router, RouteNames.registerCode);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey<String>('phone_code_error')),
+        matching: find.text(_l10n.registerCodeVerifyInterrupted),
+      ),
+      findsOneWidget,
+    );
+    expect(fb.registrationCodeVerifyCalls, 1);
+    expect(
+      fb.registrationCodeSendCalls,
+      1,
+      reason: 'never auto-resends (only the step-1 send)',
+    );
+    expect(fb.registerCalls, 0);
+  });
+
+  testWidgets('DC-L: a verify 503 (AUTH-96) shows the inline server error and '
+      'stays on the code step', (tester) async {
+    final fb = FakeBackend(
+      registrationCodeVerifyFailure: (503, 'OTP_UNAVAILABLE'),
+    )..currentRole = UserRole.client;
+    final GoRouter router = await AppHarness.boot(tester, fb);
+
+    await _submitPhoneStep(tester, router);
+    await _submitCode(tester);
+
+    AppHarness.expectLocation(router, RouteNames.registerCode);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey<String>('phone_code_error')),
+        matching: find.text(_l10n.errServer),
       ),
       findsOneWidget,
     );
@@ -532,7 +592,7 @@ void main() {
     expect(fb.lastRegistrationCodePhone, '+380671234567');
   });
 
-  testWidgets('403 APP_CHECK_FAILED on send shows the update-from-Play '
+  testWidgets('403 APP_CHECK_FAILED on send shows the update-the-app '
       'banner and stays on the phone step', (tester) async {
     final fb = FakeBackend(
       registrationCodeSendFailure: (403, 'APP_CHECK_FAILED'),

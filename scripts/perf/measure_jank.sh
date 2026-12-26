@@ -82,6 +82,8 @@
 # emulators get a warning.
 # ================================================
 set -euo pipefail
+# shellcheck source=scripts/_portable.sh
+source "$(dirname "${BASH_SOURCE[0]}")/../_portable.sh"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 MOBILE_REPO_DIR="$(cd "$SCRIPT_DIR/../.." && pwd -P)"
@@ -277,7 +279,7 @@ device_warnings() {
 # adb_t <adb args...>: adb under the timeout; a timeout prints a clear message and returns 124.
 adb_t() {
   local rc=0
-  timeout --kill-after=5 "$ADB_TIMEOUT" adb "$@" || rc=$?
+  pt_timeout --kill-after 5 "$ADB_TIMEOUT" adb "$@" || rc=$?
   if [[ "$rc" == 124 || "$rc" == 137 ]]; then
     echo "ERROR: adb ${*} timed out after ${ADB_TIMEOUT}s (device hung or adb stalled)" >&2
     return 124
@@ -309,7 +311,7 @@ summarize_json() {
   local f size
   for f in "$@"; do
     [[ -f "$f" && ! -L "$f" ]] || { echo "ERROR: not a regular file: $(printf '%s' "$f" | scrub_raw)" >&2; return 1; }
-    size="$(stat -c %s -- "$f" 2>/dev/null || echo 0)"
+    size="$(pt_stat_size "$f" 2>/dev/null || echo 0)"
     (( size > 0 && size <= MAX_JSON_BYTES )) || { echo "ERROR: $(printf '%s' "$f" | scrub_raw) is empty or larger than ${MAX_JSON_BYTES} bytes" >&2; return 1; }
   done
   python3 - "$BUDGET" "$MIN_FRAMES" "$MIN_ENTRANCE_FRAMES" "$#" "$@" "${SURFACES[@]}" <<'PY'
@@ -492,7 +494,9 @@ write_history() {
 preflight() {
   local t
   for t in adb flutter timeout; do
-    command -v "$t" >/dev/null 2>&1 || { echo "ERROR: required tool not found on PATH: $t" >&2; exit 1; }
+    # `timeout` is GNU coreutils; on macOS it is `gtimeout` (Brewfile coreutils), which pt_timeout also accepts.
+    command -v "$t" >/dev/null 2>&1 || { [[ "$t" == timeout ]] && command -v gtimeout >/dev/null 2>&1; } \
+      || { echo "ERROR: required tool not found on PATH: $t" >&2; exit 1; }
   done
   local st rc=0
   st="$(adb_t -s "$1" get-state 2>/dev/null | tr -d '\r' | scrub_raw)" || rc=$?
@@ -577,7 +581,7 @@ main() {
   sha="$(git -C "$MOBILE_DIR" rev-parse --short HEAD 2>/dev/null || echo unknown)"
   dirty="$(git -C "$MOBILE_DIR" status --porcelain 2>/dev/null || true)"
   if [[ -n "$dirty" ]]; then
-    sha="$sha-dirty-$( { git -C "$MOBILE_DIR" diff HEAD 2>/dev/null; printf '%s' "$dirty"; } | sha1sum | cut -c1-7)"
+    sha="$sha-dirty-$( { git -C "$MOBILE_DIR" diff HEAD 2>/dev/null; printf '%s' "$dirty"; } | python3 -c 'import hashlib,sys;print(hashlib.sha1(sys.stdin.buffer.read()).hexdigest())' | cut -c1-7)"
   fi
 
   local i rc keep_dir
@@ -590,7 +594,7 @@ main() {
     echo "==> flutter drive --profile (scroll jank, ${#SURFACES[@]} surfaces, run $i/$REPEATS) on $serial [model: $model]"
     rc=0
     [[ -z "$RELAY_HOST" ]] || start_relay
-    ( cd "$MOBILE_DIR" && timeout --kill-after=10 "$DRIVE_TIMEOUT" flutter drive --profile \
+    ( cd "$MOBILE_DIR" && pt_timeout --kill-after 10 "$DRIVE_TIMEOUT" flutter drive --profile \
         --driver=test_driver/integration_test.dart \
         --target=integration_test/perf/scroll_jank_test.dart \
         --dart-define="JANK_ENFORCE=$enforce" \

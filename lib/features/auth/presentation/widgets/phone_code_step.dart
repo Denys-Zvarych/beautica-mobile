@@ -200,6 +200,20 @@ class _PhoneCodeStepState extends State<PhoneCodeStep> {
                       semanticsLabel: l10n.resetOtpSemantics,
                     ),
           ),
+          // Directly under the code cells (not at the bottom): with the keyboard
+          // up the lower part of the page is off-screen and a wrong-code error
+          // there was invisible.
+          if (banner != null) ...<Widget>[
+            const SizedBox(height: VelvetSpacing.md),
+            AuthBanner(
+              key: const ValueKey<String>('phone_code_error'),
+              icon: widget.locked
+                  ? Icons.lock_clock_outlined
+                  : Icons.error_outline_rounded,
+              color: BrandColors.error,
+              message: banner,
+            ),
+          ],
           if (widget.requireCurrentPassword) ...<Widget>[
             const SizedBox(height: VelvetSpacing.lg),
             NeumorphicTextField(
@@ -232,17 +246,6 @@ class _PhoneCodeStepState extends State<PhoneCodeStep> {
                 l10n.resetOtpResendTimer('$seconds с'),
             resendUnavailableLabel: l10n.resetOtpResendUnavailable,
           ),
-          if (banner != null) ...<Widget>[
-            const SizedBox(height: VelvetSpacing.md),
-            AuthBanner(
-              key: const ValueKey<String>('phone_code_error'),
-              icon: widget.locked
-                  ? Icons.lock_clock_outlined
-                  : Icons.error_outline_rounded,
-              color: BrandColors.error,
-              message: banner,
-            ),
-          ],
         ],
       ),
     );

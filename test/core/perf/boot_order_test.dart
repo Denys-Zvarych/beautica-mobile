@@ -6,11 +6,15 @@
 // fonts, certPinning (fully finished BEFORE the ProviderContainer slice
 // starts), container.
 //
-// Also pins that `AppConfig.assertSecureUrl` runs BEFORE the first slice
-// after the phase-410 `crashReporting` slice (via
-// the assert-only `AppConfig.debugOnAssertSecureUrl` hook), and that boot never touches
-// the network: a recording `HttpOverrides` fails loudly if main() ever gains a
-// startup HTTP call (even one a `catch` would swallow).
+// Also pins that `AppConfig.assertSecureUrl` runs exactly once in `main()`
+// before runApp, BEFORE the first slice after the phase-410 `crashReporting`
+// slice (via the assert-only `AppConfig.debugOnAssertSecureUrl` hook). The Dio
+// factory's guard (built on frame 1 by the root socialProvidersProvider
+// listener) is the intended second check: post-boot, at most one guard event
+// and nothing else. The no-network check covers only `main()`: a recording
+// `HttpOverrides` fails loudly if main() ever gains a startup HTTP call (even
+// one a `catch` would swallow); the frame-1 /app/config fetch runs outside
+// that zone.
 import 'dart:io';
 
 import 'package:beautica_mobile/core/config/app_config.dart';
@@ -71,16 +75,25 @@ void main() {
     // Phase 410 (R.3 D3) — crash reporting is the first timed slice (after
     // the await-free EnvGuard), and the secure-URL guard runs right after it,
     // before every other slice.
-    expect(events.take(3).toList(), <String>[
+    // Phase 641 (M3): the reinstall wipe slice precedes it (Android/VM: no-op).
+    // The boot slice is everything up to and including `-boot:container`;
+    // the frame-1 Dio factory guard (socialProvidersProvider listener) lands
+    // after it and is pinned separately below.
+    final int end = events.indexOf('-boot:container') + 1;
+    expect(end, greaterThan(0));
+    final List<String> boot = events.take(end).toList();
+    expect(boot.take(5).toList(), <String>[
+      '+boot:reinstall_wipe',
+      '-boot:reinstall_wipe',
       '+boot:crashReporting',
       '-boot:crashReporting',
       '+$kAssertSecureUrlEvent',
     ]);
     expect(
-      events.where((String e) => e.contains(kAssertSecureUrlEvent)).length,
+      boot.where((String e) => e.contains(kAssertSecureUrlEvent)).length,
       1,
     );
-    expect(events.skip(3).toList(), <String>[
+    expect(boot.skip(5).toList(), <String>[
       '+boot:timezones',
       '-boot:timezones',
       '+boot:fonts',
@@ -90,6 +103,16 @@ void main() {
       '+boot:container',
       '-boot:container',
     ]);
+    // Post-boot: only the intended Dio-factory guard may appear, at most once.
+    final List<String> post = events.skip(end).toList();
+    expect(
+      post.where((String e) => !e.contains(kAssertSecureUrlEvent)),
+      isEmpty,
+    );
+    expect(
+      post.where((String e) => e.contains(kAssertSecureUrlEvent)).length,
+      lessThanOrEqualTo(1),
+    );
   });
 
   // Phase 408 (D3): the flavor/env guard is the FIRST startup statement. main()
@@ -158,6 +181,81 @@ void main() {
           ),
         ),
         contains('await before guard'),
+      );
+    });
+  });
+
+  // Phase 641 (D4): the iOS reinstall guard must run after EnvGuard and before
+  // initCrashReporting (which reads diagnostics.install_id / enabled), and
+  // before runApp. Source pin, comments stripped; the checker is proven red.
+  group('iOS reinstall guard boot order (source pin)', () {
+    String stripped(String src) => src
+        .split('\n')
+        .map((String l) => l.replaceFirst(RegExp(r'//.*$'), ''))
+        .join('\n');
+
+    const String guardCall = 'clearStaleKeychainOnFreshInstall(';
+
+    List<String> orderViolations(String raw) {
+      final String src = stripped(raw);
+      final int mainStart = src.indexOf('Future<void> main()');
+      if (mainStart < 0) return <String>['main() not found'];
+      final String body = src.substring(mainStart);
+      final int env = body.indexOf('EnvGuard.assertConsistent()');
+      final int guard = body.indexOf(guardCall);
+      final int crash = body.indexOf('initCrashReporting');
+      final int runApp = body.indexOf('runApp(');
+      if (guard < 0) return <String>['reinstall guard call missing'];
+      final List<String> v = <String>[];
+      if (env < 0 || guard < env) v.add('guard before EnvGuard');
+      if (crash < 0 || guard > crash) v.add('guard after initCrashReporting');
+      if (runApp < 0 || guard > runApp) v.add('guard after runApp');
+      if (guardCall.allMatches(body).length != 1) {
+        v.add('not exactly one call site');
+      }
+      return v;
+    }
+
+    final String real = File('lib/main.dart').readAsStringSync();
+
+    test('real main(): guard after EnvGuard, before initCrashReporting / '
+        'runApp, single call site', () {
+      expect(orderViolations(real), isEmpty);
+    });
+
+    test('checker goes red when the guard follows initCrashReporting', () {
+      final int start = real.indexOf(
+        'await StartupTrace.async<void>(\n    StartupSlice.reinstallWipe',
+      );
+      final int end = real.indexOf('\n  );\n', start) + 6;
+      final String call = real.substring(start, end);
+      final String mutated = real
+          .replaceFirst(call, '')
+          .replaceFirst(
+            'AppConfig.assertSecureUrl();',
+            'AppConfig.assertSecureUrl();\n  $call',
+          );
+      expect(
+        orderViolations(mutated),
+        contains('guard after initCrashReporting'),
+      );
+    });
+
+    test('the guard runs inside the reinstall_wipe slice, awaited', () {
+      final int slice = real.indexOf('StartupSlice.reinstallWipe');
+      final int call = real.indexOf(guardCall);
+      expect(slice, greaterThan(0));
+      expect(call, greaterThan(slice));
+      expect(
+        real.substring(real.lastIndexOf('\n', slice - 30), slice),
+        contains('await StartupTrace.async'),
+      );
+    });
+
+    test('checker goes red when the guard is removed', () {
+      expect(
+        orderViolations(real.replaceFirst(guardCall, 'noop(')),
+        contains('reinstall guard call missing'),
       );
     });
   });

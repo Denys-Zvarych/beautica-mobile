@@ -13,12 +13,15 @@
 // `context` through only when constructing the SnackBar/dialog — not stored
 // inside the notifier itself (see flutter skill § Forbidden Patterns).
 
+import 'package:beautica_mobile/core/app_version/store_link.dart'
+    show isAppStorePlatform;
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/shared/formatters/booking_date_labels.dart';
 import 'package:beautica_mobile/core/network/request_id_interceptor.dart'
     show requestIdOf;
 import 'package:dio/dio.dart' show DioException;
 import 'package:flutter/material.dart';
+import 'package:beautica_mobile/features/auth/domain/social_provider.dart';
 
 /// The longest cooldown, in seconds, this app is willing to render as a live
 /// numeric countdown (10 minutes).
@@ -285,8 +288,13 @@ final class ValidationFailure extends Failure {
     required this.fieldErrors,
     this.serverMessage,
     this.code,
+    this.partiallySaved = false,
     super.cause,
   });
+
+  /// `true` when an earlier request of the same split write was already saved,
+  /// so the caller must reload although this input was rejected (694 D6).
+  final bool partiallySaved;
 
   /// The backend's structured `data.code` discriminator (e.g.
   /// `SCHEDULE_RANGE_END_TOO_FAR`) from the `{success:false, data:{code}}`
@@ -495,6 +503,16 @@ final class EmailAlreadyRegisteredFailure extends Failure {
       AppLocalizations.of(ctx).errEmailAlreadyRegistered;
 }
 
+/// M690 (D6, B689) — 409 `EMAIL_MANAGED_BY_PROVIDER`: a linked provider now
+/// manages the notifications email, so it cannot be changed by hand. The
+/// screens handle it (refresh, snack, leave); this copy is only a fallback.
+final class EmailManagedByProviderFailure extends Failure {
+  const EmailManagedByProviderFailure({super.cause});
+
+  @override
+  String userMessage(BuildContext ctx) => AppLocalizations.of(ctx).errUnknown;
+}
+
 /// M515 (AUTH-41 / AUTH-54) — the typed `data.code` rejections of the
 /// phone-first identity endpoints (registration phone OTP send / verify, the
 /// ticket-carrying register calls) and of every App Check-guarded SMS send.
@@ -532,12 +550,131 @@ final class PhoneIdentityFailure extends Failure {
       PhoneIdentityErrorCode.registrationTicketInvalid =>
         l10n.errRegistrationTicketInvalid,
       PhoneIdentityErrorCode.rateLimited => l10n.errPhoneCodeRateLimited,
-      PhoneIdentityErrorCode.appCheckFailed => l10n.errAppCheckFailed,
+      PhoneIdentityErrorCode.appCheckFailed =>
+        isAppStorePlatform
+            ? l10n.errAppCheckFailedAppStore
+            : l10n.errAppCheckFailed,
       PhoneIdentityErrorCode.appCheckUnavailable => l10n.errAppCheckUnavailable,
       PhoneIdentityErrorCode.invitePhoneMismatch => l10n.errInvitePhoneMismatch,
       PhoneIdentityErrorCode.inviteSmsLimit => l10n.errInviteSmsLimit,
     };
   }
+}
+
+/// Phase 676 (D10) — every social sign-in failure (Google today, Apple in
+/// M678): the typed backend `data.code` rejections of `/auth/social/*` and the
+/// client-side outcomes of the provider's own sheet. The app owns the copy; the
+/// server `message`, the plugin's exception text and any ID token / ticket are
+/// NEVER shown or logged (D10).
+///
+/// A 401 [SocialAuthErrorCode.tokenInvalid] is returned by public routes only
+/// (`kAuthPaths`), so it never reaches the refresh / forced-logout path.
+final class SocialAuthFailure extends Failure {
+  const SocialAuthFailure({
+    required this.code,
+    super.cause,
+    this.maskedEmail,
+    this.provider = SocialProvider.google,
+  });
+
+  /// M688 (M-E6) — the provider the copy names.
+  final SocialProvider provider;
+
+  /// The same failure naming [p].
+  SocialAuthFailure withProvider(SocialProvider p) => SocialAuthFailure(
+    code: code,
+    cause: cause,
+    maskedEmail: maskedEmail,
+    provider: p,
+  );
+
+  final SocialAuthErrorCode code;
+
+  /// [SocialAuthErrorCode.identityInUse] only: the provider account's MASKED
+  /// email (display only) for the account-exists dialog (D-dev2b).
+  final String? maskedEmail;
+
+  /// `true` when the failure is a deliberate dismissal — shown nowhere.
+  bool get isSilent => code == SocialAuthErrorCode.cancelled;
+
+  @override
+  String userMessage(BuildContext ctx) {
+    final AppLocalizations l10n = AppLocalizations.of(ctx);
+    final String name = switch (provider) {
+      SocialProvider.google => l10n.socialProviderGoogle,
+      SocialProvider.apple => l10n.socialProviderApple,
+    };
+    return switch (code) {
+      SocialAuthErrorCode.deviceUnavailable => l10n.socialErrUnavailableDevice(
+        name,
+      ),
+      SocialAuthErrorCode.providerDisabled => l10n.socialErrProviderDisabled(
+        name,
+      ),
+      SocialAuthErrorCode.ticketInvalid => l10n.socialErrTicketExpired(name),
+      SocialAuthErrorCode.passwordNotSet => l10n.socialPasswordNotSet(name),
+      // Retry-later copy shared with the password-reset rate limit.
+      SocialAuthErrorCode.rateLimited => l10n.authResetErrRateLimited,
+      SocialAuthErrorCode.providerUnavailable => l10n.errServer,
+      SocialAuthErrorCode.cancelled ||
+      SocialAuthErrorCode.reauthInvalid ||
+      SocialAuthErrorCode.identityNotFound ||
+      SocialAuthErrorCode.tokenInvalid ||
+      SocialAuthErrorCode.identityInUse ||
+      SocialAuthErrorCode.identityAlreadyLinked ||
+      // D6: the sign-in methods section reloads silently, with no copy.
+      SocialAuthErrorCode.lastSignInMethod ||
+      SocialAuthErrorCode.failed => l10n.socialErrFailed(name),
+    };
+  }
+}
+
+/// The codes [SocialAuthFailure] carries.
+enum SocialAuthErrorCode {
+  /// 401 `SOCIAL_TOKEN_INVALID` — the provider ID token failed verification.
+  tokenInvalid,
+
+  /// 400 `SOCIAL_TICKET_INVALID` — a used / expired / unknown / capped ticket.
+  ticketInvalid,
+
+  /// 403 `SOCIAL_PROVIDER_DISABLED` — the server kill-switch.
+  providerDisabled,
+
+  /// 503 `SOCIAL_PROVIDER_UNAVAILABLE` — the provider's keys are unreachable.
+  providerUnavailable,
+
+  /// 409 `PASSWORD_NOT_SET` — link-login into an account with no password
+  /// (B687 D9, M688).
+  passwordNotSet,
+
+  /// 409 `IDENTITY_IN_USE` — the provider account is linked to another user.
+  identityInUse,
+
+  /// 409 `IDENTITY_ALREADY_LINKED` — the account already has this provider.
+  identityAlreadyLinked,
+
+  /// 429 on a `/auth/social/*` route.
+  rateLimited,
+
+  /// M677 (D4, AUTH-108) — 400 `REAUTH_INVALID`: the step-up Google token is
+  /// invalid, expired or belongs to another Google account (a different `sub`).
+  reauthInvalid,
+
+  /// M677 (D6) — 409 `LAST_SIGN_IN_METHOD`: unlinking would leave the account
+  /// with no way to sign in.
+  lastSignInMethod,
+
+  /// M677 (D8) — 404 `IDENTITY_NOT_FOUND`: the identity is no longer linked.
+  identityNotFound,
+
+  /// Client side: the user dismissed the provider's sheet (silent).
+  cancelled,
+
+  /// Client side: no Play Services / Credential Manager provider on the device.
+  deviceUnavailable,
+
+  /// Client side: any other provider-sheet failure, or an unusable response.
+  failed,
 }
 
 /// M517 (AUTH-D19) — 400 `CURRENT_PASSWORD_INVALID` on the verify step of a

@@ -365,7 +365,8 @@ void main() {
       },
     );
 
-    test('a failed write throws, and refetches nothing', () async {
+    test('audit S2: a save or delete with an unknown outcome refetches, the '
+        'error still surfaces', () async {
       final r = await _boot();
       final sub = r.c.listen(
         timeBlocksWeekProvider('m-1', _monday(0)),
@@ -373,15 +374,41 @@ void main() {
       );
       addTearDown(sub.close);
       await _visit(r.c, 'm-1', _monday(0));
-      r.repo.writeError = const TimeBlockConflictException(
-        <TimeBlockConflict>[],
+      r.repo.writeError = const NetworkFailure();
+      final w = r.c.read(timeBlockWriterProvider.notifier);
+
+      await expectLater(
+        w.save(masterId: 'm-1', startsAt: s, endsAt: e, description: 'x'),
+        throwsA(isA<NetworkFailure>()),
+      );
+      await _visit(r.c, 'm-1', _monday(0));
+      expect(r.repo.lists, hasLength(2), reason: 'after save');
+
+      await expectLater(
+        w.delete(masterId: 'm-1', id: 'n9'),
+        throwsA(isA<NetworkFailure>()),
+      );
+      await _visit(r.c, 'm-1', _monday(0));
+      expect(r.repo.lists, hasLength(3), reason: 'after delete');
+    });
+
+    test('a rejected input throws, and refetches nothing', () async {
+      final r = await _boot();
+      final sub = r.c.listen(
+        timeBlocksWeekProvider('m-1', _monday(0)),
+        (_, _) {},
+      );
+      addTearDown(sub.close);
+      await _visit(r.c, 'm-1', _monday(0));
+      r.repo.writeError = const ValidationFailure(
+        fieldErrors: <String, String>{},
       );
 
       await expectLater(
         r.c
             .read(timeBlockWriterProvider.notifier)
             .save(masterId: 'm-1', startsAt: s, endsAt: e, description: 'x'),
-        throwsA(isA<TimeBlockConflictException>()),
+        throwsA(isA<ValidationFailure>()),
       );
       await Future<void>.delayed(Duration.zero);
 

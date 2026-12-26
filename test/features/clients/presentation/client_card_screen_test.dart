@@ -10,6 +10,7 @@
 // Timer and the skeleton animates forever, so loads are awaited with
 // `pumpUntil`-style pumps on a condition, never a fixed wait.
 
+import '../../../helpers/back_router.dart';
 import 'dart:async';
 import 'dart:ui' show Tristate;
 
@@ -49,6 +50,7 @@ import 'package:dio/dio.dart' show CancelToken;
 import 'package:beautica_mobile/shared/widgets/profile_photo_preview.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
+import 'package:flutter_svg/flutter_svg.dart' show SvgPicture;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mocktail/mocktail.dart';
@@ -609,6 +611,18 @@ void main() {
       await tester.pumpAndSettle();
       expect(h.opened, <String>['/master/clients/user/u-1/notes']);
       expect(find.text('notes-page'), findsOneWidget);
+    });
+
+    testWidgets('DC-U: the notes SVG renders at 22x22, not stretched to 48', (
+      tester,
+    ) async {
+      await _pump(tester, _Repo(card: (ref) => _card(ref)));
+      final Finder svg = find.descendant(
+        of: find.byKey(ClientCardScreen.notesKey),
+        matching: find.byType(SvgPicture),
+      );
+      expect(svg, findsOneWidget);
+      expect(tester.getSize(svg), const Size(22, 22));
     });
 
     testWidgets('a guest card shows it too → the guest notes route', (
@@ -1794,6 +1808,73 @@ void main() {
         await _pump(tester, regRepo(), role: role, extra: env(anchor('bk-1')));
         await openSheet(tester);
         expect(find.byKey(ClientActionsSheet.removeKey), findsOne);
+      });
+    }
+
+    // M684 (C7).
+    Future<GoRouter> pumpBack(WidgetTester tester, {required bool lone}) async {
+      final GoRouter router = backRouter(
+        location: '/card',
+        path: '/card',
+        lone: lone,
+        fallbacks: const <String>['/fallback'],
+        builder: (_, _) => const ClientCardScreen(
+          scope: ClientListScope.salon(salonId: 's-1'),
+          client: _reg,
+          cardBase: RouteNames.masterClients,
+          bookingRoute: RouteNames.masterBookingDetail,
+          backFallbackRoute: '/fallback',
+        ),
+      );
+      final _Harness h = _Harness(
+        regRepo(),
+        role: UserRole.salonOwner,
+        extra: env(anchor('bk-1')),
+      );
+      tester.view.physicalSize = const Size(360, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpRoutedApp(
+        router,
+        overrides: h.overrides,
+        retry: (_, _) => null,
+      );
+      await tester.pumpAndSettle();
+      if (!lone) unawaited(router.push<void>('/card'));
+      await _loaded(tester);
+      return router;
+    }
+
+    for (final bool system in <bool>[false, true]) {
+      for (final bool lone in <bool>[true, false]) {
+        testWidgets('M684 ${lone ? 'lone' : 'pushed'} '
+            '${system ? 'system' : 'tap'} back', (tester) async {
+          final GoRouter router = await pumpBack(tester, lone: lone);
+          if (system) {
+            await tester.binding.handlePopRoute();
+          } else {
+            await tester.tap(find.byKey(const Key('btn-back-client-card')));
+          }
+          await tester.pumpAndSettle();
+          expect(locationOf(router), lone ? '/fallback' : kBackStub);
+          expect(tester.takeException(), isNull);
+        });
+      }
+    }
+
+    for (final bool lone in <bool>[true, false]) {
+      testWidgets('M684 ${lone ? 'lone' : 'pushed'} + hide client leaves the '
+          'card', (tester) async {
+        final GoRouter router = await pumpBack(tester, lone: lone);
+        await openSheet(tester);
+        await tester.tap(find.byKey(ClientActionsSheet.removeKey));
+        await tester.pump();
+        await pumpUntilGone(tester, find.byType(ClientCardScreen));
+        await tester.pumpAndSettle();
+        expect(locationOf(router), lone ? '/fallback' : kBackStub);
+        expect(tester.takeException(), isNull);
+        await pumpPastVelvetSnack(tester, hasAction: true);
       });
     }
 

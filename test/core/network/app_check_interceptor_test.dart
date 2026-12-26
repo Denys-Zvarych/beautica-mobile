@@ -8,6 +8,7 @@ import 'package:beautica_mobile/core/config/app_check_config.dart';
 import 'package:beautica_mobile/core/network/app_check_interceptor.dart';
 import 'package:beautica_mobile/core/network/app_check_paths.dart';
 import 'package:beautica_mobile/core/network/dio_provider.dart';
+import 'package:beautica_mobile/core/push/firebase_bootstrap.dart';
 import 'package:dio/dio.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -30,6 +31,8 @@ Future<RequestOptions> _run(
 }
 
 void main() {
+  setUp(resetAppCheckActiveForTest);
+
   group('isAppCheckPath', () {
     // Pinned by literal: the test below iterates `kAppCheckPaths` itself, so
     // dropping a path from the set would not turn it red on its own.
@@ -167,6 +170,7 @@ void main() {
         AppCheckInterceptor(
           () => appCheckToken(
             firebaseReady: () async => true,
+            isActive: () => true,
             getToken: () => Completer<String?>().future,
           ),
         ),
@@ -179,6 +183,7 @@ void main() {
         AppCheckInterceptor(
           () => appCheckToken(
             firebaseReady: () => Completer<bool>().future,
+            isActive: () => true,
             getToken: () async {
               asked++;
               return 'tok-1';
@@ -193,6 +198,7 @@ void main() {
       expect(
         await appCheckToken(
           firebaseReady: () async => true,
+          isActive: () => true,
           getToken: () async => 'tok-1',
         ),
         'tok-1',
@@ -204,6 +210,7 @@ void main() {
       expect(
         await appCheckToken(
           firebaseReady: () async => false,
+          isActive: () => true,
           getToken: () async {
             asked++;
             return 'tok-1';
@@ -214,10 +221,80 @@ void main() {
       expect(asked, 0);
     });
 
+    test(
+      'App Check never activated (iOS) → null, getToken never called',
+      () async {
+        var asked = 0;
+        expect(
+          await appCheckToken(
+            firebaseReady: () async => true,
+            isActive: () => appCheckActive,
+            getToken: () async {
+              asked++;
+              return 'tok-1';
+            },
+          ),
+          isNull,
+        );
+        expect(asked, 0);
+      },
+    );
+
+    test('App Check activation started → token returned', () async {
+      expect(
+        await appCheckToken(
+          firebaseReady: () async => true,
+          isActive: () => true,
+          getToken: () async => 'tok-1',
+        ),
+        'tok-1',
+      );
+    });
+
+    // Production default: `isActive` omitted → gated on `appCheckActive`,
+    // even when a `getToken` seam is supplied.
+    test(
+      'isActive omitted, flag reset → null, getToken never called',
+      () async {
+        resetAppCheckActiveForTest();
+        var asked = 0;
+        expect(
+          await appCheckToken(
+            firebaseReady: () async => true,
+            getToken: () async {
+              asked++;
+              return 'tok-1';
+            },
+          ),
+          isNull,
+        );
+        expect(asked, 0);
+      },
+    );
+
+    test('isActive omitted, flag set → token returned', () async {
+      resetAppCheckActiveForTest();
+      // Real activation path (Android) sets the flag when App Check starts.
+      await initFirebaseSafely(
+        initializer: () async {},
+        appCheckActivator: () async {},
+        isAndroid: true,
+      );
+      expect(appCheckActive, isTrue);
+      expect(
+        await appCheckToken(
+          firebaseReady: () async => true,
+          getToken: () async => 'tok-1',
+        ),
+        'tok-1',
+      );
+    });
+
     test('getToken throws → null (never rethrows)', () async {
       expect(
         await appCheckToken(
           firebaseReady: () async => true,
+          isActive: () => true,
           getToken: () async => throw StateError('sdk'),
         ),
         isNull,

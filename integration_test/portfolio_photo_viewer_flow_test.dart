@@ -51,6 +51,7 @@ import '../test/helpers/fake_media_cache.dart';
 import '../test/helpers/overflow_guard.dart';
 import '../test/helpers/rendered_image_url.dart';
 import 'support/app_harness.dart';
+import 'support/portfolio_flow_support.dart' show pfOpenPortfolioTab;
 import 'support/fixture_avatar_gateway.dart';
 import 'support/pager_drag.dart';
 
@@ -283,9 +284,11 @@ void main() {
       );
       await AppHarness.settle(tester);
       expect(find.byType(PublicMasterProfileScreen), findsOneWidget);
+      await pfOpenPortfolioTab(tester, 'public-master-profile');
 
       await _scrollTo(tester, _tile('pf-1'));
-      await tester.tap(_tile('pf-1'));
+      // `tapVisible`: a section above the rail can land late and push it down.
+      await AppHarness.tapVisible(tester, _tile('pf-1'));
       await AppHarness.settle(tester);
       expect(_viewer, findsOneWidget);
       _expectCounter(1, 2);
@@ -339,6 +342,7 @@ void main() {
     await AppHarness.loginAs(tester, fb, UserRole.independentMaster);
     await AppHarness.pumpUntilFound(tester, find.byType(MasterProfileScreen));
     await AppHarness.settle(tester);
+    await pfOpenPortfolioTab(tester, 'master-profile');
     await _scrollTo(tester, _tile('pf-1'));
     return fb;
   }

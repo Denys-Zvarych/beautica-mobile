@@ -44,6 +44,8 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:alchemist/alchemist.dart';
+import 'package:beautica_mobile/core/media/beautica_image.dart'
+    show debugResetRemoteImageRetried;
 import 'package:beautica_mobile/core/theme/velvet_text.dart';
 import 'package:beautica_mobile/shared/time/time_zones.dart';
 import 'package:flutter/services.dart' show rootBundle;
@@ -169,6 +171,12 @@ Future<void> testExecutable(FutureOr<void> Function() testMain) async {
   // is shared with the E2E tier's `installOverflowGuard()`, and this is a
   // tier-level policy, not part of the overflow machinery.
   WidgetController.hitTestWarningShouldBeFatal = true;
+
+  // (5c) The M619 one-time auto-retry URL set in `beautica_image.dart` is
+  // process-global and fixtures reuse the same URLs across tests; a URL left in
+  // it by an earlier test blocks the retry in a later one (flaky). Reset it
+  // before every test.
+  setUp(debugResetRemoteImageRetried);
 
   // (6) Phase 17.4 — Configure Alchemist suite-wide.
   //

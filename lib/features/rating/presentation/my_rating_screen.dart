@@ -28,7 +28,8 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
+import 'package:beautica_mobile/core/navigation/back_navigation.dart';
+import 'package:beautica_mobile/routing/route_names.dart';
 
 import '../../../core/errors/failures.dart';
 import '../../../core/icons/app_icon.dart';
@@ -67,159 +68,162 @@ class MyRatingScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
     final AsyncValue<ClientRating> async = ref.watch(myRatingProvider);
-    return Scaffold(
-      backgroundColor: BrandColors.base,
-      // House header: the shared 48 dp VelvetTopBar as the FIRST child of
-      // SafeArea → Column (NeumorphicIconButton back arrow, outer padding
-      // lg/md/lg/xs baked in — never wrap or double-pad it). The centred slot
-      // renders the lowercase "beautica" wordmark (VelvetText.wordmark()) via
-      // `titleWidget`, reusing the same wordmark visual as ClientTopBar's
-      // branch-root chrome for brand consistency — NOT a visible
-      // "МІЙ РЕЙТИНГ" title. This screen itself is a pushed top-level
-      // GoRoute (reached via push, popped via context.pop(), back arrow
-      // intact) — NOT a shell branch root like ClientTopBar's own screens.
-      // The accessible identity (`l10n.myRatingTitle`) is preserved via the
-      // Semantics(header: true, ...) wrapping the wordmark instead.
-      body: SafeArea(
-        child: Column(
-          children: <Widget>[
-            VelvetTopBar(
-              // Visually replaced by the "beautica" wordmark below (brand
-              // reuse of ClientTopBar's wordmark visual only, NOT routing
-              // parity — see the titleWidget doc on VelvetTopBar). `title` is
-              // kept as the screen's accessible identity: it is NOT
-              // rendered, but VelvetTopBar still requires it, and this is
-              // also the value the wrapping Semantics(header: true, ...)
-              // below re-asserts for the a11y tree, so the ARB key
-              // (`myRatingTitle`) keeps a live code reference even though no
-              // visible Text uses it anymore.
-              title: l10n.myRatingTitle,
-              titleWidget: Semantics(
-                header: true,
-                label: l10n.myRatingTitle,
-                // Without this, the child Text's own auto-generated "beautica"
-                // label MERGES into this node (SemanticsNodes concatenate with
-                // a newline), so TalkBack would read "Мій рейтинг\nbeautica"
-                // instead of the clean single announcement below.
-                excludeSemantics: true,
-                child: Text(
-                  // ignore: avoid_hardcoded_strings — brand wordmark, NOT
-                  // translated (mirrors ClientTopBar's wordmark visual).
-                  'beautica',
-                  style: VelvetText.wordmark(),
-                  overflow: TextOverflow.ellipsis,
-                  maxLines: 1,
-                ),
-              ),
-              backKey: const Key('my_rating_back_button'),
-              backSemanticLabel: l10n.registerBackStep,
-              onBack: () => context.pop(),
-            ),
-            // PERF: RepaintBoundary isolates the body layer from the static
-            // top bar — mirrors ProfileScaffold (see its comment at the same
-            // slot). VelvetTopBar's NeumorphicIconButton paints two
-            // blurRadius-12 BoxShadows; without this boundary the loading
-            // CircularProgressIndicator (which has no RepaintBoundary of its
-            // own, and Scaffold inserts none around its slots) would
-            // re-rasterize those blurred shadows on every animation frame.
-            Expanded(
-              child: RepaintBoundary(
-                child: Padding(
-                  // Top = md, matching ProfileScaffold / SectionScaffold bodies
-                  // that sit directly beneath the same top bar (the bar already
-                  // contributes its own xs bottom padding).
-                  padding: const EdgeInsets.fromLTRB(
-                    VelvetSpacing.lg,
-                    VelvetSpacing.md,
-                    VelvetSpacing.lg,
-                    VelvetSpacing.lg,
+    return PopOrGoScope(
+      fallback: RouteNames.clientHome,
+      child: Scaffold(
+        backgroundColor: BrandColors.base,
+        // House header: the shared 48 dp VelvetTopBar as the FIRST child of
+        // SafeArea → Column (NeumorphicIconButton back arrow, outer padding
+        // lg/md/lg/xs baked in — never wrap or double-pad it). The centred slot
+        // renders the lowercase "beautica" wordmark (VelvetText.wordmark()) via
+        // `titleWidget`, reusing the same wordmark visual as ClientTopBar's
+        // branch-root chrome for brand consistency — NOT a visible
+        // "МІЙ РЕЙТИНГ" title. This screen itself is a pushed top-level
+        // GoRoute (reached via push, popped via context.pop(), back arrow
+        // intact) — NOT a shell branch root like ClientTopBar's own screens.
+        // The accessible identity (`l10n.myRatingTitle`) is preserved via the
+        // Semantics(header: true, ...) wrapping the wordmark instead.
+        body: SafeArea(
+          child: Column(
+            children: <Widget>[
+              VelvetTopBar(
+                // Visually replaced by the "beautica" wordmark below (brand
+                // reuse of ClientTopBar's wordmark visual only, NOT routing
+                // parity — see the titleWidget doc on VelvetTopBar). `title` is
+                // kept as the screen's accessible identity: it is NOT
+                // rendered, but VelvetTopBar still requires it, and this is
+                // also the value the wrapping Semantics(header: true, ...)
+                // below re-asserts for the a11y tree, so the ARB key
+                // (`myRatingTitle`) keeps a live code reference even though no
+                // visible Text uses it anymore.
+                title: l10n.myRatingTitle,
+                titleWidget: Semantics(
+                  header: true,
+                  label: l10n.myRatingTitle,
+                  // Without this, the child Text's own auto-generated "beautica"
+                  // label MERGES into this node (SemanticsNodes concatenate with
+                  // a newline), so TalkBack would read "Мій рейтинг\nbeautica"
+                  // instead of the clean single announcement below.
+                  excludeSemantics: true,
+                  child: Text(
+                    // ignore: avoid_hardcoded_strings — brand wordmark, NOT
+                    // translated (mirrors ClientTopBar's wordmark visual).
+                    'beautica',
+                    style: VelvetText.wordmark(),
+                    overflow: TextOverflow.ellipsis,
+                    maxLines: 1,
                   ),
-                  // No `HubFlatCard` wrapper for the rated branch:
-                  // `RatingSummaryCard` is itself a `NeumorphicCard` with
-                  // paired extruded shadows, so wrapping it here would stack
-                  // a third shadow layer + a redundant fill on top of its own
-                  // (mobile-perf LOW). The other two `RatingSummaryCard` call
-                  // sites (`master_reviews_body.dart`,
-                  // `salon_reviews_section.dart`) render it bare in a plain
-                  // `Column` too — this now matches them, and matches the
-                  // original ask for "exactly [like] the independent master
-                  // rating table". Loading / error / empty still need a card
-                  // frame of their own (none of those three widgets paints
-                  // one), so they keep the `HubFlatCard` wrapper.
-                  //
-                  // BUG NOTE (do not simplify away): the enclosing `Expanded`
-                  // above hands this subtree a TIGHT vertical constraint
-                  // (min == max == remaining screen height) — `Padding` only
-                  // deflates it, it stays tight. `RatingSummaryCard` (and
-                  // `HubFlatCard`) lay their content out at its true
-                  // intrinsic height but then report their OWN size via
-                  // `constraints.constrain(...)`, which under a tight
-                  // constraint forces the reported (and painted) height to
-                  // fill the whole viewport — the card's opaque background
-                  // stretches even though its content stays pinned at the
-                  // top. The `master_reviews_body.dart` /
-                  // `salon_reviews_section.dart` call sites don't show this
-                  // because they sit under a `SingleChildScrollView`, which
-                  // supplies unbounded height (`constrain()` becomes a
-                  // no-op). The `error:` and `data:` branches below each get
-                  // their own `SingleChildScrollView` wrapper for the same
-                  // reason — this also gives long localized error strings
-                  // overflow protection instead of a `RenderFlex` crash.
-                  // `loading:` is intentionally NOT wrapped: its centred
-                  // spinner relies on the tight constraint to stay
-                  // vertically centred in the full remaining height: an
-                  // unbounded height would let `Center` shrink-wrap it to a
-                  // small top-pinned indicator instead.
-                  child: async.when(
-                    loading: () => const HubFlatCard(
-                      padding: _hubCardPadding,
-                      child: Center(
-                        key: Key('my_rating_loading'),
-                        child: CircularProgressIndicator(
-                          color: BrandColors.accent,
-                        ),
-                      ),
+                ),
+                backKey: const Key('my_rating_back_button'),
+                backSemanticLabel: l10n.registerBackStep,
+                onBack: () => context.popOrGo(RouteNames.clientHome),
+              ),
+              // PERF: RepaintBoundary isolates the body layer from the static
+              // top bar — mirrors ProfileScaffold (see its comment at the same
+              // slot). VelvetTopBar's NeumorphicIconButton paints two
+              // blurRadius-12 BoxShadows; without this boundary the loading
+              // CircularProgressIndicator (which has no RepaintBoundary of its
+              // own, and Scaffold inserts none around its slots) would
+              // re-rasterize those blurred shadows on every animation frame.
+              Expanded(
+                child: RepaintBoundary(
+                  child: Padding(
+                    // Top = md, matching ProfileScaffold / SectionScaffold bodies
+                    // that sit directly beneath the same top bar (the bar already
+                    // contributes its own xs bottom padding).
+                    padding: const EdgeInsets.fromLTRB(
+                      VelvetSpacing.lg,
+                      VelvetSpacing.md,
+                      VelvetSpacing.lg,
+                      VelvetSpacing.lg,
                     ),
-                    error: (Object e, StackTrace _) => SingleChildScrollView(
-                      child: HubFlatCard(
+                    // No `HubFlatCard` wrapper for the rated branch:
+                    // `RatingSummaryCard` is itself a `NeumorphicCard` with
+                    // paired extruded shadows, so wrapping it here would stack
+                    // a third shadow layer + a redundant fill on top of its own
+                    // (mobile-perf LOW). The other two `RatingSummaryCard` call
+                    // sites (`master_reviews_body.dart`,
+                    // `salon_reviews_section.dart`) render it bare in a plain
+                    // `Column` too — this now matches them, and matches the
+                    // original ask for "exactly [like] the independent master
+                    // rating table". Loading / error / empty still need a card
+                    // frame of their own (none of those three widgets paints
+                    // one), so they keep the `HubFlatCard` wrapper.
+                    //
+                    // BUG NOTE (do not simplify away): the enclosing `Expanded`
+                    // above hands this subtree a TIGHT vertical constraint
+                    // (min == max == remaining screen height) — `Padding` only
+                    // deflates it, it stays tight. `RatingSummaryCard` (and
+                    // `HubFlatCard`) lay their content out at its true
+                    // intrinsic height but then report their OWN size via
+                    // `constraints.constrain(...)`, which under a tight
+                    // constraint forces the reported (and painted) height to
+                    // fill the whole viewport — the card's opaque background
+                    // stretches even though its content stays pinned at the
+                    // top. The `master_reviews_body.dart` /
+                    // `salon_reviews_section.dart` call sites don't show this
+                    // because they sit under a `SingleChildScrollView`, which
+                    // supplies unbounded height (`constrain()` becomes a
+                    // no-op). The `error:` and `data:` branches below each get
+                    // their own `SingleChildScrollView` wrapper for the same
+                    // reason — this also gives long localized error strings
+                    // overflow protection instead of a `RenderFlex` crash.
+                    // `loading:` is intentionally NOT wrapped: its centred
+                    // spinner relies on the tight constraint to stay
+                    // vertically centred in the full remaining height: an
+                    // unbounded height would let `Center` shrink-wrap it to a
+                    // small top-pinned indicator instead.
+                    child: async.when(
+                      loading: () => const HubFlatCard(
                         padding: _hubCardPadding,
-                        child: _RatingError(
-                          error: e,
-                          onRetry: () => ref.invalidate(myRatingProvider),
+                        child: Center(
+                          key: Key('my_rating_loading'),
+                          child: CircularProgressIndicator(
+                            color: BrandColors.accent,
+                          ),
                         ),
                       ),
-                    ),
-                    data: (ClientRating rating) => SingleChildScrollView(
-                      child: rating.avgRating != null
-                          ? RatingSummaryCard(
-                              key: const Key('my_rating_display'),
-                              avgRating: rating.avgRating,
-                              reviewCount: rating.reviewCount,
-                              distribution: rating.distribution,
-                              countLabel: l10n.myRatingReviewCount(
-                                rating.reviewCount,
-                              ),
-                              averageKey: const Key('my_rating_average'),
-                            )
-                          : HubFlatCard(
-                              padding: _hubCardPadding,
-                              child: HubEmptyState(
-                                key: const Key('my_rating_empty_state'),
-                                icon: Icons.star_outline_rounded,
-                                iconWidget: const AppIcon(
-                                  BeauticaAssetIcons.star,
-                                  size: 24,
-                                  color: BrandColors.faint,
+                      error: (Object e, StackTrace _) => SingleChildScrollView(
+                        child: HubFlatCard(
+                          padding: _hubCardPadding,
+                          child: _RatingError(
+                            error: e,
+                            onRetry: () => ref.invalidate(myRatingProvider),
+                          ),
+                        ),
+                      ),
+                      data: (ClientRating rating) => SingleChildScrollView(
+                        child: rating.avgRating != null
+                            ? RatingSummaryCard(
+                                key: const Key('my_rating_display'),
+                                avgRating: rating.avgRating,
+                                reviewCount: rating.reviewCount,
+                                distribution: rating.distribution,
+                                countLabel: l10n.myRatingReviewCount(
+                                  rating.reviewCount,
                                 ),
-                                message: l10n.myRatingEmpty,
+                                averageKey: const Key('my_rating_average'),
+                              )
+                            : HubFlatCard(
+                                padding: _hubCardPadding,
+                                child: HubEmptyState(
+                                  key: const Key('my_rating_empty_state'),
+                                  icon: Icons.star_outline_rounded,
+                                  iconWidget: const AppIcon(
+                                    BeauticaAssetIcons.star,
+                                    size: 24,
+                                    color: BrandColors.faint,
+                                  ),
+                                  message: l10n.myRatingEmpty,
+                                ),
                               ),
-                            ),
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

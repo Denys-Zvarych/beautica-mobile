@@ -1,6 +1,6 @@
 // Phase 621 (MED-60 / SAL-54) — E2E: the salon OWNER and the salon ADMIN open
 // a roster master from «Команда» and see that master's portfolio READ-ONLY on
-// the «Про майстра» tab of the staff profile; the admin opening the OWNER's
+// the «Портфоліо» tab of the staff profile; the admin opening the OWNER's
 // row sees the owner's personal portfolio too.
 //
 // REAL router + shell + roster grid + `SalonStaffProfileScreen` + the
@@ -11,7 +11,7 @@
 // Cases:
 //   1. OWNER → «Команда» → salon master row (`master-aaa`, 3 photos) → rail
 //      with exactly those photos, no add tile, no delete; a photo tap opens
-//      the viewer; back → a master with an EMPTY portfolio shows no rail.
+//      the viewer; back → a master with an EMPTY portfolio shows the empty line.
 //   2. ADMIN → «Команда» → salon master row (3 photos) → same rail; back →
 //      the OWNER's row → the owner's 2 photos, read-only (MED-D11).
 //
@@ -24,6 +24,7 @@ import 'package:beautica_mobile/core/media/media_config.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/features/salon/presentation/salon_shell_screen.dart';
 import 'package:beautica_mobile/features/salon/presentation/salon_staff_profile_screen.dart';
+import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/widgets/portfolio_photo_viewer.dart';
 import 'package:flutter/material.dart';
@@ -34,6 +35,7 @@ import 'package:network_image_mock/network_image_mock.dart';
 import '../test/helpers/fake_media_cache.dart';
 import '../test/helpers/overflow_guard.dart';
 import 'support/app_harness.dart';
+import 'support/portfolio_flow_support.dart' show pfOpenPortfolioTab;
 
 const Key _rail = Key('staff-profile-portfolio');
 const Key _addTile = Key('portfolio-add-tile');
@@ -94,9 +96,10 @@ void main() {
     await tester.pump();
   }
 
-  /// The «Про майстра» tab is the default; waits for the rail and checks the
-  /// exact photo set, read-only.
+  /// Opens the «Портфоліо» tab, waits for the rail and checks the exact photo
+  /// set, read-only.
   Future<void> expectReadOnlyRail(WidgetTester tester, List<Object> ids) async {
+    await pfOpenPortfolioTab(tester, 'salon-staff-profile');
     await AppHarness.pumpUntilFound(
       tester,
       find.byKey(_rail),
@@ -144,7 +147,7 @@ void main() {
 
   testWidgets('SALON_OWNER opens a salon master from «Команда»: the master\'s '
       'photos show read-only, a tap opens the viewer, an empty portfolio '
-      'shows no rail', (tester) async {
+      'shows the empty line', (tester) async {
     await mockNetworkImagesFor(() async {
       final FakeBackend fb = FakeBackend(wirePortfolio: true);
       final List<Map<String, dynamic>> photos = <Map<String, dynamic>>[
@@ -195,15 +198,22 @@ void main() {
       await tester.tap(find.byKey(PortfolioPhotoViewer.closeKey));
       await AppHarness.pumpUntilGone(tester, find.byType(PortfolioPhotoViewer));
 
-      // A master with an EMPTY portfolio → no rail at all.
+      // A master with an EMPTY portfolio → the «not added yet» line.
       await goBackToRoster(tester, router, 'master-aaa');
       await openStaffProfile(tester, 'user-master-removable');
-      // Loading shows placeholders; once the empty read resolves the rail
-      // disappears entirely.
-      await AppHarness.pumpUntilGone(
+      await pfOpenPortfolioTab(tester, 'salon-staff-profile');
+      await AppHarness.pumpUntilFound(
         tester,
-        find.byKey(_rail),
+        find.byKey(const Key('portfolio-rail-empty-public')),
         timeout: const Duration(seconds: 20),
+      );
+      expect(
+        find.text(
+          AppLocalizations.of(
+            tester.element(find.byType(Scaffold).first),
+          ).masterPortfolioEmptyPublic,
+        ),
+        findsOneWidget,
       );
       expect(find.byKey(_rail), findsNothing);
       expect(find.byKey(_addTile), findsNothing);

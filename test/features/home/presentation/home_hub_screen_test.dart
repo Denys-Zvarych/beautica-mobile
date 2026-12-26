@@ -68,6 +68,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../helpers/bottom_bar_surface.dart';
 import '../../../helpers/pump_app.dart';
 
 // ---------------------------------------------------------------------------
@@ -322,6 +323,21 @@ void main() {
   // pins that the home BODY still renders (a key body widget).
 
   group('HomeHubScreen', () {
+    testWidgets('the last section scrolls clear of the shell bottom nav', (
+      tester,
+    ) async {
+      useBottomBarSurface(tester);
+      await tester.pumpApp(
+        const HomeHubScreen(),
+        overrides: _overrides(profile: const AsyncData(_sampleProfile)),
+      );
+      await tester.pumpAndSettle();
+
+      await scrollPageToEnd(tester, find.byType(HomeHubScreen));
+
+      expectClearOfBottomBar(tester, find.byType(BeautyTimelineSection));
+    });
+
     testWidgets('smoke — body renders (profile card) without the top bar', (
       tester,
     ) async {
@@ -827,6 +843,58 @@ void main() {
         expect(find.text(l10n.homeHubNextApptLoadError), findsNothing);
       },
     );
+  });
+
+  // The shared «see all» link speaks its label once, for every caller.
+  group('HubSeeAllLink — one spoken label', () {
+    void expectSpokenOnce(WidgetTester tester, Key caller, String label) {
+      expect(
+        tester.getSemantics(
+          find.descendant(
+            of: find.byKey(caller),
+            matching: find.byKey(const Key('hub_see_all_link')),
+          ),
+        ),
+        isSemantics(label: label, isButton: true, hasTapAction: true),
+      );
+    }
+
+    testWidgets('next appointment «details» link', (tester) async {
+      final SemanticsHandle handle = tester.ensureSemantics();
+      await tester.pumpApp(
+        const HomeHubScreen(),
+        overrides: _overrides(
+          profile: const AsyncData(_sampleProfile),
+          nextAppt: AsyncData(_sampleAppointment),
+        ),
+        width: 390,
+      );
+      await tester.pumpAndSettle();
+
+      expectSpokenOnce(
+        tester,
+        const Key('next_appointment_details_link'),
+        lookupAppLocalizations(
+          const Locale('uk'),
+        ).homeHubNextAppointmentDetailsLink,
+      );
+      handle.dispose();
+    });
+
+    testWidgets('timeline «see all» link', (tester) async {
+      final SemanticsHandle handle = tester.ensureSemantics();
+      await tester.pumpApp(
+        const BeautyTimelineSection(entries: _sampleTimeline, onSeeAll: _noop),
+      );
+      await tester.pumpAndSettle();
+
+      expectSpokenOnce(
+        tester,
+        const Key('timeline_see_all'),
+        lookupAppLocalizations(const Locale('uk')).homeHubTimelineSeeAll,
+      );
+      handle.dispose();
+    });
   });
 
   group('BeautyTimelineSection', () {

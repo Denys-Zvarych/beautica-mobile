@@ -1,7 +1,7 @@
 // Phase 17.3 — Aggregating E2E entrypoint, PART 2 of 2 (2026-07-01 split).
 //
 // See `all_tests_part1.dart` for the full rationale. This file carries the
-// remaining 98 of 177 flows (part 1 carries 79) so each `flutter test`
+// remaining 110 of 192 flows (part 1 carries 82) so each `flutter test`
 // process reports a bounded number of tests instead of aggregating all of
 // them into one long-lived run.
 
@@ -55,6 +55,10 @@ import 'master_leave_client_feedback_flow_test.dart'
 import 'master_profile_address_block_flow_test.dart'
     as master_profile_address_block;
 import 'master_own_profile_bio_flow_test.dart' as master_own_profile_bio;
+import 'master_settings_instagram_flow_test.dart' as master_settings_instagram;
+import 'settings_contacts_in_security_flow_test.dart'
+    as settings_contacts_in_security;
+import 'settings_parity_flow_test.dart' as settings_parity;
 import 'master_own_profile_reviews_tab_flow_test.dart'
     as master_own_profile_reviews_tab;
 import 'passport_flow_test.dart' as passport;
@@ -110,6 +114,8 @@ import 'client_booking_service_copy_flow_test.dart'
 import 'salon_booking_service_copy_flow_test.dart'
     as salon_booking_service_copy;
 import 'service_copy_row_flow_test.dart' as service_copy_row;
+import 'services_duration_quick_pick_flow_test.dart'
+    as services_duration_quick_pick;
 import 'service_crud_flow_test.dart' as service_crud;
 import 'service_delete_flow_test.dart' as service_delete;
 import 'service_duplicate_flow_test.dart' as service_duplicate;
@@ -154,6 +160,31 @@ import 'wishlist_remove_failure_flow_test.dart' as wishlist_remove_failure;
 import 'wishlist_salon_service_redirect_flow_test.dart'
     as wishlist_salon_service_redirect;
 import 'update_gate_test.dart' as update_gate;
+import 'social_app_config_gating_flow_test.dart' as social_app_config_gating;
+import 'social_google_errors_flow_test.dart' as social_google_errors;
+import 'social_link_login_background_flow_test.dart'
+    as social_link_login_background;
+import 'social_link_login_fallback_flow_test.dart'
+    as social_link_login_fallback;
+import 'social_signup_background_flow_test.dart' as social_signup_background;
+import 'social_google_signup_flow_test.dart' as social_google_signup;
+import 'social_google_returning_user_flow_test.dart'
+    as social_google_returning_user;
+import 'social_google_collision_link_flow_test.dart'
+    as social_google_collision_link;
+import 'social_google_invite_flow_test.dart' as social_google_invite;
+import 'social_google_logout_picker_flow_test.dart'
+    as social_google_logout_picker;
+import 'social_google_fresh_token_flow_test.dart' as social_google_fresh_token;
+import 'sign_in_methods_flow_test.dart' as sign_in_methods;
+import 'social_create_password_flow_test.dart' as social_create_password;
+import 'social_phone_change_reauth_flow_test.dart'
+    as social_phone_change_reauth;
+import 'social_delete_account_disconnect_flow_test.dart'
+    as social_delete_account_disconnect;
+import 'social_reset_notice_unlink_flow_test.dart'
+    as social_reset_notice_unlink;
+import 'provider_email_adoption_flow_test.dart' as provider_email_adoption;
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -467,6 +498,7 @@ void main() {
   // Phase 471 — «+ додати ще» adds a copy row to the same add-services save:
   // free-duration seed, blank-name collision, «Прибрати» drops the copy.
   group('service_copy_row_flow', service_copy_row.main);
+  group('services_duration_quick_pick_flow', services_duration_quick_pick.main);
   group('service_crud_flow', service_crud.main);
   group('service_delete_flow', service_delete.main);
   // Service-create 409 DUPLICATE_SERVICE → inline service-type error, form stays
@@ -553,4 +585,36 @@ void main() {
   // build < min → gate only + market:// launch; transport error / 404 →
   // fail-open.
   group('update_gate', update_gate.main);
+  // Phase 688 — social sign-in audit fixes.
+  group('social_app_config_gating_flow', social_app_config_gating.main);
+  group('social_google_errors_flow', social_google_errors.main);
+  group('social_link_login_background_flow', social_link_login_background.main);
+  group('social_link_login_fallback_flow', social_link_login_fallback.main);
+  group('social_signup_background_flow', social_signup_background.main);
+  // Phase 676 — Google sign-in / social sign-up (Android).
+  group('social_google_signup_flow', social_google_signup.main);
+  group('social_google_returning_user_flow', social_google_returning_user.main);
+  group('social_google_collision_link_flow', social_google_collision_link.main);
+  group('social_google_invite_flow', social_google_invite.main);
+  group('social_google_logout_picker_flow', social_google_logout_picker.main);
+  group('social_google_fresh_token_flow', social_google_fresh_token.main);
+  group('sign_in_methods_flow', sign_in_methods.main);
+  group('social_create_password_flow', social_create_password.main);
+  group('social_phone_change_reauth_flow', social_phone_change_reauth.main);
+  group(
+    'social_delete_account_disconnect_flow',
+    social_delete_account_disconnect.main,
+  );
+  group('social_reset_notice_unlink_flow', social_reset_notice_unlink.main);
+  // Phase 690 — the Google / Apple address as the notifications email.
+  group('provider_email_adoption_flow', provider_email_adoption.main);
+  // Phase 679 — account contacts in «Вхід і безпека» (every role) and the
+  // master Instagram edit in Settings «Особисті дані».
+  group(
+    'settings_contacts_in_security_flow',
+    settings_contacts_in_security.main,
+  );
+  group('master_settings_instagram_flow', master_settings_instagram.main);
+  // M685 — salon-settings path: own phone only, gated salon «Зберегти».
+  group('settings_parity_flow', settings_parity.main);
 }

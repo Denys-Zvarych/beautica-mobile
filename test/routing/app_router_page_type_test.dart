@@ -319,7 +319,8 @@ void main() {
       //
       // The monolithic /master/edit was replaced by a settings hub
       // (RouteNames.masterMenu) and three section pages (masterEditPersonal /
-      // masterEditContacts / masterEditLocation). All four are pushed from the
+      // masterEditLocation; masterEditContacts is a redirect since M679, see
+      // the «retired contacts routes» group). All three are pushed from the
       // profile / hub, so each must use `builder:` so the theme's
       // CupertinoPageTransitionsBuilder installs the left-edge swipe-back
       // gesture. If any reverts to `pageBuilder:`, the swipe-back gesture
@@ -328,8 +329,10 @@ void main() {
         'masterMenu (/master/menu)': RouteNames.masterMenu,
         'masterEditPersonal (/master/edit/personal)':
             RouteNames.masterEditPersonal,
-        'masterEditContacts (/master/edit/contacts)':
-            RouteNames.masterEditContacts,
+        // M679 — «Вхід і безпека» (hosts the «Контакти» group), pushed from
+        // «Акаунт» by every role.
+        'settingsSignInMethods (/settings/sign-in-methods)':
+            RouteNames.settingsSignInMethods,
         'masterEditLocation (/master/edit/location)':
             RouteNames.masterEditLocation,
       };
@@ -556,8 +559,6 @@ void main() {
         'clientMenu (/client/menu)': RouteNames.clientMenu,
         'clientEditPersonal (/client/edit/personal)':
             RouteNames.clientEditPersonal,
-        'clientEditContacts (/client/edit/contacts)':
-            RouteNames.clientEditContacts,
         'clientEditLocation (/client/edit/location)':
             RouteNames.clientEditLocation,
         'clientSearchResults (/search/results, nested path \'results\')':
@@ -757,6 +758,33 @@ void main() {
   // again. Canonical working-hours editing is /schedule -> /schedule/weekly
   // (scheduleWeeklyEditor / WeeklyTemplateEditorScreen).
   // -------------------------------------------------------------------------
+  // M679 (D1) — the four old «Контакти» paths stay registered for one release
+  // as pure redirects to «Вхід і безпека»: no builder, no pageBuilder.
+  group('app_router M679 retired contacts routes are redirects', () {
+    late GoRouter router;
+
+    setUp(() {
+      router = _makeContainer().read(appRouterProvider);
+    });
+
+    const Map<String, String> retired = <String, String>{
+      'masterEditContacts': RouteNames.masterEditContacts,
+      'salonMasterEditContacts': RouteNames.salonMasterEditContacts,
+      'adminEditContacts': RouteNames.adminEditContacts,
+      'clientEditContacts': RouteNames.clientEditContacts,
+    };
+
+    retired.forEach((String label, String path) {
+      test('M679: $label ($path) is a redirect-only route', () {
+        final route = _findRoute(router.configuration.routes, path);
+        expect(route, isNotNull, reason: '$path stays registered one release');
+        expect(route!.redirect, isNotNull);
+        expect(route.builder, isNull);
+        expect(route.pageBuilder, isNull);
+      });
+    });
+  });
+
   group('app_router retired routes — /master/working-hours is not registered', () {
     late GoRouter router;
 

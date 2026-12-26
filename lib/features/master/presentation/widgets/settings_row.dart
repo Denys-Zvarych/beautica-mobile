@@ -39,6 +39,7 @@ class SettingsRow extends StatefulWidget {
     this.loading = false,
     this.enabled = true,
     this.ellipsizeValue = false,
+    this.semanticsHint,
   });
 
   final IconData icon;
@@ -102,6 +103,9 @@ class SettingsRow extends StatefulWidget {
   /// value to a single glyph.
   final bool ellipsizeValue;
 
+  /// ADDITIVE (M690): forwarded to [PressableSurface.semanticsHint].
+  final String? semanticsHint;
+
   /// Minimum share of the free row width the label may always take in
   /// [ellipsizeValue] mode (it may take more when the value is short).
   static const double _ellipsizeLabelMinFraction = 0.6;
@@ -149,6 +153,10 @@ class _SettingsRowState extends State<SettingsRow> {
     return math.max(0, math.min(available - gap, math.max(floor, room)));
   }
 
+  /// M690 (D11) — the surface already announces the title
+  /// (`semanticsLabel`): the visible one is silent, so it is read once.
+  static Widget _title(Widget text) => ExcludeSemantics(child: text);
+
   @override
   Widget build(BuildContext context) {
     final bool loading = widget.loading;
@@ -169,9 +177,11 @@ class _SettingsRowState extends State<SettingsRow> {
     // shared [PressableSurface]; its DEFAULTS are this row's pre-existing
     // constants verbatim (0.985 / 110 ms / 0.6), so nothing here renders
     // differently. `test/golden/settings_row_states_golden_test.dart`'s four
-    // PNGs are the parity proof and were NOT regenerated.
+    // PNGs were the parity proof for that move; they have since been
+    // regenerated (M690) and no longer show the pre-change render.
     return PressableSurface(
       semanticsLabel: widget.label,
+      semanticsHint: widget.semanticsHint,
       // mobile-perf MEDIUM: while loading, absorb taps so a second tap on a
       // slow network is visibly ignored (spinner keeps spinning) rather than
       // silently swallowed by the `_requestingChangePasswordOtp` guard with
@@ -205,12 +215,14 @@ class _SettingsRowState extends State<SettingsRow> {
                           c.maxWidth,
                         ),
                       ),
-                      child: Text(
-                        widget.label,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: VelvetText.bodyStrong().copyWith(
-                          color: labelColor,
+                      child: _title(
+                        Text(
+                          widget.label,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: VelvetText.bodyStrong().copyWith(
+                            color: labelColor,
+                          ),
                         ),
                       ),
                     ),
@@ -230,17 +242,38 @@ class _SettingsRowState extends State<SettingsRow> {
               ),
             ),
             const SizedBox(width: VelvetSpacing.sm),
-          ] else
+          ] else if (value != null) ...<Widget>[
+            // M690 (D11) — label and value share the line while both fit
+            // whole; otherwise the value moves under the label, so the title
+            // is never broken (a phone number at 360 dp, text scale 1.3).
             Expanded(
-              child: Text(
-                widget.label,
-                style: VelvetText.bodyStrong().copyWith(color: labelColor),
+              child: OverflowBar(
+                alignment: MainAxisAlignment.spaceBetween,
+                spacing: VelvetSpacing.sm,
+                overflowSpacing: 2,
+                children: <Widget>[
+                  _title(
+                    Text(
+                      widget.label,
+                      style: VelvetText.bodyStrong().copyWith(
+                        color: labelColor,
+                      ),
+                    ),
+                  ),
+                  Text(value, style: _valueStyle),
+                ],
               ),
             ),
-          if (value != null && !widget.ellipsizeValue) ...<Widget>[
-            Text(value, style: _valueStyle),
             const SizedBox(width: VelvetSpacing.sm),
-          ],
+          ] else
+            Expanded(
+              child: _title(
+                Text(
+                  widget.label,
+                  style: VelvetText.bodyStrong().copyWith(color: labelColor),
+                ),
+              ),
+            ),
           if (loading)
             const ActionSpinner(key: ValueKey<String>('settings_row_loading'))
           else if (widget.showChevron)

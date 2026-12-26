@@ -12,7 +12,7 @@ Method | HTTP request | Description
 [**acceptInvite**](AuthControllerApi.md#acceptinvite) | **POST** /api/v1/auth/invite/accept | 
 [**forgotPassword**](AuthControllerApi.md#forgotpassword) | **POST** /api/v1/auth/forgot-password | 
 [**login**](AuthControllerApi.md#login) | **POST** /api/v1/auth/login | 
-[**logout**](AuthControllerApi.md#logout) | **POST** /api/v1/auth/logout | 
+[**logout**](AuthControllerApi.md#logout) | **POST** /api/v1/auth/logout | Sign out this device
 [**refresh**](AuthControllerApi.md#refresh) | **POST** /api/v1/auth/refresh | 
 [**register**](AuthControllerApi.md#register) | **POST** /api/v1/auth/register | 
 [**registerIndependentMaster**](AuthControllerApi.md#registerindependentmaster) | **POST** /api/v1/auth/register/independent-master | 
@@ -148,25 +148,31 @@ No authorization required
 [[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
 
 # **logout**
-> logout()
+> logout(logoutRequest)
 
+Sign out this device
 
+Ends the session of the refresh token in the body (its whole rotation chain). 204 also for an unknown token; 400 for a missing or blank one. A bearer is optional.
 
 ### Example
 ```dart
 import 'package:beautica_api/api.dart';
 
 final api = BeauticaApi().getAuthControllerApi();
+final LogoutRequest logoutRequest = ; // LogoutRequest | 
 
 try {
-    api.logout();
+    api.logout(logoutRequest);
 } catch on DioException (e) {
     print('Exception when calling AuthControllerApi->logout: $e\n');
 }
 ```
 
 ### Parameters
-This endpoint does not need any parameter.
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+ **logoutRequest** | [**LogoutRequest**](LogoutRequest.md)|  | 
 
 ### Return type
 
@@ -178,7 +184,7 @@ No authorization required
 
 ### HTTP request headers
 
- - **Content-Type**: Not defined
+ - **Content-Type**: application/json
  - **Accept**: Not defined
 
 [[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)

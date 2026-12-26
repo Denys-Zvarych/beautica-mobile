@@ -86,7 +86,6 @@ import 'package:beautica_mobile/features/salon/presentation/invite_staff_screen.
 import 'package:beautica_mobile/features/salon/presentation/my_salons_screen.dart';
 import 'package:beautica_mobile/features/salon/domain/salon_staff_member.dart';
 import 'package:beautica_mobile/features/salon/presentation/salon_address_edit_screen.dart';
-import 'package:beautica_mobile/features/salon/presentation/salon_contacts_edit_screen.dart';
 import 'package:beautica_mobile/features/salon/presentation/salon_management_profile_screen.dart';
 import 'package:beautica_mobile/features/salon/presentation/salon_pending_invites_screen.dart';
 import 'package:beautica_mobile/features/salon/presentation/salon_profile_edit_screen.dart';
@@ -102,6 +101,8 @@ import 'package:beautica_mobile/features/services/domain/master_service.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/app_router.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
+import 'package:beautica_mobile/shared/widgets/salon_bottom_nav.dart'
+    show kSalonBookingsNavTab;
 import 'package:beautica_mobile/features/auth/presentation/login_screen.dart';
 import 'package:beautica_mobile/features/home/presentation/home_hub_screen.dart';
 import 'package:beautica_mobile/features/master/presentation/master_profile_screen.dart';
@@ -1322,7 +1323,9 @@ void main() {
         expect(find.byType(SalonAddressEditScreen), findsOneWidget);
       });
 
-      testWidgets('SALON_OWNER reaches contacts-edit', (tester) async {
+      testWidgets('SALON_OWNER on contacts-edit lands on profile-edit', (
+        tester,
+      ) async {
         final router = await pumpRouterAs(
           tester,
           _ownerSession,
@@ -1334,9 +1337,9 @@ void main() {
 
         expect(
           locationOf(router),
-          equals('/salons/$_kSalonId/manage/settings/contacts-edit'),
+          equals(RouteNames.salonProfileEdit(_kSalonId)),
         );
-        expect(find.byType(SalonContactsEditScreen), findsOneWidget);
+        expect(find.byType(SalonProfileEditScreen), findsOneWidget);
       });
 
       testWidgets(
@@ -1384,9 +1387,88 @@ void main() {
           await tester.pumpAndSettle();
 
           expect(locationOf(router), equals(RouteNames.salonShell(_kSalonId)));
-          expect(find.byType(SalonContactsEditScreen), findsNothing);
+          expect(find.byType(SalonProfileEditScreen), findsNothing);
         },
       );
+
+      // Phase 686 — the retired `contacts-edit` leaf must never hand a
+      // non-owner to «Про салон».
+      for (final (String label, AsyncValue<AuthSession> session, String home)
+          in <(String, AsyncValue<AuthSession>, String)>[
+            (
+              'SALON_MASTER',
+              _salonMasterSession,
+              RouteNames.salonMasterProfile,
+            ),
+            ('CLIENT', _clientSession, RouteNames.clientHome),
+            ('unauthenticated', _unauthenticatedSession, RouteNames.login),
+          ]) {
+        testWidgets('$label on contacts-edit is bounced to $home, never onto '
+            'profile-edit', (tester) async {
+          final router = await pumpRouterAs(tester, session);
+
+          router.go(RouteNames.salonContactsEdit(_kSalonId));
+          await tester.pumpAndSettle();
+
+          expectBouncedTo(router, home);
+          expect(find.byType(SalonProfileEditScreen), findsNothing);
+        });
+      }
+
+      testWidgets('the owner of ANOTHER salon on contacts-edit lands on their '
+          'OWN shell, never on this salon\'s profile-edit', (tester) async {
+        final router = await pumpRouterAs(
+          tester,
+          _ownerSession,
+          mySalonsOverride: () => _ResolvedMySalons(const <Salon>[
+            Salon(id: _kOtherOwnedSalonId, name: 'Second Owned Salon'),
+          ]),
+        );
+
+        router.go(RouteNames.salonContactsEdit(_kSalonId));
+        await tester.pumpAndSettle();
+
+        expect(
+          locationOf(router),
+          equals(RouteNames.salonShell(_kOtherOwnedSalonId)),
+        );
+        expect(find.byType(SalonProfileEditScreen), findsNothing);
+      });
+
+      // The target route has its own owner-only guard, so the final location
+      // cannot tell whether the leaf guards BEFORE redirecting. Evaluate the
+      // leaf's own redirect to pin that order.
+      testWidgets('the contacts-edit leaf itself guards first: an admin\'s '
+          'redirect is never profile-edit', (tester) async {
+        final router = await pumpRouterAs(tester, _adminSession);
+        const String pattern = '/salons/:salonId/manage/settings/contacts-edit';
+        GoRoute? findLeaf(List<RouteBase> routes) {
+          for (final RouteBase r in routes) {
+            if (r is GoRoute && r.path == pattern) return r;
+            final GoRoute? nested = findLeaf(r.routes);
+            if (nested != null) return nested;
+          }
+          return null;
+        }
+
+        final GoRoute leaf = findLeaf(router.configuration.routes)!;
+        final String location = RouteNames.salonContactsEdit(_kSalonId);
+        final String? target = await leaf.redirect!(
+          tester.element(find.byType(Navigator).first),
+          GoRouterState(
+            router.configuration,
+            uri: Uri.parse(location),
+            matchedLocation: location,
+            fullPath: pattern,
+            path: pattern,
+            pathParameters: const <String, String>{'salonId': _kSalonId},
+            pageKey: const ValueKey<String>(pattern),
+          ),
+        );
+
+        expect(target, isNotNull);
+        expect(target, isNot(RouteNames.salonProfileEdit(_kSalonId)));
+      });
 
       testWidgets('SALON_ADMIN on a DIFFERENT salonId is also redirected OFF '
           'profile-edit (salonManageGuard\'s own ownership check still '
@@ -1604,6 +1686,51 @@ void main() {
         await tester.pumpWidget(const SizedBox());
         // fixed-wait-ok: crosses the reviews providers' 5-minute keepAlive TTL so no timer outlives the test
         await tester.pump(const Duration(minutes: 6));
+      });
+
+      testWidgets('M684: ?tab=bookings opens the shell on «Записи»', (
+        tester,
+      ) async {
+        final router = await pumpRouterAs(
+          tester,
+          _ownerSession,
+          mySalonsOverride: () => _ResolvedMySalons(const <Salon>[_kSalon]),
+        );
+
+        router.go(RouteNames.salonShell(_kSalonId, openBookings: true));
+        await tester.pumpAndSettle();
+
+        expect(
+          locationOf(router),
+          equals('/salons/$_kSalonId/shell?tab=bookings'),
+        );
+        final SalonShellScreen shell = tester.widget(
+          find.byType(SalonShellScreen),
+        );
+        expect(shell.initialNavTab, kSalonBookingsNavTab);
+        expect(shell.openReviewsTab, isFalse);
+        await tester.pumpWidget(const SizedBox());
+        // fixed-wait-ok: crosses the board's keepAlive TTLs so no timer outlives the test
+        await tester.pump(const Duration(minutes: 40));
+      });
+
+      test('M684: the salonShell tab flags are exclusive', () {
+        expect(
+          () => RouteNames.salonShell(
+            _kSalonId,
+            openTeam: true,
+            openBookings: true,
+          ),
+          throwsA(isA<AssertionError>()),
+        );
+        expect(
+          () => RouteNames.salonShell(
+            _kSalonId,
+            openReviews: true,
+            openBookings: true,
+          ),
+          throwsA(isA<AssertionError>()),
+        );
       });
 
       // `?tab` parse (allow-list, EXACT-match, case-sensitive). Documented
@@ -2009,14 +2136,10 @@ void main() {
           ]);
           await tester.pumpAndSettle();
 
-          // Phase 21.8 — `_bounceIfNotOwned` still calls
-          // `context.go(roleHomePath(role))`, but that now resolves to the
-          // Salon Shell landing, which forwards to the salon the owner
-          // actually owns (`_kOtherOwnedSalonId`) rather than the old
-          // `RouteNames.mySalons` hub.
+          // Phase 694 (D8) — the hub, never another salon (SAL-23).
           expect(
             locationOf(router),
-            equals(RouteNames.salonShell(_kOtherOwnedSalonId)),
+            equals(RouteNames.mySalons),
             reason:
                 '_bounceIfNotOwned must fire once mySalonsProvider resolves '
                 'and the owner turns out not to own this salon',
@@ -2028,7 +2151,7 @@ void main() {
             ),
             findsNothing,
           );
-          expect(find.byType(MySalonsScreen), findsNothing);
+          expect(find.byType(MySalonsScreen), findsOneWidget);
         },
       );
 
@@ -2210,6 +2333,21 @@ void main() {
     // `findMatch`, which never runs a redirect), so dropping or swapping the
     // guard stayed green while every other role reached the owner's
     // «Особисті дані».
+    // Phase 686 D10 — only the OWNER lost the personal Instagram field.
+    group('«Особисті дані» Instagram per role (Phase 686)', () {
+      testWidgets('INDEPENDENT_MASTER masterEditPersonal still shows '
+          'Instagram', (tester) async {
+        // `makeContainer` already settles `masterProfileProvider`.
+        final router = await pumpRouterAs(tester, _independentSession);
+
+        router.go(RouteNames.masterEditPersonal);
+        await tester.pumpAndSettle();
+
+        expect(find.byType(PersonalInfoEditScreen), findsOneWidget);
+        expect(find.byKey(const Key('field-instagram')), findsOneWidget);
+      });
+    });
+
     group('/owner/edit/personal (Phase 367, mySalonsGuard)', () {
       testWidgets('SALON_OWNER is ADMITTED onto the reused master '
           'PersonalInfoEditScreen (Phase 399)', (tester) async {

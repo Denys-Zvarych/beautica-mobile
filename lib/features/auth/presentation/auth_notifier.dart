@@ -33,6 +33,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:developer';
 
+import 'package:dio/dio.dart' show DioException;
 import 'package:flutter/foundation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
@@ -41,12 +42,15 @@ import '../../../core/errors/failures.dart';
 import '../../../core/media/beautica_image.dart';
 import '../../../core/media/pick/media_pick_service.dart';
 import '../../../core/media/portfolio/photo_upload_progress.dart';
+import '../../../core/network/refresh_and_store.dart';
+import '../../../core/network/token_refresh_lock.dart';
 import '../../../core/push/push_session_hooks.dart';
 import '../../../core/security/screen_protection.dart';
 import '../../../core/state/settled_value.dart';
 import '../../../core/time/clock_provider.dart';
 import '../../../core/storage/secure_storage.dart';
 import '../../../core/storage/secure_storage_provider.dart';
+import '../../../shared/util/e164_ua_phone.dart';
 import '../../../shared/util/mask_email.dart';
 // Deliberate, narrow exception to "auth never imports another feature"
 // (mobile-security HIGH, 2026-07-19): the day-timeline cache's bounded
@@ -97,14 +101,36 @@ import '../../schedule/presentation/salon_schedule_keep_alive_lru.dart';
 import '../../schedule/presentation/weekly_schedule_notifier.dart';
 import '../data/auth_repository.dart';
 import '../data/auth_repository_provider.dart';
+import '../data/social_sign_in_service.dart';
 import '../domain/auth_session.dart';
 import '../domain/auth_tokens.dart';
+import '../domain/linked_identity.dart';
 import '../domain/register_result.dart';
+import '../domain/social_provider.dart';
+import '../domain/social_sign_in_result.dart';
+import '../domain/step_up.dart';
 import '../domain/user.dart';
 import '../domain/user_role.dart';
 import '../state/register_draft_notifier.dart';
+import 'social_flow_provider.dart';
+import 'social_providers_provider.dart';
 
 part 'auth_notifier.g.dart';
+
+/// M688 (D2) — what a link-mode sign-in ended as.
+enum SocialLinkOutcome {
+  /// Signed in and the provider is connected.
+  linked,
+
+  /// Signed in with the password alone; the provider is not connected.
+  signedInNotLinked,
+
+  /// Signed in; the provider account belongs to another profile.
+  signedInProviderInUse,
+}
+
+/// M688 (D2) — bound on the identities check after a fallback sign-in.
+const Duration kFallbackIdentitiesTimeout = Duration(seconds: 3);
 
 /// The ONE selector every provider that only cares about WHO is signed in
 /// passes to `authProvider.select(...)`.
@@ -138,6 +164,15 @@ String? authUserIdOrNull(AsyncValue<AuthSession> session) =>
     switch (session.value) {
       Authenticated(:final User user) => user.id,
       Unauthenticated() || null => null,
+    };
+
+/// M677 (D2) — whether the signed-in account has a password. `true` when no
+/// session is settled (never offer «Створити пароль» on a guess). `.select`
+/// compares the `bool`, so a token refresh never rebuilds the caller.
+bool authHasPassword(AsyncValue<AuthSession> session) =>
+    switch (session.value) {
+      Authenticated(:final User user) => user.hasPassword,
+      Unauthenticated() || null => true,
     };
 
 /// The selector for a call site that only cares WHAT ROLE is signed in — not
@@ -358,6 +393,18 @@ class AuthNotifier extends _$AuthNotifier {
   /// reactive signal.
   bool get logoutInFlight => _logoutInFlight;
 
+  /// Bumped by every wipe of the stored tokens and every new session's token
+  /// write, so a refresh that started before it stays stale even after a new
+  /// sign-in cleared [_logoutInFlight].
+  int _sessionEpoch = 0;
+
+  /// The `canStore` of one refresh: call it ONCE when the refresh starts (it
+  /// captures the current session), then ask the returned function.
+  bool Function() storeGuard() {
+    final int epoch = _sessionEpoch;
+    return () => !_logoutInFlight && _sessionEpoch == epoch;
+  }
+
   /// The best-available access token for an authenticated user, used by
   /// [AuthInterceptor] as a fallback when [authProvider] is not currently
   /// resolvable to an [Authenticated] [AsyncData] state.
@@ -466,7 +513,9 @@ class AuthNotifier extends _$AuthNotifier {
           level: 800,
         );
       }
+      _sessionEpoch++;
       await storage.deleteAll(); // clean up stale token
+      _dropSocialSignInState();
       _revokePushLocally();
       _wipeMediaScratch();
       return const AuthSession.unauthenticated();
@@ -476,23 +525,35 @@ class AuthNotifier extends _$AuthNotifier {
     // endpoint may reject with a 400 (a malformed token) — see
     // [isAuthRejection].
     bool inRefresh = true;
+    final bool Function() canStore = storeGuard();
     try {
       final repo = ref.read(authRepositoryProvider);
 
       // HIGH-1 (mobile-security 2026-05-24): repo.refresh() sends
       // X-No-Retry: true so RefreshInterceptor cannot re-intercept a 401
       // from /auth/refresh and loop with the already-expired token.
-      final tokens = await repo.refresh(rt);
-      inRefresh = false;
-      await storage.writeRefreshToken(tokens.refreshToken);
-
-      // HIGH-1: write the fresh access token to the sentinel field so
+      // M688 (D9) — under the shared lock: stored and adopted before any
+      // waiter resumes.
+      //
+      // HIGH-1: the fresh access token goes to the sentinel field so
       // AuthInterceptor can inject the Bearer header on the subsequent
-      // repo.me() call while authProvider is still in AsyncLoading.
-      coldStartAccessToken = tokens.accessToken;
-      // Persist the token for the whole session so the interceptor can fall
-      // back to it during any later mid-rebuild window (see [lastKnownAccessToken]).
-      _lastKnownAccessToken = tokens.accessToken;
+      // repo.me() call while authProvider is still in AsyncLoading, and is
+      // kept for the whole session (see [lastKnownAccessToken]).
+      void adopt(String access) {
+        coldStartAccessToken = access;
+        _lastKnownAccessToken = access;
+      }
+
+      final tokens = await refreshAndStore(
+        lock: ref.read(tokenRefreshLockProvider),
+        storage: storage,
+        send: repo.refresh,
+        adopt: adopt,
+        canStore: canStore,
+      );
+      inRefresh = false;
+      // A joined refresh ran someone else's `adopt`.
+      adopt(tokens.accessToken);
 
       final user = await repo.me();
 
@@ -536,8 +597,11 @@ class AuthNotifier extends _$AuthNotifier {
           stackTrace: st,
         );
       }
-      if (rejected) {
+      // A stale guard: the store now belongs to a later session.
+      if (rejected && canStore()) {
+        _sessionEpoch++;
         await storage.deleteAll();
+        _dropSocialSignInState();
         _revokePushLocally();
         _wipeMediaScratch();
       }
@@ -568,51 +632,55 @@ class AuthNotifier extends _$AuthNotifier {
   /// such as the home screen and master-profile header see the real name.
   Future<void> login(String identifier, String password) async {
     state = const AsyncLoading();
-    state = await AsyncValue.guard(() async {
-      final repo = ref.read(authRepositoryProvider);
-      final storage = ref.read(secureStorageProvider);
-      final (_, tokens) = await repo.login(
-        identifier: identifier,
-        password: password,
-      );
-      await storage.writeRefreshToken(tokens.refreshToken);
-      // HIGH-1 pattern: state is AsyncLoading while this guard runs; write the
-      // access token to the sentinel so AuthInterceptor injects the Bearer
-      // header on repo.me() without triggering RefreshInterceptor.
-      coldStartAccessToken = tokens.accessToken;
-      _lastKnownAccessToken = tokens.accessToken;
-      // mobile-security MEDIUM-1 audit cycle 1 follow-up (2026-09-02): this
-      // notifier instance is `keepAlive` and is NOT rebuilt between an
-      // in-session logout and the next login, so `_logoutInFlight` (set by
-      // [logout]) would otherwise stay wedged `true` forever after the first
-      // logout. A fresh Authenticated session starting here means any prior
-      // logout is fully behind us.
-      _logoutInFlight = false;
-      final User fullUser;
-      try {
-        fullUser = await repo.me();
-      } catch (_) {
-        coldStartAccessToken = null;
-        rethrow;
-      }
-      if (kDebugMode) {
-        log(
-          'Login success: user ${fullUser.id} (firstName: ${fullUser.firstName})',
-          name: 'auth',
-          level: 800,
-        );
-      }
-      // Clear the sentinel AFTER returning the Authenticated value so that
-      // AsyncValue.guard sets state = AsyncData(Authenticated) before the next
-      // microtask observes coldStartAccessToken == null. Mirrors the fix applied
-      // to verifyEmail() (same race window).
-      final session = AuthSession.authenticated(
-        user: fullUser,
-        accessToken: tokens.accessToken,
-      );
+    state = await AsyncValue.guard(() => _loginSession(identifier, password));
+  }
+
+  /// The one password-login body: [login] and the M688 (D2) link-mode fallback.
+  Future<AuthSession> _loginSession(String identifier, String password) async {
+    final repo = ref.read(authRepositoryProvider);
+    final storage = ref.read(secureStorageProvider);
+    final (_, tokens) = await repo.login(
+      identifier: identifier,
+      password: password,
+    );
+    _sessionEpoch++;
+    await storage.writeRefreshToken(tokens.refreshToken);
+    // HIGH-1 pattern: state is AsyncLoading while this guard runs; write the
+    // access token to the sentinel so AuthInterceptor injects the Bearer
+    // header on repo.me() without triggering RefreshInterceptor.
+    coldStartAccessToken = tokens.accessToken;
+    _lastKnownAccessToken = tokens.accessToken;
+    // mobile-security MEDIUM-1 audit cycle 1 follow-up (2026-09-02): this
+    // notifier instance is `keepAlive` and is NOT rebuilt between an
+    // in-session logout and the next login, so `_logoutInFlight` (set by
+    // [logout]) would otherwise stay wedged `true` forever after the first
+    // logout. A fresh Authenticated session starting here means any prior
+    // logout is fully behind us.
+    _logoutInFlight = false;
+    final User fullUser;
+    try {
+      fullUser = await repo.me();
+    } catch (_) {
       coldStartAccessToken = null;
-      return session;
-    });
+      rethrow;
+    }
+    if (kDebugMode) {
+      log(
+        'Login success: user ${fullUser.id} (firstName: ${fullUser.firstName})',
+        name: 'auth',
+        level: 800,
+      );
+    }
+    // Clear the sentinel AFTER returning the Authenticated value so that
+    // AsyncValue.guard sets state = AsyncData(Authenticated) before the next
+    // microtask observes coldStartAccessToken == null. Mirrors the fix applied
+    // to verifyEmail() (same race window).
+    final session = AuthSession.authenticated(
+      user: fullUser,
+      accessToken: tokens.accessToken,
+    );
+    coldStartAccessToken = null;
+    return session;
   }
 
   /// Registers a new account with the given [role].
@@ -675,6 +743,7 @@ class AuthNotifier extends _$AuthNotifier {
       result = outcome;
       switch (outcome) {
         case AuthenticatedRegisterResult(:final user, :final tokens):
+          _sessionEpoch++;
           await ref
               .read(secureStorageProvider)
               .writeRefreshToken(tokens.refreshToken);
@@ -742,6 +811,361 @@ class AuthNotifier extends _$AuthNotifier {
       }
     });
     return result;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Phase 676 — social sign-in (Google)
+  // ---------------------------------------------------------------------------
+
+  /// Clears the social flow and the provider's device sign-in state after a
+  /// storage wipe that did not go through [_runLogout] (cold-start rejection).
+  /// Synchronous and never throws: nothing may stop the wipe's caller.
+  void _dropSocialSignInState() {
+    try {
+      ref.read(socialFlowProvider.notifier).clear();
+      _signOutProviderDetached(ref.read(socialSignInServiceProvider));
+    } on Object catch (e) {
+      if (kDebugMode) {
+        log(
+          'Social state drop failed (tolerated): ${e.runtimeType}',
+          name: 'auth.social',
+          level: 900,
+        );
+      }
+    }
+  }
+
+  /// Provider `signOut()` on a logout path (D8, ruling P-4): fire-and-forget,
+  /// never awaited, every error swallowed — a hung or throwing call can never
+  /// delay or break the logout.
+  void _signOutProviderDetached(SocialSignInService? service) {
+    if (service == null) return;
+    try {
+      unawaited(
+        service.signOut().catchError((Object e) {
+          if (kDebugMode) {
+            log(
+              'Provider signOut failed (ignored): ${e.runtimeType}',
+              name: 'auth.social',
+              level: 900,
+            );
+          }
+        }),
+      );
+    } on Object {
+      // A synchronous throw is ignored too: nothing may stop the logout.
+    }
+  }
+
+  /// Establishes a session from a social-auth response: the refresh token is
+  /// persisted, the access token rides the HIGH-1 sentinel for `GET /users/me`
+  /// and the full profile is loaded before the state settles — the same shape
+  /// as [login]. Called inside an `AsyncValue.guard` by every social method.
+  Future<AuthSession> _establishSocialSession(
+    User user,
+    AuthTokens tokens,
+  ) async {
+    final AuthRepository repo = ref.read(authRepositoryProvider);
+    _sessionEpoch++;
+    await ref
+        .read(secureStorageProvider)
+        .writeRefreshToken(tokens.refreshToken);
+    coldStartAccessToken = tokens.accessToken;
+    _lastKnownAccessToken = tokens.accessToken;
+    // See the identical reset in [login]: a fresh session ends any prior logout.
+    _logoutInFlight = false;
+    _socialProfileFromEnvelope = false;
+    User fullUser;
+    try {
+      fullUser = await repo.me();
+    } on Object catch (e) {
+      // The account / identity link exists already: a failed profile load must
+      // not undo it — fall back to the auth envelope's user (as [register]).
+      if (kDebugMode) {
+        log(
+          'Post-social profile load failed (${e.runtimeType}); '
+          'using the auth envelope',
+          name: 'auth.social',
+          level: 900,
+        );
+      }
+      fullUser = user;
+      _socialProfileFromEnvelope = true;
+    }
+    final AuthSession session = AuthSession.authenticated(
+      user: fullUser,
+      accessToken: tokens.accessToken,
+    );
+    coldStartAccessToken = null;
+    return session;
+  }
+
+  /// Adopts the session of a `SIGNED_IN` social outcome (the identity was
+  /// already linked): flips [state] to Authenticated and ends the social flow.
+  /// Throws nothing: a failure lands in [state] like [login].
+  Future<void> adoptSocialSession(User user, AuthTokens tokens) async {
+    state = const AsyncLoading();
+    state = await AsyncValue.guard(() async {
+      final AuthSession session = await _establishSocialSession(user, tokens);
+      ref.read(socialFlowProvider.notifier).clear();
+      return session;
+    });
+    _scheduleUserRefresh();
+  }
+
+  /// Set when [_establishSocialSession] had to use the auth envelope's user.
+  bool _socialProfileFromEnvelope = false;
+
+  /// M688 (D3) — a social session built from the auth envelope (`me()` failed;
+  /// its `hasPassword` is not authoritative) is re-read once behind the screen.
+  /// Failures are tolerated by [refreshUser]; the next cold start corrects them.
+  void _scheduleUserRefresh() {
+    if (!_socialProfileFromEnvelope) return;
+    _socialProfileFromEnvelope = false;
+    if (state.value is Authenticated) unawaited(refreshUser());
+  }
+
+  /// Completes a Google sign-up (`POST /auth/social/register`) with the phone
+  /// proof [registrationTicket]. Mirrors [register]: `AuthenticatedRegisterResult`
+  /// on success, `null` when an error landed in [state].
+  ///
+  /// The social ticket is read from `socialFlowProvider`. When it is gone (the
+  /// app was backgrounded, AUTH-123) or the server rejects it
+  /// (`SOCIAL_TICKET_INVALID`), the provider's sheet is re-run IN PLACE for a
+  /// fresh ticket and the registration retried ONCE: the wizard's draft and
+  /// the phone-proof ticket are kept. A cancelled sheet is a silent
+  /// [SocialAuthFailure] (see [SocialAuthFailure.isSilent]).
+  ///
+  /// Returns a [SocialRegisterOutcome] (ruling S-Q1): a re-run that signs in an
+  /// existing account is [SocialRegisterSameAccount] ONLY when that account's
+  /// phone equals [draftPhone] (both `toE164UaPhone`) AND its role equals
+  /// [role]; anything else (a null phone included) is
+  /// [SocialRegisterExistingAccount].
+  Future<SocialRegisterOutcome?> socialRegister({
+    required String registrationTicket,
+    required String draftPhone,
+    required UserRole role,
+    required String firstName,
+    required String lastName,
+    String? businessName,
+    required bool termsAccepted,
+  }) async {
+    state = const AsyncLoading();
+    SocialRegisterOutcome? result;
+    state = await AsyncValue.guard(() async {
+      final SocialFlow flow = ref.read(socialFlowProvider.notifier);
+      final AuthRepository repo = ref.read(authRepositoryProvider);
+
+      // A fresh ticket via the provider's sheet. `null` ticket + a SIGNED_IN
+      // answer means the identity got linked meanwhile: that session wins.
+      Future<(String?, (User, AuthTokens)?)> rerun() async {
+        final SocialAttempt attempt = await flow.exchange(
+          provider: ref.read(socialFlowProvider).provider,
+        );
+        switch (attempt) {
+          case SocialAttemptResult(result: final SocialSignInResult outcome):
+            switch (outcome) {
+              case SocialSignupRequired(:final String ticket) && final fresh:
+                flow.replaceTicket(fresh);
+                return (ticket, null);
+              case SocialSignedIn(:final User user, :final AuthTokens tokens):
+                return (null, (user, tokens));
+              case SocialAccountExists(:final String maskedEmail) &&
+                  final exists:
+                // D-dev2c: the account now exists — link mode (drops the
+                // sign-up draft, keeps the ticket); the screen shows the dialog.
+                flow.beginLink(exists);
+                throw SocialAuthFailure(
+                  code: SocialAuthErrorCode.identityInUse,
+                  maskedEmail: maskedEmail,
+                );
+            }
+          case SocialAttemptCancelled():
+            throw const SocialAuthFailure(code: SocialAuthErrorCode.cancelled);
+          case SocialAttemptError(:final Failure failure):
+            throw failure;
+          case SocialAttemptBusy():
+            throw const SocialAuthFailure(code: SocialAuthErrorCode.failed);
+        }
+      }
+
+      Future<(User, AuthTokens)> submit(String ticket) => repo.socialRegister(
+        socialTicket: ticket,
+        registrationTicket: registrationTicket,
+        role: role,
+        firstName: firstName,
+        lastName: lastName,
+        businessName: businessName,
+        termsAccepted: termsAccepted,
+      );
+
+      // At most ONE Google re-run per submit attempt (D-dev2b). A
+      // SOCIAL_TICKET_INVALID right after a fresh ticket ends the sign-up.
+      (User, AuthTokens)? pair;
+      bool viaSignedIn = false;
+      bool reran = false;
+      String? ticket = flow.liveTicket();
+      if (ticket == null) {
+        reran = true;
+        final (String? fresh, (User, AuthTokens)? signedIn) = await rerun();
+        ticket = fresh;
+        pair = signedIn;
+        viaSignedIn = signedIn != null;
+      }
+      if (pair == null && ticket != null) {
+        try {
+          pair = await submit(ticket);
+        } on SocialAuthFailure catch (f) {
+          if (f.code != SocialAuthErrorCode.ticketInvalid) rethrow;
+          if (reran) {
+            await flow.abandon();
+            rethrow;
+          }
+          // Expired / used ticket: one in-place re-run, one retry.
+          final (String? fresh, (User, AuthTokens)? signedIn) = await rerun();
+          pair = signedIn;
+          viaSignedIn = signedIn != null;
+          if (pair == null && fresh != null) {
+            try {
+              pair = await submit(fresh);
+            } on SocialAuthFailure catch (f2) {
+              if (f2.code == SocialAuthErrorCode.ticketInvalid) {
+                await flow.abandon();
+              }
+              rethrow;
+            }
+          }
+        }
+      }
+      if (pair == null) {
+        throw const SocialAuthFailure(code: SocialAuthErrorCode.failed);
+      }
+      final (User raw, AuthTokens tokens) = pair;
+      // M688 (D3) — a social sign-up has no password; a signed-in existing
+      // account keeps what the mapper said.
+      final User user = viaSignedIn ? raw : raw.copyWith(hasPassword: false);
+      final AuthSession session = await _establishSocialSession(user, tokens);
+      // The outcome is decided from the `/users/me` user the session carries:
+      // the sign-in response has no phone. When `/users/me` failed the session
+      // falls back to the response user (null phone), which is never the same
+      // account (S-Q1). `result` is set only after the session exists, so a
+      // throw above never yields an outcome next to an error auth state.
+      final User accountUser = switch (session) {
+        Authenticated(:final User user) => user,
+        _ => user,
+      };
+      final String? rawAccountPhone = accountUser.phoneNumber;
+      final String? accountPhone = rawAccountPhone == null
+          ? null
+          : toE164UaPhone(rawAccountPhone);
+      final String? draftE164 = toE164UaPhone(draftPhone);
+      final bool sameAccount =
+          !viaSignedIn ||
+          (accountPhone != null &&
+              draftE164 != null &&
+              accountPhone == draftE164 &&
+              accountUser.role == role);
+      result = sameAccount
+          ? SocialRegisterSameAccount(
+              RegisterResult.authenticated(user: accountUser, tokens: tokens),
+            )
+          : SocialRegisterExistingAccount(accountUser);
+      // The ticket is spent. The flow PHASE stays until the wizard finishes
+      // (step 3 clears it after the locality save) so the dots do not jump.
+      flow.dropTicket();
+      return session;
+    });
+    _scheduleUserRefresh();
+    final Object? error = state.error;
+    if (error is SocialAuthFailure && error.isSilent) {
+      // A dismissed sheet is not an error: settle back to signed-out.
+      state = const AsyncData<AuthSession>(AuthSession.unauthenticated());
+    }
+    return result;
+  }
+
+  /// Link-mode login (`POST /auth/social/link-login`): a password login that
+  /// connects the provider identity of the ticket in `socialFlowProvider`.
+  ///
+  /// M688 (D2): a wrong password, `PASSWORD_NOT_SET`, 429, 5xx and a network
+  /// error land in [state] and keep the ticket and the link mode. A ticket that
+  /// is gone or refused, an identity already linked / in use, or a disabled
+  /// provider drops the link mode and runs exactly one plain password login.
+  ///
+  /// Returns what to tell the user, or `null` when an error landed in [state].
+  Future<SocialLinkOutcome?> socialLinkLogin({
+    required String identifier,
+    required String password,
+  }) async {
+    state = const AsyncLoading();
+    SocialLinkOutcome? outcome;
+    state = await AsyncValue.guard(() async {
+      final SocialFlow flow = ref.read(socialFlowProvider.notifier);
+      final SocialProvider provider = flow.provider;
+      final String? ticket = flow.liveTicket();
+      SocialAuthErrorCode? refused;
+      if (ticket != null) {
+        try {
+          final (User, AuthTokens) pair = await ref
+              .read(authRepositoryProvider)
+              .socialLinkLogin(
+                socialTicket: ticket,
+                identifier: identifier,
+                password: password,
+              );
+          final AuthSession session = await _establishSocialSession(
+            pair.$1,
+            pair.$2,
+          );
+          flow.clear();
+          outcome = SocialLinkOutcome.linked;
+          return session;
+        } on SocialAuthFailure catch (f) {
+          switch (f.code) {
+            case SocialAuthErrorCode.ticketInvalid ||
+                SocialAuthErrorCode.identityAlreadyLinked ||
+                SocialAuthErrorCode.identityInUse:
+              refused = f.code;
+            case SocialAuthErrorCode.providerDisabled:
+              refused = f.code;
+              // D5: the kill-switch flipped — re-read the flags.
+              unawaited(ref.read(socialProvidersProvider.notifier).refresh());
+            default:
+              throw f.withProvider(provider);
+          }
+        }
+      }
+      // The ticket is dropped and link mode left BEFORE the plain login.
+      unawaited(flow.abandon());
+      final AuthSession session = await _loginSession(identifier, password);
+      outcome = refused == SocialAuthErrorCode.identityInUse
+          ? SocialLinkOutcome.signedInProviderInUse
+          : await _fallbackOutcome(provider);
+      return session;
+    });
+    _scheduleUserRefresh();
+    return state.hasError ? null : outcome;
+  }
+
+  /// D2 — `linked` only when the identities list proves it (a lost response
+  /// whose retry answered 409); a failed or slow read says "not linked".
+  Future<SocialLinkOutcome> _fallbackOutcome(SocialProvider provider) async {
+    try {
+      final List<LinkedIdentity> list = await ref
+          .read(authRepositoryProvider)
+          .identities()
+          .timeout(kFallbackIdentitiesTimeout);
+      return list.any((LinkedIdentity i) => i.provider == provider)
+          ? SocialLinkOutcome.linked
+          : SocialLinkOutcome.signedInNotLinked;
+    } on Object catch (e) {
+      log(
+        'identities check failed: ${e.runtimeType}',
+        name: 'auth.social',
+        level: 900,
+      );
+      return SocialLinkOutcome.signedInNotLinked;
+    }
   }
 
   /// Verifies the user's email address by submitting the 6-digit [otp] code.
@@ -864,12 +1288,21 @@ class AuthNotifier extends _$AuthNotifier {
 
   /// M515 (AUTH-41) — verifies the registration SMS [code] for [phone] and
   /// returns the single-use registration ticket. Does NOT mutate [state].
+  ///
+  /// Phase 676 — [socialTicket] (the live Google sign-up ticket, read from
+  /// `socialFlowProvider` by the caller) lets the server promote it to an
+  /// account-exists ticket when the phone already has an account (AUTH-E08).
   Future<String> verifyRegistrationCode({
     required String phone,
     required String code,
+    String? socialTicket,
   }) => ref
       .read(authRepositoryProvider)
-      .verifyRegistrationCode(phone: phone, code: code);
+      .verifyRegistrationCode(
+        phone: phone,
+        code: code,
+        socialTicket: socialTicket,
+      );
 
   /// Re-sends the verification code to [email].
   ///
@@ -1071,6 +1504,7 @@ class AuthNotifier extends _$AuthNotifier {
   /// silently tolerated. Do not widen this method's callers without the
   /// same point-of-no-return justification.
   Future<bool> _persistRefreshTokenTolerant(String rt) async {
+    _sessionEpoch++;
     try {
       await ref.read(secureStorageProvider).writeRefreshToken(rt);
       return true;
@@ -1159,9 +1593,14 @@ class AuthNotifier extends _$AuthNotifier {
   /// the underlying [Failure], so the screen can hand off to `/login`
   /// instead of offering a "try again" affordance that can never succeed on
   /// a spent token.
+  ///
+  /// Phase 676 (AUTH-104) — exactly one of [password] / [socialTicket]: a
+  /// `SIGNUP` Google ticket replaces the password (the ticket is not stored
+  /// here; the caller keeps it in screen memory).
   Future<void> acceptInvite({
     required String token,
-    required String password,
+    String? password,
+    String? socialTicket,
     required String firstName,
     required String lastName,
     String? phoneNumber,
@@ -1177,6 +1616,7 @@ class AuthNotifier extends _$AuthNotifier {
             .acceptInvite(
               token: token,
               password: password,
+              socialTicket: socialTicket,
               firstName: firstName,
               lastName: lastName,
               phoneNumber: phoneNumber,
@@ -1191,7 +1631,12 @@ class AuthNotifier extends _$AuthNotifier {
         rethrow;
       }
       // -- POINT OF NO RETURN PASSED — nothing below may throw --
-      final (user, tokens) = r;
+      final (raw, tokens) = r;
+      // M688 (D3) — an account created through a provider ticket has no
+      // password.
+      final User user = socialTicket == null
+          ? raw
+          : raw.copyWith(hasPassword: false);
       _lastKnownAccessToken = tokens.accessToken;
       // mobile-security MEDIUM-1 audit cycle 1 follow-up (2026-09-02) — see
       // the identical reset in [login] for why this is needed on every
@@ -1317,16 +1762,31 @@ class AuthNotifier extends _$AuthNotifier {
   /// no logout is in flight and the session is still [Authenticated] with the
   /// SAME access token captured before the call. A logout or token refresh
   /// during `me()` therefore wins — the stale session is never resurrected.
-  Future<void> refreshUser() async {
+  ///
+  /// M690 (D2) — [force]: a caller that needs the server state AFTER its own
+  /// write (a link / unlink does not change the access token, so joining an
+  /// in-flight `me()` could return the pre-write user) waits for any in-flight
+  /// call, then always starts its own; later non-forced callers join that one.
+  /// A forced call also handles an HTTP 401 of `me()` itself (see
+  /// [_refreshUserForced]) and completes only after a logout it started or met
+  /// has ended. It never throws.
+  Future<void> refreshUser({bool force = false}) async {
+    if (force) {
+      // _refreshUserOnce swallows its own errors.
+      await _refreshUserInFlight;
+    }
     final s = state.value;
     final inFlight = _refreshUserInFlight;
-    if (inFlight != null &&
+    if (!force &&
+        inFlight != null &&
         s is Authenticated &&
         s.accessToken == _refreshUserInFlightToken) {
       return inFlight;
     }
     if (s is! Authenticated) return;
-    final run = _refreshUserOnce(s.accessToken);
+    final run = force
+        ? _refreshUserForced(s.accessToken)
+        : _refreshUserOnce(s.accessToken);
     _refreshUserInFlight = run;
     _refreshUserInFlightToken = s.accessToken;
     try {
@@ -1347,7 +1807,73 @@ class AuthNotifier extends _$AuthNotifier {
   /// pending future only while the session still carries this token.
   String? _refreshUserInFlightToken;
 
-  Future<void> _refreshUserOnce(String accessToken) async {
+  /// The forced read. `me()` sends `X-No-Retry`, so [RefreshInterceptor] skips
+  /// its 401: the refresh, and the logout when the refresh is REJECTED, happen
+  /// here. Offline, 5xx, 429 and 403 keep the session.
+  Future<void> _refreshUserForced(String accessToken) async {
+    // Both captured before `me()`: they name the session the 401 belongs to.
+    final bool Function() canStore = storeGuard();
+    if (!await _refreshUserOnce(accessToken)) return;
+    if (!canStore()) return _awaitLogout();
+    try {
+      final AuthSession? session = state.value;
+      if (session is! Authenticated) return;
+      // A newer token: another request already refreshed, only read again.
+      if (session.accessToken == accessToken) {
+        await refreshAndStore(
+          lock: ref.read(tokenRefreshLockProvider),
+          storage: ref.read(secureStorageProvider),
+          send: ref.read(authRepositoryProvider).refresh,
+          adopt: setAccessToken,
+          canStore: canStore,
+        );
+      }
+    } on TokenLockAbandoned {
+      return;
+    } on Failure catch (f) {
+      if (canStore() && isAuthRejection(f, includeValidation: true)) {
+        try {
+          await logoutForced();
+        } on Object catch (e) {
+          log(
+            'refreshUser: logout failed: ${e.runtimeType}',
+            name: 'auth',
+            level: 900,
+          );
+        }
+        return;
+      }
+      return _awaitLogout();
+    } on Object catch (e) {
+      log(
+        'refreshUser: refresh failed: ${e.runtimeType}',
+        name: 'auth',
+        level: 900,
+      );
+      return;
+    }
+    if (!canStore()) return _awaitLogout();
+    final AuthSession? renewed = state.value;
+    // One more read only: a second 401 changes nothing.
+    if (renewed is Authenticated) await _refreshUserOnce(renewed.accessToken);
+  }
+
+  /// Waits for a logout already running; its failure belongs to its caller.
+  Future<void> _awaitLogout() async {
+    try {
+      await _logoutFuture;
+    } on Object catch (e) {
+      log(
+        'refreshUser: logout failed: ${e.runtimeType}',
+        name: 'auth',
+        level: 900,
+      );
+    }
+  }
+
+  /// One `me()`, applied only if the session still carries [accessToken].
+  /// `true` = the read was answered with HTTP 401.
+  Future<bool> _refreshUserOnce(String accessToken) async {
     try {
       final freshUser = await ref.read(authRepositoryProvider).me();
       final current = state.value;
@@ -1361,7 +1887,7 @@ class AuthNotifier extends _$AuthNotifier {
             level: 800,
           );
         }
-        return;
+        return false;
       }
       // Keep the interceptor's session-lifetime fallback in lock-step with the
       // preserved token (mirrors setAccessToken) so a mid-rebuild window never
@@ -1377,6 +1903,7 @@ class AuthNotifier extends _$AuthNotifier {
           level: 800,
         );
       }
+      return false;
     } catch (e) {
       // Tolerated — leave the prior Authenticated session in place so a
       // transient /users/me failure does not blow away a valid session.
@@ -1388,6 +1915,10 @@ class AuthNotifier extends _$AuthNotifier {
           level: 900,
         );
       }
+      // HTTP status, not the failure type: a 403 maps to
+      // [UnauthorizedFailure] too and must not refresh.
+      final Object? cause = e is Failure ? e.cause : null;
+      return cause is DioException && cause.response?.statusCode == 401;
     }
   }
 
@@ -1408,6 +1939,8 @@ class AuthNotifier extends _$AuthNotifier {
     required String phone,
     required String code,
     String? currentPassword,
+    String? reauthToken,
+    SocialProvider? reauthProvider,
     bool refreshSession = true,
   }) async {
     await ref
@@ -1416,6 +1949,8 @@ class AuthNotifier extends _$AuthNotifier {
           phone: phone,
           code: code,
           currentPassword: currentPassword,
+          reauthToken: reauthToken,
+          reauthProvider: reauthProvider,
         );
     if (refreshSession) await refreshUser();
   }
@@ -1434,7 +1969,9 @@ class AuthNotifier extends _$AuthNotifier {
   Future<void> verifyNotificationEmailCode({
     required String email,
     required String code,
-    required String currentPassword,
+    String? currentPassword,
+    String? reauthToken,
+    SocialProvider? reauthProvider,
     bool refreshSession = true,
   }) async {
     await ref
@@ -1443,8 +1980,103 @@ class AuthNotifier extends _$AuthNotifier {
           email: email,
           code: code,
           currentPassword: currentPassword,
+          reauthToken: reauthToken,
+          reauthProvider: reauthProvider,
         );
     if (refreshSession) await refreshUser();
+  }
+
+  /// Phase 677 / M688 (D9, AUTH-106) — unlinks [provider]. The backend ends
+  /// every session of the account and hands this device a new pair, so the
+  /// whole exchange runs UNDER the shared [TokenRefreshLock]: nothing may
+  /// refresh with the dying token in between.
+  ///
+  /// One attempt; on an HTTP 401 (expired access token — the step-up token was
+  /// not consumed) one refresh and one retry. Throws the typed [Failure].
+  Future<void> unlinkIdentity({
+    required SocialProvider provider,
+    required StepUp stepUp,
+  }) async {
+    final TokenRefreshLock lock = ref.read(tokenRefreshLockProvider);
+    final bool Function() canStore = storeGuard();
+    if (await _unlinkAttempt(lock, provider, stepUp, canStore)) return;
+    try {
+      await refreshAndStore(
+        lock: lock,
+        storage: ref.read(secureStorageProvider),
+        send: ref.read(authRepositoryProvider).refresh,
+        adopt: setAccessToken,
+        canStore: canStore,
+      );
+    } on TokenLockAbandoned catch (e) {
+      throw UnknownFailure(cause: e);
+    } on Failure catch (f) {
+      // Only a REJECTED refresh is a dead session; offline / 5xx keeps it.
+      if (!canStore() || !isAuthRejection(f, includeValidation: true)) rethrow;
+      await logoutForced();
+      throw UnauthorizedFailure(cause: f);
+    }
+    if (await _unlinkAttempt(lock, provider, stepUp, canStore)) return;
+    throw const UnauthorizedFailure(cause: 'unlink: 401 after refresh');
+  }
+
+  /// One claim, one HTTP unlink, one release. `false` = HTTP 401.
+  Future<bool> _unlinkAttempt(
+    TokenRefreshLock lock,
+    SocialProvider provider,
+    StepUp stepUp,
+    bool Function() canStore,
+  ) async {
+    Completer<AuthTokens>? pending = lock.pending;
+    while (pending != null) {
+      try {
+        await pending.future;
+      } on TokenLockAbandoned {
+        // Another unlink: just take our turn.
+      } on Object catch (e) {
+        throw UnauthorizedFailure(cause: e);
+      }
+      pending = lock.pending;
+    }
+    // No `await` between the loop exit, this guard and [TokenRefreshLock.claim].
+    if (!canStore() || settledValueOrNull(state) is! Authenticated) {
+      throw const UnauthorizedFailure(cause: 'unlink: no live session');
+    }
+    final AuthRepository repo = ref.read(authRepositoryProvider);
+    final SecureStorage storage = ref.read(secureStorageProvider);
+    final Completer<AuthTokens> completer = lock.claim();
+    completer.future.ignore();
+    try {
+      final AuthTokens tokens = await repo.unlinkIdentity(
+        provider: provider,
+        stepUp: stepUp,
+      );
+      // Store → set → complete: a waiter's replay must read the new token.
+      await storeAndAdopt(
+        storage: storage,
+        tokens: tokens,
+        adopt: setAccessToken,
+        canStore: canStore,
+      );
+      completer.complete(tokens);
+      return true;
+    } on Failure catch (f) {
+      // Branches never release: the single release is in `finally`.
+      final Object? cause = f.cause;
+      // HTTP status, not the failure type: a 403 EMAIL_NOT_VERIFIED maps to
+      // [UnauthorizedFailure] too and must not be retried.
+      if (cause is DioException && cause.response?.statusCode == 401) {
+        return false;
+      }
+      rethrow;
+    } on Object catch (e) {
+      throw UnknownFailure(cause: e);
+    } finally {
+      if (!completer.isCompleted) {
+        completer.completeError(const TokenLockAbandoned());
+      }
+      lock.release(completer);
+    }
   }
 
   /// M517 (AUTH-D12) — the server phone gate answered 409
@@ -1601,6 +2233,7 @@ class AuthNotifier extends _$AuthNotifier {
     // without reaching the final state flip (see the finally block's comment)
     // — it does not otherwise change this method's existing control flow.
     _logoutInFlight = true;
+    _sessionEpoch++;
     // Phase 617 (MED-50) — stop a running portfolio upload NOW (the in-flight
     // request is cancelled, the rest never starts, the pill hides), not after
     // the up-to-8 s push + server logout below. Plain method call, no
@@ -1634,6 +2267,37 @@ class AuthNotifier extends _$AuthNotifier {
       // any `ref.read` throws. The token wipe must still complete.
       final SecureStorage storage = ref.read(secureStorageProvider);
       final AuthRepository repository = ref.read(authRepositoryProvider);
+      // Phase 676 (D8, AUTH-112) — a social ticket must not survive logout, and
+      // the provider's device sign-in state is cleared so the next Google tap
+      // shows the account picker. The ticket is dropped NOW (sync); the
+      // provider signOut runs best-effort after the wipe.
+      // Security LOW (cycle 1): a throwing read / clear must never skip the
+      // wipe below, so both are guarded (the service is then simply absent).
+      SocialSignInService? socialService;
+      try {
+        socialService = ref.read(socialSignInServiceProvider);
+      } on Object catch (e) {
+        if (kDebugMode) {
+          log(
+            'Social service read on logout failed (tolerated): '
+            '${e.runtimeType}',
+            name: 'auth.social',
+            level: 900,
+          );
+        }
+      }
+      try {
+        ref.read(socialFlowProvider.notifier).clear();
+      } on Object catch (e) {
+        if (kDebugMode) {
+          log(
+            'Social state drop on logout failed (tolerated): '
+            '${e.runtimeType}',
+            name: 'auth.social',
+            level: 900,
+          );
+        }
+      }
       try {
         final Future<void> Function({required bool forced})? unregister = ref
             .read(pushSessionHooksProvider)
@@ -1657,7 +2321,14 @@ class AuthNotifier extends _$AuthNotifier {
         await _persistPushRevokePending(storage);
       }
       try {
-        await repository.logout().timeout(kServerLogoutTimeout);
+        // M688 (D4) — the stored refresh token is the server credential; with
+        // none there is nothing to revoke and no call is made.
+        final String? refreshToken = await storage.readRefreshToken();
+        if (refreshToken != null && refreshToken.trim().isNotEmpty) {
+          await repository
+              .logout(refreshToken: refreshToken)
+              .timeout(kServerLogoutTimeout);
+        }
       } on Failure catch (f) {
         if (kDebugMode) {
           log(
@@ -1681,6 +2352,7 @@ class AuthNotifier extends _$AuthNotifier {
       }
       await storage.deleteAll();
       wipedStorage = true;
+      _signOutProviderDetached(socialService);
       // Disposed while awaiting: the wipe is done; there is no notifier left to
       // sweep or flip, and any `ref` use would throw.
       if (!ref.mounted) return;

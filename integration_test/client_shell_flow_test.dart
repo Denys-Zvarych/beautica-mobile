@@ -36,9 +36,15 @@
 // + /users/me return the CLIENT persona. We never touch /auth/verify-email here.
 
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
+import 'package:beautica_mobile/features/home/presentation/client_settings_hub_screen.dart';
+import 'package:beautica_mobile/features/home/presentation/widgets/beauty_timeline_section.dart';
+import 'package:beautica_mobile/features/notifications/presentation/notifications_screen.dart';
+import 'package:beautica_mobile/features/notifications/presentation/widgets/notification_tile.dart';
 import 'package:beautica_mobile/features/shell/presentation/client_shell.dart';
 import 'package:beautica_mobile/features/shell/presentation/widgets/client_bottom_nav.dart';
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
+import 'package:beautica_mobile/l10n/app_localizations.dart';
+import 'package:beautica_mobile/l10n/app_localizations_uk.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -47,6 +53,7 @@ import 'package:go_router/go_router.dart';
 import '../test/helpers/overflow_guard.dart';
 import 'support/app_harness.dart';
 import 'support/edge_to_edge_inset.dart';
+import 'support/notification_flow_support.dart';
 
 void main() {
   ensureE2eBinding();
@@ -434,5 +441,109 @@ void main() {
       AppHarness.expectLocation(router, branchRoute[index]!);
       expect(find.byKey(Key(branchBodyKey[index]!)), findsOneWidget);
     }
+  }, timeout: const Timeout(Duration(seconds: 60)));
+
+  // ── Test 9 — M690 T6 / T15: screen-reader path + one salon name per row ──
+  //
+  // The bar sits above the branch's REAL nested Navigator, whose route barrier
+  // used to drop it from the accessibility tree. Both controls are activated
+  // through their semantics node (what TalkBack does), not by key.
+  testWidgets('the bell and the settings button work by their semantics label '
+      'on a client tab, and a salon row names the salon once', (tester) async {
+    final SemanticsHandle handle = tester.ensureSemantics();
+    final AppLocalizations l10n = AppLocalizationsUk();
+    final fb = FakeBackend()..currentRole = UserRole.client;
+    // The fake's n-th row has counterpart «Client n»: row 1 IS its salon,
+    // row 2 is a master inside another salon.
+    final String named = fb.seedNotification(
+      type: 'BOOKING_CREATED',
+      salonName: 'Client 1',
+    );
+    final String unnamed = fb.seedNotification(
+      type: 'BOOKING_CREATED',
+      salonName: 'Studio Two',
+      age: const Duration(hours: 2),
+    );
+    final GoRouter router = await AppHarness.boot(tester, fb);
+    await AppHarness.loginAs(tester, fb, UserRole.client);
+    await tester.pumpAndSettle(const Duration(seconds: 1));
+    await tapBranch(tester, 1);
+    AppHarness.expectLocation(router, RouteNames.clientFavorites);
+
+    tester.semantics.tap(
+      find.semantics.byLabel(l10n.notificationBellUnreadLabel),
+    );
+    await AppHarness.settle(tester);
+    AppHarness.expectLocation(router, RouteNames.notifications);
+
+    Finder within(String id, Finder matching) =>
+        find.descendant(of: notificationTile(id), matching: matching);
+    expect(within(named, find.textContaining('Client 1')), findsOneWidget);
+    expect(within(named, find.byType(SalonLabel)), findsNothing);
+    expect(within(unnamed, find.byType(SalonLabel)), findsOneWidget);
+    expect(within(unnamed, find.textContaining('Studio Two')), findsOneWidget);
+
+    await tester.tap(find.byKey(NotificationsScreen.backKey));
+    await AppHarness.settle(tester);
+    AppHarness.expectLocation(router, RouteNames.clientFavorites);
+
+    tester.semantics.tap(find.semantics.byLabel(l10n.settingsHubMenuButton));
+    await AppHarness.settle(tester);
+    expect(find.byType(ClientSettingsHubScreen), findsOneWidget);
+    handle.dispose();
+  }, timeout: const Timeout(Duration(seconds: 60)));
+
+  // ── Test 10 — page content shows beside the centre button ────────────────
+  //
+  // The page used to end above the nav's whole slot, which left an empty
+  // full-width strip on both sides of the raised centre search disc.
+  testWidgets('Home content shows beside the centre button, its last section '
+      'scrolls clear of the bar, and the top half of the button opens search', (
+    tester,
+  ) async {
+    simulateBottomSystemInset(tester);
+    final fb = FakeBackend()..currentRole = UserRole.client;
+    final GoRouter router = await AppHarness.boot(tester, fb);
+    await AppHarness.loginAs(tester, fb, UserRole.client);
+    await tester.pumpAndSettle(const Duration(seconds: 1));
+    AppHarness.expectLocation(router, RouteNames.clientHome);
+
+    final Finder page = find.byKey(const Key('client-branch-home'));
+    final Finder scrollable = find
+        .descendant(of: page, matching: find.byType(Scrollable))
+        .first;
+    final Rect disc = tester.getRect(
+      find.byKey(const Key('client-nav-search-center')),
+    );
+
+    // The page's scroll surface is what a touch beside the disc lands on.
+    final RenderObject surface = tester.renderObject(scrollable);
+    for (final Offset point in <Offset>[
+      Offset(disc.left - 40, disc.top + 8),
+      Offset(disc.right + 40, disc.top + 8),
+    ]) {
+      expect(
+        tester.hitTestOnBinding(point).path.map((e) => e.target),
+        contains(surface),
+        reason: 'no page content at $point, beside the centre button',
+      );
+    }
+
+    final ScrollableState state = tester.state<ScrollableState>(scrollable);
+    expect(state.position.maxScrollExtent, greaterThan(0));
+    // Lazy list: the extent is an estimate until the tail is built.
+    for (int i = 0; i < 3; i++) {
+      state.position.jumpTo(state.position.maxScrollExtent);
+      await AppHarness.settle(tester);
+    }
+    expect(
+      tester.getRect(find.byType(BeautyTimelineSection)).bottom,
+      lessThanOrEqualTo(disc.top),
+      reason: 'the last section must scroll fully clear of the bar',
+    );
+
+    await tester.tapAt(Offset(disc.center.dx, disc.top + 4));
+    await tester.pumpAndSettle(const Duration(seconds: 1));
+    AppHarness.expectLocation(router, RouteNames.clientSearch);
   }, timeout: const Timeout(Duration(seconds: 60)));
 }

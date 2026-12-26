@@ -103,4 +103,17 @@ class MySalons extends _$MySalons {
     ]);
     return true;
   }
+
+  /// Phase 694 (D9) — takes the deleted [salonId] out of the list at once,
+  /// then reloads. A list that is not [AsyncData] (first load, account switch,
+  /// or an error still carrying an old value) is never written, only reloaded.
+  void removeDeletedSalon(String salonId) {
+    if (state case AsyncData<List<Salon>>(:final value)) {
+      state = AsyncData<List<Salon>>(<Salon>[
+        for (final Salon s in value)
+          if (s.id != salonId) s,
+      ]);
+    }
+    ref.invalidateSelf();
+  }
 }

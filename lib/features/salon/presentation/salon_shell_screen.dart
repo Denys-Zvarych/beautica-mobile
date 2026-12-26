@@ -115,7 +115,6 @@ import 'package:beautica_mobile/features/booking/application/booking_calendar_in
     show drainSalonBoardRefresh;
 import 'package:beautica_mobile/features/booking/application/pending_booking_actions_count.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
-import 'package:beautica_mobile/routing/role_home.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/widgets/salon_bottom_nav.dart';
 
@@ -379,7 +378,8 @@ class _SalonShellScreenState extends ConsumerState<SalonShellScreen> {
     if (next is! AsyncData<List<Salon>>) return;
     final List<Salon> salons = next.value;
     if (salons.any((Salon salon) => salon.id == widget.salonId)) return;
-    if (context.mounted) context.go(roleHomePath(UserRole.salonOwner));
+    // Phase 694 (D8): the hub, never another salon (SAL-23).
+    if (context.mounted) context.go(RouteNames.mySalons);
   }
 
   /// Renders [build] only once stack [slot] has been reached; otherwise a

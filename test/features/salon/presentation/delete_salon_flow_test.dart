@@ -72,14 +72,26 @@ import 'package:beautica_mobile/features/salon/presentation/salon_home_resolver_
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/feedback/velvet_snack.dart';
+import 'package:beautica_mobile/core/media/portfolio/portfolio_notifier.dart';
+import 'package:beautica_mobile/features/booking/application/pending_booking_actions_count.dart';
+import 'package:beautica_mobile/features/booking_links/data/booking_links_repository.dart';
+import 'package:beautica_mobile/features/booking_links/domain/booking_link.dart';
+import 'package:beautica_mobile/features/salon/presentation/my_salons_screen.dart';
+import 'package:beautica_mobile/features/salon/presentation/salon_management_profile_screen.dart';
+import 'package:beautica_mobile/features/salon/presentation/salon_settings_screen.dart';
+import 'package:beautica_mobile/features/salon/presentation/salon_shell_screen.dart';
+import 'package:beautica_mobile/features/settings/presentation/settings_screen.dart';
+import 'package:beautica_mobile/features/settings/domain/account_settings_extras.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../helpers/fakes/fake_salon_repository.dart';
+import '../../../helpers/fakes/fake_media_upload_repository.dart';
 import '../../../helpers/pump_app.dart';
 import '../../../helpers/velvet_snack_matchers.dart';
+import '../../../helpers/back_router.dart';
 
 const String _kSalonId = 'salon-285-1';
 const Key _kRunButtonKey = Key('btn-run-delete-salon-flow');
@@ -462,6 +474,50 @@ void main() {
     });
   });
 
+  group('runDeleteSalonFlow — audit S4, a failed delete', () {
+    for (final (String name, Failure failure, int builds)
+        in <(String, Failure, int)>[
+          ('unknown outcome reloads the hub', const NetworkFailure(), 2),
+          (
+            'rejected input reloads nothing',
+            const ValidationFailure(fieldErrors: <String, String>{}),
+            1,
+          ),
+        ]) {
+      testWidgets(name, (tester) async {
+        final repo = FakeSalonRepository(salon: _kStubSalon)
+          ..deleteError = failure;
+        final counter = _MySalonsCallCounter();
+        await tester.pumpRoutedApp(
+          _router(<bool>[]),
+          overrides: <Object>[
+            ..._overrides(
+              authNotifier: () => _AuthenticatedAs(_owner()),
+              repo: repo,
+            ),
+            mySalonsProvider.overrideWith(() => _CountingMySalons(counter)),
+          ],
+        );
+        await tester.pumpAndSettle();
+        final ProviderContainer container = ProviderScope.containerOf(
+          tester.element(find.byType(MaterialApp)),
+          listen: false,
+        );
+        await container.read(mySalonsProvider.future);
+
+        await tester.tap(find.byKey(_kRunButtonKey));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('btn-confirm-delete-salon')));
+        await pumpVelvetSnackIn(tester);
+        await container.read(mySalonsProvider.future);
+
+        expect(counter.value, builds);
+        expect(container.read(mySalonsProvider).value, hasLength(1));
+        await pumpPastVelvetSnack(tester);
+      });
+    }
+  });
+
   group('runDeleteSalonFlow — invalidation survives caller unmount', () {
     // mobile-security MEDIUM / mobile-perf LOW regression pin
     // (swipe-to-delete audit, 2026-09-03) — a NARROWER re-run of the exact
@@ -758,4 +814,314 @@ void main() {
       await tester.pumpAndSettle();
     });
   });
+
+  // ── M684 (DC7) — the hub under a delete. Falsified: FC4 (condition back to
+  // `matchedLocation != target` only) turns D2 red.
+  group('runDeleteSalonFlow — the stack after a delete (M684)', () {
+    const String settings = '/salons/$_kSalonId/manage/settings';
+
+    Widget harness() =>
+        _HarnessScreen(salonId: _kSalonId, onLoadingChange: (_) {});
+
+    Future<(GoRouter, List<int>)> pumpStack(
+      WidgetTester tester, {
+      required String initial,
+      required bool harnessOnSettings,
+    }) async {
+      final List<int> redirects = <int>[0];
+      final GoRouter router = GoRouter(
+        initialLocation: initial,
+        redirect: (_, _) {
+          redirects[0]++;
+          return null;
+        },
+        routes: <RouteBase>[
+          GoRoute(
+            path: settings,
+            builder: (_, _) => harnessOnSettings ? harness() : const Scaffold(),
+          ),
+          GoRoute(path: RouteNames.mySalons, builder: (_, _) => harness()),
+        ],
+      );
+      addTearDown(router.dispose);
+      await tester.pumpRoutedApp(
+        router,
+        overrides: _overrides(
+          authNotifier: () => _AuthenticatedAs(_owner()),
+          repo: FakeSalonRepository(salon: _kStubSalon),
+        ),
+      );
+      await tester.pumpAndSettle();
+      return (router, redirects);
+    }
+
+    Future<void> delete(WidgetTester tester) async {
+      await tester.tap(find.byKey(_kRunButtonKey));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('btn-confirm-delete-salon')));
+      await tester.pumpAndSettle();
+      await pumpPastVelvetSnack(tester);
+    }
+
+    testWidgets('D1 lone hub: no navigation', (tester) async {
+      final (GoRouter router, List<int> redirects) = await pumpStack(
+        tester,
+        initial: RouteNames.mySalons,
+        harnessOnSettings: false,
+      );
+      final int before = redirects[0];
+      await delete(tester);
+      expect(redirects[0] - before, 0);
+      expect(locationOf(router), RouteNames.mySalons);
+    });
+
+    testWidgets('D2 hub pushed over settings: the stack is reset', (
+      tester,
+    ) async {
+      final (GoRouter router, _) = await pumpStack(
+        tester,
+        initial: settings,
+        harnessOnSettings: false,
+      );
+      router.push<void>(RouteNames.mySalons).ignore();
+      await tester.pumpAndSettle();
+      await delete(tester);
+      expect(locationOf(router), RouteNames.mySalons);
+      expect(router.canPop(), isFalse);
+      for (int i = 0; i < 3; i++) {
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(locationOf(router), isNot(startsWith('/salons/$_kSalonId/')));
+      }
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('D3 delete from the settings page lands on a lone hub', (
+      tester,
+    ) async {
+      final (GoRouter router, _) = await pumpStack(
+        tester,
+        initial: settings,
+        harnessOnSettings: true,
+      );
+      await delete(tester);
+      expect(locationOf(router), RouteNames.mySalons);
+      expect(router.canPop(), isFalse);
+    });
+  });
+
+  // Phase 694 (D8/D9, SAL-23) — the REAL pages and the real `MySalons` over a
+  // fake repository: no delete may pass through another salon on its way to
+  // «Мої салони», whatever the list answer costs.
+  group('694 — delete with the real pages', () {
+    const Salon other = Salon(id: _kOtherId, name: 'QA Salon 694 other');
+
+    Future<(_HubRepo, List<String>, GoRouter)> pumpApp694(
+      WidgetTester tester, {
+      required String initial,
+    }) async {
+      final _HubRepo repo = _HubRepo(<Salon>[_kStubSalon, other]);
+      final List<String> log = <String>[];
+      final GoRouter router = GoRouter(
+        initialLocation: initial,
+        redirect: (_, GoRouterState state) {
+          log.add(state.uri.path);
+          return null;
+        },
+        routes: <RouteBase>[
+          GoRoute(
+            path: RouteNames.mySalons,
+            builder: (_, _) => const MySalonsScreen(),
+          ),
+          GoRoute(
+            path: RouteNames.salonHome,
+            builder: (_, _) => const SalonHomeResolverScreen(),
+          ),
+          GoRoute(
+            path: '/salons/:salonId/shell',
+            builder: (_, GoRouterState state) =>
+                SalonShellScreen(salonId: state.pathParameters['salonId']!),
+          ),
+          GoRoute(
+            path: '/salons/:salonId/manage',
+            builder: (_, GoRouterState state) => SalonManagementProfileScreen(
+              salonId: state.pathParameters['salonId']!,
+            ),
+          ),
+          GoRoute(
+            path: '/salons/:salonId/manage/settings',
+            builder: (_, GoRouterState state) =>
+                SalonSettingsScreen(salonId: state.pathParameters['salonId']!),
+          ),
+          GoRoute(
+            path: RouteNames.settings,
+            builder: (_, GoRouterState state) {
+              final AccountSettingsExtras extras =
+                  state.extra! as AccountSettingsExtras;
+              return SettingsScreen(
+                salonId: extras.salonId,
+                showDeleteSalon: extras.showDeleteSalon,
+              );
+            },
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+      await tester.pumpRoutedApp(
+        router,
+        overrides: <Object>[
+          authProvider.overrideWith(() => _AuthenticatedAs(_owner())),
+          salonRepositoryProvider.overrideWithValue(repo),
+          portfolioProvider.overrideWith2((_) => FixedPortfolioNotifier()),
+          pendingBookingActionsCountProvider.overrideWith(
+            (ref, scope) async => 0,
+          ),
+          bookingLinksRepositoryProvider.overrideWithValue(
+            _PendingBookingLinks(),
+          ),
+        ],
+      );
+      await _frames(tester);
+      return (repo, log, router);
+    }
+
+    Future<void> tapKey(WidgetTester tester, String key) async {
+      final Finder finder = find.byKey(Key(key));
+      await tester.ensureVisible(finder);
+      await _frames(tester);
+      await tester.tap(finder);
+      await _frames(tester);
+    }
+
+    /// Manage gear → salon settings → «Акаунт» → delete row → confirm.
+    Future<void> confirmDelete(WidgetTester tester) async {
+      await tapKey(tester, 'salon-manage-settings');
+      await tapKey(tester, 'row-salon-general');
+      await tapKey(tester, 'row-delete-salon');
+      await tapKey(tester, 'btn-confirm-delete-salon');
+    }
+
+    void expectHubOnly(List<String> log) {
+      expect(find.byType(MySalonsScreen), findsOneWidget);
+      expect(log.where((String l) => l.contains(_kOtherId)), isEmpty);
+      expect(log.where((String l) => l == RouteNames.salonHome), isEmpty);
+      expect(log.last, RouteNames.mySalons);
+    }
+
+    final Map<String, String> starts = <String, String>{
+      'shell': RouteNames.salonShell(_kSalonId),
+      '/manage': RouteNames.salonManage(_kSalonId),
+    };
+    for (final MapEntry<String, String> start in starts.entries) {
+      for (final String answer in <String>['at once', '100 ms in', 'held']) {
+        testWidgets('from ${start.key}, list answer $answer', (tester) async {
+          final (_HubRepo repo, List<String> log, _) = await pumpApp694(
+            tester,
+            initial: start.value,
+          );
+          await tapKey(tester, 'salon-manage-settings');
+          await tapKey(tester, 'row-salon-general');
+          await tapKey(tester, 'row-delete-salon');
+          final Completer<void>? gate = answer == 'at once'
+              ? null
+              : repo.listGate = Completer<void>();
+          await tester.tap(find.byKey(const Key('btn-confirm-delete-salon')));
+          if (answer == '100 ms in') {
+            await tester.pump();
+            // fixed-wait-ok: the case is "the list answers 100 ms into the transition"
+            await tester.pump(const Duration(milliseconds: 100));
+            gate!.complete();
+          }
+          await _frames(tester);
+
+          expect(repo.deleteCalls, 1);
+          expectHubOnly(log);
+          expect(
+            find.byKey(const Key('my_salons_card_$_kSalonId')),
+            findsNothing,
+          );
+          if (answer == 'held') gate!.complete();
+          await _frames(tester);
+          expectHubOnly(log);
+          await _settleTimers(tester);
+        });
+      }
+
+      testWidgets('from ${start.key}, Back from settings during the DELETE', (
+        tester,
+      ) async {
+        final (_HubRepo repo, List<String> log, GoRouter router) =
+            await pumpApp694(tester, initial: start.value);
+        repo.deleteSalonGate = Completer<void>();
+        await confirmDelete(tester);
+        expect(repo.deleteCalls, 1);
+
+        await tapKey(tester, 'btn-back-account');
+        expect(find.byType(SettingsScreen), findsNothing);
+        repo.deleteSalonGate!.complete();
+        await _frames(tester);
+        // The settings page below is closed by the owner: whatever is left
+        // underneath must take them to the hub, never to another salon.
+        if (router.canPop()) {
+          router.pop();
+          await _frames(tester);
+        }
+
+        expectHubOnly(log);
+        await _settleTimers(tester);
+      });
+    }
+  });
+}
+
+const String _kOtherId = 'salon-694-other';
+
+/// The hub's list, with deletes applied and the answer holdable.
+class _HubRepo extends FakeSalonRepository {
+  _HubRepo(this.salons) : super(salon: _kStubSalon);
+
+  final List<Salon> salons;
+  Completer<void>? listGate;
+
+  @override
+  Future<List<Salon>> getMySalons() async {
+    await listGate?.future;
+    return List<Salon>.of(salons);
+  }
+
+  @override
+  Future<void> deleteSalon(String salonId) async {
+    await super.deleteSalon(salonId);
+    salons.removeWhere((Salon s) => s.id == salonId);
+  }
+}
+
+/// Never answers: a settled load would leave the links' TTL timer behind.
+class _PendingBookingLinks implements BookingLinksRepository {
+  final Completer<BookingLinks> _never = Completer<BookingLinks>();
+
+  @override
+  Future<BookingLinks> getMine() => _never.future;
+
+  @override
+  Future<BookingLinkMutationOutcome> regenerate(BookingLink link) =>
+      throw UnimplementedError();
+}
+
+/// Bounded frames: the pages keep repeating shimmers and spinners.
+Future<void> _frames(WidgetTester tester) async {
+  for (int i = 0; i < 12; i++) {
+    // fixed-wait-ok: bounded frames, repeating shimmers never settle
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+}
+
+/// Runs out the snack and the cache-window timers.
+Future<void> _settleTimers(WidgetTester tester) async {
+  // fixed-wait-ok: runs out the snack timer
+  await tester.pump(const Duration(seconds: 10));
+  await _frames(tester);
+  await tester.pumpWidget(const SizedBox.shrink());
+  // fixed-wait-ok: runs out the provider cache-window timers
+  await tester.pump(const Duration(minutes: 2));
 }

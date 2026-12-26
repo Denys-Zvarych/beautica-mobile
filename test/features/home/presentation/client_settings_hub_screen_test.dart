@@ -1,11 +1,13 @@
 // Widget tests for the CLIENT settings hub (ClientSettingsHubScreen).
 //
 // The hub is the screen the home-hub burger icon pushes. It mirrors the master
-// settings hub: six rows — five navigational (personal / contacts / location /
-// account / help) plus a terminal logout row that raises the confirm dialog.
+// settings hub: five rows — four navigational (personal / location / account /
+// help) plus a terminal logout row that raises the confirm dialog. M679 (R-a):
+// no «Контакти» row and no «Email для сповіщень» card (both live in «Вхід і
+// безпека»).
 //
 // Coverage:
-//   • all six rows render;
+//   • every row renders, with no «Контакти» row and no email card;
 //   • each navigational row tap pushes the correct CLIENT route (asserted via a
 //     stub destination sentinel keyed per route);
 //   • the logout row raises the confirm dialog and confirming calls logout().
@@ -61,11 +63,6 @@ GoRouter _hubRouter() => GoRouter(
           const Scaffold(body: SizedBox(key: Key('stub-personal'))),
     ),
     GoRoute(
-      path: RouteNames.clientEditContacts,
-      builder: (_, _) =>
-          const Scaffold(body: SizedBox(key: Key('stub-contacts'))),
-    ),
-    GoRoute(
       path: RouteNames.clientEditLocation,
       builder: (_, _) =>
           const Scaffold(body: SizedBox(key: Key('stub-location'))),
@@ -92,7 +89,9 @@ GoRouter _hubRouter() => GoRouter(
 
 void main() {
   group('ClientSettingsHubScreen navigation rows', () {
-    testWidgets('all six rows render', (tester) async {
+    testWidgets('every row renders; no «Контакти» row, no email card', (
+      tester,
+    ) async {
       final router = _hubRouter();
       addTearDown(router.dispose);
 
@@ -100,15 +99,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byKey(const Key('row-personal')), findsOneWidget);
-      expect(find.byKey(const Key('row-contacts')), findsOneWidget);
-      // M517 (AUTH-D17 a, CLI-D09) — always visible, after «Контакти».
-      expect(find.byKey(const Key('row-notification-email')), findsOneWidget);
-      expect(
-        tester.getTopLeft(find.byKey(const Key('row-notification-email'))).dy,
-        greaterThan(
-          tester.getTopLeft(find.byKey(const Key('row-contacts'))).dy,
-        ),
-      );
+      expect(find.byKey(const Key('row-contacts')), findsNothing);
+      expect(find.byKey(const Key('row-notification-email')), findsNothing);
       expect(find.byKey(const Key('row-location')), findsOneWidget);
       expect(find.byKey(const Key('row-account')), findsOneWidget);
       expect(find.byKey(const Key('row-help')), findsOneWidget);
@@ -118,7 +110,6 @@ void main() {
     // (rowKey, destinationSentinelKey) — the locked CLIENT destinations.
     const cases = <(String, String)>[
       ('row-personal', 'stub-personal'),
-      ('row-contacts', 'stub-contacts'),
       ('row-location', 'stub-location'),
       ('row-account', 'stub-account'),
       ('row-help', 'stub-help'),
@@ -276,10 +267,9 @@ void main() {
     );
   });
 
-  // M517 — the hub shows the full confirmed email
-  // (NotificationEmailSettingsRow), so it holds the app-switcher guard while
-  // mounted and releases it on dispose (contacts_edit_screen pattern).
-  testWidgets('holds screen protection while mounted, releases on dispose', (
+  // M679 — the hub no longer shows PII (the email card moved to «Вхід і
+  // безпека», which holds the app-switcher guard now): no protection here.
+  testWidgets('does NOT acquire screen protection (non-PII since M679)', (
     tester,
   ) async {
     final ScreenProtectionManager manager = ScreenProtectionManager();
@@ -291,13 +281,7 @@ void main() {
       overrides: <Object>[screenProtectionProvider.overrideWithValue(manager)],
     );
     await tester.pumpAndSettle();
-    expect(manager.acquirerCount, 1);
 
-    await tester.pumpWidget(const SizedBox.shrink());
-    expect(
-      manager.acquirerCount,
-      0,
-      reason: 'disposing the hub must release its reference',
-    );
+    expect(manager.acquirerCount, 0);
   });
 }

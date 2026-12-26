@@ -71,6 +71,103 @@ int _rowItemCount(WidgetTester tester) =>
     2;
 
 void main() {
+  group('PortfolioRail — showLabel: false (phase 696)', () {
+    const List<PortfolioPhoto> one = <PortfolioPhoto>[
+      PortfolioPhoto(id: 'n1', url: 'https://media.test/n1.webp'),
+    ];
+    const Key add = Key('portfolio-add-tile');
+
+    Future<void> pump(WidgetTester tester, PortfolioRail rail) async {
+      await tester.pumpApp(Scaffold(body: rail));
+      await tester.pump();
+    }
+
+    testWidgets('showCount: only «{count} з {max} фото», no heading', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        PortfolioRail(
+          photos: one,
+          onAdd: () {},
+          showCount: true,
+          showLabel: false,
+        ),
+      );
+
+      expect(
+        find.text(_l10n.portfolioCountOnly(1, kPortfolioMaxPhotos)),
+        findsOneWidget,
+      );
+      expect(find.text(_l10n.masterPortfolioLabel), findsNothing);
+      expect(
+        find.text(_l10n.portfolioLabelWithCount(1, kPortfolioMaxPhotos)),
+        findsNothing,
+      );
+    });
+
+    testWidgets('empty own → the hint instead of a count; the add tile does '
+        'not move after the first upload; loading keeps the line height', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        PortfolioRail(
+          photos: const <PortfolioPhoto>[],
+          onAdd: () {},
+          showCount: true,
+          showLabel: false,
+        ),
+      );
+      expect(find.text(_l10n.portfolioEmptyOwn), findsOneWidget);
+      expect(
+        find.text(_l10n.portfolioCountOnly(0, kPortfolioMaxPhotos)),
+        findsNothing,
+      );
+      final double emptyTop = tester.getTopLeft(find.byKey(add)).dy;
+
+      await pump(
+        tester,
+        PortfolioRail(
+          photos: one,
+          onAdd: () {},
+          showCount: true,
+          showLabel: false,
+        ),
+      );
+      expect(tester.getTopLeft(find.byKey(add)).dy, emptyTop);
+
+      await pump(
+        tester,
+        const PortfolioRail(showCount: true, showLabel: false),
+      );
+      expect(tester.getTopLeft(find.byType(ListView)).dy, emptyTop);
+    });
+
+    testWidgets('failed: no count line, the retry line stays', (tester) async {
+      await pump(
+        tester,
+        PortfolioRail(onRetry: () {}, showCount: true, showLabel: false),
+      );
+
+      expect(find.byKey(const Key('portfolio-rail-error')), findsOneWidget);
+      expect(find.text(_l10n.masterPortfolioLabel), findsNothing);
+    });
+
+    testWidgets('without showCount: no line at all', (tester) async {
+      await pump(tester, const PortfolioRail(photos: one, showLabel: false));
+
+      expect(find.text(_l10n.masterPortfolioLabel), findsNothing);
+      expect(tester.getTopLeft(find.byType(ListView)).dy, 0);
+    });
+
+    testWidgets('default (true) still shows the heading', (tester) async {
+      await pump(tester, const PortfolioRail(photos: one));
+
+      expect(find.text(_l10n.masterPortfolioLabel), findsOneWidget);
+    });
+  });
+
   group('PortfolioRail — full-bleed geometry (phase 591)', () {
     const List<PortfolioPhoto> three = <PortfolioPhoto>[
       PortfolioPhoto(id: 't1', url: 'https://media.test/t1.webp'),

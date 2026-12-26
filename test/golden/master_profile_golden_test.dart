@@ -3,7 +3,7 @@
 // MasterProfileScreen is the primary home screen for INDEPENDENT_MASTER role.
 // It has a staggered entrance animation (4 sections, 1100 ms controller,
 // Phase 351 D14) and renders the identity card, 4 stat cards (bookings /
-// rating / services / reviews), the «Про майстра» / «Послуги» / «Відгуки»
+// rating / services / reviews), the «Про себе» / «Портфоліо» / «Послуги» / «Відгуки»
 // tab bar, and the active tab body.
 //
 // Matrix: {320, 360, 414} dp × {textScale 1.0, 1.3} × {About, Services,
@@ -43,6 +43,7 @@ import 'package:beautica_mobile/features/master/domain/master.dart';
 import 'package:beautica_mobile/features/master/domain/master_review.dart';
 import 'package:beautica_mobile/features/master/presentation/master_profile_notifier.dart';
 import 'package:beautica_mobile/features/master/presentation/master_profile_screen.dart';
+import 'package:beautica_mobile/features/master/presentation/widgets/master_profile_tabs.dart';
 import 'package:beautica_mobile/features/services/data/service_repository.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -183,6 +184,19 @@ PumpWidget _pumpTab({required double width, int? tapTabIndex}) {
 // ---------------------------------------------------------------------------
 
 void main() {
+  // Phase 696 — the portfolio tab.
+  goldenTest(
+    'master_profile Portfolio 360_1x',
+    fileName: 'master_profile_portfolio_360_1x',
+    constraints: BoxConstraints.tight(const Size(360, kGoldenHeight)),
+    textScaleFactor: 1.0,
+    pumpWidget: _pumpTab(
+      width: 360,
+      tapTabIndex: MasterProfileTab.portfolio.index,
+    ),
+    builder: () => const MasterProfileScreen(),
+  );
+
   for (final width in kGoldenWidths) {
     for (final scale in kGoldenTextScales) {
       final suffix = widthScaleSuffix(width, scale);
@@ -201,7 +215,10 @@ void main() {
         fileName: 'master_profile_services_$suffix',
         constraints: BoxConstraints.tight(Size(width, kGoldenHeight)),
         textScaleFactor: scale,
-        pumpWidget: _pumpTab(width: width, tapTabIndex: 1),
+        pumpWidget: _pumpTab(
+          width: width,
+          tapTabIndex: MasterProfileTab.services.index,
+        ),
         builder: () => const MasterProfileScreen(),
       );
 
@@ -210,7 +227,10 @@ void main() {
         fileName: 'master_profile_reviews_$suffix',
         constraints: BoxConstraints.tight(Size(width, kGoldenHeight)),
         textScaleFactor: scale,
-        pumpWidget: _pumpTab(width: width, tapTabIndex: 2),
+        pumpWidget: _pumpTab(
+          width: width,
+          tapTabIndex: MasterProfileTab.reviews.index,
+        ),
         builder: () => const MasterProfileScreen(),
       );
     }

@@ -10,6 +10,7 @@
 //
 // Finders use widget Keys (M2). Layer: Widget.
 
+import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/core/widgets/neumorphic.dart';
 import 'package:beautica_mobile/features/auth/domain/auth_session.dart';
 import 'package:beautica_mobile/features/auth/domain/user.dart';
@@ -34,6 +35,10 @@ import 'package:mocktail/mocktail.dart';
 
 import '../../../helpers/pump_app.dart';
 import '../../../helpers/velvet_snack_matchers.dart';
+import 'dart:async';
+import '../../../helpers/stale_form.dart';
+import 'package:beautica_mobile/core/errors/failures.dart';
+import 'package:beautica_mobile/shared/widgets/error_state.dart';
 
 class _MockClientProfileRepository extends Mock
     implements ClientProfileRepository {}
@@ -360,7 +365,7 @@ void main() {
 
       expect(captured, isNotNull);
       expect(captured!.firstName, 'Оля');
-      expect(captured!.lastName, 'Ковальчук');
+      expect(captured!.lastName, isNull, reason: 'untouched (694 D7)');
       expect(
         captured!.touchesLocation,
         isFalse,
@@ -396,71 +401,18 @@ void main() {
           findsOneWidget,
           reason: 'no doneRoute passed -> the original hard-coded clientHome',
         );
-      },
-    );
-
-    testWidgets(
-      'with doneRoute: adminSettings, save lands on the admin hub instead of '
-      'clientHome',
-      (tester) async {
-        when(() => repo.updateMyProfile(any())).thenAnswer((_) async {});
-
-        final router = GoRouter(
-          initialLocation: RouteNames.clientEditPersonal,
-          routes: <RouteBase>[
-            GoRoute(
-              path: RouteNames.clientEditPersonal,
-              pageBuilder: (_, _) => const NoTransitionPage<void>(
-                child: ClientPersonalInfoEditScreen(
-                  doneRoute: RouteNames.adminSettings,
-                ),
-              ),
-            ),
-            GoRoute(
-              path: RouteNames.adminSettings,
-              pageBuilder: (_, _) => const NoTransitionPage<void>(
-                child: Scaffold(
-                  body: SizedBox(key: Key('stub-admin-settings')),
-                ),
-              ),
-            ),
-            GoRoute(
-              path: RouteNames.clientHome,
-              pageBuilder: (_, _) => const NoTransitionPage<void>(
-                child: Scaffold(body: SizedBox(key: Key('stub-home'))),
-              ),
-            ),
-          ],
-        );
-
-        await tester.pumpRoutedApp(router, overrides: _overrides(repo));
-        await tester.pump();
-        await tester.pump();
-
-        await tester.enterText(_field('field-firstName'), 'Оля');
-        await tester.pump();
-        await tester.tap(find.byKey(const Key('btn-save-personal')));
-        await tester.pumpAndSettle();
-
-        expect(find.byKey(const Key('stub-admin-settings')), findsOneWidget);
         expect(
-          find.byKey(const Key('stub-home')),
-          findsNothing,
-          reason: 'a non-null doneRoute must override the clientHome default',
+          velvetSnackGapBelow(tester),
+          greaterThanOrEqualTo(VelvetSizes.bottomNavClearanceClient),
+          reason: 'the saved snack must clear the client bottom nav',
         );
       },
     );
 
-    // mobile-qa (2026-09-26, C4/Phase 356 QA pass) — client-side validation
-    // on the ADMIN route specifically. `_validateFirstName`/`_save` are not
-    // role-aware, but this exact screen instance (constructed with
-    // `doneRoute: adminSettings`) had ZERO validation coverage anywhere in
-    // this file before this test — asserts BOTH that the inline error
-    // renders and that a validation failure never reaches `doneRoute`.
-    testWidgets('with doneRoute: adminSettings, clearing firstName blocks save '
-        'client-side — no PATCH sent, no navigation to the admin hub', (
-      tester,
-    ) async {
+    testWidgets('admin config: save lands on the admin own profile instead of '
+        'clientHome', (tester) async {
+      when(() => repo.updateMyProfile(any())).thenAnswer((_) async {});
+
       final router = GoRouter(
         initialLocation: RouteNames.clientEditPersonal,
         routes: <RouteBase>[
@@ -468,14 +420,72 @@ void main() {
             path: RouteNames.clientEditPersonal,
             pageBuilder: (_, _) => const NoTransitionPage<void>(
               child: ClientPersonalInfoEditScreen(
-                doneRoute: RouteNames.adminSettings,
+                doneRoute: RouteNames.adminOwnProfile,
+                backFallbackRoute: RouteNames.adminSettings,
               ),
             ),
           ),
           GoRoute(
-            path: RouteNames.adminSettings,
+            path: RouteNames.adminOwnProfile,
             pageBuilder: (_, _) => const NoTransitionPage<void>(
-              child: Scaffold(body: SizedBox(key: Key('stub-admin-settings'))),
+              child: Scaffold(body: SizedBox(key: Key('stub-admin-profile'))),
+            ),
+          ),
+          GoRoute(
+            path: RouteNames.clientHome,
+            pageBuilder: (_, _) => const NoTransitionPage<void>(
+              child: Scaffold(body: SizedBox(key: Key('stub-home'))),
+            ),
+          ),
+        ],
+      );
+
+      await tester.pumpRoutedApp(router, overrides: _overrides(repo));
+      await tester.pump();
+      await tester.pump();
+
+      await tester.enterText(_field('field-firstName'), 'Оля');
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('btn-save-personal')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('stub-admin-profile')), findsOneWidget);
+      expect(
+        find.byKey(const Key('stub-home')),
+        findsNothing,
+        reason: 'a non-null doneRoute must override the clientHome default',
+      );
+      expect(
+        velvetSnackGapBelow(tester),
+        moreOrLessEquals(VelvetSpacing.md),
+        reason: 'no client bottom nav on the admin / owner routes',
+      );
+    });
+
+    // mobile-qa (2026-09-26, C4/Phase 356 QA pass) — client-side validation
+    // on the ADMIN route specifically. `_validateFirstName`/`_save` are not
+    // role-aware, but this exact screen instance (the admin
+    // config) had ZERO validation coverage anywhere in
+    // this file before this test — asserts BOTH that the inline error
+    // renders and that a validation failure never reaches `doneRoute`.
+    testWidgets('admin config: clearing firstName blocks save '
+        'client-side — no PATCH sent, no navigation away', (tester) async {
+      final router = GoRouter(
+        initialLocation: RouteNames.clientEditPersonal,
+        routes: <RouteBase>[
+          GoRoute(
+            path: RouteNames.clientEditPersonal,
+            pageBuilder: (_, _) => const NoTransitionPage<void>(
+              child: ClientPersonalInfoEditScreen(
+                doneRoute: RouteNames.adminOwnProfile,
+                backFallbackRoute: RouteNames.adminSettings,
+              ),
+            ),
+          ),
+          GoRoute(
+            path: RouteNames.adminOwnProfile,
+            pageBuilder: (_, _) => const NoTransitionPage<void>(
+              child: Scaffold(body: SizedBox(key: Key('stub-admin-profile'))),
             ),
           ),
         ],
@@ -500,7 +510,7 @@ void main() {
       );
       verifyNever(() => repo.updateMyProfile(any()));
       expect(
-        find.byKey(const Key('stub-admin-settings')),
+        find.byKey(const Key('stub-admin-profile')),
         findsNothing,
         reason: 'a blocked save must never reach doneRoute',
       );
@@ -657,8 +667,10 @@ void main() {
       },
     );
 
-    testWidgets('SALON_ADMIN, no back stack: back falls back to doneRoute '
-        '(adminSettings), NOT clientMenu', (tester) async {
+    testWidgets('SALON_ADMIN, no back stack: back falls back to '
+        'backFallbackRoute (adminSettings), NOT doneRoute or clientMenu', (
+      tester,
+    ) async {
       final router = GoRouter(
         initialLocation: RouteNames.adminEditPersonal,
         routes: <RouteBase>[
@@ -666,7 +678,8 @@ void main() {
             path: RouteNames.adminEditPersonal,
             pageBuilder: (_, _) => const NoTransitionPage<void>(
               child: ClientPersonalInfoEditScreen(
-                doneRoute: RouteNames.adminSettings,
+                doneRoute: RouteNames.adminOwnProfile,
+                backFallbackRoute: RouteNames.adminSettings,
               ),
             ),
           ),
@@ -699,10 +712,181 @@ void main() {
         findsOneWidget,
         reason:
             'a SALON_ADMIN reaching this route with no back stack must '
-            'fall back to their OWN doneRoute (adminSettings), never the '
+            'fall back to their OWN hub (adminSettings), never the '
             'CLIENT clientMenu route (which bounces a non-CLIENT session)',
       );
       expect(find.byKey(const Key('stub-client-menu')), findsNothing);
+    });
+  });
+
+  group('694 — fresh data only', () {
+    final User b = _stubUser.copyWith(firstName: 'Ірина', lastName: 'Нова');
+    final Finder back = find.byKey(const Key('btn-back-personal'));
+    final Finder save = find.byKey(const Key('btn-save-personal'));
+    late HeldRead<User> read;
+
+    Future<StaleForm> start(WidgetTester tester) async {
+      read = HeldRead<User>(_stubUser);
+      when(() => repo.getMyProfile()).thenAnswer((_) => read());
+      final StaleForm form = StaleForm(
+        tester,
+        form: () => const ClientPersonalInfoEditScreen(),
+        provider: clientEditProfileProvider,
+        overrides: <Object>[
+          authProvider.overrideWith(_StubAuthNotifier.new),
+          clientProfileRepositoryProvider.overrideWithValue(repo),
+        ],
+      );
+      await form.start();
+      return form;
+    }
+
+    Future<void> hold(WidgetTester tester, StaleForm form) async {
+      read.hold();
+      form.container.invalidate(clientEditProfileProvider);
+      await tester.pump();
+    }
+
+    testWidgets('a held reload: spinner, then only the edited name is sent', (
+      tester,
+    ) async {
+      final StaleForm form = await start(tester);
+      when(() => repo.updateMyProfile(any())).thenAnswer((_) async {});
+      await hold(tester, form);
+      form.expectReloading();
+
+      await form.open(settle: false);
+      form.expectSpinnerWithBack(back);
+      expect(
+        find.text('Олена'), // i18n-finder-ok: fixture user data
+        findsNothing,
+      );
+
+      read.release(b);
+      await tester.pumpAndSettle();
+      expect(form.text('field-firstName'), 'Ірина');
+      await form.type('field-lastName', 'Моє');
+      await form.tap(save);
+      final ClientProfileUpdate sent =
+          verify(() => repo.updateMyProfile(captureAny())).captured.single
+              as ClientProfileUpdate;
+      expect(sent.firstName, isNull);
+      expect(sent.lastName, 'Моє');
+      await form.drainSnack();
+    });
+
+    testWidgets('a failed reload with an old value: error, back, retry', (
+      tester,
+    ) async {
+      final StaleForm form = await start(tester);
+      await hold(tester, form);
+      await form.failHeld(read);
+      form.expectFailedWithOldValue();
+
+      await form.open();
+      expect(find.byType(ErrorState), findsOneWidget);
+      expect(form.field('field-firstName'), findsNothing);
+      await form.tap(back);
+      expect(find.byType(ClientPersonalInfoEditScreen), findsNothing);
+      await form.open();
+      read.value = b;
+      await form.retry();
+      expect(form.text('field-firstName'), 'Ірина');
+    });
+
+    testWidgets('a filled form keeps the typed text through a later reload '
+        'and a later failure', (tester) async {
+      final StaleForm form = await start(tester);
+      await form.open();
+      await form.type('field-firstName', 'Моє');
+      await hold(tester, form);
+      read.release(b);
+      await tester.pumpAndSettle();
+      expect(form.text('field-firstName'), 'Моє');
+      await hold(tester, form);
+      await form.failHeld(read);
+      expect(form.text('field-firstName'), 'Моє');
+      expect(find.byType(ErrorState), findsNothing);
+    });
+
+    testWidgets('back during the PATCH: the reload still runs', (tester) async {
+      final StaleForm form = await start(tester);
+      final Completer<void> patch = Completer<void>();
+      when(() => repo.updateMyProfile(any())).thenAnswer((_) => patch.future);
+      await form.open();
+      await form.type('field-firstName', 'Ірина');
+      await form.tap(save);
+      await form.tap(back);
+      expect(find.byType(ClientPersonalInfoEditScreen), findsNothing);
+
+      read.value = b;
+      patch.complete();
+      await tester.pumpAndSettle();
+      await form.open();
+      expect(form.text('field-firstName'), 'Ірина');
+    });
+
+    testWidgets('an unknown outcome (timeout): one reload, the typed text '
+        'stays', (tester) async {
+      final StaleForm form = await start(tester);
+      when(
+        () => repo.updateMyProfile(any()),
+      ).thenAnswer((_) async => throw const NetworkFailure());
+      await form.open();
+      await form.type('field-firstName', 'Моє');
+      final int before = read.calls;
+      await form.tap(save);
+      await tester.pumpAndSettle();
+      expect(read.calls, before + 1);
+      expect(form.text('field-firstName'), 'Моє');
+      await form.drainSnack();
+    });
+
+    testWidgets('audit S1: after an unknown outcome the restored old name is '
+        'sent', (tester) async {
+      final StaleForm form = await start(tester);
+      final List<ClientProfileUpdate> sent = <ClientProfileUpdate>[];
+      when(() => repo.updateMyProfile(any())).thenAnswer((inv) async {
+        sent.add(inv.positionalArguments.first as ClientProfileUpdate);
+        if (sent.length == 1) throw const NetworkFailure();
+      });
+      await form.open();
+      final String old = form.text('field-firstName');
+      await form.type('field-firstName', 'Ірина');
+      await form.tap(save);
+      await tester.pumpAndSettle();
+      await form.drainSnack();
+
+      await form.type('field-firstName', old);
+      await form.tap(save);
+      await tester.pumpAndSettle();
+
+      expect(sent, hasLength(2));
+      expect(sent.last.firstName, old);
+      expect(sent.last.lastName, isNull, reason: 'never sent');
+      await form.drainSnack();
+    });
+
+    testWidgets('audit S6: stored surrounding spaces are not a change', (
+      tester,
+    ) async {
+      final StaleForm form = await start(tester);
+      read.value = _stubUser.copyWith(firstName: ' Олена ');
+      form.container.invalidate(clientEditProfileProvider);
+      await tester.pumpAndSettle();
+      ClientProfileUpdate? sent;
+      when(() => repo.updateMyProfile(any())).thenAnswer((inv) async {
+        sent = inv.positionalArguments.first as ClientProfileUpdate;
+      });
+      await form.open();
+
+      await form.type('field-lastName', 'Нова');
+      await form.tap(save);
+      await tester.pumpAndSettle();
+
+      expect(sent?.lastName, 'Нова');
+      expect(sent?.firstName, isNull);
+      await form.drainSnack();
     });
   });
 }

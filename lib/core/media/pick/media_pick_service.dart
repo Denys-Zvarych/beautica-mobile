@@ -24,6 +24,8 @@ import 'package:beautica_mobile/core/media/pick/image_pick_gateway.dart';
 import 'package:beautica_mobile/core/media/pick/media_kind.dart';
 import 'package:beautica_mobile/core/media/pick/media_scratch.dart';
 import 'package:beautica_mobile/core/media/upload/upload_failure.dart';
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_image_compress/flutter_image_compress.dart'
     show CompressError;
@@ -38,6 +40,14 @@ part 'media_pick_service.g.dart';
 
 /// Orphaned files in the scratch dir older than this are swept.
 const Duration kScratchMaxAge = Duration(days: 1);
+
+/// Phase 642 D3 — basename prefixes of the temp files the picker
+/// (image_picker_ios 0.8.13+9) and cropper (image_cropper 12.2.1) write to
+/// `NSTemporaryDirectory`.
+const List<String> _iosPluginPrefixes = <String>[
+  'image_picker_',
+  'image_cropper_',
+];
 
 /// A finished, upload-ready photo.
 final class PickedImage {
@@ -73,13 +83,23 @@ final class MediaPickService {
     this._gateway, {
     TempDirProvider tempDir = getTemporaryDirectory,
     DateTime Function()? now,
+    Directory? iosTmpRoot,
   }) : _resolveTempDir = tempDir,
+       _iosTmpRootOverride = iosTmpRoot,
        // File-age comparison against lastModified: an absolute instant.
        _now = now ?? (() => DateTime.now()); // instant-ok: file age, no day
 
   final ImagePickGateway _gateway;
   final TempDirProvider _resolveTempDir;
   final DateTime Function() _now;
+  final Directory? _iosTmpRootOverride;
+
+  /// Phase 642 — iOS `image_picker` writes its copies to `NSTemporaryDirectory`
+  /// (`Directory.systemTemp`), not to the caches dir `getTemporaryDirectory`
+  /// returns. Resolved once, and only ever read on iOS.
+  late final Directory _iosTmpRoot =
+      _iosTmpRootOverride ?? Directory.systemTemp;
+  String? _iosTmpRootResolved;
   final Random _random = Random.secure();
   bool _swept = false;
 
@@ -112,7 +132,17 @@ final class MediaPickService {
   /// Phase 613 — gallery multi-pick for a no-crop kind (portfolio). Keeps the
   /// first [limit] paths in pick order (deleting the extras' scratch copies),
   /// then compresses each; a per-photo [UploadFailure] is counted as skipped.
-  Future<PickManyResult> pickMany(MediaKind kind, {required int limit}) async {
+  ///
+  /// Phase 666 (MED-35 / MED-49) — [onPicked] fires ONCE with the number of
+  /// kept photos, right after the picker returns and BEFORE the compress
+  /// loop, so a host can show its upload progress on the pick frame instead of
+  /// after several seconds of native JPEG re-encoding. Not called when nothing
+  /// was picked. Additive: `null` (every other caller) changes nothing.
+  Future<PickManyResult> pickMany(
+    MediaKind kind, {
+    required int limit,
+    void Function(int count)? onPicked,
+  }) async {
     assert(!kind.spec.crop, 'pickMany is for kinds without a crop step');
     final Directory scratch = await _tempDir();
     await _sweepOnce(scratch);
@@ -133,6 +163,9 @@ final class MediaPickService {
     var handled = 0;
     var completed = false;
     try {
+      // First statement in the try: a throwing host callback still reaches the
+      // finally cleanup of the kept scratch copies (MASVS-STORAGE).
+      onPicked?.call(kept.length);
       for (final String path in kept) {
         handled++;
         try {
@@ -227,6 +260,7 @@ final class MediaPickService {
       // e.g. no path_provider channel (tests / unsupported platform).
       log('wipe failed', name: 'media.pick', level: 900);
     }
+    await _cleanIosTmpTop(olderThan: null);
     await drainLost();
   }
 
@@ -240,14 +274,42 @@ final class MediaPickService {
       final Directory dir = Directory(
         p.join(scratch.path, kMediaUploadDirName),
       );
-      if (!await dir.exists()) return;
-      final DateTime cutoff = _now().subtract(kScratchMaxAge);
-      await for (final FileSystemEntity e in dir.list()) {
-        if (e is! File) continue;
-        if ((await e.lastModified()).isBefore(cutoff)) await e.delete();
+      if (await dir.exists()) {
+        final DateTime cutoff = _now().subtract(kScratchMaxAge);
+        await for (final FileSystemEntity e in dir.list()) {
+          if (e is! File) continue;
+          if ((await e.lastModified()).isBefore(cutoff)) await e.delete();
+        }
       }
     } on FileSystemException catch (e) {
       _logFs('sweep', e);
+    }
+    await _cleanIosTmpTop(olderThan: kScratchMaxAge);
+  }
+
+  /// Phase 642 D3 — iOS only: deletes the plugins' own top-level temp files
+  /// ([_iosPluginPrefixes]) from the iOS tmp root. Non-recursive, never
+  /// follows links, regular files only; [olderThan] `null` = every match.
+  Future<void> _cleanIosTmpTop({required Duration? olderThan}) async {
+    try {
+      final String? root = await _resolvedIosRoot();
+      if (root == null) return;
+      final DateTime? cutoff = olderThan == null
+          ? null
+          : _now().subtract(olderThan);
+      await for (final FileSystemEntity e in Directory(
+        root,
+      ).list(followLinks: false)) {
+        if (e is! File) continue;
+        final String name = p.basename(e.path);
+        if (!_iosPluginPrefixes.any(name.startsWith)) continue;
+        if (cutoff != null && !(await e.lastModified()).isBefore(cutoff)) {
+          continue;
+        }
+        await _deleteIosOwned(e.path);
+      }
+    } on FileSystemException catch (e) {
+      _logFs('ios tmp sweep', e);
     }
   }
 
@@ -385,15 +447,64 @@ final class MediaPickService {
 
   /// Deletes [path] only when it lives under [scratch]: a plugin that returns
   /// the user's ORIGINAL gallery file must never have it deleted.
+  ///
+  /// Phase 642: on iOS only, a file under the iOS tmp root is also ours (the
+  /// picker's copies); the RESOLVED path is checked and the resolved path is
+  /// the one deleted.
   Future<void> _deleteScratch(String path, Directory scratch) async {
-    if (!p.isWithin(p.canonicalize(scratch.path), p.canonicalize(path))) {
+    if (p.isWithin(p.canonicalize(scratch.path), p.canonicalize(path))) {
+      try {
+        final File f = File(path);
+        if (await f.exists()) await f.delete();
+      } on FileSystemException catch (e) {
+        _logFs('scratch cleanup', e);
+      }
       return;
     }
+    await _deleteIosOwned(path);
+  }
+
+  Future<void> _deleteIosOwned(String path) async {
     try {
-      final File f = File(path);
+      final String? resolved = await _resolveIosOwned(path);
+      if (resolved == null) return;
+      final File f = File(resolved);
       if (await f.exists()) await f.delete();
     } on FileSystemException catch (e) {
       _logFs('scratch cleanup', e);
+    }
+  }
+
+  /// The resolved iOS tmp root, cached after the first successful resolve;
+  /// `null` off iOS, or when it is `/` or has fewer than 2 path segments
+  /// (nothing is ever deleted then). Throws [FileSystemException] when the
+  /// root cannot be resolved; both callers catch it and delete nothing.
+  /// This is the only iOS platform gate for every iOS-tmp deletion path.
+  Future<String?> _resolvedIosRoot() async {
+    if (defaultTargetPlatform != TargetPlatform.iOS) return null;
+    final String? cached = _iosTmpRootResolved;
+    if (cached != null) return cached;
+    final String root = await _iosTmpRoot.resolveSymbolicLinks();
+    final int segments = p
+        .split(root)
+        .where((String s) => s != p.rootPrefix(root))
+        .length;
+    if (segments < 2) return null;
+    return _iosTmpRootResolved = root;
+  }
+
+  /// The symlink-resolved [path] when it lives under the iOS tmp root, else
+  /// `null`. Resolving both sides handles iOS's /var -> /private/var link;
+  /// `p.isWithin` compares whole segments, so `/tmpfoo` is not in `/tmp`.
+  Future<String?> _resolveIosOwned(String path) async {
+    final String? root = await _resolvedIosRoot();
+    if (root == null) return null;
+    try {
+      final String resolved = await File(path).resolveSymbolicLinks();
+      return p.isWithin(root, resolved) ? resolved : null;
+    } on FileSystemException {
+      // Missing file: nothing to delete.
+      return null;
     }
   }
 

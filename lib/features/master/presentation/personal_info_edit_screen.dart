@@ -4,15 +4,13 @@
 // "Зберегти" CTA sits at the bottom.
 //
 // CRITICAL correctness constraint — do NOT clear sibling fields:
-//   [MasterRepository.updateMyProfile] always sends firstName/lastName/bio/
-//   instagram, and an empty string CLEARS the field server-side. This page only
-//   edits name + bio, so on save it builds the FULL [MasterUpdate] from the
-//   current cached [masterProfileProvider] master, overlaying ONLY firstName/
-//   lastName/bio and preserving the cached phone + instagram. Otherwise Save
-//   would wipe Instagram.
+//   on [MasterRepository.updateMyProfile] an empty string CLEARS the field
+//   server-side and an absent key leaves it alone, so a save sends only the
+//   fields that differ from what the form was filled with (694 D7). The phone
+//   is never sent: this page does not edit it.
 //
-// Save flow: validate → updateMyProfile(merged) → invalidate
-// masterProfileProvider → saved VelvetSnack → pop.
+// Save flow: validate → updateMyProfile(changed fields) → reload through
+// [writeThenRefresh] → saved VelvetSnack → pop.
 //
 // Multi-role reuse (SALON_MASTER's own «Особисті дані», `/staff/edit/
 // personal`): this screen is pushed by BOTH the INDEPENDENT_MASTER settings
@@ -24,13 +22,13 @@
 // admits only SALON_MASTER (`MasterController.java:486-487`) — the ONLY
 // thing "admits both roles" is `UserService.updateMasterProfile`'s
 // defence-in-depth role union, which neither `@PreAuthorize` alone
-// satisfies. This save therefore passes `masterType: cached.type` (the
-// ALREADY-LOADED [Master.type]) on the [MasterUpdate] it builds, so
+// satisfies. This save therefore passes `masterType: _type` (the
+// [Master.type] the form was filled with) on the [MasterUpdate] it builds, so
 // [HttpMasterRepository.updateMyProfile] PATCHes whichever endpoint the
 // caller's actual role admits — see that method's doc for the branch (a
 // bare unbranched call was a HIGH bug: every SALON_MASTER save 403'd).
 // The post-save `context.go` and the onBack no-pop fallback separately
-// resolve their destination from the SAME `cached.type` rather than
+// resolve their destination from the SAME `_type` rather than
 // hardcoding the INDEPENDENT_MASTER route — see the promoted
 // `masterHomeRouteFor`/`masterMenuRouteFor` in `master_role_routes.dart`
 // (shared with `contacts_edit_screen.dart`, which has the identical need).
@@ -50,7 +48,16 @@
 //
 // Design source: `docs/signup-designs/ProfileSettingsHub/lib/screens/
 // personal_info_edit_screen.dart` — ported with the real notifier + repository.
+//
+// Phase 664 — the setup-hub task «Про себе» REUSES this screen through three
+// additive params ([intro], [section], [fromSetup]); the defaults render and
+// behave exactly as before. `about`: the title, Instagram and bio fields. (Phase 666
+// removed the `photo` section: «Фото» is now its own page, `PhotosTaskScreen`.)
+// A save with `fromSetup` pops `true` back to the hub (663 D4); a save with
+// nothing changed pops `true` without a PATCH (the avatar commits on pick,
+// MED-01..03).
 
+import 'package:beautica_mobile/core/state/unconfirmed_fields.dart';
 import 'dart:developer';
 
 import 'package:flutter/foundation.dart';
@@ -59,6 +66,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:beautica_mobile/core/errors/failures.dart';
+import 'package:beautica_mobile/core/state/settled_value.dart';
+import 'package:beautica_mobile/core/state/write_then_refresh.dart';
+import 'package:beautica_mobile/core/navigation/back_navigation.dart';
 import 'package:beautica_mobile/core/security/screen_protection.dart';
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
@@ -76,13 +86,27 @@ import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/role_home.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/feedback/show_velvet_snack.dart';
+import 'package:beautica_mobile/shared/utils/scroll_first_error_into_view.dart';
+import 'package:beautica_mobile/shared/validators/master_instagram_validator.dart';
 import 'package:beautica_mobile/shared/validators/name_validator.dart';
-import 'package:beautica_mobile/shared/widgets/error_state.dart';
+import 'package:beautica_mobile/shared/widgets/setup_hub/about_me_fields.dart';
 
 import 'master_profile_notifier.dart';
 import 'master_role_routes.dart';
+import 'widgets/master_instagram_field.dart';
 import 'widgets/master_own_avatar.dart';
+import 'package:beautica_mobile/shared/widgets/setup_hub/setup_task_intro.dart';
+import 'widgets/section_load_scaffold.dart';
 import 'widgets/section_scaffold.dart';
+
+/// Which part of the personal info a [PersonalInfoEditScreen] shows (664).
+enum PersonalInfoSection {
+  /// Today's full form: avatar, both names, title and bio.
+  all,
+
+  /// Setup-hub «Про себе»: professional title, Instagram, bio.
+  about,
+}
 
 /// Personal-info edit page (firstName + lastName + professionalTitle + bio).
 ///
@@ -94,7 +118,29 @@ class PersonalInfoEditScreen extends ConsumerStatefulWidget {
     super.key,
     this.doneRoute,
     this.backFallbackRoute,
+    this.intro,
+    this.section = PersonalInfoSection.all,
+    this.fromSetup = false,
+    this.showInstagram = false,
   });
+
+  /// M679 (R-b) — section [PersonalInfoSection.all] also shows the master's
+  /// Instagram field, directly under the professional title. Off by default so
+  /// every existing caller renders as before; on for the INDEPENDENT_MASTER /
+  /// SALON_OWNER master-profile «Особисті дані» routes, off for SALON_MASTER.
+  /// The setup-hub [PersonalInfoSection.about] always shows it (unaffected).
+  final bool showInstagram;
+
+  /// Phase 664 — headline + lead under the top bar (setup-hub tasks). `null`
+  /// renders nothing.
+  final SetupTaskIntro? intro;
+
+  /// Which fields to show; [PersonalInfoSection.all] is today's screen.
+  final PersonalInfoSection section;
+
+  /// Opened by the setup hub (`?from=setup`): a save (or a save with nothing
+  /// to save, for a non-`all` [section]) pops `true` back to the hub.
+  final bool fromSetup;
 
   /// Route to `go` to after a successful save. `null` →
   /// `masterHomeRouteFor(type)`.
@@ -119,13 +165,22 @@ class _PersonalInfoEditScreenState extends ConsumerState<PersonalInfoEditScreen>
   late final TextEditingController _lastName;
   late final TextEditingController _professionalTitle;
   late final TextEditingController _bio;
+  late final TextEditingController _instagram;
 
   bool _initialized = false;
+
+  /// The [Master.type] the form was filled with: picks the save endpoint and
+  /// where the page leaves to.
+  late final MasterType _type;
+
+  /// Fields of a save with an unknown outcome — see [UnconfirmedFields].
+  final UnconfirmedFields _unconfirmed = UnconfirmedFields();
 
   String _origFirstName = '';
   String _origLastName = '';
   String _origProfessionalTitle = '';
   String _origBio = '';
+  String _origInstagram = '';
 
   Map<String, String> _fieldErrors = const <String, String>{};
   bool _saving = false;
@@ -134,6 +189,7 @@ class _PersonalInfoEditScreenState extends ConsumerState<PersonalInfoEditScreen>
   String? _errLastName;
   String? _errProfessionalTitle;
   String? _errBio;
+  String? _errInstagram;
 
   // PERF (P2): drives the Save button's enabled state in isolation. Typing a
   // keystroke updates this notifier instead of calling setState(() {}) on the
@@ -150,7 +206,8 @@ class _PersonalInfoEditScreenState extends ConsumerState<PersonalInfoEditScreen>
   late final CurvedAnimation _anim1; // firstName
   late final CurvedAnimation _anim2; // lastName
   late final CurvedAnimation _anim3; // professionalTitle
-  late final CurvedAnimation _anim4; // bio
+  late final CurvedAnimation _anim4; // instagram (when shown) / bio
+  late final CurvedAnimation _anim5; // bio (when instagram is shown)
   late final CurvedAnimation _animFooter; // pinned Save
 
   static final Tween<Offset> _slideTween = Tween<Offset>(
@@ -183,6 +240,7 @@ class _PersonalInfoEditScreenState extends ConsumerState<PersonalInfoEditScreen>
     _anim2 = _curve(0.14, 0.56);
     _anim3 = _curve(0.22, 0.64);
     _anim4 = _curve(0.30, 0.72);
+    _anim5 = _curve(0.38, 0.80);
     _animFooter = _curve(0.60, 1.0);
     // Keep the (autoDispose) controller alive for the screen's whole life: the
     // recovery below can start an upload before the avatar Consumer has been
@@ -202,15 +260,19 @@ class _PersonalInfoEditScreenState extends ConsumerState<PersonalInfoEditScreen>
     if (_initialized) return;
     _initialized = true;
 
-    _origFirstName = master.firstName;
-    _origLastName = master.lastName;
-    _origProfessionalTitle = master.professionalTitle ?? '';
-    _origBio = master.bio ?? '';
+    _type = master.type;
+    // Trimmed, as the fields are compared and sent.
+    _origFirstName = master.firstName.trim();
+    _origLastName = master.lastName.trim();
+    _origProfessionalTitle = (master.professionalTitle ?? '').trim();
+    _origBio = (master.bio ?? '').trim();
+    _origInstagram = normalizeMasterInstagram(master.instagram);
 
     _firstName = TextEditingController(text: _origFirstName);
     _lastName = TextEditingController(text: _origLastName);
     _professionalTitle = TextEditingController(text: _origProfessionalTitle);
     _bio = TextEditingController(text: _origBio);
+    _instagram = TextEditingController(text: _origInstagram);
 
     for (final c in _editableControllers) {
       c.addListener(_onFormChanged);
@@ -233,6 +295,7 @@ class _PersonalInfoEditScreenState extends ConsumerState<PersonalInfoEditScreen>
     _anim2.dispose();
     _anim3.dispose();
     _anim4.dispose();
+    _anim5.dispose();
     _animFooter.dispose();
     _controller.dispose();
     _dirty.dispose();
@@ -240,7 +303,13 @@ class _PersonalInfoEditScreenState extends ConsumerState<PersonalInfoEditScreen>
   }
 
   List<TextEditingController> get _editableControllers =>
-      <TextEditingController>[_firstName, _lastName, _professionalTitle, _bio];
+      <TextEditingController>[
+        _firstName,
+        _lastName,
+        _professionalTitle,
+        _bio,
+        _instagram,
+      ];
 
   // PERF (P2): recompute the dirty flag only — no setState, so the form subtree
   // and its animation wrappers are not rebuilt on every keystroke. The footer's
@@ -249,12 +318,40 @@ class _PersonalInfoEditScreenState extends ConsumerState<PersonalInfoEditScreen>
     _dirty.value = _isDirty;
   }
 
-  bool get _isDirty =>
+  /// The four fields `/users/me` returns (so the cached identity is stale iff
+  /// one changed). Instagram is NOT part of it.
+  bool get _identityDirty =>
       _initialized &&
-      (_firstName.text.trim() != _origFirstName ||
-          _lastName.text.trim() != _origLastName ||
-          _professionalTitle.text.trim() != _origProfessionalTitle ||
-          _bio.text.trim() != _origBio);
+      (_changed('firstName', _firstName, _origFirstName) != null ||
+          _changed('lastName', _lastName, _origLastName) != null ||
+          _changed(
+                'professionalTitle',
+                _professionalTitle,
+                _origProfessionalTitle,
+              ) !=
+              null ||
+          _changed('bio', _bio, _origBio) != null);
+
+  String? _changed(String field, TextEditingController c, String orig) =>
+      _unconfirmed.changed(field, c.text.trim(), orig);
+
+  /// Whether the Instagram field renders: always on the setup-hub «Про себе»
+  /// page, on «Особисті дані» (`all`) only for [PersonalInfoEditScreen.showInstagram].
+  bool get _instagramShown =>
+      widget.section == PersonalInfoSection.about || widget.showInstagram;
+
+  bool get _instagramDirty =>
+      _initialized && _instagramShown && _instagramChanged != null;
+
+  String? get _instagramChanged => _unconfirmed.changed(
+    'instagram',
+    normalizeMasterInstagram(_instagram.text),
+    _origInstagram,
+  );
+
+  /// Save-enable / no-op-skip flag: the identity fields, plus Instagram when
+  /// the field is shown.
+  bool get _isDirty => _identityDirty || _instagramDirty;
 
   Widget _reveal(CurvedAnimation anim, Widget child) {
     final Animation<Offset> slide = _slideTween.animate(anim);
@@ -325,8 +422,15 @@ class _PersonalInfoEditScreenState extends ConsumerState<PersonalInfoEditScreen>
     return null;
   }
 
+  String? _validateInstagram(String? v) {
+    final serverErr = _fieldErrors['instagram'];
+    if (serverErr != null) return serverErr;
+    return validateMasterInstagram(v, AppLocalizations.of(context));
+  }
+
   bool _validateAndUpdateErrors() {
     final ok = _formKey.currentState!.validate();
+    if (!ok) scrollFirstFormErrorIntoView(_formKey.currentContext);
     setState(() {
       _errFirstName = _validateFirstName(_firstName.text);
       _errLastName = _validateLastName(_lastName.text);
@@ -334,11 +438,14 @@ class _PersonalInfoEditScreenState extends ConsumerState<PersonalInfoEditScreen>
         _professionalTitle.text,
       );
       _errBio = _validateBio(_bio.text);
+      _errInstagram = _instagramShown
+          ? _validateInstagram(_instagram.text)
+          : null;
     });
     return ok;
   }
 
-  Future<void> _save(Master cached) async {
+  Future<void> _save() async {
     if (!_initialized) return;
     setState(() {
       _fieldErrors = const <String, String>{};
@@ -346,6 +453,7 @@ class _PersonalInfoEditScreenState extends ConsumerState<PersonalInfoEditScreen>
       _errLastName = null;
       _errProfessionalTitle = null;
       _errBio = null;
+      _errInstagram = null;
     });
 
     if (!_validateAndUpdateErrors()) {
@@ -358,37 +466,62 @@ class _PersonalInfoEditScreenState extends ConsumerState<PersonalInfoEditScreen>
       return;
     }
 
+    // A setup-hub task with nothing changed (the avatar already committed on
+    // pick, MED-01..03): no PATCH, just back to the hub.
+    if (widget.section != PersonalInfoSection.all && !_isDirty) {
+      _leaveAfterSave();
+      return;
+    }
+
     setState(() => _saving = true);
 
     // /users/me returns firstName, lastName, bio AND professionalTitle — every
     // field this form edits — so the cached identity is stale iff any changed.
     // Captured before the await (the controllers can't change mid-save, but
     // the intent is "what this save changed").
-    final bool identityChanged = _isDirty;
+    final bool identityChanged = _identityDirty;
+
+    final ProviderContainer container = rootContainerOf(context);
+    final MasterRepository repository = ref.read(masterRepositoryProvider);
 
     try {
-      // CRITICAL: merge name + professionalTitle + bio onto the cached phone +
-      // instagram so the PATCH never clears the sibling contact fields this page
-      // does not edit.
-      await ref
-          .read(masterRepositoryProvider)
-          .updateMyProfile(
-            MasterUpdate(
-              firstName: _firstName.text.trim(),
-              lastName: _lastName.text.trim(),
-              professionalTitle: _professionalTitle.text.trim(),
-              bio: _bio.text.trim(),
-              contactPhone: cached.phoneNumber ?? '',
-              instagram: cached.instagram ?? '',
-              masterType: cached.type,
-            ),
-          );
+      // Phase 694 (D7) — only the fields that differ from what the form was
+      // filled with are sent; a `null` one is OMITTED (the backend leaves an
+      // absent key untouched), `''` clears it. So an untouched field can never
+      // overwrite newer data. The phone is not sent: this page does not edit
+      // it. Instagram (M679 R-b): with the field hidden (SALON_MASTER, admins)
+      // no key is sent at all.
+      final MasterUpdate update = MasterUpdate(
+        firstName: _changed('firstName', _firstName, _origFirstName),
+        lastName: _changed('lastName', _lastName, _origLastName),
+        professionalTitle: _changed(
+          'professionalTitle',
+          _professionalTitle,
+          _origProfessionalTitle,
+        ),
+        bio: _changed('bio', _bio, _origBio),
+        instagram: _instagramShown ? _instagramChanged : null,
+        masterType: _type,
+      );
+      final List<String> sent = <String>[
+        if (update.firstName != null) 'firstName',
+        if (update.lastName != null) 'lastName',
+        if (update.professionalTitle != null) 'professionalTitle',
+        if (update.bio != null) 'bio',
+        if (update.instagram != null) 'instagram',
+      ];
+      await writeThenRefresh(
+        () =>
+            _unconfirmed.track(sent, () => repository.updateMyProfile(update)),
+        refresh: () {
+          container.invalidate(masterProfileProvider);
+          if (identityChanged) invalidateOwnIdentity(container);
+        },
+      );
 
       if (!mounted) return;
-      ref.invalidate(masterProfileProvider);
-      if (identityChanged) invalidateOwnIdentity(ref);
       showSuccessSnack(context, AppLocalizations.of(context).savedSnackbar);
-      context.go(widget.doneRoute ?? masterHomeRouteFor(cached.type));
+      _leaveAfterSave();
     } on ValidationFailure catch (f) {
       if (!mounted) return;
       setState(() {
@@ -396,7 +529,24 @@ class _PersonalInfoEditScreenState extends ConsumerState<PersonalInfoEditScreen>
         _saving = false;
       });
       _validateAndUpdateErrors();
-      if (f.fieldErrors.isEmpty) {
+      // A key for a field this section does not render (e.g. `firstName` on
+      // «Про себе») has no inline error to show — fall back to the snack.
+      final Set<String> rendered = switch (widget.section) {
+        PersonalInfoSection.all => <String>{
+          'firstName',
+          'lastName',
+          'professionalTitle',
+          'bio',
+          if (widget.showInstagram) 'instagram',
+        },
+        PersonalInfoSection.about => const <String>{
+          'professionalTitle',
+          'bio',
+          'instagram',
+        },
+      };
+      if (f.fieldErrors.isEmpty ||
+          f.fieldErrors.keys.any((String k) => !rendered.contains(k))) {
         // Localized only — the raw backend serverMessage can be
         // untranslated/technical and must not reach this VelvetSnack
         // (mobile-security, 2026-08). f.userMessage() already returns the
@@ -425,6 +575,16 @@ class _PersonalInfoEditScreenState extends ConsumerState<PersonalInfoEditScreen>
     }
   }
 
+  /// Post-save destination: back to the setup hub (`pop(true)`, 663 D4) or the
+  /// screen's usual `go`.
+  void _leaveAfterSave() {
+    if (widget.fromSetup && context.canPop()) {
+      context.pop(true);
+      return;
+    }
+    context.go(widget.doneRoute ?? masterHomeRouteFor(_type));
+  }
+
   String _buildInitials() {
     final first = _firstName.text.trim();
     final last = _lastName.text.trim();
@@ -439,20 +599,12 @@ class _PersonalInfoEditScreenState extends ConsumerState<PersonalInfoEditScreen>
   /// fallback is [PersonalInfoEditScreen.backFallbackRoute] or, failing that,
   /// the session role's home (the `settings_screen.dart` pattern).
   void _onBackWithoutProfile() {
-    if (context.canPop()) {
-      context.pop();
-      return;
-    }
-    final String? explicit = widget.backFallbackRoute;
-    if (explicit != null) {
-      context.go(explicit);
-      return;
-    }
     final AuthSession? session = ref.read(authProvider).value;
-    context.go(
-      session is Authenticated
-          ? roleHomePath(session.user.role)
-          : RouteNames.login,
+    context.popOrGo(
+      widget.backFallbackRoute ??
+          (session is Authenticated
+              ? roleHomePath(session.user.role)
+              : RouteNames.login),
     );
   }
 
@@ -467,47 +619,41 @@ class _PersonalInfoEditScreenState extends ConsumerState<PersonalInfoEditScreen>
     final masterAsync = ref
         .watch(masterProfileProvider.select(MasterProfileIgnoringAvatar.new))
         .profile;
-    masterAsync.whenData<void>(_maybeInit);
+    // Phase 694 (D1) — the form fills from a settled value only.
+    final Master? settled = settledValueOrNull(masterAsync);
+    if (settled != null) _maybeInit(settled);
 
-    final cached = masterAsync.value;
+    final PersonalInfoSection section = widget.section;
+    final String title = switch (section) {
+      PersonalInfoSection.all => l10n.personalInfoTitle,
+      PersonalInfoSection.about => l10n.setupHubTaskAboutTitle,
+    };
 
-    // Phase 489 fix (b): a SETTLED failure with nothing cached (e.g. `GET
-    // /masters/me` 404 for an owner with no salons) renders the shared
-    // [ErrorState] with back + retry instead of an endless spinner. A failure
-    // still being retried (`isLoading`) keeps the spinner (M12).
-    final Object? error = masterAsync.error;
-    if (cached == null && error != null && !masterAsync.isLoading) {
-      return SectionScaffold(
-        title: l10n.personalInfoTitle,
+    // Phase 489 fix (b) / 694 (D2): a settled failure (e.g. `GET /masters/me`
+    // 404 for an owner with no salons) shows retry and back, a load still being
+    // retried (M12) the spinner.
+    if (!_initialized) {
+      return SectionLoadScaffold(
+        title: title,
         backKey: const Key('btn-back-personal'),
         backSemanticLabel: l10n.masterCancelButton,
         onBack: _onBackWithoutProfile,
-        body: ErrorState(
-          failure: error is Failure ? error : UnknownFailure(cause: error),
-          onRetry: () => ref.invalidate(masterProfileProvider),
-        ),
+        state: masterAsync,
+        onRetry: () => ref.invalidate(masterProfileProvider),
       );
     }
 
-    if (!_initialized || cached == null) {
-      return const Scaffold(
-        backgroundColor: BrandColors.base,
-        body: Center(child: CircularProgressIndicator()),
-      );
-    }
+    // `all`: Save needs a change (today). A setup-hub task is always savable —
+    // an unchanged save just returns to the hub (D2).
+    final bool alwaysSavable = section != PersonalInfoSection.all;
 
     return SectionScaffold(
-      title: l10n.personalInfoTitle,
+      title: title,
       backKey: const Key('btn-back-personal'),
       backSemanticLabel: l10n.masterCancelButton,
+      intro: widget.intro,
       onBack: () {
-        if (context.canPop()) {
-          context.pop();
-        } else {
-          context.go(
-            widget.backFallbackRoute ?? masterMenuRouteFor(cached.type),
-          );
-        }
+        context.popOrGo(widget.backFallbackRoute ?? masterMenuRouteFor(_type));
       },
       footer: _reveal(
         _animFooter,
@@ -519,7 +665,9 @@ class _PersonalInfoEditScreenState extends ConsumerState<PersonalInfoEditScreen>
             icon: Icons.check_rounded,
             loading: _saving,
             onPressed: null,
-            onPressedAsync: (!_saving && dirty) ? () => _save(cached) : null,
+            onPressedAsync: (!_saving && (dirty || alwaysSavable))
+                ? _save
+                : null,
           ),
         ),
       ),
@@ -527,155 +675,162 @@ class _PersonalInfoEditScreenState extends ConsumerState<PersonalInfoEditScreen>
         key: _formKey,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            _reveal(
-              _anim0,
-              Column(
-                children: <Widget>[
-                  Center(
-                    // PERF (P2): only the avatar initials need to follow the
-                    // name keystrokes, so listen to just the two name
-                    // controllers here instead of rebuilding the whole form.
-                    child: ListenableBuilder(
-                      listenable: Listenable.merge(<Listenable>[
-                        _firstName,
-                        _lastName,
-                      ]),
-                      builder: (context, _) => buildAvatarEditor(
-                        initials: _buildInitials,
-                        watchImageUrl: watchMasterAvatarUrl,
-                      ),
+          children: switch (section) {
+            PersonalInfoSection.all => <Widget>[
+              _reveal(
+                _anim0,
+                Column(
+                  children: <Widget>[
+                    Center(child: _avatarEditor()),
+                    const SizedBox(height: VelvetSpacing.sm),
+                    Text(
+                      l10n.changePhotoCaption,
+                      style: _changePhotoStyle,
+                      textAlign: TextAlign.center,
                     ),
-                  ),
-                  const SizedBox(height: VelvetSpacing.sm),
-                  Text(
-                    l10n.changePhotoCaption,
-                    style: _changePhotoStyle,
-                    textAlign: TextAlign.center,
-                  ),
-                  const SizedBox(height: VelvetSpacing.sm),
-                  Divider(
-                    thickness: 0.6,
-                    color: BrandColors.accent.withValues(alpha: 0.25),
-                  ),
-                  const SizedBox(height: VelvetSpacing.md),
-                ],
+                    const SizedBox(height: VelvetSpacing.sm),
+                    Divider(
+                      thickness: 0.6,
+                      color: BrandColors.accent.withValues(alpha: 0.25),
+                    ),
+                    const SizedBox(height: VelvetSpacing.md),
+                  ],
+                ),
               ),
-            ),
-            _reveal(
-              _anim1,
-              FormField<String>(
-                key: const Key('field-firstName'),
-                initialValue: _firstName.text,
-                validator: (_) => _validateFirstName(_firstName.text),
-                builder: (FormFieldState<String> field) {
-                  return VelvetField(
-                    label: l10n.firstNameLabel,
-                    controller: _firstName,
-                    enabled: !_saving,
-                    hint: l10n.registerFirstNamePlaceholder,
-                    errorText: _errFirstName,
-                    onChanged: (v) {
-                      _clearServerError('firstName');
-                      field.didChange(v);
-                      final next = _validateFirstName(_firstName.text);
-                      if (next != _errFirstName) {
-                        setState(() => _errFirstName = next);
-                      }
-                    },
-                  );
-                },
-              ),
-            ),
-            const SizedBox(height: VelvetSpacing.lg),
-            _reveal(
-              _anim2,
-              FormField<String>(
-                key: const Key('field-lastName'),
-                initialValue: _lastName.text,
-                validator: (_) => _validateLastName(_lastName.text),
-                builder: (FormFieldState<String> field) {
-                  return VelvetField(
-                    label: l10n.lastNameLabel,
-                    controller: _lastName,
-                    enabled: !_saving,
-                    hint: l10n.registerLastNamePlaceholder,
-                    errorText: _errLastName,
-                    onChanged: (v) {
-                      _clearServerError('lastName');
-                      field.didChange(v);
-                      final next = _validateLastName(_lastName.text);
-                      if (next != _errLastName) {
-                        setState(() => _errLastName = next);
-                      }
-                    },
-                  );
-                },
-              ),
-            ),
-            const SizedBox(height: VelvetSpacing.lg),
-            _reveal(
-              _anim3,
-              FormField<String>(
-                key: const Key('field-professionalTitle'),
-                initialValue: _professionalTitle.text,
-                validator: (_) =>
-                    _validateProfessionalTitle(_professionalTitle.text),
-                builder: (FormFieldState<String> field) {
-                  return VelvetField(
-                    label: l10n.professionalTitleLabel,
-                    controller: _professionalTitle,
-                    enabled: !_saving,
-                    hint: l10n.professionalTitleHint,
-                    maxLength: 100,
-                    showCounter: true,
-                    errorText: _errProfessionalTitle,
-                    onChanged: (v) {
-                      _clearServerError('professionalTitle');
-                      field.didChange(v);
-                      final next = _validateProfessionalTitle(
-                        _professionalTitle.text,
-                      );
-                      if (next != _errProfessionalTitle) {
-                        setState(() => _errProfessionalTitle = next);
-                      }
-                    },
-                  );
-                },
-              ),
-            ),
-            const SizedBox(height: VelvetSpacing.lg),
-            _reveal(
-              _anim4,
-              FormField<String>(
-                key: const Key('field-bio'),
-                initialValue: _bio.text,
-                validator: (_) => _validateBio(_bio.text),
-                builder: (FormFieldState<String> field) {
-                  return VelvetField(
-                    label: l10n.bioLabel,
-                    controller: _bio,
-                    enabled: !_saving,
-                    hint: l10n.masterEditBioHint,
-                    maxLines: 5,
-                    maxLength: _bioMax,
-                    showCounter: true,
-                    errorText: _errBio,
-                    onChanged: (v) {
-                      _clearServerError('bio');
-                      field.didChange(v);
-                      final next = _validateBio(_bio.text);
-                      if (next != _errBio) {
-                        setState(() => _errBio = next);
-                      }
-                    },
-                  );
-                },
-              ),
-            ),
-          ],
+              _reveal(_anim1, _firstNameField(l10n)),
+              const SizedBox(height: VelvetSpacing.lg),
+              _reveal(_anim2, _lastNameField(l10n)),
+              const SizedBox(height: VelvetSpacing.lg),
+              _reveal(_anim3, _titleField(l10n)),
+              const SizedBox(height: VelvetSpacing.lg),
+              if (widget.showInstagram) ...<Widget>[
+                _reveal(_anim4, _instagramField()),
+                const SizedBox(height: VelvetSpacing.lg),
+              ],
+              _reveal(widget.showInstagram ? _anim5 : _anim4, _bioField(l10n)),
+            ],
+            PersonalInfoSection.about => <Widget>[
+              _reveal(_anim3, _titleField(l10n, optional: true)),
+              const SizedBox(height: VelvetSpacing.lg),
+              _reveal(_anim4, _instagramField()),
+              const SizedBox(height: VelvetSpacing.lg),
+              _reveal(_anim5, _bioField(l10n, optional: true)),
+            ],
+          },
         ),
       ),
+    );
+  }
+
+  /// PERF (P2): only the avatar initials need to follow the name keystrokes,
+  /// so listen to just the two name controllers here instead of rebuilding
+  /// the whole form.
+  Widget _avatarEditor() => ListenableBuilder(
+    listenable: Listenable.merge(<Listenable>[_firstName, _lastName]),
+    builder: (context, _) => buildAvatarEditor(
+      initials: _buildInitials,
+      watchImageUrl: watchMasterAvatarUrl,
+    ),
+  );
+
+  Widget _firstNameField(AppLocalizations l10n) {
+    return FormField<String>(
+      key: const Key('field-firstName'),
+      initialValue: _firstName.text,
+      validator: (_) => _validateFirstName(_firstName.text),
+      builder: (FormFieldState<String> field) {
+        return VelvetField(
+          label: l10n.firstNameLabel,
+          controller: _firstName,
+          enabled: !_saving,
+          hint: l10n.registerFirstNamePlaceholder,
+          errorText: _errFirstName,
+          onChanged: (v) {
+            _clearServerError('firstName');
+            field.didChange(v);
+            final next = _validateFirstName(_firstName.text);
+            if (next != _errFirstName) {
+              setState(() => _errFirstName = next);
+            }
+          },
+        );
+      },
+    );
+  }
+
+  Widget _lastNameField(AppLocalizations l10n) {
+    return FormField<String>(
+      key: const Key('field-lastName'),
+      initialValue: _lastName.text,
+      validator: (_) => _validateLastName(_lastName.text),
+      builder: (FormFieldState<String> field) {
+        return VelvetField(
+          label: l10n.lastNameLabel,
+          controller: _lastName,
+          enabled: !_saving,
+          hint: l10n.registerLastNamePlaceholder,
+          errorText: _errLastName,
+          onChanged: (v) {
+            _clearServerError('lastName');
+            field.didChange(v);
+            final next = _validateLastName(_lastName.text);
+            if (next != _errLastName) {
+              setState(() => _errLastName = next);
+            }
+          },
+        );
+      },
+    );
+  }
+
+  Widget _titleField(AppLocalizations l10n, {bool optional = false}) {
+    return AboutMeTitleField(
+      key: const Key('field-professionalTitle'),
+      controller: _professionalTitle,
+      enabled: !_saving,
+      errorText: _errProfessionalTitle,
+      optional: optional,
+      validator: _validateProfessionalTitle,
+      onChanged: (v) {
+        _clearServerError('professionalTitle');
+        final next = _validateProfessionalTitle(_professionalTitle.text);
+        if (next != _errProfessionalTitle) {
+          setState(() => _errProfessionalTitle = next);
+        }
+      },
+    );
+  }
+
+  Widget _instagramField() => MasterInstagramField(
+    key: const Key('field-instagram'),
+    controller: _instagram,
+    enabled: !_saving,
+    errorText: _errInstagram,
+    validator: (_) => _validateInstagram(_instagram.text),
+    onChanged: (v) {
+      _clearServerError('instagram');
+      final next = _validateInstagram(_instagram.text);
+      if (next != _errInstagram) {
+        setState(() => _errInstagram = next);
+      }
+    },
+  );
+
+  Widget _bioField(AppLocalizations l10n, {bool optional = false}) {
+    return AboutMeBioField(
+      key: const Key('field-bio'),
+      controller: _bio,
+      enabled: !_saving,
+      errorText: _errBio,
+      optional: optional,
+      validator: _validateBio,
+      onChanged: (v) {
+        _clearServerError('bio');
+        final next = _validateBio(_bio.text);
+        if (next != _errBio) {
+          setState(() => _errBio = next);
+        }
+      },
     );
   }
 }

@@ -25,6 +25,7 @@ runs:
         // CI only. Init scripts run before the settings / build script, so a
         // repository added here is tried before the project's own Google and
         // Maven Central declarations. dl.google.com stays untouched.
+        // why: docs/ci/README.md#gradle-mirror-release
         def mirrorUrl = 'https://maven-central.storage-download.googleapis.com/maven2/'
         // Every repository container gets the mirror at index 0 (structural, not
         // dependent on init-script timing). Only groups served by Google's repository

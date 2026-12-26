@@ -307,4 +307,105 @@ void main() {
       expect(r.fatalInEveryMode, isTrue);
     });
   });
+
+  group('BEAUTICA_APP_STORE_ID digits or empty (phase 639 D3)', () {
+    EnvCheckResult withId(EnvBuildMode m, String id) => checkEnvConsistency(
+      flavor: 'staging',
+      env: 'staging',
+      baseUrl: _stagingUrl,
+      mode: m,
+      appStoreId: id,
+    );
+
+    for (final EnvBuildMode m in <EnvBuildMode>[
+      EnvBuildMode.release,
+      EnvBuildMode.profile,
+    ]) {
+      for (final String bad in <String>['abc', '12a', '-1', ' 123', '1.5']) {
+        test('${m.name}: non-digit id "$bad" is refused and throws', () {
+          final r = withId(m, bad);
+          expect(r.ok, isFalse);
+          expect(r.errors.single, contains('BEAUTICA_APP_STORE_ID'));
+          expect(() => _run(r, m), throwsStateError);
+        });
+      }
+
+      test('${m.name}: digits and empty pass', () {
+        expect(withId(m, '1234567890').ok, isTrue);
+        expect(withId(m, '').ok, isTrue);
+      });
+    }
+
+    test('debug: a non-digit id is tolerated', () {
+      expect(withId(EnvBuildMode.debug, 'abc').ok, isTrue);
+    });
+  });
+  group('GOOGLE_SERVER_CLIENT_ID pinned per flavor (phase 676 D2)', () {
+    EnvCheckResult withId(
+      EnvBuildMode m,
+      String? id, {
+      String flavor = 'staging',
+    }) => checkEnvConsistency(
+      flavor: flavor,
+      env: flavor,
+      baseUrl: flavor == 'prod' ? _prodUrl : _stagingUrl,
+      mode: m,
+      googleServerClientId: id,
+    );
+
+    for (final EnvBuildMode m in <EnvBuildMode>[
+      EnvBuildMode.release,
+      EnvBuildMode.profile,
+    ]) {
+      test('${m.name}: the pinned id of each flavor passes', () {
+        expect(withId(m, kEnvGoogleServerClientIds['staging']).ok, isTrue);
+        expect(
+          withId(m, kEnvGoogleServerClientIds['prod'], flavor: 'prod').ok,
+          isTrue,
+        );
+      });
+
+      test('${m.name}: a well-formed id that is NOT the pinned one throws', () {
+        final r = withId(m, 'other-1.apps.googleusercontent.com');
+        expect(r.ok, isFalse);
+        expect(r.errors.single, contains('GOOGLE_SERVER_CLIENT_ID'));
+        expect(() => _run(r, m), throwsStateError);
+      });
+
+      test('${m.name}: the other flavor\'s pinned id throws', () {
+        final r = withId(m, kEnvGoogleServerClientIds['prod']);
+        expect(r.ok, isFalse);
+        expect(() => _run(r, m), throwsStateError);
+      });
+
+      test('${m.name}: an empty id throws', () {
+        final r = withId(m, '');
+        expect(r.ok, isFalse);
+        expect(r.errors.single, contains('empty'));
+        expect(() => _run(r, m), throwsStateError);
+      });
+
+      test('${m.name}: a non-Web (no googleusercontent suffix) id throws', () {
+        final r = withId(m, '153081588001-abc');
+        expect(r.ok, isFalse);
+        expect(r.errors.single, contains('googleusercontent'));
+        expect(() => _run(r, m), throwsStateError);
+      });
+    }
+
+    test('debug: an empty / foreign id is tolerated (staging fallback)', () {
+      expect(withId(EnvBuildMode.debug, '').ok, isTrue);
+      expect(withId(EnvBuildMode.debug, 'zzz').ok, isTrue);
+    });
+
+    test('the pinned ids are Web ids and differ per flavor', () {
+      for (final String id in kEnvGoogleServerClientIds.values) {
+        expect(id.endsWith(kGoogleClientIdSuffix), isTrue);
+      }
+      expect(
+        kEnvGoogleServerClientIds['staging'],
+        isNot(kEnvGoogleServerClientIds['prod']),
+      );
+    });
+  });
 }

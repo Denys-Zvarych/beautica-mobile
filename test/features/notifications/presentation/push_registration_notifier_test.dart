@@ -16,7 +16,10 @@ import 'package:beautica_mobile/features/notifications/domain/push_registration_
 import 'package:beautica_mobile/features/notifications/presentation/push_registration_notifier.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
@@ -197,7 +200,253 @@ class _H {
   }
 }
 
+/// Simulates the app going to the background and coming back (the notifier's
+/// `AppLifecycleListener` fires `onResume` on the final transition).
+void _backgroundThenResume() {
+  final WidgetsBinding b = WidgetsBinding.instance;
+  for (final AppLifecycleState st in <AppLifecycleState>[
+    AppLifecycleState.inactive,
+    AppLifecycleState.hidden,
+    AppLifecycleState.paused,
+    AppLifecycleState.hidden,
+    AppLifecycleState.inactive,
+    AppLifecycleState.resumed,
+  ]) {
+    b.handleAppLifecycleStateChanged(st);
+  }
+}
+
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  group('iOS APNs token resume retry (phase 634 M7)', () {
+    tearDown(() => debugDefaultTargetPlatformOverride = null);
+
+    /// [nullsBeforeToken] getAPNSToken() calls answer null, then 'apns-1'.
+    void iosRun(
+      void Function(_H h, FakeAsync async) body, {
+      required int nullsBeforeToken,
+    }) {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      fakeAsync((FakeAsync async) {
+        final h = _H();
+        var call = 0;
+        when(() => h.messaging.getAPNSToken()).thenAnswer((_) async {
+          return call++ < nullsBeforeToken ? null : 'apns-1';
+        });
+        h.container.listen(pushRegistrationProvider, (_, _) {});
+        async.elapse(const Duration(seconds: 30)); // backoff exhausted: skipped
+        body(h, async);
+      });
+    }
+
+    test(
+      'null -> resume -> token: exactly 1 POST, further resumes are no-ops',
+      () {
+        iosRun(nullsBeforeToken: 4, (h, async) {
+          verify(() => h.messaging.getAPNSToken()).called(4);
+          expect(h.repo.registered, isEmpty);
+
+          _backgroundThenResume();
+          async.elapse(const Duration(seconds: 1));
+          expect(h.repo.registered, ['tok-1']);
+          expect(h.state, const PushRegistrationState.registered());
+          verify(() => h.messaging.getAPNSToken()).called(1);
+
+          _backgroundThenResume();
+          async.elapse(const Duration(seconds: 30));
+          expect(h.repo.registered, ['tok-1']);
+          verifyNever(() => h.messaging.getAPNSToken());
+        });
+      },
+    );
+
+    test('resume while logged out: no call', () {
+      iosRun(nullsBeforeToken: 4, (h, async) {
+        clearInteractions(h.messaging);
+        h.auth.set(const AuthSession.unauthenticated());
+        async.elapse(const Duration(seconds: 30));
+
+        _backgroundThenResume();
+        async.elapse(const Duration(seconds: 30));
+
+        verifyNever(() => h.messaging.getAPNSToken());
+        verifyNever(() => h.messaging.getToken());
+        expect(h.repo.registered, isEmpty);
+      });
+    });
+
+    test(
+      'user switch between skip and resume: only the new user posts, once',
+      () {
+        // u1 skips (4 nulls), u2 skips too (4 nulls); the resume then succeeds.
+        iosRun(nullsBeforeToken: 8, (h, async) {
+          h.auth.set(_user('u2'));
+          async.elapse(const Duration(seconds: 30));
+          expect(h.repo.registered, isEmpty);
+
+          _backgroundThenResume();
+          async.elapse(const Duration(seconds: 1));
+
+          expect(h.repo.registered, ['tok-1']);
+        });
+      },
+    );
+  });
+
+  group('Android: resume never retries APNs (phase 634 M7)', () {
+    setUp(() => debugDefaultTargetPlatformOverride = TargetPlatform.android);
+    tearDown(() => debugDefaultTargetPlatformOverride = null);
+
+    test('resume gives no getAPNSToken and no extra POST', () async {
+      final h = _H();
+      await h.start();
+      expect(h.repo.registered, ['tok-1']);
+
+      _backgroundThenResume();
+      await _settle();
+
+      verifyNever(() => h.messaging.getAPNSToken());
+      expect(h.repo.registered, ['tok-1']);
+    });
+  });
+
+  group('iOS APNs token (phase 634 D4)', () {
+    tearDown(() => debugDefaultTargetPlatformOverride = null);
+
+    // Runs [body] in a fake-async zone: no real seconds are slept.
+    void iosRun(
+      void Function(_H h, FakeAsync async) body, {
+      List<String?> apns = const <String?>['apns-1'],
+    }) {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      fakeAsync((FakeAsync async) {
+        final h = _H();
+        var call = 0;
+        when(() => h.messaging.getAPNSToken()).thenAnswer((_) async {
+          final String? v = apns[call < apns.length ? call : apns.length - 1];
+          call++;
+          return v;
+        });
+        h.container.listen(pushRegistrationProvider, (_, _) {});
+        async.elapse(Duration.zero);
+        body(h, async);
+      });
+    }
+
+    test('APNs token present: awaited once, then FCM token registered', () {
+      iosRun((h, async) {
+        async.elapse(const Duration(milliseconds: 100));
+        verify(() => h.messaging.getAPNSToken()).called(1);
+        expect(h.repo.registered, ['tok-1']);
+        expect(h.state, const PushRegistrationState.registered());
+      });
+    });
+
+    test(
+      'APNs token null twice: retried after 1 s and 2 s, then registers',
+      () {
+        iosRun(apns: <String?>[null, null, 'apns-1'], (h, async) {
+          async.elapse(const Duration(milliseconds: 500));
+          verify(() => h.messaging.getAPNSToken()).called(1);
+          verifyNever(() => h.messaging.getToken());
+          async.elapse(const Duration(milliseconds: 600)); // t = 1.1 s
+          verify(() => h.messaging.getAPNSToken()).called(1);
+          verifyNever(() => h.messaging.getToken());
+          async.elapse(const Duration(seconds: 2)); // t = 3.1 s
+          verify(() => h.messaging.getAPNSToken()).called(1);
+          expect(h.repo.registered, ['tok-1']);
+        });
+      },
+    );
+
+    test(
+      'auth wiped during the APNs retry wait: no further poll, no register',
+      () {
+        iosRun(apns: <String?>[null], (h, async) {
+          async.elapse(const Duration(milliseconds: 500));
+          verify(() => h.messaging.getAPNSToken()).called(1);
+
+          h.auth.set(const AuthSession.unauthenticated());
+          async.elapse(const Duration(seconds: 30));
+
+          verifyNever(() => h.messaging.getAPNSToken());
+          verifyNever(() => h.messaging.getToken());
+          expect(h.repo.registered, isEmpty);
+        });
+      },
+    );
+
+    test(
+      'user switched during the APNs retry wait: stale start never registers',
+      () {
+        iosRun(apns: <String?>[null, null, 'apns-1'], (h, async) {
+          async.elapse(const Duration(milliseconds: 500));
+          h.auth.set(_user('u2'));
+          async.elapse(const Duration(seconds: 30));
+
+          // Only the NEW user's start may register: exactly one register.
+          expect(h.repo.registered, ['tok-1']);
+        });
+      },
+    );
+
+    test('APNs token stays null: registration skipped this session', () {
+      iosRun(apns: <String?>[null], (h, async) {
+        async.elapse(const Duration(seconds: 30));
+        verify(() => h.messaging.getAPNSToken()).called(4);
+        verifyNever(() => h.messaging.getToken());
+        expect(h.repo.registered, isEmpty);
+        expect(h.state, const PushRegistrationState.idle());
+      });
+    });
+
+    test('iOS: logout during the APNs wait (getToken throws) → deleteToken '
+        'called, revoke flag handled', () {
+      iosRun(apns: <String?>[null], (h, async) {
+        // apns-token-not-set (plugin throws a platform exception on iOS).
+        when(
+          () => h.messaging.getToken(),
+        ).thenThrow(StateError('apns-token-not-set'));
+        async.elapse(const Duration(milliseconds: 500)); // inside the wait
+        verifyNever(() => h.messaging.getToken());
+
+        var done = false;
+        h.container
+            .read(pushRegistrationProvider.notifier)
+            .unregisterForLogout()
+            .then((_) => done = true);
+        async.elapse(const Duration(seconds: 30));
+
+        expect(done, isTrue);
+        verify(() => h.messaging.deleteToken()).called(1);
+        expect(h.repo.unregistered, isEmpty);
+        // deleteToken succeeded -> the owed-revoke flag is cleared.
+        var flag = true;
+        h.storage.readPushRevokePending().then((v) => flag = v);
+        async.flushMicrotasks();
+        expect(flag, isFalse);
+      });
+    });
+  });
+
+  group('Android: no APNs call', () {
+    late _H h;
+
+    setUp(() {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      h = _H(); // fresh mocks: nothing verified or stubbed by other tests
+    });
+    tearDown(() => debugDefaultTargetPlatformOverride = null);
+
+    test('registration unchanged, getAPNSToken never called', () async {
+      await h.start();
+      verifyNever(() => h.messaging.getAPNSToken());
+      expect(h.repo.registered, ['tok-1']);
+      expect(h.state, const PushRegistrationState.registered());
+    });
+  });
+
   test('anonymous: no Firebase call, state idle', () async {
     final h = _H(auth: const AuthSession.unauthenticated());
     await h.start();
@@ -402,22 +651,78 @@ void main() {
     expect(h.repo.cancelledRegisters, 1);
   });
 
-  test('logout clears the notification tray once', () async {
+  test('logout clears the notification tray early AND again after cleanup '
+      '(audit L1)', () async {
     final h = _H();
     await h.start();
     await h.container
         .read(pushRegistrationProvider.notifier)
         .unregisterForLogout();
-    expect(h.trayClears, 1);
+    expect(h.trayClears, 2);
   });
 
-  test('forced logout clears the notification tray', () async {
+  test('forced logout clears the notification tray early and again', () async {
     final h = _H();
     await h.start();
     await h.container
         .read(pushRegistrationProvider.notifier)
         .unregisterForLogout(forced: true);
+    expect(h.trayClears, 2);
+  });
+
+  test(
+    'logout: second tray clear happens only AFTER deleteToken completes',
+    () async {
+      final h = _H();
+      await h.start();
+      final gate = Completer<void>();
+      when(() => h.messaging.deleteToken()).thenAnswer((_) => gate.future);
+      final logout = h.container
+          .read(pushRegistrationProvider.notifier)
+          .unregisterForLogout();
+      await _settle();
+      expect(h.trayClears, 1);
+      gate.complete();
+      await logout;
+      await _settle();
+      expect(h.trayClears, 2);
+    },
+  );
+
+  test(
+    'forced logout: second tray clear only AFTER deleteToken completes',
+    () async {
+      final h = _H();
+      await h.start();
+      final gate = Completer<void>();
+      when(() => h.messaging.deleteToken()).thenAnswer((_) => gate.future);
+      final logout = h.container
+          .read(pushRegistrationProvider.notifier)
+          .unregisterForLogout(forced: true);
+      await _settle();
+      expect(h.trayClears, 1);
+      gate.complete();
+      await logout;
+      await _settle();
+      expect(h.trayClears, 2);
+    },
+  );
+
+  test('logout: second tray clear still runs when deleteToken FAILS', () async {
+    final h = _H();
+    await h.start();
+    final gate = Completer<void>();
+    when(() => h.messaging.deleteToken()).thenAnswer((_) => gate.future);
+    final logout = h.container
+        .read(pushRegistrationProvider.notifier)
+        .unregisterForLogout();
+    await _settle();
     expect(h.trayClears, 1);
+    gate.completeError(StateError('boom'));
+    await logout;
+    await _settle();
+    expect(h.trayClears, 2);
+    expect(h.state, const PushRegistrationState.idle());
   });
 
   test('logout still completes when the tray clear throws', () async {
@@ -426,7 +731,7 @@ void main() {
     await h.container
         .read(pushRegistrationProvider.notifier)
         .unregisterForLogout();
-    expect(h.trayClears, 1);
+    expect(h.trayClears, 2);
     verify(() => h.messaging.deleteToken()).called(1);
     expect(h.state, const PushRegistrationState.idle());
   });
@@ -437,7 +742,68 @@ void main() {
     h.auth.set(const AuthSession.unauthenticated());
     await _settle();
     await h.container.read(pushRegistrationProvider.notifier).revokeLocal();
+    expect(h.trayClears, 2);
+  });
+
+  test(
+    'revokeLocal: second tray clear only AFTER deleteToken completes',
+    () async {
+      final h = _H();
+      await h.start();
+      h.auth.set(const AuthSession.unauthenticated());
+      await _settle();
+      final gate = Completer<void>();
+      when(() => h.messaging.deleteToken()).thenAnswer((_) => gate.future);
+      final revoke = h.container
+          .read(pushRegistrationProvider.notifier)
+          .revokeLocal();
+      await _settle();
+      expect(h.trayClears, 1);
+      gate.complete();
+      await revoke;
+      expect(h.trayClears, 2);
+    },
+  );
+
+  test('logout: second tray clear is SKIPPED when a new session starts before '
+      'deleteToken completes', () async {
+    final h = _H();
+    await h.start();
+    final gate = Completer<void>();
+    when(() => h.messaging.deleteToken()).thenAnswer((_) => gate.future);
+    final logout = h.container
+        .read(pushRegistrationProvider.notifier)
+        .unregisterForLogout();
+    await _settle();
     expect(h.trayClears, 1);
+    h.auth.set(_user('u2'));
+    await _settle();
+    final beforeRelease = h.trayClears;
+    gate.complete();
+    await logout;
+    await _settle();
+    expect(h.trayClears, beforeRelease);
+  });
+
+  test('revokeLocal: second tray clear is SKIPPED when a new user signs in '
+      'before deleteToken completes', () async {
+    final h = _H();
+    await h.start();
+    h.auth.set(const AuthSession.unauthenticated());
+    await _settle();
+    final gate = Completer<void>();
+    when(() => h.messaging.deleteToken()).thenAnswer((_) => gate.future);
+    final revoke = h.container
+        .read(pushRegistrationProvider.notifier)
+        .revokeLocal();
+    await _settle();
+    h.auth.set(_user('u2'));
+    await _settle();
+    final beforeRelease = h.trayClears;
+    gate.complete();
+    await revoke;
+    await _settle();
+    expect(h.trayClears, beforeRelease);
   });
 
   test('forced logout: NO DELETE, only the local deleteToken', () async {

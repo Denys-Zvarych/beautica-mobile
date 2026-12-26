@@ -192,4 +192,26 @@ void main() {
       builder: () => const BookingDetailScreen(bookingId: 'b1'),
     );
   }
+
+  // DC-U — a CLIENT viewer of a future CONFIRMED booking gets the header
+  // «add to calendar» icon button. Pins its SVG at a normal 22 dp glyph (a
+  // bare AppIcon in NeumorphicIconButton's 48 dp Container used to stretch).
+  goldenTest(
+    'booking detail — header add-to-calendar icon at 22 dp (client viewer)',
+    fileName: 'booking_detail_calendar_icon_360_1x',
+    constraints: BoxConstraints.tight(const Size(width, 900)),
+    pumpWidget: goldenPumpWidget(
+      width: width,
+      overrides: <Object>[
+        screenProtectionProvider.overrideWithValue(_NoOpScreenProtection()),
+        authProvider.overrideWith(() => FixedRoleAuth(UserRole.client)),
+        bookingDetailProvider('b1').overrideWith((ref) async => _registered),
+        // M623: no golden may reach the real notes repository.
+        clientNoteBlockProvider(
+          'b1',
+        ).overrideWith((ref) async => ClientNoteBlock.none),
+      ],
+    ),
+    builder: () => const BookingDetailScreen(bookingId: 'b1'),
+  );
 }

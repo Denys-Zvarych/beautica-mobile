@@ -15,7 +15,6 @@
 import 'package:beautica_mobile/features/salon/presentation/widgets/salon_shell_tab_placeholder.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_symbols_icons/symbols.dart';
 
 import '../../../../helpers/pump_app.dart';
 
@@ -23,13 +22,13 @@ void main() {
   testWidgets('renders the icon, title, and blurb it is given', (tester) async {
     await tester.pumpApp(
       const SalonShellTabPlaceholder(
-        icon: Symbols.calendar_month_rounded,
+        icon: Icons.calendar_month_rounded,
         title: 'Bookings coming soon',
         blurb: 'The salon-wide booking schedule will appear here.',
       ),
     );
 
-    expect(find.byIcon(Symbols.calendar_month_rounded), findsOneWidget);
+    expect(find.byIcon(Icons.calendar_month_rounded), findsOneWidget);
     expect(find.text('Bookings coming soon'), findsOneWidget);
     expect(
       find.text('The salon-wide booking schedule will appear here.'),
@@ -45,14 +44,14 @@ void main() {
       '(no hard-coded content)', (tester) async {
     await tester.pumpApp(
       const SalonShellTabPlaceholder(
-        icon: Symbols.person_rounded,
+        icon: Icons.person_rounded,
         title: 'Profile coming soon',
         blurb: 'Your own salon profile will appear here.',
       ),
     );
 
-    expect(find.byIcon(Symbols.person_rounded), findsOneWidget);
-    expect(find.byIcon(Symbols.calendar_month_rounded), findsNothing);
+    expect(find.byIcon(Icons.person_rounded), findsOneWidget);
+    expect(find.byIcon(Icons.calendar_month_rounded), findsNothing);
     expect(find.text('Profile coming soon'), findsOneWidget);
   });
 }

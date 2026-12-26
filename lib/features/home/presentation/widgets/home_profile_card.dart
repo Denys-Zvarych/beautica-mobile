@@ -69,6 +69,7 @@ class HomeProfileCard extends StatelessWidget {
           key: const Key('home_hub_change_photo_button'),
           initials: profile.initials,
           editorKey: const Key('home-hub-avatar-editor'),
+          snackBottomInset: VelvetSizes.bottomNavClearanceClient,
         ),
         // No spacer: the editor carries its own badge→text gutter
         // ([SelfAvatarEditor.textGap]).

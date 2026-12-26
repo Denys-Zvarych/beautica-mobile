@@ -12,6 +12,7 @@
 // Writes never optimistic-update: they go to the server, then the read
 // providers (and the free-hours providers) are invalidated.
 
+import 'package:beautica_mobile/core/state/write_then_refresh.dart';
 import 'dart:developer';
 
 import 'package:dio/dio.dart';
@@ -96,31 +97,33 @@ class TimeBlockWriter extends _$TimeBlockWriter {
     required String description,
   }) async {
     final TimeBlockRepository repo = ref.read(timeBlockRepositoryProvider);
-    if (id == null) {
-      await repo.create(
-        masterId: masterId,
-        startsAt: startsAt,
-        endsAt: endsAt,
-        description: description,
-      );
-    } else {
-      await repo.update(
-        masterId: masterId,
-        id: id,
-        startsAt: startsAt,
-        endsAt: endsAt,
-        description: description,
-      );
-    }
-    log('note saved', name: _tag, level: 800);
-    invalidateAfterTimeBlockWrite(ref);
+    // Phase 694 (D6): a timeout or a 5xx may have saved it.
+    await writeThenRefresh(() async {
+      if (id == null) {
+        await repo.create(
+          masterId: masterId,
+          startsAt: startsAt,
+          endsAt: endsAt,
+          description: description,
+        );
+      } else {
+        await repo.update(
+          masterId: masterId,
+          id: id,
+          startsAt: startsAt,
+          endsAt: endsAt,
+          description: description,
+        );
+      }
+      log('note saved', name: _tag, level: 800);
+    }, refresh: () => invalidateAfterTimeBlockWrite(ref));
   }
 
   Future<void> delete({required String masterId, required String id}) async {
-    await ref
-        .read(timeBlockRepositoryProvider)
-        .delete(masterId: masterId, id: id);
-    log('note deleted', name: _tag, level: 800);
-    invalidateAfterTimeBlockWrite(ref);
+    final TimeBlockRepository repo = ref.read(timeBlockRepositoryProvider);
+    await writeThenRefresh(() async {
+      await repo.delete(masterId: masterId, id: id);
+      log('note deleted', name: _tag, level: 800);
+    }, refresh: () => invalidateAfterTimeBlockWrite(ref));
   }
 }

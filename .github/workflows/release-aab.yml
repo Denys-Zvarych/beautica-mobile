@@ -216,6 +216,9 @@ jobs:
           chmod 600 "$RUNNER_TEMP/upload.jks"
           echo "Upload keystore decoded into \$RUNNER_TEMP"
 
+      - name: Gradle network retry
+        uses: ./.github/actions/gradle-network-retry
+
       # D6: the ONE release build. Version comes only from pubspec (no --build-number /
       # --build-name, § 6.1 V2). 411 D1: Sentry DSN + release as dart-defines (never in
       # config/env/*.json); SENTRY_AUTH_TOKEN arms the Gradle plugin's R8 mapping upload (D4).

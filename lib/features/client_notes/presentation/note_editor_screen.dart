@@ -13,6 +13,7 @@ import 'package:beautica_mobile/core/errors/failures.dart';
 import 'package:beautica_mobile/core/media/pick/media_pick_service.dart'
     show PickManyResult;
 import 'package:beautica_mobile/core/media/upload/upload_failure.dart';
+import 'package:beautica_mobile/core/navigation/back_navigation.dart';
 import 'package:beautica_mobile/core/navigation/overlay_navigation.dart';
 import 'package:beautica_mobile/core/navigation/single_flight.dart';
 import 'package:beautica_mobile/core/security/screen_protection.dart';
@@ -38,6 +39,7 @@ import 'package:beautica_mobile/features/client_notes/presentation/widgets/note_
 import 'package:beautica_mobile/features/master/presentation/widgets/profile_scaffold.dart';
 import 'package:beautica_mobile/features/services/presentation/widgets/unsaved_changes_dialog.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
+import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/feedback/show_velvet_snack.dart';
 import 'package:beautica_mobile/shared/widgets/app_bar_delete_action.dart';
 import 'package:beautica_mobile/shared/widgets/confirm_dialog_shell.dart';
@@ -84,17 +86,28 @@ class NoteEditorScreen extends ConsumerWidget {
   }
 
   Widget _shell(BuildContext context, String title, Widget child) =>
-      ProfileScaffold(
-        title: title,
-        bodyPadding: const EdgeInsets.fromLTRB(
-          VelvetSpacing.lg,
-          VelvetSpacing.sm,
-          VelvetSpacing.lg,
-          VelvetSpacing.xxl,
+      PopOrGoScope(
+        fallback: _editorBackFallback(bookingId),
+        child: ProfileScaffold(
+          title: title,
+          backKey: _kEditorBackKey,
+          onBack: () => context.popOrGo(_editorBackFallback(bookingId)),
+          bodyPadding: const EdgeInsets.fromLTRB(
+            VelvetSpacing.lg,
+            VelvetSpacing.sm,
+            VelvetSpacing.lg,
+            VelvetSpacing.xxl,
+          ),
+          child: child,
         ),
-        child: child,
       );
 }
+
+const Key _kEditorBackKey = Key('note-editor-back');
+
+/// M684 — the editor's lone-page back target (every state of it).
+String _editorBackFallback(String bookingId) =>
+    RouteNames.masterBookingNote(bookingId);
 
 /// Resolves the visit the note belongs to (the note's own when it exists, else
 /// the booking's) and hosts the form.
@@ -121,20 +134,30 @@ class _EditorLoaded extends ConsumerWidget {
     );
     final AppLocalizations l10n = AppLocalizations.of(context);
     return booking.when(
-      loading: () => ProfileScaffold(
-        title: l10n.clientNoteEditorNewTitle,
-        child: BookingsSkeleton(
-          key: const Key('client-note-editor-loading'),
-          count: 1,
-          semanticsLabel: l10n.clientNotesLoadingSemantics,
+      loading: () => PopOrGoScope(
+        fallback: _editorBackFallback(bookingId),
+        child: ProfileScaffold(
+          backKey: _kEditorBackKey,
+          onBack: () => context.popOrGo(_editorBackFallback(bookingId)),
+          title: l10n.clientNoteEditorNewTitle,
+          child: BookingsSkeleton(
+            key: const Key('client-note-editor-loading'),
+            count: 1,
+            semanticsLabel: l10n.clientNotesLoadingSemantics,
+          ),
         ),
       ),
-      error: (Object e, StackTrace _) => ProfileScaffold(
-        title: l10n.clientNoteEditorNewTitle,
-        child: ErrorState(
-          key: const Key('client-note-editor-error'),
-          failure: asScreenFailure(e),
-          onRetry: () => ref.invalidate(bookingDetailProvider(bookingId)),
+      error: (Object e, StackTrace _) => PopOrGoScope(
+        fallback: _editorBackFallback(bookingId),
+        child: ProfileScaffold(
+          backKey: _kEditorBackKey,
+          onBack: () => context.popOrGo(_editorBackFallback(bookingId)),
+          title: l10n.clientNoteEditorNewTitle,
+          child: ErrorState(
+            key: const Key('client-note-editor-error'),
+            failure: asScreenFailure(e),
+            onRetry: () => ref.invalidate(bookingDetailProvider(bookingId)),
+          ),
         ),
       ),
       data: (Booking b) => _EditorForm(
@@ -201,11 +224,28 @@ class _EditorFormState extends ConsumerState<_EditorForm> {
   NoteEditorResult? get _leaveResult =>
       _state.savedSomething ? NoteEditorResult.saved : null;
 
+  /// M684 — carries a result, so it cannot use `popOrGo`. A lone editor goes
+  /// to the note, or to the booking once the note is deleted (DC11).
+  void _close(NoteEditorResult? result) {
+    if (context.canPop()) {
+      context.pop(result);
+      return;
+    }
+    context.go(
+      result == NoteEditorResult.deleted
+          ? noteBookingDetailRoute(
+              authUserRoleOrNull(ref.read(authProvider)),
+              widget.bookingId,
+            )
+          : _editorBackFallback(widget.bookingId),
+    );
+  }
+
   Future<void> _leave() async {
     final NoteEditorState s = _state;
     if (s.saving) return; // system back is held while the queue runs
     if (!s.dirty) {
-      context.pop(_leaveResult);
+      _close(_leaveResult);
       return;
     }
     final bool? discard = await showDialogOnce<bool>(
@@ -214,7 +254,7 @@ class _EditorFormState extends ConsumerState<_EditorForm> {
         body: AppLocalizations.of(context).clientNoteUnsavedBody,
       ),
     );
-    if (discard == true && mounted) context.pop(_leaveResult);
+    if (discard == true && mounted) _close(_leaveResult);
   }
 
   Future<void> _confirmDelete() async {
@@ -247,7 +287,7 @@ class _EditorFormState extends ConsumerState<_EditorForm> {
       if (mounted) showErrorSnack(context, l10n.clientNoteSaveError);
       return;
     }
-    if (mounted) context.pop(NoteEditorResult.deleted);
+    if (mounted) _close(NoteEditorResult.deleted);
   }
 
   Future<void> _save() async {
@@ -256,7 +296,7 @@ class _EditorFormState extends ConsumerState<_EditorForm> {
     if (!mounted) return;
     switch (outcome) {
       case NoteSaveOutcome.saved:
-        context.pop(NoteEditorResult.saved);
+        _close(NoteEditorResult.saved);
       case NoteSaveOutcome.partial:
       case NoteSaveOutcome.stopped:
         showErrorSnack(context, l10n.clientNoteSaveError);
@@ -302,7 +342,10 @@ class _EditorFormState extends ConsumerState<_EditorForm> {
       clientNotePhotoQueueProvider.notifier,
     );
     return PopScope(
-      canPop: !s.dirty && !s.saving,
+      canPop:
+          !s.dirty &&
+          !s.saving &&
+          (GoRouter.maybeOf(context)?.canPop() ?? true),
       onPopInvokedWithResult: (bool didPop, Object? _) {
         if (!didPop) _leave();
       },
@@ -310,6 +353,7 @@ class _EditorFormState extends ConsumerState<_EditorForm> {
         title: s.editing
             ? l10n.clientNoteEditorEditTitle
             : l10n.clientNoteEditorNewTitle,
+        backKey: _kEditorBackKey,
         onBack: _leave,
         // Edit only: the app-bar delete action (service_edit_screen's, promoted).
         trailing: s.editing

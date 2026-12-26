@@ -1,0 +1,4 @@
+# Test files allowed to have no real pass in CI (phase 692 D8). Read from the BASE commit.
+# One repo-relative path per line; say why.
+# why: compares with the website repo, which CI does not check out; always skips there.
+test/shared/utils/legal_versions_website_parity_test.dart

@@ -41,8 +41,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:beautica_mobile/core/errors/failures.dart';
+import 'package:beautica_mobile/core/state/settled_value.dart';
+import 'package:beautica_mobile/core/state/unconfirmed_fields.dart';
+import 'package:beautica_mobile/core/state/write_then_refresh.dart';
+import 'package:beautica_mobile/core/navigation/back_navigation.dart';
 import 'package:beautica_mobile/core/security/screen_protection.dart';
-import 'package:beautica_mobile/core/theme/brand_colors.dart';
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/core/theme/velvet_text.dart';
 import 'package:beautica_mobile/core/widgets/neumorphic.dart';
@@ -61,6 +64,7 @@ import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/feedback/show_velvet_snack.dart';
 
+import 'package:beautica_mobile/features/master/presentation/widgets/section_load_scaffold.dart';
 import 'package:beautica_mobile/features/master/presentation/widgets/section_scaffold.dart';
 
 /// CLIENT location edit page (optional locality cascade only).
@@ -85,6 +89,8 @@ class _ClientLocationEditScreenState
   String? _settlementLabel;
 
   CityDistrict? _selectedDistrict;
+
+  final UnconfirmedFields _unconfirmed = UnconfirmedFields();
 
   String? _origCityId;
   String? _origDistrictId;
@@ -202,7 +208,8 @@ class _ClientLocationEditScreenState
 
   bool get _isDirty =>
       _initialized &&
-      (_settlementId != _origCityId ||
+      (_unconfirmed.isNotEmpty ||
+          _settlementId != _origCityId ||
           _selectedDistrict?.id != _origDistrictId);
 
   Widget _reveal(CurvedAnimation anim, Widget child) {
@@ -287,6 +294,12 @@ class _ClientLocationEditScreenState
 
     setState(() => _saving = true);
 
+    final ProviderContainer container = rootContainerOf(context);
+    final ClientProfileRepository repository = ref.read(
+      clientProfileRepositoryProvider,
+    );
+    final AuthNotifier auth = ref.read(authProvider.notifier);
+
     try {
       // CLIENT location is OPTIONAL — send the locality slice with a
       // possibly-null cityId (touchesLocation flags the repository to send the
@@ -294,24 +307,25 @@ class _ClientLocationEditScreenState
       // keys (street / buildingNo / locationNote) are deliberately NOT passed,
       // so the PATCH omits them and the backend preserves any existing values.
       // Name + phone are untouched and preserved server-side too.
-      await ref
-          .read(clientProfileRepositoryProvider)
-          .updateMyProfile(
+      await writeThenRefresh(
+        () => _unconfirmed.track(
+          <String>['address'],
+          () => repository.updateMyProfile(
             ClientProfileUpdate(
               touchesLocation: true,
               cityId: _settlementId,
               districtId: _selectedDistrict?.id,
             ),
-          );
-
+          ),
+        ),
+        // Re-read the edit seed + profile, then the session User.
+        refresh: () {
+          container.invalidate(clientEditProfileProvider);
+          container.invalidate(clientProfileProvider);
+          return auth.refreshUser();
+        },
+      );
       if (!mounted) return;
-      // Re-fetch the session User so clientProfile (derived from authProvider)
-      // re-derives the fresh city; then invalidate the edit-seed + profile
-      // providers so they re-read from the now-current session.
-      await ref.read(authProvider.notifier).refreshUser();
-      if (!mounted) return;
-      ref.invalidate(clientEditProfileProvider);
-      ref.invalidate(clientProfileProvider);
       // The Пошук (Search) screen's locality filter must reflect THIS just-saved
       // address AUTHORITATIVELY — via
       // [SearchFiltersController.applyProfileLocationSave], NOT the passive
@@ -350,7 +364,12 @@ class _ClientLocationEditScreenState
             ).isNotEmpty,
           );
       if (!mounted) return;
-      showSuccessSnack(context, AppLocalizations.of(context).savedSnackbar);
+      // The snack outlives this screen and shows over Home and its bottom nav.
+      showSuccessSnack(
+        context,
+        AppLocalizations.of(context).savedSnackbar,
+        bottomInset: VelvetSizes.bottomNavClearanceClient,
+      );
       context.go(RouteNames.clientHome);
     } on ValidationFailure catch (f) {
       if (!mounted) return;
@@ -397,12 +416,18 @@ class _ClientLocationEditScreenState
     final l10n = AppLocalizations.of(context);
 
     final profileAsync = ref.watch(clientEditProfileProvider);
-    profileAsync.whenData<void>(_maybeInit);
+    // Phase 694 (D1) — the form fills from a settled value only.
+    final User? settled = settledValueOrNull(profileAsync);
+    if (settled != null) _maybeInit(settled);
 
     if (!_initialized) {
-      return const Scaffold(
-        backgroundColor: BrandColors.base,
-        body: Center(child: CircularProgressIndicator()),
+      return SectionLoadScaffold(
+        title: l10n.locationTitle,
+        backKey: const Key('btn-back-location'),
+        backSemanticLabel: l10n.masterCancelButton,
+        onBack: () => context.popOrGo(RouteNames.clientMenu),
+        state: profileAsync,
+        onRetry: () => ref.invalidate(clientEditProfileProvider),
       );
     }
 
@@ -411,11 +436,7 @@ class _ClientLocationEditScreenState
       backKey: const Key('btn-back-location'),
       backSemanticLabel: l10n.masterCancelButton,
       onBack: () {
-        if (context.canPop()) {
-          context.pop();
-        } else {
-          context.go(RouteNames.clientMenu);
-        }
+        context.popOrGo(RouteNames.clientMenu);
       },
       footer: _reveal(
         _animFooter,

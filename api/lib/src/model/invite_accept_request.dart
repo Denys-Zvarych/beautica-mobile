@@ -20,6 +20,7 @@ part 'invite_accept_request.g.dart';
 /// * [termsVersion]
 /// * [privacyPolicyVersion]
 /// * [registrationTicket]
+/// * [socialTicket]
 @BuiltValue()
 abstract class InviteAcceptRequest
     implements Built<InviteAcceptRequest, InviteAcceptRequestBuilder> {
@@ -27,7 +28,7 @@ abstract class InviteAcceptRequest
   String get token;
 
   @BuiltValueField(wireName: r'password')
-  String get password;
+  String? get password;
 
   @BuiltValueField(wireName: r'firstName')
   String get firstName;
@@ -49,6 +50,9 @@ abstract class InviteAcceptRequest
 
   @BuiltValueField(wireName: r'registrationTicket')
   String? get registrationTicket;
+
+  @BuiltValueField(wireName: r'socialTicket')
+  String? get socialTicket;
 
   InviteAcceptRequest._();
 
@@ -84,11 +88,13 @@ class _$InviteAcceptRequestSerializer
       object.token,
       specifiedType: const FullType(String),
     );
-    yield r'password';
-    yield serializers.serialize(
-      object.password,
-      specifiedType: const FullType(String),
-    );
+    if (object.password != null) {
+      yield r'password';
+      yield serializers.serialize(
+        object.password,
+        specifiedType: const FullType(String),
+      );
+    }
     yield r'firstName';
     yield serializers.serialize(
       object.firstName,
@@ -131,6 +137,13 @@ class _$InviteAcceptRequestSerializer
       yield r'registrationTicket';
       yield serializers.serialize(
         object.registrationTicket,
+        specifiedType: const FullType(String),
+      );
+    }
+    if (object.socialTicket != null) {
+      yield r'socialTicket';
+      yield serializers.serialize(
+        object.socialTicket,
         specifiedType: const FullType(String),
       );
     }
@@ -221,6 +234,13 @@ class _$InviteAcceptRequestSerializer
             specifiedType: const FullType(String),
           ) as String;
           result.registrationTicket = valueDes;
+          break;
+        case r'socialTicket':
+          final valueDes = serializers.deserialize(
+            value,
+            specifiedType: const FullType(String),
+          ) as String;
+          result.socialTicket = valueDes;
           break;
         default:
           unhandled.add(key);

@@ -50,6 +50,8 @@ import 'package:go_router/go_router.dart';
 
 import 'package:beautica_api/beautica_api.dart';
 import 'package:beautica_mobile/core/errors/failures.dart';
+import 'package:beautica_mobile/core/navigation/back_navigation.dart';
+import 'package:beautica_mobile/core/state/write_then_refresh.dart';
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/core/theme/velvet_text.dart';
 import 'package:beautica_mobile/core/widgets/neumorphic.dart';
@@ -102,13 +104,9 @@ class _MoveAdminSalonScreenState extends ConsumerState<MoveAdminSalonScreen> {
   bool _moving = false;
 
   void _onBack() {
-    if (context.canPop()) {
-      context.pop();
-    } else {
-      context.go(
-        RouteNames.salonManageStaffSettings(widget.salonId, widget.memberId),
-      );
-    }
+    context.popOrGo(
+      RouteNames.salonManageStaffSettings(widget.salonId, widget.memberId),
+    );
   }
 
   /// Maps a rotate [Failure] to this screen's own copy — see
@@ -140,13 +138,24 @@ class _MoveAdminSalonScreenState extends ConsumerState<MoveAdminSalonScreen> {
     if (confirmed != true || !mounted) return;
 
     setState(() => _moving = true);
-    final Failure? failure = await ref
-        .read(staffSettingsProvider.notifier)
-        .rotate(
-          salonId: widget.salonId,
-          userId: widget.memberId,
-          destinationSalonId: target.id,
-        );
+    final ProviderContainer container = rootContainerOf(context);
+    final Failure? failure = await refreshOnFailedWrite(
+      () => ref
+          .read(staffSettingsProvider.notifier)
+          .rotate(
+            salonId: widget.salonId,
+            userId: widget.memberId,
+            destinationSalonId: target.id,
+          ),
+      // The outcome may be unknown (D6): reload both, remove nobody locally.
+      refresh: () {
+        container
+          ..invalidate(salonManagementProfileProvider(widget.salonId))
+          ..invalidate(salonManagementProfileProvider(target.id));
+      },
+    );
+    // Before the `mounted` check: the person has moved even if the page is gone.
+    if (failure == null) _refreshAfterMove(container, target.id);
     if (!mounted) return;
 
     if (failure != null) {
@@ -159,18 +168,25 @@ class _MoveAdminSalonScreenState extends ConsumerState<MoveAdminSalonScreen> {
     _returnToStaffTab();
   }
 
+  /// Takes the administrator off the source roster at once (phase 694, D12)
+  /// and reloads the destination's, which is cached for a while without them.
+  void _refreshAfterMove(ProviderContainer container, String destinationId) {
+    final roster = salonManagementProfileProvider(widget.salonId);
+    if (container.exists(roster)) {
+      container.read(roster.notifier).removeStaffMember(widget.memberId);
+    }
+    container.invalidate(salonManagementProfileProvider(destinationId));
+  }
+
   /// Leaves for the SOURCE salon profile's «Персонал» tab after a successful
-  /// move, refreshing its roster on the way — the administrator is no longer
-  /// on it.
+  /// move.
   ///
-  /// Same ordering and same reasoning as
-  /// `StaffSettingsScreen._returnToStaffTab` (invalidate while mounted, then
-  /// reconcile BOTH shell indices, then unwind), with one extra pop: this
-  /// screen sits above the admin settings page, which sits above the staff
-  /// profile. Each pop re-checks `canPop`, so a cold deep link straight here
-  /// falls back to `context.go` on the management profile.
+  /// Same reasoning as `StaffSettingsScreen._returnToStaffTab` (reconcile BOTH
+  /// shell indices, then unwind), with one extra pop: this screen sits above
+  /// the admin settings page, which sits above the staff profile. Each pop
+  /// re-checks `canPop`, so a cold deep link straight here falls back to
+  /// `context.go` on the management profile.
   void _returnToStaffTab() {
-    ref.invalidate(salonManagementProfileProvider(widget.salonId));
     ref
         .read(salonManageTabProvider(widget.salonId).notifier)
         .select(kSalonStaffSubTab);
@@ -178,6 +194,8 @@ class _MoveAdminSalonScreenState extends ConsumerState<MoveAdminSalonScreen> {
         .read(salonShellProvider(widget.salonId).notifier)
         .select(kSalonTeamNavTab);
 
+    // Deliberately NOT `popOrGo` (M684): its frame lock would drop the 2nd and
+    // 3rd pop of this same-frame loop.
     for (int i = 0; i < 3; i++) {
       if (!context.mounted) return;
       if (!context.canPop()) {

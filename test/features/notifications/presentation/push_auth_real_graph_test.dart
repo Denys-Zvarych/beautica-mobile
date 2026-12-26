@@ -89,7 +89,9 @@ void main() {
     await storage.writeRefreshToken('stored-refresh');
     when(() => repo.refresh('stored-refresh')).thenAnswer((_) async => _tokens);
     when(() => repo.me()).thenAnswer((_) async => _user);
-    when(() => repo.logout()).thenAnswer((_) async {});
+    when(
+      () => repo.logout(refreshToken: any(named: 'refreshToken')),
+    ).thenAnswer((_) async {});
     when(() => messaging.getToken()).thenAnswer((_) async => 'tok-1');
     when(() => messaging.deleteToken()).thenAnswer((_) async {
       deleteTokenCalls++;

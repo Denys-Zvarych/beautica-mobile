@@ -9,7 +9,11 @@
 
 import '../domain/auth_tokens.dart';
 import '../domain/invite_details.dart';
+import '../domain/linked_identity.dart';
 import '../domain/register_result.dart';
+import '../domain/social_provider.dart';
+import '../domain/social_sign_in_result.dart';
+import '../domain/step_up.dart';
 import '../domain/user.dart';
 import '../domain/user_role.dart';
 
@@ -104,9 +108,15 @@ abstract interface class AuthRepository {
   ///   `PHONE_ALREADY_REGISTERED` (the code proved the phone, and a verified
   ///   account already holds it).
   /// - [NetworkFailure] / [ServerFailure] / [UnknownFailure].
+  ///
+  /// Phase 676 (B672 D4b) — pass [socialTicket] (a live `SIGNUP` ticket) in the
+  /// Google sign-up flow: when the phone is already verified on an account the
+  /// 409 still comes back unchanged, and the server promotes the ticket to an
+  /// `ACCOUNT_EXISTS` ticket bound to that account (AUTH-E08).
   Future<String> verifyRegistrationCode({
     required String phone,
     required String code,
+    String? socialTicket,
   });
 
   /// Exchanges a valid [refreshToken] for a fresh token pair.
@@ -127,16 +137,16 @@ abstract interface class AuthRepository {
   /// - [UnknownFailure] — any other unexpected error.
   Future<User> me();
 
-  /// Best-effort server-side token revocation.
-  ///
-  /// Sends the current refresh token to `POST /auth/logout` so the backend
-  /// can invalidate it. 4xx and network errors are swallowed — the local
-  /// token wipe always proceeds regardless of the server response.
+  /// Sends [refreshToken] to `POST /auth/logout` so the backend revokes that
+  /// device's session (M688 D4). Best effort: never throws on a server error.
   ///
   /// Callers (i.e. [AuthNotifier.logout]) must NOT depend on this completing
-  /// successfully; they should wipe local storage unconditionally after the
-  /// call returns or throws.
-  Future<void> logout();
+  /// before wiping local state.
+  Future<void> logout({required String refreshToken});
+
+  /// M688 (D7) — ends a session this app received but will not use (an invite
+  /// accept that answered `SIGNED_IN`). Never throws; the pair is never stored.
+  Future<void> revokeIssuedSession(AuthTokens pair);
 
   /// Verifies the email address by submitting the [otp] code that was sent to
   /// [email].
@@ -238,10 +248,15 @@ abstract interface class AuthRepository {
   /// CHANGE and omitted (`null`) for a first add. Throws
   /// [CurrentPasswordInvalidFailure], [PhoneIdentityFailure] (`INVALID_CODE`,
   /// 409 `PHONE_ALREADY_REGISTERED`, non-UA mobile).
+  ///
+  /// M677 (D5, AUTH-108) — a no-password account sends a fresh Google
+  /// [reauthToken] instead of [currentPassword] (never both).
   Future<void> verifyPhoneCode({
     required String phone,
     required String code,
     String? currentPassword,
+    String? reauthToken,
+    SocialProvider? reauthProvider,
   });
 
   /// M517 (AUTH-50) — emails a code to the new notifications [email]
@@ -253,10 +268,15 @@ abstract interface class AuthRepository {
   /// [code] and the [currentPassword] (add and change both need it). Throws
   /// [CurrentPasswordInvalidFailure], [VerificationFailure] (`INVALID_CODE` /
   /// `CODE_EXPIRED`), [EmailAlreadyRegisteredFailure].
+  ///
+  /// M677 (D5, AUTH-108) — exactly one of [currentPassword] / [reauthToken]
+  /// (a no-password account sends a fresh Google token).
   Future<void> verifyNotificationEmailCode({
     required String email,
     required String code,
-    required String currentPassword,
+    String? currentPassword,
+    String? reauthToken,
+    SocialProvider? reauthProvider,
   });
 
   /// Confirms a password reset with the single-use [resetTicket] minted by
@@ -310,13 +330,106 @@ abstract interface class AuthRepository {
   /// - [NetworkFailure] — connectivity issues.
   /// - [ServerFailure] — 5xx.
   /// - [UnknownFailure] — any other unexpected error.
+  ///
+  /// Phase 676 (B672 AUTH-104) — exactly one of [password] / [socialTicket]: a
+  /// `SIGNUP` social ticket replaces the password for a Google invite accept.
   Future<(User, AuthTokens)> acceptInvite({
     required String token,
-    required String password,
+    String? password,
+    String? socialTicket,
     required String firstName,
     required String lastName,
     String? phoneNumber,
     bool termsAccepted = false,
     String? registrationTicket,
+  });
+  // ── Phase 676 — social sign-in ────────────────────────────────────────────
+
+  /// `POST /auth/social/{provider}` with a provider [idToken]. Public route.
+  ///
+  /// Returns the three-way [SocialSignInResult]. Throws [SocialAuthFailure]
+  /// (`tokenInvalid`, `providerDisabled`, `providerUnavailable`, `rateLimited`),
+  /// the password-login inactive-account failure, [NetworkFailure] or
+  /// [UnknownFailure]. A used ID token is never resent by the caller (D6).
+  ///
+  /// M678 (D2) — for Apple, [idToken] is the identity token and the optional
+  /// [authorizationCode], [rawNonce] and the first-authorization name go with it
+  /// (`POST /auth/social/apple`). Ignored for Google.
+  Future<SocialSignInResult> socialSignIn({
+    required SocialProvider provider,
+    required String idToken,
+    String? authorizationCode,
+    String? rawNonce,
+    String? givenName,
+    String? familyName,
+  });
+
+  /// M678 (D2) — `POST /auth/social/apple/nonce`: the RAW nonce. Its SHA-256 goes
+  /// to Apple; the raw value comes back with the identity token. Public route.
+  /// Throws a typed [Failure] (the caller shows the generic error and does not
+  /// open Apple's sheet).
+  Future<String> appleNonce();
+
+  /// `POST /auth/social/register` — completes a social sign-up with the
+  /// [socialTicket] (from `SIGNUP_REQUIRED`) and the phone-proof
+  /// [registrationTicket]. Consent is the full triple (AUTH-26).
+  ///
+  /// Throws [SocialAuthFailure] (`ticketInvalid`, `providerDisabled`,
+  /// `identityInUse`), [PhoneIdentityFailure] (registration ticket, 409 phone),
+  /// [ValidationFailure], [NetworkFailure].
+  Future<(User, AuthTokens)> socialRegister({
+    required String socialTicket,
+    required String registrationTicket,
+    required UserRole role,
+    required String firstName,
+    required String lastName,
+    String? businessName,
+    required bool termsAccepted,
+  });
+
+  /// `POST /auth/social/link-login` — a password login that links the
+  /// provider to the account [socialTicket] is bound to. A wrong password is
+  /// [InvalidCredentialsFailure] (the ticket stays usable, at most 5 attempts).
+  Future<(User, AuthTokens)> socialLinkLogin({
+    required String socialTicket,
+    required String identifier,
+    required String password,
+  });
+
+  // ── Phase 677 — sign-in methods («Вхід і безпека») ─────────────────────────
+
+  /// `GET /users/me/identities` — the linked providers, listed even when the
+  /// provider is switched off (AUTH-119).
+  Future<List<LinkedIdentity>> identities();
+
+  /// `POST /users/me/identities/google` with a FRESH Google [idToken] and the
+  /// step-up [stepUp]. Throws [SocialAuthFailure] (`tokenInvalid`,
+  /// `reauthInvalid`, `providerDisabled`, `providerUnavailable`,
+  /// `identityInUse`, `identityAlreadyLinked`, `rateLimited`) or
+  /// [CurrentPasswordInvalidFailure].
+  Future<LinkedIdentity> linkGoogle({
+    required String idToken,
+    required StepUp stepUp,
+  });
+
+  /// M678 (AUTH-105, AUTH-108) — `POST /users/me/identities/apple` with a FRESH
+  /// Apple [identityToken] (+ [authorizationCode], [rawNonce]) and the step-up
+  /// [stepUp]. iPhone only (AUTH-D33): the app never calls it on Android. Same
+  /// failures as [linkGoogle].
+  Future<LinkedIdentity> linkApple({
+    required String identityToken,
+    required StepUp stepUp,
+    String? authorizationCode,
+    String? rawNonce,
+  });
+
+  /// `POST /users/me/identities/{provider}/unlink`. The backend ends EVERY
+  /// session of the account and returns a fresh pair for this device, which
+  /// the caller must store before anything else. Throws [SocialAuthFailure]
+  /// (`reauthInvalid`, `lastSignInMethod`, `identityNotFound`, `rateLimited`)
+  /// or [CurrentPasswordInvalidFailure].
+  Future<AuthTokens> unlinkIdentity({
+    required SocialProvider provider,
+    required StepUp stepUp,
   });
 }

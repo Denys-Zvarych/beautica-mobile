@@ -251,11 +251,11 @@ Future<void> _openPassportTab(
   GoRouter router,
 ) async {
   await AppHarness.loginAs(tester, fb, UserRole.client);
-  await tester.pumpAndSettle();
+  await AppHarness.settle(tester);
   AppHarness.expectLocation(router, RouteNames.clientHome);
 
   await tester.tap(find.byKey(const Key('client-nav-tile-4')));
-  await tester.pumpAndSettle();
+  await AppHarness.settle(tester);
 
   AppHarness.expectLocation(router, RouteNames.clientPassport);
   expect(find.byType(PassportScreen), findsOneWidget);
@@ -265,7 +265,7 @@ Future<void> _openPassportTab(
 /// fold on the 800x600 flutter-tester surface — is laid out and tappable.
 Future<void> _scrollToWishList(WidgetTester tester) async {
   await tester.drag(find.byType(Scrollable).last, const Offset(0, -600));
-  await tester.pumpAndSettle();
+  await AppHarness.settle(tester);
 }
 
 /// Scrolls the frontmost list back to its top.
@@ -278,7 +278,7 @@ Future<void> _scrollToWishList(WidgetTester tester) async {
 /// scrolled back into existence before anything about it is asserted.
 Future<void> _scrollListToTop(WidgetTester tester) async {
   await tester.drag(find.byType(Scrollable).last, const Offset(0, 2000));
-  await tester.pumpAndSettle();
+  await AppHarness.settle(tester);
 }
 
 /// The number inside the section's count pill, wherever that pill currently is.
@@ -321,7 +321,7 @@ void main() {
 
       // ── The push ────────────────────────────────────────────────────────
       await tester.tap(find.byKey(_kWishlistShowAll));
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
 
       // `expectNestedPushLocation`, NOT `expectLocation`: this leaf is a child
       // GoRoute of the passport branch reached by `context.push`, so
@@ -428,14 +428,14 @@ void main() {
       expect(find.text(_wireFirstMasterName), findsOneWidget);
 
       await tester.tap(find.byKey(_kWishlistShowAll));
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
       AppHarness.expectNestedPushLocation(router, RouteNames.clientWishlist);
 
       // ── Remove the FIRST entry, on the full-list page ────────────────────
       final Finder heart = find.byKey(_rowHeart('w1'));
       expect(heart, findsOneWidget);
       await tester.ensureVisible(heart);
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
       await tester.tap(heart);
       await AppHarness.pumpUntilCondition(
         tester,
@@ -466,7 +466,7 @@ void main() {
 
       // ── Back to the passport — the OTHER surface ─────────────────────────
       await tester.tap(find.byKey(_kWishlistBack));
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
       AppHarness.expectLocation(router, RouteNames.clientPassport);
       expect(find.byType(WishlistScreen), findsNothing);
 
@@ -561,7 +561,7 @@ void main() {
       expect(_pillCount(tester), 1);
 
       await tester.tap(find.byKey(_kWishlistShowAll));
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
       AppHarness.expectNestedPushLocation(router, RouteNames.clientWishlist);
       expect(find.byType(WishlistRow), findsOneWidget);
       expect(find.byKey(_kWishlistEmpty), findsNothing);
@@ -580,7 +580,7 @@ void main() {
       // thing left in flight — `pumpAndSettle` cannot know it will resolve).
       final Finder heart = find.byKey(_rowHeart('w1'));
       await tester.ensureVisible(heart);
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
       await tester.tap(heart);
 
       // Comfortably past the heart's pop — safe to overshoot; the gated
@@ -633,7 +633,7 @@ void main() {
 
       // ── Release the gate and let it finish ───────────────────────────────
       removalGate.complete();
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
 
       expect(fb.removeFavoriteCalls, 1);
       expect(fb.lastRemoveFavoriteQuery?['targetType'], 'SERVICE');
@@ -664,7 +664,7 @@ void main() {
 
       // ── And the passport behind it agrees ────────────────────────────────
       await tester.tap(find.byKey(_kWishlistBack));
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
       AppHarness.expectLocation(router, RouteNames.clientPassport);
       await _scrollToWishList(tester);
 

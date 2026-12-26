@@ -23,15 +23,19 @@
 // See integration_test/support/app_harness.dart for the policy rationale.
 
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
+import 'package:beautica_mobile/features/auth/domain/social_provider.dart';
 import 'package:beautica_mobile/features/auth/presentation/login_screen.dart';
+import 'package:beautica_mobile/features/auth/presentation/social_providers_provider.dart';
 import 'package:beautica_mobile/features/auth/presentation/verification_screen.dart';
 import 'package:beautica_mobile/features/auth/presentation/widgets/auth_scaffold.dart';
+import 'package:beautica_mobile/features/auth/presentation/widgets/social_sign_in_button.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/features/salon/presentation/salon_shell_screen.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/feedback/velvet_snack.dart';
 import 'package:beautica_mobile/shared/util/mask_email.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
@@ -202,5 +206,85 @@ void main() {
       expect(fb.verifyEmailCalls, equals(1));
       expect(fb.lastVerifyEmailEmail, equals(email));
     },
+  );
+
+  // ── Test 5 — AUTH-113: empty provider set on Android ─────────────────────
+  //
+  // Regression (fix/social-sign-in-buttons-hidden): Android collapsed a lone
+  // disabled Apple button, so a server with no provider enabled (or a config
+  // that never loaded) drew no social row at all. No social override here: the
+  // REAL `socialProvidersProvider` runs against the fake backend, whose
+  // `/app/config` is unwired, i.e. the "not loaded" set.
+
+  testWidgets(
+    'Android, empty provider set: login shows the disabled Apple «Незабаром» '
+    'button and no Google (tapping it does nothing); role choice has none',
+    (tester) async {
+      final fb = FakeBackend();
+      final GoRouter router = await AppHarness.boot(tester, fb);
+      await AppHarness.settle(tester);
+
+      final AppLocalizations l10n = AppLocalizations.of(
+        tester.element(find.byType(LoginScreen)),
+      );
+      expect(
+        ProviderScope.containerOf(
+          tester.element(find.byType(LoginScreen)),
+        ).read(socialProvidersProvider).value,
+        isEmpty,
+        reason: 'precondition: no provider enabled',
+      );
+
+      void expectLoneDisabledApple(Type screen) {
+        final Finder buttons = find.descendant(
+          of: find.byType(screen),
+          matching: find.byType(SocialSignInButton),
+        );
+        expect(buttons, findsOneWidget, reason: '$screen: one button only');
+        final SocialSignInButton button = tester.widget(buttons);
+        expect(button.provider, SocialProvider.apple);
+        expect(button.comingSoon, isTrue);
+        expect(
+          find.descendant(
+            of: buttons,
+            matching: find.text(l10n.socialComingSoon),
+          ),
+          findsOneWidget,
+        );
+        expect(find.text(l10n.socialProviderGoogle), findsNothing);
+        expect(find.text(l10n.socialOrDivider), findsOneWidget);
+      }
+
+      expectLoneDisabledApple(LoginScreen);
+
+      // Disabled: nothing under the button can receive a tap.
+      final Finder apple = find.byType(SocialSignInButton);
+      expect(
+        find.descendant(of: apple, matching: find.byType(GestureDetector)),
+        findsNothing,
+      );
+      await tester.ensureVisible(apple);
+      await AppHarness.settle(tester);
+      await tester.tap(apple, warnIfMissed: false);
+      await AppHarness.settle(tester);
+
+      AppHarness.expectLocation(router, RouteNames.login);
+      expectLoneDisabledApple(LoginScreen);
+      expect(find.byType(VelvetSnack), findsNothing);
+      expect(find.byType(Dialog), findsNothing);
+      expect(fb.loginCalls, equals(0));
+
+      // The sign-up link is the last thing on the screen: still reachable.
+      await AppHarness.tapVisible(
+        tester,
+        find.byKey(const ValueKey<String>('login_signup')),
+      );
+      await AppHarness.settle(tester);
+      AppHarness.expectLocation(router, RouteNames.registerRole);
+      expect(find.byKey(const ValueKey<String>('role_client')), findsOneWidget);
+      expect(find.byType(SocialSignInButton), findsNothing);
+      expect(find.byType(OrDivider), findsNothing);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
 }

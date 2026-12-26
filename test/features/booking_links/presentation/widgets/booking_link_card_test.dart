@@ -39,20 +39,35 @@ Future<void> _pumpCard(
   VoidCallback? onRegenerate,
   Future<bool> Function()? onCopy,
   VoidCallback? onShare,
+  bool compact = false,
+  String? compactCaption,
+  bool showCompactCaption = true,
 }) async {
+  final Widget card = BookingLinkCard(
+    link: link,
+    onCopy: onCopy ?? () async => true,
+    onShare: onShare ?? () {},
+    onRegenerate: onRegenerate,
+    busy: busy,
+    compact: compact,
+    compactCaption: compactCaption,
+    showCompactCaption: showCompactCaption,
+  );
   await tester.pumpApp(
     RepaintBoundary(
       child: ColoredBox(
         color: BrandColors.base,
         child: Padding(
           padding: const EdgeInsets.all(16),
-          child: BookingLinkCard(
-            link: link,
-            onCopy: onCopy ?? () async => true,
-            onShare: onShare ?? () {},
-            onRegenerate: onRegenerate,
-            busy: busy,
-          ),
+          // A compact row sizes to its content (72 dp) under an unbounded
+          // height, as in the hub's Column; a bounded parent would stretch the
+          // card.
+          child: compact
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[card],
+                )
+              : card,
         ),
       ),
     ),
@@ -241,6 +256,133 @@ void main() {
       await tester.pump();
 
       expect(taps, 0);
+    });
+  });
+
+  // Phase 666 (D7) — the hub's one-row variant.
+  group('compact (phase 666)', () {
+    const Key compactRow = Key('booking-link-compact');
+    const Key copyBtn = Key('btn-booking-link-copy-olena-koval-x7k2');
+    const Key shareBtn = Key('btn-booking-link-share-olena-koval-x7k2');
+
+    testWidgets('one 72 dp row: caption, bare link, copy + share; no full '
+        'card', (tester) async {
+      await _pumpCard(tester, compact: true, compactCaption: 'Caption');
+
+      expect(tester.getSize(find.byKey(compactRow)).height, 72);
+      expect(find.text('Caption'), findsOneWidget);
+      expect(find.text('beautica.app/book/olena-koval-x7k2'), findsOneWidget);
+      expect(find.byKey(copyBtn), findsOneWidget);
+      expect(find.byKey(shareBtn), findsOneWidget);
+      // None of the full card's parts.
+      expect(
+        find.byKey(const Key('booking-link-card-olena-koval-x7k2')),
+        findsNothing,
+      );
+      expect(find.byType(NeumorphicButton), findsNothing);
+    });
+
+    testWidgets('showCompactCaption: false drops the caption line, the row '
+        'stays 72 dp, link + actions remain', (tester) async {
+      await _pumpCard(
+        tester,
+        compact: true,
+        compactCaption: 'Caption',
+        showCompactCaption: false,
+      );
+
+      expect(find.text('Caption'), findsNothing);
+      expect(
+        find.byKey(const Key('booking-link-compact-caption')),
+        findsNothing,
+      );
+      expect(tester.getSize(find.byKey(compactRow)).height, 72);
+      expect(find.text('beautica.app/book/olena-koval-x7k2'), findsOneWidget);
+      expect(find.byKey(copyBtn), findsOneWidget);
+      expect(find.byKey(shareBtn), findsOneWidget);
+    });
+
+    testWidgets('showCompactCaption defaults to true: caption inside the row', (
+      tester,
+    ) async {
+      await _pumpCard(tester, compact: true, compactCaption: 'Caption');
+
+      expect(
+        find.descendant(
+          of: find.byKey(compactRow),
+          matching: find.byKey(const Key('booking-link-compact-caption')),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('copy calls onCopy and shows the check, then reverts', (
+      tester,
+    ) async {
+      int copies = 0;
+      await _pumpCard(
+        tester,
+        compact: true,
+        onCopy: () async {
+          copies++;
+          return true;
+        },
+      );
+      expect(find.byIcon(Icons.content_copy_rounded), findsOneWidget);
+      expect(find.byIcon(Icons.check_rounded), findsNothing);
+
+      await tester.tap(find.byKey(copyBtn));
+      await tester.pump();
+
+      expect(copies, 1);
+      expect(find.byIcon(Icons.check_rounded), findsOneWidget);
+      expect(find.byIcon(Icons.content_copy_rounded), findsNothing);
+
+      await tester.pump(BookingLinkCard.copiedDwell);
+      await tester.pump();
+      expect(find.byIcon(Icons.content_copy_rounded), findsOneWidget);
+    });
+
+    testWidgets('a failed copy shows no check', (tester) async {
+      await _pumpCard(tester, compact: true, onCopy: () async => false);
+      await tester.tap(find.byKey(copyBtn));
+      await tester.pump();
+      expect(find.byIcon(Icons.check_rounded), findsNothing);
+    });
+
+    testWidgets('share calls onShare', (tester) async {
+      int shares = 0;
+      await _pumpCard(tester, compact: true, onShare: () => shares++);
+      await tester.tap(find.byKey(shareBtn));
+      await tester.pump();
+      expect(shares, 1);
+    });
+
+    testWidgets('no caption → the master title', (tester) async {
+      await _pumpCard(tester, compact: true);
+      final AppLocalizations l10n = AppLocalizations.of(
+        tester.element(find.byType(BookingLinkCard)),
+      );
+      expect(find.text(l10n.bookingLinkMasterTitle), findsOneWidget);
+    });
+
+    testWidgets('compact: false (the default) is the full card, unchanged', (
+      tester,
+    ) async {
+      await _pumpCard(tester, compactCaption: 'ignored');
+      expect(find.byKey(compactRow), findsNothing);
+      expect(
+        find.byKey(const Key('booking-link-card-olena-koval-x7k2')),
+        findsOneWidget,
+      );
+      expect(find.text('ignored'), findsNothing);
+    });
+
+    testWidgets('a revoked link keeps the full card even if compact', (
+      tester,
+    ) async {
+      await _pumpCard(tester, link: _revoked, compact: true);
+      expect(find.byKey(compactRow), findsNothing);
     });
   });
 }

@@ -30,10 +30,10 @@
 // this screen never renders.
 //
 // EDIT — the top-right `Icons.tune_rounded` cover control pushes
-// [SalonSettingsScreen]; editing itself now lives entirely in three
+// [SalonSettingsScreen]; editing itself now lives entirely in two
 // dedicated screens reached from there — `SalonProfileEditScreen` (name/
-// description), `SalonContactsEditScreen` (phone/Instagram) and
-// `SalonAddressEditScreen` (street/building/note). This screen's «Про салон»
+// description/Instagram) and `SalonAddressEditScreen`
+// (street/building/note). This screen's «Про салон»
 // tab is read-only (see [_AboutReadView]) and never mutates state itself; the
 // inline edit-mode form this comment used to describe was removed once the
 // settings screen stopped popping a `true` result to trigger it (dead code,
@@ -59,12 +59,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:beautica_mobile/core/errors/failures.dart';
-import 'package:beautica_mobile/core/media/portfolio/portfolio_edit_actions.dart';
 import 'package:beautica_mobile/core/media/portfolio/portfolio_edit_controller.dart';
-import 'package:beautica_mobile/core/media/portfolio/portfolio_notifier.dart';
-import 'package:beautica_mobile/core/media/portfolio/portfolio_owner.dart';
-import 'package:beautica_mobile/core/media/portfolio/portfolio_photo.dart';
 import 'package:beautica_mobile/core/icons/beautica_asset_icons.dart';
+import 'package:beautica_mobile/core/navigation/back_navigation.dart';
 import 'package:beautica_mobile/core/navigation/single_flight.dart';
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
@@ -79,7 +76,6 @@ import 'package:beautica_mobile/features/location/state/resolved_locality_provid
 import 'package:beautica_mobile/features/master/domain/master.dart';
 import 'package:beautica_mobile/features/master/presentation/master_role_label.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
-import 'package:beautica_mobile/routing/role_home.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/utils/instagram_url.dart';
 import 'package:beautica_mobile/shared/utils/open_external_uri.dart';
@@ -87,8 +83,6 @@ import 'package:beautica_mobile/shared/widgets/add_link.dart';
 import 'package:beautica_mobile/shared/widgets/contact_tile.dart';
 import 'package:beautica_mobile/shared/widgets/error_state.dart';
 import 'package:beautica_mobile/shared/widgets/notification_bell_button.dart';
-import 'package:beautica_mobile/shared/widgets/portfolio_photo_viewer.dart';
-import 'package:beautica_mobile/shared/widgets/portfolio_rail.dart';
 import 'package:beautica_mobile/shared/widgets/profile_tab_bar.dart';
 import 'package:beautica_mobile/shared/widgets/rating_star.dart';
 
@@ -103,6 +97,7 @@ import 'widgets/salon_cover_widgets.dart';
 import 'widgets/salon_hero_location.dart';
 import 'widgets/salon_master_card.dart';
 import 'widgets/salon_media_editors.dart';
+import 'widgets/salon_portfolio_rail.dart';
 import 'widgets/salon_reviews_section.dart';
 import 'widgets/salon_services_accordion.dart';
 
@@ -178,15 +173,16 @@ class _SalonManagementProfileScreenState
   /// this field is never consulted, so the two can never drift apart.
   int _tab = 0;
 
+  /// The one back fallback for the cover button and system back — built from
+  /// the guarded path id, never from the server's `salon.id` (DC2).
+  String get _backFallback => RouteNames.salonShell(widget.salonId);
+
   void _openSettings() {
     context.pushOnce(RouteNames.salonManageSettings(widget.salonId));
   }
 
   void _openProfileEdit() =>
       context.pushOnce(RouteNames.salonProfileEdit(widget.salonId));
-
-  void _openContactsEdit() =>
-      context.pushOnce(RouteNames.salonContactsEdit(widget.salonId));
 
   /// Handles an in-screen tab tap. Updates local state only in the
   /// uncontrolled case, then ALWAYS reports upward so a controlled caller can
@@ -257,8 +253,7 @@ class _SalonManagementProfileScreenState
     // screen TWICE in one `IndexedStack` (Салон + Команда, same `salonId`) —
     // if each instance carried its own `ref.listen` below, both would fire
     // on the SAME `mySalonsProvider` emission and race two `context.go`
-    // calls (and since `roleHomePath(salonOwner)` now points at the shell's
-    // own resolver, that race can loop). `SalonShellScreen` itself now owns
+    // calls. `SalonShellScreen` itself now owns
     // exactly ONE such listener for the whole shell instead — see its own
     // `_bounceIfNotOwned` in `salon_shell_screen.dart` — so this early
     // return just keeps this screen from adding a second, redundant one when
@@ -281,7 +276,8 @@ class _SalonManagementProfileScreenState
       if (next is! AsyncData<List<Salon>>) return;
       final List<Salon> salons = next.value;
       if (salons.any((Salon salon) => salon.id == widget.salonId)) return;
-      if (context.mounted) context.go(roleHomePath(UserRole.salonOwner));
+      // Phase 694 (D8): the hub, never another salon (SAL-23).
+      if (context.mounted) context.go(RouteNames.mySalons);
     });
   }
 
@@ -365,7 +361,7 @@ class _SalonManagementProfileScreenState
       // watches it, but unmounts on a tab switch — so the SCREEN keeps it
       // alive while an editor is here. `listen`: no screen rebuild per tick.
       ref.listen<List<PendingPortfolioUpload>>(
-        portfolioEditControllerProvider(_salonPortfolioOwner(widget.salonId)),
+        portfolioEditControllerProvider(salonPortfolioOwner(widget.salonId)),
         (_, _) {},
       );
     }
@@ -386,7 +382,7 @@ class _SalonManagementProfileScreenState
     }
     final double topInset = MediaQuery.of(context).padding.top;
 
-    return Scaffold(
+    final Widget page = Scaffold(
       backgroundColor: BrandColors.base,
       // mobile-perf LOW fix (2026-09-13) — was `SingleChildScrollView` wrapping
       // a plain `Column`, which forced `_StaffTab`'s `GridView.builder` into
@@ -478,6 +474,7 @@ class _SalonManagementProfileScreenState
                     salon: salon,
                     staff: rawStaff,
                     embedded: widget.embedded,
+                    backFallback: _backFallback,
                     topInset: topInset,
                     coverHeight: _coverHeight,
                     heroProtrusion: _heroProtrusion,
@@ -490,7 +487,7 @@ class _SalonManagementProfileScreenState
                     onOpenStaffMember: _openStaffMember,
                     onInviteStaff: _openInviteStaff,
                     onAddDescription: _openProfileEdit,
-                    onAddInstagram: _openContactsEdit,
+                    onAddInstagram: _openProfileEdit,
                   );
                 },
               ),
@@ -499,6 +496,10 @@ class _SalonManagementProfileScreenState
         ),
       ),
     );
+    // Phase 684 — a lone page's system back opens the salon. Embedded in the
+    // salon shell, the shell owns back.
+    if (widget.embedded) return page;
+    return PopOrGoScope(fallback: _backFallback, child: page);
   }
 }
 
@@ -566,6 +567,7 @@ class _LoadedBody extends StatelessWidget {
     required this.salon,
     required this.staff,
     required this.embedded,
+    required this.backFallback,
     required this.topInset,
     required this.coverHeight,
     required this.heroProtrusion,
@@ -588,6 +590,9 @@ class _LoadedBody extends StatelessWidget {
   /// Phase 21.8 — see [SalonManagementProfileScreen.embedded]. Hides the
   /// `salon-manage-back` cover control (H1a).
   final bool embedded;
+
+  /// See [_SalonManagementProfileScreenState._backFallback].
+  final String backFallback;
   final double topInset;
   final double coverHeight;
   final double heroProtrusion;
@@ -602,7 +607,7 @@ class _LoadedBody extends StatelessWidget {
   /// [_CoverAndHero.canEditMedia].
   final bool canEditMedia;
 
-  /// Phase 405 (D3) — see [_SalonManagePortfolioRail.editable].
+  /// Phase 405 (D3) — see [SalonPortfolioRail.editable].
   final bool canEditPortfolio;
 
   final VoidCallback onOpenSettings;
@@ -634,6 +639,7 @@ class _LoadedBody extends StatelessWidget {
                 topInset: topInset,
                 salon: salon,
                 embedded: embedded,
+                backFallback: backFallback,
                 onOpenSettings: onOpenSettings,
                 canEditMedia: canEditMedia,
               ),
@@ -723,6 +729,7 @@ class _CoverAndHero extends StatelessWidget {
     required this.topInset,
     required this.salon,
     required this.embedded,
+    required this.backFallback,
     required this.onOpenSettings,
     this.canEditMedia = false,
   });
@@ -735,6 +742,9 @@ class _CoverAndHero extends StatelessWidget {
   /// Phase 21.8 H1a — when `true`, the back control is omitted: the shell has
   /// no Navigator entry to pop back to for this `IndexedStack` child.
   final bool embedded;
+
+  /// See [_SalonManagementProfileScreenState._backFallback].
+  final String backFallback;
   final VoidCallback onOpenSettings;
 
   /// Phase 369 — `true` ONLY for a SALON_OWNER (locked 2026-10-04): the cover
@@ -771,7 +781,7 @@ class _CoverAndHero extends StatelessWidget {
               key: const Key('salon-manage-back'),
               icon: Icons.arrow_back_ios_new_rounded,
               semanticLabel: l10n.salonProfileBackLabel,
-              onTap: () => context.pop(),
+              onTap: () => context.popOrGo(backFallback),
             ),
           ),
         Positioned(
@@ -1005,117 +1015,6 @@ class _ManagementHeroCard extends ConsumerWidget {
 // screens reached from the settings hub — see the file-header EDIT note)
 // ---------------------------------------------------------------------------
 
-/// The ONE `PortfolioOwner.salon` construction in this file — the salon's
-/// own portfolio (locked rule: salon photos belong to the salon only).
-PortfolioOwner _salonPortfolioOwner(String salonId) =>
-    PortfolioOwner.salon(salonId);
-
-/// Phase 404 (9.9, D2/D3) — the salon's portfolio on «Про салон» for an
-/// owner or bound admin. Loading → placeholder tiles (existing look); error →
-/// inline retry line; empty → «Додайте перші фото робіт»; data → real tiles.
-///
-/// Phase 405 (9.10) — [editable] adds the add tile, remove badges on EVERY
-/// photo (D8), pending uploads and «Портфоліо · n/30», driven by the shared
-/// [PortfolioEditActions] (same flow as the master's own rail).
-class _SalonManagePortfolioRail extends ConsumerStatefulWidget {
-  const _SalonManagePortfolioRail({
-    required this.salonId,
-    this.editable = false,
-  });
-
-  final String salonId;
-
-  /// The viewer manages this salon's portfolio — the screen's
-  /// `canEditPortfolio` (D3). `false` → the 404 read-only rail.
-  final bool editable;
-
-  @override
-  ConsumerState<_SalonManagePortfolioRail> createState() =>
-      _SalonManagePortfolioRailState();
-}
-
-class _SalonManagePortfolioRailState
-    extends ConsumerState<_SalonManagePortfolioRail> {
-  /// Stored photos whose delete is in flight (optimistic hide, D5).
-  final Set<String> _hidden = <String>{};
-
-  /// Phase 613 — a gallery pick + compress is running (no pending tile yet).
-  bool _picking = false;
-
-  PortfolioOwner get _owner => _salonPortfolioOwner(widget.salonId);
-
-  @override
-  Widget build(BuildContext context) {
-    final PortfolioOwner owner = _owner;
-    final AsyncValue<List<PortfolioPhoto>> async = ref.watch(
-      portfolioProvider(owner),
-    );
-    if (!widget.editable) {
-      return PortfolioRail.fromAsync(
-        async,
-        railKey: const Key('salon-manage-portfolio'),
-        onRetry: () => ref.invalidate(portfolioProvider(owner)),
-        // Phase 407 (D3) — the read-only rail opens the viewer too.
-        onPhotoTap: (int i) => showPortfolioPhotoViewer(
-          context,
-          heroTagOf: PortfolioRail.heroTag,
-          async.value ?? const <PortfolioPhoto>[],
-          i,
-        ),
-      );
-    }
-    final List<PendingPortfolioUpload> pending = ref.watch(
-      portfolioEditControllerProvider(owner),
-    );
-    final PortfolioEditActions actions = PortfolioEditActions(
-      host: this,
-      owner: owner,
-      readController: () =>
-          ref.read(portfolioEditControllerProvider(_owner).notifier),
-      setHidden: (String id, {required bool hidden}) {
-        if (!mounted) return;
-        setState(() => hidden ? _hidden.add(id) : _hidden.remove(id));
-      },
-      setPicking: ({required bool picking}) {
-        if (!mounted) return;
-        setState(() => _picking = picking);
-      },
-      // Snacks outlive the rail (a tab switch mid-upload): the SCREEN keeps
-      // the controller alive, so its context carries the result. No
-      // dependency registered (rebuild-free).
-      resultHost: () =>
-          context.findAncestorStateOfType<_SalonManagementProfileScreenState>(),
-    );
-    final AsyncValue<List<PortfolioPhoto>> shown = _hidden.isEmpty
-        ? async
-        : async.whenData(
-            (List<PortfolioPhoto> l) => <PortfolioPhoto>[
-              for (final PortfolioPhoto p in l)
-                if (!_hidden.contains(p.id)) p,
-            ],
-          );
-    return PortfolioRail.fromAsync(
-      shown,
-      railKey: const Key('salon-manage-portfolio'),
-      onRetry: () => ref.invalidate(portfolioProvider(owner)),
-      onAdd: actions.add,
-      onDelete: actions.delete,
-      pending: pending,
-      onRetryPending: actions.retry,
-      onDiscardPending: actions.discard,
-      showCount: true,
-      busy: _picking,
-      // Phase 407 (D3/D5) — the viewer gets the list this rail SHOWS.
-      onPhotoTap: (int i) => showPortfolioPhotoViewer(
-        context,
-        heroTagOf: PortfolioRail.heroTag,
-        shown.value ?? const <PortfolioPhoto>[],
-        i,
-      ),
-    );
-  }
-}
-
 class _AboutReadView extends StatelessWidget {
   const _AboutReadView({
     required this.salon,
@@ -1132,7 +1031,7 @@ class _AboutReadView extends StatelessWidget {
   final bool canEditPortfolio;
 
   /// `true` only for a `SALON_OWNER` — the two "add" links below push the
-  /// `/manage/settings/{profile-edit,contacts-edit}` routes, which are gated
+  /// `/manage/settings/profile-edit` route, which is gated
   /// by `salonManageOwnerOnlyGuard` (owner-only by locked design: "admins
   /// cannot edit salon info"). Offering an admin a link that would bounce
   /// them straight back is worse than not offering it, so the predicate here
@@ -1207,9 +1106,13 @@ class _AboutReadView extends StatelessWidget {
         // REUSE-FIRST — [PortfolioRail] (shared/widgets/portfolio_rail.dart);
         // no «Всі фото» link (viewer = 407), no add tile yet (405).
         const SizedBox(height: VelvetSpacing.xl),
-        _SalonManagePortfolioRail(
+        SalonPortfolioRail(
           salonId: salon.id,
           editable: canEditPortfolio,
+          // Snacks outlive the rail (a tab switch mid-upload): the SCREEN
+          // keeps the controller alive, so its context carries the result.
+          resultHost: (BuildContext c) =>
+              c.findAncestorStateOfType<_SalonManagementProfileScreenState>(),
         ),
         if (phone != null || instagram != null || showAddInstagram)
           Padding(

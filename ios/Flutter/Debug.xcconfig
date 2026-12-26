@@ -1,1 +1,5 @@
 #include "Generated.xcconfig"
+#include "Flavor-staging.xcconfig"
+#include? "Team.xcconfig"
+APS_ENVIRONMENT = development
+APP_ATTEST_ENVIRONMENT = development

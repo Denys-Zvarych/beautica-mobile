@@ -25,7 +25,10 @@ void main() {
           kAuthPaths,
           contains('/api/v1/auth/register/independent-master'),
         );
-        expect(kAuthPaths, contains('/api/v1/auth/logout'));
+        // M688 (D4): logout carries the Bearer, so it left kAuthPaths.
+        expect(kAuthPaths, isNot(contains('/api/v1/auth/logout')));
+        expect(kOptionalAuthPaths, contains('/api/v1/auth/logout'));
+        expect(kPiiPaths, contains('/api/v1/auth/logout'));
         expect(kAuthPaths, contains('/api/v1/auth/refresh'));
       },
     );
@@ -770,7 +773,7 @@ void main() {
           expect(isPiiPath(path), isTrue, reason: path);
         }
         expect(kPiiPathPrefixes, contains('/api/v1/notifications'));
-        expect(kPiiPaths.length, equals(25));
+        expect(kPiiPaths.length, equals(31));
       },
     );
   });
@@ -778,7 +781,7 @@ void main() {
     test('/api/v1/devices/token is a PII route; kPiiPaths count unchanged', () {
       expect(isPiiPath('/api/v1/devices/token'), isTrue);
       expect(kPiiPathPrefixes, contains('/api/v1/devices/'));
-      expect(kPiiPaths.length, equals(25));
+      expect(kPiiPaths.length, equals(31));
     });
   });
   group('content report paths (phase 424)', () {
@@ -787,7 +790,7 @@ void main() {
       expect(isPiiPath('/api/v1/reports?x=1'), isTrue);
       expect(kPiiPathPrefixes, contains('/api/v1/reports'));
       expect(kAuthPaths.contains('/api/v1/reports'), isFalse);
-      expect(kPiiPaths.length, equals(25));
+      expect(kPiiPaths.length, equals(31));
     });
   });
   group('client block paths (phase 425/426)', () {
@@ -797,7 +800,7 @@ void main() {
       expect(isPiiPath('/api/v1/blocks/3f2c'), isTrue);
       expect(kPiiPathPrefixes, contains('/api/v1/blocks'));
       expect(kAuthPaths.contains('/api/v1/blocks'), isFalse);
-      expect(kPiiPaths.length, equals(25));
+      expect(kPiiPaths.length, equals(31));
     });
   });
   group('provider client list paths (M509 / B507)', () {
@@ -821,7 +824,7 @@ void main() {
       }
       expect(kPiiPathPrefixes, contains('/api/v1/masters/me/clients'));
       // A prefix, not an exact entry: the ledger count is unchanged.
-      expect(kPiiPaths.length, equals(25));
+      expect(kPiiPaths.length, equals(31));
     });
   });
   group('media upload paths (Phase 070)', () {

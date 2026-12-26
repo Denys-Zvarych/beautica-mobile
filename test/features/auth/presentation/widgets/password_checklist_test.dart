@@ -21,6 +21,7 @@
 
 import 'package:beautica_mobile/features/auth/presentation/widgets/password_checklist.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
+import 'package:beautica_mobile/shared/validators/password_validator.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -201,5 +202,44 @@ void main() {
         expect(find.byIcon(Icons.radio_button_unchecked), findsOneWidget);
       },
     );
+  });
+
+  // M690 (D15) — the tick and the submit gate agree on what «uppercase» is.
+  group('M690 D15 — Latin uppercase only', () {
+    final PasswordRule upper = passwordRules(_l10n)[2];
+
+    test('«Абвгд123» does not tick, «Abcde123» does', () {
+      expect(upper.test('Абвгд123'), isFalse);
+      expect(upper.test('Abcde123'), isTrue);
+    });
+
+    test('parity with validateNewPassword', () {
+      for (final String v in <String>[
+        'Abcde123',
+        'abcde123',
+        'Абвгд123',
+        'ЇЄІабв123',
+        'абвгдZ123',
+        'ABCDEFG1',
+      ]) {
+        expect(
+          upper.test(v),
+          validateNewPassword(v, _l10n) != _l10n.errPasswordNoUppercase,
+          reason: v,
+        );
+      }
+    });
+
+    testWidgets('no overflow at 360 dp, text 1.3', (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await tester.pumpWidget(
+        _wrap(PasswordChecklist(value: '', rules: passwordRules(_l10n))),
+      );
+      expect(tester.takeException(), isNull);
+    });
   });
 }

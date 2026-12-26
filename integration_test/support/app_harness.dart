@@ -110,6 +110,11 @@ import 'package:integration_test/integration_test.dart';
 
 import '../../test/helpers/fakes/fake_secure_storage.dart';
 import 'e2e_boot_policy.dart';
+import 'package:beautica_mobile/features/auth/data/social_sign_in_service.dart';
+import 'package:beautica_mobile/features/auth/domain/social_provider.dart';
+import 'package:beautica_mobile/features/auth/presentation/social_providers_provider.dart';
+
+import '../../test/helpers/fakes/fake_social_providers.dart';
 import 'fake_backend.dart';
 
 export 'fake_backend.dart' show FakeBackend, adminSalonIdOverride, kFixedNow;
@@ -261,10 +266,33 @@ abstract final class AppHarness {
   /// UNBOUNDED, UNATTRIBUTED hang into a BOUNDED, ATTRIBUTED failure at ~25 s,
   /// which is a strictly better failure mode even though the underlying stall
   /// is not cleanly cancelled.
+  ///
+  /// OPEN GETs (692 R21)
+  /// -------------------
+  /// "No frame scheduled" is not "the page has loaded": with animations off a
+  /// loading skeleton schedules none. So when a [FakeBackend] GET is still open
+  /// once the frames have settled, this pumps until it has answered (and any GET
+  /// that answer started), for at most [openGetsBound]; after the bound it just
+  /// returns and the caller's own assertion fails. It waits for GETs, not for
+  /// writes, and not for data that does not come from `FakeBackend.dio`.
   static Future<void> settle(
     WidgetTester tester, {
     Duration interval = const Duration(milliseconds: 100),
-  }) {
+    Duration openGetsBound = const Duration(seconds: 10),
+  }) async {
+    await _settleFrames(tester, interval);
+    final FakeBackend? backend = e2eBackend;
+    if (backend == null || backend.openGets == 0) return;
+    final _PollDeadline deadline = _PollDeadline(openGetsBound);
+    while (backend.openGets > 0 && !deadline.expired) {
+      await deadline.pump(tester, const Duration(milliseconds: 50));
+      // The answer may start the next GET: settle again, then look again.
+      if (backend.openGets == 0) await _settleFrames(tester, interval);
+    }
+  }
+
+  /// The bounded [pumpAndSettle] of [settle].
+  static Future<void> _settleFrames(WidgetTester tester, Duration interval) {
     final Future<int> settled = tester.pumpAndSettle(
       interval,
       EnginePhase.sendSemanticsUpdate,
@@ -364,7 +392,8 @@ abstract final class AppHarness {
 
   /// Generic form of [waitForArchiveFirstPage]: after a tab/route tap +
   /// [settle], waits (default 30 s) for the first fake page's [row] to render.
-  /// `settle` only proves the screen mounted, not that the page landed.
+  /// [settle] waits for open GETs for a bounded time only, and not for data from
+  /// outside [FakeBackend]; this waits for the row itself.
   static Future<void> waitForFirstPage(
     WidgetTester tester,
     Finder row, {
@@ -376,10 +405,9 @@ abstract final class AppHarness {
   ///
   /// A provider-close write (decline/complete) does its server-side work
   /// (PATCH) and then re-fetches (GET) to confirm the terminal status before
-  /// the UI reflects it. `AppHarness.settle` (a bounded `pumpAndSettle`) can
-  /// return in the LULL between the PATCH resolving and the follow-up GET
-  /// landing — `SchedulerBinding.hasScheduledFrame` genuinely goes false for
-  /// a beat between those two async hops — reporting "settled" while the
+  /// the UI reflects it. `AppHarness.settle` waits for open GETs, not for
+  /// writes: it can return while the PATCH is still open, before the follow-up
+  /// GET has even started — reporting "settled" while the
   /// screen is still showing the PRE-write state (e.g. a `booking-detail-
   /// decline` button that should already be gone). The eventual rebuild that
   /// reflects the terminal status still happens correctly, just a frame or
@@ -437,6 +465,34 @@ abstract final class AppHarness {
       await deadline.pump(tester, step);
     }
     await tester.pump();
+  }
+
+  /// [pumpUntilCondition] for work that does real file I/O / image decoding
+  /// (pick -> re-encode -> multipart). On the host fake-clock binding such
+  /// work only advances in real time, so first let real time pass with
+  /// `runAsync` between frames (a no-op wrapper on the live emulator binding),
+  /// then finish with [pumpUntilCondition] (same [timeout]/[step] contract).
+  static Future<void> pumpUntilRealAsync(
+    WidgetTester tester,
+    bool Function() condition, {
+    required String description,
+    Duration timeout = const Duration(seconds: 10),
+    Duration step = const Duration(milliseconds: 100),
+  }) async {
+    for (int i = 0; i < 200 && !condition(); i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      // fixed-wait-ok: the work is real async (runAsync); one frame step per poll
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    await pumpUntilCondition(
+      tester,
+      condition,
+      description: description,
+      timeout: timeout,
+      step: step,
+    );
   }
 
   /// Phase 472 — pumps until the add-services «+ додати ще» reveal has
@@ -592,6 +648,33 @@ abstract final class AppHarness {
     );
     await settle(tester);
     expectLocation(router, RouteNames.registerStep2);
+  }
+
+  /// Phase 676 — the social sign-up wizard from `/register/role` (where
+  /// SIGNUP_REQUIRED lands): CLIENT → phone + consent → SMS code → name, and
+  /// stops on the address step (`/register/step-3`). No password step, unlike
+  /// [registerPhoneFirstSteps].
+  static Future<void> walkSocialClientToAddress(
+    WidgetTester tester,
+    GoRouter router,
+  ) async {
+    Future<void> tapKey(String key) async {
+      await tapVisible(tester, find.byKey(ValueKey<String>(key)));
+      await settle(tester);
+    }
+
+    await tapKey('role_client');
+    await tapKey('role_continue');
+    expectLocation(router, RouteNames.register);
+    await _enterVisible(tester, 'step1_phone', '067 123 45 67');
+    await tapKey('step1_terms_checkbox');
+    await tapKey('step1_submit');
+    expectLocation(router, RouteNames.registerCode);
+    await _enterVisible(tester, 'phone_code_input', '123456');
+    await tapKey('phone_code_submit');
+    expectLocation(router, RouteNames.registerStep2);
+    await tapKey('step2_submit');
+    expectLocation(router, RouteNames.registerStep3);
   }
 
   static Future<void> _enterVisible(
@@ -795,6 +878,43 @@ abstract final class AppHarness {
   }
 
   // ── Boot ──────────────────────────────────────────────────────────────────
+
+  /// Phase 676 — boots the REAL app with the server's «Google is on» flag
+  /// forced and [sheet] replacing ONLY the on-device Google sheet. Everything
+  /// else (repository, interceptors, router, screens) is production code on
+  /// the fake backend's `/auth/social/*` routes.
+  static Future<GoRouter> bootWithGoogle(
+    WidgetTester tester,
+    FakeBackend fakeBackend,
+    SocialSignInService sheet, {
+    FakeSecureStorage? storage,
+  }) {
+    return boot(
+      tester,
+      fakeBackend,
+      storage: storage,
+      extraOverrides: googleOverrides(sheet),
+    );
+  }
+
+  /// The two overrides [bootWithGoogle] installs (Google enabled + the scripted
+  /// [sheet]), for a flow that needs a custom [boot] (e.g. a push-tap
+  /// dispatcher) AND Google. Phase 677.
+  static List<Object> googleOverrides(SocialSignInService sheet) => <Object>[
+    socialProvidersProvider.overrideWith(
+      FakeSocialProviders.with_(const <SocialProvider>{SocialProvider.google}),
+    ),
+    socialSignInServiceProvider.overrideWithValue(sheet),
+  ];
+
+  /// Phase 676 — taps «Продовжити з Google» on the login screen.
+  static Future<void> tapLoginGoogle(WidgetTester tester) async {
+    await tapVisible(
+      tester,
+      find.byKey(const ValueKey<String>('login-google')),
+    );
+    await tester.pumpAndSettle();
+  }
 
   /// Pumps the REAL app with the fake backend and fixed-clock overrides.
   ///
@@ -1210,7 +1330,11 @@ abstract final class AppHarness {
   /// Delegates rather than reimplements: the patrol tier's own
   /// `PatrolHarness.tearDownHarness` calls the SAME function, so the two can no
   /// longer drift apart (they previously carried two hand-copied bodies).
-  static Future<void> tearDownHarness() => resetE2eBootPolicy();
+  static Future<void> tearDownHarness() {
+    // Phase 694 — a test that failed mid-hold must not leave a GET waiting.
+    e2eBackend?.releaseGets();
+    return resetE2eBootPolicy();
+  }
 
   // ── Text-field introspection ──────────────────────────────────────────────
 

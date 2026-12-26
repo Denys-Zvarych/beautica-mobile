@@ -32,12 +32,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import 'package:beautica_mobile/core/config/app_config.dart';
 import 'package:beautica_mobile/core/errors/failures.dart';
+import 'package:beautica_mobile/core/navigation/back_navigation.dart';
 import 'package:beautica_mobile/core/navigation/single_flight.dart';
-import 'package:beautica_mobile/core/share/clipboard_service.dart';
 import 'package:beautica_mobile/core/time/clock_provider.dart';
-import 'package:beautica_mobile/core/share/share_service.dart';
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/core/theme/velvet_text.dart';
 import 'package:beautica_mobile/core/widgets/neumorphic.dart';
@@ -45,7 +43,6 @@ import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/role_home.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/feedback/show_velvet_snack.dart';
-import 'package:beautica_mobile/shared/formatters/server_field_message.dart';
 import 'package:beautica_mobile/shared/time/kyiv_day.dart';
 import 'package:beautica_mobile/shared/widgets/error_state.dart';
 import 'package:beautica_mobile/shared/widgets/skeleton_shimmer.dart';
@@ -61,7 +58,7 @@ import '../../services/data/master_service_catalog_provider.dart';
 import '../../services/presentation/service_catalogue_invalidation.dart';
 import '../domain/booking_link.dart';
 import '../domain/booking_link_access.dart';
-import '../domain/booking_link_url.dart';
+import 'booking_link_actions.dart';
 import 'booking_link_actions_controller.dart';
 import 'booking_link_setup_hints_provider.dart';
 import 'booking_links_provider.dart';
@@ -84,60 +81,13 @@ class _BookingLinkScreenState extends ConsumerState<BookingLinkScreen> {
     _closing = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      if (context.canPop()) {
-        context.pop();
-      } else {
-        context.go(role == null ? RouteNames.login : roleHomePath(role));
-      }
+      context.popOrGo(role == null ? RouteNames.login : roleHomePath(role));
     });
   }
 
-  Future<bool> _copy(BookingLink link) async {
-    final AppLocalizations l10n = AppLocalizations.of(context);
-    final String? raw = link.url;
-    if (raw == null) return false;
-    final String url = BookingLinkUrl.forSharing(
-      raw,
-      origin: AppConfig.publicWebOrigin,
-      channel: BookingLinkChannel.copy,
-    );
-    final bool ok = await ref.read(clipboardServiceProvider).copyText(url);
-    if (!mounted) return false;
-    if (ok) {
-      showSuccessSnack(context, l10n.bookingLinkCopied);
-    } else {
-      showErrorSnack(context, l10n.bookingLinkCopyFailed);
-    }
-    return ok;
-  }
+  Future<bool> _copy(BookingLink link) => copyBookingLink(context, ref, link);
 
-  Future<void> _share(BookingLink link) async {
-    final AppLocalizations l10n = AppLocalizations.of(context);
-    final String? raw = link.url;
-    if (raw == null) return;
-    final String url = BookingLinkUrl.forSharing(
-      raw,
-      origin: AppConfig.publicWebOrigin,
-      channel: BookingLinkChannel.share,
-    );
-    final String text = switch (link.kind) {
-      BookingLinkKind.master => l10n.bookingLinkShareTextMaster(url),
-      // The server-supplied name is stripped of bidi / control characters
-      // so it cannot reorder or split the share text (MASVS-CODE-4).
-      BookingLinkKind.salon => l10n.bookingLinkShareTextSalon(
-        stripUnrenderableChars(link.displayName),
-        url,
-      ),
-    };
-    final ShareOutcome outcome = await ref
-        .read(shareServiceProvider)
-        .shareText(text);
-    log('share outcome: ${outcome.name}', name: 'feature.booking_links');
-    if (!mounted) return;
-    if (outcome == ShareOutcome.failed) {
-      showErrorSnack(context, l10n.bookingLinkShareFailed);
-    }
-  }
+  Future<void> _share(BookingLink link) => shareBookingLink(context, ref, link);
 
   /// Phase 415 — confirm, then regenerate [link] (D2 / D3 / D7 / D8).
   Future<void> _regenerate(BookingLink link) async {
@@ -317,12 +267,8 @@ class _BookingLinkScreenState extends ConsumerState<BookingLinkScreen> {
   }
 
   void _onBack() {
-    if (context.canPop()) {
-      context.pop();
-    } else {
-      final UserRole? role = ref.read(authProvider.select(authUserRoleOrNull));
-      context.go(role == null ? RouteNames.login : roleHomePath(role));
-    }
+    final UserRole? role = ref.read(authProvider.select(authUserRoleOrNull));
+    context.popOrGo(role == null ? RouteNames.login : roleHomePath(role));
   }
 
   @override

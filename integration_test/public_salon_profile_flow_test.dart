@@ -82,10 +82,10 @@ Future<void> _revealSalonHeader(WidgetTester tester, Finder target) async {
         .state<ScrollableState>(find.byType(Scrollable).first)
         .position
         .jumpTo(0);
-    await tester.pumpAndSettle();
+    await AppHarness.settle(tester);
   }
   await tester.ensureVisible(target);
-  await tester.pumpAndSettle();
+  await AppHarness.settle(tester);
 }
 
 void main() {
@@ -115,13 +115,13 @@ void main() {
       // ── Log in as CLIENT → land on the client shell at /home ──────────────
       await AppHarness.loginAs(tester, fb, UserRole.client);
       // fixed-wait-ok: settles the real async login/route-transition step.
-      await tester.pumpAndSettle(const Duration(seconds: 1));
+      await AppHarness.settle(tester, interval: const Duration(seconds: 1));
       AppHarness.expectLocation(router, RouteNames.clientHome);
 
       // ── Reach the real search-results screen (browse all, no filters) ─────
       await tester.tap(find.byKey(const Key('client-nav-search-center')));
       // fixed-wait-ok: settles the real async route-push step after the tap.
-      await tester.pumpAndSettle(const Duration(seconds: 1));
+      await AppHarness.settle(tester, interval: const Duration(seconds: 1));
       AppHarness.expectLocation(router, RouteNames.clientSearch);
 
       // NOT `pumpAndSettle()`: FakeBackend's `/search/masters` fixture always
@@ -165,7 +165,7 @@ void main() {
       await AppHarness.pumpUntilFound(tester, salonCard.hitTestable());
       await tester.tap(salonCard);
       // fixed-wait-ok: settles the real async route-push step after the tap.
-      await tester.pumpAndSettle(const Duration(seconds: 1));
+      await AppHarness.settle(tester, interval: const Duration(seconds: 1));
 
       AppHarness.expectLocation(router, '/salons/salon-xyz');
       expect(
@@ -330,7 +330,7 @@ void main() {
       // tier's fake repository bypasses entirely. A silent truncation or
       // off-by-one in that decode would be invisible there.
       await tester.tap(find.byKey(const Key('salon-tab-1')));
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
 
       final Finder masterAaaCard = find.byKey(
         const Key('salon-master-card-master-aaa'),
@@ -407,7 +407,7 @@ void main() {
       // is scrolled fully into view first.
       await tester.ensureVisible(showAllMasters);
       await tester.tap(showAllMasters);
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
 
       final Finder masterHhhCard = find.byKey(
         const Key('salon-master-card-master-hhh'),
@@ -444,7 +444,7 @@ void main() {
       final Finder tab2 = find.byKey(const Key('salon-tab-2'));
       await _revealSalonHeader(tester, tab2);
       await tester.tap(tab2);
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
 
       expect(
         fb.getSalonServiceCatalogCalls,
@@ -483,9 +483,9 @@ void main() {
         const Key('salon-service-category-BROWS'),
       );
       await tester.ensureVisible(browsCategory);
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
       await tester.tap(browsCategory);
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
       // i18n-finder-ok: service name is real-wire catalogue fixture data.
       expect(find.text('Корекція брів'), findsOneWidget);
       // i18n-finder-ok: price string is fixture data (priceDisplay), not UI copy.
@@ -497,7 +497,7 @@ void main() {
       final Finder tab3 = find.byKey(const Key('salon-tab-3'));
       await _revealSalonHeader(tester, tab3);
       await tester.tap(tab3);
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
 
       expect(fb.getSalonReviewSummaryCalls, greaterThanOrEqualTo(1));
       expect(fb.lastGetSalonReviewSummaryId, 'salon-xyz');
@@ -594,11 +594,11 @@ void main() {
       );
       await tester.ensureVisible(sortButton);
       await tester.tap(sortButton);
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
       await tester.tap(
         find.byKey(const Key('salon-review-sort-option-oldest')),
       );
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
       expect(
         fb.lastGetSalonReviewsSort,
         'OLDEST',
@@ -610,7 +610,7 @@ void main() {
       final Finder tab1Again = find.byKey(const Key('salon-tab-1'));
       await _revealSalonHeader(tester, tab1Again);
       await tester.tap(tab1Again);
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
 
       final Finder masterAaaCardAgain = find.byKey(
         const Key('salon-master-card-master-aaa'),
@@ -618,7 +618,7 @@ void main() {
       await AppHarness.revealPublicMasterCard(tester, masterAaaCardAgain);
       await tester.tap(masterAaaCardAgain);
       // fixed-wait-ok: settles the real async route-push step after the tap.
-      await tester.pumpAndSettle(const Duration(seconds: 1));
+      await AppHarness.settle(tester, interval: const Duration(seconds: 1));
 
       AppHarness.expectLocation(router, '/masters/master-aaa');
       expect(
@@ -642,7 +642,7 @@ void main() {
       // public_master_profile_flow_test.dart.
       router.pop();
       // fixed-wait-ok: settles the real async route-pop (back navigation) step.
-      await tester.pumpAndSettle(const Duration(seconds: 1));
+      await AppHarness.settle(tester, interval: const Duration(seconds: 1));
 
       AppHarness.expectLocation(router, '/salons/salon-xyz');
       expect(find.byType(PublicSalonProfileScreen), findsOneWidget);
@@ -657,7 +657,7 @@ void main() {
       );
       await _revealSalonHeader(tester, favoriteToggle);
       await tester.tap(favoriteToggle);
-      await tester.pumpAndSettle();
+      await AppHarness.settle(tester);
 
       expect(
         fb.addFavoriteCalls,
@@ -683,7 +683,7 @@ void main() {
       expect(bookCta, findsOneWidget);
       await tester.tap(bookCta);
       // fixed-wait-ok: settles the real async route-push step after the tap.
-      await tester.pumpAndSettle(const Duration(seconds: 1));
+      await AppHarness.settle(tester, interval: const Duration(seconds: 1));
 
       AppHarness.expectLocation(router, RouteNames.salonBookingServices);
       expect(
@@ -698,7 +698,7 @@ void main() {
       expect(tester.takeException(), isNull);
       router.pop();
       // fixed-wait-ok: settles the real async route-pop (back navigation) step.
-      await tester.pumpAndSettle(const Duration(seconds: 1));
+      await AppHarness.settle(tester, interval: const Duration(seconds: 1));
       AppHarness.expectLocation(router, '/salons/salon-xyz');
 
       // ── CLIENT never touched a master-only or salon-owner-only endpoint ────
@@ -720,12 +720,12 @@ void main() {
 
       await AppHarness.loginAs(tester, fb, UserRole.independentMaster);
       // fixed-wait-ok: settles the real async login/route-transition step.
-      await tester.pumpAndSettle(const Duration(seconds: 1));
+      await AppHarness.settle(tester, interval: const Duration(seconds: 1));
       AppHarness.expectLocation(router, RouteNames.masterProfile);
 
       unawaited(router.push(RouteNames.salonPublicProfile('salon-xyz')));
       // fixed-wait-ok: settles the real async route-push step (programmatic push).
-      await tester.pumpAndSettle(const Duration(seconds: 1));
+      await AppHarness.settle(tester, interval: const Duration(seconds: 1));
 
       // clientOnlyGuard → roleHomePath(independentMaster) → /master/profile.
       AppHarness.expectLocation(router, RouteNames.masterProfile);
@@ -771,17 +771,17 @@ void main() {
 
         await AppHarness.loginAs(tester, fb, UserRole.client);
         // fixed-wait-ok: settles the real async login/route-transition step.
-        await tester.pumpAndSettle(const Duration(seconds: 1));
+        await AppHarness.settle(tester, interval: const Duration(seconds: 1));
         AppHarness.expectLocation(router, RouteNames.clientHome);
 
         unawaited(router.push(RouteNames.salonPublicProfile('salon-xyz')));
         // fixed-wait-ok: settles the real async route-push step.
-        await tester.pumpAndSettle(const Duration(seconds: 1));
+        await AppHarness.settle(tester, interval: const Duration(seconds: 1));
         AppHarness.expectLocation(router, '/salons/salon-xyz');
         expect(find.byType(PublicSalonProfileScreen), findsOneWidget);
 
         await tester.tap(find.byKey(const Key('salon-tab-1')));
-        await tester.pumpAndSettle();
+        await AppHarness.settle(tester);
 
         // D2 — both an ordinary active master (master-aaa) AND the active
         // owner (master-ccc, `masterType: SALON_OWNER` on the wire — see
@@ -887,11 +887,11 @@ void main() {
 
         await AppHarness.loginAs(tester, fb, UserRole.client);
         // fixed-wait-ok: settles the real async login/route-transition step.
-        await tester.pumpAndSettle(const Duration(seconds: 1));
+        await AppHarness.settle(tester, interval: const Duration(seconds: 1));
 
         unawaited(router.push(RouteNames.salonPublicProfile('salon-xyz')));
         // fixed-wait-ok: settles the real async route-push step.
-        await tester.pumpAndSettle(const Duration(seconds: 1));
+        await AppHarness.settle(tester, interval: const Duration(seconds: 1));
 
         final String? line = tester
             .widget<Text>(find.byKey(const Key('salon-profile-address')))
@@ -918,11 +918,11 @@ void main() {
 
         await AppHarness.loginAs(tester, fb, UserRole.client);
         // fixed-wait-ok: settles the real async login/route-transition step.
-        await tester.pumpAndSettle(const Duration(seconds: 1));
+        await AppHarness.settle(tester, interval: const Duration(seconds: 1));
 
         unawaited(router.push(RouteNames.salonPublicProfile('salon-xyz')));
         // fixed-wait-ok: settles the real async route-push step.
-        await tester.pumpAndSettle(const Duration(seconds: 1));
+        await AppHarness.settle(tester, interval: const Duration(seconds: 1));
 
         expect(
           tester
@@ -949,11 +949,11 @@ void main() {
 
         await AppHarness.loginAs(tester, fb, UserRole.client);
         // fixed-wait-ok: settles the real async login/route-transition step.
-        await tester.pumpAndSettle(const Duration(seconds: 1));
+        await AppHarness.settle(tester, interval: const Duration(seconds: 1));
 
         unawaited(router.push(RouteNames.salonPublicProfile('salon-xyz')));
         // fixed-wait-ok: settles the real async route-push step.
-        await tester.pumpAndSettle(const Duration(seconds: 1));
+        await AppHarness.settle(tester, interval: const Duration(seconds: 1));
 
         AppHarness.expectLocation(router, '/salons/salon-xyz');
         expect(find.byType(PublicSalonProfileScreen), findsOneWidget);
@@ -1037,7 +1037,7 @@ void main() {
 
         final Size collapsedSize = tester.getSize(find.text(longNote));
         await tester.tap(toggle);
-        await tester.pumpAndSettle();
+        await AppHarness.settle(tester);
 
         expect(find.text(l10n.expandableNoteShowLess), findsOneWidget);
         final Size expandedSize = tester.getSize(find.text(longNote));
@@ -1085,11 +1085,11 @@ void main() {
 
         await AppHarness.loginAs(tester, fb, UserRole.client);
         // fixed-wait-ok: settles the real async login/route-transition step.
-        await tester.pumpAndSettle(const Duration(seconds: 1));
+        await AppHarness.settle(tester, interval: const Duration(seconds: 1));
 
         unawaited(router.push(RouteNames.salonPublicProfile('salon-xyz')));
         // fixed-wait-ok: settles the real async route-push step.
-        await tester.pumpAndSettle(const Duration(seconds: 1));
+        await AppHarness.settle(tester, interval: const Duration(seconds: 1));
 
         expect(find.byType(PublicSalonProfileScreen), findsOneWidget);
         expect(
@@ -1237,6 +1237,33 @@ void main() {
     },
     timeout: const Timeout(Duration(seconds: 60)),
   );
+
+  testWidgets('M684: a lone public salon profile goes home on back', (
+    tester,
+  ) async {
+    await mockNetworkImagesFor(() async {
+      final FakeBackend fb = FakeBackend()..currentRole = UserRole.client;
+      final GoRouter router = await AppHarness.boot(tester, fb);
+      await AppHarness.loginAs(tester, fb, UserRole.client);
+      await AppHarness.settle(tester);
+
+      for (final bool system in <bool>[false, true]) {
+        router.go('/salons/salon-xyz');
+        await AppHarness.settle(tester);
+        await AppHarness.pumpUntilFound(
+          tester,
+          find.byKey(const Key('salon-profile-back')),
+        );
+        if (system) {
+          await tester.binding.handlePopRoute();
+        } else {
+          await tester.tap(find.byKey(const Key('salon-profile-back')));
+        }
+        await AppHarness.settle(tester);
+        AppHarness.expectLocation(router, RouteNames.clientHome);
+      }
+    });
+  });
 }
 
 /// A photo tile of the 12-photo fixture.
@@ -1264,7 +1291,7 @@ Future<Finder> _revealPortfolioRail(WidgetTester tester) async {
     scrollable: find.byType(Scrollable).first,
   );
   await tester.ensureVisible(rail);
-  await tester.pumpAndSettle();
+  await AppHarness.settle(tester);
   expect(rail, findsOneWidget);
   return rail;
 }
@@ -1362,7 +1389,7 @@ Future<List<String>> _collectRailUrls(
   collect();
   for (int i = 0; i < 60 && until.evaluate().isEmpty; i++) {
     await tester.drag(scrollable, const Offset(-120, 0));
-    await tester.pumpAndSettle();
+    await AppHarness.settle(tester);
     collect();
   }
   expect(until, findsOneWidget, reason: 'the rail scrolled to the target');

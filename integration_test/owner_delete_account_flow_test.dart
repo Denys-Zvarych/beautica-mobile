@@ -154,7 +154,7 @@ Future<void> _trimHubToOneSalon(
     (Map<String, dynamic> s) => s['id'] == _primarySalonId,
   );
   container.invalidate(mySalonsProvider);
-  await tester.pumpAndSettle();
+  await AppHarness.settle(tester);
   final List<Salon> before = await container.read(mySalonsProvider.future);
   expect(before, hasLength(1));
   expect(
@@ -164,13 +164,20 @@ Future<void> _trimHubToOneSalon(
   );
 }
 
-/// Swipe-deletes the last salon; the hub stays and its list settles empty.
-Future<void> _swipeDeleteTheLastSalon(
-  WidgetTester tester,
-  FakeBackend fb,
-  GoRouter router,
-  ProviderContainer container,
-) async {
+/// Swipes the only salon card away and confirms the dialog.
+///
+/// `pumpAndSettle` returns once no frame is scheduled, which does not prove the
+/// refetched one-card list is on screen or that the dialog is up. Both are
+/// waited for explicitly: a swipe started on the stale two-card list is lost
+/// when the card moves up (the confirm button then never appears).
+Future<void> _swipeAndConfirmDelete(WidgetTester tester) async {
+  await AppHarness.pumpUntilGone(
+    tester,
+    find.byKey(
+      const ValueKey<String>('my_salons_dismissible_$_primarySalonId'),
+    ),
+  );
+  await tester.pumpAndSettle();
   await tester.fling(
     find.byKey(
       const ValueKey<String>('my_salons_dismissible_$_deletableSalonId'),
@@ -178,9 +185,22 @@ Future<void> _swipeDeleteTheLastSalon(
     const Offset(-500, 0),
     1000,
   );
+  final Finder confirm = find.byKey(const Key('btn-confirm-delete-salon'));
+  await AppHarness.pumpUntilFound(tester, confirm);
   await tester.pumpAndSettle();
-  await tester.tap(find.byKey(const Key('btn-confirm-delete-salon')));
+  await tester.tap(confirm);
   await tester.pumpAndSettle();
+}
+
+/// Swipe-deletes the last salon; the hub stays and its list settles empty.
+Future<void> _swipeDeleteTheLastSalon(
+  WidgetTester tester,
+  FakeBackend fb,
+  GoRouter router,
+  ProviderContainer container,
+) async {
+  await _swipeAndConfirmDelete(tester);
+  await AppHarness.settle(tester);
   expect(fb.deleteSalonCalls, 1);
   AppHarness.expectLocation(router, RouteNames.mySalons);
   expect(find.byType(MySalonsScreen), findsOneWidget);
@@ -270,19 +290,11 @@ Future<void> _deleteLastSalonThenAccount(
     (Map<String, dynamic> s) => s['id'] == _primarySalonId,
   );
   container.invalidate(mySalonsProvider);
-  await tester.pumpAndSettle();
+  await AppHarness.settle(tester);
   expect(await container.read(mySalonsProvider.future), hasLength(1));
 
-  await tester.fling(
-    find.byKey(
-      const ValueKey<String>('my_salons_dismissible_$_deletableSalonId'),
-    ),
-    const Offset(-500, 0),
-    1000,
-  );
-  await tester.pumpAndSettle();
-  await tester.tap(find.byKey(const Key('btn-confirm-delete-salon')));
-  await tester.pumpAndSettle();
+  await _swipeAndConfirmDelete(tester);
+  await AppHarness.settle(tester);
 
   await AppHarness.tapVisible(
     tester,

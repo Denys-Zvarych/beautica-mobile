@@ -56,17 +56,19 @@ class NotificationsMarkAllBar extends StatelessWidget {
                 VelvetSpacing.md,
                 0,
               ),
-              child: Row(
+              // M690 (D19) — the action moves under the counter when both do
+              // not fit, so the counter is never broken mid-word.
+              child: OverflowBar(
+                alignment: MainAxisAlignment.spaceBetween,
+                overflowAlignment: OverflowBarAlignment.start,
                 children: <Widget>[
-                  Expanded(
-                    child: Text(
-                      unread >= unreadCap
-                          ? l10n.notificationsUnreadCountCapped
-                          : l10n.notificationsUnreadCount(unread),
-                      style: VelvetText.label().copyWith(
-                        color: BrandColors.textSecondary,
-                        letterSpacing: 0.2,
-                      ),
+                  Text(
+                    unread >= unreadCap
+                        ? l10n.notificationsUnreadCountCapped
+                        : l10n.notificationsUnreadCount(unread),
+                    style: VelvetText.label().copyWith(
+                      color: BrandColors.textSecondary,
+                      letterSpacing: 0.2,
                     ),
                   ),
                   Semantics(

@@ -1,14 +1,14 @@
 // Shared service-category cards — extracted from `master_profile_screen.dart`
 // (Phase 4.2's `_ProfileCategoriesSection` / `_ProfileCategoryCard`) so the
-// SAME grouped-by-category summary list can be rendered by both:
+// SAME grouped-by-category summary list can be rendered by:
 //   • [MasterProfileScreen] (owner) — `interactive: true`. Tapping a card
 //     pushes `/services?expandCategory=<slug>`, the master's OWN
 //     service-management screen (`RouteNames.services`).
-//   • `PublicMasterProfileScreen` (client browsing another master) —
-//     `interactive: false`. `RouteNames.services` is scoped to the
-//     AUTHENTICATED master (there is no `masterId`-parameterised equivalent a
-//     client could be sent to), so cards render as plain, non-tappable
-//     summary tiles: no forward chevron, no press feedback, no navigation.
+//   • `SalonMasterProfileScreen` (the salon master's own view) —
+//     `interactive: false`, the only such caller since phase 697:
+//     plain, non-tappable summary tiles (no forward chevron, no press
+//     feedback, no navigation). The client-facing public master profile lists
+//     services with `MasterServicesAccordion` instead.
 //
 // `interactive` is a REQUIRED named parameter (mobile-security LOW fix —
 // no `= true` default) precisely so a future client-facing call site can't
@@ -22,9 +22,8 @@
 // the grouping/card-list recompute unless `services` or the resolved
 // [approvedCategoriesProvider] value changes by reference — P-H2 pattern).
 //
-// Category labels are resolved via [approvedCategoriesProvider], which is
-// CLIENT-safe (sourced from `categoryRequestApiProvider`, not the master-only
-// `masterProfileProvider`) — safe to watch from a CLIENT session.
+// Category labels are resolved via [approvedCategoriesProvider] (sourced from
+// `categoryRequestApiProvider`, not the master-only `masterProfileProvider`).
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';

@@ -54,6 +54,24 @@ import 'package:network_image_mock/network_image_mock.dart';
 import '../test/helpers/overflow_guard.dart';
 import 'support/app_harness.dart';
 
+/// Pumps until both management cards show a value ('' while still loading).
+Future<void> _waitForCardValues(WidgetTester tester) =>
+    AppHarness.pumpUntilCondition(
+      tester,
+      () =>
+          <String>[
+            'salon-staff-profile-schedule-row',
+            'salon-staff-profile-services-row',
+          ].every(
+            (String key) => tester
+                .widget<ManagementActionCard>(find.byKey(Key(key)))
+                .value
+                .isNotEmpty,
+          ),
+      description: 'both management cards to show their values',
+      timeout: const Duration(seconds: 20),
+    );
+
 void main() {
   ensureE2eBinding();
   setUp(installOverflowGuard);
@@ -187,6 +205,7 @@ void main() {
         // ~336 dp text column — far wider than any shipped phone and wide
         // enough to hide the defect entirely. Narrow to a real 360 dp phone
         // for the measurement, then restore before the journey continues.
+        await _waitForCardValues(tester);
         final Size surfaceBefore = tester.view.physicalSize;
         final double dprBefore = tester.view.devicePixelRatio;
         tester.view.physicalSize = const Size(360, 760);
@@ -492,6 +511,7 @@ void main() {
         // Anti-vacuity (M14) — the cards really did resolve the EMPTY state,
         // not a still-loading '' sentinel that would coincidentally also
         // fail to match `BrandColors.error`.
+        await _waitForCardValues(tester);
         final ManagementActionCard scheduleCard = tester
             .widget<ManagementActionCard>(scheduleRow);
         final ManagementActionCard servicesCard = tester

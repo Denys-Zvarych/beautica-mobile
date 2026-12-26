@@ -47,6 +47,9 @@
 #   ./scripts/forbid_unclassified_layer_dim.sh --self-test
 
 set -euo pipefail
+# shellcheck source=scripts/_portable.sh
+source "$(dirname "${BASH_SOURCE[0]}")/_portable.sh"
+pt_require_bash4   # local -A
 
 if [ "${BASH_VERSINFO[0]:-0}" -lt 4 ]; then
   echo "forbid_unclassified_layer_dim: bash >= 4 required (associative arrays); found ${BASH_VERSION:-unknown}. On macOS: brew install bash." >&2
@@ -126,9 +129,10 @@ scan_sites() {
     cd "$root"
     [ -d lib ] || exit 0
     local raw rec rest loc tgt
+    # No xargs -r (GNU-only): the trailing /dev/null keeps awk off stdin when find lists nothing, and adds no record.
     local -A tcache=()
     raw="$(find lib -type f -name '*.dart' ! -name '*.g.dart' ! -name '*.freezed.dart' \
-        ! -path 'lib/api/*' -print0 | LC_ALL=C sort -z | LC_ALL=C xargs -0 -r awk "$STRIP_AWK"'
+        ! -path 'lib/api/*' -print0 | LC_ALL=C sort -z | LC_ALL=C xargs -0 awk "$STRIP_AWK"'
         function classified(s) { return s ~ /\/\/ *dim-(gated|decorative): *[^ ]/ }
         function target(s,   t) {
           if (s !~ /\/\/ *dim-gated:/) return ""
@@ -159,7 +163,7 @@ scan_sites() {
             }
           }
           run = 0; marker = ""
-        }')"
+        }' /dev/null)"
     [ -n "$raw" ] || exit 0
     while IFS= read -r rec; do
       case "$rec" in

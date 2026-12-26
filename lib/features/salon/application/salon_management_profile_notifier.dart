@@ -110,6 +110,7 @@ import 'package:beautica_api/beautica_api.dart' show UpdateSalonRequest;
 import 'package:beautica_mobile/core/errors/failures.dart';
 import 'package:beautica_mobile/core/media/upload/media_upload_repository.dart'
     show SalonImageSlot;
+import 'package:beautica_mobile/core/state/write_then_refresh.dart';
 
 import '../../auth/presentation/auth_notifier.dart';
 import '../data/salon_repository.dart';
@@ -301,11 +302,11 @@ class SalonManagementProfile extends _$SalonManagementProfile {
   /// Saves the edited «Редагувати профіль» fields (name, description, phone,
   /// Instagram) via a partial `PATCH /salons/{salonId}`.
   ///
-  /// [name]/[description]/[phone]/[instagramUrl] are the CURRENT text of the
-  /// screen's editable fields (trimmed by the caller or here). Each is
-  /// included in the request only when it differs from the loaded [Salon]'s
-  /// value — see this file's header doc for why that matters for [phone]
-  /// specifically. `street`/`buildingNo`/`cityId`/`districtId` are always
+  /// [name]/[description]/[phone]/[instagramUrl] are the screen's edited
+  /// fields (trimmed by the caller or here); `null` = not changed (phase 694,
+  /// D7: a form passes only what differs from what it was filled with). Every
+  /// passed one is sent: after an unknown outcome the form resends a value that
+  /// may equal the loaded [Salon]'s. `street`/`buildingNo`/`cityId`/`districtId` are always
   /// threaded through unmodified (backend-required locality validation runs
   /// on every PATCH — see this file's header doc's 2026-08-29 finding).
   ///
@@ -314,19 +315,19 @@ class SalonManagementProfile extends _$SalonManagementProfile {
   /// [SalonMapper.fromUpdateDto]'s doc) or the [Failure] on error, leaving
   /// state untouched so the screen can offer a retry.
   Future<Failure?> save({
-    required String name,
-    required String description,
-    required String phone,
-    required String instagramUrl,
+    String? name,
+    String? description,
+    String? phone,
+    String? instagramUrl,
   }) async {
     final SalonManagementProfileData? data = state.value;
     if (data == null) return null;
-    final (Salon current, List<SalonStaffMember> staff) = data;
+    final Salon current = data.$1;
 
-    final String trimmedName = name.trim();
-    final String trimmedDescription = description.trim();
-    final String trimmedPhone = phone.trim();
-    final String trimmedInstagram = instagramUrl.trim();
+    final String? trimmedName = name?.trim();
+    final String? trimmedDescription = description?.trim();
+    final String? trimmedPhone = phone?.trim();
+    final String? trimmedInstagram = instagramUrl?.trim();
 
     final UpdateSalonRequest request = UpdateSalonRequest(
       (b) => b
@@ -334,20 +335,12 @@ class SalonManagementProfile extends _$SalonManagementProfile {
         ..buildingNo = current.buildingNo ?? ''
         ..cityId = current.cityId
         ..districtId = current.districtId
-        ..name = trimmedName != current.name ? trimmedName : null
-        ..description = trimmedDescription != (current.description ?? '')
-            ? trimmedDescription
-            : null
-        // `current.phone` is now a REAL baseline on every read path (the
-        // Phase 21.2 gap is closed — see file header doc), and is never a
-        // blank-but-present string (`SalonMapper._blankToNull`), so
-        // `current.phone ?? ''` compares exactly against the trimmed field
-        // text: an untouched pre-populated field folds to `null` (omitted),
-        // a cleared one sends `''`.
-        ..phone = trimmedPhone != (current.phone ?? '') ? trimmedPhone : null
-        ..instagramUrl = trimmedInstagram != (current.instagramUrl ?? '')
-            ? trimmedInstagram
-            : null,
+        // Sent as passed: the form decides what changed (694 D7 + D6), and
+        // after an unknown outcome the loaded value may equal a restored one.
+        ..name = trimmedName
+        ..description = trimmedDescription
+        ..phone = trimmedPhone
+        ..instagramUrl = trimmedInstagram,
     );
 
     // mobile-qa CRITICAL fix (swipe-to-delete audit, 2026-09-03) — same
@@ -400,9 +393,14 @@ class SalonManagementProfile extends _$SalonManagementProfile {
     final ProviderContainer container = ref.container;
     final KeepAliveLink keepAliveLink = ref.keepAlive();
     try {
-      final Salon patched = await ref
-          .read(salonRepositoryProvider)
-          .updateSalon(salonId, request);
+      // Phase 694 (D6): success writes the answer into the state below, so
+      // only a failed write (the server may have saved it) reloads.
+      final SalonRepository repo = ref.read(salonRepositoryProvider);
+      final Salon patched = await writeThenRefresh(
+        () => repo.updateSalon(salonId, request),
+        refresh: () => _reloadAfterFailedSave(container),
+        refreshOnSuccess: false,
+      );
       // cycle-safe: mySalonsProvider (MySalons.build()) only watches
       // authProvider — it never watches salonManagementProfileProvider, so
       // there is no back-edge here to close into a cycle. See this file's
@@ -413,19 +411,7 @@ class SalonManagementProfile extends _$SalonManagementProfile {
       // depend on `ref.mounted` (see the correction above).
       container.invalidate(mySalonsProvider);
       if (!ref.mounted) return null;
-      // SalonResponse (the PATCH response) does not carry avgRating /
-      // reviewCount — preserve those from the last known-good read rather
-      // than letting them reset to null/0. See SalonMapper.fromUpdateDto's
-      // doc. It DOES carry coverImageUrl since backend 343, but a text edit
-      // cannot change the cover and the snapshot is already current (an
-      // upload patches it in place — `patchImage`), so it is kept from there
-      // too: one source for the cover on every edit path.
-      final Salon merged = patched.copyWith(
-        coverImageUrl: current.coverImageUrl,
-        avgRating: current.avgRating,
-        reviewCount: current.reviewCount,
-      );
-      state = AsyncData((merged, staff));
+      _writePatched(patched);
       return null;
     } on Failure catch (f) {
       return f;
@@ -435,6 +421,53 @@ class SalonManagementProfile extends _$SalonManagementProfile {
       // mounted-guarded API, so this never throws.
       keepAliveLink.close();
     }
+  }
+
+  /// Writes the PATCH answer over the state as it is NOW — the roster may have
+  /// changed while the request was in flight. A state that is not settled is
+  /// reloaded instead: writing it would end a reload with old data.
+  ///
+  /// SalonResponse does not carry avgRating / reviewCount, and a text edit
+  /// cannot change the cover, so those three are kept from the current state.
+  void _writePatched(Salon patched) {
+    final SalonManagementProfileData? now = settledValueOrNull(state);
+    if (now == null) {
+      ref.invalidateSelf();
+      return;
+    }
+    final (Salon current, List<SalonStaffMember> staff) = now;
+    state = AsyncData((
+      patched.copyWith(
+        coverImageUrl: current.coverImageUrl,
+        avgRating: current.avgRating,
+        reviewCount: current.reviewCount,
+      ),
+      staff,
+    ));
+  }
+
+  /// The profile and the hub list may both be out of date after a write whose
+  /// outcome is unknown.
+  void _reloadAfterFailedSave(ProviderContainer container) {
+    container.invalidate(mySalonsProvider);
+    container.invalidate(salonManagementProfileProvider(salonId));
+  }
+
+  /// Phase 694 (D12) — takes [userId] off the loaded roster at once, then
+  /// reloads. A roster that is not [AsyncData] (first load, or an error still
+  /// carrying an old value) is never written, only reloaded.
+  void removeStaffMember(String userId) {
+    if (state case AsyncData<SalonManagementProfileData>(:final value)) {
+      final (Salon salon, List<SalonStaffMember> staff) = value;
+      state = AsyncData<SalonManagementProfileData>((
+        salon,
+        <SalonStaffMember>[
+          for (final SalonStaffMember m in staff)
+            if (m.userId != userId) m,
+        ],
+      ));
+    }
+    ref.invalidateSelf();
   }
 
   /// Saves the «Локація» edit form (Phase 21.10 — [SalonAddressEditScreen]):
@@ -453,10 +486,8 @@ class SalonManagementProfile extends _$SalonManagementProfile {
   /// `cityId != current.cityId ? cityId : null` shape) folded an UNCHANGED
   /// selection to `null`, which the backend's `LocalityWriteValidator`
   /// rejects with `BusinessException: City is required`. [districtId]
-  /// remains nullable/optional (a city without districts has none to send)
-  /// and [locationNote] is the only field still included conditionally
-  /// (optional field, differs-from-snapshot is fine since omitting it is not
-  /// a validation failure).
+  /// remains nullable/optional (a city without districts has none to send).
+  /// [locationNote] is sent when passed; `null` = not changed, omitted.
   ///
   /// Returns `null` on success (state updated, aggregates preserved — see
   /// [save]'s identical merge note) or the [Failure] on error.
@@ -465,15 +496,13 @@ class SalonManagementProfile extends _$SalonManagementProfile {
     String? districtId,
     required String street,
     required String buildingNo,
-    required String locationNote,
+    String? locationNote,
   }) async {
-    final SalonManagementProfileData? data = state.value;
-    if (data == null) return null;
-    final (Salon current, List<SalonStaffMember> staff) = data;
+    if (state.value == null) return null;
 
     final String trimmedStreet = street.trim();
     final String trimmedBuildingNo = buildingNo.trim();
-    final String trimmedNote = locationNote.trim();
+    final String? trimmedNote = locationNote?.trim();
 
     final UpdateSalonRequest request = UpdateSalonRequest(
       (b) => b
@@ -481,9 +510,7 @@ class SalonManagementProfile extends _$SalonManagementProfile {
         ..buildingNo = trimmedBuildingNo
         ..cityId = cityId
         ..districtId = districtId
-        ..locationNote = trimmedNote != (current.locationNote ?? '')
-            ? trimmedNote
-            : null,
+        ..locationNote = trimmedNote,
     );
 
     // mobile-qa CRITICAL fix (swipe-to-delete audit, 2026-09-03) — same
@@ -503,9 +530,14 @@ class SalonManagementProfile extends _$SalonManagementProfile {
     final ProviderContainer container = ref.container;
     final KeepAliveLink keepAliveLink = ref.keepAlive();
     try {
-      final Salon patched = await ref
-          .read(salonRepositoryProvider)
-          .updateSalon(salonId, request);
+      // Phase 694 (D6): success writes the answer into the state below, so
+      // only a failed write (the server may have saved it) reloads.
+      final SalonRepository repo = ref.read(salonRepositoryProvider);
+      final Salon patched = await writeThenRefresh(
+        () => repo.updateSalon(salonId, request),
+        refresh: () => _reloadAfterFailedSave(container),
+        refreshOnSuccess: false,
+      );
       // cycle-safe: mySalonsProvider (MySalons.build()) only watches
       // authProvider — it never watches salonManagementProfileProvider, so
       // there is no back-edge here to close into a cycle. See this file's
@@ -515,12 +547,7 @@ class SalonManagementProfile extends _$SalonManagementProfile {
       // PATCH succeeds — see [save]'s identical note.
       container.invalidate(mySalonsProvider);
       if (!ref.mounted) return null;
-      final Salon merged = patched.copyWith(
-        coverImageUrl: current.coverImageUrl,
-        avgRating: current.avgRating,
-        reviewCount: current.reviewCount,
-      );
-      state = AsyncData((merged, staff));
+      _writePatched(patched);
       return null;
     } on Failure catch (f) {
       return f;

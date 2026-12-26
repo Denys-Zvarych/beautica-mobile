@@ -25,12 +25,12 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:path/path.dart' as p;
 import 'package:share_plus/share_plus.dart' show XFile;
 
 import 'package:beautica_mobile/core/config/app_config.dart';
 import 'package:beautica_mobile/core/errors/failures.dart';
+import 'package:beautica_mobile/core/navigation/back_navigation.dart';
 import 'package:beautica_mobile/core/share/clipboard_service.dart';
 import 'package:beautica_mobile/core/share/share_service.dart';
 import 'package:beautica_mobile/core/share/widget_png_renderer.dart';
@@ -185,11 +185,7 @@ class _FreeHoursScreenState extends ConsumerState<FreeHoursScreen> {
   }
 
   void _back() {
-    if (context.canPop()) {
-      context.pop();
-    } else {
-      context.go(widget.backRoute ?? RouteNames.masterSchedule);
-    }
+    context.popOrGo(widget.backRoute ?? RouteNames.masterSchedule);
   }
 
   void _retry() {

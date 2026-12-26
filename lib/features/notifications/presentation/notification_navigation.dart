@@ -29,6 +29,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:beautica_mobile/core/navigation/back_navigation.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
 import 'package:beautica_mobile/features/salon/application/my_salons_notifier.dart';
@@ -168,6 +169,11 @@ String? routeFor(
       // Salon masters and clients cannot request, so never receive one.
       UserRole.salonMaster || UserRole.client => null,
     },
+    // M677 — every role has «Вхід і безпека».
+    SignInMethodsTarget(:final String? unlinkProvider) =>
+      unlinkProvider == null
+          ? RouteNames.settingsSignInMethods
+          : RouteNames.settingsSignInMethodsUnlink(unlinkProvider),
     NoTarget() => null,
   };
 }
@@ -199,6 +205,9 @@ bool isBookingNotificationType(AppNotificationType type) => switch (type) {
   AppNotificationType.securityPhoneChanged ||
   AppNotificationType.securityEmailChanged ||
   AppNotificationType.securityPasswordReset ||
+  AppNotificationType.securityIdentityLinked ||
+  AppNotificationType.securityIdentityUnlinked ||
+  AppNotificationType.securityStepUpLockout ||
   AppNotificationType.unknown => false,
 };
 
@@ -457,7 +466,7 @@ Future<void> _push(
       // Phase 412 — a plain push of the role's services screen; nothing rides
       // along (D5: freshness is the services screen's own job).
       break;
-    case BookingReviewTarget() || NoTarget():
+    case BookingReviewTarget() || SignInMethodsTarget() || NoTarget():
       break;
   }
   try {
@@ -494,15 +503,11 @@ VoidCallback? notificationUnavailableHandler(
       context,
       AppLocalizations.of(context).notificationsBookingUnavailable,
     );
-    if (context.canPop()) {
-      context.pop();
-    } else {
-      // Nothing under this route (cold entry): go to the viewer's home instead
-      // of stranding the user on the skeleton.
-      final UserRole? role = authUserRoleOrNull(
-        ProviderScope.containerOf(context).read(authProvider),
-      );
-      context.go(role == null ? RouteNames.login : roleHomePath(role));
-    }
+    // Nothing under this route (cold entry): go to the viewer's home instead
+    // of stranding the user on the skeleton.
+    final UserRole? role = authUserRoleOrNull(
+      ProviderScope.containerOf(context).read(authProvider),
+    );
+    context.popOrGo(role == null ? RouteNames.login : roleHomePath(role));
   };
 }

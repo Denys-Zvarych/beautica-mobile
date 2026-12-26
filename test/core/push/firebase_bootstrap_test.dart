@@ -12,6 +12,51 @@ Future<void> _noAutoRefresh(bool _) async {}
 Future<void> _noAppCheck() async {}
 
 void main() {
+  setUp(resetAppCheckActiveForTest);
+
+  group('appCheckActive flag (phase 633 D7)', () {
+    test('Android: set when activation starts, before it completes', () async {
+      final Completer<void> hang = Completer<void>();
+      await initFirebaseSafely(
+        isAndroid: true,
+        initializer: () async {},
+        appCheckActivator: () => hang.future,
+      );
+      expect(appCheckActive, isTrue);
+    });
+
+    test('iOS with the define true: flag set (phase 636)', () async {
+      await initFirebaseSafely(
+        isAndroid: false,
+        isIOS: true,
+        iosFirebaseEnabled: true,
+        initializer: () async {},
+        appCheckActivator: _noAppCheck,
+      );
+      expect(appCheckActive, isTrue);
+    });
+
+    test('iOS with the define false: flag stays false', () async {
+      await initFirebaseSafely(
+        isAndroid: false,
+        isIOS: true,
+        iosFirebaseEnabled: false,
+        initializer: () async {},
+        appCheckActivator: _noAppCheck,
+      );
+      expect(appCheckActive, isFalse);
+    });
+
+    test('init failure: flag stays false', () async {
+      await initFirebaseSafely(
+        isAndroid: true,
+        initializer: () async => throw StateError('x'),
+        appCheckActivator: _noAppCheck,
+      );
+      expect(appCheckActive, isFalse);
+    });
+  });
+
   group('initFirebaseSafely', () {
     test('returns true when the initializer succeeds', () async {
       var called = false;
@@ -131,10 +176,92 @@ void main() {
   });
 
   // M515 (AUTH-D14) — App Check activation right after initializeApp.
+  group('initFirebaseSafely iOS (phase 633)', () {
+    test('define false: no init call, returns false', () async {
+      var called = false;
+      final ok = await initFirebaseSafely(
+        isAndroid: false,
+        isIOS: true,
+        iosFirebaseEnabled: false,
+        initializer: () async => called = true,
+        appCheckActivator: _noAppCheck,
+      );
+      expect(ok, isFalse);
+      expect(called, isFalse);
+    });
+
+    test('define defaults to false in the test build', () async {
+      var called = false;
+      final ok = await initFirebaseSafely(
+        isAndroid: false,
+        isIOS: true,
+        initializer: () async => called = true,
+        appCheckActivator: _noAppCheck,
+      );
+      expect(ok, isFalse);
+      expect(called, isFalse);
+    });
+
+    test('define true: init called once, App Check started', () async {
+      var calls = 0;
+      var appCheck = 0;
+      final ok = await initFirebaseSafely(
+        isAndroid: false,
+        isIOS: true,
+        iosFirebaseEnabled: true,
+        initializer: () async => calls++,
+        appCheckActivator: () async => appCheck++,
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(ok, isTrue);
+      expect(calls, 1);
+      expect(appCheck, 1);
+    });
+
+    test('define true: hung init times out to false, App Check off', () async {
+      var appCheck = 0;
+      final ok = await initFirebaseSafely(
+        isAndroid: false,
+        isIOS: true,
+        iosFirebaseEnabled: true,
+        timeout: const Duration(milliseconds: 10),
+        initializer: () => Completer<void>().future,
+        appCheckActivator: () async => appCheck++,
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(ok, isFalse);
+      expect(appCheck, 0);
+    });
+
+    test('Android init is not gated by the iOS define', () async {
+      var calls = 0;
+      final ok = await initFirebaseSafely(
+        isAndroid: true,
+        iosFirebaseEnabled: false,
+        initializer: () async => calls++,
+        appCheckActivator: _noAppCheck,
+      );
+      expect(ok, isTrue);
+      expect(calls, 1);
+    });
+
+    test('define true: init failure swallowed like Android', () async {
+      final ok = await initFirebaseSafely(
+        isAndroid: false,
+        isIOS: true,
+        iosFirebaseEnabled: true,
+        initializer: () async => throw StateError('no plist'),
+        appCheckActivator: _noAppCheck,
+      );
+      expect(ok, isFalse);
+    });
+  });
+
   group('activateAppCheckSafely', () {
     test('debug build → debug provider carrying the define token', () async {
       AndroidAppCheckProvider? used;
       await activateAppCheckSafely(
+        isIOS: false,
         debug: true,
         debugToken: 'uuid-1',
         activator: (AndroidAppCheckProvider p) async => used = p,
@@ -147,6 +274,7 @@ void main() {
     test('debug build without a token → debug provider, null token', () async {
       AndroidAppCheckProvider? used;
       await activateAppCheckSafely(
+        isIOS: false,
         debug: true,
         debugToken: '',
         activator: (AndroidAppCheckProvider p) async => used = p,
@@ -158,12 +286,66 @@ void main() {
     test('profile / release → Play Integrity', () async {
       AndroidAppCheckProvider? used;
       await activateAppCheckSafely(
+        isIOS: false,
         debug: false,
         debugToken: '',
         activator: (AndroidAppCheckProvider p) async => used = p,
         setAutoRefresh: _noAutoRefresh,
       );
       expect(used, isA<AndroidPlayIntegrityProvider>());
+    });
+
+    test('iOS debug build → Apple debug provider carrying the token', () async {
+      AppleAppCheckProvider? used;
+      var androidCalled = false;
+      await activateAppCheckSafely(
+        isIOS: true,
+        debug: true,
+        debugToken: 'uuid-2',
+        activator: (_) async => androidCalled = true,
+        appleActivator: (AppleAppCheckProvider p) async => used = p,
+        setAutoRefresh: _noAutoRefresh,
+      );
+      expect(androidCalled, isFalse);
+      expect(used, isA<AppleDebugProvider>());
+      expect((used! as AppleDebugProvider).debugToken, 'uuid-2');
+    });
+
+    test('iOS debug build without a token → null token', () async {
+      AppleAppCheckProvider? used;
+      await activateAppCheckSafely(
+        isIOS: true,
+        debug: true,
+        debugToken: '',
+        appleActivator: (AppleAppCheckProvider p) async => used = p,
+        setAutoRefresh: _noAutoRefresh,
+      );
+      expect((used! as AppleDebugProvider).debugToken, isNull);
+    });
+
+    test(
+      'iOS profile / release → App Attest with DeviceCheck fallback',
+      () async {
+        AppleAppCheckProvider? used;
+        await activateAppCheckSafely(
+          isIOS: true,
+          debug: false,
+          appleActivator: (AppleAppCheckProvider p) async => used = p,
+          setAutoRefresh: _noAutoRefresh,
+        );
+        expect(used, isA<AppleAppAttestWithDeviceCheckFallbackProvider>());
+      },
+    );
+
+    test('iOS: auto-refresh is turned OFF after activating', () async {
+      final List<String> calls = <String>[];
+      await activateAppCheckSafely(
+        isIOS: true,
+        debug: false,
+        appleActivator: (_) async => calls.add('activate'),
+        setAutoRefresh: (bool e) async => calls.add('autoRefresh=$e'),
+      );
+      expect(calls, <String>['activate', 'autoRefresh=false']);
     });
 
     test('an activation failure never throws (push stays on)', () async {

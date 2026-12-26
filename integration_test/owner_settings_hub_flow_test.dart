@@ -22,7 +22,6 @@ import 'package:beautica_mobile/features/master/presentation/widgets/settings_ro
 import 'package:beautica_mobile/features/salon/presentation/owner_own_profile_screen.dart';
 import 'package:beautica_mobile/features/salon/presentation/salon_management_profile_screen.dart';
 import 'package:beautica_mobile/features/salon/presentation/salon_shell_screen.dart';
-import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/widgets/velvet_bottom_nav_bar.dart';
 import 'package:flutter/material.dart';
@@ -87,7 +86,7 @@ void main() {
   tearDown(AppHarness.tearDownHarness);
 
   testWidgets(
-    'SALON_OWNER: master-mode tune -> hub (5 rows) -> edit personal -> back in '
+    'SALON_OWNER: master-mode tune -> hub (4 rows) -> edit personal -> back in '
     'master mode with the new name -> account -> logout',
     (tester) async {
       await mockNetworkImagesFor(() async {
@@ -96,30 +95,17 @@ void main() {
 
         // --- hub shape -------------------------------------------------
         await _openHub(tester, router);
-        expect(find.byType(SettingsRow), findsNWidgets(5));
+        expect(find.byType(SettingsRow), findsNWidgets(4));
         for (final String k in <String>[
           'row-personal',
-          'row-notification-email',
           'row-account',
           'row-help',
           'row-logout',
         ]) {
           expect(find.byKey(Key(k)), findsOneWidget, reason: k);
         }
-        // AUTH-D17 (a) — «Email для сповіщень»; the owner fixture has no
-        // confirmed email, so the row's value is the «Додати» call to action.
-        final Finder emailRow = find.byKey(const Key('row-notification-email'));
-        final AppLocalizations l10n = AppLocalizations.of(
-          tester.element(emailRow),
-        );
-        expect(
-          find.descendant(
-            of: emailRow,
-            matching: find.text(l10n.emailPromptAdd),
-          ),
-          findsOneWidget,
-          reason: 'no confirmed email -> value «Додати», by VALUE',
-        );
+        // M679 — the contact email and phone moved into «Вхід і безпека».
+        expect(find.byKey(const Key('row-notification-email')), findsNothing);
         expect(find.byKey(const Key('row-contacts')), findsNothing);
         expect(find.byKey(const Key('row-location')), findsNothing);
         expect(find.byType(SettingsToggleRow), findsNothing);
@@ -197,8 +183,12 @@ void main() {
           reason: 'the new name shows without a restart',
         );
         expect(
-          _textOf(tester, 'owner-own-profile-professional-title'),
-          'Візажист-стиліст',
+          find.descendant(
+            of: find.byKey(const Key('owner-own-profile-professional-title')),
+            // i18n-finder-ok: user-typed fixture title, locale-invariant data
+            matching: find.text('Візажист-стиліст'),
+          ),
+          findsOneWidget,
           reason: 'the saved label shows on the master-mode profile',
         );
 
@@ -207,7 +197,21 @@ void main() {
         await tester.tap(find.byKey(const Key('row-account')));
         await AppHarness.settle(tester);
         AppHarness.expectLocation(router, RouteNames.settings);
-        expect(find.byKey(const Key('row-change-password')), findsOneWidget);
+        // M677 — «Змінити пароль» moved into «Вхід і безпека».
+        expect(find.byKey(const Key('row-change-password')), findsNothing);
+        await AppHarness.tapVisible(
+          tester,
+          find.byKey(const Key('row-sign-in-security')),
+        );
+        await AppHarness.settle(tester);
+        AppHarness.expectLocation(router, RouteNames.settingsSignInMethods);
+        expect(
+          find.byKey(const Key('signin-methods-password')),
+          findsOneWidget,
+        );
+        await tester.tap(find.byKey(const Key('btn-back-sign-in-security')));
+        await AppHarness.settle(tester);
+        AppHarness.expectLocation(router, RouteNames.settings);
         await tester.tap(find.byKey(const Key('btn-back-account')));
         await AppHarness.settle(tester);
         expect(find.byType(SettingsHubScreen), findsOneWidget);

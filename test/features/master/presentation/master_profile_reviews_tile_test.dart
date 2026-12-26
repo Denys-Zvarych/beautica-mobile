@@ -2,7 +2,7 @@
 // Entry-point test: the master profile's «Відгуки» stat tile
 // (`Key('master-profile-reviews-tile')`) renders, and tapping it does
 // NOTHING — no tab switch, no navigation, no button semantics. The stat
-// cards are display-only; the «Про майстра» / «Послуги» / «Відгуки» tabs
+// cards are display-only; the «Про себе» / «Портфоліо» / «Послуги» / «Відгуки» tabs
 // are the only way to switch tabs.
 //
 // No second route is registered on the test router — see

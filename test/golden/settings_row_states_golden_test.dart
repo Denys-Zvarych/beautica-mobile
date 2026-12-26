@@ -45,30 +45,14 @@
 // which composites the row to a real `ui.Image` and measures the ratio.
 // Do NOT "fix" this file by adding a dim assertion here — it cannot see one.
 //
-// ── SCENARIO 1'S BASELINE IS PRE-CHANGE, NOT A SELF-PORTRAIT ──────────────
+// ── SCENARIO 1'S BASELINE WAS PRE-CHANGE, NO LONGER IS ───────────────────
 //
-// The additive-parameter contract ("every pre-existing call site renders
-// EXACTLY as before") cannot be testified to by a golden generated from the
-// post-change widget — that would be a picture of the very code under
-// suspicion. So `settings_row_pre_enabled_param_*` was produced A/B, the same
-// device `section_header_golden_test.dart` records for the Phase 21.11
-// promotion:
-//
-//   1. `settings_row.dart` was temporarily reverted to its pre-Phase-21.6
-//      shape — the `enabled` field deleted from the widget and its
-//      constructor, and `final bool inert = loading || !widget.enabled;`
-//      restored to `final bool inert = loading;` — and THAT tree generated
-//      the PNGs with `--update-goldens`.
-//   2. The current `settings_row.dart` was restored byte-identically and this
-//      file re-run WITHOUT `--update-goldens`. It passed on the pre-change
-//      bytes, which are the ones committed (sha256
-//      981c4fdb… / 0387c2d9… — re-verified unchanged after scenario 2 was
-//      generated with `--name`, so scenario 1 was never overwritten by a
-//      post-change render).
-//
-// Green in step 2 is the acceptance: the parameter's `true` default paints
-// the same pixels the widget painted before it existed. Recorded here because
-// the probe is not reproducible from the committed tree alone.
+// `settings_row_pre_enabled_param_*` was first produced A/B from the
+// pre-Phase-21.6 shape of `settings_row.dart`, which proved that the
+// `enabled: true` default painted the same pixels as before. M690 (D11)
+// changed how [SettingsRow] lays out a title with a value and these PNGs were
+// regenerated from the current widget. They are now an ordinary regression
+// baseline, not an untouched pre-change one.
 //
 // Scenario 2's baseline is post-change and is proven load-bearing by
 // MUTATION (mobile-qa, 2026-08-31): `settings_row.dart`'s

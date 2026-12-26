@@ -54,6 +54,8 @@ import 'package:beautica_mobile/core/icons/app_icon.dart';
 import 'package:beautica_mobile/core/icons/beautica_asset_icons.dart';
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/core/theme/velvet_text.dart';
+import 'package:beautica_mobile/features/master/presentation/widgets/master_profile_tabs.dart';
+import 'package:beautica_mobile/shared/widgets/profile_tab_bar.dart';
 import 'package:beautica_mobile/features/notifications/presentation/unread_notifications_notifier.dart';
 import 'package:beautica_mobile/shared/widgets/notification_bell_button.dart';
 import 'package:beautica_mobile/features/auth/domain/auth_session.dart';
@@ -427,7 +429,7 @@ List<Object> _buildOverrides({
     // `velvet_bottom_nav_bar_setup_hints_test.dart`; pinned off here so this
     // screen suite never reaches the real schedule/catalogue APIs through them.
     masterNavSetupHintsProvider.overrideWithValue(BookingLinkSetupHints.none),
-    // Phase 404 — the «Про майстра» tab reads the master's own portfolio.
+    // Phase 404 — the «Про себе» tab reads the master's own portfolio.
     mediaUploadRepositoryProvider.overrideWithValue(
       media ?? FakeMediaUploadRepository(),
     ),
@@ -448,6 +450,17 @@ List<Object> _buildOverrides({
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
+
+/// Phase 696 — the portfolio lives in its own tab: open it.
+Future<void> _openPortfolio(WidgetTester tester) async {
+  final Finder tab = find.byKey(
+    Key('master-profile-tab-${MasterProfileTab.portfolio.index}'),
+  );
+  await tester.ensureVisible(tab);
+  await tester.pumpAndSettle();
+  await tester.tap(tab);
+  await tester.pumpAndSettle();
+}
 
 void main() {
   late _MockMasterRepository repo;
@@ -504,6 +517,31 @@ void main() {
       expect(find.text(_stubMaster.bio!), findsOneWidget);
     });
 
+    // Phase 665 / MAS-54 (DC-Q) — the setup hub lives on the home screen only;
+    // the profile of a NOT-bookable INDEPENDENT_MASTER (no services, no
+    // schedule: the default fixtures) carries no setup card.
+    testWidgets('incomplete-setup INDEPENDENT_MASTER: no setup card on the '
+        'profile (MAS-54)', (tester) async {
+      await tester.pumpApp(
+        const MasterProfileScreen(),
+        overrides: _buildOverrides(
+          masterState: const AsyncData<Master>(_stubMaster),
+          repo: repo,
+          serviceRepo: mockServiceRepo,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Body really rendered — the absence checks below are not vacuous.
+      expect(find.byKey(const Key('master-profile-name')), findsOneWidget);
+      expect(find.byKey(const Key('master-profile-bio')), findsOneWidget);
+
+      expect(find.byKey(const ValueKey('setup-hub-compact')), findsNothing);
+      expect(find.byKey(const ValueKey('setup-hub-hide')), findsNothing);
+      expect(find.textContaining('Виконано'), findsNothing);
+      expect(find.textContaining('Далі'), findsNothing);
+    });
+
     // Phase 404 (9.9) — the own rail now renders the master's REAL portfolio
     // (`PortfolioOwner.masterSelf(master.id)`), and D4 removed the no-op
     // «Всі фото» stub.
@@ -529,6 +567,7 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
+        await _openPortfolio(tester);
 
         // Read for the OWN id only (the auth stub settling may re-key the
         // read once — every read is still this master's id).
@@ -566,6 +605,7 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
+        await _openPortfolio(tester);
 
         expect(find.byKey(const Key('portfolio-rail-empty')), findsOneWidget);
         expect(find.byType(PortfolioTile), findsNothing);
@@ -587,6 +627,7 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
+        await _openPortfolio(tester);
         final AppLocalizations l10n = AppLocalizations.of(
           tester.element(find.byType(MasterProfileScreen)),
         );
@@ -632,6 +673,7 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
+        await _openPortfolio(tester);
 
         expect(find.byKey(const Key('portfolio-rail-error')), findsOneWidget);
         expect(find.byType(PortfolioTile), findsNothing);
@@ -665,6 +707,12 @@ void main() {
             repo: repo,
             serviceRepo: mockServiceRepo,
             media: _HangingMedia(never.future),
+          ),
+        );
+        await tester.pump();
+        await tester.tap(
+          find.byKey(
+            Key('master-profile-tab-${MasterProfileTab.portfolio.index}'),
           ),
         );
         await tester.pump();
@@ -716,6 +764,8 @@ void main() {
           );
           await tester.pumpAndSettle();
 
+          await _openPortfolio(tester);
+
           expect(media.masterPortfolioReads, <String>[_stubMaster.id]);
           expect(find.byType(PortfolioRail), findsOneWidget);
           expect(find.byKey(const Key('portfolio-add-tile')), findsOneWidget);
@@ -734,6 +784,28 @@ void main() {
     // This tile rendered a hardcoded '—' until the field existed on the DTO.
     // Three states, because two of them look identical if the mapper is sloppy:
     // a real 0 (an empty month) and a null (the endpoint does not report it).
+
+    for (final int count in <int>[0, 1, 5]) {
+      testWidgets('the uk caption reads «Записи місяця» for $count (T10)', (
+        tester,
+      ) async {
+        await tester.pumpApp(
+          const MasterProfileScreen(),
+          overrides: _buildOverrides(
+            masterState: AsyncData<Master>(
+              _stubMaster.copyWith(bookingsThisMonth: count),
+            ),
+            repo: repo,
+            serviceRepo: mockServiceRepo,
+          ),
+        );
+        await tester.pumpAndSettle();
+        await _openPortfolio(tester);
+
+        // i18n-finder-ok: the exact uk wording is what is pinned here.
+        expect(find.text('Записи\nмісяця'), findsOneWidget);
+      });
+    }
 
     testWidgets('renders the monthly bookings count when supplied', (
       tester,
@@ -856,6 +928,7 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
+        await _openPortfolio(tester);
 
         // valueKey is placed on the Text widget itself (StatTile.build line 583).
         // Read the rendered string directly — no descendant lookup needed.
@@ -922,6 +995,7 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
+        await _openPortfolio(tester);
 
         final ratingText = tester.widget<Text>(
           find.byKey(const Key('master-profile-rating-value')),
@@ -949,9 +1023,72 @@ void main() {
   // Phase 351's card → tab mechanism (U6/U7, D15/D16): a card tap must leave
   // the selected tab and route unchanged, and expose no button semantics.
   // The bookings card was already non-interactive; the other three now match
-  // it. The «Про майстра» / «Послуги» / «Відгуки» tabs are the only way to
+  // it. The «Про себе» / «Послуги» / «Відгуки» tabs are the only way to
   // switch tabs.
   // ──────────────────────────────────────────────────────────────────────────
+  group('four tabs, portfolio in its own (phase 696)', () {
+    testWidgets('order and labels; the rail and its request only in '
+        '«Портфоліо»; no heading above the bio', (tester) async {
+      tester.view.physicalSize = const Size(800, 2400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final FakeMediaUploadRepository media = FakeMediaUploadRepository();
+      await tester.pumpApp(
+        const MasterProfileScreen(),
+        overrides: _buildOverrides(
+          masterState: const AsyncData<Master>(_stubMaster),
+          repo: repo,
+          serviceRepo: mockServiceRepo,
+          media: media,
+        ),
+      );
+      await tester.pumpAndSettle();
+      final AppLocalizations l10n = AppLocalizations.of(
+        tester.element(find.byType(MasterProfileScreen)),
+      );
+      final ProfileTabBar bar = tester.widget<ProfileTabBar>(
+        find.byType(ProfileTabBar),
+      );
+      expect(bar.tabs, <String>[
+        l10n.publicMasterTabAbout,
+        l10n.masterPortfolioLabel,
+        l10n.salonTabServices,
+        l10n.salonTabReviews,
+      ]);
+      expect(bar.fitLabels, isTrue);
+
+      // «Про себе»: the tab is the only heading; no portfolio, no request.
+      expect(find.byType(PortfolioRail), findsNothing);
+      expect(media.masterPortfolioReads, isEmpty);
+      expect(find.text(l10n.publicMasterTabAbout), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('master-profile-bio')),
+          matching: find.byType(Text),
+        ),
+        findsOneWidget,
+        reason: 'the bio text only, no section heading',
+      );
+
+      for (final MasterProfileTab tab in <MasterProfileTab>[
+        MasterProfileTab.portfolio,
+        MasterProfileTab.services,
+        MasterProfileTab.reviews,
+      ]) {
+        final Finder f = find.byKey(Key('master-profile-tab-${tab.index}'));
+        await tester.ensureVisible(f);
+        await tester.tap(f);
+        await tester.pumpAndSettle();
+        expect(
+          find.byType(PortfolioRail),
+          tab == MasterProfileTab.portfolio ? findsOneWidget : findsNothing,
+          reason: tab.name,
+        );
+      }
+    });
+  });
+
   group('stat cards are display-only (user decision 2026-09-26)', () {
     List<Object> overridesWithReviews() => <Object>[
       ..._buildOverrides(
@@ -984,7 +1121,7 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('default tab is «Про майстра» — bio visible, no category '
+    testWidgets('default tab is «Про себе» — bio visible, no category '
         'cards, no MasterReviewsBody', (tester) async {
       await pumpTall(tester);
 
@@ -999,7 +1136,7 @@ void main() {
       'master-profile-services-tile',
     ]) {
       testWidgets(
-        'tapping $cardKey leaves the «Про майстра» tab and route unchanged',
+        'tapping $cardKey leaves the «Про себе» tab and route unchanged',
         (tester) async {
           await pumpTall(tester);
 
@@ -1101,7 +1238,11 @@ void main() {
           debugPrint = originalDebugPrint;
         });
 
-        await tester.tap(find.byKey(const Key('master-profile-tab-2')));
+        await tester.tap(
+          find.byKey(
+            Key('master-profile-tab-${MasterProfileTab.reviews.index}'),
+          ),
+        );
         // ONE frame — enough for `Element.rebuild()` to run (and log) for
         // every element the tap actually marks dirty; a `pumpAndSettle`
         // would also capture the entrance `AnimationController`'s remaining
@@ -1161,7 +1302,11 @@ void main() {
 
       // The cards are display-only (user decision 2026-09-26) — reach
       // «Послуги» via the tab itself.
-      await tester.tap(find.byKey(const Key('master-profile-tab-1')));
+      await tester.tap(
+        find.byKey(
+          Key('master-profile-tab-${MasterProfileTab.services.index}'),
+        ),
+      );
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('btn-master-add-services')), findsOneWidget);
 
@@ -2556,8 +2701,12 @@ void main() {
 
       // Phase 351 — the categories section (and its own loading skeleton)
       // lives under the «Послуги» tab now; it is not built at all on the
-      // default «Про майстра» tab.
-      await tester.tap(find.byKey(const Key('master-profile-tab-1')));
+      // default «Про себе» tab.
+      await tester.tap(
+        find.byKey(
+          Key('master-profile-tab-${MasterProfileTab.services.index}'),
+        ),
+      );
       await tester.pump();
 
       // The services section renders two SkeletonBlock rows while loading.
@@ -2606,7 +2755,11 @@ void main() {
 
       // Phase 351 — the categories section (and its own error text) lives
       // under the «Послуги» tab now.
-      await tester.tap(find.byKey(const Key('master-profile-tab-1')));
+      await tester.tap(
+        find.byKey(
+          Key('master-profile-tab-${MasterProfileTab.services.index}'),
+        ),
+      );
       await tester.pumpAndSettle();
 
       // Resolve l10n from the widget tree — no raw Ukrainian strings.
@@ -2789,7 +2942,11 @@ void main() {
         // under the «Послуги» tab now. `pump()` with no duration advances
         // zero fake-clock time, so this does not touch the retry timing
         // above or below.
-        await tester.tap(find.byKey(const Key('master-profile-tab-1')));
+        await tester.tap(
+          find.byKey(
+            Key('master-profile-tab-${MasterProfileTab.services.index}'),
+          ),
+        );
         await tester.pump();
 
         // (a) The stat tile shows the unresolved placeholder, NOT the failure
@@ -2859,7 +3016,11 @@ void main() {
         await tester.pumpAndSettle();
 
         // Phase 351 — the empty-state CTA lives under the «Послуги» tab now.
-        await tester.tap(find.byKey(const Key('master-profile-tab-1')));
+        await tester.tap(
+          find.byKey(
+            Key('master-profile-tab-${MasterProfileTab.services.index}'),
+          ),
+        );
         await tester.pumpAndSettle();
 
         final l10n = AppLocalizations.of(
@@ -2939,7 +3100,11 @@ void main() {
 
       // Phase 351 — the category card lives under the «Послуги» tab now; the
       // stat tile checked below stays on the always-visible cards row.
-      await tester.tap(find.byKey(const Key('master-profile-tab-1')));
+      await tester.tap(
+        find.byKey(
+          Key('master-profile-tab-${MasterProfileTab.services.index}'),
+        ),
+      );
       await tester.pumpAndSettle();
 
       // The uncategorized bucket card must be present (no category on svc-1).
@@ -3121,7 +3286,11 @@ void main() {
         await tester.pumpAndSettle();
 
         // Phase 351 — the empty-state CTA lives under the «Послуги» tab now.
-        await tester.tap(find.byKey(const Key('master-profile-tab-1')));
+        await tester.tap(
+          find.byKey(
+            Key('master-profile-tab-${MasterProfileTab.services.index}'),
+          ),
+        );
         await tester.pumpAndSettle();
 
         final cta = find.byKey(const Key('btn-master-add-services'));
@@ -3210,7 +3379,11 @@ void main() {
       await tester.pumpAndSettle();
 
       // Phase 351 — the categories section lives under the «Послуги» tab now.
-      await tester.tap(find.byKey(const Key('master-profile-tab-1')));
+      await tester.tap(
+        find.byKey(
+          Key('master-profile-tab-${MasterProfileTab.services.index}'),
+        ),
+      );
       await tester.pumpAndSettle();
 
       final l10n = AppLocalizations.of(
@@ -3585,7 +3758,11 @@ void main() {
       await tester.pumpAndSettle();
 
       // Phase 351 — category cards live under the «Послуги» tab now.
-      await tester.tap(find.byKey(const Key('master-profile-tab-1')));
+      await tester.tap(
+        find.byKey(
+          Key('master-profile-tab-${MasterProfileTab.services.index}'),
+        ),
+      );
       await tester.pumpAndSettle();
 
       // One card per non-empty category — keys use the upper-cased slug.
@@ -3635,7 +3812,11 @@ void main() {
         await tester.pumpAndSettle();
 
         // Phase 351 — category cards live under the «Послуги» tab now.
-        await tester.tap(find.byKey(const Key('master-profile-tab-1')));
+        await tester.tap(
+          find.byKey(
+            Key('master-profile-tab-${MasterProfileTab.services.index}'),
+          ),
+        );
         await tester.pumpAndSettle();
 
         // MANICURE card present; BROWS has no services so no card rendered.
@@ -3680,7 +3861,11 @@ void main() {
         await tester.pumpAndSettle();
 
         // Phase 351 — category cards live under the «Послуги» tab now.
-        await tester.tap(find.byKey(const Key('master-profile-tab-1')));
+        await tester.tap(
+          find.byKey(
+            Key('master-profile-tab-${MasterProfileTab.services.index}'),
+          ),
+        );
         await tester.pumpAndSettle();
 
         expect(
@@ -3742,7 +3927,11 @@ void main() {
         await tester.pumpAndSettle();
 
         // Phase 351 — category cards live under the «Послуги» tab now.
-        await tester.tap(find.byKey(const Key('master-profile-tab-1')));
+        await tester.tap(
+          find.byKey(
+            Key('master-profile-tab-${MasterProfileTab.services.index}'),
+          ),
+        );
         await tester.pumpAndSettle();
 
         // The card must be in the tree and on-screen (tall viewport ensures
@@ -4183,6 +4372,7 @@ void main() {
         ],
       );
       await tester.pumpAndSettle();
+      await _openPortfolio(tester);
     }
 
     Future<void> realTurnsUntil(
@@ -4200,7 +4390,7 @@ void main() {
     }
 
     testWidgets('own profile: add tile, a remove badge per photo, '
-        '«Портфоліо · 2/30»', (tester) async {
+        '«2 з 30 фото»', (tester) async {
       await pumpOwn(tester);
       expect(find.byKey(const Key('portfolio-add-tile')), findsOneWidget);
       for (final PortfolioPhoto p in photos) {
@@ -4210,7 +4400,7 @@ void main() {
         );
       }
       expect(
-        find.text(l10n.portfolioLabelWithCount(2, kPortfolioMaxPhotos)),
+        find.text(l10n.portfolioCountOnly(2, kPortfolioMaxPhotos)),
         findsOneWidget,
       );
     });
@@ -4331,11 +4521,33 @@ void main() {
       expect(find.byType(UploadFailedOverlay), findsOneWidget);
       expect(find.byKey(const Key('upload-retry')), findsOneWidget);
       expect(
-        find.text(l10n.portfolioLabelWithCount(3, kPortfolioMaxPhotos)),
+        find.text(l10n.portfolioCountOnly(3, kPortfolioMaxPhotos)),
         findsOneWidget,
         reason: 'the failed upload still counts toward the cap',
       );
       await drainPill(tester);
+    });
+
+    testWidgets('MED-48 — a FAILED tile survives a switch to «Послуги» and '
+        'back', (tester) async {
+      await pumpOwn(tester);
+      await startUpload(tester);
+      media.result.completeError(const UploadNetworkFailure());
+      await awaitPillResult(
+        tester,
+        l10n.portfolioPhotosAddFailed(1, 1),
+        VelvetSnackVariant.error,
+      );
+      await drainPill(tester);
+
+      await switchTab(tester, MasterProfileTab.services.index);
+      expect(find.byType(PortfolioRail), findsNothing);
+      await pumpFrames(tester);
+      await switchTab(tester, MasterProfileTab.portfolio.index);
+
+      expect(find.byType(UploadFailedOverlay), findsOneWidget);
+      expect(find.byKey(const Key('upload-retry')), findsOneWidget);
+      expect(media.uploaded, hasLength(1), reason: 'no silent re-send');
     });
 
     testWidgets('Q5 — a server 409 limit → the limit ERROR pill (MED-39)', (
@@ -4407,7 +4619,7 @@ void main() {
         'is unmounted) still shows «Фото додано» on the pill', (tester) async {
       await pumpOwn(tester);
       await startUpload(tester);
-      await switchTab(tester, 1);
+      await switchTab(tester, MasterProfileTab.services.index);
       expect(find.byType(PortfolioRail), findsNothing);
 
       media.result.complete(fresh);
@@ -4468,12 +4680,12 @@ void main() {
       expect(find.byType(UploadProgressOverlay), findsOneWidget);
       expect(media.cancelCalls, 0);
 
-      await switchTab(tester, 1);
+      await switchTab(tester, MasterProfileTab.services.index);
       expect(find.byType(PortfolioRail), findsNothing);
       await pumpFrames(tester);
       expect(media.cancelCalls, 0, reason: 'the screen keeps it alive');
 
-      await switchTab(tester, 0);
+      await switchTab(tester, MasterProfileTab.portfolio.index);
       expect(find.byType(UploadProgressOverlay), findsOneWidget);
       media.result.complete(fresh);
       await realTurnsUntil(

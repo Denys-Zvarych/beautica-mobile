@@ -39,6 +39,7 @@
 
 import 'dart:async';
 
+import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/core/media/portfolio/portfolio_notifier.dart';
 import 'package:beautica_mobile/core/app_start_time.dart';
 import 'package:beautica_mobile/core/errors/failures.dart';
@@ -87,6 +88,7 @@ import 'package:beautica_mobile/routing/app_router.dart';
 import 'package:beautica_mobile/routing/role_home.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/widgets/error_state.dart';
+import 'package:beautica_mobile/shared/widgets/setup_hub/setup_task_intro.dart';
 import 'package:beautica_mobile/shared/widgets/velvet_bottom_nav_bar.dart';
 import 'package:dio/dio.dart';
 import 'package:beautica_mobile/features/booking/presentation/widgets/booking_add_chooser.dart';
@@ -421,6 +423,70 @@ void main() {
     );
   });
 
+  testWidgets('/owner/master/services/setup?from=setup (the salon hub) opens '
+      'the SAME full page as the master, with the hub intro and pops `true`', (
+    tester,
+  ) async {
+    final GoRouter router = await pumpOwnerRouter(tester);
+
+    router.go(RouteNames.fromSetup(RouteNames.ownerMasterServiceSetup));
+    await pumpUntilFound(tester, find.byType(ServiceSetupScreen));
+
+    final ServiceSetupScreen screen = tester.widget<ServiceSetupScreen>(
+      find.byType(ServiceSetupScreen),
+    );
+    expect(screen.fromSetup, isTrue);
+    expect(screen.intro, isA<SetupTaskIntro>());
+    expect(find.byType(VelvetBottomNavBar), findsNothing);
+    // Back button sits exactly where the master hub's page puts it (same
+    // screen, no shell chrome shifting it): the top bar's lg left inset.
+    expect(
+      tester.getTopLeft(find.byKey(const Key('btn-setup-close'))).dx,
+      tester
+              .getTopLeft(
+                find.descendant(
+                  of: find.byType(ServiceSetupScreen),
+                  matching: find.byType(Scaffold),
+                ),
+              )
+              .dx +
+          VelvetSpacing.lg,
+    );
+    // The categories loaded: the full page's «Запропонувати категорію» prompt
+    // exists ONLY in the non-compact layout, so waiting on it proves the data
+    // branch rendered the full page (not merely that the strip is absent).
+    await pumpUntilFound(
+      tester,
+      find.byKey(const Key('btn-setup-request-category')),
+    );
+    expect(find.byKey(const Key('setup-category-strip')), findsNothing);
+    expect(find.byKey(const Key('setup-compact-rows')), findsNothing);
+    expect(
+      screen.exitRoute,
+      RouteNames.ownerMasterServices,
+      reason: 'the no-stack fallback is unchanged',
+    );
+  });
+
+  testWidgets('WITHOUT from=setup the owner route is exactly today: not '
+      'compact, no intro, no setup pop', (tester) async {
+    final GoRouter router = await pumpOwnerRouter(tester);
+
+    router.go(RouteNames.ownerMasterServiceSetup);
+    await pumpUntilFound(tester, find.byType(ServiceSetupScreen));
+
+    final ServiceSetupScreen screen = tester.widget<ServiceSetupScreen>(
+      find.byType(ServiceSetupScreen),
+    );
+    expect(screen.fromSetup, isFalse);
+    expect(screen.intro, isNull);
+    // R3: the owner can still ask for a missing category from here.
+    await pumpUntilFound(
+      tester,
+      find.byKey(const Key('btn-setup-request-category')),
+    );
+  });
+
   testWidgets('a COLD deep link to setup shows a loading state — never the '
       '«Unauthorized» error — while mySalons resolves, then the form', (
     tester,
@@ -501,6 +567,36 @@ void main() {
       expect(uri, isNot(contains(_kOwnerUserId)));
     }
   });
+
+  for (final int n in <int>[0, 1]) {
+    testWidgets('/owner/master/services with $n service(s): the back button is '
+        'the shared 48x48 pillow at x = 24 from the Scaffold edge', (
+      tester,
+    ) async {
+      ownRows = <Map<String, Object?>>[
+        if (n == 1) _ownRow('svc-own', 'def-own'),
+      ];
+      final GoRouter router = await pumpOwnerRouter(tester);
+
+      router.go(RouteNames.ownerMasterServices);
+      await pumpUntilFound(tester, find.byType(ServicesListScreen));
+      await pumpUntilFound(tester, find.byKey(ServicesListScreen.backKey));
+
+      final Finder back = find.byKey(ServicesListScreen.backKey);
+      final double scaffoldLeft = tester
+          .getTopLeft(
+            find
+                .descendant(
+                  of: find.byType(ServicesListScreen),
+                  matching: find.byType(Scaffold),
+                )
+                .first,
+          )
+          .dx;
+      expect(tester.getTopLeft(back).dx - scaffoldLeft, VelvetSpacing.lg);
+      expect(tester.getSize(back), const Size(48, 48));
+    });
+  }
 
   testWidgets('pushing setup from the list stacks on the SHELL navigator: the '
       'list stays mounted underneath and pop returns to it', (tester) async {

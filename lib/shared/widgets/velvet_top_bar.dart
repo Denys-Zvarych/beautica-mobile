@@ -31,7 +31,19 @@ class VelvetTopBar extends StatelessWidget {
     this.titleWidget,
     this.backLabel,
     this.fitWholeTitle = false,
-  });
+    this.trailingEndInset,
+    this.shrinkTitle = false,
+  }) : assert(
+         trailingEndInset == null || !fitWholeTitle,
+         'trailingEndInset is not supported with fitWholeTitle',
+       );
+
+  /// Phase 666 (ruling g) — right inset of the bar. `null` (every pre-existing
+  /// caller) = [VelvetSpacing.lg], the byte-identical tree. When set, the outer
+  /// right padding becomes this value and the title gets a compensating
+  /// right padding of `lg - trailingEndInset` so it stays centred on the
+  /// screen. Not supported with [fitWholeTitle].
+  final double? trailingEndInset;
 
   /// Optional VISIBLE text beside the back chevron (additive, Phase 24.1a —
   /// the owner master-mode «‹ Салон» pill), forwarded to
@@ -51,6 +63,11 @@ class VelvetTopBar extends StatelessWidget {
   /// title stays centred when it clears both sides, else it shifts to just
   /// right of the back button.
   final bool fitWholeTitle;
+
+  /// Opt-in (default `false`), effective only in the [fitWholeTitle] layout:
+  /// the default title scales down instead of being cut when even that layout
+  /// has no room for it. Ignored with a [titleWidget].
+  final bool shrinkTitle;
 
   /// Symmetric horizontal inset of the centred title when [backLabel] is set
   /// at 1.0× text scale: the pill measured once with the longest label in use
@@ -169,6 +186,20 @@ class VelvetTopBar extends StatelessWidget {
       ? NeumorphicIconButton.extent + VelvetSpacing.sm
       : labelledTitleInset;
 
+  /// Hosts [bar] in `Scaffold.appBar`: [PreferredSize] sized to the bar's own
+  /// padding + 48 dp strip plus the status-bar inset, under a
+  /// `SafeArea(bottom: false)`. Additive helper; the bar itself is unchanged.
+  static PreferredSizeWidget host(BuildContext context, VelvetTopBar bar) =>
+      PreferredSize(
+        preferredSize: Size.fromHeight(
+          MediaQuery.paddingOf(context).top +
+              VelvetSpacing.md +
+              48 +
+              VelvetSpacing.xs,
+        ),
+        child: SafeArea(bottom: false, child: bar),
+      );
+
   @override
   Widget build(BuildContext context) {
     // The inset applies only when the labelled pill actually renders.
@@ -201,10 +232,10 @@ class VelvetTopBar extends StatelessWidget {
           )
         : _bar(showLabel: false, titleInset: null);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(
+      padding: EdgeInsets.fromLTRB(
         VelvetSpacing.lg,
         VelvetSpacing.md,
-        VelvetSpacing.lg,
+        trailingEndInset ?? VelvetSpacing.lg,
         VelvetSpacing.xs,
       ),
       child: SizedBox(height: 48, child: bar),
@@ -214,16 +245,17 @@ class VelvetTopBar extends StatelessWidget {
   /// The `fitWholeTitle` bar: back / title / trailing in a
   /// [CustomMultiChildLayout] (see [_FitTitleBarDelegate]).
   Widget _fitBar() {
+    final Widget text = Text(
+      title,
+      style: VelvetText.pageTitle,
+      textAlign: TextAlign.center,
+      maxLines: 1,
+      softWrap: false,
+      overflow: TextOverflow.ellipsis,
+    );
     final Widget titleChild =
         titleWidget ??
-        Text(
-          title,
-          style: VelvetText.pageTitle,
-          textAlign: TextAlign.center,
-          maxLines: 1,
-          softWrap: false,
-          overflow: TextOverflow.ellipsis,
-        );
+        (shrinkTitle ? FittedBox(fit: BoxFit.scaleDown, child: text) : text);
     return CustomMultiChildLayout(
       delegate: trailing != null
           ? _FitTitleBarDelegate.withTrailing
@@ -277,26 +309,40 @@ class VelvetTopBar extends StatelessWidget {
               label: showLabel ? backLabel : null,
             ),
           ),
-        titleWidget ??
-            (titleInset == null
-                ? Text(
-                    title,
-                    style: VelvetText.pageTitle,
-                    textAlign: TextAlign.center,
-                  )
-                : Padding(
-                    padding: EdgeInsets.symmetric(horizontal: titleInset),
-                    child: Text(
-                      title,
-                      style: VelvetText.pageTitle,
-                      textAlign: TextAlign.center,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  )),
+        _centredTitle(titleInset),
         if (trailing != null)
           Align(alignment: Alignment.centerRight, child: trailing),
       ],
+    );
+  }
+
+  /// The title child of [_bar]. With [trailingEndInset] set it is wrapped in a
+  /// right padding that offsets the reduced outer inset (stays screen-centred);
+  /// `null` adds no wrapper.
+  Widget _centredTitle(double? titleInset) {
+    final Widget centred =
+        titleWidget ??
+        (titleInset == null
+            ? Text(
+                title,
+                style: VelvetText.pageTitle,
+                textAlign: TextAlign.center,
+              )
+            : Padding(
+                padding: EdgeInsets.symmetric(horizontal: titleInset),
+                child: Text(
+                  title,
+                  style: VelvetText.pageTitle,
+                  textAlign: TextAlign.center,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ));
+    final double? end = trailingEndInset;
+    if (end == null) return centred;
+    return Padding(
+      padding: EdgeInsets.only(right: VelvetSpacing.lg - end),
+      child: centred,
     );
   }
 }

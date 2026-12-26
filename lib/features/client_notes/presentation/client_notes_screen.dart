@@ -7,6 +7,7 @@
 // `MasterChips` («Усі» + one chip per author, former masters included) filter
 // the list on the device.
 
+import 'package:beautica_mobile/core/navigation/back_navigation.dart';
 import 'package:beautica_mobile/core/security/screen_protection.dart';
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/features/booking/presentation/widgets/my_bookings_states.dart';
@@ -28,7 +29,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 class ClientNotesScreen extends ConsumerStatefulWidget {
-  const ClientNotesScreen({super.key, required this.client, this.salonId});
+  const ClientNotesScreen({
+    super.key,
+    required this.client,
+    this.salonId,
+    this.backFallbackRoute,
+  });
+
+  /// M684 — where back goes when this page is the only one; `null` keeps the
+  /// plain pop.
+  final String? backFallbackRoute;
 
   final ClientRef client;
 
@@ -112,8 +122,11 @@ class _ClientNotesScreenState extends ConsumerState<ClientNotesScreen> {
       ClientNotesViewerRole.admin => l10n.clientNotesPageAdminSemantics,
       _ => null,
     };
+    final String? fallback = widget.backFallbackRoute;
     final Widget scaffold = ProfileScaffold(
       title: l10n.clientNotesTitle,
+      backKey: const Key('client-notes-back'),
+      onBack: fallback == null ? null : () => context.popOrGo(fallback),
       bodyPadding: const EdgeInsets.fromLTRB(
         VelvetSpacing.lg,
         VelvetSpacing.sm,
@@ -156,14 +169,17 @@ class _ClientNotesScreenState extends ConsumerState<ClientNotesScreen> {
       child: body,
     );
     // D5 — the owner / admin page announces which view it is.
-    return pageLabel == null
-        ? scaffold
-        : Semantics(
-            key: const Key('client-notes-page-role'),
-            container: true,
-            label: pageLabel,
-            child: scaffold,
-          );
+    return PopOrGoScope(
+      fallback: fallback,
+      child: pageLabel == null
+          ? scaffold
+          : Semantics(
+              key: const Key('client-notes-page-role'),
+              container: true,
+              label: pageLabel,
+              child: scaffold,
+            ),
+    );
   }
 
   /// The chip / filter key of an author: the account id, or — once the

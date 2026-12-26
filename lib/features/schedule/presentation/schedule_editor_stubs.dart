@@ -13,13 +13,13 @@
 // route (mirroring how /done graduated from placeholder to DoneScreen).
 
 import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart';
 
+import 'package:beautica_mobile/core/navigation/back_navigation.dart';
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/core/theme/velvet_text.dart';
-import 'package:beautica_mobile/core/widgets/neumorphic.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
+import 'package:beautica_mobile/shared/widgets/velvet_top_bar.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 
 /// Shared scaffold for the three editor stubs: a neumorphic back bar, a centred
@@ -43,20 +43,13 @@ class _EditorStubScaffold extends StatelessWidget {
     return Scaffold(
       key: markerKey,
       backgroundColor: BrandColors.base,
-      appBar: AppBar(
-        backgroundColor: BrandColors.base,
-        surfaceTintColor: Colors.transparent,
-        elevation: 0,
-        title: Text(title, style: VelvetText.subheading()),
-        leading: NeumorphicIconButton(
-          icon: Icons.arrow_back_ios_new_rounded,
-          semanticLabel: l10n.registerBackStep,
-          onTap: () {
-            if (context.canPop()) {
-              context.pop();
-            } else {
-              context.go(RouteNames.masterSchedule);
-            }
+      appBar: VelvetTopBar.host(
+        context,
+        VelvetTopBar(
+          title: title,
+          backSemanticLabel: l10n.registerBackStep,
+          onBack: () {
+            context.popOrGo(RouteNames.masterSchedule);
           },
         ),
       ),
