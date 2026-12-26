@@ -4286,6 +4286,13 @@
   "@publicMasterBookingCta": {
     "description": "Primary CTA in the booking shelf empty state; opens the Phase 14.1 booking flow."
   },
+  "masterServiceBookSemantics": "Записатись: {service}",
+  "@masterServiceBookSemantics": {
+    "description": "Accessibility label of the round book button on a service row of the client-facing public master profile (phase 697). {service} is the service name with its copy hint.",
+    "placeholders": {
+      "service": { "type": "String" }
+    }
+  },
   "bookingNewPlaceholderTitle": "Бронювання",
   "@bookingNewPlaceholderTitle": {
     "description": "Title of the Phase 14.1 booking-confirmation placeholder screen (/booking/confirm, replaced by the real screen in Phase 14.2)."

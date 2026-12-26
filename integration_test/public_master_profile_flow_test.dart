@@ -1000,4 +1000,107 @@ void main() {
     },
     timeout: const Timeout(Duration(seconds: 90)),
   );
+
+  // Phase 697 — CLIENT on «Послуги», NAILS category.
+  const Key nailsHeader = Key('public-master-profile-category-NAILS');
+  const Key rowOne = Key('master-service-row-pub-assign-1');
+  const Key rowTwo = Key('master-service-row-pub-assign-2');
+  const Key bookOne = Key('master-service-book-pub-assign-1');
+  const Key bookTwo = Key('master-service-book-pub-assign-2');
+
+  Future<GoRouter> bootToServicesTab(
+    WidgetTester tester,
+    FakeBackend fb, {
+    bool fromBooking = false,
+  }) async {
+    final GoRouter router = await AppHarness.boot(tester, fb);
+    await AppHarness.loginAs(tester, fb, UserRole.client);
+    // fixed-wait-ok: settles the real async login/route-transition step; not a total-wait guess.
+    await AppHarness.settle(tester, interval: const Duration(seconds: 1));
+
+    unawaited(
+      router.push(
+        RouteNames.masterPublicProfile('master-aaa', fromBooking: fromBooking),
+      ),
+    );
+    // fixed-wait-ok: settles the real async route-push + provider-load step; not a total-wait guess.
+    await AppHarness.settle(tester, interval: const Duration(seconds: 1));
+
+    await tester.tap(
+      find.byKey(
+        Key('public-master-profile-tab-${MasterProfileTab.services.index}'),
+      ),
+    );
+    await AppHarness.settle(tester);
+    return router;
+  }
+
+  testWidgets(
+    'CLIENT closes and opens a category on «Послуги», taps one service\'s book '
+    'button → the date step for exactly that service; Back shows Step 1 with '
+    'only it ticked, then the profile with the category still open',
+    (tester) async {
+      final fb = FakeBackend()..currentRole = UserRole.client;
+      final GoRouter router = await bootToServicesTab(tester, fb);
+
+      expect(find.byKey(rowTwo), findsOneWidget);
+      await tester.ensureVisible(find.byKey(nailsHeader));
+      await AppHarness.settle(tester);
+      await tester.tap(find.byKey(nailsHeader));
+      await AppHarness.settle(tester);
+      expect(find.byKey(rowOne), findsNothing);
+      expect(find.byKey(rowTwo), findsNothing);
+      await tester.tap(find.byKey(nailsHeader));
+      await AppHarness.settle(tester);
+      expect(find.byKey(rowTwo), findsOneWidget);
+
+      await tester.ensureVisible(find.byKey(bookTwo));
+      await AppHarness.settle(tester);
+      await tester.tap(find.byKey(bookTwo));
+      // fixed-wait-ok: settles the push + auto-advance to the date step; not a total-wait guess.
+      await AppHarness.settle(tester, interval: const Duration(seconds: 1));
+      await AppHarness.settle(tester);
+
+      AppHarness.expectLocation(router, RouteNames.bookingSlots);
+      expect(find.byType(SlotDateScreen), findsOneWidget);
+      expect(fb.lastMasterAaaWorkingDaysServiceIds, <String>['pub-assign-2']);
+
+      // Back → Step 1, only the tapped service ticked.
+      await tester.binding.handlePopRoute();
+      await AppHarness.settle(tester);
+      AppHarness.expectLocation(router, RouteNames.bookingNew);
+      expect(find.byType(ServiceSelectorSheet), findsOneWidget);
+      Finder tick(String id) => find.descendant(
+        of: find.byKey(Key('booking_service_tile_$id')),
+        matching: find.byKey(const ValueKey<bool>(true)),
+      );
+      expect(tick('pub-assign-2'), findsOneWidget);
+      expect(tick('pub-assign-1'), findsNothing);
+
+      // Back → the profile, same category still open.
+      await tester.binding.handlePopRoute();
+      await AppHarness.settle(tester);
+      AppHarness.expectLocation(router, '/masters/master-aaa');
+      expect(find.byKey(rowOne), findsOneWidget);
+      expect(find.byKey(rowTwo), findsOneWidget);
+    },
+    timeout: const Timeout(Duration(seconds: 120)),
+  );
+
+  testWidgets(
+    'CLIENT opens the profile from an unfinished booking (fromBooking) → '
+    'services listed, no row buttons, no pinned booking button',
+    (tester) async {
+      final fb = FakeBackend()..currentRole = UserRole.client;
+      await bootToServicesTab(tester, fb, fromBooking: true);
+
+      expect(find.byType(PublicMasterProfileScreen), findsOneWidget);
+      expect(find.byKey(rowOne), findsOneWidget);
+      expect(find.byKey(rowTwo), findsOneWidget);
+      expect(find.byKey(bookOne), findsNothing);
+      expect(find.byKey(bookTwo), findsNothing);
+      expect(find.byKey(const Key('public-master-book-cta')), findsNothing);
+    },
+    timeout: const Timeout(Duration(seconds: 90)),
+  );
 }

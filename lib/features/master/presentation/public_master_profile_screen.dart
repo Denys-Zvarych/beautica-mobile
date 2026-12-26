@@ -76,6 +76,7 @@ import 'package:beautica_mobile/features/location/presentation/saved_settlement_
 import 'package:beautica_mobile/features/master/domain/master.dart';
 import 'package:beautica_mobile/features/services/domain/master_service.dart';
 import 'package:beautica_mobile/features/auth/presentation/auth_selectors.dart';
+import 'package:beautica_mobile/features/booking/domain/booking_entry_args.dart';
 import 'package:beautica_mobile/features/moderation/domain/content_report.dart';
 import 'package:beautica_mobile/features/moderation/presentation/widgets/report_sheet.dart';
 import 'package:beautica_mobile/features/review/presentation/review_surface_invalidation.dart';
@@ -95,10 +96,10 @@ import 'package:beautica_mobile/shared/widgets/public_profile_skeleton.dart';
 import 'widgets/master_address_block.dart';
 import 'widgets/master_profile_tabs.dart';
 import 'widgets/master_reviews_body.dart';
+import 'widgets/master_services_accordion.dart';
 import 'widgets/profile_avatar.dart';
 import 'widgets/profile_scaffold.dart';
 import 'widgets/public_portfolio_rail.dart';
-import 'widgets/service_category_cards.dart';
 import 'widgets/services_stat_tile.dart';
 
 /// CLIENT-facing read-only profile of the master identified by [masterId].
@@ -218,6 +219,17 @@ class _PublicMasterProfileScreenState
     super.dispose();
   }
 
+  /// Phase 697 — a service row's book button. One callback on the screen's own
+  /// context serves every row, so `pushOnce` opens one flow however many rows
+  /// are tapped together. `autoAdvance` stays `true`: straight to the date step.
+  void _bookService(String serviceId) => context.pushOnce(
+    RouteNames.bookingNew,
+    extra: BookingEntryArgs(
+      masterId: widget.masterId,
+      preselectedServiceId: serviceId,
+    ),
+  );
+
   void _startReveal() {
     if (!_controller.isAnimating && _controller.value == 0) {
       _controller.forward();
@@ -290,13 +302,16 @@ class _PublicMasterProfileScreenState
         // re-applies the gutter itself ([ProfileGutter]).
         bodyPadding: ProfileScaffold.fullBleedBodyPadding,
         onRefresh: _refreshAll,
-        // Phase 425 — with [heart, «⋯»] the title yields to the trailing pair
+        // Phase 425 / 697 (R2) — the title yields to the trailing buttons
         // instead of being painted over at 320–360 dp (centred when it fits).
-        fitWholeTitle: showReport,
+        // Always on: the lone heart left once «⋯» is gone needs it too.
+        fitWholeTitle: true,
+        // Phase 697 D11 — never cut at 320 dp / large text.
+        shrinkTitle: true,
         // Phase 425 D1 — [heart, «⋯»]: «⋯» far right opens the report sheet
         // directly. Client sessions only: the route is `clientOnlyGuard`ed, so
         // a non-client here is the viewer's OWN profile (never reportable) —
-        // they keep the lone heart, byte-identical to before.
+        // they keep the lone heart.
         trailing: showReport
             ? Row(
                 mainAxisSize: MainAxisSize.min,
@@ -360,6 +375,8 @@ class _PublicMasterProfileScreenState
               masterId: widget.masterId,
               master: data.$1,
               services: data.$2,
+              // MAS-39 — the row buttons show exactly when the shelf does.
+              onBookService: widget.hideBookCta ? null : _bookService,
               tabNotifier: profileTabNotifier,
               onSelectTab: selectProfileTab,
               anim0: _anim0,
@@ -387,6 +404,7 @@ class _PublicProfileBody extends StatelessWidget {
     required this.masterId,
     required this.master,
     required this.services,
+    required this.onBookService,
     required this.tabNotifier,
     required this.onSelectTab,
     required this.anim0,
@@ -409,6 +427,9 @@ class _PublicProfileBody extends StatelessWidget {
   /// The master's active services, loaded in parallel with [master] by
   /// [publicMasterProfileProvider]. Drives the «Послуги» tab.
   final List<MasterService> services;
+
+  /// Books one service; `null` (MAS-39) lists them without buttons.
+  final ValueChanged<String>? onBookService;
 
   /// [ProfileTabSelection.profileTabNotifier] — the active tab index (in
   /// [MasterProfileTab] order), as a [ValueNotifier] so only the
@@ -685,7 +706,7 @@ class _PublicProfileBody extends StatelessWidget {
               // `KeyedSubtree` exactly (D2) — no `IndexedStack`/
               // `TabController`, one tab mechanism only. Every arm is a
               // non-scrolling `Column` (already true for `_AboutTab`,
-              // `ServiceCategoryCardList` and `MasterReviewsBody`), sitting
+              // `MasterServicesAccordion` and `MasterReviewsBody`), sitting
               // inside `ProfileScaffold`'s own `SingleChildScrollView`
               // (which also supplies the `VelvetSpacing.lg` horizontal
               // gutter every tab gets for free — unlike the salon's bespoke
@@ -712,10 +733,10 @@ class _PublicProfileBody extends StatelessWidget {
                           : null,
                     ),
                     MasterProfileTab.services => ProfileGutter(
-                      child: ServiceCategoryCardList(
+                      child: MasterServicesAccordion(
                         services: services,
-                        keyPrefix: 'public-master-profile-category',
-                        interactive: false,
+                        categoryKeyPrefix: 'public-master-profile-category',
+                        onBook: onBookService,
                       ),
                     ),
                     MasterProfileTab.reviews => ProfileGutter(
@@ -1042,6 +1063,7 @@ class _BookingShelf extends StatelessWidget {
                 key: const Key('public-master-book-cta'),
                 label: l10n.publicMasterBookingCta,
                 icon: Icons.add_rounded,
+                fitLabel: true,
                 onPressed: () =>
                     context.pushOnce(RouteNames.bookingNew, extra: masterId),
               ),
