@@ -632,6 +632,7 @@ class NeumorphicButton extends StatefulWidget {
     this.loading = false,
     this.icon,
     this.onPressedAsync,
+    this.fitLabel = false,
   });
 
   final String label;
@@ -647,6 +648,11 @@ class NeumorphicButton extends StatefulWidget {
   /// in the same frame. Takes precedence over [onPressed]; null (the
   /// default) keeps the button exactly as before.
   final Future<void> Function()? onPressedAsync;
+
+  /// `true`: 16 dp side padding and the icon + label scale down together to
+  /// stay whole on a narrow screen / large text. `false` (default): unchanged
+  /// (the label ellipsises).
+  final bool fitLabel;
 
   @override
   State<NeumorphicButton> createState() => _NeumorphicButtonState();
@@ -716,6 +722,41 @@ class _NeumorphicButtonState extends State<NeumorphicButton> {
     unawaited(_fire(action));
   }
 
+  /// Icon + label. In the [NeumorphicButton.fitLabel] branch the label is a
+  /// plain `Text`: a `Flexible` inside a `FittedBox` throws.
+  Widget _content() {
+    // Spoken by the button's own Semantics label.
+    final Widget text = ExcludeSemantics(
+      child: Text(
+        widget.label,
+        overflow: TextOverflow.ellipsis,
+        // Phase 2.17 fix P1-3: zero-allocation on the enabled path —
+        // VelvetText.cta() already carries color: BrandColors.white so no
+        // copyWith needed. Disabled style cached in _ctaDisabledStyle.
+        style: _enabled ? VelvetText.cta() : _ctaDisabledStyle,
+      ),
+    );
+    final Widget row = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        if (widget.icon != null) ...<Widget>[
+          Icon(
+            widget.icon,
+            color: _enabled ? BrandColors.white : _ctaIconDisabledColor,
+            size: 20,
+          ),
+          const SizedBox(width: VelvetSpacing.sm),
+        ],
+        if (widget.fitLabel) text else Flexible(child: text),
+      ],
+    );
+    if (!widget.fitLabel) return row;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: VelvetSpacing.md),
+      child: FittedBox(fit: BoxFit.scaleDown, child: row),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     // Phase 2.17 fix P1-2: isolate press-animation repaints from parent scroll.
@@ -766,37 +807,7 @@ class _NeumorphicButtonState extends State<NeumorphicButton> {
                                     : _ctaIconDisabledColor,
                               ),
                             )
-                          : Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: <Widget>[
-                                if (widget.icon != null) ...<Widget>[
-                                  Icon(
-                                    widget.icon,
-                                    color: _enabled
-                                        ? BrandColors.white
-                                        : _ctaIconDisabledColor,
-                                    size: 20,
-                                  ),
-                                  const SizedBox(width: VelvetSpacing.sm),
-                                ],
-                                // Phase 2.17 fix P1-3: zero-allocation on enabled
-                                // path — VelvetText.cta() already carries
-                                // color: BrandColors.white so no copyWith needed.
-                                // Disabled style cached in _ctaDisabledStyle.
-                                Flexible(
-                                  // Spoken by the button's own Semantics label.
-                                  child: ExcludeSemantics(
-                                    child: Text(
-                                      widget.label,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: _enabled
-                                          ? VelvetText.cta()
-                                          : _ctaDisabledStyle,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
+                          : _content(),
                     ),
                     // Inner bevel overlay — white sheen top-left → transparent
                     // mid → dark veil bottom-right. Only visible in the resting
@@ -1240,6 +1251,7 @@ class NeumorphicIconButton extends StatelessWidget {
     this.enabled = true,
     this.faceSize,
     this.label,
+    this.outlined = false,
   }) : assert(
          icon != null || iconWidget != null,
          'NeumorphicIconButton: supply either an `icon` (IconData) or an '
@@ -1265,6 +1277,17 @@ class NeumorphicIconButton extends StatelessWidget {
   /// `null` (every pre-existing call site) emits the byte-identical square
   /// tree this button shipped with.
   final String? label;
+
+  /// `true`: a flat face with the wash and stroke of `HubOutlineButton`
+  /// instead of the raised shadow pair, for a control on a tile that is itself
+  /// raised (phase 697). Ignored by the [label] pill. `false` = unchanged.
+  final bool outlined;
+
+  static final BoxDecoration _outlinedFace = BoxDecoration(
+    color: BrandColors.white.withValues(alpha: 0.4),
+    borderRadius: _buttonRadius,
+    border: Border.all(color: BrandColors.accentDeep.withValues(alpha: 0.45)),
+  );
 
   /// Visible diameter of the raised face, for a DENSE row that cannot afford a
   /// 48 dp button (additive, Phase 363 notification row). The TAP TARGET stays
@@ -1337,11 +1360,13 @@ class NeumorphicIconButton extends StatelessWidget {
         : Container(
             height: small ?? extent,
             width: small ?? extent,
-            decoration: const BoxDecoration(
-              color: BrandColors.base,
-              borderRadius: _buttonRadius,
-              boxShadow: VelvetShadows.extrudedSmall,
-            ),
+            decoration: outlined
+                ? _outlinedFace
+                : const BoxDecoration(
+                    color: BrandColors.base,
+                    borderRadius: _buttonRadius,
+                    boxShadow: VelvetShadows.extrudedSmall,
+                  ),
             child:
                 iconWidget ??
                 Icon(icon, color: BrandColors.textSecondary, size: 22),

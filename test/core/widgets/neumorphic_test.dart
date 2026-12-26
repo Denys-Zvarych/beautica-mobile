@@ -1136,6 +1136,111 @@ void main() {
     });
   });
 
+  group('phase 697 — outlined and fitLabel', () {
+    BoxDecoration faceOf(WidgetTester tester) =>
+        tester
+                .widgetList<Container>(
+                  find.descendant(
+                    of: find.byType(NeumorphicIconButton),
+                    matching: find.byType(Container),
+                  ),
+                )
+                .first
+                .decoration!
+            as BoxDecoration;
+
+    testWidgets('default face is raised, with no border', (tester) async {
+      await tester.pumpWidget(
+        _wrap(
+          NeumorphicIconButton(
+            icon: Icons.tune_rounded,
+            semanticLabel: 'x',
+            onTap: () {},
+          ),
+        ),
+      );
+      expect(faceOf(tester).boxShadow, VelvetShadows.extrudedSmall);
+      expect(faceOf(tester).border, isNull);
+    });
+
+    testWidgets('outlined face is flat, coloured and stroked, 48 dp target', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _wrap(
+          NeumorphicIconButton(
+            icon: Icons.tune_rounded,
+            semanticLabel: 'x',
+            faceSize: 28,
+            outlined: true,
+            onTap: () {},
+          ),
+        ),
+      );
+      expect(faceOf(tester).boxShadow, isNull);
+      expect(faceOf(tester).border, isNotNull);
+      expect(faceOf(tester).color, isNotNull);
+      expect(
+        tester.getSize(find.byType(NeumorphicIconButton)),
+        const Size(48, 48),
+      );
+    });
+
+    const String long = 'A very long call to action label indeed';
+
+    Future<void> pumpCta(WidgetTester tester, {required bool fit}) =>
+        tester.pumpWidget(
+          _wrap(
+            SizedBox(
+              width: 220,
+              child: NeumorphicButton(
+                label: long,
+                icon: Icons.add_rounded,
+                fitLabel: fit,
+                onPressed: () {},
+              ),
+            ),
+          ),
+        );
+
+    testWidgets('fitLabel false (default) keeps the Flexible ellipsis label', (
+      tester,
+    ) async {
+      await pumpCta(tester, fit: false);
+      expect(
+        find.ancestor(of: find.text(long), matching: find.byType(Flexible)),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byType(NeumorphicButton),
+          matching: find.byType(FittedBox),
+        ),
+        findsNothing,
+      );
+    });
+
+    testWidgets('fitLabel true scales icon and label inside 16 dp sides', (
+      tester,
+    ) async {
+      await pumpCta(tester, fit: true);
+      expect(tester.takeException(), isNull);
+      final Rect button = tester.getRect(find.byType(NeumorphicButton));
+      final Rect icon = tester.getRect(find.byIcon(Icons.add_rounded));
+      final Rect label = tester.getRect(find.text(long));
+      expect(icon.left - button.left, greaterThanOrEqualTo(16 - 0.01));
+      expect(button.right - label.right, greaterThanOrEqualTo(16 - 0.01));
+    });
+
+    testWidgets('fitLabel true announces the label once', (tester) async {
+      final SemanticsHandle handle = tester.ensureSemantics();
+      await pumpCta(tester, fit: true);
+      expect(find.bySemanticsLabel(long), findsOneWidget);
+      expect(find.bySemanticsLabel('$long\n$long'), findsNothing);
+      handle.dispose();
+    });
+  });
+
   // -------------------------------------------------------------------------
   // 11. NeumorphicTextField — autofillHints assertion
   // -------------------------------------------------------------------------

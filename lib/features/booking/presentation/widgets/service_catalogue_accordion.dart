@@ -313,7 +313,7 @@ class _CatalogueCategorySectionState extends State<CatalogueCategorySection> {
           verticalPadding: widget.headerVerticalPadding,
           showCountBadges: widget.showCountBadges,
           // `group.key` IS the backend's stable uppercase category slug
-          // (see `_group` / `_toCatalogueCategoryGroup`'s `entry.key` /
+          // (see `groupMasterServices` / `_toCatalogueCategoryGroup`'s `entry.key` /
           // `entry.category` callers below) — no redundant slug param is
           // needed on [CatalogueCategorySection] itself. Passed raw (empty
           // string for the uncategorized bucket included):
@@ -413,6 +413,7 @@ class CatalogueCategoryHeader extends StatelessWidget {
     required this.verticalPadding,
     this.showCountBadges = true,
     this.slug,
+    this.singleLine = true,
   });
 
   final String label;
@@ -423,6 +424,10 @@ class CatalogueCategoryHeader extends StatelessWidget {
   final String semanticsLabel;
   final double verticalPadding;
   final bool showCountBadges;
+
+  /// `true` (default): [label] is one ellipsized line. `false`: it wraps and
+  /// is never cut (phase 697, the public master profile).
+  final bool singleLine;
 
   /// Additive — the backend's stable uppercase category slug (blank or
   /// `null` both mean "uncategorized"), resolved via [categoryIconOrNullFor].
@@ -449,61 +454,65 @@ class CatalogueCategoryHeader extends StatelessWidget {
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
-        child: Container(
-          padding: EdgeInsets.symmetric(
-            horizontal: VelvetSpacing.md,
-            vertical: verticalPadding,
-          ),
-          decoration: BoxDecoration(
-            color: BrandColors.base,
-            borderRadius: BorderRadius.circular(VelvetRadii.card),
-            boxShadow: VelvetShadows.extrudedCard,
-          ),
-          child: Row(
-            children: <Widget>[
-              // Leading category glyph — see [slug]'s doc: this SizedBox
-              // and the spacer below are unconditional; only the glyph is.
-              SizedBox(
-                width: _iconSize,
-                height: _iconSize,
-                child: iconAsset == null
-                    ? null
-                    : CategoryIconGlyph(
-                        iconAsset,
-                        categoryKey: slug,
-                        size: _iconSize,
-                        color: BrandColors.accentDeep,
-                      ),
-              ),
-              const SizedBox(width: VelvetSpacing.sm),
-              Expanded(
-                child: Text(
-                  label,
-                  style: VelvetText.subheading16,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+        // [semanticsLabel] already says the name and count: the visible ones
+        // are not read again. Inside the detector, so the tap action stays.
+        child: ExcludeSemantics(
+          child: Container(
+            padding: EdgeInsets.symmetric(
+              horizontal: VelvetSpacing.md,
+              vertical: verticalPadding,
+            ),
+            decoration: BoxDecoration(
+              color: BrandColors.base,
+              borderRadius: BorderRadius.circular(VelvetRadii.card),
+              boxShadow: VelvetShadows.extrudedCard,
+            ),
+            child: Row(
+              children: <Widget>[
+                // Leading category glyph — see [slug]'s doc: this SizedBox
+                // and the spacer below are unconditional; only the glyph is.
+                SizedBox(
+                  width: _iconSize,
+                  height: _iconSize,
+                  child: iconAsset == null
+                      ? null
+                      : CategoryIconGlyph(
+                          iconAsset,
+                          categoryKey: slug,
+                          size: _iconSize,
+                          color: BrandColors.accentDeep,
+                        ),
                 ),
-              ),
-              const SizedBox(width: VelvetSpacing.sm),
-              if (showCountBadges) ...<Widget>[
-                if (selectedCount > 0) ...<Widget>[
-                  _SelectedBadge(count: selectedCount),
+                const SizedBox(width: VelvetSpacing.sm),
+                Expanded(
+                  child: Text(
+                    label,
+                    style: VelvetText.subheading16,
+                    maxLines: singleLine ? 1 : null,
+                    overflow: singleLine ? TextOverflow.ellipsis : null,
+                  ),
+                ),
+                const SizedBox(width: VelvetSpacing.sm),
+                if (showCountBadges) ...<Widget>[
+                  if (selectedCount > 0) ...<Widget>[
+                    _SelectedBadge(count: selectedCount),
+                    const SizedBox(width: VelvetSpacing.sm),
+                  ],
+                  _CountBadge(count: count),
                   const SizedBox(width: VelvetSpacing.sm),
                 ],
-                _CountBadge(count: count),
-                const SizedBox(width: VelvetSpacing.sm),
-              ],
-              AnimatedRotation(
-                turns: expanded ? 0.0 : -0.25,
-                duration: const Duration(milliseconds: 200),
-                curve: Curves.easeOutCubic,
-                child: const Icon(
-                  Icons.keyboard_arrow_down_rounded,
-                  size: 22,
-                  color: BrandColors.accent,
+                AnimatedRotation(
+                  turns: expanded ? 0.0 : -0.25,
+                  duration: const Duration(milliseconds: 200),
+                  curve: Curves.easeOutCubic,
+                  child: const Icon(
+                    Icons.keyboard_arrow_down_rounded,
+                    size: 22,
+                    color: BrandColors.accent,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -729,49 +738,27 @@ const double _kHeartOverlayRightInset =
 const double _kMinTileHorizontalPad =
     (_kHeartHitExtent - FavoriteHeartButton.iconSize) / 2;
 
-class CatalogueServiceTile extends StatefulWidget {
-  const CatalogueServiceTile({
+// ---------------------------------------------------------------------------
+// Price + duration line
+// ---------------------------------------------------------------------------
+
+/// Price ahead of duration, as one `Wrap` — the meta line under a service
+/// name. Used by [CatalogueServiceTile] and, promoted in phase 697, by the
+/// public master profile's service rows.
+class CatalogueServiceMetaLine extends StatelessWidget {
+  const CatalogueServiceMetaLine(
+    this.row, {
     super.key,
-    required this.row,
-    required this.selected,
-    required this.onToggle,
-    this.showFavoriteHeart = false,
-    this.favoriteTargetType = FavoriteTargetType.service,
-    this.isFavorite = false,
-    this.onFavoriteError,
+    this.spacing = VelvetSpacing.xs,
   });
 
   final CatalogueRow row;
-  final bool selected;
-  final VoidCallback onToggle;
 
-  /// Renders a [FavoriteHeartButton] targeting `(favoriteTargetType, row.id)`
-  /// in the row's trailing slot when true — see
-  /// [CatalogueCategorySection.showFavoriteHeart].
-  final bool showFavoriteHeart;
+  /// Gap between the price and the duration group on a shared run.
+  final double spacing;
 
-  /// The [FavoriteTarget.type] this row's heart favourites against. See
-  /// [CatalogueCategorySection.favoriteTargetType]. Ignored when
-  /// [showFavoriteHeart] is false.
-  final FavoriteTargetType favoriteTargetType;
-
-  /// Primes the heart's initial filled/outline state. Ignored when
-  /// [showFavoriteHeart] is false.
-  final bool isFavorite;
-
-  /// Forwarded to [FavoriteHeartButton.onError]. Ignored when
-  /// [showFavoriteHeart] is false.
-  final void Function(Failure failure)? onFavoriteError;
-
-  @override
-  State<CatalogueServiceTile> createState() => _CatalogueServiceTileState();
-}
-
-class _CatalogueServiceTileState extends State<CatalogueServiceTile> {
-  bool _pressed = false;
-
-  // Hoisted so `build()` — which re-runs on every `_pressed` setState, i.e.
-  // twice per tap — does not allocate a fresh TextStyle each time.
+  // Hoisted so `build()` — which the tile re-runs on every `_pressed`
+  // setState, i.e. twice per tap — does not allocate a fresh TextStyle.
   //
   // Phase [meta-line price relocation]: the price used to sit in the top row
   // at `VelvetText.bodyStrong()` weight (visually a peer of the service
@@ -783,12 +770,6 @@ class _CatalogueServiceTileState extends State<CatalogueServiceTile> {
   // duration text beside it.
   static final TextStyle _priceStyle = VelvetText.feedbackMutedSm.copyWith(
     color: BrandColors.accentDeep,
-  );
-
-  // Phase 470 — the copy hint after the name: same weight, muted colour
-  // (the 469 hint styling).
-  static final TextStyle _hintStyle = VelvetText.bodyStrong().copyWith(
-    color: BrandColors.textSecondary,
   );
 
   // perf/security audit, ROUND 2 (2026-08-10), on the `Text.rich` meta line
@@ -856,14 +837,15 @@ class _CatalogueServiceTileState extends State<CatalogueServiceTile> {
   // available width rather than a shrunk share of a shared line, and it
   // removes the separator glyph's semantics question outright instead of
   // requiring an `ExcludeSemantics` wrapper to re-suppress it.
-  Widget _metaLine(CatalogueRow row) {
+  @override
+  Widget build(BuildContext context) {
     return Wrap(
       // Test-support key — see the sibling note on the name `Text` above;
       // lets the overflow-guard regression test locate this line
       // independently of the name.
       key: Key('catalogue-service-meta-${row.id}'),
       crossAxisAlignment: WrapCrossAlignment.center,
-      spacing: VelvetSpacing.xs,
+      spacing: spacing,
       runSpacing: 2,
       children: <Widget>[
         Text(
@@ -888,7 +870,7 @@ class _CatalogueServiceTileState extends State<CatalogueServiceTile> {
             // UNBOUNDED width, so `maxLines: 1`/`ellipsis` below never gets
             // a finite width to truncate against and a pathological
             // duration throws `RenderFlex overflowed` instead of
-            // ellipsising — see the class-level comment above `_metaLine`.
+            // ellipsising — see the comment above [CatalogueServiceMetaLine.build].
             Flexible(
               child: Text(
                 row.durationLabel,
@@ -902,6 +884,54 @@ class _CatalogueServiceTileState extends State<CatalogueServiceTile> {
       ],
     );
   }
+}
+
+class CatalogueServiceTile extends StatefulWidget {
+  const CatalogueServiceTile({
+    super.key,
+    required this.row,
+    required this.selected,
+    required this.onToggle,
+    this.showFavoriteHeart = false,
+    this.favoriteTargetType = FavoriteTargetType.service,
+    this.isFavorite = false,
+    this.onFavoriteError,
+  });
+
+  final CatalogueRow row;
+  final bool selected;
+  final VoidCallback onToggle;
+
+  /// Renders a [FavoriteHeartButton] targeting `(favoriteTargetType, row.id)`
+  /// in the row's trailing slot when true — see
+  /// [CatalogueCategorySection.showFavoriteHeart].
+  final bool showFavoriteHeart;
+
+  /// The [FavoriteTarget.type] this row's heart favourites against. See
+  /// [CatalogueCategorySection.favoriteTargetType]. Ignored when
+  /// [showFavoriteHeart] is false.
+  final FavoriteTargetType favoriteTargetType;
+
+  /// Primes the heart's initial filled/outline state. Ignored when
+  /// [showFavoriteHeart] is false.
+  final bool isFavorite;
+
+  /// Forwarded to [FavoriteHeartButton.onError]. Ignored when
+  /// [showFavoriteHeart] is false.
+  final void Function(Failure failure)? onFavoriteError;
+
+  @override
+  State<CatalogueServiceTile> createState() => _CatalogueServiceTileState();
+}
+
+class _CatalogueServiceTileState extends State<CatalogueServiceTile> {
+  bool _pressed = false;
+
+  // Phase 470 — the copy hint after the name: same weight, muted colour
+  // (the 469 hint styling).
+  static final TextStyle _hintStyle = VelvetText.bodyStrong().copyWith(
+    color: BrandColors.textSecondary,
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -939,10 +969,10 @@ class _CatalogueServiceTileState extends State<CatalogueServiceTile> {
     //
     // ANNOUNCEMENT ORDER — deliberately source order: name → PRICE →
     // duration, where the dropped label read name → duration → price. The
-    // two are not reconcilable without either (a) reordering `_metaLine`'s
+    // two are not reconcilable without either (a) reordering `CatalogueServiceMetaLine`'s
     // `Wrap` children, which would move the price BEHIND the duration
     // visually — the exact opposite of the locked design decision recorded
-    // above `_priceStyle` («price ahead of the duration», the user's own
+    // above `CatalogueServiceMetaLine._priceStyle` («price ahead of the duration», the user's own
     // "font as on time" ask) and a guaranteed golden diff; or (b) bolting
     // `OrdinalSortKey`s onto the column's children purely to re-sequence a
     // merged label. Neither is worth it: the merged announcement is
@@ -998,7 +1028,7 @@ class _CatalogueServiceTileState extends State<CatalogueServiceTile> {
                       hintStyle: _hintStyle,
                     ),
                     const SizedBox(height: 3),
-                    _metaLine(row),
+                    CatalogueServiceMetaLine(row),
                   ],
                 ),
               ),

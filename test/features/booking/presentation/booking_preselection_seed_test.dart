@@ -75,10 +75,12 @@ import 'package:beautica_mobile/features/services/domain/service_category_option
 import 'package:beautica_mobile/features/wishlist/application/wishlist_notifier.dart';
 import 'package:beautica_mobile/features/wishlist/domain/wishlist_service.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
+import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/feedback/velvet_snack.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../helpers/fakes/fake_auth_repository.dart';
 import '../../../helpers/fakes/fake_secure_storage.dart';
@@ -623,6 +625,49 @@ List<Object> get _salonFbBlankDataOverrides => <Object>[
 final Finder _salonFbBlankTile = find.byKey(
   const Key('salon_booking_service_tile_salon-fb-blank'),
 );
+
+/// Phase 697 D6 — Step 1 opened with a tapped service on top of a pending
+/// search filter. The slot picker is a stub so auto-advance has somewhere to
+/// go.
+Future<GoRouter> _pumpTapped(
+  WidgetTester tester, {
+  required bool autoAdvance,
+}) async {
+  _tallSurface(tester);
+  installOverflowGuard();
+  final ProviderContainer c = _makeContainer(_masterDataOverrides);
+  _seed(c, _kMasterMatchSeed);
+  final GoRouter router = GoRouter(
+    routes: <RouteBase>[
+      GoRoute(
+        path: '/',
+        builder: (_, _) => ServiceSelectorSheet(
+          masterId: _kMasterId,
+          initialServiceId: 'svc-brow',
+          autoAdvance: autoAdvance,
+        ),
+      ),
+      GoRoute(
+        path: RouteNames.bookingSlots,
+        builder: (_, _) => const Scaffold(body: Text('slots-page')),
+      ),
+    ],
+  );
+  addTearDown(router.dispose);
+  await tester.pumpWidget(
+    UncontrolledProviderScope(
+      container: c,
+      child: MaterialApp.router(
+        routerConfig: router,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        locale: const Locale('uk'),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+  return router;
+}
 
 void main() {
   group(
@@ -1747,6 +1792,32 @@ void main() {
       expect(_anyCheckedFace, findsNWidgets(maxServicesPerVisit));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('tapped service vs search filter (phase 697 D6)', () {
+    testWidgets('auto-advance: only the tapped service is ticked', (
+      tester,
+    ) async {
+      final GoRouter router = await _pumpTapped(tester, autoAdvance: true);
+      expect(find.text('slots-page'), findsOneWidget);
+
+      router.pop();
+      await tester.pumpAndSettle();
+
+      expect(_checkedFace(_masterBrowTile), findsOneWidget);
+      expect(_anyCheckedFace, findsOneWidget);
+    });
+
+    testWidgets('autoAdvance: false keeps both ticked, as before', (
+      tester,
+    ) async {
+      await _pumpTapped(tester, autoAdvance: false);
+
+      expect(find.text('slots-page'), findsNothing);
+      expect(_checkedFace(_masterBrowTile), findsOneWidget);
+      expect(_checkedFace(_masterMatchTile), findsOneWidget);
+      expect(_anyCheckedFace, findsNWidgets(2));
     });
   });
 }

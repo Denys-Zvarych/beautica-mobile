@@ -25,6 +25,7 @@ import 'package:beautica_mobile/features/booking/presentation/widgets/service_ca
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/shared/widgets/name_with_hint.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../../../helpers/pump_app.dart';
@@ -535,5 +536,110 @@ void main() {
         findsNothing,
       );
     });
+  });
+
+  group('CatalogueCategoryHeader.singleLine (phase 697)', () {
+    const String longLabel =
+        'Дуже довга назва категорії яка точно не вміститься в один рядок '
+        'на вузькому екрані телефону';
+
+    Future<Text> pumpHeader(WidgetTester tester, {bool? singleLine}) async {
+      await tester.pumpApp(
+        Scaffold(
+          body: Column(
+            children: <Widget>[
+              singleLine == null
+                  ? CatalogueCategoryHeader(
+                      label: longLabel,
+                      count: 1,
+                      selectedCount: 0,
+                      expanded: true,
+                      onTap: () {},
+                      semanticsLabel: 'sem',
+                      verticalPadding: 14,
+                    )
+                  : CatalogueCategoryHeader(
+                      label: longLabel,
+                      count: 1,
+                      selectedCount: 0,
+                      expanded: true,
+                      onTap: () {},
+                      semanticsLabel: 'sem',
+                      verticalPadding: 14,
+                      singleLine: singleLine,
+                    ),
+            ],
+          ),
+        ),
+        width: 320,
+      );
+      return tester.widget<Text>(find.text(longLabel));
+    }
+
+    testWidgets('default is one ellipsized line', (tester) async {
+      final Text label = await pumpHeader(tester);
+      expect(label.maxLines, 1);
+      expect(label.overflow, TextOverflow.ellipsis);
+    });
+
+    testWidgets('false wraps and never cuts', (tester) async {
+      await pumpHeader(tester, singleLine: true);
+      final double oneLine = tester.getSize(find.text(longLabel)).height;
+
+      final Text label = await pumpHeader(tester, singleLine: false);
+      expect(label.maxLines, isNull);
+      expect(label.overflow, isNull);
+      expect(
+        tester.getSize(find.text(longLabel)).height,
+        greaterThan(oneLine * 1.5),
+      );
+    });
+  });
+
+  group('CatalogueCategoryHeader semantics (phase 697 R1)', () {
+    for (final (String form, int selected, bool badges)
+        in <(String, int, bool)>[
+          ('plain', 0, true),
+          ('with a selection', 2, true),
+          ('with no badges', 0, false),
+        ]) {
+      testWidgets('$form: the label is the sentence alone, still tappable', (
+        tester,
+      ) async {
+        final SemanticsHandle handle = tester.ensureSemantics();
+        int taps = 0;
+        await tester.pumpApp(
+          Scaffold(
+            body: Column(
+              children: <Widget>[
+                CatalogueCategoryHeader(
+                  key: const Key('header'),
+                  label: 'Brows',
+                  count: 3,
+                  selectedCount: selected,
+                  expanded: true,
+                  onTap: () => taps++,
+                  semanticsLabel: 'sentence',
+                  verticalPadding: 14,
+                  showCountBadges: badges,
+                ),
+              ],
+            ),
+          ),
+        );
+
+        final SemanticsNode node = tester.getSemantics(
+          find.byKey(const Key('header')),
+        );
+        expect(node.label, 'sentence');
+        expect(
+          node,
+          isSemantics(isButton: true, hasTapAction: true, isExpanded: true),
+        );
+        tester.semantics.tap(find.semantics.byLabel('sentence'));
+        expect(taps, 1);
+        handle.dispose();
+      });
+    }
   });
 }

@@ -7,7 +7,7 @@
 //
 // Matrix: {320, 360, 414} dp × {textScale 1.0, 1.3}, five scenarios:
 //   • independent × About  (tab 0, default — bio + portfolio + Instagram)
-//   • independent × Services (tab 1 — category cards)
+//   • independent × Services (tab 1 — category accordion with book buttons)
 //   • independent × Reviews (tab 2 — MasterReviewsBody inline)
 //   • salon master × About with bio (no portfolio/Instagram — gated off)
 //   • salon master × About empty (muted publicMasterAboutEmpty text)
@@ -77,6 +77,40 @@ const _services = <MasterService>[
     priceMin: 500,
     priceDisplay: '500 ₴',
     category: 'MANICURE',
+  ),
+];
+
+/// Phase 697 — two categories: the first opens (one long name), the second
+/// stays closed.
+const _twoCategories = <MasterService>[
+  MasterService(
+    id: 'svc-1',
+    serviceDefId: 'def-1',
+    name: 'Манікюр з покриттям',
+    durationMinutes: 90,
+    priceMin: 500,
+    priceDisplay: '500 ₴',
+    category: 'MANICURE',
+  ),
+  MasterService(
+    id: 'svc-2',
+    serviceDefId: 'def-2',
+    name: 'Комплексний апаратний манікюр з укріпленням гелем та дизайном',
+    durationMinutes: 150,
+    priceType: ServicePriceType.range,
+    priceMin: 800,
+    priceMax: 1200,
+    priceDisplay: '800 – 1 200 ₴',
+    category: 'MANICURE',
+  ),
+  MasterService(
+    id: 'svc-3',
+    serviceDefId: 'def-3',
+    name: 'Корекція брів',
+    durationMinutes: 30,
+    priceMin: 250,
+    priceDisplay: '250 ₴',
+    category: 'BROWS',
   ),
 ];
 
@@ -207,6 +241,29 @@ void main() {
     },
     builder: () => const PublicMasterProfileScreen(masterId: _kMasterId),
   );
+
+  // Phase 697 — the «Послуги» accordion: one category open, one closed, a long
+  // service name; with the row buttons and without (MAS-39).
+  for (final bool hideBookCta in <bool>[false, true]) {
+    final String name =
+        'public_master_profile_services_two_categories'
+        '${hideBookCta ? '_no_booking' : ''}_360_1x';
+    goldenTest(
+      name,
+      fileName: name,
+      constraints: BoxConstraints.tight(const Size(360, kGoldenHeight)),
+      textScaleFactor: 1.0,
+      pumpWidget: _pumpTab(
+        width: 360,
+        data: (_independentMaster, _twoCategories),
+        tapTabIndex: MasterProfileTab.services.index,
+      ),
+      builder: () => PublicMasterProfileScreen(
+        masterId: _kMasterId,
+        hideBookCta: hideBookCta,
+      ),
+    );
+  }
 
   for (final width in kGoldenWidths) {
     for (final scale in kGoldenTextScales) {

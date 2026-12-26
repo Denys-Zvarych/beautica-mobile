@@ -1221,4 +1221,56 @@ void main() {
       expect(title.center.dx, moreOrLessEquals(160, epsilon: 0.5));
     });
   });
+
+  group('phase 697 — shrinkTitle', () {
+    const String long = 'VTB_A_VERY_LONG_TITLE_THAT_CANNOT_FIT_HERE';
+
+    Future<void> pumpBar(WidgetTester tester, {required bool shrink}) async {
+      await tester.pumpApp(
+        Scaffold(
+          body: SafeArea(
+            child: Column(
+              children: <Widget>[
+                VelvetTopBar(
+                  title: long,
+                  onBack: () {},
+                  fitWholeTitle: true,
+                  shrinkTitle: shrink,
+                  trailing: const SizedBox(width: 108, height: 48),
+                ),
+              ],
+            ),
+          ),
+        ),
+        width: 320,
+        height: 800,
+      );
+      await tester.pump();
+    }
+
+    testWidgets('default false: ellipsized, no FittedBox', (tester) async {
+      await pumpBar(tester, shrink: false);
+      expect(
+        find.ancestor(of: find.text(long), matching: find.byType(FittedBox)),
+        findsNothing,
+      );
+      final RenderParagraph p = tester.renderObject(find.text(long));
+      expect(p.size.width, lessThan(p.getMaxIntrinsicWidth(double.infinity)));
+    });
+
+    testWidgets('true: whole title, scaled between the neighbours', (
+      tester,
+    ) async {
+      await pumpBar(tester, shrink: true);
+      final RenderParagraph p = tester.renderObject(find.text(long));
+      expect(
+        p.size.width,
+        greaterThanOrEqualTo(p.getMaxIntrinsicWidth(double.infinity) - 0.01),
+      );
+      // Back is 24..72; trailing starts at 320 - 24 - 108 = 188.
+      final Rect title = tester.getRect(find.text(long));
+      expect(title.left, greaterThanOrEqualTo(72 - 0.01));
+      expect(title.right, lessThanOrEqualTo(188 + 0.01));
+    });
+  });
 }

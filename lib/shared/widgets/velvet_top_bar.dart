@@ -32,6 +32,7 @@ class VelvetTopBar extends StatelessWidget {
     this.backLabel,
     this.fitWholeTitle = false,
     this.trailingEndInset,
+    this.shrinkTitle = false,
   }) : assert(
          trailingEndInset == null || !fitWholeTitle,
          'trailingEndInset is not supported with fitWholeTitle',
@@ -62,6 +63,11 @@ class VelvetTopBar extends StatelessWidget {
   /// title stays centred when it clears both sides, else it shifts to just
   /// right of the back button.
   final bool fitWholeTitle;
+
+  /// Opt-in (default `false`), effective only in the [fitWholeTitle] layout:
+  /// the default title scales down instead of being cut when even that layout
+  /// has no room for it. Ignored with a [titleWidget].
+  final bool shrinkTitle;
 
   /// Symmetric horizontal inset of the centred title when [backLabel] is set
   /// at 1.0× text scale: the pill measured once with the longest label in use
@@ -239,16 +245,17 @@ class VelvetTopBar extends StatelessWidget {
   /// The `fitWholeTitle` bar: back / title / trailing in a
   /// [CustomMultiChildLayout] (see [_FitTitleBarDelegate]).
   Widget _fitBar() {
+    final Widget text = Text(
+      title,
+      style: VelvetText.pageTitle,
+      textAlign: TextAlign.center,
+      maxLines: 1,
+      softWrap: false,
+      overflow: TextOverflow.ellipsis,
+    );
     final Widget titleChild =
         titleWidget ??
-        Text(
-          title,
-          style: VelvetText.pageTitle,
-          textAlign: TextAlign.center,
-          maxLines: 1,
-          softWrap: false,
-          overflow: TextOverflow.ellipsis,
-        );
+        (shrinkTitle ? FittedBox(fit: BoxFit.scaleDown, child: text) : text);
     return CustomMultiChildLayout(
       delegate: trailing != null
           ? _FitTitleBarDelegate.withTrailing

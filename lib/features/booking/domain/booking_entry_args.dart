@@ -17,6 +17,10 @@
 // advances straight to the slot picker the instant the catalogue confirms the
 // service still resolves. See `service_selector_sheet.dart`.
 //
+// Phase 697 — the book button on a service row of the public master profile
+// (`public_master_profile_screen.dart`'s `_bookService`) uses the same shape
+// and relies on `autoAdvance: true`.
+//
 // Phase 350 — [autoAdvance] (additive, `@Default(true)`): the past-booking
 // «Записатись знову» CTA is the SECOND caller
 // (`booking_detail_screen.dart`'s `_onRebook`), and it wants the OPPOSITE of
@@ -26,9 +30,9 @@
 // `_seedOnce` still pre-selects [preselectedServiceId] (`service_selector_
 // sheet.dart:211-248`), but `_maybeAutoAdvance` never fires
 // (`service_selector_sheet.dart:303-310`), so the client lands on the normal,
-// editable Step 1 screen. The default stays `true` so the ONLY pre-existing
-// caller (`wishlist_rebook.dart`, which never sets this field) keeps its
-// current skip-step-1 behaviour byte-for-byte — this is an ADDITIVE field on
+// editable Step 1 screen. The default stays `true` so the callers that never
+// set this field (`wishlist_rebook.dart` and the profile row button) keep the
+// skip-step-1 behaviour — this is an ADDITIVE field on
 // the existing args shape, not a second class or a second route (REUSE-FIRST;
 // see the phase doc's D2).
 //
