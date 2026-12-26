@@ -18,6 +18,8 @@
 // user asked for: upcoming bookings are cancelled, the action cannot be
 // reverted, and the client loses all access and data.
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -148,8 +150,10 @@ Future<void> runDeleteAccountFlow(
     await ref.read(userRepositoryProvider).deleteMyAccount();
     // M677 (D7, AUTH-112) — the account is gone: revoke the app's Google
     // authorization on this device so the next sign-in shows the picker.
-    // After the 204 only (never on a failed delete); best effort, never throws.
-    await social.disconnect();
+    // After the 204 only (never on a failed delete). Never awaited, so a hung
+    // plugin cannot block the local logout. Started BEFORE it: logout calls
+    // `signOut()`, and on iOS a signed-out plugin has nothing left to revoke.
+    unawaited(disconnectBestEffort(() => social));
     // Same session teardown as [runLogoutFlow] — never a second, hand-rolled
     // logout path. Runs BEFORE the mounted check: the account is already gone
     // server-side, so the local session must end even if the screen unmounted.
