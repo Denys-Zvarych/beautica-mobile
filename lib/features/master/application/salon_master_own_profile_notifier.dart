@@ -29,25 +29,9 @@
 //      (`SalonRepository.getSalonStaff`'s own doc: "Requires management
 //      access to the salon").
 //
-// A NARROWER ALTERNATIVE WAS CONSIDERED AND REJECTED. The backend's
-// `MasterDetailResponse` (`/masters/me`'s own DTO) already embeds a nested
-// `PublicSalonResponse salon` — `MasterMapper.fromDto` today reads only
-// `dto.salon?.id` off it and discards the rest, so in principle the name +
-// address this phase needs are already sitting in the SAME response
-// `masterProfileProvider` fetches above, at zero extra round trips. That
-// path was rejected here: reusing it without duplicating
-// `SalonMapper.fromDto`'s mapping logic would require `master/data/`
-// (`MasterMapper`) to import `salon/data/` (`SalonMapper`), which this
-// codebase's layering rule forbids (`data/` may import only its OWN
-// feature's `domain/`) — and duplicating that mapping is the exact drift
-// REUSE-FIRST exists to prevent. A dedicated `GET /salons/{salonId}` read
-// from THIS file (`master/application/`, which — like
-// `owner_own_profile_notifier.dart` importing `services/data/` — is not
-// bound by the strict data-layer import table) reuses
-// `SalonRepository.getSalonById` and `SalonMapper.fromDto` exactly as they
-// already exist, at the cost of one extra request that fully overlaps the
-// services read below. Flagged here rather than silently taken, per this
-// phase's brief.
+// `Master.salon` now carries the embedded salon (via `SalonMapper.fromDto`);
+// this loader still uses `getSalonById` only because changing its behaviour
+// was out of scope for that fix.
 //
 // ── WHY NOT `servicesListProvider` ────────────────────────────────────────
 // `owner_own_profile_notifier.dart`'s header explains this exact trap:

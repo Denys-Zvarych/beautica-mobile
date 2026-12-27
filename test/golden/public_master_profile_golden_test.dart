@@ -33,6 +33,7 @@ import 'package:beautica_mobile/features/master/domain/master.dart';
 import 'package:beautica_mobile/features/master/domain/master_review.dart';
 import 'package:beautica_mobile/features/master/presentation/public_master_profile_screen.dart';
 import 'package:beautica_mobile/features/master/presentation/widgets/master_profile_tabs.dart';
+import 'package:beautica_mobile/features/salon/domain/salon.dart';
 import 'package:beautica_mobile/features/services/domain/master_service.dart';
 import 'package:beautica_mobile/features/services/domain/service_category_option.dart';
 import 'package:beautica_mobile/features/services/data/service_repository.dart';
@@ -131,6 +132,28 @@ const _salonMasterNoBio = Master(
   avgRating: null,
   reviewCount: 0,
   type: MasterType.salonMaster,
+);
+
+/// MAS-69 — a salon master with the affiliated salon embedded. The salon
+/// carries its own settlement label and no district, so no locality lookup runs.
+const _salonAffiliatedMaster = Master(
+  id: _kMasterId,
+  firstName: 'Марта',
+  lastName: 'Дворак',
+  bio: 'Працюю з клієнтами вже 5 років.',
+  avgRating: 4.6,
+  reviewCount: 8,
+  type: MasterType.salonMaster,
+  salonId: 'salon-1',
+  salon: Salon(
+    id: 'salon-1',
+    name: 'Салон краси «Лаванда»',
+    cityId: 'city-1',
+    city: 'Київ',
+    citySettlementType: 'CITY',
+    street: 'вул. Саксаганського',
+    buildingNo: '7',
+  ),
 );
 
 class _StubAuthNotifier extends AuthNotifier {
@@ -239,6 +262,19 @@ void main() {
       );
       await tester.pumpAndSettle();
     },
+    builder: () => const PublicMasterProfileScreen(masterId: _kMasterId),
+  );
+
+  // MAS-69 — salon name + salon address on the identity card.
+  goldenTest(
+    'public_master_profile salon-affiliated name + address 360_1x',
+    fileName: 'public_master_profile_salon_affiliated_address_360_1x',
+    constraints: BoxConstraints.tight(const Size(360, kGoldenHeight)),
+    textScaleFactor: 1.0,
+    pumpWidget: _pumpTab(
+      width: 360,
+      data: (_salonAffiliatedMaster, const <MasterService>[]),
+    ),
     builder: () => const PublicMasterProfileScreen(masterId: _kMasterId),
   );
 

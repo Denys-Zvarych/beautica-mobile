@@ -96,25 +96,18 @@ import 'package:beautica_mobile/core/theme/beautica_icons.dart';
 import 'package:beautica_mobile/core/media/portfolio/portfolio_edit_controller.dart';
 import 'package:beautica_mobile/core/media/upload/avatar_editor_binding.dart';
 import 'package:beautica_mobile/core/errors/failures.dart';
-import 'package:beautica_mobile/core/icons/app_icon.dart';
-import 'package:beautica_mobile/core/icons/beautica_asset_icons.dart';
 import 'package:beautica_mobile/core/navigation/single_flight.dart';
 import 'package:beautica_mobile/core/security/screen_protection.dart';
-import 'package:beautica_mobile/core/theme/brand_colors.dart';
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/core/theme/velvet_text.dart';
 import 'package:beautica_mobile/core/widgets/neumorphic.dart';
 import 'package:beautica_mobile/core/widgets/reveal_transition.dart';
-import 'package:beautica_mobile/features/location/domain/resolved_locality.dart';
-import 'package:beautica_mobile/features/location/presentation/saved_settlement_label.dart';
-import 'package:beautica_mobile/features/location/state/resolved_locality_provider.dart';
 import 'package:beautica_mobile/features/master/application/salon_master_own_profile_notifier.dart';
 import 'package:beautica_mobile/features/master/domain/master.dart';
 import 'package:beautica_mobile/features/salon/domain/salon.dart';
 import 'package:beautica_mobile/features/services/domain/master_service.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
-import 'package:beautica_mobile/shared/formatters/address_lines.dart';
 import 'package:beautica_mobile/shared/widgets/add_link.dart';
 import 'package:beautica_mobile/shared/widgets/error_state.dart';
 import 'package:beautica_mobile/shared/widgets/notification_bell_button.dart';
@@ -125,13 +118,13 @@ import 'package:beautica_mobile/shared/widgets/salon_affiliation_line.dart';
 import 'package:beautica_mobile/shared/widgets/services_empty_state.dart';
 import 'package:beautica_mobile/shared/widgets/skeleton_shimmer.dart';
 
-import 'widgets/master_address_block.dart';
 import 'widgets/master_own_avatar.dart';
 import 'widgets/master_profile_tabs.dart';
 import 'widgets/master_reviews_body.dart';
 import 'widgets/own_portfolio_rail.dart';
 import 'widgets/profile_avatar.dart';
 import 'widgets/profile_scaffold.dart';
+import 'widgets/salon_address_rows.dart';
 import 'widgets/service_category_cards.dart';
 import 'widgets/services_stat_tile.dart';
 
@@ -420,7 +413,7 @@ class _SalonMasterProfileBody extends StatelessWidget {
         : null;
 
     // The employing salon's resolved address (locality + street/building) is
-    // rendered by [_SalonAddressRows] below — a small `ConsumerWidget`
+    // rendered by [SalonAddressRows] below — a small `ConsumerWidget`
     // scoped to JUST those rows (Phase perf fix, 2026-09-01: this body used
     // to `ref.watch(resolvedLocalityProvider(...))` itself, rebuilding the
     // identity card / stats / bio / categories / contacts sections too on
@@ -484,12 +477,15 @@ class _SalonMasterProfileBody extends StatelessWidget {
                         // role has no personal location to edit and cannot edit
                         // the salon's, so — unlike `master_profile_screen.dart`'s
                         // identical-looking block — this renders with no tap
-                        // target at all. [_SalonAddressRows] renders nothing
+                        // target at all. [SalonAddressRows] renders nothing
                         // (`SizedBox.shrink()`) when neither locality nor
                         // street is visible — same gate as every other
                         // `MasterAddressBlock` call site, just moved inside the
                         // extracted widget.
-                        _SalonAddressRows(salon: affiliatedSalon),
+                        SalonAddressRows(
+                          salon: affiliatedSalon,
+                          keyPrefix: 'salon-master-profile-salon',
+                        ),
                       ],
                     ),
                   ),
@@ -745,142 +741,6 @@ class _SalonMasterAboutTab extends StatelessWidget {
             ),
           ),
         ],
-      ],
-    );
-  }
-}
-
-/// The employing salon's resolved address rows — locality (city → district)
-/// plus street/building — on the identity card.
-///
-/// Extracted from [_SalonMasterProfileBody] (perf fix, 2026-09-01):
-/// `resolvedLocalityProvider` moves `AsyncLoading -> AsyncData` once the
-/// locality lookup resolves, and watching it at BODY scope rebuilt the whole
-/// five-section reveal (identity card / stats / bio / categories / contacts)
-/// for a change that only ever affects these two address lines. Scoping the
-/// `ConsumerWidget` to just the address rows — mirroring
-/// [_ManagementHeroCard]'s (`salon_management_profile_screen.dart`) use of a
-/// small `ConsumerWidget` rather than watching from the screen/body — confines
-/// the rebuild to this subtree; [_SalonMasterProfileBody] itself is back to a
-/// plain `StatelessWidget`.
-///
-/// Renders nothing (`SizedBox.shrink()`) when neither locality nor street is
-/// available — same gate [MasterAddressBlock]'s own `(null, null)` arm uses,
-/// just evaluated here instead of by the caller.
-class _SalonAddressRows extends ConsumerWidget {
-  const _SalonAddressRows({required this.salon});
-
-  /// The employing salon, or `null` when there is none to show an address
-  /// for (see [salonMasterOwnProfileProvider]'s header).
-  final Salon? salon;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final Salon? affiliatedSalon = salon;
-
-    // `Salon.city`/`.region` may be absent on this endpoint (the backend
-    // derives `city` from `cityId` on the public salon read, but this
-    // affiliated-salon payload does not guarantee it), so the address used to
-    // render street-only because `buildLocalityLine(affiliatedSalon?.city)`
-    // had nothing to read — the bug this block fixes. The reliable locality
-    // lives behind the
-    // `oblastId`/`cityId`/`districtId` taxonomy UUIDs, resolved to display
-    // names via `resolvedLocalityProvider` — the SAME shared provider
-    // `_ManagementHeroCard` (`salon_management_profile_screen.dart`) already
-    // uses for its own salon address line. Its underlying `oblastList`/
-    // `cityList`/`districtList` chain is `keepAlive: true` and memoized for
-    // the app lifetime, so watching it here (one row, not a recycled list
-    // item) triggers no extra network fetch beyond the app's first-ever
-    // locality read.
-    //
-    // ASYNC FALLBACK — copied from `_ManagementHeroCard` verbatim: `.value`
-    // collapses BOTH "still loading" and "resolution failed" to `null`
-    // uniformly, so this card never shows a spinner or an error box for the
-    // address — see that widget's own long comment for the full rationale.
-    // Whatever is already known synchronously from `affiliatedSalon` itself
-    // (street/buildingNo — plain fields, no lookup needed) renders on the
-    // very first frame via [buildFullAddressLine]'s independent-per-segment
-    // composition below; the city/district text fills in on the rebuild once
-    // the provider resolves. A salon whose lookup never resolves (or fails)
-    // still shows its street/building line — never nothing, never an error.
-    final ResolvedLocality? resolved = ref
-        .watch(
-          resolvedLocalityProvider(
-            oblastId: affiliatedSalon?.oblastId,
-            cityId: affiliatedSalon?.cityId,
-            districtId: affiliatedSalon?.districtId,
-          ),
-        )
-        .value;
-
-    // [MasterAddressBlock] needs three independently-composed strings
-    // (locality-alone / street-alone / everything-combined) — reused
-    // VERBATIM from `shared/formatters/address_lines.dart`, only fed
-    // different inputs than before:
-    //   - `buildStreetLine` is a generic "join two optional segments with a
-    //     comma, the second rides on the first" composer — exactly the
-    //     relationship a city has to its district, so it doubles as the
-    //     locality-line composer here instead of only ever seeing
-    //     street/buildingNo.
-    //   - `buildFullAddressLine` already composes the full city -> district
-    //     -> street -> building hierarchy on one line (Phase 21.14, built
-    //     for this exact `resolvedLocalityProvider` pairing) — this is the
-    //     same function `_ManagementHeroCard` calls for its own combined
-    //     line.
-    // No new formatter is added: every string below comes from a builder
-    // this file already imported.
-    // A phase-330 read's own settlement label wins (the taxonomy lookup
-    // resolves CITY-type settlements only — a village salon rendered no
-    // locality); the lookup stays for the district and a type-less read.
-    final String? salonCityName =
-        savedSettlementShortLabel(
-          AppLocalizations.of(context),
-          affiliatedSalon?.savedSettlement,
-        ) ??
-        resolved?.city?.name;
-    final String? salonLocalityLine = buildStreetLine(
-      salonCityName,
-      resolved?.district?.name,
-    );
-    final String? salonStreetLine = buildStreetLine(
-      affiliatedSalon?.street,
-      affiliatedSalon?.buildingNo,
-    );
-    final String? salonCombinedAddressLine = buildFullAddressLine(
-      cityName: salonCityName,
-      districtName: resolved?.district?.name,
-      street: affiliatedSalon?.street,
-      buildingNo: affiliatedSalon?.buildingNo,
-    );
-    // Deliberately NO further fallback to the legacy `Salon.address` string
-    // here (unlike `_ManagementHeroCard`, which renders one flat `Text` and
-    // can afford one): `MasterAddressBlock` requires `combinedLine` to stay
-    // consistent with `localityLine`/`streetLine` (its `(null, null)` arm is
-    // a defensive `SizedBox.shrink()`, not a fallback), and `salon.address`
-    // decomposes into neither. Per the domain model's own doc, `cityId` is
-    // now DB-`NOT NULL` and backend-guaranteed on every real read, so this
-    // path only matters for the odd salon whose locality lookup fails AND
-    // has no street either — it falls back to `buildFullAddressLine`
-    // returning `null` and the whole block being omitted, same as before
-    // this fix for a salon with truly nothing to show.
-    if (salonCombinedAddressLine == null) return const SizedBox.shrink();
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: <Widget>[
-        const SizedBox(height: VelvetSpacing.xs),
-        MasterAddressBlock(
-          keyPrefix: 'salon-master-profile-salon',
-          icon: const AppIcon(
-            BeauticaAssetIcons.locationMarker,
-            size: MasterAddressBlock.iconSize,
-            color: BrandColors.muted,
-          ),
-          localityLine: salonLocalityLine,
-          streetLine: salonStreetLine,
-          combinedLine: salonCombinedAddressLine,
-        ),
       ],
     );
   }

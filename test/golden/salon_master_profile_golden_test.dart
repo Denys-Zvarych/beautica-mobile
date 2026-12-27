@@ -3,7 +3,7 @@
 //
 // SalonMasterProfileScreen is the SALON_MASTER role's own read-only profile.
 // It renders the identity card (incl. `SalonAffiliationLine` +
-// `_SalonAddressRows`), 3 stat cards (rating / reviews / services — «Досвід»
+// `SalonAddressRows`), 3 stat cards (rating / reviews / services — «Досвід»
 // removed, D9), the «Про себе» / «Портфоліо» / «Послуги» / «Відгуки» tab bar, and the
 // active tab body.
 //

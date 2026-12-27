@@ -18,6 +18,8 @@ import 'package:beautica_api/beautica_api.dart';
 import 'package:beautica_mobile/core/errors/failures.dart';
 import 'package:beautica_mobile/core/network/api_enum_names.dart';
 
+// A data/ mapper may import another feature's pure static mapper (nested DTO), never its repository or providers.
+import '../../salon/data/salon_mapper.dart';
 import '../domain/master.dart';
 
 /// Converts generated API types from the `beautica_api` package into the
@@ -68,6 +70,11 @@ abstract final class MasterMapper {
           ? _masterTypeFromDto(dto.masterType!)
           : MasterType.salonMaster,
       salonId: dto.salon?.id,
+      // Guarded on the id: [SalonMapper.fromDto] throws without one, and a
+      // broken nested salon must not take down the whole master profile.
+      salon: (dto.salon?.id?.isNotEmpty ?? false)
+          ? SalonMapper.fromDto(dto.salon!)
+          : null,
       phoneNumber: dto.phoneNumber,
       instagram: dto.instagram,
       // Normalise empty string to null — the UI only tests for null/non-null.

@@ -1103,4 +1103,74 @@ void main() {
     },
     timeout: const Timeout(Duration(seconds: 90)),
   );
+
+  // ──────────────────────────────────────────────────────────────────────────
+  // Flow F — MAS-69: a salon-affiliated master's public profile names the
+  // salon and shows the SALON's address, through the real repository + mapper
+  // from the nested `salon` of GET /masters/{id}. The master's own address
+  // stays on the wire here (the real backend masks it) so the client gate is
+  // proven too.
+  // ──────────────────────────────────────────────────────────────────────────
+  for (final String masterType in <String>['SALON_MASTER', 'SALON_OWNER']) {
+    testWidgets(
+      'MAS-69: CLIENT opens a $masterType public profile → the salon name and '
+      'the salon address show, the master\'s own address does not',
+      (tester) async {
+        final fb = FakeBackend()
+          ..currentRole = UserRole.client
+          ..publicMasterTypeOverride = masterType
+          ..publicMasterSalon = <String, dynamic>{
+            'id': 'salon-mas69',
+            'name': 'Салон «Лаванда»',
+            'oblastId': 'oblast-kyiv',
+            'cityId': 'city-lviv',
+            'street': 'вул. Саксаганського',
+            'buildingNo': '7',
+          };
+        final GoRouter router = await AppHarness.boot(tester, fb);
+
+        await AppHarness.loginAs(tester, fb, UserRole.client);
+        // fixed-wait-ok: settles the real async login/route-transition step; not a total-wait guess.
+        await AppHarness.settle(tester, interval: const Duration(seconds: 1));
+
+        unawaited(router.push(RouteNames.masterPublicProfile('master-aaa')));
+        // fixed-wait-ok: settles the real async route-push + provider + locality-lookup load; not a total-wait guess.
+        await AppHarness.settle(tester, interval: const Duration(seconds: 1));
+        AppHarness.expectLocation(router, '/masters/master-aaa');
+        expect(fb.getPublicMasterCalls, greaterThanOrEqualTo(1));
+
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('public-master-profile-salon-name')),
+            // i18n-finder-ok: salon name is fixture data, not UI copy
+            matching: find.text('Салон «Лаванда»'),
+          ),
+          findsOneWidget,
+          reason: 'the nested salon name must reach the card',
+        );
+
+        // The 800 dp surface fits locality + street on one line.
+        final Text address = tester.widget<Text>(
+          find.byKey(
+            const Key('public-master-profile-salon-address-combined-text'),
+          ),
+        );
+        expect(address.data, contains('Львів'));
+        expect(address.data, contains('вул. Саксаганського'));
+        expect(address.data, contains('7'));
+
+        expect(
+          find.textContaining(FakeBackend.kPublicMasterStreet),
+          findsNothing,
+          reason: 'the master\'s own street must never show (MAS-69)',
+        );
+        expect(
+          find.textContaining(FakeBackend.kPublicMasterLocationNote),
+          findsNothing,
+          reason: 'the master\'s own location note must never show (MAS-69)',
+        );
+      },
+      timeout: const Timeout(Duration(seconds: 90)),
+    );
+  }
 }
