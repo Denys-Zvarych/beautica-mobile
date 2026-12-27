@@ -18,12 +18,14 @@
 
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
 import 'package:beautica_mobile/core/theme/velvet_text.dart';
+import 'package:beautica_mobile/features/booking/presentation/widgets/catalogue_book_row.dart';
 import 'package:beautica_mobile/features/salon/domain/salon_service_catalog.dart';
 import 'package:beautica_mobile/features/salon/presentation/widgets/salon_services_accordion.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/shared/formatters/duration_minutes.dart';
 import 'package:beautica_mobile/shared/widgets/name_with_hint.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../../../helpers/pump_app.dart';
@@ -70,7 +72,224 @@ const _kDistinctLabelCategories = <SalonServiceCategoryEntry>[
   ),
 ];
 
+// Phase 699 — the `onBook` arm.
+const _kBookCategories = <SalonServiceCategoryEntry>[
+  SalonServiceCategoryEntry(
+    category: 'MASSAGE',
+    displayName: 'Масаж',
+    count: 2,
+    services: <SalonCatalogService>[
+      SalonCatalogService(
+        id: 'm-60',
+        name: 'Класичний масаж',
+        durationLabel: '1 год',
+        durationMinutes: 60,
+        priceDisplay: '500 ₴',
+      ),
+      SalonCatalogService(
+        id: 'm-90',
+        name: 'Класичний масаж',
+        durationLabel: '1 год 30 хв',
+        durationMinutes: 90,
+        priceDisplay: '700 ₴',
+      ),
+    ],
+  ),
+  SalonServiceCategoryEntry(
+    category: 'NAILS',
+    displayName: 'Манікюр',
+    count: 1,
+    services: <SalonCatalogService>[
+      SalonCatalogService(
+        id: 'n-1',
+        name: 'Манікюр',
+        durationLabel: '1 год',
+        durationMinutes: 60,
+        priceDisplay: '400 ₴',
+      ),
+    ],
+  ),
+];
+
+Finder _row(String id) => find.byKey(Key('salon-service-row-$id'));
+Finder _book(String id) => find.byKey(Key('salon-service-book-$id'));
+Finder _header(String label) =>
+    find.byKey(Key('salon-service-category-$label'));
+
+Finder _anyBook() => find.byWidgetPredicate(
+  (Widget w) =>
+      w.key is ValueKey<String> &&
+      (w.key! as ValueKey<String>).value.startsWith('salon-service-book-'),
+);
+
+typedef _Build =
+    Widget Function(
+      List<SalonServiceCategoryEntry> categories,
+      ValueChanged<String>? onBook,
+    );
+
+final Map<String, _Build> _forms = <String, _Build>{
+  'box': (c, onBook) => SingleChildScrollView(
+    child: SalonServicesAccordion(categories: c, onBook: onBook),
+  ),
+  'sliver': (c, onBook) => CustomScrollView(
+    slivers: <Widget>[
+      SalonServicesAccordion.sliver(categories: c, onBook: onBook),
+    ],
+  ),
+};
+
 void main() {
+  group('book button (phase 699)', () {
+    for (final MapEntry<String, _Build> form in _forms.entries) {
+      testWidgets('${form.key}: onBook null → no button, the inert row', (
+        tester,
+      ) async {
+        await tester.pumpApp(form.value(_kBookCategories, null));
+
+        expect(_row('m-60'), findsOneWidget);
+        expect(_anyBook(), findsNothing);
+        expect(find.byType(CatalogueBookRow), findsNothing);
+      });
+
+      testWidgets('${form.key}: onBook set → name, hint, price, duration and '
+          'a 48 dp button that books that service', (tester) async {
+        final SemanticsHandle handle = tester.ensureSemantics();
+        try {
+          final List<String> booked = <String>[];
+          await tester.pumpApp(form.value(_kBookCategories, booked.add));
+          final AppLocalizations l10n = AppLocalizations.of(
+            tester.element(find.byType(CatalogueBookRow).first),
+          );
+          final String hint = l10n.serviceNameHintSuffix(
+            NameWithHint.isolate(DurationMinutes.format(90)),
+          );
+          Finder inRow(Finder f) =>
+              find.descendant(of: _row('m-90'), matching: f);
+
+          expect(
+            inRow(find.textContaining('Класичний масаж', findRichText: true)),
+            findsOneWidget,
+          );
+          expect(
+            inRow(find.textContaining(hint, findRichText: true)),
+            findsOneWidget,
+          );
+          // i18n-finder-ok: fixture price string, not UI copy.
+          expect(inRow(find.text('700 ₴')), findsOneWidget);
+          // i18n-finder-ok: fixture duration string, not UI copy.
+          expect(inRow(find.text('1 год 30 хв')), findsOneWidget);
+          expect(tester.getSize(_book('m-90')), const Size(48, 48));
+          expect(
+            tester.getSemantics(_book('m-90')),
+            isSemantics(
+              isButton: true,
+              hasTapAction: true,
+              label: l10n.masterServiceBookSemantics(
+                'Класичний масаж'
+                '${l10n.serviceNameHintSuffix(DurationMinutes.format(90))}',
+              ),
+            ),
+          );
+
+          await tester.tap(_book('m-90'));
+          await tester.pump();
+          expect(booked, <String>['m-90']);
+
+          // The row itself is inert.
+          await tester.tapAt(
+            tester.getTopLeft(_row('m-60')) + const Offset(20, 12),
+          );
+          await tester.pump();
+          expect(booked, <String>['m-90']);
+        } finally {
+          handle.dispose();
+        }
+      });
+    }
+
+    for (final bool booking in <bool>[true, false]) {
+      testWidgets('an open category sits in one layer, not repainted while it '
+          'opens (onBook ${booking ? 'set' : 'null'})', (tester) async {
+        await tester.pumpApp(
+          _forms['box']!(_kBookCategories, booking ? (_) {} : null),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(_header('Манікюр'));
+        await tester.pump();
+
+        final Finder boundary = find
+            .ancestor(of: _row('n-1'), matching: find.byType(RepaintBoundary))
+            .first;
+        expect(
+          find.descendant(of: boundary, matching: find.byType(AnimatedSize)),
+          findsNothing,
+          reason: 'the boundary is inside the AnimatedSize',
+        );
+        final RenderRepaintBoundary layer = tester.renderObject(boundary);
+        for (int i = 0; i < 4; i++) {
+          // fixed-wait-ok: samples frames mid-way through the 220 ms opening.
+          await tester.pump(const Duration(milliseconds: 40));
+        }
+        expect(layer.debugSymmetricPaintCount, 1);
+        expect(layer.debugAsymmetricPaintCount, greaterThan(0));
+        await tester.pumpAndSettle();
+      });
+    }
+
+    testWidgets('no overflow and nothing cut at 320 dp / 1.3 with a long name '
+        'and a range price', (tester) async {
+      const String longName =
+          'Комплексний апаратний манікюр з укріпленням гелем та дизайном '
+          'нігтів преміум класу';
+      const String range = '12 000 – 18 500 ₴';
+      await tester.pumpApp(
+        _forms['box']!(const <SalonServiceCategoryEntry>[
+          SalonServiceCategoryEntry(
+            category: 'NAILS',
+            displayName: 'Манікюр',
+            count: 1,
+            services: <SalonCatalogService>[
+              SalonCatalogService(
+                id: 'long',
+                name: longName,
+                durationLabel: '3 год 15 хв',
+                priceDisplay: range,
+              ),
+            ],
+          ),
+        ], (_) {}),
+        width: 320,
+        textScaleFactor: 1.3,
+      );
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      final Text name = tester.widget<Text>(find.text(longName));
+      expect(name.maxLines, isNull);
+      expect(name.overflow, isNull);
+      final Rect row = tester.getRect(_row('long'));
+      for (final Finder f in <Finder>[
+        find.text(longName),
+        // i18n-finder-ok: fixture price string, not UI copy.
+        find.text(range),
+        // i18n-finder-ok: fixture duration string, not UI copy.
+        find.text('3 год 15 хв'),
+        _book('long'),
+      ]) {
+        final Rect r = tester.getRect(f);
+        expect(r.left, greaterThanOrEqualTo(row.left));
+        expect(r.right, lessThanOrEqualTo(row.right));
+        expect(r.bottom, lessThanOrEqualTo(row.bottom));
+      }
+      for (final RenderParagraph p in tester.renderObjectList<RenderParagraph>(
+        find.descendant(of: _row('long'), matching: find.byType(RichText)),
+      )) {
+        expect(p.didExceedMaxLines, isFalse, reason: p.text.toPlainText());
+      }
+    });
+  });
+
   // Phase 470 — copy hints over the salon's WHOLE catalogue (D1).
   group('copy hint (phase 470)', () {
     SalonCatalogService svc(String id, String name, int minutes) =>
@@ -520,21 +739,15 @@ void main() {
     },
   );
 
-  // mobile-qa (2026-09-14). `_SalonServiceRow` splits on `onTap == null`:
-  // the TAPPABLE arm (the client-facing filter surface) has always carried
-  // `Key('salon-service-row-<id>')`; the READ-ONLY arm carried NO key at
-  // all. That read-only arm is the entire salon-management «Послуги» tab —
-  // `_ServicesTab` there passes no `onServiceTap` — so an owner's own
-  // service rows were unreachable by `find.byKey` in every tier. The gap was
-  // found the hard way: an integration flow asserting the owner's catalogue
-  // rendered came back `findsNothing` on a tab that was rendering perfectly.
-  //
-  // The key exists only so tests can find the row, which is exactly the kind
-  // of line that gets deleted as "unused". This pins it. `_kCategories` is
-  // built with no `onServiceTap`, so this test IS the read-only arm.
+  // mobile-qa (2026-09-14). Without `onBook` the accordion renders
+  // `_SalonServiceRow`, which is the entire salon-management «Послуги» tab.
+  // That row once carried NO key, so an owner's own service rows were
+  // unreachable by `find.byKey` in every tier. The key exists only so tests
+  // can find the row, which is exactly the kind of line that gets deleted as
+  // "unused". This pins it.
   testWidgets(
-    'the READ-ONLY service row carries salon-service-row-<id>, same key as '
-    'the tappable arm',
+    'the inert row (onBook == null) carries salon-service-row-<id>, the key '
+    'the booking row also uses',
     (tester) async {
       await tester.pumpApp(
         const SalonServicesAccordion(categories: _kCategories),
@@ -545,13 +758,11 @@ void main() {
         find.byKey(const Key('salon-service-row-svc-1')),
         findsOneWidget,
         reason:
-            'a read-only row (onServiceTap == null) must still be findable by '
+            'a read-only row (onBook == null) must still be findable by '
             'key — without it the ONLY handle on a salon-management service '
             'row is its localised name, which M2 bans',
       );
-      // Not a tappable row: the read-only arm must stay non-interactive, so
-      // the key must NOT have arrived by accidentally re-enabling the filter
-      // GestureDetector.
+      // Not a tappable row: the management arm has nothing to tap.
       expect(
         tester
             .widgetList(
@@ -564,9 +775,7 @@ void main() {
             )
             .isEmpty,
         isTrue,
-        reason:
-            'the read-only arm must remain non-interactive — a keyed row that '
-            'is also tappable means the onTap == null branch was collapsed',
+        reason: 'the read-only arm must remain non-interactive',
       );
     },
   );

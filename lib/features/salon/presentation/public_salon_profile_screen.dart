@@ -40,13 +40,7 @@ import 'package:beautica_mobile/core/theme/brand_colors.dart';
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/core/theme/velvet_text.dart';
 import 'package:beautica_mobile/core/widgets/neumorphic.dart';
-// Cross-feature application import (not presentation/data — permitted): the
-// per-master service-coverage fan-out lives in the booking feature (Phase
-// 14.13) and is REUSED here rather than duplicated, so the masters grid can be
-// filtered by the selected service without a second bespoke fan-out. Only
-// triggered while a service filter is active (see [_MastersTab]).
 import 'package:beautica_mobile/core/widgets/reveal_transition.dart';
-import 'package:beautica_mobile/features/booking/application/salon_master_coverage_notifier.dart';
 import 'package:beautica_mobile/features/booking/domain/salon_booking_args.dart';
 import 'package:beautica_mobile/features/favorites/application/favorite_toggle_notifier.dart';
 import 'package:beautica_mobile/features/favorites/domain/favorite_target.dart';
@@ -76,7 +70,6 @@ import '../domain/salon_review.dart';
 import '../application/salon_reviews_notifier.dart';
 import '../application/salon_review_summary_notifier.dart';
 import '../application/salon_service_catalog_notifier.dart';
-import '../application/salon_service_filter_notifier.dart';
 import '../domain/salon.dart';
 import '../domain/salon_master_summary.dart';
 import '../domain/salon_service_catalog.dart';
@@ -101,9 +94,8 @@ class PublicSalonProfileScreen extends ConsumerStatefulWidget {
   /// pre-filtered "Майстри" tab for the salon-arm wish-list CTA. That CTA now
   /// opens the salon booking flow's step-2 master picker directly, so the
   /// parameters, their route parsing and the one-shot seed were deleted as
-  /// redundant. The service→masters filter this screen still applies when the
-  /// client TAPS a service in the "Послуги" tab is unaffected — see
-  /// [salonServiceFilterProvider].
+  /// redundant. Booking a service from the "Послуги" tab goes to that same
+  /// step (phase 699).
   final String salonId;
 
   @override
@@ -193,8 +185,7 @@ class _PublicSalonProfileScreenState
 
   /// Pull-to-refresh — reloads the profile (detail + masters rail) AND every
   /// section it shows: the review summary, each review list already loaded
-  /// (any sort), the portfolio, the services catalogue and — when a service
-  /// filter is active — its master coverage. A moderated review/photo
+  /// (any sort), the portfolio and the services catalogue. A moderated review/photo
   /// otherwise stayed on screen until restart (each family is held by a
   /// `keepAlive` TTL).
   ///
@@ -208,15 +199,6 @@ class _PublicSalonProfileScreenState
   /// `PublicMasterProfileScreen`'s refresh.
   Future<void> _refreshAll() async {
     final String id = widget.salonId;
-    final SalonServiceSelection? filter = ref.read(
-      salonServiceFilterProvider(id),
-    );
-    final SalonBookingMasterSelectionArgs? coverageArgs = filter == null
-        ? null
-        : SalonBookingMasterSelectionArgs(
-            salonId: id,
-            selectedServiceIds: <String>[filter.id],
-          );
     // Which sections were live BEFORE the fan-out — those are awaited below.
     final bool summaryPinned = ref.exists(salonReviewSummaryProvider(id));
     final List<SalonReviewSort> pinnedSorts = <SalonReviewSort>[
@@ -241,9 +223,6 @@ class _PublicSalonProfileScreenState
           ref.refresh(portfolioProvider(PortfolioOwner.salon(id)).future),
         if (ref.exists(salonServiceCatalogProvider(id)))
           ref.refresh(salonServiceCatalogProvider(id).future),
-        if (coverageArgs != null &&
-            ref.exists(salonMasterServiceCoverageProvider(coverageArgs)))
-          ref.refresh(salonMasterServiceCoverageProvider(coverageArgs).future),
       ].map(
         (Future<Object?> f) =>
             f.then<Object?>((_) => null, onError: (Object _) => null),
@@ -256,14 +235,6 @@ class _PublicSalonProfileScreenState
     final AsyncValue<PublicSalonProfileData> async = ref.watch(
       publicSalonProfileProvider(widget.salonId),
     );
-    // Watched at the screen level (not inside a single tab) so the selection
-    // survives in-screen tab switches — the SELECTING widget (Послуги tab) and
-    // the CONSUMING widget (Майстри grid) are only ever mounted one at a time.
-    // autoDispose then resets it when the profile is popped.
-    final SalonServiceSelection? serviceFilter = ref.watch(
-      salonServiceFilterProvider(widget.salonId),
-    );
-
     final double topInset = MediaQuery.paddingOf(context).top;
 
     return PopOrGoScope(
@@ -324,7 +295,6 @@ class _PublicSalonProfileScreenState
                       salonId: widget.salonId,
                       salon: data.$1,
                       masters: data.$2,
-                      serviceFilter: serviceFilter,
                       topInset: topInset,
                       coverHeight: _coverHeight,
                       tab: _tab,
@@ -484,7 +454,6 @@ class _LoadedBody extends StatelessWidget {
     required this.salonId,
     required this.salon,
     required this.masters,
-    required this.serviceFilter,
     required this.topInset,
     required this.coverHeight,
     required this.tab,
@@ -501,8 +470,6 @@ class _LoadedBody extends StatelessWidget {
   final Salon salon;
   final List<SalonMasterSummary> masters;
 
-  /// The service the masters grid is currently filtered by, or null for none.
-  final SalonServiceSelection? serviceFilter;
   final double topInset;
   final double coverHeight;
   final int tab;
@@ -568,12 +535,7 @@ class _LoadedBody extends StatelessWidget {
           child: switch (tab) {
             // The masters tab is a sliver of its own (lazy grid) and applies
             // the tab-body entrance itself — see `_MastersTab.fade`.
-            1 => _MastersTab(
-              salonId: salonId,
-              masters: masters,
-              filter: serviceFilter,
-              fade: anim2,
-            ),
+            1 => _MastersTab(masters: masters, fade: anim2),
             _ => SliverToBoxAdapter(
               child: RevealTransition(
                 key: const Key('public-salon-profile-reveal-2'),
@@ -581,13 +543,7 @@ class _LoadedBody extends StatelessWidget {
                 slide: slide2,
                 child: switch (tab) {
                   0 => _AboutTab(salon: salon),
-                  2 => _ServicesTab(
-                    salonId: salonId,
-                    selectedServiceId: serviceFilter?.id,
-                    // Selecting a service jumps to the Майстри tab (index 1)
-                    // so the client immediately sees the narrowed roster.
-                    onSwitchToMasters: () => onTabSelected(1),
-                  ),
+                  2 => _ServicesTab(salonId: salonId),
                   _ => SalonReviewsSection(salonId: salonId, reportable: true),
                 },
               ),
@@ -1135,34 +1091,10 @@ class _SalonAboutPortfolio extends ConsumerWidget {
 /// cap + "show all" reveal is kept as a deliberate, user-visible layout.
 const int kSalonMastersInitialCount = 6;
 
-/// mobile-perf LOW (Phase 266 audit cycle 3) — bumped once per genuine
-/// recompute of the filtered-masters list in
-/// `_MastersTabState._resolveFilteredMasters`, never on a cache hit. Mirrors
-/// `salon_booking_wizard_steps.dart`'s `debugResolveSalonMastersCallCount`
-/// precedent.
-@visibleForTesting
-int debugMastersTabFilterCallCount = 0;
+class _MastersTab extends StatefulWidget {
+  const _MastersTab({required this.masters, required this.fade});
 
-/// Resets [debugMastersTabFilterCallCount] to 0 — call at the top of a test
-/// that asserts an exact recompute count.
-@visibleForTesting
-void debugResetMastersTabFilterCallCount() {
-  debugMastersTabFilterCallCount = 0;
-}
-
-class _MastersTab extends ConsumerStatefulWidget {
-  const _MastersTab({
-    required this.salonId,
-    required this.masters,
-    required this.filter,
-    required this.fade,
-  });
-
-  final String salonId;
   final List<SalonMasterSummary> masters;
-
-  /// The active service filter, or null to show every master (default).
-  final SalonServiceSelection? filter;
 
   /// The tab-body entrance opacity (the host's `anim2`). This tab is a sliver,
   /// so it takes a [SliverFadeTransition] rather than the box-only
@@ -1173,196 +1105,42 @@ class _MastersTab extends ConsumerStatefulWidget {
   final Animation<double> fade;
 
   @override
-  ConsumerState<_MastersTab> createState() => _MastersTabState();
+  State<_MastersTab> createState() => _MastersTabState();
 }
 
-class _MastersTabState extends ConsumerState<_MastersTab> {
+class _MastersTabState extends State<_MastersTab> {
   // Flips true once the user explicitly taps "show all" — a one-time,
   // user-triggered build of the remainder is an acceptable cost; it is
   // ONLY the unconditional first-paint build this guards against.
   bool _showAll = false;
 
-  // mobile-perf LOW (Phase 266 audit cycle 3) — memoized filtered-masters
-  // list. Mirrors `_SalonMastersStepState._resolveDerived`'s `identical()`
-  // pattern in `salon_booking_wizard_steps.dart` (own doc there): a Phase 266
-  // retry write on `salonMasterServiceCoverageProvider` replaces the owning
-  // `SalonCoverage` while reusing `byMaster` BY REFERENCE for every service
-  // untouched by that retry (see `salon_master_coverage_notifier.dart`'s
-  // header) — before this memo, every such retry re-ran the O(masters)
-  // `.where()` filter below on this filtered-masters tab too, even though
-  // neither `masters` nor `coverage` (as seen by THIS filter) had changed.
-  // `masters` (`widget.masters`, sourced from `PublicSalonProfileData.$2` — a
-  // plain record field, never a getter that reallocates per access, so no
-  // `project_freezed_getter_defeats_identical_memo` trap) and `coverage`
-  // (`result.byMaster`) are both safe `identical()` keys; `filter.id` is
-  // compared by value since a fresh `SalonServiceSelection` instance can
-  // carry the same id.
-  List<SalonMasterSummary>? _cachedMastersForFilter;
-  Map<String, Map<String, String>>? _cachedCoverageForFilter;
-  String? _cachedFilterId;
-  List<SalonMasterSummary>? _cachedFilteredMasters;
-
-  List<SalonMasterSummary> _resolveFilteredMasters(
-    List<SalonMasterSummary> masters,
-    Map<String, Map<String, String>> coverage,
-    String filterId,
-  ) {
-    final bool hit =
-        _cachedFilteredMasters != null &&
-        identical(_cachedMastersForFilter, masters) &&
-        identical(_cachedCoverageForFilter, coverage) &&
-        _cachedFilterId == filterId;
-    if (hit) return _cachedFilteredMasters!;
-
-    debugMastersTabFilterCallCount++;
-    final List<SalonMasterSummary> filtered = masters
-        .where(
-          (SalonMasterSummary m) =>
-              coverage[m.masterId]?.containsKey(filterId) ?? false,
-        )
-        .toList();
-
-    _cachedMastersForFilter = masters;
-    _cachedCoverageForFilter = coverage;
-    _cachedFilterId = filterId;
-    _cachedFilteredMasters = filtered;
-    return filtered;
-  }
-
-  @override
-  void didUpdateWidget(covariant _MastersTab oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    // `_showAll` is shared by the filtered and unfiltered `_buildGrid` paths.
-    // Whenever the active filter changes — applied, cleared, or swapped for a
-    // different service — the visible set changes, so the first-paint cap must
-    // re-arm. Without this reset a "show all" from one set leaks into the next
-    // (e.g. show-all on a filtered set → clear the filter → the full roster
-    // would show uncapped, defeating the kSalonMastersInitialCount cap).
-    if (oldWidget.filter != widget.filter) {
-      _showAll = false;
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context);
-    final List<SalonMasterSummary> masters = widget.masters;
-    final SalonServiceSelection? filter = widget.filter;
-
     return SliverFadeTransition(
       opacity: widget.fade,
-      sliver: _buildBody(context, l10n, masters, filter),
+      sliver: _buildBody(context),
     );
   }
 
-  Widget _buildBody(
-    BuildContext context,
-    AppLocalizations l10n,
-    List<SalonMasterSummary> masters,
-    SalonServiceSelection? filter,
-  ) {
-    // Salon has no masters at all — nothing a filter could change.
+  Widget _buildBody(BuildContext context) {
+    final List<SalonMasterSummary> masters = widget.masters;
     if (masters.isEmpty) {
       return SliverToBoxAdapter(
         child: Padding(
           key: const Key('salon-masters-empty'),
           padding: const EdgeInsets.symmetric(horizontal: VelvetSpacing.lg),
           child: Text(
-            l10n.salonMastersEmpty,
+            AppLocalizations.of(context).salonMastersEmpty,
             style: VelvetText.feedback(BrandColors.muted),
           ),
         ),
       );
     }
-
-    // No filter — the original behaviour: every master, capped-then-show-all.
-    if (filter == null) {
-      return _buildGrid(context, masters);
-    }
-
-    // Filter active — a clear-filter chip above the (coverage-gated) grid.
-    // The chip renders in every coverage sub-state so the client can always
-    // dismiss the filter, even mid-load. Coverage is the Phase 14.13/23.x
-    // bookable-masters read, scoped to just the ONE filtered service — fired
-    // ONLY now that a service is selected, never on a plain profile visit.
-    // [coverageArgs] reuses [SalonBookingMasterSelectionArgs] as the family
-    // key (same type the booking flow's master-selection step uses) with a
-    // single-element [selectedServiceIds]; freezed's deep-collection equality
-    // means a fresh instance here still resolves to the same cached family
-    // member across rebuilds.
-    final SalonBookingMasterSelectionArgs coverageArgs =
-        SalonBookingMasterSelectionArgs(
-          salonId: widget.salonId,
-          selectedServiceIds: <String>[filter.id],
-        );
-    final AsyncValue<SalonCoverage> coverageAsync = ref.watch(
-      salonMasterServiceCoverageProvider(coverageArgs),
-    );
-
-    return SliverMainAxisGroup(
-      slivers: <Widget>[
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(
-              VelvetSpacing.lg,
-              0,
-              VelvetSpacing.lg,
-              VelvetSpacing.md,
-            ),
-            child: _ServiceFilterChip(
-              serviceName: filter.name,
-              onClear: () => ref
-                  .read(salonServiceFilterProvider(widget.salonId).notifier)
-                  .clear(),
-            ),
-          ),
-        ),
-        coverageAsync.when(
-          loading: () => const SliverToBoxAdapter(
-            child: Padding(
-              padding: EdgeInsets.symmetric(horizontal: VelvetSpacing.lg),
-              child: SkeletonShimmerScope(
-                child: SkeletonBlock(
-                  width: double.infinity,
-                  height: 160,
-                  radius: VelvetRadii.card,
-                ),
-              ),
-            ),
-          ),
-          error: (Object e, _) => SliverToBoxAdapter(
-            child: ErrorState(
-              failure: e is Failure ? e : UnknownFailure(cause: e),
-              onRetry: () => ref.invalidate(
-                salonMasterServiceCoverageProvider(coverageArgs),
-              ),
-            ),
-          ),
-          // Phase 266 — `.byMaster` only; this filter path has no per-service
-          // retry UI (D5 scopes that to `SalonMasterSelectionScreen` alone),
-          // so a degraded service renders here exactly as before: absent
-          // from every master's coverage row, same as a genuine "nobody
-          // covers it".
-          data: (SalonCoverage result) {
-            final Map<String, Map<String, String>> coverage = result.byMaster;
-            final List<SalonMasterSummary> filtered = _resolveFilteredMasters(
-              masters,
-              coverage,
-              filter.id,
-            );
-            if (filtered.isEmpty) {
-              return const SliverToBoxAdapter(child: _MastersForServiceEmpty());
-            }
-            return _buildGrid(context, filtered);
-          },
-        ),
-      ],
-    );
+    return _buildGrid(context, masters);
   }
 
   /// The 2-column masters grid over [masters], with the first-paint cap +
-  /// "show all" reveal. Shared by the unfiltered and filtered paths so the
-  /// [kSalonMastersInitialCount] cap always applies to whatever set is shown.
+  /// "show all" reveal ([kSalonMastersInitialCount]).
   Widget _buildGrid(BuildContext context, List<SalonMasterSummary> masters) {
     final l10n = AppLocalizations.of(context);
     final bool hasMore = masters.length > kSalonMastersInitialCount;
@@ -1505,157 +1283,14 @@ class _ShowAllMastersButton extends StatelessWidget {
   }
 }
 
-/// The active-service-filter pill shown above the masters grid whenever a
-/// service is selected in the "Послуги" tab. A camel-washed extruded pill —
-/// a leading spa glyph, the `Послуга: <name>` label, and a tappable ✕ (its own
-/// hit target + semantics node) that clears the filter and restores the full
-/// roster.
-class _ServiceFilterChip extends StatelessWidget {
-  const _ServiceFilterChip({required this.serviceName, required this.onClear});
-
-  final String serviceName;
-  final VoidCallback onClear;
-
-  /// Subtle camel wash over the base — matches the selected service row's fill
-  /// so the chip reads as the same "active filter" surface.
-  static final Color _fill = Color.alphaBlend(
-    BrandColors.accent.withValues(alpha: 0.16),
-    BrandColors.base,
-  );
-
-  /// Chip label scale — invariant, so hoisted to a static (matching this
-  /// file's `_ratingInlineStyle`/`_priceStyle`/`_nameStyle` convention) so
-  /// build() never allocates a new [TextStyle] per frame.
-  static final TextStyle _labelStyle = VelvetText.bodyStrong13.copyWith(
-    color: BrandColors.accentDeep,
-  );
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context);
-    return Container(
-      key: const Key('salon-masters-filter-chip'),
-      padding: const EdgeInsets.fromLTRB(
-        VelvetSpacing.md,
-        VelvetSpacing.xs + 2,
-        VelvetSpacing.xs + 2,
-        VelvetSpacing.xs + 2,
-      ),
-      decoration: BoxDecoration(
-        color: _fill,
-        borderRadius: BorderRadius.circular(VelvetRadii.pill),
-        boxShadow: VelvetShadows.extrudedSmall,
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          const Icon(
-            Icons.spa_outlined,
-            size: 16,
-            color: BrandColors.accentDeep,
-          ),
-          const SizedBox(width: VelvetSpacing.xs + 2),
-          Flexible(
-            child: Text(
-              l10n.salonMasterFilterChipLabel(serviceName),
-              style: _labelStyle,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-          const SizedBox(width: VelvetSpacing.xs),
-          Semantics(
-            button: true,
-            label: l10n.salonMasterFilterClearLabel,
-            child: GestureDetector(
-              key: const Key('salon-masters-filter-clear'),
-              behavior: HitTestBehavior.opaque,
-              onTap: onClear,
-              child: Container(
-                width: 24,
-                height: 24,
-                decoration: const BoxDecoration(
-                  color: BrandColors.base,
-                  shape: BoxShape.circle,
-                  boxShadow: VelvetShadows.extrudedSmall,
-                ),
-                child: const Icon(
-                  Icons.close_rounded,
-                  size: 15,
-                  color: BrandColors.accentDeep,
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// Friendly empty state for the masters grid when a service filter is active
-/// but no master in the salon performs the selected service — a soft
-/// neumorphic badge over a muted one-liner, mirroring the "Майстри" tab's
-/// empty vocabulary rather than leaving a blank grid.
-class _MastersForServiceEmpty extends StatelessWidget {
-  const _MastersForServiceEmpty();
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context);
-    return Padding(
-      key: const Key('salon-masters-for-service-empty'),
-      padding: const EdgeInsets.symmetric(
-        horizontal: VelvetSpacing.lg,
-        vertical: VelvetSpacing.md,
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          Container(
-            width: 56,
-            height: 56,
-            decoration: const BoxDecoration(
-              color: BrandColors.base,
-              shape: BoxShape.circle,
-              boxShadow: VelvetShadows.extrudedSmall,
-            ),
-            child: const Icon(
-              Icons.person_search_outlined,
-              size: 26,
-              color: BrandColors.accent,
-            ),
-          ),
-          const SizedBox(height: VelvetSpacing.md),
-          Text(
-            l10n.salonMastersForServiceEmpty,
-            textAlign: TextAlign.center,
-            style: VelvetText.feedback(BrandColors.muted),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 // ---------------------------------------------------------------------------
 // _ServicesTab — "Послуги": own AsyncValue (independent of the hero load)
 // ---------------------------------------------------------------------------
 
 class _ServicesTab extends ConsumerWidget {
-  const _ServicesTab({
-    required this.salonId,
-    required this.selectedServiceId,
-    required this.onSwitchToMasters,
-  });
+  const _ServicesTab({required this.salonId});
 
   final String salonId;
-
-  /// The catalog id of the currently-filtered service, or null for none.
-  final String? selectedServiceId;
-
-  /// Called after a service is picked, to reveal the narrowed masters grid.
-  final VoidCallback onSwitchToMasters;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -1690,20 +1325,14 @@ class _ServicesTab extends ConsumerWidget {
             )
           : SalonServicesAccordion(
               categories: categories,
-              selectedServiceId: selectedServiceId,
-              onServiceTap: (SalonCatalogService service) {
-                final SalonServiceFilter notifier = ref.read(
-                  salonServiceFilterProvider(salonId).notifier,
-                );
-                // Re-tapping the active service clears the filter and stays
-                // put; tapping a new one selects it and jumps to Майстри.
-                if (selectedServiceId == service.id) {
-                  notifier.clear();
-                } else {
-                  notifier.select((id: service.id, name: service.name));
-                  onSwitchToMasters();
-                }
-              },
+              // Straight to the «Майстри» step with this one service.
+              onBook: (String serviceId) => context.pushOnce(
+                RouteNames.salonBookingMasters,
+                extra: SalonBookingMasterSelectionArgs(
+                  salonId: salonId,
+                  selectedServiceIds: <String>[serviceId],
+                ),
+              ),
             ),
     );
   }

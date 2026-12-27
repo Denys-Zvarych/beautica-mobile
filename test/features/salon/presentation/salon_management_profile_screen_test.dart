@@ -1212,6 +1212,55 @@ void main() {
     );
   });
 
+  group('«Послуги» tab — no booking buttons (phase 699)', () {
+    testWidgets('lists the service rows and no salon-service-book-*', (
+      tester,
+    ) async {
+      final repo = FakeSalonRepository(
+        salon: _stubSalon,
+        serviceCatalog: const <SalonServiceCategoryEntry>[
+          SalonServiceCategoryEntry(
+            category: 'NAILS',
+            displayName: 'Nails',
+            count: 2,
+            services: <SalonCatalogService>[
+              SalonCatalogService(
+                id: 'svc-a',
+                name: 'Перша',
+                durationLabel: '1 год',
+                priceDisplay: '500 ₴',
+              ),
+              SalonCatalogService(
+                id: 'svc-b',
+                name: 'Друга',
+                durationLabel: '1 год',
+                priceDisplay: '600 ₴',
+              ),
+            ],
+          ),
+        ],
+      );
+      await tester.pumpRoutedApp(_router(repo), overrides: _overrides(repo));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('salon-tab-2')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('salon-service-row-svc-a')), findsOneWidget);
+      expect(find.byKey(const Key('salon-service-row-svc-b')), findsOneWidget);
+      expect(
+        find.byWidgetPredicate(
+          (Widget w) =>
+              w.key is ValueKey<String> &&
+              (w.key! as ValueKey<String>).value.startsWith(
+                'salon-service-book-',
+              ),
+        ),
+        findsNothing,
+      );
+    });
+  });
+
   group('hero card rating star (mobile-qa gap-closure — Icon→RatingStar '
       'swap)', () {
     // Phase 21.2 follow-up (2026-08-29) — the hero card swapped a decorative

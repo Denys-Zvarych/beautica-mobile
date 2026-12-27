@@ -37,9 +37,8 @@
 // parallel "masters who perform this service" UI on top of a step that
 // already IS exactly that, and has been deleted (with the query-param
 // deep link that drove it — see `route_names.dart`'s `salonPublicProfile`,
-// now bare-path only). The service→masters filter reachable by TAPPING a
-// service inside the salon profile's own "Послуги" tab is a DIFFERENT,
-// unaffected feature and stays.
+// now bare-path only). The book button on each service of the salon profile's
+// own "Послуги" tab (phase 699) pushes this same route and args type.
 //
 // Entering step 2 directly is safe: `SalonMasterSelectionScreen` reads no
 // draft state that step 1 populates. Its three sources

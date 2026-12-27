@@ -1,27 +1,23 @@
 // Phase 697 — the «Послуги» tab body of the client-facing public master
 // profile: every service, grouped by category, each with its own book button.
 //
-// Made only of shared parts: [CatalogueCategoryHeader] and
-// [CatalogueServiceMetaLine] (the booking picker's header and price/duration
-// line), [groupMasterServices] (its grouping), [NameWithHint] and
-// [NeumorphicIconButton]. Only the row frame and the expandable group are new.
+// Made only of shared parts: [CatalogueCategoryHeader] (the booking picker's
+// header), [groupMasterServices] (its grouping) and [CatalogueBookRow] (also
+// the public salon profile's row). Only the expandable group is its own.
 //
 // Design source: `docs/signup-designs/MasterServicesBookButton/`.
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:beautica_mobile/core/theme/brand_colors.dart';
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
-import 'package:beautica_mobile/core/theme/velvet_text.dart';
-import 'package:beautica_mobile/core/widgets/neumorphic.dart';
+import 'package:beautica_mobile/features/booking/presentation/widgets/catalogue_book_row.dart';
 import 'package:beautica_mobile/features/booking/presentation/widgets/master_service_catalogue.dart';
 import 'package:beautica_mobile/features/booking/presentation/widgets/service_catalogue_accordion.dart';
 import 'package:beautica_mobile/features/services/data/service_repository.dart';
 import 'package:beautica_mobile/features/services/domain/master_service.dart';
 import 'package:beautica_mobile/features/services/domain/service_category_option.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
-import 'package:beautica_mobile/shared/widgets/name_with_hint.dart';
 
 /// [services] grouped into expandable categories, the first one open. Renders
 /// nothing for an empty list.
@@ -172,7 +168,11 @@ class _CategoryGroupState extends State<_CategoryGroup> {
                       for (final CatalogueRow row in group.rows)
                         Padding(
                           padding: const EdgeInsets.only(top: VelvetSpacing.md),
-                          child: _ServiceRow(row: row, onBook: widget.onBook),
+                          child: CatalogueBookRow(
+                            row: row,
+                            onBook: widget.onBook,
+                            keyPrefix: 'master-service',
+                          ),
                         ),
                     ],
                   ),
@@ -180,97 +180,6 @@ class _CategoryGroupState extends State<_CategoryGroup> {
               : const SizedBox(width: double.infinity, height: 0),
         ),
       ],
-    );
-  }
-}
-
-/// Name over price and duration, a small round book button on the right. Only
-/// the button is tappable.
-class _ServiceRow extends StatelessWidget {
-  _ServiceRow({required this.row, required this.onBook})
-    : super(key: Key('master-service-row-${row.id}'));
-
-  final CatalogueRow row;
-  final ValueChanged<String>? onBook;
-
-  static const double _bookFace = 28;
-  static const double _bookIcon = 16;
-  static const double _sidePadding = VelvetSpacing.sm + 4;
-
-  /// Invisible tap margin on each side of the 28 dp face.
-  static const double _tapMargin =
-      (NeumorphicIconButton.extent - _bookFace) / 2;
-
-  static final TextStyle _hintStyle = VelvetText.svcCardName.copyWith(
-    color: BrandColors.textSecondary,
-  );
-
-  @override
-  Widget build(BuildContext context) {
-    final AppLocalizations l10n = AppLocalizations.of(context);
-    final ValueChanged<String>? book = onBook;
-    final String? hint = row.hint;
-    final String spokenName = hint == null
-        ? row.name
-        : '${row.name}${l10n.serviceNameHintSuffix(hint)}';
-    return Container(
-      decoration: BoxDecoration(
-        color: BrandColors.base,
-        borderRadius: BorderRadius.circular(VelvetRadii.field),
-        boxShadow: VelvetShadows.extrudedSmall,
-      ),
-      // The tap margin counts as side padding, so the visible face keeps the
-      // same 12 dp from the edge as the text.
-      padding: EdgeInsets.only(
-        left: _sidePadding,
-        right: book == null ? _sidePadding : _sidePadding - _tapMargin,
-      ),
-      child: Row(
-        children: <Widget>[
-          Expanded(
-            // The vertical air sits on the text only, so the button's 48 dp
-            // tap area uses the same height instead of adding to it.
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: VelvetSpacing.sm),
-              child: Semantics(
-                container: true,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    NameWithHint(
-                      name: row.name,
-                      nameStyle: VelvetText.svcCardName,
-                      hint: hint,
-                      hintStyle: _hintStyle,
-                      singleLine: false,
-                    ),
-                    const SizedBox(height: 3),
-                    CatalogueServiceMetaLine(row, spacing: VelvetSpacing.sm),
-                  ],
-                ),
-              ),
-            ),
-          ),
-          if (book != null)
-            // Its own semantics node, never merged into the row.
-            Semantics(
-              container: true,
-              child: NeumorphicIconButton(
-                key: Key('master-service-book-${row.id}'),
-                iconWidget: const Icon(
-                  Icons.event_available_rounded,
-                  size: _bookIcon,
-                  color: BrandColors.accentDeep,
-                ),
-                semanticLabel: l10n.masterServiceBookSemantics(spokenName),
-                faceSize: _bookFace,
-                outlined: true,
-                onTap: () => book(row.id),
-              ),
-            ),
-        ],
-      ),
     );
   }
 }

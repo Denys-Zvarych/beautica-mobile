@@ -29,9 +29,8 @@
 // `?serviceId=&tab=masters`. That was a second, parallel "masters who perform
 // this service" UI on top of a step that already is exactly that; the route
 // param, the router's query parsing and the screen-side seed have all been
-// deleted. The in-profile filter reachable by TAPPING a service in the
-// "Послуги" tab is a SEPARATE feature and still has its own regression guard
-// in `salon_service_filter_flow_test.dart`.
+// deleted, as was the in-profile filter (phase 699): each service on the
+// «Послуги» tab now has a button to this same step.
 //
 // ⚠️ THE TRAP THIS FILE IS DELIBERATELY WRITTEN AROUND
 // ------------------------------------------------------
@@ -51,8 +50,8 @@
 // list) true.
 //
 // FIXTURE COHERENCE — reuses `salon-xyz`, the SAME fixture
-// `salon_service_filter_flow_test.dart` and `public_salon_profile_flow_test.dart`
-// already exercise: catalogue service `salon-svc-shared` (NAILS, only
+// `public_salon_profile_flow_test.dart`
+// already exercises: catalogue service `salon-svc-shared` (NAILS, only
 // `master-ccc` bookable out of an EIGHT-master roster) and
 // `salon-svc-namefallback` (a real catalogue entry whose bookable-masters
 // response is an empty 200 — nobody performs it).

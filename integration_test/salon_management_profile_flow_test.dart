@@ -1349,8 +1349,7 @@ void main() {
   // NEITHER tab had ever been opened in ANY integration flow: this file taps
   // «Команда» three times and stops there, and the only E2E coverage of the
   // services catalogue at all is on the CLIENT-facing
-  // `public_salon_profile_flow_test.dart` / `salon_service_filter_flow_test
-  // .dart`, a different screen with a different sliver tree. So the two tab
+  // `public_salon_profile_flow_test.dart`, a different screen with a different sliver tree. So the two tab
   // bodies this change restructured had zero proof that their real
   // `salonServiceCatalogProvider` / `salonReviewSummaryProvider` ->
   // `HttpSalonRepository` -> generated-client path renders anything at all

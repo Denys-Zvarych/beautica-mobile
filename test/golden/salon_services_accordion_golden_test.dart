@@ -106,8 +106,71 @@ Widget _host(double width) => ColoredBox(
   ),
 );
 
+/// Phase 699 — the `onBook` arm: a long name and a range price, two
+/// categories so the collapsed header is in frame too.
+const List<SalonServiceCategoryEntry> _bookCategories =
+    <SalonServiceCategoryEntry>[
+      SalonServiceCategoryEntry(
+        category: 'NAIL_SERVICE',
+        displayName: 'Манікюр',
+        count: 2,
+        services: <SalonCatalogService>[
+          SalonCatalogService(
+            id: 'svc-long',
+            name:
+                'Комплексний апаратний манікюр з укріпленням гелем та '
+                'дизайном нігтів',
+            durationLabel: '3 год 15 хв',
+            priceDisplay: '900 ₴',
+          ),
+          SalonCatalogService(
+            id: 'svc-range',
+            name: 'Манікюр з покриттям',
+            durationLabel: '1 год',
+            priceDisplay: '12 000 – 18 500 ₴',
+          ),
+        ],
+      ),
+      SalonServiceCategoryEntry(
+        category: '',
+        displayName: 'Без категорії',
+        count: 1,
+        services: <SalonCatalogService>[
+          SalonCatalogService(
+            id: 'svc-2',
+            name: 'Інша послуга',
+            durationLabel: '30 хв',
+            priceDisplay: '250 ₴',
+          ),
+        ],
+      ),
+    ];
+
+Widget _bookHost(double width) => ColoredBox(
+  color: BrandColors.base,
+  child: SizedBox(
+    width: width,
+    child: SalonServicesAccordion(categories: _bookCategories, onBook: (_) {}),
+  ),
+);
+
 void main() {
   const double width = 360;
+
+  for (final (double w, double scale) in const <(double, double)>[
+    (320, 1.3),
+    (360, 1.0),
+    (360, 1.3),
+  ]) {
+    goldenTest(
+      'salon services accordion — book buttons ${w.toInt()}dp x$scale',
+      fileName: 'salon_services_accordion_book_${widthScaleSuffix(w, scale)}',
+      constraints: BoxConstraints.tight(Size(w, 480)),
+      textScaleFactor: scale,
+      pumpWidget: goldenPumpWidget(width: w),
+      builder: () => _bookHost(w),
+    );
+  }
 
   for (final double scale in kGoldenTextScales) {
     goldenTest(

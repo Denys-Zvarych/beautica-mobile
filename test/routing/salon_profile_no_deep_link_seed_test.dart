@@ -1,5 +1,5 @@
 // Regression — `/salons/:salonId` must stay an INERT, bare-path route: it may
-// never again seed a tab index or a service filter from the URL.
+// never again seed a tab index or a selected service from the URL.
 //
 // WHAT WAS DELETED, AND WHY THIS FILE EXISTS
 // -------------------------------------------
@@ -30,24 +30,18 @@
 // So this file pins the BEHAVIOUR instead, in two groups:
 //
 //   1. "…query is INERT" — a URL literally carrying the OLD
-//      `?serviceId=…&tab=masters` selects no tab, seeds no filter, and fires
-//      no coverage fan-out. It drives the REAL `/salons/:salonId` builder
-//      closure lifted straight out of `appRouterProvider` (see
-//      [_realSalonProfileRoute]), so re-added query parsing flows through it.
-//      All three assertions verified RED against the genuine pre-deletion
-//      code restored from git.
-//   2. "a plain entry auto-selects nothing" — the ordinary salon-card tap is
-//      equally unfiltered. This catches a seed re-added to the SCREEN with
-//      the router left alone; verified RED under an unconditional `_tab = 1`.
+//      `?serviceId=…&tab=masters` selects no tab and fires no bookable-masters
+//      request. It drives the REAL `/salons/:salonId` builder closure lifted
+//      straight out of `appRouterProvider` (see [_realSalonProfileRoute]), so
+//      re-added query parsing flows through it.
+//   2. "a plain entry auto-selects nothing" — the ordinary salon-card tap
+//      does the same. This catches a seed re-added to the SCREEN with the
+//      router left alone; verified RED under an unconditional `_tab = 1`.
 //
 // Each assertion gets its own `testWidgets` on purpose — see [_openProfile].
 //
-// The service→masters filter the client reaches by TAPPING a service in the
-// profile's own "Послуги" tab is a DIFFERENT, unaffected feature — it keeps
-// its eight tap-driven groups in `public_salon_profile_screen_test.dart` and
-// its own end-to-end guard in
-// `integration_test/salon_service_filter_flow_test.dart`. Nothing here weakens
-// it: every assertion below is scoped to ENTRY, before any interaction.
+// The in-profile service→masters filter itself was removed in phase 699
+// (SAL-78): each service now has its own booking button.
 
 import 'package:beautica_api/beautica_api.dart'
     show SiblingSalonOption, UpdateSalonRequest;
@@ -482,22 +476,6 @@ void main() {
         },
       );
 
-      testWidgets('it does not seed a service filter — no «Послуга» chip', (
-        tester,
-      ) async {
-        await _openProfile(tester, _kDeepLinkUrl);
-
-        expect(
-          find.byKey(const Key('salon-masters-filter-chip')),
-          findsNothing,
-          reason:
-              'svc-1 IS a resolvable catalogue entry in this fixture, so a '
-              'resurrected deep-link seed WOULD resolve it and render a named '
-              'chip — this assertion is falsifiable, not decorative',
-        );
-        expect(tester.takeException(), isNull);
-      });
-
       testWidgets('it does not fire the per-service coverage fan-out', (
         tester,
       ) async {
@@ -537,17 +515,6 @@ void main() {
       expect(
         find.byKey(const ValueKey<String>('salon-tab-body-masters')),
         findsNothing,
-      );
-      expect(tester.takeException(), isNull);
-    });
-
-    testWidgets('applies no service filter on entry', (tester) async {
-      await _openProfile(tester, _kBareUrl);
-
-      expect(
-        find.byKey(const Key('salon-masters-filter-chip')),
-        findsNothing,
-        reason: 'entry must never auto-apply a service filter',
       );
       expect(tester.takeException(), isNull);
     });

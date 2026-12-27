@@ -1,6 +1,6 @@
 // Regression + behavior pin for `AppHarness.tapVisible` — see
 // `integration_test/support/app_harness.dart`'s doc comment on `tapVisible`
-// and the bug it was introduced to fix (`salon_service_filter_flow_test.dart`'s
+// and the bug it was introduced to fix (a since-removed salon profile flow's
 // below-the-fold service-row tap, diagnosed 2026-08-10: `RenderClipRect`
 // rejects an out-of-box point WITHOUT descending into children, so a plain
 // `tester.tap` on a below-the-fold row silently lands on whatever IS
@@ -8,10 +8,8 @@
 //
 // WHY THIS FILE EXISTS (Step 2.7 Rule 3b)
 // -----------------------------------------
-// `salon_service_filter_flow_test.dart` IS the reproduction for the specific
-// bug — reverting the fix there reproduces the original hit-test failure
-// exactly, and the dev already mutation-proved that. A second copy of that
-// same reproduction would be redundant, not additional coverage.
+// That flow was the reproduction for the specific bug; it went with the
+// service filter it covered (phase 699), so this file is the guard now.
 //
 // What that flow does NOT — and structurally cannot — exercise is
 // `tapVisible`'s OWN failure mode: a widget that never becomes hit-testable

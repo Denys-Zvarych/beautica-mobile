@@ -30,9 +30,8 @@ import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/features/auth/domain/auth_session.dart';
 import 'package:beautica_mobile/features/auth/domain/user.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
-import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
-import 'package:beautica_mobile/features/booking/application/salon_master_coverage_notifier.dart';
 import 'package:beautica_mobile/features/booking/domain/salon_booking_args.dart';
+import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
 import 'package:beautica_mobile/features/favorites/data/favorite_repository.dart';
 import 'package:beautica_mobile/features/favorites/data/favorite_repository_provider.dart';
 import 'package:beautica_mobile/features/favorites/domain/favorite_item.dart';
@@ -63,14 +62,12 @@ import 'package:beautica_mobile/shared/widgets/error_state.dart';
 import 'package:beautica_mobile/shared/widgets/skeleton_shimmer.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:network_image_mock/network_image_mock.dart';
 
 import '../../../helpers/no_reported_targets.dart';
 import '../../../helpers/fake_media_cache.dart';
-import '../../../helpers/fake_salon_master_coverage.dart';
 import '../../../helpers/pump_app.dart';
 import '../../../helpers/rendered_image_url.dart';
 import '../../../helpers/asset_star_finder.dart';
@@ -266,6 +263,9 @@ class _FakeSalonRepository implements SalonRepository {
   /// sort-sheet test.
   final List<SalonReviewSort> reviewSortCalls = <SalonReviewSort>[];
 
+  /// Phase 699 — performing-masters requests (the «Майстри» step's loader).
+  int bookableMasterCalls = 0;
+
   @override
   Future<void> create({required SalonCreateDto dto}) async {}
 
@@ -305,23 +305,18 @@ class _FakeSalonRepository implements SalonRepository {
   Future<List<PortfolioPhoto>> getSalonPortfolio(String salonId) =>
       _portfolio();
 
-  // `salonMasterServiceCoverageProvider` (the salon-service → masters filter
-  // path) is always overridden DIRECTLY in the tests that exercise it (see
-  // the `coverage` param on [_overrides] below) rather than routed through
-  // this fake repository, so no test here actually calls this method — it
-  // exists purely to satisfy [SalonRepository]'s abstract interface. Throws
-  // loudly rather than returning a silent empty list so an accidental real
-  // call (a test that forgets to stub `coverage`) fails fast instead of
-  // masking a bug as "zero bookable masters".
+  // Nothing on this screen reads the bookable masters; this only satisfies
+  // [SalonRepository]'s interface and throws loudly if something starts to.
   @override
   Future<List<BookableMasterAssignment>> getBookableMasters({
     required String salonId,
     required String serviceDefId,
-  }) async => throw UnimplementedError(
-    '_FakeSalonRepository.getBookableMasters is not stubbed — override '
-    'salonMasterServiceCoverageProvider directly via _overrides(coverage: …) '
-    'instead of routing through this fake repository.',
-  );
+  }) async {
+    bookableMasterCalls++;
+    throw UnimplementedError(
+      '_FakeSalonRepository.getBookableMasters is not stubbed.',
+    );
+  }
 
   // Phase 21.2 — owner/admin write paths. This screen is the CLIENT-facing
   // read-only profile, so neither is ever called here.
@@ -422,18 +417,12 @@ class _FakeSalonRepository implements SalonRepository {
 List<Object> _overrides({
   _FakeSalonRepository? repo,
   _FakeFavoriteRepository? fav,
-  // Optional override for the per-master service-coverage fan-out
-  // (salonMasterServiceCoverageProvider). Only the salon-service→masters
-  // filter path watches it (see _MastersTab); every other test leaves it out,
-  // so the coverage provider is never even constructed on the unfiltered path.
-  Object? coverage,
 }) => <Object>[
   authProvider.overrideWith(_StubAuthNotifier.new),
   salonRepositoryProvider.overrideWithValue(repo ?? _FakeSalonRepository()),
   favoriteRepositoryProvider.overrideWithValue(
     fav ?? _FakeFavoriteRepository(),
   ),
-  ?coverage,
 ];
 
 Future<void> _pumpTall(WidgetTester tester) async {
@@ -443,7 +432,247 @@ Future<void> _pumpTall(WidgetTester tester) async {
   addTearDown(tester.view.resetDevicePixelRatio);
 }
 
+// ---------------------------------------------------------------------------
+// Phase 699 — per-service book button.
+// ---------------------------------------------------------------------------
+
+const String _kRouteSalonId = 'salon-from-route';
+
+SalonCatalogService _svc(String id, String name) => SalonCatalogService(
+  id: id,
+  name: name,
+  durationLabel: '1 год',
+  priceDisplay: '500 ₴',
+);
+
+final List<SalonServiceCategoryEntry> _bookCatalog =
+    <SalonServiceCategoryEntry>[
+      SalonServiceCategoryEntry(
+        category: 'NAILS',
+        displayName: 'Nails',
+        count: 2,
+        services: <SalonCatalogService>[
+          _svc('svc-first', 'Перша'),
+          _svc('svc-second', 'Друга'),
+        ],
+      ),
+      SalonServiceCategoryEntry(
+        category: 'BROWS',
+        displayName: 'Brows',
+        count: 1,
+        services: <SalonCatalogService>[_svc('svc-brow', 'Брови')],
+      ),
+    ];
+
+const Key _kBrowsHeader = Key('salon-service-category-Brows');
+const Key _kMastersStep = Key('masters-step');
+
+Finder _anyBookButton() => find.byWidgetPredicate(
+  (Widget w) =>
+      w.key is ValueKey<String> &&
+      (w.key! as ValueKey<String>).value.startsWith('salon-service-book-'),
+);
+
+({GoRouter router, List<Object?> extras}) _bookRouter() {
+  final List<Object?> extras = <Object?>[];
+  final GoRouter router = GoRouter(
+    initialLocation: '/salons/$_kRouteSalonId',
+    routes: <RouteBase>[
+      GoRoute(
+        path: '/salons/:salonId',
+        builder: (_, state) =>
+            PublicSalonProfileScreen(salonId: state.pathParameters['salonId']!),
+      ),
+      GoRoute(
+        path: RouteNames.salonBookingMasters,
+        builder: (_, state) {
+          extras.add(state.extra);
+          return const Scaffold(key: _kMastersStep);
+        },
+      ),
+    ],
+  );
+  addTearDown(router.dispose);
+  return (router: router, extras: extras);
+}
+
+Future<void> _openServicesTab(
+  WidgetTester tester,
+  GoRouter router,
+  _FakeSalonRepository repo,
+) async {
+  await _pumpTall(tester);
+  await tester.pumpRoutedApp(router, overrides: _overrides(repo: repo));
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(const Key('salon-tab-2')));
+  await tester.pumpAndSettle();
+}
+
+_FakeSalonRepository _bookRepo({
+  Future<List<SalonMasterSummary>> Function()? masters,
+}) => _FakeSalonRepository(catalog: () async => _bookCatalog, masters: masters);
+
 void main() {
+  group('services tab — book button (phase 699)', () {
+    testWidgets('the SECOND service pushes the masters step with exactly its '
+        'id and the route salon id', (tester) async {
+      final r = _bookRouter();
+      await _openServicesTab(tester, r.router, _bookRepo());
+
+      await tester.tap(find.byKey(const Key('salon-service-book-svc-second')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(_kMastersStep), findsOneWidget);
+      expect(locationOf(r.router), RouteNames.salonBookingMasters);
+      final args = r.extras.last! as SalonBookingMasterSelectionArgs;
+      expect(args.salonId, _kRouteSalonId);
+      expect(args.selectedServiceIds, <String>['svc-second']);
+    });
+
+    testWidgets('two rows tapped in one frame push one masters step', (
+      tester,
+    ) async {
+      final r = _bookRouter();
+      await _openServicesTab(tester, r.router, _bookRepo());
+
+      await tester.tap(find.byKey(const Key('salon-service-book-svc-first')));
+      await tester.tap(find.byKey(const Key('salon-service-book-svc-second')));
+      await tester.pumpAndSettle();
+
+      expect(
+        r.router.routerDelegate.currentConfiguration.matches,
+        hasLength(2),
+        reason: 'the profile plus exactly one pushed step',
+      );
+      final args = r.extras.last! as SalonBookingMasterSelectionArgs;
+      expect(args.selectedServiceIds, <String>['svc-first']);
+    });
+
+    testWidgets('tapping a row does nothing: same tab, no push, no masters '
+        'request', (tester) async {
+      final r = _bookRouter();
+      final repo = _bookRepo();
+      await _openServicesTab(tester, r.router, repo);
+
+      final Finder row = find.byKey(const Key('salon-service-row-svc-second'));
+      // The row's left side, well clear of the button on the right.
+      await tester.tapAt(tester.getTopLeft(row) + const Offset(20, 12));
+      await tester.pumpAndSettle();
+
+      expect(row, findsOneWidget, reason: 'still on «Послуги»');
+      expect(find.byKey(_kMastersStep), findsNothing);
+      expect(r.extras, isEmpty);
+      expect(locationOf(r.router), '/salons/$_kRouteSalonId');
+      expect(repo.bookableMasterCalls, 0);
+    });
+
+    testWidgets('«Майстри» shows the full roster after a visit to «Послуги»', (
+      tester,
+    ) async {
+      final r = _bookRouter();
+      await _openServicesTab(
+        tester,
+        r.router,
+        _bookRepo(masters: () async => _matrixClientFullRoster),
+      );
+      await tester.tap(find.byKey(const Key('salon-service-row-svc-second')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('salon-service-book-svc-second')));
+      await tester.pumpAndSettle();
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('salon-tab-1')));
+      await tester.pumpAndSettle();
+
+      for (final SalonMasterSummary m in _matrixClientFullRoster) {
+        expect(
+          find.byKey(Key('salon-master-card-${m.masterId}')),
+          findsOneWidget,
+        );
+      }
+    });
+
+    testWidgets('Back returns to «Послуги» with the same categories open', (
+      tester,
+    ) async {
+      final r = _bookRouter();
+      await _openServicesTab(tester, r.router, _bookRepo());
+      await tester.tap(find.byKey(_kBrowsHeader));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('salon-service-book-svc-brow')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(_kMastersStep), findsOneWidget);
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(_kMastersStep), findsNothing);
+      expect(
+        find.byKey(const Key('salon-service-row-svc-brow')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('salon-service-row-svc-first')),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('no buttons and no pinned shelf while the profile loads', (
+      tester,
+    ) async {
+      final r = _bookRouter();
+      final Completer<Salon> pending = Completer<Salon>();
+      await _pumpTall(tester);
+      await tester.pumpRoutedApp(
+        r.router,
+        overrides: _overrides(
+          repo: _FakeSalonRepository(
+            salon: () => pending.future,
+            catalog: () async => _bookCatalog,
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.byType(SkeletonBlock), findsWidgets);
+      expect(_anyBookButton(), findsNothing);
+      expect(find.byKey(const Key('salon-book-cta')), findsNothing);
+    });
+
+    testWidgets('no buttons and no pinned shelf when the profile fails', (
+      tester,
+    ) async {
+      final r = _bookRouter();
+      await _pumpTall(tester);
+      await tester.pumpRoutedApp(
+        r.router,
+        overrides: _overrides(
+          repo: _FakeSalonRepository(
+            salon: () async => throw const NotFoundFailure(),
+            catalog: () async => _bookCatalog,
+          ),
+        ),
+        retry: (_, _) => null,
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ErrorState), findsOneWidget);
+      expect(_anyBookButton(), findsNothing);
+      expect(find.byKey(const Key('salon-book-cta')), findsNothing);
+    });
+
+    testWidgets('buttons and the pinned shelf are both there once loaded', (
+      tester,
+    ) async {
+      final r = _bookRouter();
+      await _openServicesTab(tester, r.router, _bookRepo());
+
+      expect(_anyBookButton(), findsNWidgets(2));
+      expect(find.byKey(const Key('salon-book-cta')), findsOneWidget);
+    });
+  });
+
   group('loading state', () {
     testWidgets('shows skeleton + back/favourite controls, name absent', (
       tester,
@@ -3364,668 +3593,6 @@ void main() {
         },
       );
     });
-  });
-
-  // ─────────────────────────────────────────────────────────────────────────
-  // Salon-service → masters FILTER (the feature under test).
-  //
-  // Tapping a service row in the "Послуги" tab selects it as the active
-  // filter and jumps to "Майстри", where the grid is narrowed to only the
-  // masters whose coverage map contains that service's catalog id. The
-  // coverage itself comes from `salonMasterServiceCoverageProvider` (the Phase
-  // 14.13 fan-out) — overridden DIRECTLY here with a fake map so these tests
-  // never touch the real per-master `GET /masters/{id}/services` fan-out (the
-  // real wire path is proven end-to-end by the integration flow).
-  //
-  // Fixture: three masters + a one-service catalogue (`svc-1`). The coverage
-  // map deliberately covers master-1 and master-3 for `svc-1` but NOT
-  // master-2 (it carries a different service id), so filtering by `svc-1`
-  // must HIDE master-2.
-  // ─────────────────────────────────────────────────────────────────────────
-  group('salon-service → masters filter', () {
-    const List<SalonMasterSummary> filterMasters = <SalonMasterSummary>[
-      SalonMasterSummary(
-        masterId: 'master-1',
-        firstName: 'Олена',
-        lastName: 'Ковальчук',
-        avgRating: 4.9,
-        reviewCount: 12,
-        type: MasterType.salonMaster,
-      ),
-      SalonMasterSummary(
-        masterId: 'master-2',
-        firstName: 'Богдан',
-        lastName: 'Мороз',
-        avgRating: 4.7,
-        reviewCount: 4,
-        type: MasterType.salonMaster,
-      ),
-      SalonMasterSummary(
-        masterId: 'master-3',
-        firstName: 'Віра',
-        lastName: 'Литвин',
-        avgRating: 4.8,
-        reviewCount: 8,
-        type: MasterType.salonMaster,
-      ),
-    ];
-
-    // Coverage: master-1 + master-3 perform svc-1; master-2 performs a
-    // DIFFERENT service only (present in the map but not covering svc-1) — so
-    // `coverage[master-2]?.containsKey('svc-1')` is false and it is filtered
-    // out.
-    Object coverageOverride(Map<String, Map<String, String>> map) =>
-        salonMasterServiceCoverageProvider(
-          const SalonBookingMasterSelectionArgs(
-            salonId: _kSalonId,
-            selectedServiceIds: <String>['svc-1'],
-          ),
-        ).overrideWith(
-          () => FakeSalonMasterServiceCoverage(() => salonCoverageOf(map)),
-        );
-
-    const Map<String, Map<String, String>> svc1Coverage =
-        <String, Map<String, String>>{
-          'master-1': <String, String>{'svc-1': 'assign-1'},
-          'master-2': <String, String>{'svc-other': 'assign-2'},
-          'master-3': <String, String>{'svc-1': 'assign-3'},
-        };
-
-    // Drives the shared "open Послуги → tap svc-1 row → land on the filtered
-    // Майстри tab" preamble every test below shares. Leaves the tree settled
-    // on the Майстри tab with the filter active.
-    Future<void> selectSvc1(WidgetTester tester) async {
-      await tester.tap(find.byKey(const Key('salon-tab-2')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('salon-service-row-svc-1')));
-      await tester.pumpAndSettle();
-    }
-
-    // Builds [n] salon masters (masterId perf-1..perf-n) that ALL perform
-    // svc-1, plus the matching coverage map. Shared by the show-all cap-leak
-    // regression tests below so their bodies stay focused on the interaction.
-    (List<SalonMasterSummary>, Map<String, Map<String, String>>) svc1Performers(
-      int n,
-    ) {
-      final List<SalonMasterSummary> performers = List.generate(
-        n,
-        (i) => SalonMasterSummary(
-          masterId: 'perf-${i + 1}',
-          firstName: 'Майстер',
-          lastName: '${i + 1}',
-          avgRating: 4.5,
-          reviewCount: 1,
-          type: MasterType.salonMaster,
-        ),
-      );
-      final Map<String, Map<String, String>> cover =
-          <String, Map<String, String>>{
-            for (final SalonMasterSummary m in performers)
-              m.masterId: <String, String>{'svc-1': 'a-${m.masterId}'},
-          };
-      return (performers, cover);
-    }
-
-    testWidgets(
-      'selecting a service filters the grid to ONLY the masters who perform '
-      'it — non-performing masters are hidden',
-      (tester) async {
-        await _pumpTall(tester);
-        await tester.pumpApp(
-          const PublicSalonProfileScreen(salonId: _kSalonId),
-          overrides: _overrides(
-            repo: _FakeSalonRepository(masters: () async => filterMasters),
-            coverage: coverageOverride(svc1Coverage),
-          ),
-        );
-        await tester.pumpAndSettle();
-
-        await selectSvc1(tester);
-
-        // svc-1 performers survive; the non-performer is gone.
-        expect(
-          find.byKey(const Key('salon-master-card-master-1')),
-          findsOneWidget,
-          reason: 'master-1 performs svc-1 → must remain visible',
-        );
-        expect(
-          find.byKey(const Key('salon-master-card-master-3')),
-          findsOneWidget,
-          reason: 'master-3 performs svc-1 → must remain visible',
-        );
-        expect(
-          find.byKey(const Key('salon-master-card-master-2')),
-          findsNothing,
-          reason:
-              'master-2 does NOT perform svc-1 (covers a different service) '
-              '→ must be filtered out of the grid',
-        );
-      },
-    );
-
-    testWidgets(
-      'the active-filter chip appears with the service name; tapping its clear '
-      'button restores the full roster',
-      (tester) async {
-        await _pumpTall(tester);
-        await tester.pumpApp(
-          const PublicSalonProfileScreen(salonId: _kSalonId),
-          overrides: _overrides(
-            repo: _FakeSalonRepository(masters: () async => filterMasters),
-            coverage: coverageOverride(svc1Coverage),
-          ),
-        );
-        await tester.pumpAndSettle();
-
-        await selectSvc1(tester);
-
-        final Finder chip = find.byKey(const Key('salon-masters-filter-chip'));
-        expect(chip, findsOneWidget);
-        // The chip label embeds the selected service's display name. The name
-        // is fixture data (from _stubCatalog's svc-1), not UI copy — matching
-        // by the substring stays robust across the l10n label template.
-        // i18n-finder-ok: service name is fixture data, not UI copy.
-        expect(
-          find.descendant(
-            of: chip,
-            matching: find.textContaining('Манікюр з покриттям'),
-          ),
-          findsOneWidget,
-          reason: 'the chip must name the service the grid is filtered by',
-        );
-
-        // master-2 is hidden while the filter is active.
-        expect(
-          find.byKey(const Key('salon-master-card-master-2')),
-          findsNothing,
-        );
-
-        // Tap the chip's ✕ → clear → full roster returns.
-        await tester.tap(find.byKey(const Key('salon-masters-filter-clear')));
-        await tester.pumpAndSettle();
-
-        expect(
-          find.byKey(const Key('salon-masters-filter-chip')),
-          findsNothing,
-          reason: 'clearing the filter removes the chip',
-        );
-        expect(
-          find.byKey(const Key('salon-master-card-master-2')),
-          findsOneWidget,
-          reason:
-              'the previously-hidden master-2 returns once the filter '
-              'is cleared',
-        );
-        expect(
-          find.byKey(const Key('salon-master-card-master-1')),
-          findsOneWidget,
-        );
-        expect(
-          find.byKey(const Key('salon-master-card-master-3')),
-          findsOneWidget,
-        );
-      },
-    );
-
-    testWidgets(
-      'when NO master performs the selected service the for-service empty '
-      'state renders (chip still present so the filter can be dismissed)',
-      (tester) async {
-        await _pumpTall(tester);
-        await tester.pumpApp(
-          const PublicSalonProfileScreen(salonId: _kSalonId),
-          overrides: _overrides(
-            repo: _FakeSalonRepository(masters: () async => filterMasters),
-            // Every master present in the map but NONE covering svc-1.
-            coverage: coverageOverride(const <String, Map<String, String>>{
-              'master-1': <String, String>{'svc-other': 'a1'},
-              'master-2': <String, String>{'svc-other': 'a2'},
-              'master-3': <String, String>{'svc-other': 'a3'},
-            }),
-          ),
-        );
-        await tester.pumpAndSettle();
-
-        await selectSvc1(tester);
-
-        expect(
-          find.byKey(const Key('salon-masters-for-service-empty')),
-          findsOneWidget,
-          reason:
-              'a filter that matches no master must render the dedicated '
-              'for-service empty state, not a blank grid',
-        );
-        // No master card renders.
-        for (final String id in <String>['master-1', 'master-2', 'master-3']) {
-          expect(find.byKey(Key('salon-master-card-$id')), findsNothing);
-        }
-        // The chip stays so the client can always dismiss the filter.
-        expect(
-          find.byKey(const Key('salon-masters-filter-chip')),
-          findsOneWidget,
-        );
-      },
-    );
-
-    testWidgets(
-      'while coverage is loading the grid shows a skeleton (chip already '
-      'present so the filter is dismissible mid-load)',
-      (tester) async {
-        await _pumpTall(tester);
-        // A never-completing coverage future keeps the tab in its loading
-        // sub-state for the duration of the test.
-        final Completer<SalonCoverage> never = Completer<SalonCoverage>();
-        await tester.pumpApp(
-          const PublicSalonProfileScreen(salonId: _kSalonId),
-          overrides: _overrides(
-            repo: _FakeSalonRepository(masters: () async => filterMasters),
-            coverage:
-                salonMasterServiceCoverageProvider(
-                  const SalonBookingMasterSelectionArgs(
-                    salonId: _kSalonId,
-                    selectedServiceIds: <String>['svc-1'],
-                  ),
-                ).overrideWith(
-                  () => FakeSalonMasterServiceCoverage(() => never.future),
-                ),
-          ),
-        );
-        await tester.pumpAndSettle();
-
-        // Reach the Майстри tab with the filter active. The catalogue load
-        // still settles; only the coverage future hangs.
-        await tester.tap(find.byKey(const Key('salon-tab-2')));
-        await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const Key('salon-service-row-svc-1')));
-        await tester.pump(); // one frame: filter set, coverage still pending
-
-        expect(
-          find.byKey(const Key('salon-masters-filter-chip')),
-          findsOneWidget,
-          reason: 'the chip renders even while coverage is still loading',
-        );
-        expect(
-          find.byType(SkeletonShimmerScope),
-          findsWidgets,
-          reason: 'the coverage-loading sub-state shows a skeleton block',
-        );
-        // No master card and no empty state until coverage resolves.
-        expect(
-          find.byKey(const Key('salon-master-card-master-1')),
-          findsNothing,
-        );
-        expect(
-          find.byKey(const Key('salon-masters-for-service-empty')),
-          findsNothing,
-        );
-      },
-    );
-
-    testWidgets(
-      'a coverage load failure renders ErrorState with a working retry that '
-      'reloads the filtered grid',
-      (tester) async {
-        await _pumpTall(tester);
-        var attempt = 0;
-        await tester.pumpApp(
-          const PublicSalonProfileScreen(salonId: _kSalonId),
-          overrides: _overrides(
-            repo: _FakeSalonRepository(masters: () async => filterMasters),
-            coverage:
-                salonMasterServiceCoverageProvider(
-                  const SalonBookingMasterSelectionArgs(
-                    salonId: _kSalonId,
-                    selectedServiceIds: <String>['svc-1'],
-                  ),
-                ).overrideWith(
-                  () => FakeSalonMasterServiceCoverage(() {
-                    attempt++;
-                    if (attempt == 1) throw const NetworkFailure();
-                    return salonCoverageOf(svc1Coverage);
-                  }),
-                ),
-          ),
-          // Disable Riverpod's default backoff retry so the AsyncError stays
-          // put through pumpAndSettle (and leaves no pending backoff Timer).
-          retry: (_, _) => null,
-        );
-        await tester.pumpAndSettle();
-
-        await selectSvc1(tester);
-
-        expect(
-          find.byType(ErrorState),
-          findsOneWidget,
-          reason: 'a failed coverage load must surface an ErrorState',
-        );
-        // The chip is still there so the filter can be dismissed even on error.
-        expect(
-          find.byKey(const Key('salon-masters-filter-chip')),
-          findsOneWidget,
-        );
-
-        // Retry → second attempt succeeds → the filtered grid renders.
-        await tester.tap(find.byKey(const Key('error_state_retry_button')));
-        await tester.pumpAndSettle();
-
-        expect(find.byType(ErrorState), findsNothing);
-        expect(
-          find.byKey(const Key('salon-master-card-master-1')),
-          findsOneWidget,
-          reason: 'retry must reload the coverage and render the filtered grid',
-        );
-        expect(
-          find.byKey(const Key('salon-master-card-master-2')),
-          findsNothing,
-          reason: 'the reloaded grid must still exclude the non-performer',
-        );
-      },
-    );
-
-    testWidgets(
-      'the kSalonMastersInitialCount cap applies to the FILTERED set: 8 '
-      'performers render only the first 6 plus a show-all affordance',
-      (tester) async {
-        await _pumpTall(tester);
-        final List<SalonMasterSummary> eightPerformers = List.generate(
-          8,
-          (i) => SalonMasterSummary(
-            masterId: 'perf-${i + 1}',
-            firstName: 'Майстер',
-            lastName: '${i + 1}',
-            avgRating: 4.5,
-            reviewCount: 1,
-            type: MasterType.salonMaster,
-          ),
-        );
-        // Every one of the 8 performs svc-1 → the FILTERED set is all 8, so the
-        // cap must apply to the filtered list (not the raw roster).
-        final Map<String, Map<String, String>> allCover =
-            <String, Map<String, String>>{
-              for (final SalonMasterSummary m in eightPerformers)
-                m.masterId: <String, String>{'svc-1': 'a-${m.masterId}'},
-            };
-
-        await tester.pumpApp(
-          const PublicSalonProfileScreen(salonId: _kSalonId),
-          overrides: _overrides(
-            repo: _FakeSalonRepository(masters: () async => eightPerformers),
-            coverage: coverageOverride(allCover),
-          ),
-          width: 390,
-        );
-        await tester.pumpAndSettle();
-
-        await selectSvc1(tester);
-
-        for (int i = 1; i <= 6; i++) {
-          expect(
-            find.byKey(Key('salon-master-card-perf-$i')),
-            findsOneWidget,
-            reason: 'the first 6 filtered performers must render up front',
-          );
-        }
-        for (int i = 7; i <= 8; i++) {
-          expect(
-            find.byKey(Key('salon-master-card-perf-$i')),
-            findsNothing,
-            reason:
-                'filtered performers beyond the cap must stay unbuilt until '
-                'show-all is tapped',
-          );
-        }
-
-        final Finder showAll = find.byKey(const Key('salon-masters-show-all'));
-        expect(
-          showAll,
-          findsOneWidget,
-          reason: 'a filtered set over the cap must offer the reveal',
-        );
-
-        await tester.tap(showAll);
-        await tester.pumpAndSettle();
-
-        for (int i = 1; i <= 8; i++) {
-          expect(
-            find.byKey(Key('salon-master-card-perf-$i')),
-            findsOneWidget,
-            reason: 'all filtered performers render after show-all',
-          );
-        }
-        expect(showAll, findsNothing);
-      },
-    );
-
-    testWidgets(
-      'show_all_on_filtered_set_then_clear_filter_reapplies_the_6_card_cap',
-      (tester) async {
-        await _pumpTall(tester);
-        final (
-          List<SalonMasterSummary> eight,
-          Map<String, Map<String, String>> cover,
-        ) = svc1Performers(
-          8,
-        );
-        await tester.pumpApp(
-          const PublicSalonProfileScreen(salonId: _kSalonId),
-          overrides: _overrides(
-            repo: _FakeSalonRepository(masters: () async => eight),
-            coverage: coverageOverride(cover),
-          ),
-          width: 390,
-        );
-        await tester.pumpAndSettle();
-
-        // Filter to the 8 performers, then reveal the full FILTERED set.
-        await selectSvc1(tester);
-        await tester.tap(find.byKey(const Key('salon-masters-show-all')));
-        await tester.pumpAndSettle();
-        expect(
-          find.byKey(const Key('salon-master-card-perf-8')),
-          findsOneWidget,
-          reason: 'show-all must expose the last filtered performer first',
-        );
-
-        // Clear the filter — this stays on the Майстри tab (same _MastersTab
-        // State), so the cap must RE-ARM instead of the leaked show-all
-        // eagerly rendering the whole unfiltered roster.
-        await tester.tap(find.byKey(const Key('salon-masters-filter-clear')));
-        await tester.pumpAndSettle();
-
-        for (int i = 1; i <= 6; i++) {
-          expect(
-            find.byKey(Key('salon-master-card-perf-$i')),
-            findsOneWidget,
-            reason: 'the unfiltered roster re-caps to the first 6',
-          );
-        }
-        for (int i = 7; i <= 8; i++) {
-          expect(
-            find.byKey(Key('salon-master-card-perf-$i')),
-            findsNothing,
-            reason:
-                'a leaked show-all would eagerly build perf-$i after the '
-                'filter is cleared — the cap must re-apply',
-          );
-        }
-        expect(
-          find.byKey(const Key('salon-masters-show-all')),
-          findsOneWidget,
-          reason: 'the re-capped roster offers the reveal again',
-        );
-      },
-    );
-
-    testWidgets(
-      'show_all_on_full_roster_then_apply_filter_does_not_leak_show_all',
-      (tester) async {
-        await _pumpTall(tester);
-        final (
-          List<SalonMasterSummary> eight,
-          Map<String, Map<String, String>> cover,
-        ) = svc1Performers(
-          8,
-        );
-        await tester.pumpApp(
-          const PublicSalonProfileScreen(salonId: _kSalonId),
-          overrides: _overrides(
-            repo: _FakeSalonRepository(masters: () async => eight),
-            coverage: coverageOverride(cover),
-          ),
-          width: 390,
-        );
-        await tester.pumpAndSettle();
-
-        // Unfiltered Майстри tab (index 1) — reveal the full roster.
-        await tester.tap(find.byKey(const Key('salon-tab-1')));
-        await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const Key('salon-masters-show-all')));
-        await tester.pumpAndSettle();
-        expect(
-          find.byKey(const Key('salon-master-card-perf-8')),
-          findsOneWidget,
-          reason: 'show-all must expose the last roster master first',
-        );
-
-        // Apply the svc-1 filter (all 8 still qualify) — the filtered view
-        // must start capped, never inherit the prior show-all expansion.
-        await selectSvc1(tester);
-
-        for (int i = 1; i <= 6; i++) {
-          expect(
-            find.byKey(Key('salon-master-card-perf-$i')),
-            findsOneWidget,
-            reason: 'the filtered view renders the first 6 up front',
-          );
-        }
-        for (int i = 7; i <= 8; i++) {
-          expect(
-            find.byKey(Key('salon-master-card-perf-$i')),
-            findsNothing,
-            reason:
-                'a leaked show-all would eagerly build perf-$i in the '
-                'freshly-filtered view — the cap must hold',
-          );
-        }
-        expect(
-          find.byKey(const Key('salon-masters-show-all')),
-          findsOneWidget,
-          reason: 'the filtered set over the cap still offers the reveal',
-        );
-      },
-    );
-
-    // -------------------------------------------------------------------
-    // mobile-perf LOW (Phase 266 audit cycle 3) — `_MastersTabState.
-    // _resolveFilteredMasters` memo. A Phase 266 retry-cooldown-expiry write
-    // on `salonMasterServiceCoverageProvider` reuses `byMaster` BY
-    // REFERENCE (only `retryCooldownUntil` gets a fresh Map — see
-    // `_armCooldownExpiry` in `salon_master_coverage_notifier.dart`), so an
-    // unrelated coverage rewrite must not force this filter's O(masters)
-    // `.where()` to recompute; a GENUINE `byMaster` change (a new master now
-    // covering the filtered service) must.
-    // -------------------------------------------------------------------
-    testWidgets(
-      'a coverage AsyncData write that reuses `byMaster` BY REFERENCE does '
-      'not recompute the filtered masters list; a genuine byMaster change '
-      'does',
-      (tester) async {
-        // This file's counter is a module-level global shared by every test
-        // in it (there is no per-test `_MastersTabState` reset otherwise) —
-        // reset it BEFORE this test runs too, not just after, since an
-        // earlier test in this same group also exercises the filtered path
-        // and would otherwise leave a stale non-zero count behind.
-        debugResetMastersTabFilterCallCount();
-        addTearDown(debugResetMastersTabFilterCallCount);
-        await _pumpTall(tester);
-        await tester.pumpApp(
-          const PublicSalonProfileScreen(salonId: _kSalonId),
-          overrides: _overrides(
-            repo: _FakeSalonRepository(masters: () async => filterMasters),
-            coverage: coverageOverride(svc1Coverage),
-          ),
-        );
-        await tester.pumpAndSettle();
-
-        await selectSvc1(tester);
-        expect(
-          debugMastersTabFilterCallCount,
-          1,
-          reason: 'the initial filtered build is the one expected cache miss',
-        );
-
-        const SalonBookingMasterSelectionArgs args =
-            SalonBookingMasterSelectionArgs(
-              salonId: _kSalonId,
-              selectedServiceIds: <String>['svc-1'],
-            );
-        final ProviderContainer container = ProviderScope.containerOf(
-          tester.element(find.byKey(const Key('salon-masters-filter-chip'))),
-        );
-        final SalonMasterServiceCoverage notifier = container.read(
-          salonMasterServiceCoverageProvider(args).notifier,
-        );
-        final SalonCoverage before = notifier.state.value!;
-
-        // Mirrors `_armCooldownExpiry`'s own write: `byMaster` reused BY
-        // REFERENCE, only `retryCooldownUntil` is a fresh Map — the exact
-        // shape a real cooldown-expiry write produces, and unrelated to
-        // THIS filter's svc-1 coverage.
-        notifier.state = AsyncData<SalonCoverage>((
-          byMaster: before.byMaster,
-          degradedServiceIds: before.degradedServiceIds,
-          retryingServiceIds: before.retryingServiceIds,
-          retryCooldownUntil: <String, DateTime>{
-            // An opaque cooldown-expiry INSTANT the memo under test never
-            // reads or compares against a calendar day — only its identity
-            // as "some new Map" (vs. `before.retryCooldownUntil`) matters.
-            // instant-ok: elapsed-wall-time-shaped value, not a calendar day
-            'svc-other': DateTime.now(),
-          },
-        ));
-        await tester.pump();
-
-        expect(
-          debugMastersTabFilterCallCount,
-          1,
-          reason:
-              'byMaster is the SAME reference as before the write — the '
-              'filtered list must not recompute for an unrelated coverage '
-              'change',
-        );
-        expect(
-          find.byKey(const Key('salon-master-card-master-1')),
-          findsOneWidget,
-        );
-        expect(
-          find.byKey(const Key('salon-master-card-master-2')),
-          findsNothing,
-        );
-
-        // A GENUINE byMaster change — master-2 now also covers svc-1.
-        notifier.state = AsyncData<SalonCoverage>((
-          byMaster: <String, Map<String, String>>{
-            ...before.byMaster,
-            'master-2': <String, String>{'svc-1': 'assign-2b'},
-          },
-          degradedServiceIds: before.degradedServiceIds,
-          retryingServiceIds: before.retryingServiceIds,
-          retryCooldownUntil: before.retryCooldownUntil,
-        ));
-        await tester.pump();
-
-        expect(
-          debugMastersTabFilterCallCount,
-          2,
-          reason: 'a genuine byMaster change must recompute the filtered list',
-        );
-        expect(
-          find.byKey(const Key('salon-master-card-master-2')),
-          findsOneWidget,
-          reason: 'master-2 now covers svc-1 post-recompute',
-        );
-      },
-    );
   });
 
   // ── mobile-build-verifier regression: hero card overlap-band hit test ────

@@ -61,6 +61,23 @@ String? _hintIn(WidgetTester tester, Finder scope) {
   return tester.widget<Text>(hint).data;
 }
 
+/// An accordion row wraps its name, so the hint is the second span of the
+/// name's own rich text there (no `service-name-hint` key).
+String? _rowHintIn(WidgetTester tester, Finder scope) {
+  for (final Text text in tester.widgetList<Text>(
+    find.descendant(of: scope, matching: find.byType(Text)),
+  )) {
+    final InlineSpan? span = text.textSpan;
+    final List<InlineSpan>? parts = span is TextSpan ? span.children : null;
+    if (parts == null || parts.length != 2) continue;
+    final InlineSpan name = parts.first;
+    if (name is TextSpan && (name.text?.startsWith('\u2068') ?? false)) {
+      return (parts.last as TextSpan).text;
+    }
+  }
+  return null;
+}
+
 String Function(int) _suffixFor(WidgetTester tester, Finder anchor) {
   final AppLocalizations l10n = AppLocalizations.of(tester.element(anchor));
   return (int minutes) => l10n.serviceNameHintSuffix(
@@ -99,10 +116,10 @@ void main() {
         await AppHarness.pumpUntilFound(tester, row(_copy));
         final String Function(int) suffix = _suffixFor(tester, row(_copy));
 
-        expect(_hintIn(tester, row(_original)), suffix(60));
-        expect(_hintIn(tester, row(_copy)), suffix(90));
+        expect(_rowHintIn(tester, row(_original)), suffix(60));
+        expect(_rowHintIn(tester, row(_copy)), suffix(90));
         expect(
-          _hintIn(tester, row(_otherName)),
+          _rowHintIn(tester, row(_otherName)),
           isNull,
           reason: 'a differently-named service in the same salon is un-hinted',
         );
