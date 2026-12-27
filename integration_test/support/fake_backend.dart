@@ -5620,6 +5620,14 @@ final class FakeBackend {
   /// pre-existing flow sees both seeded reviews exactly as before.
   final Set<String> publicMasterRemovedReviewIds = <String>{};
 
+  /// MAS-69 — nested `salon` of `master-aaa`'s public detail. `null` (default)
+  /// omits the key, so every pre-existing flow's body is byte-identical.
+  Map<String, dynamic>? publicMasterSalon;
+
+  /// MAS-69 — when non-null, the `masterType` wire value of that body (wins
+  /// over [publicMasterTypeSalon]); for `SALON_OWNER` (owner-as-master).
+  String? publicMasterTypeOverride;
+
   Map<String, dynamic> _publicMasterDetailEnvelope() => _ok(<String, dynamic>{
     'masterId': 'master-aaa',
     'firstName': 'Софія',
@@ -5642,7 +5650,10 @@ final class FakeBackend {
     'reviewCount': publicMasterReviewLanded
         ? kPublicMasterReviewCountAfterReview
         : kPublicMasterReviewCountBeforeReview,
-    'masterType': publicMasterTypeSalon ? 'SALON_MASTER' : 'INDEPENDENT_MASTER',
+    'masterType':
+        publicMasterTypeOverride ??
+        (publicMasterTypeSalon ? 'SALON_MASTER' : 'INDEPENDENT_MASTER'),
+    'salon': ?publicMasterSalon,
     'isFavorite': publicMasterIsFavorite,
     'avatarUrl': ?publicMasterAvatarUrl,
   });

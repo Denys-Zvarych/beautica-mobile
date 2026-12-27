@@ -2,9 +2,10 @@
 // favorite_cards.dart`'s private `_AffiliationLine` so the salon master's own
 // profile screen (`features/master/presentation/salon_master_profile_screen
 // .dart`) can render the identical "storefront glyph + salon name" line
-// instead of forking a near-duplicate — the same widget now has TWO callers:
-// a favourited master's card (third-person: "this master works at X") and
-// the SALON_MASTER's own profile (first-person: "I work at X"). Neither
+// instead of forking a near-duplicate. Callers: a favourited master's card
+// and the public profile of a salon-affiliated master (third-person: "this
+// master works at X"), and the SALON_MASTER's own profile (first-person:
+// "I work at X"). No
 // caller's meaning changes with the rename — both read as plain affiliation
 // text, and the class doc below (verbatim from the original) already
 // describes the general case, not just the favourites card.

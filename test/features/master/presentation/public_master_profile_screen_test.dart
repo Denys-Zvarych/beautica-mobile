@@ -16,6 +16,8 @@
 import 'package:beautica_mobile/features/auth/presentation/auth_selectors.dart';
 import 'package:beautica_mobile/features/master/presentation/widgets/master_profile_tabs.dart';
 import 'package:beautica_mobile/features/moderation/presentation/widgets/report_sheet.dart';
+import 'package:beautica_mobile/features/salon/domain/salon.dart';
+import 'package:beautica_mobile/shared/widgets/salon_affiliation_line.dart';
 import 'package:beautica_mobile/features/moderation/presentation/widgets/content_actions_sheet.dart';
 import 'package:beautica_mobile/features/moderation/domain/content_report.dart';
 import 'dart:async';
@@ -1537,6 +1539,135 @@ void main() {
   // NOT show either, even when the underlying data (instagram handle) is
   // populated; independent masters keep the existing behaviour.
   // ──────────────────────────────────────────────────────────────────────────
+  group('affiliated salon on the identity card', () {
+    // No oblast/city ids: the district lookup short-circuits, no network.
+    const Salon salon = Salon(
+      id: 'salon-1',
+      name: 'Velvet Studio',
+      city: 'Львів',
+      citySettlementType: 'CITY',
+      region: 'Львівська',
+      street: 'вул. Зелена',
+      buildingNo: '7',
+    );
+    const Key nameKey = Key('public-master-profile-salon-name');
+    final Finder addressRows = find.byWidgetPredicate((Widget w) {
+      final Key? key = w.key;
+      return key is ValueKey<String> &&
+          key.value.startsWith('public-master-profile-salon-') &&
+          key.value.endsWith('-text');
+    });
+
+    Future<void> pumpWith(
+      WidgetTester tester,
+      MasterType type,
+      Salon? affiliated, {
+      bool ownAddress = false,
+    }) async {
+      tester.view.physicalSize = const Size(800, 2400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      // As the backend serves it: a salon-affiliated master's own city,
+      // street and building are masked.
+      final Master master = Master(
+        id: _kMasterId,
+        firstName: 'Марта',
+        lastName: 'Дворак',
+        reviewCount: 0,
+        type: type,
+        salon: affiliated,
+        city: ownAddress ? 'Owncity' : null,
+        street: ownAddress ? 'Own Street' : null,
+        locationNote: ownAddress ? 'Own note' : null,
+      );
+      await tester.pumpApp(
+        const PublicMasterProfileScreen(masterId: _kMasterId),
+        overrides: _overrides((ref) => (master, _stubServices)),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    String addressText(WidgetTester tester) => tester
+        .widgetList<Text>(addressRows)
+        .map((Text t) => t.data ?? '')
+        .join(' ');
+
+    for (final MasterType type in <MasterType>[
+      MasterType.salonMaster,
+      MasterType.salonOwner,
+    ]) {
+      testWidgets('${type.name} — salon name and address, no oblast', (
+        tester,
+      ) async {
+        await pumpWith(tester, type, salon);
+
+        expect(
+          tester.widget<SalonAffiliationLine>(find.byKey(nameKey)).salonName,
+          'Velvet Studio',
+        );
+        // i18n-finder-ok: salon name is fixture data, not UI copy
+        expect(find.text('Velvet Studio'), findsOneWidget);
+        final String address = addressText(tester);
+        expect(address, contains('Львів'));
+        expect(address, contains('вул. Зелена, 7'));
+        expect(address, isNot(contains('Львівська')));
+      });
+    }
+
+    testWidgets('salonMaster with own address — only the salon address', (
+      tester,
+    ) async {
+      await pumpWith(tester, MasterType.salonMaster, salon, ownAddress: true);
+
+      expect(addressText(tester), contains('вул. Зелена, 7'));
+      // i18n-finder-ok: fixture data, not UI copy
+      expect(find.textContaining('Own'), findsNothing);
+      expect(
+        find.byKey(const Key('public-master-profile-location-note')),
+        findsNothing,
+      );
+    });
+
+    testWidgets('invisible-only salon name — no name line', (tester) async {
+      await pumpWith(
+        tester,
+        MasterType.salonMaster,
+        const Salon(id: 'salon-1', name: '\u200B\u202E'),
+      );
+
+      expect(find.byType(SalonAffiliationLine), findsNothing);
+    });
+
+    testWidgets('independentMaster — no salon rows even with a salon', (
+      tester,
+    ) async {
+      await pumpWith(tester, MasterType.independentMaster, salon);
+
+      expect(find.byKey(nameKey), findsNothing);
+      expect(addressRows, findsNothing);
+    });
+
+    testWidgets('no salon — no salon rows', (tester) async {
+      await pumpWith(tester, MasterType.salonMaster, null);
+
+      expect(find.byType(SalonAffiliationLine), findsNothing);
+      expect(addressRows, findsNothing);
+    });
+
+    testWidgets('blank name and no address — no rows', (tester) async {
+      await pumpWith(
+        tester,
+        MasterType.salonOwner,
+        const Salon(id: 'salon-1', name: '  '),
+      );
+
+      expect(find.byType(SalonAffiliationLine), findsNothing);
+      expect(addressRows, findsNothing);
+    });
+  });
+
   group('salon affiliation gating — instagram + portfolio', () {
     Future<void> pumpFor(WidgetTester tester, MasterType type) async {
       tester.view.physicalSize = const Size(800, 2400);
