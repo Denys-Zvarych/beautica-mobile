@@ -88,8 +88,8 @@ FORK_IF="$(grep -E '^    if:' "$ROOT/.github/workflows/scripts-macos.yml" | head
   && ok "changes job has the fork-PR gate" || bad "changes job: fork-PR if: gate missing or differs from scripts-macos.yml"
 
 SETUP="${IOS_FLUTTER_SETUP_ACTION:-$ROOT/.github/actions/flutter-setup/action.yml}"
-grep -Fqx -- "        cache: \${{ runner.os != 'macOS' }}" "$SETUP" \
-  && ok "flutter-setup cache is off on macOS" || bad "flutter-setup: cache: must be \${{ runner.os != 'macOS' }}"
+grep -Fqx -- "        cache: \${{ runner.os != 'macOS' && inputs.cache == 'true' }}" "$SETUP" \
+  && ok "flutter-setup cache is off on macOS" || bad "flutter-setup: cache: must be \${{ runner.os != 'macOS' && inputs.cache == 'true' }}"
 
 # Regression (SIGPIPE): a `grep -q` existence check must not false-fail under pipefail when the match is on
 # line 1 of a large variable (the producer would get SIGPIPE; old `printf | grep -q` form). Loop: the race is timing-dependent.

@@ -119,6 +119,8 @@ jobs:
     runs-on: ubuntu-24.04
     environment: ci-trusted-secrets
     timeout-minutes: 45
+    # This job holds the signing secrets: it restores no cache another main job could have written.
+    cache-mode: none
     permissions:
       contents: read
     # 423 D5: play-upload re-hashes the downloaded AAB against this.
@@ -146,6 +148,9 @@ jobs:
 
       - name: Set up Flutter, pub get, codegen
         uses: ./.github/actions/flutter-setup
+        # Second layer behind `cache-mode: none`.
+        with:
+          cache: 'false'
 
       # D13: Firebase config for the prod AAB. Never print the file's content.
       - name: Inject google-services.json (Firebase push)

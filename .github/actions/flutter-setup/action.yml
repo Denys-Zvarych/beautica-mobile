@@ -29,6 +29,12 @@ inputs:
       none, so the key is unchanged). why: docs/ci/README.md#gates-selector-pub-cache
     required: false
     default: ''
+  cache:
+    description: >-
+      'false' turns off the SDK and pub cache (restore and save), for a build
+      that holds signing secrets. why: docs/ci/README.md#macos-no-flutter-cache
+    required: false
+    default: 'true'
 
 runs:
   using: composite
@@ -42,7 +48,7 @@ runs:
         # dev, main or a release, and without it every job downloads the 1.6 GB SDK.
         # macOS never saves the ~2 GB SDK / pub cache.
         # why: docs/ci/README.md#macos-no-flutter-cache
-        cache: ${{ runner.os != 'macOS' }}
+        cache: ${{ runner.os != 'macOS' && inputs.cache == 'true' }}
         pub-cache-key: flutter-pub-:os:-:channel:-:version:-:arch:-${{ hashFiles('pubspec.lock', 'pubspec.yaml', 'api/pubspec.yaml', 'build.yaml') }}${{ inputs.extra-pub-key-files != '' && format('-{0}', hashFiles(inputs.extra-pub-key-files)) || '' }}
 
     # The floating '3.41.x' resolves to a new patch without any repo change; the
