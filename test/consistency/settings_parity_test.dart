@@ -120,7 +120,7 @@ List<String> _accountRows({
   bool deleteSalon = false,
   bool deleteAccount = true,
 }) => <String>[
-  'row-language',
+  // No 'row-language': hidden, but still a candidate so a reappearance fails.
   'row-notifications',
   'row-crash-reports',
   'row-sign-in-security',

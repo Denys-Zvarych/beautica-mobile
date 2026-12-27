@@ -39,11 +39,18 @@ import 'package:beautica_mobile/shared/feedback/velvet_snack.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:mocktail/mocktail.dart';
+import 'package:plugin_platform_interface/plugin_platform_interface.dart';
+import 'package:url_launcher_platform_interface/url_launcher_platform_interface.dart';
 
 import '../test/helpers/overflow_guard.dart';
 import '../test/helpers/pump_app.dart';
 import '../test/helpers/velvet_snack_matchers.dart';
 import 'support/app_harness.dart';
+
+class _MockUrlLauncher extends Mock
+    with MockPlatformInterfaceMixin
+    implements UrlLauncherPlatform {}
 
 /// The service type this flow configures on the setup screen. Deliberately
 /// NOT `type-nails-classic`: the fake backend seeds that one into the
@@ -203,19 +210,18 @@ void main() {
 
       // `_save()`'s success branch calls `showSuccessSnack(...)` and
       // `_leave()` (→ `context.pop()`) back-to-back, synchronously, in the
-      // SAME continuation once the bulk POST resolves — there is no widget
-      // to pump-until for the moment in between, so this is the one place in
-      // this file that cannot avoid pumping a little past the network call
-      // and inspecting a transient window. `pumpUntilCondition` gets us to
-      // "the POST landed"; one more `pump()` runs the synchronous
-      // continuation (snack shown + pop) without also draining the snack's
-      // own dwell Timer.
+      // SAME continuation once the bulk POST resolves. `bulkCreateCalls`
+      // only says the request REACHED the fake — the response (and so that
+      // continuation) can land frames later. Wait on the consequence itself,
+      // the router leaving `/services/setup`, in short bounded steps so the
+      // snack is still well inside its dwell when inspected below
+      // (`pumpAndSettle` would be free to drain it).
       await AppHarness.pumpUntilCondition(
         tester,
-        () => fb.bulkCreateCalls >= 1,
-        description: 'the bulk POST to reach the fake backend',
+        () => AppHarness.location(router) == RouteNames.masterProfile,
+        description: 'the successful save to pop back to the master profile',
       );
-      await tester.pump();
+      expect(fb.bulkCreateCalls, 1);
 
       // ── The pop already happened … ────────────────────────────────────
       AppHarness.expectLocation(router, RouteNames.masterProfile);
@@ -238,9 +244,9 @@ void main() {
       // `showModalBottomSheet` builder, neither of which this flow reaches.
       // What IS mutation-proven below is that this assertion is load-bearing
       // for the POP itself: commenting out `_leave()` in
-      // `service_setup_screen.dart`'s success branch turns the
-      // `AppHarness.expectLocation(router, RouteNames.masterProfile)` line
-      // above red (still on `/services/setup`) — confirmed, then reverted.
+      // `service_setup_screen.dart`'s success branch turns the wait for the
+      // pop above (and the `expectLocation` after it) red — still on
+      // `/services/setup`.
       expectVelvetSnack(
         l10n.serviceSetupSuccess,
         variant: VelvetSnackVariant.success,
@@ -254,15 +260,24 @@ void main() {
   );
 
   testWidgets(
-    'two real showInfoSnack triggers separated by a genuine async gap (NOT '
+    'two real error-snack triggers separated by a genuine async gap (NOT '
     'the same synchronous tick) keep exactly one VelvetSnack mounted',
     (tester) async {
-      // account/settings ("Мова" row → showInfoSnack) needs no bulk-service
-      // setup at all — the leanest real, production trigger available, and
-      // (unlike the setup screen's Save CTA) the account screen has no
-      // pinned bottom footer (`SectionScaffold(footer: null)` there), so the
-      // row itself can never be the thing a lingering snack swallows a tap
-      // on — isolating "did pre-emption work" from "did the tap even land".
+      // account/settings (privacy-policy row → failed external launch →
+      // showErrorSnack) needs no bulk-service setup at all — the leanest real,
+      // production trigger available, and (unlike the setup screen's Save CTA)
+      // the account screen has no pinned bottom footer
+      // (`SectionScaffold(footer: null)` there). The hit-test check before the
+      // second tap isolates "did pre-emption work" from "did the tap land".
+      final _MockUrlLauncher launcher = _MockUrlLauncher();
+      final UrlLauncherPlatform original = UrlLauncherPlatform.instance;
+      registerFallbackValue(const LaunchOptions());
+      UrlLauncherPlatform.instance = launcher;
+      addTearDown(() => UrlLauncherPlatform.instance = original);
+      when(
+        () => launcher.launchUrl(any(), any()),
+      ).thenThrow(Exception('no browser'));
+
       final fb = FakeBackend()..currentRole = UserRole.independentMaster;
       final GoRouter router = await AppHarness.boot(tester, fb);
       await AppHarness.loginAs(tester, fb, UserRole.independentMaster);
@@ -272,34 +287,47 @@ void main() {
       await tester.pumpAndSettle();
       AppHarness.expectLocation(router, RouteNames.settings);
 
-      final Finder languageRow = find.byKey(const Key('row-language'));
-      await tester.pumpUntilFound(languageRow.hitTestable());
+      final Finder privacyRow = find.byKey(const Key('row-privacy-policy'));
+      await tester.pumpUntilFound(privacyRow);
+      await tester.ensureVisible(privacyRow);
+      await tester.pumpAndSettle();
+      final l10n = AppLocalizations.of(tester.element(privacyRow));
 
       // First real trigger — let its entrance fully settle before the
       // second, so this is unambiguously NOT the same-tick race
       // `velvet_snack_host_race_test.dart` already covers at the widget
       // tier (two `showVelvetSnack` calls from ONE synchronous handler).
-      await tester.tap(languageRow);
+      await tester.tap(privacyRow);
       await tester.pumpAndSettle();
-      expect(find.byType(VelvetSnack), findsOneWidget);
+      expectVelvetSnack(
+        l10n.externalLinkOpenError,
+        variant: VelvetSnackVariant.error,
+      );
 
       // Second real trigger — a whole extra user tap, well inside the first
-      // snack's 4s dwell, so it is still genuinely showing when this fires.
+      // snack's dwell, so it is still genuinely showing when this fires.
       // This exercises the OTHER pre-empt branch in
       // `_VelvetSnackOverlay.show` (`previous.retireAndClear(...).then(...
       // insert())`) — the same-tick race test can only ever reach the
       // synchronous same-tick-claim branch, never this one.
-      await tester.tap(languageRow);
+      expect(
+        privacyRow.hitTestable(),
+        findsOneWidget,
+        reason: 'the first snack must not cover the second tap target',
+      );
+      await tester.tap(privacyRow);
       await tester.pumpAndSettle();
+
+      // Both taps reached the production handler.
+      verify(() => launcher.launchUrl(any(), any())).called(2);
 
       // Single-slot holds against a real production trigger fired twice
       // across a genuine async gap, not just the synthetic same-tick
-      // scenario. (Both snacks carry identical copy — "Мова" has one
-      // message — so this test cannot also show which call "won" the way
-      // the same-tick race test's two-different-messages case does; that
-      // distinguishing assertion is covered with precise timing control at
-      // the widget tier instead — see `velvet_snack_host_test.dart`'s
-      // async-gap pre-emption test.)
+      // scenario. (Both snacks carry identical copy, so this test cannot
+      // also show which call "won" the way the same-tick race test's
+      // two-different-messages case does; that distinguishing assertion is
+      // covered with precise timing control at the widget tier instead — see
+      // `velvet_snack_host_test.dart`'s async-gap pre-emption test.)
       expect(find.byType(VelvetSnack), findsOneWidget);
 
       await pumpPastVelvetSnack(tester);

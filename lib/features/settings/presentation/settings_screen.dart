@@ -1,7 +1,8 @@
 // Account page («Акаунт») — reached from the master settings hub's Account row.
-// A richer account surface: a Мова (language → "Українська") placeholder row and
-// a Сповіщення (notifications) switch mirroring the real Android notification
-// permission (see [_NotificationsToggleRow]).
+// A richer account surface: a Сповіщення (notifications) switch mirroring the
+// real Android notification permission (see [_NotificationsToggleRow]). The
+// Мова (language → "Українська") placeholder row is kept in code but hidden
+// (see [_kShowLanguageRow]).
 //
 // No Save button — each control acts immediately (the placeholders show a hint).
 //
@@ -99,6 +100,10 @@ import '../../../shared/utils/open_external_uri.dart';
 import '../../../shared/utils/public_web_links.dart';
 import '../../../shared/widgets/section_header.dart';
 import 'package:beautica_mobile/core/navigation/back_navigation.dart';
+
+/// Hidden while Ukrainian is the only language; flip to true to bring the
+/// «Мова» row back.
+const bool _kShowLanguageRow = false;
 
 /// Account settings page — VelvetTouch neumorphic design.
 class SettingsScreen extends ConsumerStatefulWidget {
@@ -346,17 +351,19 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
               child: Text(l10n.accountSubheading, style: VelvetText.body()),
             ),
           ),
-          _reveal(
-            _anim1,
-            SettingsRow(
-              key: const Key('row-language'),
-              icon: Icons.language_rounded,
-              label: l10n.accountLanguageLabel,
-              value: l10n.accountLanguageValue,
-              onTap: _showLanguageSoon,
+          if (_kShowLanguageRow) ...<Widget>[
+            _reveal(
+              _anim1,
+              SettingsRow(
+                key: const Key('row-language'),
+                icon: Icons.language_rounded,
+                label: l10n.accountLanguageLabel,
+                value: l10n.accountLanguageValue,
+                onTap: _showLanguageSoon,
+              ),
             ),
-          ),
-          const SizedBox(height: VelvetSpacing.md),
+            const SizedBox(height: VelvetSpacing.md),
+          ],
           _reveal(_anim2, const _NotificationsToggleRow()),
           // Phase 410 (R.3 D8) — crash-report opt-out, every role. Reveals
           // with the notifications row (shares its interval).

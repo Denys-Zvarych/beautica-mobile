@@ -1,14 +1,17 @@
 // Widget tests for the Account page (SettingsScreen).
 //
 // The «Акаунт» page is reached from the settings hub's Account row. It carries a
-// language placeholder row (Key('row-language')) and a notifications toggle
-// (Key('row-notifications')). There is NO Save button; controls act inline.
+// notifications toggle (Key('row-notifications')); the language placeholder row
+// (Key('row-language')) is hidden while Ukrainian is the only language. There is
+// NO Save button; controls act inline.
 //
 // Logout was REMOVED from this page — it now lives ONLY on the settings hub
 // (settings_hub_screen.dart, row-logout → runLogoutFlow). The Account page must
 // surface no logout control. Coverage:
-//   A1 — Account-page controls render (language + notifications) and there is
-//        NO logout control (regression guard against the row being reintroduced).
+//   A1 — Account-page controls render (notifications, no language row) and there
+//        is NO logout control (regression guard against it being reintroduced).
+//   A1b — the language row and its label are hidden; notifications is the first
+//        settings row, with no leftover gap under the subheading.
 //   A8 — notifications switch never flips locally (push unavailable → OFF);
 //        the full "mirror Android" contract is in
 //        settings_notifications_toggle_test.dart.
@@ -33,6 +36,7 @@ import 'package:beautica_mobile/core/icons/app_icon.dart';
 import 'package:beautica_mobile/core/icons/beautica_asset_icons.dart';
 import 'package:beautica_mobile/core/push/push_available_provider.dart';
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
+import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/features/auth/data/auth_repository_provider.dart';
 import 'package:beautica_mobile/features/auth/domain/auth_session.dart';
 import 'package:beautica_mobile/features/auth/domain/user.dart';
@@ -123,8 +127,8 @@ void main() {
   group('SettingsScreen (Account page)', () {
     // A1 -----------------------------------------------------------------------
     testWidgets(
-      'A1. account controls render (language + notifications) and NO logout '
-      'control is present',
+      'A1. account controls render (notifications, no language row) and NO '
+      'logout control is present',
       (tester) async {
         final router = _makeRouter();
         addTearDown(router.dispose);
@@ -138,8 +142,8 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // The placeholder rows remain.
-        expect(find.byKey(const Key('row-language')), findsOneWidget);
+        // The language row is hidden; notifications remains.
+        expect(find.byKey(const Key('row-language')), findsNothing);
         expect(find.byKey(const Key('row-notifications')), findsOneWidget);
 
         // Regression guard: logout was removed from the Account page — it lives
@@ -163,8 +167,8 @@ void main() {
 
     // A1b ----------------------------------------------------------------------
     testWidgets(
-      'A1b. tapping «Мова» shows the "more languages later" snack, not a '
-      'promise that a picker opens here',
+      'A1b. the language row is hidden and notifications is the first settings '
+      'row, one subheading gap below the subheading',
       (tester) async {
         final router = _makeRouter();
         addTearDown(router.dispose);
@@ -178,12 +182,23 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        await tester.tap(find.byKey(const Key('row-language')));
-        await tester.pump();
-
         final l10n = lookupAppLocalizations(const Locale('uk'));
-        expect(find.text(l10n.accountLanguageSoon), findsOneWidget);
-        expect(l10n.accountLanguageSoon, "Інші мови з'являться згодом");
+        expect(find.byKey(const Key('row-language')), findsNothing);
+        expect(find.text(l10n.accountLanguageLabel), findsNothing);
+        expect(find.text(l10n.accountLanguageValue), findsNothing);
+
+        // Exactly the subheading's own bottom padding: no hidden-row slot and
+        // no doubled spacer above the first row.
+        final double subheadingBottom = tester
+            .getBottomLeft(find.text(l10n.accountSubheading))
+            .dy;
+        final double notificationsTop = tester
+            .getTopLeft(find.byKey(const Key('row-notifications')))
+            .dy;
+        expect(
+          notificationsTop - subheadingBottom,
+          moreOrLessEquals(VelvetSpacing.lg),
+        );
       },
     );
 
