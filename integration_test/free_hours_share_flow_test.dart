@@ -71,6 +71,9 @@ String _dayHeader(DateTime day) => freeHoursDayHeader(
 final DateTime _tomorrow = DateTime(_today.year, _today.month, _today.day + 1);
 final DateTime _picked = DateTime(_today.year, _today.month, _today.day + 6);
 
+/// 10 February 2027: far past the 60-day web limit.
+final DateTime _farDay = DateTime(_today.year, _today.month + 8, 10);
+
 const String _t1 = '10:00';
 const String _t2 = '10:30';
 
@@ -286,7 +289,7 @@ void main() {
         _today.month,
         _today.day + 100,
       );
-      final DateTime far = DateTime(2027, 2, 10);
+      final DateTime far = _farDay;
 
       await AppHarness.tapVisible(tester, find.byKey(FreeHoursKeys.otherDay));
       await AppHarness.settle(tester);
@@ -320,7 +323,7 @@ void main() {
       addTearDown(() => tmp.deleteSync(recursive: true));
       final GoRouter router = await _boot(tester, fb, tmp: tmp);
       await _openFreeHours(tester, router);
-      final DateTime far = DateTime(2027, 2, 10);
+      final DateTime far = _farDay;
 
       await AppHarness.tapVisible(tester, find.byKey(FreeHoursKeys.otherDay));
       await AppHarness.settle(tester);
