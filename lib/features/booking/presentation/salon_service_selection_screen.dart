@@ -63,6 +63,7 @@ import 'package:beautica_mobile/core/navigation/single_flight.dart';
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/core/theme/velvet_text.dart';
+import 'package:beautica_mobile/features/booking/presentation/widgets/salon_service_catalogue.dart';
 import 'package:beautica_mobile/core/widgets/neumorphic.dart';
 import 'package:beautica_mobile/features/booking/data/slot_repository.dart'
     show maxServicesPerVisit;
@@ -590,20 +591,6 @@ class _EmptyCatalogue extends StatelessWidget {
 // Catalogue body — category accordions (already grouped server-side)
 // ---------------------------------------------------------------------------
 
-/// Pure display projection — [SalonCatalogService] → [CatalogueRow] — so the
-/// shared `widgets/service_catalogue_accordion.dart` widgets never depend on
-/// this feature's domain model. Phase 470: [hint] is this service's copy hint
-/// from [salonCatalogNameHints] over the salon's whole catalogue.
-CatalogueRow _toCatalogueRow(SalonCatalogService s, {String? hint}) =>
-    CatalogueRow(
-      id: s.id,
-      name: s.name,
-      categoryLabel: s.category ?? '',
-      durationLabel: s.durationLabel,
-      priceLabel: s.priceDisplay,
-      hint: hint,
-    );
-
 /// This screen never showed a plain count/selected badge in the header's
 /// trailing slot — that slot used to hold the now-deleted tri-state
 /// "select all" pill instead. See the shared widget's `showCountBadges`.
@@ -681,7 +668,7 @@ class _CatalogueBodyState extends State<_CatalogueBody> {
     for (final SalonServiceCategoryEntry entry in categories) {
       final List<CatalogueRow> rows = <CatalogueRow>[
         for (final SalonCatalogService s in entry.services)
-          _toCatalogueRow(s, hint: hints[s.id]),
+          salonCatalogueRow(s, hint: hints[s.id]),
       ];
       if (rows.isEmpty) continue;
       final CatalogueCategoryGroup group = CatalogueCategoryGroup(

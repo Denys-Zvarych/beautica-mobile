@@ -56,6 +56,7 @@ import 'dart:async';
 import 'package:beautica_mobile/core/media/beautica_image.dart';
 import 'package:beautica_mobile/core/media/media_config.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
+import 'package:beautica_mobile/features/booking/presentation/salon_master_selection_screen.dart';
 import 'package:beautica_mobile/features/booking/presentation/salon_service_selection_screen.dart';
 import 'package:beautica_mobile/features/master/presentation/public_master_profile_screen.dart';
 import 'package:beautica_mobile/features/salon/presentation/public_salon_profile_screen.dart';
@@ -103,6 +104,92 @@ void main() {
     debugMediaCacheManager = null;
     MediaConfig.debugAllowedHosts = null;
     await AppHarness.tearDownHarness();
+  });
+
+  // Phase 699 — each service of the public salon profile has its own book
+  // button; the row itself is inert and nothing filters «Майстри».
+  testWidgets('CLIENT books ONE service from «Послуги»: the row is inert, the '
+      'button opens «Майстри» for that service only, Back keeps the open '
+      'category, and the flow reaches the time step', (tester) async {
+    await mockNetworkImagesFor(() async {
+      final fb = FakeBackend()..currentRole = UserRole.client;
+      final GoRouter router = await AppHarness.boot(tester, fb);
+      await AppHarness.loginAs(tester, fb, UserRole.client);
+      // fixed-wait-ok: settles the real async login/route-transition step.
+      await AppHarness.settle(tester, interval: const Duration(seconds: 1));
+      router.go('/salons/salon-xyz');
+      await AppHarness.pumpUntilFound(
+        tester,
+        find.byKey(const Key('salon-tab-2')),
+      );
+      await AppHarness.settle(tester);
+
+      Future<void> tapVisible(Finder target) async {
+        await tester.ensureVisible(target);
+        await AppHarness.settle(tester);
+        await tester.tap(target);
+        await AppHarness.settle(tester);
+      }
+
+      await tapVisible(find.byKey(const Key('salon-tab-2')));
+
+      // ── The row itself does nothing ──────────────────────────────────────
+      final Finder sharedRow = find.byKey(
+        const Key('salon-service-row-salon-svc-shared'),
+      );
+      await tester.ensureVisible(sharedRow);
+      await AppHarness.settle(tester);
+      await tester.tapAt(tester.getTopLeft(sharedRow) + const Offset(20, 12));
+      await AppHarness.settle(tester);
+      AppHarness.expectLocation(router, '/salons/salon-xyz');
+      expect(sharedRow, findsOneWidget, reason: 'still on «Послуги»');
+      expect(fb.getBookableMastersCalls, 0);
+
+      // ── Open BROWS (the second category) and book its service ────────────
+      final Finder browsHeader = find
+          .byWidgetPredicate(
+            (Widget w) =>
+                w.key is ValueKey<String> &&
+                (w.key! as ValueKey<String>).value.startsWith(
+                  'salon-service-category-',
+                ),
+          )
+          .last;
+      await tapVisible(browsHeader);
+      final Finder book = find.byKey(
+        const Key('salon-service-book-salon-svc-exclusive'),
+      );
+      await tapVisible(book);
+
+      AppHarness.expectShellLocation(router, RouteNames.salonBookingMasters);
+      final Finder rowDdd = find.byKey(
+        const Key('salon_booking_master_row_master-ddd'),
+      );
+      await AppHarness.pumpUntilFound(tester, rowDdd);
+      expect(fb.getBookableMastersCalls, 1);
+      expect(fb.requestedBookableMastersServiceDefIds, <String>{
+        'salon-svc-exclusive',
+      });
+      expect(rowDdd, findsOneWidget);
+      expect(
+        find.byKey(const Key('salon_booking_master_row_master-ccc')),
+        findsNothing,
+      );
+
+      // ── Back → the profile, BROWS still open ─────────────────────────────
+      await tapVisible(find.byKey(const Key('salon-master-selection-back')));
+      expect(find.byType(PublicSalonProfileScreen), findsOneWidget);
+      expect(find.byType(SalonMasterSelectionScreen), findsNothing);
+      expect(book, findsOneWidget, reason: 'BROWS must still be open');
+
+      // ── Again → pick the master → «Далі» → time ──────────────────────────
+      await tapVisible(book);
+      await AppHarness.pumpUntilFound(tester, rowDdd);
+      await tapVisible(rowDdd);
+      await tapVisible(find.byKey(const Key('salon-assign-confirm-cta')));
+      AppHarness.expectShellLocation(router, RouteNames.salonBookingTime);
+      expect(tester.takeException(), isNull);
+    });
   });
 
   testWidgets('CLIENT taps a salon result card → the public salon profile renders real '

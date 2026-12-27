@@ -75,7 +75,6 @@ import 'salon_booking_service_cap_flow_test.dart' as salon_booking_service_cap;
 import 'salon_booking_pager_flow_test.dart' as salon_booking_pager;
 import 'salon_create_booking_test.dart' as salon_create_booking;
 import 'salon_service_favourite_flow_test.dart' as salon_service_favourite;
-import 'salon_service_filter_flow_test.dart' as salon_service_filter;
 import 'schedule_apply_range_error_flow_test.dart'
     as schedule_apply_range_error;
 import 'schedule_edit_flow_test.dart' as schedule_edit;
@@ -404,7 +403,6 @@ void main() {
   // favorite that the Beauty Passport genuinely reads back as a SALON row.
   // The MASTER-arm sibling of `service_favourite_flow`, registered beside it.
   group('salon_service_favourite_flow', salon_service_favourite.main);
-  group('salon_service_filter_flow', salon_service_filter.main);
   group('schedule_edit_flow', schedule_edit.main);
   group('schedule_first_create_flow', schedule_first_create.main);
   // Phase M586 (Step 2.7 Rule 3b) — a rejected weekly-schedule save shows its
