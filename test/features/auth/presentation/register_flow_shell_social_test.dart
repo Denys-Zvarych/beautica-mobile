@@ -1081,6 +1081,23 @@ void main() {
       expect(h.flowState.isSignup, isTrue);
     });
 
+    testWidgets('paused + re-auth refused → the error, the address step and '
+        'the draft kept, no register call (M698)', (tester) async {
+      await pumpStep3(tester);
+      _background();
+      _foreground();
+      h.service.enqueue(const SocialSignInFailed('refused'));
+
+      await h.tapAddress('address_skip');
+
+      expect(find.text(l10n.socialErrFailed('Google')), findsOneWidget);
+      expect(h.repo.socialRegisterCalls, isEmpty);
+      expect(h.location, RouteNames.registerStep3);
+      expect(h.flowState.isSignup, isTrue);
+      expect(h.container.read(registerDraftProvider), isNotNull);
+      await pumpPastVelvetSnack(tester);
+    });
+
     testWidgets('paused + re-auth ACCOUNT_EXISTS at submit → link mode + the '
         'account-exists dialog; «Увійти паролем» → link-mode login', (
       tester,
