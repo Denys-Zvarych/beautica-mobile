@@ -32,7 +32,8 @@ void main() {
         pin.value,
         reason:
             '${pin.key}: re-verify re-initialize-with-nonce on a real device '
-            '(M681 D1, manual rows) then update the pin',
+            '(M681 D1, manual rows) and M698 A1 + A2 (refusal / dismissal '
+            'texts), then update the pin',
       );
     });
   }

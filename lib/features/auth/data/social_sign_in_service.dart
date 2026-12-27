@@ -90,7 +90,8 @@ final class SocialSignInUnavailable extends SocialAuthAttempt {
   const SocialSignInUnavailable();
 }
 
-/// Any other failure. [code] is the plugin's code NAME only (no text).
+/// Any other failure. [code] is the plugin's code NAME, or a fixed app name
+/// (`refused`, `developerError`, ...) — never plugin text.
 final class SocialSignInFailed extends SocialAuthAttempt {
   const SocialSignInFailed(this.code, {this.failure});
 
@@ -135,18 +136,27 @@ Future<void> disconnectBestEffort(
   }
 }
 
-/// Credential Manager reports a dismissed sheet under some codes that the
-/// plugin surfaces as `unknownError` (D10): 16 and 28444.
-final RegExp _kCredentialManagerCancel = RegExp(
-  r'\b28444\b|\[16\]|\bcancel',
+/// The user's own dismissal, as Google words it: Android 14+ «User cancelled
+/// the selector», Credential Manager «activity is cancelled by the user.» and
+/// «[16] Cancelled by user.» (M698 D1). Every other reason is a refusal.
+final RegExp _kUserDismissal = RegExp(
+  r'\bcancell?ed by (?:the )?user\b|\buser cancell?ed\b',
   caseSensitive: false,
 );
 
-/// M688 (M-E8) — GMS DEVELOPER_ERROR: a misconfigured SHA-1 / client id.
-final RegExp _kGmsDeveloperError = RegExp(r'\[10\]');
+/// The Google status at the head of the text, in both forms: `[16] text` and
+/// `16: text`, behind one of the two known prefixes at most (M698 D6).
+final RegExp _kGoogleStatus = RegExp(
+  r'^(?:During get sign-in intent, failure response from one tap: '
+  r'|No credential available: )?(?:\[(\d{1,5})\]|(\d{1,5}):)\s*',
+);
 
-/// The fixed Sentry message of [_kGmsDeveloperError].
+/// The fixed Sentry message of status 10, GMS DEVELOPER_ERROR: a
+/// misconfigured SHA-1 / client id (M688 M-E8).
 const String kGoogleDeveloperErrorEvent = 'google_developer_error';
+
+/// The fixed Sentry message of a refusal after the account pick (M698 D3).
+const String kGoogleSignInRefusedEvent = 'google_sign_in_refused';
 
 /// Reports one event with tags only (no PII). The Sentry `beforeSend` scrubber
 /// and the user's opt-out apply to it like to every other event.
@@ -186,20 +196,19 @@ final class GoogleSocialSignInService implements SocialSignInService {
   final String _serverClientId;
   final SocialEventReporter _report;
 
-  /// Once per process (M688 M-E8).
-  static bool _developerErrorReported = false;
+  /// The messages already sent: each goes out once per process (M698 D3).
+  static final Set<String> _sentReports = <String>{};
 
   @visibleForTesting
-  static void debugResetDeveloperErrorReport() =>
-      _developerErrorReported = false;
+  static void debugResetReports() => _sentReports.clear();
 
-  void _reportDeveloperError() {
-    if (_developerErrorReported) return;
-    _developerErrorReported = true;
+  /// Tags only: [code] is a status number or `none`, never plugin text.
+  void _reportOnce(String message, String code) {
+    if (!_sentReports.add(message)) return;
     unawaited(
-      _report(kGoogleDeveloperErrorEvent, const <String, String>{
+      _report(message, <String, String>{
         'provider': 'google',
-        'code': '10',
+        'code': code,
       }).catchError((Object _) {}),
     );
   }
@@ -274,25 +283,48 @@ final class GoogleSocialSignInService implements SocialSignInService {
     log('Google sheet: ${e.code.name}', name: 'auth.social', level: 800);
     switch (e.code) {
       case GoogleAdapterErrorCode.canceled:
-        return const SocialSignInCancelled();
+        // M698 D5: only Android reports a refusal as a cancel.
+        if (defaultTargetPlatform != TargetPlatform.android) {
+          return const SocialSignInCancelled();
+        }
+        return _classify(e);
       case GoogleAdapterErrorCode.providerConfigurationError:
         // No Credential Manager provider / unsupported / Play Services missing.
         return const SocialSignInUnavailable();
       case GoogleAdapterErrorCode.unknownError:
-        if (_kGmsDeveloperError.hasMatch(e.detail)) {
-          _reportDeveloperError();
-          return const SocialSignInFailed('developerError');
-        }
-        if (_kCredentialManagerCancel.hasMatch(e.detail)) {
-          return const SocialSignInCancelled();
-        }
-        return SocialSignInFailed(e.code.name);
+        return _classify(e);
       case GoogleAdapterErrorCode.interrupted:
       case GoogleAdapterErrorCode.clientConfigurationError:
       case GoogleAdapterErrorCode.uiUnavailable:
       case GoogleAdapterErrorCode.userMismatch:
         return SocialSignInFailed(e.code.name);
     }
+  }
+
+  /// M698 D1 — recognises the dismissal, not the refusal: an unknown `canceled`
+  /// text is an error. The order of the checks is the rule.
+  SocialAuthAttempt _classify(GoogleAdapterException e) {
+    // The adapter always sends at least a space.
+    final String text = e.detail.trim();
+    final RegExpMatch? match = _kGoogleStatus.firstMatch(text);
+    final String? status = match?.group(1) ?? match?.group(2);
+    final String words = match == null ? text : text.substring(match.end);
+    final bool canceled = e.code == GoogleAdapterErrorCode.canceled;
+
+    if (status == '10') {
+      _reportOnce(kGoogleDeveloperErrorEvent, '10');
+      return const SocialSignInFailed('developerError');
+    }
+    if (_kUserDismissal.hasMatch(words) ||
+        (status == '16' && words.isEmpty) ||
+        (canceled && text.isEmpty)) {
+      return const SocialSignInCancelled();
+    }
+    if (canceled || status == '16' || status == '28444') {
+      _reportOnce(kGoogleSignInRefusedEvent, status ?? 'none');
+      return const SocialSignInFailed('refused');
+    }
+    return SocialSignInFailed(e.code.name);
   }
 
   @override
