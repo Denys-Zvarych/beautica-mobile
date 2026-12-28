@@ -138,6 +138,9 @@ class _Repo implements ClientRepository {
   /// Visit pages (0-based) that fail with a [NetworkFailure].
   final Set<int> failVisitPages = <int>{};
 
+  /// Latency of the visit pages after the first one.
+  Duration? nextPageDelay;
+
   /// M544 — the removal writes, in order (`remove:<scope>` / `restore:…`).
   final List<String> writes = <String>[];
   Failure? removeFailure;
@@ -195,6 +198,8 @@ class _Repo implements ClientRepository {
   }) async {
     visitPages.add(page);
     visitScopes.add(scope);
+    final Duration? delay = nextPageDelay;
+    if (delay != null && page > 0) await Future<void>.delayed(delay);
     if (failVisitPages.contains(page)) throw const NetworkFailure();
     final List<List<ClientVisit>> served =
         pagesByMaster[_masterIdOf(scope)] ?? pages;
@@ -1044,6 +1049,34 @@ void main() {
       await tester.pumpAndSettle();
       expect(repo.visitPages, <int>[0, 1]);
       expect(find.byKey(ClientCardScreen.visitKey('b0')), findsOneWidget);
+    });
+
+    testWidgets('a hard fling from the top with a slow next page never '
+        'refreshes the card (#372)', (tester) async {
+      final _Repo repo = _Repo(
+        card: (ref) => _card(ref),
+        pages: <List<ClientVisit>>[
+          <ClientVisit>[
+            for (int i = 0; i < 20; i++)
+              _visit('a$i', _now.subtract(Duration(days: 10 + i))),
+          ],
+          // A full second page: the list must grow a lot mid-flight.
+          <ClientVisit>[
+            for (int i = 0; i < 20; i++)
+              _visit('b$i', _now.subtract(Duration(days: 200 + i))),
+          ],
+        ],
+      )..nextPageDelay = const Duration(milliseconds: 200);
+      await _pump(tester, repo);
+      await tester.fling(
+        find.byType(CustomScrollView).first,
+        const Offset(0, -400),
+        8000,
+      );
+      // fixed-wait-ok: a 60 Hz frame step; the page must land mid-flight.
+      await tester.pumpAndSettle(const Duration(milliseconds: 16));
+      expect(repo.cardScopes, hasLength(1), reason: 'no card re-read');
+      expect(repo.visitPages, <int>[0, 1], reason: 'no page-0 re-read');
     });
 
     testWidgets('a failed first visits page → its own retry, the header '

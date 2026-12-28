@@ -109,20 +109,35 @@ void main() {
       await AppHarness.settle(tester);
       AppHarness.expectLocation(router, '/master/clients/user/u-2');
 
-      await tester.drag(clientCardScroll(), const Offset(0, -3000));
+      await dragClientCardUntil(tester, () => clientVisitsPageCalled(fb, 1));
       await AppHarness.pumpUntilCondition(
         tester,
         () => clientVisitsPageCalled(fb, 1),
         description: 'visits page 2 requested on scroll',
       );
       await AppHarness.settle(tester);
-      await tester.drag(clientCardScroll(), const Offset(0, -3000));
+      await dragClientCardUntil(
+        tester,
+        () => find
+            .byKey(ClientCardScreen.visitKey('bk-h24'))
+            .evaluate()
+            .isNotEmpty,
+      );
       await AppHarness.pumpUntilFound(
         tester,
         find.byKey(ClientCardScreen.visitKey('bk-h24')),
       );
-      await tester.drag(clientCardScroll(), const Offset(0, -3000));
-      await AppHarness.settle(tester);
+      // On to the very end of the history.
+      final ScrollableState card = tester.state<ScrollableState>(
+        find
+            .descendant(
+              of: clientCardScroll(),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      await dragClientCardUntil(tester, () => card.position.extentAfter == 0);
+      expect(card.position.extentAfter, 0);
       expect(
         clientVisitsPageCalled(fb, 2),
         isFalse,
