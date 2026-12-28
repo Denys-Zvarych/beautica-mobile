@@ -54,6 +54,32 @@ Future<void> _open(WidgetTester tester, Widget Function() scaffold) async {
 }
 
 void main() {
+  testWidgets('a pull that starts below short content refreshes once', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(411, 914);
+    addTearDown(tester.view.reset);
+    int refreshes = 0;
+    await _open(
+      tester,
+      () => ProfileScaffold(
+        title: 'Профіль',
+        onRefresh: () async => refreshes++,
+        child: const SizedBox(key: Key('short'), height: 100),
+      ),
+    );
+    final Offset below = Offset(
+      200,
+      tester.getRect(find.byKey(const Key('short'))).bottom + 200,
+    );
+
+    await tester.flingFrom(below, const Offset(0, 400), 1000);
+    await tester.pumpAndSettle();
+
+    expect(refreshes, 1);
+  });
+
   testWidgets('default back (no onBack) pops the route', (tester) async {
     await _open(
       tester,

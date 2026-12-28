@@ -354,6 +354,7 @@ class _ServicesListScreenState extends ConsumerState<ServicesListScreen> {
               : null,
         ),
       ),
+      extendBody: widget.showBottomNav,
       // Tile 0 ("Послуги") — this screen IS that destination. Hosted via
       // Scaffold's own slot (not nested inside a body SafeArea) so it mounts
       // identically to the other three master tab screens — see
@@ -419,7 +420,7 @@ class _ServicesListScreenState extends ConsumerState<ServicesListScreen> {
           ]);
         },
         child: asyncServices.when(
-          loading: () => const _LoadingBody(),
+          loading: () => _LoadingBody(behindBar: widget.showBottomNav),
           error: (e, _) {
             if (kDebugMode) {
               // Log the runtime type only — never the exception object, which
@@ -458,24 +459,26 @@ class _ServicesListScreenState extends ConsumerState<ServicesListScreen> {
               // the only "add services" surface. It POPs back here on save /
               // close, which is what lets [_openAndRefresh]'s awaited push
               // resolve and re-fire the category invalidation.
-              return ServicesEmptyState(
-                title: l10n.servicesEmpty,
-                // The read-only viewer (SALON_MASTER at `/staff/services`,
-                // Phase 321 D12) cannot add services themselves — the
-                // writable body's "add your first service" copy would
-                // address the wrong person. Same fix, same audience, as
-                // `SalonMasterProfileScreen`'s embedded «Послуги» tab empty
-                // state.
-                body: widget.writable
-                    ? l10n.servicesEmptyBody
-                    : l10n.salonMasterServicesEmptyHint,
-                createLabel: l10n.servicesAdd,
-                // Phase 320 (D3): null hides the CTA entirely rather than
-                // disabling it — a greyed "Додати послугу" would promise a
-                // write the backend refuses.
-                onCreate: widget.writable
-                    ? () => _openAndRefresh(widget.resolvedSetupRoute)
-                    : null,
+              return _barPadded(
+                ServicesEmptyState(
+                  title: l10n.servicesEmpty,
+                  // The read-only viewer (SALON_MASTER at `/staff/services`,
+                  // Phase 321 D12) cannot add services themselves — the
+                  // writable body's "add your first service" copy would
+                  // address the wrong person. Same fix, same audience, as
+                  // `SalonMasterProfileScreen`'s embedded «Послуги» tab empty
+                  // state.
+                  body: widget.writable
+                      ? l10n.servicesEmptyBody
+                      : l10n.salonMasterServicesEmptyHint,
+                  createLabel: l10n.servicesAdd,
+                  // Phase 320 (D3): null hides the CTA entirely rather than
+                  // disabling it — a greyed "Додати послугу" would promise a
+                  // write the backend refuses.
+                  onCreate: widget.writable
+                      ? () => _openAndRefresh(widget.resolvedSetupRoute)
+                      : null,
+                ),
               );
             }
             return _LoadedBody(
@@ -484,6 +487,7 @@ class _ServicesListScreenState extends ConsumerState<ServicesListScreen> {
               services: list,
               initialExpandCategory: widget.initialExpandCategory,
               writable: widget.writable,
+              behindBar: widget.showBottomNav,
             );
           },
         ),
@@ -495,9 +499,23 @@ class _ServicesListScreenState extends ConsumerState<ServicesListScreen> {
   /// so [RefreshIndicator] can still be triggered even on the error state, which
   /// might not have enough content to scroll naturally.
   Widget _errorScrollable(Widget child) {
-    return SingleChildScrollView(
-      physics: const AlwaysScrollableScrollPhysics(),
-      child: SizedBox(height: 400, child: child),
+    return _barPadded(
+      SingleChildScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        child: SizedBox(height: 400, child: child),
+      ),
+    );
+  }
+
+  /// Phase 752 — keeps [child] in the area above the bar (`extendBody`). Read
+  /// below the Scaffold; a no-op without a bar.
+  Widget _barPadded(Widget child) {
+    if (!widget.showBottomNav) return child;
+    return Builder(
+      builder: (BuildContext context) => Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
+        child: child,
+      ),
     );
   }
 }
@@ -534,7 +552,11 @@ class _LoadedBody extends ConsumerStatefulWidget {
     required this.services,
     this.initialExpandCategory,
     this.writable = true,
+    this.behindBar = false,
   });
+
+  /// Phase 752 — the list runs under the bottom bar and clears it itself.
+  final bool behindBar;
 
   /// Pushes a route and invalidates [approvedCategoriesProvider] on return.
   /// Provided by [_ServicesListScreenState._openAndRefresh].
@@ -779,12 +801,15 @@ class _LoadedBodyState extends ConsumerState<_LoadedBody> {
       physics: const AlwaysScrollableScrollPhysics(
         parent: BouncingScrollPhysics(),
       ),
-      padding: const EdgeInsets.fromLTRB(
+      padding: EdgeInsets.fromLTRB(
         VelvetSpacing.lg,
         VelvetSpacing.md,
         VelvetSpacing.lg,
-        // Bottom padding so the last card clears the floating FAB.
-        VelvetSpacing.xxl + VelvetSpacing.xl,
+        // Bottom padding so the last card clears the floating FAB, plus the
+        // bar the body runs under (phase 752).
+        VelvetSpacing.xxl +
+            VelvetSpacing.xl +
+            (widget.behindBar ? MediaQuery.paddingOf(context).bottom : 0),
       ),
       itemCount: items.length,
       itemBuilder: (BuildContext context, int index) {
@@ -977,7 +1002,9 @@ class _CardItem extends _ListItem {
 // ---------------------------------------------------------------------------
 
 class _LoadingBody extends StatefulWidget {
-  const _LoadingBody();
+  const _LoadingBody({this.behindBar = false});
+
+  final bool behindBar;
 
   @override
   State<_LoadingBody> createState() => _LoadingBodyState();
@@ -1009,11 +1036,12 @@ class _LoadingBodyState extends State<_LoadingBody>
     const List<double> titleWidths = <double>[0.62, 0.45, 0.54];
     return ListView(
       physics: const NeverScrollableScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(
+      padding: EdgeInsets.fromLTRB(
         VelvetSpacing.lg,
         VelvetSpacing.md,
         VelvetSpacing.lg,
-        VelvetSpacing.lg,
+        VelvetSpacing.lg +
+            (widget.behindBar ? MediaQuery.paddingOf(context).bottom : 0),
       ),
       children: <Widget>[
         for (int i = 0; i < titleWidths.length; i++) ...<Widget>[

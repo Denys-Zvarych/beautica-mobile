@@ -66,6 +66,9 @@ class ClientsScreen extends StatelessWidget {
     return Scaffold(
       key: screenKey,
       backgroundColor: BrandColors.base,
+      // Phase 752 — the list runs under the floating pill. In the salon shell
+      // no bar is passed: the shell's own Scaffold does this.
+      extendBody: bottomNavBar != null,
       body: SafeArea(
         bottom: false,
         child: Column(

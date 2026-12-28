@@ -30,6 +30,7 @@ import 'package:beautica_mobile/core/icons/beautica_asset_icons.dart';
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/core/theme/velvet_text.dart';
+import 'package:beautica_mobile/shared/widgets/nav_selection_capsule.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/shared/widgets/count_badge.dart';
 
@@ -232,38 +233,44 @@ class SalonBottomNav extends StatelessWidget {
     // rebuild this bar on every keyboard `viewInsets` frame). A zero inset
     // (API <= 34, every test surface) gives the exact pre-422 geometry.
     final double bottomInset = MediaQuery.paddingOf(context).bottom;
-    return Padding(
-      padding: EdgeInsets.fromLTRB(
-        VelvetSpacing.md,
-        0,
-        VelvetSpacing.md,
-        VelvetSpacing.md + bottomInset,
-      ),
-      child: Container(
-        decoration: const BoxDecoration(
-          color: BrandColors.base,
-          borderRadius: _barRadius,
-          boxShadow: _barShadow,
+    return RepaintBoundary(
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+          VelvetSpacing.md,
+          0,
+          VelvetSpacing.md,
+          VelvetSpacing.md + bottomInset,
         ),
-        child: ClipRRect(
-          borderRadius: _barRadius,
-          child: SafeArea(
-            top: false,
-            bottom: false,
-            child: SizedBox(
-              height: _barHeight,
-              child: Row(
-                children: <Widget>[
-                  for (int i = 0; i < items.length; i++)
-                    Expanded(
-                      child: _NavCell(
-                        key: Key('salon-nav-tile-$i'),
-                        item: items[i],
-                        active: i == currentIndex,
-                        onTap: () => onSelect(i),
-                      ),
-                    ),
-                ],
+        child: Container(
+          decoration: const BoxDecoration(
+            color: BrandColors.base,
+            borderRadius: _barRadius,
+            boxShadow: _barShadow,
+          ),
+          child: ClipRRect(
+            borderRadius: _barRadius,
+            clipper: const NavPillClipper(),
+            child: CustomPaint(
+              painter: const NavRimPainter(radius: 28),
+              child: SafeArea(
+                top: false,
+                bottom: false,
+                child: SizedBox(
+                  height: _barHeight,
+                  child: Row(
+                    children: <Widget>[
+                      for (int i = 0; i < items.length; i++)
+                        Expanded(
+                          child: _NavCell(
+                            key: Key('salon-nav-tile-$i'),
+                            item: items[i],
+                            active: i == currentIndex,
+                            onTap: () => onSelect(i),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
               ),
             ),
           ),
@@ -300,41 +307,36 @@ class _NavCellState extends State<_NavCell> {
   /// fontSize 9 / line-height 1.1 ≈ 19.8px, rounded up.
   static const double _labelBoxHeight = 22;
 
-  static const LinearGradient _pillGradient = LinearGradient(
-    colors: <Color>[BrandColors.accentDeep, BrandColors.accent],
-  );
-
-  static final BoxDecoration _pillActiveDecoration = BoxDecoration(
-    gradient: _pillGradient,
-    borderRadius: BorderRadius.circular(2),
-  );
-  static const BoxDecoration _pillInactiveDecoration = BoxDecoration(
-    borderRadius: BorderRadius.all(Radius.circular(2)),
+  static final TextStyle _labelActive = VelvetText.shellNavLabelActive.copyWith(
+    color: BrandColors.text,
+    fontWeight: FontWeight.w800,
   );
 
   @override
   Widget build(BuildContext context) {
     final bool active = widget.active;
-    final Color color = active ? BrandColors.accentDeep : BrandColors.muted;
     final TextStyle labelStyle = active
-        ? VelvetText.shellNavLabelActive
+        ? _labelActive
         : VelvetText.shellNavLabelInactive;
 
     final int badgeCount = widget.item.badgeCount;
-    final Widget icon = widget.item.isSvg
-        ? AppIcon(
-            active
-                ? (widget.item.svgActiveIcon ?? widget.item.svgIcon!)
-                : widget.item.svgIcon!,
-            size: 22,
-            color: color,
-          )
-        : Icon(
-            (active ? widget.item.activeIcon : widget.item.icon) ??
-                Icons.circle,
-            size: 22,
-            color: color,
-          );
+    final Widget icon = NavSelectionCapsule(
+      selected: active,
+      icon: (Color color) => widget.item.isSvg
+          ? AppIcon(
+              active
+                  ? (widget.item.svgActiveIcon ?? widget.item.svgIcon!)
+                  : widget.item.svgIcon!,
+              size: 22,
+              color: color,
+            )
+          : Icon(
+              (active ? widget.item.activeIcon : widget.item.icon) ??
+                  Icons.circle,
+              size: 22,
+              color: color,
+            ),
+    );
 
     return Semantics(
       button: true,
@@ -359,27 +361,17 @@ class _NavCellState extends State<_NavCell> {
             mainAxisAlignment: MainAxisAlignment.center,
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
-              // Indicator bar — grows in above the icon when active.
-              AnimatedContainer(
-                duration: const Duration(milliseconds: 200),
-                curve: Curves.easeOut,
-                width: active ? 24 : 0,
-                height: 3,
-                margin: const EdgeInsets.only(bottom: VelvetSpacing.xs),
-                decoration: active
-                    ? _pillActiveDecoration
-                    : _pillInactiveDecoration,
+              // The room of the pre-752 indicator line, so no icon moves.
+              const SizedBox(height: 3 + VelvetSpacing.xs),
+              // Always anchored (nothing painted at 0): the capsule under it
+              // must not remount when the badge comes and goes.
+              CountBadgeAnchor(
+                count: badgeCount,
+                badgeColor: BrandColors.notificationBadge,
+                maxCount: 99,
+                badgeKey: widget.item.badgeKey,
+                child: icon,
               ),
-              if (badgeCount > 0)
-                CountBadgeAnchor(
-                  count: badgeCount,
-                  badgeColor: BrandColors.notificationBadge,
-                  maxCount: 99,
-                  badgeKey: widget.item.badgeKey,
-                  child: icon,
-                )
-              else
-                icon,
               const SizedBox(height: 2),
               SizedBox(
                 height: _labelBoxHeight,

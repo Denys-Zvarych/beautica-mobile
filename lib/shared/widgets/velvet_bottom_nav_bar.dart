@@ -27,6 +27,7 @@ import 'package:beautica_mobile/features/booking/application/pending_booking_act
 import 'package:beautica_mobile/features/booking_links/presentation/booking_link_setup_hints_provider.dart';
 import 'package:beautica_mobile/features/booking_links/presentation/master_nav_setup_hints_provider.dart';
 import 'package:beautica_mobile/shared/widgets/count_badge.dart';
+import 'package:beautica_mobile/shared/widgets/nav_selection_capsule.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 
@@ -96,6 +97,35 @@ const int kMasterClientsNavTab = 3;
 
 /// The «Профіль» tile's index in [_navItems] (3 before M509).
 const int kMasterProfileNavTab = 4;
+
+/// One arrival at a page whose bar can be replaced while the user looks at it
+/// (a gate's loading / error scaffold, then the screen with its own bar).
+/// Only the FIRST bar mounted under it grows its capsule in.
+class VelvetNavArrival extends StatefulWidget {
+  const VelvetNavArrival({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  State<VelvetNavArrival> createState() => _VelvetNavArrivalState();
+}
+
+class _VelvetNavArrivalState extends State<VelvetNavArrival> {
+  bool _barShown = false;
+
+  @override
+  Widget build(BuildContext context) =>
+      _NavArrivalMarker(state: this, child: widget.child);
+}
+
+class _NavArrivalMarker extends InheritedWidget {
+  const _NavArrivalMarker({required this.state, required super.child});
+
+  final _VelvetNavArrivalState state;
+
+  @override
+  bool updateShouldNotify(_NavArrivalMarker oldWidget) => false;
+}
 
 /// Neumorphic bottom navigation bar for the master surface. The bar is
 /// extruded from the surface — a top-facing light highlight raises it above the
@@ -210,6 +240,7 @@ class VelvetBottomNavBar extends StatelessWidget {
     int i, {
     bool setupHint = false,
     int pendingCount = 0,
+    bool growOnMount = false,
   }) => _VelvetNavTile(
     key: Key('master-nav-tile-$i'),
     item: _navItems[i],
@@ -222,6 +253,7 @@ class VelvetBottomNavBar extends StatelessWidget {
     clientsRoute: clientsRoute,
     setupHint: setupHint,
     pendingCount: pendingCount,
+    growOnMount: growOnMount,
   );
 
   /// Tiles 0 and 2 watch their setup-hint provider ONLY when
@@ -230,7 +262,7 @@ class VelvetBottomNavBar extends StatelessWidget {
   ///
   /// Tile 1 watches the pending-actions count ONLY when [showBookingsBadge]
   /// is on AND the session role resolves a scope (never for SALON_MASTER).
-  Widget _tile(int i) {
+  Widget _tile(int i, bool grow) {
     if (i == 1 && showBookingsBadge) {
       return Consumer(
         builder: (BuildContext context, WidgetRef ref, Widget? _) {
@@ -238,9 +270,10 @@ class VelvetBottomNavBar extends StatelessWidget {
             ref.watch(authProvider.select(authUserRoleSettledOrNull)),
             asOwnerMaster: bookingsBadgeAsOwnerMaster,
           );
-          if (scope == null) return _buildTile(i);
+          if (scope == null) return _buildTile(i, growOnMount: grow);
           return _buildTile(
             i,
+            growOnMount: grow,
             pendingCount:
                 ref.watch(
                   pendingBookingActionsCountProvider(
@@ -252,10 +285,13 @@ class VelvetBottomNavBar extends StatelessWidget {
         },
       );
     }
-    if (!showSetupHints || (i != 0 && i != 2)) return _buildTile(i);
+    if (!showSetupHints || (i != 0 && i != 2)) {
+      return _buildTile(i, growOnMount: grow);
+    }
     return Consumer(
       builder: (BuildContext context, WidgetRef ref, Widget? _) => _buildTile(
         i,
+        growOnMount: grow,
         setupHint: ref.watch(
           masterNavSetupHintsProvider.select(
             (BookingLinkSetupHints h) => i == 0 ? h.services : h.schedule,
@@ -276,48 +312,62 @@ class VelvetBottomNavBar extends StatelessWidget {
     // rebuild this bar on every keyboard `viewInsets` frame). A zero inset
     // (API <= 34, every test surface) gives the exact pre-422 geometry.
     final double bottomInset = MediaQuery.paddingOf(context).bottom;
-    return Padding(
-      padding: EdgeInsets.fromLTRB(
-        VelvetSpacing.md,
-        0,
-        VelvetSpacing.md,
-        VelvetSpacing.md + bottomInset,
-      ),
-      child: Container(
-        decoration: const BoxDecoration(
-          color: BrandColors.base,
-          borderRadius: _pillRadius,
-          boxShadow: <BoxShadow>[
-            BoxShadow(
-              color: BrandColors.shadowLightStrong,
-              offset: Offset(-6, -6),
-              blurRadius: 16,
-            ),
-            BoxShadow(
-              color: BrandColors.shadowDarkCard,
-              offset: Offset(6, 6),
-              blurRadius: 16,
-            ),
-          ],
+    final _VelvetNavArrivalState? arrival = context
+        .getInheritedWidgetOfExactType<_NavArrivalMarker>()
+        ?.state;
+    // Read before marking: only the arrival's first bar gets `true`. A tile
+    // reads it once, when it mounts. Every tab builds its own bar, so the
+    // capsule grows in on mount — once per arrival ([VelvetNavArrival]).
+    final bool grow = !(arrival?._barShown ?? false);
+    arrival?._barShown = true;
+    return RepaintBoundary(
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+          VelvetSpacing.md,
+          0,
+          VelvetSpacing.md,
+          VelvetSpacing.md + bottomInset,
         ),
-        child: ClipRRect(
-          borderRadius: _pillRadius,
-          child: SafeArea(
-            top: false,
-            bottom: false,
-            // ConstrainedBox (minHeight, not a fixed SizedBox height) so the bar
-            // grows with the tile's intrinsic content at large text scales
-            // (textScale 1.3 pushed the icon + pill + label past a fixed 62 dp
-            // and overflowed the nav tile column by 5 px). IntrinsicHeight keeps
-            // all four tiles the same height as the tallest one.
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 62),
-              child: IntrinsicHeight(
-                child: Row(
-                  children: <Widget>[
-                    for (int i = 0; i < _navItems.length; i++)
-                      Expanded(child: _tile(i)),
-                  ],
+        child: Container(
+          decoration: const BoxDecoration(
+            color: BrandColors.base,
+            borderRadius: _pillRadius,
+            boxShadow: <BoxShadow>[
+              BoxShadow(
+                color: BrandColors.shadowLightStrong,
+                offset: Offset(-6, -6),
+                blurRadius: 16,
+              ),
+              BoxShadow(
+                color: BrandColors.shadowDarkCard,
+                offset: Offset(6, 6),
+                blurRadius: 16,
+              ),
+            ],
+          ),
+          child: ClipRRect(
+            borderRadius: _pillRadius,
+            clipper: const NavPillClipper(),
+            child: CustomPaint(
+              painter: const NavRimPainter(radius: 28),
+              child: SafeArea(
+                top: false,
+                bottom: false,
+                // ConstrainedBox (minHeight, not a fixed SizedBox height) so the bar
+                // grows with the tile's intrinsic content at large text scales
+                // (textScale 1.3 pushed the icon + pill + label past a fixed 62 dp
+                // and overflowed the nav tile column by 5 px). IntrinsicHeight keeps
+                // all four tiles the same height as the tallest one.
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 62),
+                  child: IntrinsicHeight(
+                    child: Row(
+                      children: <Widget>[
+                        for (int i = 0; i < _navItems.length; i++)
+                          Expanded(child: _tile(i, grow)),
+                      ],
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -341,6 +391,7 @@ class _VelvetNavTile extends StatelessWidget {
     this.clientsRoute,
     this.setupHint = false,
     this.pendingCount = 0,
+    this.growOnMount = false,
   });
 
   final _NavItem item;
@@ -357,6 +408,14 @@ class _VelvetNavTile extends StatelessWidget {
 
   /// Pending-actions count for the red badge (tile 1 only); `0` = no badge.
   final int pendingCount;
+
+  /// Grow the capsule in when the tile mounts already selected.
+  final bool growOnMount;
+
+  static final TextStyle _labelActive = VelvetText.navTabLabel.copyWith(
+    color: BrandColors.text,
+    fontWeight: FontWeight.w800,
+  );
 
   /// Resolves the go_router path for a nav-bar [index]. Every index maps to
   /// its real destination; tapping the already-active tile resolves to
@@ -399,10 +458,14 @@ class _VelvetNavTile extends StatelessWidget {
     final String? semanticsHint = pendingCount > 0
         ? l10n.navBookingsPendingHint(pendingCount)
         : hint;
-    final Widget icon = Icon(
-      active ? item.activeIcon : item.icon,
-      size: 22,
-      color: color,
+    final Widget icon = NavSelectionCapsule(
+      selected: active,
+      growOnMount: growOnMount,
+      icon: (Color iconColor) => Icon(
+        active ? item.activeIcon : item.icon,
+        size: 22,
+        color: iconColor,
+      ),
     );
 
     return Semantics(
@@ -448,49 +511,34 @@ class _VelvetNavTile extends StatelessWidget {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: <Widget>[
-            // Camel pill indicator above the active icon.
-            AnimatedContainer(
-              duration: const Duration(milliseconds: 200),
-              curve: Curves.easeOut,
-              width: active ? 26 : 0,
-              height: 3,
-              margin: const EdgeInsets.only(bottom: VelvetSpacing.xs),
-              decoration: BoxDecoration(
-                gradient: active
-                    ? const LinearGradient(
-                        colors: <Color>[
-                          BrandColors.accentDeep,
-                          BrandColors.accent,
-                        ],
-                      )
-                    : null,
-                color: active ? null : Colors.transparent,
-                borderRadius: BorderRadius.circular(2),
-              ),
+            // The room of the pre-752 indicator line, so no icon moves.
+            const SizedBox(height: 3 + VelvetSpacing.xs),
+            // Always anchored, so the capsule under it never remounts (and grows
+            // again) when the badge or the dot comes and goes. With no count
+            // and no dot the anchor paints nothing.
+            CountBadgeAnchor(
+              count: pendingCount,
+              dot: pendingCount == 0 && hint != null,
+              // The mocha dot would vanish on the capsule: camel there.
+              badgeColor: pendingCount > 0
+                  ? BrandColors.notificationBadge
+                  : active
+                  ? BrandColors.accent
+                  : null,
+              maxCount: 99,
+              badgeKey: pendingCount > 0
+                  ? const Key('master-nav-bookings-badge')
+                  : Key('master-nav-setup-dot-$index'),
+              child: icon,
             ),
-            if (pendingCount > 0)
-              CountBadgeAnchor(
-                count: pendingCount,
-                badgeColor: BrandColors.notificationBadge,
-                maxCount: 99,
-                badgeKey: const Key('master-nav-bookings-badge'),
-                child: icon,
-              )
-            else if (hint == null)
-              icon
-            else
-              CountBadgeAnchor(
-                count: 0,
-                dot: true,
-                badgeKey: Key('master-nav-setup-dot-$index'),
-                child: icon,
-              ),
             const SizedBox(height: 2),
             Text(
               label,
               // M-1 fix: pre-composed base; one copyWith for the dynamic color
               // instead of two allocations (feedback() + copyWith) per frame.
-              style: VelvetText.navTabLabel.copyWith(color: color),
+              style: active
+                  ? _labelActive
+                  : VelvetText.navTabLabel.copyWith(color: color),
             ),
           ],
         ),

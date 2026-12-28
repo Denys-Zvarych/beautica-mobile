@@ -1,6 +1,6 @@
 // VelvetBottomNavBar tap-to-navigate contract (Phase 6.x — nav bar wired to
 // go_router). The bar is self-contained: it takes only `activeIndex` and calls
-// `context.go(...)` internally via `_VelvetNavTile._routeFor(index)`.
+// `context.go(...)` internally via `VelvetBottomNavBar._routeFor(index)`.
 //
 // ## History — DRILL-IN FIX (Step 2.7 Rule 3), now REVERSED
 //

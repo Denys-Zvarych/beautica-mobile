@@ -24,6 +24,7 @@ import 'package:beautica_mobile/core/icons/beautica_asset_icons.dart';
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/core/theme/velvet_text.dart';
+import 'package:beautica_mobile/shared/widgets/nav_selection_capsule.dart';
 import 'package:beautica_mobile/routing/app_router.dart';
 
 /// The untranslated 5th-tab brand label. Product decision: "BEAUTY PASSPORT" is
@@ -171,51 +172,38 @@ class ClientBottomNav extends StatelessWidget {
     // rebuild this bar on every keyboard `viewInsets` frame). A zero inset
     // (API <= 34, every test surface) gives the exact pre-422 geometry.
     final double bottomInset = MediaQuery.paddingOf(context).bottom;
-    // The shell's body runs behind this whole slot; the page may show only
-    // ABOVE the bar. The backdrop hides it from the pill's top edge to the
-    // bottom of the screen (side margins, rounded corners, system inset) and
-    // absorbs taps there. The strip beside the raised half of the disc is not
-    // covered, so the page shows and stays tappable there. Painted first, so
-    // the bar's shadows draw over it.
-    return Stack(
-      clipBehavior: Clip.none,
-      children: <Widget>[
-        Positioned(
-          left: 0,
-          right: 0,
-          bottom: 0,
-          height: _barHeight + VelvetSpacing.md + bottomInset,
-          child: const ColoredBox(
-            key: Key('client-nav-backdrop'),
-            color: BrandColors.base,
-          ),
+    // Phase 752 — nothing is painted behind the pill: the shell's page shows,
+    // and takes taps, everywhere around it and around the disc.
+    return RepaintBoundary(
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+          VelvetSpacing.md,
+          0,
+          VelvetSpacing.md,
+          VelvetSpacing.md + bottomInset,
         ),
-        Padding(
-          padding: EdgeInsets.fromLTRB(
-            VelvetSpacing.md,
-            0,
-            VelvetSpacing.md,
-            VelvetSpacing.md + bottomInset,
-          ),
-          // The center disc overflows the bar's top edge, so the stack is taller
-          // than the bar and clipping is disabled.
-          child: SizedBox(
-            height: _barHeight + _centerSize / 2,
-            child: Stack(
-              clipBehavior: Clip.none,
-              alignment: Alignment.bottomCenter,
-              children: <Widget>[
-                // ── The raised taupe bar ───────────────────────────────────────
-                Align(
-                  alignment: Alignment.bottomCenter,
-                  child: Container(
-                    decoration: const BoxDecoration(
-                      color: BrandColors.base,
-                      borderRadius: _barRadius,
-                      boxShadow: _barShadow,
-                    ),
-                    child: ClipRRect(
-                      borderRadius: _barRadius,
+        // The center disc overflows the bar's top edge, so the stack is taller
+        // than the bar and clipping is disabled.
+        child: SizedBox(
+          height: _barHeight + _centerSize / 2,
+          child: Stack(
+            clipBehavior: Clip.none,
+            alignment: Alignment.bottomCenter,
+            children: <Widget>[
+              // ── The raised taupe bar ───────────────────────────────────────
+              Align(
+                alignment: Alignment.bottomCenter,
+                child: Container(
+                  decoration: const BoxDecoration(
+                    color: BrandColors.base,
+                    borderRadius: _barRadius,
+                    boxShadow: _barShadow,
+                  ),
+                  child: ClipRRect(
+                    borderRadius: _barRadius,
+                    clipper: const NavPillClipper(),
+                    child: CustomPaint(
+                      painter: const NavRimPainter(radius: 28),
                       child: SafeArea(
                         top: false,
                         bottom: false,
@@ -277,23 +265,23 @@ class ClientBottomNav extends StatelessWidget {
                     ),
                   ),
                 ),
+              ),
 
-                // ── The elevated center Пошук disc ─────────────────────────────
-                Positioned(
-                  top: 0,
-                  child: _CenterSearchButton(
-                    key: const Key('client-nav-search-center'),
-                    size: _centerSize,
-                    active: activeIndex == kClientSearchBranch,
-                    semanticLabel: searchLabel,
-                    onTap: () => onTap(kClientSearchBranch),
-                  ),
+              // ── The elevated center Пошук disc ─────────────────────────────
+              Positioned(
+                top: 0,
+                child: _CenterSearchButton(
+                  key: const Key('client-nav-search-center'),
+                  size: _centerSize,
+                  active: activeIndex == kClientSearchBranch,
+                  semanticLabel: searchLabel,
+                  onTap: () => onTap(kClientSearchBranch),
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
-      ],
+      ),
     );
   }
 
@@ -310,8 +298,8 @@ class ClientBottomNav extends StatelessWidget {
   }
 }
 
-/// A flanking tab: a camel indicator pill animates in above the active icon;
-/// the icon swaps to its filled variant and warms to mocha. Unselected glyphs
+/// A flanking tab: the active icon swaps to its filled variant on the mocha
+/// [NavSelectionCapsule] and its label turns dark and heavy. Unselected glyphs
 /// stay muted. Depresses slightly on tap for tactile feedback.
 class _ClientNavTile extends StatefulWidget {
   const _ClientNavTile({
@@ -339,31 +327,14 @@ class _ClientNavTileState extends State<_ClientNavTile> {
 
   // Hoisted label styles (one per active/inactive color) — computed once at
   // class-load time so no TextStyle is allocated per build/tap.
-  static final TextStyle _labelActive = VelvetText.shellNavLabelActive;
+  static final TextStyle _labelActive = VelvetText.shellNavLabelActive.copyWith(
+    color: BrandColors.text,
+    fontWeight: FontWeight.w800,
+  );
   static final TextStyle _labelInactive = VelvetText.shellNavLabelInactive;
-
-  static const LinearGradient _pillGradient = LinearGradient(
-    colors: <Color>[BrandColors.accentDeep, BrandColors.accent],
-  );
-
-  // Hoisted indicator pill decorations — BoxDecoration is not const because
-  // LinearGradient (though const here) is embedded in a non-const class
-  // hierarchy, so static final is the next-best: allocated once at class-load,
-  // never re-created per build or per tap.
-  static final BoxDecoration _pillActiveDecoration = BoxDecoration(
-    gradient: _pillGradient,
-    borderRadius: BorderRadius.circular(2),
-  );
-  static const BoxDecoration _pillInactiveDecoration = BoxDecoration(
-    borderRadius: BorderRadius.all(Radius.circular(2)),
-  );
 
   @override
   Widget build(BuildContext context) {
-    final Color color = widget.active
-        ? BrandColors.accentDeep
-        : BrandColors.muted;
-
     return Semantics(
       label: widget.item.label,
       selected: widget.active,
@@ -382,32 +353,29 @@ class _ClientNavTileState extends State<_ClientNavTile> {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: <Widget>[
-              AnimatedContainer(
-                duration: const Duration(milliseconds: 200),
-                curve: Curves.easeOut,
-                width: widget.active ? 24 : 0,
-                height: 3,
-                margin: const EdgeInsets.only(bottom: VelvetSpacing.xs),
-                decoration: widget.active
-                    ? _pillActiveDecoration
-                    : _pillInactiveDecoration,
+              // The room of the pre-752 indicator line, so no icon moves.
+              const SizedBox(height: 3 + VelvetSpacing.xs),
+              NavSelectionCapsule(
+                selected: widget.active,
+                icon: (Color color) => widget.item.isSvg
+                    ? AppIcon(
+                        widget.active
+                            ? (widget.item.svgActiveIcon ??
+                                  BeauticaAssetIcons.homeFilled)
+                            : (widget.item.svgIcon ??
+                                  BeauticaAssetIcons.homeOutline),
+                        size: 22,
+                        color: color,
+                      )
+                    : Icon(
+                        (widget.active
+                                ? widget.item.activeIcon
+                                : widget.item.icon) ??
+                            Icons.circle,
+                        size: 22,
+                        color: color,
+                      ),
               ),
-              if (widget.item.isSvg)
-                AppIcon(
-                  widget.active
-                      ? (widget.item.svgActiveIcon ??
-                            BeauticaAssetIcons.homeFilled)
-                      : (widget.item.svgIcon ?? BeauticaAssetIcons.homeOutline),
-                  size: 22,
-                  color: color,
-                )
-              else
-                Icon(
-                  (widget.active ? widget.item.activeIcon : widget.item.icon) ??
-                      Icons.circle,
-                  size: 22,
-                  color: color,
-                ),
               const SizedBox(height: 2),
               // Every tile reserves the same two-line label box so the long
               // "BEAUTY PASSPORT" label can wrap to two lines without clipping
@@ -467,95 +435,90 @@ class _CenterSearchButton extends StatefulWidget {
 class _CenterSearchButtonState extends State<_CenterSearchButton> {
   bool _pressed = false;
 
-  // Hoisted disc decorations — avoids allocating a new BoxDecoration on every
-  // AnimatedContainer build tick (fires at 60 fps during the press animation).
-  // Two variants cover the two states: elevated (shadow visible) vs depressed
-  // (no shadow). AnimatedContainer interpolates between them.
-  //
-  // Face gradient, bevel gradient and shadow are PROMOTED shared tokens
-  // (`VelvetShadows.extrudedDiscAccent` / `VelvetGradients.accentDiscFace` /
-  // `VelvetGradients.accentDiscBevel` in `core/theme/velvet_geometry.dart`)
-  // — this disc used to own private copies; the BEAUTY TIMELINE rail's
-  // medallion circles (`beauty_timeline_section.dart`) now consume the same
-  // tokens so both surfaces read as one material (REUSE-FIRST, 2026-08-26).
-  // NOT `shape: BoxShape.circle`: a blurred BoxShadow on a circle shape
-  // rasterizes as a hard-edged square under Impeller-GLES (the shadow's
-  // bounding box) — see
+  // RRect at half the side (26 = 52 / 2), NOT `shape: BoxShape.circle`: a
+  // blurred circle shadow rasterizes as a square under Impeller-GLES — see
   // `test/features/booking/impeller_circle_shadow_guard_test.dart` header.
-  // The established remedy is an RRect at half the box side (26 = 52 / 2),
-  // visually identical and routed through Impeller's correct RRect blur
-  // path. Both variants below use the same `borderRadius`, not just the
-  // elevated one: `AnimatedContainer` lerps between these two decorations on
-  // every press, and `BoxDecoration.lerp` needs matching `shape` to
-  // interpolate cleanly — mixing `shape: BoxShape.circle` on one side with
-  // `borderRadius` on the other would reintroduce a shape mismatch mid-tween.
-  //
-  // `static final`, not `static const`: `BorderRadius.circular` is not a
-  // const constructor (`this.all(Radius.circular(radius))` is a redirecting
-  // non-const ctor), so a `const BoxDecoration` referencing it fails to
-  // compile — matches the established precedent in `master_avatar_badge.dart`.
-  // `static final` still hoists the allocation to once per app run, same as
-  // the `const` it replaces for this purpose.
-  static final BoxDecoration _discElevatedDecoration = BoxDecoration(
-    borderRadius: BorderRadius.circular(26),
-    gradient: VelvetGradients.accentDiscFace,
-    boxShadow: VelvetShadows.extrudedDiscAccent,
-  );
-  static final BoxDecoration _discDepressedDecoration = BoxDecoration(
-    borderRadius: BorderRadius.circular(26),
-    gradient: VelvetGradients.accentDiscFace,
+  static final BorderRadius _radius = BorderRadius.circular(26);
+
+  static final BoxDecoration _restFace = BoxDecoration(
+    color: BrandColors.base,
+    borderRadius: _radius,
+    boxShadow: VelvetShadows.navFloating,
   );
 
-  // Hoisted bevel DecoratedBox — shared across all builds so the sheen layer
-  // is never re-created per frame.
-  static final Widget _bevelSheen = IgnorePointer(
+  // The mocha fill of the open search, hoisted so no frame rebuilds it.
+  static final Widget _fill = DecoratedBox(
+    decoration: BoxDecoration(
+      borderRadius: _radius,
+      gradient: VelvetGradients.accentDiscFace,
+    ),
     child: DecoratedBox(
       decoration: BoxDecoration(
-        shape: BoxShape.circle,
+        borderRadius: _radius,
         gradient: VelvetGradients.accentDiscBevel,
       ),
     ),
   );
 
+  void _setPressed(bool value) => setState(() => _pressed = value);
+
   @override
   Widget build(BuildContext context) {
-    final bool depressed = _pressed || widget.active;
-
     return Semantics(
       label: widget.semanticLabel,
       selected: widget.active,
       button: true,
       child: GestureDetector(
-        onTapDown: (_) => setState(() => _pressed = true),
-        onTapCancel: () => setState(() => _pressed = false),
+        onTapDown: (_) => _setPressed(true),
+        onTapCancel: () => _setPressed(false),
         onTapUp: (_) {
-          setState(() => _pressed = false);
+          _setPressed(false);
           widget.onTap();
         },
-        // Icon-only elevated disc — no caption beneath it. The disc is sized
-        // to [widget.size]; vertical placement is handled by the bar's Stack.
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 160),
-          curve: Curves.easeOut,
-          height: widget.size,
-          width: widget.size,
-          decoration: depressed
-              ? _discDepressedDecoration
-              : _discElevatedDecoration,
-          child: Stack(
-            children: <Widget>[
-              const Center(
-                child: AppIcon(
-                  BeauticaAssetIcons.searchFilled,
-                  size: 22,
-                  color: BrandColors.white,
+        // Icon-only raised disc — pale at rest, filled only while search is
+        // open. Vertical placement is handled by the bar's Stack.
+        child: AnimatedScale(
+          scale: _pressed ? 0.94 : 1,
+          duration: const Duration(milliseconds: 110),
+          // No `begin`: the disc mounts already in its state, never replaying.
+          child: TweenAnimationBuilder<double>(
+            tween: Tween<double>(end: widget.active ? 1 : 0),
+            duration: MediaQuery.disableAnimationsOf(context)
+                ? Duration.zero
+                : const Duration(milliseconds: 220),
+            curve: Curves.easeOutCubic,
+            builder: (BuildContext context, double t, _) => _face(t),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _face(double t) {
+    return Container(
+      width: widget.size,
+      height: widget.size,
+      decoration: _restFace,
+      child: CustomPaint(
+        foregroundPainter: const NavRimPainter(radius: 26),
+        child: Stack(
+          alignment: Alignment.center,
+          children: <Widget>[
+            if (t > 0)
+              Positioned.fill(
+                key: const Key('client-nav-search-fill'),
+                // dim-decorative: the mocha fill fading in when search opens.
+                child: Opacity(
+                  opacity: t,
+                  child: Transform.scale(scale: 0.6 + 0.4 * t, child: _fill),
                 ),
               ),
-              // Inner bevel sheen so the disc reads as a physical pillow —
-              // hidden while depressed to sell the pressed-in feel.
-              if (!depressed) Positioned.fill(child: _bevelSheen),
-            ],
-          ),
+            AppIcon(
+              BeauticaAssetIcons.searchFilled,
+              size: 22,
+              color: Color.lerp(BrandColors.accentDeep, BrandColors.white, t),
+            ),
+          ],
         ),
       ),
     );

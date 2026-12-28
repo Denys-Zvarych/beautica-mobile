@@ -15,9 +15,14 @@
 //     push carries no `at`.
 
 import '../../../helpers/velvet_snack_matchers.dart';
+import 'package:beautica_mobile/features/booking/presentation/widgets/master_bookings_states.dart';
 import 'package:beautica_mobile/shared/feedback/velvet_snack.dart';
 import 'package:beautica_mobile/features/booking/application/time_blocks_week_notifier.dart';
+import 'package:beautica_mobile/core/errors/failure_retry_policy.dart';
 import 'package:beautica_mobile/core/errors/failures.dart';
+import 'package:beautica_mobile/core/theme/velvet_geometry.dart'
+    show VelvetSpacing;
+import 'package:beautica_mobile/shared/widgets/velvet_bottom_nav_bar.dart';
 import 'package:beautica_mobile/core/network/page_response.dart';
 import 'package:beautica_mobile/core/security/screen_protection.dart';
 import 'package:beautica_mobile/core/time/clock_provider.dart';
@@ -61,6 +66,7 @@ import 'package:go_router/go_router.dart';
 import 'package:mocktail/mocktail.dart';
 
 import '../../../../integration_test/support/week_grid_driver.dart';
+import '../../../helpers/bottom_bar_surface.dart';
 import '../../../helpers/pump_app.dart';
 
 class _MockBookingRepository extends Mock implements BookingRepository {}
@@ -112,6 +118,22 @@ class _NotesRepo implements TimeBlockRepository {
   @override
   Future<void> delete({required String masterId, required String id}) =>
       throw UnimplementedError();
+}
+
+/// No working hours on any day.
+class _NoHoursFake extends EffectiveScheduleNotifier {
+  @override
+  Future<List<EffectiveDay>> build(
+    ScheduleScope scope,
+    ScheduleRange range,
+  ) async => <EffectiveDay>[
+    for (DateTime d = range.from; !d.isAfter(range.to); d = kyivAddDays(d, 1))
+      EffectiveDay(
+        date: d,
+        source: EffectiveSource.template,
+        intervals: const <WorkInterval>[],
+      ),
+  ];
 }
 
 class _NoOpScreenProtection extends ScreenProtectionManager {
@@ -253,6 +275,10 @@ void main() {
     DateTime Function()? clock,
     void Function(BookingCreateSeed seed)? onSeeded,
     List<Object> extraOverrides = const <Object>[],
+    // Phase 752 — the loading skeleton shimmers forever.
+    bool settle = true,
+    Duration? Function(int, Object)? retry = beauticaProviderRetry,
+    EffectiveScheduleNotifier Function() schedule = _WeekHoursFake.new,
   }) async {
     final GoRouter router = GoRouter(
       initialLocation: '/',
@@ -306,12 +332,13 @@ void main() {
         masterServiceCatalogProvider.overrideWith(
           (ref) async => const <MasterService>[],
         ),
-        effectiveScheduleProvider.overrideWith2((_) => _WeekHoursFake()),
+        effectiveScheduleProvider.overrideWith2((_) => schedule()),
         if (clock != null) clockProvider.overrideWithValue(clock),
         ...extraOverrides,
       ],
+      retry: retry,
     );
-    await tester.pumpAndSettle();
+    if (settle) await tester.pumpAndSettle();
     return router;
   }
 
@@ -322,6 +349,105 @@ void main() {
     final PageController c = grid(tester).pageController;
     return (c.page ?? c.initialPage.toDouble()).round();
   }
+
+  // Phase 752 — the three states without a grid, under the screen's own bar.
+  double barTop(WidgetTester tester) =>
+      tester.getRect(find.byType(VelvetBottomNavBar)).top;
+
+  /// The list's end padding holds the whole bar slot.
+  void expectListClearsBar(WidgetTester tester, Finder list) {
+    final double screen =
+        tester.view.physicalSize.height / tester.view.devicePixelRatio;
+    expect(
+      listBottomPadding(tester, list),
+      closeTo(VelvetSpacing.xxl + screen - barTop(tester), 0.01),
+    );
+  }
+
+  testWidgets('phase 752: the week loading skeleton scrolls clear of the bar', (
+    tester,
+  ) async {
+    when(
+      () => repo.getMyBookings(
+        statuses: any(named: 'statuses'),
+        page: any(named: 'page'),
+        size: any(named: 'size'),
+        cancelToken: any(named: 'cancelToken'),
+        sort: any(named: 'sort'),
+        serviceIds: any(named: 'serviceIds'),
+        from: any(named: 'from'),
+        to: any(named: 'to'),
+        partition: any(named: 'partition'),
+        asMaster: any(named: 'asMaster'),
+      ),
+    ).thenAnswer((_) => Completer<PageResponse<Booking>>().future);
+    await pump(tester, settle: false);
+    // Two frames: the session, then the pending week read.
+    await tester.pump();
+    await tester.pump();
+    final Finder skeleton = find.byKey(const Key('master-bookings-skeleton'));
+    expect(skeleton, findsOneWidget);
+
+    expectListClearsBar(tester, skeleton);
+  });
+
+  testWidgets('phase 752: the week error state scrolls clear of the bar', (
+    tester,
+  ) async {
+    when(
+      () => repo.getMyBookings(
+        statuses: any(named: 'statuses'),
+        page: any(named: 'page'),
+        size: any(named: 'size'),
+        cancelToken: any(named: 'cancelToken'),
+        sort: any(named: 'sort'),
+        serviceIds: any(named: 'serviceIds'),
+        from: any(named: 'from'),
+        to: any(named: 'to'),
+        partition: any(named: 'partition'),
+        asMaster: any(named: 'asMaster'),
+      ),
+    ).thenAnswer((_) async => throw const NetworkFailure());
+    await pump(tester, retry: (_, _) => null);
+    final Finder list = find.ancestor(
+      of: find.byKey(const Key('my_bookings_error')),
+      matching: find.byType(ListView),
+    );
+    expect(list, findsOneWidget);
+
+    expectListClearsBar(tester, list);
+  });
+
+  testWidgets('phase 752: the no-hours week state sits above the bar', (
+    tester,
+  ) async {
+    when(
+      () => repo.getMyBookings(
+        statuses: any(named: 'statuses'),
+        page: any(named: 'page'),
+        size: any(named: 'size'),
+        cancelToken: any(named: 'cancelToken'),
+        sort: any(named: 'sort'),
+        serviceIds: any(named: 'serviceIds'),
+        from: any(named: 'from'),
+        to: any(named: 'to'),
+        partition: any(named: 'partition'),
+        asMaster: any(named: 'asMaster'),
+      ),
+    ).thenAnswer(
+      (_) async => const PageResponse<Booking>(
+        items: <Booking>[],
+        page: 0,
+        totalPages: 0,
+        totalElements: 0,
+      ),
+    );
+    await pump(tester, schedule: _NoHoursFake.new);
+    final Finder state = find.byType(MasterBookingsNoWorkingHoursState);
+    expect(state, findsOneWidget);
+
+    expect(tester.getRect(state).bottom, barTop(tester));
+  });
 
   for (final _Mount mount in _Mount.values) {
     testWidgets('${mount.name}: opens in «3 дні» on the current week — three '

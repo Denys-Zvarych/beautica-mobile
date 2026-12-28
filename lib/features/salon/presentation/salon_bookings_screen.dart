@@ -616,9 +616,11 @@ class _SalonBookingsScreenState extends ConsumerState<SalonBookingsScreen> {
       return const Scaffold(
         key: Key('salon-bookings-screen'),
         backgroundColor: BrandColors.base,
-        body: ErrorState(
-          key: Key('salon-bookings-denied'),
-          failure: UnauthorizedFailure(),
+        body: _AboveShellBar(
+          child: ErrorState(
+            key: Key('salon-bookings-denied'),
+            failure: UnauthorizedFailure(),
+          ),
         ),
       );
     }
@@ -697,12 +699,14 @@ class _SalonBookingsScreenState extends ConsumerState<SalonBookingsScreen> {
         // its three fetches failed. Retry re-arms BOTH — the two resolve
         // together on a cold mount and a partial retry would leave the other
         // half stale.
-        body: MyBookingsErrorState(
-          error: fetchError,
-          onRetry: () {
-            ref.invalidate(salonStaffMastersRosterProvider(widget.salonId));
-            ref.invalidate(salonManagementProfileProvider(widget.salonId));
-          },
+        body: _AboveShellBar(
+          child: MyBookingsErrorState(
+            error: fetchError,
+            onRetry: () {
+              ref.invalidate(salonStaffMastersRosterProvider(widget.salonId));
+              ref.invalidate(salonManagementProfileProvider(widget.salonId));
+            },
+          ),
         ),
       );
     }
@@ -916,4 +920,18 @@ class _SalonBookingsScreenState extends ConsumerState<SalonBookingsScreen> {
       ),
     );
   }
+}
+
+/// Phase 752 — keeps a centred state above the salon shell's bar (the shell
+/// sets `extendBody`).
+class _AboveShellBar extends StatelessWidget {
+  const _AboveShellBar({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
+    child: child,
+  );
 }

@@ -818,6 +818,7 @@ class _MasterScheduleScreenState extends ConsumerState<MasterScheduleScreen>
 
     return Scaffold(
       backgroundColor: BrandColors.base,
+      extendBody: true,
       // Tile 2 ("Графік") — this screen IS that destination. Hosted via
       // Scaffold's own slot (not nested inside the body SafeArea below) so it
       // mounts identically to the other three master tab screens — see
@@ -851,6 +852,7 @@ class _MasterScheduleScreenState extends ConsumerState<MasterScheduleScreen>
             showBookingsBadge: !isSalonMaster,
           ),
       body: SafeArea(
+        bottom: false,
         child: Column(
           children: <Widget>[
             VelvetTopBar(
@@ -887,7 +889,18 @@ class _MasterScheduleScreenState extends ConsumerState<MasterScheduleScreen>
                   },
             ),
             Expanded(
-              child: _body(l10n, editable, asyncDays, asyncWeekly, scope),
+              // Phase 752 — below the Scaffold, where `extendBody` publishes
+              // the bar's height to the list and the centred states.
+              child: Builder(
+                builder: (BuildContext context) => _body(
+                  l10n,
+                  editable,
+                  asyncDays,
+                  asyncWeekly,
+                  scope,
+                  MediaQuery.paddingOf(context).bottom,
+                ),
+              ),
             ),
           ],
         ),
@@ -908,10 +921,16 @@ class _MasterScheduleScreenState extends ConsumerState<MasterScheduleScreen>
     AsyncValue<List<EffectiveDay>> asyncDays,
     AsyncValue<List<WeeklySchedule>> asyncWeekly,
     ScheduleScope scope,
+    double barInset,
   ) {
+    Widget aboveBar(Widget child) => Padding(
+      padding: EdgeInsets.only(bottom: barInset),
+      child: child,
+    );
     // Either source erroring takes precedence: show the retry body.
     if (asyncDays.hasError) {
       return _ErrorBody(
+        barInset: barInset,
         failure: asyncDays.error!,
         onRetry: () =>
             // keepalive-safe: ErrorState onRetry — self-key, same widget actively watches effectiveScheduleProvider(_range) at line 449. Line renumbered from 500 (Phase 309/310 D4/D2 inserted the role/profileRoute resolution block earlier in build(), a net +34 lines, not +32); site and reasoning unchanged.
@@ -920,6 +939,7 @@ class _MasterScheduleScreenState extends ConsumerState<MasterScheduleScreen>
     }
     if (asyncWeekly.hasError) {
       return _ErrorBody(
+        barInset: barInset,
         failure: asyncWeekly.error!,
         onRetry: () => ref.invalidate(weeklyScheduleProvider(scope)),
       );
@@ -977,8 +997,10 @@ class _MasterScheduleScreenState extends ConsumerState<MasterScheduleScreen>
     // in play this only stays null on the genuine FIRST load OR a same-range
     // post-save reload (where we intentionally wait for the fresh value).
     if (days == null || weekly == null) {
-      return const Center(
-        child: CircularProgressIndicator(color: BrandColors.accent),
+      return aboveBar(
+        const Center(
+          child: CircularProgressIndicator(color: BrandColors.accent),
+        ),
       );
     }
 
@@ -997,6 +1019,7 @@ class _MasterScheduleScreenState extends ConsumerState<MasterScheduleScreen>
         days.every((d) => d.source == EffectiveSource.noSchedule);
     if (noSchedule) {
       return _EmptyScheduleBody(
+        barInset: barInset,
         // OQ-2: the CTA is present only for editable viewers (read-only
         // SALON_MASTER sees the message informationally, no action button).
         onAddHours: editable ? _openTemplateEditor : null,
@@ -1004,7 +1027,14 @@ class _MasterScheduleScreenState extends ConsumerState<MasterScheduleScreen>
       );
     }
 
-    return _content(l10n, editable, days, scope, reloading: reloading);
+    return _content(
+      l10n,
+      editable,
+      days,
+      scope,
+      reloading: reloading,
+      barInset: barInset,
+    );
   }
 
   Widget _content(
@@ -1013,6 +1043,7 @@ class _MasterScheduleScreenState extends ConsumerState<MasterScheduleScreen>
     List<EffectiveDay> days,
     ScheduleScope scope, {
     bool reloading = false,
+    double barInset = 0,
   }) {
     final _DayIndex index = _indexOf(days);
     final Widget list = ListView(
@@ -1021,11 +1052,11 @@ class _MasterScheduleScreenState extends ConsumerState<MasterScheduleScreen>
       physics: const AlwaysScrollableScrollPhysics(
         parent: BouncingScrollPhysics(),
       ),
-      padding: const EdgeInsets.fromLTRB(
+      padding: EdgeInsets.fromLTRB(
         VelvetSpacing.md,
         VelvetSpacing.sm,
         VelvetSpacing.md,
-        VelvetSpacing.xxl,
+        VelvetSpacing.xxl + barInset,
       ),
       children: <Widget>[
         _templateCard(l10n, editable, index),
@@ -1562,7 +1593,13 @@ class _MasterScheduleScreenState extends ConsumerState<MasterScheduleScreen>
 // Error body — neumorphic retry, mirroring the working-hours screen.
 // ─────────────────────────────────────────────────────────────────────────────
 class _ErrorBody extends StatelessWidget {
-  const _ErrorBody({required this.failure, required this.onRetry});
+  const _ErrorBody({
+    required this.failure,
+    required this.onRetry,
+    this.barInset = 0,
+  });
+
+  final double barInset;
 
   final Object failure;
   final VoidCallback onRetry;
@@ -1575,7 +1612,12 @@ class _ErrorBody extends StatelessWidget {
         : l10n.errUnknown;
     return Center(
       child: Padding(
-        padding: const EdgeInsets.all(VelvetSpacing.lg),
+        padding: EdgeInsets.fromLTRB(
+          VelvetSpacing.lg,
+          VelvetSpacing.lg,
+          VelvetSpacing.lg,
+          VelvetSpacing.lg + barInset,
+        ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
@@ -1611,7 +1653,13 @@ class _ErrorBody extends StatelessWidget {
 // shows informationally with no action button — identical to the in-grid banner.
 // ─────────────────────────────────────────────────────────────────────────────
 class _EmptyScheduleBody extends StatelessWidget {
-  const _EmptyScheduleBody({required this.onAddHours, this.editable = false});
+  const _EmptyScheduleBody({
+    required this.onAddHours,
+    this.editable = false,
+    this.barInset = 0,
+  });
+
+  final double barInset;
 
   /// Tap handler for the CTA. Null → read-only viewer → CTA is hidden.
   final VoidCallback? onAddHours;
@@ -1628,17 +1676,20 @@ class _EmptyScheduleBody extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
-    return Center(
-      child: SingleChildScrollView(
-        physics: const BouncingScrollPhysics(),
-        padding: const EdgeInsets.all(VelvetSpacing.lg),
-        child: NoScheduleBanner(
-          message: l10n.scheduleNoSchedulePeriod,
-          helper: editable
-              ? l10n.scheduleNoScheduleHelper
-              : l10n.scheduleNoScheduleHelperReadOnly,
-          ctaLabel: l10n.scheduleAddHoursCta,
-          onAddHours: onAddHours,
+    return Padding(
+      padding: EdgeInsets.only(bottom: barInset),
+      child: Center(
+        child: SingleChildScrollView(
+          physics: const BouncingScrollPhysics(),
+          padding: const EdgeInsets.all(VelvetSpacing.lg),
+          child: NoScheduleBanner(
+            message: l10n.scheduleNoSchedulePeriod,
+            helper: editable
+                ? l10n.scheduleNoScheduleHelper
+                : l10n.scheduleNoScheduleHelperReadOnly,
+            ctaLabel: l10n.scheduleAddHoursCta,
+            onAddHours: onAddHours,
+          ),
         ),
       ),
     );

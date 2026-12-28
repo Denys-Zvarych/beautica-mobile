@@ -260,6 +260,7 @@ class _MasterProfileScreenState extends ConsumerState<MasterProfileScreen>
           ),
         ],
       ),
+      behindBottomBar: true,
       bottomNavBar: const VelvetBottomNavBar(
         activeIndex: kMasterProfileNavTab,
         showSetupHints: true,

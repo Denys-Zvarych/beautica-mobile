@@ -658,6 +658,9 @@ class _SalonShellScreenState extends ConsumerState<SalonShellScreen> {
       backgroundColor: BrandColors.base,
       // STACK SLOT here…
       body: IndexedStack(index: stackSlot, children: children),
+      // Phase 752 — only the pill is opaque: every slot runs under it and
+      // clears it with the inherited bottom padding.
+      extendBody: true,
       // 2026-11-05 — a `Consumer` so the «Записи» pending-actions badge
       // rebuilds only the bar, never the IndexedStack. Same gate and the same
       // family key as the board's own «Архів» badge: owner/admin only, via the

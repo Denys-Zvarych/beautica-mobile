@@ -244,6 +244,17 @@ Future<void> _openPortfolio(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
+/// Pulls down from [from]. The indicator arms in proportion to the scroll
+/// area's height (the whole body), so the pull is half of it on any surface.
+Future<void> _pullToRefresh(WidgetTester tester, Finder from) => tester.fling(
+  from,
+  Offset(
+    0,
+    tester.getSize(find.byType(SingleChildScrollView).first).height / 2,
+  ),
+  1000,
+);
+
 void main() {
   group('loading state', () {
     testWidgets('shows skeleton blocks while loading', (tester) async {
@@ -2644,11 +2655,7 @@ void main() {
       await tester.pumpAndSettle();
       final int before = loads;
 
-      await tester.fling(
-        find.byType(SingleChildScrollView).first,
-        const Offset(0, 500),
-        1000,
-      );
+      await _pullToRefresh(tester, find.byType(SingleChildScrollView).first);
       await tester.pumpAndSettle();
 
       expect(loads, greaterThan(before), reason: 'the refresh must have run');
@@ -3179,10 +3186,9 @@ void main() {
       expect(portfolioBefore, greaterThan(0));
 
       // Pull on «Про себе»: profile + portfolio.
-      await tester.fling(
+      await _pullToRefresh(
+        tester,
         find.byKey(const Key('public-master-profile-name')),
-        const Offset(0, 400),
-        1000,
       );
       await tester.pumpAndSettle();
       expect(
@@ -3207,11 +3213,7 @@ void main() {
       final int summaryBefore = summaryCalls;
       final int reviewsBefore = reviewsCalls;
       expect(reviewsBefore, greaterThan(0));
-      await tester.fling(
-        find.byType(MasterReviewsBody),
-        const Offset(0, 400),
-        1000,
-      );
+      await _pullToRefresh(tester, find.byType(MasterReviewsBody));
       await tester.pumpAndSettle();
       expect(profileCalls, greaterThan(profileMid));
       expect(
@@ -3256,10 +3258,9 @@ void main() {
     );
 
     serverFavorite = false; // unfavourited on another device
-    await tester.fling(
+    await _pullToRefresh(
+      tester,
       find.byKey(const Key('public-master-profile-name')),
-      const Offset(0, 400),
-      1000,
     );
     await tester.pumpAndSettle();
 

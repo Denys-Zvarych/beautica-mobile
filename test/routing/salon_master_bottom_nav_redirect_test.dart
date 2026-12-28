@@ -5,7 +5,7 @@
 // ---------------------
 // `SalonMasterProfileScreen` gained `bottomNavigationBar: const
 // VelvetBottomNavBar(activeIndex: 4)` on `ProfileScaffold` (item B). That
-// bar's tiles were ROLE-AGNOSTIC — `_VelvetNavTile._routeFor` hardcoded
+// bar's tiles were ROLE-AGNOSTIC — `VelvetBottomNavBar._routeFor` hardcoded
 // `RouteNames.services` / `.masterBookings` / `.masterSchedule` regardless of
 // who is looking at it — because it was built for INDEPENDENT_MASTER and
 // reused verbatim for SALON_MASTER. All three destinations were gated to
