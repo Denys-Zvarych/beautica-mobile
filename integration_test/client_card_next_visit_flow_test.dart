@@ -41,6 +41,8 @@ import 'package:network_image_mock/network_image_mock.dart';
 
 import '../test/helpers/overflow_guard.dart';
 import 'support/app_harness.dart';
+import 'support/clients_flow_support.dart'
+    show clientCardScroll, dragClientCardUntil;
 
 const String _kMasterA = 'b1eebc99-9c0b-4ef8-bb6d-6bb9bd380a11';
 const String _kMasterB = 'c2eebc99-9c0b-4ef8-bb6d-6bb9bd380a11';
@@ -129,13 +131,6 @@ bool _visitsPageCalled(FakeBackend fb, int page) => fb.clientCardCalls.any(
   (String c) => c.startsWith('visits ') && c.contains(' page=$page '),
 );
 
-Finder _cardScroll() => find
-    .descendant(
-      of: find.byKey(ClientCardScreen.screenKey),
-      matching: find.byType(CustomScrollView),
-    )
-    .first;
-
 /// The head node, found INSIDE the timeline row of [bookingId].
 Finder _headOf(String bookingId) => find.descendant(
   of: find.byKey(ValueKey<String>(bookingId)),
@@ -217,7 +212,9 @@ void main() {
 
       // Page through to page 3, where the head's own row lives.
       for (int page = 1; page <= 3; page++) {
-        await tester.drag(_cardScroll(), const Offset(0, -6000));
+        // Finger-length steps: one huge drag overscrolls and, when the page
+        // lands mid spring-back, pull-to-refreshes the card (#372).
+        await dragClientCardUntil(tester, () => _visitsPageCalled(fb, page));
         await AppHarness.pumpUntilCondition(
           tester,
           () => _visitsPageCalled(fb, page),
@@ -227,13 +224,16 @@ void main() {
       }
       // The head's neighbours on page 3 are built; the head's own booking is
       // not repeated in the history.
-      await tester.drag(_cardScroll(), const Offset(0, 60000));
+      await tester.drag(clientCardScroll(), const Offset(0, 60000));
       await AppHarness.settle(tester);
       await tester.scrollUntilVisible(
         find.byKey(ClientCardScreen.visitKey('bk-f-62')),
         300,
         scrollable: find
-            .descendant(of: _cardScroll(), matching: find.byType(Scrollable))
+            .descendant(
+              of: clientCardScroll(),
+              matching: find.byType(Scrollable),
+            )
             .first,
         maxScrolls: 200,
       );
@@ -251,7 +251,7 @@ void main() {
       expect(find.byKey(ClientCardScreen.visitKey('bk-p-0')), findsOneWidget);
 
       // Back at the top the head is still the card's visit.
-      await tester.drag(_cardScroll(), const Offset(0, 60000));
+      await tester.drag(clientCardScroll(), const Offset(0, 60000));
       await AppHarness.settle(tester);
       expect(_headOf(_kHeadAll), findsOneWidget);
     });
