@@ -291,12 +291,11 @@ abstract final class VelvetText {
   // Each field is computed once at class-load time (zero per-frame cost).
   // ---------------------------------------------------------------------------
 
-  /// Bottom-nav tab label — Nunito 10 sp, line height 1.1. `NavLabel` applies
-  /// the colour and weight with a single copyWith.
+  /// Nav-tab label — Nunito 13/700, dynamic color applied via a single copyWith.
+  /// Base for `_VelvetNavTile`: callers do `navTabLabel.copyWith(color: color)`.
   static final TextStyle navTabLabel = _feedbackBase.copyWith(
     color: BrandColors.muted,
     fontSize: 10,
-    height: 1.1,
   );
 
   /// ContactTile platform label (e.g. "Instagram") — Nunito 13/700,
@@ -835,6 +834,24 @@ abstract final class VelvetText {
   static final TextStyle shellComingSoonLabel = _feedbackBase.copyWith(
     color: BrandColors.textSecondary,
     fontSize: 11,
+  );
+
+  /// Client bottom-nav label (active) — feedback base, accentDeep, 9 sp,
+  /// height 1.1, letterSpacing 0.1.
+  static final TextStyle shellNavLabelActive = _feedbackBase.copyWith(
+    color: BrandColors.accentDeep,
+    fontSize: 9,
+    height: 1.1,
+    letterSpacing: 0.1,
+  );
+
+  /// Client bottom-nav label (inactive) — feedback base, muted, 9 sp,
+  /// height 1.1, letterSpacing 0.1.
+  static final TextStyle shellNavLabelInactive = _feedbackBase.copyWith(
+    color: BrandColors.muted,
+    fontSize: 9,
+    height: 1.1,
+    letterSpacing: 0.1,
   );
 
   // ---------------------------------------------------------------------------

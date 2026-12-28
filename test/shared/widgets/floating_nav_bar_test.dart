@@ -1,308 +1,285 @@
-// Phase 752 — the shared floating bar behind all three role bars: geometry
-// across widths, text scales and system insets; hit testing around the pill;
-// selection look; badge and dot on a selected tile; reduced motion; semantics.
+// Phase 752 — the three bottom bars keep their pre-752 look; only the selected
+// tab changed (the «Капсула») and the pill gained its lit edge. Covered here:
+// selecting moves nothing, the capsule takes no layout, taps around the pill
+// reach the page behind, and the capsule's motion.
 
-import 'dart:math' as math;
-
+import 'package:beautica_mobile/core/icons/app_icon.dart';
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
-import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
+import 'package:beautica_mobile/features/shell/presentation/widgets/client_bottom_nav.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
-import 'package:beautica_mobile/shared/widgets/count_badge.dart';
-import 'package:beautica_mobile/shared/widgets/floating_nav_bar/floating_nav_bar.dart';
-import 'package:beautica_mobile/shared/widgets/floating_nav_bar/nav_tile.dart';
-import 'package:beautica_mobile/shared/widgets/floating_nav_bar/search_disc.dart';
+import 'package:beautica_mobile/shared/widgets/nav_selection_capsule.dart';
+import 'package:beautica_mobile/shared/widgets/salon_bottom_nav.dart';
+import 'package:beautica_mobile/shared/widgets/velvet_bottom_nav_bar.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-const List<String> _labels = <String>[
-  'Головна',
-  'Улюблені',
-  'Пошук',
-  'Записи',
-  'BEAUTY PASSPORT',
-];
-
-const Key _disc = Key('disc');
-Key _tile(int i) => Key('tile-$i');
-
-Widget _bar({
-  int current = 0,
-  bool hasDisc = false,
-  List<FloatingNavItem>? items,
-  ValueChanged<int>? onTap,
-  bool growOnMount = false,
-}) => FloatingNavBar(
-  items:
-      items ??
-      <FloatingNavItem>[
-        for (final String l in _labels)
-          FloatingNavItem(label: l, icon: Icons.circle_outlined),
-      ],
-  currentIndex: current,
-  discIndex: hasDisc ? 2 : null,
-  discKey: _disc,
-  tileKeyFor: _tile,
-  growOnMount: growOnMount,
-  tapFor: (int i) =>
-      () => onTap?.call(i),
+const Key _page = Key('page');
+final Finder _capsule = find.byKey(NavSelectionCapsule.capsuleKey);
+final Finder _pill = find.byWidgetPredicate(
+  (Widget w) => w is CustomPaint && w.painter is NavRimPainter,
 );
+
+typedef _Bar = Widget Function(int selected);
+
+/// Client index 2 is the search disc; the others share the tile layout.
+final Map<String, (_Bar, String, int, int)> _bars =
+    <String, (_Bar, String, int, int)>{
+      'client': (
+        (int i) => ClientBottomNav(
+          activeIndex: i,
+          onTap: (_) {},
+          homeLabel: 'Головна',
+          favoritesLabel: 'Улюблені',
+          searchLabel: 'Пошук',
+          bookingsLabel: 'Записи',
+        ),
+        'client-nav-tile-',
+        0,
+        3,
+      ),
+      'salon': (
+        (int i) => Builder(
+          builder: (BuildContext context) => SalonBottomNav(
+            currentIndex: i,
+            onSelect: (_) {},
+            items: SalonBottomNav.ownerAdminItems(AppLocalizations.of(context)),
+          ),
+        ),
+        'salon-nav-tile-',
+        0,
+        1,
+      ),
+      'master': (
+        (int i) => VelvetBottomNavBar(activeIndex: i),
+        'master-nav-tile-',
+        0,
+        1,
+      ),
+    };
 
 Future<void> _pump(
   WidgetTester tester,
   Widget bar, {
-  double width = 360,
-  double textScale = 1,
-  double inset = 0,
-  bool reducedMotion = false,
   VoidCallback? onPageTap,
-  bool settle = true,
+  bool reducedMotion = false,
 }) async {
-  tester.view.devicePixelRatio = 1;
-  tester.view.physicalSize = Size(width, 800);
-  tester.view.padding = FakeViewPadding(bottom: inset);
-  tester.view.viewPadding = FakeViewPadding(bottom: inset);
-  addTearDown(tester.view.reset);
   await tester.pumpWidget(
-    MaterialApp(
-      locale: const Locale('uk'),
-      localizationsDelegates: AppLocalizations.localizationsDelegates,
-      supportedLocales: AppLocalizations.supportedLocales,
-      builder: (BuildContext context, Widget? child) => MediaQuery(
-        data: MediaQuery.of(context).copyWith(
-          textScaler: TextScaler.linear(textScale),
-          disableAnimations: reducedMotion,
+    ProviderScope(
+      child: MaterialApp(
+        locale: const Locale('uk'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        builder: (BuildContext context, Widget? child) => MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(disableAnimations: reducedMotion),
+          child: child!,
         ),
-        child: child!,
-      ),
-      home: Scaffold(
-        extendBody: true,
-        body: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: onPageTap,
-          child: const SizedBox.expand(),
+        home: Scaffold(
+          extendBody: true,
+          body: GestureDetector(
+            key: _page,
+            behavior: HitTestBehavior.opaque,
+            onTap: onPageTap,
+            child: const SizedBox.expand(),
+          ),
+          bottomNavigationBar: bar,
         ),
-        bottomNavigationBar: bar,
       ),
     ),
   );
-  if (settle) await tester.pumpAndSettle();
 }
 
-/// The pill is the bar's only ClipRRect.
-Rect _pill(WidgetTester tester) => tester.getRect(
+Rect _icon(WidgetTester tester, Key tile) => tester.getRect(
   find.descendant(
-    of: find.byType(FloatingNavBar),
-    matching: find.byType(ClipRRect),
+    of: find.byKey(tile),
+    matching: find.byWidgetPredicate((Widget w) => w is Icon || w is AppIcon),
   ),
 );
 
-double _labelScale(WidgetTester tester) => tester
-    .renderObject<RenderParagraph>(find.text(_labels.first))
-    .textScaler
-    .scale(1);
+Rect _label(WidgetTester tester, Key tile) => tester.getRect(
+  find.descendant(of: find.byKey(tile), matching: find.byType(Text)).last,
+);
 
 void main() {
-  for (final double width in <double>[320, 360, 412]) {
-    for (final double scale in <double>[1.0, 1.3]) {
-      for (final double inset in <double>[0, 24, 48]) {
-        testWidgets('geometry at $width dp, text $scale, inset $inset', (
-          tester,
-        ) async {
-          await _pump(
-            tester,
-            _bar(hasDisc: true),
-            width: width,
-            textScale: scale,
-            inset: inset,
-          );
-          expect(tester.takeException(), isNull);
+  for (final MapEntry<String, (_Bar, String, int, int)> entry
+      in _bars.entries) {
+    final (_Bar bar, String prefix, int a, int b) = entry.value;
 
-          final Rect pill = _pill(tester);
-          final double side = width < 360 ? 16 : 32;
-          expect(pill.left, side);
-          expect(pill.right, width - side);
-          expect(pill.bottom, 800 - math.max(16, inset + 8));
-          expect(pill.height, inInclusiveRange(68, 75));
-          for (final int i in <int>[0, 1, 3, 4]) {
-            final Size tile = tester.getSize(find.byKey(_tile(i)));
-            expect(tile.width, greaterThanOrEqualTo(48));
-            expect(tile.height, greaterThanOrEqualTo(48));
-          }
-          expect(tester.getSize(find.byKey(_disc)), const Size(52, 52));
-          expect(
-            tester.getRect(find.byKey(_disc)).top,
-            pill.top - SearchDisc.size / 2,
-          );
-        });
-      }
-    }
+    group(entry.key, () {
+      testWidgets('selecting a tab moves no icon and no label', (tester) async {
+        final Key tile = Key('$prefix$b');
+        await _pump(tester, bar(a));
+        await tester.pumpAndSettle();
+        final Rect icon = _icon(tester, tile);
+        final Rect label = _label(tester, tile);
+        final Rect pill = tester.getRect(_pill);
+
+        await _pump(tester, bar(b));
+        await tester.pumpAndSettle();
+
+        expect(_icon(tester, tile), icon);
+        expect(_label(tester, tile).top, label.top);
+        expect(_label(tester, tile).center.dx, label.center.dx);
+        expect(tester.getRect(_pill), pill);
+      });
+
+      testWidgets('one capsule, behind the selected icon only', (tester) async {
+        await _pump(tester, bar(b));
+        await tester.pumpAndSettle();
+
+        expect(_capsule, findsOneWidget);
+        final Rect capsule = tester.getRect(_capsule);
+        final Rect icon = _icon(tester, Key('$prefix$b'));
+        expect(capsule.center, icon.center);
+        expect(capsule.size, const Size(48, 28));
+        expect(tester.getRect(_pill).contains(capsule.topLeft), isTrue);
+      });
+
+      testWidgets('taps beside and below the pill reach the page, taps inside '
+          'it do not', (tester) async {
+        int taps = 0;
+        await _pump(tester, bar(a), onPageTap: () => taps++);
+        await tester.pumpAndSettle();
+        final Rect pill = tester.getRect(_pill);
+        final Size screen =
+            tester.view.physicalSize / tester.view.devicePixelRatio;
+
+        for (final Offset outside in <Offset>[
+          Offset(pill.left / 2, pill.center.dy),
+          Offset(pill.center.dx, screen.height - 4),
+          pill.topLeft + const Offset(2, 2),
+          pill.topRight + const Offset(-2, 2),
+        ]) {
+          final int before = taps;
+          await tester.tapAt(outside);
+          expect(taps, before + 1, reason: '$outside');
+        }
+        final int before = taps;
+        await tester.tapAt(Offset(pill.left + 4, pill.center.dy));
+        expect(taps, before, reason: 'the pill absorbs its own taps');
+      });
+    });
   }
 
-  testWidgets('labels at 320 dp are not smaller than at 360 dp', (
+  testWidgets('the selected icon is cream and its label dark and heavy', (
     tester,
   ) async {
-    await _pump(tester, _bar(hasDisc: true), width: 360, textScale: 1.3);
-    final double at360 = _labelScale(tester);
-    await _pump(tester, _bar(hasDisc: true), width: 320, textScale: 1.3);
-    expect(_labelScale(tester), greaterThanOrEqualTo(at360));
-  });
-
-  testWidgets('taps around the pill reach the page, taps inside do not', (
-    tester,
-  ) async {
-    int page = 0;
-    final List<int> tabs = <int>[];
-    await _pump(
-      tester,
-      _bar(onTap: tabs.add),
-      width: 400,
-      inset: 24,
-      onPageTap: () => page++,
-    );
-    final Rect pill = _pill(tester);
-
-    final List<Offset> outside = <Offset>[
-      pill.topLeft + const Offset(2, 2), // cut corners
-      pill.topRight + const Offset(-2, 2),
-      pill.bottomLeft + const Offset(2, -2),
-      pill.bottomRight + const Offset(-2, -2),
-      Offset(8, pill.center.dy), // side margins
-      Offset(392, pill.center.dy),
-      Offset(200, pill.bottom + 4), // below
-      const Offset(200, 790), // system strip
-    ];
-    for (final Offset p in outside) {
-      final int before = page;
-      await tester.tapAt(p);
-      await tester.pump();
-      expect(page, before + 1, reason: 'the page must take the tap at $p');
-    }
-
-    page = 0;
-    await tester.tapAt(Offset(pill.left + 3, pill.center.dy)); // inner padding
+    await _pump(tester, const VelvetBottomNavBar(activeIndex: 1));
     await tester.pumpAndSettle();
-    expect(page, 0);
-    expect(tabs, isEmpty);
 
-    await tester.tap(find.byKey(_tile(3)));
-    await tester.pumpAndSettle();
-    expect(tabs, <int>[3]);
-  });
-
-  testWidgets('only the selected tab carries the mocha capsule, at full size', (
-    tester,
-  ) async {
-    await _pump(tester, _bar(current: 1, growOnMount: true));
-
-    final Finder capsule = find.descendant(
-      of: find.byType(NavTile),
-      matching: find.byWidgetPredicate(
-        (Widget w) =>
-            w is DecoratedBox &&
-            w.decoration is BoxDecoration &&
-            (w.decoration as BoxDecoration).gradient ==
-                VelvetGradients.accentDiscFace,
+    Icon icon(int i) => tester.widget<Icon>(
+      find.descendant(
+        of: find.byKey(Key('master-nav-tile-$i')),
+        matching: find.byType(Icon),
       ),
     );
-    expect(capsule, findsOneWidget);
-    expect(
-      find.descendant(of: find.byKey(_tile(1)), matching: capsule),
-      findsOneWidget,
+    TextStyle label(int i) => tester
+        .widget<Text>(
+          find.descendant(
+            of: find.byKey(Key('master-nav-tile-$i')),
+            matching: find.byType(Text),
+          ),
+        )
+        .style!;
+
+    expect(icon(1).color, BrandColors.white);
+    expect(icon(0).color, BrandColors.muted);
+    expect(label(1).color, BrandColors.text);
+    expect(label(1).fontWeight, FontWeight.w800);
+    expect(label(1).fontSize, label(0).fontSize);
+  });
+
+  testWidgets('the search disc takes no capsule when search is selected', (
+    tester,
+  ) async {
+    await _pump(tester, _bars['client']!.$1(2));
+    await tester.pumpAndSettle();
+    expect(_capsule, findsNothing);
+  });
+
+  const Key fill = Key('client-nav-search-fill');
+  final Finder disc = find.byKey(const Key('client-nav-search-center'));
+  Color? glyph(WidgetTester tester) => tester
+      .widget<AppIcon>(
+        find.descendant(of: disc, matching: find.byType(AppIcon)),
+      )
+      .color;
+
+  for (final int tab in <int>[0, 1, 3, 4]) {
+    testWidgets('tab $tab open: the search disc is unfilled, its icon dark', (
+      tester,
+    ) async {
+      await _pump(tester, _bars['client']!.$1(tab));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(fill), findsNothing);
+      expect(glyph(tester), BrandColors.accentDeep);
+    });
+  }
+
+  testWidgets('search open: the disc is filled from its first frame, icon '
+      'cream', (tester) async {
+    await _pump(tester, _bars['client']!.$1(2));
+
+    final Finder opacity = find.descendant(
+      of: find.byKey(fill),
+      matching: find.byType(Opacity),
     );
-    expect(tester.getSize(capsule), const Size(48, 32));
+    expect(tester.widget<Opacity>(opacity).opacity, 1);
+    expect(glyph(tester), BrandColors.white);
+    expect(tester.getRect(find.byKey(fill)), tester.getRect(disc));
+  });
+
+  testWidgets('opening search fills the disc over time, without moving it; '
+      'reduced motion fills it at once', (tester) async {
+    for (final bool reduced in <bool>[false, true]) {
+      await _pump(tester, _bars['client']!.$1(0), reducedMotion: reduced);
+      await tester.pumpAndSettle();
+      final Rect rest = tester.getRect(disc);
+
+      await _pump(tester, _bars['client']!.$1(2), reducedMotion: reduced);
+      // fixed-wait-ok: samples the middle of the 220 ms fill
+      await tester.pump(const Duration(milliseconds: 60));
+      final double opacity = tester
+          .widget<Opacity>(
+            find.descendant(
+              of: find.byKey(fill),
+              matching: find.byType(Opacity),
+            ),
+          )
+          .opacity;
+      expect(opacity == 1, reduced, reason: 'reduced=$reduced: $opacity');
+      expect(tester.getRect(disc), rest);
+      await tester.pumpAndSettle();
+    }
+  });
+
+  testWidgets('the master capsule grows in when its bar mounts', (
+    tester,
+  ) async {
+    await _pump(tester, const VelvetBottomNavBar(activeIndex: 0));
+    await tester.pump();
+    // fixed-wait-ok: samples the middle of the 220 ms arrival
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(tester.hasRunningAnimations, isTrue);
+    await tester.pumpAndSettle();
+    expect(_capsule, findsOneWidget);
+  });
+
+  testWidgets('reduced motion: the capsule is there at once', (tester) async {
+    await _pump(
+      tester,
+      const VelvetBottomNavBar(activeIndex: 0),
+      reducedMotion: true,
+    );
+    // A zero duration still lands on the frame after the mounting one.
+    await tester.pump();
+
     final Opacity opacity = tester.widget<Opacity>(
-      find.ancestor(of: capsule, matching: find.byType(Opacity)).first,
+      find.descendant(of: _capsule, matching: find.byType(Opacity)),
     );
     expect(opacity.opacity, 1);
   });
-
-  testWidgets('switching tabs never moves a tile or the pill', (tester) async {
-    await _pump(tester, _bar());
-    final List<Rect> before = <Rect>[
-      _pill(tester),
-      for (int i = 0; i < 5; i++) tester.getRect(find.byKey(_tile(i))),
-    ];
-    await _pump(tester, _bar(current: 4), settle: false);
-    for (int f = 0; f < 16; f++) {
-      // fixed-wait-ok: samples one animation frame
-      await tester.pump(const Duration(milliseconds: 16));
-      expect(<Rect>[
-        _pill(tester),
-        for (int i = 0; i < 5; i++) tester.getRect(find.byKey(_tile(i))),
-      ], before);
-    }
-  });
-
-  testWidgets('a 99+ badge and the setup dot on the selected tile', (
-    tester,
-  ) async {
-    const Key badge = Key('badge');
-    const Key dot = Key('dot');
-    final List<FloatingNavItem> items = <FloatingNavItem>[
-      const FloatingNavItem(
-        label: 'Записи',
-        icon: Icons.event_note_outlined,
-        activeIcon: Icons.event_note_outlined,
-        badgeCount: 120,
-        badgeKey: badge,
-      ),
-      const FloatingNavItem(
-        label: 'Графік',
-        icon: Icons.calendar_month_outlined,
-        setupDotKey: dot,
-      ),
-    ];
-
-    await _pump(tester, _bar(items: items));
-    expect(find.text('99+'), findsOneWidget);
-    final Rect icon = tester.getRect(find.byIcon(Icons.event_note_outlined));
-    final Rect pill = tester.getRect(find.byKey(badge));
-    expect(pill.left, greaterThanOrEqualTo(icon.left + 11 - 0.01));
-    expect(tester.widget<CountBadge>(_dotBadge(dot)).color, isNull);
-
-    await _pump(tester, _bar(items: items, current: 1));
-    expect(tester.widget<CountBadge>(_dotBadge(dot)).color, BrandColors.accent);
-  });
-
-  testWidgets('reduced motion: the capsule appears at once', (tester) async {
-    await _pump(
-      tester,
-      _bar(growOnMount: true),
-      reducedMotion: true,
-      settle: false,
-    );
-    await tester.pump();
-    expect(tester.hasRunningAnimations, isFalse);
-  });
-
-  testWidgets('semantics: one node per tile with label, selected, button', (
-    tester,
-  ) async {
-    final SemanticsHandle handle = tester.ensureSemantics();
-    await _pump(tester, _bar(current: 1));
-    expect(
-      tester.getSemantics(find.byKey(_tile(1))),
-      matchesSemantics(
-        label: 'Улюблені',
-        isSelected: true,
-        hasSelectedState: true,
-        isButton: true,
-        hasTapAction: true,
-      ),
-    );
-    handle.dispose();
-  });
-
-  testWidgets('the «Пошук» caption shows only while search is selected', (
-    tester,
-  ) async {
-    await _pump(tester, _bar(hasDisc: true));
-    expect(find.text(_labels[2]), findsNothing);
-    await _pump(tester, _bar(hasDisc: true, current: 2));
-    expect(find.text(_labels[2]), findsOneWidget);
-  });
 }
-
-Finder _dotBadge(Key dot) =>
-    find.ancestor(of: find.byKey(dot), matching: find.byType(CountBadge));

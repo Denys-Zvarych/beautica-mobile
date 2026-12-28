@@ -2,7 +2,7 @@
 //
 // Pins the active/inactive appearance of every tab — the indicator pill, the
 // outline→filled icon swap, the muted→accentDeep tint, and the elevated center
-// search disc's elevated (inactive) vs depressed (active) face. A regression in
+// search disc's pale (inactive) vs filled (search open) face. A regression in
 // any of those reads as a pixel diff. One golden per active index (0..4) so each
 // tab's selected state AND the other four tabs' inactive state are captured in
 // the same frame.

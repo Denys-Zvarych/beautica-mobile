@@ -222,6 +222,10 @@ void main() {
           timeout: const Duration(seconds: 20),
         );
 
+        // The tab switch is instant, so the screen is found while its reads are
+        // still in flight: drain them before asserting and tearing down.
+        await AppHarness.settle(tester);
+
         expect(find.byType(ServicesListScreen), findsOneWidget);
         AppHarness.expectLocation(router, RouteNames.services);
 

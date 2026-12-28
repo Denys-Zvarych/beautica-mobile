@@ -80,8 +80,8 @@ void main() {
       expect(find.text('Головна'), findsOneWidget);
       expect(find.text('Улюблені'), findsOneWidget);
       expect(find.text('Записи'), findsOneWidget);
-      // The untranslated brand constant, broken between its two words.
-      expect(find.text('BEAUTY\nPASSPORT'), findsOneWidget);
+      // The untranslated brand constant (the 5th tab caption).
+      expect(find.text('BEAUTY PASSPORT'), findsOneWidget);
       // The center disc is icon-only — no "Пошук" caption beneath it.
       expect(find.text('Пошук'), findsNothing);
     });
@@ -209,58 +209,58 @@ void main() {
       );
     });
 
-    testWidgets(
-      'inactive home AppIcon carries BrandColors.textSecondary ColorFilter',
-      (tester) async {
-        await tester.pumpWidget(bar(activeIndex: 1));
-
-        final SvgPicture outlinePic = tester
-            .widgetList<SvgPicture>(find.byType(SvgPicture))
-            .firstWhere(
-              (p) =>
-                  p.bytesLoader is SvgAssetLoader &&
-                  (p.bytesLoader as SvgAssetLoader).assetName ==
-                      BeauticaAssetIcons.homeOutline,
-              orElse: () => throw TestFailure(
-                'homeOutline SvgPicture not found in inactive home tab',
-              ),
-            );
-
-        expect(
-          outlinePic.colorFilter,
-          equals(const ColorFilter.mode(Color(0xFF6E5743), BlendMode.srcIn)),
-          reason:
-              'Inactive home AppIcon must be tinted BrandColors.textSecondary '
-              '(0xFF6E5743).',
-        );
-      },
-    );
-
-    testWidgets('active home AppIcon carries BrandColors.white ColorFilter', (
+    testWidgets('inactive home AppIcon carries BrandColors.muted ColorFilter', (
       tester,
     ) async {
-      await tester.pumpWidget(bar(activeIndex: 0));
+      await tester.pumpWidget(bar(activeIndex: 1));
 
-      final SvgPicture filledPic = tester
+      final SvgPicture outlinePic = tester
           .widgetList<SvgPicture>(find.byType(SvgPicture))
           .firstWhere(
             (p) =>
                 p.bytesLoader is SvgAssetLoader &&
                 (p.bytesLoader as SvgAssetLoader).assetName ==
-                    BeauticaAssetIcons.homeFilled,
+                    BeauticaAssetIcons.homeOutline,
             orElse: () => throw TestFailure(
-              'homeFilled SvgPicture not found in active home tab',
+              'homeOutline SvgPicture not found in inactive home tab',
             ),
           );
 
       expect(
-        filledPic.colorFilter,
-        equals(const ColorFilter.mode(Color(0xFFF5EDE0), BlendMode.srcIn)),
+        outlinePic.colorFilter,
+        equals(const ColorFilter.mode(Color(0xFF9A8367), BlendMode.srcIn)),
         reason:
-            'Active home AppIcon must be tinted BrandColors.white '
-            '(0xFFF5EDE0).',
+            'Inactive home AppIcon must be tinted BrandColors.muted '
+            '(0xFF9A8367).',
       );
     });
+
+    testWidgets(
+      'active home AppIcon carries the cream of the capsule ColorFilter',
+      (tester) async {
+        await tester.pumpWidget(bar(activeIndex: 0));
+
+        final SvgPicture filledPic = tester
+            .widgetList<SvgPicture>(find.byType(SvgPicture))
+            .firstWhere(
+              (p) =>
+                  p.bytesLoader is SvgAssetLoader &&
+                  (p.bytesLoader as SvgAssetLoader).assetName ==
+                      BeauticaAssetIcons.homeFilled,
+              orElse: () => throw TestFailure(
+                'homeFilled SvgPicture not found in active home tab',
+              ),
+            );
+
+        expect(
+          filledPic.colorFilter,
+          equals(const ColorFilter.mode(Color(0xFFF5EDE0), BlendMode.srcIn)),
+          reason:
+              'Active home AppIcon must be tinted cream '
+              '(0xFFF5EDE0).',
+        );
+      },
+    );
 
     // ── Tab 1 — favorites (heart) ─────────────────────────────────────────────
 
@@ -384,14 +384,14 @@ void main() {
     //
     // The home tab (index 0) already has active/inactive tint assertions
     // (lines above). These cover the other three flanking tabs so that any
-    // regression that hard-codes BrandColors.textSecondary for all tabs — or that
+    // regression that hard-codes BrandColors.muted for all tabs — or that
     // forgets to pass `color:` to AppIcon — is caught immediately.
     //
-    // BrandColors.textSecondary  = 0xFF6E5743  (inactive)
-    // BrandColors.white = 0xFFF5EDE0  (active)
+    // BrandColors.muted  = 0xFF9A8367  (inactive)
+    // BrandColors.white      = 0xFFF5EDE0  (active, on the capsule)
 
     testWidgets(
-      'inactive favorites AppIcon (index 1) carries BrandColors.textSecondary ColorFilter',
+      'inactive favorites AppIcon (index 1) carries BrandColors.muted ColorFilter',
       (tester) async {
         await tester.pumpWidget(bar(activeIndex: 0));
 
@@ -409,16 +409,16 @@ void main() {
 
         expect(
           outlinePic.colorFilter,
-          equals(const ColorFilter.mode(Color(0xFF6E5743), BlendMode.srcIn)),
+          equals(const ColorFilter.mode(Color(0xFF9A8367), BlendMode.srcIn)),
           reason:
-              'Inactive favorites AppIcon must be tinted BrandColors.textSecondary '
-              '(0xFF6E5743).',
+              'Inactive favorites AppIcon must be tinted BrandColors.muted '
+              '(0xFF9A8367).',
         );
       },
     );
 
     testWidgets(
-      'active favorites AppIcon (index 1) carries BrandColors.white ColorFilter',
+      'active favorites AppIcon (index 1) carries the cream of the capsule ColorFilter',
       (tester) async {
         await tester.pumpWidget(bar(activeIndex: 1));
 
@@ -438,14 +438,14 @@ void main() {
           filledPic.colorFilter,
           equals(const ColorFilter.mode(Color(0xFFF5EDE0), BlendMode.srcIn)),
           reason:
-              'Active favorites AppIcon must be tinted BrandColors.white '
+              'Active favorites AppIcon must be tinted cream '
               '(0xFFF5EDE0).',
         );
       },
     );
 
     testWidgets(
-      'inactive bookings AppIcon (index 3) carries BrandColors.textSecondary ColorFilter',
+      'inactive bookings AppIcon (index 3) carries BrandColors.muted ColorFilter',
       (tester) async {
         await tester.pumpWidget(bar(activeIndex: 0));
 
@@ -463,16 +463,16 @@ void main() {
 
         expect(
           outlinePic.colorFilter,
-          equals(const ColorFilter.mode(Color(0xFF6E5743), BlendMode.srcIn)),
+          equals(const ColorFilter.mode(Color(0xFF9A8367), BlendMode.srcIn)),
           reason:
-              'Inactive bookings AppIcon must be tinted BrandColors.textSecondary '
-              '(0xFF6E5743).',
+              'Inactive bookings AppIcon must be tinted BrandColors.muted '
+              '(0xFF9A8367).',
         );
       },
     );
 
     testWidgets(
-      'active bookings AppIcon (index 3) carries BrandColors.white ColorFilter',
+      'active bookings AppIcon (index 3) carries the cream of the capsule ColorFilter',
       (tester) async {
         await tester.pumpWidget(bar(activeIndex: 3));
 
@@ -492,14 +492,14 @@ void main() {
           filledPic.colorFilter,
           equals(const ColorFilter.mode(Color(0xFFF5EDE0), BlendMode.srcIn)),
           reason:
-              'Active bookings AppIcon must be tinted BrandColors.white '
+              'Active bookings AppIcon must be tinted cream '
               '(0xFFF5EDE0).',
         );
       },
     );
 
     testWidgets(
-      'inactive passport AppIcon (index 4) carries BrandColors.textSecondary ColorFilter',
+      'inactive passport AppIcon (index 4) carries BrandColors.muted ColorFilter',
       (tester) async {
         await tester.pumpWidget(bar(activeIndex: 0));
 
@@ -517,16 +517,16 @@ void main() {
 
         expect(
           outlinePic.colorFilter,
-          equals(const ColorFilter.mode(Color(0xFF6E5743), BlendMode.srcIn)),
+          equals(const ColorFilter.mode(Color(0xFF9A8367), BlendMode.srcIn)),
           reason:
-              'Inactive passport AppIcon must be tinted BrandColors.textSecondary '
-              '(0xFF6E5743).',
+              'Inactive passport AppIcon must be tinted BrandColors.muted '
+              '(0xFF9A8367).',
         );
       },
     );
 
     testWidgets(
-      'active passport AppIcon (index 4) carries BrandColors.white ColorFilter',
+      'active passport AppIcon (index 4) carries the cream of the capsule ColorFilter',
       (tester) async {
         await tester.pumpWidget(bar(activeIndex: 4));
 
@@ -546,7 +546,7 @@ void main() {
           filledPic.colorFilter,
           equals(const ColorFilter.mode(Color(0xFFF5EDE0), BlendMode.srcIn)),
           reason:
-              'Active passport AppIcon must be tinted BrandColors.white '
+              'Active passport AppIcon must be tinted cream '
               '(0xFFF5EDE0).',
         );
       },
@@ -560,12 +560,15 @@ void main() {
       final handle = tester.ensureSemantics();
       await tester.pumpWidget(bar(activeIndex: 1));
 
-      // The tile is one node (children excluded): label, selected, button.
+      // Since all tiles now use AppIcon (SvgPicture without a semanticsLabel),
+      // flutter_svg adds the isImage semantics flag to the merged node. We pass
+      // isImage: true to matchesSemantics so the flag set matches exactly.
       expect(
         tester.getSemantics(find.byKey(const Key('client-nav-tile-1'))),
         matchesSemantics(
           isSelected: true,
           isButton: true,
+          isImage: true,
           label: 'Улюблені',
           hasTapAction: true,
           hasSelectedState: true,

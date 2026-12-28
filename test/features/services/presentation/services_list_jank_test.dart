@@ -549,6 +549,13 @@ void main() {
 
       expect(find.byKey(const Key('skeleton_card_0')), findsOneWidget);
       expect(find.byKey(const Key('skeleton_card_2')), findsOneWidget);
+      // The bottom bar's one-shot arrival (220 ms) ticks beside the skeleton;
+      // once it has finished, the repeating skeleton controller is all that is
+      // left.
+      // fixed-wait-ok: runs out the one-shot capsule arrival.
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump();
+      expect(find.byKey(const Key('skeleton_card_0')), findsOneWidget);
       expect(tickerFrameCallbacks(tester), 1);
     });
   });

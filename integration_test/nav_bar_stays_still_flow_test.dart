@@ -309,7 +309,7 @@ void main() {
 
   testWidgets('SALON_OWNER: the salon shell, then «Профіль» into master mode '
       '(first visit with /masters/me held) and every master tab keep the pill '
-      'where it was', (tester) async {
+      'in place', (tester) async {
     await mockNetworkImagesFor(() async {
       final FakeBackend fb = FakeBackend(
         masterRowId: 'master-row-owner-1',
@@ -328,16 +328,24 @@ void main() {
         const Key('salon-nav-tile-1'): _Page.board,
       }, rest);
 
-      // Into master mode with the master row still on the wire.
+      // Into master mode with the master row still on the wire. The master
+      // bar is 62 dp tall and the salon bar 64 (both as shipped before 752),
+      // so its pill keeps the sides and the bottom and starts 2 dp lower.
+      final Rect master = Rect.fromLTRB(
+        rest.left,
+        rest.bottom - 62,
+        rest.right,
+        rest.bottom,
+      );
       fb.holdGets('/masters/me');
       await tester.tap(find.byKey(const Key('salon-nav-tile-4')).hitTestable());
-      await expectPillStill(tester, rest, what: 'salon → master mode');
+      await expectPillStill(tester, master, what: 'salon → master mode');
       AppHarness.expectLocation(router, RouteNames.ownerMasterProfile);
 
       await tester.tap(
         find.byKey(const Key('master-nav-tile-0')).hitTestable(),
       );
-      await expectPillStill(tester, rest, what: 'first «Послуги», row held');
+      await expectPillStill(tester, master, what: 'first «Послуги», row held');
       expect(
         find.byType(ServicesListScreen),
         findsNothing,
@@ -345,16 +353,16 @@ void main() {
       );
 
       fb.releaseGets();
-      await expectPillStill(tester, rest, what: 'row arrives', frames: 40);
+      await expectPillStill(tester, master, what: 'row arrives', frames: 40);
       await AppHarness.settle(tester);
       expect(find.byType(ServicesListScreen), findsOneWidget);
 
-      await _tour(tester, _masterTabs, rest);
+      await _tour(tester, _masterTabs, master);
       await _probeTabs(tester, 'owner master', <Key, _Page>{
         for (final Key tab in _masterTabs) tab: _Page.scrolls,
         // A handful of rows under collapsed category headers: no extent.
         const Key('master-nav-tile-0'): _Page.still,
-      }, rest);
+      }, master);
     });
   });
 }

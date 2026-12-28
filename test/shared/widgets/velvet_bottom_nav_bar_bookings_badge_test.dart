@@ -28,6 +28,7 @@ import 'package:beautica_mobile/features/booking/data/booking_providers.dart';
 import 'package:beautica_mobile/features/booking/data/booking_repository.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
+import 'package:beautica_mobile/shared/widgets/nav_selection_capsule.dart';
 import 'package:beautica_mobile/shared/widgets/velvet_bottom_nav_bar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -134,6 +135,29 @@ void main() {
           cancelToken: any(named: 'cancelToken'),
         ),
       ).called(1);
+    });
+
+    testWidgets('badge 3 → 0 on the active tab: the capsule does not grow '
+        'again', (tester) async {
+      await pumpBar(tester, activeIndex: 1);
+      expect(find.byKey(_badge), findsOneWidget);
+
+      final Finder opacity = find.descendant(
+        of: find.byKey(NavSelectionCapsule.capsuleKey),
+        matching: find.byType(Opacity),
+      );
+      count = 0;
+      await tester.tap(find.byKey(_invalidateButton));
+      for (int frame = 0; frame < 20; frame++) {
+        // fixed-wait-ok: samples every frame across the 220 ms capsule tween
+        await tester.pump(const Duration(milliseconds: 16));
+        expect(
+          tester.widget<Opacity>(opacity).opacity,
+          1,
+          reason: 'frame $frame',
+        );
+      }
+      expect(find.byKey(_badge), findsNothing);
     });
 
     testWidgets('count 0 → no badge', (tester) async {

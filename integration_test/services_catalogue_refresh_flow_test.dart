@@ -84,6 +84,9 @@ void main() {
       router.go(RouteNames.services);
       final Finder faceSection = find.byKey(const Key('category_section_FACE'));
       await tester.pumpUntilFound(faceSection);
+      // The first catalogue read must land before FACE is approved: the fake
+      // answers when the read resolves, not when it is sent.
+      await tester.pumpAndSettle();
       final Finder faceTitle = find.descendant(
         of: faceSection,
         matching: find.text(_faceLabel),

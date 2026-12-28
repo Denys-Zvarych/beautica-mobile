@@ -250,7 +250,11 @@ class ProfileScaffold extends StatelessWidget {
     final Future<void> Function()? refresh = onRefresh;
     if (refresh == null) return scrollable;
 
-    return AppRefreshIndicator(onRefresh: refresh, child: scrollable);
+    // Fills the body, so a pull below short content still refreshes.
+    return AppRefreshIndicator(
+      onRefresh: refresh,
+      child: SizedBox.expand(child: scrollable),
+    );
   }
 }
 

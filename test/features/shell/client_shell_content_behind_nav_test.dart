@@ -5,7 +5,6 @@
 //
 // Surface: a phone with a 24 dp system bottom inset (edge-to-edge).
 
-import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:beautica_mobile/core/errors/failure_retry_policy.dart';
@@ -28,6 +27,7 @@ import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/app_router.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:flutter/foundation.dart';
+import 'package:beautica_mobile/shared/widgets/nav_selection_capsule.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -274,30 +274,32 @@ void main() {
 
         final Rect disc = tester.getRect(_disc);
         final double barTop = disc.top + disc.height / 2;
-        final double barBottom =
-            _surface.height - math.max(VelvetSpacing.md, inset + 8);
+        final double barBottom = _surface.height - (VelvetSpacing.md + inset);
         expect(
           barTop,
-          barBottom - 68,
-          reason: 'the bar floats max(16, inset + 8) above the bottom',
+          barBottom - 64,
+          reason: 'the bar floats 16 above the system inset',
         );
-        // The pill spans 32 dp in from each side at this width.
+        // The pill as painted (it is narrower than the screen).
+        final Rect pill = tester.getRect(
+          find.byWidgetPredicate(
+            (Widget w) => w is CustomPaint && w.painter is NavRimPainter,
+          ),
+        );
         final List<Offset> visible = <Offset>[
           Offset(disc.left - 40, disc.top + 4),
           Offset(disc.right + 40, disc.top + 4),
           Offset(4, barTop + 32), // beside the pill
           Offset(_surface.width - 4, barTop + 32),
-          Offset(34, barTop + 2), // cut corners
-          Offset(_surface.width - 34, barTop + 2),
-          Offset(_surface.width / 2, barBottom + 4), // below the pill
+          Offset(_surface.width / 2, barBottom + 8), // below the pill
           Offset(4, _surface.height - 2),
           if (inset > 0)
             Offset(_surface.width / 2, _surface.height - inset / 2),
         ];
         // Inside the pill's inner padding.
         final List<Offset> hidden = <Offset>[
-          Offset(36, barTop + 34),
-          Offset(_surface.width - 36, barTop + 34),
+          Offset(pill.left + 4, barTop + 34),
+          Offset(pill.right - 4, barTop + 34),
         ];
 
         await _expectPageShowsOnlyAt(
@@ -312,7 +314,13 @@ void main() {
           await tester.pump();
         }
         expect(taps, isEmpty, reason: 'the pill must absorb taps');
-        for (final Offset point in visible) {
+        // The cut corners belong to the page for taps. The pill's own shadow
+        // tints them, so they are not colour-sampled.
+        for (final Offset point in <Offset>[
+          ...visible,
+          Offset(pill.left + 2, barTop + 2),
+          Offset(pill.right - 2, barTop + 2),
+        ]) {
           final int before = taps.length;
           await tester.tapAt(point);
           await tester.pump();

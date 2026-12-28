@@ -1606,7 +1606,8 @@ void main() {
         bar: find.byType(VelvetBottomNavBar),
         // The lowest thing the body paints.
         last: find.descendant(
-          of: find.descendant(of: body, matching: find.byType(SafeArea)).last,
+          // The body's own SafeArea: the bar holds one too, and comes after.
+          of: find.descendant(of: body, matching: find.byType(SafeArea)).first,
           matching: switch (name) {
             'loading' => find.byType(CircularProgressIndicator),
             _ => find.byType(Text),

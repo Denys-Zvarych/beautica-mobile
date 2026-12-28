@@ -1,5 +1,14 @@
 // Phase 21.8 — Salon-role bottom navigation bar (SALON_OWNER / SALON_ADMIN
-// shell): the salon adapter over the shared [FloatingNavBar] (phase 752).
+// shell).
+//
+// Ported verbatim from the approved preview app
+// `docs/signup-designs/SalonManagementDesign/lib/widgets/salon_bottom_nav.dart`
+// (`VelvetColors.*` → `BrandColors.*`; `VelvetText`/`VelvetSpacing` resolve to
+// the project tokens). Structurally a 1:1 match of the shipped CLIENT bar
+// (`lib/features/shell/presentation/widgets/client_bottom_nav.dart`) minus
+// the client-only elevated center disc: a floating rounded pill (all four
+// corners `radius 28`), a dual-direction neumorphic extruded shadow, and a
+// thin gradient indicator bar that animates in above the active icon.
 //
 // SCOPE (Phase 21.8): only [SalonBottomNav.ownerAdminItems] is shipped — the
 // design source's `ownerMasterPersonalItems` (owner-as-master 5-tab set,
@@ -16,9 +25,14 @@
 
 import 'package:flutter/material.dart';
 
+import 'package:beautica_mobile/core/icons/app_icon.dart';
 import 'package:beautica_mobile/core/icons/beautica_asset_icons.dart';
+import 'package:beautica_mobile/core/theme/brand_colors.dart';
+import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
+import 'package:beautica_mobile/core/theme/velvet_text.dart';
+import 'package:beautica_mobile/shared/widgets/nav_selection_capsule.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
-import 'package:beautica_mobile/shared/widgets/floating_nav_bar/floating_nav_bar.dart';
+import 'package:beautica_mobile/shared/widgets/count_badge.dart';
 
 /// The «Команда» destination's index inside [SalonBottomNav.ownerAdminItems].
 ///
@@ -73,7 +87,9 @@ const int kSalonProfileNavTab = 4;
 /// One destination in the salon bottom navigation bar. Carries an
 /// outline/filled icon pair so the active tab swaps to the filled glyph.
 ///
-/// Supports two icon sources:
+/// Supports two icon sources, mirroring [ClientNavItem]
+/// (`features/shell/presentation/widgets/client_bottom_nav.dart`, REUSE-FIRST
+/// — same field names, same precedence, same fallback):
 ///   - **Material** (default): supply [icon] and [activeIcon] as [IconData].
 ///   - **SVG asset**: supply [svgIcon] and [svgActiveIcon] as paths from
 ///     [BeauticaAssetIcons]. When non-null these take precedence over the
@@ -136,6 +152,22 @@ class SalonBottomNav extends StatelessWidget {
   final ValueChanged<int> onSelect;
   final List<SalonNavItem> items;
 
+  static const double _barHeight = 64;
+  static const BorderRadius _barRadius = BorderRadius.all(Radius.circular(28));
+
+  static const List<BoxShadow> _barShadow = <BoxShadow>[
+    BoxShadow(
+      color: BrandColors.shadowLightStrong,
+      offset: Offset(-6, -6),
+      blurRadius: 16,
+    ),
+    BoxShadow(
+      color: BrandColors.shadowDarkCard,
+      offset: Offset(6, 6),
+      blurRadius: 16,
+    ),
+  ];
+
   /// Admin's fixed set, and the owner's set (Phase 21.8 scope — the
   /// owner-as-master 5-tab replacement is Phase 21.15, not shipped here).
   /// **Admin always uses exactly this list**, so admin's nav shape can never
@@ -190,28 +222,176 @@ class SalonBottomNav extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final AppLocalizations l10n = AppLocalizations.of(context);
-    return FloatingNavBar(
-      items: <FloatingNavItem>[
-        for (final SalonNavItem item in items)
-          FloatingNavItem(
-            label: item.label,
-            icon: item.icon,
-            activeIcon: item.activeIcon,
-            svgIcon: item.svgIcon,
-            svgActiveIcon: item.svgActiveIcon,
-            badgeCount: item.badgeCount,
-            badgeKey: item.badgeKey,
-            // The red badge is excluded from semantics; the hint announces it.
-            semanticsHint: item.badgeCount > 0
-                ? l10n.navBookingsPendingHint(item.badgeCount)
-                : null,
+    // Floating pill: an outer margin lets the taupe base show behind and
+    // around the bar so its all-sides shadow reads as elevation.
+    // Phase 422 D2 — edge-to-edge: the floating pill sits ABOVE the system
+    // navigation bar (the outer margin grows by the bottom inset) instead of
+    // stretching under it. The pill's inner `SafeArea(top: false,
+    // bottom: false)` keeps only the side (cutout) padding; the bottom inset
+    // is consumed by the outer margin. Only `paddingOf` is read here (no
+    // `MediaQuery.removePadding`, which calls `MediaQuery.of` and would
+    // rebuild this bar on every keyboard `viewInsets` frame). A zero inset
+    // (API <= 34, every test surface) gives the exact pre-422 geometry.
+    final double bottomInset = MediaQuery.paddingOf(context).bottom;
+    return RepaintBoundary(
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+          VelvetSpacing.md,
+          0,
+          VelvetSpacing.md,
+          VelvetSpacing.md + bottomInset,
+        ),
+        child: Container(
+          decoration: const BoxDecoration(
+            color: BrandColors.base,
+            borderRadius: _barRadius,
+            boxShadow: _barShadow,
           ),
-      ],
-      currentIndex: currentIndex,
-      tileKeyFor: (int i) => Key('salon-nav-tile-$i'),
-      tapFor: (int i) =>
-          () => onSelect(i),
+          child: ClipRRect(
+            borderRadius: _barRadius,
+            clipper: const NavPillClipper(),
+            child: CustomPaint(
+              painter: const NavRimPainter(radius: 28),
+              child: SafeArea(
+                top: false,
+                bottom: false,
+                child: SizedBox(
+                  height: _barHeight,
+                  child: Row(
+                    children: <Widget>[
+                      for (int i = 0; i < items.length; i++)
+                        Expanded(
+                          child: _NavCell(
+                            key: Key('salon-nav-tile-$i'),
+                            item: items[i],
+                            active: i == currentIndex,
+                            onTap: () => onSelect(i),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A single tab: a thin camel→mocha gradient indicator bar animates in ABOVE
+/// the icon when active (grows from width 0 → 24, height 3, rounded ends);
+/// the icon swaps outline→filled and warms muted→mocha. Depresses slightly on
+/// tap for tactile feedback — matches the shipped `_ClientNavTile`.
+class _NavCell extends StatefulWidget {
+  const _NavCell({
+    super.key,
+    required this.item,
+    required this.active,
+    required this.onTap,
+  });
+
+  final SalonNavItem item;
+  final bool active;
+  final VoidCallback onTap;
+
+  @override
+  State<_NavCell> createState() => _NavCellState();
+}
+
+class _NavCellState extends State<_NavCell> {
+  bool _pressed = false;
+
+  /// Uniform label box so a two-line wrap never clips. Two lines at
+  /// fontSize 9 / line-height 1.1 ≈ 19.8px, rounded up.
+  static const double _labelBoxHeight = 22;
+
+  static final TextStyle _labelActive = VelvetText.shellNavLabelActive.copyWith(
+    color: BrandColors.text,
+    fontWeight: FontWeight.w800,
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final bool active = widget.active;
+    final TextStyle labelStyle = active
+        ? _labelActive
+        : VelvetText.shellNavLabelInactive;
+
+    final int badgeCount = widget.item.badgeCount;
+    final Widget icon = NavSelectionCapsule(
+      selected: active,
+      icon: (Color color) => widget.item.isSvg
+          ? AppIcon(
+              active
+                  ? (widget.item.svgActiveIcon ?? widget.item.svgIcon!)
+                  : widget.item.svgIcon!,
+              size: 22,
+              color: color,
+            )
+          : Icon(
+              (active ? widget.item.activeIcon : widget.item.icon) ??
+                  Icons.circle,
+              size: 22,
+              color: color,
+            ),
+    );
+
+    return Semantics(
+      button: true,
+      selected: active,
+      label: widget.item.label,
+      // The red badge is excluded from semantics; the hint announces it.
+      hint: badgeCount > 0
+          ? AppLocalizations.of(context).navBookingsPendingHint(badgeCount)
+          : null,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapDown: (_) => setState(() => _pressed = true),
+        onTapCancel: () => setState(() => _pressed = false),
+        onTapUp: (_) {
+          setState(() => _pressed = false);
+          widget.onTap();
+        },
+        child: AnimatedScale(
+          scale: _pressed ? 0.92 : 1,
+          duration: const Duration(milliseconds: 110),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              // The room of the pre-752 indicator line, so no icon moves.
+              const SizedBox(height: 3 + VelvetSpacing.xs),
+              // Always anchored (nothing painted at 0): the capsule under it
+              // must not remount when the badge comes and goes.
+              CountBadgeAnchor(
+                count: badgeCount,
+                badgeColor: BrandColors.notificationBadge,
+                maxCount: 99,
+                badgeKey: widget.item.badgeKey,
+                child: icon,
+              ),
+              const SizedBox(height: 2),
+              SizedBox(
+                height: _labelBoxHeight,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 2),
+                  child: Center(
+                    child: Text(
+                      widget.item.label,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: labelStyle,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

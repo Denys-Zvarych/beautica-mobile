@@ -3,13 +3,15 @@
 // last content scrolls clear of the bar. No animation duration is asserted:
 // the invariant "the pill never moves" holds on every frame or it does not.
 
-import 'package:beautica_mobile/shared/widgets/floating_nav_bar/floating_nav_bar.dart';
-import 'package:beautica_mobile/shared/widgets/floating_nav_bar/nav_surface.dart';
+import 'package:beautica_mobile/features/shell/presentation/widgets/client_bottom_nav.dart';
+import 'package:beautica_mobile/shared/widgets/nav_selection_capsule.dart';
+import 'package:beautica_mobile/shared/widgets/salon_bottom_nav.dart';
+import 'package:beautica_mobile/shared/widgets/velvet_bottom_nav_bar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-/// The painted pill (not the client's disc: that one uses a foreground painter).
+/// The painted pill (its lit edge; the client's disc paints its own in front).
 final Finder _pill = find.byWidgetPredicate(
   (Widget w) => w is CustomPaint && w.painter is NavRimPainter,
 );
@@ -66,8 +68,14 @@ Future<void> expectPillStill(
   }
 }
 
+/// The bar of the current page (the client's starts at its raised disc).
+final Finder _bar = find.byWidgetPredicate(
+  (Widget w) =>
+      w is ClientBottomNav || w is SalonBottomNav || w is VelvetBottomNavBar,
+);
+
 /// The vertical scrollable of the current page that reaches the screen's bottom
-/// edge, i.e. runs behind the bar.
+/// edge, i.e. runs behind the bar. A short page's scroll view fills it too.
 Element? _pageScrollable(WidgetTester tester) {
   final double height = _screen(tester).height;
   for (final Element e
@@ -85,6 +93,22 @@ Element? _pageScrollable(WidgetTester tester) {
     }
   }
   return null;
+}
+
+/// What of [page] is on screen: its box cut by every scroll viewport above it
+/// (the salon board's grid is wider than the screen and scrolls sideways).
+Rect _visibleRect(WidgetTester tester, Element page) {
+  Rect rectOf(Element e) {
+    final RenderBox box = e.renderObject! as RenderBox;
+    return box.localToGlobal(Offset.zero) & box.size;
+  }
+
+  Rect visible = rectOf(page).intersect(Offset.zero & _screen(tester));
+  page.visitAncestorElements((Element a) {
+    if (a.widget is Scrollable) visible = visible.intersect(rectOf(a));
+    return true;
+  });
+  return visible;
 }
 
 /// The path of a hit inside the page runs through its scrollable's render
@@ -109,37 +133,43 @@ void expectPageTappableAroundPill(
     isNotNull,
     reason: '$what: no page scrollable runs behind the bar',
   );
+  // The middle of the strip between the pill's edge and the page's own edge.
+  final Rect area = _visibleRect(tester, page!);
+  final double strip = besideRight
+      ? area.right - pill.right
+      : pill.left - area.left;
+  expect(
+    strip,
+    greaterThan(1),
+    reason: '$what: no page beside the pill ($area, pill $pill)',
+  );
   final Offset beside = Offset(
-    besideRight ? (pill.right + _screen(tester).width) / 2 : pill.left / 2,
+    besideRight ? pill.right + strip / 2 : pill.left - strip / 2,
     pill.center.dy,
   );
   final Offset below = Offset(pill.center.dx, _screen(tester).height - 4);
   expect(
-    _hitsPage(tester, page!, beside),
+    _hitsPage(tester, page, beside),
     isTrue,
     reason: '$what: beside $beside',
   );
   expect(_hitsPage(tester, page, below), isTrue, reason: '$what: below $below');
 }
 
-/// Scrolls the page to its very end: its lowest text / icon ends above the bar
-/// (above the raised disc for the client).
+/// Scrolls the page to its very end (if it scrolls at all): its lowest text /
+/// icon ends above the bar (above the raised disc for the client).
 Future<void> expectLastItemClearOfBar(
   WidgetTester tester, {
   required String what,
 }) async {
   final Element? page = _pageScrollable(tester);
   expect(page, isNotNull, reason: '$what: no page scrollable behind the bar');
-  final ScrollableState scrollable =
-      (page! as StatefulElement).state as ScrollableState;
-  expect(
-    scrollable.position.maxScrollExtent,
-    greaterThan(0),
-    reason: '$what: a page that does not scroll proves nothing',
-  );
+  // A short page has no extent; the geometry below still proves it clear.
+  final ScrollPosition position =
+      ((page! as StatefulElement).state as ScrollableState).position;
   // Lazy lists estimate their extent until the tail is built.
   for (int i = 0; i < 3; i++) {
-    scrollable.position.jumpTo(scrollable.position.maxScrollExtent);
+    position.jumpTo(position.maxScrollExtent);
     // fixed-wait-ok: one layout pass for the newly built tail
     await tester.pump(const Duration(milliseconds: 300));
   }
@@ -156,7 +186,7 @@ Future<void> expectLastItemClearOfBar(
   expect(lowest, greaterThan(0), reason: '$what: no content found');
   expect(
     lowest,
-    lessThanOrEqualTo(tester.getRect(find.byType(FloatingNavBar).last).top),
+    lessThanOrEqualTo(tester.getRect(_bar.last).top),
     reason: '$what: the last item stays under the bar',
   );
 }
