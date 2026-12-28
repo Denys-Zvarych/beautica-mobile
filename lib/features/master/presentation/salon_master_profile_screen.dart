@@ -269,6 +269,7 @@ class _SalonMasterProfileScreenState
       // «Графік роботи» at `/staff/schedule` (Phase 309) instead of the
       // INDEPENDENT_MASTER-only default. Phase 321 — `servicesRoute` targets
       // the read-only «Послуги» at `/staff/services` the same way.
+      behindBottomBar: true,
       bottomNavBar: const VelvetBottomNavBar(
         activeIndex: kMasterProfileNavTab,
         scheduleRoute: RouteNames.salonMasterSchedule,

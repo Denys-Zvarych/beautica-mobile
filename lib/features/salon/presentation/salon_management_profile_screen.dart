@@ -79,6 +79,7 @@ import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/utils/instagram_url.dart';
 import 'package:beautica_mobile/shared/utils/open_external_uri.dart';
+import 'package:beautica_mobile/shared/widgets/bottom_inset_spacer.dart';
 import 'package:beautica_mobile/shared/widgets/add_link.dart';
 import 'package:beautica_mobile/shared/widgets/contact_tile.dart';
 import 'package:beautica_mobile/shared/widgets/error_state.dart';
@@ -492,6 +493,8 @@ class _SalonManagementProfileScreenState
                 },
               ),
             ),
+            // Phase 752 — the last row scrolls clear of the salon shell's bar.
+            const SliverToBoxAdapter(child: BottomInsetSpacer()),
           ],
         ),
       ),

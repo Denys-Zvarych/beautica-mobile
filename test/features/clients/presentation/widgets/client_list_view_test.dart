@@ -19,6 +19,8 @@ import 'package:beautica_mobile/features/clients/domain/client_summary.dart';
 import 'package:beautica_mobile/features/clients/presentation/widgets/client_list_view.dart';
 import 'package:beautica_mobile/features/clients/presentation/widgets/client_removed_snack.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
+import 'package:beautica_mobile/features/booking/presentation/widgets/my_bookings_states.dart'
+    show kMyBookingsListPadding;
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/feedback/velvet_snack.dart';
 import 'package:beautica_mobile/shared/widgets/swipe_action_background.dart';
@@ -28,11 +30,15 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../helpers/fakes/fake_notification_repository.dart';
+import '../../../../helpers/bottom_bar_surface.dart';
 import '../../../../helpers/pump_app.dart';
 import '../../../../helpers/velvet_snack_matchers.dart';
 
 class _FakeRepo implements ClientRepository {
-  _FakeRepo(this.rows);
+  _FakeRepo(this.rows, {this.listError});
+
+  /// Every list call fails with it.
+  final Object? listError;
 
   final List<ClientSummary> rows;
 
@@ -70,6 +76,10 @@ class _FakeRepo implements ClientRepository {
     CancelToken? cancelToken,
   }) {
     queries.add(q);
+    final Object? failure = listError;
+    if (failure != null) {
+      return Future<PageResponse<ClientSummary>>.error(failure);
+    }
     return Future<PageResponse<ClientSummary>>.value(
       PageResponse<ClientSummary>(
         items: page == 0
@@ -150,6 +160,48 @@ AppLocalizations _l10n(WidgetTester tester) =>
     AppLocalizations.of(tester.element(find.byType(ClientListView)));
 
 void main() {
+  testWidgets('the last row clears the shell bar (phase 752)', (tester) async {
+    useBottomBarSurface(tester);
+    await _pump(
+      tester,
+      repo: _FakeRepo(<ClientSummary>[
+        for (int i = 0; i < 20; i++)
+          ClientSummary(
+            ref: ClientRef.registered('u$i'),
+            displayName: 'Client $i',
+          ),
+      ]),
+    );
+    await scrollPageToEnd(tester, find.byType(ListView));
+
+    expectClearOfBottomBar(tester, find.byKey(const Key('client-row-u19')));
+  });
+
+  for (final (String, _FakeRepo, Key) state in <(String, _FakeRepo, Key)>[
+    ('empty', _FakeRepo(<ClientSummary>[]), ClientListView.emptyKey),
+    (
+      'error',
+      _FakeRepo(<ClientSummary>[], listError: const NetworkFailure()),
+      ClientListView.errorKey,
+    ),
+  ]) {
+    testWidgets('the ${state.$1} state can scroll clear of the shell bar '
+        '(phase 752)', (tester) async {
+      useBottomBarSurface(tester);
+      await _pump(tester, repo: state.$2);
+      expect(find.byKey(state.$3), findsOneWidget);
+      final Finder list = find.descendant(
+        of: find.byType(ClientListView),
+        matching: find.byType(ListView),
+      );
+
+      expect(
+        listBottomPadding(tester, list),
+        closeTo(kMyBookingsListPadding.bottom + kBottomBarSlot, 0.01),
+      );
+    });
+  }
+
   testWidgets('default row tap opens the card (unchanged)', (tester) async {
     final List<String> opened = await _pump(tester);
 

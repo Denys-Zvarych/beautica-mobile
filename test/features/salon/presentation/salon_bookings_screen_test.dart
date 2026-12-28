@@ -82,6 +82,7 @@ import 'package:beautica_mobile/features/schedule/domain/weekly_schedule.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/l10n/app_localizations_uk.dart';
 
+import '../../../helpers/bottom_bar_surface.dart';
 import '../../../helpers/pump_app.dart';
 
 class _MockBookingRepository extends Mock implements BookingRepository {}
@@ -423,6 +424,42 @@ void main() {
   // ═════════════════════════════════════════════════════════════════════════
   // 1. columnsFor — the roster→column seam, as a pure function.
   // ═════════════════════════════════════════════════════════════════════════
+  testWidgets('the denied state sits above the shell bar (phase 752)', (
+    tester,
+  ) async {
+    stubMySalons(owns: false);
+    stubRoster(<SalonMasterSummary>[_rosterMaster('m1', 'Оля', 'Коваль')]);
+    stubSalonProfile();
+    stubSalonDay(const <Booking>[]);
+    await pumpScreen(tester);
+    await tester.pumpAndSettle();
+    final Finder denied = find.byKey(const Key('salon-bookings-denied'));
+    final double before = tester.getCenter(denied).dy;
+
+    await setBottomBarSlot(tester, kBottomBarSlot);
+
+    expect(before - tester.getCenter(denied).dy, kBottomBarSlot / 2);
+  });
+
+  testWidgets('the fetch-error state sits above the shell bar (phase 752)', (
+    tester,
+  ) async {
+    stubRoster(<SalonMasterSummary>[_rosterMaster('m1', 'Оля', 'Коваль')]);
+    stubSalonProfile();
+    stubSalonDay(const <Booking>[]);
+    when(
+      () => salonRepo.getSalonStaff(_salonId),
+    ).thenAnswer((_) async => throw const NetworkFailure());
+    await pumpScreen(tester, retry: (_, _) => null);
+    await tester.pumpAndSettle();
+    final Finder error = find.byKey(const Key('my_bookings_error'));
+    final double before = tester.getCenter(error).dy;
+
+    await setBottomBarSlot(tester, kBottomBarSlot);
+
+    expect(before - tester.getCenter(error).dy, kBottomBarSlot / 2);
+  });
+
   group('SalonBookingsScreen.columnsFor', () {
     test('emits ONE column per roster master, in roster order', () {
       final List<TimelineBoardColumn> columns = SalonBookingsScreen.columnsFor(

@@ -68,14 +68,10 @@
 // `SalonManagementDesign` shell preview uses for reusing `BookingsDiscoveryScreen`
 // under a shell's own `Scaffold(bottomNavigationBar: ...)` (see
 // `docs/signup-designs/SalonManagementDesign/lib/screens/master_shell_screen
-// .dart`). `Scaffold.extendBody` defaults to `false`, so the inner Scaffold is
-// laid out with its bottom edge flush against the TOP of the outer
-// `bottomNavigationBar` — no overlap, no clipping of the last timeline card.
-// The inner Scaffold's own `SafeArea(bottom: false)` (see
-// `bookings_discovery_view.dart`) was already opting OUT of the device's
-// bottom safe-area inset; `VelvetBottomNavBar` claims that inset itself via
-// its own internal `SafeArea(top: false)`, so it is claimed exactly once,
-// not twice.
+// .dart`). Since phase 752 the outer Scaffold sets `extendBody`: the inner one
+// runs under the floating pill and inherits its height as
+// `MediaQuery.padding.bottom`, which its `SafeArea(bottom: false)` leaves in
+// place for every scroll view to add to its own padding.
 //
 // NAV-BAR-HIDE ON THE PUSHED DETAIL: NOT NEEDED, and deliberately not
 // implemented. `ab34c0a`'s "hide bottom nav on booking detail" fix applied to
@@ -334,6 +330,9 @@ class MasterBookingsScreen extends ConsumerWidget {
     // header for why it wraps rather than modifies `BookingsDiscoveryView`.
     return Scaffold(
       backgroundColor: BrandColors.base,
+      // Phase 752 — the board runs under the floating pill; every scroll view
+      // inside adds the inherited inset itself.
+      extendBody: true,
       body: BookingsDiscoveryView(
         // A day is required by `BookingsDayQuery.of`, but `BookingsDiscoveryView`
         // deliberately does NOT use this field as its initial selection — it

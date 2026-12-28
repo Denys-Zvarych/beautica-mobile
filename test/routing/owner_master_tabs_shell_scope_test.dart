@@ -42,6 +42,7 @@ import 'package:beautica_mobile/features/services/domain/service_target.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/app_router.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
+import 'package:beautica_mobile/features/schedule/presentation/master_schedule_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -72,19 +73,33 @@ class _FixedAuthNotifier extends AuthNotifier {
       const AuthSession.authenticated(user: _kOwner, accessToken: 'token');
 }
 
+const Master _kOwnerRow = Master(
+  id: _kOwnerMasterRowId,
+  firstName: 'Олена',
+  lastName: 'Ковальчук',
+  reviewCount: 0,
+  type: MasterType.salonOwner,
+  salonId: _kSalonId,
+);
+
 /// `/masters/me` for the owner: their SALON_OWNER row.
 class _OwnerMasterProfile extends MasterProfile {
   @override
   Future<Master> build() async {
-    return const Master(
-      id: _kOwnerMasterRowId,
-      firstName: 'Олена',
-      lastName: 'Ковальчук',
-      reviewCount: 0,
-      type: MasterType.salonOwner,
-      salonId: _kSalonId,
-    );
+    return _kOwnerRow;
   }
+}
+
+class _PendingMasterProfile extends MasterProfile {
+  @override
+  Future<Master> build() => Completer<Master>().future;
+}
+
+class _LateMasterProfile extends MasterProfile {
+  static late Completer<Master> row;
+
+  @override
+  Future<Master> build() => row.future;
 }
 
 class _SettledMySalons extends MySalons {
@@ -93,6 +108,24 @@ class _SettledMySalons extends MySalons {
     Salon(id: _kSalonId, name: 'Test Salon', isPrimary: true),
   ];
 }
+
+/// Lets a test sign out and back in as someone else.
+class _SwitchableAuthNotifier extends _FixedAuthNotifier {
+  void signOut() =>
+      state = const AsyncData<AuthSession>(AuthSession.unauthenticated());
+
+  void signIn(User user) => state = AsyncData<AuthSession>(
+    AuthSession.authenticated(user: user, accessToken: 'token-2'),
+  );
+}
+
+const User _kIndependent = User(
+  id: 'user-solo-I',
+  email: 'solo@beautica.test',
+  role: UserRole.independentMaster,
+  firstName: 'Ірина',
+  lastName: 'Бойко',
+);
 
 /// Stays in AsyncLoading — the expand-category cases only need the screen.
 class _LoadingServicesList extends ServicesList {
@@ -123,15 +156,19 @@ void main() {
   );
   tearDown(AppStartTime.resetForTest);
 
-  Future<GoRouter> pumpOwnerRouter(WidgetTester tester) async {
+  Future<GoRouter> pumpOwnerRouter(
+    WidgetTester tester, {
+    MasterProfile Function() masterProfile = _OwnerMasterProfile.new,
+    AuthNotifier Function() auth = _FixedAuthNotifier.new,
+  }) async {
     final ProviderContainer container = makeTestContainer(
       retry: (_, _) => null,
       overrides: <Object>[
-        authProvider.overrideWith(_FixedAuthNotifier.new),
+        authProvider.overrideWith(auth),
         authRepositoryProvider.overrideWith((_) => FakeAuthRepository()),
         secureStorageProvider.overrideWith((_) => FakeSecureStorage()),
         mySalonsProvider.overrideWith(_SettledMySalons.new),
-        masterProfileProvider.overrideWith(_OwnerMasterProfile.new),
+        masterProfileProvider.overrideWith(masterProfile),
         ownerOwnProfileProvider.overrideWith(
           (ref) async => (owner: _kOwner, master: null),
         ),
@@ -191,6 +228,61 @@ void main() {
 
     expect(find.byType(OwnerOwnProfileScreen), findsOneWidget);
     expect(targetSeenByProfile(tester), isNot(isA<SalonMasterTarget>()));
+  });
+
+  testWidgets('sign out on a provider tab root, sign in as another role: the '
+      'first role\'s screen and its scoped serviceTargetProvider are gone', (
+    tester,
+  ) async {
+    final GoRouter router = await pumpOwnerRouter(
+      tester,
+      auth: _SwitchableAuthNotifier.new,
+    );
+    // The loading list animates forever — pump, never settle, from here on.
+    Future<void> drain() async {
+      for (int i = 0; i < 20; i++) {
+        // fixed-wait-ok: the never-settling skeleton rules out pumpAndSettle.
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    ServiceTarget? targetOfList() => ProviderScope.containerOf(
+      tester.element(find.byType(ServicesListScreen)),
+    ).read(serviceTargetProvider);
+
+    router.go(RouteNames.ownerMasterServices);
+    await drain();
+    expect(
+      targetOfList(),
+      const ServiceTarget.salonMaster(
+        salonId: _kSalonId,
+        masterId: _kOwnerMasterRowId,
+      ),
+    );
+
+    final _SwitchableAuthNotifier auth =
+        ProviderScope.containerOf(
+              tester.element(find.byType(ServicesListScreen)),
+              listen: false,
+            ).read(authProvider.notifier)
+            as _SwitchableAuthNotifier;
+    auth.signOut();
+    await drain();
+    expect(
+      // router-location-ok: a redirect replaces the stack, nothing is pushed.
+      router.routerDelegate.currentConfiguration.uri.path,
+      RouteNames.login,
+    );
+    expect(find.byType(ServicesListScreen), findsNothing);
+    expect(find.byType(VelvetBottomNavBar), findsNothing);
+
+    auth.signIn(_kIndependent);
+    await drain();
+    router.go(RouteNames.services);
+    await drain();
+
+    expect(find.byType(ServicesListScreen), findsOneWidget);
+    expect(targetOfList(), isNot(isA<SalonMasterTarget>()));
   });
 
   // Phase 388 (24.5a) — `/owner/master/services?expandCategory=` shares the
@@ -264,6 +356,54 @@ void main() {
     );
 
     expect(screen.initialExpandCategory, isNull);
+  });
+
+  // Phase 752 — the bar is on screen while the owner's masters row loads.
+  testWidgets('the tab keeps its bar while /masters/me is pending', (
+    tester,
+  ) async {
+    final GoRouter router = await pumpOwnerRouter(
+      tester,
+      masterProfile: _PendingMasterProfile.new,
+    );
+    router.go(RouteNames.ownerMasterSchedule);
+    for (int i = 0; i < 10; i++) {
+      // fixed-wait-ok: the pending row rules out pumpAndSettle.
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    expect(find.byType(MasterScheduleScreen), findsNothing);
+    expect(find.byType(VelvetBottomNavBar), findsOneWidget);
+  });
+
+  testWidgets('a gated first visit grows the capsule once: it stays full size '
+      'on every frame after the screen replaces the skeleton', (tester) async {
+    _LateMasterProfile.row = Completer<Master>();
+    final GoRouter router = await pumpOwnerRouter(
+      tester,
+      masterProfile: _LateMasterProfile.new,
+    );
+    router.go(RouteNames.ownerMasterSchedule);
+    for (int i = 0; i < 10; i++) {
+      // fixed-wait-ok: the pending row rules out pumpAndSettle.
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    final Finder capsule = find.descendant(
+      of: find.byKey(const Key('master-nav-tile-2')),
+      matching: find.byType(Opacity),
+    );
+    expect(find.byType(MasterScheduleScreen), findsNothing);
+    expect(tester.widget<Opacity>(capsule).opacity, 1);
+
+    _LateMasterProfile.row.complete(_kOwnerRow);
+    int screenFrames = 0;
+    for (int i = 0; i < 20; i++) {
+      // fixed-wait-ok: samples one animation frame
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(tester.widget<Opacity>(capsule).opacity, 1, reason: 'frame $i');
+      screenFrames += find.byType(MasterScheduleScreen).evaluate().length;
+    }
+    expect(screenFrames, greaterThan(0), reason: 'the swap must have happened');
   });
 
   test('ownerMasterServicesExpanded builds via Uri (encodes the slug)', () {

@@ -959,12 +959,17 @@ class BookingsTimelineGrid extends StatefulWidget {
     this.density = TimelineDensity.master,
     this.columns,
     this.onNoteTap,
+    this.endPadding = 0,
     super.key,
   }) : assert(
          (scheduleFirstMinute == null) == (scheduleWindowEndMinute == null),
          'scheduleFirstMinute and scheduleWindowEndMinute must be set '
          'together, or not at all.',
        );
+
+  /// Breathing room after the last hour, inside the vertical scroll, on top of
+  /// the bottom inset — the viewport itself runs to the screen's edge.
+  final double endPadding;
 
   /// Phase 612 — tap on a master's note band `(masterId, note)`. `null`
   /// (default): bands are drawn but inert (read-only viewers).
@@ -2001,6 +2006,10 @@ class _BookingsTimelineGridState extends State<BookingsTimelineGrid> {
 
     return SingleChildScrollView(
       controller: _scrollController,
+      // Phase 752 — the last hour scrolls clear of the bottom bar.
+      padding: EdgeInsets.only(
+        bottom: MediaQuery.paddingOf(context).bottom + widget.endPadding,
+      ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
@@ -2217,11 +2226,15 @@ class _BookingsTimelineGridState extends State<BookingsTimelineGrid> {
     // stand beside an empty box. REUSES the shared empty state with content
     // overrides rather than adding a second icon-over-two-lines widget.
     if (columnCount == 0) {
-      return MasterBookingsEmptyState(
-        centerKey: const Key('salon-bookings-no-masters'),
-        icon: Icons.groups_2_outlined,
-        title: l10n.salonBookingsNoMastersTitle,
-        body: l10n.salonBookingsNoMastersBlurb,
+      // Centred as if the body still ended [endPadding] higher.
+      return Padding(
+        padding: EdgeInsets.only(bottom: widget.endPadding),
+        child: MasterBookingsEmptyState(
+          centerKey: const Key('salon-bookings-no-masters'),
+          icon: Icons.groups_2_outlined,
+          title: l10n.salonBookingsNoMastersTitle,
+          body: l10n.salonBookingsNoMastersBlurb,
+        ),
       );
     }
 
@@ -2385,6 +2398,13 @@ class _BookingsTimelineGridState extends State<BookingsTimelineGrid> {
                           Expanded(
                             child: SingleChildScrollView(
                               controller: _scrollController,
+                              // Phase 752 — same end as the single lane; the
+                              // ruler follows this offset.
+                              padding: EdgeInsets.only(
+                                bottom:
+                                    MediaQuery.paddingOf(context).bottom +
+                                    widget.endPadding,
+                              ),
                               // ── AUDIT M1 — A FLOOR, NOT A FIXED SIZE ────
                               // This was a `SizedBox(height: stackHeight)`,
                               // i.e. TIGHT — which froze the board's scroll

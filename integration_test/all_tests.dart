@@ -289,6 +289,7 @@ import 'velvet_snack_flow_test.dart' as velvet_snack;
 import 'media_avatar_upload_flow_test.dart' as media_avatar_upload;
 import 'portfolio_data_layer_flow_test.dart' as portfolio_data_layer;
 import 'notification_bell_flow_test.dart' as notification_bell;
+import 'nav_bar_stays_still_flow_test.dart' as nav_bar_stays_still;
 import 'notification_tap_to_detail_flow_test.dart'
     as notification_tap_to_detail;
 import 'notifications_flow_test.dart' as notifications;
@@ -1013,6 +1014,7 @@ void main() {
   group('salon_logo_surfaces_flow', salon_logo_surfaces_flow.main);
   group('own_avatar_surface_matrix', own_avatar_surface_matrix.main);
   group('notification_bell_flow', notification_bell.main);
+  group('nav_bar_stays_still_flow', nav_bar_stays_still.main);
   // Phase 363 — feed: ✓ per row, mark-all, pull-to-refresh, owner two-salon labels.
   group('notifications_mark_read_flow', notifications_mark_read.main);
   // Phase 412 — category-request decision row -> tap -> «Послуги».

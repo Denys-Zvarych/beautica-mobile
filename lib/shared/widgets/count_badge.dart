@@ -103,6 +103,7 @@ class CountBadgeAnchor extends StatelessWidget {
     this.maxCount,
     this.badgeKey,
     this.dot = false,
+    this.growRight = false,
     super.key,
   });
 
@@ -116,6 +117,11 @@ class CountBadgeAnchor extends StatelessWidget {
   final int? maxCount;
   final Key? badgeKey;
   final bool dot;
+
+  /// Phase 752 — a count pill that keeps its LEFT edge and widens to the right
+  /// (bottom-nav tiles), so `99+` does not cover a 22 dp icon. One digit lands
+  /// exactly where the default right-anchored pill does.
+  final bool growRight;
 
   @override
   Widget build(BuildContext context) {
@@ -132,7 +138,8 @@ class CountBadgeAnchor extends StatelessWidget {
         else if (count > 0)
           Positioned(
             top: -4,
-            right: -4,
+            right: growRight ? null : -4,
+            left: growRight ? (count > 9 ? 11 : 8) : null,
             child: CountBadge(
               key: badgeKey,
               count: count,

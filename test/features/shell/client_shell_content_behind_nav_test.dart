@@ -1,11 +1,11 @@
-// Regression: the CLIENT shell's body extends under its floating bottom nav
-// (`Scaffold.extendBody`). Without it the page was cut off in a full-width strip
-// on both sides of the raised centre search disc, because the nav's slot is
-// taller than the visible bar by half the disc. From the bar's top edge down
-// the page must NOT show: the nav paints an opaque backdrop there.
+// The CLIENT shell's body extends under its floating bottom nav
+// (`Scaffold.extendBody`) and ONLY the pill and the search disc are opaque
+// (phase 752, CLI-143): the page shows and takes taps beside, below and in the
+// cut corners of the pill, and in the system strip.
 //
 // Surface: a phone with a 24 dp system bottom inset (edge-to-edge).
 
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:beautica_mobile/core/errors/failure_retry_policy.dart';
@@ -255,53 +255,10 @@ void main() {
     }
   });
 
-  testWidgets('the page shows beside the button, and nowhere from the bar\'s '
-      'top edge down', (tester) async {
-    final List<int> taps = <int>[];
-    final ValueNotifier<Color> color = ValueNotifier<Color>(
-      const Color(0xFFFF00FF),
-    );
-    addTearDown(color.dispose);
-    await _pumpShell(tester, onRowTap: taps.add, rowColor: color);
-
-    final Rect disc = tester.getRect(_disc);
-    final double barTop = disc.top + disc.height / 2;
-    final List<Offset> hidden = <Offset>[
-      Offset(4, barTop + 1), // side margins, at the bar's top edge
-      Offset(_surface.width - 4, barTop + 1),
-      Offset(4, barTop + 32), // side margin, mid bar
-      Offset(18, barTop + 2), // outside the rounded corner
-      Offset(_surface.width - 18, barTop + 2),
-      Offset(_surface.width / 2, _surface.height - _inset - 8), // margin
-      Offset(_surface.width / 2, _surface.height - _inset / 2), // system inset
-      Offset(4, _surface.height - 2),
-    ];
-    final List<Offset> visible = <Offset>[
-      Offset(disc.left - 40, disc.top + 4),
-      Offset(disc.right + 40, disc.top + 4),
-      Offset(4, barTop - 2),
-    ];
-
-    await _expectPageShowsOnlyAt(
-      tester,
-      color,
-      hidden: hidden,
-      visible: visible,
-    );
-
-    for (final Offset point in hidden) {
-      await tester.tapAt(point);
-      await tester.pump();
-    }
-    expect(taps, isEmpty, reason: 'hidden rows must not be tappable');
-  });
-
-  // The backdrop must follow the real system inset: none (API <= 34) and the
-  // 48 dp three-button bar, either side of the 24 dp used above.
-  for (final double inset in <double>[0, 48]) {
+  for (final double inset in <double>[0, 24, 48]) {
     testWidgets(
-      'nothing of the page shows from the bar top down, at any system '
-      'inset ($inset dp)',
+      'the page shows and is tappable all around the pill, and nowhere '
+      'inside it, at a $inset dp system inset',
       (tester) async {
         final List<int> taps = <int>[];
         final ValueNotifier<Color> color = ValueNotifier<Color>(
@@ -317,25 +274,30 @@ void main() {
 
         final Rect disc = tester.getRect(_disc);
         final double barTop = disc.top + disc.height / 2;
+        final double barBottom =
+            _surface.height - math.max(VelvetSpacing.md, inset + 8);
         expect(
           barTop,
-          _surface.height - inset - VelvetSpacing.md - 64,
-          reason: 'the bar must sit on top of the inset',
+          barBottom - 68,
+          reason: 'the bar floats max(16, inset + 8) above the bottom',
         );
-        final List<Offset> hidden = <Offset>[
-          Offset(4, barTop + 1),
-          Offset(_surface.width - 4, barTop + 1),
-          Offset(18, barTop + 2),
-          Offset(_surface.width - 18, barTop + 2),
-          Offset(_surface.width / 2, _surface.height - inset - 8),
-          if (inset > 0)
-            Offset(_surface.width / 2, _surface.height - inset / 2),
-          Offset(4, _surface.height - 2),
-        ];
+        // The pill spans 32 dp in from each side at this width.
         final List<Offset> visible = <Offset>[
           Offset(disc.left - 40, disc.top + 4),
           Offset(disc.right + 40, disc.top + 4),
-          Offset(4, barTop - 2),
+          Offset(4, barTop + 32), // beside the pill
+          Offset(_surface.width - 4, barTop + 32),
+          Offset(34, barTop + 2), // cut corners
+          Offset(_surface.width - 34, barTop + 2),
+          Offset(_surface.width / 2, barBottom + 4), // below the pill
+          Offset(4, _surface.height - 2),
+          if (inset > 0)
+            Offset(_surface.width / 2, _surface.height - inset / 2),
+        ];
+        // Inside the pill's inner padding.
+        final List<Offset> hidden = <Offset>[
+          Offset(36, barTop + 34),
+          Offset(_surface.width - 36, barTop + 34),
         ];
 
         await _expectPageShowsOnlyAt(
@@ -349,7 +311,13 @@ void main() {
           await tester.tapAt(point);
           await tester.pump();
         }
-        expect(taps, isEmpty, reason: 'hidden rows must not be tappable');
+        expect(taps, isEmpty, reason: 'the pill must absorb taps');
+        for (final Offset point in visible) {
+          final int before = taps.length;
+          await tester.tapAt(point);
+          await tester.pump();
+          expect(taps.length, before + 1, reason: 'no row under $point');
+        }
       },
     );
   }
@@ -381,21 +349,18 @@ void main() {
     expect(taps, isEmpty);
   });
 
-  testWidgets('a tap in a gap between tabs does nothing', (tester) async {
+  testWidgets('a tap in the pill\'s inner padding does nothing', (
+    tester,
+  ) async {
     final List<int> taps = <int>[];
     final GoRouter router = await _pumpShell(tester, onRowTap: taps.add);
 
     final Rect home = tester.getRect(
       find.byKey(const Key('client-nav-tile-0')),
     );
-    final Rect favorites = tester.getRect(
-      find.byKey(const Key('client-nav-tile-1')),
-    );
-    final Offset gap = Offset(
-      (home.right + favorites.left) / 2,
-      home.center.dy,
-    );
-    expect(home.contains(gap) || favorites.contains(gap), isFalse);
+    // Between the pill's edge and the first tile.
+    final Offset gap = Offset(home.left - 4, home.center.dy);
+    expect(home.contains(gap), isFalse);
     // The page is laid out under that point: only the bar stops the tap.
     expect(tester.getRect(find.byType(_LongList)).contains(gap), isTrue);
 

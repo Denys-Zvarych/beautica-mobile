@@ -12,11 +12,13 @@
 // Pinned per bar, per inset (0 = API <= 34 / every golden, 24 = gesture nav,
 // 48 = 3-button nav):
 //   * no layout exception;
-//   * the pill's bottom edge sits exactly `VelvetSpacing.md + inset` above the
-//     screen bottom;
+//   * the pill's bottom edge sits exactly `max(16, inset + 8)` above the
+//     screen bottom (phase 752, was `16 + inset`);
 //   * the pill's height equals its zero-inset height (it does not stretch).
 // The zero-inset row is the pre-422 geometry, so it also guards "API <= 34
 // renders identically".
+
+import 'dart:math' as math;
 
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/features/shell/presentation/widgets/client_bottom_nav.dart';
@@ -105,7 +107,8 @@ void main() {
     group('${bar.key} — edge-to-edge bottom inset (phase 422)', () {
       for (final double inset in _insets) {
         testWidgets(
-          'inset $inset: pill floats md + inset above the bottom, same height',
+          'inset $inset: pill floats max(16, inset + 8) above the bottom, same '
+          'height',
           (WidgetTester tester) async {
             final Rect zero = await _pumpAndMeasurePill(
               tester,
@@ -119,7 +122,11 @@ void main() {
               build: build,
               inset: inset,
             );
-            expect(pill.bottom, _surface.height - VelvetSpacing.md - inset);
+            expect(
+              pill.bottom,
+              _surface.height -
+                  math.max(VelvetSpacing.md, inset + VelvetSpacing.sm),
+            );
             expect(pill.height, zero.height);
             expect(pill.left, zero.left);
             expect(pill.width, zero.width);

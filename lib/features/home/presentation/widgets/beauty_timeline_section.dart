@@ -26,7 +26,7 @@
 // (2026-08-26, same day, follow-up decision)
 // The locked product decision was "just make circles same as search button
 // circle" — read at the time as SIZE only. A same-day pass additionally
-// copied the search disc's (`client_bottom_nav.dart` `_CenterSearchButton`)
+// copied the search disc's (`search_disc.dart` `SearchDisc`)
 // gradient face, dual extruded shadow and bevel sheen onto this medallion,
 // and flipped the icon tint dark→cream to read against that dark gradient.
 // That colour/material copy was NOT requested ("its mean make CYRCLE SIZE,
@@ -100,7 +100,7 @@ class BeautyTimelineSection extends StatelessWidget {
   static const double _railHeight = 106;
 
   // 2026-08-26: 64 → 52, matching `client_bottom_nav.dart`'s
-  // `_CenterSearchButton._centerSize` exactly — see the file header. The
+  // `SearchDisc.size` exactly — see the file header. The
   // connector geometry in the `Positioned` below is expressed entirely as
   // formulas in [_tileWidth]/[_medallion], so it re-derives automatically;
   // re-verified by measurement in `home_hub_overflow_test.dart`'s connector-
@@ -316,7 +316,7 @@ class _TimelineNode extends StatelessWidget {
           alignment: Alignment.center,
           // Flat translucent VelvetTouch material — deliberately its OWN
           // treatment, not a copy of the client bottom-nav's elevated search
-          // disc (`client_bottom_nav.dart` `_CenterSearchButton`). Only the
+          // disc (`search_disc.dart` `SearchDisc`). Only the
           // SIZE was asked to match that disc (52dp); an earlier same-day
           // pass also copied its gradient/shadow/bevel and was reverted on
           // user instruction — see the file header.

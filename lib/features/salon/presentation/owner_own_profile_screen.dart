@@ -369,6 +369,7 @@ class _OwnerOwnProfileScreenState extends ConsumerState<OwnerOwnProfileScreen>
       bodyPadding: ProfileScaffold.fullBleedBodyPadding,
       showBack: widget.onBack != null || !widget.embedded,
       bottomNavBar: widget.bottomNavBar,
+      behindBottomBar: widget.bottomNavBar != null,
       backLabel: widget.backLabel,
       fitWholeTitle: widget.backLabel != null,
       backSemanticLabel: widget.backSemanticLabel,

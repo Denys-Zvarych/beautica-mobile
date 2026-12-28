@@ -81,31 +81,21 @@ abstract final class VelvetSizes {
   static const double photoUploadPill = 40;
 
   /// Extra bottom clearance a [VelvetSnack] (`shared/feedback/`) must pass as
-  /// `bottomInset` on a screen sitting behind the MASTER's own 4-tile
-  /// `VelvetBottomNavBar` (`shared/widgets/velvet_bottom_nav_bar.dart`) — a
-  /// bar that widget builds inline as its host screen's own
-  /// `bottomNavigationBar`, never suppressed. Mirrors that bar's own
-  /// `ConstrainedBox(minHeight: 62)` plus its outer `VelvetSpacing.md` bottom
-  /// margin; the device's own bottom safe-area inset is NOT included here —
-  /// `VelvetSnackScope` already adds `MediaQuery.viewPadding.bottom` itself,
-  /// so folding it into this constant too would double-count it. Keep this
-  /// number in sync if `VelvetBottomNavBar`'s own dimensions ever change.
-  static const double bottomNavClearanceMaster = 62 + VelvetSpacing.md;
+  /// `bottomInset` on a screen sitting behind a MASTER bar
+  /// (`VelvetBottomNavBar`): the floating pill's 68 dp
+  /// (`NavMetrics.barHeight(1)`) plus its 16 dp gap. The device's own bottom
+  /// safe-area inset is NOT included — `VelvetSnackScope` already adds
+  /// `MediaQuery.viewPadding.bottom`. Keep in sync with `FloatingNavBar`.
+  static const double bottomNavClearanceMaster = 68 + VelvetSpacing.md;
 
   /// Same as [bottomNavClearanceMaster], for a SNACK on a screen behind the
-  /// CLIENT's 5-tab `ClientBottomNav`
-  /// (`features/shell/presentation/widgets/client_bottom_nav.dart`) while
-  /// that bar is NOT suppressed by `ClientShell` (it only hides on the exact
-  /// `/bookings/:bookingId` route — a nested push one level deeper, e.g.
-  /// `/bookings/:bookingId/review`, still shows it). Mirrors that bar's own
-  /// 64dp rectangle plus its outer `VelvetSpacing.md` bottom margin; same
-  /// device-safe-area exclusion rationale as [bottomNavClearanceMaster]. Keep
-  /// this number in sync if `ClientBottomNav`'s own dimensions ever change.
+  /// CLIENT's `ClientBottomNav` while `ClientShell` shows it (it hides only on
+  /// the exact `/bookings/:bookingId` route).
   ///
   /// Snacks only (they sit in the root overlay). Page CONTENT behind that bar
   /// reads `MediaQuery.paddingOf(context).bottom`, which `ClientShell`'s
   /// `extendBody` sets to the nav's whole slot.
-  static const double bottomNavClearanceClient = 64 + VelvetSpacing.md;
+  static const double bottomNavClearanceClient = 68 + VelvetSpacing.md;
 }
 
 /// Neumorphic shadow recipes — pre-built [BoxShadow] lists so every surface
@@ -114,6 +104,32 @@ abstract final class VelvetSizes {
 /// Transcribed verbatim from
 /// `docs/signup-designs/VelvetTouchDesign/lib/theme/velvet_tokens.dart`.
 abstract final class VelvetShadows {
+  /// Phase 752 — a surface floating over moving content (the bottom-nav pill
+  /// and search disc). Over photos the cream half of the page recipe turns into
+  /// a dirty halo, so only a warm translucent dark half is painted; the light
+  /// half is drawn inside the edge (`NavRimPainter`).
+  static final List<BoxShadow> navFloating = <BoxShadow>[
+    BoxShadow(
+      color: BrandColors.text.withValues(alpha: 0.30),
+      offset: const Offset(0, 6),
+      blurRadius: 18,
+    ),
+    BoxShadow(
+      color: BrandColors.text.withValues(alpha: 0.22),
+      offset: const Offset(0, 1),
+      blurRadius: 4,
+    ),
+  ];
+
+  /// Lift of the selected capsule inside the bottom-nav pill.
+  static final List<BoxShadow> navAccent = <BoxShadow>[
+    BoxShadow(
+      color: BrandColors.accentDeep.withValues(alpha: 0.38),
+      offset: const Offset(0, 3),
+      blurRadius: 7,
+    ),
+  ];
+
   /// Raised card — soft, wide.
   static const List<BoxShadow> extrudedCard = <BoxShadow>[
     BoxShadow(
@@ -192,14 +208,8 @@ abstract final class VelvetShadows {
   /// elevation reads proportional (not heavy) on an icon-only disc rather
   /// than a full-width CTA button.
   ///
-  /// Promoted here (2026-08-26) from a private `_discShadow` constant that
-  /// used to live only inside `client_bottom_nav.dart`'s
-  /// `_CenterSearchButton`. Two surfaces now consume this SAME token —
-  /// `_CenterSearchButton` (the elevated search disc) and
-  /// `beauty_timeline_section.dart`'s `_TimelineNode` medallion circles
-  /// (the "just make circles same as search button circle" product
-  /// decision) — so a future shadow tweak propagates to both identically
-  /// (REUSE-FIRST: one token, one fix, every consumer).
+  /// Once shared with the client bar's search disc; phase 752 gave the disc
+  /// [navFloating], so this token no longer drives the nav bar.
   static const List<BoxShadow> extrudedDiscAccent = <BoxShadow>[
     BoxShadow(color: Color(0xFF8C6A44), offset: Offset(5, 5), blurRadius: 11),
     BoxShadow(
@@ -332,11 +342,9 @@ abstract final class VelvetShadows {
   ];
 }
 
-/// Camel→mocha diagonal gradients for "accent disc" surfaces — the same two
-/// consumers as [VelvetShadows.extrudedDiscAccent] just above: the client
-/// bottom-nav's elevated search disc (`_CenterSearchButton`) and the BEAUTY
-/// TIMELINE rail's medallion circles (`_TimelineNode`). Promoted 2026-08-26
-/// so both surfaces read as the same physical material (REUSE-FIRST).
+/// Camel→mocha diagonal gradients for "accent disc" surfaces: the nav bar's
+/// selected capsule and search disc, and other accent discs. One token so they
+/// read as the same material (REUSE-FIRST).
 abstract final class VelvetGradients {
   /// Disc/medallion face fill.
   static const LinearGradient accentDiscFace = LinearGradient(

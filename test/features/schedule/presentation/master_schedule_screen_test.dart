@@ -82,6 +82,7 @@ import 'package:go_router/go_router.dart';
 import 'package:beautica_mobile/core/errors/failure_retry_policy.dart';
 import 'package:beautica_mobile/shared/time/kyiv_day.dart' show kyivAddDays;
 
+import '../../../helpers/bottom_bar_surface.dart';
 import '../../../helpers/clock_instant.dart';
 import '../../../helpers/no_pending_booking_actions.dart';
 import '../../../helpers/pump_app.dart';
@@ -1547,6 +1548,73 @@ class _MutableDiscreteRepository implements ScheduleRepository {
 
 void main() {
   // ── Slot-projection-bearing data states (golden + finder) ─────────────────
+
+  // Phase 752 — every state of the page stays clear of its floating bar.
+  for (final (
+        String name,
+        EffectiveScheduleNotifier Function() fake,
+        bool weekly,
+      )
+      in <(String, EffectiveScheduleNotifier Function(), bool)>[
+        ('loading', _LoadingSchedule.new, true),
+        ('error', _ErrorSchedule.new, true),
+        (
+          'loaded',
+          () => _DataSchedule(_weekWith(todayDay: _working, filler: _working)),
+          true,
+        ),
+        ('empty', () => _DataSchedule(const <EffectiveDay>[]), false),
+      ]) {
+    testWidgets('bar clearance, $name state', (tester) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          retry: (_, _) => null,
+          overrides: <Object>[
+            authProvider.overrideWith(
+              () => _FixedAuth(UserRole.independentMaster),
+            ),
+            ownScheduleScopeProvider.overrideWithValue(
+              const ScheduleScope.own(masterId: 'msst-test-master'),
+            ),
+            effectiveScheduleProvider.overrideWith2((_) => fake()),
+            weeklyScheduleProvider.overrideWith2(
+              (_) => _WeeklyData(<WeeklySchedule>[if (weekly) _template()]),
+            ),
+            masterNavSetupHintsProvider.overrideWithValue(
+              BookingLinkSetupHints.none,
+            ),
+            kNoPendingBookingActionsOverride,
+            _fakeWorkingHours(),
+            _noFreeHoursEntry(),
+            _noBookings(),
+            stubBookedDaysOverride(const <Booking>[]),
+          ].cast(),
+          child: MaterialApp.router(
+            routerConfig: _router(),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            locale: const Locale('uk'),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+
+      final Finder body = find.byType(MasterScheduleScreen);
+      await expectAboveOwnBar(
+        tester,
+        bar: find.byType(VelvetBottomNavBar),
+        // The lowest thing the body paints.
+        last: find.descendant(
+          of: find.descendant(of: body, matching: find.byType(SafeArea)).last,
+          matching: switch (name) {
+            'loading' => find.byType(CircularProgressIndicator),
+            _ => find.byType(Text),
+          },
+        ),
+      );
+    });
+  }
 
   group('MasterScheduleScreen — resolved data states', () {
     testWidgets('templated working day renders the grid + legend', (

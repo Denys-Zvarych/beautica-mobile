@@ -75,6 +75,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../helpers/bottom_bar_surface.dart';
 import '../../../helpers/fakes/fake_media_upload_repository.dart';
 import '../../../helpers/fakes/fake_salon_repository.dart';
 import '../../../helpers/test_container.dart';
@@ -632,6 +633,24 @@ void main() {
 
       expect(find.byKey(const Key('notifications-marker')), findsOneWidget);
     });
+  });
+
+  testWidgets('the scroll extent grows by the shell bar padding (phase 752)', (
+    tester,
+  ) async {
+    final repo = FakeSalonRepository(salon: _stubSalon);
+    await tester.pumpRoutedApp(_router(repo), overrides: _overrides(repo));
+    await tester.pumpAndSettle();
+    double extent() => tester
+        .stateList<ScrollableState>(find.byType(Scrollable))
+        .firstWhere((s) => s.position.axis == Axis.vertical)
+        .position
+        .maxScrollExtent;
+    final double before = extent();
+
+    await setBottomBarSlot(tester, kBottomBarSlot);
+
+    expect(extent() - before, closeTo(kBottomBarSlot, 0.01));
   });
 
   group('Команда tab', () {

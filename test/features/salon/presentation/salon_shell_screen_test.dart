@@ -524,6 +524,23 @@ void main() {
     List<Object> withClients(List<Object> base, _ClientsRepoProbe probe) =>
         <Object>[...base, clientRepositoryProvider.overrideWithValue(probe)];
 
+    testWidgets('phase 752: the body runs under the floating bar '
+        '(extendBody)', (tester) async {
+      await tester.pumpApp(
+        const SalonShellScreen(salonId: _kSalonId),
+        overrides: _ownerOverrides(),
+      );
+      await tester.pumpAndSettle();
+
+      final double screen =
+          tester.view.physicalSize.height / tester.view.devicePixelRatio;
+      final Rect bar = tester.getRect(
+        find.byKey(const Key('salon-shell-bottom-nav')),
+      );
+      expect(tester.getRect(find.byType(IndexedStack).first).bottom, screen);
+      expect(bar.top, lessThan(screen));
+    });
+
     testWidgets('the bar has 5 destinations: Салон · Записи · Команда · '
         'Клієнти · Профіль', (tester) async {
       await tester.pumpApp(
