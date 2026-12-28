@@ -11,6 +11,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'app_harness.dart';
+import 'e2e_boot_policy.dart';
+
 /// The painted pill (its lit edge; the client's disc paints its own in front).
 final Finder _pill = find.byWidgetPredicate(
   (Widget w) => w is CustomPaint && w.painter is NavRimPainter,
@@ -45,27 +48,86 @@ Rect restingPill(WidgetTester tester) {
   return rects.first;
 }
 
-/// Samples [frames] frames of 16 ms and requires a pill on every
-/// one of them, each at [rest].
+/// Idle frames in a row after which the switch counts as over.
+const int _idleFrames = 3;
+
+/// The nominal gap between two sampled frames.
+const Duration _frame = Duration(milliseconds: 16);
+
+/// What is wrong with the bar in the current frame; `null` if it is at [rest].
+String? _pillFault(WidgetTester tester, Rect rest) {
+  final List<Rect> rects = pillRects(tester);
+  if (rects.isEmpty) return 'the bar is gone';
+  for (final Rect r in rects) {
+    if (!_same(r, rest)) return 'the pill moved from $rest to $r';
+  }
+  return null;
+}
+
+/// Watches the bar over a window of [frames] x 16 ms and requires a pill on
+/// every frame looked at, each at [rest].
+///
+/// Frames are forced (and sampled) until the app has been idle for
+/// [_idleFrames] of them (no frame scheduled, no GET open): on an emulator each
+/// forced frame costs a full render (issue #372). The rest of the window is
+/// then waited out once, checking every frame the app draws by itself
+/// ([_watchAppFrames]). A held GET keeps all [frames] forced, and so does the
+/// fake clock, where the app draws nothing unpumped and a frame costs little.
 Future<void> expectPillStill(
   WidgetTester tester,
   Rect rest, {
   required String what,
   int frames = 32,
 }) async {
+  final TestWidgetsFlutterBinding binding = tester.binding;
+  int idle = 0;
   for (int i = 0; i < frames; i++) {
-    // fixed-wait-ok: samples one frame of the tab switch
-    await tester.pump(const Duration(milliseconds: 16));
-    final List<Rect> rects = pillRects(tester);
-    expect(rects, isNotEmpty, reason: '$what, frame $i: the bar is gone');
-    for (final Rect r in rects) {
-      expect(
-        _same(r, rest),
-        isTrue,
-        reason: '$what, frame $i: the pill moved from $rest to $r',
-      );
+    if (binding is LiveTestWidgetsFlutterBinding && idle >= _idleFrames) {
+      await _watchAppFrames(tester, binding, rest, _frame * (frames - i), what);
+      return;
     }
+    // fixed-wait-ok: samples one frame of the tab switch
+    await tester.pump(_frame);
+    final bool busy =
+        binding.hasScheduledFrame || (e2eBackend?.openGets ?? 0) > 0;
+    idle = busy ? 0 : idle + 1;
+    expect(_pillFault(tester, rest), isNull, reason: '$what, frame $i');
   }
+}
+
+/// Lets [window] pass without forcing frames, checking the bar after every
+/// frame the app draws in it (a late timer's rebuild included). The live
+/// binding drops such frames unless it is fully live, so the policy is switched
+/// for the window only.
+Future<void> _watchAppFrames(
+  WidgetTester tester,
+  LiveTestWidgetsFlutterBinding binding,
+  Rect rest,
+  Duration window,
+  String what,
+) async {
+  final LiveTestWidgetsFlutterBindingFramePolicy policy = binding.framePolicy;
+  bool watching = true;
+  String? fault;
+  void check(Duration _) {
+    if (!watching) return;
+    fault ??= _pillFault(tester, rest);
+    binding.addPostFrameCallback(check);
+  }
+
+  binding.addPostFrameCallback(check);
+  binding.framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
+  try {
+    binding.scheduleForcedFrame();
+    await binding.delayed(window);
+  } finally {
+    binding.framePolicy = policy;
+    watching = false;
+  }
+  // The end of the window; it also runs off the last, now inert, callback.
+  await tester.pump();
+  fault ??= _pillFault(tester, rest);
+  expect(fault, isNull, reason: '$what, after the forced frames');
 }
 
 /// The bar of the current page (the client's starts at its raised disc).
@@ -167,11 +229,13 @@ Future<void> expectLastItemClearOfBar(
   // A short page has no extent; the geometry below still proves it clear.
   final ScrollPosition position =
       ((page! as StatefulElement).state as ScrollableState).position;
-  // Lazy lists estimate their extent until the tail is built.
+  // Lazy lists estimate their extent until the tail is built: jump again until
+  // the extent stops moving.
   for (int i = 0; i < 3; i++) {
-    position.jumpTo(position.maxScrollExtent);
-    // fixed-wait-ok: one layout pass for the newly built tail
-    await tester.pump(const Duration(milliseconds: 300));
+    final double end = position.maxScrollExtent;
+    position.jumpTo(end);
+    await AppHarness.settle(tester);
+    if (position.maxScrollExtent == end) break;
   }
   final Finder content = find.descendant(
     of: find.byElementPredicate((Element e) => identical(e, page)),

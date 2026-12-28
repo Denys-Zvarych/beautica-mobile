@@ -7,8 +7,8 @@
 //
 // Shard mode writes shard K of N of the suite to
 // integration_test/ci_shard_tests.dart (or --out). The flows are the imports of
-// all_tests.dart (the single source of flows), dealt by testWidgets count, most
-// first ([shard], phase 692 D4). N comes from tool/ci/ci_shards.sh. Prints
+// all_tests.dart (the single source of flows), dealt by testWidgets count (or
+// [costWeights]), most first ([shard], phase 692 D4). N comes from tool/ci/ci_shards.sh. Prints
 // `entry=shard`, `count=<flows>`, `tests=<testWidgets>`. Anything wrong (bad
 // usage or K/N, unreadable all_tests.dart, a missing flow, an empty shard)
 // prints `entry=error` and exits 1: a shard never silently runs less.
@@ -46,6 +46,15 @@ final _partImport = RegExp(
   "^import ([\'\"])([A-Za-z0-9_]+_test\\.dart)\\1",
   multiLine: true,
 );
+
+/// Shard weight, in testWidgets, of a flow whose testWidgets count hides its
+/// cost. Only the split reads it; `tests=` keeps reporting the real count.
+const costWeights = <String, int>{
+  // 5 testWidgets but every tab of five roles, twice, frame by frame: 484 s on
+  // the emulator before the #372 fix (a typical test there takes 8-15 s), 240 s
+  // -> 157 s headless after it, so about 290 s / 12 s = 24 on the emulator.
+  'integration_test/nav_bar_stays_still_flow_test.dart': 24,
+};
 
 /// Identifiers an import alias must never be (S6): Dart reserved words and
 /// built-in identifiers (illegal as a prefix), plus names the generated
@@ -335,12 +344,14 @@ int runShard(
     mine = [path];
     bins = [mine];
   } else {
-    bins = [for (var i = 1; i <= n; i++) shard(kept, i, n, weights: counts)];
+    final weights = {...counts, ...costWeights};
+    bins = [for (var i = 1; i <= n; i++) shard(kept, i, n, weights: weights)];
     mine = bins[k - 1];
   }
   if (mine.isEmpty) return refuse('shard $k/$n would be empty');
   int tests(List<String> b) => b.fold(0, (s, f) => s + counts[f]!);
-  // Weight = testWidgets per flow (D4, R18): no timings file, no cache.
+  // Weight = testWidgets per flow (D4, R18) unless [costWeights] says otherwise:
+  // no timings file, no cache.
   const by = 'balanced by testWidgets';
   try {
     if (fake) Directory(File(out).parent.path).createSync(recursive: true);

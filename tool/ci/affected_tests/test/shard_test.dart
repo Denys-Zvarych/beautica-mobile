@@ -1,5 +1,8 @@
+import 'dart:io';
+
 import 'package:test/test.dart';
 
+import '../bin/gen_integration_entry.dart' show costWeights, testWidgetsCount;
 import '../lib/shard.dart';
 
 /// Phase 692 D4: files are dealt heaviest first, by their weight.
@@ -79,6 +82,27 @@ void main() {
           }
         }
       }
+    });
+  });
+
+  group('costWeights (flows whose testWidgets count hides their cost)', () {
+    test('each names an existing flow and outweighs its own count', () {
+      expect(costWeights, isNotEmpty);
+      for (final e in costWeights.entries) {
+        final flow = File('../../../${e.key}');
+        expect(flow.existsSync(), isTrue, reason: e.key);
+        expect(
+          e.value,
+          greaterThan(testWidgetsCount(flow.readAsStringSync())),
+          reason: e.key,
+        );
+      }
+    });
+
+    test('an override moves load off the heavy flow\'s shard', () {
+      final w = {'test/slow_test.dart': 20, 'test/b_test.dart': 9};
+      final f = [...w.keys, 'test/c_test.dart', 'test/d_test.dart'];
+      expect(shard(f, 1, 2, weights: w), ['test/slow_test.dart']);
     });
   });
 }
