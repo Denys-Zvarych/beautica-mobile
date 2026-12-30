@@ -125,6 +125,7 @@ import 'search_result_photos_flow_test.dart' as search_result_photos;
 import 'search_results_header_flow_test.dart' as search_results_header;
 import 'search_results_order_flow_test.dart' as search_results_order;
 import 'search_by_date_flow_test.dart' as search_by_date;
+import 'search_rating_filter_flow_test.dart' as search_rating_filter;
 import 'search_prefill_survives_name_edit_flow_test.dart'
     as search_prefill_survives_name_edit;
 import 'client_shell_flow_test.dart' as client_shell;
@@ -554,6 +555,8 @@ void main() {
   group('search_results_order_flow', search_results_order.main);
   // Phase 762 — «Коли?»: a period, an empty day, «Прибрати дату», 429 / 503.
   group('search_by_date_flow', search_by_date.main);
+  // Phase 767 — the rating filter: filter page, results, chip.
+  group('search_rating_filter_flow', search_rating_filter.main);
   // Search prefill survives a mid-session name edit (refreshUser) — the
   // `.select(user.id)` narrowing regression (Step 2.7 Rule 3b).
   group(

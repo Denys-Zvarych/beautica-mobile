@@ -52,6 +52,44 @@ Future<void> _pump(
 }
 
 void main() {
+  group('ServiceChip.exclusive (phase 767)', () {
+    testWidgets('one of a group: checked state, the 40 dp face in a 48 dp '
+        'target that taps at its edge', (tester) async {
+      final SemanticsHandle handle = tester.ensureSemantics();
+      int taps = 0;
+      await tester.pumpApp(
+        Scaffold(
+          body: Center(
+            child: ServiceChip(
+              label: 'Манікюр',
+              selected: true,
+              exclusive: true,
+              onTap: () => taps++,
+            ),
+          ),
+        ),
+      );
+
+      expect(tester.getSize(find.byType(ServiceChip)).height, 48);
+      expect(tester.getSize(find.byType(AnimatedContainer)).height, 40);
+      expect(
+        tester.getSemantics(find.byType(ServiceChip)),
+        isSemantics(
+          label: 'Манікюр',
+          isInMutuallyExclusiveGroup: true,
+          hasCheckedState: true,
+          isChecked: true,
+          hasTapAction: true,
+        ),
+      );
+      await tester.tapAt(
+        tester.getTopLeft(find.byType(ServiceChip)) + const Offset(20, 1),
+      );
+      expect(taps, 1);
+      handle.dispose();
+    });
+  });
+
   group('ServiceChip.slimHeight (phase 759)', () {
     Future<void> pump(
       WidgetTester tester, {

@@ -34,8 +34,14 @@ void main() {
       expect(const SearchFilters(query: 'Манікюр').activeFilterCount, 0);
     });
 
-    test('a minRating alone is NOT counted (not surfaced as a facet)', () {
-      expect(const SearchFilters(minRating: 4).activeFilterCount, 0);
+    test('a rating floor alone counts 1 (phase 767 D8)', () {
+      for (final double floor in kSearchRatingFloors) {
+        expect(SearchFilters(minRating: floor).activeFilterCount, 1);
+      }
+    });
+
+    test('the offered rating floors are 4.0 and 4.5 (D1)', () {
+      expect(kSearchRatingFloors, <double>[4, 4.5]);
     });
 
     group('each single facet contributes exactly 1', () {
@@ -120,9 +126,9 @@ void main() {
       );
     });
 
-    test('a fully-populated filter maxes out at 5 facets', () {
-      // All five clearable facets set + the non-facet query/sort/minRating that
-      // must NOT inflate the count beyond 5.
+    test('a fully-populated filter maxes out at 6 facets', () {
+      // All six clearable facets set + the non-facet query/sort that must NOT
+      // inflate the count beyond 6.
       const filters = SearchFilters(
         query: 'Манікюр',
         cityId: 'c1',
@@ -134,7 +140,7 @@ void main() {
         minRating: 4,
         sort: SearchSort.priceDesc,
       );
-      expect(filters.activeFilterCount, 5);
+      expect(filters.activeFilterCount, 6);
     });
   });
 

@@ -60,6 +60,7 @@ import '../domain/search_result_item.dart';
 import '../domain/search_suggestion.dart';
 import 'search_date_label.dart';
 import 'search_suggestions_provider.dart';
+import 'search_rating_label.dart';
 import 'state/search_filters_controller.dart';
 import 'widgets/location_sheet.dart';
 import 'widgets/master_result_card.dart';
@@ -529,11 +530,26 @@ class _SearchResultsScreenState extends ConsumerState<SearchResultsScreen> {
     );
   }
 
-  /// The empty state; with a date chosen it says so and offers to drop it (D9).
+  /// The empty state. With a rating chosen it offers to drop it (phase 767 D9),
+  /// else with a date chosen to drop that (phase 762 D9).
   Widget _empty() {
     final DateTime? from = _filters.dateFrom;
-    if (from == null) return ResultsEmpty(onEditFilters: _openFilters);
     final AppLocalizations l10n = AppLocalizations.of(context);
+    if (_filters.minRating != null) {
+      return SingleChildScrollView(
+        child: ResultsEmpty(
+          message: from == null
+              ? l10n.searchResultsEmptyRating
+              : from == _filters.dateTo
+              ? l10n.searchResultsEmptyRatingDay
+              : l10n.searchResultsEmptyRatingPeriod,
+          actionLabel: l10n.searchResultsRemoveRating,
+          onAction: () => _controller.setMinRating(null),
+          onEditFilters: _openFilters,
+        ),
+      );
+    }
+    if (from == null) return ResultsEmpty(onEditFilters: _openFilters);
     return SingleChildScrollView(
       child: ResultsEmpty(
         message: from == _filters.dateTo
@@ -634,7 +650,7 @@ class _HeaderHost extends ConsumerWidget {
       savedSettlementShortLabel(l10n, labels.citySettlement) ??
       labels.cityName;
 
-  /// Category, each service, price. Place, date and text are never chips.
+  /// Category, each service, price, rating. Place, date and text are never chips.
   List<ResultsFilterChip> _chips(WidgetRef ref, AppLocalizations l10n) {
     final String? category = filters.categoryKey;
     final List<ResultsFilterChip> chips = <ResultsFilterChip>[];
@@ -693,6 +709,16 @@ class _HeaderHost extends ConsumerWidget {
             : l10n.searchPriceRange(min.round(), max.round()),
         onRemove: () =>
             ref.read(searchFiltersControllerProvider.notifier).setPriceRange(),
+      ));
+    }
+    final double? rating = filters.minRating;
+    if (rating != null) {
+      chips.add((
+        id: 'rating',
+        label: l10n.searchRatingChip(searchRatingNumber(l10n, rating)),
+        onRemove: () => ref
+            .read(searchFiltersControllerProvider.notifier)
+            .setMinRating(null),
       ));
     }
     return chips;
