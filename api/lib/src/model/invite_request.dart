@@ -64,7 +64,7 @@ class _$InviteRequestSerializer implements PrimitiveSerializer<InviteRequest> {
       yield r'role';
       yield serializers.serialize(
         object.role,
-        specifiedType: const FullType(InviteRequestRoleEnum),
+        specifiedType: const FullType.nullable(InviteRequestRoleEnum),
       );
     }
     if (object.roleAllowed != null) {
@@ -109,8 +109,9 @@ class _$InviteRequestSerializer implements PrimitiveSerializer<InviteRequest> {
         case r'role':
           final valueDes = serializers.deserialize(
             value,
-            specifiedType: const FullType(InviteRequestRoleEnum),
-          ) as InviteRequestRoleEnum;
+            specifiedType: const FullType.nullable(InviteRequestRoleEnum),
+          ) as InviteRequestRoleEnum?;
+          if (valueDes == null) continue;
           result.role = valueDes;
           break;
         case r'roleAllowed':

@@ -106,6 +106,10 @@ class _$MasterSearchRequest extends MasterSearchRequest {
   @override
   final BuiltList<String>? serviceTypeSlugs;
   @override
+  final Date? dateFrom;
+  @override
+  final Date? dateTo;
+  @override
   final bool? priceRangeValid;
   @override
   final bool? withinResultWindow;
@@ -125,6 +129,8 @@ class _$MasterSearchRequest extends MasterSearchRequest {
       this.page,
       this.size,
       this.serviceTypeSlugs,
+      this.dateFrom,
+      this.dateTo,
       this.priceRangeValid,
       this.withinResultWindow})
       : super._();
@@ -151,6 +157,8 @@ class _$MasterSearchRequest extends MasterSearchRequest {
         page == other.page &&
         size == other.size &&
         serviceTypeSlugs == other.serviceTypeSlugs &&
+        dateFrom == other.dateFrom &&
+        dateTo == other.dateTo &&
         priceRangeValid == other.priceRangeValid &&
         withinResultWindow == other.withinResultWindow;
   }
@@ -168,6 +176,8 @@ class _$MasterSearchRequest extends MasterSearchRequest {
     _$hash = $jc(_$hash, page.hashCode);
     _$hash = $jc(_$hash, size.hashCode);
     _$hash = $jc(_$hash, serviceTypeSlugs.hashCode);
+    _$hash = $jc(_$hash, dateFrom.hashCode);
+    _$hash = $jc(_$hash, dateTo.hashCode);
     _$hash = $jc(_$hash, priceRangeValid.hashCode);
     _$hash = $jc(_$hash, withinResultWindow.hashCode);
     _$hash = $jf(_$hash);
@@ -187,6 +197,8 @@ class _$MasterSearchRequest extends MasterSearchRequest {
           ..add('page', page)
           ..add('size', size)
           ..add('serviceTypeSlugs', serviceTypeSlugs)
+          ..add('dateFrom', dateFrom)
+          ..add('dateTo', dateTo)
           ..add('priceRangeValid', priceRangeValid)
           ..add('withinResultWindow', withinResultWindow))
         .toString();
@@ -240,6 +252,14 @@ class MasterSearchRequestBuilder
   set serviceTypeSlugs(ListBuilder<String>? serviceTypeSlugs) =>
       _$this._serviceTypeSlugs = serviceTypeSlugs;
 
+  Date? _dateFrom;
+  Date? get dateFrom => _$this._dateFrom;
+  set dateFrom(Date? dateFrom) => _$this._dateFrom = dateFrom;
+
+  Date? _dateTo;
+  Date? get dateTo => _$this._dateTo;
+  set dateTo(Date? dateTo) => _$this._dateTo = dateTo;
+
   bool? _priceRangeValid;
   bool? get priceRangeValid => _$this._priceRangeValid;
   set priceRangeValid(bool? priceRangeValid) =>
@@ -267,6 +287,8 @@ class MasterSearchRequestBuilder
       _page = $v.page;
       _size = $v.size;
       _serviceTypeSlugs = $v.serviceTypeSlugs?.toBuilder();
+      _dateFrom = $v.dateFrom;
+      _dateTo = $v.dateTo;
       _priceRangeValid = $v.priceRangeValid;
       _withinResultWindow = $v.withinResultWindow;
       _$v = null;
@@ -302,6 +324,8 @@ class MasterSearchRequestBuilder
             page: page,
             size: size,
             serviceTypeSlugs: _serviceTypeSlugs?.build(),
+            dateFrom: dateFrom,
+            dateTo: dateTo,
             priceRangeValid: priceRangeValid,
             withinResultWindow: withinResultWindow,
           );

@@ -96,11 +96,17 @@ class _$SalonSearchRequest extends SalonSearchRequest {
   @override
   final num? maxPrice;
   @override
+  final num? minRating;
+  @override
   final int? page;
   @override
   final int? size;
   @override
   final BuiltList<String>? serviceTypeSlugs;
+  @override
+  final Date? dateFrom;
+  @override
+  final Date? dateTo;
   @override
   final bool? priceRangeValid;
   @override
@@ -117,9 +123,12 @@ class _$SalonSearchRequest extends SalonSearchRequest {
       this.sort,
       this.minPrice,
       this.maxPrice,
+      this.minRating,
       this.page,
       this.size,
       this.serviceTypeSlugs,
+      this.dateFrom,
+      this.dateTo,
       this.priceRangeValid,
       this.withinResultWindow})
       : super._();
@@ -142,9 +151,12 @@ class _$SalonSearchRequest extends SalonSearchRequest {
         sort == other.sort &&
         minPrice == other.minPrice &&
         maxPrice == other.maxPrice &&
+        minRating == other.minRating &&
         page == other.page &&
         size == other.size &&
         serviceTypeSlugs == other.serviceTypeSlugs &&
+        dateFrom == other.dateFrom &&
+        dateTo == other.dateTo &&
         priceRangeValid == other.priceRangeValid &&
         withinResultWindow == other.withinResultWindow;
   }
@@ -158,9 +170,12 @@ class _$SalonSearchRequest extends SalonSearchRequest {
     _$hash = $jc(_$hash, sort.hashCode);
     _$hash = $jc(_$hash, minPrice.hashCode);
     _$hash = $jc(_$hash, maxPrice.hashCode);
+    _$hash = $jc(_$hash, minRating.hashCode);
     _$hash = $jc(_$hash, page.hashCode);
     _$hash = $jc(_$hash, size.hashCode);
     _$hash = $jc(_$hash, serviceTypeSlugs.hashCode);
+    _$hash = $jc(_$hash, dateFrom.hashCode);
+    _$hash = $jc(_$hash, dateTo.hashCode);
     _$hash = $jc(_$hash, priceRangeValid.hashCode);
     _$hash = $jc(_$hash, withinResultWindow.hashCode);
     _$hash = $jf(_$hash);
@@ -176,9 +191,12 @@ class _$SalonSearchRequest extends SalonSearchRequest {
           ..add('sort', sort)
           ..add('minPrice', minPrice)
           ..add('maxPrice', maxPrice)
+          ..add('minRating', minRating)
           ..add('page', page)
           ..add('size', size)
           ..add('serviceTypeSlugs', serviceTypeSlugs)
+          ..add('dateFrom', dateFrom)
+          ..add('dateTo', dateTo)
           ..add('priceRangeValid', priceRangeValid)
           ..add('withinResultWindow', withinResultWindow))
         .toString();
@@ -214,6 +232,10 @@ class SalonSearchRequestBuilder
   num? get maxPrice => _$this._maxPrice;
   set maxPrice(num? maxPrice) => _$this._maxPrice = maxPrice;
 
+  num? _minRating;
+  num? get minRating => _$this._minRating;
+  set minRating(num? minRating) => _$this._minRating = minRating;
+
   int? _page;
   int? get page => _$this._page;
   set page(int? page) => _$this._page = page;
@@ -227,6 +249,14 @@ class SalonSearchRequestBuilder
       _$this._serviceTypeSlugs ??= ListBuilder<String>();
   set serviceTypeSlugs(ListBuilder<String>? serviceTypeSlugs) =>
       _$this._serviceTypeSlugs = serviceTypeSlugs;
+
+  Date? _dateFrom;
+  Date? get dateFrom => _$this._dateFrom;
+  set dateFrom(Date? dateFrom) => _$this._dateFrom = dateFrom;
+
+  Date? _dateTo;
+  Date? get dateTo => _$this._dateTo;
+  set dateTo(Date? dateTo) => _$this._dateTo = dateTo;
 
   bool? _priceRangeValid;
   bool? get priceRangeValid => _$this._priceRangeValid;
@@ -251,9 +281,12 @@ class SalonSearchRequestBuilder
       _sort = $v.sort;
       _minPrice = $v.minPrice;
       _maxPrice = $v.maxPrice;
+      _minRating = $v.minRating;
       _page = $v.page;
       _size = $v.size;
       _serviceTypeSlugs = $v.serviceTypeSlugs?.toBuilder();
+      _dateFrom = $v.dateFrom;
+      _dateTo = $v.dateTo;
       _priceRangeValid = $v.priceRangeValid;
       _withinResultWindow = $v.withinResultWindow;
       _$v = null;
@@ -285,9 +318,12 @@ class SalonSearchRequestBuilder
             sort: sort,
             minPrice: minPrice,
             maxPrice: maxPrice,
+            minRating: minRating,
             page: page,
             size: size,
             serviceTypeSlugs: _serviceTypeSlugs?.build(),
+            dateFrom: dateFrom,
+            dateTo: dateTo,
             priceRangeValid: priceRangeValid,
             withinResultWindow: withinResultWindow,
           );

@@ -126,7 +126,7 @@ class _$ClientNoteResponseSerializer
       yield r'text';
       yield serializers.serialize(
         object.text,
-        specifiedType: const FullType(String),
+        specifiedType: const FullType.nullable(String),
       );
     }
     if (object.photos != null) {
@@ -141,7 +141,7 @@ class _$ClientNoteResponseSerializer
       yield r'photoUrlsExpireAt';
       yield serializers.serialize(
         object.photoUrlsExpireAt,
-        specifiedType: const FullType(DateTime),
+        specifiedType: const FullType.nullable(DateTime),
       );
     }
     if (object.author != null) {
@@ -228,8 +228,9 @@ class _$ClientNoteResponseSerializer
         case r'text':
           final valueDes = serializers.deserialize(
             value,
-            specifiedType: const FullType(String),
-          ) as String;
+            specifiedType: const FullType.nullable(String),
+          ) as String?;
+          if (valueDes == null) continue;
           result.text = valueDes;
           break;
         case r'photos':
@@ -243,8 +244,9 @@ class _$ClientNoteResponseSerializer
         case r'photoUrlsExpireAt':
           final valueDes = serializers.deserialize(
             value,
-            specifiedType: const FullType(DateTime),
-          ) as DateTime;
+            specifiedType: const FullType.nullable(DateTime),
+          ) as DateTime?;
+          if (valueDes == null) continue;
           result.photoUrlsExpireAt = valueDes;
           break;
         case r'author':

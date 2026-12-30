@@ -78,7 +78,11 @@ class PortfolioRail extends StatelessWidget {
     this.tileExtent,
     this.showAddCaption = true,
     this.showLabel = true,
-  });
+    this.gutter = VelvetSpacing.lg,
+    this.peek,
+    this.maxPhotos = kPortfolioMaxPhotos,
+    this.totalCount,
+  }) : assert(maxPhotos > 0, 'maxPhotos must be positive');
 
   /// Maps a portfolio read onto the rail — the ONE place the D2 state
   /// mapping lives, shared by every real-photo call site:
@@ -166,13 +170,40 @@ class PortfolioRail extends StatelessWidget {
   static Object heroTag(PortfolioPhoto photo) =>
       'portfolio-photo-hero-${photo.id}';
 
-  /// The tile side for a row [width] wide (the row's own [_gutter] inset on
-  /// both ends is subtracted here).
-  static double tileSide(double width) =>
-      (width - 2 * _gutter - (visibleTiles - 1) * gap) / visibleTiles;
+  /// The tile side for a row [width] wide. Without [peek], [visibleTiles]
+  /// squares fill the width minus [gutter] on both ends; with it, they share
+  /// what is left after the start [gutter], their gaps and the [peek] of the
+  /// next tile at the end edge.
+  static double tileSide(
+    double width, {
+    double gutter = VelvetSpacing.lg,
+    double? peek,
+  }) => peek == null
+      ? (width - 2 * gutter - (visibleTiles - 1) * gap) / visibleTiles
+      : (width - gutter - visibleTiles * gap - peek) / visibleTiles;
 
-  /// The page gutter: the label / hints and (phase 613) the tile row keep it.
+  /// The page gutter of the label / hints (and the default [gutter]).
   static const double _gutter = VelvetSpacing.lg;
+
+  /// ADDITIVE (phase 759): space before the first and after the last tile of
+  /// the ROW, and the base of the tile size. Default 24 = the page gutter. The
+  /// label and hint lines keep the page gutter. Ignored in strip mode.
+  final double gutter;
+
+  /// ADDITIVE (phase 759): how much of the 4th tile shows at the end edge.
+  /// `null` (default) = the shipped tile size. Ignored in strip mode.
+  final double? peek;
+
+  /// ADDITIVE (phase 759): the row shows this many photos at most. Below the
+  /// product cap, the last tile carries «+N» for the photos left out; at the
+  /// default ([kPortfolioMaxPhotos]) there is never a «+N».
+  final int maxPhotos;
+
+  /// ADDITIVE (phase 759, D4): the size of the whole portfolio when [photos] is
+  /// only its start (a search card). Feeds «+N» only, never below the list
+  /// length and capped at [kPortfolioMaxPhotos]. `null` (default) → the list
+  /// length.
+  final int? totalCount;
 
   /// Applied to the outer [Column] wrapping the whole section (label + row).
   /// Lets a screen pin a stable widget-tree key for golden/integration tests.
@@ -272,7 +303,7 @@ class PortfolioRail extends StatelessWidget {
     // the newest.
     final int shown = real == null
         ? 0
-        : math.min(real.length, kPortfolioMaxPhotos);
+        : math.min(real.length, math.min(maxPhotos, kPortfolioMaxPhotos));
     final VoidCallback? add = onAdd;
     // Phase 613 (MED-39): the tile stays at the cap — the host decides what a
     // tap does (the editor shows the limit error and opens no picker).
@@ -321,6 +352,8 @@ class PortfolioRail extends StatelessWidget {
           // Loading placeholders — the same square geometry.
           _TileRow(
             extent: tileExtent,
+            gutter: gutter,
+            peek: peek,
             itemCount: count,
             itemBuilder: (int i, double side) =>
                 PortfolioTile(index: i, size: side),
@@ -358,8 +391,9 @@ class PortfolioRail extends StatelessWidget {
     BuildContext context,
     List<PortfolioPhoto> real,
     int i,
-    double side,
-  ) {
+    double side, {
+    int moreCount = 0,
+  }) {
     final PortfolioPhoto photo = real[i];
     final ValueChanged<PortfolioPhoto>? delete = onDelete;
     final ValueChanged<int>? tap = onPhotoTap;
@@ -367,6 +401,7 @@ class PortfolioRail extends StatelessWidget {
       key: _photoKey(photo.id),
       index: i,
       size: side,
+      moreCount: moreCount,
       imageUrl: photo.url,
       decodeToCover: true,
       heroTag: tap == null ? null : heroTag(photo),
@@ -418,8 +453,17 @@ class PortfolioRail extends StatelessWidget {
       for (int i = 0; i < shown; i++)
         _photoKey(real[i].id): lead + queued.length + i,
     };
+    // «+N» only for a row capped BELOW the product cap (phase 759): a server
+    // list longer than the cap renders as before, without a count.
+    final int total = math.min(
+      math.max(totalCount ?? real.length, real.length),
+      kPortfolioMaxPhotos,
+    );
+    final int more = maxPhotos < kPortfolioMaxPhotos ? total - shown : 0;
     return _TileRow(
       extent: tileExtent,
+      gutter: gutter,
+      peek: peek,
       itemCount: lead + queued.length + shown,
       findItemIndexCallback: (Key key) => itemIndexByKey[key],
       itemBuilder: (int i, double side) {
@@ -451,7 +495,14 @@ class PortfolioRail extends StatelessWidget {
             removeSemanticLabel: l10n.portfolioDiscardUploadSemantics,
           );
         }
-        return _photoTile(context, real, q - queued.length, side);
+        final int p = q - queued.length;
+        return _photoTile(
+          context,
+          real,
+          p,
+          side,
+          moreCount: p == shown - 1 ? more : 0,
+        );
       },
     );
   }
@@ -468,10 +519,16 @@ class _TileRow extends StatelessWidget {
     required this.itemBuilder,
     this.findItemIndexCallback,
     this.extent,
+    required this.gutter,
+    required this.peek,
   });
 
   /// Strip mode ([PortfolioRail.tileExtent]): a fixed tile side, no gutter.
   final double? extent;
+
+  /// [PortfolioRail.gutter] / [PortfolioRail.peek].
+  final double gutter;
+  final double? peek;
 
   final int itemCount;
   final Widget Function(int index, double side) itemBuilder;
@@ -482,14 +539,16 @@ class _TileRow extends StatelessWidget {
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints c) {
         final double? fixed = extent;
-        final double side = fixed ?? PortfolioRail.tileSide(c.maxWidth);
+        final double side =
+            fixed ??
+            PortfolioRail.tileSide(c.maxWidth, gutter: gutter, peek: peek);
         return SizedBox(
           height: side,
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             physics: const BouncingScrollPhysics(),
             padding: fixed == null
-                ? const EdgeInsets.symmetric(horizontal: PortfolioRail._gutter)
+                ? EdgeInsets.symmetric(horizontal: gutter)
                 : EdgeInsets.zero,
             // One row width ahead/behind: a fast flick lands on built tiles
             // instead of popping in (the default 250 dp is < 1 tile here).
@@ -702,9 +761,15 @@ class PortfolioTile extends StatefulWidget {
     this.onTap,
     this.heroTag,
     this.radius,
+    this.moreCount = 0,
   });
 
   final int index;
+
+  /// ADDITIVE (phase 759): above 0 → a small «+N» pill in the bottom end
+  /// corner, and the tile is spoken «Фото роботи n, ще N фото». The photo stays
+  /// uncovered. 0 (default) = the tile as before.
+  final int moreCount;
 
   /// Corner radius of the tile clip, in dp. `null` (default) → the rail's
   /// 12 dp ([VelvetRadii.snackIcon]); the override is optional, no caller passes `0`
@@ -862,11 +927,14 @@ class _PortfolioTileState extends State<PortfolioTile> {
     );
     final double? progress = widget.progress;
     final bool tappable = widget.onTap != null;
+    final int more = widget.moreCount;
     final Widget tile = Semantics(
       label: preview != null && widget.uploading
           ? l10n.portfolioUploadingSemantics
           : url == null && preview == null
           ? l10n.masterPortfolioTileSemantics(widget.index + 1)
+          : more > 0
+          ? l10n.portfolioPhotoMoreSemantics(widget.index + 1, more)
           : l10n.portfolioPhotoSemantics(widget.index + 1),
       value: preview != null && widget.uploading && progress != null
           ? UploadProgressSpinner.percentLabel(progress)
@@ -911,6 +979,12 @@ class _PortfolioTileState extends State<PortfolioTile> {
                         autoRetry: true,
                         fallback: glyph,
                       ),
+                    ),
+                  if (more > 0)
+                    PositionedDirectional(
+                      end: 6,
+                      bottom: 6,
+                      child: _MorePill(count: more),
                     ),
                   if (tappable && _scrimMounted)
                     // dim-decorative: transient press scrim; unmounted at rest
@@ -958,4 +1032,31 @@ class _PortfolioTileState extends State<PortfolioTile> {
             ),
     );
   }
+}
+
+/// The «+N» pill of the last tile of a capped row. Silent: the tile's own
+/// label carries the count.
+class _MorePill extends StatelessWidget {
+  const _MorePill({required this.count});
+
+  final int count;
+
+  static final Color _fill = BrandColors.text.withValues(alpha: 0.78);
+
+  @override
+  Widget build(BuildContext context) => ExcludeSemantics(
+    child: DecoratedBox(
+      decoration: BoxDecoration(
+        color: _fill,
+        borderRadius: BorderRadius.circular(VelvetRadii.pill),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+        child: Text(
+          '+$count',
+          style: VelvetText.bodyStrong13.copyWith(color: BrandColors.white),
+        ),
+      ),
+    ),
+  );
 }

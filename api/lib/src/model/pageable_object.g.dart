@@ -8,28 +8,28 @@ part of 'pageable_object.dart';
 
 class _$PageableObject extends PageableObject {
   @override
+  final int? offset;
+  @override
   final bool? paged;
   @override
   final int? pageNumber;
   @override
   final int? pageSize;
   @override
-  final bool? unpaged;
-  @override
-  final int? offset;
-  @override
   final SortObject? sort;
+  @override
+  final bool? unpaged;
 
   factory _$PageableObject([void Function(PageableObjectBuilder)? updates]) =>
       (PageableObjectBuilder()..update(updates))._build();
 
   _$PageableObject._(
-      {this.paged,
+      {this.offset,
+      this.paged,
       this.pageNumber,
       this.pageSize,
-      this.unpaged,
-      this.offset,
-      this.sort})
+      this.sort,
+      this.unpaged})
       : super._();
   @override
   PageableObject rebuild(void Function(PageableObjectBuilder) updates) =>
@@ -42,23 +42,23 @@ class _$PageableObject extends PageableObject {
   bool operator ==(Object other) {
     if (identical(other, this)) return true;
     return other is PageableObject &&
+        offset == other.offset &&
         paged == other.paged &&
         pageNumber == other.pageNumber &&
         pageSize == other.pageSize &&
-        unpaged == other.unpaged &&
-        offset == other.offset &&
-        sort == other.sort;
+        sort == other.sort &&
+        unpaged == other.unpaged;
   }
 
   @override
   int get hashCode {
     var _$hash = 0;
+    _$hash = $jc(_$hash, offset.hashCode);
     _$hash = $jc(_$hash, paged.hashCode);
     _$hash = $jc(_$hash, pageNumber.hashCode);
     _$hash = $jc(_$hash, pageSize.hashCode);
-    _$hash = $jc(_$hash, unpaged.hashCode);
-    _$hash = $jc(_$hash, offset.hashCode);
     _$hash = $jc(_$hash, sort.hashCode);
+    _$hash = $jc(_$hash, unpaged.hashCode);
     _$hash = $jf(_$hash);
     return _$hash;
   }
@@ -66,12 +66,12 @@ class _$PageableObject extends PageableObject {
   @override
   String toString() {
     return (newBuiltValueToStringHelper(r'PageableObject')
+          ..add('offset', offset)
           ..add('paged', paged)
           ..add('pageNumber', pageNumber)
           ..add('pageSize', pageSize)
-          ..add('unpaged', unpaged)
-          ..add('offset', offset)
-          ..add('sort', sort))
+          ..add('sort', sort)
+          ..add('unpaged', unpaged))
         .toString();
   }
 }
@@ -79,6 +79,10 @@ class _$PageableObject extends PageableObject {
 class PageableObjectBuilder
     implements Builder<PageableObject, PageableObjectBuilder> {
   _$PageableObject? _$v;
+
+  int? _offset;
+  int? get offset => _$this._offset;
+  set offset(int? offset) => _$this._offset = offset;
 
   bool? _paged;
   bool? get paged => _$this._paged;
@@ -92,17 +96,13 @@ class PageableObjectBuilder
   int? get pageSize => _$this._pageSize;
   set pageSize(int? pageSize) => _$this._pageSize = pageSize;
 
-  bool? _unpaged;
-  bool? get unpaged => _$this._unpaged;
-  set unpaged(bool? unpaged) => _$this._unpaged = unpaged;
-
-  int? _offset;
-  int? get offset => _$this._offset;
-  set offset(int? offset) => _$this._offset = offset;
-
   SortObjectBuilder? _sort;
   SortObjectBuilder get sort => _$this._sort ??= SortObjectBuilder();
   set sort(SortObjectBuilder? sort) => _$this._sort = sort;
+
+  bool? _unpaged;
+  bool? get unpaged => _$this._unpaged;
+  set unpaged(bool? unpaged) => _$this._unpaged = unpaged;
 
   PageableObjectBuilder() {
     PageableObject._defaults(this);
@@ -111,12 +111,12 @@ class PageableObjectBuilder
   PageableObjectBuilder get _$this {
     final $v = _$v;
     if ($v != null) {
+      _offset = $v.offset;
       _paged = $v.paged;
       _pageNumber = $v.pageNumber;
       _pageSize = $v.pageSize;
-      _unpaged = $v.unpaged;
-      _offset = $v.offset;
       _sort = $v.sort?.toBuilder();
+      _unpaged = $v.unpaged;
       _$v = null;
     }
     return this;
@@ -140,12 +140,12 @@ class PageableObjectBuilder
     try {
       _$result = _$v ??
           _$PageableObject._(
+            offset: offset,
             paged: paged,
             pageNumber: pageNumber,
             pageSize: pageSize,
-            unpaged: unpaged,
-            offset: offset,
             sort: _sort?.build(),
+            unpaged: unpaged,
           );
     } catch (_) {
       late String _$failedField;

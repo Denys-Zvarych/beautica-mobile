@@ -7113,6 +7113,22 @@
       }
     }
   },
+  "portfolioPhotoMoreSemantics": "Фото роботи {index}, ще {count} фото",
+  "@portfolioPhotoMoreSemantics": {
+    "description": "Phase 759 — spoken label of the last tile of a capped portfolio row (the «+N» tile): its position and how many photos are left out.",
+    "placeholders": {
+      "index": {
+        "type": "int"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "searchQueryClear": "Очистити пошук",
+  "@searchQueryClear": {
+    "description": "Phase 759 — accessibility label of the clear button inside the search field."
+  },
   "portfolioAddPhoto": "Додати фото",
   "@portfolioAddPhoto": {
     "description": "Phase 405 (9.10, D1) — accessibility label of the leading add tile on an editor's portfolio rail (opens the gallery / camera sheet)."

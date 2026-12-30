@@ -65,6 +65,7 @@ import '../domain/search_suggestion.dart';
 import 'search_suggestions_provider.dart';
 import 'state/search_filters_controller.dart';
 import 'widgets/category_rail.dart';
+import 'widgets/locality_tap_row.dart';
 import 'package:beautica_mobile/shared/widgets/search_query_field.dart';
 import 'widgets/search_suggestion_list.dart';
 import 'widgets/service_chip_drawer.dart';
@@ -636,7 +637,7 @@ class _LocationSection extends ConsumerWidget {
         // ── Район (optional) ─────────────────────────────────────────────────
         _SectionLabel(text: l10n.searchDistrictLabel),
         const SizedBox(height: VelvetSpacing.sm),
-        _LocalityTapRow(
+        LocalityTapRow(
           fieldKey: const Key('search_district_value'),
           icon: Icons.apartment_outlined,
           value: loc.districtName,
@@ -653,150 +654,6 @@ class _LocationSection extends ConsumerWidget {
           onClear: loc.districtName != null ? onClearDistrict : null,
         ),
       ],
-    );
-  }
-}
-
-/// A single labelled locality tap-row: a recessed [NeumorphicInset] with a
-/// leading icon, the selected value (or a placeholder), and a trailing
-/// affordance — an inline clear («×») when [onClear] is non-null, else a
-/// chevron. When [enabled] is false the row is non-tappable, greyed, drops the
-/// trailing glyph, and shows an optional [helperText] beneath.
-class _LocalityTapRow extends StatelessWidget {
-  const _LocalityTapRow({
-    required this.fieldKey,
-    required this.icon,
-    required this.value,
-    required this.placeholder,
-    required this.enabled,
-    required this.onTap,
-    this.onClear,
-    this.helperText,
-  });
-
-  final Key fieldKey;
-  final IconData icon;
-  final String? value;
-  final String placeholder;
-  final bool enabled;
-  final VoidCallback onTap;
-  final VoidCallback? onClear;
-  final String? helperText;
-
-  static final TextStyle _placeholderStyle = VelvetText.input().copyWith(
-    color: BrandColors.placeholder,
-  );
-  static final TextStyle _disabledStyle = VelvetText.input().copyWith(
-    color: BrandColors.faint,
-  );
-  static final TextStyle _helperStyle = VelvetText.discCaptionMuted;
-
-  @override
-  Widget build(BuildContext context) {
-    final bool hasValue = value != null;
-    final String text = value ?? placeholder;
-    final TextStyle textStyle = !enabled
-        ? _disabledStyle
-        : (hasValue ? VelvetText.input() : _placeholderStyle);
-    final Color iconColor = enabled ? BrandColors.muted : BrandColors.faint;
-
-    final Widget row = NeumorphicInset(
-      child: SizedBox(
-        height: VelvetSizes.field,
-        child: Row(
-          children: <Widget>[
-            const SizedBox(width: VelvetSpacing.md),
-            Icon(icon, color: iconColor, size: 20),
-            const SizedBox(width: VelvetSpacing.sm),
-            Expanded(
-              child: Text(
-                text,
-                key: fieldKey,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: textStyle,
-              ),
-            ),
-            _TrailingAffordance(
-              enabled: enabled,
-              onClear: onClear,
-              clearKey: Key('${(fieldKey as ValueKey<String>).value}_clear'),
-            ),
-            const SizedBox(width: VelvetSpacing.md),
-          ],
-        ),
-      ),
-    );
-
-    final Widget field = Semantics(
-      button: enabled,
-      enabled: enabled,
-      label: text,
-      child: GestureDetector(
-        // Swallow taps when disabled so the gated field reads as inert.
-        onTap: enabled ? onTap : null,
-        behavior: HitTestBehavior.opaque,
-        child: row,
-      ),
-    );
-
-    final String? helper = helperText;
-    if (helper == null) return field;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        field,
-        const SizedBox(height: VelvetSpacing.xs),
-        Padding(
-          padding: const EdgeInsets.only(left: 6),
-          child: Text(helper, style: _helperStyle),
-        ),
-      ],
-    );
-  }
-}
-
-/// The trailing glyph of a [_LocalityTapRow]: a tappable clear («×») when a
-/// value is set ([onClear] non-null), a chevron when enabled-but-empty, and
-/// nothing when the row is disabled.
-class _TrailingAffordance extends StatelessWidget {
-  const _TrailingAffordance({
-    required this.enabled,
-    required this.onClear,
-    required this.clearKey,
-  });
-
-  final bool enabled;
-  final VoidCallback? onClear;
-  final Key clearKey;
-
-  @override
-  Widget build(BuildContext context) {
-    if (!enabled) return const SizedBox.shrink();
-    final VoidCallback? clear = onClear;
-    if (clear != null) {
-      return Semantics(
-        button: true,
-        label: MaterialLocalizations.of(context).deleteButtonTooltip,
-        child: GestureDetector(
-          key: clearKey,
-          onTap: clear,
-          behavior: HitTestBehavior.opaque,
-          child: const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 4, vertical: 8),
-            child: Icon(
-              Icons.close_rounded,
-              color: BrandColors.muted,
-              size: 20,
-            ),
-          ),
-        ),
-      );
-    }
-    return const Icon(
-      Icons.keyboard_arrow_down_rounded,
-      color: BrandColors.textSecondary,
-      size: 24,
     );
   }
 }

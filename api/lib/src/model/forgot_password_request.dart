@@ -57,14 +57,14 @@ class _$ForgotPasswordRequestSerializer
       yield r'email';
       yield serializers.serialize(
         object.email,
-        specifiedType: const FullType(String),
+        specifiedType: const FullType.nullable(String),
       );
     }
     if (object.identifier != null) {
       yield r'identifier';
       yield serializers.serialize(
         object.identifier,
-        specifiedType: const FullType(String),
+        specifiedType: const FullType.nullable(String),
       );
     }
   }
@@ -95,15 +95,17 @@ class _$ForgotPasswordRequestSerializer
         case r'email':
           final valueDes = serializers.deserialize(
             value,
-            specifiedType: const FullType(String),
-          ) as String;
+            specifiedType: const FullType.nullable(String),
+          ) as String?;
+          if (valueDes == null) continue;
           result.email = valueDes;
           break;
         case r'identifier':
           final valueDes = serializers.deserialize(
             value,
-            specifiedType: const FullType(String),
-          ) as String;
+            specifiedType: const FullType.nullable(String),
+          ) as String?;
+          if (valueDes == null) continue;
           result.identifier = valueDes;
           break;
         default:

@@ -15,13 +15,13 @@ part 'page_media_file_response.g.dart';
 /// PageMediaFileResponse
 ///
 /// Properties:
-/// * [totalElements]
 /// * [totalPages]
-/// * [pageable]
+/// * [totalElements]
 /// * [size]
 /// * [content]
 /// * [number]
 /// * [sort]
+/// * [pageable]
 /// * [numberOfElements]
 /// * [first]
 /// * [last]
@@ -29,14 +29,11 @@ part 'page_media_file_response.g.dart';
 @BuiltValue()
 abstract class PageMediaFileResponse
     implements Built<PageMediaFileResponse, PageMediaFileResponseBuilder> {
-  @BuiltValueField(wireName: r'totalElements')
-  int? get totalElements;
-
   @BuiltValueField(wireName: r'totalPages')
   int? get totalPages;
 
-  @BuiltValueField(wireName: r'pageable')
-  PageableObject? get pageable;
+  @BuiltValueField(wireName: r'totalElements')
+  int? get totalElements;
 
   @BuiltValueField(wireName: r'size')
   int? get size;
@@ -49,6 +46,9 @@ abstract class PageMediaFileResponse
 
   @BuiltValueField(wireName: r'sort')
   SortObject? get sort;
+
+  @BuiltValueField(wireName: r'pageable')
+  PageableObject? get pageable;
 
   @BuiltValueField(wireName: r'numberOfElements')
   int? get numberOfElements;
@@ -91,13 +91,6 @@ class _$PageMediaFileResponseSerializer
     PageMediaFileResponse object, {
     FullType specifiedType = FullType.unspecified,
   }) sync* {
-    if (object.totalElements != null) {
-      yield r'totalElements';
-      yield serializers.serialize(
-        object.totalElements,
-        specifiedType: const FullType(int),
-      );
-    }
     if (object.totalPages != null) {
       yield r'totalPages';
       yield serializers.serialize(
@@ -105,11 +98,11 @@ class _$PageMediaFileResponseSerializer
         specifiedType: const FullType(int),
       );
     }
-    if (object.pageable != null) {
-      yield r'pageable';
+    if (object.totalElements != null) {
+      yield r'totalElements';
       yield serializers.serialize(
-        object.pageable,
-        specifiedType: const FullType(PageableObject),
+        object.totalElements,
+        specifiedType: const FullType(int),
       );
     }
     if (object.size != null) {
@@ -138,6 +131,13 @@ class _$PageMediaFileResponseSerializer
       yield serializers.serialize(
         object.sort,
         specifiedType: const FullType(SortObject),
+      );
+    }
+    if (object.pageable != null) {
+      yield r'pageable';
+      yield serializers.serialize(
+        object.pageable,
+        specifiedType: const FullType(PageableObject),
       );
     }
     if (object.numberOfElements != null) {
@@ -193,13 +193,6 @@ class _$PageMediaFileResponseSerializer
       final key = serializedList[i] as String;
       final value = serializedList[i + 1];
       switch (key) {
-        case r'totalElements':
-          final valueDes = serializers.deserialize(
-            value,
-            specifiedType: const FullType(int),
-          ) as int;
-          result.totalElements = valueDes;
-          break;
         case r'totalPages':
           final valueDes = serializers.deserialize(
             value,
@@ -207,12 +200,12 @@ class _$PageMediaFileResponseSerializer
           ) as int;
           result.totalPages = valueDes;
           break;
-        case r'pageable':
+        case r'totalElements':
           final valueDes = serializers.deserialize(
             value,
-            specifiedType: const FullType(PageableObject),
-          ) as PageableObject;
-          result.pageable.replace(valueDes);
+            specifiedType: const FullType(int),
+          ) as int;
+          result.totalElements = valueDes;
           break;
         case r'size':
           final valueDes = serializers.deserialize(
@@ -242,6 +235,13 @@ class _$PageMediaFileResponseSerializer
             specifiedType: const FullType(SortObject),
           ) as SortObject;
           result.sort.replace(valueDes);
+          break;
+        case r'pageable':
+          final valueDes = serializers.deserialize(
+            value,
+            specifiedType: const FullType(PageableObject),
+          ) as PageableObject;
+          result.pageable.replace(valueDes);
           break;
         case r'numberOfElements':
           final valueDes = serializers.deserialize(

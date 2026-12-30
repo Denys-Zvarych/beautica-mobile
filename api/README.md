@@ -585,6 +585,7 @@ Class | Method | HTTP request | Description
  - [ScheduleErrorResponse](doc/ScheduleErrorResponse.md)
  - [ScheduleOverrideRequest](doc/ScheduleOverrideRequest.md)
  - [ScheduleOverrideResponse](doc/ScheduleOverrideResponse.md)
+ - [SearchCardPhoto](doc/SearchCardPhoto.md)
  - [SearchSuggestionRequest](doc/SearchSuggestionRequest.md)
  - [SearchSuggestionResponse](doc/SearchSuggestionResponse.md)
  - [ServedMaster](doc/ServedMaster.md)

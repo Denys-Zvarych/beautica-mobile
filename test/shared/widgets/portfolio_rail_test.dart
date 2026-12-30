@@ -71,6 +71,198 @@ int _rowItemCount(WidgetTester tester) =>
     2;
 
 void main() {
+  group('PortfolioRail — gutter / peek / maxPhotos (phase 759)', () {
+    List<PortfolioPhoto> photos(int n) => <PortfolioPhoto>[
+      for (int i = 0; i < n; i++)
+        PortfolioPhoto(id: 'm$i', url: 'https://media.test/m$i.webp'),
+    ];
+
+    Future<void> pump(WidgetTester tester, PortfolioRail rail) async {
+      await tester.pumpApp(Scaffold(body: SizedBox(width: 360, child: rail)));
+      await tester.pump();
+    }
+
+    Size tileSize(WidgetTester tester, String id) =>
+        tester.getSize(find.byKey(Key('portfolio-photo-$id')));
+
+    Future<void> scrollToEnd(WidgetTester tester) async {
+      final ScrollableState s = tester.state<ScrollableState>(
+        find.byType(Scrollable).first,
+      );
+      s.position.jumpTo(s.position.maxScrollExtent);
+      await tester.pump();
+    }
+
+    testWidgets('defaults: 24 dp gutter, three squares fill the width', (
+      tester,
+    ) async {
+      await pump(tester, PortfolioRail(photos: photos(3)));
+      final Rect first = tester.getRect(
+        find.byKey(const Key('portfolio-photo-m0')),
+      );
+      expect(first.left, 24);
+      expect(first.width, closeTo((360 - 48 - 8) / 3, 0.01));
+    });
+
+    testWidgets('gutter + peek: tiles start at the gutter and 24 dp of the '
+        '4th shows', (tester) async {
+      await pump(
+        tester,
+        PortfolioRail(photos: photos(6), gutter: 12, peek: 24),
+      );
+      const double side = (360 - 12 - 3 * 4 - 24) / 3;
+      expect(
+        tester.getRect(find.byKey(const Key('portfolio-photo-m0'))).left,
+        12,
+      );
+      expect(tileSize(tester, 'm0').width, closeTo(side, 0.01));
+      expect(
+        tester.getRect(find.byKey(const Key('portfolio-photo-m3'))).left,
+        closeTo(360 - 24, 0.01),
+      );
+    });
+
+    for (final (int count, String? pill) in <(int, String?)>[
+      (10, null),
+      (11, '+1'),
+      (30, '+20'),
+    ]) {
+      testWidgets('maxPhotos 10 with $count photos: ${pill ?? 'no pill'}', (
+        tester,
+      ) async {
+        final SemanticsHandle handle = tester.ensureSemantics();
+        await pump(tester, PortfolioRail(photos: photos(count), maxPhotos: 10));
+        expect(_rowItemCount(tester), 10);
+        await scrollToEnd(tester);
+        final Finder last = find.byKey(const Key('portfolio-photo-m9'));
+        expect(find.byKey(const Key('portfolio-photo-m10')), findsNothing);
+        if (pill == null) {
+          expect(find.textContaining('+'), findsNothing);
+          expect(
+            tester.getSemantics(last).label,
+            _l10n.portfolioPhotoSemantics(10),
+          );
+        } else {
+          expect(
+            find.descendant(of: last, matching: find.text(pill)),
+            findsOneWidget,
+          );
+          expect(find.textContaining('+'), findsOneWidget);
+          expect(
+            tester.getSemantics(last).label,
+            _l10n.portfolioPhotoMoreSemantics(10, count - 10),
+          );
+        }
+        handle.dispose();
+      });
+    }
+
+    for (final (int count, int total, int? max, int? more, int shown)
+        in <(int, int, int?, int?, int)>[
+          (10, 12, 10, 2, 10),
+          (10, 10, 10, null, 10),
+          (11, 4, 10, 1, 10),
+          (9, 12, 10, 3, 9),
+          (10, 30, 10, 20, 10),
+          (10, 31, 10, 20, 10),
+          (10, 50, 10, 20, 10),
+          (30, 50, null, null, 30),
+        ]) {
+      testWidgets('totalCount $total with $count photos, maxPhotos '
+          '${max ?? 'default'}: ${more == null ? 'no pill' : '+$more'}', (
+        tester,
+      ) async {
+        final SemanticsHandle handle = tester.ensureSemantics();
+        await pump(
+          tester,
+          PortfolioRail(
+            photos: photos(count),
+            maxPhotos: max ?? kPortfolioMaxPhotos,
+            totalCount: total,
+          ),
+        );
+        expect(_rowItemCount(tester), shown);
+        await scrollToEnd(tester);
+        final Finder last = find.byKey(Key('portfolio-photo-m${shown - 1}'));
+        if (more == null) {
+          expect(find.textContaining('+'), findsNothing);
+          expect(
+            tester.getSemantics(last).label,
+            _l10n.portfolioPhotoSemantics(shown),
+          );
+        } else {
+          expect(
+            find.descendant(of: last, matching: find.text('+$more')),
+            findsOneWidget,
+          );
+          expect(find.textContaining('+'), findsOneWidget);
+          expect(
+            tester.getSemantics(last).label,
+            _l10n.portfolioPhotoMoreSemantics(shown, more),
+          );
+        }
+        handle.dispose();
+      });
+    }
+
+    testWidgets('a disallowed photo host: placeholder tile, no fetch, the '
+        'count kept (MED-22)', (tester) async {
+      MediaConfig.debugAllowedHosts = <String>{'media.test'};
+      final FakeMediaCacheManager cache = FakeMediaCacheManager(
+        mediaLoadingForever,
+      );
+      debugMediaCacheManager = cache;
+      addTearDown(() {
+        MediaConfig.debugAllowedHosts = null;
+        debugMediaCacheManager = null;
+      });
+      await pump(
+        tester,
+        const PortfolioRail(
+          photos: <PortfolioPhoto>[
+            PortfolioPhoto(id: 'evil', url: 'https://evil.test/x.webp'),
+          ],
+          maxPhotos: 1,
+          totalCount: 4,
+        ),
+      );
+      final Finder tile = find.byKey(const Key('portfolio-photo-evil'));
+      expect(
+        find.descendant(of: tile, matching: find.byIcon(Icons.photo_outlined)),
+        findsOneWidget,
+      );
+      expect(renderedImageUrls(tester, within: tile), isEmpty);
+      expect(cache.getFileStreamCalls, 0);
+      expect(
+        find.descendant(of: tile, matching: find.text('+3')),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('totalCount adds no tiles and leaves the «n/30» line', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        PortfolioRail(photos: photos(9), totalCount: 25, showCount: true),
+      );
+      expect(_rowItemCount(tester), 9);
+      expect(
+        find.text(_l10n.portfolioLabelWithCount(9, kPortfolioMaxPhotos)),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('default cap: a longer server list shows no «+N»', (
+      tester,
+    ) async {
+      await pump(tester, PortfolioRail(photos: photos(40)));
+      await scrollToEnd(tester);
+      expect(_rowItemCount(tester), kPortfolioMaxPhotos);
+      expect(find.textContaining('+'), findsNothing);
+    });
+  });
+
   group('PortfolioRail — showLabel: false (phase 696)', () {
     const List<PortfolioPhoto> one = <PortfolioPhoto>[
       PortfolioPhoto(id: 'n1', url: 'https://media.test/n1.webp'),

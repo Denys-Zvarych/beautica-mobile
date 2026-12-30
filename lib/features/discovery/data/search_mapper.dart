@@ -15,8 +15,8 @@
 //   - Price fields are delivered as `num?`; converted to `double?` via
 //     `.toDouble()`. No divide-by-100 (the backend sends currency units, not
 //     kopecks).
-//   - `SalonSearchResult` exposes NO avgRating field, so the salon mapper always
-//     sets [SalonSearchItem.avgRating] to null (see model doc).
+//   - A salon's `avgRating` / `reviewCount` stay null when the DTO omits them.
+//   - `photos` / `photoCount` fall back to none / 0 (phase 759).
 //
 // Pure translation classes — no network calls, no state. Call only from
 // [HttpSearchRepository].
@@ -27,6 +27,8 @@ import 'package:beautica_api/beautica_api.dart';
 import 'package:flutter/foundation.dart';
 
 import 'package:beautica_mobile/core/errors/failures.dart';
+import 'package:beautica_mobile/core/media/portfolio/portfolio_photo.dart';
+import 'package:beautica_mobile/core/media/portfolio/portfolio_photo_mapper.dart';
 import 'package:beautica_mobile/shared/formatters/address_lines.dart';
 import 'package:beautica_mobile/shared/util/sanitize_display_text.dart';
 
@@ -74,6 +76,18 @@ String? _formatAddressLine(String? street, String? buildingNo, String? note) {
   return n.isEmpty ? streetLine : '$streetLine$kServiceNamesSeparator$n';
 }
 
+/// Phase 759 — the card's work photos; a server without the field gives none.
+List<PortfolioPhoto> _cardPhotos(Iterable<SearchCardPhoto>? dtos) =>
+    dtos == null
+    ? const <PortfolioPhoto>[]
+    : List<PortfolioPhoto>.unmodifiable(
+        PortfolioPhotoMapper.fromSearchCards(dtos),
+      );
+
+/// The total portfolio size, never below the number of photos at hand.
+int _photoCount(int? total, List<PortfolioPhoto> photos) =>
+    total == null || total < photos.length ? photos.length : total;
+
 /// Translates [MasterSearchResult] DTOs into the domain [MasterSearchItem].
 abstract final class MasterSearchMapper {
   static const _tag = 'feature.discovery.mapper';
@@ -109,7 +123,11 @@ abstract final class MasterSearchMapper {
     final List<String> matchedServiceNames =
         dto.matchedServiceNames?.toList(growable: false) ?? const <String>[];
 
+    final List<PortfolioPhoto> photos = _cardPhotos(dto.photos);
+
     return MasterSearchItem(
+      photos: photos,
+      photoCount: _photoCount(dto.photoCount, photos),
       isFavorite: dto.isFavorite ?? false,
       masterId: id,
       firstName: dto.firstName ?? '',
@@ -156,8 +174,6 @@ abstract final class SalonSearchMapper {
   /// Maps a single [SalonSearchResult] DTO to [SalonSearchItem].
   ///
   /// Throws [ServerFailure] (statusCode `null`) when [dto.salonId] is absent.
-  /// [SalonSearchItem.avgRating] is always mapped to `null` — the DTO does not
-  /// carry an avgRating field.
   static SalonSearchItem fromDto(SalonSearchResult dto) {
     final id = dto.salonId;
     if (id == null || id.isEmpty) {
@@ -183,13 +199,18 @@ abstract final class SalonSearchMapper {
     final List<String> matchedServiceNames =
         dto.matchedServiceNames?.toList(growable: false) ?? const <String>[];
 
+    final List<PortfolioPhoto> photos = _cardPhotos(dto.photos);
+
     return SalonSearchItem(
+      photos: photos,
+      photoCount: _photoCount(dto.photoCount, photos),
+      reviewCount: dto.reviewCount,
       isFavorite: dto.isFavorite ?? false,
       salonId: id,
       name: dto.name ?? '',
       avatarUrl: dto.avatarUrl,
-      // SalonSearchResult does not expose avgRating; never invent one.
-      avgRating: null,
+      // Null (not 0.0) when the server sends none; never invent one.
+      avgRating: dto.avgRating?.toDouble(),
       cityLabel: dto.cityLabel,
       districtLabel: dto.districtLabel,
       priceMin: dto.priceMin?.toDouble(),

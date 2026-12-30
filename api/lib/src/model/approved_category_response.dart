@@ -75,7 +75,7 @@ class _$ApprovedCategoryResponseSerializer
       yield r'iconUrl';
       yield serializers.serialize(
         object.iconUrl,
-        specifiedType: const FullType(String),
+        specifiedType: const FullType.nullable(String),
       );
     }
   }
@@ -120,8 +120,9 @@ class _$ApprovedCategoryResponseSerializer
         case r'iconUrl':
           final valueDes = serializers.deserialize(
             value,
-            specifiedType: const FullType(String),
-          ) as String;
+            specifiedType: const FullType.nullable(String),
+          ) as String?;
+          if (valueDes == null) continue;
           result.iconUrl = valueDes;
           break;
         default:

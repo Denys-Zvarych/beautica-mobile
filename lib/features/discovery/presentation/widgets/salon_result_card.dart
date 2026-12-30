@@ -5,8 +5,8 @@
 // public salon profile (13.6) via go_router.
 //
 // CONTRACT GAPS (intentional):
-//   • `SalonSearchResult` carries NO avgRating field → the ★ rating row is
-//     OMITTED entirely (never invent a value).
+//   • The ★ rating row is not shown (the model carries the salon's rating
+//     since phase 759; phase 760 draws it).
 //   • Price range follows decision 5: render `priceMin`–`priceMax`; collapse to
 //     a single exact «N ₴» (no prefix) when the two are equal; render the
 //     open end of the surviving DIRECTION when only one bound is known

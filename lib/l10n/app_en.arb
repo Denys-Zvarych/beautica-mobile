@@ -7107,6 +7107,8 @@
       }
     }
   },
+  "portfolioPhotoMoreSemantics": "Work photo {index}, {count} more",
+  "searchQueryClear": "Clear search",
   "portfolioAddPhoto": "Add photo",
   "@portfolioAddPhoto": {
     "description": "Phase 405 (9.10, D1) — accessibility label of the leading add tile on an editor's portfolio rail (opens the gallery / camera sheet)."

@@ -25,6 +25,70 @@ AppLocalizations _l10n(WidgetTester tester) =>
     AppLocalizations.of(tester.element(find.byType(SortPillButton)));
 
 void main() {
+  testWidgets('label + faceSize: a slim pill with the short name, the full '
+      'one still spoken (phase 759)', (tester) async {
+    final SemanticsHandle handle = tester.ensureSemantics();
+    await tester.pumpApp(
+      Scaffold(
+        body: Center(
+          child: SortPillButton(
+            activeSort: SearchSort.priceAsc,
+            onSelected: (_) {},
+            label: 'Дешевші',
+            faceSize: 36,
+          ),
+        ),
+      ),
+    );
+    final Finder button = find.byKey(const Key('results_sort_button'));
+    // i18n-finder-ok: the test's own `label` argument, not UI copy
+    expect(find.text('Дешевші'), findsOneWidget);
+    expect(tester.getSize(button).height, 48);
+    expect(tester.getSize(button).width, greaterThan(48));
+    expect(
+      tester
+          .getSize(
+            find.descendant(of: button, matching: find.byType(Container)),
+          )
+          .height,
+      36,
+    );
+    final SemanticsNode node = tester.getSemantics(button);
+    expect(node.label, _l10n(tester).searchSortButtonLabel);
+    expect(node.value, _l10n(tester).searchSortPriceAsc);
+    handle.dispose();
+  });
+
+  testWidgets('without them the button stays the 48 dp square (phase 759)', (
+    tester,
+  ) async {
+    await tester.pumpApp(
+      Scaffold(
+        body: Center(
+          child: SortPillButton(
+            activeSort: SearchSort.priceAsc,
+            onSelected: (_) {},
+          ),
+        ),
+      ),
+    );
+    expect(
+      tester.getSize(find.byKey(const Key('results_sort_button'))),
+      const Size(48, 48),
+    );
+  });
+
+  test('label and faceSize come only together (phase 759)', () {
+    expect(
+      () => SortPillButton(
+        activeSort: SearchSort.priceAsc,
+        onSelected: (_) {},
+        label: 'x',
+      ),
+      throwsAssertionError,
+    );
+  });
+
   testWidgets('renders icon-only — a swap_vert icon and NO inline sort label', (
     tester,
   ) async {

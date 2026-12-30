@@ -68,7 +68,7 @@ class _$ClientNoteAuthorResponseSerializer
       yield r'userId';
       yield serializers.serialize(
         object.userId,
-        specifiedType: const FullType(String),
+        specifiedType: const FullType.nullable(String),
       );
     }
     if (object.fullName != null) {
@@ -120,8 +120,9 @@ class _$ClientNoteAuthorResponseSerializer
         case r'userId':
           final valueDes = serializers.deserialize(
             value,
-            specifiedType: const FullType(String),
-          ) as String;
+            specifiedType: const FullType.nullable(String),
+          ) as String?;
+          if (valueDes == null) continue;
           result.userId = valueDes;
           break;
         case r'fullName':

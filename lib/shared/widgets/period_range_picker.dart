@@ -95,7 +95,16 @@ class PeriodRangePickerStrings {
     required this.saveLabel,
     required this.weekdayShort,
     required this.monthNames,
+    this.clearLabel = '',
+    this.summaryOf,
   });
+
+  /// ADDITIVE (phase 759): the clear button's label; used only with `onClear`.
+  final String clearLabel;
+
+  /// ADDITIVE (phase 759): the header text of the chosen period (`end` is null
+  /// while only the start is picked). `null` (default) → «DD.MM – DD.MM».
+  final String Function(DateTime start, DateTime? end)? summaryOf;
 
   final String title;
   final String emptyHint;
@@ -140,7 +149,9 @@ Future<DateTimeRange?> showPeriodRangePicker(
   int monthCount = kPeriodRangePickerDefaultMonths,
   DateTime Function()? clock,
   bool allowSingleDay = false,
+  VoidCallback? onClear,
 }) {
+  assert(onClear == null || strings.clearLabel.isNotEmpty);
   return showModalBottomSheetOnce<DateTimeRange>(
     context: context,
     isScrollControlled: true,
@@ -167,6 +178,7 @@ Future<DateTimeRange?> showPeriodRangePicker(
           strings: strings,
           clock: clock,
           allowSingleDay: allowSingleDay,
+          onClear: onClear,
         ),
       );
     },
@@ -188,6 +200,7 @@ class PeriodRangePicker extends StatefulWidget {
     this.monthCount = kPeriodRangePickerDefaultMonths,
     this.clock,
     this.allowSingleDay = false,
+    this.onClear,
   }) : assert(
          maxSpanDays == null || maxSpanDays > 0,
          'maxSpanDays must be positive when set',
@@ -255,6 +268,11 @@ class PeriodRangePicker extends StatefulWidget {
   /// (start == end) without a second tap. Default `false` keeps the
   /// two-taps-required behaviour of every existing caller.
   final bool allowSingleDay;
+
+  /// ADDITIVE (phase 759): non-null → a text button at the top right while a
+  /// day is selected. It runs this and closes the sheet (result `null`).
+  /// `null` (default) → no button.
+  final VoidCallback? onClear;
 
   @override
   State<PeriodRangePicker> createState() => _PeriodRangePickerState();
@@ -550,6 +568,27 @@ class _PeriodRangePickerState extends State<PeriodRangePicker> {
             textAlign: TextAlign.center,
             style: VelvetText.heading20,
           ),
+          if (widget.onClear case final VoidCallback clear when _start != null)
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(
+                key: const Key('btn-range-picker-clear'),
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(48, 48),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: VelvetSpacing.sm,
+                  ),
+                ),
+                onPressed: () {
+                  clear();
+                  context.pop();
+                },
+                child: Text(
+                  widget.strings.clearLabel,
+                  style: VelvetText.link(),
+                ),
+              ),
+            ),
         ],
       ),
     );
@@ -558,6 +597,8 @@ class _PeriodRangePickerState extends State<PeriodRangePicker> {
   Widget _rangeSummary() {
     final String text = _start == null
         ? widget.strings.emptyHint
+        : widget.strings.summaryOf != null
+        ? widget.strings.summaryOf!(_start!, _end)
         : _end == null
         ? '${_short(_start!)} – …'
         : '${_short(_start!)} – ${_short(_end!)}';

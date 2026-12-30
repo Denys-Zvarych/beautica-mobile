@@ -86,14 +86,15 @@ class _$PhoneOtpSendRequestSerializer
       yield r'turnstileToken';
       yield serializers.serialize(
         object.turnstileToken,
-        specifiedType: const FullType(String),
+        specifiedType: const FullType.nullable(String),
       );
     }
     if (object.smsFormat != null) {
       yield r'smsFormat';
       yield serializers.serialize(
         object.smsFormat,
-        specifiedType: const FullType(PhoneOtpSendRequestSmsFormatEnum),
+        specifiedType:
+            const FullType.nullable(PhoneOtpSendRequestSmsFormatEnum),
       );
     }
   }
@@ -145,15 +146,18 @@ class _$PhoneOtpSendRequestSerializer
         case r'turnstileToken':
           final valueDes = serializers.deserialize(
             value,
-            specifiedType: const FullType(String),
-          ) as String;
+            specifiedType: const FullType.nullable(String),
+          ) as String?;
+          if (valueDes == null) continue;
           result.turnstileToken = valueDes;
           break;
         case r'smsFormat':
           final valueDes = serializers.deserialize(
             value,
-            specifiedType: const FullType(PhoneOtpSendRequestSmsFormatEnum),
-          ) as PhoneOtpSendRequestSmsFormatEnum;
+            specifiedType:
+                const FullType.nullable(PhoneOtpSendRequestSmsFormatEnum),
+          ) as PhoneOtpSendRequestSmsFormatEnum?;
+          if (valueDes == null) continue;
           result.smsFormat = valueDes;
           break;
         default:

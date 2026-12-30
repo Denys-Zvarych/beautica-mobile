@@ -369,6 +369,7 @@ Serializers _$serializers = (Serializers().toBuilder()
       ..add(ScheduleOverrideResponse.serializer)
       ..add(ScheduleOverrideResponseKindEnum.serializer)
       ..add(ScheduleOverrideResponseModeEnum.serializer)
+      ..add(SearchCardPhoto.serializer)
       ..add(SearchSuggestionRequest.serializer)
       ..add(SearchSuggestionResponse.serializer)
       ..add(SearchSuggestionResponseTypeEnum.serializer)
@@ -824,11 +825,17 @@ Serializers _$serializers = (Serializers().toBuilder()
           const FullType(BuiltList, const [const FullType(String)]),
           () => ListBuilder<String>())
       ..addBuilderFactory(
+          const FullType(BuiltList, const [const FullType(SearchCardPhoto)]),
+          () => ListBuilder<SearchCardPhoto>())
+      ..addBuilderFactory(
           const FullType(BuiltList, const [const FullType(String)]),
           () => ListBuilder<String>())
       ..addBuilderFactory(
           const FullType(BuiltList, const [const FullType(String)]),
           () => ListBuilder<String>())
+      ..addBuilderFactory(
+          const FullType(BuiltList, const [const FullType(SearchCardPhoto)]),
+          () => ListBuilder<SearchCardPhoto>())
       ..addBuilderFactory(
           const FullType(BuiltList, const [const FullType(TimeBlockResponse)]),
           () => ListBuilder<TimeBlockResponse>())
