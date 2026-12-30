@@ -4097,13 +4097,42 @@
   "@searchClearFilters": {
     "description": "Secondary reset action on the Пошук screen — clears category, service, price and query filters back to the prefilled baseline while keeping the location prefilled from the client's saved profile. Shown only when at least one clearable filter is active."
   },
-  "searchResultsTitle": "Результати",
-  "@searchResultsTitle": {
-    "description": "App-bar title of the discovery results screen."
-  },
   "searchResultsComingSoon": "Список майстрів з'явиться тут найближчим часом.",
   "@searchResultsComingSoon": {
     "description": "Placeholder copy on the discovery results screen until the real paged list ships."
+  },
+  "searchResultsPlacePlaceholder": "Де?",
+  "@searchResultsPlacePlaceholder": {
+    "description": "Phase 761 — empty place field in the results header."
+  },
+  "searchResultsDatePlaceholder": "Коли?",
+  "@searchResultsDatePlaceholder": {
+    "description": "Phase 761 — empty date field in the results header."
+  },
+  "searchSortShortRatingDesc": "За рейтингом",
+  "@searchSortShortRatingDesc": {
+    "description": "Phase 761 D16 — short sort name on the results sort pill."
+  },
+  "searchSortShortPriceAsc": "Дешевші",
+  "@searchSortShortPriceAsc": {
+    "description": "Phase 761 D16 — short sort name on the results sort pill."
+  },
+  "searchSortShortPriceDesc": "Дорожчі",
+  "@searchSortShortPriceDesc": {
+    "description": "Phase 761 D16 — short sort name on the results sort pill."
+  },
+  "searchSortShortReviewsDesc": "За відгуками",
+  "@searchSortShortReviewsDesc": {
+    "description": "Phase 761 D16 — short sort name on the results sort pill."
+  },
+  "searchResultsFound": "{count, plural, one{Знайдено {count} результат} few{Знайдено {count} результати} many{Знайдено {count} результатів} other{Знайдено {count} результатів}}",
+  "@searchResultsFound": {
+    "description": "Phase 761 D12 — how many masters and salons the search found, above the first card.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
   },
   "searchResultsBack": "Назад",
   "@searchResultsBack": {

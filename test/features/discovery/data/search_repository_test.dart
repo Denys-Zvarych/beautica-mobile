@@ -406,6 +406,26 @@ void main() {
 
   // ── searchSalons — response parsing ─────────────────────────────────────────
 
+  group('the page index is the requested one, not the echoed one', () {
+    test('masters', () async {
+      stubMasters(_masterResponse([], page: 0, totalPages: 3));
+
+      final page = await repository.searchMasters(filters: filters, page: 2);
+
+      expect(page.page, 2);
+      expect(page.hasMore, isFalse);
+    });
+
+    test('salons', () async {
+      stubSalons(_salonResponse([], page: 0, totalPages: 3));
+
+      final page = await repository.searchSalons(filters: filters, page: 2);
+
+      expect(page.page, 2);
+      expect(page.hasMore, isFalse);
+    });
+  });
+
   group('searchSalons response parsing', () {
     test('maps a populated page; avgRating is null (DTO omits it)', () async {
       stubSalons(_salonResponse([_buildSalonDto()]));
@@ -519,8 +539,8 @@ void main() {
       },
     );
 
-    test('searchSalons forwards q, sort, location, category AND the price band '
-        '(but NOT minRating — salon endpoint has no rating filter)', () async {
+    test('searchSalons forwards q, sort, location, category, the price band '
+        'AND minRating (phase 761 D15)', () async {
       stubSalons(_salonResponse([_buildSalonDto()]));
 
       await repository.searchSalons(filters: richFilters, page: 1);
@@ -535,8 +555,23 @@ void main() {
       expect(q['maxPrice'], '800.0');
       expect(q['page'], 1);
       expect(q['size'], kSearchPageSize);
-      // minRating is intentionally absent on the salon endpoint.
-      expect(q.containsKey('minRating'), isFalse);
+      expect(q['minRating'], '4.0');
+    });
+
+    test('the same filters give the same query for masters and salons '
+        '(phase 761 D15)', () async {
+      stubMasters(_masterResponse([]));
+      stubSalons(_salonResponse([]));
+      final SearchFilters filters = richFilters.copyWith(
+        serviceTypeSlugs: const <String>{'b', 'a'},
+      );
+
+      await repository.searchMasters(filters: filters, page: 1);
+      await repository.searchSalons(filters: filters, page: 1);
+
+      final masters = capturedQuery(_masterPath);
+      expect(masters['minRating'], '4.0');
+      expect(capturedQuery(_salonPath), masters);
     });
 
     test(

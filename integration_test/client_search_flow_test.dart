@@ -536,6 +536,14 @@ void main() {
     );
     // The seeded page-0 master + salon both rendered (key = backend id).
     expect(find.byKey(const Key('favorite_master_master-aaa')), findsOneWidget);
+    // D14: the salon has no reviews, so it sorts after the loaded master while
+    // masters still have a page — it is held back until page 1 arrives (the
+    // screen asks for it by itself, the first page does not fill the view).
+    await AppHarness.pumpUntilFound(
+      tester,
+      find.byKey(const Key('favorite_salon_salon-xyz')),
+    );
+    expect(fb.lastSearchMastersPage, 1);
     expect(find.byKey(const Key('favorite_salon_salon-xyz')), findsOneWidget);
     // Master price. `master-aaa` seeds a floor (450) and NO ceiling, so the
     // card takes MasterResultCard._priceLabel's `hi == null` branch and renders
@@ -1097,6 +1105,14 @@ void main() {
       );
 
       // ── The seeded salon card rendered (keyed by backend id) ────────────────
+      // D14: the salon has no reviews, so it sorts after the loaded master while
+      // masters still have a page — it is held back until page 1 arrives (the
+      // screen asks for it by itself, the first page does not fill the view).
+      await AppHarness.pumpUntilFound(
+        tester,
+        find.byKey(const Key('favorite_salon_salon-xyz')),
+      );
+      expect(fb.lastSearchMastersPage, 1);
       expect(find.byKey(const Key('favorite_salon_salon-xyz')), findsOneWidget);
 
       // Item 5 — the salon price RANGE renders (priceMin 300, priceMax 1200).

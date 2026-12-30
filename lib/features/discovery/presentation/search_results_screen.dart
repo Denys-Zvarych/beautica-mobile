@@ -1,75 +1,67 @@
-// Phase 13.4 — CLIENT discovery results screen («Результати»).
+// Phase 13.4 / 761 — CLIENT discovery results screen.
 //
-// Ports the approved preview `docs/signup-designs/SearchBooking/lib/screens/
-// search_results_screen.dart` into the real Riverpod + go_router structure:
-//   • top bar — back affordance · centred «Результати» title · filter icon
-//     (SVG funnel) that re-opens the 13.3 filter controls (pops back to the
-//     still-populated filters screen), with a «(N)» active-filter-count badge
-//     beside it when one or more facets are applied;
-//   • an applied-query chip directly under the top bar (tap to clear), shown
-//     only while [SearchFilters.query] carries a term;
-//   • a scrolling list of master + salon result cards, infinite-scroll via a
-//     ScrollController calling loadMore() near the end + a bottom spinner;
+// Ports the approved preview `docs/signup-designs/SearchResults/lib/screens/
+// search_results_screen.dart`:
+//   • a fixed header ([ResultsSearchHeader]) in place of the shell's top bar:
+//     back · search field · filter icon; place + «Коли?»; sort + filter chips;
+//   • suggestions and the «too short» message lying over the list;
+//   • a scrolling list of master + salon cards with the found count above the
+//     first one, infinite scroll and a bottom spinner;
 //   • the four AsyncValue states (skeleton / cards / empty / error).
 //
-// The screen owns the live [SearchFilters] in local state (seeded from the
-// `extra:` forwarded by 13.3). The filter set re-keys the family-scoped
-// [searchResultsProvider] — a fresh page-0 fetch. The active-filter count is
-// derived directly from [SearchFilters.activeFilterCount].
-//
-// THERE IS NO SEARCH FIELD HERE. The free-text input lives on the filters screen
-// ONLY — this screen displays what that term produced and offers exactly one
-// query affordance: clearing it via the chip. Editing the term means going back
-// (the top bar's back / filter buttons both pop to the still-populated filters
-// screen, where the box is re-seeded from the keepAlive draft).
-//
-// Consequently this screen can never observe a below-minimum term. It renders
-// [_filters], and [SearchFilters.query] is wire-ready BY INVARIANT — null, or a
-// term of at least [kSearchMinQueryLength] characters (`setQuery` is the only
-// writer and clears anything shorter). Nothing on this page can move it below
-// that: the only two mutations are [_setSort] (leaves `query` untouched) and
-// [_clearQuery] (nulls it). The «Показати майстрів» CTA is disabled while the
-// filters screen's box holds 1–2 characters, so a sub-minimum term cannot be
-// carried in through `extra` either. That is why there is no blocked state to
-// render.
+// ONE SOURCE OF TRUTH (D3). Place, text and filters live in the keepAlive
+// controllers the filters screen uses. The header writes to them; this screen
+// listens to [composedSearchFiltersProvider] and searches with what it says.
+// [_filters] is only the key of the search on screen. Text searches on submit,
+// on a suggestion or when cleared (D4); everything else at once.
 //
 // RE-KEYING KEEPS THE PREVIOUS PAGE ON SCREEN (perf LOW-2). A changed filter set
 // points [searchResultsProvider] at a virgin family member with no cached value,
 // so `.when(loading:)` fires and would otherwise unmount the whole rendered
-// list — skeleton flash, 20 neumorphic cards re-inflated on one frame, scroll
-// offset silently reset to 0 because the `Expanded` child swapped widget type.
-// The outgoing page is therefore captured into [_retained] at the moment of the
-// re-key and rendered behind a thin progress bar until the new page resolves.
-// Both the retained and the fresh branch return the SAME widget shape
-// (`_ResultsView`), which is what actually preserves the ListView's element and
-// its scroll position.
+// list. The outgoing page is therefore captured into [_retained] at the moment
+// of the re-key and rendered behind a thin progress bar until the new page
+// resolves. Both branches return the SAME widget shape (`_ResultsView`), which
+// preserves the ListView's element. The scroll offset stays with the old cards
+// and goes to 0 when the first data of the new filters replaces them (D18); the
+// same search again (next page, retry, a change taken back) keeps it. The
+// outgoing member is autoDisposed, which cancels its requests, so a late answer
+// is dropped.
 //
-// go_router only — the back/filter affordances use context.pop(); cards push the
-// public-profile routes. No Navigator anywhere.
+// go_router only — back/filter use context.pop(); cards push the public-profile
+// routes.
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:beautica_mobile/core/errors/failures.dart';
-import 'package:beautica_mobile/core/icons/app_icon.dart';
-import 'package:beautica_mobile/core/icons/beautica_asset_icons.dart';
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/core/theme/velvet_text.dart';
-import 'package:beautica_mobile/core/widgets/neumorphic.dart';
+import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/shared/feedback/show_velvet_snack.dart';
 
+import '../../location/presentation/saved_settlement_label.dart';
+import '../../services/data/service_repository.dart'
+    show approvedCategoriesProvider;
+import '../../services/domain/service_category_option.dart';
+
 import '../application/search_results_notifier.dart';
+import '../data/category_service_providers.dart';
+import '../domain/category_service_option.dart';
 import '../domain/search_filters.dart';
 import '../domain/search_result_item.dart';
+import '../domain/search_suggestion.dart';
+import 'search_suggestions_provider.dart';
 import 'state/search_filters_controller.dart';
+import 'widgets/location_sheet.dart';
 import 'widgets/master_result_card.dart';
+import 'widgets/results_count_row.dart';
+import 'widgets/results_search_header.dart';
 import 'widgets/results_states.dart';
 import 'widgets/salon_result_card.dart';
-import 'widgets/service_chip_drawer.dart';
-import 'widgets/sort_options_sheet.dart';
+import 'widgets/search_suggestion_list.dart';
 
 /// The discovery results screen. Receives the assembled [SearchFilters] via the
 /// router's `extra`.
@@ -102,15 +94,45 @@ class _SearchResultsScreenState extends ConsumerState<SearchResultsScreen> {
   /// empty page (there is nothing worth retaining).
   ({SearchFilters filters, SearchResultsState data})? _retained;
 
+  /// A drag began since the last failed next page, so it may be asked again.
+  bool _draggedSinceFailure = false;
+
+  /// The filters the cards on screen were fetched with (D18).
+  late SearchFilters _shownFilters;
+
+  final TextEditingController _query = TextEditingController();
+
+  /// Whether the search field has focus, and whether a too short text was
+  /// submitted — either one keeps the message over the list.
+  final ValueNotifier<bool> _queryFocused = ValueNotifier<bool>(false);
+  final ValueNotifier<bool> _shortSubmitted = ValueNotifier<bool>(false);
+
+  /// Text typed here and not searched yet; applied when the page is left.
+  bool _textDirty = false;
+
+  late final SearchFiltersController _controller;
+
   @override
   void initState() {
     super.initState();
-    _filters = widget.initialFilters ?? const SearchFilters();
+    _controller = ref.read(searchFiltersControllerProvider.notifier);
+    _filters = widget.initialFilters ?? ref.read(composedSearchFiltersProvider);
+    _shownFilters = _filters;
+    final String draft = ref.read(searchQueryDraftControllerProvider);
+    _query.text = draft.isNotEmpty ? draft : (_filters.query ?? '');
     _scrollController.addListener(_onScroll);
   }
 
   @override
   void dispose() {
+    if (_textDirty) {
+      // After the frame: providers must not change while the tree unmounts.
+      final SearchFiltersController controller = _controller;
+      Future<void>.microtask(controller.commitQueryDraft);
+    }
+    _query.dispose();
+    _queryFocused.dispose();
+    _shortSubmitted.dispose();
     _scrollController.removeListener(_onScroll);
     _scrollController.dispose();
     super.dispose();
@@ -131,9 +153,37 @@ class _SearchResultsScreenState extends ConsumerState<SearchResultsScreen> {
         .read(searchResultsProvider(_filters))
         .value;
     if (data == null || !data.hasMore || data.isLoadingMore) return;
+    // After a failure one try per drag (D14), not one per scroll tick.
+    if (data.loadMoreFailed) {
+      if (!_draggedSinceFailure) return;
+      _draggedSinceFailure = false;
+    }
 
     // The notifier itself guards against double-fetch + last-page no-op.
     ref.read(searchResultsProvider(_filters).notifier).loadMore();
+  }
+
+  /// A new drag on the list is what retries a failed next page. Asked here as
+  /// well as on the ticks: pulling on at the very end moves nothing.
+  bool _onDragStart(ScrollStartNotification notification) {
+    // Depth 0: the photo rails inside the cards scroll too.
+    if (notification.depth == 0 && notification.dragDetails != null) {
+      _draggedSinceFailure = true;
+      _onScroll();
+    }
+    return false;
+  }
+
+  /// D18 — new results start at the top. Called when data of [_filters] arrives,
+  /// before the frame that shows it. The listener is off for the jump: the
+  /// extent is still the old list's and would ask for a next page.
+  void _startAtTopIfNewSearch() {
+    if (_shownFilters == _filters) return;
+    _shownFilters = _filters;
+    if (!_scrollController.hasClients) return;
+    _scrollController.removeListener(_onScroll);
+    _scrollController.jumpTo(0);
+    _scrollController.addListener(_onScroll);
   }
 
   /// The single re-key path: swaps [_filters] (and therefore the
@@ -146,14 +196,14 @@ class _SearchResultsScreenState extends ConsumerState<SearchResultsScreen> {
   /// — keeps `build()` free of side effects; the outgoing member is autoDisposed
   /// immediately afterwards and its in-flight requests cancelled.
   ///
-  /// Reading the outgoing member is unconditionally safe here because `build`
-  /// always watches it: this screen has no state in which the results area is
-  /// unsubscribed, so `ref.read` can never revive a disposed family member.
   void _applyFilters(SearchFilters next) {
     if (next == _filters) return;
-    final SearchResultsState? outgoing = ref
-        .read(searchResultsProvider(_filters))
-        .value;
+    // `exists`: a key replaced before it was ever watched must not be built
+    // (and searched) just to be read here.
+    final SearchResultsState? outgoing =
+        ref.exists(searchResultsProvider(_filters))
+        ? ref.read(searchResultsProvider(_filters)).value
+        : null;
     // NOT a reload-detection gate (that is `ref.watch`'s job), just a
     // placeholder fallback: re-keying twice inside one round trip leaves the
     // outgoing member itself value-less, and dropping to a skeleton there would
@@ -164,38 +214,105 @@ class _SearchResultsScreenState extends ConsumerState<SearchResultsScreen> {
     setState(() => _filters = next);
   }
 
-  /// Clears the applied query — the chip's tap action, and the ONLY query
-  /// mutation this screen offers now that the search box lives solely on the
-  /// filters screen.
-  ///
-  /// Routed through [SearchFiltersController.setQuery] rather than a local
-  /// `copyWith` so the one funnel stays the single writer: it nulls the applied
-  /// query AND mirrors the empty term onto the keepAlive draft, which is what
-  /// leaves the filters screen's box genuinely empty on a pop back (its
-  /// `ref.listen` on the draft syncs the field). Re-keying `_filters` in the
-  /// same beat swaps the results to the filters-only search.
-  void _clearQuery() {
-    if (_filters.query == null) return;
-    ref.read(searchFiltersControllerProvider.notifier).setQuery('');
-    _applyFilters(_filters.copyWith(query: null));
+  // ---------------------------------------------------------------------------
+  // Header actions — each writes to the controllers only.
+  // ---------------------------------------------------------------------------
+
+  void _onQueryChanged(String value) {
+    _shortSubmitted.value = false;
+    // An emptied box searches at once.
+    if (value.trim().isEmpty) {
+      _onQueryCleared();
+      return;
+    }
+    _textDirty = true;
+    _controller.editQueryDraft(value);
   }
 
-  /// Re-opens the filter controls — pops back to the 13.3 filters screen, where
-  /// the keepAlive controllers still hold the current selection.
+  void _onQuerySubmitted(String value) {
+    if (isBelowSearchMinimum(value)) {
+      _shortSubmitted.value = true;
+      return;
+    }
+    _textDirty = false;
+    _controller.setQuery(value);
+  }
+
+  void _onQueryCleared() {
+    _query.clear();
+    _shortSubmitted.value = false;
+    _textDirty = false;
+    _controller.setQuery('');
+  }
+
+  void _onPickSuggestion(SearchSuggestion suggestion) {
+    _closeOverlay();
+    _textDirty = false;
+    _controller.applySuggestion(suggestion);
+  }
+
+  void _closeOverlay() {
+    FocusManager.instance.primaryFocus?.unfocus();
+    _shortSubmitted.value = false;
+  }
+
+  bool get _overlayOpen =>
+      (_queryFocused.value || _shortSubmitted.value) &&
+      (isBelowSearchMinimum(_query.text) ||
+          (_queryFocused.value &&
+              ref.read(searchSuggestionsProvider).isNotEmpty));
+
+  /// The arrow closes the suggestions first, then leaves.
+  void _onBack() => _overlayOpen ? _closeOverlay() : _openFilters();
+
+  /// Re-opens the filter controls: pops back to the filters screen that lies
+  /// under the results, or goes to it when there is none.
   void _openFilters() {
-    if (context.canPop()) {
+    FocusManager.instance.primaryFocus?.unfocus();
+    final GoRouter? router = GoRouter.maybeOf(context);
+    if (router == null) return;
+    if (router.canPop()) {
       context.pop();
+    } else {
+      context.go(RouteNames.clientSearch);
     }
   }
 
-  /// Applies a new sort ordering: updates the keepAlive controller (so the
-  /// selection survives a pop back to the filters screen) and re-keys the
-  /// results notifier by rebuilding with the amended filter set (fresh page 0).
-  void _setSort(SearchSort sort) {
-    if (sort == _filters.sort) return;
-    ref.read(searchFiltersControllerProvider.notifier).setSort(sort);
-    _applyFilters(_filters.copyWith(sort: sort));
+  void _setSort(SearchSort sort) => _controller.setSort(sort);
+
+  Future<void> _pickPlace() async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    final SearchFilterLabels labels = ref.read(
+      searchFilterLabelsControllerProvider,
+    );
+    final LocationChoice? picked = await showLocationSheet(
+      context,
+      initial: LocationChoice(
+        cityId: _filters.cityId,
+        cityName: labels.cityName,
+        citySettlement: labels.citySettlement,
+        cityHasDistricts: labels.cityHasDistricts,
+        districtId: _filters.districtId,
+        districtName: labels.districtName,
+      ),
+    );
+    if (picked == null || !mounted) return;
+    // «Застосувати» without a change writes nothing.
+    if (picked.cityId == _filters.cityId &&
+        picked.districtId == _filters.districtId) {
+      return;
+    }
+    _controller.applyPlace(
+      cityId: picked.cityId,
+      cityName: picked.cityName,
+      citySettlement: picked.citySettlement,
+      cityHasDistricts: picked.cityHasDistricts,
+      districtId: picked.districtId,
+      districtName: picked.districtName,
+    );
   }
+
+  void _clearPlace() => _controller.applyPlace();
 
   void _showFavoriteError(Failure failure) {
     if (!mounted) return;
@@ -212,15 +329,16 @@ class _SearchResultsScreenState extends ConsumerState<SearchResultsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context);
-
-    // Evaluate the active-filter count once and reuse it for both the badge and
-    // the screen-reader label (the getter walks the filter facets each call).
-    final int activeFilterCount = _filters.activeFilterCount;
-
-    // The query is deliberately NOT part of `activeFilterCount` — it has its own
-    // representation right below the badge (see the getter's doc comment).
-    final String? appliedQuery = _filters.query;
+    // The one way a search starts: what the controllers say changed.
+    ref.listen<SearchFilters>(
+      composedSearchFiltersProvider,
+      (_, SearchFilters next) => _applyFilters(next),
+    );
+    ref.listen<String>(searchQueryDraftControllerProvider, (_, String next) {
+      if (_query.text.trim() == next) return;
+      _query.text = next;
+      _textDirty = false;
+    });
 
     // Fill check: `_onScroll` only fires on scroll, so a page that does not fill
     // the viewport (tall screen, short page) would never request the next one
@@ -237,6 +355,9 @@ class _SearchResultsScreenState extends ConsumerState<SearchResultsScreen> {
       ) {
         final SearchResultsState? data = next.value;
         final SearchResultsState? before = prev?.value;
+        if (data != null) _startAtTopIfNewSearch();
+        // A drag that was already under way when the request failed is not new.
+        if (data != null && data.loadMoreFailed) _draggedSinceFailure = false;
         if (data == null ||
             (before != null &&
                 before.items.length == data.items.length &&
@@ -255,106 +376,318 @@ class _SearchResultsScreenState extends ConsumerState<SearchResultsScreen> {
       backgroundColor: BrandColors.base,
       body: SafeArea(
         bottom: false,
-        child: Column(
+        child: Stack(
           children: <Widget>[
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                VelvetSpacing.lg,
-                VelvetSpacing.md,
-                VelvetSpacing.lg,
-                VelvetSpacing.sm,
-              ),
-              child: _ResultsTopBar(
-                title: l10n.searchResultsTitle,
-                backLabel: l10n.searchResultsBack,
-                filterLabel: l10n.searchResultsOpenFilters,
-                activeFilterCount: activeFilterCount,
-                activeFiltersSemanticLabel: l10n.searchResultsActiveFilters(
-                  activeFilterCount,
+            // The list starts under the free space below the pills, where the
+            // header fades out, so the card highlight has no hard edge.
+            Positioned.fill(
+              top: ResultsSearchHeader.height - ResultsSearchHeader.fade,
+              // Its own consumer: a next-page flip rebuilds the list only,
+              // never the header or the overlay.
+              child: NotificationListener<ScrollStartNotification>(
+                onNotification: _onDragStart,
+                child: Consumer(
+                  builder: (BuildContext context, WidgetRef ref, _) =>
+                      _results(ref),
                 ),
-                activeSort: _filters.sort,
-                onSort: _setSort,
-                onBack: _openFilters,
-                onFilter: _openFilters,
               ),
             ),
-            // The APPLIED query echoed as a chip (tap to clear), reusing the
-            // selected-[ServiceChip] treatment verbatim so an active query
-            // reads exactly like any other active selection in this feature.
-            // It is the only on-page indication of what term produced these
-            // results, and the only way to drop it without going back.
-            //
-            // The whole padded slot is conditional — an always-present wrapper
-            // would leave its `VelvetSpacing.sm` bottom inset behind as a gap
-            // between the top bar and the list on every query-less search.
-            if (appliedQuery != null)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  VelvetSpacing.lg,
-                  0,
-                  VelvetSpacing.lg,
-                  VelvetSpacing.sm,
-                ),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: ServiceChip(
-                    key: const Key('results_query_chip'),
-                    label: appliedQuery,
-                    selected: true,
-                    onTap: _clearQuery,
-                  ),
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              child: RepaintBoundary(
+                child: _HeaderHost(
+                  filters: _filters,
+                  queryController: _query,
+                  onQueryChanged: _onQueryChanged,
+                  onQuerySubmitted: _onQuerySubmitted,
+                  onQueryCleared: _onQueryCleared,
+                  onQueryFocusChange: (bool focused) =>
+                      _queryFocused.value = focused,
+                  onPickPlace: _pickPlace,
+                  onClearPlace: _clearPlace,
+                  onSort: _setSort,
+                  onBack: _onBack,
+                  onFilter: _openFilters,
                 ),
               ),
-            Expanded(
-              // All four AsyncValue states stay explicit. The one deviation
-              // from a plain `.when`: `loading:` prefers the retained page over
-              // the skeleton when one exists, and routes it through the SAME
-              // `_ResultsView` the data branch uses — identical widget shape,
-              // so the ListView element (and its scroll offset) survives the
-              // re-key. See the file header, perf LOW-2.
-              child: ref
-                  .watch(searchResultsProvider(_filters))
-                  .when(
-                    loading: () {
-                      final retained = _retained;
-                      if (retained == null || retained.data.items.isEmpty) {
-                        return const ResultsSkeleton();
-                      }
-                      return _ResultsView(
-                        scrollController: _scrollController,
-                        data: retained.data,
-                        // The filters the retained cards were fetched WITH, not
-                        // the pending ones — a card tapped mid-transition must
-                        // still preselect the services its own search matched.
-                        activeFilters: retained.filters,
-                        onFavoriteError: _showFavoriteError,
-                        refreshing: true,
-                      );
-                    },
-                    error: (Object e, _) => _ClearOfBottomNav(
-                      child: ResultsError(
-                        error: e,
-                        onRetry: () =>
-                            ref.invalidate(searchResultsProvider(_filters)),
-                      ),
-                    ),
-                    data: (SearchResultsState data) {
-                      if (data.items.isEmpty) {
-                        return _ClearOfBottomNav(
-                          child: ResultsEmpty(onEditFilters: _openFilters),
-                        );
-                      }
-                      return _ResultsView(
-                        scrollController: _scrollController,
-                        data: data,
-                        activeFilters: _filters,
-                        onFavoriteError: _showFavoriteError,
-                        refreshing: false,
-                      );
-                    },
-                  ),
+            ),
+            Positioned.fill(
+              top: ResultsSearchHeader.suggestionsTop,
+              child: _SearchOverlay(
+                query: _query,
+                focused: _queryFocused,
+                shortSubmitted: _shortSubmitted,
+                onPick: _onPickSuggestion,
+                onClose: _closeOverlay,
+              ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  /// All four AsyncValue states stay explicit. The one deviation from a plain
+  /// `.when`: `loading:` prefers the retained page over the skeleton when one
+  /// exists, and routes it through the SAME `_ResultsView` the data branch uses
+  /// (perf LOW-2, file header).
+  Widget _results(WidgetRef ref) => ref
+      .watch(searchResultsProvider(_filters))
+      .when(
+        loading: () {
+          final retained = _retained;
+          if (retained == null || retained.data.items.isEmpty) {
+            return const ResultsSkeleton();
+          }
+          return _ResultsView(
+            scrollController: _scrollController,
+            data: retained.data,
+            // The filters the retained cards were fetched WITH, not the
+            // pending ones — a card tapped mid-transition must still
+            // preselect the services its own search matched.
+            activeFilters: retained.filters,
+            onFavoriteError: _showFavoriteError,
+            refreshing: true,
+          );
+        },
+        error: (Object e, _) => _ClearOfBottomNav(
+          child: ResultsError(
+            error: e,
+            onRetry: () => ref.invalidate(searchResultsProvider(_filters)),
+          ),
+        ),
+        data: (SearchResultsState data) {
+          if (data.items.isEmpty) {
+            return _ClearOfBottomNav(
+              child: ResultsEmpty(onEditFilters: _openFilters),
+            );
+          }
+          return _ResultsView(
+            scrollController: _scrollController,
+            data: data,
+            activeFilters: _filters,
+            onFavoriteError: _showFavoriteError,
+            refreshing: false,
+          );
+        },
+      );
+}
+
+// ---------------------------------------------------------------------------
+// Header host — resolves the labels the header shows.
+// ---------------------------------------------------------------------------
+
+class _HeaderHost extends ConsumerWidget {
+  const _HeaderHost({
+    required this.filters,
+    required this.queryController,
+    required this.onQueryChanged,
+    required this.onQuerySubmitted,
+    required this.onQueryCleared,
+    required this.onQueryFocusChange,
+    required this.onPickPlace,
+    required this.onClearPlace,
+    required this.onSort,
+    required this.onBack,
+    required this.onFilter,
+  });
+
+  final SearchFilters filters;
+  final TextEditingController queryController;
+  final ValueChanged<String> onQueryChanged;
+  final ValueChanged<String> onQuerySubmitted;
+  final VoidCallback onQueryCleared;
+  final ValueChanged<bool> onQueryFocusChange;
+  final VoidCallback onPickPlace;
+  final VoidCallback onClearPlace;
+  final ValueChanged<SearchSort> onSort;
+  final VoidCallback onBack;
+  final VoidCallback onFilter;
+
+  /// The place pill: the district once chosen, else the city.
+  String? _placeLabel(AppLocalizations l10n, SearchFilterLabels labels) =>
+      labels.districtName ??
+      savedSettlementShortLabel(l10n, labels.citySettlement) ??
+      labels.cityName;
+
+  /// Category, each service, price. Place, date and text are never chips.
+  List<ResultsFilterChip> _chips(WidgetRef ref, AppLocalizations l10n) {
+    final String? category = filters.categoryKey;
+    final List<ResultsFilterChip> chips = <ResultsFilterChip>[];
+    if (category != null) {
+      String? name;
+      for (final ServiceCategoryOption c
+          in ref.watch(approvedCategoriesProvider).value ??
+              const <ServiceCategoryOption>[]) {
+        if (c.name == category) name = c.displayName;
+      }
+      name ??= ref.watch(
+        searchFilterLabelsControllerProvider.select(
+          (SearchFilterLabels l) => l.categoryName,
+        ),
+      );
+      chips.add((
+        id: 'category',
+        label: name ?? l10n.searchCategoryLabel,
+        onRemove: () =>
+            ref.read(searchFiltersControllerProvider.notifier).removeCategory(),
+      ));
+    }
+    if (filters.serviceTypeSlugs.isNotEmpty) {
+      final AsyncValue<List<CategoryServiceOption>>? options = category == null
+          ? null
+          : ref.watch(categoryServiceOptionsProvider(category));
+      final Map<String, String> names = <String, String>{
+        for (final CategoryServiceOption o
+            in options?.value ?? const <CategoryServiceOption>[])
+          o.key: o.displayName,
+      };
+      // No name yet → no chip yet; a name that never comes keeps the chip
+      // removable under a general word.
+      final bool pending = options?.isLoading ?? false;
+      for (final String slug in filters.serviceTypeSlugs.toList()..sort()) {
+        final String? name = names[slug];
+        if (name == null && pending) continue;
+        chips.add((
+          id: 'service_$slug',
+          label: name ?? l10n.searchServiceTypeLabel,
+          onRemove: () => ref
+              .read(searchServiceSelectionControllerProvider.notifier)
+              .toggle(slug),
+        ));
+      }
+    }
+    final double? min = filters.minPrice;
+    final double? max = filters.maxPrice;
+    if (min != null || max != null) {
+      chips.add((
+        id: 'price',
+        label: min == null
+            ? l10n.searchPriceUpTo(max!.round())
+            : max == null
+            ? l10n.searchPriceFrom(min.round())
+            : l10n.searchPriceRange(min.round(), max.round()),
+        onRemove: () =>
+            ref.read(searchFiltersControllerProvider.notifier).setPriceRange(),
+      ));
+    }
+    return chips;
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    final SearchFilterLabels labels = ref.watch(
+      searchFilterLabelsControllerProvider,
+    );
+    return ResultsSearchHeader(
+      queryController: queryController,
+      onQueryChanged: onQueryChanged,
+      onQuerySubmitted: onQuerySubmitted,
+      onQueryCleared: onQueryCleared,
+      onQueryFocusChange: onQueryFocusChange,
+      placeLabel: _placeLabel(l10n, labels),
+      onPickPlace: onPickPlace,
+      onClearPlace: onClearPlace,
+      activeSort: filters.sort,
+      onSort: onSort,
+      filterChips: _chips(ref, l10n),
+      activeFilterCount: filters.activeFilterCount,
+      onBack: onBack,
+      onFilter: onFilter,
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Suggestions / «too short» message, over the list.
+// ---------------------------------------------------------------------------
+
+/// Rebuilds alone while the user types; the list behind it does not.
+class _SearchOverlay extends StatelessWidget {
+  const _SearchOverlay({
+    required this.query,
+    required this.focused,
+    required this.shortSubmitted,
+    required this.onPick,
+    required this.onClose,
+  });
+
+  final TextEditingController query;
+  final ValueNotifier<bool> focused;
+  final ValueNotifier<bool> shortSubmitted;
+  final ValueChanged<SearchSuggestion> onPick;
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge(<Listenable>[query, focused, shortSubmitted]),
+    builder: (BuildContext context, _) => Consumer(
+      builder: (BuildContext context, WidgetRef ref, _) {
+        final bool tooShort =
+            (focused.value || shortSubmitted.value) &&
+            isBelowSearchMinimum(query.text);
+        // Watched only while the field has focus: the suggestion pipeline
+        // (and the categories it reads) stays asleep otherwise.
+        final List<SearchSuggestion> suggestions = focused.value && !tooShort
+            ? ref.watch(searchSuggestionsProvider)
+            : const <SearchSuggestion>[];
+        final bool open = tooShort || suggestions.isNotEmpty;
+        // System back closes the overlay before it leaves the page.
+        return PopScope(
+          canPop: !open,
+          onPopInvokedWithResult: (bool didPop, _) {
+            if (!didPop) onClose();
+          },
+          child: open
+              ? _overlay(context, tooShort, suggestions)
+              : const SizedBox.shrink(),
+        );
+      },
+    ),
+  );
+
+  Widget _overlay(
+    BuildContext context,
+    bool tooShort,
+    List<SearchSuggestion> suggestions,
+  ) {
+    // Part of the field for tap-outside: a press on a row must not close the
+    // list before the click lands.
+    return TextFieldTapRegion(
+      child: GestureDetector(
+        key: const Key('results_search_overlay'),
+        behavior: HitTestBehavior.opaque,
+        onTap: onClose,
+        // Quiets the page behind the list.
+        child: ColoredBox(
+          color: BrandColors.base.withValues(alpha: 0.8),
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: SingleChildScrollView(
+              padding: EdgeInsets.fromLTRB(
+                VelvetSpacing.lg,
+                VelvetSpacing.xs,
+                VelvetSpacing.lg,
+                VelvetSpacing.lg + MediaQuery.paddingOf(context).bottom,
+              ),
+              child: tooShort
+                  ? Semantics(
+                      liveRegion: true,
+                      child: Text(
+                        AppLocalizations.of(context).searchQueryMinLengthError,
+                        key: const Key('search_query_min_length_hint'),
+                        style: VelvetText.feedback(BrandColors.error),
+                      ),
+                    )
+                  : SearchSuggestionList(
+                      suggestions: suggestions,
+                      onPick: onPick,
+                    ),
+            ),
+          ),
         ),
       ),
     );
@@ -538,7 +871,20 @@ class _ResultsListState extends State<_ResultsList> {
         if (i >= data.items.length) {
           return const _LoadMoreSpinner();
         }
-        return _cardFor(data.items[i]);
+        if (i > 0) return _cardFor(data.items[i]);
+        // The count shares the first item and is painted after the card (bottom
+        // to top), or the card highlight would wash the text out. Outside the
+        // card cache: the number can change while the card does not.
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          verticalDirection: VerticalDirection.up,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            _cardFor(data.items[i]),
+            const SizedBox(height: VelvetSpacing.sm),
+            ResultsCountRow(total: data.totalFound),
+          ],
+        );
       },
     );
   }
@@ -561,114 +907,6 @@ class _LoadMoreSpinner extends StatelessWidget {
             color: BrandColors.accent,
           ),
         ),
-      ),
-    );
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Top bar — back · title · filter icon.
-// ---------------------------------------------------------------------------
-
-class _ResultsTopBar extends StatelessWidget {
-  const _ResultsTopBar({
-    required this.title,
-    required this.backLabel,
-    required this.filterLabel,
-    required this.activeFilterCount,
-    required this.activeFiltersSemanticLabel,
-    required this.activeSort,
-    required this.onSort,
-    required this.onBack,
-    required this.onFilter,
-  });
-
-  final String title;
-  final String backLabel;
-  final String filterLabel;
-
-  /// Number of active filter facets — drives the «(N)» badge beside the filter
-  /// icon. Hidden entirely when 0.
-  final int activeFilterCount;
-
-  /// Screen-reader label announcing the active-filter count (e.g. «2 активні
-  /// фільтри»). Routed through l10n by the host.
-  final String activeFiltersSemanticLabel;
-
-  final SearchSort activeSort;
-  final ValueChanged<SearchSort> onSort;
-  final VoidCallback onBack;
-  final VoidCallback onFilter;
-
-  // Hoisted (perf #109/#114): the SVG tint is constant and the count style is
-  // built once at class-load, so build() allocates neither a Color nor a
-  // TextStyle per frame.
-  static const Color _filterIconColor = BrandColors.textSecondary;
-  static final TextStyle _countStyle = VelvetText.discResultCount;
-
-  @override
-  Widget build(BuildContext context) {
-    // Isolate the top bar's layer: it rebuilds with every searchResultsProvider
-    // emission (incl. isLoadingMore toggles during pagination) although its
-    // visual output is unchanged while paging, so a boundary keeps those frames
-    // from repainting alongside the results list.
-    return RepaintBoundary(
-      child: Row(
-        children: <Widget>[
-          NeumorphicIconButton(
-            key: const Key('results_back_button'),
-            icon: Icons.arrow_back_ios_new_rounded,
-            semanticLabel: backLabel,
-            onTap: onBack,
-          ),
-          Expanded(
-            child: Text(
-              title,
-              textAlign: TextAlign.center,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: VelvetText.subheading(),
-            ),
-          ),
-          SortPillButton(activeSort: activeSort, onSelected: onSort),
-          const SizedBox(width: VelvetSpacing.sm),
-          // Filter button with the active-filter count as a bottom-right corner
-          // badge. The SVG is wrapped in a Center so it renders at its intended
-          // `size` — NeumorphicIconButton's 48px Container forces tight
-          // constraints on a bare child, which would otherwise stretch the SVG
-          // to fill the whole box.
-          Stack(
-            clipBehavior: Clip.none,
-            children: <Widget>[
-              NeumorphicIconButton(
-                key: const Key('results_filter_button'),
-                iconWidget: const Center(
-                  child: AppIcon(
-                    BeauticaAssetIcons.filter,
-                    size: 20,
-                    color: _filterIconColor,
-                  ),
-                ),
-                semanticLabel: filterLabel,
-                onTap: onFilter,
-              ),
-              if (activeFilterCount > 0)
-                Positioned(
-                  right: 3,
-                  bottom: 1,
-                  child: Semantics(
-                    label: activeFiltersSemanticLabel,
-                    child: Text(
-                      // Parenthesised digit only — no translatable copy here.
-                      '($activeFilterCount)',
-                      key: const Key('results_active_filter_count'),
-                      style: _countStyle,
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ],
       ),
     );
   }

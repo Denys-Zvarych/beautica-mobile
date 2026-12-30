@@ -213,6 +213,12 @@ final List<ClientBranchChrome> clientBranchChromeMatrix = <ClientBranchChrome>[
   ),
 ];
 
+/// Routes pushed inside a branch that take the shared [ClientTopBar] away and
+/// bring their own header (phase 761 D1). The bottom nav stays.
+const List<String> kClientRoutesWithoutTopBar = <String>[
+  RouteNames.clientSearchResults, // '/search/results'
+];
+
 /// The subset of [clientBranchChromeMatrix] that is live (not deferred). The
 /// router-driven net iterates these for the byte-identical chrome assertions.
 List<ClientBranchChrome> get liveClientBranches =>

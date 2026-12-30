@@ -243,9 +243,10 @@ void main() {
         reason: 'anti-vacuity: cards start on the seeded filters',
       );
 
-      // Clearing the query chip re-keys the results with new filters; the fake
-      // serves content-EQUAL items, so only the cache clear can refresh them.
-      await tester.tap(find.byKey(const Key('results_query_chip')));
+      // Clearing the search field re-keys the results with new filters; the
+      // fake serves content-EQUAL items, so only the cache clear can refresh
+      // them.
+      await tester.tap(find.byKey(const Key('search_query_clear')));
       await tester.pumpAndSettle();
 
       expect(cards, findsWidgets);

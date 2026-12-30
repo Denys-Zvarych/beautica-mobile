@@ -36,10 +36,12 @@ import 'package:beautica_mobile/features/discovery/data/search_repository_provid
 import 'package:beautica_mobile/features/discovery/domain/master_search_item.dart';
 import 'package:beautica_mobile/features/discovery/domain/salon_search_item.dart';
 import 'package:beautica_mobile/features/discovery/domain/search_filters.dart';
+import 'package:beautica_mobile/features/discovery/domain/search_suggestion.dart';
+import 'package:beautica_mobile/features/discovery/presentation/search_suggestions_provider.dart';
+import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
 import 'package:beautica_mobile/features/discovery/presentation/search_results_screen.dart';
 import 'package:beautica_mobile/features/discovery/presentation/widgets/master_result_card.dart';
 import 'package:beautica_mobile/features/discovery/presentation/widgets/salon_result_card.dart';
-import 'package:beautica_mobile/shared/widgets/search_query_field.dart';
 import 'package:beautica_mobile/features/discovery/presentation/state/search_filters_controller.dart';
 import 'package:beautica_mobile/features/favorites/application/favorite_toggle_notifier.dart';
 import 'package:beautica_mobile/features/favorites/data/favorite_repository.dart';
@@ -48,6 +50,7 @@ import 'package:beautica_mobile/features/favorites/domain/favorite_target.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/shared/feedback/velvet_snack.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -57,12 +60,20 @@ import 'package:mocktail/mocktail.dart';
 
 import '../../../helpers/bottom_bar_surface.dart';
 import '../../../helpers/overflow_guard.dart';
+import '../../../helpers/authed_router_harness.dart'
+    show SettableAuthNotifier, harnessUser;
 import '../../../helpers/velvet_snack_matchers.dart';
 import 'package:beautica_mobile/core/media/portfolio/portfolio_photo.dart';
 import 'package:beautica_mobile/features/discovery/application/search_results_notifier.dart';
 import 'package:beautica_mobile/shared/widgets/portfolio_rail.dart';
 import 'package:beautica_mobile/core/errors/failure_retry_policy.dart';
 import '../../../helpers/asset_star_finder.dart';
+import 'package:beautica_mobile/features/discovery/data/category_service_providers.dart';
+import 'package:beautica_mobile/features/discovery/domain/category_service_option.dart';
+import 'package:beautica_mobile/features/discovery/presentation/widgets/results_count_row.dart';
+import 'package:beautica_mobile/features/discovery/presentation/widgets/results_search_header.dart';
+import 'package:beautica_mobile/features/services/data/service_repository.dart';
+import 'package:beautica_mobile/features/services/domain/service_category_option.dart';
 
 class _MockSearchRepository extends Mock implements SearchRepository {}
 
@@ -131,6 +142,14 @@ SalonSearchItem _salon(
       : serviceNames.join(kServiceNamesSeparator),
 );
 
+const List<ServiceCategoryOption> _categories = <ServiceCategoryOption>[
+  ServiceCategoryOption(name: 'NAILS', displayName: 'Нігті'),
+];
+
+const List<CategoryServiceOption> _services = <CategoryServiceOption>[
+  CategoryServiceOption(key: 'gel', displayName: 'Манікюр з покриттям'),
+];
+
 const List<LocalizationsDelegate<Object?>> _delegates =
     <LocalizationsDelegate<Object?>>[
       AppLocalizations.delegate,
@@ -162,6 +181,11 @@ Widget _host(
       // production build()'s ref.watch(authProvider) so the heart tests stay
       // auth-free and synchronous.
       favoriteToggleProvider.overrideWith(_AuthFreeFavoriteToggleNotifier.new),
+      // The header names the chosen category and services from these.
+      approvedCategoriesProvider.overrideWith((ref) async => _categories),
+      categoryServiceOptionsProvider(
+        'NAILS',
+      ).overrideWith((ref) async => _services),
       ...extraOverrides,
     ].cast(),
     child: MaterialApp(
@@ -248,7 +272,9 @@ void main() {
       expect(find.byKey(const Key('favorite_salon_s1')), findsOneWidget);
     });
 
-    testWidgets('masters render before salons (merge order)', (tester) async {
+    testWidgets('a rated master renders before an unrated salon', (
+      tester,
+    ) async {
       final repo = _MockSearchRepository();
       when(
         () => repo.searchMasters(
@@ -809,8 +835,9 @@ void main() {
       ],
     );
 
-    testWidgets('the sort button is icon-only with the active sort as a11y '
-        'value', (tester) async {
+    testWidgets('the sort pill shows the short name and speaks the full one', (
+      tester,
+    ) async {
       final repo = _MockSearchRepository();
       when(
         () => repo.searchMasters(
@@ -832,10 +859,8 @@ void main() {
 
       final l10n = _l10n(tester);
       expect(find.byKey(const Key('results_sort_button')), findsOneWidget);
-      // Item 1: the control is now icon-only (swap-vert icon) so the top bar
-      // never wraps to a second row — the sort label is NOT painted inline.
       expect(find.byIcon(Icons.swap_vert_rounded), findsOneWidget);
-      expect(find.text(l10n.searchSortRatingDesc), findsNothing);
+      expect(find.text(l10n.searchSortShortRatingDesc), findsOneWidget);
       // The active sort is preserved for screen readers as the Semantics value.
       expect(
         tester.getSemantics(find.byKey(const Key('results_sort_button'))).value,
@@ -954,186 +979,506 @@ void main() {
   });
 
   // -------------------------------------------------------------------------
-  // 2b — the applied-query chip, and the ABSENCE of a search field
-  //
-  // The results screen used to host a live copy of [SearchQueryField]. It was
-  // removed: free-text entry belongs to the filters screen alone, so this screen
-  // has exactly ONE query affordance left — the chip echoing the applied term,
-  // whose tap clears it. These tests pin both halves, because "the field is
-  // gone" is silent (the screen still renders and still shows results) and
-  // "clearing still works" is the behaviour the removal could plausibly break.
+  // 2b — phase 761: the header writes to the shared controllers and the page
+  // searches with what they say; the count above the first card.
   // -------------------------------------------------------------------------
 
-  group('applied-query chip', () {
-    const Key chip = Key('results_query_chip');
+  group('results header (phase 761)', () {
+    const Key field = Key('search_query_field');
+    const Key categoryChip = Key('results_filter_chip_category');
+    const Key serviceChip = Key('results_filter_chip_service_gel');
+    const Key priceChip = Key('results_filter_chip_price');
+    const Key count = Key('results_count');
 
-    /// Stubs both endpoints, recording the filter set every masters call rides.
-    void stubRecording(
-      _MockSearchRepository repo,
-      List<SearchFilters> recorded,
-    ) {
+    late _MockSearchRepository repo;
+    late List<SearchFilters> masterCalls;
+    late List<SearchFilters> salonCalls;
+
+    /// Page 0 of both endpoints; a non-null [gate] holds the answers back.
+    Completer<void>? gate;
+    bool fail = false;
+    int masterTotal = 14;
+    int salonTotal = 7;
+
+    setUp(() {
+      repo = _MockSearchRepository();
+      masterCalls = <SearchFilters>[];
+      salonCalls = <SearchFilters>[];
+      gate = null;
+      fail = false;
+      masterTotal = 14;
+      salonTotal = 7;
       when(
         () => repo.searchMasters(
           filters: any(named: 'filters'),
-          page: 0,
+          page: any(named: 'page'),
           cancelToken: any(named: 'cancelToken'),
         ),
       ).thenAnswer((invocation) async {
-        recorded.add(
-          invocation.namedArguments[const Symbol('filters')] as SearchFilters,
+        final SearchFilters f =
+            invocation.namedArguments[#filters] as SearchFilters;
+        masterCalls.add(f);
+        final int total = masterTotal;
+        await gate?.future;
+        if (fail) throw StateError('down');
+        return SearchPage<MasterSearchItem>(
+          items: <MasterSearchItem>[
+            _master('m1', serviceNames: <String>[f.query ?? 'Гель']),
+          ],
+          page: 0,
+          totalPages: 1,
+          totalElements: total,
         );
-        return _page<MasterSearchItem>([_master('m1')]);
       });
       when(
         () => repo.searchSalons(
           filters: any(named: 'filters'),
+          page: any(named: 'page'),
+          cancelToken: any(named: 'cancelToken'),
+        ),
+      ).thenAnswer((invocation) async {
+        salonCalls.add(invocation.namedArguments[#filters] as SearchFilters);
+        final int total = salonTotal;
+        await gate?.future;
+        return SearchPage<SalonSearchItem>(
+          items: <SalonSearchItem>[
+            _salon('s1', serviceNames: const <String>['Педикюр']),
+          ],
           page: 0,
+          totalPages: 1,
+          totalElements: total,
+        );
+      });
+    });
+
+    /// Pumps the screen with the REAL controllers, filled by [seed] before the
+    /// screen mounts.
+    Future<ProviderContainer> pump(
+      WidgetTester tester, {
+      void Function(ProviderContainer c)? seed,
+      bool settle = true,
+      List<Object> extra = const <Object>[],
+      Future<void> Function(ProviderContainer c)? ready,
+    }) async {
+      final ProviderContainer container = ProviderContainer(
+        retry: beauticaProviderRetry,
+        overrides: <Object>[
+          ...extra,
+          searchRepositoryProvider.overrideWithValue(repo),
+          favoriteRepositoryProvider.overrideWithValue(
+            _MockFavoriteRepository(),
+          ),
+          favoriteToggleProvider.overrideWith(
+            _AuthFreeFavoriteToggleNotifier.new,
+          ),
+          approvedCategoriesProvider.overrideWith((ref) async => _categories),
+          categoryServiceOptionsProvider(
+            'NAILS',
+          ).overrideWith((ref) async => _services),
+        ].cast(),
+      );
+      addTearDown(container.dispose);
+      await ready?.call(container);
+      seed?.call(container);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            localizationsDelegates: _delegates,
+            supportedLocales: _locales,
+            locale: const Locale('uk'),
+            home: SearchResultsScreen(
+              initialFilters: container.read(composedSearchFiltersProvider),
+            ),
+          ),
+        ),
+      );
+      if (settle) await tester.pumpAndSettle();
+      return container;
+    }
+
+    void seedAll(ProviderContainer c) {
+      final SearchFiltersController f = c.read(
+        searchFiltersControllerProvider.notifier,
+      );
+      f.applyPlace(cityId: 'city-kyiv', cityName: 'Київ');
+      f.toggleServiceType('NAILS');
+      f.setMaxPrice(1500);
+      c.read(searchServiceSelectionControllerProvider.notifier).toggle('gel');
+    }
+
+    int pairs() {
+      expect(salonCalls.length, masterCalls.length);
+      return masterCalls.length;
+    }
+
+    String countText(WidgetTester tester) =>
+        tester.widget<Text>(find.byKey(count)).data!;
+
+    testWidgets('each change makes exactly one pair of requests', (
+      tester,
+    ) async {
+      final ProviderContainer c = await pump(tester, seed: seedAll);
+      expect(pairs(), 1);
+      // i18n-finder-ok: fixture data
+      expect(find.text('Нігті'), findsOneWidget);
+      expect(find.byKey(serviceChip), findsOneWidget);
+      // i18n-finder-ok: fixture data
+      expect(find.text('Київ'), findsOneWidget);
+
+      await tester.tap(find.byKey(priceChip));
+      await tester.pumpAndSettle();
+      expect(pairs(), 2);
+      expect(masterCalls.last.maxPrice, isNull);
+
+      await tester.tap(find.byKey(const Key('results_place_clear')));
+      await tester.pumpAndSettle();
+      expect(pairs(), 3);
+      expect(masterCalls.last.cityId, isNull);
+
+      c
+          .read(searchFiltersControllerProvider.notifier)
+          .setSort(SearchSort.priceAsc);
+      await tester.pumpAndSettle();
+      expect(pairs(), 4);
+
+      await tester.tap(find.byKey(serviceChip));
+      await tester.pumpAndSettle();
+      expect(pairs(), 5);
+      expect(masterCalls.last.serviceTypeSlugs, isEmpty);
+    });
+
+    testWidgets('the category chip removes its services, in one search', (
+      tester,
+    ) async {
+      final ProviderContainer c = await pump(tester, seed: seedAll);
+
+      await tester.tap(find.byKey(categoryChip));
+      await tester.pumpAndSettle();
+
+      expect(pairs(), 2);
+      expect(masterCalls.last.categoryKey, isNull);
+      expect(masterCalls.last.serviceTypeSlugs, isEmpty);
+      expect(c.read(searchServiceSelectionControllerProvider), isEmpty);
+      expect(find.byKey(serviceChip), findsNothing);
+    });
+
+    testWidgets('two changes in one step make one search with both', (
+      tester,
+    ) async {
+      final ProviderContainer c = await pump(tester, seed: seedAll);
+      final SearchFiltersController f = c.read(
+        searchFiltersControllerProvider.notifier,
+      );
+
+      f.applyPlace();
+      f.setPriceRange();
+      await tester.pumpAndSettle();
+
+      expect(pairs(), 2);
+      expect(masterCalls.last.cityId, isNull);
+      expect(masterCalls.last.maxPrice, isNull);
+    });
+
+    testWidgets('typing searches nothing, the search key searches once', (
+      tester,
+    ) async {
+      final ProviderContainer c = await pump(tester);
+
+      await tester.enterText(find.byKey(field), 'манікюр');
+      await tester.pump();
+      expect(pairs(), 1);
+      expect(c.read(searchQueryDraftControllerProvider), 'манікюр');
+      expect(c.read(searchFiltersControllerProvider).query, isNull);
+
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await tester.pumpAndSettle();
+      expect(pairs(), 2);
+      expect(masterCalls.last.query, 'манікюр');
+
+      // Clearing searches at once.
+      await tester.tap(find.byKey(const Key('search_query_clear')));
+      await tester.pumpAndSettle();
+      expect(pairs(), 3);
+      expect(masterCalls.last.query, isNull);
+    });
+
+    testWidgets('two letters: the message and no request', (tester) async {
+      await pump(tester);
+
+      await tester.enterText(find.byKey(field), 'ма');
+      await tester.pump();
+      expect(
+        find.byKey(const Key('search_query_min_length_hint')),
+        findsOneWidget,
+      );
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await tester.pumpAndSettle();
+
+      expect(pairs(), 1);
+      expect(
+        find.byKey(const Key('search_query_min_length_hint')),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('back closes the message first', (tester) async {
+      await pump(tester);
+      await tester.enterText(find.byKey(field), 'ма');
+      await tester.pump();
+
+      await tester.tap(find.byKey(const Key('results_back_button')));
+      await tester.pump();
+
+      expect(
+        find.byKey(const Key('search_query_min_length_hint')),
+        findsNothing,
+      );
+    });
+
+    testWidgets('a text not searched yet is applied when the page is left', (
+      tester,
+    ) async {
+      final ProviderContainer c = await pump(tester);
+      await tester.enterText(find.byKey(field), 'педикюр');
+      await tester.pump();
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+
+      expect(c.read(searchFiltersControllerProvider).query, 'педикюр');
+    });
+
+    testWidgets('a late answer of an older search is dropped', (tester) async {
+      final ProviderContainer c = await pump(tester);
+      final SearchFiltersController f = c.read(
+        searchFiltersControllerProvider.notifier,
+      );
+      final Completer<void> slow = Completer<void>();
+      gate = slow;
+      masterTotal = 100;
+      f.setQuery('стара');
+      await tester.pump();
+      await tester.pump();
+
+      gate = null;
+      masterTotal = 2;
+      f.setQuery('нова');
+      await tester.pumpAndSettle();
+      slow.complete();
+      await tester.pumpAndSettle();
+
+      // i18n-finder-ok: fixture data
+      expect(find.text('нова'), findsWidgets);
+      // i18n-finder-ok: fixture data
+      expect(find.text('стара'), findsNothing);
+      expect(countText(tester), _l10n(tester).searchResultsFound(9));
+    });
+
+    testWidgets('a failed new search shows the retry state, no number', (
+      tester,
+    ) async {
+      final ProviderContainer c = await pump(tester);
+      fail = true;
+      c
+          .read(searchFiltersControllerProvider.notifier)
+          .setSort(SearchSort.priceAsc);
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('results_error')), findsOneWidget);
+      expect(find.byKey(count), findsNothing);
+    });
+
+    testWidgets('the number is the sum of both totals, above the first card, '
+        'and read before it', (tester) async {
+      final SemanticsHandle handle = tester.ensureSemantics();
+      await pump(tester);
+      final String text = _l10n(tester).searchResultsFound(21);
+
+      expect(countText(tester), text);
+      expect(
+        tester.getRect(find.byKey(count)).bottom,
+        lessThan(tester.getRect(find.byType(MasterResultCard)).top),
+      );
+      final List<String> read = <String>[
+        for (final SemanticsNode n
+            in tester.semantics.simulatedAccessibilityTraversal())
+          n.getSemanticsData().label,
+      ];
+      expect(
+        read.indexOf(text),
+        allOf(
+          greaterThanOrEqualTo(0),
+          lessThan(read.indexWhere((String l) => l.contains('Іванюк'))),
+        ),
+      );
+      handle.dispose();
+    });
+
+    testWidgets(
+      'old number with the old cards while a new search is held back, '
+      'then both new',
+      (tester) async {
+        final ProviderContainer c = await pump(tester);
+        final Completer<void> slow = Completer<void>();
+        gate = slow;
+        masterTotal = 1;
+        salonTotal = 2;
+        c
+            .read(searchFiltersControllerProvider.notifier)
+            .setSort(SearchSort.priceAsc);
+        await tester.pump();
+        await tester.pump();
+
+        expect(find.byKey(const Key('results_refreshing_bar')), findsOneWidget);
+        expect(countText(tester), _l10n(tester).searchResultsFound(21));
+
+        slow.complete();
+        await tester.pumpAndSettle();
+        expect(countText(tester), _l10n(tester).searchResultsFound(3));
+      },
+    );
+
+    testWidgets('no number in the skeleton or the empty state', (tester) async {
+      final Completer<void> slow = Completer<void>();
+      gate = slow;
+      await pump(tester, settle: false);
+      await tester.pump();
+      expect(find.byKey(const Key('results_skeleton')), findsOneWidget);
+      expect(find.byKey(count), findsNothing);
+      slow.complete();
+      await tester.pumpAndSettle();
+
+      when(
+        () => repo.searchMasters(
+          filters: any(named: 'filters'),
+          page: any(named: 'page'),
+          cancelToken: any(named: 'cancelToken'),
+        ),
+      ).thenAnswer((_) async => _page<MasterSearchItem>(const []));
+      when(
+        () => repo.searchSalons(
+          filters: any(named: 'filters'),
+          page: any(named: 'page'),
           cancelToken: any(named: 'cancelToken'),
         ),
       ).thenAnswer((_) async => _page<SalonSearchItem>(const []));
+      ProviderScope.containerOf(
+        tester.element(find.byType(SearchResultsScreen)),
+      ).invalidate(searchResultsProvider(const SearchFilters()));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('results_empty')), findsOneWidget);
+      expect(find.byType(ResultsCountRow), findsNothing);
+    });
+
+    testWidgets('the number scrolls away with the list', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(360, 360));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await pump(tester);
+      final double top = tester.getRect(find.byKey(count)).top;
+
+      await tester.drag(
+        find.byKey(const Key('results_list')),
+        const Offset(0, -80),
+      );
+      await tester.pumpAndSettle();
+
+      expect(tester.getRect(find.byKey(count)).top, lessThan(top));
+    });
+
+    // Failure case «Logout»: the next user starts empty, also when the typed
+    // text was never searched and the page is left in the same step.
+    for (final bool sameStep in <bool>[false, true]) {
+      testWidgets('logout with a typed, unsubmitted text: draft, query and '
+          'place are empty (page left '
+          '${sameStep ? 'in the same step' : 'a frame later'})', (
+        tester,
+      ) async {
+        final SettableAuthNotifier auth = SettableAuthNotifier(harnessUser());
+        final ProviderContainer c = await pump(
+          tester,
+          extra: <Object>[authProvider.overrideWith(() => auth)],
+          // The session settles first: the controllers reset when it changes.
+          ready: (ProviderContainer c) => c.read(authProvider.future),
+          seed: seedAll,
+        );
+        await tester.enterText(find.byKey(field), 'педикюр');
+        await tester.pump();
+        expect(c.read(searchQueryDraftControllerProvider), 'педикюр');
+        expect(c.read(searchFiltersControllerProvider).cityId, 'city-kyiv');
+
+        auth.signOut();
+        if (!sameStep) await tester.pump();
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+
+        expect(c.read(searchQueryDraftControllerProvider), isEmpty);
+        expect(c.read(searchFiltersControllerProvider).query, isNull);
+        expect(c.read(searchFiltersControllerProvider).cityId, isNull);
+        expect(c.read(searchFilterLabelsControllerProvider).cityName, isNull);
+      });
     }
 
-    /// Hosts the screen with the keepAlive filters controller overridden by an
-    /// auth-free seeded double, so `_clearQuery` can read `.notifier`.
-    Widget hostWithQuery(_MockSearchRepository repo, SearchFilters seed) =>
-        _host(
-          repo,
-          favorites: _MockFavoriteRepository(),
-          filters: seed,
-          extraOverrides: <Object>[
-            searchFiltersControllerProvider.overrideWith(
-              () => _SeededFiltersController(seed),
-            ),
-          ],
-        );
-
-    testWidgets('there is NO search field on the results screen', (
-      tester,
-    ) async {
-      final repo = _MockSearchRepository();
-      stubRecording(repo, <SearchFilters>[]);
-
-      await tester.pumpWidget(
-        hostWithQuery(repo, const SearchFilters(query: 'манікюр')),
+    // Failure case «Keyboard open at 320 dp».
+    testWidgets('320 dp with the keyboard open: the suggestions end above it '
+        'and the last one can be scrolled to', (tester) async {
+      tester.view.physicalSize = const Size(320, 640);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await pump(
+        tester,
+        extra: <Object>[
+          searchSuggestionsProvider.overrideWith(_ManySuggestions.new),
+        ],
       );
+      await tester.showKeyboard(find.byKey(field));
+      await tester.enterText(find.byKey(field), 'ман');
+      tester.view.viewInsets = const FakeViewPadding(bottom: 300);
       await tester.pumpAndSettle();
 
-      expect(
-        find.byType(SearchQueryField),
-        findsNothing,
-        reason:
-            'the search box lives on the FILTERS screen only — a second copy '
-            'here is what let a below-minimum term be typed against a filter '
-            'set the backend had already answered',
-      );
-      // Key-independent backstop: any text input at all, however it is keyed.
-      expect(
-        find.descendant(
-          of: find.byKey(const Key('client-search-results')),
-          matching: find.byType(TextField),
-        ),
-        findsNothing,
-      );
-      // …and the results are still on screen (isolation control — the removal
-      // must not have taken the list with it).
-      expect(find.byKey(const Key('results_list')), findsOneWidget);
+      const Key last = Key('search_suggestion_service_s11');
+      final Finder list = find.byKey(const Key('results_search_overlay'));
+      expect(tester.getRect(list).bottom, lessThanOrEqualTo(340));
+      expect(tester.getRect(find.byKey(last)).bottom, greaterThan(340));
+      await tester.ensureVisible(find.byKey(last));
+      await tester.pumpAndSettle();
+      expect(tester.getRect(find.byKey(last)).bottom, lessThanOrEqualTo(340));
     });
 
-    testWidgets('the chip renders the applied term', (tester) async {
-      final repo = _MockSearchRepository();
-      stubRecording(repo, <SearchFilters>[]);
+    // Moved from phase 760 D14: the services line follows the SHOWN search.
+    for (final (String name, Key chip) in <(String, Key)>[
+      ('its chip', serviceChip),
+      ('the category chip', categoryChip),
+    ]) {
+      testWidgets('one service removed by $name: old cards keep no services '
+          'line until the answer comes', (tester) async {
+        await pump(tester, seed: seedAll);
+        // i18n-finder-ok: fixture data
+        expect(find.text('Гель'), findsNothing);
+        // i18n-finder-ok: fixture data
+        expect(find.text('Педикюр'), findsNothing);
+        final Completer<void> slow = Completer<void>();
+        gate = slow;
 
-      await tester.pumpWidget(
-        hostWithQuery(repo, const SearchFilters(query: 'манікюр')),
-      );
-      await tester.pumpAndSettle();
+        await tester.tap(find.byKey(chip));
+        await tester.pump();
+        await tester.pump();
 
-      expect(
-        find.byKey(chip),
-        findsOneWidget,
-        reason:
-            'with no field on the page the chip is the ONLY indication of '
-            'which term produced these results',
-      );
-    });
+        expect(find.byType(MasterResultCard), findsOneWidget);
+        expect(find.byType(SalonResultCard), findsOneWidget);
+        // i18n-finder-ok: fixture data
+        expect(find.text('Гель'), findsNothing);
+        // i18n-finder-ok: fixture data
+        expect(find.text('Педикюр'), findsNothing);
 
-    testWidgets('the chip is absent on a query-less (filters-only) search', (
-      tester,
-    ) async {
-      final repo = _MockSearchRepository();
-      stubRecording(repo, <SearchFilters>[]);
-
-      await tester.pumpWidget(
-        hostWithQuery(repo, const SearchFilters(cityId: 'city-kyiv')),
-      );
-      await tester.pumpAndSettle();
-
-      expect(find.byKey(chip), findsNothing);
-    });
-
-    testWidgets('tapping the chip clears the query and re-queries without it', (
-      tester,
-    ) async {
-      final repo = _MockSearchRepository();
-      final recorded = <SearchFilters>[];
-      stubRecording(repo, recorded);
-
-      const seed = SearchFilters(query: 'манікюр', cityId: 'city-kyiv');
-      await tester.pumpWidget(hostWithQuery(repo, seed));
-      await tester.pumpAndSettle();
-      expect(recorded.single.query, 'манікюр');
-
-      await tester.tap(find.byKey(chip));
-      await tester.pumpAndSettle();
-
-      expect(find.byKey(chip), findsNothing);
-      expect(
-        recorded.length,
-        2,
-        reason: 'clearing the term must re-key the family for a fresh page 0',
-      );
-      expect(recorded.last.query, isNull);
-      expect(
-        recorded.last.cityId,
-        'city-kyiv',
-        reason:
-            'clearing the QUERY must not drop the other facets — that is the '
-            '"search resets my filters" regression class',
-      );
-    });
-
-    testWidgets('the chip clear empties the shared draft, so the filters '
-        'screen comes back with an empty box', (tester) async {
-      final repo = _MockSearchRepository();
-      stubRecording(repo, <SearchFilters>[]);
-
-      const seed = SearchFilters(query: 'манікюр');
-      await tester.pumpWidget(hostWithQuery(repo, seed));
-      await tester.pumpAndSettle();
-
-      final ProviderContainer container = ProviderScope.containerOf(
-        tester.element(find.byType(SearchResultsScreen)),
-      );
-      container
-          .read(searchQueryDraftControllerProvider.notifier)
-          .setDraft('манікюр');
-
-      await tester.tap(find.byKey(chip));
-      await tester.pumpAndSettle();
-
-      expect(
-        container.read(searchFiltersControllerProvider).query,
-        isNull,
-        reason: 'the clear must go through the one setQuery funnel',
-      );
-      expect(
-        container.read(searchQueryDraftControllerProvider),
-        '',
-        reason:
-            'the filters screen re-seeds its box from this draft — leaving '
-            '«манікюр» here would restore the term the user just cleared',
-      );
-    });
+        slow.complete();
+        await tester.pumpAndSettle();
+        // i18n-finder-ok: fixture data
+        expect(find.text('Гель'), findsOneWidget);
+        // i18n-finder-ok: fixture data
+        expect(find.text('Педикюр'), findsOneWidget);
+      });
+    }
   });
 
   // -------------------------------------------------------------------------
@@ -1507,6 +1852,129 @@ void main() {
           cancelToken: any(named: 'cancelToken'),
         ),
       ).called(1);
+    });
+
+    /// Masters and salons both have a second page; [second] answers it.
+    _MockSearchRepository twoPages(
+      Future<SearchPage<MasterSearchItem>> Function() second,
+    ) {
+      final repo = _MockSearchRepository();
+      when(
+        () => repo.searchMasters(
+          filters: any(named: 'filters'),
+          page: 0,
+          cancelToken: any(named: 'cancelToken'),
+        ),
+      ).thenAnswer(
+        (_) async => _page<MasterSearchItem>(
+          List<MasterSearchItem>.generate(20, (i) => _master('m$i')),
+          totalPages: 2,
+        ),
+      );
+      when(
+        () => repo.searchMasters(
+          filters: any(named: 'filters'),
+          page: 1,
+          cancelToken: any(named: 'cancelToken'),
+        ),
+      ).thenAnswer((_) => second());
+      when(
+        () => repo.searchSalons(
+          filters: any(named: 'filters'),
+          page: any(named: 'page'),
+          cancelToken: any(named: 'cancelToken'),
+        ),
+      ).thenAnswer(
+        (_) async => _page<SalonSearchItem>(const [], totalPages: 1),
+      );
+      return repo;
+    }
+
+    ScrollPosition listPosition(WidgetTester tester) => tester
+        .state<ScrollableState>(
+          find.descendant(
+            of: find.byKey(const Key('results_list')),
+            matching: find.byType(Scrollable),
+          ),
+        )
+        .position;
+
+    testWidgets('a next page does not rebuild the header', (tester) async {
+      final Completer<void> gate = Completer<void>();
+      final repo = twoPages(() async {
+        await gate.future;
+        return _page<MasterSearchItem>(
+          <MasterSearchItem>[_master('m99')],
+          page: 1,
+          totalPages: 2,
+        );
+      });
+      await tester.pumpWidget(
+        _host(repo, favorites: _MockFavoriteRepository()),
+      );
+      await tester.pumpAndSettle();
+      final Widget header = tester.widget(find.byType(ResultsSearchHeader));
+
+      final ScrollPosition position = listPosition(tester);
+      position.jumpTo(position.maxScrollExtent);
+      await tester.pump();
+      // In flight.
+      expect(tester.widget(find.byType(ResultsSearchHeader)), same(header));
+      gate.complete();
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('results_load_more_spinner')), findsNothing);
+      expect(tester.widget(find.byType(ResultsSearchHeader)), same(header));
+    });
+
+    testWidgets('after a failed next page only a NEW drag asks again', (
+      tester,
+    ) async {
+      int asked = 0;
+      final repo = twoPages(() async {
+        asked++;
+        throw const NetworkFailure();
+      });
+      await tester.pumpWidget(
+        _host(repo, favorites: _MockFavoriteRepository()),
+      );
+      await tester.pumpAndSettle();
+      final ScrollPosition position = listPosition(tester);
+      position.jumpTo(position.maxScrollExtent - 400);
+      await tester.pump();
+      expect(asked, 0);
+
+      Future<void> frames() async {
+        for (int i = 0; i < 5; i++) {
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+      }
+
+      final Offset middle = tester.getCenter(
+        find.byKey(const Key('results_list')),
+      );
+      final TestGesture first = await tester.startGesture(middle);
+      for (int i = 0; i < 8; i++) {
+        await first.moveBy(const Offset(0, -30));
+        await frames();
+      }
+      await first.up();
+      await frames();
+      expect(asked, 1);
+
+      // Scroll ticks with no new drag behind them ask nothing.
+      position.jumpTo(position.maxScrollExtent - 10);
+      position.jumpTo(position.maxScrollExtent);
+      await frames();
+      expect(asked, 1);
+
+      // A new drag, even one that moves nothing at the very end.
+      await tester.drag(
+        find.byKey(const Key('results_list')),
+        const Offset(0, -60),
+      );
+      await frames();
+      expect(asked, 2);
     });
 
     testWidgets('a last-page list shows no load-more spinner', (tester) async {
@@ -2050,6 +2518,19 @@ void main() {
 /// and skips the production ref.watch(authProvider). The screen's `_setSort`
 /// and `_clearQuery` paths read `.notifier`, and their mutations run against
 /// this double's state via the inherited logic.
+class _ManySuggestions extends SearchSuggestions {
+  @override
+  List<SearchSuggestion> build() => <SearchSuggestion>[
+    for (int i = 0; i < 12; i++)
+      SearchSuggestion(
+        type: SearchSuggestionType.service,
+        label: 'Манікюр $i',
+        categoryKey: 'NAILS',
+        serviceTypeSlug: 's$i',
+      ),
+  ];
+}
+
 class _SeededFiltersController extends SearchFiltersController {
   _SeededFiltersController(this._seed);
 

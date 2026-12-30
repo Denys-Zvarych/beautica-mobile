@@ -61,6 +61,8 @@ class _BookingDetailPage extends StatelessWidget {
       const Scaffold(key: Key('booking-detail-page'), body: SizedBox.shrink());
 }
 
+const String _overShell = '/over-shell';
+
 /// Builds the CLIENT shell over the SAME five branches as app_router.dart, with
 /// a real `:bookingId` child under the Записи (index 3) branch root — the exact
 /// `/bookings/:bookingId` pattern [ClientShell] suppresses the bottom nav on.
@@ -69,6 +71,11 @@ class _BookingDetailPage extends StatelessWidget {
 GoRouter _buildRouter() => GoRouter(
   initialLocation: RouteNames.clientHome,
   routes: <RouteBase>[
+    // A page that covers the whole shell, like a public profile.
+    GoRoute(
+      path: _overShell,
+      builder: (context, state) => const Scaffold(key: Key('over-shell-page')),
+    ),
     StatefulShellRoute.indexedStack(
       builder: (context, state, navigationShell) =>
           ClientShell(navigationShell: navigationShell),
@@ -216,6 +223,25 @@ void main() {
         );
       },
     );
+
+    testWidgets('phase 761 D20: a page pushed over the shell from the detail '
+        'does not bring the bottom bar back under it', (tester) async {
+      final GoRouter router = _buildRouter();
+      addTearDown(router.dispose);
+      await _pumpShell(tester, router);
+      await _pushDetail(tester, router, 'booking-1');
+
+      unawaited(router.push(_overShell));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('over-shell-page')), findsOneWidget);
+      expect(
+        find.byType(ClientShell, skipOffstage: false),
+        findsOneWidget,
+        reason: 'the shell stays mounted underneath',
+      );
+      expect(find.byType(ClientBottomNav, skipOffstage: false), findsNothing);
+    });
 
     testWidgets(
       'FEATURE B (2): on the /bookings LIST root the bottom nav IS present — '

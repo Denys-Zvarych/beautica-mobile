@@ -4091,13 +4091,23 @@
   "@searchClearFilters": {
     "description": "Secondary reset action on the Пошук screen — clears category, service, price and query filters back to the prefilled baseline while keeping the location prefilled from the client's saved profile. Shown only when at least one clearable filter is active."
   },
-  "searchResultsTitle": "Results",
-  "@searchResultsTitle": {
-    "description": "App-bar title of the discovery results screen."
-  },
   "searchResultsComingSoon": "The list of masters will appear here soon.",
   "@searchResultsComingSoon": {
     "description": "Placeholder copy on the discovery results screen until the real paged list ships."
+  },
+  "searchResultsPlacePlaceholder": "Where?",
+  "searchResultsDatePlaceholder": "When?",
+  "searchSortShortRatingDesc": "By rating",
+  "searchSortShortPriceAsc": "Cheapest",
+  "searchSortShortPriceDesc": "Priciest",
+  "searchSortShortReviewsDesc": "By reviews",
+  "searchResultsFound": "{count, plural, one{{count} result found} other{{count} results found}}",
+  "@searchResultsFound": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
   },
   "searchResultsBack": "Back",
   "@searchResultsBack": {

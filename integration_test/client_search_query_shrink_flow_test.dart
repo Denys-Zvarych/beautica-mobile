@@ -6,7 +6,7 @@
 // started this whole chain went the other way: a user who had already searched
 // «манікюр», was looking at its results, went back and shortened the term to
 // «ма». `setQuery` hit a bare `return`, so the PREVIOUS query stayed applied —
-// the screen kept the old result set and the old applied-query chip, and the
+// the screen kept the old result set and the old applied term, and the
 // only signal that anything had been rejected was an 11 sp muted grey line that
 // read as decoration. Tapping «Показати майстрів» then re-ran a search for a
 // term the user had already edited away.
@@ -87,7 +87,6 @@ const Key _cta = Key('search_show_masters_cta');
 const Key _minLengthError = Key('search_query_min_length_hint');
 const Key _resultsScreen = Key('client-search-results');
 const Key _resultsBack = Key('results_back_button');
-const Key _queryChip = Key('results_query_chip');
 
 /// The term the journey applies BEFORE shrinking. Cyrillic on purpose — the
 /// shrink must not be a Latin-only code path.
@@ -138,6 +137,18 @@ void main() {
   /// What the search box is actually showing.
   String boxText(WidgetTester tester) =>
       tester.widget<TextField>(find.byKey(_queryField)).controller!.text;
+
+  /// What the RESULTS header's search field shows (the Пошук screen under it
+  /// carries a field with the same key).
+  String resultsBoxText(WidgetTester tester) => tester
+      .widget<TextField>(
+        find.descendant(
+          of: find.byKey(_resultsScreen),
+          matching: find.byKey(_queryField),
+        ),
+      )
+      .controller!
+      .text;
 
   NeumorphicButton ctaOf(WidgetTester tester) =>
       tester.widget<NeumorphicButton>(find.byKey(_cta));
@@ -275,11 +286,11 @@ void main() {
         reason: 'the applied term must have reached the wire at least once',
       );
       expect(
-        find.byKey(_queryChip),
-        findsOneWidget,
+        resultsBoxText(tester),
+        _appliedTerm,
         reason:
-            'the chip is the only on-page record of which term produced these '
-            'results — it is what used to go stale',
+            'the results header field is the on-page record of which term '
+            'produced these results — it must not go stale',
       );
 
       final int callsAfterFirstSearch = fb.searchMastersCalls;
@@ -444,11 +455,11 @@ void main() {
         reason: 'the locality facet still rides the query-less request',
       );
       expect(
-        find.byKey(_queryChip),
-        findsNothing,
+        resultsBoxText(tester),
+        isEmpty,
         reason:
-            'no applied term means no chip — a chip here would be the stale '
-            'affordance the original defect left behind',
+            'no applied term means an empty results field — a term there would '
+            'be the stale affordance the original defect left behind',
       );
     },
     timeout: const Timeout(Duration(seconds: 180)),
