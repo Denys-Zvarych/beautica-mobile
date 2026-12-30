@@ -259,4 +259,55 @@ void main() {
       );
     });
   });
+
+  // Phase 758 (D21): the one-time photo-file sweep is wired only in main().
+  // The time it compares file times with is taken FIRST (a later one would
+  // delete photos this very run wrote), and the sweep follows the first frame.
+  group('old photo-file sweep (source pin)', () {
+    String stripped(String src) => src
+        .split('\n')
+        .map((String l) => l.replaceFirst(RegExp(r'//.*$'), ''))
+        .join('\n');
+
+    const String take = 'final DateTime processStart = DateTime.now();';
+    const String call = 'sweepOldMediaCacheFiles(processStart)';
+
+    List<String> violations(String raw) {
+      final String src = stripped(raw);
+      final int mainStart = src.indexOf('Future<void> main()');
+      if (mainStart < 0) return <String>['main() not found'];
+      final String body = src.substring(src.indexOf('{', mainStart) + 1);
+      final List<String> v = <String>[];
+      if (!body.trimLeft().startsWith(take)) v.add('time not taken first');
+      final int sweep = body.indexOf(call);
+      if (sweep < 0) return v..add('sweep call missing');
+      if (sweep < body.indexOf('runApp(')) v.add('sweep before runApp');
+      if (!body.substring(0, sweep).contains('waitUntilFirstFrameRasterized')) {
+        v.add('sweep not after the first frame');
+      }
+      return v;
+    }
+
+    final String real = File('lib/main.dart').readAsStringSync();
+
+    test('real main(): time first, sweep after the first frame', () {
+      expect(violations(real), isEmpty);
+    });
+
+    test('checker goes red without the call or with a late time', () {
+      expect(
+        violations(real.replaceFirst(call, 'noop()')),
+        contains('sweep call missing'),
+      );
+      expect(
+        violations(
+          real
+              .replaceFirst(take, '')
+              .replaceFirst(call, '$call /* */')
+              .replaceFirst('runApp(', '$take\n  runApp('),
+        ),
+        contains('time not taken first'),
+      );
+    });
+  });
 }

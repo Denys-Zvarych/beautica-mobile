@@ -86,7 +86,7 @@ abstract final class MediaConfig {
 
   /// The note hosts in force: [noteMediaHosts], or the test override.
   static Set<String> get effectiveNoteHosts =>
-      _debugNoteHostsOverride ?? noteMediaHosts;
+      (kReleaseMode ? null : _debugNoteHostsOverride) ?? noteMediaHosts;
 
   /// Test-only override for [effectiveNoteHosts] (a `--dart-define` cannot be
   /// varied under `flutter test`). Clear with `null`.
@@ -112,7 +112,36 @@ abstract final class MediaConfig {
   /// The host set actually consulted by [isAllowedMediaUrl] — the test
   /// override when set, otherwise the build-time [allowedHosts].
   static Set<String> get effectiveAllowedHosts =>
-      _debugAllowedHostsOverride ?? _combinedHosts;
+      (kReleaseMode ? null : _debugAllowedHostsOverride) ?? _combinedHosts;
+
+  /// Phase 758 (D10) — small photo copies; off unless the build sets it.
+  static const bool _smallPhotosDefine = bool.fromEnvironment(
+    'BEAUTICA_SMALL_PHOTOS',
+  );
+
+  static bool? _debugSmallPhotosOverride;
+
+  /// Whether small places load small copies. The test override is ignored in
+  /// a release build.
+  static bool get smallPhotos =>
+      (kReleaseMode ? null : _debugSmallPhotosOverride) ?? _smallPhotosDefine;
+
+  /// Test-only override for [smallPhotos]. Clear with `null`.
+  @visibleForTesting
+  static set debugSmallPhotos(bool? value) => _debugSmallPhotosOverride = value;
+
+  static Set<String>? _debugPublicHostsOverride;
+
+  /// Phase 758 — the PUBLIC media hosts only, without the private note hosts.
+  /// The small-photo code uses this set, never [effectiveAllowedHosts]. The
+  /// test override is ignored in a release build.
+  static Set<String> get effectivePublicHosts =>
+      (kReleaseMode ? null : _debugPublicHostsOverride) ?? allowedHosts;
+
+  /// Test-only override for [effectivePublicHosts]. Clear with `null`.
+  @visibleForTesting
+  static set debugPublicHosts(Set<String>? hosts) => _debugPublicHostsOverride =
+      hosts?.map((String h) => h.toLowerCase()).toSet();
 
   /// Test-only: replace (or clear, with `null`) the allowed-host set.
   @visibleForTesting

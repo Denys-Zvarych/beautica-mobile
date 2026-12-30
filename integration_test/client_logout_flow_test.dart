@@ -30,7 +30,8 @@
 //      refresh token is STILL present (a cancelled logout must not wipe).
 //   4. CONFIRM path: open the logout row → tap btn-logout-confirm → the app
 //      redirects to /login, the server revocation endpoint was hit, the
-//      refresh token is GONE from secure storage (M5), and the logoutFailed
+//      refresh token is GONE from secure storage (M5), the photo cache is
+//      purged (phase 758), and the logoutFailed
 //      VelvetSnack is NOT shown.
 //
 // NATIVE TIER: NONE NEEDED. Pure in-app Flutter widgets + HTTP + secure-storage
@@ -46,6 +47,7 @@
 // KEY-BASED NAVIGATION POLICY (enforced by AppHarness): all TAPS use key-based
 // finders; Ukrainian strings appear only in absence/content assertions.
 
+import 'package:beautica_mobile/core/media/beautica_image.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/features/home/presentation/client_settings_hub_screen.dart';
 import 'package:beautica_mobile/l10n/app_localizations_uk.dart';
@@ -54,9 +56,21 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
+import '../test/helpers/fake_media_cache.dart';
 import '../test/helpers/fakes/fake_secure_storage.dart';
 import '../test/helpers/overflow_guard.dart';
 import 'support/app_harness.dart';
+
+/// Phase 758 — counts the photo-cache purges the real logout runs. The files
+/// themselves are covered by test/core/media/media_cache_files_test.dart.
+class _PurgeCountingCache extends FakeMediaCacheManager {
+  _PurgeCountingCache() : super(mediaLoaded);
+
+  int purges = 0;
+
+  @override
+  Future<void> emptyCache() async => purges++;
+}
 
 void main() {
   ensureE2eBinding();
@@ -178,8 +192,13 @@ void main() {
     (tester) async {
       final fb = FakeBackend()..currentRole = UserRole.client;
       final storage = FakeSecureStorage();
+      final _PurgeCountingCache cache = _PurgeCountingCache();
+      addTearDown(() => debugMediaCacheManager = null);
 
       final router = await openClientHub(tester, fb, storage);
+      // Installed AFTER the boot: on the host fake-clock tier the boot policy
+      // puts its own cache over anything set before it.
+      debugMediaCacheManager = cache;
 
       // Precondition: a token exists, so a post-logout null PROVES the wipe ran.
       expect(
@@ -189,6 +208,7 @@ void main() {
       );
 
       final int logoutsBefore = fb.logoutCalls;
+      final int purgesBefore = cache.purges;
 
       await openLogoutDialog(tester);
       expect(
@@ -226,6 +246,13 @@ void main() {
         await storage.readRefreshToken(),
         isNull,
         reason: 'logout() must wipe the refresh token from secure storage (M5)',
+      );
+
+      // 3b) Phase 758 (MED-82) — signing out purges the photo cache.
+      expect(
+        cache.purges,
+        purgesBefore + 1,
+        reason: 'logout() must empty the photo cache',
       );
 
       // 4) The failure VelvetSnack must NOT be shown — logout succeeded.

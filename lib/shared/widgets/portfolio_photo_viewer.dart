@@ -824,6 +824,10 @@ class _ZoomablePhotoState extends State<_ZoomablePhoto> {
       borderRadius: BorderRadius.zero,
       excludeFromSemantics: true,
       fallback: _fallback,
+      // Phase 758 (D8): the tile's painted copy stands in until the original
+      // is there. The viewer evicts its originals only; the copy is the
+      // tile's.
+      paintedCopyFirst: true,
     );
     final Widget viewer = InteractiveViewer(
       transformationController: _transform,

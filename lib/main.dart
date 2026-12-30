@@ -17,6 +17,7 @@ import 'core/config/google_sign_in_config.dart';
 import 'core/diagnostics/crash_reporting.dart';
 import 'core/errors/failure_retry_policy.dart';
 import 'core/icons/beautica_asset_icons.dart';
+import 'core/media/media_cache_files.dart';
 import 'core/network/dio_provider.dart';
 import 'core/perf/startup_trace.dart';
 import 'core/push/push_available_provider.dart';
@@ -68,6 +69,10 @@ import 'shared/time/time_zones.dart';
 final ThemeData _appTheme = velvetTheme();
 
 Future<void> main() async {
+  // Phase 758 (D21) — FIRST line: photo files older than this are swept once.
+  // instant-ok: compared with file modification times, never a calendar day
+  final DateTime processStart = DateTime.now();
+
   // Required before accessing any binding instance from main() — without it
   // SchedulerBinding.instance below hangs on Mali-G52 / this Flutter combo.
   // Phase 2.15: capture the binding so it can be passed to FlutterNativeSplash.
@@ -244,6 +249,17 @@ Future<void> main() async {
   // scheduling until allowFirstFrame() is called.
   // SplashScreen.initState also calls remove() as a safety net (idempotent).
   FlutterNativeSplash.remove();
+
+  // Phase 758 (D21) — one-time cleanup of old photo files, a few seconds after
+  // the first frame; not awaited (and never fired under a widget test).
+  unawaited(
+    binding.waitUntilFirstFrameRasterized.then(
+      (_) => Future<void>.delayed(
+        kMediaSweepDelay,
+        () => sweepOldMediaCacheFiles(processStart),
+      ),
+    ),
+  );
 
   // Phase 410 step 7 — staging-only smoke canary (BEAUTICA_CRASH_SMOKE=true).
   scheduleCrashSmokeIfRequested();

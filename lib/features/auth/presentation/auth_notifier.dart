@@ -498,6 +498,10 @@ class AuthNotifier extends _$AuthNotifier {
           level: 800,
         );
       }
+      // Phase 758 - no token, yet photos may be left (a killed purge, a reset
+      // secure store, a token never saved). Nothing is browsable signed out
+      // (`auth_redirect`), so the whole cache goes. Not awaited.
+      unawaited(_purgeSessionMedia());
       return const AuthSession.unauthenticated();
     }
 
@@ -518,6 +522,8 @@ class AuthNotifier extends _$AuthNotifier {
       _dropSocialSignInState();
       _revokePushLocally();
       _wipeMediaScratch();
+      // Phase 758 - not awaited: the splash must not wait for the disk.
+      unawaited(_purgeSessionMedia());
       return const AuthSession.unauthenticated();
     }
 
@@ -604,6 +610,7 @@ class AuthNotifier extends _$AuthNotifier {
         _dropSocialSignInState();
         _revokePushLocally();
         _wipeMediaScratch();
+        unawaited(_purgeSessionMedia()); // phase 758, as above
       }
       _lastKnownAccessToken = null;
       return const AuthSession.unauthenticated();
@@ -644,6 +651,7 @@ class AuthNotifier extends _$AuthNotifier {
       password: password,
     );
     _sessionEpoch++;
+    await _purgeKeptSessionMedia();
     await storage.writeRefreshToken(tokens.refreshToken);
     // HIGH-1 pattern: state is AsyncLoading while this guard runs; write the
     // access token to the sentinel so AuthInterceptor injects the Bearer
@@ -744,6 +752,7 @@ class AuthNotifier extends _$AuthNotifier {
       switch (outcome) {
         case AuthenticatedRegisterResult(:final user, :final tokens):
           _sessionEpoch++;
+          await _purgeKeptSessionMedia();
           await ref
               .read(secureStorageProvider)
               .writeRefreshToken(tokens.refreshToken);
@@ -867,6 +876,7 @@ class AuthNotifier extends _$AuthNotifier {
   ) async {
     final AuthRepository repo = ref.read(authRepositoryProvider);
     _sessionEpoch++;
+    await _purgeKeptSessionMedia();
     await ref
         .read(secureStorageProvider)
         .writeRefreshToken(tokens.refreshToken);
@@ -1505,10 +1515,17 @@ class AuthNotifier extends _$AuthNotifier {
   /// same point-of-no-return justification.
   Future<bool> _persistRefreshTokenTolerant(String rt) async {
     _sessionEpoch++;
+    await _purgeKeptSessionMedia(); // never throws
     try {
       await ref.read(secureStorageProvider).writeRefreshToken(rt);
       return true;
     } catch (e, st) {
+      // Phase 758 - an older kept token must not reopen the previous account.
+      try {
+        await ref.read(secureStorageProvider).deleteRefreshToken();
+      } on Object {
+        // best-effort; nothing below the point of no return may throw
+      }
       // LOW (2026-09-01 audit pass): this catch stays deliberately
       // unqualified — narrowing it, or rethrowing when `e is Error`, would
       // reintroduce a throw path AFTER the point of no return, which is
@@ -2161,6 +2178,54 @@ class AuthNotifier extends _$AuthNotifier {
   /// watches only the pick gateway — no `authProvider` back-edge, no cycle.
   void _wipeMediaScratch() {
     unawaited(ref.read(mediaPickServiceProvider).wipeAll());
+  }
+
+  /// Phase 758 - the previous account's photos, disk then decoded. Never
+  /// throws: no caller may be blocked from signing in, out or starting.
+  Future<void> _purgeSessionMedia() async {
+    try {
+      await purgeBeauticaMediaCache();
+    } on Object catch (e) {
+      if (kDebugMode) {
+        log(
+          'Media cache purge failed (tolerated): ${e.runtimeType}',
+          name: 'auth',
+          level: 900,
+        );
+      }
+    }
+    try {
+      purgeBeauticaDecodedImages();
+    } on Object catch (e) {
+      if (kDebugMode) {
+        log(
+          'Decoded-image purge failed (tolerated): ${e.runtimeType}',
+          name: 'auth',
+          level: 900,
+        );
+      }
+    }
+  }
+
+  /// Phase 758 - a sign-in replacing a session that was KEPT on the device (a
+  /// start-up that failed without a rejection) purges its photos first. An
+  /// unreadable store counts as kept.
+  Future<void> _purgeKeptSessionMedia() async {
+    try {
+      final String? kept = await ref
+          .read(secureStorageProvider)
+          .readRefreshToken();
+      if (kept == null) return;
+    } on Object catch (e) {
+      if (kDebugMode) {
+        log(
+          'Kept-session check failed (purging): ${e.runtimeType}',
+          name: 'auth',
+          level: 900,
+        );
+      }
+    }
+    await _purgeSessionMedia();
   }
 
   /// Phase 067 — a non-logout auth wipe (expired / rejected refresh token at

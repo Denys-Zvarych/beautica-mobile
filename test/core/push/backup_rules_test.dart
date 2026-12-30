@@ -8,6 +8,13 @@ import 'package:flutter_test/flutter_test.dart';
 const String _appId =
     '<exclude domain="sharedpref" path="com.google.android.gms.appid.xml"/>';
 
+// Phase 758 — both photo metadata stores, with SQLite's side files.
+final List<String> _photoDbFiles = <String>[
+  for (final String db in <String>['beauticaImages', 'beauticaNoteImages'])
+    for (final String suffix in <String>['', '-journal', '-wal', '-shm'])
+      '$db.db$suffix',
+];
+
 String _stripComments(String xml) =>
     xml.replaceAll(RegExp(r'<!--.*?-->', dotAll: true), '');
 
@@ -33,8 +40,18 @@ void main() {
       expect(s, contains(_appId));
       expect(s, contains('path="FlutterSecureStorage"'));
       expect(s, contains('path="beauticaImages.db"'));
+      for (final String path in _photoDbFiles) {
+        expect(s, contains('path="$path"'));
+      }
     },
   );
+
+  test('AndroidManifest.xml switches backup off', () {
+    final String manifest = _stripComments(
+      File('android/app/src/main/AndroidManifest.xml').readAsStringSync(),
+    );
+    expect(manifest, contains('android:allowBackup="false"'));
+  });
 
   for (final tag in ['cloud-backup', 'device-transfer']) {
     test(
@@ -45,6 +62,9 @@ void main() {
         expect(s, contains('path="FlutterSecureStorage"'));
         expect(s, contains('path=".flutter_secure_storage"'));
         expect(s, contains('path="beauticaImages.db"'));
+        for (final String path in _photoDbFiles) {
+          expect(s, contains('path="$path"'));
+        }
       },
     );
   }

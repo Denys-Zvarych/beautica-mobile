@@ -12,6 +12,13 @@
              as beauticaImages.db; the cached bytes live in the cache dir, already
              backup-excluded by default. -->
         <exclude domain="file" path="beauticaImages.db"/>
+        <exclude domain="file" path="beauticaImages.db-journal"/>
+        <exclude domain="file" path="beauticaImages.db-wal"/>
+        <exclude domain="file" path="beauticaImages.db-shm"/>
+        <exclude domain="file" path="beauticaNoteImages.db"/>
+        <exclude domain="file" path="beauticaNoteImages.db-journal"/>
+        <exclude domain="file" path="beauticaNoteImages.db-wal"/>
+        <exclude domain="file" path="beauticaNoteImages.db-shm"/>
         <exclude domain="sharedpref" path="com.google.android.gms.appid.xml"/>
     </cloud-backup>
     <device-transfer>
@@ -22,6 +29,13 @@
         <!-- Same media metadata store — excluded from device-to-device transfer so a
              new owner of a reassigned device does not inherit which users were viewed. -->
         <exclude domain="file" path="beauticaImages.db"/>
+        <exclude domain="file" path="beauticaImages.db-journal"/>
+        <exclude domain="file" path="beauticaImages.db-wal"/>
+        <exclude domain="file" path="beauticaImages.db-shm"/>
+        <exclude domain="file" path="beauticaNoteImages.db"/>
+        <exclude domain="file" path="beauticaNoteImages.db-journal"/>
+        <exclude domain="file" path="beauticaNoteImages.db-wal"/>
+        <exclude domain="file" path="beauticaNoteImages.db-shm"/>
         <exclude domain="sharedpref" path="com.google.android.gms.appid.xml"/>
     </device-transfer>
 </data-extraction-rules>

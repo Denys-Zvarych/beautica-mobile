@@ -1,5 +1,6 @@
 // Phase 616 (MED-44) — the photo download cap (kMaxImageDownloadBytes, 6 MB).
 
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:beautica_mobile/core/media/beautica_image.dart';
@@ -112,5 +113,52 @@ void main() {
       service.get(_url.toString()),
       throwsA(isA<ImageDownloadTooLargeException>()),
     );
+  });
+
+  // Phase 758 - a download the purge overtook must not be stored.
+  group('purge during a download', () {
+    MediaHttpClient cacheClient(Stream<List<int>> body) => MediaHttpClient(
+      MockClient.streaming((_, _) async => http.StreamedResponse(body, 200)),
+      maxResponseBytes: kMaxImageDownloadBytes,
+      failIfPurged: true,
+    );
+    Future<void> purge() =>
+        purgeBeauticaMediaCache(managers: const <BaseCacheManager>[]);
+
+    test('purged while the body was loading: send fails', () async {
+      final StreamController<List<int>> body = StreamController<List<int>>();
+      final Future<http.StreamedResponse> sent = cacheClient(
+        body.stream,
+      ).send(http.Request('GET', _url));
+      final Future<void> failed = expectLater(
+        sent,
+        throwsA(isA<MediaCachePurgedException>()),
+      );
+      body.add(<int>[1]);
+      await purge();
+      await body.close();
+      await failed;
+    });
+
+    test('purged before the cache read the body: no byte comes out', () async {
+      final http.StreamedResponse response = await cacheClient(
+        _chunks(2 * _mb),
+      ).send(http.Request('GET', _url));
+      await purge();
+      final List<List<int>> got = <List<int>>[];
+      await expectLater(
+        response.stream.forEach(got.add),
+        throwsA(isA<MediaCachePurgedException>()),
+      );
+      expect(got, isEmpty);
+    });
+
+    test('a download started after the purge passes', () async {
+      await purge();
+      final http.StreamedResponse response = await cacheClient(
+        _chunks(_mb),
+      ).send(http.Request('GET', _url));
+      expect(await response.stream.toBytes(), hasLength(_mb));
+    });
   });
 }
