@@ -45,6 +45,69 @@ Widget _wrap(Widget widget) {
 }
 
 void main() {
+  group('NeumorphicIconButton.flat (phase 759)', () {
+    Future<List<BoxDecoration>> pump(
+      WidgetTester tester, {
+      required bool flat,
+      VoidCallback? onTap,
+    }) async {
+      await tester.pumpWidget(
+        _wrap(
+          Center(
+            child: NeumorphicIconButton(
+              key: const Key('flat_btn'),
+              icon: Icons.tune_rounded,
+              semanticLabel: 'x',
+              onTap: onTap ?? () {},
+              flat: flat,
+            ),
+          ),
+        ),
+      );
+      return tester
+          .widgetList<Container>(
+            find.descendant(
+              of: find.byKey(const Key('flat_btn')),
+              matching: find.byType(Container),
+            ),
+          )
+          .map((Container c) => c.decoration! as BoxDecoration)
+          .toList();
+    }
+
+    testWidgets('off: the raised face with its shadows', (tester) async {
+      final List<BoxDecoration> d = await pump(tester, flat: false);
+      expect(d.single.boxShadow, isNotEmpty);
+    });
+
+    testWidgets('painted: a rounded face by default, none when flat', (
+      tester,
+    ) async {
+      final Finder btn = find.byKey(const Key('flat_btn'));
+      await pump(tester, flat: false);
+      expect(btn, paints..rrect());
+      await pump(tester, flat: true);
+      expect(btn, isNot(paints..rrect()));
+    });
+
+    testWidgets('on: no face, the same 48 dp target, the edge still taps', (
+      tester,
+    ) async {
+      int taps = 0;
+      final List<BoxDecoration> d = await pump(
+        tester,
+        flat: true,
+        onTap: () => taps++,
+      );
+      expect(d.single.boxShadow, isNull);
+      expect(d.single.color, Colors.transparent);
+      final Finder btn = find.byKey(const Key('flat_btn'));
+      expect(tester.getSize(btn), const Size(48, 48));
+      await tester.tapAt(tester.getTopLeft(btn) + const Offset(2, 2));
+      expect(taps, 1);
+    });
+  });
+
   // -------------------------------------------------------------------------
   // 1. NeumorphicButton
   // -------------------------------------------------------------------------

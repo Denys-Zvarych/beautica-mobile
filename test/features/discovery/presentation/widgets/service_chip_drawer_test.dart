@@ -52,6 +52,87 @@ Future<void> _pump(
 }
 
 void main() {
+  group('ServiceChip.slimHeight (phase 759)', () {
+    Future<void> pump(
+      WidgetTester tester, {
+      double? slim,
+      VoidCallback? onTap,
+    }) => tester.pumpApp(
+      Scaffold(
+        body: Center(
+          child: ServiceChip(
+            label: 'Манікюр',
+            selected: true,
+            onTap: onTap ?? () {},
+            slimHeight: slim,
+          ),
+        ),
+      ),
+    );
+
+    testWidgets('off: the 40 dp chip with its check', (tester) async {
+      await pump(tester);
+      expect(tester.getSize(find.byType(ServiceChip)).height, 40);
+      expect(find.byIcon(Icons.check_rounded), findsOneWidget);
+      expect(find.byIcon(Icons.close_rounded), findsNothing);
+    });
+
+    testWidgets('on: a slim face with a cross in a 48 dp tap target, spoken '
+        'once', (tester) async {
+      final SemanticsHandle handle = tester.ensureSemantics();
+      int taps = 0;
+      await pump(tester, slim: 32, onTap: () => taps++);
+      expect(tester.getSize(find.byType(ServiceChip)).height, 48);
+      expect(
+        tester
+            .getSize(
+              find.descendant(
+                of: find.byType(ServiceChip),
+                matching: find.byType(Container),
+              ),
+            )
+            .height,
+        32,
+      );
+      expect(find.byIcon(Icons.check_rounded), findsNothing);
+      expect(find.byIcon(Icons.close_rounded), findsOneWidget);
+      expect(tester.getSemantics(find.byType(ServiceChip)).label, 'Манікюр');
+      final Rect r = tester.getRect(find.byType(ServiceChip));
+      await tester.tapAt(Offset(r.center.dx, r.top + 2));
+      expect(taps, 1);
+      handle.dispose();
+    });
+  });
+
+  for (final bool selected in <bool>[true, false]) {
+    testWidgets('full-size chip (selected: $selected) speaks its label once '
+        'and stays a button with its selected state', (tester) async {
+      final SemanticsHandle handle = tester.ensureSemantics();
+      await tester.pumpApp(
+        Scaffold(
+          body: Center(
+            child: ServiceChip(
+              label: 'Манікюр',
+              selected: selected,
+              onTap: () {},
+            ),
+          ),
+        ),
+      );
+      expect(
+        tester.getSemantics(find.byType(ServiceChip)),
+        isSemantics(
+          label: 'Манікюр',
+          isButton: true,
+          hasSelectedState: true,
+          isSelected: selected,
+          hasTapAction: true,
+        ),
+      );
+      handle.dispose();
+    });
+  }
+
   testWidgets('renders one keyed chip per service option', (tester) async {
     await _pump(tester, selectedKeys: const <String>{}, onToggle: (_) {});
 

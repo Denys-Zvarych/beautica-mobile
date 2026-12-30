@@ -186,6 +186,179 @@ Future<void> _pinch(
 }
 
 void main() {
+  group('viewer — totalCount / rest (phase 759)', () {
+    const PortfolioPhoto p4 = PortfolioPhoto(
+      id: 'p4',
+      url: 'https://media.test/4.webp',
+    );
+
+    Future<void> open(
+      WidgetTester tester, {
+      required Future<List<PortfolioPhoto>> rest,
+      int initialIndex = 2,
+      int totalCount = 12,
+    }) async {
+      await tester.pumpApp(
+        Scaffold(
+          body: Builder(
+            builder: (BuildContext context) => TextButton(
+              key: _open,
+              onPressed: () => showPortfolioPhotoViewer(
+                context,
+                _photos,
+                initialIndex,
+                totalCount: totalCount,
+                rest: rest,
+              ),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.byKey(_open));
+      await tester.pumpAndSettle();
+    }
+
+    int pageCount(WidgetTester tester) =>
+        (tester.widget<PageView>(_pager).childrenDelegate
+                as SliverChildBuilderDelegate)
+            .childCount ??
+        -1;
+
+    testWidgets('«3 / 12» before rest, then appends by id without duplicates', (
+      tester,
+    ) async {
+      final Completer<List<PortfolioPhoto>> rest =
+          Completer<List<PortfolioPhoto>>();
+      await open(tester, rest: rest.future);
+      expect(_counterText(3, 12), findsOneWidget);
+      expect(pageCount(tester), 3);
+
+      // p2 is missing (just removed) and p1/p3 repeat.
+      rest.complete(<PortfolioPhoto>[_photos[0], _photos[2], p4, p4]);
+      await tester.pumpAndSettle();
+
+      expect(pageCount(tester), 4);
+      expect(_counterText(3, 4), findsOneWidget);
+      expect(_page('p3'), findsOneWidget, reason: 'nothing jumps');
+      await tester.fling(_pager, const Offset(-600, 0), 2000);
+      await tester.pumpAndSettle();
+      expect(_page('p4'), findsOneWidget);
+      expect(_counterText(4, 4), findsOneWidget);
+    });
+
+    for (final (int total, int counted) in <(int, int)>[(35, 30), (2, 3)]) {
+      testWidgets('totalCount $total: «3 / $counted» while rest is pending', (
+        tester,
+      ) async {
+        await open(
+          tester,
+          rest: Completer<List<PortfolioPhoto>>().future,
+          totalCount: total,
+        );
+        expect(_counterText(3, counted), findsOneWidget);
+      });
+    }
+
+    testWidgets('rest without the photo on screen: it stays where it is', (
+      tester,
+    ) async {
+      final Completer<List<PortfolioPhoto>> rest =
+          Completer<List<PortfolioPhoto>>();
+      await open(tester, rest: rest.future);
+      rest.complete(<PortfolioPhoto>[_photos[0], _photos[1], p4]);
+      await tester.pumpAndSettle();
+      expect(_page('p3'), findsOneWidget);
+      expect(_counterText(3, 4), findsOneWidget);
+    });
+
+    testWidgets('totalCount without rest: the counter shows the pages', (
+      tester,
+    ) async {
+      await tester.pumpApp(
+        Scaffold(
+          body: Builder(
+            builder: (BuildContext context) => TextButton(
+              key: _open,
+              onPressed: () =>
+                  showPortfolioPhotoViewer(context, _photos, 0, totalCount: 12),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.byKey(_open));
+      await tester.pumpAndSettle();
+      expect(_counterText(1, 3), findsOneWidget);
+    });
+
+    testWidgets('a failed rest of a viewer that never opens is not an '
+        'unhandled error', (tester) async {
+      await tester.pumpApp(
+        Scaffold(
+          body: Builder(
+            builder: (BuildContext context) => TextButton(
+              key: _open,
+              onPressed: () {
+                showPortfolioPhotoViewer(context, _photos, 0);
+                // Dropped by the single-flight guard: nobody listens.
+                showPortfolioPhotoViewer(
+                  context,
+                  _photos,
+                  0,
+                  rest: Future<List<PortfolioPhoto>>.error(
+                    Exception('offline'),
+                  ),
+                );
+              },
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.byKey(_open));
+      await tester.pumpAndSettle();
+      expect(_viewer, findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('appends no further than the product cap', (tester) async {
+      await open(
+        tester,
+        rest: Future<List<PortfolioPhoto>>.value(<PortfolioPhoto>[
+          for (int i = 0; i < 40; i++)
+            PortfolioPhoto(id: 'r$i', url: 'https://media.test/r$i.webp'),
+        ]),
+      );
+      expect(pageCount(tester), kPortfolioMaxPhotos);
+    });
+
+    testWidgets('rest fails: the counter falls back to the loaded number', (
+      tester,
+    ) async {
+      final Completer<List<PortfolioPhoto>> rest =
+          Completer<List<PortfolioPhoto>>();
+      await open(tester, rest: rest.future);
+      rest.completeError(Exception('offline'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(_counterText(3, 3), findsOneWidget);
+      expect(pageCount(tester), 3);
+    });
+
+    testWidgets('rest resolving after close is ignored', (tester) async {
+      final Completer<List<PortfolioPhoto>> rest =
+          Completer<List<PortfolioPhoto>>();
+      await open(tester, rest: rest.future);
+      await tester.tap(find.byKey(PortfolioPhotoViewer.closeKey));
+      await tester.pumpAndSettle();
+      expect(_viewer, findsNothing);
+      rest.complete(<PortfolioPhoto>[p4]);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    });
+  });
+
   setUp(() {
     MediaConfig.debugAllowedHosts = <String>{'media.test'};
     debugMediaCacheManager = FakeMediaCacheManager(mediaLoadingForever);

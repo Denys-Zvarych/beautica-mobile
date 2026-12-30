@@ -492,7 +492,7 @@ Key _clearKey(ValueKey<String> fieldKey) => Key('${fieldKey.value}_clear');
 /// `search_city_value` (`SettlementSelectField.fieldKey`) is NOT a [Text] key
 /// any more — `SearchableSelectField` puts it on the whole tappable
 /// [GestureDetector] (`searchable_select_field.dart:343`), unlike the District
-/// row's `_LocalityTapRow`, which still keys its inner `Text` directly. The
+/// row's `LocalityTapRow`, which still keys its inner `Text` directly. The
 /// display `Text` inside the settlement field carries no key of its own, so it
 /// is read by walking down from the keyed `GestureDetector` instead of up from
 /// a keyed `Text`.

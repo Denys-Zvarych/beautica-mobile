@@ -55,6 +55,7 @@ import 'package:beautica_mobile/core/theme/brand_colors.dart';
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/core/theme/velvet_text.dart';
 import 'package:beautica_mobile/core/widgets/neumorphic.dart';
+import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/shared/search/search_query_bounds.dart';
 
 /// Pill search field (recessed inset, leading magnifier) plus the below-minimum
@@ -69,7 +70,10 @@ class SearchQueryField extends StatefulWidget {
     required this.onChanged,
     this.minLength = kSearchMinQueryLength,
     this.maxLength = kSearchMaxQueryLength,
-  });
+    this.onClear,
+    this.slimHeight,
+    this.onSubmitted,
+  }) : assert(slimHeight == null || (slimHeight > 0 && slimHeight <= 48));
 
   /// Key placed on the inner [TextField] so widget tests can target it.
   /// Defaults to the filters screen's key, which is the only production host.
@@ -93,6 +97,21 @@ class SearchQueryField extends StatefulWidget {
 
   /// ADDITIVE (M509): input cap in characters. Default = discovery's 100.
   final int maxLength;
+
+  /// ADDITIVE (phase 759): non-null → a clear button (48 dp) while the field
+  /// holds text. `null` (default) → none.
+  final VoidCallback? onClear;
+
+  /// ADDITIVE (phase 759): non-null → the well gets this height inside a 48 dp
+  /// tap target and never changes size: the ring is painted over it and the
+  /// caller shows [minLengthError] elsewhere. `null` (default) → the field as
+  /// before.
+  final double? slimHeight;
+
+  /// ADDITIVE (phase 759, D8): forwarded to [TextField.onSubmitted]. It reports
+  /// every submit, also a too short text: the caller decides. `null` (default)
+  /// → nothing.
+  final ValueChanged<String>? onSubmitted;
 
   @override
   State<SearchQueryField> createState() => _SearchQueryFieldState();
@@ -196,12 +215,66 @@ class _SearchQueryFieldState extends State<SearchQueryField> {
 
   @override
   Widget build(BuildContext context) {
+    final Widget field = _field();
+    final VoidCallback? clear = widget.onClear;
+    final double? slim = widget.slimHeight;
+    if (clear == null && slim == null) return field;
+    return Stack(
+      children: <Widget>[
+        if (slim == null)
+          field
+        else
+          TextFieldTapRegion(
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              excludeFromSemantics: true,
+              onTap: _focusNode.requestFocus,
+              child: Padding(
+                padding: EdgeInsets.symmetric(vertical: (48 - slim) / 2),
+                child: field,
+              ),
+            ),
+          ),
+        if (clear != null)
+          Positioned(
+            right: 0,
+            top: 0,
+            child: ValueListenableBuilder<TextEditingValue>(
+              valueListenable: widget.controller,
+              builder: (BuildContext context, TextEditingValue value, _) =>
+                  value.text.isEmpty
+                  ? const SizedBox.shrink()
+                  : Semantics(
+                      button: true,
+                      label: AppLocalizations.of(context).searchQueryClear,
+                      child: GestureDetector(
+                        key: const Key('search_query_clear'),
+                        behavior: HitTestBehavior.opaque,
+                        onTap: clear,
+                        child: const SizedBox.square(
+                          dimension: 48,
+                          child: Icon(
+                            Icons.close_rounded,
+                            size: 18,
+                            color: BrandColors.muted,
+                          ),
+                        ),
+                      ),
+                    ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _field() {
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         NeumorphicInset(
           radius: 28,
+          ringOverlay: widget.slimHeight != null,
           focused: _focused,
           // Red 2 dp ring while the term is below the backend minimum — the
           // canonical error affordance (message_area.dart:108-110). `hasError`
@@ -209,7 +282,7 @@ class _SearchQueryFieldState extends State<SearchQueryField> {
           // while the user keeps typing in the offending field.
           hasError: _belowMinimum,
           child: SizedBox(
-            height: VelvetSizes.field,
+            height: widget.slimHeight ?? VelvetSizes.field,
             child: Row(
               children: <Widget>[
                 const SizedBox(width: VelvetSpacing.md + 2),
@@ -225,6 +298,7 @@ class _SearchQueryFieldState extends State<SearchQueryField> {
                     controller: widget.controller,
                     focusNode: _focusNode,
                     onChanged: widget.onChanged,
+                    onSubmitted: widget.onSubmitted,
                     textInputAction: TextInputAction.search,
                     // Keep the term inside what the backend will accept
                     // (sec LOW-1): `@Size(max = 100)` + `^[^\p{Cntrl}]*$` on
@@ -251,7 +325,7 @@ class _SearchQueryFieldState extends State<SearchQueryField> {
                     ),
                   ),
                 ),
-                const SizedBox(width: VelvetSpacing.md),
+                SizedBox(width: widget.onClear == null ? VelvetSpacing.md : 40),
               ],
             ),
           ),
@@ -259,7 +333,7 @@ class _SearchQueryFieldState extends State<SearchQueryField> {
         // Error line — icon + copy, announced to screen readers the moment it
         // appears. Structure lifted from message_area.dart:150-167; the widget
         // key is unchanged so existing targeting keeps working.
-        if (_belowMinimum) ...<Widget>[
+        if (_belowMinimum && widget.slimHeight == null) ...<Widget>[
           const SizedBox(height: VelvetSpacing.sm),
           Padding(
             padding: const EdgeInsets.only(left: 6),

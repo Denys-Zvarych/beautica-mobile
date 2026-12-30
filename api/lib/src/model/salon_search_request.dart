@@ -4,6 +4,7 @@
 
 // ignore_for_file: unused_element
 import 'package:built_collection/built_collection.dart';
+import 'package:beautica_api/src/model/date.dart';
 import 'package:beautica_api/src/model/location_filter.dart';
 import 'package:built_value/built_value.dart';
 import 'package:built_value/serializer.dart';
@@ -19,9 +20,12 @@ part 'salon_search_request.g.dart';
 /// * [sort]
 /// * [minPrice]
 /// * [maxPrice]
+/// * [minRating]
 /// * [page]
 /// * [size]
 /// * [serviceTypeSlugs]
+/// * [dateFrom] - First Kyiv day, yyyy-MM-dd; needs dateTo
+/// * [dateTo] - Last Kyiv day (inclusive), yyyy-MM-dd
 /// * [priceRangeValid]
 /// * [withinResultWindow]
 @BuiltValue()
@@ -46,6 +50,9 @@ abstract class SalonSearchRequest
   @BuiltValueField(wireName: r'maxPrice')
   num? get maxPrice;
 
+  @BuiltValueField(wireName: r'minRating')
+  num? get minRating;
+
   @BuiltValueField(wireName: r'page')
   int? get page;
 
@@ -54,6 +61,14 @@ abstract class SalonSearchRequest
 
   @BuiltValueField(wireName: r'serviceTypeSlugs')
   BuiltList<String>? get serviceTypeSlugs;
+
+  /// First Kyiv day, yyyy-MM-dd; needs dateTo
+  @BuiltValueField(wireName: r'dateFrom')
+  Date? get dateFrom;
+
+  /// Last Kyiv day (inclusive), yyyy-MM-dd
+  @BuiltValueField(wireName: r'dateTo')
+  Date? get dateTo;
 
   @BuiltValueField(wireName: r'priceRangeValid')
   bool? get priceRangeValid;
@@ -129,6 +144,13 @@ class _$SalonSearchRequestSerializer
         specifiedType: const FullType(num),
       );
     }
+    if (object.minRating != null) {
+      yield r'minRating';
+      yield serializers.serialize(
+        object.minRating,
+        specifiedType: const FullType(num),
+      );
+    }
     if (object.page != null) {
       yield r'page';
       yield serializers.serialize(
@@ -148,6 +170,20 @@ class _$SalonSearchRequestSerializer
       yield serializers.serialize(
         object.serviceTypeSlugs,
         specifiedType: const FullType(BuiltList, [FullType(String)]),
+      );
+    }
+    if (object.dateFrom != null) {
+      yield r'dateFrom';
+      yield serializers.serialize(
+        object.dateFrom,
+        specifiedType: const FullType(Date),
+      );
+    }
+    if (object.dateTo != null) {
+      yield r'dateTo';
+      yield serializers.serialize(
+        object.dateTo,
+        specifiedType: const FullType(Date),
       );
     }
     if (object.priceRangeValid != null) {
@@ -231,6 +267,13 @@ class _$SalonSearchRequestSerializer
           ) as num;
           result.maxPrice = valueDes;
           break;
+        case r'minRating':
+          final valueDes = serializers.deserialize(
+            value,
+            specifiedType: const FullType(num),
+          ) as num;
+          result.minRating = valueDes;
+          break;
         case r'page':
           final valueDes = serializers.deserialize(
             value,
@@ -251,6 +294,20 @@ class _$SalonSearchRequestSerializer
             specifiedType: const FullType(BuiltList, [FullType(String)]),
           ) as BuiltList<String>;
           result.serviceTypeSlugs.replace(valueDes);
+          break;
+        case r'dateFrom':
+          final valueDes = serializers.deserialize(
+            value,
+            specifiedType: const FullType(Date),
+          ) as Date;
+          result.dateFrom = valueDes;
+          break;
+        case r'dateTo':
+          final valueDes = serializers.deserialize(
+            value,
+            specifiedType: const FullType(Date),
+          ) as Date;
+          result.dateTo = valueDes;
           break;
         case r'priceRangeValid':
           final valueDes = serializers.deserialize(

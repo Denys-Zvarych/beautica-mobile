@@ -13,6 +13,8 @@
 
 import 'package:freezed_annotation/freezed_annotation.dart';
 
+import '../../../core/media/portfolio/portfolio_photo.dart';
+
 part 'master_search_item.freezed.dart';
 
 /// The interpunct used to join the master's top service names into the card's
@@ -134,5 +136,13 @@ abstract class MasterSearchItem with _$MasterSearchItem {
     /// `FavoriteToggleNotifier.syncFromServer`. ADDITIVE, defaults to `false`
     /// (also what the backend sends to anonymous and non-client callers).
     @Default(false) bool isFavorite,
+
+    /// Phase 759 — the newest work photos the search sends with the card (the
+    /// server caps the list); empty when there are none.
+    @Default(<PortfolioPhoto>[]) List<PortfolioPhoto> photos,
+
+    /// Phase 759 — the size of the whole portfolio, never below
+    /// `photos.length`.
+    @Default(0) int photoCount,
   }) = _MasterSearchItem;
 }

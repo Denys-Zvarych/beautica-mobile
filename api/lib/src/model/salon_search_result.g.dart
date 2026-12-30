@@ -33,6 +33,14 @@ class _$SalonSearchResult extends SalonSearchResult {
   final BuiltList<String>? matchedServiceNames;
   @override
   final bool? isFavorite;
+  @override
+  final BuiltList<SearchCardPhoto>? photos;
+  @override
+  final int? photoCount;
+  @override
+  final num? avgRating;
+  @override
+  final int? reviewCount;
 
   factory _$SalonSearchResult(
           [void Function(SalonSearchResultBuilder)? updates]) =>
@@ -51,7 +59,11 @@ class _$SalonSearchResult extends SalonSearchResult {
       this.buildingNo,
       this.locationNote,
       this.matchedServiceNames,
-      this.isFavorite})
+      this.isFavorite,
+      this.photos,
+      this.photoCount,
+      this.avgRating,
+      this.reviewCount})
       : super._();
   @override
   SalonSearchResult rebuild(void Function(SalonSearchResultBuilder) updates) =>
@@ -77,7 +89,11 @@ class _$SalonSearchResult extends SalonSearchResult {
         buildingNo == other.buildingNo &&
         locationNote == other.locationNote &&
         matchedServiceNames == other.matchedServiceNames &&
-        isFavorite == other.isFavorite;
+        isFavorite == other.isFavorite &&
+        photos == other.photos &&
+        photoCount == other.photoCount &&
+        avgRating == other.avgRating &&
+        reviewCount == other.reviewCount;
   }
 
   @override
@@ -96,6 +112,10 @@ class _$SalonSearchResult extends SalonSearchResult {
     _$hash = $jc(_$hash, locationNote.hashCode);
     _$hash = $jc(_$hash, matchedServiceNames.hashCode);
     _$hash = $jc(_$hash, isFavorite.hashCode);
+    _$hash = $jc(_$hash, photos.hashCode);
+    _$hash = $jc(_$hash, photoCount.hashCode);
+    _$hash = $jc(_$hash, avgRating.hashCode);
+    _$hash = $jc(_$hash, reviewCount.hashCode);
     _$hash = $jf(_$hash);
     return _$hash;
   }
@@ -115,7 +135,11 @@ class _$SalonSearchResult extends SalonSearchResult {
           ..add('buildingNo', buildingNo)
           ..add('locationNote', locationNote)
           ..add('matchedServiceNames', matchedServiceNames)
-          ..add('isFavorite', isFavorite))
+          ..add('isFavorite', isFavorite)
+          ..add('photos', photos)
+          ..add('photoCount', photoCount)
+          ..add('avgRating', avgRating)
+          ..add('reviewCount', reviewCount))
         .toString();
   }
 }
@@ -181,6 +205,23 @@ class SalonSearchResultBuilder
   bool? get isFavorite => _$this._isFavorite;
   set isFavorite(bool? isFavorite) => _$this._isFavorite = isFavorite;
 
+  ListBuilder<SearchCardPhoto>? _photos;
+  ListBuilder<SearchCardPhoto> get photos =>
+      _$this._photos ??= ListBuilder<SearchCardPhoto>();
+  set photos(ListBuilder<SearchCardPhoto>? photos) => _$this._photos = photos;
+
+  int? _photoCount;
+  int? get photoCount => _$this._photoCount;
+  set photoCount(int? photoCount) => _$this._photoCount = photoCount;
+
+  num? _avgRating;
+  num? get avgRating => _$this._avgRating;
+  set avgRating(num? avgRating) => _$this._avgRating = avgRating;
+
+  int? _reviewCount;
+  int? get reviewCount => _$this._reviewCount;
+  set reviewCount(int? reviewCount) => _$this._reviewCount = reviewCount;
+
   SalonSearchResultBuilder() {
     SalonSearchResult._defaults(this);
   }
@@ -201,6 +242,10 @@ class SalonSearchResultBuilder
       _locationNote = $v.locationNote;
       _matchedServiceNames = $v.matchedServiceNames?.toBuilder();
       _isFavorite = $v.isFavorite;
+      _photos = $v.photos?.toBuilder();
+      _photoCount = $v.photoCount;
+      _avgRating = $v.avgRating;
+      _reviewCount = $v.reviewCount;
       _$v = null;
     }
     return this;
@@ -237,6 +282,10 @@ class SalonSearchResultBuilder
             locationNote: locationNote,
             matchedServiceNames: _matchedServiceNames?.build(),
             isFavorite: isFavorite,
+            photos: _photos?.build(),
+            photoCount: photoCount,
+            avgRating: avgRating,
+            reviewCount: reviewCount,
           );
     } catch (_) {
       late String _$failedField;
@@ -246,6 +295,9 @@ class SalonSearchResultBuilder
 
         _$failedField = 'matchedServiceNames';
         _matchedServiceNames?.build();
+
+        _$failedField = 'photos';
+        _photos?.build();
       } catch (e) {
         throw BuiltValueNestedFieldError(
             r'SalonSearchResult', _$failedField, e.toString());

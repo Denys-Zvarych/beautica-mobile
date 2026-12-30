@@ -1252,6 +1252,7 @@ class NeumorphicIconButton extends StatelessWidget {
     this.faceSize,
     this.label,
     this.outlined = false,
+    this.flat = false,
   }) : assert(
          icon != null || iconWidget != null,
          'NeumorphicIconButton: supply either an `icon` (IconData) or an '
@@ -1282,6 +1283,11 @@ class NeumorphicIconButton extends StatelessWidget {
   /// instead of the raised shadow pair, for a control on a tile that is itself
   /// raised (phase 697). Ignored by the [label] pill. `false` = unchanged.
   final bool outlined;
+
+  /// ADDITIVE (phase 759): `true` → only the glyph, with no raised face behind
+  /// it; the tap target is unchanged. Ignored by the [label] pill. `false` =
+  /// unchanged.
+  final bool flat;
 
   static final BoxDecoration _outlinedFace = BoxDecoration(
     color: BrandColors.white.withValues(alpha: 0.4),
@@ -1360,7 +1366,9 @@ class NeumorphicIconButton extends StatelessWidget {
         : Container(
             height: small ?? extent,
             width: small ?? extent,
-            decoration: outlined
+            decoration: flat
+                ? const BoxDecoration(color: Colors.transparent)
+                : outlined
                 ? _outlinedFace
                 : const BoxDecoration(
                     color: BrandColors.base,

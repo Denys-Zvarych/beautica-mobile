@@ -57,6 +57,92 @@ const _strings = PeriodRangePickerStrings(
 );
 
 void main() {
+  group('onClear / summaryOf (phase 759)', () {
+    const Key clearKey = Key('btn-range-picker-clear');
+
+    Future<List<DateTimeRange?>> open(
+      WidgetTester tester, {
+      VoidCallback? onClear,
+      PeriodRangePickerStrings strings = _strings,
+    }) async {
+      final List<DateTimeRange?> popped = <DateTimeRange?>[];
+      final GoRouter router = GoRouter(
+        initialLocation: '/',
+        routes: <RouteBase>[
+          GoRoute(
+            path: '/',
+            builder: (context, state) => Scaffold(
+              body: Builder(
+                builder: (context) => TextButton(
+                  key: const Key('open-picker'),
+                  onPressed: () async => popped.add(
+                    await showPeriodRangePicker(
+                      context,
+                      firstMonth: DateTime(2024, 6),
+                      firstSelectableDay: DateTime(2024, 6, 10),
+                      strings: strings,
+                      onClear: onClear,
+                    ),
+                  ),
+                  child: const Text('open'),
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+      await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+      await tester.tap(find.byKey(const Key('open-picker')));
+      await tester.pumpAndSettle();
+      return popped;
+    }
+
+    testWidgets('off by default: no clear button with a day picked', (
+      tester,
+    ) async {
+      await open(tester);
+      await tester.tap(find.byKey(periodDayCellKey(DateTime(2024, 6, 12))));
+      await tester.pump();
+      expect(find.byKey(clearKey), findsNothing);
+      expect(find.text('12.06 – …'), findsOneWidget);
+    });
+
+    testWidgets('onClear: shown once a day is picked, runs and closes', (
+      tester,
+    ) async {
+      int cleared = 0;
+      final List<DateTimeRange?> popped = await open(
+        tester,
+        onClear: () => cleared++,
+        strings: PeriodRangePickerStrings(
+          title: _strings.title,
+          emptyHint: _strings.emptyHint,
+          saveLabel: _strings.saveLabel,
+          backSemantic: _strings.backSemantic,
+          weekdayShort: _strings.weekdayShort,
+          monthNames: _strings.monthNames,
+          clearLabel: 'Скинути',
+          summaryOf: (DateTime s, DateTime? e) => 'S${s.day} E${e?.day}',
+        ),
+      );
+      expect(find.byKey(clearKey), findsNothing);
+      expect(find.text(_strings.emptyHint), findsOneWidget);
+
+      await tester.tap(find.byKey(periodDayCellKey(DateTime(2024, 6, 12))));
+      await tester.pump();
+      expect(find.text('S12 Enull'), findsOneWidget);
+      expect(
+        tester.getSize(find.byKey(clearKey)).height,
+        greaterThanOrEqualTo(48),
+      );
+      await tester.tap(find.byKey(clearKey));
+      await tester.pumpAndSettle();
+      expect(cleared, 1);
+      expect(popped, <DateTimeRange?>[null]);
+      expect(find.byType(PeriodRangePicker), findsNothing);
+    });
+  });
+
   // Anchor the picker on June 2024; first selectable day = 10 Jun 2024, so
   // 1–9 Jun are past (frozen) and 10 Jun onward is tappable.
   final firstMonth = DateTime(2024, 6);

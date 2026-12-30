@@ -12,13 +12,10 @@
 
 import 'package:flutter/material.dart';
 
-import 'package:beautica_mobile/core/icons/app_icon.dart';
-import 'package:beautica_mobile/core/icons/beautica_asset_icons.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:beautica_mobile/core/errors/failures.dart';
 import 'package:beautica_mobile/core/navigation/single_flight.dart';
-import 'package:beautica_mobile/core/theme/brand_colors.dart';
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/core/theme/velvet_text.dart';
 import 'package:beautica_mobile/core/widgets/neumorphic.dart';
@@ -32,6 +29,7 @@ import '../../domain/master_search_item.dart';
 import '../../domain/search_filters.dart';
 import 'favorite_heart_overlay.dart';
 import 'result_address_block.dart';
+import 'result_rating_row.dart';
 import 'result_card_text.dart';
 import 'result_thumbnail.dart';
 import 'search_preselection.dart';
@@ -182,7 +180,7 @@ class MasterResultCard extends ConsumerWidget {
                       ),
                     ],
                     const SizedBox(height: VelvetSpacing.sm),
-                    _RatingRow(
+                    ResultRatingRow(
                       rating: master.avgRating,
                       reviewCount: master.reviewCount,
                     ),
@@ -259,47 +257,5 @@ class MasterResultCard extends ConsumerWidget {
   static String _displayName(MasterSearchItem m, AppLocalizations l10n) {
     final String name = '${m.firstName} ${m.lastName}'.trim();
     return name.isEmpty ? l10n.searchResultMasterFallbackName : name;
-  }
-}
-
-/// The ★ rating + «(N відгуків)» row. Hidden entirely when the master has no
-/// reviews (rating 0 / null count) — an empty star is misleading.
-class _RatingRow extends StatelessWidget {
-  const _RatingRow({required this.rating, required this.reviewCount});
-
-  final double? rating;
-  final int? reviewCount;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context);
-    final double? r = rating;
-    final int count = reviewCount ?? 0;
-
-    // No reviews yet → render a calm "Без відгуків" note instead of ★ 0.0.
-    if (r == null || r <= 0 || count <= 0) {
-      return Text(l10n.searchResultNoReviews, style: ResultCardText.locality);
-    }
-
-    return Row(
-      children: <Widget>[
-        const AppIcon(
-          BeauticaAssetIcons.star,
-          color: BrandColors.accent,
-          size: 17,
-        ),
-        const SizedBox(width: 3),
-        Text(r.toStringAsFixed(1), style: ResultCardText.ratingValue),
-        const SizedBox(width: 4),
-        Flexible(
-          child: Text(
-            l10n.searchResultReviewCount(count),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: ResultCardText.locality,
-          ),
-        ),
-      ],
-    );
   }
 }

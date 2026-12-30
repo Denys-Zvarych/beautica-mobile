@@ -327,6 +327,7 @@ doc/ScheduleErrorEnvelope.md
 doc/ScheduleErrorResponse.md
 doc/ScheduleOverrideRequest.md
 doc/ScheduleOverrideResponse.md
+doc/SearchCardPhoto.md
 doc/SearchControllerApi.md
 doc/SearchSuggestionControllerApi.md
 doc/SearchSuggestionRequest.md
@@ -724,6 +725,7 @@ lib/src/model/schedule_error_envelope.dart
 lib/src/model/schedule_error_response.dart
 lib/src/model/schedule_override_request.dart
 lib/src/model/schedule_override_response.dart
+lib/src/model/search_card_photo.dart
 lib/src/model/search_suggestion_request.dart
 lib/src/model/search_suggestion_response.dart
 lib/src/model/served_master.dart
@@ -765,4 +767,4 @@ lib/src/model/working_hours_request.dart
 lib/src/model/working_hours_response.dart
 lib/src/serializers.dart
 pubspec.yaml
-test/logout_request_test.dart
+test/search_card_photo_test.dart

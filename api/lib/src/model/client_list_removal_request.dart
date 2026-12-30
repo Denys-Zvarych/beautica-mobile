@@ -59,14 +59,14 @@ class _$ClientListRemovalRequestSerializer
       yield r'clientId';
       yield serializers.serialize(
         object.clientId,
-        specifiedType: const FullType(String),
+        specifiedType: const FullType.nullable(String),
       );
     }
     if (object.guestBookingId != null) {
       yield r'guestBookingId';
       yield serializers.serialize(
         object.guestBookingId,
-        specifiedType: const FullType(String),
+        specifiedType: const FullType.nullable(String),
       );
     }
   }
@@ -97,15 +97,17 @@ class _$ClientListRemovalRequestSerializer
         case r'clientId':
           final valueDes = serializers.deserialize(
             value,
-            specifiedType: const FullType(String),
-          ) as String;
+            specifiedType: const FullType.nullable(String),
+          ) as String?;
+          if (valueDes == null) continue;
           result.clientId = valueDes;
           break;
         case r'guestBookingId':
           final valueDes = serializers.deserialize(
             value,
-            specifiedType: const FullType(String),
-          ) as String;
+            specifiedType: const FullType.nullable(String),
+          ) as String?;
+          if (valueDes == null) continue;
           result.guestBookingId = valueDes;
           break;
         default:

@@ -348,6 +348,7 @@ export 'package:beautica_api/src/model/schedule_error_envelope.dart';
 export 'package:beautica_api/src/model/schedule_error_response.dart';
 export 'package:beautica_api/src/model/schedule_override_request.dart';
 export 'package:beautica_api/src/model/schedule_override_response.dart';
+export 'package:beautica_api/src/model/search_card_photo.dart';
 export 'package:beautica_api/src/model/search_suggestion_request.dart';
 export 'package:beautica_api/src/model/search_suggestion_response.dart';
 export 'package:beautica_api/src/model/served_master.dart';

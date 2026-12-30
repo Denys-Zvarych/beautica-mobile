@@ -30,14 +30,22 @@ class ServiceChip extends StatelessWidget {
     required this.label,
     required this.selected,
     required this.onTap,
-  });
+    this.slimHeight,
+  }) : assert(slimHeight == null || (slimHeight > 0 && slimHeight <= 48));
 
   final String label;
   final bool selected;
   final VoidCallback onTap;
 
+  /// ADDITIVE (phase 759): non-null → the raised unselected face at this height
+  /// with a cross, for an active filter in a slim header; the tap target stays
+  /// 48 dp high. `null` (default) → the chip as before.
+  final double? slimHeight;
+
   @override
   Widget build(BuildContext context) {
+    final double? slim = slimHeight;
+    if (slim != null) return _slim(slim);
     return Semantics(
       button: true,
       selected: selected,
@@ -77,12 +85,15 @@ class ServiceChip extends StatelessWidget {
                 ),
                 const SizedBox(width: VelvetSpacing.xs + 2),
               ],
-              Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: VelvetText.discChipLabel.copyWith(
-                  color: selected ? BrandColors.white : BrandColors.text,
+              // Spoken once, by the Semantics label above.
+              ExcludeSemantics(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: VelvetText.discChipLabel.copyWith(
+                    color: selected ? BrandColors.white : BrandColors.text,
+                  ),
                 ),
               ),
             ],
@@ -91,6 +102,53 @@ class ServiceChip extends StatelessWidget {
       ),
     );
   }
+
+  Widget _slim(double height) => Semantics(
+    button: true,
+    selected: selected,
+    label: label,
+    child: GestureDetector(
+      onTap: onTap,
+      behavior: HitTestBehavior.opaque,
+      child: SizedBox(
+        height: 48,
+        child: Center(
+          widthFactor: 1,
+          child: Container(
+            height: height,
+            decoration: BoxDecoration(
+              color: BrandColors.base,
+              borderRadius: BorderRadius.circular(height / 2),
+              boxShadow: VelvetShadows.extrudedSmall,
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                const SizedBox(width: 12),
+                // Spoken once, by the Semantics label above.
+                ExcludeSemantics(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    style: VelvetText.discChipLabel.copyWith(
+                      color: BrandColors.accentDeep,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: VelvetSpacing.xs),
+                const Icon(
+                  Icons.close_rounded,
+                  color: BrandColors.muted,
+                  size: 14,
+                ),
+                const SizedBox(width: 10),
+              ],
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 /// The in-place service drawer: a labelled block of selectable service chips for
