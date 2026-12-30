@@ -193,10 +193,12 @@ void main() {
       final fb = FakeBackend()..currentRole = UserRole.client;
       final storage = FakeSecureStorage();
       final _PurgeCountingCache cache = _PurgeCountingCache();
-      debugMediaCacheManager = cache;
       addTearDown(() => debugMediaCacheManager = null);
 
       final router = await openClientHub(tester, fb, storage);
+      // Installed AFTER the boot: on the host fake-clock tier the boot policy
+      // puts its own cache over anything set before it.
+      debugMediaCacheManager = cache;
 
       // Precondition: a token exists, so a post-logout null PROVES the wipe ran.
       expect(
@@ -206,7 +208,6 @@ void main() {
       );
 
       final int logoutsBefore = fb.logoutCalls;
-      // The signed-out boot already purged once; count from here.
       final int purgesBefore = cache.purges;
 
       await openLogoutDialog(tester);

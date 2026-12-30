@@ -63,13 +63,10 @@ void main() {
   /// Completes to let the ORIGINAL portfolio photos arrive.
   late Completer<void> originals;
 
-  setUp(() {
-    installOverflowGuard();
-    asked.clear();
+  /// Call AFTER [AppHarness.boot]: on the host fake-clock tier the boot policy
+  /// installs its own always-failing cache over anything set before it.
+  void recordPhotoCache() {
     originals = Completer<void>();
-    MediaConfig.debugAllowedHosts = <String>{'media.test'};
-    MediaConfig.debugPublicHosts = <String>{'media.test'};
-    MediaConfig.debugSmallPhotos = true;
     debugMediaCacheManager = FakeMediaCacheManager((String url) {
       asked.add(url);
       if (!url.startsWith('$_host/portfolio/')) return mediaLoaded(url);
@@ -77,6 +74,14 @@ void main() {
         originals.future.then((_) => mediaLoaded(url).first),
       );
     });
+  }
+
+  setUp(() {
+    installOverflowGuard();
+    asked.clear();
+    MediaConfig.debugAllowedHosts = <String>{'media.test'};
+    MediaConfig.debugPublicHosts = <String>{'media.test'};
+    MediaConfig.debugSmallPhotos = true;
   });
   tearDown(() async {
     debugMediaCacheManager = null;
@@ -99,6 +104,7 @@ void main() {
         ..currentRole = UserRole.client
         ..salonPortfolioPhotoCount = 12;
       final GoRouter router = await AppHarness.boot(tester, fb);
+      recordPhotoCache();
       await AppHarness.loginAs(tester, fb, UserRole.client);
       await AppHarness.settle(tester);
       unawaited(router.push(RouteNames.salonPublicProfile('salon-xyz')));
@@ -118,7 +124,7 @@ void main() {
       expect(renderedImageUrls(tester, within: _tile(3)), <String>[
         _copy(720, _portfolio(3)),
       ]);
-      await AppHarness.pumpUntilCondition(
+      await AppHarness.pumpUntilRealAsync(
         tester,
         () => _painted(tester, _tile(3)),
         description: 'tile 3 painted',
@@ -141,7 +147,7 @@ void main() {
       expect(_painted(tester, _page(3)), isTrue, reason: 'not a black page');
 
       originals.complete();
-      await AppHarness.pumpUntilCondition(
+      await AppHarness.pumpUntilRealAsync(
         tester,
         () => renderedImageUrls(tester, within: _page(3)).length == 1,
         description: 'the original replaced the stand-in',
