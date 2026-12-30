@@ -237,6 +237,11 @@ void main() {
       // The seeded salon-xyz card rendered (key = backend id — proves the
       // search→card wiring reached the real fixture, not a stub).
       final Finder salonCard = find.byKey(const Key('salon_card_salon-xyz'));
+      // D14: the salon has no reviews, so it sorts after the loaded master while
+      // masters still have a page — it is held back until page 1 arrives (the
+      // screen asks for it by itself, the first page does not fill the view).
+      await AppHarness.pumpUntilFound(tester, salonCard);
+      expect(fb.lastSearchMastersPage, 1);
       expect(salonCard, findsOneWidget);
 
       // ── Tap the salon card → push /salons/salon-xyz ────────────────────────
