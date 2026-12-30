@@ -15,6 +15,8 @@
 // Runs headless: `flutter test integration_test/search_result_photos_flow_test.dart
 // -d flutter-tester`.
 
+import 'dart:async';
+
 import 'package:beautica_mobile/core/media/beautica_image.dart';
 import 'package:beautica_mobile/core/media/media_config.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
@@ -223,9 +225,13 @@ void main() {
         expect(_viewer, findsOneWidget);
 
         // The entry point RefreshInterceptor calls on a revoked session.
-        await ProviderScope.containerOf(
-          tester.element(_viewer),
-        ).read(authProvider.notifier).logoutForced();
+        // Not awaited: the logout request finishes only while frames are pumped
+        // (fake clock); awaiting it here would hang the host tier.
+        unawaited(
+          ProviderScope.containerOf(
+            tester.element(_viewer),
+          ).read(authProvider.notifier).logoutForced(),
+        );
         await AppHarness.pumpUntilFound(
           tester,
           find.byKey(const ValueKey<String>('login_email')),
