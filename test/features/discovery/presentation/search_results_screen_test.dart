@@ -41,6 +41,7 @@ import 'package:beautica_mobile/features/discovery/domain/search_suggestion.dart
 import 'package:beautica_mobile/features/discovery/presentation/search_suggestions_provider.dart';
 import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
 import 'package:beautica_mobile/features/discovery/presentation/search_results_screen.dart';
+import 'package:beautica_mobile/features/discovery/presentation/search_rating_label.dart';
 import 'package:beautica_mobile/features/discovery/presentation/widgets/master_result_card.dart';
 import 'package:beautica_mobile/features/discovery/presentation/widgets/salon_result_card.dart';
 import 'package:beautica_mobile/features/discovery/presentation/state/search_filters_controller.dart';
@@ -1148,6 +1149,53 @@ void main() {
       await tester.pumpAndSettle();
       expect(pairs(), 5);
       expect(masterCalls.last.serviceTypeSlugs, isEmpty);
+    });
+
+    testWidgets('the rating chip stands after the price, counts as a filter; '
+        'its cross searches once without it (phase 767)', (tester) async {
+      const Key ratingChip = Key('results_filter_chip_rating');
+      await pump(
+        tester,
+        seed: (ProviderContainer c) {
+          c.read(searchFiltersControllerProvider.notifier)
+            ..setMaxPrice(1500)
+            ..setMinRating(4.5);
+        },
+      );
+      final AppLocalizations l10n = _l10n(tester);
+      expect(pairs(), 1);
+      expect(masterCalls.last.minRating, 4.5);
+      expect(salonCalls.last.minRating, 4.5);
+      expect(
+        find.descendant(
+          of: find.byKey(ratingChip),
+          matching: find.text(
+            l10n.searchRatingChip(searchRatingNumber(l10n, 4.5)),
+          ),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        tester.getTopLeft(find.byKey(ratingChip)).dx,
+        greaterThan(tester.getTopRight(find.byKey(priceChip)).dx),
+      );
+      expect(
+        tester
+            .widget<Text>(find.byKey(const Key('results_active_filter_count')))
+            .data,
+        '(2)',
+      );
+
+      await tester.ensureVisible(find.byKey(ratingChip));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(ratingChip));
+      await tester.pumpAndSettle();
+
+      expect(pairs(), 2);
+      expect(masterCalls.last.minRating, isNull);
+      expect(salonCalls.last.minRating, isNull);
+      expect(masterCalls.last.maxPrice, 1500);
+      expect(find.byKey(ratingChip), findsNothing);
     });
 
     testWidgets('the category chip removes its services, in one search', (
@@ -2625,6 +2673,43 @@ void main() {
         expect(find.byKey(const Key('results_empty_action')), findsNothing);
       });
     }
+
+    testWidgets('empty with a rating, then with a day and with a period '
+        '(phase 767 D9)', (tester) async {
+      final ProviderContainer c = await pumpDated(tester);
+      c.read(searchFiltersControllerProvider.notifier).setMinRating(4.5);
+      await tester.pumpAndSettle();
+      final AppLocalizations l10n = _l10n(tester);
+
+      void shows(String message) {
+        expect(find.text(l10n.searchResultsEmptyTitle), findsOneWidget);
+        expect(find.text(message), findsOneWidget);
+        expect(find.text(l10n.searchResultsRemoveRating), findsOneWidget);
+        expect(
+          find.byKey(const Key('results_empty_edit_filters')),
+          findsOneWidget,
+        );
+        expect(find.text(l10n.searchResultsRemoveDate), findsNothing);
+      }
+
+      shows(l10n.searchResultsEmptyRating);
+
+      await choose(tester, c, DateTime(2027, 1, 5), DateTime(2027, 1, 5));
+      shows(l10n.searchResultsEmptyRatingDay);
+
+      await choose(tester, c, DateTime(2027, 1, 5), DateTime(2027, 1, 7));
+      shows(l10n.searchResultsEmptyRatingPeriod);
+
+      await tester.tap(find.byKey(const Key('results_empty_action')));
+      await tester.pumpAndSettle();
+
+      expect(c.read(searchFiltersControllerProvider).minRating, isNull);
+      expect(searched.last.minRating, isNull);
+      // The date stays, so its own empty state (M762 D9) takes over.
+      expect(searched.last.dateFrom, DateTime(2027, 1, 5));
+      expect(find.text(l10n.searchResultsEmptyPeriod), findsOneWidget);
+      expect(find.text(l10n.searchResultsRemoveDate), findsOneWidget);
+    });
 
     testWidgets('a day that passed is removed when the app comes back', (
       tester,

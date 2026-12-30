@@ -73,6 +73,9 @@ enum SearchSort {
   final String wireValue;
 }
 
+/// The rating floors the client can choose (phase 767, D1); null = any rating.
+const List<double> kSearchRatingFloors = <double>[4, 4.5];
+
 /// The discovery filter set built by the search UI.
 ///
 /// All fields are nullable — a null field means "no constraint" and is omitted
@@ -159,8 +162,8 @@ abstract class SearchFilters with _$SearchFilters {
   /// icon of the results header.
   ///
   /// Each facet contributes at most 1: city, district, category, the
-  /// per-service selection (any number of slugs counts once), and the price
-  /// band (a min and/or a max counts once). The badge says how much is set on
+  /// per-service selection (any number of slugs counts once), the price band
+  /// (a min and/or a max counts once) and the rating floor. The badge says how much is set on
   /// the filters page behind the icon, so [query] and [sort] (both always
   /// visible in the header) are not counted.
   int get activeFilterCount {
@@ -170,6 +173,7 @@ abstract class SearchFilters with _$SearchFilters {
     if (categoryKey != null) count++;
     if (serviceTypeSlugs.isNotEmpty) count++;
     if (minPrice != null || maxPrice != null) count++;
+    if (minRating != null) count++;
     return count;
   }
 

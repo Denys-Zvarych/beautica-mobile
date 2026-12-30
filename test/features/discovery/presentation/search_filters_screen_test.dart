@@ -63,6 +63,7 @@ import 'package:beautica_mobile/features/discovery/domain/search_filters.dart';
 import 'package:beautica_mobile/features/discovery/domain/search_suggestion.dart';
 import 'package:beautica_mobile/features/discovery/domain/search_suggestions.dart';
 import 'package:beautica_mobile/features/discovery/presentation/search_filters_screen.dart';
+import 'package:beautica_mobile/features/discovery/presentation/search_rating_label.dart';
 import 'package:beautica_mobile/features/discovery/presentation/search_suggestions_provider.dart';
 import 'package:beautica_mobile/features/discovery/presentation/state/search_filters_controller.dart';
 import 'package:beautica_mobile/features/discovery/presentation/widgets/category_rail.dart';
@@ -1715,6 +1716,160 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byKey(const Key('search_suggestion_list')), findsNothing);
+    });
+  });
+
+  group('ClientSearchScreen — rating (phase 767)', () {
+    const Key any = Key('search_rating_any');
+    const Key four = Key('search_rating_4.0');
+    const Key fourHalf = Key('search_rating_4.5');
+    const Key note = Key('search_rating_note');
+    const Key clear = Key('search_clear_filters');
+
+    bool chosen(Key key) => find
+        .descendant(
+          of: find.byKey(key),
+          matching: find.byIcon(Icons.check_rounded),
+        )
+        .evaluate()
+        .isNotEmpty;
+
+    Future<void> tap(WidgetTester tester, Key key) async {
+      await tester.tap(find.byKey(key));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('default «Будь-який», with the note and no reset link', (
+      tester,
+    ) async {
+      await _pumpScreen(tester);
+      await tester.pumpAndSettle();
+      final AppLocalizations l10n = await _uk();
+
+      expect(find.text(l10n.searchRatingLabel), findsOneWidget);
+      expect(find.text(l10n.searchRatingAny), findsOneWidget);
+      for (final double floor in kSearchRatingFloors) {
+        expect(
+          find.text(l10n.searchRatingFrom(searchRatingNumber(l10n, floor))),
+          findsOneWidget,
+        );
+      }
+      expect(chosen(any), isTrue);
+      expect(chosen(four), isFalse);
+      expect(chosen(fourHalf), isFalse);
+      expect(tester.widget<Text>(find.byKey(note)).data, l10n.searchRatingNote);
+      expect(find.byKey(clear), findsNothing);
+    });
+
+    testWidgets('choose, change, tap again, «Будь-який»; nothing moves', (
+      tester,
+    ) async {
+      await _pumpScreen(tester);
+      await tester.pumpAndSettle();
+      final double noteTop = tester.getTopLeft(find.byKey(note)).dy;
+
+      await tap(tester, four);
+      expect(_filters(tester).minRating, 4);
+      expect(chosen(four), isTrue);
+      expect(chosen(any), isFalse);
+
+      await tap(tester, fourHalf);
+      expect(_filters(tester).minRating, 4.5);
+      expect(chosen(fourHalf), isTrue);
+      expect(chosen(four), isFalse);
+
+      await tap(tester, fourHalf);
+      expect(_filters(tester).minRating, 4.5);
+
+      expect(tester.getTopLeft(find.byKey(note)).dy, noteTop);
+
+      await tap(tester, any);
+      expect(_filters(tester).minRating, isNull);
+      expect(chosen(any), isTrue);
+    });
+
+    testWidgets('a rating alone shows the reset link, which removes it', (
+      tester,
+    ) async {
+      await _pumpScreen(tester);
+      await tester.pumpAndSettle();
+
+      await tap(tester, fourHalf);
+      await tap(tester, clear);
+
+      expect(_filters(tester).minRating, isNull);
+      expect(chosen(any), isTrue);
+      expect(find.byKey(clear), findsNothing);
+    });
+
+    testWidgets('is carried to the results and still chosen after going back', (
+      tester,
+    ) async {
+      await _pumpScreen(tester, withRouter: true);
+      await tester.pumpAndSettle();
+
+      await tap(tester, fourHalf);
+      await tap(tester, const Key('search_show_masters_cta'));
+      expect(_pushedFilters?.minRating, 4.5);
+
+      GoRouter.of(
+        tester.element(find.byKey(const Key('test-results-sink'))),
+      ).pop();
+      await tester.pumpAndSettle();
+
+      expect(chosen(fourHalf), isTrue);
+    });
+
+    testWidgets('spoken as one of a group; targets are 48 dp', (tester) async {
+      final SemanticsHandle handle = tester.ensureSemantics();
+      await _pumpScreen(tester);
+      await tester.pumpAndSettle();
+      await tap(tester, fourHalf);
+
+      for (final Key key in <Key>[any, four, fourHalf]) {
+        expect(
+          tester.getSemantics(find.byKey(key)),
+          isSemantics(
+            isInMutuallyExclusiveGroup: true,
+            hasCheckedState: true,
+            isChecked: key == fourHalf,
+            hasTapAction: true,
+          ),
+        );
+        final Size size = tester.getSize(find.byKey(key));
+        expect(size.height, greaterThanOrEqualTo(48));
+        expect(size.width, greaterThanOrEqualTo(48));
+      }
+      handle.dispose();
+    });
+
+    for (final double width in <double>[320, 360, 414]) {
+      for (final double scale in <double>[1, 1.3]) {
+        testWidgets('no overflow at $width dp, text size $scale', (
+          tester,
+        ) async {
+          tester.platformDispatcher.textScaleFactorTestValue = scale;
+          addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+          await _pumpScreen(tester);
+          tester.view.physicalSize = Size(width, 2400);
+          await tester.pumpAndSettle();
+          await tap(tester, fourHalf);
+
+          expect(tester.takeException(), isNull);
+          for (final Key key in <Key>[any, four, fourHalf, note]) {
+            expect(tester.getRect(find.byKey(key)).right, lessThan(width));
+          }
+        });
+      }
+    }
+
+    test('the number follows the locale', () async {
+      final AppLocalizations en = await AppLocalizations.delegate.load(
+        const Locale('en'),
+      );
+      expect(searchRatingNumber(await _uk(), 4), '4,0');
+      expect(searchRatingNumber(await _uk(), 4.5), '4,5');
+      expect(searchRatingNumber(en, 4.5), '4.5');
     });
   });
 }

@@ -62,6 +62,7 @@ import '../data/category_service_providers.dart';
 import '../domain/category_service_option.dart';
 import '../domain/search_filters.dart';
 import '../domain/search_suggestion.dart';
+import 'search_rating_label.dart';
 import 'search_suggestions_provider.dart';
 import 'state/search_filters_controller.dart';
 import 'widgets/category_rail.dart';
@@ -368,7 +369,7 @@ class _ShowMastersCta extends ConsumerWidget {
 // raised button competing with «Показати майстрів».
 //
 // Self-renders only when at least one CLEARABLE (non-location) filter is active
-// — query, category, per-service selection, or a price bound. A location-only
+// — query, category, per-service selection, a price bound or a rating floor. A location-only
 // state (the profile prefill with nothing else picked) never surfaces it, since
 // clearing would be a no-op there AND clearing must never wipe the prefilled
 // location. Watches only the narrow clearable slice + the sibling per-service
@@ -392,11 +393,12 @@ class _ClearFiltersButton extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final ({bool hasCategory, bool hasPrice}) f = ref.watch(
+    final ({bool hasCategory, bool hasPrice, bool hasRating}) f = ref.watch(
       searchFiltersControllerProvider.select(
         (SearchFilters s) => (
           hasCategory: s.categoryKey != null,
           hasPrice: s.minPrice != null || s.maxPrice != null,
+          hasRating: s.minRating != null,
         ),
       ),
     );
@@ -412,7 +414,7 @@ class _ClearFiltersButton extends ConsumerWidget {
       ),
     );
     final bool anyActive =
-        hasQuery || f.hasCategory || f.hasPrice || hasServices;
+        hasQuery || f.hasCategory || f.hasPrice || f.hasRating || hasServices;
     if (!anyActive) return const SizedBox.shrink();
 
     return Align(
@@ -518,6 +520,10 @@ class _SearchFiltersBody extends ConsumerWidget {
 
             // ── Вартість послуги ────────────────────────────────────────────
             const _PriceSection(),
+            const SizedBox(height: VelvetSpacing.lg),
+
+            // ── Рейтинг (phase 767) ────────────────────────────────────────
+            const _RatingSection(),
           ],
         );
       },
@@ -1001,6 +1007,56 @@ class _GridEmpty extends StatelessWidget {
     return Text(
       message,
       style: VelvetText.body().copyWith(color: BrandColors.muted),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Рейтинг (phase 767) — one choice of «Будь-який» and [kSearchRatingFloors].
+// The note is always there, so nothing moves on a tap.
+// ---------------------------------------------------------------------------
+
+class _RatingSection extends ConsumerWidget {
+  const _RatingSection();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    final double? floor = ref.watch(
+      searchFiltersControllerProvider.select((SearchFilters s) => s.minRating),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        _SectionLabel(text: l10n.searchRatingLabel),
+        const SizedBox(height: VelvetSpacing.xs),
+        Wrap(
+          spacing: VelvetSpacing.sm,
+          children: <Widget>[
+            for (final double? f in <double?>[null, ...kSearchRatingFloors])
+              ServiceChip(
+                key: Key('search_rating_${f ?? 'any'}'),
+                label: f == null
+                    ? l10n.searchRatingAny
+                    : l10n.searchRatingFrom(searchRatingNumber(l10n, f)),
+                selected: floor == f,
+                exclusive: true,
+                onTap: () => ref
+                    .read(searchFiltersControllerProvider.notifier)
+                    .setMinRating(f),
+              ),
+          ],
+        ),
+        const SizedBox(height: VelvetSpacing.xs),
+        Padding(
+          padding: const EdgeInsets.only(left: 6),
+          child: Text(
+            l10n.searchRatingNote,
+            key: const Key('search_rating_note'),
+            style: VelvetText.discCaptionMuted,
+          ),
+        ),
+      ],
     );
   }
 }

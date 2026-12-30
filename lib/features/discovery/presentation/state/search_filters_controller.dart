@@ -857,6 +857,11 @@ class SearchFiltersController extends _$SearchFiltersController {
     state = state.copyWith(minPrice: nextMin, maxPrice: nextMax);
   }
 
+  /// Sets the rating floor (one of [kSearchRatingFloors]); null = any rating.
+  void setMinRating(double? floor) {
+    state = state.copyWith(minRating: floor);
+  }
+
   /// Clears every filter back to an empty [SearchFilters].
   void reset() {
     state = const SearchFilters();

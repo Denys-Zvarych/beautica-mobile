@@ -4158,6 +4158,52 @@
   "@searchResultsRemoveDate": {
     "description": "Main button of the empty results state with a date chosen."
   },
+  "searchRatingLabel": "Rating",
+  "@searchRatingLabel": {
+    "description": "Title of the rating section on the search filter page."
+  },
+  "searchRatingAny": "Any",
+  "@searchRatingAny": {
+    "description": "Rating choice that sets no floor."
+  },
+  "searchRatingFrom": "from {rating}",
+  "@searchRatingFrom": {
+    "description": "Rating floor choice on the filter page; rating is a formatted number.",
+    "placeholders": {
+      "rating": {
+        "type": "String"
+      }
+    }
+  },
+  "searchRatingNote": "With a rating we show only those who already have reviews",
+  "@searchRatingNote": {
+    "description": "Line under the rating choices."
+  },
+  "searchRatingChip": "Rating from {rating}",
+  "@searchRatingChip": {
+    "description": "Clearable rating chip in the results header; rating is a formatted number.",
+    "placeholders": {
+      "rating": {
+        "type": "String"
+      }
+    }
+  },
+  "searchResultsEmptyRating": "New masters and salons have no reviews yet. Try without the rating",
+  "@searchResultsEmptyRating": {
+    "description": "Empty search results with a rating chosen and no date."
+  },
+  "searchResultsEmptyRatingDay": "Try without the rating or another day",
+  "@searchResultsEmptyRatingDay": {
+    "description": "Empty search results with a rating and one day chosen."
+  },
+  "searchResultsEmptyRatingPeriod": "Try without the rating or other days",
+  "@searchResultsEmptyRatingPeriod": {
+    "description": "Empty search results with a rating and a period chosen."
+  },
+  "searchResultsRemoveRating": "Remove the rating",
+  "@searchResultsRemoveRating": {
+    "description": "Main button of the empty results state with a rating chosen."
+  },
   "searchDateExpired": "The chosen day has passed",
   "@searchDateExpired": {
     "description": "Snack shown when the server refused the chosen date as past."

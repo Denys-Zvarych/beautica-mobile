@@ -31,6 +31,7 @@ class ServiceChip extends StatelessWidget {
     required this.selected,
     required this.onTap,
     this.slimHeight,
+    this.exclusive = false,
   }) : assert(slimHeight == null || (slimHeight > 0 && slimHeight <= 48));
 
   final String label;
@@ -42,66 +43,80 @@ class ServiceChip extends StatelessWidget {
   /// 48 dp high. `null` (default) → the chip as before.
   final double? slimHeight;
 
+  /// ADDITIVE (phase 767): one choice of a group. Spoken as such, and the tap
+  /// target is 48 dp high around the same 40 dp face. `false` (default) → the
+  /// chip as before.
+  final bool exclusive;
+
   @override
   Widget build(BuildContext context) {
     final double? slim = slimHeight;
     if (slim != null) return _slim(slim);
+    if (exclusive) {
+      return Semantics(
+        inMutuallyExclusiveGroup: true,
+        checked: selected,
+        label: label,
+        excludeSemantics: true,
+        onTap: onTap,
+        child: GestureDetector(
+          onTap: onTap,
+          behavior: HitTestBehavior.opaque,
+          child: SizedBox(
+            height: 48,
+            child: Center(widthFactor: 1, child: _face()),
+          ),
+        ),
+      );
+    }
     return Semantics(
       button: true,
       selected: selected,
       label: label,
-      child: GestureDetector(
-        onTap: onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 160),
-          curve: Curves.easeOut,
-          height: 40,
-          padding: const EdgeInsets.symmetric(horizontal: VelvetSpacing.md),
-          decoration: BoxDecoration(
-            color: selected ? null : BrandColors.base,
-            gradient: selected
-                ? const LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: <Color>[
-                      BrandColors.accentLatte,
-                      BrandColors.accentDeep,
-                    ],
-                  )
-                : null,
-            borderRadius: BorderRadius.circular(20),
-            boxShadow: selected
-                ? VelvetShadows.extrudedButtonAccent
-                : VelvetShadows.extrudedSmall,
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              if (selected) ...<Widget>[
-                const Icon(
-                  Icons.check_rounded,
-                  color: BrandColors.white,
-                  size: 16,
-                ),
-                const SizedBox(width: VelvetSpacing.xs + 2),
-              ],
-              // Spoken once, by the Semantics label above.
-              ExcludeSemantics(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: VelvetText.discChipLabel.copyWith(
-                    color: selected ? BrandColors.white : BrandColors.text,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
+      child: GestureDetector(onTap: onTap, child: _face()),
     );
   }
+
+  Widget _face() => AnimatedContainer(
+    duration: const Duration(milliseconds: 160),
+    curve: Curves.easeOut,
+    height: 40,
+    padding: const EdgeInsets.symmetric(horizontal: VelvetSpacing.md),
+    decoration: BoxDecoration(
+      color: selected ? null : BrandColors.base,
+      gradient: selected
+          ? const LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: <Color>[BrandColors.accentLatte, BrandColors.accentDeep],
+            )
+          : null,
+      borderRadius: BorderRadius.circular(20),
+      boxShadow: selected
+          ? VelvetShadows.extrudedButtonAccent
+          : VelvetShadows.extrudedSmall,
+    ),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        if (selected) ...<Widget>[
+          const Icon(Icons.check_rounded, color: BrandColors.white, size: 16),
+          const SizedBox(width: VelvetSpacing.xs + 2),
+        ],
+        // Spoken once, by the Semantics label above.
+        ExcludeSemantics(
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: VelvetText.discChipLabel.copyWith(
+              color: selected ? BrandColors.white : BrandColors.text,
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
 
   Widget _slim(double height) => Semantics(
     button: true,
