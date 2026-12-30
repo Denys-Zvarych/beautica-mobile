@@ -9,8 +9,9 @@ import '../../../../core/theme/brand_colors.dart';
 import '../../../../l10n/app_localizations.dart';
 import 'result_card_text.dart';
 
-/// The ★ rating + «(N відгуків)» row. Hidden entirely when the master has no
-/// reviews (rating 0 / null count) — an empty star is misleading.
+/// The ★ rating + «(N відгуків)» row of a master or salon card. Without reviews
+/// (rating null or 0, or count null or 0) it shows the «Без відгуків» text
+/// instead: a star with 0.0 is misleading.
 class ResultRatingRow extends StatelessWidget {
   const ResultRatingRow({
     super.key,
@@ -33,6 +34,8 @@ class ResultRatingRow extends StatelessWidget {
     }
 
     return Row(
+      // Its own width, so a card can put it at the end of the price row.
+      mainAxisSize: MainAxisSize.min,
       children: <Widget>[
         const AppIcon(
           BeauticaAssetIcons.star,

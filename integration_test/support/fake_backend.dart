@@ -4721,23 +4721,85 @@ final class FakeBackend {
   /// instead of the two-row default. Set by [seedManySearchMasters].
   List<Map<String, dynamic>>? _searchMastersBulk;
 
-  /// Seeds [count] master search results (see [_searchMastersBulk]).
-  void seedManySearchMasters(int count) {
+  /// Seeds [count] master search results (see [_searchMastersBulk]), each with
+  /// [photos] work photos on its card (phase 760; 0 = the rows as before).
+  void seedManySearchMasters(int count, {int photos = 0}) {
     _searchMastersBulk = <Map<String, dynamic>>[
       for (int i = 0; i < count; i++)
-        <String, dynamic>{
-          'masterId': 'master-bulk-$i',
-          'firstName': 'Майстер',
-          'lastName': 'Номер$i',
-          'cityLabel': 'Київ',
-          'districtLabel': 'Печерський',
-          'avgRating': 4.5,
-          'reviewCount': 3,
-          'avatarUrl': null,
-          'minEffectivePrice': 300 + i,
-        },
+        _withSearchPhotos(
+          <String, dynamic>{
+            'masterId': 'master-bulk-$i',
+            'firstName': 'Майстер',
+            'lastName': 'Номер$i',
+            'cityLabel': 'Київ',
+            'districtLabel': 'Печерський',
+            'avgRating': 4.5,
+            'reviewCount': 3,
+            'avatarUrl': null,
+            'minEffectivePrice': 300 + i,
+          },
+          'master-bulk-$i',
+          total: photos,
+        ),
     ];
   }
+
+  /// Phase 760 — providers with 0, 2, 10 and 14 work photos on the search
+  /// answer (see [seedSearchPhotoProviders]). `false` = the default rows.
+  bool _searchPhotoProviders = false;
+
+  /// Phase 760 — the shared search-photo fixture. ADDITIVE and opt-in: after
+  /// this call ONE page of each search endpoint serves
+  ///   • `master-aaa`          14 photos (the card carries the first 10);
+  ///   • `master-bbb`          10 photos;
+  ///   • `salon-photos-two`     2 photos;
+  ///   • `salon-xyz`            0 photos (other flows tap its card centre).
+  /// `GET /masters/master-aaa/portfolio` serves all 14 rows. Photos live on
+  /// `media.test` (allow-list it to render them), under the OWNER's own path.
+  /// Do not combine with `wirePortfolio` (both register that portfolio path).
+  void seedSearchPhotoProviders() {
+    _searchPhotoProviders = true;
+    _adapter.onRoute(
+      '/api/v1/masters/master-aaa/portfolio',
+      (server) => server.replyCallback(200, (RequestOptions options) {
+        portfolioReadUris.add(options.uri);
+        return _portfolioPage(<Map<String, dynamic>>[
+          for (int i = 1; i <= 14; i++)
+            <String, dynamic>{
+              'id': searchPhotoId('master-aaa', i),
+              'entityType': 'MASTER',
+              'entityId': 'master-aaa',
+              'mediaType': 'PORTFOLIO',
+              'url': searchPhotoUrl('master-aaa', i),
+              'createdAt': '2026-05-01T10:00:00Z',
+            },
+        ]);
+      }),
+      request: const Request(method: RequestMethods.get),
+    );
+  }
+
+  /// Phase 760 — id and URL of photo [i] (1-based) of [ownerId] in the
+  /// [seedSearchPhotoProviders] fixture.
+  static String searchPhotoId(String ownerId, int i) => '$ownerId-ph$i';
+  static String searchPhotoUrl(String ownerId, int i) =>
+      'https://media.test/portfolio/$ownerId/$i.jpg';
+
+  static Map<String, dynamic> _withSearchPhotos(
+    Map<String, dynamic> row,
+    String ownerId, {
+    required int total,
+  }) => <String, dynamic>{
+    ...row,
+    'photos': <Map<String, dynamic>>[
+      for (int i = 1; i <= (total < 10 ? total : 10); i++)
+        <String, dynamic>{
+          'id': searchPhotoId(ownerId, i),
+          'url': searchPhotoUrl(ownerId, i),
+        },
+    ],
+    'photoCount': total,
+  };
 
   Map<String, dynamic>? lastCreatedService;
   int patchServiceCalls = 0;
@@ -12756,6 +12818,25 @@ final class FakeBackend {
             totalElements: bulk.length,
           );
         }
+        if (_searchPhotoProviders) {
+          return _searchEnvelope(
+            <Map<String, dynamic>>[
+              _withSearchPhotos(
+                _searchMastersPage0.single,
+                'master-aaa',
+                total: 14,
+              ),
+              _withSearchPhotos(
+                _searchMastersPage1.single,
+                'master-bbb',
+                total: 10,
+              ),
+            ],
+            page: 0,
+            totalPages: 1,
+            totalElements: 2,
+          );
+        }
         if (page <= 0) {
           return _searchEnvelope(
             _withMatchedNames(
@@ -12799,6 +12880,30 @@ final class FakeBackend {
         lastSearchSalonsQueryMap = Map<String, dynamic>.from(reqJson);
         // Salons have a single page: page 0 carries the row, any later page is
         // empty (the notifier only re-requests salons while salonHasMore).
+        if (_searchPhotoProviders && page <= 0) {
+          return _searchEnvelope(
+            <Map<String, dynamic>>[
+              _withSearchPhotos(
+                <String, dynamic>{
+                  'salonId': 'salon-photos-two',
+                  'name': 'Салон «Лілея»',
+                  'cityLabel': 'Київ',
+                  'avatarUrl': null,
+                },
+                'salon-photos-two',
+                total: 2,
+              ),
+              _withSearchPhotos(
+                _searchSalonsPage0.single,
+                'salon-xyz',
+                total: 0,
+              ),
+            ],
+            page: 0,
+            totalPages: 1,
+            totalElements: 2,
+          );
+        }
         if (page <= 0) {
           return _searchEnvelope(
             _withMatchedNames(

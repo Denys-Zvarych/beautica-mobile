@@ -201,4 +201,29 @@ void main() {
       expect(master.salon, isNull);
     });
   });
+
+  group('MasterMapper.fromPublicDto — display name sanitising', () {
+    final MasterDetailResponse dto =
+        (MasterDetailResponseBuilder()
+              ..masterId = 'master-1'
+              ..firstName = '\u202EOla\u200B'
+              ..lastName = '\u200B'
+              ..masterType =
+                  MasterDetailResponseMasterTypeEnum.INDEPENDENT_MASTER)
+            .build();
+
+    test('strips bidi and zero-width characters from the public name', () {
+      final master = MasterMapper.fromPublicDto(dto);
+
+      expect(master.firstName, 'Ola');
+      expect(master.lastName, isEmpty);
+    });
+
+    test('leaves the own-profile name exactly as the server sent it', () {
+      final master = MasterMapper.fromDto(dto);
+
+      expect(master.firstName, '\u202EOla\u200B');
+      expect(master.lastName, '\u200B');
+    });
+  });
 }

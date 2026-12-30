@@ -32,6 +32,7 @@ import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
 import 'package:beautica_mobile/features/salon/data/salon_repository.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart'
     show ProviderListenableSelect;
+import 'package:flutter_riverpod/misc.dart' show ProviderBase;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 part 'portfolio_notifier.g.dart';
@@ -105,6 +106,25 @@ class PortfolioNotifier extends _$PortfolioNotifier {
       ),
     );
     return true;
+  }
+}
+
+/// Phase 760 — invalidates the shared entry of [owner] and its [delegates],
+/// each only if it exists and holds an error. Nothing is created, and a loaded
+/// list is left as it is.
+void forgetFailedPortfolio(
+  ProviderContainer container,
+  PortfolioOwner owner,
+  List<ProviderBase<AsyncValue<List<PortfolioPhoto>>>> delegates,
+) {
+  for (final ProviderBase<AsyncValue<List<PortfolioPhoto>>> provider
+      in <ProviderBase<AsyncValue<List<PortfolioPhoto>>>>[
+        portfolioProvider(owner),
+        ...delegates,
+      ]) {
+    if (container.exists(provider) && container.read(provider).hasError) {
+      container.invalidate(provider);
+    }
   }
 }
 

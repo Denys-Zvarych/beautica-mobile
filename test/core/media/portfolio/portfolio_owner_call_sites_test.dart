@@ -76,6 +76,9 @@ const Map<String, int> _masterSites = <String, int>{
   // the public master profile and the salon staff profile (neither builds a
   // `PortfolioOwner` itself).
   'lib/features/master/presentation/widgets/public_portfolio_rail.dart': 1,
+  // Phase 760 — the read-only delegate the search card's viewer reads the rest
+  // of a master's portfolio through (after a photo tap only).
+  'lib/features/master/application/public_master_portfolio_provider.dart': 1,
   // 1 = the pull-to-refresh key in `_refreshAll`, which only `ref.refresh`es
   // the entry when `ref.exists(...)` (i.e. the gated rail already built it).
   'lib/features/master/presentation/public_master_profile_screen.dart': 1,

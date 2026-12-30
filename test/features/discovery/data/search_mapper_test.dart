@@ -133,4 +133,87 @@ void main() {
     expect(s.avgRating, 4.5);
     expect(s.reviewCount, 7);
   });
+
+  test('a repeated photo id is kept once', () {
+    final ListBuilder<SearchCardPhoto> list = _photos(2)
+      ..add(_photos(1).build().first);
+    expect(_master(photos: list, count: 3).photos, hasLength(2));
+    expect(_salon(photos: list, count: 3).photos, hasLength(2));
+  });
+
+  test('names and labels lose bidi and zero-width characters', () {
+    const String dirty = '\u202EОля\u200B';
+    final MasterSearchItem m = MasterSearchMapper.fromDto(
+      MasterSearchResult(
+        (b) => b
+          ..masterId = 'm'
+          ..firstName = dirty
+          ..lastName = dirty
+          ..cityLabel = dirty
+          ..districtLabel = dirty,
+      ),
+    );
+    expect(<String?>[
+      m.firstName,
+      m.lastName,
+      m.cityLabel,
+      m.districtLabel,
+    ], everyElement('Оля'));
+    final SalonSearchItem s = SalonSearchMapper.fromDto(
+      SalonSearchResult(
+        (b) => b
+          ..salonId = 's'
+          ..name = dirty
+          ..cityLabel = dirty
+          ..districtLabel = dirty,
+      ),
+    );
+    expect(<String?>[
+      s.name,
+      s.cityLabel,
+      s.districtLabel,
+    ], everyElement('Оля'));
+    // Nothing visible left → empty, so the card shows its fallback name.
+    expect(
+      SalonSearchMapper.fromDto(
+        SalonSearchResult(
+          (b) => b
+            ..salonId = 's'
+            ..name = '\u202E\u200B',
+        ),
+      ).name,
+      isEmpty,
+    );
+  });
+
+  test('service names are sanitised, a name with nothing left is dropped', () {
+    final ListBuilder<String> names = ListBuilder<String>(<String>[
+      '\u202EБрови\u200B',
+      '\u202E\u200B',
+    ]);
+    final MasterSearchItem m = MasterSearchMapper.fromDto(
+      MasterSearchResult(
+        (b) => b
+          ..masterId = 'm'
+          ..serviceNames = names
+          ..matchedServiceNames = names,
+      ),
+    );
+    final SalonSearchItem s = SalonSearchMapper.fromDto(
+      SalonSearchResult(
+        (b) => b
+          ..salonId = 's'
+          ..serviceNames = names
+          ..matchedServiceNames = names,
+      ),
+    );
+    expect(m.serviceNames, <String>['Брови']);
+    expect(s.serviceNames, <String>['Брови']);
+    expect(<String?>[
+      m.servicesLine,
+      m.matchedServicesLine,
+      s.servicesLine,
+      s.matchedServicesLine,
+    ], everyElement('Брови'));
+  });
 }

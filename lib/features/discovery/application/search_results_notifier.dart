@@ -38,6 +38,7 @@ import 'package:dio/dio.dart' show CancelToken;
 import 'package:flutter/foundation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
+import '../../../core/media/portfolio/portfolio_photo.dart';
 import '../data/search_repository.dart';
 import '../data/search_repository_provider.dart';
 import '../domain/master_search_item.dart';
@@ -205,6 +206,7 @@ class SearchResultsNotifier extends _$SearchResultsNotifier {
       final List<SearchResultItem> appended = _merge(
         masters?.items ?? const <MasterSearchItem>[],
         salons?.items ?? const <SalonSearchItem>[],
+        shown: current.items,
       );
 
       state = AsyncData(
@@ -231,13 +233,54 @@ class SearchResultsNotifier extends _$SearchResultsNotifier {
 
   /// Merges a master page and a salon page into the display order:
   /// masters first, then salons (matching the approved preview's grouping).
+  ///
+  /// Phase 760 — a provider already in [shown] (or twice in the page) is
+  /// dropped, and so is a photo id another card already carries: both name a
+  /// photo's Hero tag, which must be unique in the whole list.
   List<SearchResultItem> _merge(
     List<MasterSearchItem> masters,
-    List<SalonSearchItem> salons,
-  ) {
-    return <SearchResultItem>[
-      for (final MasterSearchItem m in masters) MasterResultItem(m),
-      for (final SalonSearchItem s in salons) SalonResultItem(s),
-    ];
+    List<SalonSearchItem> salons, {
+    List<SearchResultItem> shown = const <SearchResultItem>[],
+  }) {
+    final Set<String> ids = <String>{
+      for (final SearchResultItem i in shown) i.id,
+    };
+    final Set<String> photoIds = <String>{
+      for (final SearchResultItem i in shown)
+        for (final PortfolioPhoto p in switch (i) {
+          MasterResultItem(:final master) => master.photos,
+          SalonResultItem(:final salon) => salon.photos,
+        })
+          p.id,
+    };
+    // The list itself when nothing repeats.
+    List<PortfolioPhoto> unseen(List<PortfolioPhoto> photos) {
+      final List<PortfolioPhoto> kept = <PortfolioPhoto>[
+        for (final PortfolioPhoto p in photos)
+          if (photoIds.add(p.id)) p,
+      ];
+      return kept.length == photos.length ? photos : kept;
+    }
+
+    final List<SearchResultItem> out = <SearchResultItem>[];
+    for (final MasterSearchItem m in masters) {
+      if (!ids.add(MasterResultItem(m).id)) continue;
+      final List<PortfolioPhoto> photos = unseen(m.photos);
+      out.add(
+        MasterResultItem(
+          identical(photos, m.photos) ? m : m.copyWith(photos: photos),
+        ),
+      );
+    }
+    for (final SalonSearchItem s in salons) {
+      if (!ids.add(SalonResultItem(s).id)) continue;
+      final List<PortfolioPhoto> photos = unseen(s.photos);
+      out.add(
+        SalonResultItem(
+          identical(photos, s.photos) ? s : s.copyWith(photos: photos),
+        ),
+      );
+    }
+    return out;
   }
 }

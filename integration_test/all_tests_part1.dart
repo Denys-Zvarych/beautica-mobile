@@ -100,6 +100,7 @@ import 'client_search_query_with_filters_flow_test.dart'
 import 'client_search_query_shrink_flow_test.dart'
     as client_search_query_shrink;
 import 'search_suggestions_flow_test.dart' as search_suggestions;
+import 'search_result_photos_flow_test.dart' as search_result_photos;
 import 'search_prefill_survives_name_edit_flow_test.dart'
     as search_prefill_survives_name_edit;
 import 'client_shell_flow_test.dart' as client_shell;
@@ -335,6 +336,9 @@ void main() {
   // changes while the term is still typed. Registered beside the other
   // client_search_* flows, whose fixtures and harness it shares.
   group('search_suggestions_flow', search_suggestions.main);
+  // Phase 760 — work photos on search result cards: row drag, viewer, the
+  // rest past «+N», card → profile → back, forced logout.
+  group('search_result_photos_flow', search_result_photos.main);
   // Search prefill survives a mid-session name edit (refreshUser) — the
   // `.select(user.id)` narrowing regression (Step 2.7 Rule 3b).
   group(

@@ -270,7 +270,10 @@ void main() {
 
   testWidgets('search-results scroll', (tester) async {
     final FakeBackend fb = FakeBackend()..currentRole = UserRole.client;
-    fb.seedManySearchMasters(_kRows);
+    // Phase 760 — every card carries a full photo row. The URLs are not on the
+    // media allow-list, so the tiles draw placeholders: this measures the card
+    // tree, not photo download or decode.
+    fb.seedManySearchMasters(_kRows, photos: 10);
     final GoRouter router = await AppHarness.boot(tester, fb);
     await AppHarness.loginAs(tester, fb, UserRole.client);
 

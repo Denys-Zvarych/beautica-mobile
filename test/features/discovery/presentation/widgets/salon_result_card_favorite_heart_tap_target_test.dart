@@ -22,7 +22,7 @@
 // WHAT THIS FILE PROVES — identical five groups, salon fixtures:
 //   1. a genuine 48×48 box, unchanged 24dp painted icon, all four edges
 //      firing EXACTLY ONE favourite repository call;
-//   2. both derived insets (trailing + top) land at 4.0dp off the card's rect;
+//   2. both derived insets (trailing + top) land at 0.0dp off the card's rect;
 //   3. a probe 3dp outside the box's DERIVED leading boundary navigates to the
 //      public salon profile and makes ZERO favourite calls;
 //   4. the `Expanded` name column pays exactly `FavoriteHeartOverlay.
@@ -108,12 +108,12 @@ const double _kPlatformMinTapExtent = 48;
 const double _kPaintedIcon = 24;
 
 /// The card's own `NeumorphicCard(padding: EdgeInsets.all(...))`.
-const double _kContainerPad = VelvetSpacing.md;
+const double _kContainerPad = 12;
 
 /// Where the overlay's 48×48 box must sit on BOTH axes, measured in from the
 /// card's top/trailing edge:
 ///
-///   inset = containerPad + iconSize / 2 - hitExtent / 2 = 16 + 12 - 24 = 4.0
+///   inset = containerPad + iconSize / 2 - hitExtent / 2 = 12 + 12 - 24 = 0.0
 ///
 /// [FavoriteHeartOverlay.slotWidth] is deliberately absent — the box centres
 /// on where the ICON historically painted, not on the 28dp placeholder that
@@ -142,12 +142,12 @@ const String _kLongName =
 /// placeholder slot reserved.
 ///
 /// Identical to the committed pre-overlay tree by construction: the content
-/// box is `320 - 2*16 = 288`, less the 72dp thumbnail and its 16dp gap = 200,
+/// box is `320 - 2*12 = 296`, less the 56dp avatar and its 12dp gap = 228,
 /// less the reserved slot. The committed tree spent exactly the same 28dp on
-/// the INLINE heart, so both trees leave the column 172dp. Group 4 also
-/// asserts the delta from the slot-free 200dp, so a slot re-sized against the
+/// the INLINE heart, so both trees leave the column 200dp. Group 4 also
+/// asserts the delta from the slot-free 228dp, so a slot re-sized against the
 /// abandoned 32dp draft moves this number AND breaks the delta.
-const double _kNameWidthWithSlot = 172.0;
+const double _kNameWidthWithSlot = 200.0;
 
 /// Auth-free favourite toggle — skips the production `build()`'s
 /// `ref.watch(authProvider)` so the heart renders with no auth graph.
