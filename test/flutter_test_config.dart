@@ -45,7 +45,7 @@ import 'dart:ui' as ui;
 
 import 'package:alchemist/alchemist.dart';
 import 'package:beautica_mobile/core/media/beautica_image.dart'
-    show debugResetRemoteImageRetried;
+    show debugResetPaintedSmallCopies, debugResetRemoteImageRetried;
 import 'package:beautica_mobile/core/theme/velvet_text.dart';
 import 'package:beautica_mobile/shared/time/time_zones.dart';
 import 'package:flutter/services.dart' show rootBundle;
@@ -177,6 +177,8 @@ Future<void> testExecutable(FutureOr<void> Function() testMain) async {
   // it by an earlier test blocks the retry in a later one (flaky). Reset it
   // before every test.
   setUp(debugResetRemoteImageRetried);
+  // Phase 758 — the painted small copies are process-global too.
+  setUp(debugResetPaintedSmallCopies);
 
   // (6) Phase 17.4 — Configure Alchemist suite-wide.
   //

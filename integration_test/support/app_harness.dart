@@ -96,6 +96,8 @@
 //     AppHarness.expectLocation(router, '/master/profile');
 //   });
 
+import 'package:beautica_mobile/core/media/beautica_image.dart'
+    show debugResetPaintedSmallCopies;
 import 'package:beautica_mobile/core/diagnostics/install_id.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/features/booking/presentation/widgets/master_booking_card.dart';
@@ -1333,6 +1335,8 @@ abstract final class AppHarness {
   static Future<void> tearDownHarness() {
     // Phase 694 — a test that failed mid-hold must not leave a GET waiting.
     e2eBackend?.releaseGets();
+    // Phase 758 — the painted small copies are process-global.
+    debugResetPaintedSmallCopies();
     return resetE2eBootPolicy();
   }
 

@@ -39,13 +39,20 @@ abstract interface class InstallMarker {
 /// Production [InstallMarker]: a zero-byte file under the directory returned
 /// by [supportDirPath] (`getApplicationSupportDirectory().path`).
 final class FileInstallMarker implements InstallMarker {
-  const FileInstallMarker(this.supportDirPath);
+  const FileInstallMarker(
+    this.supportDirPath, {
+    this.name = kIosInstallMarkerName,
+  });
 
   final Future<String> Function() supportDirPath;
 
+  /// ADDITIVE (phase 758): the marker's file name; other one-time marks pass
+  /// their own.
+  final String name;
+
   Future<File> _file() async {
     final String dir = await supportDirPath();
-    return File('$dir${Platform.pathSeparator}$kIosInstallMarkerName');
+    return File('$dir${Platform.pathSeparator}$name');
   }
 
   @override

@@ -30,6 +30,8 @@ void main() {
     'BEAUTICA_APP_STORE_ID',
     // Phase 676 (D2): the flavor's Google Web client id (public, committed).
     'GOOGLE_SERVER_CLIENT_ID',
+    // Phase 758 (D10): small photo copies switch.
+    'BEAUTICA_SMALL_PHOTOS',
   };
   final Map<String, String> staging = _load('staging');
   final Map<String, String> prod = _load('prod');
@@ -42,8 +44,14 @@ void main() {
     group('config/env/${e.key}.json', () {
       final Map<String, String> m = e.value;
 
-      test('has exactly the six keys', () {
+      test('has exactly the seven keys', () {
         expect(m.keys.toSet(), keys);
+      });
+
+      test('small photos switch is true or false', () {
+        expect(m['BEAUTICA_SMALL_PHOTOS'], anyOf('true', 'false'));
+        // Phase 758 (D20): prod stays off until the release PR.
+        expect(m['BEAUTICA_SMALL_PHOTOS'], e.key == 'prod' ? 'false' : 'true');
       });
 
       test('BEAUTICA_ENV matches the file name', () {

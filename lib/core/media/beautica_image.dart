@@ -62,7 +62,9 @@ import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart';
 
 import 'decode_guard.dart';
+import 'media_cache_files.dart';
 import 'media_config.dart';
+import 'small_photo.dart';
 
 // ---------------------------------------------------------------------------
 // The injected socket-level HTTP client — control #2 of the ADR.
@@ -114,6 +116,25 @@ http.Client buildMediaClient({int? maxResponseBytes}) => MediaHttpClient(
   maxResponseBytes: maxResponseBytes,
 );
 
+/// The client of the PUBLIC photo cache (phase 758): [buildMediaClient]'s
+/// controls with the small-copy fallback inside, so the byte cap covers both
+/// answers. [inner] replaces the socket client in tests.
+@visibleForTesting
+http.Client buildPublicImageClient({http.Client? inner}) => MediaHttpClient(
+  SmallPhotoClient(inner ?? IOClient(buildMediaHttpClient())),
+  maxResponseBytes: kMaxImageDownloadBytes,
+  failIfPurged: true,
+);
+
+/// The client of the private client-note cache: no small copies, ever.
+/// [inner] replaces the socket client in tests.
+@visibleForTesting
+http.Client buildNoteImageClient({http.Client? inner}) => MediaHttpClient(
+  inner ?? IOClient(buildMediaHttpClient()),
+  failIfPurged: true,
+  maxResponseBytes: kMaxImageDownloadBytes,
+);
+
 /// Thrown when a capped media response exceeds its byte ceiling.
 final class MediaResponseTooLargeException implements Exception {
   const MediaResponseTooLargeException(this.maxBytes);
@@ -149,7 +170,15 @@ typedef ImageDownloadTooLargeException = MediaResponseTooLargeException;
 ///    throws before the cache manager writes a single byte to disk.
 @visibleForTesting
 final class MediaHttpClient extends http.BaseClient {
-  MediaHttpClient(this._inner, {this.maxResponseBytes});
+  MediaHttpClient(
+    this._inner, {
+    this.maxResponseBytes,
+    this.failIfPurged = false,
+  });
+
+  /// Phase 758 - set on the two disk-cache clients: a download that a
+  /// [purgeBeauticaMediaCache] overtook fails instead of being stored.
+  final bool failIfPurged;
 
   final http.Client _inner;
 
@@ -160,6 +189,7 @@ final class MediaHttpClient extends http.BaseClient {
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
     request.followRedirects = false;
+    final int generation = _mediaCacheGeneration;
     final http.StreamedResponse response = await _inner.send(request);
     final int? cap = maxResponseBytes;
     if (cap == null) return response;
@@ -175,8 +205,11 @@ final class MediaHttpClient extends http.BaseClient {
       response.stream,
       cap,
     );
+    if (failIfPurged) _throwIfPurged(generation);
     return http.StreamedResponse(
-      Stream<List<int>>.fromIterable(body.chunks),
+      failIfPurged
+          ? _unlessPurged(body.chunks, generation)
+          : Stream<List<int>>.fromIterable(body.chunks),
       response.statusCode,
       contentLength: body.length,
       request: response.request,
@@ -185,6 +218,23 @@ final class MediaHttpClient extends http.BaseClient {
       persistentConnection: response.persistentConnection,
       reasonPhrase: response.reasonPhrase,
     );
+  }
+
+  static void _throwIfPurged(int generation) {
+    if (generation != _mediaCacheGeneration) {
+      throw const MediaCachePurgedException();
+    }
+  }
+
+  /// The buffered body, checked again while the cache writes it.
+  static Stream<List<int>> _unlessPurged(
+    List<List<int>> chunks,
+    int generation,
+  ) async* {
+    for (final List<int> chunk in chunks) {
+      _throwIfPurged(generation);
+      yield chunk;
+    }
   }
 
   /// Collects the chunks WITHOUT concatenating them (no ~2x peak copy); the
@@ -209,27 +259,89 @@ final class MediaHttpClient extends http.BaseClient {
   void close() => _inner.close();
 }
 
+/// Raised by every [purgeBeauticaMediaCache]; downloads started before it fail.
+int _mediaCacheGeneration = 0;
+
+/// The download finished after the media cache was purged.
+final class MediaCachePurgedException implements Exception {
+  const MediaCachePurgedException();
+
+  @override
+  String toString() => 'MediaCachePurgedException';
+}
+
+/// Phase 758 - the client-note manager: a photo deleted while its download was
+/// running is removed again when that download ends.
+class NoteCacheManager extends CacheManager {
+  NoteCacheManager(super.config);
+
+  final Set<String> _deleted = <String>{};
+
+  void markDeleted(String key) => _deleted.add(key);
+
+  @override
+  Stream<FileResponse> getFileStream(
+    String url, {
+    String? key,
+    Map<String, String>? headers,
+    bool withProgress = false,
+  }) {
+    final StreamController<FileResponse> out = StreamController<FileResponse>();
+    Future<void> removal = Future<void>.value();
+    // Our own subscription, never cancelled: the end of the download is seen
+    // even when the widget that asked for it is gone.
+    super
+        .getFileStream(
+          url,
+          key: key,
+          headers: headers,
+          withProgress: withProgress,
+        )
+        .listen(
+          (FileResponse response) {
+            if (response is FileInfo && _deleted.contains(key ?? url)) {
+              removal = _removeAgain(key ?? url, response);
+            }
+            out.add(response);
+          },
+          onError: out.addError,
+          onDone: () => removal.whenComplete(out.close),
+        );
+    return out.stream;
+  }
+
+  Future<void> _removeAgain(String key, FileInfo info) async {
+    try {
+      await removeFile(key);
+      if (await info.file.exists()) await info.file.delete();
+    } on Object {
+      // best-effort
+    }
+  }
+}
+
 // ---------------------------------------------------------------------------
 // The shared cache manager — disk cache + the injected client.
 // ---------------------------------------------------------------------------
 
 /// The one cache manager for all Beautica media.
 ///
-/// Disk-caches up to 200 objects for 7 days (control against re-fetching the
-/// same avatar every scroll), and routes every download through
-/// [buildMediaClient] so the socket-level controls apply (and redirects are
-/// never followed). Constructed
+/// Disk-caches media for 7 days (control against re-fetching the same avatar
+/// every scroll). The 400-object ceiling is soft: flutter_cache_manager only
+/// trims entries not used for a day, so files used in the last 24 h are kept
+/// on top of it. 400, not 200, because an opened photo takes two entries (the
+/// small copy and the original). Downloads go through
+/// [buildPublicImageClient] so the socket-level controls apply (and redirects
+/// are never followed). Constructed
 /// lazily on first real use (device only — tests inject a fake via
 /// [debugMediaCacheManager], so this is never built under `flutter test`,
 /// where its path_provider / sqflite backing store is unavailable anyway).
 final CacheManager beauticaImageCacheManager = CacheManager(
   Config(
-    'beauticaImages',
+    kPublicPhotoCacheFolder,
     stalePeriod: const Duration(days: 7),
-    maxNrOfCacheObjects: 200,
-    fileService: HttpFileService(
-      httpClient: buildMediaClient(maxResponseBytes: kMaxImageDownloadBytes),
-    ),
+    maxNrOfCacheObjects: 400,
+    fileService: HttpFileService(httpClient: buildPublicImageClient()),
   ),
 );
 
@@ -240,14 +352,12 @@ const String kClientNoteCacheKeyPrefix = 'client-note-photo:';
 
 /// The client-note photo disk cache: ≤ 1 day stale, small, same hardened
 /// client. Emptied on sign-out with the shared one ([purgeBeauticaMediaCache]).
-final CacheManager beauticaNoteImageCacheManager = CacheManager(
+final CacheManager beauticaNoteImageCacheManager = NoteCacheManager(
   Config(
-    'beauticaNoteImages',
+    kNotePhotoCacheFolder,
     stalePeriod: const Duration(days: 1),
     maxNrOfCacheObjects: 50,
-    fileService: HttpFileService(
-      httpClient: buildMediaClient(maxResponseBytes: kMaxImageDownloadBytes),
-    ),
+    fileService: HttpFileService(httpClient: buildNoteImageClient()),
   ),
 );
 
@@ -258,6 +368,10 @@ final CacheManager beauticaNoteImageCacheManager = CacheManager(
 /// [BaseCacheManager] here to drive loading / loaded / error deterministically.
 /// Set in `setUp`, clear (`= null`) in `tearDown`.
 BaseCacheManager? _debugMediaCacheManager;
+
+/// The test override; ignored in a release build.
+BaseCacheManager? get _testCacheManager =>
+    kReleaseMode ? null : _debugMediaCacheManager;
 
 /// Whether an image belongs in the short-lived client-note cache: it has a
 /// `client-note-photo:` cache key, OR its URL is on a configured note host —
@@ -275,7 +389,7 @@ bool usesNoteImageCache({String? url, String? cacheKey}) {
 /// The manager for an image: client-note photos use the short note cache; the
 /// test fake (when set) replaces both.
 BaseCacheManager _managerFor({String? url, String? cacheKey}) =>
-    _debugMediaCacheManager ??
+    _testCacheManager ??
     (usesNoteImageCache(url: url, cacheKey: cacheKey)
         ? beauticaNoteImageCacheManager
         : beauticaImageCacheManager);
@@ -299,23 +413,36 @@ set debugMediaCacheManager(BaseCacheManager? manager) =>
 /// account viewed are cached on disk for 7 days and are PII (client faces), so
 /// they must not survive the auth boundary onto a shared/reassigned device.
 /// The caller is expected to treat this as best-effort and tolerate any error.
-Future<void> purgeBeauticaMediaCache() async {
-  final BaseCacheManager? fake = _debugMediaCacheManager;
-  if (fake != null) return fake.emptyCache();
-  // Both disks, each emptied even if the other throws.
+Future<void> purgeBeauticaMediaCache({
+  @visibleForTesting List<BaseCacheManager>? managers,
+}) async {
+  _mediaCacheGeneration++;
+  final BaseCacheManager? fake = _testCacheManager;
+  if (managers == null && fake != null) {
+    return fake.emptyCache().timeout(kMediaCachePurgeTimeout);
+  }
+  // Both disks, each emptied even if the other throws or hangs.
   Object? error;
-  for (final BaseCacheManager m in <BaseCacheManager>[
-    beauticaImageCacheManager,
-    beauticaNoteImageCacheManager,
-  ]) {
+  for (final BaseCacheManager manager
+      in managers ??
+          <BaseCacheManager>[
+            beauticaImageCacheManager,
+            beauticaNoteImageCacheManager,
+          ]) {
     try {
-      await m.emptyCache();
+      await manager.emptyCache().timeout(kMediaCachePurgeTimeout);
     } on Object catch (e) {
       error ??= e;
     }
   }
+  // D21 — also files no list knows (a download cut off by a crash), and also
+  // when one emptyCache failed.
+  await deleteAllMediaCacheFiles();
   if (error != null) throw error;
 }
+
+/// How long [purgeBeauticaMediaCache] waits for one cache manager.
+const Duration kMediaCachePurgeTimeout = Duration(seconds: 3);
 
 /// M623 (D6) — drops ONE client-note photo ([cacheKey], `client-note-photo:id`)
 /// from disk and the decoded in-memory cache after it is deleted server-side.
@@ -323,7 +450,9 @@ Future<void> purgeBeauticaMediaCache() async {
 /// so the decoded cache is cleared (cheap; repaints re-decode). Best-effort.
 Future<void> evictClientNotePhoto(String cacheKey) async {
   try {
-    await _managerFor(cacheKey: cacheKey).removeFile(cacheKey);
+    final BaseCacheManager manager = _managerFor(cacheKey: cacheKey);
+    if (manager is NoteCacheManager) manager.markDeleted(cacheKey);
+    await manager.removeFile(cacheKey);
   } on Object {
     // best-effort
   }
@@ -340,6 +469,8 @@ Future<void> evictClientNotePhoto(String cacheKey) async {
 /// the disk purge (see `AuthNotifier.logout`); synchronous, and like the disk
 /// purge the caller treats it as best-effort.
 void purgeBeauticaDecodedImages() {
+  // Phase 758 — the remembered small copies go with the decoded bitmaps.
+  _clearPaintedCopies();
   PaintingBinding.instance.imageCache
     ..clear()
     ..clearLiveImages();
@@ -404,7 +535,10 @@ ImageProvider beauticaResizedProvider(
   int? height, {
   String? cacheKey,
 }) => GuardedResizeImage(
-  beauticaMediaProvider(url, cacheKey: cacheKey),
+  beauticaMediaProvider(
+    photoUrlForBox(url, width, height, cacheKey: cacheKey),
+    cacheKey: cacheKey,
+  ),
   width: width,
   height: height,
   policy: ResizeImagePolicy.fit,
@@ -480,7 +614,10 @@ ImageProvider beauticaCoverResizedProvider(
   int height, {
   String? cacheKey,
 }) => _CoverResizeImage(
-  beauticaMediaProvider(url, cacheKey: cacheKey),
+  beauticaMediaProvider(
+    photoUrlForBox(url, width, height, cacheKey: cacheKey),
+    cacheKey: cacheKey,
+  ),
   width: width,
   height: height,
 );
@@ -694,6 +831,7 @@ class RemoteImage extends StatefulWidget {
     this.autoRetry = false,
     this.cacheKey,
     this.decodeByWidthOnly = false,
+    this.paintedCopyFirst = false,
   }) : assert(
          shape != RemoteImageShape.roundedRect || borderRadius != null,
          'roundedRect requires a borderRadius',
@@ -753,6 +891,12 @@ class RemoteImage extends StatefulWidget {
   /// exactly as before.
   final bool decodeByWidthOnly;
 
+  /// Phase 758 (D8), ADDITIVE: until [url] paints, and if it fails, show the
+  /// small copy of it that another [RemoteImage] already painted, with the
+  /// same [fit] and no new request. A 404 / 410 (photo removed) shows
+  /// [fallback] and forgets the copy. `false` (the default) is unchanged.
+  final bool paintedCopyFirst;
+
   @override
   State<RemoteImage> createState() => _RemoteImageState();
 }
@@ -786,6 +930,63 @@ void debugResetRemoteImageRetried() => _retriedUrls.clear();
 /// Test seam: whether [url] is recorded as auto-retried.
 @visibleForTesting
 bool debugRemoteImageWasRetried(String url) => _retriedUrls.contains(url);
+
+/// Most small copies remembered as painted.
+const int kPaintedSmallCopiesCap = 200;
+
+/// Phase 758 (D8) — per ORIGINAL url, the provider of a small copy that a
+/// [RemoteImage] has painted (insertion-ordered, newest
+/// [kPaintedSmallCopiesCap]). Cleared by [purgeBeauticaDecodedImages], so also
+/// on logout.
+final LinkedHashMap<String, ImageProvider> _paintedCopies =
+    LinkedHashMap<String, ImageProvider>();
+
+/// Photos whose original answered 404 / 410: their copy is never remembered
+/// again (a tile still showing it repaints, e.g. after the Hero flight back).
+/// Same cap and lifetime as [_paintedCopies].
+final LinkedHashSet<String> _gonePhotos = LinkedHashSet<String>();
+
+void _forgetGonePhoto(String url) {
+  _paintedCopies.remove(url);
+  _gonePhotos
+    ..remove(url)
+    ..add(url);
+  while (_gonePhotos.length > kPaintedSmallCopiesCap) {
+    _gonePhotos.remove(_gonePhotos.first);
+  }
+}
+
+void _rememberPaintedCopy(String url, ImageProvider provider) {
+  if (_gonePhotos.contains(url)) return;
+  _paintedCopies.remove(url);
+  _paintedCopies[url] = provider;
+  while (_paintedCopies.length > kPaintedSmallCopiesCap) {
+    _paintedCopies.remove(_paintedCopies.keys.first);
+  }
+}
+
+void _clearPaintedCopies() {
+  _paintedCopies.clear();
+  _gonePhotos.clear();
+}
+
+/// Test seam: forgets every painted small copy.
+@visibleForTesting
+void debugResetPaintedSmallCopies() => _clearPaintedCopies();
+
+/// Test seam: whether [url] is remembered as removed.
+@visibleForTesting
+bool debugIsGonePhoto(String url) => _gonePhotos.contains(url);
+
+/// Test seam: the remembered painted copy of [url], if any.
+@visibleForTesting
+ImageProvider? debugPaintedSmallCopy(String url) => _paintedCopies[url];
+
+/// The photo no longer exists on the server.
+bool _isGone(Object error) =>
+    error is HttpExceptionWithStatus &&
+    (error.statusCode == HttpStatus.notFound ||
+        error.statusCode == HttpStatus.gone);
 
 class _RemoteImageState extends State<RemoteImage> {
   int _attempt = 0;
@@ -851,25 +1052,61 @@ class _RemoteImageState extends State<RemoteImage> {
             cacheKey: widget.cacheKey,
           );
 
+    // Phase 758 — does this box load a small copy (same function as the
+    // providers), and is there one to stand in for a large box?
+    final int? decodeH = !widget.decodeToCover && widget.decodeByWidthOnly
+        ? null
+        : h;
+    final bool isSmallCopy =
+        photoUrlForBox(allowed, w, decodeH, cacheKey: widget.cacheKey) !=
+        allowed;
+    final ImageProvider? copy = widget.paintedCopyFirst && !isSmallCopy
+        ? _paintedCopies[allowed]
+        : null;
+    Widget copyImage(ImageProvider painted, Widget onError) => Image(
+      image: painted,
+      fit: widget.fit,
+      excludeFromSemantics: widget.excludeFromSemantics,
+      errorBuilder: (_, _, _) => onError,
+    );
+    final Widget? placeholder = widget.loadingPlaceholder;
+    final bool watchesFrames =
+        placeholder != null || widget.autoRetry || isSmallCopy || copy != null;
+
     Widget image = Image(
       key: widget.autoRetry ? ValueKey<int>(_attempt) : null,
       image: provider,
       fit: widget.fit,
       excludeFromSemantics: widget.excludeFromSemantics,
-      errorBuilder: (_, _, _) {
+      errorBuilder: (_, Object error, _) {
         _armRetry(provider, allowed);
-        return fallback;
+        if (widget.paintedCopyFirst && _isGone(error)) {
+          // Only public photos are remembered: never a note photo.
+          if (widget.cacheKey == null &&
+              MediaConfig.effectivePublicHosts.contains(
+                Uri.parse(allowed).host,
+              )) {
+            _forgetGonePhoto(allowed);
+          }
+          return fallback;
+        }
+        return copy == null ? fallback : copyImage(copy, fallback);
       },
-      frameBuilder: switch ((widget.loadingPlaceholder, widget.autoRetry)) {
-        (null, false) => null,
-        (final Widget? placeholder, _) =>
-          (BuildContext _, Widget child, int? frame, bool wasSyncLoaded) {
-            final bool painted = wasSyncLoaded || frame != null;
-            // A painted frame ends the URL's retry record.
-            if (painted) _retriedUrls.remove(allowed);
-            return painted || placeholder == null ? child : placeholder;
-          },
-      },
+      frameBuilder: !watchesFrames
+          ? null
+          : (BuildContext _, Widget child, int? frame, bool wasSyncLoaded) {
+              final bool painted = wasSyncLoaded || frame != null;
+              if (painted) {
+                // A painted frame ends the URL's retry record.
+                _retriedUrls.remove(allowed);
+                if (isSmallCopy) _rememberPaintedCopy(allowed, provider);
+                return child;
+              }
+              if (copy != null) {
+                return copyImage(copy, placeholder ?? const SizedBox.shrink());
+              }
+              return placeholder ?? child;
+            },
     );
     // Pin animated WebP to frame 0 — see the class doc and _ClientAvatarMark's
     // ANIMATED SOURCES header.

@@ -136,6 +136,7 @@ import 'salon_pending_invites_flow_test.dart' as salon_pending_invites;
 import 'salon_staff_settings_flow_test.dart' as salon_staff_settings;
 import 'portfolio_render_flow_test.dart' as portfolio_render;
 import 'portfolio_photo_viewer_flow_test.dart' as portfolio_photo_viewer;
+import 'small_photos_flow_test.dart' as small_photos;
 import 'ugc_report_content_flow_test.dart' as ugc_report_content;
 import 'ugc_profile_report_block_flow_test.dart' as ugc_profile_report_block;
 import 'ugc_blocked_clients_flow_test.dart' as ugc_blocked_clients;
@@ -445,6 +446,8 @@ void main() {
   // Phase 407 — full-screen portfolio photo viewer: public salon (12 photos,
   // «n / N», swipe, close, «+N»), public master, editor rail, forced logout.
   group('portfolio_photo_viewer_flow', portfolio_photo_viewer.main);
+  // Phase 758 — small photo copies, switch on.
+  group('small_photos_flow', small_photos.main);
   // Phase 424 — report a review (incl. «Інше» comment gate, 429 banner)
   // and a portfolio photo from the viewer; owner rail has no flag.
   group('ugc_report_content_flow', ugc_report_content.main);
