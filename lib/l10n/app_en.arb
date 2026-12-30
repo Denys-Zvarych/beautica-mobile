@@ -4134,6 +4134,34 @@
   "@searchResultsEditFilters": {
     "description": "Button on the empty results state that re-opens the search filter controls."
   },
+  "searchDateEmptyHint": "Pick a day or a period",
+  "@searchDateEmptyHint": {
+    "description": "Hint under the title of the search date sheet while nothing is chosen."
+  },
+  "searchDateApply": "Apply",
+  "@searchDateApply": {
+    "description": "Confirm button of the search date sheet."
+  },
+  "searchDateReset": "Reset",
+  "@searchDateReset": {
+    "description": "Clear button of the search date sheet."
+  },
+  "searchResultsEmptyDay": "Nobody was found on this day. Try another day or change your search",
+  "@searchResultsEmptyDay": {
+    "description": "Empty search results with one day chosen."
+  },
+  "searchResultsEmptyPeriod": "Nobody was found on these days. Try other days or change your search",
+  "@searchResultsEmptyPeriod": {
+    "description": "Empty search results with a period chosen."
+  },
+  "searchResultsRemoveDate": "Remove the date",
+  "@searchResultsRemoveDate": {
+    "description": "Main button of the empty results state with a date chosen."
+  },
+  "searchDateExpired": "The chosen day has passed",
+  "@searchDateExpired": {
+    "description": "Snack shown when the server refused the chosen date as past."
+  },
   "searchResultPriceRange": "{min}–{max} ₴",
   "@searchResultPriceRange": {
     "description": "Price range shown on a salon result card (lower–upper bound).",

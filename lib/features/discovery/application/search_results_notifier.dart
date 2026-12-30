@@ -40,6 +40,9 @@ import 'package:dio/dio.dart' show CancelToken;
 import 'package:flutter/foundation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
+import '../../../core/errors/failures.dart';
+import '../../../core/media/rate_limit_retry.dart';
+import '../presentation/state/search_filters_controller.dart';
 import '../data/search_repository.dart';
 import '../data/search_repository_provider.dart';
 import '../domain/master_search_item.dart';
@@ -49,6 +52,10 @@ import '../domain/search_filters.dart';
 import '../domain/search_result_item.dart';
 
 part 'search_results_notifier.g.dart';
+
+/// Phase 762 (D11) — wait before the one repeat of a busy dated search.
+const Duration kSearchBusyDefaultWait = Duration(seconds: 2);
+const Duration kSearchBusyMaxWait = Duration(seconds: 3);
 
 /// Immutable snapshot of the merged results list + paging cursors.
 @immutable
@@ -142,6 +149,11 @@ class SearchResultsState {
   }
 }
 
+/// Whether one step (a first or a next page) has used its one repeat (D12).
+class _BusyRepeat {
+  bool used = false;
+}
+
 /// Paged discovery results for a given [filters] set.
 ///
 /// Family-keyed by [SearchFilters] so two different searches never share a
@@ -170,19 +182,76 @@ class SearchResultsNotifier extends _$SearchResultsNotifier {
     ref.onDispose(() {
       if (!token.isCancelled) token.cancel('search superseded');
     });
-    return _fetchFirstPage(filters, token);
+    final _BusyRepeat step = _BusyRepeat();
+    try {
+      return await _fetchFirstPage(filters, token, step);
+    } on ValidationFailure catch (failure) {
+      // Phase 762 (D7) — the change re-keys the search, so this member stays
+      // loading until it is disposed and no error flashes.
+      if (token.isCancelled || !_dropRefusedDate(filters, failure)) rethrow;
+      await token.whenCancel;
+      rethrow;
+    }
   }
+
+  /// Phase 762 (D7, D13) — the server says the chosen day has passed (phone
+  /// clock is wrong): drops it. `false` when [failure] does not name a date of
+  /// [filters], or other days are chosen by now.
+  bool _dropRefusedDate(SearchFilters filters, ValidationFailure failure) {
+    final DateTime? from = filters.dateFrom;
+    final DateTime? to = filters.dateTo;
+    if (from == null || to == null) return false;
+    if (!failure.fieldErrors.containsKey('dateFrom') &&
+        !failure.fieldErrors.containsKey('dateTo')) {
+      return false;
+    }
+    return ref
+        .read(searchFiltersControllerProvider.notifier)
+        .dropRejectedDates(from, to);
+  }
+
+  /// Phase 762 (D11, D12) — runs one request pair; a busy dated search (503)
+  /// repeats that pair after `Retry-After`, once per [step] (a whole first page
+  /// or next page). A change or leaving disposes this member and cancels the
+  /// wait.
+  Future<T> _repeatOnceWhenBusy<T>(
+    CancelToken token,
+    _BusyRepeat step,
+    Future<T> Function() fetch,
+  ) async {
+    try {
+      return await fetch();
+    } on SearchBusyFailure catch (failure) {
+      if (step.used || token.isCancelled) rethrow;
+      step.used = true;
+      await cancellableRateLimitSleep(
+        _busyWait(failure.retryAfterSeconds),
+        token.whenCancel,
+      );
+      if (token.isCancelled) rethrow;
+      return fetch();
+    }
+  }
+
+  static Duration _busyWait(int? seconds) => seconds == null || seconds <= 0
+      ? kSearchBusyDefaultWait
+      : Duration(seconds: math.min(seconds, kSearchBusyMaxWait.inSeconds));
 
   /// Fetches page 0 of BOTH endpoints in parallel and joins them.
   Future<SearchResultsState> _fetchFirstPage(
     SearchFilters filters,
     CancelToken cancelToken,
+    _BusyRepeat step,
   ) async {
     final SearchRepository repo = ref.read(searchRepositoryProvider);
-    final results = await Future.wait(<Future<dynamic>>[
-      repo.searchMasters(filters: filters, page: 0, cancelToken: cancelToken),
-      repo.searchSalons(filters: filters, page: 0, cancelToken: cancelToken),
-    ]);
+    final results = await _repeatOnceWhenBusy(
+      cancelToken,
+      step,
+      () => Future.wait(<Future<dynamic>>[
+        repo.searchMasters(filters: filters, page: 0, cancelToken: cancelToken),
+        repo.searchSalons(filters: filters, page: 0, cancelToken: cancelToken),
+      ]),
+    );
     final masters = results[0] as SearchPage<MasterSearchItem>;
     final salons = results[1] as SearchPage<SalonSearchItem>;
 
@@ -202,7 +271,7 @@ class SearchResultsNotifier extends _$SearchResultsNotifier {
     // An empty page of one kind with more behind it would leave no card at all
     // on screen, and nothing to scroll: go on as a next page does.
     if (first.items.isNotEmpty || !first.hasMore || !ref.mounted) return first;
-    return _nextCards(first, cancelToken);
+    return _nextCards(first, cancelToken, step);
   }
 
   /// Appends the next cards.
@@ -229,6 +298,7 @@ class SearchResultsNotifier extends _$SearchResultsNotifier {
       final SearchResultsState next = await _nextCards(
         current.copyWith(loadMoreFailed: false),
         token,
+        _BusyRepeat(),
       );
       // The notifier can be disposed (screen popped, filters re-keyed) while a
       // page is in flight — which cancellation makes the COMMON case. Writing
@@ -236,13 +306,18 @@ class SearchResultsNotifier extends _$SearchResultsNotifier {
       // rebuilt search owns `state` now.
       if (!ref.mounted || token.isCancelled) return;
       state = AsyncData(next);
-    } catch (_) {
+    } catch (error) {
       // A failed load-more must not blow away the already-rendered list (that is
       // the first-page error state's job). Just clear the spinner and keep the
       // cards, the held-back ones and the page cursors, so a new drag retries.
       //
       // A CANCELLED load-more lands here too; there is nothing to render.
       if (!ref.mounted || token.isCancelled) return;
+      // Phase 762 (D12) — a refused date: the new search replaces this list, so
+      // the spinner stays and the page is not marked failed.
+      if (error is ValidationFailure && _dropRefusedDate(filters, error)) {
+        return;
+      }
       state = AsyncData(
         current.copyWith(isLoadingMore: false, loadMoreFailed: true),
       );
@@ -254,6 +329,7 @@ class SearchResultsNotifier extends _$SearchResultsNotifier {
   Future<SearchResultsState> _nextCards(
     SearchResultsState from,
     CancelToken token,
+    _BusyRepeat step,
   ) async {
     final SearchRepository repo = ref.read(searchRepositoryProvider);
     SearchResultsState at = from.copyWith(isLoadingMore: false);
@@ -262,24 +338,28 @@ class SearchResultsNotifier extends _$SearchResultsNotifier {
       final bool askSalons = at.salonHasMore && at.waitingSalons.isEmpty;
       if (!askMasters && !askSalons) break;
 
-      final results = await Future.wait(<Future<dynamic>>[
-        if (askMasters)
-          repo.searchMasters(
-            filters: filters,
-            page: at.masterPage + 1,
-            cancelToken: token,
-          )
-        else
-          Future<SearchPage<MasterSearchItem>?>.value(null),
-        if (askSalons)
-          repo.searchSalons(
-            filters: filters,
-            page: at.salonPage + 1,
-            cancelToken: token,
-          )
-        else
-          Future<SearchPage<SalonSearchItem>?>.value(null),
-      ]);
+      final results = await _repeatOnceWhenBusy(
+        token,
+        step,
+        () => Future.wait(<Future<dynamic>>[
+          if (askMasters)
+            repo.searchMasters(
+              filters: filters,
+              page: at.masterPage + 1,
+              cancelToken: token,
+            )
+          else
+            Future<SearchPage<MasterSearchItem>?>.value(null),
+          if (askSalons)
+            repo.searchSalons(
+              filters: filters,
+              page: at.salonPage + 1,
+              cancelToken: token,
+            )
+          else
+            Future<SearchPage<SalonSearchItem>?>.value(null),
+        ]),
+      );
       if (!ref.mounted || token.isCancelled) break;
 
       final masters = results[0] as SearchPage<MasterSearchItem>?;

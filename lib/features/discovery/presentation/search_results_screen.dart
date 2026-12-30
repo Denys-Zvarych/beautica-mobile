@@ -41,6 +41,11 @@ import 'package:beautica_mobile/core/theme/velvet_text.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/shared/feedback/show_velvet_snack.dart';
+import 'package:beautica_mobile/core/time/clock_provider.dart';
+import 'package:beautica_mobile/shared/formatters/uk_calendar.dart';
+import 'package:beautica_mobile/shared/time/client_booking_horizon.dart';
+import 'package:beautica_mobile/shared/time/kyiv_day.dart';
+import 'package:beautica_mobile/shared/widgets/period_range_picker.dart';
 
 import '../../location/presentation/saved_settlement_label.dart';
 import '../../services/data/service_repository.dart'
@@ -53,6 +58,7 @@ import '../domain/category_service_option.dart';
 import '../domain/search_filters.dart';
 import '../domain/search_result_item.dart';
 import '../domain/search_suggestion.dart';
+import 'search_date_label.dart';
 import 'search_suggestions_provider.dart';
 import 'state/search_filters_controller.dart';
 import 'widgets/location_sheet.dart';
@@ -62,6 +68,9 @@ import 'widgets/results_search_header.dart';
 import 'widgets/results_states.dart';
 import 'widgets/salon_result_card.dart';
 import 'widgets/search_suggestion_list.dart';
+
+/// Phase 762 (D2) — the longest period, the same number as the server.
+const int kSearchMaxDateSpanDays = 31;
 
 /// The discovery results screen. Receives the assembled [SearchFilters] via the
 /// router's `extra`.
@@ -112,12 +121,18 @@ class _SearchResultsScreenState extends ConsumerState<SearchResultsScreen> {
 
   late final SearchFiltersController _controller;
 
+  /// Coming back to the app can find the chosen day in the past (D7).
+  late final AppLifecycleListener _lifecycle;
+
   @override
   void initState() {
     super.initState();
     _controller = ref.read(searchFiltersControllerProvider.notifier);
-    _filters = widget.initialFilters ?? ref.read(composedSearchFiltersProvider);
+    _filters = _live(
+      widget.initialFilters ?? ref.read(composedSearchFiltersProvider),
+    );
     _shownFilters = _filters;
+    _lifecycle = AppLifecycleListener(onResume: _refreshDates);
     final String draft = ref.read(searchQueryDraftControllerProvider);
     _query.text = draft.isNotEmpty ? draft : (_filters.query ?? '');
     _scrollController.addListener(_onScroll);
@@ -130,6 +145,7 @@ class _SearchResultsScreenState extends ConsumerState<SearchResultsScreen> {
       final SearchFiltersController controller = _controller;
       Future<void>.microtask(controller.commitQueryDraft);
     }
+    _lifecycle.dispose();
     _query.dispose();
     _queryFocused.dispose();
     _shortSubmitted.dispose();
@@ -159,6 +175,9 @@ class _SearchResultsScreenState extends ConsumerState<SearchResultsScreen> {
       _draggedSinceFailure = false;
     }
 
+    // A day that passed while the page was open starts a new search instead.
+    if (_refreshDates()) return;
+
     // The notifier itself guards against double-fetch + last-page no-op.
     ref.read(searchResultsProvider(_filters).notifier).loadMore();
   }
@@ -186,6 +205,28 @@ class _SearchResultsScreenState extends ConsumerState<SearchResultsScreen> {
     _scrollController.addListener(_onScroll);
   }
 
+  DateTime get _today => kyivToday(ref.read(clockProvider));
+
+  /// D7 — [filters] with a day that has passed removed or moved to today. The
+  /// controller follows after the current call, which may be `initState`.
+  SearchFilters _live(SearchFilters filters) {
+    final DateTime today = _today;
+    final SearchFilters live = filters.withDatesFrom(today);
+    if (live != filters) {
+      Future<void>.microtask(() {
+        if (mounted) _controller.normalizeDates(today);
+      });
+    }
+    return live;
+  }
+
+  /// Before a search: `true` when the date changed, so a new one has started.
+  bool _refreshDates() {
+    final SearchFilters before = _filters;
+    _applyFilters(before);
+    return before != _filters;
+  }
+
   /// The single re-key path: swaps [_filters] (and therefore the
   /// [searchResultsProvider] family member) after snapshotting the page that is
   /// about to be discarded.
@@ -196,7 +237,8 @@ class _SearchResultsScreenState extends ConsumerState<SearchResultsScreen> {
   /// — keeps `build()` free of side effects; the outgoing member is autoDisposed
   /// immediately afterwards and its in-flight requests cancelled.
   ///
-  void _applyFilters(SearchFilters next) {
+  void _applyFilters(SearchFilters requested) {
+    final SearchFilters next = _live(requested);
     if (next == _filters) return;
     // `exists`: a key replaced before it was ever watched must not be built
     // (and searched) just to be read here.
@@ -314,6 +356,55 @@ class _SearchResultsScreenState extends ConsumerState<SearchResultsScreen> {
 
   void _clearPlace() => _controller.applyPlace();
 
+  /// «Коли?» (D1–D4). Dismissing the sheet changes nothing.
+  Future<void> _pickDates() async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    final DateTime Function() clock = ref.read(clockProvider);
+    final DateTime today = kyivToday(clock);
+    final DateTime last = clientBookingLastDay(today);
+    final DateTime? from = _filters.dateFrom;
+    final DateTime? to = _filters.dateTo;
+    final DateTimeRange? picked = await showPeriodRangePicker(
+      context,
+      firstMonth: today,
+      firstSelectableDay: today,
+      lastSelectableDay: last,
+      monthCount: (last.year - today.year) * 12 + last.month - today.month + 1,
+      maxSpanDays: kSearchMaxDateSpanDays,
+      initialRange: from == null || to == null
+          ? null
+          : DateTimeRange(start: from, end: to),
+      // The raw instant source: the picker derives its Kyiv day itself.
+      clock: clock,
+      allowSingleDay: true,
+      onClear: _controller.clearDates,
+      strings: PeriodRangePickerStrings(
+        title: l10n.searchResultsDatePlaceholder,
+        emptyHint: l10n.searchDateEmptyHint,
+        saveLabel: l10n.searchDateApply,
+        clearLabel: l10n.searchDateReset,
+        summaryOf: (DateTime start, DateTime? end) =>
+            searchDateLabel(start, end, today),
+        backSemantic: l10n.searchResultsBack,
+        weekdayShort: <String>[
+          l10n.weekdayShortMon,
+          l10n.weekdayShortTue,
+          l10n.weekdayShortWed,
+          l10n.weekdayShortThu,
+          l10n.weekdayShortFri,
+          l10n.weekdayShortSat,
+          l10n.weekdayShortSun,
+        ],
+        monthNames: monthNamesNominative,
+      ),
+    );
+    if (picked == null || !mounted) return;
+    _controller.setDates(picked.start, picked.end);
+    // Midnight may have passed with the sheet open (D7).
+    _controller.normalizeDates(_today);
+  }
+
   void _showFavoriteError(Failure failure) {
     if (!mounted) return;
     // This route (`/search/results`, pushed onto the client shell's Search
@@ -334,6 +425,13 @@ class _SearchResultsScreenState extends ConsumerState<SearchResultsScreen> {
       composedSearchFiltersProvider,
       (_, SearchFilters next) => _applyFilters(next),
     );
+    ref.listen<int>(searchDateExpiredProvider, (_, _) {
+      showInfoSnack(
+        context,
+        AppLocalizations.of(context).searchDateExpired,
+        bottomInset: VelvetSizes.bottomNavClearanceClient,
+      );
+    });
     ref.listen<String>(searchQueryDraftControllerProvider, (_, String next) {
       if (_query.text.trim() == next) return;
       _query.text = next;
@@ -407,6 +505,8 @@ class _SearchResultsScreenState extends ConsumerState<SearchResultsScreen> {
                       _queryFocused.value = focused,
                   onPickPlace: _pickPlace,
                   onClearPlace: _clearPlace,
+                  onPickDate: _pickDates,
+                  onClearDate: _controller.clearDates,
                   onSort: _setSort,
                   onBack: _onBack,
                   onFilter: _openFilters,
@@ -425,6 +525,23 @@ class _SearchResultsScreenState extends ConsumerState<SearchResultsScreen> {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  /// The empty state; with a date chosen it says so and offers to drop it (D9).
+  Widget _empty() {
+    final DateTime? from = _filters.dateFrom;
+    if (from == null) return ResultsEmpty(onEditFilters: _openFilters);
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    return SingleChildScrollView(
+      child: ResultsEmpty(
+        message: from == _filters.dateTo
+            ? l10n.searchResultsEmptyDay
+            : l10n.searchResultsEmptyPeriod,
+        actionLabel: l10n.searchResultsRemoveDate,
+        onAction: _controller.clearDates,
+        onEditFilters: _openFilters,
       ),
     );
   }
@@ -455,14 +572,15 @@ class _SearchResultsScreenState extends ConsumerState<SearchResultsScreen> {
         error: (Object e, _) => _ClearOfBottomNav(
           child: ResultsError(
             error: e,
-            onRetry: () => ref.invalidate(searchResultsProvider(_filters)),
+            onRetry: () {
+              if (_refreshDates()) return;
+              ref.invalidate(searchResultsProvider(_filters));
+            },
           ),
         ),
         data: (SearchResultsState data) {
           if (data.items.isEmpty) {
-            return _ClearOfBottomNav(
-              child: ResultsEmpty(onEditFilters: _openFilters),
-            );
+            return _ClearOfBottomNav(child: _empty());
           }
           return _ResultsView(
             scrollController: _scrollController,
@@ -489,6 +607,8 @@ class _HeaderHost extends ConsumerWidget {
     required this.onQueryFocusChange,
     required this.onPickPlace,
     required this.onClearPlace,
+    required this.onPickDate,
+    required this.onClearDate,
     required this.onSort,
     required this.onBack,
     required this.onFilter,
@@ -502,6 +622,8 @@ class _HeaderHost extends ConsumerWidget {
   final ValueChanged<bool> onQueryFocusChange;
   final VoidCallback onPickPlace;
   final VoidCallback onClearPlace;
+  final VoidCallback onPickDate;
+  final VoidCallback onClearDate;
   final ValueChanged<SearchSort> onSort;
   final VoidCallback onBack;
   final VoidCallback onFilter;
@@ -582,6 +704,7 @@ class _HeaderHost extends ConsumerWidget {
     final SearchFilterLabels labels = ref.watch(
       searchFilterLabelsControllerProvider,
     );
+    final DateTime? from = filters.dateFrom;
     return ResultsSearchHeader(
       queryController: queryController,
       onQueryChanged: onQueryChanged,
@@ -591,6 +714,15 @@ class _HeaderHost extends ConsumerWidget {
       placeLabel: _placeLabel(l10n, labels),
       onPickPlace: onPickPlace,
       onClearPlace: onClearPlace,
+      dateLabel: from == null
+          ? null
+          : searchDateLabel(
+              from,
+              filters.dateTo,
+              kyivToday(ref.read(clockProvider)),
+            ),
+      onPickDate: onPickDate,
+      onClearDate: onClearDate,
       activeSort: filters.sort,
       onSort: onSort,
       filterChips: _chips(ref, l10n),

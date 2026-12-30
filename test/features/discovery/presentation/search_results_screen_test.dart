@@ -30,6 +30,7 @@
 import 'dart:async';
 
 import 'package:beautica_mobile/core/errors/failures.dart';
+import 'package:beautica_mobile/core/time/clock_provider.dart';
 import 'package:beautica_mobile/core/icons/app_icon.dart';
 import 'package:beautica_mobile/features/discovery/data/search_repository.dart';
 import 'package:beautica_mobile/features/discovery/data/search_repository_provider.dart';
@@ -59,6 +60,7 @@ import 'package:go_router/go_router.dart';
 import 'package:mocktail/mocktail.dart';
 
 import '../../../helpers/bottom_bar_surface.dart';
+import '../../../helpers/search_date_copy.dart';
 import '../../../helpers/overflow_guard.dart';
 import '../../../helpers/authed_router_harness.dart'
     show SettableAuthNotifier, harnessUser;
@@ -2510,6 +2512,296 @@ void main() {
       );
       expect(find.byKey(const Key('results_skeleton_photos')), findsWidgets);
       await tester.pumpAndSettle();
+    });
+  });
+
+  group('«Коли?» (phase 762)', () {
+    late DateTime now;
+    late List<SearchFilters> searched;
+    late List<int> pages;
+
+    Future<ProviderContainer> pumpDated(
+      WidgetTester tester, {
+      String? query,
+      int Function()? status,
+      SettableAuthNotifier? auth,
+      SearchFilters? initial,
+      Object? Function(SearchFilters)? error,
+      List<MasterSearchItem> items = const <MasterSearchItem>[],
+      int totalPages = 1,
+    }) async {
+      now = DateTime.utc(2026, 12, 30, 10);
+      searched = <SearchFilters>[];
+      pages = <int>[];
+      final repo = _MockSearchRepository();
+      when(
+        () => repo.searchMasters(
+          filters: any(named: 'filters'),
+          page: any(named: 'page'),
+          cancelToken: any(named: 'cancelToken'),
+        ),
+      ).thenAnswer((Invocation i) async {
+        final SearchFilters f = i.namedArguments[#filters] as SearchFilters;
+        searched.add(f);
+        pages.add(i.namedArguments[#page] as int);
+        final Object? failure = error?.call(f);
+        if (failure != null) throw failure;
+        if (f.dateFrom != null && status?.call() == 503) {
+          throw const SearchBusyFailure();
+        }
+        if (f.dateFrom != null && status?.call() == 400) {
+          throw const ValidationFailure(
+            fieldErrors: <String, String>{'dateTo': 'past'},
+          );
+        }
+        return _page<MasterSearchItem>(
+          items,
+          page: i.namedArguments[#page] as int,
+          totalPages: totalPages,
+        );
+      });
+      when(
+        () => repo.searchSalons(
+          filters: any(named: 'filters'),
+          page: any(named: 'page'),
+          cancelToken: any(named: 'cancelToken'),
+        ),
+      ).thenAnswer((_) async => _page<SalonSearchItem>(const []));
+      await tester.pumpWidget(
+        _host(
+          repo,
+          filters: initial ?? SearchFilters(query: query),
+          extraOverrides: <Object>[
+            clockProvider.overrideWithValue(() => now),
+            authProvider.overrideWith(
+              () => auth ?? SettableAuthNotifier(harnessUser()),
+            ),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+      final ProviderContainer c = ProviderScope.containerOf(
+        tester.element(find.byType(SearchResultsScreen)),
+      );
+      if (query != null) {
+        c.read(searchFiltersControllerProvider.notifier).setQuery(query);
+        await tester.pumpAndSettle();
+      }
+      return c;
+    }
+
+    Future<void> choose(
+      WidgetTester tester,
+      ProviderContainer c,
+      DateTime from,
+      DateTime to,
+    ) async {
+      c.read(searchFiltersControllerProvider.notifier).setDates(from, to);
+      await tester.pumpAndSettle();
+    }
+
+    for (final String? query in <String?>[null, 'ніхто']) {
+      testWidgets('empty with a day, then with a period (text: $query)', (
+        tester,
+      ) async {
+        final ProviderContainer c = await pumpDated(tester, query: query);
+        await choose(tester, c, DateTime(2027, 1, 5), DateTime(2027, 1, 5));
+        expect(find.text(kWhenEmptyTitle), findsOneWidget);
+        expect(find.text(kWhenEmptyDay), findsOneWidget);
+
+        await choose(tester, c, DateTime(2027, 1, 5), DateTime(2027, 1, 7));
+        expect(find.text(kWhenEmptyPeriod), findsOneWidget);
+        expect(
+          find.byKey(const Key('results_empty_edit_filters')),
+          findsOneWidget,
+        );
+
+        expect(find.text(kWhenRemoveDate), findsOneWidget);
+        await tester.tap(find.byKey(const Key('results_empty_action')));
+        await tester.pumpAndSettle();
+        expect(c.read(searchFiltersControllerProvider).dateFrom, isNull);
+        expect(searched.last.dateFrom, isNull);
+        expect(searched.last.query, query);
+        expect(find.byKey(const Key('results_empty_action')), findsNothing);
+      });
+    }
+
+    testWidgets('a day that passed is removed when the app comes back', (
+      tester,
+    ) async {
+      final ProviderContainer c = await pumpDated(tester);
+      await choose(tester, c, DateTime(2026, 12, 30), DateTime(2026, 12, 30));
+      now = DateTime.utc(2026, 12, 31, 10);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+
+      expect(c.read(searchFiltersControllerProvider).dateFrom, isNull);
+      expect(searched.last.dateFrom, isNull);
+      expect(
+        find.text(_l10n(tester).searchResultsDatePlaceholder),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a period that began before today starts today', (
+      tester,
+    ) async {
+      final ProviderContainer c = await pumpDated(tester);
+      await choose(tester, c, DateTime(2026, 12, 30), DateTime(2027, 1, 3));
+      now = DateTime.utc(2026, 12, 31, 10);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+
+      expect(
+        c.read(searchFiltersControllerProvider).dateFrom,
+        DateTime(2026, 12, 31),
+      );
+      expect(searched.last.dateFrom, DateTime(2026, 12, 31));
+    });
+
+    testWidgets('logout during the busy wait sends no further dated search', (
+      tester,
+    ) async {
+      final SettableAuthNotifier auth = SettableAuthNotifier(harnessUser());
+      final ProviderContainer c = await pumpDated(
+        tester,
+        status: () => 503,
+        auth: auth,
+      );
+      c
+          .read(searchFiltersControllerProvider.notifier)
+          .setDates(DateTime(2027, 1, 5), DateTime(2027, 1, 5));
+      // Not settled: that would run the clock past the wait.
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      int dated() =>
+          searched.where((SearchFilters f) => f.dateFrom != null).length;
+      expect(dated(), 1);
+
+      auth.signOut();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 10));
+      await tester.pumpAndSettle();
+
+      expect(dated(), 1);
+    });
+
+    testWidgets('the server says the day passed: cleared, searched, told', (
+      tester,
+    ) async {
+      final ProviderContainer c = await pumpDated(tester, status: () => 400);
+      await choose(tester, c, DateTime(2027, 1, 5), DateTime(2027, 1, 5));
+
+      expect(c.read(searchFiltersControllerProvider).dateFrom, isNull);
+      expect(searched.last.dateFrom, isNull);
+      expect(find.text(kWhenDayPassed), findsOneWidget);
+      expect(find.byKey(const Key('results_error')), findsNothing);
+      await tester.pump(const Duration(seconds: 10));
+      await tester.pumpAndSettle();
+    });
+
+    final DateTime jan5 = DateTime(2027, 1, 5);
+    final DateTime dec30 = DateTime(2026, 12, 30);
+
+    testWidgets('a past day handed to the page on open is never searched', (
+      tester,
+    ) async {
+      final DateTime past = DateTime(2026, 12, 20);
+      await pumpDated(
+        tester,
+        initial: SearchFilters(dateFrom: past, dateTo: past),
+      );
+
+      expect(searched, isNotEmpty);
+      expect(searched.where((f) => f.dateFrom != null), isEmpty);
+    });
+
+    testWidgets('retry after midnight does not send the day that passed', (
+      tester,
+    ) async {
+      final ProviderContainer c = await pumpDated(
+        tester,
+        error: (f) =>
+            f.dateFrom == null ? null : const ServerFailure(statusCode: 429),
+      );
+      await choose(tester, c, dec30, dec30);
+      final int dated = searched.where((f) => f.dateFrom != null).length;
+      now = DateTime.utc(2026, 12, 31, 10);
+      await tester.tap(find.byKey(const Key('results_error_retry')));
+      await tester.pumpAndSettle();
+
+      expect(searched.where((f) => f.dateFrom != null).length, dated);
+      expect(searched.last.dateFrom, isNull);
+      expect(c.read(searchFiltersControllerProvider).dateFrom, isNull);
+      expect(find.byKey(const Key('results_error')), findsNothing);
+    });
+
+    testWidgets('a drag after midnight searches again instead of paging', (
+      tester,
+    ) async {
+      final ProviderContainer c = await pumpDated(
+        tester,
+        items: <MasterSearchItem>[for (int i = 0; i < 8; i++) _master('m$i')],
+        totalPages: 2,
+      );
+      await choose(tester, c, dec30, dec30);
+      pages.clear();
+      searched.clear();
+      now = DateTime.utc(2026, 12, 31, 10);
+      await tester.drag(
+        find.byKey(const Key('results_list')),
+        const Offset(0, -3000),
+      );
+      // The next-page spinner never settles.
+      for (int i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+
+      expect(searched.where((f) => f.dateFrom != null), isEmpty);
+      expect(pages.first, 0);
+      expect(c.read(searchFiltersControllerProvider).dateFrom, isNull);
+    });
+
+    testWidgets('offline: error with retry, the day stays chosen', (
+      tester,
+    ) async {
+      final ProviderContainer c = await pumpDated(
+        tester,
+        error: (f) => f.dateFrom == null ? null : const NetworkFailure(),
+      );
+      await choose(tester, c, jan5, jan5);
+      // The transient failure is retried by the provider first.
+      await tester.pump(const Duration(minutes: 1));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('results_error_retry')), findsOneWidget);
+      expect(c.read(searchFiltersControllerProvider).dateFrom, jan5);
+    });
+
+    testWidgets('503: the old list stays under the bar, twice is an error '
+        'without a count', (tester) async {
+      final ProviderContainer c = await pumpDated(
+        tester,
+        items: <MasterSearchItem>[_master('m1')],
+        error: (f) => f.dateFrom == null ? null : const SearchBusyFailure(),
+      );
+      expect(find.byKey(const Key('results_count')), findsOneWidget);
+
+      c.read(searchFiltersControllerProvider.notifier).setDates(jan5, jan5);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.byKey(const Key('master_card_m1')), findsOneWidget);
+      expect(find.byKey(const Key('results_refreshing_bar')), findsOneWidget);
+      expect(find.byKey(const Key('results_error')), findsNothing);
+
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pumpAndSettle();
+      expect(searched.where((f) => f.dateFrom != null).length, 2);
+      expect(find.byKey(const Key('results_error_retry')), findsOneWidget);
+      expect(find.byKey(const Key('results_count')), findsNothing);
+      expect(c.read(searchFiltersControllerProvider).dateFrom, jan5);
     });
   });
 }

@@ -4811,7 +4811,10 @@ final class FakeBackend {
   /// `_category` and `_text` (what `q` matches), stripped from the answer.
   /// Applied: `q`, `location.cityId`, `category`, `minPrice` / `maxPrice`,
   /// `minRating`, `sort` (B756 D6 / D7: no price or no review last, ties by id),
-  /// `page` / `size`.
+  /// `page` / `size`, and (phase 762) `dateFrom` / `dateTo`: a row with the
+  /// private key `_freeDays` (a `List<String>` of `yyyy-MM-dd`) is found only
+  /// when one of those days is inside the asked period; a row without it is
+  /// always free.
   void seedSearchCatalog({
     required List<Map<String, dynamic>> masters,
     required List<Map<String, dynamic>> salons,
@@ -4840,6 +4843,16 @@ final class FakeBackend {
     final num? min = number('minPrice');
     final num? max = number('maxPrice');
     final num? minRating = number('minRating');
+    final String? from = text('dateFrom');
+    final String? to = text('dateTo');
+    bool free(Map<String, dynamic> r) {
+      final List<String>? days = r['_freeDays'] as List<String>?;
+      if (from == null || to == null || days == null) return true;
+      // `yyyy-MM-dd` sorts as the calendar does.
+      return days.any(
+        (String d) => d.compareTo(from) >= 0 && d.compareTo(to) <= 0,
+      );
+    }
 
     final List<Map<String, dynamic>> rows = <Map<String, dynamic>>[
       for (final Map<String, dynamic> r in all)
@@ -4848,7 +4861,8 @@ final class FakeBackend {
             (category == null || r['_category'] == category) &&
             (min == null || (price(r) ?? -1) >= min) &&
             (max == null || (price(r) != null && price(r)! <= max)) &&
-            (minRating == null || (rating(r) ?? -1) >= minRating))
+            (minRating == null || (rating(r) ?? -1) >= minRating) &&
+            free(r))
           r,
     ];
 
@@ -5122,6 +5136,60 @@ final class FakeBackend {
   /// leave these null and an all-regions result would slip through.
   String? lastSearchMastersCityId;
   String? lastSearchMastersDistrictId;
+
+  /// Phase 762 — `dateFrom` / `dateTo` of the last request of each endpoint
+  /// (`yyyy-MM-dd`), null when no day was chosen.
+  String? lastSearchMastersDateFrom;
+  String? lastSearchMastersDateTo;
+  String? lastSearchSalonsDateFrom;
+  String? lastSearchSalonsDateTo;
+
+  /// Phase 762 — makes BOTH search endpoints answer [statusCode]: a 400 naming
+  /// [field] in its `errors`, a 429, or a 503 with [retryAfterSeconds]. The
+  /// requests are still counted and their dates recorded. `null` restores the
+  /// normal answers. Re-registers the routes (a `replyCallback` status is fixed
+  /// when wired).
+  void forceSearchFailure(
+    int? statusCode, {
+    String? field,
+    int? retryAfterSeconds,
+  }) {
+    if (statusCode == null) {
+      _wireSearch();
+      return;
+    }
+    for (final bool salon in <bool>[false, true]) {
+      _adapter.onRoute(
+        salon ? '/api/v1/search/salons' : '/api/v1/search/masters',
+        (server) => server.replyCallback(
+          statusCode,
+          (req) {
+            final Map<String, dynamic> q = _decodeRequest(req.queryParameters);
+            if (salon) {
+              searchSalonsCalls++;
+              lastSearchSalonsDateFrom = q['dateFrom'] as String?;
+              lastSearchSalonsDateTo = q['dateTo'] as String?;
+            } else {
+              searchMastersCalls++;
+              lastSearchMastersDateFrom = q['dateFrom'] as String?;
+              lastSearchMastersDateTo = q['dateTo'] as String?;
+            }
+            return <String, dynamic>{
+              'success': false,
+              'message': 'forced search failure',
+              if (field != null) 'errors': <String, dynamic>{field: 'forced'},
+            };
+          },
+          headers: <String, List<String>>{
+            Headers.contentTypeHeader: <String>[Headers.jsonContentType],
+            if (retryAfterSeconds != null)
+              'retry-after': <String>['$retryAfterSeconds'],
+          },
+        ),
+        request: const Request(method: RequestMethods.get),
+      );
+    }
+  }
 
   /// The last `serviceTypeSlugs` multi-valued param the repository sent on a
   /// `/search/masters` request (Phase 13.11 per-service filter). Null when no
@@ -10281,6 +10349,167 @@ final class FakeBackend {
     });
   }
 
+  void _wireSearch() {
+    // ── Discovery search (Phase 13.4) ─────────────────────────────────────────
+    //
+    // GET /api/v1/search/masters?page=&size=&sort=&location.cityId=&… — paged.
+    // The repository sends FLAT @ModelAttribute-bindable query params (the city
+    // arrives as `location.cityId`, NOT a bracket-nested `request[location]…`).
+    // Page 0 returns one master + signals a second page
+    // (totalPages=2); page 1 returns the second master (last page). This drives
+    // both the first-page render AND the loadMore append in the E2E.
+    _adapter.onRoute(
+      '/api/v1/search/masters',
+      (server) => server.replyCallback(200, (req) {
+        searchMastersCalls++;
+        final int page = _pageFromRequest(req.queryParameters);
+        lastSearchMastersPage = page;
+        final Map<String, dynamic> reqJson = _decodeRequest(
+          req.queryParameters,
+        );
+        lastSearchMastersQuery = reqJson['q'] as String?;
+        lastSearchMastersSort = reqJson['sort'] as String?;
+        lastSearchMastersCityId = reqJson['location.cityId'] as String?;
+        lastSearchMastersDistrictId = reqJson['location.districtId'] as String?;
+        lastSearchMastersDateFrom = reqJson['dateFrom'] as String?;
+        lastSearchMastersDateTo = reqJson['dateTo'] as String?;
+        lastSearchMastersServiceTypeSlugs = _slugsFrom(reqJson);
+        // Snapshot the WHOLE flat map so a test can prove several facets
+        // (q + location.cityId + category + minPrice/maxPrice) arrived on
+        // this SAME request — see [lastSearchMastersQueryMap].
+        lastSearchMastersQueryMap = Map<String, dynamic>.from(reqJson);
+        if (_catalogMasters != null) {
+          return _catalogPage(_catalogMasters!, reqJson);
+        }
+        final List<Map<String, dynamic>>? bulk = _searchMastersBulk;
+        if (bulk != null) {
+          const int pageSize = 20;
+          final int from = (page < 0 ? 0 : page) * pageSize;
+          final int to = (from + pageSize) > bulk.length
+              ? bulk.length
+              : from + pageSize;
+          return _searchEnvelope(
+            from >= bulk.length
+                ? const <Map<String, dynamic>>[]
+                : bulk.sublist(from, to),
+            page: page < 0 ? 0 : page,
+            totalPages: (bulk.length / pageSize).ceil(),
+            totalElements: bulk.length,
+          );
+        }
+        if (_searchPhotoProviders) {
+          return _searchEnvelope(
+            <Map<String, dynamic>>[
+              _withSearchPhotos(
+                _searchMastersPage0.single,
+                'master-aaa',
+                total: 14,
+              ),
+              _withSearchPhotos(
+                _searchMastersPage1.single,
+                'master-bbb',
+                total: 10,
+              ),
+            ],
+            page: 0,
+            totalPages: 1,
+            totalElements: 2,
+          );
+        }
+        if (page <= 0) {
+          return _searchEnvelope(
+            _withMatchedNames(
+              _searchMastersPage0,
+              lastSearchMastersServiceTypeSlugs,
+            ),
+            page: 0,
+            totalPages: 2,
+            totalElements: 2,
+          );
+        }
+        return _searchEnvelope(
+          _withMatchedNames(
+            _searchMastersPage1,
+            lastSearchMastersServiceTypeSlugs,
+          ),
+          page: page,
+          totalPages: 2,
+          totalElements: 2,
+        );
+      }),
+      request: const Request(method: RequestMethods.get),
+    );
+
+    // GET /api/v1/search/salons?page=&size=&sort=&location.cityId=&… — 1 page.
+    _adapter.onRoute(
+      '/api/v1/search/salons',
+      (server) => server.replyCallback(200, (req) {
+        searchSalonsCalls++;
+        final int page = _pageFromRequest(req.queryParameters);
+        lastSearchSalonsPage = page;
+        final Map<String, dynamic> reqJson = _decodeRequest(
+          req.queryParameters,
+        );
+        lastSearchSalonsQuery = reqJson['q'] as String?;
+        lastSearchSalonsSort = reqJson['sort'] as String?;
+        lastSearchSalonsCityId = reqJson['location.cityId'] as String?;
+        lastSearchSalonsDistrictId = reqJson['location.districtId'] as String?;
+        lastSearchSalonsDateFrom = reqJson['dateFrom'] as String?;
+        lastSearchSalonsDateTo = reqJson['dateTo'] as String?;
+        lastSearchSalonsServiceTypeSlugs = _slugsFrom(reqJson);
+        // Snapshot the WHOLE flat map — see [lastSearchSalonsQueryMap].
+        lastSearchSalonsQueryMap = Map<String, dynamic>.from(reqJson);
+        if (_catalogSalons != null) {
+          return _catalogPage(_catalogSalons!, reqJson);
+        }
+        // Salons have a single page: page 0 carries the row, any later page is
+        // empty (the notifier only re-requests salons while salonHasMore).
+        if (_searchPhotoProviders && page <= 0) {
+          return _searchEnvelope(
+            <Map<String, dynamic>>[
+              _withSearchPhotos(
+                <String, dynamic>{
+                  'salonId': 'salon-photos-two',
+                  'name': 'Салон «Лілея»',
+                  'cityLabel': 'Київ',
+                  'avatarUrl': null,
+                },
+                'salon-photos-two',
+                total: 2,
+              ),
+              _withSearchPhotos(
+                _searchSalonsPage0.single,
+                'salon-xyz',
+                total: 0,
+              ),
+            ],
+            page: 0,
+            totalPages: 1,
+            totalElements: 2,
+          );
+        }
+        if (page <= 0) {
+          return _searchEnvelope(
+            _withMatchedNames(
+              _searchSalonsPage0,
+              lastSearchSalonsServiceTypeSlugs,
+            ),
+            page: 0,
+            totalPages: 1,
+            totalElements: 1,
+          );
+        }
+        return _searchEnvelope(
+          const <Map<String, dynamic>>[],
+          page: page,
+          totalPages: 1,
+          totalElements: 1,
+        );
+      }),
+      request: const Request(method: RequestMethods.get),
+    );
+  }
+
   void _wire() {
     // POST /api/v1/auth/login — accept any email/password; use currentRole
     _adapter.onRoute(
@@ -12873,160 +13102,7 @@ final class FakeBackend {
       request: const Request(method: RequestMethods.get),
     );
 
-    // ── Discovery search (Phase 13.4) ─────────────────────────────────────────
-    //
-    // GET /api/v1/search/masters?page=&size=&sort=&location.cityId=&… — paged.
-    // The repository sends FLAT @ModelAttribute-bindable query params (the city
-    // arrives as `location.cityId`, NOT a bracket-nested `request[location]…`).
-    // Page 0 returns one master + signals a second page
-    // (totalPages=2); page 1 returns the second master (last page). This drives
-    // both the first-page render AND the loadMore append in the E2E.
-    _adapter.onRoute(
-      '/api/v1/search/masters',
-      (server) => server.replyCallback(200, (req) {
-        searchMastersCalls++;
-        final int page = _pageFromRequest(req.queryParameters);
-        lastSearchMastersPage = page;
-        final Map<String, dynamic> reqJson = _decodeRequest(
-          req.queryParameters,
-        );
-        lastSearchMastersQuery = reqJson['q'] as String?;
-        lastSearchMastersSort = reqJson['sort'] as String?;
-        lastSearchMastersCityId = reqJson['location.cityId'] as String?;
-        lastSearchMastersDistrictId = reqJson['location.districtId'] as String?;
-        lastSearchMastersServiceTypeSlugs = _slugsFrom(reqJson);
-        // Snapshot the WHOLE flat map so a test can prove several facets
-        // (q + location.cityId + category + minPrice/maxPrice) arrived on
-        // this SAME request — see [lastSearchMastersQueryMap].
-        lastSearchMastersQueryMap = Map<String, dynamic>.from(reqJson);
-        if (_catalogMasters != null) {
-          return _catalogPage(_catalogMasters!, reqJson);
-        }
-        final List<Map<String, dynamic>>? bulk = _searchMastersBulk;
-        if (bulk != null) {
-          const int pageSize = 20;
-          final int from = (page < 0 ? 0 : page) * pageSize;
-          final int to = (from + pageSize) > bulk.length
-              ? bulk.length
-              : from + pageSize;
-          return _searchEnvelope(
-            from >= bulk.length
-                ? const <Map<String, dynamic>>[]
-                : bulk.sublist(from, to),
-            page: page < 0 ? 0 : page,
-            totalPages: (bulk.length / pageSize).ceil(),
-            totalElements: bulk.length,
-          );
-        }
-        if (_searchPhotoProviders) {
-          return _searchEnvelope(
-            <Map<String, dynamic>>[
-              _withSearchPhotos(
-                _searchMastersPage0.single,
-                'master-aaa',
-                total: 14,
-              ),
-              _withSearchPhotos(
-                _searchMastersPage1.single,
-                'master-bbb',
-                total: 10,
-              ),
-            ],
-            page: 0,
-            totalPages: 1,
-            totalElements: 2,
-          );
-        }
-        if (page <= 0) {
-          return _searchEnvelope(
-            _withMatchedNames(
-              _searchMastersPage0,
-              lastSearchMastersServiceTypeSlugs,
-            ),
-            page: 0,
-            totalPages: 2,
-            totalElements: 2,
-          );
-        }
-        return _searchEnvelope(
-          _withMatchedNames(
-            _searchMastersPage1,
-            lastSearchMastersServiceTypeSlugs,
-          ),
-          page: page,
-          totalPages: 2,
-          totalElements: 2,
-        );
-      }),
-      request: const Request(method: RequestMethods.get),
-    );
-
-    // GET /api/v1/search/salons?page=&size=&sort=&location.cityId=&… — 1 page.
-    _adapter.onRoute(
-      '/api/v1/search/salons',
-      (server) => server.replyCallback(200, (req) {
-        searchSalonsCalls++;
-        final int page = _pageFromRequest(req.queryParameters);
-        lastSearchSalonsPage = page;
-        final Map<String, dynamic> reqJson = _decodeRequest(
-          req.queryParameters,
-        );
-        lastSearchSalonsQuery = reqJson['q'] as String?;
-        lastSearchSalonsSort = reqJson['sort'] as String?;
-        lastSearchSalonsCityId = reqJson['location.cityId'] as String?;
-        lastSearchSalonsDistrictId = reqJson['location.districtId'] as String?;
-        lastSearchSalonsServiceTypeSlugs = _slugsFrom(reqJson);
-        // Snapshot the WHOLE flat map — see [lastSearchSalonsQueryMap].
-        lastSearchSalonsQueryMap = Map<String, dynamic>.from(reqJson);
-        if (_catalogSalons != null) {
-          return _catalogPage(_catalogSalons!, reqJson);
-        }
-        // Salons have a single page: page 0 carries the row, any later page is
-        // empty (the notifier only re-requests salons while salonHasMore).
-        if (_searchPhotoProviders && page <= 0) {
-          return _searchEnvelope(
-            <Map<String, dynamic>>[
-              _withSearchPhotos(
-                <String, dynamic>{
-                  'salonId': 'salon-photos-two',
-                  'name': 'Салон «Лілея»',
-                  'cityLabel': 'Київ',
-                  'avatarUrl': null,
-                },
-                'salon-photos-two',
-                total: 2,
-              ),
-              _withSearchPhotos(
-                _searchSalonsPage0.single,
-                'salon-xyz',
-                total: 0,
-              ),
-            ],
-            page: 0,
-            totalPages: 1,
-            totalElements: 2,
-          );
-        }
-        if (page <= 0) {
-          return _searchEnvelope(
-            _withMatchedNames(
-              _searchSalonsPage0,
-              lastSearchSalonsServiceTypeSlugs,
-            ),
-            page: 0,
-            totalPages: 1,
-            totalElements: 1,
-          );
-        }
-        return _searchEnvelope(
-          const <Map<String, dynamic>>[],
-          page: page,
-          totalPages: 1,
-          totalElements: 1,
-        );
-      }),
-      request: const Request(method: RequestMethods.get),
-    );
+    _wireSearch();
 
     // GET /api/v1/search/suggestions?q=&limit=[&location.cityId=][&location
     // .districtId=] — Phase 352. Locality-aware: «Нарощення нігтів» (SERVICE,

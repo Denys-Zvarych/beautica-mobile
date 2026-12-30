@@ -144,6 +144,13 @@ abstract class SearchFilters with _$SearchFilters {
     /// Result ordering. Defaults to [SearchSort.ratingDesc] (the backend
     /// default), so it is always forwarded — never null.
     @Default(SearchSort.ratingDesc) SearchSort sort,
+
+    /// Phase 762 (D4) — the chosen Kyiv days, both or neither: plain date
+    /// tokens without time. One day is `dateFrom == dateTo`. Part of the
+    /// provider key, so every period has its own list.
+    DateTime? dateFrom,
+
+    DateTime? dateTo,
   }) = _SearchFilters;
 
   const SearchFilters._();
@@ -164,6 +171,18 @@ abstract class SearchFilters with _$SearchFilters {
     if (serviceTypeSlugs.isNotEmpty) count++;
     if (minPrice != null || maxPrice != null) count++;
     return count;
+  }
+
+  /// Phase 762 (D7) — these filters as they stand on [today] (a Kyiv date
+  /// token): a period wholly past is removed, one that began before today
+  /// starts today. `this` when nothing has to change.
+  SearchFilters withDatesFrom(DateTime today) {
+    final DateTime? from = dateFrom;
+    final DateTime? to = dateTo;
+    if (from == null || to == null) return this;
+    if (to.isBefore(today)) return copyWith(dateFrom: null, dateTo: null);
+    if (from.isBefore(today)) return copyWith(dateFrom: today);
+    return this;
   }
 }
 

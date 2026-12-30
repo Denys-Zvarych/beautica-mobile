@@ -160,6 +160,7 @@ const Map<String, bool> _expectedTransience = <String, bool>{
   // treatment as the older throttles (see isThrottleFailure below).
   'AccountDeleteRateLimitedFailure': false,
   'OverrideSpanPartialFailure': false,
+  'SearchBusyFailure': false,
   'UnknownFailure': false,
   // Raised by a SCREEN, never by a repository — a settled session missing a
   // field the screen needs. There is no request to re-issue, so the container
@@ -269,6 +270,7 @@ Map<String, Failure> _instances() {
     'OverrideSpanPartialFailure': OverrideSpanPartialFailure(
       failedDates: <DateTime>[at],
     ),
+    'SearchBusyFailure': const SearchBusyFailure(),
     'UnknownFailure': const UnknownFailure(),
     'SessionIncompleteFailure': const SessionIncompleteFailure(),
   };

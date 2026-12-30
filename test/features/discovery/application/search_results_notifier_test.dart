@@ -50,6 +50,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:beautica_mobile/core/errors/failure_retry_policy.dart';
+import 'package:beautica_mobile/core/errors/failures.dart';
+import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
+import 'package:beautica_mobile/features/discovery/presentation/state/search_filters_controller.dart';
+import 'package:fake_async/fake_async.dart';
+
+import '../../../helpers/authed_router_harness.dart'
+    show SettableAuthNotifier, harnessUser;
 
 class _MockSearchRepository extends Mock implements SearchRepository {}
 
@@ -954,5 +961,352 @@ void main() {
         );
       },
     );
+  });
+
+  group('dated search (phase 762)', () {
+    final DateTime day = DateTime(2027, 1, 5);
+    final SearchFilters dated = SearchFilters(dateFrom: day, dateTo: day);
+
+    /// The session is settled first: a controller built before it would
+    /// rebuild (and lose the date) when the user id arrives.
+    ProviderContainer dateContainer(FakeAsync async) {
+      final container = ProviderContainer(
+        retry: beauticaProviderRetry,
+        overrides: [
+          searchRepositoryProvider.overrideWithValue(repo),
+          authProvider.overrideWith(() => SettableAuthNotifier(harnessUser())),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.listen(searchFiltersControllerProvider, (_, _) {});
+      async.flushMicrotasks();
+      return container;
+    }
+
+    void stubSalonsEmpty() => stubSalons(
+      (_) async => _page<SalonSearchItem>(const <SalonSearchItem>[]),
+    );
+
+    SearchFilters filtersOf(Invocation i) =>
+        i.namedArguments[#filters] as SearchFilters;
+
+    const ValidationFailure pastDate = ValidationFailure(
+      fieldErrors: <String, String>{'dateFrom': 'past'},
+    );
+
+    test('every period has its own list', () {
+      expect(
+        searchResultsProvider(dated),
+        isNot(searchResultsProvider(const SearchFilters())),
+      );
+    });
+
+    test('a 400 naming the date clears it, on every pick', () {
+      fakeAsync((FakeAsync async) {
+        int datedCalls = 0;
+        stubMasters((Invocation i) async {
+          if (filtersOf(i).dateFrom != null) {
+            datedCalls++;
+            throw pastDate;
+          }
+          return _page<MasterSearchItem>(<MasterSearchItem>[_master('m1')]);
+        });
+        stubSalonsEmpty();
+        final ProviderContainer c = dateContainer(async);
+        final controller = c.read(searchFiltersControllerProvider.notifier);
+
+        for (int pick = 1; pick <= 2; pick++) {
+          controller.setDates(day, day);
+          final sub = c.listen(searchResultsProvider(dated), (_, _) {});
+          async.flushMicrotasks();
+
+          expect(c.read(searchFiltersControllerProvider).dateFrom, isNull);
+          expect(c.read(searchDateExpiredProvider), pick);
+          expect(datedCalls, pick);
+          // No error flashes before the screen re-keys.
+          expect(sub.read().hasError, isFalse);
+          sub.close();
+          async.elapse(const Duration(milliseconds: 10));
+        }
+      });
+    });
+
+    test('other days chosen before the 400 arrives stay', () {
+      fakeAsync((FakeAsync async) {
+        final Completer<SearchPage<MasterSearchItem>> answer =
+            Completer<SearchPage<MasterSearchItem>>();
+        stubMasters((_) => answer.future);
+        stubSalonsEmpty();
+        final ProviderContainer c = dateContainer(async);
+        final controller = c.read(searchFiltersControllerProvider.notifier);
+        controller.setDates(day, day);
+        final sub = c.listen(searchResultsProvider(dated), (_, _) {});
+        final DateTime other = DateTime(2027, 1, 9);
+        controller.setDates(other, other);
+        answer.completeError(pastDate);
+        async.flushMicrotasks();
+
+        expect(c.read(searchFiltersControllerProvider).dateFrom, other);
+        expect(c.read(searchDateExpiredProvider), 0);
+        expect(sub.read().error, same(pastDate));
+      });
+    });
+
+    test('a 400 naming another field keeps the date', () {
+      fakeAsync((FakeAsync async) {
+        stubMasters(
+          (_) async => throw const ValidationFailure(
+            fieldErrors: <String, String>{'q': 'short'},
+          ),
+        );
+        stubSalonsEmpty();
+        final ProviderContainer c = dateContainer(async);
+        c.read(searchFiltersControllerProvider.notifier).setDates(day, day);
+        final sub = c.listen(searchResultsProvider(dated), (_, _) {});
+        async.flushMicrotasks();
+
+        expect(sub.read().error, isA<ValidationFailure>());
+        expect(c.read(searchFiltersControllerProvider).dateFrom, day);
+        expect(c.read(searchDateExpiredProvider), 0);
+      });
+    });
+
+    test('a 503 of one half repeats both once, then shows the list', () {
+      fakeAsync((FakeAsync async) {
+        int calls = 0;
+        stubMasters((_) async {
+          if (++calls == 1) throw const SearchBusyFailure();
+          return _page<MasterSearchItem>(<MasterSearchItem>[_master('m1')]);
+        });
+        stubSalonsEmpty();
+        final ProviderContainer c = makeContainer();
+        final sub = c.listen(searchResultsProvider(dated), (_, _) {});
+        async.elapse(const Duration(milliseconds: 1999));
+        expect(masterTokens, hasLength(1));
+        expect(sub.read().hasError, isFalse);
+
+        async.elapse(const Duration(milliseconds: 1));
+
+        expect(masterTokens, hasLength(2));
+        expect(salonTokens, hasLength(2));
+        expect(_ids(sub.read().requireValue), <String>['master:m1']);
+      });
+    });
+
+    test('503 twice is an error, with no further request; 3 s at most', () {
+      fakeAsync((FakeAsync async) {
+        stubMasters(
+          (_) async => throw const SearchBusyFailure(retryAfterSeconds: 60),
+        );
+        stubSalonsEmpty();
+        final ProviderContainer c = makeContainer();
+        final sub = c.listen(searchResultsProvider(dated), (_, _) {});
+        async.elapse(const Duration(seconds: 3));
+        expect(masterTokens, hasLength(2));
+        async.elapse(const Duration(minutes: 1));
+
+        expect(masterTokens, hasLength(2));
+        expect(sub.read().error, isA<SearchBusyFailure>());
+      });
+    });
+
+    test('leaving during the wait cancels the repeat', () {
+      fakeAsync((FakeAsync async) {
+        stubMasters((_) async => throw const SearchBusyFailure());
+        stubSalonsEmpty();
+        final ProviderContainer c = makeContainer();
+        final sub = c.listen(searchResultsProvider(dated), (_, _) {});
+        async.elapse(const Duration(seconds: 1));
+        sub.close();
+        async.elapse(const Duration(milliseconds: 10));
+        // The wait is dropped at once, not left to run out.
+        expect(async.pendingTimers, isEmpty);
+        async.elapse(const Duration(seconds: 10));
+
+        expect(masterTokens, hasLength(1));
+        expect(salonTokens, hasLength(1));
+      });
+    });
+
+    test('429 is not repeated and the date stays', () {
+      fakeAsync((FakeAsync async) {
+        stubMasters((_) async => throw const ServerFailure(statusCode: 429));
+        stubSalonsEmpty();
+        final ProviderContainer c = dateContainer(async);
+        c.read(searchFiltersControllerProvider.notifier).setDates(day, day);
+        final sub = c.listen(searchResultsProvider(dated), (_, _) {});
+        async.elapse(const Duration(minutes: 1));
+
+        expect(masterTokens, hasLength(1));
+        expect(sub.read().error, isA<ServerFailure>());
+        expect(c.read(searchFiltersControllerProvider).dateFrom, day);
+      });
+    });
+
+    test('one failed half fails the whole search', () {
+      fakeAsync((FakeAsync async) {
+        stubMasters(
+          (_) async =>
+              _page<MasterSearchItem>(<MasterSearchItem>[_master('m1')]),
+        );
+        stubSalons((_) async => throw const UnknownFailure());
+        final ProviderContainer c = makeContainer();
+        final sub = c.listen(searchResultsProvider(dated), (_, _) {});
+        async.elapse(const Duration(seconds: 5));
+
+        expect(sub.read().hasValue, isFalse);
+        expect(sub.read().error, isA<UnknownFailure>());
+      });
+    });
+
+    /// Masters have two pages; page 1 answers with [second] (by attempt).
+    ({ProviderContainer c, List<int> pages}) twoPages(
+      FakeAsync async,
+      Object? Function(int attempt) second,
+    ) {
+      final List<int> pages = <int>[];
+      int attempt = 0;
+      stubMasters((Invocation i) async {
+        final int page = i.namedArguments[#page] as int;
+        pages.add(page);
+        if (page == 1) {
+          final Object? error = second(++attempt);
+          if (error != null) throw error;
+        }
+        return _page<MasterSearchItem>(
+          <MasterSearchItem>[_master('m$page')],
+          page: page,
+          totalPages: 2,
+        );
+      });
+      stubSalonsEmpty();
+      return (c: dateContainer(async), pages: pages);
+    }
+
+    /// Loads page 0 and asks for the next cards.
+    ProviderSubscription<AsyncValue<SearchResultsState>> startNextPage(
+      FakeAsync async,
+      ProviderContainer c,
+    ) {
+      c.read(searchFiltersControllerProvider.notifier).setDates(day, day);
+      final sub = c.listen(searchResultsProvider(dated), (_, _) {});
+      async.flushMicrotasks();
+      unawaited(c.read(searchResultsProvider(dated).notifier).loadMore());
+      async.flushMicrotasks();
+      return sub;
+    }
+
+    test('next page: 503 is repeated once and the cards are appended', () {
+      fakeAsync((FakeAsync async) {
+        final t = twoPages(
+          async,
+          (int n) => n == 1 ? const SearchBusyFailure() : null,
+        );
+        final sub = startNextPage(async, t.c);
+        async.elapse(const Duration(milliseconds: 1999));
+        expect(sub.read().requireValue.isLoadingMore, isTrue);
+        expect(t.pages, <int>[0, 1]);
+
+        async.elapse(const Duration(milliseconds: 1));
+
+        expect(t.pages, <int>[0, 1, 1]);
+        expect(_ids(sub.read().requireValue), <String>[
+          'master:m0',
+          'master:m1',
+        ]);
+        expect(sub.read().requireValue.isLoadingMore, isFalse);
+      });
+    });
+
+    test('next page: 503 twice keeps cards and page numbers', () {
+      fakeAsync((FakeAsync async) {
+        final t = twoPages(async, (_) => const SearchBusyFailure());
+        final sub = startNextPage(async, t.c);
+        async.elapse(const Duration(minutes: 1));
+
+        expect(t.pages, <int>[0, 1, 1]);
+        final SearchResultsState data = sub.read().requireValue;
+        expect(_ids(data), <String>['master:m0']);
+        expect(data.masterPage, 0);
+        expect(data.loadMoreFailed, isTrue);
+        expect(data.isLoadingMore, isFalse);
+      });
+    });
+
+    test('next page: disposed during the wait, no repeat', () {
+      fakeAsync((FakeAsync async) {
+        final t = twoPages(async, (_) => const SearchBusyFailure());
+        final sub = startNextPage(async, t.c);
+        sub.close();
+        async.elapse(const Duration(milliseconds: 10));
+        expect(async.pendingTimers, isEmpty);
+        async.elapse(const Duration(seconds: 10));
+
+        expect(t.pages, <int>[0, 1]);
+      });
+    });
+
+    test('next page: a 400 naming the date drops it, not a failed page', () {
+      fakeAsync((FakeAsync async) {
+        final t = twoPages(async, (_) => pastDate);
+        final sub = startNextPage(async, t.c);
+
+        expect(t.c.read(searchFiltersControllerProvider).dateFrom, isNull);
+        expect(t.c.read(searchDateExpiredProvider), 1);
+        expect(sub.read().requireValue.loadMoreFailed, isFalse);
+        expect(sub.read().requireValue.isLoadingMore, isTrue);
+      });
+    });
+
+    test('next page: 429 is not repeated', () {
+      fakeAsync((FakeAsync async) {
+        final t = twoPages(async, (_) => const ServerFailure(statusCode: 429));
+        final sub = startNextPage(async, t.c);
+        async.elapse(const Duration(minutes: 1));
+
+        expect(t.pages, <int>[0, 1]);
+        expect(sub.read().requireValue.loadMoreFailed, isTrue);
+      });
+    });
+
+    test('a page that succeeded is not asked again, one repeat in all', () {
+      fakeAsync((FakeAsync async) {
+        // Page 0 is empty with more behind it, so the first load goes on.
+        final List<int> pages = <int>[];
+        bool busyAgain = false;
+        stubMasters((Invocation i) async {
+          final int page = i.namedArguments[#page] as int;
+          pages.add(page);
+          if (page == 1 && pages.where((int p) => p == 1).length == 1) {
+            throw const SearchBusyFailure();
+          }
+          if (page == 2 && busyAgain) throw const SearchBusyFailure();
+          return _page<MasterSearchItem>(
+            page == 2
+                ? <MasterSearchItem>[_master('m2')]
+                : const <MasterSearchItem>[],
+            page: page,
+            totalPages: 3,
+          );
+        });
+        stubSalonsEmpty();
+        final ProviderContainer c = makeContainer();
+        final sub = c.listen(searchResultsProvider(dated), (_, _) {});
+        async.elapse(const Duration(seconds: 2));
+
+        expect(pages, <int>[0, 1, 1, 2]);
+        expect(_ids(sub.read().requireValue), <String>['master:m2']);
+        sub.close();
+        async.elapse(const Duration(milliseconds: 10));
+
+        pages.clear();
+        busyAgain = true;
+        final again = c.listen(searchResultsProvider(dated), (_, _) {});
+        async.elapse(const Duration(minutes: 1));
+
+        expect(pages, <int>[0, 1, 1, 2]);
+        expect(again.read().error, isA<SearchBusyFailure>());
+      });
+    });
   });
 }

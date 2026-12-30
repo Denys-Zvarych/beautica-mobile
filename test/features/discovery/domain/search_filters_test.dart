@@ -137,4 +137,30 @@ void main() {
       expect(filters.activeFilterCount, 5);
     });
   });
+
+  group('SearchFilters dates (phase 762)', () {
+    final DateTime today = DateTime(2026, 12, 30);
+    SearchFilters period(int from, int to) => SearchFilters(
+      dateFrom: DateTime(2026, 12, from),
+      dateTo: DateTime(2026, 12, to),
+    );
+
+    test('are part of equality and not counted as a filter', () {
+      expect(period(30, 31), isNot(period(30, 30)));
+      expect(period(30, 31).activeFilterCount, 0);
+    });
+
+    test('a wholly past period is removed', () {
+      expect(period(20, 29).withDatesFrom(today), const SearchFilters());
+    });
+
+    test('a period that began before today starts today', () {
+      expect(period(20, 31).withDatesFrom(today), period(30, 31));
+    });
+
+    test('today and later are left alone', () {
+      final SearchFilters f = period(30, 31);
+      expect(identical(f.withDatesFrom(today), f), isTrue);
+    });
+  });
 }

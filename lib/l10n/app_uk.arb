@@ -4159,6 +4159,34 @@
   "@searchResultsEditFilters": {
     "description": "Button on the empty results state that re-opens the search filter controls."
   },
+  "searchDateEmptyHint": "Оберіть день або період",
+  "@searchDateEmptyHint": {
+    "description": "Hint under the title of the search date sheet while nothing is chosen."
+  },
+  "searchDateApply": "Застосувати",
+  "@searchDateApply": {
+    "description": "Confirm button of the search date sheet."
+  },
+  "searchDateReset": "Скинути",
+  "@searchDateReset": {
+    "description": "Clear button of the search date sheet."
+  },
+  "searchResultsEmptyDay": "На цей день нікого не знайшли. Спробуйте інший день або змініть запит",
+  "@searchResultsEmptyDay": {
+    "description": "Empty search results with one day chosen."
+  },
+  "searchResultsEmptyPeriod": "На ці дні нікого не знайшли. Спробуйте інші дні або змініть запит",
+  "@searchResultsEmptyPeriod": {
+    "description": "Empty search results with a period chosen."
+  },
+  "searchResultsRemoveDate": "Прибрати дату",
+  "@searchResultsRemoveDate": {
+    "description": "Main button of the empty results state with a date chosen."
+  },
+  "searchDateExpired": "Обраний день уже минув",
+  "@searchDateExpired": {
+    "description": "Snack shown when the server refused the chosen date as past."
+  },
   "searchResultPriceRange": "{min}–{max} ₴",
   "@searchResultPriceRange": {
     "description": "Price range shown on a salon result card (lower–upper bound).",
