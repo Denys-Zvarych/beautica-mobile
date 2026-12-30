@@ -46,6 +46,7 @@
 // doc comment) purely so an existing/future bare-pumped caller's signature
 // keeps compiling.
 
+import 'package:beautica_mobile/shared/time/client_booking_horizon.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -117,10 +118,6 @@ class MasterSchedulePage extends ConsumerStatefulWidget {
 
 class _MasterSchedulePageState extends ConsumerState<MasterSchedulePage>
     with AutomaticKeepAliveClientMixin {
-  /// Booking horizon — 3 months out, matching `SlotDateScreen`'s own
-  /// `_horizonMonths`; no backend signal dictates a different cap.
-  static const int _horizonMonths = 3;
-
   /// "Today", Kyiv-anchored — mirrors `SlotDateScreen._today`'s own
   /// derivation (`slot_picker_screen.dart`): slot availability is a Kyiv-day
   /// concept on the backend (`SlotCalculationService`'s
@@ -158,8 +155,11 @@ class _MasterSchedulePageState extends ConsumerState<MasterSchedulePage>
   /// targets the day-level/per-cell regression described above.
   DateTime get _firstMonth => DateTime(_today.year, _today.month, 1);
 
-  DateTime get _lastMonth =>
-      DateTime(_today.year, _today.month + _horizonMonths, 1);
+  /// The month of [clientBookingLastDay], the one booking horizon.
+  DateTime get _lastMonth {
+    final DateTime last = clientBookingLastDay(_today);
+    return DateTime(last.year, last.month, 1);
+  }
 
   late DateTime _visibleMonth;
 
@@ -501,11 +501,8 @@ class _MasterSchedulePageState extends ConsumerState<MasterSchedulePage>
     // live Kyiv day on the very next rebuild.
     final DateTime today = _today;
     final DateTime firstMonth = DateTime(today.year, today.month, 1);
-    final DateTime lastMonth = DateTime(
-      today.year,
-      today.month + _horizonMonths,
-      1,
-    );
+    final DateTime lastDay = clientBookingLastDay(today);
+    final DateTime lastMonth = DateTime(lastDay.year, lastDay.month, 1);
 
     Widget calendarBody;
     if (workingDaysAsync.hasError) {

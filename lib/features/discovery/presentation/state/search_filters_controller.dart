@@ -34,6 +34,7 @@ import '../../../home/application/client_edit_profile_notifier.dart';
 import '../../../location/domain/city_district.dart';
 import '../../../location/domain/settlement.dart';
 import '../../../location/state/location_providers.dart';
+import '../../../../shared/formatters/api_date.dart' show dateOnly;
 import '../../domain/search_filters.dart';
 import '../../domain/search_suggestion.dart';
 
@@ -706,6 +707,33 @@ class SearchFiltersController extends _$SearchFiltersController {
         );
   }
 
+  // ── Phase 762 «Коли?» ────────────────────────────────────────────────────
+
+  /// Chooses the days [from]…[to] (Kyiv date tokens; one day when equal).
+  void setDates(DateTime from, DateTime to) {
+    state = state.copyWith(dateFrom: dateOnly(from), dateTo: dateOnly(to));
+  }
+
+  void clearDates() {
+    state = state.copyWith(dateFrom: null, dateTo: null);
+  }
+
+  /// D7 — removes a past period and moves a begun one to [today].
+  void normalizeDates(DateTime today) {
+    final SearchFilters next = state.withDatesFrom(today);
+    if (next != state) state = next;
+  }
+
+  /// D7 — the server refused [from]…[to]. Drops them and announces it on
+  /// [searchDateExpiredProvider]; `false` when other days are chosen by now.
+  /// No "only once" guard (D13): the search left behind has no date.
+  bool dropRejectedDates(DateTime from, DateTime to) {
+    if (state.dateFrom != from || state.dateTo != to) return false;
+    clearDates();
+    ref.read(searchDateExpiredProvider.notifier).raise();
+    return true;
+  }
+
   /// Sets the result ordering. Re-keys the results provider on the results
   /// screen so a fresh page-0 fetch runs with the new `sort`.
   void setSort(SearchSort sort) {
@@ -884,6 +912,8 @@ class SearchFiltersController extends _$SearchFiltersController {
       minPrice: null,
       maxPrice: null,
       sort: SearchSort.ratingDesc,
+      dateFrom: null,
+      dateTo: null,
       // cityId / districtId intentionally omitted → preserved.
     );
     // The typed term goes with the applied one: «Скинути фільтри» must leave the
@@ -953,6 +983,16 @@ class SearchFiltersController extends _$SearchFiltersController {
         }
     }
   }
+}
+
+/// Phase 762 (D7) — counts the chosen dates the server refused as past; the
+/// results screen says «Обраний день уже минув» on each step.
+@Riverpod(keepAlive: true)
+class SearchDateExpired extends _$SearchDateExpired {
+  @override
+  int build() => 0;
+
+  void raise() => state++;
 }
 
 /// Second-level service selection for the Variant A category → service flow.

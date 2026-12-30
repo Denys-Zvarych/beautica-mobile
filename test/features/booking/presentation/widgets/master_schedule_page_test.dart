@@ -37,6 +37,7 @@ import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'dart:ui' show Tristate;
 
 import 'package:dio/dio.dart';
+import 'package:beautica_mobile/features/booking/presentation/widgets/month_calendar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -945,5 +946,47 @@ void main() {
         );
       },
     );
+  });
+
+  group('MasterSchedulePage — the booking horizon (phase 762 D3)', () {
+    testWidgets('the month of the last bookable day is reachable, then › is '
+        'disabled', (tester) async {
+      await tester.pumpApp(
+        const Scaffold(
+          body: MasterSchedulePage(
+            schedule: _kSchedule,
+            avatarGradient: <Color>[Color(0xFFB89A7A), Color(0xFF6A4A28)],
+          ),
+        ),
+        overrides: <Object>[
+          slotRepositoryProvider.overrideWith(
+            (_) => _AlwaysWorkingCountingSlotRepository(),
+          ),
+          clockProvider.overrideWithValue(() => _kClockInstant),
+        ],
+      );
+      await tester.pumpAndSettle();
+      final Finder next = find.byKey(const Key('booking-calendar-next-month'));
+      // A disabled chevron has no gesture at all.
+      bool enabled() => find
+          .descendant(of: next, matching: find.byType(GestureDetector))
+          .evaluate()
+          .isNotEmpty;
+      MonthCalendar calendar() => tester.widget<MonthCalendar>(
+        find.byKey(const Key('booking-month-calendar')),
+      );
+
+      // Kyiv today is 2 August 2026: the last bookable day is 30 November.
+      for (int i = 0; i < 3; i++) {
+        expect(enabled(), isTrue, reason: 'step $i');
+        await tester.tap(next);
+        await tester.pumpAndSettle();
+      }
+      expect(calendar().visibleMonth.month, 11);
+      expect(enabled(), isFalse);
+      await tester.tap(next, warnIfMissed: false);
+      await tester.pumpAndSettle();
+      expect(calendar().visibleMonth.month, 11);
+    });
   });
 }

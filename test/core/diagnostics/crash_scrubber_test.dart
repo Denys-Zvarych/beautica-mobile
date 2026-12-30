@@ -4,6 +4,7 @@
 // (`s.replaceAll(_email, ...)` commented out) the email canaries below went
 // red, then green again with it restored.
 import 'package:beautica_mobile/core/diagnostics/crash_scrubber.dart';
+import 'package:beautica_mobile/features/discovery/domain/search_filters.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
@@ -589,6 +590,41 @@ void main() {
       )!;
 
       expect(crumb.message, isNot(contains('o***@gmail.com')));
+    });
+  });
+
+  group('SearchFilters text (phase 762)', () {
+    final String filters = SearchFilters(
+      query: 'нігті ) dateTo: null) secretword',
+      serviceTypeSlugs: const <String>{'nail-gel'},
+      cityId: 'city-1',
+      dateFrom: DateTime(2027, 1, 5),
+      dateTo: DateTime(2027, 1, 9),
+    ).toString();
+
+    test('search text and days are gone, the surroundings stay', () {
+      final String out = redactText(
+        'error in searchResultsProvider($filters) done',
+      );
+
+      expect(
+        out,
+        'error in searchResultsProvider(SearchFilters([redacted])) done',
+      );
+    });
+
+    test('an undated one is redacted too', () {
+      final String out = redactText(
+        '${const SearchFilters(query: 'манікюр (гель)')} failed',
+      );
+
+      expect(out, 'SearchFilters([redacted]) failed');
+    });
+
+    test('a truncated one is redacted to the end', () {
+      final String out = redactText('x ${filters.substring(0, 50)}');
+
+      expect(out, 'x SearchFilters([redacted])');
     });
   });
 }

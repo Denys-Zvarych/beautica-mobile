@@ -42,6 +42,8 @@ class ResultsSearchHeader extends StatelessWidget {
     required this.onPickPlace,
     required this.onClearPlace,
     this.onPickDate,
+    this.dateLabel,
+    this.onClearDate,
     required this.activeSort,
     required this.onSort,
     required this.filterChips,
@@ -59,8 +61,12 @@ class ResultsSearchHeader extends StatelessWidget {
   final VoidCallback onPickPlace;
   final VoidCallback onClearPlace;
 
-  /// Null until the date filter ships (phase 762): «Коли?» is inert.
+  /// Opens the «Коли?» sheet (phase 762). Null leaves the field inert.
   final VoidCallback? onPickDate;
+
+  /// The chosen day or period; null shows «Коли?».
+  final String? dateLabel;
+  final VoidCallback? onClearDate;
   final SearchSort activeSort;
   final ValueChanged<SearchSort> onSort;
 
@@ -171,11 +177,12 @@ class ResultsSearchHeader extends StatelessWidget {
                     child: LocalityTapRow(
                       fieldKey: const Key('results_date'),
                       icon: Icons.calendar_month_outlined,
-                      value: null,
+                      value: dateLabel,
                       placeholder: l10n.searchResultsDatePlaceholder,
                       enabled: true,
                       pillHeight: _pillHeight,
                       onTap: onPickDate,
+                      onClear: dateLabel == null ? null : onClearDate,
                     ),
                   ),
                 ],

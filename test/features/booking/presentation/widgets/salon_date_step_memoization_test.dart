@@ -15,9 +15,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:beautica_mobile/core/time/clock_provider.dart';
 import 'package:beautica_mobile/features/booking/application/salon_master_coverage_notifier.dart';
 import 'package:beautica_mobile/features/salon/application/salon_staff_masters_roster.dart';
 import 'package:beautica_mobile/features/booking/data/booking_providers.dart';
+import 'package:beautica_mobile/features/booking/presentation/widgets/month_calendar.dart';
 import 'package:beautica_mobile/features/booking/presentation/widgets/salon_booking_wizard_steps.dart';
 import 'package:beautica_mobile/features/booking/presentation/widgets/selected_services_shelf.dart'
     show salonServiceForShelf;
@@ -118,7 +120,7 @@ class _HostState extends State<_Host> {
   );
 }
 
-Future<_HostController> _pump(WidgetTester tester) async {
+Future<_HostController> _pump(WidgetTester tester, {DateTime? now}) async {
   final _HostController c = _HostController();
   await tester.pumpApp(
     _Host(state: c),
@@ -134,6 +136,7 @@ Future<_HostController> _pump(WidgetTester tester) async {
         ),
       ),
       slotRepositoryProvider.overrideWith((_) => FakeSlotRepository()),
+      if (now != null) clockProvider.overrideWithValue(() => now),
     ],
   );
   await tester.pumpAndSettle();
@@ -215,4 +218,34 @@ void main() {
       );
     },
   );
+
+  // Phase 762 D3 — this step's month limit comes from the shared horizon.
+  testWidgets('the month of the last bookable day is reachable, then › is '
+      'disabled', (WidgetTester tester) async {
+    // future-date-ok: this IS the fake clockProvider "now"; Kyiv today is 2 August 2026, so the last bookable day is 30 November.
+    await _pump(tester, now: DateTime.utc(2026, 8, 1, 22, 30));
+    final Finder next = find.byKey(const Key('booking-calendar-next-month'));
+    // A disabled chevron has no gesture at all.
+    bool enabled() => find
+        .descendant(of: next, matching: find.byType(GestureDetector))
+        .evaluate()
+        .isNotEmpty;
+    int month() => tester
+        .widget<MonthCalendar>(
+          find.byKey(const Key('salon-create-booking-date-calendar')),
+        )
+        .visibleMonth
+        .month;
+
+    for (int i = 0; i < 3; i++) {
+      expect(enabled(), isTrue, reason: 'step $i');
+      await tester.tap(next);
+      await tester.pumpAndSettle();
+    }
+    expect(month(), 11);
+    expect(enabled(), isFalse);
+    await tester.tap(next, warnIfMissed: false);
+    await tester.pumpAndSettle();
+    expect(month(), 11);
+  });
 }

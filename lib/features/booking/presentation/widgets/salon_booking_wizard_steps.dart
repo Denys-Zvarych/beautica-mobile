@@ -86,6 +86,7 @@
 // user actually sees is the collapsed disabled tile, not an expanded empty
 // list.
 
+import 'package:beautica_mobile/shared/time/client_booking_horizon.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -419,8 +420,6 @@ class _SalonDateStepState extends ConsumerState<SalonDateStep> {
   late DateTime _pagedMonth;
   bool _initialized = false;
 
-  static const int _horizonMonths = 3;
-
   /// mobile-security MEDIUM (phase 341 audit) — ceiling on how many covering
   /// masters this step fans `workingDaysProvider` out to per mount/month
   /// change. Mirrors `salonMasterServiceCoverageProvider`'s `_kFetchChunkSize`
@@ -539,15 +538,17 @@ class _SalonDateStepState extends ConsumerState<SalonDateStep> {
 
   /// M560 — the horizon is computed once per build, not per cell.
   bool Function(DateTime) _addHoursTappable(DateTime today) {
-    // No upper bound here: the calendar horizon (`_horizonMonths`) is the
+    // No upper bound here: the calendar horizon (`clientBookingLastDay`) is the
     // single source of truth for how far out a day can be picked.
     return (DateTime day) => !day.isBefore(today);
   }
 
   DateTime _firstMonth(DateTime today) => DateTime(today.year, today.month, 1);
 
-  DateTime _lastMonth(DateTime today) =>
-      DateTime(today.year, today.month + _horizonMonths, 1);
+  DateTime _lastMonth(DateTime today) {
+    final DateTime last = clientBookingLastDay(today);
+    return DateTime(last.year, last.month, 1);
+  }
 
   DateTime _visibleMonth(DateTime today) {
     final DateTime first = _firstMonth(today);

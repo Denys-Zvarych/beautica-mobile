@@ -1470,6 +1470,48 @@ void main() {
     );
   });
 
+  group('SlotDateScreen — the booking horizon (phase 762 D3)', () {
+    testWidgets('the month of the last bookable day is reachable, then › is '
+        'disabled', (tester) async {
+      // future-date-ok: this IS the fake clockProvider "now"; Kyiv today is 2 August 2026, so the last bookable day is 30 November.
+      final DateTime clockInstant = DateTime.utc(2026, 8, 1, 22, 30);
+      final router = _router(dateScreen: SlotDateScreen(args: _args()));
+      await tester.pumpRoutedApp(
+        router,
+        overrides: <Object>[
+          slotRepositoryProvider.overrideWith(
+            (_) => _FakeSlotRepository(const <BookingSlot>[]),
+          ),
+          clockProvider.overrideWithValue(() => clockInstant),
+        ],
+      );
+      await tester.pumpAndSettle();
+      final Finder next = find.byKey(const Key('booking-calendar-next-month'));
+      // A disabled chevron has no gesture at all.
+      bool enabled() => find
+          .descendant(of: next, matching: find.byType(GestureDetector))
+          .evaluate()
+          .isNotEmpty;
+      int month() => tester
+          .widget<MonthCalendar>(
+            find.byKey(const Key('booking-month-calendar')),
+          )
+          .visibleMonth
+          .month;
+
+      for (int i = 0; i < 3; i++) {
+        expect(enabled(), isTrue, reason: 'step $i');
+        await tester.tap(next);
+        await tester.pumpAndSettle();
+      }
+      expect(month(), 11);
+      expect(enabled(), isFalse);
+      await tester.tap(next, warnIfMissed: false);
+      await tester.pumpAndSettle();
+      expect(month(), 11);
+    });
+  });
+
   group('SlotTimeScreen', () {
     // `.utc` (mobile-qa 2026-08-03): these are genuine instants — a slot's
     // start/end — read only via `.hour` (bucketing) and `formatSlotTime`

@@ -1021,6 +1021,32 @@ void main() {
     });
   });
 
+  group('SearchFiltersController — «Коли?» (phase 762)', () {
+    test('logout removes the date: the next user has none', () {
+      final made = _make(auth: _authenticated);
+      final c = made.container;
+      _filters(c).setDates(DateTime(2027, 1, 5), DateTime(2027, 1, 9));
+      expect(_state(c).dateTo, DateTime(2027, 1, 9));
+
+      made.auth.emit(_unauthenticated);
+
+      expect(_state(c).dateFrom, isNull);
+      expect(_state(c).dateTo, isNull);
+    });
+
+    test('clearFilters and reset remove the date', () {
+      final c = _make().container;
+      final DateTime day = DateTime(2027, 1, 5);
+      _filters(c).setDates(day, day);
+      _filters(c).clearFilters();
+      expect(_state(c).dateFrom, isNull);
+
+      _filters(c).setDates(day, day);
+      _filters(c).reset();
+      expect(_state(c).dateFrom, isNull);
+    });
+  });
+
   group('SearchFilterLabelsController', () {
     test('starts empty (both labels null)', () {
       final c = _make().container;

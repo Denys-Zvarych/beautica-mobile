@@ -36,6 +36,9 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 
 import 'package:beautica_mobile/core/errors/failures.dart';
+import 'package:beautica_mobile/core/network/error_mapper_interceptor.dart'
+    show mapDioError;
+import 'package:beautica_mobile/shared/formatters/api_date.dart';
 
 import '../domain/master_search_item.dart';
 import '../domain/salon_search_item.dart';
@@ -160,7 +163,7 @@ final class HttpSearchRepository implements SearchRepository {
           stackTrace: st,
         );
       }
-      throw _mapDioException(e);
+      throw _mapDioException(e, dated: filters.dateFrom != null);
     }
   }
 
@@ -208,7 +211,7 @@ final class HttpSearchRepository implements SearchRepository {
           stackTrace: st,
         );
       }
-      throw _mapDioException(e);
+      throw _mapDioException(e, dated: filters.dateFrom != null);
     }
   }
 
@@ -302,6 +305,13 @@ final class HttpSearchRepository implements SearchRepository {
     if (f.minPrice != null) q['minPrice'] = f.minPrice.toString();
     if (f.maxPrice != null) q['maxPrice'] = f.maxPrice.toString();
     if (f.minRating != null) q['minRating'] = f.minRating.toString();
+    // Phase 762 (D4) — both or neither, built from the date parts.
+    final DateTime? from = f.dateFrom;
+    final DateTime? to = f.dateTo;
+    if (from != null && to != null) {
+      q['dateFrom'] = toApiDate(from);
+      q['dateTo'] = toApiDate(to);
+    }
     return q;
   }
 
@@ -311,9 +321,25 @@ final class HttpSearchRepository implements SearchRepository {
   /// [Failure] is preferred; otherwise the Dio type + HTTP status select the
   /// subtype. `badCertificate` is handled deliberately (not collapsed silently)
   /// as a [ServerFailure], same as the other repositories.
-  Failure _mapDioException(DioException e) {
-    if (e.error is Failure) return e.error as Failure;
+  ///
+  /// Phase 762 (D11): a 503 on a [dated] search is [SearchBusyFailure] with the
+  /// server's `Retry-After`, ahead of the attached failure. A 400 keeps the
+  /// field names of its `errors` either way (D7).
+  Failure _mapDioException(DioException e, {required bool dated}) {
     final statusCode = e.response?.statusCode;
+    if (dated && statusCode == 503) {
+      // The list, not `value()`, which throws on a header sent twice.
+      final List<String>? retryAfter = e.response?.headers['retry-after'];
+      return SearchBusyFailure(
+        retryAfterSeconds: int.tryParse(
+          retryAfter == null || retryAfter.isEmpty
+              ? ''
+              : retryAfter.first.trim(),
+        ),
+        cause: e,
+      );
+    }
+    if (e.error is Failure) return e.error as Failure;
     switch (e.type) {
       case DioExceptionType.connectionError:
       case DioExceptionType.connectionTimeout:
@@ -322,7 +348,7 @@ final class HttpSearchRepository implements SearchRepository {
         return NetworkFailure(cause: e);
       case DioExceptionType.badResponse:
         if (statusCode == 400 || statusCode == 422) {
-          return ValidationFailure(fieldErrors: const {}, cause: e);
+          return mapDioError(e);
         }
         if (statusCode == 404) return NotFoundFailure(cause: e);
         return ServerFailure(statusCode: statusCode, cause: e);

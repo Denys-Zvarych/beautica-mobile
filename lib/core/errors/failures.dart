@@ -353,6 +353,19 @@ final class ServerFailure extends Failure {
   String userMessage(BuildContext ctx) => AppLocalizations.of(ctx).errServer;
 }
 
+/// Phase 762 (D11) — 503 on a dated discovery search: too many dated searches
+/// are being computed. The results notifier repeats the search once itself, so
+/// it is never retried automatically. Shown as a normal server error.
+final class SearchBusyFailure extends Failure {
+  const SearchBusyFailure({this.retryAfterSeconds, super.cause});
+
+  /// The server's `Retry-After`, `null` when absent or unreadable.
+  final int? retryAfterSeconds;
+
+  @override
+  String userMessage(BuildContext ctx) => AppLocalizations.of(ctx).errServer;
+}
+
 /// Catch-all for any failure not covered by the more specific subtypes.
 ///
 /// Typically wraps a raw `Exception` or `Error` that escaped the repository

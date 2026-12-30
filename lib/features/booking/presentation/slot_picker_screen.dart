@@ -37,6 +37,7 @@
 
 import 'dart:async';
 
+import 'package:beautica_mobile/shared/time/client_booking_horizon.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -146,10 +147,6 @@ class SlotDateScreen extends ConsumerStatefulWidget {
 }
 
 class _SlotDateScreenState extends ConsumerState<SlotDateScreen> {
-  /// Booking horizon — 3 months out. Matches the master schedule's own
-  /// period-range picker horizon; no backend signal dictates a different cap.
-  static const int _horizonMonths = 3;
-
   /// "Today", Kyiv-anchored — RE-DERIVED on every read, never captured once.
   ///
   /// Kyiv-anchored (backlog :226): slot availability is a Kyiv-day concept on
@@ -178,8 +175,11 @@ class _SlotDateScreenState extends ConsumerState<SlotDateScreen> {
 
   DateTime _firstMonth(DateTime today) => DateTime(today.year, today.month, 1);
 
-  DateTime _lastMonth(DateTime today) =>
-      DateTime(today.year, today.month + _horizonMonths, 1);
+  /// The month of [clientBookingLastDay], the one booking horizon.
+  DateTime _lastMonth(DateTime today) {
+    final DateTime last = clientBookingLastDay(today);
+    return DateTime(last.year, last.month, 1);
+  }
 
   /// Backing store for [_visibleMonth] — the month the user has paged to.
   late DateTime _pagedMonth;
@@ -191,7 +191,7 @@ class _SlotDateScreenState extends ConsumerState<SlotDateScreen> {
   /// with its «prev» arrow already disabled.
   ///
   /// Only the LOWER bound is clamped here. [_lastMonth] is
-  /// `today + _horizonMonths`, so the very rollover that pushes the floor up
+  /// the booking horizon's month, so the very rollover that pushes the floor up
   /// pushes the ceiling up by the same month — it only ever moves FORWARD.
   /// [_pagedMonth] is never written above it: «next» is wired to `null` once
   /// the visible month reaches it (see [_calendarBody]), and `initState`

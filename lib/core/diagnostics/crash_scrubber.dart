@@ -10,7 +10,8 @@
 //   `<password|pin|token|refresh|secret>=[redacted]` (key: value pairs,
 //   quoted values whole), `PIN [redacted]` (`PIN 482913`), `[path]`
 //   (absolute filesystem paths: `/home/<x>/…`, `/Users/<x>/…`,
-//   `C:\Users\<x>\…`, `file:///…` — a dev username / local checkout path).
+//   `C:\Users\<x>\…`, `file:///…` — a dev username / local checkout path),
+//   `SearchFilters([redacted])` (phase 762: search text and chosen days).
 // On top of the regexes:
 //   - `event.request` dropped; `event.user` reduced to the anonymous install
 //     ID only (never email / username / IP);
@@ -96,6 +97,18 @@ final RegExp _absPathPosix = RegExp(
   r'(?<![\w.])/(?:home|Users)/[^/\\\n]+(?:/\S*)?',
 );
 
+// Phase 762 — the discovery `SearchFilters.toString()` carries the search text,
+// place and chosen days (it is a provider family key, so it can reach a
+// Riverpod error message). The search text is free, so brackets are not
+// counted: the match runs to the LAST whole tail `sort: …, dateFrom: …,
+// dateTo: …)` (the last three fields), and to the end of the text when that is
+// missing (truncated) — fail-closed. One pass over the text per match.
+final RegExp _searchFilters = RegExp(
+  r'SearchFilters\((?:[\s\S]*sort: SearchSort\.\w{1,32}, '
+  r'dateFrom: (?:null|[0-9][0-9\-:. TZ]{0,32}), '
+  r'dateTo: (?:null|[0-9][0-9\-:. TZ]{0,32})\)|[\s\S]*)',
+);
+
 String _redactPaths(String s) =>
     s.replaceAll(_absPathWin, '[path]').replaceAll(_absPathPosix, '[path]');
 final RegExp _bearer = RegExp(r'Bearer\s+\S+', caseSensitive: false);
@@ -133,6 +146,7 @@ final RegExp sensitiveKey = RegExp(
 /// email (`password: a@b.c`), email before phones.
 String redactText(String input) {
   String s = input;
+  s = s.replaceAll(_searchFilters, 'SearchFilters([redacted])');
   s = s.replaceAll(_jwt, '[jwt]');
   s = s.replaceAll(_bearer, 'Bearer [redacted]');
   s = _redactPaths(s);

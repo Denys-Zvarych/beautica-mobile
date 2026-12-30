@@ -24,6 +24,7 @@ import 'package:beautica_mobile/core/theme/velvet_text.dart';
 import 'package:beautica_mobile/core/widgets/neumorphic.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/shared/widgets/portfolio_rail.dart';
+import 'package:beautica_mobile/shared/widgets/success_secondary_button.dart';
 
 import 'result_card_layout.dart';
 
@@ -152,10 +153,24 @@ class _SkeletonCard extends StatelessWidget {
 
 /// «Нічого не знайдено» empty state with a «Змінити фільтри» action.
 class ResultsEmpty extends StatelessWidget {
-  const ResultsEmpty({super.key, required this.onEditFilters});
+  const ResultsEmpty({
+    super.key,
+    required this.onEditFilters,
+    this.message,
+    this.actionLabel,
+    this.onAction,
+  }) : assert((actionLabel == null) == (onAction == null));
 
   /// Invoked by the «Змінити фільтри» button (re-opens the filter controls).
   final VoidCallback onEditFilters;
+
+  /// ADDITIVE (phase 762): a reason under the title; null = none.
+  final String? message;
+
+  /// ADDITIVE (phase 762): a main button above «Змінити фільтри», which then
+  /// takes the secondary look. Null = the one button.
+  final String? actionLabel;
+  final VoidCallback? onAction;
 
   @override
   Widget build(BuildContext context) {
@@ -180,15 +195,41 @@ class ResultsEmpty extends StatelessWidget {
                 textAlign: TextAlign.center,
                 style: VelvetText.subheading(),
               ),
+              if (message case final String text) ...<Widget>[
+                const SizedBox(height: VelvetSpacing.sm),
+                Text(
+                  text,
+                  textAlign: TextAlign.center,
+                  style: VelvetText.body(),
+                ),
+              ],
               const SizedBox(height: VelvetSpacing.lg),
+              if (actionLabel case final String label) ...<Widget>[
+                SizedBox(
+                  width: double.infinity,
+                  child: NeumorphicButton(
+                    key: const Key('results_empty_action'),
+                    label: label,
+                    onPressed: onAction,
+                  ),
+                ),
+                const SizedBox(height: VelvetSpacing.md),
+              ],
               SizedBox(
                 width: double.infinity,
-                child: NeumorphicButton(
-                  key: const Key('results_empty_edit_filters'),
-                  label: l10n.searchResultsEditFilters,
-                  icon: Icons.tune_rounded,
-                  onPressed: onEditFilters,
-                ),
+                child: actionLabel == null
+                    ? NeumorphicButton(
+                        key: const Key('results_empty_edit_filters'),
+                        label: l10n.searchResultsEditFilters,
+                        icon: Icons.tune_rounded,
+                        onPressed: onEditFilters,
+                      )
+                    : SuccessSecondaryButton(
+                        buttonKey: const Key('results_empty_edit_filters'),
+                        label: l10n.searchResultsEditFilters,
+                        icon: Icons.tune_rounded,
+                        onPressed: onEditFilters,
+                      ),
               ),
             ],
           ),
