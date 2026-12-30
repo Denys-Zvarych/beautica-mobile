@@ -52,10 +52,8 @@ enum SearchQueryOutcome {
 /// constant name the `?sort=` query param binds to — caller text never reaches
 /// an `ORDER BY` server-side (the enum binding is the injection control).
 ///
-/// Salon side: the backend honours [priceAsc]/[priceDesc] as a price-band
-/// ordering but falls back to name order for [ratingDesc]/[reviewsDesc] (salons
-/// have no per-row rating/review column to sort on cheaply). The client sends
-/// the same enum regardless; the fallback is the backend's concern.
+/// Both endpoints sort their own pages by it; the app joins the two streams
+/// with the same order (`mergeSearchResults`).
 enum SearchSort {
   /// Highest average rating first. The default ordering.
   ratingDesc('RATING_DESC'),
@@ -150,22 +148,14 @@ abstract class SearchFilters with _$SearchFilters {
 
   const SearchFilters._();
 
-  /// Number of distinct active filter facets, used to render the «(N)» badge
-  /// next to the results top-bar filter icon.
+  /// Number of distinct active filter facets, used for the «(N)» at the filter
+  /// icon of the results header.
   ///
-  /// Each facet contributes at most 1: region, city, district, category, the
+  /// Each facet contributes at most 1: city, district, category, the
   /// per-service selection (any number of slugs counts once), and the price
-  /// band (a min and/or a max counts once). [query] and [sort] are NOT facets,
-  /// so the count maxes out at 6.
-  ///
-  /// Why [query] stays OUT even though the results screen now hosts a live
-  /// search field: the badge exists to summarise the facets that are otherwise
-  /// INVISIBLE on the results screen — the ones that live behind the filter
-  /// icon. The query is the one facet that is fully visible there, echoed both
-  /// as the field's text and as the applied-query chip beneath it. Counting it
-  /// would report the same state twice and make «(1)» ambiguous between "a
-  /// hidden filter is on" and "you typed something". [sort] is excluded for the
-  /// same reason (it has its own always-visible pill).
+  /// band (a min and/or a max counts once). The badge says how much is set on
+  /// the filters page behind the icon, so [query] and [sort] (both always
+  /// visible in the header) are not counted.
   int get activeFilterCount {
     var count = 0;
     if (cityId != null) count++;

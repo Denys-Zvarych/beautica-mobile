@@ -20,7 +20,7 @@
 //   directly through the shared authenticated [Dio] with an explicit FLAT
 //   `Map<String, dynamic>`. The response is still deserialized through the same
 //   generated `standardSerializers`, so parsing into the domain models is
-//   unchanged. See [_toMasterQuery] / [_toSalonQuery] for the flat mapping.
+//   unchanged. See [_toQuery] for the flat mapping.
 //
 // All DioExceptions are mapped to typed [Failure] subclasses via the SAME
 // pattern as `service_repository.dart` (400/422 → ValidationFailure, 404 →
@@ -72,10 +72,9 @@ abstract interface class SearchRepository {
 
   /// Searches salons matching [filters].
   ///
-  /// Wraps `GET /api/v1/search/salons`. Forwards location, category, the
-  /// free-text `q`, the `sort` ordering, and the `minPrice`/`maxPrice` band.
-  /// The salon endpoint carries no rating filter, so [SearchFilters.minRating]
-  /// is not forwarded here.
+  /// Wraps `GET /api/v1/search/salons`. Forwards the same filters as
+  /// [searchMasters], [SearchFilters.minRating] included (phase 761 D15; an
+  /// older server ignores it for salons).
   ///
   /// [cancelToken] behaves exactly as on [searchMasters].
   Future<SearchPage<SalonSearchItem>> searchSalons({
@@ -127,7 +126,7 @@ final class HttpSearchRepository implements SearchRepository {
     try {
       final res = await _dio.get<Object>(
         _mastersPath,
-        queryParameters: _toMasterQuery(filters, page: page, size: size),
+        queryParameters: _toQuery(filters, page: page, size: size),
         cancelToken: cancelToken,
       );
       final envelope = _deserialize<ApiResponsePageResponseMasterSearchResult>(
@@ -141,7 +140,9 @@ final class HttpSearchRepository implements SearchRepository {
           const [];
       return SearchPage<MasterSearchItem>(
         items: items,
-        page: body?.page ?? page,
+        // The REQUESTED index, never the echoed one: a server stuck on one
+        // index would keep `hasMore` true for ever.
+        page: page,
         totalPages: body?.totalPages ?? 0,
         // Backend PageResponse always sends totalElements; the fallback is
         // defensive. Use 0 (honest "unknown/empty") rather than items.length,
@@ -173,7 +174,7 @@ final class HttpSearchRepository implements SearchRepository {
     try {
       final res = await _dio.get<Object>(
         _salonsPath,
-        queryParameters: _toSalonQuery(filters, page: page, size: size),
+        queryParameters: _toQuery(filters, page: page, size: size),
         cancelToken: cancelToken,
       );
       final envelope = _deserialize<ApiResponsePageResponseSalonSearchResult>(
@@ -187,7 +188,9 @@ final class HttpSearchRepository implements SearchRepository {
           const [];
       return SearchPage<SalonSearchItem>(
         items: items,
-        page: body?.page ?? page,
+        // The REQUESTED index, never the echoed one: a server stuck on one
+        // index would keep `hasMore` true for ever.
+        page: page,
         totalPages: body?.totalPages ?? 0,
         // Backend PageResponse always sends totalElements; the fallback is
         // defensive. Use 0 (honest "unknown/empty") rather than items.length,
@@ -272,12 +275,13 @@ final class HttpSearchRepository implements SearchRepository {
     q['serviceTypeSlugs'] = slugs.toList(growable: false)..sort();
   }
 
-  /// Builds the FLAT `@ModelAttribute`-bindable query map for the masters
-  /// endpoint. Keys mirror the backend `MasterSearchRequest` record field names
+  /// Builds the FLAT `@ModelAttribute`-bindable query map of BOTH
+  /// endpoints (phase 761 D15). Keys mirror the backend `MasterSearchRequest` /
+  /// `SalonSearchRequest` record field names
   /// (`q`, `category`, `location.cityId`, `location.districtId`, `sort`,
   /// `minPrice`, `maxPrice`, `minRating`, `page`, `size`). Null/blank filter
   /// fields are omitted entirely so the backend treats them as "no constraint".
-  static Map<String, dynamic> _toMasterQuery(
+  static Map<String, dynamic> _toQuery(
     SearchFilters f, {
     required int page,
     required int size,
@@ -298,31 +302,6 @@ final class HttpSearchRepository implements SearchRepository {
     if (f.minPrice != null) q['minPrice'] = f.minPrice.toString();
     if (f.maxPrice != null) q['maxPrice'] = f.maxPrice.toString();
     if (f.minRating != null) q['minRating'] = f.minRating.toString();
-    return q;
-  }
-
-  /// Builds the FLAT `@ModelAttribute`-bindable query map for the salons
-  /// endpoint. Mirrors [_toMasterQuery] minus `minRating` — the backend
-  /// `SalonSearchRequest` record has no rating filter, so
-  /// [SearchFilters.minRating] is intentionally not forwarded.
-  static Map<String, dynamic> _toSalonQuery(
-    SearchFilters f, {
-    required int page,
-    required int size,
-  }) {
-    final category = f.categoryKey;
-    final query = _normalizeQuery(f.query);
-    final q = <String, dynamic>{
-      'page': page,
-      'size': size,
-      'sort': f.sort.wireValue,
-    };
-    _addLocation(q, f);
-    _addServiceTypeSlugs(q, f);
-    if (query != null) q['q'] = query;
-    if (category != null && category.isNotEmpty) q['category'] = category;
-    if (f.minPrice != null) q['minPrice'] = f.minPrice.toString();
-    if (f.maxPrice != null) q['maxPrice'] = f.maxPrice.toString();
     return q;
   }
 

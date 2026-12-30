@@ -5,17 +5,16 @@
 // Re-keying a search points `searchResultsProvider` at a family member with no
 // cached value, so `.when(loading:)` fires. Returning a SKELETON there unmounts
 // the whole rendered list: 20 neumorphic cards are thrown away and re-inflated,
-// and — the bug users actually felt — the scroll offset snaps back to 0, so
-// re-keying while halfway down the results teleports you to the top.
+// and the scroll offset snaps back to 0 while the old results are still wanted.
+//
+// The offset is kept only until the new cards arrive: the new results then start
+// at the top (phase 761 D18). The same search again (next page, a sort taken
+// back before its answer) never moves the list.
 //
 // THE RE-KEY TRIGGER
 // ------------------
-// Changing the SORT ordering, which is the only re-key path the results screen
-// still owns: the live search field was removed from this screen, so free-text
-// entry (and therefore a query re-key) happens on the FILTERS screen only, and
-// arriving here is always a fresh mount rather than an in-place re-key. The
-// retention mechanism itself is `_applyFilters`, shared by every trigger, so
-// driving it through sort exercises exactly the code the query path used to.
+// Changing the SORT ordering; the D18 cases also use a chip, the place and a
+// text. The retention mechanism itself is `_applyFilters`, shared by all.
 //
 // The fix is structural, not cosmetic: BOTH the `loading:` and the `data:`
 // branch return the SAME widget type (`_ResultsView`), whose Stack child 0 is
@@ -96,8 +95,18 @@ MasterSearchItem _master(String id) => MasterSearchItem(
 /// A repository whose FIRST page-0 fetch resolves immediately and whose SECOND
 /// (the re-keyed one) stays pending until [releaseSecond] is called.
 class _GatedSearchRepository implements SearchRepository {
+  _GatedSearchRepository({
+    this.firstCount = 20,
+    this.totalPages = 1,
+    this.laterTotalPages,
+  });
+
+  final int firstCount;
+  final int totalPages;
+  final int? laterTotalPages;
   final Completer<void> _second = Completer<void>();
   int masterCalls = 0;
+  final List<int> pages = <int>[];
 
   void releaseSecond() {
     if (!_second.isCompleted) _second.complete();
@@ -111,12 +120,19 @@ class _GatedSearchRepository implements SearchRepository {
     CancelToken? cancelToken,
   }) async {
     masterCalls++;
-    if (masterCalls > 1) await _second.future;
+    pages.add(page);
+    if (masterCalls > 1 && page == 0) await _second.future;
+    final int count = masterCalls == 1 ? firstCount : 20;
+    final int of = masterCalls == 1
+        ? totalPages
+        : laterTotalPages ?? totalPages;
     return SearchPage<MasterSearchItem>(
-      items: <MasterSearchItem>[for (int i = 0; i < 20; i++) _master('m$i')],
-      page: 0,
-      totalPages: 1,
-      totalElements: 20,
+      items: <MasterSearchItem>[
+        for (int i = 0; i < count; i++) _master('p${page}m$i'),
+      ],
+      page: page,
+      totalPages: of,
+      totalElements: count * of,
     );
   }
 
@@ -163,9 +179,12 @@ const List<LocalizationsDelegate<Object>> _delegates =
 void main() {
   setUp(installOverflowGuard);
 
-  Future<_GatedSearchRepository> pumpScreen(WidgetTester tester) async {
-    final repo = _GatedSearchRepository();
-    const SearchFilters seed = SearchFilters(query: 'манікюр');
+  Future<_GatedSearchRepository> pumpScreen(
+    WidgetTester tester, {
+    _GatedSearchRepository? repository,
+    SearchFilters seed = const SearchFilters(query: 'манікюр'),
+  }) async {
+    final repo = repository ?? _GatedSearchRepository();
     await tester.pumpWidget(
       ProviderScope(
         retry: beauticaProviderRetry,
@@ -176,10 +195,10 @@ void main() {
           ),
           favoriteToggleProvider.overrideWith(_NoopFavoriteToggle.new),
         ].cast(),
-        child: const MaterialApp(
+        child: MaterialApp(
           localizationsDelegates: _delegates,
-          supportedLocales: <Locale>[Locale('uk'), Locale('en')],
-          locale: Locale('uk'),
+          supportedLocales: const <Locale>[Locale('uk'), Locale('en')],
+          locale: const Locale('uk'),
           home: SearchResultsScreen(initialFilters: seed),
         ),
       ),
@@ -203,6 +222,15 @@ void main() {
     return listScrollable(tester).position;
   }
 
+  Future<void> pumpFrames(WidgetTester tester) async {
+    for (int i = 0; i < 20; i++) {
+      // The retained page renders an indeterminate progress bar, so a
+      // settle here would hang.
+      // fixed-wait-ok: steps the modal sheet's exit transition instead.
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+  }
+
   /// Picks a NEW sort ordering, WITHOUT settling afterwards — the re-keyed
   /// fetch is deliberately left pending, which is the window the retained page
   /// exists to cover.
@@ -211,16 +239,12 @@ void main() {
   /// indeterminate `LinearProgressIndicator` that never settles. The sheet's
   /// exit transition (after which `showModalBottomSheet`'s future resolves and
   /// `_setSort` re-keys) is therefore stepped across with bounded pumps.
-  Future<void> reSort(WidgetTester tester) async {
+  Future<void> reSort(WidgetTester tester, [SearchSort sort = _newSort]) async {
     await tester.tap(find.byKey(_sortButton));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(Key('sort_option_${_newSort.name}')));
-    for (int i = 0; i < 20; i++) {
-      // The retained page renders an indeterminate progress bar, so a
-      // settle here would hang.
-      // fixed-wait-ok: steps the modal sheet's exit transition instead.
-      await tester.pump(const Duration(milliseconds: 50));
-    }
+    // Not pumpAndSettle: a search may already be pending behind the sheet.
+    await pumpFrames(tester);
+    await tester.tap(find.byKey(Key('sort_option_${sort.name}')));
+    await pumpFrames(tester);
   }
 
   group('a re-key keeps the outgoing page mounted', () {
@@ -350,6 +374,119 @@ void main() {
         reason: 'isolation control — retention must be transient, not sticky',
       );
       expect(find.byKey(_resultsList), findsOneWidget);
+    });
+  });
+
+  group('D18 — new results start at the top', () {
+    testWidgets('the incoming page: offset 0, same list element', (
+      tester,
+    ) async {
+      final repo = await pumpScreen(tester);
+      await scrollDown(tester);
+      final Element before = tester.element(find.byKey(_resultsList));
+      await reSort(tester);
+
+      repo.releaseSecond();
+      await tester.pumpAndSettle();
+
+      expect(listScrollable(tester).position.pixels, 0);
+      expect(tester.element(find.byKey(_resultsList)), same(before));
+    });
+
+    for (final (String name, Future<void> Function(WidgetTester) change)
+        in <(String, Future<void> Function(WidgetTester))>[
+          (
+            'a chip',
+            (WidgetTester t) =>
+                t.tap(find.byKey(const Key('results_filter_chip_price'))),
+          ),
+          (
+            'a text',
+            (WidgetTester t) async {
+              await t.enterText(
+                find.byKey(const Key('search_query_field')),
+                'педикюр',
+              );
+              await t.testTextInput.receiveAction(TextInputAction.search);
+            },
+          ),
+          (
+            'a place',
+            (WidgetTester t) async {
+              ProviderScope.containerOf(
+                    t.element(find.byType(SearchResultsScreen)),
+                  )
+                  .read(searchFiltersControllerProvider.notifier)
+                  .applyPlace(cityId: 'lviv', cityName: 'Львів');
+            },
+          ),
+        ]) {
+      testWidgets('$name starts at the top when its cards arrive, not before', (
+        tester,
+      ) async {
+        final repo = await pumpScreen(
+          tester,
+          seed: const SearchFilters(query: 'манікюр', maxPrice: 1500),
+        );
+        await scrollDown(tester);
+
+        await change(tester);
+        await pumpFrames(tester);
+        expect(listScrollable(tester).position.pixels, _scrollOffset);
+
+        repo.releaseSecond();
+        await tester.pumpAndSettle();
+        expect(listScrollable(tester).position.pixels, 0);
+      });
+    }
+
+    testWidgets('a next page keeps the offset', (tester) async {
+      final repo = await pumpScreen(
+        tester,
+        repository: _GatedSearchRepository(totalPages: 2),
+      );
+      final ScrollPosition position = listScrollable(tester).position;
+      final double end = position.maxScrollExtent - 100;
+
+      position.jumpTo(end);
+      // fixed-wait-ok: the load-more spinner may still spin for a frame.
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.pumpAndSettle();
+
+      expect(repo.pages, contains(1));
+      expect(listScrollable(tester).position.pixels, end);
+    });
+
+    testWidgets('a sort taken back before its answer keeps the offset', (
+      tester,
+    ) async {
+      final repo = await pumpScreen(tester);
+      await scrollDown(tester);
+
+      await reSort(tester);
+      await reSort(tester, SearchSort.ratingDesc);
+      repo.releaseSecond();
+      await tester.pumpAndSettle();
+
+      expect(listScrollable(tester).position.pixels, _scrollOffset);
+    });
+
+    testWidgets('the jump asks for no next page', (tester) async {
+      // A short, slightly scrolled list before; a long one with more after:
+      // the jump must not read the old extent as «at the end».
+      final repo = await pumpScreen(
+        tester,
+        repository: _GatedSearchRepository(firstCount: 4, laterTotalPages: 2),
+      );
+      final ScrollPosition position = listScrollable(tester).position;
+      expect(position.maxScrollExtent, inExclusiveRange(0, 320));
+      position.jumpTo(10);
+      await tester.pump();
+      await reSort(tester);
+      repo.releaseSecond();
+      await tester.pumpAndSettle();
+
+      expect(repo.pages, <int>[0, 0]);
     });
   });
 

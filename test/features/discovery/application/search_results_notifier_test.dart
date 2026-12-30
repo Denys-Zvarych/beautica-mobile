@@ -33,6 +33,8 @@
 // `addTearDown`; the repository is a mocktail mock (no real Dio, no network).
 
 import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:beautica_mobile/core/media/portfolio/portfolio_photo.dart';
 import 'package:beautica_mobile/features/discovery/application/search_results_notifier.dart';
@@ -42,7 +44,8 @@ import 'package:beautica_mobile/features/discovery/domain/master_search_item.dar
 import 'package:beautica_mobile/features/discovery/domain/salon_search_item.dart';
 import 'package:beautica_mobile/features/discovery/domain/search_filters.dart';
 import 'package:beautica_mobile/features/discovery/domain/search_result_item.dart';
-import 'package:dio/dio.dart' show CancelToken;
+import 'package:beautica_api/beautica_api.dart' show standardSerializers;
+import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
@@ -86,13 +89,57 @@ SalonSearchItem _salon(String id) => SalonSearchItem(
   servicesLine: null,
 );
 
-SearchPage<T> _page<T>(List<T> items, {int page = 0, int totalPages = 1}) =>
-    SearchPage<T>(
-      items: items,
-      page: page,
-      totalPages: totalPages,
-      totalElements: items.length,
+/// A server stuck on page 0: every answer is empty, says `page: 0` and
+/// `totalPages: 3`. Fails after [_limit] calls so a loop cannot hang the test.
+class _StuckPageServer implements HttpClientAdapter {
+  static const int _limit = 12;
+  final List<String> requests = <String>[];
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    requests.add('${options.path}#${options.queryParameters['page']}');
+    if (requests.length > _limit) throw StateError('unbounded paging');
+    return ResponseBody.fromString(
+      jsonEncode(<String, Object>{
+        'success': true,
+        'data': <String, Object>{
+          'success': true,
+          'data': <Object>[],
+          'page': 0,
+          'size': 20,
+          'totalElements': 0,
+          'totalPages': 3,
+        },
+      }),
+      200,
+      headers: <String, List<String>>{
+        Headers.contentTypeHeader: <String>[Headers.jsonContentType],
+      },
     );
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
+SearchPage<T> _page<T>(
+  List<T> items, {
+  int page = 0,
+  int totalPages = 1,
+  int? total,
+}) => SearchPage<T>(
+  items: items,
+  page: page,
+  totalPages: totalPages,
+  totalElements: total ?? items.length,
+);
+
+List<String> _ids(SearchResultsState data) =>
+    data.items.map((SearchResultItem i) => i.id).toList();
 
 void main() {
   late _MockSearchRepository repo;
@@ -226,17 +273,306 @@ void main() {
     await container.read(provider.notifier).loadMore();
 
     final SearchResultsState data = container.read(provider).requireValue;
-    expect(data.items.map((SearchResultItem i) => i.id), <String>[
-      'master:m1',
-      'salon:s1',
-      'master:m2',
-    ]);
+    // The unrated salon waits behind the rated masters that may still come.
+    expect(_ids(data), <String>['master:m1', 'master:m2']);
+    expect(data.waitingSalons.map((SalonSearchItem s) => s.salonId), ['s1']);
     expect((data.items.last as MasterResultItem).master.photos, isEmpty);
     expect(data.masterPage, 1);
     expect(data.masterHasMore, isTrue);
   });
 
+  // ── phase 761: totals (D13) ────────────────────────────────────────────
+
+  group('totals', () {
+    void stub(
+      SearchPage<MasterSearchItem> Function(int) masters,
+      SearchPage<SalonSearchItem> Function(int) salons,
+    ) {
+      stubMasters(
+        (Invocation i) async => masters(i.namedArguments[#page] as int),
+      );
+      stubSalons(
+        (Invocation i) async => salons(i.namedArguments[#page] as int),
+      );
+    }
+
+    Future<ProviderContainer> load() async {
+      final ProviderContainer container = makeContainer();
+      container.listen(searchResultsProvider(filtersA), (_, _) {});
+      await container.read(searchResultsProvider(filtersA).future);
+      return container;
+    }
+
+    SearchResultsState read(ProviderContainer c) =>
+        c.read(searchResultsProvider(filtersA)).requireValue;
+
+    test('the sum of both totals of page 0', () async {
+      stub(
+        (_) => _page([_master('m1')], total: 14),
+        (_) => _page([_salon('s1')], total: 7),
+      );
+      final SearchResultsState data = read(await load());
+      expect(data.masterTotal, 14);
+      expect(data.salonTotal, 7);
+      expect(data.totalFound, 21);
+    });
+
+    test('loadMore takes the newest total of the endpoint it asked and keeps '
+        'the exhausted one', () async {
+      stub(
+        (int p) => _page(
+          [_master('m$p')],
+          page: p,
+          totalPages: 3,
+          total: p == 0 ? 30 : 25,
+        ),
+        (_) => _page([_salon('s1')], total: 7),
+      );
+      final ProviderContainer c = await load();
+      await c.read(searchResultsProvider(filtersA).notifier).loadMore();
+      expect(read(c).masterTotal, 25);
+      expect(read(c).salonTotal, 7);
+      expect(read(c).totalFound, 32);
+    });
+
+    test('a failed next page keeps both', () async {
+      stub(
+        (int p) => p == 0
+            ? _page([_master('m1')], totalPages: 2, total: 30)
+            : throw StateError('offline'),
+        (_) => _page([_salon('s1')], total: 7),
+      );
+      final ProviderContainer c = await load();
+      await c.read(searchResultsProvider(filtersA).notifier).loadMore();
+      expect(read(c).totalFound, 37);
+    });
+
+    test('one failing half is an error, never a half number', () async {
+      stubMasters((_) async => _page([_master('m1')], total: 14));
+      stubSalons((_) => Future.error(StateError('503')));
+      final ProviderContainer container = makeContainer();
+      container.listen(searchResultsProvider(filtersA), (_, _) {});
+      await expectLater(
+        container.read(searchResultsProvider(filtersA).future),
+        throwsStateError,
+      );
+      expect(container.read(searchResultsProvider(filtersA)).value, isNull);
+    });
+
+    test('never below the loaded cards, held-back ones included', () async {
+      stub(
+        (_) => _page([_master('m1')], totalPages: 2, total: 0),
+        (_) => _page([_salon('s1'), _salon('s2')], total: 0),
+      );
+      final SearchResultsState data = read(await load());
+      expect(data.items, hasLength(1));
+      expect(data.waitingSalons, hasLength(2));
+      expect(data.totalFound, 3);
+    });
+  });
+
+  // ── phase 761: joined paging (D14) ─────────────────────────────────────
+
+  group('joined paging', () {
+    final List<int> masterPages = <int>[];
+    final List<int> salonPages = <int>[];
+    setUp(() {
+      masterPages.clear();
+      salonPages.clear();
+    });
+
+    void stub({
+      required Map<int, List<double>> masters,
+      required Map<int, List<double>> salons,
+      int? failMasterOnce,
+    }) {
+      bool failed = false;
+      stubMasters((Invocation i) async {
+        final int p = i.namedArguments[#page] as int;
+        masterPages.add(p);
+        if (p == failMasterOnce && !failed) {
+          failed = true;
+          throw StateError('offline');
+        }
+        return _page(
+          [
+            for (final double price in masters[p]!)
+              _master('m${price.toInt()}').copyWith(minEffectivePrice: price),
+          ],
+          page: p,
+          totalPages: masters.length,
+        );
+      });
+      stubSalons((Invocation i) async {
+        final int p = i.namedArguments[#page] as int;
+        salonPages.add(p);
+        return _page(
+          [
+            for (final double price in salons[p]!)
+              _salon('s${price.toInt()}').copyWith(priceMin: price),
+          ],
+          page: p,
+          totalPages: salons.length,
+        );
+      });
+    }
+
+    const SearchFilters cheap = SearchFilters(sort: SearchSort.priceAsc);
+    late ProviderContainer container;
+    Future<void> load() async {
+      container = makeContainer();
+      container.listen(searchResultsProvider(cheap), (_, _) {});
+      await container.read(searchResultsProvider(cheap).future);
+    }
+
+    SearchResultsState data() =>
+        container.read(searchResultsProvider(cheap)).requireValue;
+    Future<void> more() =>
+        container.read(searchResultsProvider(cheap).notifier).loadMore();
+
+    test('only the endpoint that ran out is asked; earlier cards stay where '
+        'they are', () async {
+      stub(
+        masters: {
+          0: [100, 200],
+          1: [350],
+          2: [900],
+        },
+        salons: {
+          0: [300, 400],
+          1: [500],
+        },
+      );
+      await load();
+      expect(_ids(data()), ['master:m100', 'master:m200']);
+
+      List<String> before = _ids(data());
+      await more();
+      expect(masterPages, [0, 1]);
+      expect(salonPages, [0], reason: 'salons have cards held back');
+      expect(_ids(data()).take(before.length), before);
+      expect(_ids(data()).skip(2), ['salon:s300', 'master:m350']);
+
+      before = _ids(data());
+      await more();
+      expect(masterPages, [0, 1, 2]);
+      expect(salonPages, [0]);
+      expect(_ids(data()).take(before.length), before);
+      expect(_ids(data()).skip(4), ['salon:s400']);
+      expect(data().waitingMasters, hasLength(1));
+
+      before = _ids(data());
+      await more();
+      expect(salonPages, [0, 1]);
+      expect(_ids(data()).take(before.length), before);
+      expect(_ids(data()).skip(5), ['salon:s500', 'master:m900']);
+      expect(data().hasMore, isFalse);
+      expect(data().waitingMasters, isEmpty);
+      expect(data().waitingSalons, isEmpty);
+    });
+
+    test('an empty page goes on to the next in the same step', () async {
+      stub(
+        masters: {
+          0: [100],
+          1: [],
+          2: [200],
+        },
+        salons: {
+          0: [300],
+        },
+      );
+      await load();
+      await more();
+      expect(masterPages, [0, 1, 2]);
+      expect(_ids(data()), ['master:m100', 'master:m200', 'salon:s300']);
+    });
+
+    test('an empty first page with more behind it goes on too', () async {
+      stub(
+        masters: {
+          0: [],
+          1: [100],
+        },
+        salons: {
+          0: [300],
+        },
+      );
+      await load();
+      expect(_ids(data()), ['master:m100', 'salon:s300']);
+    });
+
+    test('a failed page keeps the held-back cards; the next try gives the '
+        'right order', () async {
+      stub(
+        masters: {
+          0: [100],
+          1: [200],
+        },
+        salons: {
+          0: [300],
+        },
+        failMasterOnce: 1,
+      );
+      await load();
+      await more();
+      expect(_ids(data()), ['master:m100']);
+      expect(data().waitingSalons, hasLength(1));
+      expect(data().masterPage, 0);
+      expect(data().isLoadingMore, isFalse);
+
+      await more();
+      expect(masterPages, [0, 1, 1]);
+      expect(_ids(data()), ['master:m100', 'master:m200', 'salon:s300']);
+    });
+
+    test('dispose between two requests of one step stops it', () async {
+      final Completer<SearchPage<MasterSearchItem>> empty =
+          Completer<SearchPage<MasterSearchItem>>();
+      stubMasters((Invocation i) {
+        final int p = i.namedArguments[#page] as int;
+        masterPages.add(p);
+        if (p == 1) return empty.future;
+        return Future.value(_page([_master('m1')], page: p, totalPages: 3));
+      });
+      stubSalons((_) async => _page([_salon('s1')]));
+      await load();
+
+      final Future<void> pending = more();
+      container.dispose();
+      empty.complete(_page(<MasterSearchItem>[], page: 1, totalPages: 3));
+
+      await pending;
+      expect(masterPages, [0, 1]);
+    });
+  });
+
   // ── the token actually reaches BOTH endpoints ─────────────────────────────
+
+  test('a server stuck on page 0 with empty pages: the search ends after '
+      'totalPages requests per endpoint', () async {
+    final _StuckPageServer server = _StuckPageServer();
+    final ProviderContainer container = ProviderContainer(
+      retry: (_, _) => null,
+      overrides: [
+        searchRepositoryProvider.overrideWithValue(
+          HttpSearchRepository(
+            Dio()..httpClientAdapter = server,
+            standardSerializers,
+          ),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    final provider = searchResultsProvider(filtersA);
+    container.listen(provider, (_, _) {});
+
+    final SearchResultsState data = await container.read(provider.future);
+
+    expect(data.hasMore, isFalse);
+    expect(data.items, isEmpty);
+    expect(server.requests, hasLength(6));
+  });
 
   group('first page forwards one shared token to both endpoints', () {
     test(

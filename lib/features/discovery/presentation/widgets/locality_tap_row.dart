@@ -35,7 +35,10 @@ class LocalityTapRow extends StatelessWidget {
   final String? value;
   final String placeholder;
   final bool enabled;
-  final VoidCallback onTap;
+
+  /// `null` (slim pill, phase 761): looks the same, is announced as disabled
+  /// and takes no tap.
+  final VoidCallback? onTap;
   final VoidCallback? onClear;
   final String? helperText;
 
@@ -138,7 +141,7 @@ class LocalityTapRow extends StatelessWidget {
         children: <Widget>[
           Semantics(
             button: enabled,
-            enabled: enabled,
+            enabled: enabled && onTap != null,
             label: text,
             child: GestureDetector(
               onTap: enabled ? onTap : null,

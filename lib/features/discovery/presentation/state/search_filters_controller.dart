@@ -663,6 +663,49 @@ class SearchFiltersController extends _$SearchFiltersController {
     return SearchQueryOutcome.applied;
   }
 
+  // ---------------------------------------------------------------------------
+  // Phase 761 — changes made from the results header.
+  // ---------------------------------------------------------------------------
+
+  /// Text typed on the results page but not searched yet: only the draft moves
+  /// (it drives the suggestions and the filters screen's box); [state] keeps the
+  /// applied query until a submit (D4).
+  void editQueryDraft(String raw) => ref
+      .read(searchQueryDraftControllerProvider.notifier)
+      .setDraft(_normalizeQuery(raw));
+
+  /// Applies an unsubmitted draft when the results page is left, so the filters
+  /// screen never shows one term and searches another.
+  void commitQueryDraft() {
+    if (!ref.mounted) return;
+    setQuery(ref.read(searchQueryDraftControllerProvider));
+  }
+
+  /// Removing the category takes its services along, as the filters screen does.
+  void removeCategory() => _clearCategorySelection();
+
+  /// Writes a whole place (ids and labels) picked on the results page; all null
+  /// searches everywhere. Same funnel as the filters screen's pickers.
+  void applyPlace({
+    String? cityId,
+    String? cityName,
+    Settlement? citySettlement,
+    bool cityHasDistricts = false,
+    String? districtId,
+    String? districtName,
+  }) {
+    selectSettlement(cityId: cityId);
+    if (districtId != null) selectDistrict(districtId: districtId);
+    ref
+        .read(searchFilterLabelsControllerProvider.notifier)
+        .setLocality(
+          cityName: cityName,
+          citySettlement: citySettlement,
+          cityHasDistricts: cityHasDistricts,
+          districtName: districtName,
+        );
+  }
+
   /// Sets the result ordering. Re-keys the results provider on the results
   /// screen so a fresh page-0 fetch runs with the new `sort`.
   void setSort(SearchSort sort) {
@@ -969,3 +1012,13 @@ class SearchServiceSelectionController
   /// Clears the selected services (paired with a category change / reset).
   void clear() => state = const <String>{};
 }
+
+/// Phase 761 — the filter set a search runs with: the controller's filters plus
+/// the second-level service selection. Derived, so several writes made in one
+/// step reach a listener as ONE change.
+@riverpod
+SearchFilters composedSearchFilters(Ref ref) => ref
+    .watch(searchFiltersControllerProvider)
+    .copyWith(
+      serviceTypeSlugs: ref.watch(searchServiceSelectionControllerProvider),
+    );

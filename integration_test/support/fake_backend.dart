@@ -4801,6 +4801,103 @@ final class FakeBackend {
     'photoCount': total,
   };
 
+  /// Phase 761 — opt-in catalogue the two search endpoints filter, sort and
+  /// page as the server does (see [seedSearchCatalog]). Null = the rows above.
+  List<Map<String, dynamic>>? _catalogMasters;
+  List<Map<String, dynamic>>? _catalogSalons;
+
+  /// After this call `/search/masters` and `/search/salons` answer from [masters]
+  /// and [salons]: wire rows plus the optional private keys `_cityId`,
+  /// `_category` and `_text` (what `q` matches), stripped from the answer.
+  /// Applied: `q`, `location.cityId`, `category`, `minPrice` / `maxPrice`,
+  /// `minRating`, `sort` (B756 D6 / D7: no price or no review last, ties by id),
+  /// `page` / `size`.
+  void seedSearchCatalog({
+    required List<Map<String, dynamic>> masters,
+    required List<Map<String, dynamic>> salons,
+  }) {
+    _catalogMasters = masters;
+    _catalogSalons = salons;
+  }
+
+  static Map<String, dynamic> _catalogPage(
+    List<Map<String, dynamic>> all,
+    Map<String, dynamic> query,
+  ) {
+    final bool salon = all.isNotEmpty && all.first.containsKey('salonId');
+    String? text(String key) => query[key]?.toString();
+    num? number(String key) => num.tryParse(text(key) ?? '');
+    num? price(Map<String, dynamic> r) =>
+        r[salon ? 'priceMin' : 'minEffectivePrice'] as num?;
+    int reviews(Map<String, dynamic> r) =>
+        r['avgRating'] == null ? 0 : (r['reviewCount'] as int? ?? 0);
+    num? rating(Map<String, dynamic> r) =>
+        reviews(r) == 0 ? null : r['avgRating'] as num;
+
+    final String? q = text('q')?.toLowerCase();
+    final String? cityId = text('location.cityId');
+    final String? category = text('category');
+    final num? min = number('minPrice');
+    final num? max = number('maxPrice');
+    final num? minRating = number('minRating');
+
+    final List<Map<String, dynamic>> rows = <Map<String, dynamic>>[
+      for (final Map<String, dynamic> r in all)
+        if ((q == null || '${r['_text']}'.toLowerCase().contains(q)) &&
+            (cityId == null || r['_cityId'] == cityId) &&
+            (category == null || r['_category'] == category) &&
+            (min == null || (price(r) ?? -1) >= min) &&
+            (max == null || (price(r) != null && price(r)! <= max)) &&
+            (minRating == null || (rating(r) ?? -1) >= minRating))
+          r,
+    ];
+
+    int last(num? a, num? b, {required bool descending}) {
+      if (a == null || b == null) {
+        return a == b ? 0 : (a == null ? 1 : -1);
+      }
+      return descending ? b.compareTo(a) : a.compareTo(b);
+    }
+
+    int byId(Map<String, dynamic> a, Map<String, dynamic> b) {
+      final String key = salon ? 'salonId' : 'masterId';
+      return '${a[key]}'.compareTo('${b[key]}');
+    }
+
+    int byRating(Map<String, dynamic> a, Map<String, dynamic> b) =>
+        last(rating(a), rating(b), descending: true);
+    int byReviews(Map<String, dynamic> a, Map<String, dynamic> b) => last(
+      reviews(a) == 0 ? null : reviews(a),
+      reviews(b) == 0 ? null : reviews(b),
+      descending: true,
+    );
+
+    rows.sort((Map<String, dynamic> a, Map<String, dynamic> b) {
+      final List<int> keys = switch (text('sort')) {
+        'PRICE_ASC' => <int>[last(price(a), price(b), descending: false)],
+        'PRICE_DESC' => <int>[last(price(a), price(b), descending: true)],
+        'REVIEWS_DESC' => <int>[byReviews(a, b), byRating(a, b)],
+        _ => <int>[byRating(a, b), byReviews(a, b)],
+      };
+      return keys.firstWhere((int c) => c != 0, orElse: () => byId(a, b));
+    });
+
+    final int size = number('size')?.toInt() ?? 20;
+    final int page = _pageFromRequest(query);
+    return _searchEnvelope(
+      <Map<String, dynamic>>[
+        for (final Map<String, dynamic> r in rows.skip(page * size).take(size))
+          <String, dynamic>{
+            for (final MapEntry<String, dynamic> e in r.entries)
+              if (!e.key.startsWith('_')) e.key: e.value,
+          },
+      ],
+      page: page,
+      totalPages: (rows.length / size).ceil(),
+      totalElements: rows.length,
+    );
+  }
+
   Map<String, dynamic>? lastCreatedService;
   int patchServiceCalls = 0;
   Map<String, dynamic>? lastPatchedService;
@@ -12802,6 +12899,9 @@ final class FakeBackend {
         // (q + location.cityId + category + minPrice/maxPrice) arrived on
         // this SAME request — see [lastSearchMastersQueryMap].
         lastSearchMastersQueryMap = Map<String, dynamic>.from(reqJson);
+        if (_catalogMasters != null) {
+          return _catalogPage(_catalogMasters!, reqJson);
+        }
         final List<Map<String, dynamic>>? bulk = _searchMastersBulk;
         if (bulk != null) {
           const int pageSize = 20;
@@ -12878,6 +12978,9 @@ final class FakeBackend {
         lastSearchSalonsServiceTypeSlugs = _slugsFrom(reqJson);
         // Snapshot the WHOLE flat map — see [lastSearchSalonsQueryMap].
         lastSearchSalonsQueryMap = Map<String, dynamic>.from(reqJson);
+        if (_catalogSalons != null) {
+          return _catalogPage(_catalogSalons!, reqJson);
+        }
         // Salons have a single page: page 0 carries the row, any later page is
         // empty (the notifier only re-requests salons while salonHasMore).
         if (_searchPhotoProviders && page <= 0) {

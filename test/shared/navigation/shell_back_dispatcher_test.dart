@@ -107,6 +107,41 @@ void main() {
   );
 
   testWidgets(
+    'a page with PopScope(canPop: false) is asked and stays; the back '
+    'counts as handled (phase 761 D19)',
+    (tester) async {
+      when(() => shell.currentIndex).thenReturn(2);
+      await _mountBranchNavigator(tester, keys[2], pushed: false);
+      final List<bool> asked = <bool>[];
+      unawaited(
+        keys[2].currentState!.push(
+          MaterialPageRoute<void>(
+            builder: (_) => PopScope(
+              canPop: false,
+              onPopInvokedWithResult: (bool didPop, _) => asked.add(didPop),
+              child: const SizedBox.shrink(),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final bool consumed = dispatcher().handleBack();
+      await tester.pumpAndSettle();
+
+      expect(consumed, isTrue);
+      expect(asked, <bool>[false]);
+      expect(keys[2].currentState!.canPop(), isTrue);
+      verifyNever(
+        () => shell.goBranch(
+          any(),
+          initialLocation: any(named: 'initialLocation'),
+        ),
+      );
+    },
+  );
+
+  testWidgets(
     'branch at root + non-Home → goBranch(Home, initialLocation:false), '
     'returns true',
     (tester) async {
