@@ -40,3 +40,9 @@ Set<String> resolveServiceTypeLabels(WidgetRef ref, SearchFilters filters) {
       if (labelBySlug[slug] case final String label) label,
   };
 }
+
+/// Phase 760 (D12) — a card names its services, except when exactly ONE service
+/// is chosen: the line would only repeat the choice. [filters] are the ones the
+/// SHOWN list was fetched with.
+bool showsServicesLine(SearchFilters? filters) =>
+    filters?.serviceTypeSlugs.length != 1;

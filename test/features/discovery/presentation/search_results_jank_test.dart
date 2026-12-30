@@ -5,6 +5,8 @@
 import 'dart:async';
 
 import 'package:beautica_mobile/core/errors/failure_retry_policy.dart';
+import 'package:beautica_mobile/core/media/portfolio/portfolio_photo.dart';
+import 'package:beautica_mobile/shared/widgets/portfolio_rail.dart';
 import 'package:beautica_mobile/features/discovery/application/search_results_notifier.dart';
 import 'package:beautica_mobile/features/discovery/data/search_repository.dart';
 import 'package:beautica_mobile/features/discovery/data/search_repository_provider.dart';
@@ -42,6 +44,12 @@ MasterSearchItem _master(String id) => MasterSearchItem(
   locationNote: null,
   serviceNames: const <String>[],
   servicesLine: null,
+  // Phase 760 — every card carries a photo row, the heavier card shape.
+  photos: <PortfolioPhoto>[
+    for (int i = 0; i < 6; i++)
+      PortfolioPhoto(id: '$id-p$i', url: 'https://bad.example/$i.jpg'),
+  ],
+  photoCount: 6,
 );
 
 /// Page 0 resolves at once with `hasMore`; page 1 stays pending on [next].
@@ -189,6 +197,11 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.byType(MasterResultCard), findsWidgets);
+    expect(
+      find.byType(PortfolioRail),
+      findsWidgets,
+      reason: 'the pin must cover cards with a photo row',
+    );
 
     int cardBuilds = 0;
     final RebuildDirtyWidgetCallback? old = debugOnRebuildDirtyWidget;

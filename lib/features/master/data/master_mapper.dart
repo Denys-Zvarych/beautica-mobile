@@ -17,6 +17,7 @@ import 'dart:developer';
 import 'package:beautica_api/beautica_api.dart';
 import 'package:beautica_mobile/core/errors/failures.dart';
 import 'package:beautica_mobile/core/network/api_enum_names.dart';
+import 'package:beautica_mobile/shared/util/sanitize_display_text.dart';
 
 // A data/ mapper may import another feature's pure static mapper (nested DTO), never its repository or providers.
 import '../../salon/data/salon_mapper.dart';
@@ -28,6 +29,17 @@ import '../domain/master.dart';
 /// This is a pure translation class — no network calls, no state. Inject /
 /// call it only from [HttpMasterRepository].
 abstract final class MasterMapper {
+  /// [fromDto] for another person's (public) profile: the name is
+  /// display-only there, so it is sanitised. Never use it for the own profile,
+  /// whose name prefills the edit form and is compared before a write.
+  static Master fromPublicDto(MasterDetailResponse dto) {
+    final Master master = fromDto(dto);
+    return master.copyWith(
+      firstName: sanitizeDisplayText(master.firstName),
+      lastName: sanitizeDisplayText(master.lastName),
+    );
+  }
+
   /// Maps a [MasterDetailResponse] DTO to the domain [Master] model.
   ///
   /// Throws [ServerFailure] (statusCode `null`) when [dto.masterId] is

@@ -294,6 +294,27 @@ void main() {
       );
     }
 
+    test('the public getMasterById returns sanitised names, the own '
+        'getMyProfile keeps the server\'s raw ones (phase 760)', () async {
+      const String first = '\u202E\u041e\u043b\u044f\u200B';
+      const String last = '\u200B\u2066\u041a\u043e\u0432\u0430\u043b\u044c';
+      final dto = buildDto(firstName: first, lastName: last);
+      when(
+        () => masterApi.getMasterDetail(masterId: 'master-1'),
+      ).thenAnswer((_) async => apiResponse(dto));
+      when(
+        () => masterApi.getMyProfile(),
+      ).thenAnswer((_) async => apiResponse(dto));
+
+      final Master public = await repository.getMasterById('master-1');
+      final Master own = await repository.getMyProfile('master-1');
+
+      expect(public.firstName, 'Оля');
+      expect(public.lastName, 'Коваль');
+      expect(own.firstName, first);
+      expect(own.lastName, last);
+    });
+
     test('success: maps MasterDetailResponse to Master', () async {
       final dto = buildDto();
       when(

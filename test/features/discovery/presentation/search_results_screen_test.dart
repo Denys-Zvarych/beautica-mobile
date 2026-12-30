@@ -58,6 +58,9 @@ import 'package:mocktail/mocktail.dart';
 import '../../../helpers/bottom_bar_surface.dart';
 import '../../../helpers/overflow_guard.dart';
 import '../../../helpers/velvet_snack_matchers.dart';
+import 'package:beautica_mobile/core/media/portfolio/portfolio_photo.dart';
+import 'package:beautica_mobile/features/discovery/application/search_results_notifier.dart';
+import 'package:beautica_mobile/shared/widgets/portfolio_rail.dart';
 import 'package:beautica_mobile/core/errors/failure_retry_policy.dart';
 import '../../../helpers/asset_star_finder.dart';
 
@@ -489,39 +492,43 @@ void main() {
       expect(findAssetStar(), findsNothing);
     });
 
-    testWidgets('salon card shows a price RANGE and NEVER a star rating', (
-      tester,
-    ) async {
-      final repo = _MockSearchRepository();
-      when(
-        () => repo.searchMasters(
-          filters: any(named: 'filters'),
-          page: 0,
-          cancelToken: any(named: 'cancelToken'),
-        ),
-      ).thenAnswer((_) async => _page<MasterSearchItem>(const []));
-      when(
-        () => repo.searchSalons(
-          filters: any(named: 'filters'),
-          page: 0,
-          cancelToken: any(named: 'cancelToken'),
-        ),
-      ).thenAnswer(
-        (_) async => _page<SalonSearchItem>([
-          _salon('s1', priceMin: 400, priceMax: 900),
-        ]),
-      );
+    testWidgets(
+      'salon card shows a price RANGE, and no star without a rating',
+      (tester) async {
+        final repo = _MockSearchRepository();
+        when(
+          () => repo.searchMasters(
+            filters: any(named: 'filters'),
+            page: 0,
+            cancelToken: any(named: 'cancelToken'),
+          ),
+        ).thenAnswer((_) async => _page<MasterSearchItem>(const []));
+        when(
+          () => repo.searchSalons(
+            filters: any(named: 'filters'),
+            page: 0,
+            cancelToken: any(named: 'cancelToken'),
+          ),
+        ).thenAnswer(
+          (_) async => _page<SalonSearchItem>([
+            _salon('s1', priceMin: 400, priceMax: 900),
+          ]),
+        );
 
-      await tester.pumpWidget(
-        _host(repo, favorites: _MockFavoriteRepository()),
-      );
-      await tester.pumpAndSettle();
+        await tester.pumpWidget(
+          _host(repo, favorites: _MockFavoriteRepository()),
+        );
+        await tester.pumpAndSettle();
 
-      final l10n = _l10n(tester);
-      expect(find.text(l10n.searchResultPriceRange(400, 900)), findsOneWidget);
-      // CONTRACT GAP: SalonSearchResult has no avgRating → no star ever.
-      expect(findAssetStar(), findsNothing);
-    });
+        final l10n = _l10n(tester);
+        expect(
+          find.text(l10n.searchResultPriceRange(400, 900)),
+          findsOneWidget,
+        );
+        // This salon carries no rating, so no star.
+        expect(findAssetStar(), findsNothing);
+      },
+    );
 
     testWidgets('salon card shows an equal price band as a fixed price', (
       tester,
@@ -1913,6 +1920,129 @@ void main() {
         expect(pushedLocation, '/salons/s1');
       },
     );
+  });
+
+  // -------------------------------------------------------------------------
+  // Phase 760 — photo rows keep their place (D5), the card cache sees changed
+  // photos, and the skeleton has the card's tree (D9).
+  // -------------------------------------------------------------------------
+
+  group('photo rows (phase 760)', () {
+    MasterSearchItem withPhotos(String id, int n) => _master(id).copyWith(
+      photos: <PortfolioPhoto>[
+        for (int i = 0; i < n; i++)
+          PortfolioPhoto(id: '$id-p$i', url: 'https://bad.example/$i.jpg'),
+      ],
+      photoCount: n,
+    );
+
+    _MockSearchRepository repoOf(List<MasterSearchItem> Function() masters) {
+      final repo = _MockSearchRepository();
+      when(
+        () => repo.searchMasters(
+          filters: any(named: 'filters'),
+          page: 0,
+          cancelToken: any(named: 'cancelToken'),
+        ),
+      ).thenAnswer((_) async => _page<MasterSearchItem>(masters()));
+      when(
+        () => repo.searchSalons(
+          filters: any(named: 'filters'),
+          page: 0,
+          cancelToken: any(named: 'cancelToken'),
+        ),
+      ).thenAnswer((_) async => _page<SalonSearchItem>(const []));
+      return repo;
+    }
+
+    ScrollPosition rowPosition(WidgetTester tester, String photoId) =>
+        Scrollable.of(
+          tester.element(find.byKey(Key('portfolio-photo-$photoId'))),
+        ).position;
+
+    testWidgets('a row is where it was after its card left the list and came '
+        'back', (tester) async {
+      final repo = repoOf(
+        () => <MasterSearchItem>[
+          for (int i = 0; i < 12; i++) withPhotos('m$i', 8),
+        ],
+      );
+      await tester.pumpWidget(
+        _host(repo, favorites: _MockFavoriteRepository()),
+      );
+      await tester.pumpAndSettle();
+      await tester.drag(
+        find.byKey(const Key('portfolio-photo-m0-p1')),
+        const Offset(-300, 0),
+      );
+      await tester.pumpAndSettle();
+      final double offset = rowPosition(tester, 'm0-p3').pixels;
+      expect(offset, greaterThan(0));
+
+      final ScrollPosition list = tester
+          .widget<ListView>(find.byKey(const Key('results_list')))
+          .controller!
+          .position;
+      list.jumpTo(list.maxScrollExtent);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('master_card_m0')), findsNothing);
+      list.jumpTo(0);
+      await tester.pumpAndSettle();
+
+      expect(rowPosition(tester, 'm0-p3').pixels, offset);
+    });
+
+    testWidgets('a refresh shows changed photos and keeps the row in place', (
+      tester,
+    ) async {
+      int count = 8;
+      final repo = repoOf(() => <MasterSearchItem>[withPhotos('m0', count)]);
+      await tester.pumpWidget(
+        _host(repo, favorites: _MockFavoriteRepository()),
+      );
+      await tester.pumpAndSettle();
+      await tester.drag(
+        find.byKey(const Key('portfolio-photo-m0-p1')),
+        const Offset(-300, 0),
+      );
+      await tester.pumpAndSettle();
+      final double offset = rowPosition(tester, 'm0-p3').pixels;
+
+      count = 9;
+      ProviderScope.containerOf(
+        tester.element(find.byType(SearchResultsScreen)),
+      ).invalidate(searchResultsProvider(const SearchFilters()));
+      await tester.pumpAndSettle();
+
+      expect(rowPosition(tester, 'm0-p3').pixels, offset);
+      expect(
+        tester.widget<PortfolioRail>(find.byType(PortfolioRail)).photos,
+        hasLength(9),
+      );
+    });
+
+    testWidgets('the skeleton has a 56dp avatar and a photo row', (
+      tester,
+    ) async {
+      final repo = repoOf(() => const <MasterSearchItem>[]);
+      final completer = Completer<SearchPage<MasterSearchItem>>();
+      when(
+        () => repo.searchMasters(
+          filters: any(named: 'filters'),
+          page: 0,
+          cancelToken: any(named: 'cancelToken'),
+        ),
+      ).thenAnswer((_) => completer.future);
+      await tester.pumpWidget(_host(repo));
+      await tester.pump();
+
+      expect(
+        tester.getSize(find.byKey(const Key('results_skeleton_avatar')).first),
+        const Size(56, 56),
+      );
+      expect(find.byKey(const Key('results_skeleton_photos')), findsWidgets);
+      await tester.pumpAndSettle();
+    });
   });
 }
 

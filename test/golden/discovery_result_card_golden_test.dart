@@ -1,29 +1,13 @@
-// Phase 13.4 — Discovery result-card goldens (FIRST discovery goldens).
+// Phase 13.4 / 760 — Discovery result-card goldens: [MasterResultCard] and
+// [SalonResultCard] (one tree, `ResultCardLayout`) plus the skeleton card.
 //
-// Pins the pixel appearance of [MasterResultCard] and [SalonResultCard] with
-// realistic data — 72dp thumbnail, name, locality (city · district), ★ rating +
-// review count (master only — the salon DTO carries no rating), «від N ₴» /
-// price range, and the favourite heart. A regression that shifts the thumbnail,
-// drops the rating row, or restyles the price reads as a pixel diff here.
+// Scenes: no photos (master, master without services, salon — all with the
+// placeholder picture, salon with a rating), the photo row, «+N» at the row's
+// end, one chosen service (services line hidden), skeleton. Widths 320 / 360 /
+// 414 inside the list's real 24dp page padding; each card at its natural height.
 //
-// Captured across the three phone widths {320, 360, 414} at scale 1.0 so the
-// Expanded text column's truncation/wrap is exercised at the narrow end.
-//
-// Capture height: the constraint is width-only (BoxConstraints.tightFor(width:))
-// so each card is goldened at its NATURAL height — exactly as it lays out in the
-// production discovery list, which is an UNCONSTRAINED vertical scroll view. A
-// fixed-height box (the former Size(width, 200)) would clip a 2-line name and
-// bake a RenderFlex-overflow stripe into the master; the unconstrained height
-// lets a long name wrap to its allowed maxLines: 2 with no overflow.
-//
-// The cards watch [favoriteToggleProvider], which itself watches [authProvider];
-// we override auth with a settled authenticated session so the card resolves
-// deterministically and never touches a real Dio/auth path. The heart's
-// post-frame `primeIfAbsent(false)` is a no-op (prune-on-false), so no favorite
-// repo is needed.
-//
-// File names: discovery_master_card_{320,360,414}_1x.png
-//             discovery_salon_card_{320,360,414}_1x.png
+// Photos: the fake media cache of `helpers/photo_state_golden.dart` serves a
+// solid image for the allow-listed host.
 
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
 import 'package:beautica_mobile/features/auth/domain/auth_session.dart';
@@ -34,9 +18,15 @@ import 'package:beautica_mobile/features/discovery/domain/master_search_item.dar
 import 'package:beautica_mobile/features/discovery/domain/salon_search_item.dart';
 import 'package:beautica_mobile/features/discovery/presentation/widgets/master_result_card.dart';
 import 'package:beautica_mobile/features/discovery/presentation/widgets/salon_result_card.dart';
+import 'package:alchemist/alchemist.dart' show PumpWidget;
+import 'package:beautica_mobile/core/media/portfolio/portfolio_photo.dart';
+import 'package:beautica_mobile/features/discovery/domain/search_filters.dart';
+import 'package:beautica_mobile/features/discovery/presentation/widgets/results_states.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
 
 import 'helpers/golden_pump.dart';
+import 'helpers/photo_state_golden.dart';
 
 // ---------------------------------------------------------------------------
 // Fixtures
@@ -88,7 +78,8 @@ const SalonSearchItem _salon = SalonSearchItem(
   salonId: 'salon-1',
   name: 'Beauty Studio «Камелія»',
   avatarUrl: null,
-  avgRating: null, // salon DTO carries no rating — row omitted by the card.
+  avgRating: 4.6,
+  reviewCount: 57,
   cityLabel: 'Львів',
   districtLabel: 'Галицький район',
   priceMin: 200,
@@ -125,42 +116,122 @@ Widget _host(double width, Widget child) => ColoredBox(
   child: SizedBox(
     width: width,
     child: Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
       child: child,
     ),
   ),
 );
 
+final List<PortfolioPhoto> _tenPhotos = <PortfolioPhoto>[
+  for (int i = 0; i < 10; i++)
+    PortfolioPhoto(id: 'p$i', url: kGoldenAllowedUrl),
+];
+
+/// [goldenPumpWidget] plus a real-time wait for the fake-cache image decode.
+PumpWidget _pumpWithPhotos(double width) {
+  final PumpWidget base = goldenPumpWidget(
+    overrides: _overrides(),
+    width: width,
+  );
+  return (WidgetTester tester, Widget child) async {
+    await base(tester, child);
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 150)),
+    );
+    await tester.pumpAndSettle();
+  };
+}
+
+void _golden(
+  String fileName,
+  double width,
+  Widget Function() build, {
+  Future<void> Function(WidgetTester tester)? before,
+}) {
+  goldenTest(
+    fileName.replaceAll('_', ' '),
+    fileName: fileName,
+    constraints: BoxConstraints.tightFor(width: width),
+    textScaleFactor: 1.0,
+    pumpWidget: _pumpWithPhotos(width),
+    pumpBeforeTest: before == null
+        ? onlyPumpAndSettle
+        : (WidgetTester tester) async {
+            await before(tester);
+            await tester.runAsync(
+              () => Future<void>.delayed(const Duration(milliseconds: 150)),
+            );
+            await tester.pumpAndSettle();
+          },
+    builder: () => _host(width, build()),
+  );
+}
+
 void main() {
+  registerPhotoGoldenMedia();
+
   for (final double width in kGoldenWidths) {
     final String w = width.toInt().toString();
-
-    goldenTest(
-      'discovery master card ${w}dp x1.0',
-      fileName: 'discovery_master_card_${w}_1x',
-      constraints: BoxConstraints.tightFor(width: width),
-      textScaleFactor: 1.0,
-      pumpWidget: goldenPumpWidget(overrides: _overrides(), width: width),
-      builder: () => _host(width, const MasterResultCard(master: _master)),
+    _golden(
+      'discovery_master_card_${w}_1x',
+      width,
+      () => const MasterResultCard(master: _master),
     );
-
-    goldenTest(
-      'discovery master card (no services) ${w}dp x1.0',
-      fileName: 'discovery_master_card_no_services_${w}_1x',
-      constraints: BoxConstraints.tightFor(width: width),
-      textScaleFactor: 1.0,
-      pumpWidget: goldenPumpWidget(overrides: _overrides(), width: width),
-      builder: () =>
-          _host(width, const MasterResultCard(master: _masterNoServices)),
+    _golden(
+      'discovery_master_card_no_services_${w}_1x',
+      width,
+      () => const MasterResultCard(master: _masterNoServices),
     );
-
-    goldenTest(
-      'discovery salon card ${w}dp x1.0',
-      fileName: 'discovery_salon_card_${w}_1x',
-      constraints: BoxConstraints.tightFor(width: width),
-      textScaleFactor: 1.0,
-      pumpWidget: goldenPumpWidget(overrides: _overrides(), width: width),
-      builder: () => _host(width, const SalonResultCard(salon: _salon)),
+    _golden(
+      'discovery_salon_card_${w}_1x',
+      width,
+      () => const SalonResultCard(salon: _salon),
+    );
+    _golden(
+      'discovery_master_card_photos_${w}_1x',
+      width,
+      () => MasterResultCard(
+        master: _master.copyWith(photos: _tenPhotos, photoCount: 14),
+      ),
     );
   }
+
+  _golden(
+    'discovery_master_card_photos_more_360_1x',
+    360,
+    () => MasterResultCard(
+      master: _master.copyWith(photos: _tenPhotos, photoCount: 14),
+    ),
+    before: (WidgetTester tester) async {
+      await tester.drag(
+        find.byKey(const Key('portfolio-photo-p1')),
+        const Offset(-2000, 0),
+      );
+      await tester.pumpAndSettle();
+    },
+  );
+  _golden(
+    'discovery_salon_card_two_photos_360_1x',
+    360,
+    () => SalonResultCard(
+      salon: _salon.copyWith(photos: _tenPhotos.sublist(0, 2), photoCount: 2),
+    ),
+  );
+  _golden(
+    'discovery_master_card_one_service_chosen_360_1x',
+    360,
+    () => MasterResultCard(
+      master: _master.copyWith(photos: _tenPhotos, photoCount: 10),
+      activeFilters: const SearchFilters(serviceTypeSlugs: <String>{'a'}),
+    ),
+  );
+
+  goldenTest(
+    'discovery skeleton 360dp x1.0',
+    fileName: 'discovery_skeleton_360_1x',
+    constraints: BoxConstraints.tight(const Size(360, 520)),
+    pumpWidget: goldenPumpWidget(width: 360),
+    builder: () =>
+        const ColoredBox(color: BrandColors.base, child: ResultsSkeleton()),
+  );
 }

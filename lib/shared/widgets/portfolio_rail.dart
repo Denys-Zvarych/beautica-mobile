@@ -82,6 +82,7 @@ class PortfolioRail extends StatelessWidget {
     this.peek,
     this.maxPhotos = kPortfolioMaxPhotos,
     this.totalCount,
+    this.cacheExtent,
   }) : assert(maxPhotos > 0, 'maxPhotos must be positive');
 
   /// Maps a portfolio read onto the rail — the ONE place the D2 state
@@ -204,6 +205,10 @@ class PortfolioRail extends StatelessWidget {
   /// length and capped at [kPortfolioMaxPhotos]. `null` (default) → the list
   /// length.
   final int? totalCount;
+
+  /// ADDITIVE (phase 760): how far beyond the row's edge tiles are built (and
+  /// their photos fetched). `null` (default) → one row width.
+  final double? cacheExtent;
 
   /// Applied to the outer [Column] wrapping the whole section (label + row).
   /// Lets a screen pin a stable widget-tree key for golden/integration tests.
@@ -354,6 +359,7 @@ class PortfolioRail extends StatelessWidget {
             extent: tileExtent,
             gutter: gutter,
             peek: peek,
+            cacheExtent: cacheExtent,
             itemCount: count,
             itemBuilder: (int i, double side) =>
                 PortfolioTile(index: i, size: side),
@@ -464,6 +470,7 @@ class PortfolioRail extends StatelessWidget {
       extent: tileExtent,
       gutter: gutter,
       peek: peek,
+      cacheExtent: cacheExtent,
       itemCount: lead + queued.length + shown,
       findItemIndexCallback: (Key key) => itemIndexByKey[key],
       itemBuilder: (int i, double side) {
@@ -521,6 +528,7 @@ class _TileRow extends StatelessWidget {
     this.extent,
     required this.gutter,
     required this.peek,
+    required this.cacheExtent,
   });
 
   /// Strip mode ([PortfolioRail.tileExtent]): a fixed tile side, no gutter.
@@ -529,6 +537,9 @@ class _TileRow extends StatelessWidget {
   /// [PortfolioRail.gutter] / [PortfolioRail.peek].
   final double gutter;
   final double? peek;
+
+  /// [PortfolioRail.cacheExtent].
+  final double? cacheExtent;
 
   final int itemCount;
   final Widget Function(int index, double side) itemBuilder;
@@ -552,7 +563,7 @@ class _TileRow extends StatelessWidget {
                 : EdgeInsets.zero,
             // One row width ahead/behind: a fast flick lands on built tiles
             // instead of popping in (the default 250 dp is < 1 tile here).
-            cacheExtent: c.maxWidth,
+            cacheExtent: cacheExtent ?? c.maxWidth,
             itemCount: itemCount,
             // Item (not child) indices — `.separated` maps them past the
             // separators itself.

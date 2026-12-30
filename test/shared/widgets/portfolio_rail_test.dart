@@ -71,6 +71,23 @@ int _rowItemCount(WidgetTester tester) =>
     2;
 
 void main() {
+  testWidgets('cacheExtent: null is one row width, a value is passed through', (
+    tester,
+  ) async {
+    Future<double?> extentOf(double? value) async {
+      await tester.pumpApp(
+        Scaffold(
+          body: SizedBox(width: 360, child: PortfolioRail(cacheExtent: value)),
+        ),
+      );
+      await tester.pump();
+      return tester.widget<ListView>(find.byType(ListView)).cacheExtent;
+    }
+
+    expect(await extentOf(null), 360);
+    expect(await extentOf(88), 88);
+  });
+
   group('PortfolioRail — gutter / peek / maxPhotos (phase 759)', () {
     List<PortfolioPhoto> photos(int n) => <PortfolioPhoto>[
       for (int i = 0; i < n; i++)

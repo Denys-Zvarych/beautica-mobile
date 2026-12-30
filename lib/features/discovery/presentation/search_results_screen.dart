@@ -225,7 +225,8 @@ class _SearchResultsScreenState extends ConsumerState<SearchResultsScreen> {
     // Fill check: `_onScroll` only fires on scroll, so a page that does not fill
     // the viewport (tall screen, short page) would never request the next one
     // and the trailing spinner would spin forever. After a page LANDS (the item
-    // count grew — a failed load-more leaves it unchanged, so a persistent
+    // count grew, or a page of only repeats moved a cursor on — a failed
+    // load-more leaves both unchanged, so a persistent
     // failure cannot become a retry loop), re-run the same threshold test once
     // the new layout exists. `loadMore`'s own in-flight guard dedupes.
     ref.listen<AsyncValue<SearchResultsState>>(
@@ -235,7 +236,12 @@ class _SearchResultsScreenState extends ConsumerState<SearchResultsScreen> {
         AsyncValue<SearchResultsState> next,
       ) {
         final SearchResultsState? data = next.value;
-        if (data == null || prev?.value?.items.length == data.items.length) {
+        final SearchResultsState? before = prev?.value;
+        if (data == null ||
+            (before != null &&
+                before.items.length == data.items.length &&
+                before.masterPage == data.masterPage &&
+                before.salonPage == data.salonPage)) {
           return;
         }
         WidgetsBinding.instance.addPostFrameCallback((_) {

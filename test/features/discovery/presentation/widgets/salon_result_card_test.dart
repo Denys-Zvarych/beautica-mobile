@@ -19,7 +19,6 @@
 // off the l10n value resolved from the pumped tree — never a hardcoded UA
 // string for the price labels.
 
-import 'package:beautica_mobile/core/widgets/neumorphic.dart';
 import 'package:beautica_mobile/features/discovery/domain/salon_search_item.dart';
 import 'package:beautica_mobile/features/discovery/presentation/widgets/result_address_block.dart';
 import 'package:beautica_mobile/features/discovery/presentation/widgets/salon_result_card.dart';
@@ -352,7 +351,7 @@ void main() {
         const String name = 'Студія Краси «Камелія»';
 
         final SemanticsNode node = tester.getSemantics(
-          find.byType(NeumorphicCard),
+          find.byKey(const Key('salon_card_name')),
         );
 
         expect(
@@ -383,7 +382,7 @@ void main() {
 
         const String name = 'Студія Краси «Камелія»';
         final String label = tester
-            .getSemantics(find.byType(NeumorphicCard))
+            .getSemantics(find.byKey(const Key('salon_card_name')))
             .getSemanticsData()
             .label;
 
@@ -523,7 +522,7 @@ void main() {
   });
 
   // -------------------------------------------------------------------------
-  // Item 6 — full two-line address (locality + street·note) via
+  // Item 6 — full address (locality · street · note, one line since 760) via
   // [ResultAddressBlock]. BOTH lines render together for an authed caller; the
   // street line collapses for an anonymous one. Region/oblast is NOT in the
   // contract and is never rendered.
@@ -544,18 +543,12 @@ void main() {
           ),
         );
 
-        // Two-line contract: locality PRESENT …
+        // One line across the card (phase 760): locality, then street · note.
         expect(
-          // i18n-finder-ok: district/city labels are fixture data, not UI copy
-          find.text('Печерський, Київ'),
+          // i18n-finder-ok: address text is fixture data, not UI copy
+          find.text('Печерський, Київ · вул. Сагайдачного, 10А · 2 поверх'),
           findsOneWidget,
-          reason:
-              'the two-line layout keeps the locality line even when an '
-              'auth-gated street line is present.',
         );
-        // … AND the full street·note line PRESENT below it.
-        // i18n-finder-ok: street/note address text is fixture data, not UI copy
-        expect(find.text('вул. Сагайдачного, 10А · 2 поверх'), findsOneWidget);
       },
     );
 
@@ -574,14 +567,11 @@ void main() {
           ),
         );
 
-        // i18n-finder-ok: district/city labels are fixture data, not UI copy
-        expect(find.text('Печерський, Київ'), findsOneWidget);
-        // i18n-finder-ok: street address text is fixture data, not UI copy
-        expect(find.text('вул. Сагайдачного, 10А'), findsOneWidget);
+        // The whole line, so no dangling separator can hide behind it.
         expect(
-          find.textContaining(' · '),
-          findsNothing,
-          reason: 'a missing note must not leave a dangling « · » suffix.',
+          // i18n-finder-ok: address text is fixture data, not UI copy
+          find.text('Печерський, Київ · вул. Сагайдачного, 10А'),
+          findsOneWidget,
         );
       },
     );

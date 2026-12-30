@@ -34,12 +34,14 @@
 
 import 'dart:async';
 
+import 'package:beautica_mobile/core/media/portfolio/portfolio_photo.dart';
 import 'package:beautica_mobile/features/discovery/application/search_results_notifier.dart';
 import 'package:beautica_mobile/features/discovery/data/search_repository.dart';
 import 'package:beautica_mobile/features/discovery/data/search_repository_provider.dart';
 import 'package:beautica_mobile/features/discovery/domain/master_search_item.dart';
 import 'package:beautica_mobile/features/discovery/domain/salon_search_item.dart';
 import 'package:beautica_mobile/features/discovery/domain/search_filters.dart';
+import 'package:beautica_mobile/features/discovery/domain/search_result_item.dart';
 import 'package:dio/dio.dart' show CancelToken;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -194,6 +196,45 @@ void main() {
       cancelToken: captureAny(named: 'cancelToken'),
     ),
   ).captured.cast<CancelToken?>();
+
+  // ── phase 760: repeats across pages ────────────────────────────────────
+
+  test('a provider or photo id repeated by the next page is dropped, and '
+      'paging still advances', () async {
+    const PortfolioPhoto shared = PortfolioPhoto(id: 'ph', url: 'u');
+    stubMasters((Invocation i) async {
+      final int page = i.namedArguments[#page] as int;
+      return _page<MasterSearchItem>(
+        <MasterSearchItem>[
+          _master('m1').copyWith(photos: const <PortfolioPhoto>[shared]),
+          if (page == 1)
+            _master('m2').copyWith(photos: const <PortfolioPhoto>[shared]),
+        ],
+        page: page,
+        totalPages: 3,
+      );
+    });
+    stubSalons(
+      (Invocation i) async => _page<SalonSearchItem>(<SalonSearchItem>[
+        _salon('s1'),
+      ], page: i.namedArguments[#page] as int),
+    );
+    final ProviderContainer container = makeContainer();
+    final provider = searchResultsProvider(filtersA);
+    container.listen(provider, (_, _) {});
+    await container.read(provider.future);
+    await container.read(provider.notifier).loadMore();
+
+    final SearchResultsState data = container.read(provider).requireValue;
+    expect(data.items.map((SearchResultItem i) => i.id), <String>[
+      'master:m1',
+      'salon:s1',
+      'master:m2',
+    ]);
+    expect((data.items.last as MasterResultItem).master.photos, isEmpty);
+    expect(data.masterPage, 1);
+    expect(data.masterHasMore, isTrue);
+  });
 
   // ── the token actually reaches BOTH endpoints ─────────────────────────────
 
