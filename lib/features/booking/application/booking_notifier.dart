@@ -30,6 +30,10 @@
 // so an ambiguously-failed create de-duplicates server-side rather than
 // double-booking. This notifier only threads it through.
 //
+// CLOSED PAGE (phase 780): a push or sign-out can dispose this provider while
+// the request runs, so `state` is written only while `ref.mounted`; the result
+// or failure still reaches the caller.
+//
 // ERROR HANDLING: both methods reset `state` back to `AsyncData(null)` on
 // failure (never a persisted `AsyncError`, so the CTA never sticks on a
 // spinner/error) and rethrow the original typed [Failure] to the caller. The
@@ -77,11 +81,11 @@ class AppointmentSubmit extends _$AppointmentSubmit {
       final Appointment appointment = await ref
           .read(appointmentRepositoryProvider)
           .createAppointment(request);
-      state = const AsyncData<void>(null);
+      if (ref.mounted) state = const AsyncData<void>(null);
       return appointment;
     } catch (e, st) {
       _logFailure(e, st);
-      state = const AsyncData<void>(null);
+      if (ref.mounted) state = const AsyncData<void>(null);
       Error.throwWithStackTrace(e, st);
     }
   }
@@ -108,10 +112,10 @@ class AppointmentSubmit extends _$AppointmentSubmit {
             startAt,
             allowClientOverlap: allowClientOverlap,
           );
-      state = const AsyncData<void>(null);
+      if (ref.mounted) state = const AsyncData<void>(null);
     } catch (e, st) {
       _logFailure(e, st);
-      state = const AsyncData<void>(null);
+      if (ref.mounted) state = const AsyncData<void>(null);
       Error.throwWithStackTrace(e, st);
     }
   }
@@ -144,10 +148,10 @@ class AppointmentSubmit extends _$AppointmentSubmit {
             startAt,
             allowClientOverlap: allowClientOverlap,
           );
-      state = const AsyncData<void>(null);
+      if (ref.mounted) state = const AsyncData<void>(null);
     } catch (e, st) {
       _logFailure(e, st);
-      state = const AsyncData<void>(null);
+      if (ref.mounted) state = const AsyncData<void>(null);
       Error.throwWithStackTrace(e, st);
     }
   }

@@ -97,6 +97,7 @@ import 'package:beautica_mobile/features/booking/data/booking_providers.dart';
 import 'package:beautica_mobile/features/booking/domain/appointment.dart';
 import 'package:beautica_mobile/features/booking/domain/booking_status.dart';
 import 'package:beautica_mobile/features/booking/domain/create_appointment_request.dart';
+import 'package:beautica_mobile/features/booking/domain/salon_booking_args.dart';
 import 'package:beautica_mobile/features/booking/domain/salon_booking_confirm_args.dart';
 import 'package:beautica_mobile/features/booking/domain/salon_master_schedule.dart';
 import 'package:beautica_mobile/features/booking/presentation/salon_booking_confirm_screen.dart';
@@ -1466,24 +1467,18 @@ void main() {
   // (through the REAL CLIENT route guard) with a fully-resolved two-master
   // `SalonBookingConfirmArgs`. m-two's FIRST `POST /appointments` fails with
   // a 409 (stale slot) → the confirm screen STAYS with the single inline
-  // error banner; retrying resubmits EVERY appointment from the start
-  // (`_submit()` iterates `widget.args.appointments`, not a per-master
-  // status — see `salon_booking_confirm_screen.dart`'s file header
-  // "INTERIM STATE" note: there is deliberately no retry-only-the-failed-
-  // ones tracking yet) and reaches success. This is a REPAIR, not just a
+  // error banner; retrying sends only the masters not yet booked (phase 780
+  // D5 — the booked one is skipped, see `_runSubmit`) and reaches success.
+  // This is a REPAIR, not just a
   // pager-key fix: the pre-existing `_FakeBookingRepository` this test used
   // was `BookingRepository`-typed at `bookingRepositoryProvider`, a provider
   // the confirm screen has not read since before the pager rework — every
   // `repo.callsFor(...)` below silently asserted 0 against a fake nothing
   // ever called (reproduced on the pre-pager-port baseline too — PRE-
-  // EXISTING, unrelated to this port). The title's old "retry re-submits
-  // ONLY the failed master" claim was ALSO stale against the current
-  // sequential-full-resubmit contract — corrected below.
+  // EXISTING, unrelated to this port).
   testWidgets(
     'CLIENT salon confirm: a 409 on one master keeps the confirm screen; '
-    'retry resubmits every appointment (including the already-succeeded '
-    'one, deduped server-side by its stable idempotency key) and reaches '
-    'success',
+    'retry sends only the master not yet booked and reaches success',
     (tester) async {
       await mockNetworkImagesFor(() async {
         final fb = FakeBackend()..currentRole = UserRole.client;
@@ -1561,12 +1556,9 @@ void main() {
 
         AppHarness.expectShellLocation(router, RouteNames.salonBookingSuccess);
         expect(find.byType(SalonBookingSuccessScreen), findsOneWidget);
-        // Current contract (no retry-only-the-failed-ones tracking): the
-        // retry resubmits BOTH appointments from the start — m-one twice
-        // (already succeeded on attempt 1, resubmitted harmlessly on
-        // attempt 2 — the server de-dupes on the reused idempotency key),
-        // m-two twice (fail + retry).
-        expect(repo.callsFor('m-one'), 2);
+        // Phase 780 (D5): the second press skips the master already booked —
+        // m-one is sent once in total, m-two twice (fail + retry).
+        expect(repo.callsFor('m-one'), 1);
         expect(repo.callsFor('m-two'), 2);
         expect(
           repo
@@ -1574,9 +1566,6 @@ void main() {
               .map((CreateAppointmentRequest r) => r.idempotencyKey)
               .toSet(),
           <String>{'idem-m-one'},
-          reason:
-              'm-one\'s resubmit must reuse its ORIGINAL idempotency '
-              'key, never mint a new one',
         );
         expect(
           repo
@@ -1800,7 +1789,123 @@ void main() {
   // repaired tests above, so it never drove the real write path at all. Not
   // weakened into a smoke test: DELETED, because its premise is gone, not
   // because it was inconvenient to fix. The one piece of remaining value —
-  // "the retry resubmits everything and reaches success" — is covered by
-  // the repaired 409-partial-failure test above (`repo.callsFor('m-one'),
-  // 2`). See the QA audit report for the full CRITICAL/pre-existing finding.
+  // "the retry reaches success" — is covered by the repaired
+  // 409-partial-failure test above. See the QA audit report for the full CRITICAL/pre-existing finding.
+
+  // Phase 780 — two masters, the first booked, the second refused: «back»
+  // leaves the booked one out, only the second picks and is sent again.
+  testWidgets('second master refused → back → only he is on the time page → '
+      'a new time: the first is sent once, success lists both', (tester) async {
+    await mockNetworkImagesFor(() async {
+      final fb = FakeBackend()..currentRole = UserRole.client;
+      final repo = _FakeAppointmentRepository()
+        ..failWith('master-ddd', const ConflictFailure());
+      final GoRouter router = await AppHarness.boot(
+        tester,
+        fb,
+        extraOverrides: <Object>[
+          appointmentRepositoryProvider.overrideWithValue(repo),
+        ],
+      );
+      await AppHarness.loginAs(tester, fb, UserRole.client);
+      await AppHarness.settle(tester);
+
+      unawaited(
+        router.push(
+          RouteNames.salonBookingTime,
+          extra: const SalonBookingTimeArgs(
+            salonId: 'salon-xyz',
+            selectedServiceIds: <String>[
+              'salon-svc-shared',
+              'salon-svc-exclusive',
+            ],
+            assignedServiceIdsByMaster: <String, List<String>>{
+              'master-ccc': <String>['salon-svc-shared'],
+              'master-ddd': <String>['salon-svc-exclusive'],
+            },
+          ),
+        ),
+      );
+      await AppHarness.settle(tester);
+
+      final DateTime today = kyivToday(() => kFixedNow);
+      Finder chip(String masterId, int hourUtc) => find.descendant(
+        of: find.byKey(Key('salon-schedule-page-$masterId')),
+        matching: find.byKey(
+          Key(
+            'salon-slot-chip-'
+            '${DateTime.utc(today.year, today.month, today.day, hourUtc).toIso8601String()}',
+          ),
+        ),
+      );
+      Future<void> tapChip(Finder finder) async {
+        await tester.ensureVisible(finder);
+        await AppHarness.settle(tester);
+        await tester.tap(finder);
+        await AppHarness.settle(tester);
+      }
+
+      for (final String id in <String>['master-ccc', 'master-ddd']) {
+        await tester.tapCalendarDay(
+          today.day,
+          within: find.byKey(Key('salon-schedule-page-$id')),
+        );
+        await AppHarness.settle(tester);
+        await _tapNextCta(tester); // date → time
+        await tapChip(chip(id, 7));
+        await _tapNextCta(tester); // next master, then «Підтвердити»
+      }
+      AppHarness.expectShellLocation(router, RouteNames.salonBookingConfirm);
+
+      await tester.tap(find.byKey(const Key('salon-confirm-submit-cta')));
+      await AppHarness.settle(tester);
+      expect(
+        find.byKey(const Key('salon-confirm-submit-error')),
+        findsOneWidget,
+      );
+      expect(repo.callsFor('master-ccc'), 1);
+      expect(repo.callsFor('master-ddd'), 1);
+
+      await tester.tap(find.byKey(const Key('salon-confirm-back')));
+      await AppHarness.settle(tester);
+      expect(find.byType(SalonTimeScreen), findsOneWidget);
+      // The booked master is gone; the refused one has no time.
+      expect(
+        find.byKey(const Key('salon-schedule-page-master-ccc')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const Key('salon-schedule-page-master-ddd')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('salon-time-pager-dot-1')), findsNothing);
+      final AppLocalizations l10n = AppLocalizations.of(
+        tester.element(find.byType(SalonTimeScreen)),
+      );
+      final NeumorphicButton cta = tester.widget<NeumorphicButton>(
+        find.byKey(const Key('schedule-confirm-cta')),
+      );
+      expect(cta.label, l10n.bookingNextCta);
+
+      await tapChip(chip('master-ddd', 11));
+      await _tapNextCta(tester);
+      await tester.tap(find.byKey(const Key('salon-confirm-submit-cta')));
+      await AppHarness.settle(tester);
+
+      final SalonBookingSuccessScreen success = tester.widget(
+        find.byType(SalonBookingSuccessScreen),
+      );
+      expect(
+        success.args.appointments.map((a) => a.schedule.masterId),
+        <String>['master-ccc', 'master-ddd'],
+      );
+      expect(repo.requestsFor('master-ccc'), hasLength(1));
+      final List<CreateAppointmentRequest> second = repo.requestsFor(
+        'master-ddd',
+      );
+      expect(second, hasLength(2));
+      expect(second.last.idempotencyKey, isNot(second.first.idempotencyKey));
+      expect(second.last.startAt, isNot(second.first.startAt));
+    });
+  });
 }

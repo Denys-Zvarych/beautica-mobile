@@ -38,6 +38,7 @@ import 'package:beautica_mobile/features/services/domain/master_service.dart';
 import 'package:beautica_mobile/features/services/presentation/widgets/service_category_list.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/shared/widgets/name_with_hint.dart';
+import 'package:beautica_mobile/core/widgets/size_reveal.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -54,6 +55,20 @@ const _stubService = MasterService(
 );
 
 void main() {
+  testWidgets('the body opens through the shared SizeRevealBody', (
+    tester,
+  ) async {
+    await tester.pumpApp(
+      const CategorySection(
+        title: 'x',
+        count: 1,
+        slug: null,
+        children: <Widget>[SizedBox()],
+      ),
+    );
+    expect(find.byType(SizeRevealBody), findsOneWidget);
+  });
+
   group('CategorySection — leading icon slot (slug wiring)', () {
     testWidgets(
       'slug == null renders NO AppIcon — an empty same-size slot, never the '

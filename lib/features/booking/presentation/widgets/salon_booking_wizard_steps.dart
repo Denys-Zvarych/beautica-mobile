@@ -1157,75 +1157,81 @@ class _SalonCollapsedSlotsState extends ConsumerState<_SalonCollapsedSlots> {
           )
         : null;
 
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        VelvetSpacing.lg,
-        VelvetSpacing.sm,
-        VelvetSpacing.lg,
-        VelvetSpacing.xxl,
+    const EdgeInsets padding = EdgeInsets.fromLTRB(
+      VelvetSpacing.lg,
+      VelvetSpacing.sm,
+      VelvetSpacing.lg,
+      VelvetSpacing.xxl,
+    );
+    final Widget body = slotsAsync.when(
+      loading: () => const Center(
+        key: ValueKey<String>('salon-create-booking-collapsed-loading'),
+        child: Padding(
+          padding: EdgeInsets.symmetric(vertical: VelvetSpacing.xl),
+          child: CircularProgressIndicator(color: BrandColors.accent),
+        ),
       ),
-      child: slotsAsync.when(
-        loading: () => const Center(
-          key: ValueKey<String>('salon-create-booking-collapsed-loading'),
-          child: Padding(
-            padding: EdgeInsets.symmetric(vertical: VelvetSpacing.xl),
-            child: CircularProgressIndicator(color: BrandColors.accent),
-          ),
-        ),
-        error: (Object e, StackTrace _) => ErrorState(
-          key: const Key('salon-create-booking-collapsed-error'),
-          failure: e is Failure ? e : UnknownFailure(cause: e),
-          onRetry: () => ref.invalidate(salonMasterDaySlotsProvider(query)),
-        ),
-        data: (List<BookingSlot> slots) {
-          if (slots.isEmpty) {
-            if (addHours != null) {
-              return SingleChildScrollView(
-                child: NoSlotsEmptyState(
-                  key: const Key('salon-create-booking-collapsed-add-hours'),
-                  onChangeDate: addHours.onChangeDate,
-                  onAddHours: _addHours,
-                  message: addHoursEmptyMessage(l10n, rosterDay),
-                ),
-              );
-            }
-            return Center(
-              key: const ValueKey<String>(
-                'salon-create-booking-collapsed-empty',
-              ),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: VelvetSpacing.xl),
-                child: Text(
-                  l10n.bookingNoSlotsTitle,
-                  style: VelvetText.bodyStrong(),
-                  textAlign: TextAlign.center,
-                ),
+      error: (Object e, StackTrace _) => ErrorState(
+        key: const Key('salon-create-booking-collapsed-error'),
+        failure: e is Failure ? e : UnknownFailure(cause: e),
+        onRetry: () => ref.invalidate(salonMasterDaySlotsProvider(query)),
+      ),
+      data: (List<BookingSlot> slots) {
+        if (slots.isEmpty) {
+          if (addHours != null) {
+            return SingleChildScrollView(
+              child: NoSlotsEmptyState(
+                key: const Key('salon-create-booking-collapsed-add-hours'),
+                onChangeDate: addHours.onChangeDate,
+                onAddHours: _addHours,
+                message: addHoursEmptyMessage(l10n, rosterDay),
               ),
             );
           }
-          final Widget groups = _slotGroups(
-            l10n,
-            slots,
-            _selected,
-            widget.onPick,
-            'salon-collapsed-slot-chip',
-          );
-          if (addHours == null) return groups;
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              groups,
-              const SizedBox(height: VelvetSpacing.lg),
-              AddMoreHoursLink(
-                key: const Key('salon-create-booking-collapsed-add-more'),
-                onTap: _addHours,
+          return Center(
+            key: const ValueKey<String>('salon-create-booking-collapsed-empty'),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: VelvetSpacing.xl),
+              child: Text(
+                l10n.bookingNoSlotsTitle,
+                style: VelvetText.bodyStrong(),
+                textAlign: TextAlign.center,
               ),
-            ],
+            ),
           );
-        },
-      ),
+        }
+        final Widget groups = _slotGroups(
+          l10n,
+          slots,
+          _selected,
+          widget.onPick,
+          'salon-collapsed-slot-chip',
+        );
+        if (addHours == null) return groups;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            groups,
+            const SizedBox(height: VelvetSpacing.lg),
+            AddMoreHoursLink(
+              key: const Key('salon-create-booking-collapsed-add-more'),
+              onTap: _addHours,
+            ),
+          ],
+        );
+      },
     );
+    // A full day of times is taller than a small phone: the grid scrolls, with
+    // the padding inside the viewport so chip shadows are not cut (phase 780).
+    if (slotsAsync.value?.isNotEmpty ?? false) {
+      return SingleChildScrollView(
+        physics: const BouncingScrollPhysics(),
+        padding: padding,
+        child: RepaintBoundary(child: body),
+      );
+    }
+    return Padding(padding: padding, child: body);
   }
 }
 

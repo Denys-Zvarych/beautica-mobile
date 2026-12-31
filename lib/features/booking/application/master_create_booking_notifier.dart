@@ -78,6 +78,7 @@
 // for the whole submit, and its refetch naturally lands when the wizard
 // pops back to it.
 
+import 'package:flutter_riverpod/misc.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../data/booking_providers.dart';
@@ -122,18 +123,27 @@ class MasterCreateBookingNotifier extends _$MasterCreateBookingNotifier {
     String? salonId,
   }) async {
     if (state.isLoading) return null;
-    state = const AsyncLoading<void>();
-    Appointment? created;
-    state = await AsyncValue.guard(() async {
-      created = await ref
-          .read(bookingRepositoryProvider)
-          .createMasterBooking(masterId, request);
-      // See the file header's "Success invalidation" section for why this
-      // invalidates the WHOLE `bookingsDayProvider` family rather than one
-      // query member, and `booking_calendar_invalidation.dart` for why the
-      // day-rail/month dot set (`bookedDaysProvider`) must drop alongside it.
-      invalidateBookingViewsAfterBookingCreated(ref, salonId: salonId);
-    });
-    return created;
+    // Phase 780 (D9) — holds this autoDispose provider until the answer, so
+    // the refresh below also runs when the page was closed mid-request.
+    final KeepAliveLink link = ref.keepAlive();
+    try {
+      state = const AsyncLoading<void>();
+      Appointment? created;
+      final AsyncValue<void> result = await AsyncValue.guard(() async {
+        created = await ref
+            .read(bookingRepositoryProvider)
+            .createMasterBooking(masterId, request);
+        // See the file header's "Success invalidation" section for why this
+        // invalidates the WHOLE `bookingsDayProvider` family rather than one
+        // query member, and `booking_calendar_invalidation.dart` for why the
+        // day-rail/month dot set (`bookedDaysProvider`) must drop alongside it.
+        invalidateBookingViewsAfterBookingCreated(ref, salonId: salonId);
+      });
+      // Not mounted only when the whole container is gone.
+      if (ref.mounted) state = result;
+      return created;
+    } finally {
+      link.close();
+    }
   }
 }

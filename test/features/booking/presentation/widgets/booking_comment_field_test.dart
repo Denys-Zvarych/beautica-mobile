@@ -31,6 +31,7 @@ Widget _field({
   required TextEditingController controller,
   Key fieldKey = _kIndependentKey,
   int maxLength = 500,
+  bool readOnly = false,
 }) {
   return Scaffold(
     body: SingleChildScrollView(
@@ -38,12 +39,29 @@ Widget _field({
         controller: controller,
         fieldKey: fieldKey,
         maxLength: maxLength,
+        readOnly: readOnly,
       ),
     ),
   );
 }
 
 void main() {
+  // Phase 780 (D6).
+  for (final bool readOnly in <bool>[true, false]) {
+    testWidgets('readOnly: $readOnly -> a tap opens the keyboard only when '
+        'editable', (tester) async {
+      final controller = TextEditingController(text: 'note');
+      addTearDown(controller.dispose);
+      await tester.pumpApp(_field(controller: controller, readOnly: readOnly));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(_kIndependentKey));
+      await tester.pump();
+      expect(tester.testTextInput.hasAnyClients, !readOnly);
+      // i18n-finder-ok: fixture note typed by the test, not app copy
+      expect(find.text('note'), findsOneWidget);
+    });
+  }
+
   group('BookingCommentField — counter', () {
     testWidgets('starts at "0 / maxLength" and reflects typed length', (
       tester,

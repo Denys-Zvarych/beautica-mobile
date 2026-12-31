@@ -35,6 +35,7 @@ import 'package:beautica_mobile/core/errors/failures.dart';
 import 'package:beautica_mobile/core/security/screen_protection.dart';
 import 'package:beautica_mobile/core/widgets/neumorphic.dart';
 import 'package:beautica_mobile/features/booking/application/booking_detail_notifier.dart';
+import 'package:beautica_mobile/features/booking/application/leave_review_notifier.dart';
 import 'package:beautica_mobile/features/booking/data/booking_providers.dart';
 import 'package:beautica_mobile/features/booking/data/booking_repository.dart';
 import 'package:beautica_mobile/features/booking/domain/booking.dart';
@@ -116,6 +117,61 @@ AppLocalizations _l10n(WidgetTester tester) =>
     AppLocalizations.of(tester.element(find.byType(LeaveReviewScreen)));
 
 void main() {
+  // Phase 780 (D9) — the review page is closed while the request runs; the
+  // booking detail under it stays open.
+  for (final bool fails in <bool>[false, true]) {
+    test('page closed during the request, then '
+        '${fails ? 'a failure: no reload, no error' : 'success: the open booking detail loads again'}; '
+        'the provider lives until the answer', () async {
+      final _MockBookingRepository repo = _MockBookingRepository();
+      final Completer<void> gate = Completer<void>();
+      when(
+        () => repo.createReview(
+          bookingId: any(named: 'bookingId'),
+          rating: any(named: 'rating'),
+          comment: any(named: 'comment'),
+        ),
+      ).thenAnswer((_) => gate.future);
+      int detailFetches = 0;
+      final ProviderContainer container = ProviderContainer(
+        overrides: [
+          bookingRepositoryProvider.overrideWithValue(repo),
+          bookingDetailProvider(_bookingId).overrideWith((ref) async {
+            detailFetches++;
+            return _booking(canReview: true);
+          }),
+        ],
+      );
+      addTearDown(container.dispose);
+      addTearDown(
+        container.listen(bookingDetailProvider(_bookingId), (_, _) {}).close,
+      );
+      await container.read(bookingDetailProvider(_bookingId).future);
+      final ProviderSubscription<AsyncValue<void>> page = container.listen(
+        leaveReviewProvider,
+        (_, _) {},
+      );
+      await container.read(leaveReviewProvider.future);
+      final Future<void> result = container
+          .read(leaveReviewProvider.notifier)
+          .submit(bookingId: _bookingId, rating: 5);
+      page.close();
+      await container.pump();
+      expect(container.exists(leaveReviewProvider), isTrue);
+
+      if (fails) {
+        gate.completeError(const NetworkFailure());
+      } else {
+        gate.complete();
+      }
+      await expectLater(result, completes);
+      await container.pump();
+      expect(container.exists(leaveReviewProvider), isFalse);
+      await container.read(bookingDetailProvider(_bookingId).future);
+      expect(detailFetches, fails ? 1 : 2);
+    });
+  }
+
   // ─────────────────────────────────────────────────────────────────────────
   // The review FORM + submit path
   // ─────────────────────────────────────────────────────────────────────────

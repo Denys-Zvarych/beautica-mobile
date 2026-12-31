@@ -11,6 +11,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
+import 'package:beautica_mobile/core/widgets/size_reveal.dart';
 import 'package:beautica_mobile/features/booking/presentation/widgets/catalogue_book_row.dart';
 import 'package:beautica_mobile/features/booking/presentation/widgets/master_service_catalogue.dart';
 import 'package:beautica_mobile/features/booking/presentation/widgets/service_catalogue_accordion.dart';
@@ -152,10 +153,7 @@ class _CategoryGroupState extends State<_CategoryGroup> {
           slug: group.key,
           singleLine: false,
         ),
-        AnimatedSize(
-          duration: const Duration(milliseconds: 220),
-          curve: Curves.easeOutCubic,
-          alignment: Alignment.topCenter,
+        SizeRevealBody(
           // A closed category builds no rows.
           child: _expanded
               // One layer for the whole category, so its rows' shadows are not

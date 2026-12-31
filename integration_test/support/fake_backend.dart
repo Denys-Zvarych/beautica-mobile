@@ -6079,7 +6079,9 @@ final class FakeBackend {
           '${day.day.toString().padLeft(2, '0')}',
       'slots': <Map<String, dynamic>>[
         for (final (int hourUtc, int minute) in availableSlotUtcStarts)
-          slot(at(hourUtc, minute), at(hourUtc, minute + 30)),
+          if (slotLeadTime == null ||
+              !at(hourUtc, minute).isBefore(serverNow.add(slotLeadTime!)))
+            slot(at(hourUtc, minute), at(hourUtc, minute + 30)),
       ],
     });
   }
@@ -6107,6 +6109,10 @@ final class FakeBackend {
   /// (`…T13:00:00+03:00`) and the generated client normalises to UTC, so a UTC
   /// instant here is the same value the app would hold in production.
   List<(int, int)> availableSlotUtcStarts = const <(int, int)>[(7, 0), (11, 0)];
+
+  /// Phase 780 — the server's booking lead time: a start closer than this to
+  /// [serverNow] is not listed. `null` (default) lists every start.
+  Duration? slotLeadTime;
 
   /// Phase 487 — the `date` query value (`YYYY-MM-DD`) of every
   /// `GET /masters/{masterRowId}/slots` (the walk-in chain's own availability

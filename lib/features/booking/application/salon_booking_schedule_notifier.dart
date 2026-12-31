@@ -42,6 +42,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../data/booking_providers.dart';
 import '../domain/booking_slot.dart';
+import '../domain/salon_booking_confirm_args.dart';
 import '../domain/salon_master_day_slots_query.dart';
 
 part 'salon_booking_schedule_notifier.g.dart';
@@ -86,9 +87,15 @@ class SalonScheduleEntry {
 class SalonBookingScheduleState {
   const SalonBookingScheduleState({
     this.entries = const <String, SalonScheduleEntry>{},
+    this.booked = const <String, SalonBookingAppointment>{},
   });
 
   final Map<String, SalonScheduleEntry> entries;
+
+  /// Phase 780 (D5) — masters already booked by a stopped submit run, in
+  /// booking order. The time page leaves them out. Every other change keeps
+  /// the same map instance, so a `select` on it fires only on [setBooked].
+  final Map<String, SalonBookingAppointment> booked;
 
   SalonScheduleEntry entryFor(String masterId) =>
       entries[masterId] ?? const SalonScheduleEntry();
@@ -123,6 +130,7 @@ class SalonBookingScheduleState {
   ) {
     return SalonBookingScheduleState(
       entries: <String, SalonScheduleEntry>{...entries, masterId: entry},
+      booked: booked,
     );
   }
 }
@@ -159,6 +167,25 @@ class SalonBookingSchedule extends _$SalonBookingSchedule {
   void selectSlot(String masterId, BookingSlot slot) {
     final SalonScheduleEntry current = state.entryFor(masterId);
     state = state._withEntry(masterId, current.copyWith(slot: slot));
+  }
+
+  /// Drops [masterId]'s chosen time only (phase 780: the server refused it);
+  /// the day and the time view stay.
+  void clearSlot(String masterId) {
+    final SalonScheduleEntry current = state.entryFor(masterId);
+    state = state._withEntry(
+      masterId,
+      SalonScheduleEntry(date: current.date, viewingTime: current.viewingTime),
+    );
+  }
+
+  /// Records the masters a stopped submit run has already booked (phase 780);
+  /// adds to what earlier runs recorded.
+  void setBooked(Map<String, SalonBookingAppointment> booked) {
+    state = SalonBookingScheduleState(
+      entries: state.entries,
+      booked: <String, SalonBookingAppointment>{...state.booked, ...booked},
+    );
   }
 
   /// Commits [masterId]'s DATE phase into its TIME phase — the step-3 CTA's

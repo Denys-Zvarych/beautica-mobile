@@ -27,6 +27,7 @@ import 'package:beautica_mobile/core/icons/category_icons.dart';
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/core/theme/velvet_text.dart';
+import 'package:beautica_mobile/core/widgets/size_reveal.dart';
 import 'package:beautica_mobile/features/booking/presentation/widgets/catalogue_book_row.dart';
 import 'package:beautica_mobile/features/booking/presentation/widgets/salon_service_catalogue.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
@@ -207,10 +208,7 @@ class _SalonCategoryGroupState extends State<_SalonCategoryGroup> {
           // "no icon" — no local isEmpty gate needed here.
           slug: cat.category,
         ),
-        AnimatedSize(
-          duration: const Duration(milliseconds: 220),
-          curve: Curves.easeOutCubic,
-          alignment: Alignment.topCenter,
+        SizeRevealBody(
           child: _expanded
               // One layer for the whole category, so its rows' shadows are not
               // repainted on every frame of the opening.

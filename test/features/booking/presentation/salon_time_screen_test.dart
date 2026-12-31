@@ -26,6 +26,7 @@
 import '../../../helpers/back_router.dart';
 import 'dart:async';
 
+import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/core/security/screen_protection.dart';
 import 'package:beautica_mobile/features/auth/presentation/auth_selectors.dart';
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
@@ -42,7 +43,10 @@ import 'package:beautica_mobile/features/booking/domain/working_day.dart';
 import 'package:beautica_mobile/features/booking/presentation/salon_master_selection_screen.dart';
 import 'package:beautica_mobile/features/booking/presentation/widgets/month_calendar.dart';
 import 'package:beautica_mobile/features/booking/presentation/salon_time_screen.dart';
+import 'package:beautica_mobile/features/booking/presentation/widgets/master_schedule_page.dart';
 import 'package:beautica_mobile/features/booking/presentation/widgets/master_strip.dart';
+import 'package:beautica_mobile/features/booking/presentation/widgets/schedule_confirm_bar.dart';
+import 'package:beautica_mobile/features/booking/presentation/widgets/salon_avatar_gradients.dart';
 import 'package:beautica_mobile/features/master/domain/master.dart';
 import 'package:beautica_mobile/features/salon/application/public_salon_profile_notifier.dart';
 import 'package:beautica_mobile/features/salon/application/salon_service_catalog_notifier.dart';
@@ -98,6 +102,11 @@ Future<void> _tapNextCta(WidgetTester tester) async {
 // ---------------------------------------------------------------------------
 
 const String _kSalonId = 'salon-1';
+
+// Phase 780 groups: one pinned clock for the app and the tapped day.
+// future-date-ok: this IS the fake clockProvider "now".
+final DateTime _kNow780 = DateTime.utc(2026, 12, 31, 7);
+DateTime _pinned780() => _kNow780;
 const _stubSalon = Salon(id: _kSalonId, name: 'Салон «Вельвет»');
 
 const _m1 = SalonMasterSummary(
@@ -243,6 +252,24 @@ class _FakeSlotRepository implements SlotRepository {
       days.add(WorkingDay(date: dateOnly, working: working));
     }
     return days;
+  }
+}
+
+/// [_FakeSlotRepository] whose slot read waits for [hold] when set.
+class _HeldSlotRepository extends _FakeSlotRepository {
+  _HeldSlotRepository(super.slotsToReturn);
+
+  Completer<void>? hold;
+
+  @override
+  Future<List<BookingSlot>> getMasterSlots({
+    required String masterId,
+    required List<String> serviceIds,
+    required DateTime date,
+    CancelToken? cancelToken,
+  }) async {
+    await hold?.future;
+    return slotsToReturn;
   }
 }
 
@@ -987,6 +1014,428 @@ void main() {
       );
     },
   );
+
+  // Phase 780 D3 + V2 — one master, two times on one day.
+  group('phase 780', () {
+    final DateTime today = kyivToday(_pinned780);
+    BookingSlot at(int hour) => BookingSlot(
+      startAt: DateTime(today.year, today.month, today.day, hour),
+      endAt: DateTime(today.year, today.month, today.day, hour + 1),
+      available: true,
+    );
+    Finder chip(BookingSlot s) =>
+        find.byKey(Key('salon-slot-chip-${s.startAt.toIso8601String()}'));
+    final BookingSlot first = at(18);
+    final BookingSlot second = at(19);
+
+    Future<void> openTimes(
+      WidgetTester tester, {
+      required List<SalonBookingConfirmArgs> confirmed,
+      SlotRepository? slots,
+    }) async {
+      await _pumpTall(tester);
+      await tester.pumpRoutedApp(
+        _router(
+          args: const SalonBookingTimeArgs(
+            salonId: _kSalonId,
+            selectedServiceIds: <String>['svc-1'],
+            assignedServiceIdsByMaster: <String, List<String>>{
+              'm1': <String>['svc-1'],
+            },
+          ),
+          onReachedConfirm: confirmed.add,
+        ),
+        overrides: <Object>[
+          clockProvider.overrideWithValue(_pinned780),
+          ..._baseOverrides(
+            slotRepository:
+                slots ?? _FakeSlotRepository(<BookingSlot>[first, second]),
+            selectedServiceIds: const <String>['svc-1'],
+          ),
+        ],
+      );
+      await tester.pumpAndSettle();
+      await tester.tapCalendarDay(today.day);
+      await tester.pumpAndSettle();
+      await _tapNextCta(tester);
+    }
+
+    testWidgets('an unchanged time keeps its idempotency key, a new time gets '
+        'a new one', (tester) async {
+      final List<SalonBookingConfirmArgs> confirmed =
+          <SalonBookingConfirmArgs>[];
+      await openTimes(tester, confirmed: confirmed);
+
+      Future<String> confirm(BookingSlot slot) async {
+        await tester.tap(chip(slot));
+        await tester.pumpAndSettle();
+        await _tapNextCta(tester);
+        final String key = confirmed.last.appointments.single.idempotencyKey;
+        GoRouter.of(tester.element(find.text('confirm-reached'))).pop();
+        await tester.pumpAndSettle();
+        return key;
+      }
+
+      final String a = await confirm(first);
+      final String b = await confirm(first);
+      final String c = await confirm(second);
+      expect(b, a);
+      expect(c, isNot(a));
+    });
+
+    testWidgets('while the list loads again the old times are not offered', (
+      tester,
+    ) async {
+      final _HeldSlotRepository slots = _HeldSlotRepository(<BookingSlot>[
+        first,
+      ]);
+      await openTimes(
+        tester,
+        confirmed: <SalonBookingConfirmArgs>[],
+        slots: slots,
+      );
+      expect(chip(first), findsOneWidget);
+
+      slots.hold = Completer<void>();
+      ProviderScope.containerOf(
+        tester.element(find.byType(SalonTimeScreen)),
+      ).invalidate(salonMasterDaySlotsProvider);
+      await tester.pump();
+      await tester.pump();
+
+      // fixed-wait-ok: one frame for the rebuild after the refresh starts.
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(chip(first), findsNothing);
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      slots.hold!.complete();
+      await tester.pumpAndSettle();
+      expect(chip(first), findsOneWidget);
+    });
+
+    testWidgets('V2: 16 dp stay under the last evening time inside the clip', (
+      tester,
+    ) async {
+      await openTimes(tester, confirmed: <SalonBookingConfirmArgs>[]);
+
+      final Finder clip = find
+          .ancestor(of: chip(second), matching: find.byType(SizeTransition))
+          .first;
+      expect(
+        tester.getRect(clip).bottom - tester.getRect(chip(second)).bottom,
+        greaterThanOrEqualTo(VelvetSpacing.md),
+      );
+    });
+  });
+
+  // Phase 780 (D5) — a master booked by a stopped run leaves the time page.
+  group('phase 780: booked masters', () {
+    const SalonMasterSummary m3 = SalonMasterSummary(
+      masterId: 'm3',
+      firstName: 'Ірина',
+      lastName: 'Бойко',
+      avgRating: 4.7,
+      reviewCount: 5,
+      type: MasterType.salonMaster,
+    );
+    final DateTime today = kyivToday(_pinned780);
+    final BookingSlot slot = BookingSlot(
+      startAt: DateTime(today.year, today.month, today.day, 18),
+      endAt: DateTime(today.year, today.month, today.day, 19),
+      available: true,
+    );
+
+    late List<SalonBookingConfirmArgs> confirmed;
+    late GoRouter router;
+
+    Finder page(String id) => find.byKey(Key('salon-schedule-page-$id'));
+    ProviderContainer container(WidgetTester tester) =>
+        ProviderScope.containerOf(
+          tester.element(find.byType(MaterialApp)),
+          listen: false,
+        );
+    SalonBookingSchedule schedule(WidgetTester tester) =>
+        container(tester).read(salonBookingScheduleProvider.notifier);
+    ScheduleConfirmBar bar(WidgetTester tester) =>
+        tester.widget<ScheduleConfirmBar>(find.byType(ScheduleConfirmBar));
+
+    late Map<String, Map<String, String>> coverage;
+
+    /// Three masters, each with a day and a time; the CTA reads «confirm».
+    Future<void> open(WidgetTester tester) async {
+      coverage = <String, Map<String, String>>{
+        ..._kIdentityCoverage,
+        'm3': const <String, String>{'svc-1': 'svc-1'},
+      };
+      await _pumpTall(tester);
+      confirmed = <SalonBookingConfirmArgs>[];
+      router = GoRouter(
+        initialLocation: '/start',
+        routes: <RouteBase>[
+          GoRoute(path: '/start', builder: (_, _) => const Scaffold()),
+          GoRoute(
+            path: RouteNames.clientHome,
+            builder: (_, _) => const Scaffold(),
+          ),
+          GoRoute(
+            path: RouteNames.salonBookingTime,
+            builder: (_, _) => const SalonTimeScreen(
+              args: SalonBookingTimeArgs(
+                salonId: _kSalonId,
+                selectedServiceIds: <String>['svc-1', 'svc-2'],
+                assignedServiceIdsByMaster: <String, List<String>>{
+                  'm1': <String>['svc-1'],
+                  'm2': <String>['svc-2'],
+                  'm3': <String>['svc-1'],
+                },
+              ),
+            ),
+          ),
+          GoRoute(
+            path: RouteNames.salonBookingConfirm,
+            builder: (context, state) {
+              confirmed.add(state.extra! as SalonBookingConfirmArgs);
+              return const Scaffold(body: Text('confirm-reached'));
+            },
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+      await tester.pumpRoutedApp(
+        router,
+        overrides: <Object>[
+          clockProvider.overrideWithValue(_pinned780),
+          ..._baseOverrides(
+            masters: const <SalonMasterSummary>[_m1, _m2, m3],
+            slotRepository: _FakeSlotRepository(<BookingSlot>[slot]),
+            coverage: coverage,
+          ),
+        ],
+      );
+      await tester.pumpAndSettle();
+      unawaited(router.push(RouteNames.salonBookingTime));
+      await tester.pumpAndSettle();
+      for (final String id in <String>['m1', 'm2', 'm3']) {
+        schedule(tester).selectDate(id, today);
+        schedule(tester).enterTimePhase(id);
+        schedule(tester).selectSlot(id, slot);
+      }
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> goToConfirm(WidgetTester tester) async {
+      await tester.tap(find.byKey(const Key('schedule-confirm-cta')));
+      await tester.pumpAndSettle();
+    }
+
+    /// What the confirm page does after a stopped run, then back.
+    Future<void> returnAfter(
+      WidgetTester tester, {
+      required int booked,
+      String? refused,
+    }) async {
+      if (refused != null) schedule(tester).clearSlot(refused);
+      if (booked > 0) {
+        schedule(tester).setBooked(<String, SalonBookingAppointment>{
+          for (final a in confirmed.last.appointments.take(booked))
+            a.schedule.masterId: a,
+        });
+      }
+      router.pop();
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> showLast(WidgetTester tester) async {
+      await tester.tap(find.byKey(const Key('salon-time-pager-dot-2')));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('nothing booked, the first of three refused: all stay, he is '
+        'in front', (tester) async {
+      await open(tester);
+      await showLast(tester);
+      await goToConfirm(tester);
+      await returnAfter(tester, booked: 0, refused: 'm1');
+
+      expect(page('m1'), findsOneWidget);
+      expect(page('m3'), findsNothing);
+      expect(bar(tester).totalCount, 3);
+    });
+
+    testWidgets('the first booked, the second refused: he leaves slides, shelf '
+        'and count, the second is in front; the next submit carries him only '
+        'as already booked', (tester) async {
+      await open(tester);
+      await showLast(tester);
+      await goToConfirm(tester);
+      await returnAfter(tester, booked: 1, refused: 'm2');
+
+      expect(page('m2'), findsOneWidget);
+      expect(page('m1'), findsNothing);
+      expect(find.byKey(const Key('salon-time-pager-dot-1')), findsOneWidget);
+      expect(find.byKey(const Key('salon-time-pager-dot-2')), findsNothing);
+      expect(bar(tester).totalCount, 2);
+      expect(bar(tester).scheduledCount, 1);
+      expect(bar(tester).schedules.map((s) => s.masterId), <String>[
+        'm2',
+        'm3',
+      ]);
+      expect(bar(tester).selectedServices.length, 2);
+      // The avatar colour stays the one he had as the second of three.
+      expect(
+        tester.widget<MasterSchedulePage>(page('m2')).avatarGradient,
+        salonAvatarGradient(1),
+      );
+
+      schedule(tester).selectSlot('m2', slot);
+      await tester.pumpAndSettle();
+      await goToConfirm(tester);
+      expect(
+        confirmed.last.appointments.map((a) => a.schedule.masterId),
+        <String>['m2', 'm3'],
+      );
+      expect(
+        confirmed.last.alreadyBooked.map((a) => a.schedule.masterId),
+        <String>['m1'],
+      );
+    });
+
+    testWidgets('a closed dialog: the first left out, the second keeps his '
+        'time and is in front', (tester) async {
+      await open(tester);
+      await showLast(tester);
+      await goToConfirm(tester);
+      await returnAfter(tester, booked: 1);
+
+      expect(page('m2'), findsOneWidget);
+      expect(page('m1'), findsNothing);
+      expect(
+        container(
+          tester,
+        ).read(salonBookingScheduleProvider).entryFor('m2').slot,
+        slot,
+      );
+    });
+
+    testWidgets('two stopped runs: the first and the second are left out, the '
+        'third submit lists both as already booked, in order', (tester) async {
+      await open(tester);
+      await goToConfirm(tester);
+      await returnAfter(tester, booked: 1, refused: 'm2');
+      schedule(tester).selectSlot('m2', slot);
+      await tester.pumpAndSettle();
+      await goToConfirm(tester);
+      await returnAfter(tester, booked: 1, refused: 'm3');
+
+      expect(page('m1'), findsNothing);
+      expect(page('m2'), findsNothing);
+      expect(page('m3'), findsOneWidget);
+      expect(bar(tester).totalCount, 1);
+      expect(
+        tester.widget<MasterSchedulePage>(page('m3')).avatarGradient,
+        salonAvatarGradient(2),
+      );
+
+      schedule(tester).selectSlot('m3', slot);
+      await tester.pumpAndSettle();
+      await goToConfirm(tester);
+      expect(
+        confirmed.last.appointments.map((a) => a.schedule.masterId),
+        <String>['m3'],
+      );
+      expect(
+        confirmed.last.alreadyBooked.map((a) => a.schedule.masterId),
+        <String>['m1', 'm2'],
+      );
+    });
+
+    for (final bool system in <bool>[false, true]) {
+      for (final bool booked in <bool>[true, false]) {
+        testWidgets(
+          '${system ? 'system' : 'arrow'} back from the calendar, '
+          '${booked ? 'something booked -> home' : 'nothing booked -> as before'}',
+          (tester) async {
+            await open(tester);
+            await goToConfirm(tester);
+            await returnAfter(tester, booked: booked ? 1 : 0);
+            Future<void> back() async {
+              if (system) {
+                await tester.binding.handlePopRoute();
+              } else {
+                await tester.tap(find.byKey(const Key('salon-time-back')));
+              }
+              await tester.pumpAndSettle();
+            }
+
+            // Time view -> calendar, on this page.
+            await back();
+            expect(page(booked ? 'm2' : 'm1'), findsOneWidget);
+            final AppLocalizations l10n = AppLocalizations.of(
+              tester.element(find.byType(SalonTimeScreen)),
+            );
+            expect(
+              tester
+                  .widget<NeumorphicIconButton>(
+                    find.byKey(const Key('salon-time-back')),
+                  )
+                  .semanticLabel,
+              booked
+                  ? l10n.searchResultsBack
+                  : l10n.salonBookingTimeBackSemantics,
+            );
+            await back();
+            expect(
+              locationOf(router),
+              booked ? RouteNames.clientHome : '/start',
+            );
+            expect(tester.takeException(), isNull);
+          },
+        );
+      }
+    }
+
+    for (final bool booked in <bool>[true, false]) {
+      testWidgets(
+        'no master left, ${booked ? 'something booked -> home' : 'nothing booked -> as before'}',
+        (tester) async {
+          await open(tester);
+          await goToConfirm(tester);
+          await returnAfter(tester, booked: booked ? 1 : 0);
+
+          // The masters still open can no longer be booked.
+          coverage.removeWhere((String id, _) => !booked || id != 'm1');
+          container(tester).invalidate(salonMasterServiceCoverageProvider);
+          await tester.pumpAndSettle();
+
+          expect(locationOf(router), booked ? RouteNames.clientHome : '/start');
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
+
+    testWidgets('a time pick does not rebuild the outer page', (tester) async {
+      await open(tester);
+      await goToConfirm(tester);
+      await returnAfter(tester, booked: 1, refused: 'm2');
+
+      final List<String> log = <String>[];
+      final DebugPrintCallback original = debugPrint;
+      debugPrint = (String? message, {int? wrapWidth}) =>
+          log.add(message ?? '');
+      debugPrintRebuildDirtyWidgets = true;
+      try {
+        schedule(tester).selectSlot('m2', slot);
+        await tester.pump();
+      } finally {
+        debugPrintRebuildDirtyWidgets = false;
+        debugPrint = original;
+      }
+      expect(log, isNotEmpty);
+      expect(
+        log.where((String l) => l.startsWith('Rebuilding SalonTimeScreen')),
+        isEmpty,
+      );
+    });
+  });
 
   // 2026-10-15 re-entrancy sweep (HIGH): «Підтвердити» is single-flight.
   // Each push minted fresh idempotency keys for every appointment, so stacked

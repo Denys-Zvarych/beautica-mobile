@@ -32,14 +32,13 @@
 // Phase 271. INTERIM STATE remains as Phase 271 documented: this screen
 // submits every appointment SEQUENTIALLY and stops at the FIRST
 // non-client-conflict failure, with ONE inline error banner (no per-master
-// status, no retry-only-the-failed-ones) — full per-master submit status is
-// a later phase's job.
+// status) — full per-master submit status is a later phase's job.
 //
 // Each appointment's stable `idempotencyKey` (minted once per appointment
-// when these args were built) means a re-tap after a failure is always safe:
-// an already-created appointment's retry de-dupes server-side rather than
-// duplicating, even though this screen does not track which ones already
-// succeeded.
+// when these args were built) means a re-tap after an unclear answer de-dupes
+// server-side. A master this page has seen booked is not sent again at all
+// (phase 780 D5): the server repeats a key only while the booking is
+// confirmed.
 //
 // PER-MASTER COMMENT (owner decision, 2026-08-22, verbatim: "one field per
 // master card"): each [SalonAppointmentCard] carries its OWN comment
@@ -109,9 +108,11 @@ import 'package:beautica_mobile/features/location/presentation/saved_settlement_
 
 import '../application/booking_notifier.dart';
 import '../application/my_bookings_notifier.dart';
+import '../application/salon_booking_schedule_notifier.dart';
 import '../domain/booking_tab.dart';
 import '../domain/create_appointment_request.dart';
 import '../domain/salon_booking_confirm_args.dart';
+import '../domain/salon_master_day_slots_query.dart';
 import 'widgets/appointment_pager.dart';
 import 'widgets/booking_cta_footer.dart';
 import 'widgets/booking_recap.dart';
@@ -283,31 +284,89 @@ class _SalonBookingConfirmScreenState
     }
   }
 
+  /// Phase 780 (D5) — every appointment this page has booked, by master.
+  final Map<String, SalonBookingAppointment> _booked =
+      <String, SalonBookingAppointment>{};
+
+  /// Phase 780 (D6) — masters booked when a run stopped: read-only notes.
+  Set<String> _lockedNotes = const <String>{};
+
+  /// A run stopped (a failure or a closed overlap dialog). What it booked is
+  /// recorded for the time page and the booking lists load again (D5, D8).
+  /// Never called after full success: the time page underneath would empty.
+  void _onRunStopped() {
+    if (_booked.isEmpty) return;
+    setState(() => _lockedNotes = <String>{..._booked.keys});
+    if (ref.exists(salonBookingScheduleProvider)) {
+      ref.read(salonBookingScheduleProvider.notifier).setBooked(_booked);
+    }
+    _refreshBookingLists();
+  }
+
+  void _refreshBookingLists() {
+    ref.invalidate(myBookingsProvider(BookingTab.upcoming));
+    ref.invalidate(nextAppointmentProvider);
+  }
+
+  /// The server refused [appointment]'s time (phase 780, D2): that master
+  /// alone loses it, and only that list loads again.
+  void _dropRefusedTime(SalonBookingAppointment appointment) {
+    if (!ref.exists(salonBookingScheduleProvider)) return;
+    final String masterId = appointment.schedule.masterId;
+    final DateTime? date = ref
+        .read(salonBookingScheduleProvider)
+        .entryFor(masterId)
+        .date;
+    ref.read(salonBookingScheduleProvider.notifier).clearSlot(masterId);
+    if (date == null) return;
+    ref.invalidate(
+      salonMasterDaySlotsProvider(
+        SalonMasterDaySlotsQuery(
+          masterId: masterId,
+          serviceIds: appointment.schedule.orderedMasterServiceIds,
+          date: date,
+        ),
+      ),
+    );
+  }
+
   Future<void> _runSubmit() async {
     FocusScope.of(context).unfocus();
     if (_failure != null) setState(() => _failure = null);
 
     final List<SalonBookingAppointment> appointments = widget.args.appointments;
+    // The one being submitted, so a refusal is pinned on the right master.
+    SalonBookingAppointment? submitting;
     try {
       // Sequential, stops at the first non-client-conflict failure — see the
       // file header. Each appointment reuses its OWN stable idempotency key,
-      // so a re-tap after a failure never duplicates an appointment that
-      // actually landed.
+      // so a re-tap after an unclear answer never duplicates an appointment
+      // that actually landed.
       for (final SalonBookingAppointment appointment in appointments) {
+        // Phase 780 (D5) — never sent again: the server repeats a key only
+        // while that booking is confirmed, so a cancelled or declined one
+        // would be made anew.
+        if (_booked.containsKey(appointment.schedule.masterId)) continue;
+        submitting = appointment;
         await _submitOne(appointment);
+        // The page was closed mid-request: send nothing more.
+        if (!mounted) return;
+        _booked[appointment.schedule.masterId] = appointment;
       }
       if (!mounted) return;
       // Every appointment landed → invalidate the booking views ONCE, from
       // the widget layer (mirrors the independent flow's `BookingConfirmScreen`
       // — see that screen for the full rationale on why this is a widget-layer
       // `ref`, not a cross-provider notifier invalidate).
-      ref.invalidate(myBookingsProvider(BookingTab.upcoming));
-      ref.invalidate(nextAppointmentProvider);
+      _refreshBookingLists();
       context.pushReplacement(
         RouteNames.salonBookingSuccess,
         extra: SalonBookingSuccessArgs(
           salonId: widget.args.salonId,
-          appointments: appointments,
+          appointments: <SalonBookingAppointment>[
+            ...widget.args.alreadyBooked,
+            ...appointments,
+          ],
         ),
       );
     } on _SubmitCancelled {
@@ -315,10 +374,15 @@ class _SalonBookingConfirmScreenState
       // further, no banner. The screen is left exactly as it was so the
       // client can back out and change the date/time (owner decision — see
       // the file header).
-      return;
+      if (mounted) _onRunStopped();
     } on Failure catch (failure) {
       if (!mounted) return;
       setState(() => _failure = failure);
+      _onRunStopped();
+      final SalonBookingAppointment? refused = submitting;
+      if (failure is ConflictFailure && refused != null) {
+        _dropRefusedTime(refused);
+      }
     }
   }
 
@@ -362,6 +426,8 @@ class _SalonBookingConfirmScreenState
 
     return PopOrGoScope(
       fallback: RouteNames.clientHome,
+      // Phase 780 (D7) — the page stays until the request is answered.
+      blocked: inFlight,
       child: Scaffold(
         backgroundColor: BrandColors.base,
         bottomNavigationBar: BookingCtaFooter(
@@ -379,7 +445,9 @@ class _SalonBookingConfirmScreenState
               BookingTopBar(
                 title: l10n.salonBookingConfirmTitle,
                 backSemantics: l10n.bookingConfirmBackSemantics,
-                onBack: () => context.popOrGo(RouteNames.clientHome),
+                onBack: () {
+                  if (!inFlight) context.popOrGo(RouteNames.clientHome);
+                },
                 backKey: const Key('salon-confirm-back'),
               ),
               // The salon identity + address card, shared by every master —
@@ -438,7 +506,14 @@ class _SalonBookingConfirmScreenState
                         selections: appointments[i].schedule.services
                             .map(BookingSelection.fromSalonCatalogService)
                             .toList(),
-                        avatarGradient: salonAvatarGradient(i),
+                        // Position in the whole flow, so a master keeps the
+                        // colour of the «Час» step (phase 780).
+                        avatarGradient: salonAvatarGradient(
+                          i + widget.args.alreadyBooked.length,
+                        ),
+                        readOnly: _lockedNotes.contains(
+                          appointments[i].schedule.masterId,
+                        ),
                         // MAS-39 — master card → profile (no book CTA);
                         // `push` keeps the typed comments.
                         onMasterTap: clientViewer

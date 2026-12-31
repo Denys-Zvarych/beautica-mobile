@@ -30,6 +30,7 @@ class BookingCommentField extends StatelessWidget {
     required this.controller,
     required this.fieldKey,
     this.maxLength = 500,
+    this.readOnly = false,
   });
 
   final TextEditingController controller;
@@ -40,6 +41,9 @@ class BookingCommentField extends StatelessWidget {
   final Key fieldKey;
 
   final int maxLength;
+
+  /// Phase 780 (D6) — the note was already sent; same look, no typing.
+  final bool readOnly;
 
   @override
   Widget build(BuildContext context) {
@@ -58,6 +62,7 @@ class BookingCommentField extends StatelessWidget {
             child: TextField(
               key: fieldKey,
               controller: controller,
+              readOnly: readOnly,
               maxLines: 3,
               minLines: 2,
               maxLength: maxLength,

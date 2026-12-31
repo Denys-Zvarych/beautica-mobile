@@ -127,6 +127,103 @@ ProviderContainer _container(_MockBookingRepository repo) {
 }
 
 void main() {
+  // Phase 780 (D9) — the confirm page is closed (app link, sign-out, system
+  // back in the salon wizard) while the request runs.
+  for (final bool fails in <bool>[false, true]) {
+    test('submit(): page closed during the request, then '
+        '${fails ? 'a failure: no refresh, no error' : 'success: the kept day list and the dots load again'}; '
+        'the provider lives until the answer', () async {
+      final _MockBookingRepository closedRepo = _MockBookingRepository();
+      _stubDayFetch(closedRepo);
+      final Completer<Appointment> gate = Completer<Appointment>();
+      when(
+        () => closedRepo.createMasterBooking(any(), any()),
+      ).thenAnswer((_) => gate.future);
+      int dayFetches() => verify(
+        () => closedRepo.getMyBookings(
+          statuses: any(named: 'statuses'),
+          page: any(named: 'page'),
+          size: any(named: 'size'),
+          sort: any(named: 'sort'),
+          serviceIds: any(named: 'serviceIds'),
+          from: any(named: 'from'),
+          to: any(named: 'to'),
+          partition: any(named: 'partition'),
+          cancelToken: any(named: 'cancelToken'),
+        ),
+      ).callCount;
+
+      int dotFetches = 0;
+      final ProviderContainer c = ProviderContainer(
+        retry: beauticaProviderRetry,
+        // ignore: avoid_dynamic_calls
+        overrides: <Object>[
+          bookingRepositoryProvider.overrideWithValue(closedRepo),
+          bookedDaysProvider.overrideWith((ref) async {
+            dotFetches++;
+            return <DateTime>{};
+          }),
+        ].cast(),
+      );
+      addTearDown(c.dispose);
+      addTearDown(c.listen(bookedDaysProvider, (_, _) {}).close);
+      await c.read(bookedDaysProvider.future);
+
+      // Visited once, then left: kept alive, not watched.
+      final ProviderSubscription<AsyncValue<BookingsDayState>> day = c.listen(
+        bookingsDayProvider(_dayQuery),
+        (_, _) {},
+      );
+      await c.read(bookingsDayProvider(_dayQuery).future);
+      day.close();
+      await c.pump();
+      expect(dayFetches(), 1);
+
+      final ProviderSubscription<AsyncValue<void>> page = c.listen(
+        masterCreateBookingProvider,
+        (_, _) {},
+      );
+      await c.read(masterCreateBookingProvider.future);
+      final Future<Appointment?> result = c
+          .read(masterCreateBookingProvider.notifier)
+          .submit(masterId: 'master-1', request: _request);
+      page.close();
+      await c.pump();
+      expect(c.exists(masterCreateBookingProvider), isTrue);
+
+      final Appointment fixture = _appointmentFixture();
+      if (fails) {
+        gate.completeError(const ConflictFailure());
+        expect(await result, isNull);
+      } else {
+        gate.complete(fixture);
+        expect(await result, same(fixture));
+      }
+      await c.pump();
+      expect(c.exists(masterCreateBookingProvider), isFalse);
+      await c.read(bookedDaysProvider.future);
+
+      expect(dotFetches, fails ? 1 : 2);
+      if (fails) {
+        verifyNever(
+          () => closedRepo.getMyBookings(
+            statuses: any(named: 'statuses'),
+            page: any(named: 'page'),
+            size: any(named: 'size'),
+            sort: any(named: 'sort'),
+            serviceIds: any(named: 'serviceIds'),
+            from: any(named: 'from'),
+            to: any(named: 'to'),
+            partition: any(named: 'partition'),
+            cancelToken: any(named: 'cancelToken'),
+          ),
+        );
+      } else {
+        expect(dayFetches(), 1, reason: 'one more: the kept day');
+      }
+    });
+  }
+
   setUpAll(() {
     registerFallbackValue(<BookingStatus>{});
     registerFallbackValue(_request);

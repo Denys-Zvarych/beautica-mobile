@@ -40,6 +40,7 @@ import 'package:beautica_mobile/features/auth/domain/user.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
 import 'package:beautica_mobile/features/booking/application/booking_detail_notifier.dart';
+import 'package:beautica_mobile/features/booking/application/leave_client_feedback_notifier.dart';
 import 'package:beautica_mobile/features/booking/application/pending_booking_actions_count.dart';
 import 'package:beautica_mobile/features/booking/data/booking_providers.dart';
 import 'package:beautica_mobile/features/booking/data/booking_repository.dart';
@@ -223,6 +224,45 @@ AppLocalizations _l10n(WidgetTester tester) =>
     AppLocalizations.of(tester.element(find.byType(LeaveClientFeedbackScreen)));
 
 void main() {
+  // Phase 780 — the page is closed (push, sign-out) mid-request.
+  for (final bool fails in <bool>[false, true]) {
+    test('page closed during the request, then '
+        '${fails ? 'a failure' : 'success'}: submit completes without a '
+        'throw', () async {
+      final _MockClientReviewRepository repo = _MockClientReviewRepository();
+      final Completer<void> gate = Completer<void>();
+      when(
+        () => repo.createClientReview(
+          bookingId: any(named: 'bookingId'),
+          rating: any(named: 'rating'),
+          comment: any(named: 'comment'),
+        ),
+      ).thenAnswer((_) => gate.future);
+      final ProviderContainer container = ProviderContainer(
+        overrides: [clientReviewRepositoryProvider.overrideWithValue(repo)],
+      );
+      addTearDown(container.dispose);
+      final ProviderSubscription<AsyncValue<void>> sub = container.listen(
+        leaveClientFeedbackProvider,
+        (_, _) {},
+      );
+      await container.read(leaveClientFeedbackProvider.future);
+      final Future<void> result = container
+          .read(leaveClientFeedbackProvider.notifier)
+          .submit(bookingId: 'b-1', rating: 5);
+      sub.close();
+      await container.pump();
+      expect(container.exists(leaveClientFeedbackProvider), isFalse);
+
+      if (fails) {
+        gate.completeError(const NetworkFailure());
+      } else {
+        gate.complete();
+      }
+      await expectLater(result, completes);
+    });
+  }
+
   group('LeaveClientFeedbackScreen — form + submit', () {
     /// Boots a two-route GoRouter (`/host` ⇄ the real client-review route)
     /// with the screen already PUSHED onto `/host` (so `context.pop()` has a

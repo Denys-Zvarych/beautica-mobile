@@ -38,6 +38,8 @@
 // never needs a live Dio call) — mirrors `booking_confirm_test.dart`.
 
 import '../../../helpers/back_router.dart';
+import 'package:beautica_mobile/features/booking/domain/booking_slot.dart';
+import 'package:beautica_mobile/features/booking/application/salon_booking_schedule_notifier.dart';
 import 'package:beautica_mobile/features/booking/domain/pending_actions_scope.dart';
 import 'dart:async';
 
@@ -50,6 +52,12 @@ import 'package:beautica_mobile/features/auth/presentation/auth_selectors.dart';
 import 'package:beautica_mobile/features/booking/data/appointment_repository.dart';
 import 'package:beautica_mobile/features/booking/data/booking_providers.dart';
 import 'package:beautica_mobile/features/booking/data/booking_repository.dart';
+import 'package:beautica_mobile/features/booking/application/my_bookings_notifier.dart';
+import 'package:beautica_mobile/features/booking/data/slot_repository.dart';
+import 'package:beautica_mobile/features/booking/domain/booking_tab.dart';
+import 'package:beautica_mobile/features/booking/domain/salon_master_day_slots_query.dart';
+import 'package:beautica_mobile/features/booking/domain/working_day.dart';
+import 'package:beautica_mobile/features/home/application/home_hub_notifier.dart';
 import 'package:beautica_mobile/features/booking/domain/appointment.dart';
 import 'package:beautica_mobile/features/booking/domain/booking.dart';
 import 'package:beautica_mobile/features/booking/domain/booking_partition.dart';
@@ -71,6 +79,7 @@ import 'package:beautica_mobile/features/services/domain/master_service.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
@@ -352,6 +361,177 @@ class _CountingScreenProtection extends ScreenProtectionManager {
 
 /// Test-local router: `/root` → (pushed) confirm → (pushReplacement) success
 /// stub. The success stub captures its args as the navigation sentinel.
+// Phase 780 (D2) — one list request per master is countable.
+class _CountingSlots implements SlotRepository {
+  final Map<String, int> calls = <String, int>{};
+
+  @override
+  Future<List<BookingSlot>> getMasterSlots({
+    required String masterId,
+    required List<String> serviceIds,
+    required DateTime date,
+    CancelToken? cancelToken,
+  }) async {
+    calls[masterId] = (calls[masterId] ?? 0) + 1;
+    return const <BookingSlot>[];
+  }
+
+  @override
+  Future<List<WorkingDay>> getWorkingDays({
+    required String masterId,
+    required DateTime from,
+    required DateTime to,
+    List<String>? serviceIds,
+    CancelToken? cancelToken,
+  }) async => const <WorkingDay>[];
+}
+
+// Phase 780 (D8) — counts the upcoming-list reads behind a refresh.
+class _ListingBookingRepository extends _FakeBookingRepository {
+  int listCalls = 0;
+
+  @override
+  Future<PageResponse<Booking>> getMyBookings({
+    required Iterable<BookingStatus> statuses,
+    BookingSort? sort,
+    required int page,
+    int size = kBookingsPageSize,
+    Iterable<String>? serviceIds,
+    DateTime? from,
+    DateTime? to,
+    BookingPartition? partition,
+    CancelToken? cancelToken,
+    bool asMaster = false,
+  }) async {
+    listCalls++;
+    return const PageResponse<Booking>(
+      items: <Booking>[],
+      page: 0,
+      totalPages: 0,
+      totalElements: 0,
+    );
+  }
+}
+
+/// The confirm page over a time page that holds a day and a time per master,
+/// with both booking lists watched.
+class _Run {
+  _Run(this.container, this.slots, this.bookings);
+
+  final ProviderContainer container;
+  final _CountingSlots slots;
+  final _ListingBookingRepository bookings;
+  int nextCalls = 0;
+
+  SalonBookingScheduleState get schedule =>
+      container.read(salonBookingScheduleProvider);
+}
+
+final BookingSlot _kSlot = BookingSlot(
+  startAt: _kStart,
+  endAt: _kStart.add(const Duration(hours: 1)),
+  available: true,
+);
+
+Future<_Run> _pumpRun(
+  WidgetTester tester, {
+  required _RecordingAppointmentRepository appointments,
+  required GoRouter router,
+  SalonBookingConfirmArgs? args,
+}) async {
+  await _pumpTall(tester);
+  final _CountingSlots slots = _CountingSlots();
+  final _ListingBookingRepository bookings = _ListingBookingRepository();
+  late _Run run;
+  await tester.pumpRoutedApp(
+    router,
+    overrides: <Object>[
+      ..._baseOverrides(bookings),
+      slotRepositoryProvider.overrideWith((_) => slots),
+      appointmentRepositoryProvider.overrideWithValue(appointments),
+      nextAppointmentProvider.overrideWith((ref) async {
+        run.nextCalls++;
+        return null;
+      }),
+    ],
+  );
+  unawaited(
+    router.push(RouteNames.salonBookingConfirm, extra: args ?? _args()),
+  );
+  await tester.pumpAndSettle();
+  final ProviderContainer container = ProviderScope.containerOf(
+    tester.element(find.byType(SalonBookingConfirmScreen)),
+  );
+  run = _Run(container, slots, bookings);
+  addTearDown(container.listen(salonBookingScheduleProvider, (_, _) {}).close);
+  addTearDown(
+    container.listen(myBookingsProvider(BookingTab.upcoming), (_, _) {}).close,
+  );
+  addTearDown(container.listen(nextAppointmentProvider, (_, _) {}).close);
+  final SalonBookingSchedule schedule = container.read(
+    salonBookingScheduleProvider.notifier,
+  );
+  for (final String id in <String>['m1', 'm2']) {
+    schedule.selectDate(id, _kStart);
+    schedule.enterTimePhase(id);
+    schedule.selectSlot(id, _kSlot);
+    addTearDown(
+      container
+          .listen(
+            salonMasterDaySlotsProvider(
+              SalonMasterDaySlotsQuery(
+                masterId: id,
+                serviceIds: <String>['assign-$id'],
+                date: _kStart,
+              ),
+            ),
+            (_, _) {},
+          )
+          .close,
+    );
+  }
+  await tester.pumpAndSettle();
+  return run;
+}
+
+Future<void> _submitRun(WidgetTester tester) async {
+  await tester.tap(find.byKey(const Key('salon-confirm-submit-cta')));
+  await tester.pumpAndSettle();
+}
+
+_RecordingAppointmentRepository _refusing(String masterId, Failure failure) =>
+    _RecordingAppointmentRepository(
+      responder: (CreateAppointmentRequest req) =>
+          req.masterId == masterId ? throw failure : _apptFixtureFor(req),
+    );
+
+/// Phase 780 (D5) — like the server: a key answers with its booking only
+/// while that booking is confirmed; a cancelled one is made anew.
+class _ServerKeys {
+  _ServerKeys(this.failM2);
+
+  /// Thrown for every `m2` request with an index below [failM2].length.
+  final List<Failure> failM2;
+  final Set<String> confirmed = <String>{};
+  final Map<String, int> created = <String, int>{};
+  int _m2Calls = 0;
+
+  late final _RecordingAppointmentRepository repository =
+      _RecordingAppointmentRepository(
+        responder: (CreateAppointmentRequest req) {
+          if (req.masterId == 'm2' && _m2Calls < failM2.length) {
+            throw failM2[_m2Calls++];
+          }
+          if (confirmed.add(req.idempotencyKey)) {
+            created[req.masterId] = (created[req.masterId] ?? 0) + 1;
+          }
+          return _apptFixtureFor(req);
+        },
+      );
+
+  void cancel(String masterId) => confirmed.remove('key-$masterId');
+}
+
 GoRouter _router({ValueChanged<SalonBookingSuccessArgs>? onReachedSuccess}) =>
     GoRouter(
       initialLocation: '/root',
@@ -1411,6 +1591,275 @@ void main() {
       },
     );
 
+    testWidgets('the second of two refused: only its time is cleared, the '
+        'first list is not asked again, the first is recorded (phase 780)', (
+      tester,
+    ) async {
+      final _Run run = await _pumpRun(
+        tester,
+        appointments: _refusing('m2', const ConflictFailure()),
+        router: _router(),
+      );
+      expect(run.slots.calls, <String, int>{'m1': 1, 'm2': 1});
+
+      await _submitRun(tester);
+
+      expect(run.schedule.entryFor('m1').slot, _kSlot);
+      expect(run.schedule.entryFor('m2').slot, isNull);
+      expect(run.schedule.entryFor('m2').date, isNotNull);
+      expect(run.slots.calls, <String, int>{'m1': 1, 'm2': 2});
+      expect(run.schedule.booked.keys, <String>['m1']);
+    });
+
+    testWidgets('after a stop the booked note is read-only, the refused one '
+        'editable (phase 780)', (tester) async {
+      await _pumpRun(
+        tester,
+        appointments: _refusing('m2', const ConflictFailure()),
+        router: _router(),
+      );
+      bool readOnly(String id) => tester
+          .widget<TextField>(find.byKey(Key('salon-confirm-comment-field-$id')))
+          .readOnly;
+      expect(readOnly('m1'), isFalse);
+
+      await _submitRun(tester);
+
+      expect(readOnly('m1'), isTrue);
+      await tester.tap(find.byKey(const Key('appointment-pager-next')));
+      await tester.pumpAndSettle();
+      expect(readOnly('m2'), isFalse);
+    });
+
+    testWidgets('both booking lists load again after a refusal behind a '
+        'booking (phase 780)', (tester) async {
+      final _Run run = await _pumpRun(
+        tester,
+        appointments: _refusing('m2', const NetworkFailure()),
+        router: _router(),
+      );
+      expect((run.bookings.listCalls, run.nextCalls), (1, 1));
+
+      await _submitRun(tester);
+
+      expect((run.bookings.listCalls, run.nextCalls), (2, 2));
+      expect(run.schedule.booked.keys, <String>['m1']);
+      // A network error clears nothing.
+      expect(run.schedule.entryFor('m2').slot, _kSlot);
+    });
+
+    testWidgets('a closed overlap dialog behind a booking records it and '
+        'loads both lists again (phase 780)', (tester) async {
+      final _Run run = await _pumpRun(
+        tester,
+        appointments: _refusing(
+          'm2',
+          ClientBookingConflictFailure(startsAt: _kStart, endsAt: _kStart),
+        ),
+        router: _router(),
+      );
+
+      await _submitRun(tester);
+      await tester.tap(
+        find.byKey(const Key('client-booking-conflict-dismiss')),
+      );
+      await tester.pumpAndSettle();
+
+      expect((run.bookings.listCalls, run.nextCalls), (2, 2));
+      expect(run.schedule.booked.keys, <String>['m1']);
+      expect(run.schedule.entryFor('m2').slot, _kSlot);
+    });
+
+    testWidgets('nothing booked: no list loads again, nothing recorded (phase '
+        '780)', (tester) async {
+      final _Run run = await _pumpRun(
+        tester,
+        appointments: _refusing('m1', const ConflictFailure()),
+        router: _router(),
+      );
+
+      await _submitRun(tester);
+
+      expect((run.bookings.listCalls, run.nextCalls), (1, 1));
+      expect(run.schedule.booked, isEmpty);
+    });
+
+    testWidgets('full success records nothing and lists the earlier booking '
+        'first (phase 780)', (tester) async {
+      SalonBookingSuccessArgs? success;
+      final _Run run = await _pumpRun(
+        tester,
+        appointments: _RecordingAppointmentRepository(),
+        router: _router(onReachedSuccess: (a) => success = a),
+        args: SalonBookingConfirmArgs(
+          salonId: _kSalonId,
+          appointments: <SalonBookingAppointment>[_appt('m2', 'Софія')],
+          alreadyBooked: <SalonBookingAppointment>[_appt('m1', 'Олена')],
+        ),
+      );
+
+      await _submitRun(tester);
+
+      expect(run.schedule.booked, isEmpty);
+      expect(success!.appointments.map((a) => a.schedule.masterId), <String>[
+        'm1',
+        'm2',
+      ]);
+    });
+
+    // Phase 780 (D5) — the second press on the same page.
+    for (final bool dialog in <bool>[false, true]) {
+      testWidgets(
+        'second press after ${dialog ? 'a closed overlap dialog' : 'a failure'}: '
+        'a master booked and then cancelled is not sent again',
+        (tester) async {
+          final _ServerKeys server = _ServerKeys(<Failure>[
+            dialog
+                ? ClientBookingConflictFailure(
+                    startsAt: _kStart,
+                    endsAt: _kStart,
+                  )
+                : const NetworkFailure(),
+          ]);
+          SalonBookingSuccessArgs? success;
+          await _pumpRun(
+            tester,
+            appointments: server.repository,
+            router: _router(onReachedSuccess: (a) => success = a),
+          );
+
+          await _submitRun(tester);
+          if (dialog) {
+            await tester.tap(
+              find.byKey(const Key('client-booking-conflict-dismiss')),
+            );
+            await tester.pumpAndSettle();
+          }
+          server.cancel('m1');
+          await _submitRun(tester);
+
+          expect(server.repository.requestsFor('m1'), hasLength(1));
+          expect(server.created['m1'], 1);
+          expect(
+            server.repository.requestsFor('m2').map((r) => r.idempotencyKey),
+            <String>['key-m2', 'key-m2'],
+          );
+          expect(
+            success!.appointments.map((a) => a.schedule.masterId),
+            <String>['m1', 'm2'],
+          );
+        },
+      );
+    }
+
+    testWidgets('second press, the second refused again: only he loses the '
+        'time (phase 780)', (tester) async {
+      final _ServerKeys server = _ServerKeys(const <Failure>[
+        NetworkFailure(),
+        ConflictFailure(),
+      ]);
+      final _Run run = await _pumpRun(
+        tester,
+        appointments: server.repository,
+        router: _router(),
+      );
+
+      await _submitRun(tester);
+      await _submitRun(tester);
+
+      expect(server.repository.requestsFor('m1'), hasLength(1));
+      expect(server.repository.requestsFor('m2'), hasLength(2));
+      expect(run.schedule.entryFor('m1').slot, _kSlot);
+      expect(run.schedule.entryFor('m2').slot, isNull);
+      expect(run.schedule.booked.keys, <String>['m1']);
+    });
+
+    // Phase 780 — a push or sign-out replaces the page mid-request.
+    for (final bool refused in <bool>[true, false]) {
+      testWidgets('page closed during the request, then '
+          '${refused ? '409' : '201'}: no unhandled exception, nothing more '
+          'sent or refreshed', (tester) async {
+        final Completer<void> gate = Completer<void>();
+        final GoRouter router = _router();
+        final _RecordingAppointmentRepository repository =
+            _RecordingAppointmentRepository(
+              responder: (CreateAppointmentRequest req) async {
+                await gate.future;
+                if (refused) throw const ConflictFailure();
+                return _apptFixtureFor(req);
+              },
+            );
+        final _Run run = await _pumpRun(
+          tester,
+          appointments: repository,
+          router: router,
+        );
+        await tester.tap(find.byKey(const Key('salon-confirm-submit-cta')));
+        await tester.pump();
+        router.go('/root');
+        await tester.pumpAndSettle();
+        expect(find.byType(SalonBookingConfirmScreen), findsNothing);
+
+        gate.complete();
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(repository.requests, hasLength(1));
+        expect((run.bookings.listCalls, run.nextCalls), (1, 1));
+      });
+    }
+
+    // Phase 780 (D7) — back waits for the answer.
+    for (final bool system in <bool>[false, true]) {
+      for (final bool refused in <bool>[true, false]) {
+        testWidgets('${system ? 'system' : 'arrow'} back waits while the '
+            'request runs, then ${refused ? '409' : 'success'}', (
+          tester,
+        ) async {
+          final Completer<void> gate = Completer<void>();
+          final GoRouter router = _router();
+          final _Run run = await _pumpRun(
+            tester,
+            appointments: _RecordingAppointmentRepository(
+              responder: (CreateAppointmentRequest req) async {
+                await gate.future;
+                if (refused) throw const ConflictFailure();
+                return _apptFixtureFor(req);
+              },
+            ),
+            router: router,
+          );
+          Future<void> back() async {
+            if (system) {
+              await tester.binding.handlePopRoute();
+            } else {
+              await tester.tap(find.byKey(const Key('salon-confirm-back')));
+            }
+            await tester.pump();
+            // fixed-wait-ok: page transition while the spinner never settles
+            await tester.pump(const Duration(seconds: 1));
+          }
+
+          await tester.tap(find.byKey(const Key('salon-confirm-submit-cta')));
+          await tester.pump();
+          await back();
+          await back();
+          expect(find.byType(SalonBookingConfirmScreen), findsOneWidget);
+
+          gate.complete();
+          await tester.pumpAndSettle();
+          if (refused) {
+            expect(run.schedule.entryFor('m1').slot, isNull);
+            await back();
+            await tester.pumpAndSettle();
+            expect(find.byType(SalonBookingConfirmScreen), findsNothing);
+          } else {
+            expect(find.text('salon-success-reached'), findsOneWidget);
+          }
+          expect(tester.takeException(), isNull);
+        });
+      }
+    }
+
     testWidgets(
       'phase 425 — a 409 BOOKING_UNAVAILABLE shows the neutral VelvetBanner, '
       'not the generic error card',
@@ -1597,8 +2046,10 @@ void main() {
       }
     }
 
-    testWidgets('lone, submit in flight + back leaves; the late result throws '
-        'nothing', (tester) async {
+    // Phase 780 (D7) replaces "back leaves while the submit is in flight".
+    testWidgets('lone, submit in flight + back waits, then leaves', (
+      tester,
+    ) async {
       final Completer<Appointment> gate = Completer<Appointment>();
       final _RecordingAppointmentRepository repo =
           _RecordingAppointmentRepository(responder: (_) => gate.future);
@@ -1613,9 +2064,12 @@ void main() {
       await tester.pump();
       // fixed-wait-ok: page transition while the submit spinner never settles
       await tester.pump(const Duration(seconds: 1));
-      expect(locationOf(router), RouteNames.clientHome);
-      gate.complete(_apptFixtureFor(repo.requests.single));
+      expect(locationOf(router), '/confirm');
+      gate.completeError(const ConflictFailure());
       await tester.pumpAndSettle();
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(locationOf(router), RouteNames.clientHome);
       expect(tester.takeException(), isNull);
     });
   });

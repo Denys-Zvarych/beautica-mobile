@@ -40,9 +40,18 @@ extension PopOrGo on BuildContext {
 /// page pops as usual (predictive back kept). `fallback: null` never
 /// intercepts.
 class PopOrGoScope extends StatelessWidget {
-  const PopOrGoScope({super.key, required this.fallback, required this.child});
+  const PopOrGoScope({
+    super.key,
+    required this.fallback,
+    this.blocked = false,
+    required this.child,
+  });
 
   final String? fallback;
+
+  /// Phase 780 (D7) — `true` swallows system back (a write is running and the
+  /// page must get its answer).
+  final bool blocked;
   final Widget child;
 
   @override
@@ -50,9 +59,11 @@ class PopOrGoScope extends StatelessWidget {
     final String? target = fallback;
     return PopScope<Object?>(
       // No router above (router-less widget tests): nothing to intercept.
-      canPop: target == null || (GoRouter.maybeOf(context)?.canPop() ?? true),
+      canPop:
+          !blocked &&
+          (target == null || (GoRouter.maybeOf(context)?.canPop() ?? true)),
       onPopInvokedWithResult: (bool didPop, Object? _) {
-        if (!didPop && target != null) context.go(target);
+        if (!didPop && !blocked && target != null) context.go(target);
       },
       child: child,
     );
