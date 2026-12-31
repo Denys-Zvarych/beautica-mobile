@@ -1238,6 +1238,154 @@ void main() {
   // presence/absence is covered separately under "settlement carried to
   // results" below.
   // Phase 778 D3: the button is not dimmed at 1–2 letters, it explains.
+  group('ClientSearchScreen — clear button (phase 782)', () {
+    const Key field = Key('search_query_field');
+    const Key cross = Key('search_query_clear');
+    const Key message = Key('search_query_min_length_hint');
+
+    String text(WidgetTester tester) => tester
+        .widget<EditableText>(
+          find.descendant(
+            of: find.byKey(field),
+            matching: find.byType(EditableText),
+            matchRoot: true,
+          ),
+        )
+        .controller
+        .text;
+
+    bool focused(WidgetTester tester) => tester
+        .state<EditableTextState>(
+          find.descendant(
+            of: find.byKey(field),
+            matching: find.byType(EditableText),
+            matchRoot: true,
+          ),
+        )
+        .widget
+        .focusNode
+        .hasFocus;
+
+    testWidgets('shows only with text; empties field, draft and applied text, '
+        'keeps the other filters and the focus, searches nothing', (
+      tester,
+    ) async {
+      await _pumpScreen(
+        tester,
+        withRouter: true,
+        profile: _FixedClientEditProfileLocated.new,
+      );
+      await tester.pumpAndSettle();
+      final ProviderContainer c = ProviderScope.containerOf(
+        tester.element(find.byType(ClientSearchScreen)),
+      );
+      c.read(searchFiltersControllerProvider.notifier)
+        ..toggleServiceType('NAILS')
+        ..setMaxPrice(1500)
+        ..setMinRating(4);
+      await tester.pumpAndSettle();
+      expect(find.byKey(cross), findsNothing);
+
+      await tester.enterText(find.byKey(field), 'манікюр');
+      await tester.pumpAndSettle();
+      final SearchFilters before = _filters(tester);
+      expect(before.query, 'манікюр');
+
+      await tester.tap(find.byKey(cross));
+      await tester.pumpAndSettle();
+
+      expect(text(tester), isEmpty);
+      expect(c.read(searchQueryDraftControllerProvider), isEmpty);
+      expect(_filters(tester), before.copyWith(query: null));
+      expect(_filters(tester).cityId, _kCityWithDistrictsId);
+      expect(focused(tester), isTrue);
+      expect(find.byKey(cross), findsNothing);
+      expect(_pushedFilters, isNull);
+    });
+
+    testWidgets('after the cross «Показати» carries no text, and the field is '
+        'still empty on return', (tester) async {
+      await _pumpScreen(tester, withRouter: true);
+      await tester.pumpAndSettle();
+      final ProviderContainer c = ProviderScope.containerOf(
+        tester.element(find.byType(ClientSearchScreen)),
+      );
+      await tester.enterText(find.byKey(field), 'манікюр');
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(cross));
+      await tester.pumpAndSettle();
+      expect(c.read(searchQueryDraftControllerProvider), isEmpty);
+
+      await tester.tap(find.byKey(const Key('search_show_masters_cta')));
+      await tester.pumpAndSettle();
+      expect(_pushedFilters, isNotNull);
+      expect(_pushedFilters?.query, isNull);
+
+      GoRouter.of(
+        tester.element(find.byKey(const Key('test-results-sink'))),
+      ).pop();
+      await tester.pumpAndSettle();
+      expect(text(tester), isEmpty);
+    });
+
+    testWidgets('with suggestions open the cross closes the list, and a late '
+        'answer does not open it again', (tester) async {
+      final Completer<List<SearchSuggestion>> late =
+          Completer<List<SearchSuggestion>>();
+      final _FakeSearchSuggestionRepository suggestions =
+          _FakeSearchSuggestionRepository(
+            resolve: (String term, String? cityId, String? districtId) =>
+                late.future,
+          );
+      await _pumpScreen(
+        tester,
+        categories: const AsyncData(<ServiceCategoryOption>[
+          ServiceCategoryOption(name: 'EYELASH', displayName: 'Нарощення вій'),
+        ]),
+        suggestionRepository: suggestions,
+      );
+      await tester.pumpAndSettle();
+      final Finder list = find.byKey(const Key('search_suggestion_list'));
+
+      await tester.enterText(find.byKey(field), 'нар');
+      await tester.pump();
+      await tester.pump(kSearchSuggestionDebounce);
+      expect(suggestions.calls, hasLength(1));
+      expect(list, findsOneWidget);
+
+      await tester.tap(find.byKey(cross));
+      await tester.pumpAndSettle();
+      expect(list, findsNothing);
+
+      late.complete(const <SearchSuggestion>[
+        SearchSuggestion(
+          type: SearchSuggestionType.service,
+          label: 'Нарощення нігтів',
+          categoryKey: 'NAILS',
+          serviceTypeSlug: 'nail-extension',
+        ),
+      ]);
+      await tester.pumpAndSettle();
+      expect(list, findsNothing);
+    });
+
+    testWidgets('clears the short text error', (tester) async {
+      await _pumpScreen(tester, withRouter: true);
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(field), 'м');
+      await tester.tap(find.byKey(const Key('search_show_masters_cta')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(message), findsOneWidget);
+
+      await tester.tap(find.byKey(cross));
+      await tester.pumpAndSettle();
+
+      expect(text(tester), isEmpty);
+      expect(find.byKey(message), findsNothing);
+    });
+  });
+
   group('ClientSearchScreen — CTA query-length gate', () {
     const Key field = Key('search_query_field');
     const Key button = Key('search_show_masters_cta');

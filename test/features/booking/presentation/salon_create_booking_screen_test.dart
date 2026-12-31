@@ -1953,6 +1953,203 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    // Phase 780 follow-up — the error box sat below the visible part of the
+    // page, under the submit button.
+    for (final (Size dp, double scale) in const <(Size, double)>[
+      (Size(360, 640), 1.0),
+      (Size(320, 640), 1.3),
+      (Size(320, 640), 2.0),
+    ]) {
+      testWidgets('${dp.width.toInt()} dp x$scale: a failure scrolls the whole '
+          'error box above the button, the second press too', (tester) async {
+        final _FakeBookingRepository bookings = _FakeBookingRepository(
+          errorToThrow: const ConflictFailure(),
+        );
+        await driveToConfirm(
+          tester,
+          slotRepository: _FakeSlotRepository(
+            slotsByMaster: <String, List<BookingSlot>>{
+              _kMasterA.masterId: <BookingSlot>[_kSlot],
+            },
+          ),
+          bookingRepository: bookings,
+        );
+        tester.view.physicalSize = dp;
+        tester.view.devicePixelRatio = 1.0;
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.view.reset);
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await tester.pumpAndSettle();
+
+        final Finder box = find.byKey(
+          const Key('master-create-booking-submit-error'),
+        );
+        Future<void> submitAndCheck() async {
+          await tester.tap(
+            find.byKey(const Key('salon-create-booking-submit-cta')),
+          );
+          await tester.pumpAndSettle();
+          final Rect view = tester.getRect(
+            find.ancestor(
+              of: box,
+              matching: find.byType(SingleChildScrollView),
+            ),
+          );
+          expect(tester.getRect(box).top, greaterThanOrEqualTo(view.top));
+          expect(tester.getRect(box).bottom, lessThanOrEqualTo(view.bottom));
+        }
+
+        await submitAndCheck();
+        await tester.drag(
+          find.ancestor(of: box, matching: find.byType(SingleChildScrollView)),
+          const Offset(0, 3000),
+        );
+        await tester.pumpAndSettle();
+        await submitAndCheck();
+        expect(bookings.calls, hasLength(2));
+      });
+    }
+
+    // Two confirm pages live side by side during the step cross-fade.
+    testWidgets('back and forward again within the fade keeps one error key '
+        'per page, and a second failure still scrolls', (tester) async {
+      final _FakeBookingRepository bookings = _FakeBookingRepository(
+        errorToThrow: const ConflictFailure(),
+      );
+      await driveToConfirm(
+        tester,
+        slotRepository: _FakeSlotRepository(
+          slotsByMaster: <String, List<BookingSlot>>{
+            _kMasterA.masterId: <BookingSlot>[_kSlot],
+          },
+        ),
+        bookingRepository: bookings,
+      );
+      tester.view.physicalSize = const Size(360, 640);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await tester.pumpAndSettle();
+      final Finder cta = find.byKey(
+        const Key('salon-create-booking-submit-cta'),
+      );
+      final Finder confirm = find.byKey(
+        const Key('master-create-booking-confirm-card'),
+      );
+      final Finder chip = find.byKey(
+        Key(
+          'salon-tile-slot-chip-master-a-${_kSlot.startAt.toIso8601String()}',
+        ),
+      );
+      await tester.tap(cta);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('salon-create-booking-back')));
+      await tester.pump();
+      // fixed-wait-ok: one frame for the masters tile, inside the 220 ms fade
+      await tester.pump(const Duration(milliseconds: 16));
+      await tester.tap(find.byKey(const Key('salon-master-tile-master-a')));
+      for (int i = 0; i < 9 && chip.hitTestable().evaluate().isEmpty; i++) {
+        // fixed-wait-ok: stays inside the 220 ms cross-fade
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await tester.tap(chip);
+      await tester.pump();
+      // fixed-wait-ok: inside the 220 ms cross-fade, both pages alive
+      await tester.pump(const Duration(milliseconds: 20));
+      expect(confirm, findsNWidgets(2));
+      expect(tester.takeException(), isNull);
+      await tester.pumpAndSettle();
+
+      final Finder box = find.byKey(
+        const Key('master-create-booking-submit-error'),
+      );
+      final Finder scroll = find.ancestor(
+        of: box,
+        matching: find.byType(SingleChildScrollView),
+      );
+      await tester.drag(scroll, const Offset(0, 3000));
+      await tester.pumpAndSettle();
+      await tester.tap(cta);
+      await tester.pumpAndSettle();
+      expect(bookings.calls, hasLength(2));
+      expect(
+        tester.getRect(box).top,
+        greaterThanOrEqualTo(tester.getRect(scroll).top),
+      );
+      expect(
+        tester.getRect(box).bottom,
+        lessThanOrEqualTo(tester.getRect(scroll).bottom),
+      );
+    });
+
+    testWidgets('back during the request, then the refusal: no exception, the '
+        'masters step stays, and the next submit shows the box', (
+      tester,
+    ) async {
+      final Completer<void> gate = Completer<void>();
+      final _FakeBookingRepository bookings = _FakeBookingRepository(
+        errorToThrow: const ConflictFailure(),
+        hold: gate,
+      );
+      await driveToConfirm(
+        tester,
+        slotRepository: _FakeSlotRepository(
+          slotsByMaster: <String, List<BookingSlot>>{
+            _kMasterA.masterId: <BookingSlot>[_kSlot],
+          },
+        ),
+        bookingRepository: bookings,
+      );
+      tester.view.physicalSize = const Size(360, 640);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await tester.pumpAndSettle();
+      final Finder cta = find.byKey(
+        const Key('salon-create-booking-submit-cta'),
+      );
+      final Finder chip = find.byKey(
+        Key(
+          'salon-tile-slot-chip-master-a-${_kSlot.startAt.toIso8601String()}',
+        ),
+      );
+      final Finder box = find.byKey(
+        const Key('master-create-booking-submit-error'),
+      );
+
+      await tester.tap(cta);
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('salon-create-booking-back')));
+      // The held CTA's spinner is gone with its page, so this settles.
+      await tester.pumpAndSettle();
+      gate.complete();
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(bookings.calls, hasLength(1));
+      expect(
+        find.byKey(const Key('salon-master-tile-master-a')),
+        findsOneWidget,
+      );
+      expect(cta, findsNothing);
+      expect(box, findsNothing);
+
+      if (chip.evaluate().isEmpty) {
+        await tester.tap(find.byKey(const Key('salon-master-tile-master-a')));
+        await tester.pumpAndSettle();
+      }
+      await tester.tap(chip);
+      await tester.pumpAndSettle();
+      await tester.tap(cta);
+      await tester.pumpAndSettle();
+
+      expect(bookings.calls, hasLength(2));
+      final Rect view = tester.getRect(
+        find.ancestor(of: box, matching: find.byType(SingleChildScrollView)),
+      );
+      expect(tester.getRect(box).top, greaterThanOrEqualTo(view.top));
+      expect(tester.getRect(box).bottom, lessThanOrEqualTo(view.bottom));
+    });
+
     testWidgets(
       'a 422 (genuine slot-unavailable) keeps the user on confirm with the '
       'GENERIC conflict message and does NOT advance to done',

@@ -155,6 +155,7 @@ import 'package:beautica_mobile/core/errors/failures.dart';
 import 'package:beautica_mobile/core/navigation/back_navigation.dart';
 import 'package:beautica_mobile/core/security/screen_protection.dart';
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
+import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
 import 'package:beautica_mobile/features/clients/domain/client_prefill.dart';
@@ -182,6 +183,7 @@ import 'client_card_opener.dart';
 import 'widgets/booking_cta_footer.dart';
 import 'widgets/booking_recap.dart';
 import 'package:beautica_mobile/shared/time/clock_now.dart';
+import 'package:beautica_mobile/shared/utils/scroll_first_error_into_view.dart';
 import 'package:beautica_mobile/shared/widgets/success_secondary_button.dart';
 
 import 'widgets/booking_success_scaffold.dart';
@@ -374,7 +376,10 @@ class _SalonCreateBookingScreenState
     _selectionController.toggleService(service.id);
   }
 
-  void _goTo(_BookingStep s) => setState(() => _step = s);
+  void _goTo(_BookingStep s) => setState(() {
+    if (s == _BookingStep.confirm) _errorKey = GlobalKey();
+    _step = s;
+  });
 
   /// M684 — the lone-page back target: this salon's «Записи».
   String get _backFallback => isValidIdSegment(widget.salonId)
@@ -396,6 +401,11 @@ class _SalonCreateBookingScreenState
     }
     setState(() => _step = _BookingStep.values[_step.index - 1]);
   }
+
+  /// The confirm step's error box, so a failure can scroll it into view. A
+  /// new one per entry to the step ([_goTo]): the page fading out keeps the
+  /// old one, so the two never clash.
+  GlobalKey _errorKey = GlobalKey();
 
   Future<void> _submit() async {
     // PHASE 256 — mirrors `master_create_booking_screen.dart`'s identical
@@ -458,6 +468,8 @@ class _SalonCreateBookingScreenState
       // No `setState` here either — see the analogous note in the master
       // wizard's `_submit`.
       _submitting.value = false;
+      // The box is the last thing on the page: show it above the button.
+      scrollIntoViewAfterFrame(_errorKey, margin: VelvetSpacing.md);
       _maybeShowDuplicateSnack(result.error);
       return;
     }
@@ -598,6 +610,7 @@ class _SalonCreateBookingScreenState
         );
         return ConfirmStep(
           key: const ValueKey<_BookingStep>(_BookingStep.confirm),
+          errorKey: _errorKey,
           services: _selectedServices,
           startAt: _startAt!,
           firstName: _firstNameCtrl.text.trim(),

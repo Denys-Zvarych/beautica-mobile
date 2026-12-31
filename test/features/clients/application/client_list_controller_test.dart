@@ -808,6 +808,32 @@ void main() {
       expect(now.requireValue.query, 'ола');
     });
 
+    test('a late SUCCESS of an old search does not replace the full '
+        'list', () async {
+      final repo = _FakeClientRepository();
+      final c = _container(repo);
+      await _load(c, _me);
+      final Completer<PageResponse<ClientSummary>> slow =
+          Completer<PageResponse<ClientSummary>>();
+      repo.hook = (_Call call) => call.q == 'ол' ? slow.future : null;
+      final notifier = c.read(clientListControllerProvider(_me).notifier);
+
+      _type(notifier, 'ол');
+      _type(notifier, '');
+      slow.complete(repo._serve('ол', 0));
+      await Future<void>.value();
+      await Future<void>.value();
+
+      final ClientListState now = c
+          .read(clientListControllerProvider(_me))
+          .requireValue;
+      expect(now.query, isNull);
+      expect(
+        now.items.first.displayName,
+        _FakeClientRepository.row(0).displayName,
+      );
+    });
+
     test('a refresh cancels the previous generation\'s request', () async {
       final repo = _FakeClientRepository();
       final c = _container(repo);

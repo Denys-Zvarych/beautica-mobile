@@ -450,4 +450,62 @@ void main() {
     expect(repo.writes, <String>['remove'], reason: 'no restore');
     await pumpPastVelvetSnack(tester, hasAction: true);
   });
+
+  group('clear button (phase 782)', () {
+    const Key cross = Key('search_query_clear');
+
+    Future<_FakeRepo> searched(WidgetTester tester) async {
+      final _FakeRepo repo = _FakeRepo(<ClientSummary>[_oksana]);
+      await _pump(tester, repo: repo);
+      expect(find.byKey(cross), findsNothing);
+      await tester.enterText(find.byKey(ClientListView.searchKey), 'Окс');
+      await tester.pump(kClientSearchDebounce * 2);
+      await tester.pumpAndSettle();
+      expect(repo.queries, <String?>[null, 'Окс']);
+      return repo;
+    }
+
+    testWidgets('empties the field and brings the full list, one request', (
+      tester,
+    ) async {
+      final _FakeRepo repo = await searched(tester);
+
+      await tester.tap(find.byKey(cross));
+      await tester.pump(kClientSearchDebounce * 2);
+      await tester.pumpAndSettle();
+
+      expect(repo.queries, <String?>[null, 'Окс', null]);
+      expect(find.byKey(const Key('client-row-u1')), findsOneWidget);
+      expect(find.byKey(cross), findsNothing);
+    });
+
+    testWidgets('a text still waiting is dropped: only the first request', (
+      tester,
+    ) async {
+      final _FakeRepo repo = _FakeRepo(<ClientSummary>[_oksana]);
+      await _pump(tester, repo: repo);
+      await tester.enterText(find.byKey(ClientListView.searchKey), 'Окс');
+      await tester.pump(kClientSearchDebounce ~/ 2);
+
+      await tester.tap(find.byKey(cross));
+      await tester.pump(kClientSearchDebounce * 2);
+      await tester.pumpAndSettle();
+
+      expect(repo.queries, <String?>[null]);
+      expect(find.byKey(const Key('client-row-u1')), findsOneWidget);
+    });
+
+    testWidgets('view closed inside the debounce: nothing is fetched', (
+      tester,
+    ) async {
+      final _FakeRepo repo = await searched(tester);
+
+      await tester.tap(find.byKey(cross));
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(kClientSearchDebounce * 2);
+
+      expect(repo.queries, <String?>[null, 'Окс']);
+      expect(tester.takeException(), isNull);
+    });
+  });
 }

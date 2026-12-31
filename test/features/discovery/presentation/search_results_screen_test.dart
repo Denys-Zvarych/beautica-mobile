@@ -29,6 +29,8 @@
 
 import 'dart:async';
 
+import 'package:beautica_mobile/features/location/domain/settlement.dart';
+
 import 'package:beautica_mobile/core/widgets/neumorphic.dart';
 import 'package:beautica_mobile/core/errors/failures.dart';
 import 'package:beautica_mobile/core/time/clock_provider.dart';
@@ -1119,6 +1121,54 @@ void main() {
 
     String countText(WidgetTester tester) =>
         tester.widget<Text>(find.byKey(count)).data!;
+
+    final AppLocalizations uk = lookupAppLocalizations(const Locale('uk'));
+    final String short = '${uk.settlementCityPrefix} Львів';
+    final String full = '$short, Львівська ${uk.settlementOblastAbbrev}';
+    for (final (
+          String name,
+          String cityName,
+          Settlement? saved,
+          String? district,
+          String shown,
+        )
+        in <(String, String, Settlement?, String?, String)>[
+          ('a picked city', full, null, null, short),
+          (
+            'a city from the profile',
+            full,
+            const Settlement(
+              id: 'city-lviv',
+              name: 'Львів',
+              oblastName: 'Львівська',
+              settlementType: kSettlementTypeCity,
+            ),
+            null,
+            short,
+          ),
+          ('a chosen district', full, null, 'Сихівський', 'Сихівський'),
+        ]) {
+      testWidgets('phase 782: $name reads «$shown» in the place field', (
+        tester,
+      ) async {
+        await pump(
+          tester,
+          seed: (ProviderContainer c) => c
+              .read(searchFiltersControllerProvider.notifier)
+              .applyPlace(
+                cityId: 'city-lviv',
+                cityName: cityName,
+                citySettlement: saved,
+                districtId: district == null ? null : 'd-1',
+                districtName: district,
+              ),
+        );
+
+        // i18n-finder-ok: fixture data, the whole label
+        expect(find.text(shown), findsOneWidget);
+        expect(find.text(cityName), findsNothing);
+      });
+    }
 
     testWidgets('each change makes exactly one pair of requests', (
       tester,

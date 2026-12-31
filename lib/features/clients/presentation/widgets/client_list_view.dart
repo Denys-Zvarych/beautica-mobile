@@ -145,6 +145,17 @@ class _ClientListViewState extends ConsumerState<ClientListView> {
     );
   }
 
+  void _onSearchChanged(String raw) {
+    final ClientListController owner = ref.read(_provider.notifier);
+    _searchOwner = owner;
+    owner.setQuery(raw);
+  }
+
+  void _clearSearch() {
+    _search.clear();
+    _onSearchChanged('');
+  }
+
   @override
   void dispose() {
     _searchOwner?.cancelPendingSearch();
@@ -314,11 +325,8 @@ class _ClientListViewState extends ConsumerState<ClientListView> {
               minLengthError: l10n.clientsSearchMinLengthError,
               minLength: kClientSearchMinLength,
               maxLength: kClientSearchMaxLength,
-              onChanged: (String raw) {
-                final ClientListController owner = ref.read(_provider.notifier);
-                _searchOwner = owner;
-                owner.setQuery(raw);
-              },
+              onChanged: _onSearchChanged,
+              onClear: _clearSearch,
             ),
           ),
         Expanded(

@@ -81,12 +81,12 @@ Finder _inside(Key key, String text) =>
     find.descendant(of: find.byKey(key), matching: find.textContaining(text));
 
 /// [text] in the header's place pill (the key sits on the pill's tap box).
-Finder _placePill(String text) => find.descendant(
+Finder _placePill(String text, {bool exact = false}) => find.descendant(
   of: find.ancestor(
     of: find.byKey(const Key('results_place')),
     matching: find.byType(LocalityTapRow),
   ),
-  matching: find.textContaining(text),
+  matching: exact ? find.text(text) : find.textContaining(text),
 );
 
 void main() {
@@ -198,6 +198,57 @@ void main() {
     expect(find.byKey(_priceChip), findsNothing);
     expect(find.byType(MasterResultCard), findsWidgets);
     expect(find.byType(SalonResultCard), findsWidgets);
+  }, timeout: const Timeout(Duration(seconds: 120)));
+
+  testWidgets('CLIENT: a picked city reads short in the header; the cross on '
+      'the filters page empties the text', (tester) async {
+    final FakeBackend fb = FakeBackend()
+      ..currentRole = UserRole.client
+      ..seedSearchCatalog(
+        masters: <Map<String, dynamic>>[_master('c', _brows, 'city-lviv', 450)],
+        salons: <Map<String, dynamic>>[],
+      );
+    await AppHarness.boot(tester, fb);
+    await AppHarness.loginAs(tester, fb, UserRole.client);
+    await AppHarness.settle(tester);
+    await tester.tap(find.byKey(const Key('client-nav-search-center')));
+    await AppHarness.settle(tester);
+
+    await AppHarness.scrollFilterFieldIntoView(tester, _queryField);
+    await tester.enterText(find.byKey(_queryField), _brows);
+    await tester.pump(kSearchSuggestionDebounce);
+    await AppHarness.settle(tester);
+    await tester.tap(find.byKey(const Key('search_show_masters_cta')));
+    await AppHarness.pumpUntilFound(
+      tester,
+      find.byKey(const Key('results_place')),
+    );
+    await AppHarness.settle(tester);
+    expect(fb.lastSearchMastersQuery, _brows);
+
+    await tester.tap(find.byKey(const Key('results_place')));
+    await AppHarness.settle(tester);
+    await AppHarness.pickSettlement(tester, 'city-lviv', fieldKey: _cityField);
+    final String short =
+        '${_l10n.settlementCityPrefix} ${kSeededSettlementNames['city-lviv']}';
+    // The sheet keeps the full label; only the header is short.
+    expect(_inside(_cityField, '$short, '), findsOneWidget);
+    await tester.tap(find.byKey(const Key('location_sheet_apply')));
+    await _expectFound(tester, 1);
+    expect(_placePill(short, exact: true), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('results_filter_button')));
+    await AppHarness.settle(tester);
+    await AppHarness.scrollFilterFieldIntoView(tester, _cityField);
+    expect(_inside(_cityField, '$short, '), findsOneWidget);
+    await AppHarness.scrollFilterFieldIntoView(tester, _queryField);
+    await tester.tap(find.byKey(const Key('search_query_clear')));
+    await AppHarness.settle(tester);
+    expect(_fieldText(tester, _queryField), isEmpty);
+
+    await tester.tap(find.byKey(const Key('search_show_masters_cta')));
+    await _expectFound(tester, 1);
+    expect(fb.lastSearchMastersQuery, isNull);
   }, timeout: const Timeout(Duration(seconds: 120)));
 
   // Phase 778 D11: typed digit by digit, «Від» stays; a pair in the wrong order
