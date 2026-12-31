@@ -41,29 +41,35 @@ class MasterResultCard extends ConsumerWidget {
 
   final MasterSearchItem master;
 
-  /// The filter set the results list was fetched with. When it carries an
-  /// active service filter ([SearchFilters.serviceTypeSlugs] non-empty), the
-  /// matching service(s) are handed to the booking flow so they arrive
-  /// pre-checked. Null (or no service filter) → nothing is pre-selected.
+  /// The filter set the results list was fetched with. Its service filter
+  /// ([SearchFilters.serviceTypeSlugs]) and first searched day are handed to the
+  /// booking flow: matching services arrive pre-checked and the calendar
+  /// opens on that month. With neither, nothing is carried.
   final SearchFilters? activeFilters;
 
   /// Forwarded to the heart so the host screen can surface a snackbar on a
   /// failed favorite toggle.
   final void Function(Failure failure)? onFavoriteError;
 
-  /// Records the search service pre-selection for this master (if a service
-  /// filter is active) so the booking Step 1 catalogue starts with those
-  /// service(s) pre-checked, then navigates to the public master profile.
+  /// Records the search service pre-selection and searched day for this
+  /// master (if a service filter or a date is active; clears an earlier payload
+  /// otherwise), then navigates to the public master profile.
   void _openProfile(WidgetRef ref) {
     final SearchFilters? filters = activeFilters;
-    if (filters != null && filters.serviceTypeSlugs.isNotEmpty) {
-      ref
-          .read(pendingServicePreselectionControllerProvider.notifier)
-          .set(
-            targetId: master.masterId,
-            serviceTypeSlugs: filters.serviceTypeSlugs,
-            serviceTypeLabels: resolveServiceTypeLabels(ref, filters),
-          );
+    final PendingServicePreselectionController pending = ref.read(
+      pendingServicePreselectionControllerProvider.notifier,
+    );
+    if (filters != null &&
+        (filters.serviceTypeSlugs.isNotEmpty || filters.dateFrom != null)) {
+      pending.set(
+        targetId: master.masterId,
+        serviceTypeSlugs: filters.serviceTypeSlugs,
+        serviceTypeLabels: resolveServiceTypeLabels(ref, filters),
+        searchedDay: filters.dateFrom,
+      );
+    } else {
+      // Nothing to carry — a payload from an earlier search must not survive.
+      pending.clear();
     }
   }
 

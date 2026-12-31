@@ -81,7 +81,12 @@ class MasterSchedulePage extends ConsumerStatefulWidget {
     required this.avatarGradient,
     this.onCompleted,
     this.keepAlive = false,
+    this.initialVisibleDate,
   });
+
+  /// Phase 763 — opens the calendar on this day's month, clamped to the
+  /// bookable months; no day is selected. Read once, in `initState`.
+  final DateTime? initialVisibleDate;
 
   final SalonMasterSchedule schedule;
   final List<Color> avatarGradient;
@@ -238,8 +243,18 @@ class _MasterSchedulePageState extends ConsumerState<MasterSchedulePage>
   @override
   void initState() {
     super.initState();
-    _visibleMonth = _firstMonth;
+    _visibleMonth = _openingMonth();
     _serviceNamesHeading = _joinServiceNames(widget.schedule);
+  }
+
+  DateTime _openingMonth() {
+    final DateTime? day = widget.initialVisibleDate;
+    final DateTime first = _firstMonth;
+    if (day == null) return first;
+    final DateTime month = DateTime(day.year, day.month, 1);
+    if (month.isBefore(first)) return first;
+    final DateTime last = _lastMonth;
+    return month.isAfter(last) ? last : month;
   }
 
   @override
@@ -266,6 +281,7 @@ class _MasterSchedulePageState extends ConsumerState<MasterSchedulePage>
     masterId: _masterId,
     anyDayInMonth: _visibleMonth,
     serviceIds: widget.schedule.orderedMasterServiceIds,
+    notAfter: clientBookingLastDay(_today),
   );
 
   static int _dayKey(DateTime d) => d.year * 10000 + d.month * 100 + d.day;
@@ -284,8 +300,10 @@ class _MasterSchedulePageState extends ConsumerState<MasterSchedulePage>
     final Map<int, bool> workingByDay = <int, bool>{
       for (final WorkingDay w in days) _dayKey(w.date): w.working,
     };
+    // Once per build, not per cell: the last month holds days past it.
+    final DateTime last = clientBookingLastDay(today);
     return (DateTime day) {
-      if (day.isBefore(today)) return false;
+      if (day.isBefore(today) || day.isAfter(last)) return false;
       return workingByDay[_dayKey(day)] ?? false;
     };
   }

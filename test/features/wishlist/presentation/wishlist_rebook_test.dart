@@ -42,6 +42,8 @@ import 'package:beautica_mobile/features/auth/domain/auth_session.dart';
 import 'package:beautica_mobile/features/auth/domain/user.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
+import 'package:beautica_mobile/features/booking/application/pending_service_preselection_provider.dart';
+import 'package:beautica_mobile/features/booking/domain/pending_service_preselection.dart';
 import 'package:beautica_mobile/features/booking/domain/booking_entry_args.dart';
 import 'package:beautica_mobile/features/booking/domain/salon_booking_args.dart';
 import 'package:beautica_mobile/features/favorites/data/favorite_repository_provider.dart';
@@ -146,6 +148,9 @@ class _FixedAuthNotifier extends AuthNotifier {
 class _BookingNewCapture {
   final List<Object?> pushes = <Object?>[];
   final List<Object?> salonPushes = <Object?>[];
+
+  /// Phase 763 D4 — runs while `bookingNew` is being built (at the push).
+  VoidCallback? onPush;
 }
 
 class _Harness {
@@ -200,6 +205,7 @@ class _Harness {
           path: RouteNames.bookingNew,
           builder: (context, state) {
             capture.pushes.add(state.extra);
+            capture.onPush?.call();
             return const Scaffold(
               key: Key('stub-booking-new-screen'),
               body: SizedBox.shrink(),
@@ -318,6 +324,35 @@ void main() {
         h.container.dispose();
       },
     );
+  });
+
+  group('phase 763 D4', () {
+    testWidgets('a search payload for the same master is dropped before the '
+        'push', (tester) async {
+      final _Harness h = await _Harness.boot(tester);
+      h.container
+          .read(pendingServicePreselectionControllerProvider.notifier)
+          .set(
+            targetId: 'm-a',
+            serviceTypeSlugs: const <String>{},
+            serviceTypeLabels: const <String>{},
+            searchedDay: DateTime(2028, 7, 1),
+          );
+      bool read = false;
+      PendingServicePreselection? atPush;
+      h.capture.onPush = () {
+        if (read) return;
+        read = true;
+        atPush = h.container.read(pendingServicePreselectionControllerProvider);
+      };
+
+      await tester.tap(find.byKey(const Key('wishlist_card_book_a')));
+      await tester.pumpAndSettle();
+
+      expect(read, isTrue);
+      expect(atPush, isNull);
+      h.container.dispose();
+    });
   });
 
   group('should_useSameHandler_fromCompactCardAndFullRow', () {

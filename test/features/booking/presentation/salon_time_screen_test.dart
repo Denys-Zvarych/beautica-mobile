@@ -30,6 +30,7 @@ import 'package:beautica_mobile/core/security/screen_protection.dart';
 import 'package:beautica_mobile/features/auth/presentation/auth_selectors.dart';
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
 import 'package:beautica_mobile/core/widgets/neumorphic.dart';
+import 'package:beautica_mobile/core/time/clock_provider.dart';
 import 'package:beautica_mobile/features/booking/application/salon_booking_schedule_notifier.dart';
 import 'package:beautica_mobile/features/booking/data/booking_providers.dart';
 import 'package:beautica_mobile/features/booking/data/slot_repository.dart';
@@ -38,6 +39,8 @@ import 'package:beautica_mobile/features/booking/application/salon_master_covera
 import 'package:beautica_mobile/features/booking/domain/salon_booking_args.dart';
 import 'package:beautica_mobile/features/booking/domain/salon_booking_confirm_args.dart';
 import 'package:beautica_mobile/features/booking/domain/working_day.dart';
+import 'package:beautica_mobile/features/booking/presentation/salon_master_selection_screen.dart';
+import 'package:beautica_mobile/features/booking/presentation/widgets/month_calendar.dart';
 import 'package:beautica_mobile/features/booking/presentation/salon_time_screen.dart';
 import 'package:beautica_mobile/features/booking/presentation/widgets/master_strip.dart';
 import 'package:beautica_mobile/features/master/domain/master.dart';
@@ -632,6 +635,116 @@ void main() {
       );
     },
   );
+
+  group('phase 763 — the searched day', () {
+    // future-date-ok: relative to the pinned clock (10 August 2026).
+    final DateTime searched = DateTime(2026, 10, 20);
+    // future-date-ok: this IS the fake clockProvider "now".
+    final DateTime clockInstant = DateTime.utc(2026, 8, 10, 9);
+
+    testWidgets('every slide opens on the searched month, no day selected', (
+      tester,
+    ) async {
+      final args = SalonBookingTimeArgs(
+        salonId: _kSalonId,
+        selectedServiceIds: const <String>['svc-1', 'svc-2'],
+        assignedServiceIdsByMaster: const <String, List<String>>{
+          'm1': <String>['svc-1'],
+          'm2': <String>['svc-2'],
+        },
+        initialVisibleDate: searched,
+      );
+      await tester.pumpRoutedApp(
+        _router(args: args),
+        overrides: <Object>[
+          ..._baseOverrides(
+            masters: const <SalonMasterSummary>[_m1, _m2],
+            slotRepository: _FakeSlotRepository(const <BookingSlot>[]),
+          ),
+          clockProvider.overrideWithValue(() => clockInstant),
+        ],
+      );
+      await tester.pumpAndSettle();
+
+      MonthCalendar calendarOf(String master) => tester.widget<MonthCalendar>(
+        find.descendant(
+          of: find.byKey(Key('salon-schedule-page-$master')),
+          matching: find.byType(MonthCalendar),
+        ),
+      );
+      expect(calendarOf('m1').visibleMonth, DateTime(2026, 10));
+      expect(calendarOf('m1').selected, isNull);
+
+      await tester.tap(find.byKey(const Key('salon-time-pager-dot-1')));
+      await tester.pumpAndSettle();
+      expect(calendarOf('m2').visibleMonth, DateTime(2026, 10));
+      expect(calendarOf('m2').selected, isNull);
+    });
+
+    testWidgets('coverage is loaded once over the masters step and the time '
+        'step', (tester) async {
+      tester.view.physicalSize = const Size(800, 2400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final List<SalonBookingMasterSelectionArgs> built =
+          <SalonBookingMasterSelectionArgs>[];
+      final GoRouter router = GoRouter(
+        initialLocation: RouteNames.salonBookingMasters,
+        routes: <RouteBase>[
+          GoRoute(
+            path: RouteNames.salonBookingMasters,
+            builder: (context, state) => SalonMasterSelectionScreen(
+              args: SalonBookingMasterSelectionArgs(
+                salonId: _kSalonId,
+                selectedServiceIds: const <String>['svc-1'],
+                initialVisibleDate: searched,
+              ),
+            ),
+          ),
+          GoRoute(
+            path: RouteNames.salonBookingTime,
+            builder: (context, state) =>
+                SalonTimeScreen(args: state.extra! as SalonBookingTimeArgs),
+          ),
+        ],
+      );
+      await tester.pumpRoutedApp(
+        router,
+        overrides: <Object>[
+          publicSalonProfileProvider(
+            _kSalonId,
+          ).overrideWith((ref) => (_stubSalon, <SalonMasterSummary>[_m1])),
+          salonServiceCatalogProvider(
+            _kSalonId,
+          ).overrideWith((ref) => _stubCatalog),
+          // The whole family, so a second key is counted, not missed.
+          salonMasterServiceCoverageProvider.overrideWith2((
+            SalonBookingMasterSelectionArgs args,
+          ) {
+            built.add(args);
+            return FakeSalonMasterServiceCoverage(
+              () => salonCoverageOf(_kIdentityCoverage),
+            );
+          }),
+          slotRepositoryProvider.overrideWith(
+            (_) => _FakeSlotRepository(const <BookingSlot>[]),
+          ),
+          clockProvider.overrideWithValue(() => clockInstant),
+        ],
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('salon_booking_master_row_m1')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('salon-assign-confirm-cta')));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(SalonTimeScreen), findsOneWidget);
+      expect(built, hasLength(1));
+      expect(built.single.initialVisibleDate, isNull);
+    });
+  });
 
   testWidgets('tapping a pager dot changes the active slide', (tester) async {
     const args = SalonBookingTimeArgs(

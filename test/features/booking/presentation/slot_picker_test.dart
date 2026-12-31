@@ -111,6 +111,7 @@ BookingSlotPickerArgs _args({
   bool returnSlotToCaller = false,
   List<DateTimeRange> excludeWindows = const <DateTimeRange>[],
   String? returnRoute,
+  DateTime? initialVisibleDate,
 }) => BookingSlotPickerArgs(
   masterId: _kMaster.id,
   master: _kMaster,
@@ -121,6 +122,7 @@ BookingSlotPickerArgs _args({
   returnSlotToCaller: returnSlotToCaller,
   excludeWindows: excludeWindows,
   returnRoute: returnRoute,
+  initialVisibleDate: initialVisibleDate,
 );
 
 const WalkInGuest _kGuest = WalkInGuest(
@@ -1470,18 +1472,21 @@ void main() {
     );
   });
 
-  group('SlotDateScreen — the booking horizon (phase 762 D3)', () {
-    testWidgets('the month of the last bookable day is reachable, then › is '
-        'disabled', (tester) async {
-      // future-date-ok: this IS the fake clockProvider "now"; Kyiv today is 2 August 2026, so the last bookable day is 30 November.
+  group('SlotDateScreen — the booking horizon (phase 762 D3 / 763 D5)', () {
+    testWidgets('24 months ahead is reachable, then › is disabled; day 1 is '
+        'tappable, day 2 is past the horizon', (tester) async {
+      // future-date-ok: this IS the fake clockProvider "now"; Kyiv today is 2 August 2026, so the last bookable day is 1 August 2028.
       final DateTime clockInstant = DateTime.utc(2026, 8, 1, 22, 30);
+      // "Working" for every day it is asked about: only the horizon can stop
+      // day 2.
+      final _FakeSlotRepository fake = _FakeSlotRepository(
+        const <BookingSlot>[],
+      );
       final router = _router(dateScreen: SlotDateScreen(args: _args()));
       await tester.pumpRoutedApp(
         router,
         overrides: <Object>[
-          slotRepositoryProvider.overrideWith(
-            (_) => _FakeSlotRepository(const <BookingSlot>[]),
-          ),
+          slotRepositoryProvider.overrideWith((_) => fake),
           clockProvider.overrideWithValue(() => clockInstant),
         ],
       );
@@ -1492,24 +1497,79 @@ void main() {
           .descendant(of: next, matching: find.byType(GestureDetector))
           .evaluate()
           .isNotEmpty;
-      int month() => tester
+      DateTime month() => tester
           .widget<MonthCalendar>(
             find.byKey(const Key('booking-month-calendar')),
           )
-          .visibleMonth
-          .month;
+          .visibleMonth;
+      Finder handler(int d) => find.descendant(
+        of: find.byKey(Key('booking-calendar-day-$d')),
+        matching: find.byType(GestureDetector),
+      );
 
-      for (int i = 0; i < 3; i++) {
+      for (int i = 0; i < 24; i++) {
         expect(enabled(), isTrue, reason: 'step $i');
+        // A month before the last is asked for whole.
+        expect(
+          fake.lastWorkingDaysTo,
+          DateTime(month().year, month().month + 1, 0),
+        );
         await tester.tap(next);
         await tester.pumpAndSettle();
       }
-      expect(month(), 11);
+      expect(month(), DateTime(2028, 8));
       expect(enabled(), isFalse);
       await tester.tap(next, warnIfMissed: false);
       await tester.pumpAndSettle();
-      expect(month(), 11);
+      expect(month(), DateTime(2028, 8));
+
+      expect(fake.lastWorkingDaysFrom, DateTime(2028, 8, 1));
+      expect(fake.lastWorkingDaysTo, DateTime(2028, 8, 1));
+      expect(handler(1), findsOneWidget);
+      expect(handler(2), findsNothing);
     });
+  });
+
+  group('SlotDateScreen — opens on the searched month (phase 763)', () {
+    // future-date-ok: fake clockProvider "now"; Kyiv today is 10 August 2026.
+    final DateTime clockInstant = DateTime.utc(2026, 8, 10, 9);
+
+    for (final (String name, DateTime? searched, DateTime expected)
+        in <(String, DateTime?, DateTime)>[
+          // future-date-ok: all relative to the pinned clock above.
+          (
+            'a day two months ahead',
+            DateTime(2026, 10, 20),
+            DateTime(2026, 10),
+          ),
+          // future-date-ok: past relative to the pinned clock.
+          ('a past day', DateTime(2026, 5, 3), DateTime(2026, 8)),
+          // future-date-ok: past the pinned horizon.
+          ('a day past the horizon', DateTime(2029, 3, 1), DateTime(2028, 8)),
+          ('no day', null, DateTime(2026, 8)),
+        ]) {
+      testWidgets('$name → the right month, no day selected', (tester) async {
+        final router = _router(
+          dateScreen: SlotDateScreen(args: _args(initialVisibleDate: searched)),
+        );
+        await tester.pumpRoutedApp(
+          router,
+          overrides: <Object>[
+            slotRepositoryProvider.overrideWith(
+              (_) => _FakeSlotRepository(const <BookingSlot>[]),
+            ),
+            clockProvider.overrideWithValue(() => clockInstant),
+          ],
+        );
+        await tester.pumpAndSettle();
+
+        final MonthCalendar calendar = tester.widget<MonthCalendar>(
+          find.byKey(const Key('booking-month-calendar')),
+        );
+        expect(calendar.visibleMonth, expected);
+        expect(calendar.selected, isNull);
+      });
+    }
   });
 
   group('SlotTimeScreen', () {
@@ -2983,11 +3043,12 @@ void main() {
       expect(chip.bottom, lessThanOrEqualTo(screen.height));
     });
 
-    // Audit-fix (mobile-security LOW): an `at=` past the 3-month horizon
+    // Audit-fix (mobile-security LOW): an `at=` past the booking horizon
     // must not open (or select in) a month beyond it.
-    testWidgets('seed ~6 months out → the last horizon month, no day or '
+    testWidgets('seed ~28 months out → the last horizon month, no day or '
         'slot selected', (tester) async {
-      final DateTime farDay = DateTime(2026, 5, 13);
+      // future-date-ok: past the pinned horizon (10 November 2027).
+      final DateTime farDay = DateTime(2028, 3, 13);
       final fake = await pumpSeeded(
         tester,
         seed: BookingCreateSeed(day: farDay, minute: 14 * 60 + 30),
@@ -3003,7 +3064,7 @@ void main() {
               find.byKey(const Key('booking-month-calendar')),
             )
             .visibleMonth,
-        DateTime(2026, 2, 1),
+        DateTime(2027, 11, 1),
       );
     });
 

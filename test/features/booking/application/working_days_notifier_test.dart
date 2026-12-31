@@ -287,4 +287,85 @@ void main() {
       expect(captured.single, isNull);
     });
   });
+
+  // Phase 763 D9 — without services the month is kept only after a successful
+  // answer.
+  group('keep-alive without services', () {
+    final WorkingDaysQuery query = WorkingDaysQuery.month(
+      masterId: 'master-1',
+      anyDayInMonth: DateTime(2026, 7, 15),
+    );
+
+    Future<List<WorkingDay>> call() => repo.getWorkingDays(
+      masterId: any(named: 'masterId'),
+      from: any(named: 'from'),
+      to: any(named: 'to'),
+      cancelToken: any(named: 'cancelToken'),
+    );
+
+    test(
+      'closing the only listener while loading cancels the request',
+      () async {
+        final Completer<List<WorkingDay>> pending =
+            Completer<List<WorkingDay>>();
+        CancelToken? token;
+        when(call).thenAnswer((Invocation invocation) {
+          token = invocation.namedArguments[#cancelToken] as CancelToken?;
+          return pending.future;
+        });
+        final container = makeContainer();
+
+        final subscription = container.listen(
+          workingDaysProvider(query),
+          (_, _) {},
+        );
+        await Future<void>.delayed(Duration.zero);
+        expect(token!.isCancelled, isFalse);
+
+        subscription.close();
+        await container.pump();
+
+        expect(token!.isCancelled, isTrue);
+        pending.complete(const <WorkingDay>[]);
+      },
+    );
+
+    test('after a success a second read makes no new call', () async {
+      when(call).thenAnswer((_) async => const <WorkingDay>[]);
+      final container = makeContainer();
+
+      final subscription = container.listen(
+        workingDaysProvider(query),
+        (_, _) {},
+      );
+      await container.read(workingDaysProvider(query).future);
+      subscription.close();
+      await container.pump();
+      await container.read(workingDaysProvider(query).future);
+
+      verify(call).called(1);
+    });
+
+    test('after an error a second read calls again', () async {
+      when(call).thenAnswer((_) async => throw const NetworkFailure());
+      final container = makeContainer();
+
+      final subscription = container.listen(
+        workingDaysProvider(query),
+        (_, _) {},
+      );
+      await expectLater(
+        container.read(workingDaysProvider(query).future),
+        throwsA(isA<NetworkFailure>()),
+      );
+      subscription.close();
+      await container.pump();
+      await expectLater(
+        container.read(workingDaysProvider(query).future),
+        throwsA(isA<NetworkFailure>()),
+      );
+
+      verify(call).called(2);
+    });
+  });
 }

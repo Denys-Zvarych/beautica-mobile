@@ -163,13 +163,18 @@ List<Object> _overrides() => <Object>[
 /// terminal capture route for `/booking/salon/time` — Phase 14.16 retargeted
 /// «Підтвердити» from the old direct-to-coming-soon hop to the real step-3
 /// "Час" screen.
-GoRouter _routerFor({ValueChanged<SalonBookingTimeArgs>? onReached}) {
+GoRouter _routerFor({
+  ValueChanged<SalonBookingTimeArgs>? onReached,
+  DateTime? initialVisibleDate,
+}) {
   return GoRouter(
     initialLocation: RouteNames.salonBookingMasters,
     routes: <RouteBase>[
       GoRoute(
         path: RouteNames.salonBookingMasters,
-        builder: (context, state) => SalonMasterSelectionScreen(args: _args()),
+        builder: (context, state) => SalonMasterSelectionScreen(
+          args: _args().copyWith(initialVisibleDate: initialVisibleDate),
+        ),
       ),
       GoRoute(
         path: RouteNames.salonBookingTime,
@@ -384,6 +389,31 @@ void main() {
       find.byKey(const Key('salon-assign-confirm-cta')),
     );
     expect(cta.onPressed, isNull);
+  });
+
+  testWidgets('phase 763 — the searched day is passed on to the time step, and '
+      'the coverage key is read without it', (tester) async {
+    await _pumpTall(tester);
+    // future-date-ok: an opaque day token, only passed through.
+    final DateTime day = DateTime(2027, 2, 14);
+    SalonBookingTimeArgs? capturedArgs;
+    // `_overrides` keys the coverage fake on args WITHOUT a day: a key that
+    // kept the day would miss it.
+    await tester.pumpRoutedApp(
+      _routerFor(
+        onReached: (args) => capturedArgs = args,
+        initialVisibleDate: day,
+      ),
+      overrides: _overrides(),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('salon_booking_master_row_m2')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('salon-assign-confirm-cta')));
+    await tester.pumpAndSettle();
+
+    expect(capturedArgs?.initialVisibleDate, day);
   });
 
   testWidgets(

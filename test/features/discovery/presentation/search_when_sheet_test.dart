@@ -26,7 +26,7 @@ import '../../../helpers/search_date_copy.dart';
 
 class _MockSearchRepository extends Mock implements SearchRepository {}
 
-// 30 December 2026 in Kyiv: the last bookable day is 31 March 2027.
+// 30 December 2026 in Kyiv: the last bookable day is 29 December 2028.
 final DateTime _now = DateTime.utc(2026, 12, 30, 10);
 
 const Key _apply = Key('btn-range-picker-save');
@@ -180,12 +180,31 @@ void main() {
   ) async {
     final ProviderContainer c = await _pump(tester);
     await _open(tester);
+    // Today + 730 days, the 25th month of the list.
+    final DateTime last = DateTime(2028, 12, 29);
+    await tester.scrollUntilVisible(
+      find.byKey(periodDayCellKey(last)),
+      600,
+      scrollable: find
+          .descendant(
+            of: find.byType(PeriodRangePicker),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+      maxScrolls: 100,
+    );
+    await tester.pumpAndSettle();
     // The month after the horizon is not drawn at all.
-    expect(find.byKey(periodDayCellKey(DateTime(2027, 4, 1))), findsNothing);
-    await _tapDay(tester, DateTime(2027, 3, 31));
+    expect(find.byKey(periodDayCellKey(DateTime(2029, 1, 1))), findsNothing);
+    await _tapDay(tester, last);
+    await tester.tap(
+      find.byKey(periodDayCellKey(DateTime(2028, 12, 30))),
+      warnIfMissed: false,
+    );
+    await tester.pump();
     await _applyNow(tester);
 
-    expect(_chosen(c), (DateTime(2027, 3, 31), DateTime(2027, 3, 31)));
+    expect(_chosen(c), (last, last));
   });
 
   testWidgets('a day before today takes no tap', (tester) async {

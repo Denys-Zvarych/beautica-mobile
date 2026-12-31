@@ -283,8 +283,10 @@ WorkingDaysQuery workingDaysQueryFor(
   BookingSlotPickerArgs args,
   DateTime anyDayInMonth, {
   List<String>? serviceIds,
+  DateTime? notAfter,
 }) => WorkingDaysQuery.month(
   masterId: args.masterId,
   anyDayInMonth: anyDayInMonth,
   serviceIds: serviceIds ?? serviceIdsFor(args),
+  notAfter: notAfter,
 );

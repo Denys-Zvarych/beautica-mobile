@@ -30,6 +30,7 @@ import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/features/auth/domain/auth_session.dart';
 import 'package:beautica_mobile/features/auth/domain/user.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
+import 'package:beautica_mobile/features/booking/application/pending_service_preselection_provider.dart';
 import 'package:beautica_mobile/features/booking/domain/salon_booking_args.dart';
 import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
 import 'package:beautica_mobile/features/favorites/data/favorite_repository.dart';
@@ -61,6 +62,7 @@ import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/widgets/error_state.dart';
 import 'package:beautica_mobile/shared/widgets/skeleton_shimmer.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -527,6 +529,63 @@ void main() {
       final args = r.extras.last! as SalonBookingMasterSelectionArgs;
       expect(args.salonId, _kRouteSalonId);
       expect(args.selectedServiceIds, <String>['svc-second']);
+      expect(args.initialVisibleDate, isNull);
+    });
+
+    testWidgets('after a search by date the row button passes the day and '
+        'keeps the payload (phase 763)', (tester) async {
+      final r = _bookRouter();
+      await _openServicesTab(tester, r.router, _bookRepo());
+      // future-date-ok: an opaque day token, only passed through.
+      final DateTime day = DateTime(2027, 2, 14);
+      final ProviderContainer container = ProviderScope.containerOf(
+        tester.element(find.byType(PublicSalonProfileScreen)),
+      );
+      container
+          .read(pendingServicePreselectionControllerProvider.notifier)
+          .set(
+            targetId: _kRouteSalonId,
+            serviceTypeSlugs: const <String>{},
+            serviceTypeLabels: const <String>{},
+            searchedDay: day,
+          );
+
+      await tester.tap(find.byKey(const Key('salon-service-book-svc-second')));
+      await tester.pumpAndSettle();
+
+      final args = r.extras.last! as SalonBookingMasterSelectionArgs;
+      expect(args.initialVisibleDate, day);
+      expect(
+        container
+            .read(pendingServicePreselectionControllerProvider)
+            ?.searchedDay,
+        day,
+        reason: 'the main button must still arrive pre-checked',
+      );
+    });
+
+    testWidgets('a searched day of ANOTHER salon is not passed on by the row '
+        'button (phase 763)', (tester) async {
+      final r = _bookRouter();
+      await _openServicesTab(tester, r.router, _bookRepo());
+      final ProviderContainer container = ProviderScope.containerOf(
+        tester.element(find.byType(PublicSalonProfileScreen)),
+      );
+      container
+          .read(pendingServicePreselectionControllerProvider.notifier)
+          .set(
+            targetId: 'some-other-salon',
+            serviceTypeSlugs: const <String>{},
+            serviceTypeLabels: const <String>{},
+            // future-date-ok: an opaque day token, never compared to a clock.
+            searchedDay: DateTime(2027, 2, 14),
+          );
+
+      await tester.tap(find.byKey(const Key('salon-service-book-svc-second')));
+      await tester.pumpAndSettle();
+
+      final args = r.extras.last! as SalonBookingMasterSelectionArgs;
+      expect(args.initialVisibleDate, isNull);
     });
 
     testWidgets('two rows tapped in one frame push one masters step', (

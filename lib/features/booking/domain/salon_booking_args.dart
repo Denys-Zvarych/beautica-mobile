@@ -31,6 +31,12 @@ abstract class SalonBookingMasterSelectionArgs
     /// (step 1). Never empty on a well-formed push — that screen's "Далі" CTA
     /// only enables once at least one service is selected.
     required List<String> selectedServiceIds,
+
+    /// Phase 763 — the searched day, when booking started from a search by
+    /// date. Passed on to the time step. It is also part of this class's
+    /// equality, so strip it before using the args as the coverage
+    /// provider's key.
+    DateTime? initialVisibleDate,
   }) = _SalonBookingMasterSelectionArgs;
 }
 
@@ -70,5 +76,9 @@ abstract class SalonBookingTimeArgs with _$SalonBookingTimeArgs {
     /// them, in roster order. Every value list is non-empty — a master only
     /// appears here once ≥1 service resolved to them.
     required Map<String, List<String>> assignedServiceIdsByMaster,
+
+    /// Phase 763 — the month each master's calendar opens on; no day is
+    /// selected. Null → the current month.
+    DateTime? initialVisibleDate,
   }) = _SalonBookingTimeArgs;
 }

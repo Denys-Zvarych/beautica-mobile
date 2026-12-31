@@ -51,6 +51,7 @@ import 'package:beautica_mobile/features/favorites/data/favorite_repository_prov
 import 'package:beautica_mobile/features/favorites/domain/favorite_target.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/shared/feedback/velvet_snack.dart';
+import 'package:beautica_mobile/shared/widgets/period_range_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -2727,6 +2728,20 @@ void main() {
         find.text(_l10n(tester).searchResultsDatePlaceholder),
         findsOneWidget,
       );
+    });
+
+    testWidgets('«Коли?» reaches today + 730 (phase 763)', (tester) async {
+      await pumpDated(tester);
+
+      await tester.tap(find.byKey(const Key('results_date')));
+      await tester.pumpAndSettle();
+
+      // Today is 30 December 2026.
+      final PeriodRangePicker picker = tester.widget<PeriodRangePicker>(
+        find.byType(PeriodRangePicker),
+      );
+      expect(picker.lastSelectableDay, DateTime(2028, 12, 29));
+      expect(picker.monthCount, 25);
     });
 
     testWidgets('a period that began before today starts today', (

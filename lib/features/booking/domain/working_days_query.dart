@@ -81,18 +81,26 @@ abstract class WorkingDaysQuery with _$WorkingDaysQuery {
   /// (first day → last day of that month, date-only) for [masterId]. Pass
   /// [serviceIds] to request the availability-aware mode (see the class doc);
   /// omit it for the schedule-shape mode.
+  ///
+  /// [notAfter] (phase 763) ends the window on that day when it falls before
+  /// the month's end: the backend refuses a read that reaches past today +
+  /// 2 years, so the booking calendars pass their last bookable day.
   factory WorkingDaysQuery.month({
     required String masterId,
     required DateTime anyDayInMonth,
     List<String>? serviceIds,
+    DateTime? notAfter,
   }) {
     final DateTime from = DateTime(anyDayInMonth.year, anyDayInMonth.month);
     // Day 0 of the next month == the last day of this month.
-    final DateTime to = DateTime(
+    final DateTime monthEnd = DateTime(
       anyDayInMonth.year,
       anyDayInMonth.month + 1,
       0,
     );
+    final DateTime to = notAfter != null && notAfter.isBefore(monthEnd)
+        ? DateTime(notAfter.year, notAfter.month, notAfter.day)
+        : monthEnd;
     // Both bounds are already date-only; route through `raw` to skip the
     // redundant truncation in the public factory.
     return WorkingDaysQuery.raw(
