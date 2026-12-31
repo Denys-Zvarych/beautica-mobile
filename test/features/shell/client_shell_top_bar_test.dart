@@ -175,12 +175,17 @@ void main() {
         find.byKey(const Key('search_query_field')).last,
         'ма',
       );
+      // 1–2 letters open the overlay only on a search try (778 D3).
+      await tester.testTextInput.receiveAction(TextInputAction.search);
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('results_search_overlay')), findsOneWidget);
 
       await swipe();
       expect(find.byKey(const Key('results_search_overlay')), findsNothing);
       expect(find.byKey(const Key('client-search-results')), findsOneWidget);
+      // Given up: the searched text (none here) is back (778 D10).
+      // i18n-finder-ok: the text this test typed.
+      expect(find.text('ма'), findsNothing);
 
       await swipe();
       expect(find.byKey(const Key('client-search-results')), findsNothing);
